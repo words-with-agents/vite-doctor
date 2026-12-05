@@ -5,6 +5,7 @@ import {
   parentOf,
   scopeNode,
   setParent,
+  staticString,
   walk,
   type Node,
   type NodeOf,
@@ -18,16 +19,19 @@ import type {
   ImportGraph,
   NuxtProjectInfo,
 } from "../primitives.js";
-import { packageEntryStatus } from "./package-entries.js";
+import { projectOwnedAutoImports } from "./auto-import-edges.js";
+import { appAliases } from "./nuxt-import-paths.js";
+import { packageEntryCoverage } from "./package-entries.js";
 import type { ScanSession } from "./scan-session.js";
 import { analyzeScript, scopeDialect, type ScriptScope } from "./script-scope.js";
+import { createGraphIndex } from "./workspace-graph-index.js";
+import { projectNuxtInventories } from "./workspace-nuxt.js";
 
 type Call = NodeOf<"CallExpression">;
 type Identifier = NodeOf<"Identifier">;
 
 const SCRIPT_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
-// A computed `import()`, `import.meta.glob` and `require` load modules by a name or a pattern.
-const LOADER = /import\.meta\.glob|\brequire\s*\(|\bimport\s*\(\s*(?:[^"'\s`)]|`[^`]*\$\{)/;
+const LOADER = /import\.meta\.glob|\brequire\s*\(/;
 const LITERAL_REQUIRE = /\brequire\s*\(\s*(["'])([^"'`]+)\1\s*\)/g;
 // Doctor leaves test files out of the graph, so a test that names a module counts as an importer it
 // cannot read: `import`, `vi.mock` and `require` all take a path literal.
@@ -67,7 +71,17 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
   const packageRoots = new Map<string, string>();
   const parsed = new Map<string, ParsedImporter | null>();
   const fileReasons = new Map<string, ExportUsageOpenReason[]>();
+  const entries = new Map<string, ExportUsage["entry"]>();
   const usages = new Map<string, ExportUsage>();
+  const facts = new Map(session.facts.map((fact) => [fact.path, fact]));
+  const selections = projectNuxtInventories(session.project).flatMap(
+    (nuxt) => nuxt.moduleSources ?? [],
+  );
+  const restrictedSelection =
+    session.config.include !== undefined ||
+    !!session.config.exclude?.length ||
+    selections.some((source) => source.include?.length || source.exclude?.length);
+  const { registryByProject, registeredSlots } = autoImportBindings(session);
 
   const packageRoot = (file: string): string => {
     const start = dirname(file);
@@ -87,6 +101,9 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
   for (const edge of graph.edges)
     if (!edge.to && !edge.typeOnly && edge.kind !== "auto-import")
       unresolvedSegments.add(lastSegment(edge.specifier));
+  for (const fact of session.facts)
+    if (fact.dynamicImports.some((item) => item.source === null))
+      openPackages.add(packageRoot(fact.path));
   const testFiles = new Set(
     TEST_FILES.flatMap((pattern) => fs.glob(pattern, { exclude: ["**/node_modules/**"] })),
   );
@@ -94,9 +111,21 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
     if (!SCRIPT_FILE.test(file)) continue;
     const text = session.handlesByPath.get(file)?.text ?? fs.readText(file);
     if (!text) continue;
-    if (testFiles.has(file))
+    if (testFiles.has(file)) {
       for (const specifier of text.matchAll(PATH_LITERAL))
         unresolvedSegments.add(lastSegment(specifier[1]));
+      if (!facts.has(file) && /\bimport\s*\(/.test(text)) {
+        const scope = analyzeScript(text, scopeDialect(file));
+        if (!scope) openPackages.add(packageRoot(file));
+        else
+          walk(scope.ast, (node) => {
+            if (node.type !== "ImportExpression") return;
+            const source = staticString(node.source);
+            if (source !== undefined) unresolvedSegments.add(lastSegment(source));
+            else openPackages.add(packageRoot(file));
+          });
+      }
+    }
     if (REGISTERS_IMPORTS.test(text)) registerPaths(registered, file, text);
     if (!LOADER.test(text)) continue;
     // A literal `require("./x")` names its target; anything else could load any file in the package.
@@ -127,11 +156,14 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
     let reasons = fileReasons.get(file);
     if (reasons) return reasons;
     reasons = [];
-    const status = packageEntryStatus(fs, session.root, file);
-    if (status === "entry") reasons.push("public-entry");
-    else if (status === "unknown") reasons.push("unknown-package");
+    const coverage = packageEntryCoverage(fs, session.root, file);
+    entries.set(file, coverage.entry);
+    if (coverage.entry === "entry") reasons.push("public-entry");
+    else if (coverage.deepImportsPossible) reasons.push("public-subpath");
+    else if (coverage.entry === "unknown") reasons.push("unknown-package");
     const name = basename(file, extname(file));
     if (
+      restrictedSelection ||
       openPackages.has(packageRoot(file)) ||
       unresolvedSegments.has(name) ||
       (name === "index" && unresolvedSegments.has(basename(dirname(file))))
@@ -142,9 +174,97 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
     return reasons;
   };
 
+  const bindings = new Map<string, ResolvedBinding>();
+  function resolveBinding(slot: Slot): ResolvedBinding {
+    const key = slotKey(slot);
+    const known = bindings.get(key);
+    if (known !== undefined) return known;
+    const result = resolveExport(slot.file, slot.name, new Set());
+    bindings.set(key, result);
+    return result;
+  }
+
+  function resolveExport(file: string, name: string, visiting: Set<string>): ResolvedBinding {
+    const key = slotKey({ file, name });
+    if (visiting.has(key)) return null;
+    const fact = facts.get(file);
+    const script = parse(file);
+    if (!fact || !script) return false;
+    const targetOf = (source: string) =>
+      graph
+        .importsOf(file)
+        .find(
+          (edge) =>
+            edge.specifier === source &&
+            !edge.typeOnly &&
+            (edge.kind === "re-export" || edge.kind === "import"),
+        )?.to;
+    const follow = (source: string, imported: string) => {
+      const target = targetOf(source);
+      return target ? resolveExport(target, imported, visiting) : false;
+    };
+    const namespaceOf = (source: string) => {
+      const target = targetOf(source);
+      return target ? JSON.stringify([target]) : false;
+    };
+    visiting.add(key);
+    try {
+      const statements = script.scope.ast.body;
+      for (const statement of statements)
+        if (
+          statement.type === "ExportAllDeclaration" &&
+          statement.exportKind !== "type" &&
+          statement.exported &&
+          moduleExportName(statement.exported) === name
+        )
+          return namespaceOf(statement.source.value);
+      const explicit = fact.exports.find(
+        (item) =>
+          item.name === name &&
+          item.kind === "value" &&
+          (item.name !== "*" || item.localName !== undefined),
+      );
+      if (explicit) {
+        const local = explicit.localName ?? name;
+        if (explicit.source) return follow(explicit.source, local);
+        if (explicit.localName !== undefined)
+          for (const statement of statements) {
+            if (statement.type !== "ImportDeclaration" || statement.importKind === "type") continue;
+            const imported = statement.specifiers.find(
+              (specifier) => specifier.local.name === local,
+            );
+            if (imported?.type === "ImportNamespaceSpecifier")
+              return namespaceOf(statement.source.value);
+            if (imported?.type === "ImportDefaultSpecifier")
+              return follow(statement.source.value, "default");
+            if (imported?.type === "ImportSpecifier" && imported.importKind !== "type")
+              return follow(statement.source.value, importedName(imported));
+          }
+        return slotKey({ file, name: local });
+      }
+      if (name === "default") return null;
+      let found: string | null = null;
+      for (const statement of statements) {
+        if (
+          statement.type !== "ExportAllDeclaration" ||
+          statement.exportKind === "type" ||
+          statement.exported
+        )
+          continue;
+        const candidate = follow(statement.source.value, name);
+        if (candidate === false || (candidate !== null && found !== null && found !== candidate))
+          return false;
+        if (candidate !== null) found = candidate;
+      }
+      return found;
+    } finally {
+      visiting.delete(key);
+    }
+  }
+
   return {
     of(file, name) {
-      const key = JSON.stringify([file, name]);
+      const key = slotKey({ file, name });
       let usage = usages.get(key);
       if (!usage) usages.set(key, (usage = collectUsage({ file, name })));
       return usage;
@@ -158,9 +278,9 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
     const open = new Set<ExportUsageOpenReason>();
     const seen = new Set<string>();
     const pending: Slot[] = [start];
-    seen.add(JSON.stringify([start.file, start.name]));
+    seen.add(slotKey(start));
     const visit = (slot: Slot) => {
-      const key = JSON.stringify([slot.file, slot.name]);
+      const key = slotKey(slot);
       if (seen.has(key)) return;
       seen.add(key);
       reExports.push(slot);
@@ -168,11 +288,23 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
     };
     for (let slot = pending.shift(); slot; slot = pending.shift()) {
       for (const reason of reasonsOfFile(slot.file)) open.add(reason);
+      if (registeredSlots.has(slotKey(slot))) open.add("auto-import-path");
       const specifiersByImporter = new Map<string, Set<string>>();
       for (const edge of graph.importersOf(slot.file)) {
         if (edge.typeOnly || edge.from === slot.file) continue;
         if (edge.kind === "auto-import") {
-          if (edge.specifier !== slot.name) continue;
+          const nuxt = session.handlesByPath.get(edge.from)?.project.nuxt;
+          const registry = nuxt && registryByProject.get(nuxt);
+          const binding =
+            registry &&
+            edge.autoImportBundle &&
+            registry[edge.autoImportBundle]?.get(edge.specifier);
+          if (
+            !binding ||
+            binding.file !== facts.get(slot.file)?.fileId ||
+            binding.sourceName !== slot.name
+          )
+            continue;
           importers.push({ file: edge.from, kind: edge.kind, range: edge.range });
           open.add("auto-import-path");
           continue;
@@ -199,6 +331,13 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
           slot,
           calls,
           (name) => visit({ file: importer, name }),
+          () => {
+            const exported = resolveBinding({ file: importer, name: slot.name });
+            if (exported === false) return exported;
+            if (exported === null) return null;
+            const source = resolveBinding(slot);
+            return source === false ? false : source === exported ? exported : null;
+          },
           (node) => session.helpers.rangeFromOffsets(importer, text, node.start, node.end),
         );
         for (const reason of found.open) open.add(reason);
@@ -208,7 +347,7 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
     return {
       file: start.file,
       name: start.name,
-      entry: entryOf(reasonsOfFile(start.file)),
+      entry: entries.get(start.file) ?? "unknown",
       importers,
       calls,
       reExports,
@@ -217,9 +356,51 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
   }
 }
 
-function entryOf(reasons: readonly ExportUsageOpenReason[]): ExportUsage["entry"] {
-  if (reasons.includes("public-entry")) return "entry";
-  return reasons.includes("unknown-package") ? "unknown" : "internal";
+type ResolvedBinding = string | null | false;
+
+function slotKey(slot: Slot): string {
+  return JSON.stringify([slot.file, slot.name]);
+}
+
+function autoImportBindings(session: ScanSession) {
+  const projects = projectNuxtInventories(session.project);
+  type BundleRegistries = Partial<
+    Record<"nuxt" | "nitro", ReturnType<typeof projectOwnedAutoImports>["owned"]>
+  >;
+  const registryByProject = new Map<NuxtProjectInfo, BundleRegistries>();
+  const registeredSlots = new Set<string>();
+  if (projects.length) {
+    const facts = new Map(session.facts.map((fact) => [fact.fileId, fact]));
+    const index = createGraphIndex(session, session.ruleInputs.frame().fs);
+    for (const project of projects) {
+      const bundles = {
+        nuxt: project.runtimeAutoImportEntries,
+        nitro:
+          project.nitroAutoImports?.enabled !== false
+            ? project.nitroAutoImports?.entries
+            : undefined,
+      };
+      const registries: BundleRegistries = {};
+      for (const bundle of ["nuxt", "nitro"] as const) {
+        const entries = bundles[bundle];
+        if (!entries) continue;
+        const aliases = bundle === "nuxt" ? appAliases(project) : [];
+        const { owned } = projectOwnedAutoImports(
+          entries,
+          aliases,
+          (path) => index.resolveFile(path),
+          facts,
+        );
+        registries[bundle] = owned;
+        for (const binding of owned.values()) {
+          const fact = facts.get(binding.file);
+          if (fact) registeredSlots.add(slotKey({ file: fact.path, name: binding.sourceName }));
+        }
+      }
+      registryByProject.set(project, registries);
+    }
+  }
+  return { registryByProject, registeredSlots };
 }
 
 function lastSegment(specifier: string): string {
@@ -300,6 +481,7 @@ function scanImporter(
   slot: Slot,
   calls: ExportCall[],
   forward: (name: string) => void,
+  resolveStar: () => ResolvedBinding,
   rangeOf: (node: Node) => ExportImporter["range"],
 ): ImporterScan {
   const { ast } = file.scope;
@@ -380,6 +562,9 @@ function scanImporter(
       if (statement.exportKind === "type" || !specifiers.has(statement.source.value)) continue;
       if (statement.exported) open.push("unseen-importer");
       else if (slot.name !== "default") {
+        const binding = resolveStar();
+        if (binding === false) open.push("unseen-importer");
+        if (!binding) continue;
         scan.kind = "re-export";
         scan.range ??= rangeOf(statement);
         forward(slot.name);

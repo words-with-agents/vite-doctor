@@ -20,19 +20,30 @@ export function packageEntryStatus(
   projectRoot: string,
   file: string,
 ): PackageEntryStatus {
+  return packageEntryCoverage(fs, projectRoot, file).entry;
+}
+
+export function packageEntryCoverage(
+  fs: RuleFileSystem,
+  projectRoot: string,
+  file: string,
+): { entry: PackageEntryStatus; deepImportsPossible: boolean } {
   let dir = dirname(file);
   const root = resolve(projectRoot);
   while (dir.startsWith(root)) {
     const manifestPath = join(dir, "package.json");
     if (fs.stat(manifestPath)?.isFile()) {
       const manifest = fs.readJson(manifestPath);
-      if (!isRecord(manifest)) return "unknown";
-      return publishes(dir, manifest, file) ? "entry" : "internal";
+      if (!isRecord(manifest)) break;
+      return {
+        entry: publishes(dir, manifest, file) ? "entry" : "internal",
+        deepImportsPossible: manifest.private !== true && manifest.exports == null,
+      };
     }
     if (dir === root) break;
     dir = dirname(dir);
   }
-  return "unknown";
+  return { entry: "unknown", deepImportsPossible: false };
 }
 
 function publishes(dir: string, manifest: Record<string, unknown>, file: string): boolean {
