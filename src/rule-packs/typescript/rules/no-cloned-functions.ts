@@ -363,15 +363,26 @@ class PackageIndex {
     }
     const from = this.packageOf(copy.file);
     const to = this.packageOf(owner.file);
+    const configuredExport =
+      importFrom === undefined ? undefined : this.publicExport(owner, importFrom);
     if (from?.root === to?.root) {
       const name = owner.exportNames.at(0);
-      const place = importFrom ? `"${importFrom}"` : owner.relativePath;
+      if (importFrom !== undefined) {
+        const exportFirst =
+          name === undefined
+            ? `Export \`${owner.name}\` from ${owner.relativePath}, then delete`
+            : "Delete";
+        const reuse = configuredExport
+          ? `${importAdvice(configuredExport.name)} from "${importFrom}"`
+          : unverifiedImportAdvice(importFrom);
+        return { action: "import", fix: `${exportFirst} this copy and ${reuse}.` };
+      }
       return {
         action: "import",
         fix:
           name !== undefined
-            ? `Delete this copy and ${importAdvice(name)} from ${place}, which is in the same package.`
-            : `Export \`${owner.name}\` from ${owner.relativePath}, delete this copy, and import \`${owner.name}\` from ${importFrom ? place : "there"}. Both files are in the same package.`,
+            ? `Delete this copy and ${importAdvice(name)} from ${owner.relativePath}, which is in the same package.`
+            : `Export \`${owner.name}\` from ${owner.relativePath}, delete this copy, and import \`${owner.name}\` from there. Both files are in the same package.`,
       };
     }
     const move = (note: string): Advice => ({
@@ -383,8 +394,6 @@ class PackageIndex {
       return move(
         `The package of ${copy.relativePath} does not declare ${to?.name ?? "the owner's package"} as a dependency.`,
       );
-    const configuredExport =
-      importFrom === undefined ? undefined : this.publicExport(owner, importFrom);
     const exposed = configuredExport ?? this.publicExport(owner);
     if (!exposed) return move(`${to.name} does not export \`${owner.name}\` from a package entry.`);
     if (!this.sameRuntime(from.root, to.root))
@@ -395,7 +404,7 @@ class PackageIndex {
       action: "import",
       fix:
         importFrom !== undefined && !configuredExport
-          ? `Delete this copy and import the kept helper from "${importFrom}" after verifying how that specifier exports it.`
+          ? `Delete this copy and ${unverifiedImportAdvice(importFrom)}.`
           : `Delete this copy and ${importAdvice(exposed.name)} from "${exposed.specifier}", an entry of a package this package already depends on.`,
     };
   }
@@ -416,4 +425,8 @@ class PackageIndex {
 
 function importAdvice(name: string): string {
   return name === "default" ? "use the default import" : `import \`${name}\``;
+}
+
+function unverifiedImportAdvice(specifier: string): string {
+  return `import the kept helper from "${specifier}" after verifying how that specifier exports it`;
 }

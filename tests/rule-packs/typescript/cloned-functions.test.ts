@@ -162,7 +162,9 @@ describe("cloned functions", () => {
     expect(found[0].data).toMatchObject({
       keep: { file: "src/shared/object.ts", name: "isRecord" },
     });
-    expect(found[0].suggestion).toContain('`isRecord` from "#shared/object"');
+    expect(found[0].suggestion).toContain(
+      'import the kept helper from "#shared/object" after verifying',
+    );
   });
 
   test("names the configured import for a package that can depend on the owner", async () => {
@@ -187,6 +189,37 @@ describe("cloned functions", () => {
       },
     );
     expect(found[0].suggestion).toContain('`isRecord` from "@acme/internal/object"');
+  });
+
+  test("uses the export name of a configured entry within the same package", async () => {
+    const found = await run(
+      {
+        "package.json": JSON.stringify({
+          name: "@acme/internal",
+          exports: { "./object": "./src/index.ts" },
+        }),
+        "src/index.ts": 'export { isRecord as publicKeep } from "./object.js";',
+        "src/object.ts": isRecord,
+        "src/git.ts": isRecord.replace("isRecord", "isGitRecord"),
+      },
+      {
+        canonical: [{ name: "isRecord", file: "src/object.ts", import: "@acme/internal/object" }],
+      },
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0].suggestion).toContain('`publicKeep` from "@acme/internal/object"');
+  });
+
+  test("asks to export an unexported canonical helper before using a configured alias", async () => {
+    const hidden = isRecord.replace("export ", "");
+    const found = await run(
+      { "src/a.ts": hidden, "src/b.ts": hidden.replace("isRecord", "isGitRecord") },
+      { canonical: [{ name: "isRecord", file: "src/a.ts", import: "#shared/object" }] },
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0].suggestion).toContain(
+      'Export `isRecord` from src/a.ts, then delete this copy and import the kept helper from "#shared/object" after verifying',
+    );
   });
 
   test("still tells a package without the dependency to move the function", async () => {
