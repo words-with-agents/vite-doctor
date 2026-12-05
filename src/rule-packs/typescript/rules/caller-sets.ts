@@ -70,18 +70,18 @@ function createCallerSets(program: NodeOf<"Program">, evidence: LocalEvidence): 
 
   function scan() {
     if (scanned) return scanned;
-    const found = { jsxNames: new Set<string>(), declaredNames: new Set<string>(), module: false };
+    const module = program.body.some(
+      (statement) =>
+        statement.type === "ImportDeclaration" ||
+        statement.type === "ExportNamedDeclaration" ||
+        statement.type === "ExportDefaultDeclaration" ||
+        statement.type === "ExportAllDeclaration" ||
+        statement.type === "TSExportAssignment",
+    );
+    const found = { jsxNames: new Set<string>(), declaredNames: new Set<string>(), module };
     walk(program, (node) => {
       if (node.type === "JSXIdentifier") found.jsxNames.add(node.name);
       else if (node.type === "TSDeclareFunction" && node.id) found.declaredNames.add(node.id.name);
-      else if (
-        node.type === "ImportDeclaration" ||
-        node.type === "ExportNamedDeclaration" ||
-        node.type === "ExportDefaultDeclaration" ||
-        node.type === "ExportAllDeclaration" ||
-        node.type === "TSExportAssignment"
-      )
-        found.module = true;
     });
     return (scanned = found);
   }
