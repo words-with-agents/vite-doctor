@@ -209,6 +209,33 @@ describe("cloned functions", () => {
     expect(found[0].data).toMatchObject({ action: "move" });
   });
 
+  test("does not borrow a public export name for an unverified configured specifier", async () => {
+    const found = await run(
+      {
+        ...monorepo,
+        "packages/internal/package.json": JSON.stringify({
+          name: "@acme/internal",
+          exports: { ".": "./src/index.ts", "./*": "./src/*.ts" },
+        }),
+        "packages/internal/src/index.ts": 'export { isRecord as publicKeep } from "./object.js";',
+        "packages/agent/src/git.ts": isRecord.replace("isRecord", "isGitRecord"),
+      },
+      {
+        canonical: [
+          {
+            name: "isRecord",
+            file: "packages/internal/src/object.ts",
+            import: "@acme/internal/object",
+          },
+        ],
+      },
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0].data).toMatchObject({ action: "import" });
+    expect(found[0].suggestion).not.toContain("publicKeep");
+    expect(found[0].suggestion).toContain('import the kept helper from "@acme/internal/object"');
+  });
+
   test("a configured import does not establish exposure through wildcard exports", async () => {
     const found = await run(
       {
@@ -356,6 +383,36 @@ describe("cloned functions", () => {
     });
     expect(found[0].data).toMatchObject({ action: "reuse" });
     expect(found[0].suggestion).toContain("reuse `isRecord` in this file");
+  });
+
+  test.each([
+    [
+      'const copy = HELPER; export const eager = copy("x"); export const keep = HELPER;',
+      "consolidate",
+      "Initialize `keep` where `copy` is declared",
+    ],
+    [
+      'export const keep = HELPER; const copy = HELPER; export const eager = copy("x");',
+      "reuse",
+      "reuse `keep` in this file",
+    ],
+    [
+      'export const eager = copy("x"); function copy PARAMS BODY export function keep PARAMS BODY',
+      "reuse",
+      "reuse `keep` in this file",
+    ],
+  ])("accounts for initialization order in %s", async (source, action, advice) => {
+    const params = "(value: string)";
+    const body = "{ const result = value.trim(); return result.toUpperCase(); }";
+    const found = await run({
+      "src/a.ts": source
+        .replaceAll("HELPER", `${params} => ${body}`)
+        .replaceAll("PARAMS", params)
+        .replaceAll("BODY", body),
+    });
+    expect(found).toHaveLength(1);
+    expect(found[0].data).toMatchObject({ name: "copy", keep: { name: "keep" }, action });
+    expect(found[0].suggestion).toContain(advice);
   });
 
   test("is in no preset", () => {

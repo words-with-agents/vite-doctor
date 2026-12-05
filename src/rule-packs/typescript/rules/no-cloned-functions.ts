@@ -23,7 +23,7 @@ export const noClonedFunctions = createRule({
       "Report module-level functions whose bodies are equal, whose parameter and return types match, and whose outside names resolve to the same bindings. Opt-in: no Preset turns it on.",
     why: "A copy under another name passes every linter that matches names, and it diverges the first time someone fixes one side. Doctor compares the normalized body, so renamed locals and a renamed function still match, and it checks that every import and module binding the body reads is the same one, so two helpers that close over different registries do not. It names the copy to keep and says whether to import it or move it.",
     recommendedReplacement:
-      "Delete the copy and import the one the Diagnostic names. When the owner is not exported from an entry the copier's package can import, move the function to a package both can depend on.",
+      "Reuse the function the Diagnostic names, preserving initialization order for functions in the same file. When the owner is not exported from an entry the copier's package can import, move the function to a package both can depend on.",
     examples: [
       {
         title: "Import the shared guard",
@@ -198,7 +198,7 @@ interface PackageFacts {
 }
 
 interface Advice {
-  action: "import" | "move" | "reuse";
+  action: "import" | "move" | "reuse" | "consolidate";
   fix: string;
   note?: string;
 }
@@ -353,6 +353,12 @@ class PackageIndex {
 
   advice(copy: FunctionCandidate, owner: FunctionCandidate, importFrom?: string): Advice {
     if (copy.file === owner.file) {
+      if (!owner.hoisted && owner.start > copy.start) {
+        return {
+          action: "consolidate",
+          fix: `Initialize \`${owner.name}\` where \`${copy.name}\` is declared before replacing references to \`${copy.name}\`. Preserve the existing exports so the kept binding is available before any eager calls.`,
+        };
+      }
       return { action: "reuse", fix: `Delete this copy and reuse \`${owner.name}\` in this file.` };
     }
     const from = this.packageOf(copy.file);
@@ -377,7 +383,9 @@ class PackageIndex {
       return move(
         `The package of ${copy.relativePath} does not declare ${to?.name ?? "the owner's package"} as a dependency.`,
       );
-    const exposed = this.publicExport(owner, importFrom) ?? this.publicExport(owner);
+    const configuredExport =
+      importFrom === undefined ? undefined : this.publicExport(owner, importFrom);
+    const exposed = configuredExport ?? this.publicExport(owner);
     if (!exposed) return move(`${to.name} does not export \`${owner.name}\` from a package entry.`);
     if (!this.sameRuntime(from.root, to.root))
       return move(
@@ -385,7 +393,10 @@ class PackageIndex {
       );
     return {
       action: "import",
-      fix: `Delete this copy and ${importAdvice(exposed.name)} from "${importFrom ?? exposed.specifier}", an entry of a package this package already depends on.`,
+      fix:
+        importFrom !== undefined && !configuredExport
+          ? `Delete this copy and import the kept helper from "${importFrom}" after verifying how that specifier exports it.`
+          : `Delete this copy and ${importAdvice(exposed.name)} from "${exposed.specifier}", an entry of a package this package already depends on.`,
     };
   }
 
