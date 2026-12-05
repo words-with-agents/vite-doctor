@@ -4,12 +4,12 @@ import { noClonedFunctions, typescriptRulePack } from "../../../src/rule-packs/t
 
 const ruleId = "typescript/strict/no-cloned-functions";
 
-async function run(files: Record<string, string>) {
+async function run(files: Record<string, string>, options?: unknown) {
   const result = await runProjectFixture({
     framework: "vite",
     rules: [noClonedFunctions],
     files,
-    config: { extends: [], rules: { [ruleId]: "warn" } },
+    config: { extends: [], rules: { [ruleId]: options ? ["warn", options] : "warn" } },
   });
   return result.diagnostics.filter((item) => item.ruleId === ruleId);
 }
@@ -142,6 +142,176 @@ describe("cloned functions", () => {
       "src/b.ts": "export const isText = (value: unknown) => typeof value === 'string';",
     });
     expect(found).toEqual([]);
+  });
+
+  test.each([
+    "src/shared/object.ts",
+    "src/./shared/object.ts",
+    "src\\shared\\object.ts",
+    "./unused/../src/shared/object.ts",
+  ])("keeps the named canonical helper for %s", async (file) => {
+    const found = await run(
+      {
+        "src/a-copy.ts": isRecord.replace("isRecord", "isGitRecord"),
+        "src/shared/object.ts": isRecord,
+      },
+      { canonical: [{ name: "isRecord", file, import: "#shared/object" }] },
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0].file).toContain("src/a-copy.ts");
+    expect(found[0].data).toMatchObject({
+      keep: { file: "src/shared/object.ts", name: "isRecord" },
+    });
+    expect(found[0].suggestion).toContain(
+      'import the kept helper from "#shared/object" after verifying',
+    );
+  });
+
+  test("names the configured import for a package that can depend on the owner", async () => {
+    const found = await run(
+      {
+        ...monorepo,
+        "packages/internal/package.json": JSON.stringify({
+          name: "@acme/internal",
+          exports: { ".": "./src/index.ts", "./object": "./src/object.ts" },
+        }),
+        "packages/internal/src/index.ts": 'export { isRecord as publicKeep } from "./object.js";',
+        "packages/agent/src/git.ts": isRecord.replace("isRecord", "isGitRecord"),
+      },
+      {
+        canonical: [
+          {
+            name: "isRecord",
+            file: "packages/internal/src/object.ts",
+            import: "@acme/internal/object",
+          },
+        ],
+      },
+    );
+    expect(found[0].suggestion).toContain('`isRecord` from "@acme/internal/object"');
+  });
+
+  test("uses the export name of a configured entry within the same package", async () => {
+    const found = await run(
+      {
+        "package.json": JSON.stringify({
+          name: "@acme/internal",
+          exports: { "./object": "./src/index.ts" },
+        }),
+        "src/index.ts": 'export { isRecord as publicKeep } from "./object.js";',
+        "src/object.ts": isRecord,
+        "src/git.ts": isRecord.replace("isRecord", "isGitRecord"),
+      },
+      {
+        canonical: [{ name: "isRecord", file: "src/object.ts", import: "@acme/internal/object" }],
+      },
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0].suggestion).toContain('`publicKeep` from "@acme/internal/object"');
+  });
+
+  test("asks to export an unexported canonical helper before using a configured alias", async () => {
+    const hidden = isRecord.replace("export ", "");
+    const found = await run(
+      { "src/a.ts": hidden, "src/b.ts": hidden.replace("isRecord", "isGitRecord") },
+      { canonical: [{ name: "isRecord", file: "src/a.ts", import: "#shared/object" }] },
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0].suggestion).toContain(
+      'Export `isRecord` from src/a.ts, then delete this copy and import the kept helper from "#shared/object" after verifying',
+    );
+  });
+
+  test("still tells a package without the dependency to move the function", async () => {
+    const found = await run(
+      {
+        ...monorepo,
+        "packages/agent/package.json": JSON.stringify({ name: "@acme/agent" }),
+        "packages/agent/src/git.ts": isRecord.replace("isRecord", "isGitRecord"),
+      },
+      {
+        canonical: [
+          {
+            name: "isRecord",
+            file: "packages/internal/src/object.ts",
+            import: "@acme/internal/object",
+          },
+        ],
+      },
+    );
+    expect(found[0].data).toMatchObject({ action: "move" });
+  });
+
+  test("does not borrow a public export name for an unverified configured specifier", async () => {
+    const found = await run(
+      {
+        ...monorepo,
+        "packages/internal/package.json": JSON.stringify({
+          name: "@acme/internal",
+          exports: { ".": "./src/index.ts", "./*": "./src/*.ts" },
+        }),
+        "packages/internal/src/index.ts": 'export { isRecord as publicKeep } from "./object.js";',
+        "packages/agent/src/git.ts": isRecord.replace("isRecord", "isGitRecord"),
+      },
+      {
+        canonical: [
+          {
+            name: "isRecord",
+            file: "packages/internal/src/object.ts",
+            import: "@acme/internal/object",
+          },
+        ],
+      },
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0].data).toMatchObject({ action: "import" });
+    expect(found[0].suggestion).not.toContain("publicKeep");
+    expect(found[0].suggestion).toContain('import the kept helper from "@acme/internal/object"');
+  });
+
+  test("a configured import does not establish exposure through wildcard exports", async () => {
+    const found = await run(
+      {
+        ...monorepo,
+        "packages/internal/package.json": JSON.stringify({
+          name: "@acme/internal",
+          exports: { "./*": "./src/*.ts" },
+        }),
+        "packages/agent/src/git.ts": isRecord.replace("isRecord", "isGitRecord"),
+      },
+      {
+        canonical: [
+          {
+            name: "isRecord",
+            file: "packages/internal/src/object.ts",
+            import: "@acme/internal/object",
+          },
+        ],
+      },
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0].data).toMatchObject({ action: "move" });
+  });
+
+  test.each([
+    ["a string", /options must be an object/],
+    [{ canonical: "isRecord" }, /`canonical` must be an array/],
+    [{ canonical: [{ name: "isRecord" }] }, /`canonical\[0\].file` must be a path/],
+    [{ canonical: [{ file: "src/a.ts" }] }, /`canonical\[0\].name`/],
+    [{ canonical: [{ name: "a", file: "/abs.ts" }] }, /relative to the project root/],
+    [{ canonical: [{ name: "a", file: "C:\\abs.ts" }] }, /relative to the project root/],
+    [{ canonical: [{ name: "a", file: "C:abs.ts" }] }, /relative to the project root/],
+    [
+      { canonical: [{ name: "a", file: "\\\\server\\share\\a.ts" }] },
+      /relative to the project root/,
+    ],
+    [{ canonical: [{ name: "a", file: "src/../../a.ts" }] }, /relative to the project root/],
+    [{ canonical: [{ name: "a", file: ".\\..\\a.ts" }] }, /relative to the project root/],
+    [{ canonical: [{ name: "a", file: "a.ts", import: 3 }] }, /module specifier/],
+    [{ canonical: [{ name: "a", file: "a.ts", from: "x" }] }, /unknown option `from`/],
+    [{ canon: [] }, /unknown option `canon`/],
+  ])("rejects invalid options %#", (options, message) => {
+    expect(() => noClonedFunctions.validateOptions?.(options)).toThrow(message);
   });
 
   test("distinguishes template literals with different segment text", async () => {
