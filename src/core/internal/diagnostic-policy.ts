@@ -139,7 +139,7 @@ export function applyDiagnosticPolicy(
   selectOverlappingDiagnostics?: (
     diagnostics: Diagnostic[],
     passesBaseline: (diagnostic: Diagnostic) => boolean,
-  ) => Diagnostic[],
+  ) => { reportDiagnostics: Diagnostic[]; baselineDiagnostics: Diagnostic[] },
 ): DiagnosticPolicyResult {
   const suppressed: Diagnostic[] = [];
   const inline = new InlineSuppressionIndex();
@@ -153,10 +153,14 @@ export function applyDiagnosticPolicy(
   });
   const passesBaseline = (diagnostic: Diagnostic) =>
     !input.options.newOnly || !fingerprints.has(diagnostic.fingerprint ?? "");
-  const selected = selectOverlappingDiagnostics?.(eligible, passesBaseline) ?? eligible;
+  const selection = selectOverlappingDiagnostics?.(eligible, passesBaseline);
+  const selected = selection?.reportDiagnostics ?? eligible;
 
   if (input.options.updateBaseline && input.options.baseline)
-    writeBaseline(input.root, input.options.baseline, [...selected, ...suppressed]);
+    writeBaseline(input.root, input.options.baseline, [
+      ...(selection?.baselineDiagnostics ?? eligible),
+      ...suppressed,
+    ]);
 
   const nextDiagnostics = input.options.newOnly
     ? selected.filter((diagnostic) => {

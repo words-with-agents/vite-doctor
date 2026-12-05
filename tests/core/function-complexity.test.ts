@@ -1,4 +1,7 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { parseSync } from "oxc-parser";
+import { join } from "pathe";
 import { describe, expect, test } from "vite-plus/test";
 import { functionComplexities } from "../../src/core/internal/function-complexity.ts";
 import { runProjectFixture } from "../../src/core/testkit.ts";
@@ -153,6 +156,72 @@ describe("token clones", () => {
     const reported = await runProjectFixture(typedClones);
     expect(reported.diagnostics.map((item) => item.code)).toContain("TS0023");
     expect(reported.diagnostics.filter((item) => item.ruleId === cloneRule)).toEqual([]);
+  });
+
+  test.each(["arrow", "function expression"])(
+    "leaves out a const %s that no-cloned-functions already reports",
+    async (kind) => {
+      const declaration = (name: string) => {
+        const head = kind === "arrow" ? "(items, rate0) =>" : "function (items, rate0)";
+        return `export const ${name} = ${head} {\n  let total = 0;\n${block}\n  return total;\n};`;
+      };
+      const reported = await runProjectFixture({
+        ...typedClones,
+        files: { "src/one.ts": declaration("one"), "src/two.ts": declaration("two") },
+      });
+      expect(reported.diagnostics.filter((item) => item.code === "TS0023")).toHaveLength(1);
+      expect(reported.diagnostics.filter((item) => item.ruleId === cloneRule)).toEqual([]);
+    },
+  );
+
+  test("keeps an unchanged clone baselined but reports a new token-only copy", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "doctor-clone-baseline-"));
+    const baseline = join(directory, "baseline.json");
+    try {
+      const written = await runProjectFixture({
+        ...typedClones,
+        run: { ...typedClones.run, baseline, updateBaseline: true },
+      });
+      expect(written.diagnostics.map(({ code }) => code)).toContain("TS0023");
+      expect(written.diagnostics.map(({ code }) => code)).not.toContain("DOC0009");
+
+      const run = { ...typedClones.run, baseline, newOnly: true };
+      const unchanged = await runProjectFixture({ ...typedClones, run });
+      expect(unchanged.diagnostics.map(({ code }) => code)).not.toContain("TS0023");
+      expect(unchanged.diagnostics.map(({ code }) => code)).not.toContain("DOC0009");
+
+      const changed = await runProjectFixture({
+        ...typedClones,
+        run,
+        files: {
+          ...cloneFiles,
+          "src/three.ts": copy("three", block.replace("items[0]", "items[99]")),
+        },
+      });
+      expect(changed.diagnostics.filter(({ code }) => code === "DOC0009")).toMatchObject([
+        {
+          related: expect.arrayContaining([
+            {
+              file: expect.stringContaining("src/three.ts"),
+              range: expect.any(Object),
+              message: expect.any(String),
+            },
+          ]),
+        },
+      ]);
+
+      const replaced = await runProjectFixture({
+        ...typedClones,
+        run,
+        files: {
+          "src/one.ts": cloneFiles["src/one.ts"],
+          "src/three.ts": copy("three", block.replace("items[0]", "items[99]")),
+        },
+      });
+      expect(replaced.diagnostics.filter(({ code }) => code === "DOC0009")).toHaveLength(1);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   test("keeps a token-only copy outside the TS0023 group", async () => {

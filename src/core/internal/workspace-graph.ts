@@ -469,6 +469,7 @@ interface WindowAt {
   index: number;
   start: number;
   end: number;
+  hash: string;
 }
 
 interface CloneRun {
@@ -476,7 +477,7 @@ interface CloneRun {
   first: WindowAt;
   last: WindowAt;
   others: Map<string, { first: WindowAt; last: WindowAt }>;
-  windows: number;
+  hashes: string[];
 }
 
 export function runDuplicationRules(session: ScanSession) {
@@ -489,7 +490,7 @@ export function runDuplicationRules(session: ScanSession) {
     for (const [index, window] of tokenWindows(file.text).entries()) {
       const files = byHash.get(window.hash) ?? new Map<string, WindowAt[]>();
       const positions = files.get(file.path) ?? [];
-      positions.push({ index, start: window.start, end: window.end });
+      positions.push({ index, ...window });
       files.set(file.path, positions);
       byHash.set(window.hash, files);
     }
@@ -521,7 +522,7 @@ export function runDuplicationRules(session: ScanSession) {
       rest.every(([file, at]) => current.others.get(file)?.last.index === at.index - 1)
     ) {
       current.last = first;
-      current.windows++;
+      current.hashes.push(first.hash);
       for (const [file, at] of rest) current.others.get(file)!.last = at;
       continue;
     }
@@ -530,7 +531,7 @@ export function runDuplicationRules(session: ScanSession) {
       first,
       last: first,
       others: new Map(rest.map(([file, at]) => [file, { first: at, last: at }])),
-      windows: 1,
+      hashes: [first.hash],
     });
   }
   for (const run of [...runs.values()].flat()) reportCloneRun(session, run, texts);
@@ -545,15 +546,18 @@ function reportCloneRun(session: ScanSession, run: CloneRun, texts: ReadonlyMap<
     };
   };
   const primary = lines(run.primary, run.first, run.last);
-  const tokens = tokenWindowSize + (run.windows - 1) * tokenWindowStride;
+  const ruleId = "workspace/duplication/exact-clone";
+  const files = [run.primary, ...run.others.keys()].map((file) => relative(session.root, file));
+  const tokens = tokenWindowSize + (run.hashes.length - 1) * tokenWindowStride;
   reportWorkspaceDiagnostic(session, {
-    ruleId: "workspace/duplication/exact-clone",
+    ruleId,
     severity: "info",
     category: "duplication",
     message: `Repeated sequence of at least ${tokens} tokens at lines ${primary.range.line}-${primary.endLine} appears in ${run.others.size + 1} files.`,
     suggestion: "Extract the repeated code into a shared helper or keep one intentional copy.",
     file: run.primary,
     range: primary.range,
+    fingerprint: sha256(JSON.stringify([ruleId, files.sort(), run.hashes])),
     related: [...run.others].map(([file, { first, last }]) => {
       const where = lines(file, first, last);
       return {
@@ -566,7 +570,7 @@ function reportCloneRun(session: ScanSession, run: CloneRun, texts: ReadonlyMap<
     evidence: [
       {
         kind: "facts",
-        summary: `${run.windows} adjacent normalized token windows with matching hashes, merged into one range.`,
+        summary: `${run.hashes.length} adjacent normalized token windows with matching hashes, merged into one range.`,
       },
     ],
     analysisPhase: "duplication",

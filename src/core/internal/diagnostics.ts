@@ -54,13 +54,17 @@ export async function applyPolicyFilters(session: ScanSession): Promise<void> {
   await applyReportEligibility(session);
   applySeverityFilter(session);
   const beforeOverlapSelection = session.diagnostics;
-  const result = applyDiagnosticPolicy(session, (eligible, passesBaseline) =>
-    preferFunctionCloneDiagnostics(
-      session.root,
-      preferModuleStateDiagnostics(eligible),
-      passesBaseline,
-    ),
-  );
+  const result = applyDiagnosticPolicy(session, (eligible, passesBaseline) => {
+    const baselineDiagnostics = preferModuleStateDiagnostics(eligible);
+    return {
+      baselineDiagnostics,
+      reportDiagnostics: preferFunctionCloneDiagnostics(
+        session.root,
+        baselineDiagnostics,
+        passesBaseline,
+      ),
+    };
+  });
   session.diagnostics = result.diagnostics;
   session.suppressedDiagnostics = result.suppressedDiagnostics;
   if (result.staleBaseline) reportStaleBaseline(session, result.staleBaseline);
@@ -110,6 +114,7 @@ function preferFunctionCloneDiagnostics(
     file: string;
     start: number;
     end: number;
+    nameStart: number;
   }
   const byFile = new Map<string, Map<number, Member & { owner: string }>>();
   for (const diagnostic of diagnostics) {
@@ -122,8 +127,7 @@ function preferFunctionCloneDiagnostics(
       const range = location.range;
       if (!range) continue;
       const member = (members as Member[]).find(
-        ({ file, start, end }) =>
-          range.start >= start && range.end <= end && resolve(root, file) === location.file,
+        ({ file, nameStart }) => range.start === nameStart && resolve(root, file) === location.file,
       );
       if (!member) continue;
       const extents = byFile.get(location.file) ?? new Map();
