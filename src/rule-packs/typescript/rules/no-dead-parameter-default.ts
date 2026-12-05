@@ -31,7 +31,7 @@ export const noDeadParameterDefault = createRule({
     title: "Remove a parameter default that every call overrides",
     description:
       "Report a default value on a parameter of a function whose callers Doctor can list, when every call passes a value that is not undefined.",
-    why: "A default only runs when a call passes `undefined` or nothing. If every caller passes a value, the default is dead code that reads as a supported way to call the function, and a reader or an agent keeps it alive. The function must not be exported, never be read as a value, have no spread call, and have a call that can run. An explicit `undefined`, a name that may be `undefined`, or a call that passes nothing at that position keeps the default. A declared parameter type counts as proof only when Doctor finds a TypeScript config covering the file and all known covering configs enable `strictNullChecks`.",
+    why: "A default only runs when a call passes `undefined` or nothing. If every caller passes a value, the default is dead code that reads as a supported way to call the function, and a reader or an agent keeps it alive. The function must not be exported, never be read as a value, have no spread call, and have a call that can run. An explicit `undefined`, a name that may be `undefined`, or a call that passes nothing at that position keeps the default. Doctor uses local syntax as evidence; a declared type alone does not prove a value is defined.",
     recommendedReplacement:
       "Delete the default and make the parameter required, so TypeScript checks the next caller.",
     examples: [

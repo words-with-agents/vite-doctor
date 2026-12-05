@@ -1,5 +1,9 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "pathe";
 import { afterAll, expect, test } from "vite-plus/test";
 import { createProjectFixture } from "../../../src/core/testkit.js";
+import { runViteDoctor } from "../../../src/doctor.js";
 import {
   noDeadParameterDefault,
   noUnpassedParameter,
@@ -28,7 +32,7 @@ function clone(value: unknown, memo = new WeakMap<object, unknown>(), active = n
 }
 `;
 
-test("reports every default that all calls override (vitehub agent-layers.ts:467)", async () => {
+test("keeps defaults when some callers pass parameters with only a declared type", async () => {
   const source = `function merge(parent: object, child: object | undefined, memo: WeakMap<object, unknown>, active: WeakMap<object, unknown>): unknown {
   return clone(child ?? parent, memo, active)
 }
@@ -40,7 +44,7 @@ export function run(input: object) {
   return clone(input, new WeakMap(), new WeakMap())
 }
 `;
-  expect(await lines(noDeadParameterDefault, source)).toEqual([4, 4]);
+  expect(await lines(noDeadParameterDefault, source)).toEqual([]);
 });
 
 test("proves arguments from literals, constructed values and unchanged bindings", async () => {
@@ -51,6 +55,37 @@ const flags = { on: true }
 export const value = configure("a", flags, [], -1, function () { return 2 })
 `;
   expect(await lines(noDeadParameterDefault, source)).toEqual([1, 1, 1, 1, 1]);
+});
+
+test("keeps cached default reports after an unrelated function body changes", async () => {
+  const root = mkdtempSync(join(tmpdir(), "doctor-caller-cache-"));
+  try {
+    writeFileSync(join(root, "package.json"), '{"type":"module"}');
+    writeFileSync(join(root, "tsconfig.json"), '{"compilerOptions":{"strict":true}}');
+    writeFileSync(
+      join(root, "reader.ts"),
+      "function read(n = 0) { return n }\nexport function pass(value = 1) { return read(value) }",
+    );
+    const unrelated = join(root, "unrelated.ts");
+    writeFileSync(unrelated, "export function unrelated() { return 1 }");
+    const rules = noDeadParameterDefault.meta.id;
+    const options = {
+      root,
+      framework: "vite" as const,
+      rules,
+      config: { rules: { [rules]: "warn" as const } },
+      cache: true,
+      profile: true,
+    };
+    expect((await runViteDoctor(options)).diagnostics).toHaveLength(1);
+
+    writeFileSync(unrelated, "export function unrelated() { return 200 }");
+    const edited = await runViteDoctor(options);
+    expect(edited.diagnostics).toHaveLength(1);
+    expect(edited.ruleTimings?.find((timing) => timing.rule === rules)?.files).toBe(1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("a call that omits the argument keeps the default", async () => {
@@ -151,11 +186,11 @@ export const go = () => clone(1, find())
   expect(await lines(noDeadParameterDefault, source)).toEqual([]);
 });
 
-test("a declared type proves a parameter only under strictNullChecks", async () => {
+test("a declared type is not proof even with strict null checks", async () => {
   const source = `function clone(value: unknown, memo = new Map<unknown, unknown>()) { return [value, memo] }
 export function go(memo: Map<unknown, unknown>) { return clone(1, memo) }
 `;
-  expect(await lines(noDeadParameterDefault, source, strict)).toEqual([1]);
+  expect(await lines(noDeadParameterDefault, source, strict)).toEqual([]);
   expect(await lines(noDeadParameterDefault, source, loose)).toEqual([]);
 });
 
@@ -281,110 +316,6 @@ test.each([
   expect(
     await lines(noUnpassedParameter, `${declaration} read(); ${source.replace("CALL", "read(1)")}`),
   ).toEqual([]);
-});
-
-test.each([
-  [
-    "an inherited explicit override",
-    {
-      "tsconfig.json": '{"extends":"./base.json","compilerOptions":{"strict":true}}',
-      "base.json": '{"compilerOptions":{"strictNullChecks":false}}',
-    },
-  ],
-  [
-    "an extends array with separate flags",
-    {
-      "tsconfig.json": '{"extends":["./base.json","./strict.json"]}',
-      "base.json": '{"compilerOptions":{"strictNullChecks":false}}',
-      "strict.json": '{"compilerOptions":{"strict":true}}',
-    },
-  ],
-  [
-    "a strict config that excludes the source",
-    {
-      "tsconfig.json": '{"include":["tests/**/*.ts"],"compilerOptions":{"strict":true}}',
-      "tsconfig.app.json": '{"include":["src/**/*.ts"]}',
-      "tests/example.ts": "export {};",
-    },
-  ],
-  [
-    "overlapping strict and loose configs",
-    {
-      "tsconfig.json": '{"compilerOptions":{"strict":true}}',
-      "tsconfig.app.json": '{"include":["src/**/*.ts"]}',
-    },
-  ],
-  [
-    "a loose project that reaches the source through an import",
-    {
-      "tsconfig.json": '{"include":["src"],"compilerOptions":{"strict":true}}',
-      "tsconfig.app.json": '{"files":["app/entry.ts"],"exclude":["src"]}',
-      "app/entry.ts": 'import { pass } from "../src/index"; pass(undefined);',
-    },
-  ],
-  [
-    "a referenced loose project that reaches the source through a path alias",
-    {
-      "tsconfig.json": '{"files":[],"references":[{"path":"./app/project.json"}]}',
-      "tsconfig.strict.json": '{"include":["src"],"compilerOptions":{"strict":true}}',
-      "app/project.json":
-        '{"files":["entry.ts"],"compilerOptions":{"paths":{"@entry":["../src/index.ts"]}}}',
-      "app/entry.ts": 'import { pass } from "@entry"; pass(undefined);',
-    },
-  ],
-])("does not trust declared types with %s", async (_name, files) => {
-  const project = createProjectFixture({ framework: "vite", files });
-  try {
-    const source = `function read(n = 0) { return n }
-export function pass(n: number) { return read(n) }
-`;
-    expect(await lines(noDeadParameterDefault, source, project)).toEqual([]);
-    expect(
-      await lines(noDeadParameterDefault, source.replace("read(n)", "read(1)"), project),
-    ).toEqual([1]);
-  } finally {
-    await project.dispose();
-  }
-});
-
-test("uses the effective options from a covering referenced config", async () => {
-  const project = createProjectFixture({
-    framework: "vite",
-    files: {
-      "tsconfig.json": '{"files":[],"references":[{"path":"./config/app.json"}]}',
-      "config/app.json": '{"extends":["./base.json","./strict.json"],"include":["../src"]}',
-      "config/base.json": '{"compilerOptions":{"strictNullChecks":true}}',
-      "config/strict.json": '{"compilerOptions":{"strict":false}}',
-    },
-  });
-  try {
-    const source = `function read(n = 0) { return n }
-export function pass(n: number) { return read(n) }
-`;
-    expect(await lines(noDeadParameterDefault, source, project)).toEqual([1]);
-  } finally {
-    await project.dispose();
-  }
-});
-
-test("trusts a strict import-only project despite an unrelated loose project", async () => {
-  const project = createProjectFixture({
-    framework: "vite",
-    files: {
-      "tsconfig.json": '{"files":["app/entry.ts"],"compilerOptions":{"strict":true}}',
-      "tsconfig.tools.json": '{"files":["tools.ts"]}',
-      "app/entry.ts": 'import { pass } from "../src/index"; pass(1);',
-      "tools.ts": "export {};",
-    },
-  });
-  try {
-    const source = `function read(n = 0) { return n }
-export function pass(n: number) { return read(n) }
-`;
-    expect(await lines(noDeadParameterDefault, source, project)).toEqual([1]);
-  } finally {
-    await project.dispose();
-  }
 });
 
 test("only describes argument omission and preserves binding semantics in the suggestion", async () => {
