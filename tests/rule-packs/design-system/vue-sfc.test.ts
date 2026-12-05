@@ -1009,6 +1009,42 @@ test("DS0004 keeps inline values backed by constants", async () => {
   expect(result.diagnostics.map(({ range }) => range?.line)).toEqual([12, 13, 14, 17, 18, 19]);
 });
 
+test("DS0004 skips object members that Vue templates can change", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    files: {
+      "src/styles.css": theme,
+      "src/Box.vue": [
+        "<script setup>",
+        "import { ref } from 'vue'",
+        "const props = defineProps(['color'])",
+        "const visible = ref(false)",
+        "const palette = { red: '#f00' }",
+        "const escaped = { red: '#f00' }",
+        "const nested = { colors: { red: '#f00' } }",
+        "const model = { red: '#f00' }",
+        "const fixed = { red: '#f00' }",
+        "</script>",
+        "<template>",
+        '<button @click="palette.red = props.color; visible = true" />',
+        '<b v-if="visible" :style="{ color: palette.red }" />',
+        '<Other :palette="escaped" />',
+        '<b :style="{ color: escaped.red }" />',
+        '<Other :palette="nested.colors" />',
+        '<b :style="{ color: nested.colors.red }" />',
+        '<input v-model="model.red" />',
+        '<b :style="{ color: model.red }" />',
+        '<b v-for="fixed in [escaped]" @click="fixed.red = props.color" />',
+        '<b :style="{ color: fixed.red }">{{ fixed.red }}</b>',
+        "</template>",
+      ].join("\n"),
+    },
+  });
+  expect(result.diagnostics.map(({ range }) => range?.line)).toEqual([21]);
+});
+
 test("DS0004 honors effective property denies before default exemptions", async () => {
   const result = await runProjectFixture({
     framework: "vue",
