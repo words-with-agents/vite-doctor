@@ -430,6 +430,11 @@ export interface ProjectInfo {
   packageName?: string;
   workspacePackages?: WorkspacePackage[];
   /**
+   * Directories, relative to the root, that hold their own `package.json` without being a
+   * workspace package of this run. They are other projects, so the run does not scan them.
+   */
+  nestedProjects?: string[];
+  /**
    * Nuxt Project Inventory of Nuxt workspace packages that do not own `nuxt`. Rules read it
    * through `ctx.project` for files those packages own.
    */

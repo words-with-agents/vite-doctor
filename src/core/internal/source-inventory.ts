@@ -193,7 +193,8 @@ async function selectAllFiles(
     return result;
   };
   const files = new Map<string, ScanFileEntry>();
-  const exclude = [...DEFAULT_EXCLUDE, ...(config.exclude ?? [])];
+  const nested = (project.nestedProjects ?? []).map((path) => `${path}/**`);
+  const exclude = [...DEFAULT_EXCLUDE, ...nested, ...(config.exclude ?? [])];
   const include = config.include ?? (htmlOnly ? ["**/*.html"] : defaultIncludeForProject(project));
   const ignoredPaths = listGitIgnoredPaths(root);
   const walk = takeProjectFileWalk(project, root) ?? new ProjectFileWalk(root);
@@ -209,7 +210,7 @@ async function selectAllFiles(
     // Without the test-file excludes the same walk selects a superset; the extra files are test
     // code, still subject to the user's excludes and `.gitignore`. Module sources keep their own
     // selection, which never includes tests.
-    const withTests = [...NON_TEST_EXCLUDE, ...(config.exclude ?? [])];
+    const withTests = [...NON_TEST_EXCLUDE, ...nested, ...(config.exclude ?? [])];
     const inModuleSource = (file: string) =>
       moduleSources.some((source) => {
         // pathe reads `C:` as a drive on every platform, so containment uses the native rules.
