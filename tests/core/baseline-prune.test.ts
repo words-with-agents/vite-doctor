@@ -29,6 +29,7 @@ function markerRule(id: string, marker: string, reportScope: "file" | "project")
       category: "correctness",
       severity: "warn",
       reportScope,
+      includeTestFiles: reportScope === "project",
       requires: { script: true },
     },
     create(ctx) {
@@ -143,6 +144,24 @@ test("prune preserves project-scoped entries when another input may have been sk
 
   expect(result.summary.baseline?.resolved).toBe(0);
   expect(baseline()).toBe(recorded);
+});
+
+test("prune preserves cross-file findings from opted-in Git-ignored test files", async () => {
+  const { root, remove, run, baseline } = project(["src/proj.test.ts"]);
+  execFileSync("git", ["init", "-q"], { cwd: root, stdio: "ignore" });
+  await run({ updateBaseline: true });
+  const recorded = baseline();
+  expect(JSON.parse(recorded).diagnostics).toMatchObject([
+    { ruleId: projectRule.meta.id, file: "package.json" },
+  ]);
+  writeFileSync(join(root, ".gitignore"), "src/proj.test.ts\n");
+
+  const result = await run({ pruneBaseline: true });
+
+  expect(result.summary.baseline).toEqual({ recorded: 1, resolved: 0, added: 0 });
+  expect(baseline()).toBe(recorded);
+  remove(".gitignore");
+  expect((await run({ newOnly: true })).diagnostics).toHaveLength(0);
 });
 
 test.each([false, true])(
