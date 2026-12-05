@@ -51,6 +51,7 @@ type EvidenceState = {
   /** Bindings whose object a member write changes. */
   memberWrites: Set<Binding>;
   unwrapArrayAssertions: boolean;
+  unwrapWriteAssertions: boolean;
 };
 
 // Parentheses, optional chains, `satisfies` and `!`, but not `as`: a cast can claim any type.
@@ -74,7 +75,10 @@ export function arrayMethod(input: MaybeNode): { object: Node; name: string } | 
   return name === undefined ? null : { object: expression(node.object), name };
 }
 
-export function createLocalEvidence(program: Node, { unwrapArrayAssertions = true } = {}) {
+export function createLocalEvidence(
+  program: Node,
+  { unwrapArrayAssertions = true, unwrapWriteAssertions = false } = {},
+) {
   const state: EvidenceState = {
     scopes: new WeakMap(),
     parents: new WeakMap(),
@@ -85,6 +89,7 @@ export function createLocalEvidence(program: Node, { unwrapArrayAssertions = tru
     writtenTargets: new Set(),
     memberWrites: new Set(),
     unwrapArrayAssertions,
+    unwrapWriteAssertions,
   };
   collect(state, program, state.root);
   for (const write of state.writes) markWrite(state, write);
@@ -338,7 +343,7 @@ function memberRootBinding(state: EvidenceState, input: MaybeNode): Binding | nu
 }
 
 function markWrite(state: EvidenceState, input: MaybeNode) {
-  const node = expression(input, true);
+  const node = expression(input, state.unwrapWriteAssertions);
   if (!node) return;
   state.writtenTargets.add(node);
   if (node.type === "Identifier") {

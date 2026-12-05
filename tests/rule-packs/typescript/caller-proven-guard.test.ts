@@ -114,6 +114,13 @@ export const used = run("a")`,
 export const used = run("a")`,
   ],
   [
+    "an argument reassigned through an assertion before the call",
+    `function run(name?: string) { return name ?? "x" }
+let name: string | undefined = "a"
+;(name as string | undefined) = undefined
+export const used = run(name)`,
+  ],
+  [
     "an explicit undefined",
     `function run(options: object | undefined) { if (options === undefined) return; return options }
 export const go = () => [run({}), run(undefined)]

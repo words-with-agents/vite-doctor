@@ -307,7 +307,7 @@ export function eachClosedFunction(
     if (isFunctionNode(node) && node.body && wanted(node)) candidates.push(node);
   });
   if (candidates.length === 0) return;
-  const evidence = createLocalEvidence(program);
+  const evidence = createLocalEvidence(program, { unwrapWriteAssertions: true });
   const sets = createCallerSets(program, evidence);
   for (const fn of candidates) {
     const set = sets.of(fn);

@@ -35,6 +35,13 @@ export function setAccount(app: object, read: () => string) {
     `const seen = new WeakSet<object>()
 export function visit(value: object) { if (seen.has(value)) return; seen.add(value) }`,
   ],
+  [
+    "a WeakSet key after an assertion-wrapped cache assignment",
+    `export function visit(value: object, cache: WeakSet<object>) {
+  (cache as WeakSet<object>) = new WeakSet<object>()
+  return cache.has(value)
+}`,
+  ],
   ["the right side of in", `export const hasId = (value: object) => 'id' in value`],
   [
     "a guarded numeric key",
