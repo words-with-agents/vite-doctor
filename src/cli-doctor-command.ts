@@ -135,6 +135,10 @@ export function addDoctorRunCommand(
     .option("--strict", "Select the strict preset of every activated Rule Pack (--extends strict).")
     .option("--since <ref>", "Report diagnostics on lines changed since a Git ref.")
     .option("--baseline <file>", "Diagnostic baseline file.")
+    .option(
+      "--baseline-per-package",
+      "Resolve the relative --baseline name inside each workspace package, one file per package.",
+    )
     .option("--update-baseline", "Write current Diagnostic fingerprints to the baseline file.")
     .option(
       "--prune-baseline",

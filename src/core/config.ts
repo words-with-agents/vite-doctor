@@ -42,6 +42,12 @@ export interface DoctorRunOptions {
    */
   maxChars?: number;
   baseline?: string;
+  /**
+   * Keep one baseline file per workspace package: the relative `baseline` name resolves inside the
+   * package that owns each finding, and `.` holds findings outside every package. Without it,
+   * `baseline` is one file for the whole run.
+   */
+  baselinePerPackage?: boolean;
   updateBaseline?: boolean;
   /**
    * Diagnostic Codes `updateBaseline` may add to an existing baseline. An update that would add

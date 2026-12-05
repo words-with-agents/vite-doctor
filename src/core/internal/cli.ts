@@ -10,6 +10,7 @@ export function applyDoctorOptions(
   if (flags.structuralReview) options.structuralReview = true;
   if (flags.profile) options.profile = true;
   if (flags.newOnly) options.newOnly = true;
+  if (flags.baselinePerPackage) options.baselinePerPackage = true;
   if (flags.updateBaseline) options.updateBaseline = true;
   if (flags.pruneBaseline) options.pruneBaseline = true;
   const allowRaise = stringOrUndefined(flags.allowRaise);
