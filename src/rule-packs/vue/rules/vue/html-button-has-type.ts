@@ -28,16 +28,20 @@ function mayBindType(expression: Node | null): boolean {
 export const htmlButtonHasType = createRule({
   meta: {
     id: RULE_ID,
-    title: "Require explicit button type",
-    description: "Require native buttons to declare type so form behavior is explicit.",
-    why: "A native button defaults to submit inside forms, which can trigger accidental form submissions.",
-    recommendedReplacement: 'Add type="button", type="submit", or type="reset" to native buttons.',
+    title: "Require explicit button type inside forms",
+    description:
+      "Require native buttons inside a <form> to declare type so they do not submit it by accident.",
+    why: 'A native button without type is type="submit". Inside a <form> a click submits the form and reloads the page or fires its submit handler. Outside a form the default does nothing, so Doctor reports only buttons with a <form> ancestor in the same template. A button in a component that another file renders inside a form is not seen.',
+    recommendedReplacement:
+      'Add type="button", type="submit", or type="reset" to native buttons inside forms.',
     examples: [
       {
         title: "Use explicit button type",
         language: "vue",
-        invalid: '<template>\n  <button @click="save">Save</button>\n</template>',
-        valid: '<template>\n  <button type="button" @click="save">Save</button>\n</template>',
+        invalid:
+          '<template>\n  <form @submit.prevent="send">\n    <button @click="cancel">Cancel</button>\n  </form>\n</template>',
+        valid:
+          '<template>\n  <form @submit.prevent="send">\n    <button type="button" @click="cancel">Cancel</button>\n  </form>\n</template>',
       },
     ],
     category: "template",
@@ -48,10 +52,12 @@ export const htmlButtonHasType = createRule({
     requires: { template: true, vue: true },
   },
   create(ctx) {
+    let formDepth = 0;
     return {
       template: {
         element(node) {
-          if (node.tag !== "button") return;
+          if (node.tag === "form") formDepth++;
+          if (node.tag !== "button" || formDepth === 0) return;
           if (
             ctx.helpers.hasVueAttribute(node, "type") ||
             ctx.helpers.hasVueDirective(node, "bind", "type") ||
@@ -69,8 +75,8 @@ export const htmlButtonHasType = createRule({
           const insertAt = start + "<button".length;
           ctx.report(
             diagnostics.VUE0022({
-              why: 'Native buttons should declare type="button", type="submit", or type="reset".',
-              fix: 'Add type="button" unless this button intentionally submits a form.',
+              why: 'This button is inside a <form> and has no type, so it defaults to type="submit" and a click submits the form.',
+              fix: 'Add type="button" unless this button intentionally submits the form.',
             }),
             {
               ruleId: RULE_ID,
@@ -84,6 +90,9 @@ export const htmlButtonHasType = createRule({
               },
             },
           );
+        },
+        "element:exit"(node) {
+          if (node.tag === "form") formDepth--;
         },
       },
     };

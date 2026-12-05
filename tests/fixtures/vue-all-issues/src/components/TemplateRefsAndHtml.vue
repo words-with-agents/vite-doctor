@@ -1,5 +1,5 @@
 <template>
-  <button ref="submitButton" v-html="html">Submit</button>
+  <form><button ref="submitButton" v-html="html">Submit</button></form>
 </template>
 
 <script setup lang="ts">

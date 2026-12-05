@@ -11,12 +11,14 @@ const DECORATION = { "type": "button" }
 const appsButton = computed(() => ({ "type": "button" }))
 </script>
 <template>
-  <button v-bind="DECORATION" />
-  <button v-bind="appsButton" :class="inFieldButton" />
-  <button :class="inFieldButton" />
+  <form>
+    <button v-bind="DECORATION" />
+    <button v-bind="appsButton" :class="inFieldButton" />
+    <button :class="inFieldButton" />
+  </form>
 </template>`,
   );
-  expect(diagnostics.map(({ code, range }) => [code, range?.line])).toEqual([["VUE0022", 9]]);
+  expect(diagnostics.map(({ code, range }) => [code, range?.line])).toEqual([["VUE0022", 10]]);
 });
 
 test("reports when an inline object binding cannot supply type", async () => {
@@ -61,5 +63,23 @@ test("names number, string and template keys of an inline object binding", async
   expect(diagnostics.map(({ code, range }) => [code, range?.line])).toEqual([
     ["VUE0022", 3],
     ["VUE0022", 4],
+  ]);
+});
+
+test("ignores buttons outside a form and reports nested ones", async () => {
+  const { diagnostics } = await runVueSfcRuleFixture(
+    htmlButtonHasType,
+    `<template>
+  <button>Outside</button>
+  <form>
+    <div><button>Inside</button></div>
+  </form>
+  <button>After</button>
+  <form v-if="open"><template v-if="x"><button>Nested</button></template></form>
+</template>`,
+  );
+  expect(diagnostics.map(({ code, range }) => [code, range?.line])).toEqual([
+    ["VUE0022", 4],
+    ["VUE0022", 7],
   ]);
 });
