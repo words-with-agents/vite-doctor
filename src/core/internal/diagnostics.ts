@@ -34,7 +34,6 @@ import {
 import {
   analyzesTestFiles,
   fileRuleConfig,
-  ruleInScope,
   topLevelRuleConfig,
   type ScanSession,
 } from "./scan-session.js";
@@ -70,7 +69,8 @@ export async function applyPolicyFilters(
   );
   session.diagnostics = result.diagnostics;
   session.suppressedDiagnostics = result.suppressedDiagnostics;
-  if (session.options.baseline) settleBaselineTotals(session, result, beforeOverlapSelection, deferBaselineWrite);
+  if (session.options.baseline)
+    settleBaselineTotals(session, result, beforeOverlapSelection, deferBaselineWrite);
   if (result.staleBaseline) reportStaleBaseline(session, result.staleBaseline);
   if (result.baseline)
     reportResolvedBaselineEntries(session, result.baseline, beforeOverlapSelection);
@@ -168,18 +168,17 @@ function resolvedBaselineEntries(
     const rule = rules.get(ruleId);
     if (!rule || coverage.partial.has(ruleId) || !topLevelRuleConfig(session, ruleId).enabled)
       return false;
-    const executesOnFile = (rule.meta.execution ?? "file") === "file";
-    const crossFile = !executesOnFile || rule.meta.reportScope === "project";
+    const crossFile =
+      (rule.meta.execution ?? "file") !== "file" || rule.meta.reportScope === "project";
     const path = resolve(root, file);
-    if (crossFile && (!coversProjectInputs || !ruleInScope(session, ruleId, path))) return false;
     if (
       coverage.unproven.has(relative(root, path)) ||
       !fileRuleConfig(session, ruleId, path).enabled
     )
       return false;
+    if (crossFile) return coversProjectInputs;
     const handle = session.handlesByPath.get(path);
     if (handle && isTestFileHandle(handle) && !analyzesTestFiles(rule)) return false;
-    if (!executesOnFile) return true;
     return handle ? hasRuleSourceCoverage(rule, handle) : !existsSync(path);
   });
 }
