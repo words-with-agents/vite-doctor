@@ -358,7 +358,7 @@ test("a store written from an older snapshot never yields stale Diagnostics", as
     },
     {
       "src/App.vue":
-        '<template><button type="button">Save</button></template>\n<script setup lang="ts"></script>\n',
+        '<template><form><button type="button">Save</button></form></template>\n<script setup lang="ts"></script>\n',
     },
   );
 });

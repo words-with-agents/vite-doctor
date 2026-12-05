@@ -1,11 +1,16 @@
 import { propertyKey, type Node } from "../../../../core/ast.js";
-import { startTagEnd, TemplateNodeType } from "../../../../core/rule-authoring.js";
+import type { TemplateElementNode } from "../../../../core/index.js";
+import {
+  findTemplateAttribute,
+  startTagEnd,
+  TemplateNodeType,
+} from "../../../../core/rule-authoring.js";
 import { createRule } from "./shared.js";
 import { diagnostics } from "../../diagnostics.js";
 
 const RULE_ID = "vue/template/html-button-has-type";
 
-function mayBindType(expression: Node | null): boolean {
+function objectMayBindAttribute(expression: Node | null, attribute: string): boolean {
   if (expression?.type !== "ObjectExpression") return true;
   return expression.properties.some((property) => {
     if (property.type === "SpreadElement") return true;
@@ -14,8 +19,8 @@ function mayBindType(expression: Node | null): boolean {
     const name = key.type === "Literal" ? String(key.value) : propertyKey(key, property.computed);
     return (
       name === undefined ||
-      name === ".type" ||
-      /^\^?type$/i.test(name) ||
+      name === `.${attribute}` ||
+      name.replace(/^\^/, "").toLowerCase() === attribute ||
       (name === "__proto__" &&
         !property.computed &&
         !property.shorthand &&
@@ -28,12 +33,12 @@ function mayBindType(expression: Node | null): boolean {
 export const htmlButtonHasType = createRule({
   meta: {
     id: RULE_ID,
-    title: "Require explicit button type inside forms",
+    title: "Require explicit button type for form-associated buttons",
     description:
-      "Require native buttons inside a <form> to declare type so they do not submit it by accident.",
-    why: 'A native button without type is type="submit". Inside a <form> a click submits the form and reloads the page or fires its submit handler. Outside a form the default does nothing, so Doctor reports only buttons with a <form> ancestor in the same template. A button in a component that another file renders inside a form is not seen.',
+      "Require native buttons associated with a form to declare type so they do not submit it by accident.",
+    why: "A native button without an explicit type can submit its form on click. Doctor looks for a form ancestor or a matching literal form reference in the same template. It does not infer ancestry across a Teleport that may move the button, or resolve dynamic form references or cross-file ownership.",
     recommendedReplacement:
-      'Add type="button", type="submit", or type="reset" to native buttons inside forms.',
+      'Add type="button", type="submit", or type="reset" to native buttons associated with a form.',
     examples: [
       {
         title: "Use explicit button type",
@@ -53,46 +58,79 @@ export const htmlButtonHasType = createRule({
   },
   create(ctx) {
     let formDepth = 0;
+    const teleportedDepths: number[] = [];
+    const formIds = new Set<string>();
+    const candidates: { node: TemplateElementNode; formId?: string }[] = [];
+
+    function mayBindAttribute(node: TemplateElementNode, attribute: string) {
+      return node.props.some((prop) => {
+        if (prop.type !== TemplateNodeType.DIRECTIVE || prop.name !== "bind") return false;
+        if (prop.arg) return !prop.arg.isStatic || prop.arg.content.toLowerCase() === attribute;
+        return objectMayBindAttribute(
+          prop.exp ? ctx.helpers.parseTemplateExpression(prop.exp) : null,
+          attribute,
+        );
+      });
+    }
+
+    function mayTeleport(node: TemplateElementNode) {
+      return (
+        node.tagType === 1 &&
+        (node.tag === "Teleport" || node.tag === "teleport") &&
+        (!findTemplateAttribute(node, "disabled") || mayBindAttribute(node, "disabled"))
+      );
+    }
+
     return {
       template: {
         element(node) {
-          if (node.tag === "form") formDepth++;
-          if (node.tag !== "button" || formDepth === 0) return;
-          if (
-            ctx.helpers.hasVueAttribute(node, "type") ||
-            ctx.helpers.hasVueDirective(node, "bind", "type") ||
-            node.props.some(
-              (prop) =>
-                prop.type === TemplateNodeType.DIRECTIVE &&
-                prop.name === "bind" &&
-                !prop.arg &&
-                mayBindType(prop.exp ? ctx.helpers.parseTemplateExpression(prop.exp) : null),
-            )
-          )
-            return;
+          if (mayTeleport(node)) {
+            teleportedDepths.push(formDepth);
+            formDepth = 0;
+          }
+          if (node.tagType !== 0 || node.ns !== 0) return;
+          if (node.tag === "form") {
+            formDepth++;
+            const id = findTemplateAttribute(node, "id")?.value?.content;
+            if (id && !mayBindAttribute(node, "id")) formIds.add(id);
+          }
+          if (node.tag !== "button") return;
+          const form = findTemplateAttribute(node, "form");
+          const formId = form?.value?.content;
+          if ((form ? !formId : formDepth === 0) || mayBindAttribute(node, "form")) return;
+          if (ctx.helpers.hasVueAttribute(node, "type") || mayBindAttribute(node, "type")) return;
 
-          const start = node.loc.start.offset;
-          const insertAt = start + "<button".length;
-          ctx.report(
-            diagnostics.VUE0022({
-              why: 'This button is inside a <form> and has no type, so it defaults to type="submit" and a click submits the form.',
-              fix: 'Add type="button" unless this button intentionally submits the form.',
-            }),
-            {
-              ruleId: RULE_ID,
-              severity: "warn",
-              category: "template",
-              file: ctx.file.path,
-              range: ctx.range(start, startTagEnd(node, ctx.file.text)),
-              fix: {
-                kind: "suggestion",
-                edits: [{ range: { start: insertAt, end: insertAt }, text: ' type="button"' }],
-              },
-            },
-          );
+          candidates.push({ node, formId });
         },
         "element:exit"(node) {
-          if (node.tag === "form") formDepth--;
+          if (node.tag === "form" && node.tagType === 0 && node.ns === 0) formDepth--;
+          if (mayTeleport(node)) formDepth = teleportedDepths.pop() ?? 0;
+        },
+        "root:exit"() {
+          for (const { node, formId } of candidates) {
+            if (formId && !formIds.has(formId)) continue;
+            const start = node.loc.start.offset;
+            const insertAt = start + "<button".length;
+            ctx.report(
+              diagnostics.VUE0022({
+                why: formId
+                  ? "This button references a form in the same template and has no type, so clicking it can submit that form."
+                  : "This button is inside a <form> and has no type, so clicking it can submit the form.",
+                fix: 'Add type="button" unless this button intentionally submits the form.',
+              }),
+              {
+                ruleId: RULE_ID,
+                severity: "warn",
+                category: "template",
+                file: ctx.file.path,
+                range: ctx.range(start, startTagEnd(node, ctx.file.text)),
+                fix: {
+                  kind: "suggestion",
+                  edits: [{ range: { start: insertAt, end: insertAt }, text: ' type="button"' }],
+                },
+              },
+            );
+          }
         },
       },
     };

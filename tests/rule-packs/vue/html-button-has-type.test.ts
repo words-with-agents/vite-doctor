@@ -83,3 +83,50 @@ test("ignores buttons outside a form and reports nested ones", async () => {
     ["VUE0022", 7],
   ]);
 });
+
+test("uses a literal form reference instead of template ancestry", async () => {
+  const { diagnostics } = await runVueSfcRuleFixture(
+    htmlButtonHasType,
+    `<template>
+  <button form="profile">Apply</button>
+  <form id="profile" />
+  <button form="profile" type="button">Cancel</button>
+  <form>
+    <button form="missing">No owner</button>
+    <button form="">Empty owner</button>
+    <button :form="target">Unknown owner</button>
+    <button form="profile">Apply to profile</button>
+  </form>
+</template>`,
+  );
+  expect(diagnostics.map(({ code, range }) => [code, range?.line])).toEqual([
+    ["VUE0022", 2],
+    ["VUE0022", 9],
+  ]);
+});
+
+test("does not inherit a form across an enabled or dynamic Teleport", async () => {
+  const { diagnostics } = await runVueSfcRuleFixture(
+    htmlButtonHasType,
+    `<template>
+  <form id="profile">
+    <Teleport to="body">
+      <button>Out</button>
+      <button form="profile">Apply</button>
+      <form><button>Inner</button></form>
+      <button>Still out</button>
+    </Teleport>
+    <teleport to="body" :disabled="stay"><button>Maybe out</button></teleport>
+    <Teleport to="body" disabled><button>In place</button></Teleport>
+    <button>Back inside</button>
+  </form>
+  <button>Outside</button>
+</template>`,
+  );
+  expect(diagnostics.map(({ code, range }) => [code, range?.line])).toEqual([
+    ["VUE0022", 5],
+    ["VUE0022", 6],
+    ["VUE0022", 10],
+    ["VUE0022", 11],
+  ]);
+});

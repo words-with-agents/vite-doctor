@@ -3422,10 +3422,11 @@ export const ruleDocumentationMetadata = {
     ],
   },
   "vue/template/html-button-has-type": {
-    description: "Requires native buttons inside a form to declare an explicit type attribute.",
-    why: 'A native button without type is type="submit", so inside a <form> a click submits the form. Doctor reports only buttons with a <form> ancestor in the same template; a button in a component that another file renders inside a form is not seen.',
+    description:
+      "Requires native buttons associated with a form to declare an explicit type attribute.",
+    why: "A native button without an explicit type can submit its form on click. Doctor looks for a form ancestor or a matching literal form reference in the same template. It does not infer ancestry across a Teleport that may move the button, or resolve dynamic form references or cross-file ownership.",
     recommendedReplacement:
-      'Add type="button", type="submit", or type="reset" to native buttons inside forms.',
+      'Add type="button", type="submit", or type="reset" to native buttons associated with a form.',
     examples: [
       {
         title: "Add an explicit button type",
