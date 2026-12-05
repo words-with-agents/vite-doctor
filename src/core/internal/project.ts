@@ -186,23 +186,40 @@ export async function detectProject(
   return project;
 }
 
+const LOCKFILES = new Set([
+  "pnpm-lock.yaml",
+  "package-lock.json",
+  "yarn.lock",
+  "bun.lock",
+  "bun.lockb",
+]);
+const BUILD_CONFIG = /^(vite|nuxt|rollup|webpack)\.config\.[cm]?[jt]s$/;
+
 /**
- * Directories with their own `package.json` that the run's workspace does not declare. Their
- * dependencies, framework and Rule Packs are their own, so scanning them as part of this project
- * reports against the wrong stack. Directories the default excludes already skip stay silent.
+ * Directories that are projects of their own: a `package.json` next to a lockfile or a bundler or
+ * framework config, not declared as a workspace package. Their dependencies, framework and Rule
+ * Packs are their own, so scanning them as part of this project reports against the wrong stack.
+ * A bare `package.json` is metadata of this project and stays in scope. Directories the default
+ * excludes already skip stay silent.
  */
 function detectNestedProjects(
   walk: ProjectFileWalk,
   workspacePackages: readonly WorkspacePackage[],
 ): string[] {
   const declared = new Set(workspacePackages.map((item) => item.root));
-  return walk
-    .complete()
-    .filter((entry) => entry.kind === "file" && entry.name === "package.json")
+  const entries = walk.complete().filter((entry) => entry.kind === "file");
+  const ownBuild = new Set(
+    entries
+      .filter((entry) => LOCKFILES.has(entry.name) || BUILD_CONFIG.test(entry.name))
+      .map((entry) => dirname(entry.path)),
+  );
+  return entries
+    .filter((entry) => entry.name === "package.json")
     .map((entry) => dirname(entry.path))
     .filter(
       (path) =>
         path !== "." &&
+        ownBuild.has(path) &&
         !declared.has(path) &&
         !DEFAULT_EXCLUDE.some((pattern) => matchesGlob(`${path}/package.json`, pattern)),
     )

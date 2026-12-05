@@ -39,6 +39,7 @@ test("a nested project with its own package.json is skipped and named in an evid
     "package.json": vueApp,
     "src/Save.vue": button,
     "tools/lab/package.json": JSON.stringify({ name: "lab" }),
+    "tools/lab/vite.config.ts": "export default {};\n",
     "tools/lab/src/Save.vue": button,
   });
 
@@ -53,6 +54,20 @@ test("a nested project with its own package.json is skipped and named in an evid
       message: expect.stringContaining("Run Doctor from tools/lab"),
     }),
   ]);
+});
+
+test("a package.json without its own lockfile or build config stays part of the project", async () => {
+  const root = fixture({
+    "package.json": vueApp,
+    "src/Save.vue": button,
+    "meta/package.json": JSON.stringify({ name: "meta" }),
+    "meta/Save.vue": button,
+  });
+
+  const { result, files } = await buttonFiles(root);
+
+  expect(files).toEqual(["meta/Save.vue", "src/Save.vue"]);
+  expect(result.project.nestedProjects).toBeUndefined();
 });
 
 test("running Doctor inside the nested project scans it", async () => {
@@ -93,6 +108,7 @@ test("a pnpm workspace keeps scanning the packages it declares", async () => {
     "packages/app/package.json": vueApp,
     "packages/app/src/Save.vue": button,
     "other/package.json": JSON.stringify({ name: "other" }),
+    "other/package-lock.json": "{}",
     "other/Save.vue": button,
   });
 
