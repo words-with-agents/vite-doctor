@@ -1,7 +1,7 @@
 import { invalidRuleOptions } from "../internal-diagnostic-handles.js";
 
 export const complexityRuleId = "workspace/health/high-cyclomatic-complexity";
-export const defaultComplexityThreshold = 15;
+const defaultComplexityThreshold = 15;
 
 /** Reads the options of DOC0010, the only workspace Diagnostic that takes any. */
 export function readComplexityOptions(options: unknown): { threshold: number } {
