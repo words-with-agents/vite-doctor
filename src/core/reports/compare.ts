@@ -6,7 +6,6 @@ import { isRecord } from "../internal/utils.js";
 
 const METRIC_NAMES = [
   "any",
-  "anyAliasUses",
   "assertions",
   "nonNull",
   "constantCatches",
