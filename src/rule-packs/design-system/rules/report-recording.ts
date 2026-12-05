@@ -171,7 +171,7 @@ function constDeclaration(variable: ScopeVariable | undefined) {
 }
 
 const templateReferences = new WeakMap<AST.VElement, Map<string, AST.Reference[]>>();
-const readOnlyTemplateBindings = new WeakMap<AST.Reference[], boolean>();
+const templateWrites = new WeakMap<AST.Reference[], Set<string> | null>();
 
 /** Vue's script scope only records synthetic uses; collect the actual template references. */
 function templateBindingReferences(source: ScopeSource, variable: ScopeVariable, name: string) {
@@ -220,41 +220,72 @@ function templateCanMutate(
   variable: ScopeVariable,
   name: string,
   initializer: LintNode,
+  key: string,
 ): boolean {
   const references = templateBindingReferences(source, variable, name);
   if (!references) return false;
-  const readOnly =
-    readOnlyTemplateBindings.get(references) ??
-    references.every((reference) => isReadOnlyTemplateUse(reference, initializer));
-  readOnlyTemplateBindings.set(references, readOnly);
-  return !readOnly;
+  let writes = templateWrites.get(references);
+  if (writes === undefined) {
+    writes = new Set();
+    for (const reference of references) {
+      const written = templateWrite(reference, initializer);
+      if (written === null) {
+        writes = null;
+        break;
+      }
+      if (written !== undefined) writes.add(written);
+    }
+    templateWrites.set(references, writes);
+  }
+  return writes === null || writes.has(key);
 }
 
 const templateReadWrappers: ReadonlySet<string> = TYPE_PARENS_CHAIN;
 
-function isReadOnlyTemplateUse(reference: AST.Reference, initializer: LintNode) {
-  if (reference.mode !== "r") return false;
+function templateWrite(reference: AST.Reference, initializer: LintNode): string | null | undefined {
+  if (reference.mode !== "r") return null;
   let node: LintNode = reference.id;
   let value: LintNode | undefined = initializer;
-  let memberRead = false;
+  let directOwnKey: string | undefined;
+  let depth = 0;
   for (let parent = node.parent; parent; parent = node.parent) {
     if (templateReadWrappers.has(parent.type)) {
       node = parent;
       continue;
     }
     if (parent.type !== "MemberExpression" || parent.object !== node) break;
+    depth++;
     const key = memberName(parent as NodeOf<"MemberExpression">, TYPE_AND_PARENS);
-    if (key === undefined) return false;
+    if (key === undefined) {
+      return depth === 1 &&
+        parent.parent?.type === "VExpressionContainer" &&
+        parent.parent.parent.type === "VElement" &&
+        isPrimitiveRecord(initializer)
+        ? undefined
+        : null;
+    }
     const entry = objectEntry(value, key);
+    directOwnKey = depth === 1 && entry && key !== "__proto__" ? key : undefined;
     value = entry && unwrapExpression(entry as Node, TYPE_AND_PARENS);
-    memberRead = true;
     node = parent;
   }
-  if (!memberRead || value?.type === "ObjectExpression") return false;
-  return !canWriteTemplateMember(node);
+  const effect = templateMemberEffect(node);
+  if (effect === "write" && directOwnKey !== undefined) return directOwnKey;
+  if (effect || depth === 0 || value?.type === "ObjectExpression") return null;
 }
 
-function canWriteTemplateMember(member: LintNode): boolean {
+function isPrimitiveRecord(node: LintNode): boolean {
+  if (node.type !== "ObjectExpression") return false;
+  return (node as NodeOf<"ObjectExpression">).properties.every((property) => {
+    const key = propertyName(property, TYPE_AND_PARENS);
+    if (key === undefined || key === "__proto__" || property.type !== "Property") return false;
+    if (property.kind !== "init" || property.method) return false;
+    const value = unwrapExpression(property.value, TYPE_AND_PARENS);
+    return value.type === "Literal" && !("regex" in value);
+  });
+}
+
+function templateMemberEffect(member: LintNode): "write" | "invoke" | undefined {
   let node = member;
   for (let parent = node.parent; parent; parent = node.parent) {
     switch (parent.type) {
@@ -262,30 +293,31 @@ function canWriteTemplateMember(member: LintNode): boolean {
       case "AssignmentPattern":
       case "ForInStatement":
       case "ForOfStatement":
-        return parent.left === node;
+        return parent.left === node ? "write" : undefined;
       case "UpdateExpression":
-        return true;
+        return "write";
       case "UnaryExpression":
-        return parent.operator === "delete";
+        return parent.operator === "delete" ? "write" : undefined;
       case "CallExpression":
-        return parent.callee === node;
+        return parent.callee === node ? "invoke" : undefined;
       case "TaggedTemplateExpression":
-        return parent.tag === node;
+        return parent.tag === node ? "invoke" : undefined;
       case "VExpressionContainer":
-        return parent.parent.type === "VAttribute" && parent.parent.key.name.name === "model";
+        return parent.parent.type === "VAttribute" && parent.parent.key.name.name === "model"
+          ? "write"
+          : undefined;
       case "Property":
-        if (parent.parent?.type !== "ObjectPattern" || parent.value !== node) return false;
+        if (parent.parent?.type !== "ObjectPattern" || parent.value !== node) return;
         break;
       case "ArrayPattern":
       case "ObjectPattern":
       case "RestElement":
         break;
       default:
-        return false;
+        return;
     }
     node = parent;
   }
-  return false;
 }
 
 /** The `const` call a dynamic style binding reads, such as `const { style } = useScrollShadow(el)`. */
@@ -459,7 +491,7 @@ function resolveStyleBinding(
           )
             return node;
           const initializer = unwrapExpression(declaration.init as Node, TYPE_AND_PARENS);
-          if (templateCanMutate(source, variable, object.name, initializer)) return node;
+          if (templateCanMutate(source, variable, object.name, initializer, key)) return node;
           literal = initializer;
         } else {
           literal = resolveStyleBinding(source, object, budget);

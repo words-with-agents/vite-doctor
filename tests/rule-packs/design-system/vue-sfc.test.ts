@@ -1045,6 +1045,33 @@ test("DS0004 skips object members that Vue templates can change", async () => {
   expect(result.diagnostics.map(({ range }) => range?.line)).toEqual([21]);
 });
 
+test.each([
+  ["<span>{{ palette[props.variant] }}</span>", [7, 8]],
+  ['<button @click="palette.blue = props.color" />', [7]],
+  ['<button @click="palette[props.variant] = props.color" />', []],
+])("DS0004 checks which style member can change (%s)", async (use, lines) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    files: {
+      "src/styles.css": theme,
+      "src/Box.vue": [
+        "<script setup>",
+        "const props = defineProps(['variant', 'color'])",
+        "const palette = { red: '#f00', blue: '#00f' }",
+        "</script>",
+        "<template>",
+        use,
+        '<b :style="{ color: palette.red }" />',
+        '<b :style="{ color: palette.blue }" />',
+        "</template>",
+      ].join("\n"),
+    },
+  });
+  expect(result.diagnostics.map(({ range }) => range?.line)).toEqual(lines);
+});
+
 test("DS0004 honors effective property denies before default exemptions", async () => {
   const result = await runProjectFixture({
     framework: "vue",
