@@ -49,10 +49,9 @@ const RESOURCE_NAMES = namePattern([
 
 const WATCHER_NAMES = namePattern(["watch"]);
 
-/** `lateAcquisition`: a teardown hook cleans it, but it starts after an await, possibly after teardown ran. */
 export function uncleanedLifecycleResources(
   ctx: RuleContext,
-): Array<{ start: number; end: number; lateAcquisition: boolean }> {
+): Array<{ start: number; end: number; cleanupDependsOnAcquisitionTiming: boolean }> {
   if (!fileMayAcquireResource(ctx)) return [];
   const evidence = resourceEvidence(ctx);
   return evidence.resources
@@ -68,7 +67,7 @@ export function uncleanedLifecycleResources(
     .map((resource) => ({
       start: resource.node.start,
       end: resource.node.end,
-      lateAcquisition: evidence.cleansIfAcquiredInTime(resource),
+      cleanupDependsOnAcquisitionTiming: evidence.cleansIfAcquiredInTime(resource),
     }));
 }
 
