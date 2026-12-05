@@ -1,0 +1,401 @@
+import { basename, dirname, extname, join, resolve } from "pathe";
+import {
+  importedName,
+  moduleExportName,
+  parentOf,
+  scopeNode,
+  setParent,
+  walk,
+  type Node,
+  type NodeOf,
+} from "../ast.js";
+import type {
+  ExportCall,
+  ExportImporter,
+  ExportUsage,
+  ExportUsageIndex,
+  ExportUsageOpenReason,
+  ImportGraph,
+  NuxtProjectInfo,
+} from "../primitives.js";
+import { packageEntryStatus } from "./package-entries.js";
+import type { ScanSession } from "./scan-session.js";
+import { analyzeScript, scopeDialect, type ScriptScope } from "./script-scope.js";
+
+type Call = NodeOf<"CallExpression">;
+type Identifier = NodeOf<"Identifier">;
+
+const SCRIPT_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
+// A computed `import()`, `import.meta.glob` and `require` load modules by a name or a pattern.
+const LOADER = /import\.meta\.glob|\brequire\s*\(|\bimport\s*\(\s*(?:[^"'\s`)]|`[^`]*\$\{)/;
+const LITERAL_REQUIRE = /\brequire\s*\(\s*(["'])([^"'`]+)\1\s*\)/g;
+// Doctor leaves test files out of the graph, so a test that names a module counts as an importer it
+// cannot read: `import`, `vi.mock` and `require` all take a path literal.
+const TEST_FILES = [
+  "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+  "**/{test,tests,__tests__,test-utils}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+];
+const PATH_LITERAL = /["'`]((?:\.{1,2}|[@~])\/[^"'`\n]*)["'`]/g;
+const REGISTERS_IMPORTS =
+  /\baddImports(?:Dir|Sources)?\b|["'`]imports:(?:extend|dirs|sources)["'`]/;
+const STRING_LITERAL = /["'`]([^"'`\n$]+)["'`]/g;
+
+const indexes = new WeakMap<ScanSession, ExportUsageIndex>();
+
+/** How the run's exports are used, built once from the import graph and the importers' source. */
+export function exportUsageInventory(session: ScanSession, graph: ImportGraph): ExportUsageIndex {
+  let index = indexes.get(session);
+  if (!index) indexes.set(session, (index = createIndex(session, graph)));
+  return index;
+}
+
+interface ParsedImporter {
+  scope: ScriptScope;
+  jsxNames: Set<string>;
+}
+
+interface Slot {
+  file: string;
+  name: string;
+}
+
+function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex {
+  const fs = session.ruleInputs.frame().fs;
+  const unresolvedSegments = new Set<string>();
+  const openPackages = new Set<string>();
+  const registered = { paths: [] as string[], segments: new Set<string>() };
+  const packageRoots = new Map<string, string>();
+  const parsed = new Map<string, ParsedImporter | null>();
+  const fileReasons = new Map<string, ExportUsageOpenReason[]>();
+  const usages = new Map<string, ExportUsage>();
+
+  const packageRoot = (file: string): string => {
+    const start = dirname(file);
+    const known = packageRoots.get(start);
+    if (known !== undefined) return known;
+    const root = resolve(session.root);
+    let dir = start;
+    while (dir.startsWith(root) && !fs.stat(join(dir, "package.json"))?.isFile()) {
+      const parent = dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+    packageRoots.set(start, dir);
+    return dir;
+  };
+
+  for (const edge of graph.edges)
+    if (!edge.to && !edge.typeOnly && edge.kind !== "auto-import")
+      unresolvedSegments.add(lastSegment(edge.specifier));
+  const testFiles = new Set(
+    TEST_FILES.flatMap((pattern) => fs.glob(pattern, { exclude: ["**/node_modules/**"] })),
+  );
+  for (const file of new Set([...graph.files, ...testFiles])) {
+    if (!SCRIPT_FILE.test(file)) continue;
+    const text = session.handlesByPath.get(file)?.text ?? fs.readText(file);
+    if (!text) continue;
+    if (testFiles.has(file))
+      for (const specifier of text.matchAll(PATH_LITERAL))
+        unresolvedSegments.add(lastSegment(specifier[1]));
+    if (REGISTERS_IMPORTS.test(text)) registerPaths(registered, file, text);
+    if (!LOADER.test(text)) continue;
+    // A literal `require("./x")` names its target; anything else could load any file in the package.
+    for (const literal of text.matchAll(LITERAL_REQUIRE))
+      unresolvedSegments.add(lastSegment(literal[2]));
+    if (LOADER.test(text.replace(LITERAL_REQUIRE, ""))) openPackages.add(packageRoot(file));
+  }
+
+  const parse = (file: string): ParsedImporter | undefined => {
+    const known = parsed.get(file);
+    if (known !== undefined) return known ?? undefined;
+    const text = SCRIPT_FILE.test(file) ? session.handlesByPath.get(file)?.text : undefined;
+    const scope = text === undefined ? null : analyzeScript(text, scopeDialect(file));
+    let result: ParsedImporter | null = null;
+    if (scope) {
+      const jsxNames = new Set<string>();
+      walk(scope.ast, (node, parent) => {
+        if (parent) setParent(node, parent);
+        if (node.type === "JSXIdentifier") jsxNames.add(node.name);
+      });
+      result = { scope, jsxNames };
+    }
+    parsed.set(file, result);
+    return result ?? undefined;
+  };
+
+  const reasonsOfFile = (file: string): readonly ExportUsageOpenReason[] => {
+    let reasons = fileReasons.get(file);
+    if (reasons) return reasons;
+    reasons = [];
+    const status = packageEntryStatus(fs, session.root, file);
+    if (status === "entry") reasons.push("public-entry");
+    else if (status === "unknown") reasons.push("unknown-package");
+    const name = basename(file, extname(file));
+    if (
+      openPackages.has(packageRoot(file)) ||
+      unresolvedSegments.has(name) ||
+      (name === "index" && unresolvedSegments.has(basename(dirname(file))))
+    )
+      reasons.push("unseen-importer");
+    reasons.push(...autoImportReasons(session, file, registered));
+    fileReasons.set(file, reasons);
+    return reasons;
+  };
+
+  return {
+    of(file, name) {
+      const key = JSON.stringify([file, name]);
+      let usage = usages.get(key);
+      if (!usage) usages.set(key, (usage = collectUsage({ file, name })));
+      return usage;
+    },
+  };
+
+  function collectUsage(start: Slot): ExportUsage {
+    const importers: ExportImporter[] = [];
+    const calls: ExportCall[] = [];
+    const reExports: Array<{ file: string; name: string }> = [];
+    const open = new Set<ExportUsageOpenReason>();
+    const seen = new Set<string>();
+    const pending: Slot[] = [start];
+    seen.add(JSON.stringify([start.file, start.name]));
+    const visit = (slot: Slot) => {
+      const key = JSON.stringify([slot.file, slot.name]);
+      if (seen.has(key)) return;
+      seen.add(key);
+      reExports.push(slot);
+      pending.push(slot);
+    };
+    for (let slot = pending.shift(); slot; slot = pending.shift()) {
+      for (const reason of reasonsOfFile(slot.file)) open.add(reason);
+      const specifiersByImporter = new Map<string, Set<string>>();
+      for (const edge of graph.importersOf(slot.file)) {
+        if (edge.typeOnly || edge.from === slot.file) continue;
+        if (edge.kind === "auto-import") {
+          if (edge.specifier !== slot.name) continue;
+          importers.push({ file: edge.from, kind: edge.kind, range: edge.range });
+          open.add("auto-import-path");
+          continue;
+        }
+        if (edge.kind === "dynamic-import") {
+          importers.push({ file: edge.from, kind: edge.kind, range: edge.range });
+          open.add("dynamic-import");
+          continue;
+        }
+        const specifiers = specifiersByImporter.get(edge.from) ?? new Set();
+        specifiersByImporter.set(edge.from, specifiers.add(edge.specifier));
+      }
+      for (const [importer, specifiers] of specifiersByImporter) {
+        const file = parse(importer);
+        if (!file) {
+          open.add("unseen-importer");
+          continue;
+        }
+        const text = session.handlesByPath.get(importer)!.text; // `parse` read this file's handle
+        const found = scanImporter(
+          importer,
+          file,
+          specifiers,
+          slot,
+          calls,
+          (name) => visit({ file: importer, name }),
+          (node) => session.helpers.rangeFromOffsets(importer, text, node.start, node.end),
+        );
+        for (const reason of found.open) open.add(reason);
+        if (found.range) importers.push({ file: importer, kind: found.kind, range: found.range });
+      }
+    }
+    return {
+      file: start.file,
+      name: start.name,
+      entry: entryOf(reasonsOfFile(start.file)),
+      importers,
+      calls,
+      reExports,
+      open: [...open],
+    };
+  }
+}
+
+function entryOf(reasons: readonly ExportUsageOpenReason[]): ExportUsage["entry"] {
+  if (reasons.includes("public-entry")) return "entry";
+  return reasons.includes("unknown-package") ? "unknown" : "internal";
+}
+
+function lastSegment(specifier: string): string {
+  const parts = specifier
+    .replace(/[?#].*$/, "")
+    .split("/")
+    .filter(Boolean);
+  const last = parts.at(-1) ?? "";
+  return (last === "index" ? (parts.at(-2) ?? last) : last).replace(/\.[cm]?[jt]sx?$/, "");
+}
+
+/** The paths a module hands to `addImports`, `addImportsDir` and the `imports:*` hooks. */
+function registerPaths(
+  registered: { paths: string[]; segments: Set<string> },
+  file: string,
+  text: string,
+): void {
+  for (const literal of text.matchAll(STRING_LITERAL)) {
+    const value = literal[1];
+    if (value.startsWith(".")) registered.paths.push(resolve(dirname(file), value));
+    else if (/^[@~#]\/|^\/|\//.test(value)) registered.segments.add(lastSegment(value));
+  }
+}
+
+function autoImportReasons(
+  session: ScanSession,
+  file: string,
+  registered: { paths: string[]; segments: Set<string> },
+): ExportUsageOpenReason[] {
+  const reasons: ExportUsageOpenReason[] = [];
+  const nuxt = session.handlesByPath.get(file)?.project.nuxt;
+  if (nuxt) {
+    const server = nuxt.layers.some((layer) =>
+      file.startsWith(`${resolve(layer.root, layer.serverDir ?? "server")}/`),
+    );
+    const nitro = nuxt.nitroAutoImports;
+    const unproven = server
+      ? nitro?.enabled !== false && !nitro?.authoritative
+      : nuxt.autoImportEnabled && (!nuxt.autoImportsAuthoritative || !nuxt.manifest?.isCurrent);
+    if (unproven || session.project.evidenceGaps?.some((gap) => gap.source === "vite-doctor/nuxt"))
+      reasons.push("auto-import-registry-missing");
+    if (scannedDirs(session, nuxt).some((dir) => file.startsWith(`${dir}/`)))
+      reasons.push("auto-import-directory");
+  }
+  const stem = file.replace(/\.[cm]?[jt]sx?$/, "");
+  const named = registered.paths.some((path) => {
+    const base = path.replace(/\.[cm]?[jt]sx?$/, "");
+    return stem === base || stem === `${base}/index` || file.startsWith(`${path}/`);
+  });
+  if (named || registered.segments.has(lastSegment(file))) reasons.push("auto-import-path");
+  return reasons;
+}
+
+/** The directories whose exports Nuxt or Nitro inject into other files by name. */
+function scannedDirs(session: ScanSession, nuxt: NuxtProjectInfo): string[] {
+  const shared = nuxt.layers.flatMap((layer) => {
+    const dir = resolve(layer.root, layer.sharedDir ?? "shared");
+    return [`${dir}/utils`, `${dir}/types`];
+  });
+  return [
+    ...(nuxt.manifest?.importsDirs ?? []),
+    ...(nuxt.nitroAutoImports?.scanDirs ?? []),
+    ...shared,
+  ].map((dir) => resolve(session.root, dir));
+}
+
+interface ImporterScan {
+  open: ExportUsageOpenReason[];
+  kind: ExportImporter["kind"];
+  range?: ExportImporter["range"];
+}
+
+/** Reads one importer's statements for `slot`, recording its calls and the names it re-exports. */
+function scanImporter(
+  path: string,
+  file: ParsedImporter,
+  specifiers: ReadonlySet<string>,
+  slot: Slot,
+  calls: ExportCall[],
+  forward: (name: string) => void,
+  rangeOf: (node: Node) => ExportImporter["range"],
+): ImporterScan {
+  const { ast } = file.scope;
+  const open: ExportUsageOpenReason[] = [];
+  const scan: ImporterScan = { open, kind: "import" };
+  const moduleScope = file.scope.scopeManager.globalScope?.childScopes.find(
+    (scope) => scope.type === "module",
+  );
+  const record = (call: Call) => {
+    if (call.arguments.some((argument) => argument.type === "SpreadElement"))
+      open.push("spread-call");
+    else calls.push({ file: path, call, program: ast });
+  };
+  const useOf = (reference: Identifier, member?: string) => {
+    const parent = parentOf(reference);
+    if (parent?.type === "TSTypeQuery" || parent?.type === "TSQualifiedName") return;
+    // The other half of `import { x }` and `export { x }` is a name, not a use.
+    if (
+      parent?.type === "ImportSpecifier" ||
+      (parent?.type === "ExportSpecifier" &&
+        parent.exported === reference &&
+        parent.local !== reference)
+    )
+      return;
+    if (member === undefined) {
+      const call = calledAs(reference);
+      if (call) return record(call);
+      if (parent?.type === "ExportSpecifier" && parent.local === reference) {
+        if (parent.exportKind !== "type") forward(moduleExportName(parent.exported));
+        return;
+      }
+      if (parent?.type === "ExportDefaultDeclaration") return forward("default");
+      return open.push("used-as-value");
+    }
+    if (parent?.type !== "MemberExpression" || parent.object !== reference || parent.computed)
+      return open.push("used-as-value");
+    if (parent.property.type !== "Identifier") return open.push("used-as-value");
+    if (parent.property.name !== member) return;
+    const call = calledAs(parent);
+    return call ? record(call) : open.push("used-as-value");
+  };
+  const bind = (local: Identifier, member?: string) => {
+    if (file.jsxNames.has(local.name)) return open.push("used-as-value");
+    const variable = moduleScope?.set.get(local.name);
+    if (!variable) return open.push("unseen-importer");
+    for (const reference of variable.references) {
+      if (!reference.isValueReference) continue;
+      if (reference.isWrite()) return open.push("used-as-value");
+      const identifier = scopeNode(reference.identifier);
+      if (identifier.type === "Identifier") useOf(identifier, member);
+    }
+  };
+  for (const statement of ast.body) {
+    if (statement.type === "ImportDeclaration") {
+      if (statement.importKind === "type" || !specifiers.has(statement.source.value)) continue;
+      for (const specifier of statement.specifiers) {
+        if (specifier.type === "ImportSpecifier" && specifier.importKind === "type") continue;
+        const named =
+          specifier.type === "ImportDefaultSpecifier"
+            ? "default"
+            : specifier.type === "ImportSpecifier"
+              ? importedName(specifier)
+              : undefined;
+        if (named !== undefined && named !== slot.name) continue;
+        scan.range ??= rangeOf(statement);
+        bind(specifier.local, named === undefined ? slot.name : undefined);
+      }
+    } else if (statement.type === "ExportNamedDeclaration") {
+      if (statement.exportKind === "type" || !statement.source) continue;
+      if (!specifiers.has(statement.source.value)) continue;
+      for (const specifier of statement.specifiers)
+        if (specifier.exportKind !== "type" && moduleExportName(specifier.local) === slot.name) {
+          scan.kind = "re-export";
+          scan.range ??= rangeOf(statement);
+          forward(moduleExportName(specifier.exported));
+        }
+    } else if (statement.type === "ExportAllDeclaration") {
+      if (statement.exportKind === "type" || !specifiers.has(statement.source.value)) continue;
+      if (statement.exported) open.push("unseen-importer");
+      else if (slot.name !== "default") {
+        scan.kind = "re-export";
+        scan.range ??= rangeOf(statement);
+        forward(slot.name);
+      }
+    }
+  }
+  return scan;
+}
+
+/** The call whose callee is `node`, looking through `!`. */
+function calledAs(reference: Node): Call | undefined {
+  let node = reference;
+  let parent = parentOf(node);
+  while (parent?.type === "TSNonNullExpression") {
+    node = parent;
+    parent = parentOf(node);
+  }
+  return parent?.type === "CallExpression" && parent.callee === node ? parent : undefined;
+}
