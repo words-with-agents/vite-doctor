@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { dirname, join } from "pathe";
 import { createRule, type RuleContext } from "../../../core/index.js";
 import {
   TYPE_AND_PARENS,
@@ -18,6 +19,28 @@ const sourceFile = /\.(?:[cm]?[jt]sx?)$/;
 const declarationFile = /\.d\.[cm]?ts$/;
 const testPath = /(?:^|\/)(?:__tests__|tests?|e2e)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const equality = new Set(["===", "!==", "==", "!="]);
+const inputWitnesses = [
+  undefined,
+  null,
+  false,
+  true,
+  0,
+  1,
+  0n,
+  1n,
+  "",
+  "x",
+  Symbol(),
+  [],
+  {},
+  () => {},
+] as const;
+const allInputs = (1 << inputWitnesses.length) - 1;
+
+interface Check {
+  text: string;
+  accepted: number;
+}
 
 interface Guard {
   file: string;
@@ -25,8 +48,9 @@ interface Guard {
   name: string;
   /** Parameter and return type text: guards with different signatures are different functions. */
   signature: string;
-  /** Every conjunct of the returned expression, written with the parameter named `value`. */
-  atoms: string[];
+  checks: Check[];
+  accepted: number;
+  namedExport: boolean;
   nameStart: number;
   nameEnd: number;
 }
@@ -41,7 +65,7 @@ export const noDivergentGuards = createRule({
       "Report a module-level guard that shares its name and signature with guards elsewhere in the project but checks different things, such as an `isRecord` that accepts arrays next to one that rejects them. It also reads test files. Opt-in: no Preset turns it on.",
     why: "Two guards with one name read as one contract. When one accepts an array or `undefined` that the other rejects, the same value passes in one package and fails in the next, and a test that defines its own copy checks a contract the code does not have. Doctor reads only guards made of conjuncts it understands, such as `typeof`, null checks and `Array.isArray`, so a guard it cannot read is never reported.",
     recommendedReplacement:
-      "Import the guard the Diagnostic names instead of defining another one. If the difference is on purpose, give the function a name that says what it accepts.",
+      "Use the same guard where the contract should match. Import the reference if it is available, or share a common implementation. If the difference is on purpose, give the function a name that says what it accepts.",
     examples: [
       {
         title: "Test guard that accepts arrays",
@@ -104,16 +128,24 @@ async function buildIndex(ctx: RuleContext): Promise<GuardIndex> {
 }
 
 function reportDivergence(ctx: RuleContext, guard: Guard, index: GuardIndex): void {
-  const others = (index.get(guard.name) ?? []).filter(
-    (other) => other.file !== guard.file && other.signature === guard.signature,
+  const peers = (index.get(guard.name) ?? []).filter(
+    (other) => other.signature === guard.signature,
   );
-  const reference = plurality(others);
-  if (!reference) return;
-  const mine = new Set(guard.atoms);
-  const theirs = new Set(reference.atoms);
-  const missing = reference.atoms.filter((atom) => !mine.has(atom));
-  const extra = guard.atoms.filter((atom) => !theirs.has(atom));
-  if (!missing.length && !extra.length) return;
+  const winner = plurality(peers);
+  if (!winner || winner[0].accepted === guard.accepted) return;
+  const candidates = winner
+    .filter((other) => other.file !== guard.file)
+    .toSorted((left, right) => left.relativePath.localeCompare(right.relativePath));
+  if (!candidates.length) return;
+  const ownerPackage = packageRoot(ctx, guard.file);
+  const importable = candidates.find(
+    (other) => other.namedExport && packageRoot(ctx, other.file) === ownerPackage,
+  );
+  const reference = importable ?? candidates[0];
+  const missing = failingChecks(reference, guard.accepted);
+  const extra = failingChecks(guard, reference.accepted);
+  const ownChecks = guard.checks.map(({ text }) => text);
+  const referenceChecks = reference.checks.map(({ text }) => text);
 
   const referenceText = ctx.fs.readText(reference.file);
   const referenceRange =
@@ -138,22 +170,22 @@ function reportDivergence(ctx: RuleContext, guard: Guard, index: GuardIndex): vo
   ].filter(Boolean);
   ctx.report(
     diagnostics.TS0024({
-      why: `\`${guard.name}\` ${difference.join(" and ")}, unlike \`${reference.name}\` in ${place}, which ${others.length > 1 ? "most guards of this name" : "the other guard of this name"} match${others.length > 1 ? "" : "es"}. A value can pass one and fail the other, and nothing in either name says so.`,
-      fix: `Import \`${reference.name}\` from ${place} instead of defining it again. If this guard should accept different values, rename it for what it accepts.`,
+      why: `\`${guard.name}\` ${difference.join(" and ")}, unlike the reference guard \`${reference.name}\` in ${place}. A value can pass one and fail the other, and nothing in either name says so.`,
+      fix: `${importable ? `Import \`${reference.name}\` from ${place} instead of defining it again.` : `Align this guard with \`${reference.name}\` in ${place}, or move the shared implementation somewhere both files can use it.`} If this guard should accept different values, rename it for what it accepts.`,
     }),
     {
       file: ctx.file.path,
       range,
       confidence: "heuristic-high",
       fingerprint: createHash("sha256")
-        .update(`${ruleId}\0${guard.relativePath}\0${guard.name}\0${guard.atoms.join("\0")}`)
+        .update(`${ruleId}\0${guard.relativePath}\0${guard.name}\0${ownChecks.join("\0")}`)
         .digest("hex"),
       related: referenceRange
         ? [
             {
               file: reference.file,
               range: referenceRange,
-              message: `\`${reference.name}\` checks ${list(reference.atoms)}`,
+              message: `\`${reference.name}\` checks ${list(referenceChecks)}`,
             },
           ]
         : [],
@@ -168,25 +200,43 @@ function reportDivergence(ctx: RuleContext, guard: Guard, index: GuardIndex): vo
           kind: "ast",
           file: ctx.file.path,
           range,
-          summary: `Checks ${list(guard.atoms)}; the guard of the same name in ${place} checks ${list(reference.atoms)}.`,
+          summary: `Checks ${list(ownChecks)}; the guard of the same name in ${place} checks ${list(referenceChecks)}.`,
         },
       ],
     },
   );
 }
 
-/** The guard whose set of checks most same-name guards share, or nothing when two sets tie. */
-function plurality(guards: readonly Guard[]): Guard | undefined {
-  const groups = new Map<string, Guard[]>();
+function packageRoot(ctx: RuleContext, file: string): string {
+  const root = ctx.project.root;
+  const relativeDirectories = file
+    .slice(root.length + 1)
+    .split("/")
+    .slice(0, -1);
+  for (let directory = dirname(file); relativeDirectories.length; directory = dirname(directory)) {
+    if (ctx.fs.exists(join(directory, "package.json"))) return directory;
+    relativeDirectories.pop();
+  }
+  return root;
+}
+
+function failingChecks(guard: Guard, accepted: number): string[] {
+  return [
+    ...new Set(guard.checks.filter((check) => accepted & ~check.accepted).map(({ text }) => text)),
+  ];
+}
+
+/** The contract most same-name source guards share, or nothing when two contracts tie. */
+function plurality(guards: readonly Guard[]): Guard[] | undefined {
+  const groups = new Map<number, Guard[]>();
   for (const guard of guards) {
-    const key = JSON.stringify(guard.atoms.toSorted());
-    const group = groups.get(key);
+    const group = groups.get(guard.accepted);
     if (group) group.push(guard);
-    else groups.set(key, [guard]);
+    else groups.set(guard.accepted, [guard]);
   }
   const ranked = [...groups.values()].toSorted((a, b) => b.length - a.length);
   if (!ranked.length || (ranked[1] && ranked[1].length === ranked[0].length)) return undefined;
-  return ranked[0].toSorted((a, b) => a.relativePath.localeCompare(b.relativePath))[0];
+  return ranked[0];
 }
 
 function list(atoms: readonly string[]): string {
@@ -197,6 +247,7 @@ function list(atoms: readonly string[]): string {
 function readGuards(file: string, root: string, text: string): Guard[] {
   const scope = analyzeScript(text, scopeDialect(file, true));
   if (!scope) return [];
+  const isGlobal = (id: NodeOf<"Identifier">) => !scope.references.get(id)?.resolved?.defs.length;
   const relativePath = file.slice(root.length + 1);
   const guards: Guard[] = [];
   for (const statement of scope.ast.body) {
@@ -209,16 +260,19 @@ function readGuards(file: string, root: string, text: string): Guard[] {
     if (!declaration) continue;
     for (const { fn, id } of declaredFunctions(declaration)) {
       const parameter = fn.params.length === 1 ? fn.params[0] : undefined;
-      if (parameter?.type !== "Identifier") continue;
+      if (parameter?.type !== "Identifier" || fn.async || ("generator" in fn && fn.generator))
+        continue;
       const returned = returnedExpression(fn);
-      const atoms = returned && conjuncts(returned, parameter.name);
-      if (!atoms?.length) continue;
+      const checks = returned && conjuncts(returned, parameter.name, isGlobal);
+      if (!checks?.length) continue;
       guards.push({
         file,
         relativePath,
         name: id.name,
         signature: signatureOf(text, fn, parameter),
-        atoms,
+        checks,
+        accepted: checks.reduce((accepted, check) => accepted & check.accepted, allInputs),
+        namedExport: statement.type === "ExportNamedDeclaration",
         nameStart: id.start,
         nameEnd: id.end,
       });
@@ -251,7 +305,14 @@ function signatureOf(text: string, fn: FunctionLike, parameter: NodeOf<"Identifi
   const returnType = fn.returnType;
   const slice = (node: unknown) =>
     isNode(node) ? text.slice(node.start, node.end).replaceAll(/\s+/g, "") : "";
-  return `${slice(annotation)}=>${slice(returnType).replaceAll(parameter.name, "value")}`;
+  const predicate = returnType?.typeAnnotation;
+  const result =
+    predicate?.type === "TSTypePredicate" &&
+    predicate.parameterName.type === "Identifier" &&
+    predicate.parameterName.name === parameter.name
+      ? `${predicate.asserts ? "asserts:" : "is:"}${slice(predicate.typeAnnotation)}`
+      : slice(returnType);
+  return `${slice(annotation)}=>${result}`;
 }
 
 function returnedExpression(fn: FunctionLike): Node | undefined {
@@ -264,30 +325,49 @@ function returnedExpression(fn: FunctionLike): Node | undefined {
     : undefined;
 }
 
-/** Writes each `&&` operand as a check on `value`, or returns nothing when one is not a known check. */
-function conjuncts(expression: Node, parameter: string): string[] | undefined {
+type GlobalReference = (id: NodeOf<"Identifier">) => boolean;
+
+/** Reads each `&&` operand as a check on `value`, or skips the guard if one is unknown. */
+function conjuncts(
+  expression: Node,
+  parameter: string,
+  isGlobal: GlobalReference,
+): Check[] | undefined {
   const node = unwrapExpression(expression, TYPE_AND_PARENS);
   if (node.type === "LogicalExpression" && node.operator === "&&") {
-    const left = conjuncts(node.left, parameter);
-    const right = conjuncts(node.right, parameter);
+    const left = conjuncts(node.left, parameter, isGlobal);
+    const right = conjuncts(node.right, parameter, isGlobal);
     return left && right ? [...left, ...right] : undefined;
   }
-  const atom = atomOf(node, parameter);
-  return atom ? [atom] : undefined;
+  const check = checkOf(node, parameter, isGlobal);
+  return check ? [check] : undefined;
 }
 
-function atomOf(node: Node, parameter: string): string | undefined {
+function check(text: string, passes: (input: (typeof inputWitnesses)[number]) => boolean): Check {
+  let accepted = 0;
+  for (const [index, input] of inputWitnesses.entries()) {
+    if (passes(input)) accepted |= 1 << index;
+  }
+  return { text, accepted };
+}
+
+function checkOf(node: Node, parameter: string, isGlobal: GlobalReference): Check | undefined {
   const isParameter = (candidate: Node | null | undefined) => {
     const inner = unwrapExpression(candidate, TYPE_AND_PARENS);
     return inner?.type === "Identifier" && inner.name === parameter;
   };
-  if (isParameter(node)) return "value";
+  if (isParameter(node)) return check("value", Boolean);
   if (node.type === "UnaryExpression" && node.operator === "!") {
     const inner = unwrapExpression(node.argument, TYPE_AND_PARENS);
-    return isArrayCheck(inner, isParameter) ? "!Array.isArray(value)" : undefined;
+    return isArrayCheck(inner, isParameter, isGlobal)
+      ? check("!Array.isArray(value)", (input) => !Array.isArray(input))
+      : undefined;
   }
-  if (isArrayCheck(node, isParameter)) return "Array.isArray(value)";
+  if (isArrayCheck(node, isParameter, isGlobal))
+    return check("Array.isArray(value)", Array.isArray);
   if (node.type !== "BinaryExpression" || !equality.has(node.operator)) return undefined;
+  const negated = node.operator === "!==" || node.operator === "!=";
+  const loose = node.operator === "==" || node.operator === "!=";
   const sides: Array<[Node, Node]> = [
     [node.left, node.right],
     [node.right, node.left],
@@ -301,13 +381,23 @@ function atomOf(node: Node, parameter: string): string | undefined {
       isParameter(left.argument)
     ) {
       const kind = staticString(right, TYPE_AND_PARENS);
-      if (kind !== undefined) return `typeof value ${node.operator} ${JSON.stringify(kind)}`;
+      if (kind !== undefined)
+        return check(
+          `typeof value ${node.operator} ${JSON.stringify(kind)}`,
+          (input) => (typeof input === kind) !== negated,
+        );
     }
     if (isParameter(left)) {
-      if (isNodeOf(right, "Literal") && right.value === null && right.raw === "null")
-        return `value ${node.operator} null`;
-      if (isNodeOf(right, "Identifier") && right.name === "undefined")
-        return `value ${node.operator} undefined`;
+      const isNull = isNodeOf(right, "Literal") && right.value === null && right.raw === "null";
+      const isUndefined =
+        isNodeOf(right, "Identifier") && right.name === "undefined" && isGlobal(right);
+      if (isNull || isUndefined) {
+        const target = isNull ? null : undefined;
+        return check(
+          `value ${node.operator} ${target}`,
+          (input) => (loose ? input === null || input === undefined : input === target) !== negated,
+        );
+      }
     }
   }
   return undefined;
@@ -316,6 +406,7 @@ function atomOf(node: Node, parameter: string): string | undefined {
 function isArrayCheck(
   node: Node | undefined,
   isParameter: (candidate: Node | null | undefined) => boolean,
+  isGlobal: GlobalReference,
 ): boolean {
   if (node?.type !== "CallExpression" || node.arguments.length !== 1) return false;
   const { callee } = node;
@@ -324,6 +415,7 @@ function isArrayCheck(
     !callee.computed &&
     callee.object.type === "Identifier" &&
     callee.object.name === "Array" &&
+    isGlobal(callee.object) &&
     callee.property.type === "Identifier" &&
     callee.property.name === "isArray" &&
     isParameter(node.arguments[0])
