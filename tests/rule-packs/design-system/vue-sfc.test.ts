@@ -972,6 +972,108 @@ test("DS0004 skips theme-variable and runtime inline styles and keeps constant o
   ]);
 });
 
+test("DS0004 keeps inline values backed by constants", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    files: {
+      "src/styles.css": theme,
+      "src/Box.vue": [
+        "<script setup lang='ts'>",
+        "const props = defineProps<{ color: string }>()",
+        "const fixedColor = '#f00' as const",
+        "const alias = fixedColor",
+        "const fixedCss = 'color: #f00'",
+        "const runtimeColor = props.color",
+        "</script>",
+        "<template>",
+        '<b :style="{ color: alias }" />',
+        '<b :style="fixedCss" />',
+        "<b :style=\"{ color: `#${'f00'}` }\" />",
+        '<b :style="{ color: runtimeColor }" />',
+        '<b v-for="alias in [runtimeColor]" :style="{ color: alias }" />',
+        "</template>",
+      ].join("\n"),
+    },
+  });
+  expect(result.diagnostics.map(({ range }) => range?.line)).toEqual([9, 10, 11]);
+});
+
+test("DS0004 honors effective property denies before default exemptions", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    config: {
+      rules: {
+        "design-system/no-inline-styles": [
+          "warn",
+          {
+            deny: ["color"],
+            contracts: [
+              { pattern: "^Card$", message: "Keep the inherited policy." },
+              { pattern: "^Panel$", deny: ["background-*"], message: "Use the panel theme." },
+            ],
+          },
+        ],
+      },
+    },
+    files: {
+      "src/styles.css": theme,
+      "src/Box.vue": [
+        "<template>",
+        '<b :style="{ color: props.color }" />',
+        '<b style="color: var(--color-primary)" />',
+        '<Card :style="{ color: props.color }" />',
+        '<Panel :style="{ color: props.color, backgroundColor: props.color }" />',
+        "<Panel :style=\"{ backgroundColor: 'var(--color-primary)' }\" />",
+        "</template>",
+      ].join("\n"),
+    },
+  });
+  expect(result.diagnostics.map(({ range }) => range?.line)).toEqual([2, 3, 4, 5, 6]);
+  expect(result.diagnostics.at(-1)?.why).toContain("Use the panel theme.");
+});
+
+test.each([
+  [{ settings: { note: "See DESIGN.md." } }, "See DESIGN.md."],
+  [{ message: "Use the design system." }, "Use the design system."],
+])("wording does not change DS0002–DS0004 exemptions (%j)", async (options, wording) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors, noArbitraryValues, noInlineStyles],
+    config: {
+      rules: {
+        "design-system/no-raw-colors": ["warn", options],
+        "design-system/no-arbitrary-values": ["warn", options],
+        "design-system/no-inline-styles": ["warn", options],
+      },
+    },
+    files: {
+      "src/styles.css": theme,
+      "src/BrandLogo.vue": [
+        "<template>",
+        '<svg><path fill="#ff0000" /></svg>',
+        '<b class="bg-red-500" />',
+        '<b class="w-[calc(100%_-_2rem)]" />',
+        '<b class="top-[50%]" />',
+        '<b :style="{ color: props.color }" />',
+        '<b style="color: var(--color-primary)" />',
+        '<b style="color: #ff0000" />',
+        "</template>",
+      ].join("\n"),
+    },
+  });
+  expect(result.diagnostics.map(({ code, range }) => [code, range?.line])).toEqual([
+    ["DS0002", 3],
+    ["DS0003", 5],
+    ["DS0004", 8],
+  ]);
+  for (const diagnostic of result.diagnostics) expect(diagnostic.why).toContain(wording);
+});
+
 test("directus/docs app/components/DocsSearchPalette.vue:759 binds the scroll mask Nuxt UI computes", async () => {
   const source = [
     '<script setup lang="ts">',

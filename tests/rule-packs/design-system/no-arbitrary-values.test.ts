@@ -251,7 +251,8 @@ test("skips values no token scale can express and keeps colors and plain lengths
   const classes = [
     "w-[calc(100vw-2rem)] mb-[max(env(safe-area-inset-bottom),1rem)] mt-[30%] max-h-[90vh] max-w-[26ch]",
     "aspect-[9/16] grid-cols-[auto,1fr] ease-[cubic-bezier(0.5,0,0.15,1.4)] will-change-[width]",
-    "z-[999998] duration-[350ms] delay-[50ms] shadow-[0_0_0_100vh_white]",
+    "z-[999998] duration-[350ms] delay-[50ms] shadow-[0_0_0_100vh_currentColor]",
+    "shadow-[0_0_1vh_#ff0000] shadow-[0_0_1vh_white] shadow-[0_4px_12px_var(--shadow-color,rgba(0,0,0,0.2))] shadow-[0_0_1vh_var(--shadow-color,rebeccapurple)]",
     "bg-[#DADADA] h-[74px] border-[1.5px] shadow-[0_4px_12px_rgba(31,35,72,0.2)] text-[0.625rem]",
   ].join(" ");
   const result = await findings({
@@ -259,6 +260,10 @@ test("skips values no token scale can express and keeps colors and plain lengths
     "src/Card.vue": `<template><div class="${classes}" /></template>`,
   });
   expect(result.map(({ className }) => className)).toEqual([
+    "shadow-[0_0_1vh_#ff0000]",
+    "shadow-[0_0_1vh_white]",
+    "shadow-[0_4px_12px_var(--shadow-color,rgba(0,0,0,0.2))]",
+    "shadow-[0_0_1vh_var(--shadow-color,rebeccapurple)]",
     "bg-[#DADADA]",
     "h-[74px]",
     "border-[1.5px]",
