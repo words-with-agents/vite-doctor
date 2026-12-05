@@ -3,12 +3,6 @@
   "rule": "typescript/evidence/no-dead-parameter-default",
   "positives": [
     {
-      "corpus": "vitehub",
-      "file": "packages/agent/src/agent-layers.ts",
-      "line": 467,
-      "note": "memo and active both defaults: all six calls to clonePresetOption pass them, including its recursive call"
-    },
-    {
       "corpus": "glosslint",
       "file": "src/tools.ts",
       "line": 335,
@@ -19,12 +13,6 @@
       "file": "src/core/internal/doctor-helpers/nuxt-hooks.ts",
       "line": 270,
       "note": "all five calls to isNuxtAppValue pass a depth, a literal or depth + 1"
-    },
-    {
-      "corpus": "vitehub",
-      "file": "packages/blob/src/config.ts",
-      "line": 282,
-      "note": "resolveMinioStore has one call, which passes env typed Record<string, string | undefined>"
     }
   ],
   "controls": [

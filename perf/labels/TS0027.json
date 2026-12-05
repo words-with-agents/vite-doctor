@@ -7,15 +7,15 @@
       "file": "packages/agent/src/vite.ts",
       "line": 2651,
       "note": "the one call passes registryDefinitions, an array or [], so the ?? fallback never runs"
-    },
+    }
+  ],
+  "controls": [
     {
       "corpus": "vitehub",
       "file": "packages/blob/src/media/records.ts",
       "line": 361,
-      "note": "the one call passes pathname typed string, so excluding ?? \"\" never falls back"
-    }
-  ],
-  "controls": [
+      "note": "the one call passes pathname typed string, but a declared type alone is not proof"
+    },
     {
       "corpus": "glosslint",
       "file": "src/corpus.ts",

@@ -1,5 +1,9 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "pathe";
 import { afterAll, expect, test } from "vite-plus/test";
 import { createProjectFixture } from "../../../src/core/testkit.js";
+import { runViteDoctor } from "../../../src/doctor.js";
 import {
   noDeadParameterDefault,
   noUnpassedParameter,
@@ -28,7 +32,7 @@ function clone(value: unknown, memo = new WeakMap<object, unknown>(), active = n
 }
 `;
 
-test("reports every default that all calls override (vitehub agent-layers.ts:467)", async () => {
+test("keeps defaults when some callers pass parameters with only a declared type", async () => {
   const source = `function merge(parent: object, child: object | undefined, memo: WeakMap<object, unknown>, active: WeakMap<object, unknown>): unknown {
   return clone(child ?? parent, memo, active)
 }
@@ -40,7 +44,7 @@ export function run(input: object) {
   return clone(input, new WeakMap(), new WeakMap())
 }
 `;
-  expect(await lines(noDeadParameterDefault, source)).toEqual([4, 4]);
+  expect(await lines(noDeadParameterDefault, source)).toEqual([]);
 });
 
 test("proves arguments from literals, constructed values and unchanged bindings", async () => {
@@ -51,6 +55,37 @@ const flags = { on: true }
 export const value = configure("a", flags, [], -1, function () { return 2 })
 `;
   expect(await lines(noDeadParameterDefault, source)).toEqual([1, 1, 1, 1, 1]);
+});
+
+test("keeps cached default reports after an unrelated function body changes", async () => {
+  const root = mkdtempSync(join(tmpdir(), "doctor-caller-cache-"));
+  try {
+    writeFileSync(join(root, "package.json"), '{"type":"module"}');
+    writeFileSync(join(root, "tsconfig.json"), '{"compilerOptions":{"strict":true}}');
+    writeFileSync(
+      join(root, "reader.ts"),
+      "function read(n = 0) { return n }\nexport function pass(value = 1) { return read(value) }",
+    );
+    const unrelated = join(root, "unrelated.ts");
+    writeFileSync(unrelated, "export function unrelated() { return 1 }");
+    const rules = noDeadParameterDefault.meta.id;
+    const options = {
+      root,
+      framework: "vite" as const,
+      rules,
+      config: { rules: { [rules]: "warn" as const } },
+      cache: true,
+      profile: true,
+    };
+    expect((await runViteDoctor(options)).diagnostics).toHaveLength(1);
+
+    writeFileSync(unrelated, "export function unrelated() { return 200 }");
+    const edited = await runViteDoctor(options);
+    expect(edited.diagnostics).toHaveLength(1);
+    expect(edited.ruleTimings?.find((timing) => timing.rule === rules)?.files).toBe(1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("a call that omits the argument keeps the default", async () => {
@@ -151,11 +186,11 @@ export const go = () => clone(1, find())
   expect(await lines(noDeadParameterDefault, source)).toEqual([]);
 });
 
-test("a declared type proves a parameter only under strictNullChecks", async () => {
+test("a declared type is not proof even with strict null checks", async () => {
   const source = `function clone(value: unknown, memo = new Map<unknown, unknown>()) { return [value, memo] }
 export function go(memo: Map<unknown, unknown>) { return clone(1, memo) }
 `;
-  expect(await lines(noDeadParameterDefault, source, strict)).toEqual([1]);
+  expect(await lines(noDeadParameterDefault, source, strict)).toEqual([]);
   expect(await lines(noDeadParameterDefault, source, loose)).toEqual([]);
 });
 
@@ -232,3 +267,83 @@ export class Graph {
 `;
   expect(await lines(noUnpassedParameter, source)).toEqual([1]);
 });
+
+test.each([
+  [
+    "a wrapped exported arrow",
+    "export const read = ((n = 0) => n) satisfies (n?: number) => number",
+    "read",
+  ],
+  [
+    "an exported namespace member",
+    "export namespace API { export function read(n = 0) { return n } __CALL__ }",
+    "API.read",
+  ],
+] as const)("keeps caller sets open for %s", async (_name, declaration, imported) => {
+  for (const [rule, local, external] of [
+    [noDeadParameterDefault, "read(1)", "read()"],
+    [noUnpassedParameter, "read()", "read(1)"],
+  ] as const) {
+    const source = declaration.includes("__CALL__")
+      ? declaration.replace("__CALL__", local)
+      : `${declaration}\n${local}`;
+    const name = imported.split(".")[0];
+    const result = await strict.run({
+      rule,
+      files: {
+        "src/index.ts": source,
+        "src/consumer.ts": `import { ${name} } from './index'; ${external.replace("read", imported)}`,
+      },
+    });
+    expect(result.diagnostics).toEqual([]);
+  }
+});
+
+test.each([
+  ["a switch discriminant", "switch (CALL) { default: const read = 2; console.log(read) }"],
+  [
+    "a parameter initializer outside the body var scope",
+    "function start(value = CALL) { var read = 2; return value + read } start(undefined)",
+  ],
+])("counts calls in %s", async (_name, source) => {
+  const declaration = "export {}; function read(n = 0) { return n }";
+  expect(
+    await lines(
+      noDeadParameterDefault,
+      `${declaration} read(1); ${source.replace("CALL", "read()")}`,
+    ),
+  ).toEqual([]);
+  expect(
+    await lines(noUnpassedParameter, `${declaration} read(); ${source.replace("CALL", "read(1)")}`),
+  ).toEqual([]);
+});
+
+test("only describes argument omission and preserves binding semantics in the suggestion", async () => {
+  const { diagnostics } = await strict.run({
+    rule: noUnpassedParameter,
+    files: {
+      "src/index.ts": `export {};
+function read(values = new Set<number>(), value?: number) {
+  value = 2;
+  values.add(value);
+  return values.has(value);
+}
+read();`,
+    },
+  });
+  expect(diagnostics).toHaveLength(2);
+  for (const diagnostic of diagnostics) {
+    expect(diagnostic.message).toContain("receives no argument");
+    expect(diagnostic.diagnostic.fix).toContain("once per call in the same order and scope");
+    expect(diagnostic.diagnostic.fix).toContain("keep any later writes");
+  }
+});
+
+test.each([noDeadParameterDefault, noUnpassedParameter])(
+  "the documented examples trigger only on the invalid sample ($meta.id)",
+  async (rule) => {
+    const example = rule.meta.examples?.[0];
+    expect(await lines(rule, example?.invalid ?? "")).toEqual([2]);
+    expect(await lines(rule, example?.valid ?? "")).toEqual([]);
+  },
+);

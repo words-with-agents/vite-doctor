@@ -5,7 +5,6 @@ import {
   parameterIdentifier,
   type CallerSets,
   type ClosedCallerSet,
-  type ValueFacts,
 } from "./caller-sets.js";
 import { expression, type LocalEvidence } from "./local-evidence.js";
 import { isTypeScriptSource, report, type FunctionNode } from "./shared.js";
@@ -13,7 +12,7 @@ import { isTypeScriptSource, report, type FunctionNode } from "./shared.js";
 const ruleId = "typescript/evidence/no-caller-proven-guard";
 
 type Identifier = NodeOf<"Identifier">;
-type Needs = readonly (keyof ValueFacts)[];
+type Needs = readonly (keyof ReturnType<CallerSets["valueOnEntry"]>)[];
 
 const NOT_NULLISH: Needs = ["notUndefined", "notNull"];
 
@@ -105,7 +104,7 @@ function inspect(
 
   const proven = (reference: Identifier, needs: Needs): string | undefined => {
     const target = evidence.binding(reference);
-    const index = target ? indexes.get(target.node) : undefined;
+    const index = target?.kind === "parameter" ? indexes.get(target.node) : undefined;
     if (index === undefined) return;
     const holds = set.calls.every((call) => {
       const facts = sets.valueOnEntry(fn, call, index);
@@ -132,14 +131,10 @@ function inspect(
   });
 }
 
-function callsTo(
-  set: { name: string; calls: readonly unknown[] },
-  single: string,
-  plural: string,
-): string {
+function callsTo(set: ClosedCallerSet): string {
   return set.calls.length === 1
-    ? `the one call to \`${set.name}\` ${single}`
-    : `all ${set.calls.length} calls to \`${set.name}\` ${plural}`;
+    ? `the one call to \`${set.name}\``
+    : `all ${set.calls.length} calls to \`${set.name}\``;
 }
 
 export const noCallerProvenGuard = createRule({
@@ -147,17 +142,18 @@ export const noCallerProvenGuard = createRule({
     id: ruleId,
     title: "Remove a guard that every caller makes unnecessary",
     description:
-      "Report a `??` fallback or an early-return check on a parameter that every call of a function Doctor can list already proves defined.",
-    why: "A check on a parameter reads as a real input case. When every caller passes a value that cannot be `undefined` or `null`, the fallback or the early return never runs, and a reader or an agent keeps it alive, or writes a test for a case that cannot happen. The function must not be exported, never be read as a value, have no spread call, and have a call that can run. A parameter that the function writes to is skipped, because a guard after the write checks the new value. An explicit `undefined`, a name that may be `undefined`, or a call that omits the argument keeps the guard.",
+      "Report a `??` fallback or an early-return check when the parameter values on entry make it unreachable for every call Doctor can list.",
+    why: "A check on a parameter reads as a real input case. If the check never matches, a reader or an agent may keep it alive or write a test for a case that cannot happen. The function must not be exported or read as a value, must have no spread call, and must have a call that can run. Doctor skips reassigned or ambiguous parameters. It uses local syntax, not declared types, to prove arguments and defaults. An omitted argument can count if its default proves the check cannot match; an explicit `undefined` is not used as proof.",
     recommendedReplacement:
-      "Delete the guard, and make the parameter required if it still has a default or an optional marker.",
+      "Remove the guard or fallback. Narrow the declared parameter type if needed to keep the body type-safe, without breaking existing calls. Keep defaults that supply omitted arguments.",
     examples: [
       {
         title: "Every call passes a configured value",
         language: "ts",
         invalid:
-          "function run(options: object | undefined) {\n  if (options === undefined) return\n  return options\n}\nrun({})\nrun({ a: 1 })",
-        valid: "function run(options: object) {\n  return options\n}\nrun({})\nrun({ a: 1 })",
+          "export {}\nfunction run(options: object | undefined) {\n  if (options === undefined) return\n  return options\n}\nrun({})\nrun({ a: 1 })",
+        valid:
+          "export {}\nfunction run(options: object) {\n  return options\n}\nrun({})\nrun({ a: 1 })",
       },
     ],
     category: "evidence",
@@ -184,11 +180,11 @@ export const noCallerProvenGuard = createRule({
                 node,
                 ruleId,
                 kind === "guard"
-                  ? `This check on ${names} never fires: ${callsTo(set, "passes", "pass")} a value it does not match.`
-                  : `This fallback for ${names} never runs: ${callsTo(set, "passes", "pass")} a value that is not undefined or null.`,
+                  ? `This check on ${names} never fires: the values on entry from ${callsTo(set)} do not match.`
+                  : `This fallback for ${names} never runs: its value on entry from ${callsTo(set)} is neither undefined nor null.`,
                 kind === "guard"
-                  ? `Delete the check, and tighten the type of ${names} if it still allows the case.`
-                  : `Delete the \`??\` fallback and use ${names} directly.`,
+                  ? "Delete the check. Narrow the parameter types if needed, without breaking existing calls. Keep defaults that supply omitted arguments."
+                  : `Delete the \`??\` fallback and use ${names} directly. Narrow its type if needed to keep the body type-safe, without breaking existing calls. Keep defaults that supply omitted arguments.`,
               );
             }),
         );

@@ -2,7 +2,6 @@ import { isFunctionNode, walk, type Node, type NodeOf } from "../../../core/ast.
 import type { RuleContext } from "../../../core/index.js";
 import { createLocalEvidence, expression, type LocalEvidence } from "./local-evidence.js";
 import type { FunctionNode } from "./shared.js";
-import { strictNullChecks } from "./strict-null-checks.js";
 
 type Call = NodeOf<"CallExpression">;
 type Identifier = NodeOf<"Identifier">;
@@ -28,7 +27,7 @@ type CallerSet =
   | { closed: false; reason: OpenReason };
 
 /** What Doctor can prove about a value without running the program. */
-export interface ValueFacts {
+interface ValueFacts {
   notUndefined: boolean;
   notNull: boolean;
   truthy: boolean;
@@ -37,15 +36,6 @@ export interface ValueFacts {
 const UNKNOWN: ValueFacts = { notUndefined: false, notNull: false, truthy: false };
 const DEFINED: ValueFacts = { notUndefined: true, notNull: true, truthy: false };
 const TRUTHY: ValueFacts = { notUndefined: true, notNull: true, truthy: true };
-
-interface CallerSetOptions {
-  /**
-   * Whether to read a parameter's declared type as a promise about every caller: `memo:
-   * WeakMap<K, V>` proves `memo` is defined. Only sound when the project compiles with
-   * `strictNullChecks`. Asked once, and only when a declared type could decide the answer.
-   */
-  trustTypes?: () => boolean;
-}
 
 export interface CallerSets {
   /** The calls of `fn`, which are the calls in this program only. */
@@ -72,16 +62,10 @@ export function isOptionalParameter(parameter: Node | undefined): boolean {
 }
 
 /** Callers in `program`, which `evidence` was created from. */
-function createCallerSets(
-  program: NodeOf<"Program">,
-  evidence: LocalEvidence,
-  options: CallerSetOptions = {},
-): CallerSets {
+function createCallerSets(program: NodeOf<"Program">, evidence: LocalEvidence): CallerSets {
   type Analysis = { name: string; escapes?: OpenReason; calls: Call[] };
   const analyses = new WeakMap<FunctionNode, Analysis>();
   const reachable = new Set<FunctionNode>();
-  let trusted: boolean | undefined;
-  const trustTypes = () => (trusted ??= options.trustTypes?.() ?? false);
   let scanned: { jsxNames: Set<string>; declaredNames: Set<string>; module: boolean } | undefined;
 
   function scan() {
@@ -102,28 +86,32 @@ function createCallerSets(
     return (scanned = found);
   }
 
-  function declarationId(fn: FunctionNode): Identifier | undefined {
-    if (fn.type === "FunctionDeclaration") return fn.body ? (fn.id ?? undefined) : undefined;
-    if (fn.id) return undefined;
+  function initializerDeclarator(fn: FunctionNode): NodeOf<"VariableDeclarator"> | undefined {
     let node: Node = fn;
     let parent = evidence.parent(node);
     while (parent?.type === "ParenthesizedExpression" || parent?.type === "TSSatisfiesExpression") {
       node = parent;
       parent = evidence.parent(node);
     }
-    if (parent?.type !== "VariableDeclarator" || parent.init !== node) return undefined;
-    const declaration = evidence.parent(parent);
+    return parent?.type === "VariableDeclarator" && parent.init === node ? parent : undefined;
+  }
+
+  function declarationId(fn: FunctionNode): Identifier | undefined {
+    if (fn.type === "FunctionDeclaration") return fn.body ? (fn.id ?? undefined) : undefined;
+    if (fn.id) return undefined;
+    const declarator = initializerDeclarator(fn);
+    const declaration = declarator && evidence.parent(declarator);
     return declaration?.type === "VariableDeclaration" &&
       declaration.kind === "const" &&
-      parent.id.type === "Identifier"
-      ? parent.id
+      declarator?.id.type === "Identifier"
+      ? declarator.id
       : undefined;
   }
 
   function isExported(fn: FunctionNode): boolean {
     let declaration: Node | undefined = evidence.parent(fn);
     if (fn.type !== "FunctionDeclaration") {
-      const declarator = declaration?.type === "VariableDeclarator" ? declaration : undefined;
+      const declarator = initializerDeclarator(fn);
       declaration = declarator ? evidence.parent(declarator) : undefined;
       if (declaration?.type === "VariableDeclaration") declaration = evidence.parent(declaration);
     }
@@ -274,19 +262,9 @@ function createCallerSets(
     if (evidence.references(target.node).some((use) => evidence.written(use))) return UNKNOWN;
     seen = new Set(seen).add(target.node);
     if (target.kind === "parameter") {
-      if (target.init) {
-        const fallback = facts(target.init, seen);
-        // The default only replaces `undefined`, so `null` passes through unless the type rules it out.
-        const declared = fallback.notNull && trustTypes() ? typeFacts(target.annotation) : UNKNOWN;
-        return {
-          notUndefined: fallback.notUndefined,
-          notNull: fallback.notNull && declared.notNull,
-          truthy: false,
-        };
-      }
-      return isOptionalParameter(target.node) || !trustTypes()
-        ? UNKNOWN
-        : { ...typeFacts(target.annotation), truthy: false };
+      return target.init
+        ? { ...UNKNOWN, notUndefined: facts(target.init, seen).notUndefined }
+        : UNKNOWN;
     }
     // `const` and `let` throw before their initializer runs, so a read never sees `undefined`
     // there. `var` is hoisted and does.
@@ -295,56 +273,8 @@ function createCallerSets(
     return { ...facts(target.init, seen), truthy: false };
   }
 
-  function typeFacts(type: Node | null | undefined): ValueFacts {
-    switch (type?.type) {
-      case "TSParenthesizedType":
-        return typeFacts(type.typeAnnotation);
-      case "TSUnionType":
-        return type.types.map(typeFacts).reduce(both, DEFINED);
-      case "TSNullKeyword":
-        return { ...DEFINED, notNull: false };
-      case "TSStringKeyword":
-      case "TSNumberKeyword":
-      case "TSBooleanKeyword":
-      case "TSBigIntKeyword":
-      case "TSSymbolKeyword":
-      case "TSObjectKeyword":
-      case "TSArrayType":
-      case "TSTupleType":
-      case "TSFunctionType":
-      case "TSConstructorType":
-      case "TSTypeLiteral":
-        return DEFINED;
-      case "TSTypeReference":
-        return BUILTIN_TYPES.some((name) => evidence.globalType(type, name)) ? DEFINED : UNKNOWN;
-      default:
-        return UNKNOWN;
-    }
-  }
-
   return { of, argument, valueOnEntry, facts: (value) => facts(value) };
 }
-
-// Global classes and generics that no declaration of ours can alias to `T | undefined`.
-const BUILTIN_TYPES = [
-  "Array",
-  "ReadonlyArray",
-  "Map",
-  "ReadonlyMap",
-  "WeakMap",
-  "Set",
-  "ReadonlySet",
-  "WeakSet",
-  "Date",
-  "RegExp",
-  "Promise",
-  "Error",
-  "URL",
-  "URLSearchParams",
-  "Record",
-  "Uint8Array",
-  "ArrayBuffer",
-];
 
 function both(left: ValueFacts, right: ValueFacts): ValueFacts {
   return {
@@ -378,7 +308,7 @@ export function eachClosedFunction(
   });
   if (candidates.length === 0) return;
   const evidence = createLocalEvidence(program);
-  const sets = createCallerSets(program, evidence, { trustTypes: () => strictNullChecks(ctx) });
+  const sets = createCallerSets(program, evidence);
   for (const fn of candidates) {
     const set = sets.of(fn);
     if (set.closed) visit(fn, set, sets, evidence);

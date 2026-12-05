@@ -8,12 +8,16 @@ const strict = createProjectFixture({
 });
 afterAll(() => strict.dispose());
 
-async function lines(source: string) {
+async function diagnostics(source: string) {
   const result = await strict.run({
     rule: noCallerProvenGuard,
     files: { "src/index.ts": source },
   });
-  return result.diagnostics.map((item) => item.range?.line);
+  return result.diagnostics;
+}
+
+async function lines(source: string) {
+  return (await diagnostics(source)).map((item) => item.range?.line);
 }
 
 test("reports an early return that every caller makes unreachable", async () => {
@@ -48,17 +52,67 @@ export const go = () => [run("a", {}), run("b", { on: true })]
   expect(await lines(source)).toEqual([2, 2]);
 });
 
-test("a default proves a parameter for a call that omits the argument", async () => {
+test("a default proves a parameter and the guidance preserves omitted calls", async () => {
   const source = `function run(options: object | undefined = {}) {
   if (options == null) return
   return options
 }
 export const go = () => [run(), run({})]
 `;
-  expect(await lines(source)).toEqual([2]);
+  const findings = await diagnostics(source);
+  expect(findings.map((item) => item.range?.line)).toEqual([2]);
+  expect(findings[0]?.message).toContain("values on entry");
+  expect(findings[0]?.diagnostic.fix).toContain("Keep defaults that supply omitted arguments");
+});
+
+test("fallback guidance accounts for the nullable declared type", async () => {
+  const findings = await diagnostics(`function run(name?: string) {
+  return (name ?? "").trim()
+}
+export const used = run("a")`);
+  expect(findings).toHaveLength(1);
+  expect(findings[0]?.diagnostic.fix).toContain("Narrow its type if needed");
 });
 
 test.each([
+  [
+    "an argument with only a declared type as evidence",
+    `function run(name?: string) { return name ?? "x" }
+export const use = (name: string) => run(name)`,
+  ],
+  [
+    "a parenthesized exported arrow",
+    `export const run = ((name?: string) => name ?? "x")
+export const used = run("a")`,
+  ],
+  [
+    "an exported arrow wrapped in satisfies",
+    `export const run = ((name?: string) => name ?? "x") satisfies (name?: string) => string
+export const used = run("a")`,
+  ],
+  [
+    "an exported namespace member",
+    `export namespace API {
+  export function run(name?: string) { return name ?? "x" }
+  export const used = run("a")
+}`,
+  ],
+  [
+    "an initialized var redeclaration of the parameter",
+    `function run(name: string | undefined) {
+  var name: string | undefined = undefined
+  return name ?? "x"
+}
+export const used = run("a")`,
+  ],
+  [
+    "an assertion on the assignment target",
+    `function run(name: string | undefined) {
+  (name as string | undefined) = undefined
+  return name ?? "x"
+}
+export const used = run("a")`,
+  ],
   [
     "an explicit undefined",
     `function run(options: object | undefined) { if (options === undefined) return; return options }
