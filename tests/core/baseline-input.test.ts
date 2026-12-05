@@ -251,6 +251,14 @@ test("baselines record the fingerprint scheme and Doctor version that wrote them
   });
 });
 
+test("updating a current baseline with bare fingerprint strings rewrites it", () => {
+  const { baseline, diagnostic, input } = fixture();
+  writeFileSync(baseline, entries(JSON.stringify(diagnostic.fingerprint)));
+  expect(() => applyDiagnosticPolicy(input)).toThrow(expect.objectContaining({ code: "DOC0025" }));
+  applyDiagnosticPolicy({ ...input, options: { ...input.options, updateBaseline: true } });
+  expect(applyDiagnosticPolicy(input).diagnostics).toEqual([]);
+});
+
 test("updating a baseline in a removed format rewrites it as the current one", () => {
   const { baseline, diagnostic, input } = fixture();
   writeFileSync(baseline, JSON.stringify({ version: 1, diagnostics: [diagnostic] }));

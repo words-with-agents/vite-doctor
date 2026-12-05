@@ -248,6 +248,8 @@ function readBaseline(root: string, baseline?: string, replace?: boolean): Basel
   const recorded = new Map<string, BaselineEntry>();
   for (const [index, entry] of entries.entries()) {
     const object = isRecord(entry) ? entry : {};
+    // Bare fingerprint strings are a removed entry format, which an update run replaces.
+    if (replace && typeof entry === "string") return undefined;
     const fingerprint = object.fingerprint;
     if (typeof fingerprint !== "string" || !fingerprint.length)
       throw invalid(`Entry ${index + 1} must contain a non-empty string fingerprint.`);

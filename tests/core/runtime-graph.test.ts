@@ -819,7 +819,6 @@ test.each(["edit", "delete", "create"])(
           JSON.stringify({
             generatedAt: new Date().toISOString(),
             nuxtConfigMtimeMs: statSync(join(root, "nuxt.config.ts")).mtimeMs,
-            autoRegisteredLayers: ["admin"],
             layers: [
               {
                 root: "layers/admin",
@@ -904,7 +903,6 @@ test.each(["add", "delete", "rename"])(
           join(root, ".nuxt/doctor.manifest.json"),
           JSON.stringify({
             generatedAt: "2100-01-01T00:00:00.000Z",
-            autoRegisteredLayers: ["admin"],
             layers: [{ root: "layers/admin", serverDir: directory, priority: 0 }],
             resolvedServerHandlers: [
               { file: "layers/admin/backend/api/account.ts", route: "/api/account" },

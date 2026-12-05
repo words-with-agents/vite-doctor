@@ -92,7 +92,7 @@ export const doctorInternalDiagnostics = defineDiagnostics({
     DOC0025: {
       why: (params: { file: string; reason: string }) =>
         `Invalid Doctor baseline "${params.file}": ${params.reason}`,
-      fix: "Regenerate the baseline with a full Doctor Run: vite-doctor . --baseline <file> --update-baseline. Then commit it and retry.",
+      fix: "Regenerate the baseline with a full Doctor Run: vite-doctor . --baseline <file> --update-baseline. If that run fails the same way, the file is damaged: fix it or delete it, run the update again, and commit the result.",
     },
     DOC0026: {
       why: (params: { kind: string; name: string }) =>
