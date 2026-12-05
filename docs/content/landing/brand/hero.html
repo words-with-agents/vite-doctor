@@ -296,17 +296,22 @@
         mask-image: linear-gradient(to bottom, transparent 4px, #000 22px);
       }
       #v-hero-watch .demo .roll {
+        margin: 0;
+        font: inherit;
+        white-space: pre;
         will-change: transform;
       }
       #v-hero-watch .demo .l {
-        white-space: pre;
-        overflow: hidden;
         opacity: 0;
-        -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
-        mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
       }
-      #v-hero-watch .demo .gap {
-        margin-top: 10px;
+      #v-hero-watch .demo::after {
+        content: "";
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: 56px;
+        background: linear-gradient(to right, transparent, var(--color-dark));
       }
       #v-hero-watch .demo .cmd,
       #v-hero-watch .demo .dim,
@@ -425,46 +430,26 @@
         <canvas class="bg" aria-hidden="true"></canvas>
         <div class="glow"></div>
         <div class="demo" aria-hidden="true">
-          <div class="roll">
-            <div class="l cmd" data-at="0">$ npx vite-doctor . --watch</div>
-            <div class="l res gap" data-at="1000">Detected: Vue 3.5.47</div>
-            <div class="l count" data-at="1000">0 blockers, 1 errors, 2 warnings, 0 info</div>
-            <div class="l head gap" data-at="1000">
-              VUE0033
-              <span class="dim"
-                >Do not destructure primitives from reactive() · 1 Diagnostic · heuristic-high</span
-              >
-            </div>
-            <div class="l src" data-at="1000">source: src/components/CartSummary.vue:5:7</div>
-            <div class="l head" data-at="2100">
-              TS0005
-              <span class="dim"
-                >Validate deserialized values before typing them · 1 Diagnostic ·
-                heuristic-high</span
-              >
-            </div>
-            <div class="l src" data-at="2100">source: src/lib/user.ts:4:10</div>
-            <div class="l head" data-at="3200">
-              VITE0030
-              <span class="dim"
-                >Read only exposed env variables in client code · 1 Diagnostic ·
-                heuristic-high</span
-              >
-            </div>
-            <div class="l src" data-at="3200">source: src/lib/api.ts:1:23</div>
-            <div class="l rerun gap" data-at="5100">
-              [vite-doctor] src/components/CartSummary.vue changed, rerunning
-            </div>
-            <div class="l count" data-at="5200">0 blockers, 0 errors, 2 warnings, 0 info</div>
-            <div class="l rerun gap" data-at="6300">
-              [vite-doctor] src/lib/user.ts changed, rerunning
-            </div>
-            <div class="l count" data-at="6400">0 blockers, 0 errors, 1 warnings, 0 info</div>
-            <div class="l rerun gap" data-at="7500">
-              [vite-doctor] src/lib/api.ts changed, rerunning
-            </div>
-            <div class="l count clean" data-at="7600">0 blockers, 0 errors, 0 warnings, 0 info</div>
-          </div>
+          <pre class="roll"><span class="l cmd" data-at="0">$ npx vite-doctor . --watch</span>
+
+<span class="l res" data-at="1000">Detected: Vue 3.5.47</span>
+<span class="l count" data-at="1000">  0 blockers, 1 errors, 2 warnings, 0 info</span>
+
+<span class="l head" data-at="1000">VUE0033  <span class="dim">Do not destructure primitives from reactive() · 1 Diagnostic · heuristic-high</span></span>
+<span class="l src" data-at="1000">    source: src/components/CartSummary.vue:5:7</span>
+<span class="l head" data-at="2100">TS0005  <span class="dim">Validate deserialized values before typing them · 1 Diagnostic · heuristic-high</span></span>
+<span class="l src" data-at="2100">    source: src/lib/user.ts:4:10</span>
+<span class="l head" data-at="3200">VITE0030  <span class="dim">Read only exposed env variables in client code · 1 Diagnostic · heuristic-high</span></span>
+<span class="l src" data-at="3200">    source: src/lib/api.ts:1:23</span>
+
+<span class="l rerun" data-at="5100">[vite-doctor] src/components/CartSummary.vue changed, rerunning</span>
+<span class="l count" data-at="5200">  0 blockers, 0 errors, 2 warnings, 0 info</span>
+
+<span class="l rerun" data-at="6300">[vite-doctor] src/lib/user.ts changed, rerunning</span>
+<span class="l count" data-at="6400">  0 blockers, 0 errors, 1 warnings, 0 info</span>
+
+<span class="l rerun" data-at="7500">[vite-doctor] src/lib/api.ts changed, rerunning</span>
+<span class="l count clean" data-at="7600">  0 blockers, 0 errors, 0 warnings, 0 info</span></pre>
         </div>
 
         <div class="frame">
