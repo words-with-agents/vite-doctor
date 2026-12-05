@@ -46,6 +46,17 @@ class Box { run() { for (;;) {} } }`,
     });
   });
 
+  test("ignores parameter branches but still scores functions declared there", () => {
+    const { program } = parseSync(
+      "a.ts",
+      `function f(x = flag ? 1 : 0, fn = () => flag ? 1 : 0) { return x; }`,
+    );
+    expect(functionComplexities(program)).toEqual([
+      expect.objectContaining({ name: "f", complexity: 1 }),
+      expect.objectContaining({ name: "anonymous function", complexity: 2 }),
+    ]);
+  });
+
   test("does not add the functions of a file together", async () => {
     const files = Object.fromEntries(
       [1, 2, 3].map((n) => [`src/f${n}.ts`, `export function f${n}() {\n${branches(9)}\n}`]),
@@ -86,17 +97,27 @@ class Box { run() { for (;;) {} } }`,
 });
 
 describe("token clones", () => {
+  const typedCloneRule = "typescript/strict/no-cloned-functions";
   const block = Array.from(
     { length: 12 },
     (_, index) => `  total += items[${index}].price * rate${index};`,
   ).join("\n");
-  const copy = (name: string) =>
-    `export function ${name}(items, rate0) {\n  let total = 0;\n${block}\n  return total;\n}`;
+  const copy = (name: string, body = block) =>
+    `export function ${name}(items, rate0) {\n  let total = 0;\n${body}\n  return total;\n}`;
+
+  const cloneFiles = { "src/one.ts": copy("one"), "src/two.ts": copy("two") };
+  const typedClones = {
+    framework: "vite" as const,
+    rules: [noClonedFunctions],
+    files: cloneFiles,
+    config: { extends: [], rules: { [typedCloneRule]: "warn" as const } },
+    run: { analyses: "dupes", rules: `${typedCloneRule},workspace/**` },
+  };
 
   test("reports one range for a clone, however many windows match", async () => {
     const result = await runProjectFixture({
       framework: "vite",
-      files: { "src/one.ts": copy("one"), "src/two.ts": copy("two") },
+      files: cloneFiles,
       run: { analyses: "dupes" },
     });
     const found = result.diagnostics.filter((item) => item.ruleId === cloneRule);
@@ -112,16 +133,72 @@ describe("token clones", () => {
     expect(found[0].message).toMatch(/at lines \d+-1\d /);
   });
 
-  test("leaves out a function that no-cloned-functions already reports", async () => {
-    const files = { "src/one.ts": copy("one"), "src/two.ts": copy("two") };
-    const reported = await runProjectFixture({
+  test("merges successive matches even when the same window hash recurs", async () => {
+    const periodic = Array.from(
+      { length: 15 },
+      (_, index) => `  total += items[${index}] * -rate0;`,
+    ).join("\n");
+    const result = await runProjectFixture({
       framework: "vite",
-      rules: [noClonedFunctions],
-      files,
-      config: { extends: [], rules: { "typescript/strict/no-cloned-functions": "warn" } },
-      run: { analyses: "dupes", rules: "typescript/strict/no-cloned-functions,workspace/**" },
+      files: { "src/one.ts": copy("one", periodic), "src/two.ts": copy("two", periodic) },
+      run: { analyses: "dupes" },
     });
+    const found = result.diagnostics.filter((item) => item.ruleId === cloneRule);
+    expect(found).toHaveLength(1);
+    expect(found[0].message).toMatch(/at least 1\d\d tokens at lines 2-1[78] /);
+    expect(found[0].related?.[0]?.message).toMatch(/lines 2-1[78]$/);
+  });
+
+  test("leaves out a function that no-cloned-functions already reports", async () => {
+    const reported = await runProjectFixture(typedClones);
     expect(reported.diagnostics.map((item) => item.code)).toContain("TS0023");
     expect(reported.diagnostics.filter((item) => item.ruleId === cloneRule)).toEqual([]);
+  });
+
+  test("keeps a token-only copy outside the TS0023 group", async () => {
+    const reported = await runProjectFixture({
+      ...typedClones,
+      files: {
+        ...cloneFiles,
+        "src/three.ts": copy("three", block.replace("items[0]", "items[99]")),
+      },
+    });
+    expect(reported.diagnostics.filter((item) => item.code === "TS0023")).toHaveLength(1);
+    const found = reported.diagnostics.filter((item) => item.code === "DOC0009");
+    expect(found).toHaveLength(1);
+    expect([found[0].file, ...(found[0].related ?? []).map(({ file }) => file)]).toEqual(
+      expect.arrayContaining([expect.stringContaining("src/three.ts")]),
+    );
+  });
+
+  test("keeps the token clone when only TS0023 is suppressed", async () => {
+    const reported = await runProjectFixture({
+      ...typedClones,
+      config: {
+        ...typedClones.config,
+        suppressions: [{ ruleId: typedCloneRule, reason: "Only show the token match." }],
+      },
+    });
+    expect(reported.diagnostics.map((item) => item.code)).not.toContain("TS0023");
+    expect(reported.diagnostics.filter((item) => item.code === "DOC0009")).toHaveLength(1);
+  });
+
+  test("keeps a suppressed copy even when a visible TS0023 lists it among its members", async () => {
+    const reported = await runProjectFixture({
+      ...typedClones,
+      files: { ...cloneFiles, "src/three.ts": copy("three") },
+      config: {
+        ...typedClones.config,
+        suppressions: [
+          {
+            ruleId: typedCloneRule,
+            file: "src/two.ts",
+            reason: "Show the token match for this copy.",
+          },
+        ],
+      },
+    });
+    expect(reported.diagnostics.filter((item) => item.code === "TS0023")).toHaveLength(1);
+    expect(reported.diagnostics.filter((item) => item.code === "DOC0009")).toHaveLength(1);
   });
 });

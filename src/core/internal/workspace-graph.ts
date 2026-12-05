@@ -481,25 +481,34 @@ interface CloneRun {
 
 export function runDuplicationRules(session: ScanSession) {
   if (!selectedAnalyses(session).has("dupes")) return;
-  const reported = clonedFunctionExtents(session);
   const texts = new Map<string, string>();
-  const byHash = new Map<string, Map<string, WindowAt>>();
+  const byHash = new Map<string, Map<string, WindowAt[]>>();
   for (const file of session.handles) {
     if (!file.facts) continue;
     texts.set(file.path, file.text);
-    const extents = reported.get(file.path) ?? [];
     for (const [index, window] of tokenWindows(file.text).entries()) {
-      if (extents.some(([start, end]) => window.start >= start && window.end <= end)) continue;
-      const files = byHash.get(window.hash) ?? new Map<string, WindowAt>();
-      if (!files.has(file.path))
-        files.set(file.path, { index, start: window.start, end: window.end });
+      const files = byHash.get(window.hash) ?? new Map<string, WindowAt[]>();
+      const positions = files.get(file.path) ?? [];
+      positions.push({ index, start: window.start, end: window.end });
+      files.set(file.path, positions);
       byHash.set(window.hash, files);
     }
   }
   const runs = new Map<string, CloneRun[]>();
   const anchors = [...byHash.values()]
     .filter((files) => files.size > 1)
-    .map((files) => [...files.entries()])
+    .flatMap((files) => {
+      const [[primary, positions], ...rest] = [...files];
+      const matches = positions.map((at): Array<[string, WindowAt]> => [[primary, at]]);
+      for (const [file, windows] of rest)
+        for (
+          let occurrence = 0;
+          occurrence < Math.min(positions.length, windows.length);
+          occurrence++
+        )
+          matches[occurrence].push([file, windows[occurrence]]);
+      return matches.filter((locations) => locations.length > 1);
+    })
     .toSorted((a, b) => a[0][1].index - b[0][1].index);
   for (const [[primary, first], ...rest] of anchors) {
     const key = [primary, ...rest.map(([file]) => file)].join("\0");
@@ -562,21 +571,6 @@ function reportCloneRun(session: ScanSession, run: CloneRun, texts: ReadonlyMap<
     ],
     analysisPhase: "duplication",
   });
-}
-
-/** Where each file has a function TS0023 already reports as a copy, so DOC0009 does not repeat it. */
-function clonedFunctionExtents(session: ScanSession): Map<string, Array<[number, number]>> {
-  const extents = new Map<string, Array<[number, number]>>();
-  for (const diagnostic of session.diagnostics) {
-    if (diagnostic.code !== "TS0023") continue;
-    const members: unknown = diagnostic.data?.members;
-    if (!Array.isArray(members)) continue;
-    for (const member of members as Array<{ file: string; start: number; end: number }>) {
-      const file = resolve(session.root, member.file);
-      extents.set(file, [...(extents.get(file) ?? []), [member.start, member.end]]);
-    }
-  }
-  return extents;
 }
 
 export function runHealthRules(session: ScanSession) {

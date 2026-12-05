@@ -5,7 +5,7 @@ export interface FunctionComplexity {
   name: string;
   start: number;
   end: number;
-  /** One, plus every branch in the function that is not in a function nested inside it. */
+  /** One, plus every branch in the body that is not in a function nested inside it. */
   complexity: number;
 }
 
@@ -41,7 +41,8 @@ export function functionComplexities(root: unknown): FunctionComplexity[] {
   ) => {
     if (!isNode(node)) return;
     let owner = current;
-    if (FUNCTION_TYPES.has(node.type)) {
+    const isFunction = FUNCTION_TYPES.has(node.type);
+    if (isFunction) {
       owner = {
         name: declaredName(node) ?? name ?? "anonymous function",
         start: node.start,
@@ -55,7 +56,8 @@ export function functionComplexities(root: unknown): FunctionComplexity[] {
     for (const key of getNodeVisitorKeys(node)) {
       const value: unknown = Reflect.get(node, key);
       const children = Array.isArray(value) ? value : [value];
-      for (const child of children) visit(child, nameGiven(node, child), owner);
+      for (const child of children)
+        visit(child, nameGiven(node, child), isFunction && key !== "body" ? undefined : owner);
     }
   };
   visit(root, undefined, undefined);

@@ -147,7 +147,7 @@ export const workspaceDiagnosticMetadata = [
     title: "Review repeated token sequences",
     description:
       "Two or more source files contain a matching normalized token sequence, reported with its line range in each file.",
-    why: "Doctor hashes windows of 30 tokens at 10-token intervals after normalizing numeric values, then merges adjacent windows that match in the same files into one range. A shared hash identifies a possible clone across files. A function that the TypeScript Rule `typescript/strict/no-cloned-functions` already reports as a copy is left out, so that Diagnostic names the copy to keep. This heuristic does not establish equivalent behavior or require the entire files to match.",
+    why: "Doctor hashes windows of 30 tokens at 10-token intervals after normalizing numeric values, then merges adjacent windows that match in the same files into one range. It leaves out a match only when all ranges are covered by TypeScript `typescript/strict/no-cloned-functions` findings for the same clone group in the report. This heuristic does not establish equivalent behavior or require the entire files to match.",
     fix: "Compare the range in the primary file with the ranges in the related files. Extract shared behavior when the copies should evolve together. Keep independent implementations when their duplication is intentional and configure a scoped suppression if needed.",
     ruleId: "workspace/duplication/exact-clone",
     severity: "info",

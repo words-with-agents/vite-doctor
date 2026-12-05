@@ -136,7 +136,10 @@ export class InlineSuppressionIndex {
 
 export function applyDiagnosticPolicy(
   input: DiagnosticPolicyInput,
-  selectOverlappingDiagnostics?: (diagnostics: Diagnostic[]) => Diagnostic[],
+  selectOverlappingDiagnostics?: (
+    diagnostics: Diagnostic[],
+    passesBaseline: (diagnostic: Diagnostic) => boolean,
+  ) => Diagnostic[],
 ): DiagnosticPolicyResult {
   const suppressed: Diagnostic[] = [];
   const inline = new InlineSuppressionIndex();
@@ -148,14 +151,16 @@ export function applyDiagnosticPolicy(
     suppressed.push({ ...diagnostic, suppressed: true, suppressionReason: suppression });
     return false;
   });
-  const selected = selectOverlappingDiagnostics?.(eligible) ?? eligible;
+  const passesBaseline = (diagnostic: Diagnostic) =>
+    !input.options.newOnly || !fingerprints.has(diagnostic.fingerprint ?? "");
+  const selected = selectOverlappingDiagnostics?.(eligible, passesBaseline) ?? eligible;
 
   if (input.options.updateBaseline && input.options.baseline)
     writeBaseline(input.root, input.options.baseline, [...selected, ...suppressed]);
 
   const nextDiagnostics = input.options.newOnly
     ? selected.filter((diagnostic) => {
-        if (!fingerprints.has(diagnostic.fingerprint ?? "")) return true;
+        if (passesBaseline(diagnostic)) return true;
         suppressed.push({ ...diagnostic, suppressed: true, suppressionReason: "baseline" });
         return false;
       })
