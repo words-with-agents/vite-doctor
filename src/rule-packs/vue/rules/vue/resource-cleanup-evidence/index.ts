@@ -35,7 +35,7 @@ import {
   vueApi,
   WATCHERS,
 } from "./state.js";
-import { canUseEventListener, hasVueOwner } from "./vue-owner.js";
+import { acquiresBeforeTeardown, canUseEventListener, hasVueOwner } from "./vue-owner.js";
 import { cleansWatcher } from "./watchers.js";
 
 const RESOURCE_NAMES = namePattern([
@@ -51,7 +51,7 @@ const WATCHER_NAMES = namePattern(["watch"]);
 
 export function uncleanedLifecycleResources(
   ctx: RuleContext,
-): Array<{ start: number; end: number }> {
+): Array<{ start: number; end: number; cleanupDependsOnAcquisitionTiming: boolean }> {
   if (!fileMayAcquireResource(ctx)) return [];
   const evidence = resourceEvidence(ctx);
   return evidence.resources
@@ -64,7 +64,11 @@ export function uncleanedLifecycleResources(
         !evidence.cleans(resource) &&
         !evidence.cleansWatcher(resource),
     )
-    .map((resource) => ({ start: resource.node.start, end: resource.node.end }));
+    .map((resource) => ({
+      start: resource.node.start,
+      end: resource.node.end,
+      cleanupDependsOnAcquisitionTiming: evidence.cleansIfAcquiredInTime(resource),
+    }));
 }
 
 export async function uncleanedWatcherResources(
@@ -260,6 +264,15 @@ function createResourceEvidence(ctx: RuleContext, clientComponent: boolean) {
       .map((resource) => ({ ...resource, owner: owner(state, resource.node, false) }))
       .filter((resource) => state.watchers.has(resource.owner)),
     cleans: (resource: Resource) => cleans(state, resource),
+    cleansIfAcquiredInTime: (resource: Resource) => {
+      if (acquiresBeforeTeardown(state, resource.node)) return false;
+      state.ignoreAcquisitionTiming = true;
+      try {
+        return cleans(state, resource);
+      } finally {
+        state.ignoreAcquisitionTiming = false;
+      }
+    },
     cleansWatcher: (resource: Resource) => cleansWatcher(state, resource),
     transfers: (resource: Resource) => transfers(state, resource),
     hasVueOwner: (resource: Resource) => hasVueOwner(state, resource),
