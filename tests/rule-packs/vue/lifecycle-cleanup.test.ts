@@ -333,3 +333,36 @@ test.each([
   expect(result.diagnostics).toHaveLength(1);
   expect(result.diagnostics[0]?.code).toBe("VUE0004");
 });
+
+test.each([
+  ["await load()\n  start()", "can start after the component unmounts"],
+  ["start()", undefined],
+])("describes a cleaned resource started by %j", async (body, message) => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: {
+      "src/Late.vue": `<script setup>
+import { onMounted, onUnmounted } from 'vue'
+let timer = null
+function stop() {
+  if (timer !== null) {
+    clearInterval(timer)
+    timer = null
+  }
+}
+function start() {
+  stop()
+  timer = setInterval(tick, 1000)
+}
+onMounted(async () => {
+  ${body}
+})
+onUnmounted(stop)
+</script>`,
+    },
+  });
+  expect(result.diagnostics.map((diagnostic) => diagnostic.why)).toEqual(
+    message ? [expect.stringContaining(message)] : [],
+  );
+});
