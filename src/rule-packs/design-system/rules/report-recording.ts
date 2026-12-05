@@ -1,5 +1,13 @@
 import type { Linter, SourceCode } from "eslint";
 import { parse as parseCss, type Declaration } from "postcss";
+import {
+  memberName,
+  type Node,
+  type NodeOf,
+  propertyName,
+  TYPE_AND_PARENS,
+  unwrapExpression,
+} from "../../../core/ast.js";
 import { escapeRegExp } from "../../../core/internal/utils.js";
 import type { StyleCall } from "./nuxt-ui.js";
 import type { LintNode } from "./shadcn-lint.js";
@@ -27,6 +35,7 @@ const reportKey = (ruleId: string, line: number, column: number) => `${ruleId}\0
 
 type ScopeVariable = {
   defs: Array<{ type: string; node: LintNode; parent?: LintNode | null }>;
+  references: Array<{ identifier: LintNode; isValueReference?: boolean }>;
   scope: EslintScope;
 };
 type EslintScope = { type: string; set: Map<string, ScopeVariable>; upper: EslintScope | null };
@@ -255,9 +264,9 @@ function isExemptInlineStyle(
   property: string,
 ): boolean {
   if (!node) return false;
-  const value = resolveStyleBinding(source, node);
-  if (!value) return node.parent?.type === "Property";
   const budget = { remaining: 128 };
+  const value = resolveStyleBinding(source, node, budget);
+  if (!value) return node.parent?.type === "Property";
   if (value.type !== "TemplateLiteral" && value.type !== "Literal" && value.type !== "VLiteral")
     return !isConstantValue(source, value, budget);
   const text =
@@ -266,7 +275,7 @@ function isExemptInlineStyle(
           .map(({ value: part }, index) => {
             const expression = value.expressions.at(index);
             if (!expression) return part.cooked ?? "";
-            const resolved = resolveStyleBinding(source, expression);
+            const resolved = resolveStyleBinding(source, expression, budget);
             const replacement =
               resolved?.type === "Literal"
                 ? String(resolved.value)
@@ -292,9 +301,12 @@ function isExemptInlineStyle(
   }
 }
 
-function resolveStyleBinding(source: ScopeSource, node: LintNode): LintNode | undefined {
-  const seen = new Set<ScopeVariable>();
-  for (;;) {
+function resolveStyleBinding(
+  source: ScopeSource,
+  node: LintNode,
+  budget: { remaining: number },
+): LintNode | undefined {
+  while (budget.remaining-- > 0) {
     switch (node.type) {
       case "TSAsExpression":
       case "TSNonNullExpression":
@@ -304,17 +316,39 @@ function resolveStyleBinding(source: ScopeSource, node: LintNode): LintNode | un
         node = node.expression;
         break;
       case "Identifier": {
-        const variable = referencedVariable(source, node);
-        const declaration = constDeclaration(variable);
-        if (
-          !variable ||
-          seen.has(variable) ||
-          declaration?.id.type !== "Identifier" ||
-          !declaration.init
-        )
-          return;
-        seen.add(variable);
+        const declaration = constDeclaration(referencedVariable(source, node));
+        if (declaration?.id.type !== "Identifier" || !declaration.init) return;
         node = declaration.init;
+        break;
+      }
+      case "MemberExpression": {
+        const member = node as NodeOf<"MemberExpression">;
+        const key = memberName(member, TYPE_AND_PARENS);
+        if (key === undefined || key === "__proto__") return node;
+        const object = unwrapExpression(member.object, TYPE_AND_PARENS);
+        let literal: LintNode | undefined;
+        if (object.type === "Identifier") {
+          const variable = referencedVariable(source, object);
+          const declaration = constDeclaration(variable);
+          if (
+            !variable ||
+            declaration?.id.type !== "Identifier" ||
+            !declaration.init ||
+            variable.references.some(
+              (ref) =>
+                ref.identifier !== declaration.id &&
+                ref.identifier !== object &&
+                ref.isValueReference !== false,
+            )
+          )
+            return node;
+          literal = unwrapExpression(declaration.init as Node, TYPE_AND_PARENS);
+        } else {
+          literal = resolveStyleBinding(source, object, budget);
+        }
+        const entry = objectEntry(literal, key);
+        if (!entry) return node;
+        node = entry;
         break;
       }
       default:
@@ -323,13 +357,22 @@ function resolveStyleBinding(source: ScopeSource, node: LintNode): LintNode | un
   }
 }
 
+function objectEntry(node: LintNode | undefined, key: string): LintNode | undefined {
+  if (node?.type !== "ObjectExpression") return;
+  for (const property of (node as NodeOf<"ObjectExpression">).properties.toReversed()) {
+    const name = propertyName(property, TYPE_AND_PARENS);
+    if (name === undefined) return;
+    if (name === key && property.type === "Property")
+      return property.kind === "init" && !property.method ? property.value : undefined;
+  }
+}
+
 function isConstantValue(
   source: ScopeSource,
   value: LintNode,
   budget: { remaining: number },
 ): boolean {
-  if (--budget.remaining <= 0) return false;
-  const node = resolveStyleBinding(source, value);
+  const node = resolveStyleBinding(source, value, budget);
   if (!node) return false;
   const constant = (child: LintNode) => isConstantValue(source, child, budget);
   switch (node.type) {

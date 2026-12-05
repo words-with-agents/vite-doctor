@@ -29,7 +29,9 @@ const colorKeywords = new Set(
 );
 
 export function hasLiteralColor(arbitraryValue: string): boolean {
-  const value = arbitraryValue.replace(/(?<!\\)_/g, " ");
+  const value = arbitraryValue
+    .replace(/(?<![a-z\d-])var\(\s*--(?:[\w\p{L}\p{N}-]|\\.)+(?=\s*[,)])/giu, "var(")
+    .replace(/(?<!\\)_/g, " ");
   const tokens =
     /\burl\((?:\\.|[^\\)])*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|#[\da-z]+|[-\w]+\(?/gi;
   for (const [raw] of value.matchAll(tokens)) {

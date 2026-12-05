@@ -986,6 +986,9 @@ test("DS0004 keeps inline values backed by constants", async () => {
         "const alias = fixedColor",
         "const fixedCss = 'color: #f00'",
         "const runtimeColor = props.color",
+        "const palette = { red: '#f00', css: 'color: #f00', live: props.color, themed: 'var(--color-primary)' } as const",
+        "const mutable = { red: '#f00' }",
+        "mutable.red = props.color",
         "</script>",
         "<template>",
         '<b :style="{ color: alias }" />',
@@ -993,11 +996,17 @@ test("DS0004 keeps inline values backed by constants", async () => {
         "<b :style=\"{ color: `#${'f00'}` }\" />",
         '<b :style="{ color: runtimeColor }" />',
         '<b v-for="alias in [runtimeColor]" :style="{ color: alias }" />',
+        '<b :style="{ color: palette.red }" />',
+        '<b :style="palette.css" />',
+        "<b :style=\"{ color: `#${palette['red']}` }\" />",
+        '<b :style="{ color: palette.live }" />',
+        '<b :style="{ color: palette.themed }" />',
+        '<b :style="{ color: mutable.red }" />',
         "</template>",
       ].join("\n"),
     },
   });
-  expect(result.diagnostics.map(({ range }) => range?.line)).toEqual([9, 10, 11]);
+  expect(result.diagnostics.map(({ range }) => range?.line)).toEqual([12, 13, 14, 17, 18, 19]);
 });
 
 test("DS0004 honors effective property denies before default exemptions", async () => {
