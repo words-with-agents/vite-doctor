@@ -341,11 +341,13 @@ const checked = defineModel<boolean>('checked-state')
 test("VUE0036 counts a declared model and modifier once after merging props", async () => {
   const result = await runMaxProps({
     "app.vue": `<script setup lang="ts">
-defineProps<{ ${members("p", 10)}; modelValue?: boolean; modelModifiers?: object }>()
+defineProps<{ ${members("p", 11)}; modelValue?: boolean; modelModifiers?: object }>()
 const modelValue = defineModel<boolean>()
 </script>`,
   });
-  expect(result.diagnostics).toEqual([]);
+  expect(result.diagnostics.map(({ why }) => why)).toEqual([
+    expect.stringContaining("declares 13 props"),
+  ]);
 });
 
 test.each([
@@ -354,9 +356,27 @@ test.each([
 ])("VUE0036 deduplicates the %s modifier against %s", async (model, modifier) => {
   const result = await runMaxProps({
     "app.vue": `<script setup lang="ts">
-defineProps<{ ${members("p", 10)}; '${modifier}'?: object }>()
+defineProps<{ ${members("p", 11)}; '${modifier}'?: object }>()
 const value = defineModel<boolean>('${model}')
 </script>`,
   });
-  expect(result.diagnostics).toEqual([]);
+  expect(result.diagnostics.map(({ why }) => why)).toEqual([
+    expect.stringContaining("declares 13 props"),
+  ]);
+});
+
+test.each([
+  ["openModifiers", "open"],
+  ["open", "openModifiers"],
+])("VUE0036 counts both models when %s precedes %s", async (first, second) => {
+  const result = await runMaxProps({
+    "app.vue": `<script setup lang="ts">
+defineProps<{ ${members("p", 11)} }>()
+const first = defineModel('${first}')
+const second = defineModel('${second}')
+</script>`,
+  });
+  expect(result.diagnostics.map(({ why }) => why)).toEqual([
+    expect.stringContaining("declares 13 props"),
+  ]);
 });

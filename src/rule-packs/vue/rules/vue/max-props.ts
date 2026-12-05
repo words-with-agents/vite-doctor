@@ -127,13 +127,8 @@ function scriptSetupPropSurface(
       .filter(([, type]) => type === "props")
       .map(([name]) => camelize(name)),
   );
-  // A local model ref can replace the prop's entry in compileScript's bindings. The modifiers
-  // prop Vue adds for each model is not something the author wrote, so it is not counted.
-  for (const model of models) {
-    const name = modelPropName(model);
-    props.add(camelize(name));
-    props.delete(camelize(name === "modelValue" ? "modelModifiers" : `${name}Modifiers`));
-  }
+  // A local model ref can replace the prop's entry in compileScript's bindings.
+  for (const model of models) props.add(camelize(modelPropName(model)));
   return surfaceOf(props.size, setup.loc.start.offset, macro);
 }
 
