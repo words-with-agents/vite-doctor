@@ -9,7 +9,7 @@ import {
   statSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { basename, dirname, join, resolve } from "pathe";
+import { dirname, join, resolve } from "pathe";
 import { valid } from "semver";
 import type { Expression } from "oxc-parser";
 import { errorCode, isRecord } from "./utils.js";
@@ -179,7 +179,7 @@ export function nuxtServerInventory(directory: string): string[] {
     .sort();
 }
 
-/** A manifest as read from disk: hand-written and older manifests can omit `layers`. */
+/** A manifest as read from disk: hand-written manifests can omit `layers`. */
 type StoredNuxtManifest = Omit<NuxtDoctorManifest, "layers"> &
   Partial<Pick<NuxtDoctorManifest, "layers">>;
 
@@ -258,13 +258,10 @@ export function isNuxtManifestConfigurationCurrent(root: string, manifestPath?: 
 
 /** Whether the manifest lists the layers under `layers/` that Nuxt registers today. */
 function recordsCurrentAutoLayers(root: string, manifest: StoredNuxtManifest): boolean {
-  const recorded =
-    manifest.autoRegisteredLayers ??
-    (manifest.layers ?? [])
-      .filter((layer) => dirname(resolve(root, layer.root)) === join(root, "layers"))
-      .map((layer) => basename(resolve(root, layer.root)))
-      .sort();
-  return JSON.stringify(recorded) === JSON.stringify(autoRegisteredNuxtLayers(root));
+  return (
+    JSON.stringify(manifest.autoRegisteredLayers ?? []) ===
+    JSON.stringify(autoRegisteredNuxtLayers(root))
+  );
 }
 
 function isNuxtConfigurationCurrent(

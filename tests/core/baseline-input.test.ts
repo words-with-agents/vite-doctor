@@ -10,10 +10,7 @@ import {
 } from "../../src/core/internal/diagnostics.ts";
 import { createJsonReport } from "../../src/core/reports.ts";
 import { main } from "../../src/cli.ts";
-import { runProjectFixture } from "../../src/core/testkit.ts";
-import { noClientSecretPattern } from "../../src/rules.ts";
 import { viteDoctorVersion } from "../../src/version.ts";
-import type { DoctorConfig, DoctorRunOptions } from "../../src/core/config.ts";
 
 const roots: string[] = [];
 
@@ -46,26 +43,44 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
+const unsupported = [
+  ["unsupported version", '{"version":3,"diagnostics":[]}'],
+  ["non-numeric fingerprint scheme", '{"version":2,"fingerprintScheme":"2","diagnostics":[]}'],
+  ["string version", '{"version":"2","diagnostics":[]}'],
+  ["unsupported report version", '{"version":"0.0.12","reportVersion":5,"diagnostics":[]}'],
+  ["string report version", '{"version":"0.0.12","reportVersion":"4","diagnostics":[]}'],
+];
+
+test.each(unsupported)(
+  "rejects a baseline with %s and asks to regenerate it",
+  (_name, contents) => {
+    const { input } = fixture(contents);
+    expect(() => applyDiagnosticPolicy(input)).toThrow(
+      expect.objectContaining({ code: "DOC0025" }),
+    );
+  },
+);
+
+const entries = (entry: string) =>
+  `{"version":2,"fingerprintScheme":${FINGERPRINT_SCHEME},"diagnostics":[${entry}]}`;
+
 test.each([
   ["truncated JSON", '{"diagnostics":['],
   ["null document", "null"],
   ["scalar document", "42"],
   ["missing diagnostics", "{}"],
   ["non-array diagnostics", '{"diagnostics":{}}'],
-  ["unsupported version", '{"version":3,"diagnostics":[]}'],
-  ["version 2 without a fingerprint scheme", '{"version":2,"diagnostics":[]}'],
-  ["non-numeric fingerprint scheme", '{"version":2,"fingerprintScheme":"2","diagnostics":[]}'],
-  ["string version", '{"version":"1","diagnostics":[]}'],
-  ["unsupported report version", '{"version":"0.0.12","reportVersion":5,"diagnostics":[]}'],
-  ["string report version", '{"version":"0.0.12","reportVersion":"3","diagnostics":[]}'],
-  ["malformed report entry", '{"version":"0.0.12","reportVersion":3,"diagnostics":[null]}'],
-  ["null entry", "[null]"],
-  ["numeric entry", "[42]"],
-  ["boolean entry", "[true]"],
-  ["array entry", "[[]]"],
-  ["empty fingerprint", '[""]'],
-  ["missing fingerprint", '[{"ruleId":"test/baseline"}]'],
-  ["non-string fingerprint", '[{"fingerprint":42}]'],
+  [
+    "malformed report entry",
+    `{"reportVersion":4,"fingerprintScheme":${FINGERPRINT_SCHEME},"diagnostics":[null]}`,
+  ],
+  ["null entry", entries("null")],
+  ["numeric entry", entries("42")],
+  ["boolean entry", entries("true")],
+  ["array entry", entries("[]")],
+  ["empty fingerprint", entries('{"fingerprint":""}')],
+  ["missing fingerprint", entries('{"ruleId":"test/baseline"}')],
+  ["non-string fingerprint", entries('{"fingerprint":42}')],
 ])("rejects an existing baseline with %s without overwriting it", (_name, contents) => {
   const { baseline, input } = fixture(contents);
   expect(() => applyDiagnosticPolicy(input)).toThrow(expect.objectContaining({ code: "DOC0025" }));
@@ -77,33 +92,12 @@ test.each([
 
 test("a malformed entry cannot silently discard valid fingerprints", () => {
   const { baseline, diagnostic, input } = fixture();
-  writeFileSync(baseline, JSON.stringify([diagnostic.fingerprint, null]));
+  writeFileSync(
+    baseline,
+    entries(`{"fingerprint":${JSON.stringify(diagnostic.fingerprint)}},null`),
+  );
   expect(() => applyDiagnosticPolicy(input)).toThrow(expect.objectContaining({ code: "DOC0025" }));
 });
-
-test.each(["strings", "objects", "unversioned", "versioned"])(
-  "accepts the existing %s baseline format",
-  (format) => {
-    const { baseline, diagnostic, input } = fixture();
-    const entries = [
-      { fingerprint: diagnostic.fingerprint, ruleId: diagnostic.ruleId, file: "app.ts" },
-    ];
-    const value =
-      format === "strings"
-        ? [diagnostic.fingerprint]
-        : format === "objects"
-          ? entries
-          : format === "unversioned"
-            ? { diagnostics: entries }
-            : { version: 1, diagnostics: entries };
-    writeFileSync(baseline, JSON.stringify(value));
-    const result = applyDiagnosticPolicy(input);
-    expect(result.diagnostics).toEqual([]);
-    expect(result.suppressedDiagnostics).toMatchObject([
-      { fingerprint: diagnostic.fingerprint, suppressionReason: "baseline" },
-    ]);
-  },
-);
 
 test("Doctor JSON reports remain usable as baselines and can be updated", () => {
   const { root, baseline, diagnostic, input } = fixture();
@@ -161,13 +155,12 @@ test("a missing baseline can still be initialized and used on the next run", () 
   expect(applyDiagnosticPolicy(input).diagnostics).toEqual([]);
 });
 
-test.each(["[]", '{"version":1,"diagnostics":[]}'])(
-  "an empty valid baseline keeps current findings: %s",
-  (contents) => {
-    const { input, diagnostic } = fixture(contents);
-    expect(applyDiagnosticPolicy(input).diagnostics).toEqual([diagnostic]);
-  },
-);
+test("an empty current baseline keeps current findings", () => {
+  const { input, diagnostic } = fixture(
+    JSON.stringify({ version: 2, fingerprintScheme: FINGERPRINT_SCHEME, diagnostics: [] }),
+  );
+  expect(applyDiagnosticPolicy(input).diagnostics).toEqual([diagnostic]);
+});
 
 test("an unreadable baseline path reports its location", () => {
   const { baseline, input } = fixture();
@@ -208,16 +201,18 @@ test.each(["json", "agent", "sarif"])(
   },
 );
 
-test.each([
+const removedShapes: Array<[string, (fingerprint: string) => unknown]> = [
+  ["a version 1 baseline", (fingerprint) => ({ version: 1, diagnostics: [{ fingerprint }] })],
+  ["an unversioned baseline", (fingerprint) => ({ diagnostics: [{ fingerprint }] })],
+  ["a fingerprint array", (fingerprint) => [fingerprint]],
+  ["an array of fingerprint objects", (fingerprint) => [{ fingerprint }]],
   [
-    "a version 1 baseline",
-    (fingerprint: string) => ({ version: 1, diagnostics: [{ fingerprint }] }),
+    "a version 2 baseline without a fingerprint scheme",
+    (fingerprint) => ({ version: 2, diagnostics: [{ fingerprint }] }),
   ],
-  ["an unversioned baseline", (fingerprint: string) => ({ diagnostics: [{ fingerprint }] })],
-  ["a fingerprint array", (fingerprint: string) => [fingerprint]],
   [
-    "an older fingerprint scheme",
-    (fingerprint: string) => ({
+    "a baseline from another fingerprint scheme",
+    (fingerprint) => ({
       version: 2,
       fingerprintScheme: FINGERPRINT_SCHEME - 1,
       doctorVersion: "0.0.12",
@@ -225,20 +220,25 @@ test.each([
     }),
   ],
   [
-    "a JSON report without a fingerprint scheme",
-    (fingerprint: string) => ({
+    "a version 3 JSON report",
+    (fingerprint) => ({
       version: "0.0.12",
       reportVersion: 3,
+      fingerprintScheme: FINGERPRINT_SCHEME,
       diagnostics: [{ fingerprint }],
     }),
   ],
-])("%s still applies but is reported as stale", (_name, contents) => {
+  [
+    "a JSON report without a fingerprint scheme",
+    (fingerprint) => ({ version: "0.0.12", reportVersion: 4, diagnostics: [{ fingerprint }] }),
+  ],
+];
+
+test.each(removedShapes)("%s fails with DOC0025 and asks to regenerate", (_name, contents) => {
   const { baseline, diagnostic, input } = fixture();
   writeFileSync(baseline, JSON.stringify(contents(diagnostic.fingerprint!)));
-  const result = applyDiagnosticPolicy(input);
-  expect(result.diagnostics).toEqual([]);
-  expect(result.suppressedDiagnostics).toHaveLength(1);
-  expect(result.staleBaseline).toMatchObject({ file: baseline });
+  expect(() => applyDiagnosticPolicy(input)).toThrow(expect.objectContaining({ code: "DOC0025" }));
+  expect(() => applyDiagnosticPolicy(input)).toThrow("--update-baseline");
 });
 
 test("baselines record the fingerprint scheme and Doctor version that wrote them", () => {
@@ -249,99 +249,11 @@ test("baselines record the fingerprint scheme and Doctor version that wrote them
     fingerprintScheme: FINGERPRINT_SCHEME,
     doctorVersion: viteDoctorVersion,
   });
-  expect(applyDiagnosticPolicy(input).staleBaseline).toBeUndefined();
 });
 
-test("a current JSON report is not reported as a stale baseline", () => {
-  const { root, baseline, diagnostic, input } = fixture();
-  const project = {
-    root,
-    framework: "vite" as const,
-    ssr: false,
-    isMonorepo: false,
-    vueVersion: ">=3.5",
-  };
-  writeFileSync(baseline, createJsonReport(createResult(project, root, [diagnostic], [], {})));
-  expect(applyDiagnosticPolicy(input).staleBaseline).toBeUndefined();
-});
-
-test("updating a stale baseline does not report it as stale", () => {
+test("updating a baseline in a removed format rewrites it as the current one", () => {
   const { baseline, diagnostic, input } = fixture();
   writeFileSync(baseline, JSON.stringify({ version: 1, diagnostics: [diagnostic] }));
-  const result = applyDiagnosticPolicy({
-    ...input,
-    options: { ...input.options, updateBaseline: true },
-  });
-  expect(result.staleBaseline).toBeUndefined();
-});
-
-async function runWithStaleBaseline(
-  options: {
-    baseline?: string;
-    config?: DoctorConfig;
-    severity?: DoctorRunOptions["severity"];
-  } = {},
-) {
-  const baseline = options.baseline ?? "baseline.json";
-  const files = { "src/main.ts": "console.log(import.meta.env.VITE_SECRET)\n" };
-  const initial = await runProjectFixture({
-    framework: "vite",
-    rules: [noClientSecretPattern],
-    files,
-  });
-  const [finding] = initial.diagnostics;
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules: [noClientSecretPattern],
-    files: {
-      ...files,
-      [baseline]: JSON.stringify({
-        version: 1,
-        diagnostics: [{ fingerprint: finding!.fingerprint }],
-      }),
-    },
-    config: options.config,
-    run: { baseline, newOnly: true, severity: options.severity },
-  });
-  return { finding, result };
-}
-
-test("a Doctor Run reports a stale baseline as DOC0032", async () => {
-  const { finding, result } = await runWithStaleBaseline();
-  expect(result.suppressedDiagnostics).toMatchObject([{ fingerprint: finding!.fingerprint }]);
-  expect(result.diagnostics).toMatchObject([
-    {
-      code: "DOC0032",
-      ruleId: "doctor/baseline/stale-fingerprint-scheme",
-      severity: "warn",
-      file: expect.stringMatching(/baseline\.json$/),
-    },
-  ]);
-  expect(result.diagnostics[0]!.suggestion).toContain("--update-baseline");
-});
-
-test("a config suppression hides DOC0032", async () => {
-  const { result } = await runWithStaleBaseline({
-    config: {
-      suppressions: [
-        { ruleId: "doctor/baseline/stale-fingerprint-scheme", reason: "Migrating next sprint." },
-      ],
-    },
-  });
-  expect(result.diagnostics).toEqual([]);
-  expect(result.suppressedDiagnostics).toContainEqual(
-    expect.objectContaining({ code: "DOC0032", suppressionReason: "Migrating next sprint." }),
-  );
-});
-
-test("an error severity threshold hides DOC0032", async () => {
-  const { result } = await runWithStaleBaseline({ severity: "error" });
-  expect(result.diagnostics).toEqual([]);
-});
-
-test("the DOC0032 command quotes baseline paths for the shell", async () => {
-  const { result } = await runWithStaleBaseline({ baseline: "base line $HOME's.json" });
-  expect(result.diagnostics[0]!.suggestion).toContain(
-    `--baseline 'base line $HOME'\\''s.json' --update-baseline`,
-  );
+  applyDiagnosticPolicy({ ...input, options: { ...input.options, updateBaseline: true } });
+  expect(applyDiagnosticPolicy(input).diagnostics).toEqual([]);
 });
