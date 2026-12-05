@@ -74,24 +74,9 @@ test("TS0018 is opt-in and rejects unknown options", async () => {
   await expect(run(noRepeatedSafetyReason, repeated(2), { limit: 2 })).rejects.toThrow();
 });
 
-test("TS0008 stops accepting a reason from its third use in a file", async () => {
-  const source = repeated(4);
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules: [requireSafetyCommentForTypeAssertion],
-    files: { "index.ts": source },
-  });
-  expect(result.diagnostics.map((item) => item.range?.line)).toEqual([6, 8]);
-  expect(result.diagnostics[0].why).toContain("2 earlier notes");
-});
-
-test("TS0008 accepts one reason at two sites", async () => {
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules: [requireSafetyCommentForTypeAssertion],
-    files: { "index.ts": repeated(2) },
-  });
-  expect(result.diagnostics).toHaveLength(0);
+test("TS0008 leaves a reason repeated across assertions to TS0018", async () => {
+  expect(await run(requireSafetyCommentForTypeAssertion, repeated(4))).toHaveLength(0);
+  expect(await run(noRepeatedSafetyReason, repeated(4))).toHaveLength(1);
 });
 
 test("TS0008 and TS0018 count only distinct notes selected by non-const assertions", async () => {

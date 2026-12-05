@@ -175,16 +175,11 @@ function hasBlankLine(gap: string): boolean {
   return (gap.match(/\r\n|\r|\n/g)?.length ?? 0) > 1;
 }
 
-/** The use of one SAFETY reason in a file from which TS0008 stops accepting it as a reason. */
-export const pastedReasonUses = 2;
-
 export interface SafetyNote {
   /** The comment that holds `SAFETY:` and the comments that continue it. */
   comments: ScriptComment[];
   /** The text after `SAFETY:`, lowercased with whitespace and trailing dots collapsed. */
   reason: string;
-  /** How many notes with the same reason come before this one in the file. */
-  earlierUses: number;
 }
 
 const notesByProgram = new WeakMap<object, Map<ScriptComment, SafetyNote>>();
@@ -207,13 +202,7 @@ export function safetyNotes(ctx: RuleContext): Map<ScriptComment, SafetyNote> {
       if (marker) selected.add(marker);
     });
   }
-  const uses = new Map<string, number>();
-  for (const [marker, note] of candidates) {
-    if (!selected.has(marker)) continue;
-    const earlierUses = uses.get(note.reason) ?? 0;
-    notes.set(marker, { ...note, earlierUses });
-    uses.set(note.reason, earlierUses + 1);
-  }
+  for (const [marker, note] of candidates) if (selected.has(marker)) notes.set(marker, note);
   notesByProgram.set(program, notes);
   return notes;
 }
@@ -221,8 +210,8 @@ export function safetyNotes(ctx: RuleContext): Map<ScriptComment, SafetyNote> {
 function collectSafetyNotes(
   source: string,
   comments: ScriptComment[],
-): Map<ScriptComment, Omit<SafetyNote, "earlierUses">> {
-  const notes = new Map<ScriptComment, Omit<SafetyNote, "earlierUses">>();
+): Map<ScriptComment, SafetyNote> {
+  const notes = new Map<ScriptComment, SafetyNote>();
   let runStart = 0;
   for (let index = 1; index <= comments.length; index++) {
     const gap =
