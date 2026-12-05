@@ -325,6 +325,10 @@ test.each([
     "a parameter initializer outside the body var scope",
     "function start(value = CALL) { var read = 2; return value + read } start(undefined)",
   ],
+  [
+    "a function containing a static block with a local var",
+    "function start() { class Example { static { var read = 2; console.log(read) } } return [Example, CALL] } start()",
+  ],
 ])("counts calls in %s", async (_name, source) => {
   const declaration = "export {}; function read(n = 0) { return n }";
   expect(

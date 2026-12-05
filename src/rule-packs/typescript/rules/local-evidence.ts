@@ -259,7 +259,7 @@ function collect(
         owner: isFunction ? node : outer.owner,
         bindings: new Map<string, Binding[]>(),
         types: new Set<string>(),
-        varBoundary,
+        varBoundary: varBoundary || node.type === "StaticBlock",
       }
     : outer;
   for (const parameter of parameters) scope.types.add(parameter.name.name);
