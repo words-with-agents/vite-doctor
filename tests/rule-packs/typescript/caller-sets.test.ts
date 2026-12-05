@@ -217,6 +217,26 @@ export function collect() {
 });
 
 test.each([
+  { rule: noDeadParameterDefault, call: "read(1)", other: "read()" },
+  { rule: noUnpassedParameter, call: "read()", other: "read(1)" },
+])(
+  "keeps script globals open despite a namespace export ($rule.meta.id)",
+  async ({ rule, call, other }) => {
+    const result = await strict.run({
+      rule,
+      files: {
+        "src/index.ts": `namespace Settings { export const enabled = true }
+function read(value = 0) { return value }
+${call}
+`,
+        "src/other.ts": other,
+      },
+    });
+    expect(result.diagnostics).toEqual([]);
+  },
+);
+
+test.each([
   [
     "a spread call",
     `function addEdge(name: string, possible = false) { return [name, possible] }
@@ -304,6 +324,10 @@ test.each([
   [
     "a parameter initializer outside the body var scope",
     "function start(value = CALL) { var read = 2; return value + read } start(undefined)",
+  ],
+  [
+    "a function containing a static block with a local var",
+    "function start() { class Example { static { var read = 2; console.log(read) } } return [Example, CALL] } start()",
   ],
 ])("counts calls in %s", async (_name, source) => {
   const declaration = "export {}; function read(n = 0) { return n }";
