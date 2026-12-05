@@ -9,6 +9,7 @@ export { noCrossRealmBuiltinInstanceof } from "./no-cross-realm-builtin-instance
 export { noCrossRealmPrototypeIdentity } from "./no-cross-realm-prototype-identity.js";
 export { noCrossRealmWebInstanceof } from "./no-cross-realm-web-instanceof.js";
 export { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
+export { traceExportedCallers } from "./exported-callers.js";
 export { noCallerProvenGuard } from "./no-caller-proven-guard.js";
 export { noDeadParameterDefault, noUnpassedParameter } from "./no-dead-parameter-default.js";
 export { noObjectParameters } from "./no-object-parameters.js";
@@ -24,6 +25,7 @@ import { noCrossRealmBuiltinInstanceof } from "./no-cross-realm-builtin-instance
 import { noCrossRealmPrototypeIdentity } from "./no-cross-realm-prototype-identity.js";
 import { noCrossRealmWebInstanceof } from "./no-cross-realm-web-instanceof.js";
 import { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
+import { traceExportedCallers } from "./exported-callers.js";
 import { noCallerProvenGuard } from "./no-caller-proven-guard.js";
 import { noDeadParameterDefault, noUnpassedParameter } from "./no-dead-parameter-default.js";
 import { noObjectParameters } from "./no-object-parameters.js";
@@ -54,6 +56,7 @@ const strictRules = [
   noDeadParameterDefault,
   noUnpassedParameter,
   noCallerProvenGuard,
+  traceExportedCallers,
   requireSafetyCommentForTypeAssertion,
 ];
 

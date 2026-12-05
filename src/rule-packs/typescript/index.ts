@@ -18,4 +18,5 @@ export {
   noUnknownTypeAliases,
   noUnvalidatedDeserialization,
   requireSafetyCommentForTypeAssertion,
+  traceExportedCallers,
 } from "./rules/index.js";

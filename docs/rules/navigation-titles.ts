@@ -202,6 +202,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "typescript/evidence/no-unpassed-parameter": "Unpassed parameters",
   "typescript/evidence/no-unknown-type-aliases": "unknown aliases",
   "typescript/evidence/no-widen-then-assert": "Widen then assert",
+  "typescript/evidence/trace-exported-callers": "Exported callers",
   "typescript/performance/no-array-filter-map": "filter().map()",
   "typescript/performance/no-reduce-accumulator-copy": "Reducer copies",
   "typescript/strict/no-comments": "Comments",

@@ -1,0 +1,309 @@
+import { afterAll, expect, test } from "vite-plus/test";
+import { createProjectFixture } from "../../../src/core/testkit.js";
+import {
+  noCallerProvenGuard,
+  noDeadParameterDefault,
+  noUnpassedParameter,
+  traceExportedCallers,
+} from "../../../src/rule-packs/typescript/index.js";
+
+const project = createProjectFixture({
+  framework: "vite",
+  files: { "tsconfig.json": JSON.stringify({ compilerOptions: { strict: true } }) },
+});
+afterAll(() => project.dispose());
+
+const lib = `export function clone(value: unknown, memo = new Map<unknown, unknown>()) {
+  return [value, memo]
+}
+`;
+const caller = (name: string, call = `clone(1, new Map())`, from = "./lib") =>
+  `import { clone } from ${JSON.stringify(from)}
+export const ${name} = () => ${call}
+`;
+
+async function reports(
+  rule: typeof noDeadParameterDefault,
+  files: Record<string, string>,
+): Promise<string[]> {
+  const result = await project.run({ rules: [traceExportedCallers, rule], files });
+  return result.diagnostics
+    .filter((item) => item.ruleId === rule.meta.id)
+    .map(
+      (item) => `${item.file.replace(/^.*?vite-doctor-fixture-[^/]+\//, "")}:${item.range?.line}`,
+    )
+    .toSorted();
+}
+
+const dead = (files: Record<string, string>) => reports(noDeadParameterDefault, files);
+
+test("an export no package publishes closes when every importer passes the argument", async () => {
+  expect(
+    await dead({
+      "src/lib.ts": lib,
+      "src/a.ts": caller("a"),
+      "src/b.ts": caller("b", `clone("x", new Map())`),
+    }),
+  ).toEqual(["src/lib.ts:1"]);
+});
+
+test("one importer that omits the argument keeps the default", async () => {
+  expect(
+    await dead({
+      "src/lib.ts": lib,
+      "src/a.ts": caller("a"),
+      "src/b.ts": caller("b", `clone("x")`),
+    }),
+  ).toEqual([]);
+});
+
+test("a test file that imports the module keeps the default open", async () => {
+  expect(
+    await dead({
+      "src/lib.ts": lib,
+      "src/a.ts": caller("a"),
+      "src/lib.test.ts": caller("check", `clone("x")`),
+    }),
+  ).toEqual([]);
+});
+
+test("a call in the defining file counts with the importers' calls", async () => {
+  expect(
+    await dead({
+      "src/lib.ts": `${lib}export const local = () => clone(2)\n`,
+      "src/a.ts": caller("a"),
+    }),
+  ).toEqual([]);
+});
+
+test("an importer's arguments are read in the importer's own file", async () => {
+  const lax = `let memo: Map<unknown, unknown> | undefined = new Map()
+export const reset = () => { memo = undefined }
+`;
+  expect(
+    await dead({
+      "src/lib.ts": lib,
+      "src/a.ts": `import { clone } from "./lib"
+${lax}export const a = () => clone(1, memo)
+`,
+    }),
+  ).toEqual([]);
+  expect(
+    await dead({
+      "src/lib.ts": lib,
+      "src/a.ts": `import { clone } from "./lib"
+const memo = new Map()
+export const a = () => clone(1, memo)
+`,
+    }),
+  ).toEqual(["src/lib.ts:1"]);
+});
+
+test("follows an alias, a default export and a namespace import", async () => {
+  expect(
+    await dead({
+      "src/lib.ts": lib,
+      "src/a.ts": `import { clone as copy } from "./lib"\nexport const a = () => copy(1, new Map())\n`,
+    }),
+  ).toEqual(["src/lib.ts:1"]);
+  expect(
+    await dead({
+      "src/lib.ts": `export default function clone(value: unknown, memo = new Map()) { return [value, memo] }\n`,
+      "src/a.ts": `import copy from "./lib"\nexport const a = () => copy(1, new Map())\n`,
+    }),
+  ).toEqual(["src/lib.ts:1"]);
+  expect(
+    await dead({
+      "src/lib.ts": lib,
+      "src/a.ts": `import * as lib from "./lib"\nexport const a = () => lib.clone(1, new Map())\n`,
+    }),
+  ).toEqual(["src/lib.ts:1"]);
+});
+
+test.each([
+  [
+    "a namespace passed along",
+    `import * as lib from "./lib"\nexport const a = () => [lib, lib.clone(1, new Map())]\n`,
+  ],
+  [
+    "a namespace read by a computed key",
+    `import * as lib from "./lib"\nexport const a = (k: "clone") => lib[k](1, new Map())\n`,
+  ],
+  [
+    "a function passed as a value",
+    `import { clone } from "./lib"\nexport const a = (xs: unknown[]) => [clone(1, new Map()), xs.map(clone)]\n`,
+  ],
+  [
+    "a spread call",
+    `import { clone } from "./lib"\nexport const a = (args: [unknown, Map<unknown, unknown>]) => clone(...args)\n`,
+  ],
+  [
+    "a function bound with call",
+    `import { clone } from "./lib"\nexport const a = () => [clone(1, new Map()), clone.call(undefined, 1, new Map())]\n`,
+  ],
+  [
+    "a dynamic import",
+    `export const a = () => import("./lib").then((m) => m.clone(1, new Map()))\n`,
+  ],
+  [
+    "an import in a Vue component",
+    `<script setup lang="ts">\nimport { clone } from "./lib"\nconst x = clone(1, new Map())\n</script>\n<template>{{ x }}</template>\n`,
+  ],
+])("keeps the default open behind %s", async (_name, source) => {
+  const importer = source.startsWith("<script") ? "src/a.vue" : "src/a.ts";
+  expect(await dead({ "src/lib.ts": lib, [importer]: source })).toEqual([]);
+});
+
+test("an importer Doctor cannot resolve keeps the default open", async () => {
+  expect(
+    await dead({
+      "src/lib.ts": lib,
+      "src/a.ts": caller("a", undefined, "@/lib"),
+    }),
+  ).toEqual([]);
+});
+
+test("a loader that picks files by pattern keeps the whole package open", async () => {
+  expect(
+    await dead({
+      "src/lib.ts": lib,
+      "src/a.ts": caller("a"),
+      "src/routes.ts": `export const routes = import.meta.glob("./*.ts")\n`,
+    }),
+  ).toEqual([]);
+  expect(
+    await dead({
+      "src/lib.ts": lib,
+      "src/a.ts": caller("a"),
+      "src/load.ts": `export const load = (name: string) => import(\`./\${name}\`)\n`,
+    }),
+  ).toEqual([]);
+});
+
+test("a package entry stays open", async () => {
+  const manifest = (fields: object) => JSON.stringify({ name: "pkg", ...fields });
+  const files = (fields: object, entry = "src/lib.ts") => ({
+    "packages/pkg/package.json": manifest(fields),
+    [`packages/pkg/${entry}`]: lib,
+    "packages/pkg/src/use.ts": caller(
+      "use",
+      undefined,
+      `./${entry.replace(/^src\//, "").replace(/\.ts$/, "")}`,
+    ),
+  });
+  expect(await dead(files({ exports: { ".": "./src/lib.ts" } }))).toEqual([]);
+  expect(await dead(files({ main: "./dist/lib.js" }))).toEqual([]);
+  expect(await dead(files({ bin: { pkg: "./src/lib.ts" } }))).toEqual([]);
+  expect(await dead(files({ exports: { "./*": "./dist/*.mjs" } }))).toEqual([]);
+  expect(await dead(files({ exports: { ".": "./src/other.ts" } }))).toEqual([
+    "packages/pkg/src/lib.ts:1",
+  ]);
+});
+
+test("a barrel re-export is followed, and a barrel that is an entry keeps it open", async () => {
+  const package_ = (entry: string) => ({
+    "packages/pkg/package.json": JSON.stringify({ name: "pkg", exports: { ".": entry } }),
+    "packages/pkg/src/lib.ts": lib,
+    "packages/pkg/src/use.ts": caller("use", undefined, "./barrel"),
+  });
+  expect(
+    await dead({
+      ...package_("./src/main.ts"),
+      "packages/pkg/src/barrel.ts": `export { clone } from "./lib"\n`,
+    }),
+  ).toEqual(["packages/pkg/src/lib.ts:1"]);
+  expect(
+    await dead({
+      ...package_("./src/barrel.ts"),
+      "packages/pkg/src/barrel.ts": `export { clone } from "./lib"\n`,
+    }),
+  ).toEqual([]);
+  expect(
+    await dead({
+      ...package_("./src/main.ts"),
+      "packages/pkg/src/barrel.ts": `export * from "./lib"\n`,
+      "packages/pkg/src/main.ts": `export * from "./barrel"\n`,
+    }),
+  ).toEqual([]);
+  expect(
+    await dead({
+      ...package_("./src/main.ts"),
+      "packages/pkg/src/barrel.ts": `import { clone as inner } from "./lib"\nexport { inner as clone }\n`,
+    }),
+  ).toEqual(["packages/pkg/src/lib.ts:1"]);
+  expect(
+    await dead({
+      ...package_("./src/main.ts"),
+      "packages/pkg/src/barrel.ts": `export * as lib from "./lib"\n`,
+    }),
+  ).toEqual([]);
+});
+
+test("an export nothing imports and nothing calls stays open", async () => {
+  expect(await dead({ "src/lib.ts": lib })).toEqual([]);
+});
+
+test("reports an option no importer passes", async () => {
+  const files = {
+    "src/lib.ts": `export function clone(value: unknown, memo = new Map()) { return [value, memo] }\n`,
+    "src/a.ts": caller("a", "clone(1)"),
+    "src/b.ts": caller("b", "clone(2)"),
+  };
+  expect(await reports(noUnpassedParameter, files)).toEqual(["src/lib.ts:1"]);
+  expect(
+    await reports(noUnpassedParameter, {
+      ...files,
+      "src/c.ts": caller("c", "clone(3, new Map())"),
+    }),
+  ).toEqual([]);
+});
+
+test("reports a guard every importer proves", async () => {
+  const guarded = `export function run(options: object | undefined) {
+  if (options === undefined) return
+  return options
+}
+`;
+  const call = (name: string, argument: string) =>
+    `import { run } from "./lib"\nexport const ${name} = () => run(${argument})\n`;
+  expect(
+    await reports(noCallerProvenGuard, {
+      "src/lib.ts": guarded,
+      "src/a.ts": call("a", "{}"),
+      "src/b.ts": call("b", "{ x: 1 }"),
+    }),
+  ).toEqual(["src/lib.ts:2"]);
+  expect(
+    await reports(noCallerProvenGuard, {
+      "src/lib.ts": guarded,
+      "src/a.ts": call("a", "{}"),
+      "src/b.ts": call("b", "undefined"),
+    }),
+  ).toEqual([]);
+});
+
+test("a declared type in the importer is not proof that the argument is defined", async () => {
+  expect(
+    await dead({
+      "src/lib.ts": lib,
+      "src/a.ts": `import { clone } from "./lib"\nexport const a = (memo: Map<unknown, unknown>) => clone(1, memo)\n`,
+    }),
+  ).toEqual([]);
+});
+
+test("a Nuxt project with no proven auto-import registry keeps the default open", async () => {
+  const files = { "src/lib.ts": lib, "src/a.ts": caller("a") };
+  const nuxt = createProjectFixture({
+    framework: "nuxt",
+    files: { "tsconfig.json": JSON.stringify({ compilerOptions: { strict: true } }) },
+  });
+  try {
+    expect(await reports(noDeadParameterDefault, files)).toEqual(["src/lib.ts:1"]);
+    const result = await nuxt.run({ rules: [traceExportedCallers, noDeadParameterDefault], files });
+    expect(
+      result.diagnostics.filter((item) => item.ruleId === noDeadParameterDefault.meta.id),
+    ).toEqual([]);
+  } finally {
+    await nuxt.dispose();
+  }
+});
