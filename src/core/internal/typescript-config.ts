@@ -13,12 +13,11 @@ export function directoryEntries(fs: RuleFileSystem, directory: string) {
   return { files, directories };
 }
 
-export function parseTypeConfig(
+export function typeConfigReadDirectory(
   typescript: typeof ts,
-  config: string,
   fs: RuleFileSystem,
-): ts.ParsedCommandLine | null {
-  const directory = dirname(config);
+  directory: string,
+): NonNullable<ts.CompilerHost["readDirectory"]> {
   const internal = typescript as typeof ts & {
     matchFiles(
       path: string,
@@ -32,24 +31,33 @@ export function parseTypeConfig(
       realpath: (path: string) => string,
     ): string[];
   };
+  return (path, extensions, excludes, includes, depth) =>
+    internal.matchFiles(
+      path,
+      extensions,
+      excludes,
+      includes,
+      true,
+      directory,
+      depth,
+      (dir) => directoryEntries(fs, dir),
+      (file) => fs.realpath(file) ?? file,
+    );
+}
+
+export function parseTypeConfig(
+  typescript: typeof ts,
+  config: string,
+  fs: RuleFileSystem,
+): ts.ParsedCommandLine | null {
+  const directory = dirname(config);
   const readFile = (file: string) => fs.readText(file);
   const raw = typescript.readConfigFile(config, readFile);
   if (raw.error) return null;
   return typescript.parseJsonConfigFileContent(
     raw.config,
     {
-      readDirectory: (path, extensions, excludes, includes, depth) =>
-        internal.matchFiles(
-          path,
-          extensions,
-          excludes,
-          includes,
-          true,
-          directory,
-          depth,
-          (dir) => directoryEntries(fs, dir),
-          (file) => fs.realpath(file) ?? file,
-        ),
+      readDirectory: typeConfigReadDirectory(typescript, fs, directory),
       readFile,
       fileExists: (file) => fs.stat(file)?.isFile() ?? false,
       useCaseSensitiveFileNames: true,

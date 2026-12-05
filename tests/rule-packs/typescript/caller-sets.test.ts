@@ -314,6 +314,24 @@ test.each([
       "tsconfig.app.json": '{"include":["src/**/*.ts"]}',
     },
   ],
+  [
+    "a loose project that reaches the source through an import",
+    {
+      "tsconfig.json": '{"include":["src"],"compilerOptions":{"strict":true}}',
+      "tsconfig.app.json": '{"files":["app/entry.ts"],"exclude":["src"]}',
+      "app/entry.ts": 'import { pass } from "../src/index"; pass(undefined);',
+    },
+  ],
+  [
+    "a referenced loose project that reaches the source through a path alias",
+    {
+      "tsconfig.json": '{"files":[],"references":[{"path":"./app/project.json"}]}',
+      "tsconfig.strict.json": '{"include":["src"],"compilerOptions":{"strict":true}}',
+      "app/project.json":
+        '{"files":["entry.ts"],"compilerOptions":{"paths":{"@entry":["../src/index.ts"]}}}',
+      "app/entry.ts": 'import { pass } from "@entry"; pass(undefined);',
+    },
+  ],
 ])("does not trust declared types with %s", async (_name, files) => {
   const project = createProjectFixture({ framework: "vite", files });
   try {
@@ -337,6 +355,26 @@ test("uses the effective options from a covering referenced config", async () =>
       "config/app.json": '{"extends":["./base.json","./strict.json"],"include":["../src"]}',
       "config/base.json": '{"compilerOptions":{"strictNullChecks":true}}',
       "config/strict.json": '{"compilerOptions":{"strict":false}}',
+    },
+  });
+  try {
+    const source = `function read(n = 0) { return n }
+export function pass(n: number) { return read(n) }
+`;
+    expect(await lines(noDeadParameterDefault, source, project)).toEqual([1]);
+  } finally {
+    await project.dispose();
+  }
+});
+
+test("trusts a strict import-only project despite an unrelated loose project", async () => {
+  const project = createProjectFixture({
+    framework: "vite",
+    files: {
+      "tsconfig.json": '{"files":["app/entry.ts"],"compilerOptions":{"strict":true}}',
+      "tsconfig.tools.json": '{"files":["tools.ts"]}',
+      "app/entry.ts": 'import { pass } from "../src/index"; pass(1);',
+      "tools.ts": "export {};",
     },
   });
   try {
