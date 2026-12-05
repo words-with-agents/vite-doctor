@@ -12,6 +12,7 @@ import {
 } from "../../../core/ast.js";
 import { analyzeScript, scopeDialect } from "../../../core/internal/script-scope.js";
 import { diagnostics } from "../diagnostics.js";
+import { readCanonicalOptions, type CanonicalHelper } from "./canonical-options.js";
 
 const ruleId = "typescript/strict/no-divergent-guards";
 
@@ -88,14 +89,16 @@ export const noDivergentGuards = createRule({
     cost: "large",
     aiGeneratedCodeRisk: "high",
   },
+  validateOptions: (options) => readCanonicalOptions(ruleId, options),
   async create(ctx) {
+    const { canonical } = readCanonicalOptions(ruleId, ctx.options);
     if (!sourceFile.test(ctx.file.path) || declarationFile.test(ctx.file.path)) return;
     const own = readGuards(ctx.file.path, ctx.project.root, ctx.file.text);
     if (!own.length) return;
     const index = await guardIndex(ctx);
     return {
       Program() {
-        for (const guard of own) reportDivergence(ctx, guard, index);
+        for (const guard of own) reportDivergence(ctx, guard, index, canonical);
       },
     };
   },
@@ -127,21 +130,36 @@ async function buildIndex(ctx: RuleContext): Promise<GuardIndex> {
   return index;
 }
 
-function reportDivergence(ctx: RuleContext, guard: Guard, index: GuardIndex): void {
+function reportDivergence(
+  ctx: RuleContext,
+  guard: Guard,
+  index: GuardIndex,
+  canonical: readonly CanonicalHelper[],
+): void {
   const peers = (index.get(guard.name) ?? []).filter(
     (other) => other.signature === guard.signature,
   );
-  const winner = plurality(peers);
-  if (!winner || winner[0].accepted === guard.accepted) return;
-  const candidates = winner
-    .filter((other) => other.file !== guard.file)
-    .toSorted((left, right) => left.relativePath.localeCompare(right.relativePath));
-  if (!candidates.length) return;
+  if (!peers.length) return;
+  const named = canonical.find((entry) => peers.some((peer) => isCanonical(entry, peer)));
+  const kept = named && peers.find((peer) => isCanonical(named, peer));
+  const groups = contractGroups(peers);
+  const tied = groups.filter((group) => group.length === groups[0].length);
+  const majority = kept
+    ? groups.find((group) => group.includes(kept))
+    : tied.length === 1
+      ? tied[0]
+      : undefined;
+  if (!majority) return reportNoMajority(ctx, guard, groups);
+  if (majority[0].accepted === guard.accepted) return;
+  const candidates = kept
+    ? [kept]
+    : majority.toSorted((left, right) => left.relativePath.localeCompare(right.relativePath));
   const ownerPackage = packageRoot(ctx, guard.file);
   const importable = candidates.find(
     (other) => other.namedExport && packageRoot(ctx, other.file) === ownerPackage,
   );
   const reference = importable ?? candidates[0];
+  const configuredImport = reference === kept ? named?.import : undefined;
   const missing = failingChecks(reference, guard.accepted);
   const extra = failingChecks(guard, reference.accepted);
   const ownChecks = guard.checks.map(({ text }) => text);
@@ -171,7 +189,13 @@ function reportDivergence(ctx: RuleContext, guard: Guard, index: GuardIndex): vo
   ctx.report(
     diagnostics.TS0024({
       why: `\`${guard.name}\` ${difference.join(" and ")}, unlike the reference guard \`${reference.name}\` in ${place}. A value can pass one and fail the other, and nothing in either name says so.`,
-      fix: `${importable ? `Import \`${reference.name}\` from ${place} instead of defining it again.` : `Align this guard with \`${reference.name}\` in ${place}, or move the shared implementation somewhere both files can use it.`} If this guard should accept different values, rename it for what it accepts.`,
+      fix: `${
+        configuredImport
+          ? `Import \`${reference.name}\` from "${configuredImport}" instead of defining it again.`
+          : importable
+            ? `Import \`${reference.name}\` from ${place} instead of defining it again.`
+            : `Align this guard with \`${reference.name}\` in ${place}, or move the shared implementation somewhere both files can use it.`
+      } If this guard should accept different values, rename it for what it accepts.`,
     }),
     {
       file: ctx.file.path,
@@ -226,17 +250,82 @@ function failingChecks(guard: Guard, accepted: number): string[] {
   ];
 }
 
-/** The contract most same-name source guards share, or nothing when two contracts tie. */
-function plurality(guards: readonly Guard[]): Guard[] | undefined {
+function isCanonical(entry: CanonicalHelper, guard: Guard): boolean {
+  return entry.name === guard.name && entry.file === guard.relativePath;
+}
+
+/** Same-name source guards grouped by what they accept, largest group first. */
+function contractGroups(guards: readonly Guard[]): Guard[][] {
   const groups = new Map<number, Guard[]>();
   for (const guard of guards) {
     const group = groups.get(guard.accepted);
     if (group) group.push(guard);
     else groups.set(guard.accepted, [guard]);
   }
-  const ranked = [...groups.values()].toSorted((a, b) => b.length - a.length);
-  if (!ranked.length || (ranked[1] && ranked[1].length === ranked[0].length)) return undefined;
-  return ranked[0];
+  return [...groups.values()].toSorted((a, b) => b.length - a.length);
+}
+
+/** Two contracts share the top count, so no guard is the reference: report every one of them. */
+function reportNoMajority(ctx: RuleContext, guard: Guard, groups: readonly Guard[][]): void {
+  const contracts = groups.map((group) => ({
+    checks: group[0].checks.map(({ text }) => text),
+    guards: group.toSorted((left, right) => left.relativePath.localeCompare(right.relativePath)),
+  }));
+  const ownChecks = guard.checks.map(({ text }) => text);
+  const total = groups.reduce((sum, group) => sum + group.length, 0);
+  const split = contracts
+    .map(({ checks, guards }) => `${guards.length} check ${list(checks)}`)
+    .join(" and ");
+  const range = ctx.helpers.rangeFromOffsets(
+    ctx.file.path,
+    ctx.file.text,
+    guard.nameStart,
+    guard.nameEnd,
+  );
+  const related = contracts
+    .filter(({ guards }) => guards[0].accepted !== guard.accepted)
+    .flatMap(({ guards: [other], checks }) => {
+      const text = ctx.fs.readText(other.file);
+      return text === undefined
+        ? []
+        : [
+            {
+              file: other.file,
+              range: ctx.helpers.rangeFromOffsets(other.file, text, other.nameStart, other.nameEnd),
+              message: `\`${other.name}\` checks ${list(checks)}`,
+            },
+          ];
+    });
+  ctx.report(
+    diagnostics.TS0024({
+      why: `\`${guard.name}\` has no majority contract: ${total} source guards of this name and signature split ${split}. None of them is the reference, so a value can pass one and fail another.`,
+      fix: `Pick one contract and make every \`${guard.name}\` match it, then share one implementation. To record the choice, name the guard to keep in this rule's \`canonical\` option. If a guard should accept different values, rename it for what it accepts.`,
+    }),
+    {
+      file: ctx.file.path,
+      range,
+      confidence: "heuristic-high",
+      fingerprint: createHash("sha256")
+        .update(`${ruleId}\0${guard.relativePath}\0${guard.name}\0${ownChecks.join("\0")}`)
+        .digest("hex"),
+      related,
+      data: {
+        name: guard.name,
+        contracts: contracts.map(({ checks, guards }) => ({
+          checks,
+          files: guards.map(({ relativePath }) => relativePath),
+        })),
+      },
+      evidence: [
+        {
+          kind: "ast",
+          file: ctx.file.path,
+          range,
+          summary: `Checks ${list(ownChecks)}; source guards of the same name split ${split}.`,
+        },
+      ],
+    },
+  );
 }
 
 function list(atoms: readonly string[]): string {

@@ -4,12 +4,12 @@ import { noDivergentGuards, typescriptRulePack } from "../../../src/rule-packs/t
 
 const ruleId = "typescript/strict/no-divergent-guards";
 
-async function run(files: Record<string, string>) {
+async function run(files: Record<string, string>, options?: unknown) {
   const result = await runProjectFixture({
     framework: "vite",
     rules: [noDivergentGuards],
     files,
-    config: { extends: [], rules: { [ruleId]: "warn" } },
+    config: { extends: [], rules: { [ruleId]: options ? ["warn", options] : "warn" } },
   });
   return result.diagnostics.filter((item) => item.ruleId === ruleId);
 }
@@ -107,14 +107,109 @@ describe("divergent guards", () => {
     expect(found).toEqual([]);
   });
 
-  test.each([1, 2])("passes when two contracts tie with %s source guards each", async (count) => {
+  test("reports both guards of a two-guard tie as having no majority, with no import advice", async () => {
+    const found = await run({ "src/a.ts": shared, "src/b.ts": looseRecord });
+    expect(found.map((item) => item.file.split("/").slice(-2).join("/")).toSorted()).toEqual([
+      "src/a.ts",
+      "src/b.ts",
+    ]);
+    for (const item of found) {
+      expect(item.why).toContain("no majority");
+      expect(item.suggestion).not.toContain("Import");
+      expect(item.related).toHaveLength(1);
+      expect(item.data).toMatchObject({ name: "isRecord", contracts: [{}, {}] });
+      expect(item.data).not.toHaveProperty("reference");
+    }
+  });
+
+  test("reports all four guards of a 2-vs-2 split without naming a reference", async () => {
+    const found = await run({
+      "src/a.ts": shared,
+      "src/b.ts": shared,
+      "src/c.ts": looseRecord,
+      "src/d.ts": looseRecord,
+    });
+    expect(found).toHaveLength(4);
+    for (const item of found) {
+      expect(item.why).toContain("no majority");
+      expect(item.suggestion).not.toContain("Import");
+    }
+  });
+
+  test("reports a test guard against a tie of source guards without picking a side", async () => {
     const found = await run({
       "src/a.ts": shared,
       "src/b.ts": looseRecord,
-      ...(count === 2 ? { "src/c.ts": shared, "src/d.ts": looseRecord } : {}),
       "test/replies.test.ts": looseRecord,
     });
-    expect(found).toEqual([]);
+    expect(found).toHaveLength(3);
+    expect(found.every((item) => item.why.includes("no majority"))).toBe(true);
+  });
+
+  test("never reports the top group, however many guards it has", async () => {
+    const found = await run({
+      "src/a.ts": shared,
+      "src/b.ts": shared,
+      "src/c.ts": shared,
+      "src/d.ts": looseRecord,
+    });
+    expect(found).toHaveLength(1);
+    expect(found[0].file).toContain("src/d.ts");
+  });
+
+  test("settles a tie with the guard the project names as canonical", async () => {
+    const found = await run(
+      { "src/a.ts": shared, "src/b.ts": looseRecord },
+      { canonical: [{ name: "isRecord", file: "src/a.ts" }] },
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0].file).toContain("src/b.ts");
+    expect(found[0].data).toMatchObject({ reference: { file: "src/a.ts", name: "isRecord" } });
+    expect(found[0].why).not.toContain("no majority");
+    expect(found[0].suggestion).toContain("Import `isRecord` from src/a.ts");
+  });
+
+  test("names the configured import specifier for the canonical guard", async () => {
+    const found = await run(
+      { "src/a.ts": shared, "src/b.ts": looseRecord },
+      { canonical: [{ name: "isRecord", file: "./src/a.ts", import: "#shared/object" }] },
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0].suggestion).toContain('Import `isRecord` from "#shared/object"');
+  });
+
+  test("lets a canonical guard outvote a larger group", async () => {
+    const found = await run(
+      {
+        "src/a.ts": shared,
+        "src/b.ts": looseRecord,
+        "src/c.ts": looseRecord,
+        "src/d.ts": looseRecord,
+      },
+      { canonical: [{ name: "isRecord", file: "src/a.ts" }] },
+    );
+    expect(found.map((item) => item.file.split("/").pop()).toSorted()).toEqual([
+      "b.ts",
+      "c.ts",
+      "d.ts",
+    ]);
+  });
+
+  test("ignores a canonical entry that names no guard of the group", async () => {
+    const found = await run(
+      { "src/a.ts": shared, "src/b.ts": looseRecord },
+      { canonical: [{ name: "isRecord", file: "src/elsewhere.ts" }] },
+    );
+    expect(found).toHaveLength(2);
+    expect(found.every((item) => item.why.includes("no majority"))).toBe(true);
+  });
+
+  test.each([
+    [{ canonical: "src/a.ts" }, "`canonical` must be an array"],
+    [{ canonical: [{ name: "isRecord", file: "../a.ts" }] }, "relative to the project root"],
+    [{ extra: true }, "unknown option `extra`"],
+  ])("rejects invalid options %#", (options, message) => {
+    expect(() => noDivergentGuards.validateOptions?.(options)).toThrow(message);
   });
 
   test("matches a renamed predicate parameter without changing its type", async () => {
