@@ -1798,25 +1798,47 @@ test("safe fixes are rerun and the report contains only remaining diagnostics", 
   });
 });
 
-test("every Diagnostic costs its weight, with no cap per severity", () => {
+test("one Diagnostic costs its severity's weight", () => {
+  expect(scoreDiagnostics([diagnostic("error", "architecture")], {}).score).toBe(92);
+  expect(scoreDiagnostics([diagnostic("warn", "architecture")], {}).score).toBe(97);
+  expect(scoreDiagnostics([], {}).score).toBe(100);
+});
+
+test("repeats of one Rule cost log2(1 + n) times its weight", () => {
   const warnings = (count: number) =>
     Array.from({ length: count }, () => diagnostic("warn", "architecture"));
 
-  expect(scoreDiagnostics(warnings(9), {}).score).toBe(73);
-  expect(scoreDiagnostics(warnings(10), {}).score).toBe(70);
-  expect(scoreDiagnostics(warnings(30), {}).score).toBe(10);
-  expect(scoreDiagnostics(warnings(1000), {}).score).toBe(0);
-  expect(scoreDiagnostics(warnings(10), { score: { weights: { warn: 1 } } }).score).toBe(90);
-  expect(scoreDiagnostics(warnings(1000), {}).categoryScores).toEqual({ architecture: 0 });
-  expect(
-    scoreDiagnostics(
-      Array.from({ length: 25 }, () => diagnostic("info", "architecture")),
-      {},
-    ).score,
-  ).toBe(75);
+  expect(scoreDiagnostics(warnings(3), {}).score).toBe(94);
+  expect(scoreDiagnostics(warnings(7), {}).score).toBe(91);
+  expect(scoreDiagnostics(warnings(10), {}).score).toBe(90);
+  expect(scoreDiagnostics(warnings(1000), {}).score).toBe(74);
+  expect(scoreDiagnostics(warnings(1000), {}).categoryScores).toEqual({ architecture: 74 });
+  expect(scoreDiagnostics(warnings(10), { score: { weights: { warn: 1 } } }).score).toBe(97);
 });
 
-test("a run's score drops by the weight of each warning", async () => {
+test("distinct Rules cost more than repeats of one Rule", () => {
+  const distinct = Array.from({ length: 10 }, (_, index) => ({
+    ...diagnostic("warn", "architecture"),
+    ruleId: `test/warn-${index}`,
+  }));
+
+  expect(scoreDiagnostics(distinct, {}).score).toBe(74);
+  const scores = [1, 10, 100, 1000].map(
+    (count) =>
+      scoreDiagnostics(
+        Array.from({ length: count }, (_, index) => ({
+          ...diagnostic("warn", "architecture"),
+          ruleId: `test/warn-${index % 8}`,
+        })),
+        {},
+      ).score,
+  );
+  expect(scores).toEqual([...scores].sort((a, b) => b - a));
+  expect(new Set(scores).size).toBe(scores.length);
+  expect(scores.at(-1)).toBeGreaterThan(0);
+});
+
+test("a run's score falls with its warnings", async () => {
   await withFixture(
     Object.fromEntries(
       Array.from({ length: 20 }, (_, index) => [`src/app${index}.ts`, "const ok = true"]),
@@ -1831,7 +1853,7 @@ test("a run's score drops by the weight of each warning", async () => {
       expect(result.summary.warn).toBe(20);
       expect(result.summary.blocker).toBe(0);
       expect(result.summary.error).toBe(0);
-      expect(result.score).toBe(40);
+      expect(result.score).toBe(88);
     },
   );
 });
@@ -1853,9 +1875,9 @@ test("diagnostic scoring preserves overall and category penalties", () => {
     info: 1,
     fixable: 1,
   });
-  expect(scoring.score).toBe(70);
+  expect(scoring.score).toBe(74);
   expect(scoring.categoryScores).toEqual({
-    architecture: 74,
+    architecture: 77,
     routing: 96,
   });
 });
