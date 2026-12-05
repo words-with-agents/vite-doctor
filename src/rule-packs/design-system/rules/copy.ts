@@ -89,15 +89,8 @@ function baselineClosedLayout(policy: "default" | "configured"): FindingCopy {
   };
 }
 
-// The value is a `var(--…)` reference, so it follows the theme and only the inline placement is left to report.
 const inlineOverride =
   "An inline declaration overrides the element's classes, so hover, breakpoint, and dark-mode classes may not be able to change this property.";
-
-const themeVariableStyle: FindingCopy = {
-  consequence: `The value already comes from a theme variable. ${inlineOverride}`,
-  fix: (d) =>
-    `Move ${d.property} into a class that reads the same variable, so the element's classes and variants can still change it.`,
-};
 
 /**
  * Doctor's copy for every @shadcn/lint messageId, keyed by upstream Rule name. A Diagnostic's `why`
@@ -259,7 +252,6 @@ export function designSystemCopy(
   docsUrl: string,
   report?: {
     data: Record<string, unknown>;
-    themeVariableStyle: boolean;
     baselineRestylePolicy?: "default" | "configured";
   },
   facts: { darkMode?: "pair" | "dark-only"; attributeFix?: string; unreadLayers?: string[] } = {},
@@ -267,13 +259,11 @@ export function designSystemCopy(
   const id = message.messageId;
   const parsed = findingData(message, templates);
   let copy =
-    rule === "no-inline-styles" && id === "inlineStyle" && report?.themeVariableStyle
-      ? themeVariableStyle
-      : rule === "no-restyle" && id === "layoutClassClosed" && report?.baselineRestylePolicy
-        ? baselineClosedLayout(report.baselineRestylePolicy)
-        : id
-          ? designSystemMessageCopy[rule]?.[id]
-          : undefined;
+    rule === "no-restyle" && id === "layoutClassClosed" && report?.baselineRestylePolicy
+      ? baselineClosedLayout(report.baselineRestylePolicy)
+      : id
+        ? designSystemMessageCopy[rule]?.[id]
+        : undefined;
   // A custom `message` option or settings note drops the messageId, so the rendered text is opaque.
   if (!copy || copy === suggestion || !parsed) return customCopy(message, docsUrl);
   if (rule === "no-raw-colors" && facts.darkMode && id?.startsWith("paletteClass"))

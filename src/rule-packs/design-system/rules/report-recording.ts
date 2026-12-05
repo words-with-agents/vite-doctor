@@ -13,6 +13,8 @@ export type RecordedReport = {
   defaultArbitraryPolicy: boolean;
   baselineRestylePolicy?: "default" | "configured";
   themeVariableStyle: boolean;
+  /** The inline style's value is computed at runtime, so no class could hold it. */
+  runtimeStyle: boolean;
   /** The whole class string a raw palette class was found in. */
   classList?: string;
   svgPaints?: SvgPaintEvidence;
@@ -83,6 +85,11 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                         descriptor.messageId === "inlineStyle" &&
                         typeof data.property === "string" &&
                         isThemeVariableStyle(descriptor.node, data.property),
+                      runtimeStyle:
+                        name === "no-inline-styles" &&
+                        descriptor.messageId === "inlineStyle" &&
+                        typeof data.property === "string" &&
+                        isRuntimeStyle(descriptor.node, data.property),
                       classList:
                         name === "no-raw-colors" && descriptor.messageId?.startsWith("paletteClass")
                           ? stringValue(descriptor.node)
@@ -249,6 +256,37 @@ function isThemeVariableStyle(node: LintNode | undefined, property: string): boo
     return declarations.length === 1 && themeVariable.test(declarations[0].value.trim());
   } catch {
     return false;
+  }
+}
+
+/**
+ * Whether the value reported for `property` reads runtime data. The Rule reports the value node of
+ * an object entry, or the whole CSS string, whose declaration for `property` holds the expression.
+ */
+function isRuntimeStyle(node: LintNode | undefined, property: string): boolean {
+  if (!node) return false;
+  if (node.type === "TemplateLiteral") {
+    if (!node.expressions.length) return false;
+    if (node.parent?.type === "Property") return true;
+    const css = node.quasis.map(({ value }) => value.cooked ?? "").join("￼");
+    const name = property.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const declaration = new RegExp(`(?:^|[;{\\s])${name}\\s*:([^;]*)`, "i").exec(css);
+    return declaration?.[1].includes("￼") ?? false;
+  }
+  return !isConstantValue(node);
+}
+
+function isConstantValue(node: LintNode): boolean {
+  switch (node.type) {
+    case "Literal":
+    case "VLiteral":
+      return true;
+    case "UnaryExpression":
+      return isConstantValue(node.argument);
+    case "BinaryExpression":
+      return isConstantValue(node.left) && isConstantValue(node.right);
+    default:
+      return false;
   }
 }
 

@@ -27,7 +27,13 @@ import { recordedReports, type RecordedReport } from "./report-recording.js";
 import { addEvidenceGap, lintRange, lintShadcnRule, loadShadcnLint } from "./shadcn-lint.js";
 import { styleBlockColors, type StyleColor } from "./style-blocks.js";
 import { baseUtility, colorUtility, splitVariants } from "./tailwind.js";
-import { attributeFix, opacityPercent, svgMasks, type SourceSpan } from "./svg-paint.js";
+import {
+  attributeFix,
+  isSvgArtwork,
+  opacityPercent,
+  svgMasks,
+  type SourceSpan,
+} from "./svg-paint.js";
 
 // Upstream ESLint rule names keep the `shadcn/` plugin key, so `eslint-disable shadcn/...` comments still apply.
 const ruleName = (id: string) => `shadcn/${id.slice("design-system/".length)}`;
@@ -156,6 +162,8 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   }
   const report = recordedReports.get(message);
   if (report?.styleCall && isNuxtUiStyle(ctx, report.styleCall)) return false;
+  if (report?.runtimeStyle || report?.themeVariableStyle) return false;
+  if (report?.svgPaints && isSvgArtwork(report.svgPaints, ctx.file.relativePath)) return false;
   const className = (report?.data ?? findingData(message, run.templates)?.data)?.className;
   if (typeof className !== "string" || !className) return true;
   if (run.classEvidence?.has(className)) return false;
@@ -163,7 +171,9 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     return false;
   if (
     report?.defaultArbitraryPolicy &&
-    (isCustomArbitraryUtility(className, version?.major) || isThemeVariableUtility(className))
+    (isCustomArbitraryUtility(className, version?.major) ||
+      isThemeVariableUtility(className) ||
+      (message.messageId === "arbitraryValue" && isUnscaledUtility(className)))
   )
     return false;
   // Nuxt UI generates its color tokens at build time, where @shadcn/lint cannot read them.
@@ -393,6 +403,28 @@ function isThemeVariableUtility(token: string): boolean {
   const base = baseUtility(token);
   const withoutVariables = base.replace(/\[(?:[\w-]+:)?var\(--[\w-]+\)\]/g, "");
   return withoutVariables !== base && !/[[\]]/.test(withoutVariables);
+}
+
+// No token scale holds these: they have no theme namespace, or their value is relative to the
+// viewport, the parent, the font, or the device, so only an arbitrary value can write them.
+const unscaledUtilities = new Set([
+  "aspect",
+  "grid-cols",
+  "grid-rows",
+  "ease",
+  "will-change",
+  "z",
+  "duration",
+  "delay",
+  "content",
+]);
+const relativeValue =
+  /\b(?:calc|env|min|max|clamp)\(|%|\d(?:[dsl]?v(?:w|h)|ch)(?![a-z])|var\((?![^)]*#)/i;
+
+function isUnscaledUtility(token: string): boolean {
+  const match = /^-?([a-z][\w-]*?)-\[([^\]]*)\]!?$/.exec(baseUtility(token));
+  if (!match) return false;
+  return unscaledUtilities.has(match[1]) || relativeValue.test(match[2]);
 }
 
 const colorTransition =

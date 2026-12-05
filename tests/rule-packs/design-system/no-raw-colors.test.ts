@@ -600,3 +600,48 @@ test("asks for matching SVG theme variables and keeps distinct paints", async ()
     [16, `Replace fill="#00C16A" on this shape with ${unnamed}. ${several}`],
   ]);
 });
+
+test("skips SVG artwork and keeps themable icons", async () => {
+  const svg = (file: string, body: string) => [
+    `src/icons/${file}.vue`,
+    `<template>\n  <svg viewBox="0 0 1 1">${body}</svg>\n</template>\n`,
+  ];
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: Object.fromEntries([
+      ["src/styles.css", theme],
+      svg("deposit", '<path fill="#ff0000" /><path stroke="#00ff00" />'),
+      svg("menu", '<path fill="#ff0000" />'),
+      svg("illustration", '<path fill="#ff0000" /><path fill="#00ff00" /><path fill="#0000ff" />'),
+      svg(
+        "badge",
+        '<path fill="url(#a)" /><linearGradient id="a"><stop stop-color="#f00" /><stop stop-color="#0f0" /><stop stop-color="#00f" /></linearGradient>',
+      ),
+      svg("brand-logo", '<path fill="#ff0000" />'),
+      svg("Logo", '<path fill="#ff0000" />'),
+      svg("catalog", '<path fill="#ff0000" />'),
+    ]),
+  });
+  expect(result.diagnostics.map((d) => d.file.split("/").pop())).toEqual([
+    "catalog.vue",
+    "deposit.vue",
+    "deposit.vue",
+    "menu.vue",
+  ]);
+});
+
+test("keeps a raw Tailwind palette class inside artwork", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/brand-logo.vue":
+        '<template><svg class="text-gray-500"><path fill="#f00" /><path fill="#0f0" /><path fill="#00f" /></svg></template>',
+    },
+  });
+  expect(result.diagnostics).toHaveLength(1);
+});
