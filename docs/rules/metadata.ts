@@ -61,7 +61,7 @@ export const ruleDocumentationMetadata = {
       {
         title: "Replace an inline color with a theme class",
         language: "tsx",
-        invalid: '<div style={{ color: "var(--color-primary)" }}>Account settings</div>',
+        invalid: '<div style={{ color: "#3b82f6" }}>Account settings</div>',
         valid: '<div className="text-primary">Account settings</div>',
       },
     ],
