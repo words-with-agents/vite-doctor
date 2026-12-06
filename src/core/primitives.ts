@@ -733,7 +733,12 @@ const activationKeys = new Set([
 
 export function defineRulePack(pack: RulePack): RulePack {
   for (const key of Object.keys(pack.activation || {})) {
-    if (!activationKeys.has(key)) throw doctorInternalDiagnostics.DOC0042({ pack: pack.name, key });
+    if (!activationKeys.has(key))
+      throw doctorInternalDiagnostics.DOC0042({
+        pack: pack.name,
+        key,
+        keys: [...activationKeys].join(", "),
+      });
   }
   if (!hasRecommendedPreset(pack.presets)) {
     throw doctorInternalDiagnostics.DOC0015({ pack: pack.name });

@@ -143,7 +143,7 @@ export function applyDiagnosticPolicy(
   });
   const selected = selectOverlappingDiagnostics?.(eligible) ?? eligible;
 
-  if (input.options.updateBaseline && input.options.baseline)
+  if (input.options.updateBaseline && input.options.baseline && !input.options.deferBaselineWrite)
     writeBaseline(input.root, input.options.baseline, [...selected, ...suppressed]);
 
   const nextDiagnostics = input.options.newOnly
@@ -208,7 +208,9 @@ export function settleDiagnosticIdentity(diagnostics: Diagnostic[]): Diagnostic[
   return unique;
 }
 
-// An update run replaces the file, so a baseline in a removed format is not an error there.
+// A baseline in a removed format is read only to be replaced: an update run skips it, and any
+// other run stops with DOC0025. A file is checked whole before that choice, so a damaged file is
+// never replaced, whatever order its entries are in.
 function readBaseline(root: string, baseline?: string, replace?: boolean): Baseline | undefined {
   if (!baseline) return undefined;
   const file = resolve(root, baseline);
@@ -227,34 +229,27 @@ function readBaseline(root: string, baseline?: string, replace?: boolean): Basel
   } catch {
     throw invalid("The file is not valid JSON.");
   }
-  const shaped = Array.isArray(json) || (isRecord(json) && Array.isArray(json.diagnostics));
-  const current =
-    isRecord(json) &&
-    ("reportVersion" in json ? json.reportVersion === 4 : json.version === 2) &&
-    json.fingerprintScheme === FINGERPRINT_SCHEME;
-  if (!current || !isRecord(json) || !Array.isArray(json.diagnostics)) {
-    if (replace && shaped) return undefined;
+  const { current, report, entries } = baselineShape(json, invalid);
+  const damaged = entries.findIndex((entry) =>
+    typeof entry === "string"
+      ? entry.length === 0
+      : !isRecord(entry) || typeof entry.fingerprint !== "string" || entry.fingerprint.length === 0,
+  );
+  if (damaged !== -1)
+    throw invalid(`Entry ${damaged + 1} must contain a non-empty string fingerprint.`);
+  if (!current || entries.some((entry) => typeof entry === "string")) {
+    if (replace) return undefined;
     throw invalid(
-      "Expected a baseline with version 2 and this Doctor's fingerprintScheme, or a Doctor JSON report with reportVersion 4. Regenerate it with --update-baseline.",
+      "It is in a baseline format this Doctor no longer reads. Run with --update-baseline to rewrite it.",
     );
   }
-  const report = "reportVersion" in json;
-  const suppressedEntries =
-    "suppressedDiagnostics" in json ? json.suppressedDiagnostics : undefined;
-  if (suppressedEntries !== undefined && !Array.isArray(suppressedEntries))
-    throw invalid('Expected a "suppressedDiagnostics" array.');
-  const entries: unknown[] = [...json.diagnostics, ...(suppressedEntries ?? [])];
 
   const recorded = new Map<string, BaselineEntry>();
-  for (const [index, entry] of entries.entries()) {
-    const object = isRecord(entry) ? entry : {};
-    // Bare fingerprint strings are a removed entry format, which an update run replaces.
-    if (replace && typeof entry === "string") return undefined;
-    const fingerprint = object.fingerprint;
-    if (typeof fingerprint !== "string" || !fingerprint.length)
-      throw invalid(`Entry ${index + 1} must contain a non-empty string fingerprint.`);
+  for (const entry of entries) {
+    if (!isRecord(entry) || typeof entry.fingerprint !== "string") continue;
+    const fingerprint = entry.fingerprint;
     if (recorded.has(fingerprint)) continue;
-    const location = object.location;
+    const location = entry.location;
     const reportPath =
       report && location && typeof location === "object" && "path" in location
         ? location.path
@@ -262,14 +257,14 @@ function readBaseline(root: string, baseline?: string, replace?: boolean): Basel
     recorded.set(fingerprint, {
       fingerprint,
       ruleId:
-        typeof object.ruleId === "string"
-          ? object.ruleId
-          : report && typeof object.rule === "string"
-            ? object.rule
+        typeof entry.ruleId === "string"
+          ? entry.ruleId
+          : report && typeof entry.rule === "string"
+            ? entry.rule
             : undefined,
       file:
-        typeof object.file === "string"
-          ? object.file
+        typeof entry.file === "string"
+          ? entry.file
           : typeof reportPath === "string"
             ? reportPath
             : undefined,
@@ -279,6 +274,37 @@ function readBaseline(root: string, baseline?: string, replace?: boolean): Basel
     file,
     fingerprints: new Set(recorded.keys()),
     entries: [...recorded.values()],
+  };
+}
+
+/**
+ * The entries of a baseline, and whether its header is the current one. The removed headers are
+ * a fingerprint array, version 1, no version, a JSON report with reportVersion 3, and a header
+ * without this Doctor's fingerprintScheme.
+ */
+function baselineShape(
+  json: unknown,
+  invalid: (reason: string) => Error,
+): { current: boolean; report: boolean; entries: unknown[] } {
+  if (Array.isArray(json)) return { current: false, report: false, entries: json };
+  if (!isRecord(json) || !Array.isArray(json.diagnostics))
+    throw invalid('Expected an array or an object containing a "diagnostics" array.');
+  const scheme = json.fingerprintScheme;
+  if (scheme !== undefined && typeof scheme !== "number")
+    throw invalid('Expected "fingerprintScheme" to be a number.');
+  const report = "reportVersion" in json;
+  if (report && json.reportVersion !== 3 && json.reportVersion !== 4)
+    throw invalid("Expected Doctor JSON report version 3 or 4.");
+  if (!report && "version" in json && json.version !== 1 && json.version !== 2)
+    throw invalid("Expected baseline version 1 or 2.");
+  const suppressed = json.suppressedDiagnostics;
+  if (suppressed !== undefined && !Array.isArray(suppressed))
+    throw invalid('Expected a "suppressedDiagnostics" array.');
+  return {
+    current:
+      (report ? json.reportVersion === 4 : json.version === 2) && scheme === FINGERPRINT_SCHEME,
+    report,
+    entries: [...json.diagnostics, ...(suppressed ?? [])],
   };
 }
 

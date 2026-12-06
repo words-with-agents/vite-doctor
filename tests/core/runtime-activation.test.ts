@@ -59,7 +59,12 @@ test("rejects a Rule Pack activation with an unknown key, including runtimeEvide
             { name: "acme", setup: (api) => api.registerRulePack(pack as typeof h3Pack) },
           ],
         }),
-      ).rejects.toMatchObject({ name: "DOC0042" });
+      ).rejects.toMatchObject({
+        name: "DOC0042",
+        message: expect.stringContaining(
+          "Use only frameworks, languages, packages, modules, runtimes, nuxt",
+        ),
+      });
     });
   }
 });

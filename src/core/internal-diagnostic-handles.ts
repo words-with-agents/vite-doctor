@@ -129,9 +129,10 @@ export const doctorInternalDiagnostics = defineDiagnostics({
           : 'Give each override a non-empty `files` array of globs and optional `rules` and `extends`, such as { "files": ["playground/**"], "rules": { "vue/props/no-unused-props": "off" } }.',
     },
     DOC0042: {
-      why: (params: { pack: string; key: string }) =>
-        `Rule pack "${params.pack}" sets activation.${params.key}, which Doctor does not read.`,
-      fix: "Use only the activation keys Doctor documents: frameworks, languages, packages, modules, runtimes, and nuxt. Or set activation: false and select a Preset explicitly.",
+      why: (params: { pack: string; key: string; keys: string }) =>
+        `Rule pack "${params.pack}" sets activation.${params.key}, which Doctor does not read. Use only ${params.keys}, or set activation: false and select a Preset explicitly.`,
+      fix: (params: { keys: string }) =>
+        `Use only the activation keys Doctor reads: ${params.keys}. Or set activation: false and select a Preset explicitly.`,
     },
     DOC0034: {
       why: (params: UnknownRuleHook) =>

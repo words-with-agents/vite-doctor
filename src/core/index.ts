@@ -42,7 +42,7 @@ export { FRAMEWORK_DIAGNOSTICS_EVIDENCE } from "./internal/runtime-diagnostics.j
 export async function runDoctor(options: DoctorRunOptions = {}): Promise<DoctorRunResult> {
   const requestedFixes = Boolean(options.fix || options.unsafeFix || options.structuralReview);
   const initial = await executeDoctorRun(
-    requestedFixes && options.updateBaseline ? { ...options, updateBaseline: false } : options,
+    requestedFixes && options.updateBaseline ? { ...options, deferBaselineWrite: true } : options,
   );
   if (!requestedFixes || (!initial.fixes?.edits && !options.updateBaseline)) return initial;
 

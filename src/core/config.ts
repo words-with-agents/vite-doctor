@@ -43,6 +43,11 @@ export interface DoctorRunOptions {
   maxChars?: number;
   baseline?: string;
   updateBaseline?: boolean;
+  /**
+   * @internal Set on the first pass of a run that fixes and updates the baseline: that pass reads
+   * the baseline as an update does, and only the verification pass writes it.
+   */
+  deferBaselineWrite?: boolean;
   newOnly?: boolean;
   severity?: "error" | "warn" | "info";
   rules?: string;
