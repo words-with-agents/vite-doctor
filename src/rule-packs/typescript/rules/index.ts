@@ -19,6 +19,7 @@ export { noRepeatedSafetyReason } from "./no-repeated-safety-reason.js";
 export { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 export { noUnvalidatedDeserialization } from "./no-unvalidated-deserialization.js";
 export { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
+export { safetyWitnessRunsFirst } from "./safety-witness-runs-first.js";
 
 import { defineRulePack } from "../../../core/index.js";
 import { noCallerChosenResultType } from "./no-caller-chosen-result-type.js";
@@ -37,6 +38,7 @@ import { noRepeatedSafetyReason } from "./no-repeated-safety-reason.js";
 import { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 import { noUnvalidatedDeserialization } from "./no-unvalidated-deserialization.js";
 import { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
+import { safetyWitnessRunsFirst } from "./safety-witness-runs-first.js";
 
 import { noAnyTypeAliases } from "./no-any-type-aliases.js";
 import { noArrayFilterMap } from "./no-array-filter-map.js";
@@ -64,6 +66,7 @@ const strictRules = [
   noUnknownTypeAliases,
   noAnyTypeAliases,
   requireSafetyCommentForTypeAssertion,
+  safetyWitnessRunsFirst,
 ];
 
 // Opt-in policy Rules: only a `rules` entry turns them on, so `--strict` stays a set of findings

@@ -22,6 +22,7 @@ export const typescriptDiagnosticEntries = [
   { code: "TS0017", ruleId: "typescript/strict/no-comments" },
   { code: "TS0018", ruleId: "typescript/strict/no-repeated-safety-reason" },
   { code: "TS0019", ruleId: "typescript/evidence/no-never-under-safety" },
+  { code: "TS0020", ruleId: "typescript/evidence/safety-witness-runs-first" },
   // The gaps before TS0034 belong to rules in open pull requests.
   { code: "TS0021", ruleId: "typescript/evidence/no-identity-helper-assertion" },
   { code: "TS0022", ruleId: "typescript/evidence/no-any-type-aliases" },
