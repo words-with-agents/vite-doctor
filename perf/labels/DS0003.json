@@ -145,6 +145,12 @@
       "file": "app/pages/templates/index.vue",
       "line": 136,
       "note": "w-[calc(50%-0.25rem)]: percentage arithmetic for a two-column row"
+    },
+    {
+      "corpus": "sink",
+      "file": "app/components/dashboard/sidebar/NavUser.vue",
+      "line": 81,
+      "note": "w-[--reka-dropdown-menu-trigger-width]: the Tailwind 3 shorthand for a CSS variable the dropdown sets at runtime"
     }
   ],
   "audit": {
@@ -851,7 +857,8 @@
         "read": 1,
         "correct": 0,
         "debatable": 0,
-        "false": 1
+        "false": 1,
+        "after": 0
       },
       {
         "shape": "spacing-1to3px",

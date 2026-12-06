@@ -541,3 +541,17 @@ test.each([
   });
   expect(result.map(({ className }) => className)).toEqual(expected);
 });
+
+test("skips the Tailwind 3 shorthand for a CSS variable", async () => {
+  const result = await findings({
+    "src/styles.css": v4Theme,
+    "src/Card.vue": [
+      "<template>",
+      '  <div class="w-[--reka-dropdown-menu-trigger-width] h-[var(--row-height)] max-h-[length:--panel-height] min-w-[--reka-trigger-width]" />',
+      '  <div class="w-[13px]" />',
+      "</template>",
+      "",
+    ].join("\n"),
+  });
+  expect(result.map(({ className }) => className)).toEqual(["w-[13px]"]);
+});

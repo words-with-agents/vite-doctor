@@ -450,9 +450,10 @@ function isCustomArbitraryUtility(token: string, tailwindMajor: number | undefin
 }
 
 // `text-[var(--ui-text-muted)]` reads a theme variable, so nothing in it sits off the scale or palette.
+// Tailwind 3 also writes it `w-[--reka-trigger-width]`, without the `var()`.
 function isThemeVariableUtility(token: string): boolean {
   const base = baseUtility(token);
-  const withoutVariables = base.replace(/\[(?:[\w-]+:)?var\(--[\w-]+\)\]/g, "");
+  const withoutVariables = base.replace(/\[(?:[\w-]+:)?(?:var\(--[\w-]+\)|--[\w-]+)\]/g, "");
   return withoutVariables !== base && !/[[\]]/.test(withoutVariables);
 }
 
