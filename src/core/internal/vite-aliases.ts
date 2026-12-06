@@ -1,13 +1,8 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, isAbsolute, normalize, resolve } from "pathe";
-import type { RuleFileSystem } from "../../../core/index.js";
-import {
-  analyzeScript,
-  scopeDialect,
-  type ScriptScope,
-} from "../../../core/internal/script-scope.js";
-import { VITE_CONFIG_FILES } from "../../../core/internal/vite-config-file.js";
-import { memberPath } from "./shared.js";
+import type { RuleFileSystem } from "../index.js";
+import { analyzeScript, scopeDialect, type ScriptScope } from "./script-scope.js";
+import { VITE_CONFIG_FILES } from "./vite-config-file.js";
 import { importBinding, objectProperties, resolveConst, staticConfig } from "./static-config.js";
 import {
   unwrapExpression,
@@ -15,7 +10,8 @@ import {
   staticString,
   TYPE_AND_PARENS,
   type Node,
-} from "../../../core/ast.js";
+  memberPath,
+} from "../ast.js";
 
 const PATH_MODULES = new Set(["path", "node:path"]);
 const URL_MODULES = new Set(["url", "node:url"]);

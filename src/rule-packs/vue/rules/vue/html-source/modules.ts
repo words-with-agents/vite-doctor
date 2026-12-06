@@ -15,7 +15,7 @@ import {
   matchViteAlias,
   readStaticViteAliases,
   type StaticViteAlias,
-} from "../../../../vite/rules/static-aliases.js";
+} from "../../../../../core/internal/vite-aliases.js";
 import { readNuxtConfigObject } from "../i18n-locales.js";
 import { indexScriptScope } from "../vue-api.js";
 import { type HtmlSource, type Unit, TRUSTED, unknown, type TracerState } from "./state.js";

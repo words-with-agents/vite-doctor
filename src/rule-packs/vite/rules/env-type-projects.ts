@@ -2,7 +2,11 @@ import { dirname, isAbsolute, join, relative, resolve } from "pathe";
 import type ts from "typescript";
 import type { RuleContext } from "../../../core/index.js";
 import { loadTypeScript, loadVueCompilerSfc } from "../../../core/internal/lazy-parsers.js";
-import { matchViteAlias, readStaticViteAliases, type StaticViteAlias } from "./static-aliases.js";
+import {
+  matchViteAlias,
+  readStaticViteAliases,
+  type StaticViteAlias,
+} from "../../../core/internal/vite-aliases.js";
 
 interface TypeProject {
   config: string;

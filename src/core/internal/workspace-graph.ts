@@ -195,7 +195,8 @@ function runDeadCodeRules(session: ScanSession, graph: WorkspaceGraph, index: Gr
         isLocalSpecifier(item.source) &&
         !isGeneratedOrAssetImport(item.source) &&
         !isLikelyForeignFrameworkFile(session, fact.relativePath, packageDeps) &&
-        index.resolveImport(fact, item.source) === undefined
+        index.resolveImport(fact, item.source) === undefined &&
+        !index.aliasUnreadable(fact, item.source)
       ) {
         reportWorkspaceDiagnostic(session, {
           ruleId: "workspace/dead-code/unresolved-import",

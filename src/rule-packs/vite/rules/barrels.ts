@@ -1,8 +1,11 @@
 import { basename, dirname, extname, join, relative, resolve } from "pathe";
 import type { Declaration } from "oxc-parser";
-import type ts from "typescript";
 import { createRule, type ImportGraph, type RuleContext } from "../../../core/index.js";
-import { loadTypeScript } from "../../../core/internal/lazy-parsers.js";
+import {
+  matchTsconfigPaths,
+  readTsconfigPaths,
+  type TsconfigPaths,
+} from "../../../core/internal/project-aliases.js";
 import { parseScript } from "../../../core/internal/script.js";
 import { owningWorkspacePackage } from "../../../core/internal/workspace-packages.js";
 import { diagnostics } from "../../../diagnostics.js";
@@ -446,57 +449,15 @@ function resolveFile(ctx: RuleContext, base: string): string | null {
 }
 
 function aliasBases(ctx: RuleContext, specifier: string): string[] {
-  const bases: string[] = [];
-  for (const [pattern, targets] of tsconfigPaths(ctx)) {
-    const star = pattern.indexOf("*");
-    const prefix = star === -1 ? pattern : pattern.slice(0, star);
-    const suffix = star === -1 ? "" : pattern.slice(star + 1);
-    if (
-      star === -1
-        ? specifier !== pattern
-        : !specifier.startsWith(prefix) || !specifier.endsWith(suffix)
-    )
-      continue;
-    const captured =
-      star === -1 ? "" : specifier.slice(prefix.length, specifier.length - suffix.length);
-    bases.push(...targets.map((path) => path.replace("*", captured)));
-  }
-  if (bases.length) return bases;
+  const key = `vite:barrel-tsconfig-paths:${ctx.project.root}`;
+  let paths = ctx.cache.get<TsconfigPaths | null>(key);
+  if (paths === undefined)
+    ctx.cache.set(key, (paths = readTsconfigPaths(ctx.fs, ctx.project.root) ?? null));
+  const targets = paths && matchTsconfigPaths(paths, specifier);
+  if (targets) return targets;
   const alias = /^[@~]\/(.*)$/.exec(specifier);
   if (!alias) return [];
   return ["src", "app", ""].map((dir) => resolve(ctx.project.root, dir, alias[1]));
-}
-
-function tsconfigPaths(ctx: RuleContext): Array<[string, string[]]> {
-  const key = `vite:barrel-tsconfig-paths:${ctx.project.root}`;
-  const cached = ctx.cache.get<Array<[string, string[]]>>(key);
-  if (cached) return cached;
-  const paths: Array<[string, string[]]> = [];
-  const ts = loadTypeScript();
-  for (const name of ["tsconfig.json", "tsconfig.app.json"]) {
-    const file = resolve(ctx.project.root, name);
-    if (!ctx.fs.stat(file)?.isFile()) continue;
-    const config = ts.readConfigFile(file, (path) => ctx.fs.readText(path));
-    if (config.error) continue;
-    const parsed = ts.parseJsonConfigFileContent(config.config, configHost(ctx), ctx.project.root);
-    // TypeScript sets `pathsBasePath` on parsed options but leaves it out of the public type.
-    const options = parsed.options as ts.CompilerOptions & { pathsBasePath?: string };
-    const base = options.baseUrl ?? options.pathsBasePath ?? ctx.project.root;
-    for (const [pattern, targets] of Object.entries(options.paths ?? {}))
-      paths.push([pattern, targets.map((path) => resolve(base, path))]);
-  }
-  ctx.cache.set(key, paths);
-  return paths;
-}
-
-// Only compiler options are read, so the host never lists directories for `include` patterns.
-function configHost(ctx: RuleContext): ts.ParseConfigHost {
-  return {
-    useCaseSensitiveFileNames: true,
-    readDirectory: () => [],
-    fileExists: (path) => ctx.fs.stat(path)?.isFile() ?? false,
-    readFile: (path) => ctx.fs.readText(path),
-  };
 }
 
 function isGenerated(relativePath: string, text: string): boolean {
