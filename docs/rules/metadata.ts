@@ -2428,15 +2428,15 @@ export const ruleDocumentationMetadata = {
   "vite/define/no-dead-define-guard": {
     description:
       "Reports a try/catch whose try block only reads a Vite define constant, in a file the config that declares the constant transforms.",
-    why: "Vite replaces a define constant with its value before the code runs. When the value is a literal, such as JSON.stringify(...) or a quoted string, reading it cannot throw, so the catch never runs and hides that the constant is always set. Doctor reports only constants declared in a static vite.config.* define whose value is a literal, in the application that owns the config: not in tests, not in files another project imports, not in a package that publishes entry points, and not when the config sets root or environments. A library built for other projects is the control, because the project that bundles it may not define the constant.",
+    why: "Vite replaces a define constant with its value before the code runs. Reading a primitive literal cannot throw. Doctor follows local runtime imports from external module scripts in the app's index.html and skips public assets, tests, published packages, and modules also imported from outside that graph. It skips configs with plugins or settings that can change the entry graph or replacement, and it does not evaluate calls such as JSON.stringify. It also checks that the rest of the statement cannot throw, so a property assignment or destructuring initializer does not qualify.",
     recommendedReplacement:
-      "Read the constant directly and delete the try/catch. If the file also runs where the config does not define the constant, keep the guard and give the constant a default in the project that bundles the file.",
+      "Read the constant directly and remove the catch, preserving any finally block. Keep the guard if the file also runs outside this Vite application.",
     examples: [
       {
         title: "Read the define constant directly",
         language: "ts",
         invalid:
-          "// vite.config.ts\nexport default defineConfig({ define: { __APP_BASE_URL__: JSON.stringify('/app/') } })\n\n// src/base.ts\nexport function appBaseURL(): string {\n  try {\n    return __APP_BASE_URL__\n  } catch {\n    return '/'\n  }\n}",
+          "// index.html loads /src/base.ts as a module\n// vite.config.ts\nexport default { define: { __APP_BASE_URL__: '\"/app/\"' } }\n\n// src/base.ts\nexport function appBaseURL(): string {\n  try {\n    return __APP_BASE_URL__\n  } catch {\n    return '/'\n  }\n}",
         valid:
           "// src/base.ts\nexport function appBaseURL(): string {\n  return __APP_BASE_URL__\n}",
       },
@@ -2704,7 +2704,7 @@ export const ruleDocumentationMetadata = {
   "vite/plugin/no-dead-resolved-config-guard": {
     description:
       "Reports a fallback or optional chain on a field that Vite always sets in the config passed to a configResolved hook.",
-    why: "Vite calls configResolved with the fully resolved config, where fields such as plugins, resolve, build, server, root and mode always have a value. A fallback like config.plugins ?? [] or a chain like config.resolve?.alias never takes its other branch, and it suggests the field can be missing. Doctor reports only on a plugin object with a name, when the first parameter is never reassigned, and only when no code in the workspace reads configResolved from a plugin by hand. A test or a host that replays hooks can pass a partial config, which makes the guard live.",
+    why: "Vite calls configResolved with the fully resolved config, where fields such as plugins, resolve, build, server, root and mode always have a value. A fallback like config.plugins ?? [] or a chain like config.resolve?.alias never takes its other branch unless code changes the config or passes a partial one. Doctor reports only on a plugin object with a name, when the hook only reads fields rather than mutating or handing off the config, and when the workspace's scripts (including Vue script blocks) do not reference the hook by hand.",
     recommendedReplacement: "Read the field directly and remove the fallback.",
     examples: [
       {

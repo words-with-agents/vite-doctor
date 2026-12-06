@@ -7,9 +7,11 @@ import {
 import { createRule, type RuleContext } from "../../../core/index.js";
 import {
   analyzeScript,
+  analyzeVueScriptBlocks,
   scopeDialect,
   type ScriptScope,
 } from "../../../core/internal/script-scope.js";
+import { parseSfcFile } from "../../../core/internal/sfc.js";
 import { walkScriptLocal } from "../../../core/rule-authoring.js";
 import { diagnostics } from "../../../diagnostics.js";
 import { isFunction, readProjectSources } from "./shared.js";
@@ -55,14 +57,17 @@ export const noDeadResolvedConfigGuard = createRule({
       async onWorkspaceEnd() {
         const guards = new Map<string, { text: string; found: Guard[] }>();
         for (const { file, text } of await readProjectSources(ctx)) {
-          if (file.endsWith(".vue") || !text.includes(HOOK)) continue;
-          const scope = analyzeScript(text, scopeDialect(file));
+          if (!text.includes(HOOK)) continue;
+          const vue = file.endsWith(".vue");
+          const scope = vue
+            ? analyzeVueScriptBlocks((await parseSfcFile(file, text)).descriptor, text)
+            : analyzeScript(text, scopeDialect(file));
           if (!scope) continue;
           const { found, calledByHand } = readHooks(scope);
           // Code that calls the hook itself, such as a test or a host replaying plugins, may pass a
           // partial config, so the guard can be live.
           if (calledByHand) return;
-          if (found.length) guards.set(file, { text, found });
+          if (!vue && found.length) guards.set(file, { text, found });
         }
         for (const [file, { text, found }] of guards) reportGuards(ctx, file, text, found);
       },
@@ -144,16 +149,36 @@ function guardsIn(scope: ScriptScope, fn: Node): Guard[] {
     .getDeclaredVariables(fn as never)
     .find((candidate) => candidate.name === param.name);
   if (!variable || variable.references.some((reference) => reference.isWrite())) return [];
+  const memberObjects = new Set<unknown>();
+  const readsConfig = (node: Node) =>
+    node.type === "Identifier" && scope.references.get(node)?.resolved === variable;
+  const writeUses = new Set<Node>();
   const found: Guard[] = [];
   const field = (node: Node): string | undefined => {
     const member = unwrapExpression(node, TYPE_AND_PARENS);
     if (member.type !== "MemberExpression" || member.optional || member.computed) return;
     const object = unwrapExpression(member.object, TYPE_AND_PARENS);
-    if (object.type !== "Identifier" || scope.references.get(object)?.resolved !== variable) return;
+    if (!readsConfig(object)) return;
     const name = propertyKeyOrIndex(member.property, false, TYPE_AND_PARENS);
     return name !== undefined && ALWAYS_RESOLVED.has(name) ? name : undefined;
   };
   walkScriptLocal(fn.body, (node) => {
+    if (node.type === "MemberExpression") {
+      const object = unwrapExpression(node.object, TYPE_AND_PARENS);
+      if (readsConfig(object)) memberObjects.add(object);
+    }
+    const target =
+      node.type === "AssignmentExpression" ||
+      node.type === "ForInStatement" ||
+      node.type === "ForOfStatement"
+        ? node.left
+        : node.type === "UpdateExpression" ||
+            (node.type === "UnaryExpression" && node.operator === "delete")
+          ? node.argument
+          : undefined;
+    walkScriptLocal(target, (part) => {
+      if (readsConfig(part)) writeUses.add(part);
+    });
     if (node.type === "LogicalExpression" && node.operator === "??") {
       const name = field(node.left);
       if (name) found.push({ name, start: node.start, end: node.end });
@@ -162,5 +187,8 @@ function guardsIn(scope: ScriptScope, fn: Node): Guard[] {
       if (name) found.push({ name, start: node.object.start, end: node.property.end });
     }
   });
-  return found;
+  return writeUses.size ||
+    variable.references.some((reference) => !memberObjects.has(reference.identifier))
+    ? []
+    : found;
 }
