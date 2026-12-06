@@ -1,5 +1,5 @@
 import { BROWSER_GLOBALS, createRule, report } from "./shared.js";
-import { isVueSsrRun } from "./ssr-evidence.js";
+import { vueServerRenderEvidence } from "./ssr-evidence.js";
 
 export const noBrowserApiInSetup = createRule({
   meta: {
@@ -13,7 +13,8 @@ export const noBrowserApiInSetup = createRule({
     requires: { script: true, vue: true },
   },
   create(ctx) {
-    if (!isVueSsrRun(ctx)) return;
+    const evidence = vueServerRenderEvidence(ctx);
+    if (!evidence) return;
     return {
       Identifier(node) {
         if (
@@ -30,7 +31,7 @@ export const noBrowserApiInSetup = createRule({
             "vue/ssr/no-browser-api-in-setup",
             "error",
             "ssr",
-            `${node.name} is a browser-only API. Access it inside onMounted(), a client-only plugin, or a guarded client branch.`,
+            `${node.name} is a browser-only API. Access it inside onMounted(), a client-only plugin, or a guarded client branch. Doctor treats this file as server-rendered because ${evidence}.`,
             `Move ${node.name} access into onMounted(), a client-only plugin, or a guarded client branch.`,
           );
         }
