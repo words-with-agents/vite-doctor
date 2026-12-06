@@ -16,12 +16,14 @@ import {
   bindDirectiveMayHide,
   bindingVnodeKey,
 } from "./component-facts-bindings.js";
+import { memberName, propertyName, type Node } from "../ast.js";
 import { bindingMaySet, camelize, tagCandidates } from "./component-facts.js";
 import type { RangeOf } from "./component-facts.js";
 import type { setupComponentLookups } from "./component-facts-script.js";
 import {
   findTemplateDirective,
   parseTemplateExpression,
+  parseTemplateParameter,
   TemplateNodeType,
   templateDirectiveBindings,
   templateRoots,
@@ -48,6 +50,7 @@ const COMPARISON = new RegExp(
 const IDENTIFIER = /[A-Za-z_$][\w$]*/g;
 
 type ElementProp = TemplateElementNode["props"][number];
+type LoopTarget = { local: string; list: string; member?: string };
 
 interface TemplateWalk {
   facts: ComponentFacts;
@@ -60,6 +63,7 @@ interface TemplateWalk {
 /** Where a template node sits: what encloses it and whether it always renders. */
 interface WalkPlace {
   scope: string[];
+  loopTargets: LoopTarget[];
   inFor: boolean;
   conditional: boolean;
   parent: ComponentUsageFact["parent"];
@@ -74,6 +78,8 @@ interface ElementPlace {
   scope: string[];
   /** Names in scope for its children: also those of its `v-slot`. */
   childScope: string[];
+  loopTargets: LoopTarget[];
+  childLoopTargets: LoopTarget[];
   inFor: boolean;
   conditional: boolean;
 }
@@ -106,6 +112,7 @@ export function walkComponentTemplate(
   for (const child of root.children)
     walkChild(walk, child, {
       scope: [],
+      loopTargets: [],
       inFor: false,
       conditional: false,
       parent: undefined,
@@ -145,7 +152,7 @@ function walkElement(walk: TemplateWalk, element: TemplateElementNode, place: Wa
   const own = elementPlace(element, place);
   const kind = elementKind(element);
   if (kind === "markup") walk.facts.ownMarkup = true;
-  const dynamic = readDynamicRender(walk, element, own.scope, wrappers);
+  const dynamic = readDynamicRender(walk, element, own, wrappers);
   const here = {
     inFor: own.inFor,
     conditional: own.conditional,
@@ -168,6 +175,7 @@ function walkElement(walk: TemplateWalk, element: TemplateElementNode, place: Wa
   const builtIn = element.tagType === 1 && kind === "markup";
   const childPlace: WalkPlace = {
     scope: own.childScope,
+    loopTargets: own.childLoopTargets,
     inFor: own.inFor,
     // Fallback content of a <slot> renders only when the caller passes nothing.
     conditional: own.conditional || kind === "slot",
@@ -203,23 +211,68 @@ function walkElement(walk: TemplateWalk, element: TemplateElementNode, place: Wa
 /** The scopes an element's `v-for` and `v-slot` open, and whether it may not render. */
 function elementPlace(element: TemplateElementNode, place: WalkPlace): ElementPlace {
   let scope = place.scope;
+  let loopTargets = place.loopTargets;
   let inFor = place.inFor;
   let conditional = place.conditional;
   for (const prop of element.props) {
     if (prop.type !== TemplateNodeType.DIRECTIVE) continue;
     if (prop.name === "for" && prop.forParseResult) {
-      scope = [...place.scope, ...templateDirectiveBindings(prop)];
+      const bindings = templateDirectiveBindings(prop);
+      scope = [...place.scope, ...bindings];
+      loopTargets = [
+        ...place.loopTargets.filter(({ local }) => !bindings.includes(local)),
+        ...readLoopTargets(prop, place.scope),
+      ];
       inFor = true;
     }
     if (CONDITIONAL_DIRECTIVES.has(prop.name)) conditional = true;
   }
   if (mayHide(element)) conditional = true;
   let childScope = scope;
+  let childLoopTargets = loopTargets;
   for (const prop of element.props) {
-    if (prop.type === TemplateNodeType.DIRECTIVE && prop.name === "slot" && prop.exp)
+    if (prop.type === TemplateNodeType.DIRECTIVE && prop.name === "slot" && prop.exp) {
       childScope = [...childScope, ...identifiers(prop.exp.content)];
+      const bindings = templateDirectiveBindings(prop);
+      childLoopTargets = childLoopTargets.filter(({ local }) => !bindings.includes(local));
+    }
   }
-  return { scope, childScope, inFor, conditional };
+  return { scope, childScope, loopTargets, childLoopTargets, inFor, conditional };
+}
+
+function readLoopTargets(directive: TemplateDirectiveNode, scope: string[]): LoopTarget[] {
+  const loop = directive.forParseResult;
+  if (!loop?.value) return [];
+  const list = parseTemplateExpression(loop.source);
+  if (list?.type !== "Identifier" || scope.includes(list.name)) return [];
+  const aliases = [loop.key, loop.index].flatMap((alias) =>
+    alias ? identifiers(alias.content) : [],
+  );
+  const pattern = parseTemplateParameter(loop.value);
+  if (pattern?.type === "Identifier" && !aliases.includes(pattern.name))
+    return [{ local: pattern.name, list: list.name }];
+  if (pattern?.type !== "ObjectPattern") return [];
+  return pattern.properties.flatMap((property) => {
+    const member = propertyName(property);
+    return member !== undefined &&
+      property.type === "Property" &&
+      property.value.type === "Identifier" &&
+      !aliases.includes(property.value.name)
+      ? [{ local: property.value.name, list: list.name, member }]
+      : [];
+  });
+}
+
+function renderLoop(target: Node | null | undefined, loopTargets: LoopTarget[]) {
+  if (target?.type === "Identifier") {
+    const loop = loopTargets.find(({ local }) => local === target.name);
+    return loop && { list: loop.list, ...(loop.member !== undefined && { member: loop.member }) };
+  }
+  if (target?.type !== "MemberExpression" || target.object.type !== "Identifier") return;
+  const localName = target.object.name;
+  const loop = loopTargets.find(({ local, member }) => local === localName && member === undefined);
+  const member = memberName(target);
+  if (loop && member !== undefined) return { list: loop.list, member };
 }
 
 function isExplicitDynamic(element: TemplateElementNode): boolean {
@@ -236,11 +289,27 @@ function findIsProp(element: TemplateElementNode): ElementProp | undefined {
   );
 }
 
+/** Static keys of the object literals that `v-bind="{ ... }"` passes to the element, camelized. */
+function objectBindKeys(element: TemplateElementNode): string[] {
+  const keys = new Set<string>();
+  for (const prop of element.props) {
+    if (prop.type !== TemplateNodeType.DIRECTIVE || prop.name !== "bind" || prop.arg || !prop.exp)
+      continue;
+    const object = parseTemplateExpression(prop.exp);
+    if (object?.type !== "ObjectExpression") continue;
+    for (const property of object.properties) {
+      const key = propertyName(property);
+      if (key !== undefined) keys.add(camelize(key));
+    }
+  }
+  return [...keys];
+}
+
 /** Records the target of a `<component is>` or `<component :is>` as a dynamic render. */
 function readDynamicRender(
   walk: TemplateWalk,
   element: TemplateElementNode,
-  scope: string[],
+  place: ElementPlace,
   wrappers: ComponentUsageFact["wrappers"],
 ): DynamicTarget {
   const prop = isExplicitDynamic(element) ? findIsProp(element) : undefined;
@@ -251,10 +320,18 @@ function readDynamicRender(
   }
   const target = prop.exp && parseTemplateExpression(prop.exp);
   const identifier = target?.type === "Identifier" ? target.name : !prop.exp ? "is" : undefined;
-  const binding = identifier && !scope.includes(identifier) ? identifier : undefined;
+  const binding = identifier && !place.scope.includes(identifier) ? identifier : undefined;
   const name =
     target?.type === "Literal" && typeof target.value === "string" ? target.value : undefined;
-  walk.facts.dynamicRenders.push({ wrappers, binding, name });
+  const boundKeys = objectBindKeys(element);
+  const loop = boundKeys.length ? renderLoop(target, place.loopTargets) : undefined;
+  walk.facts.dynamicRenders.push({
+    wrappers,
+    binding,
+    name,
+    ...(boundKeys.length && { boundKeys }),
+    ...(loop && { loop }),
+  });
   const tracked =
     binding &&
     (walk.lookups.has(binding) || walk.facts.imports.some((item) => item.local === binding))

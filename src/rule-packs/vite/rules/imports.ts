@@ -1,7 +1,12 @@
 import { createRule } from "../../../core/index.js";
 import { diagnostics } from "../../../diagnostics.js";
-import { memberPath } from "./shared.js";
-import { unwrapExpression, TYPE_AND_PARENS, staticString, type Node } from "../../../core/ast.js";
+import {
+  unwrapExpression,
+  TYPE_AND_PARENS,
+  staticString,
+  type Node,
+  memberPath,
+} from "../../../core/ast.js";
 
 export const requireStaticGlobPattern = createRule({
   meta: {
