@@ -121,9 +121,12 @@ export const doctorInternalDiagnostics = defineDiagnostics({
       fix: "Make the entry module's default export a Doctor Extension, rebuild the package that registers it, and regenerate host inventory (for Nuxt, run nuxt prepare) before retrying the Doctor Run.",
     },
     DOC0035: {
-      why: (params: { index?: number; reason: string }) =>
-        `Invalid Doctor config at overrides${params.index === undefined ? "" : `[${params.index}]`}: ${params.reason}`,
-      fix: 'Give each override a non-empty `files` array of globs and optional `rules` and `extends`, such as { "files": ["playground/**"], "rules": { "vue/props/no-unused-props": "off" } }.',
+      why: (params: { index?: number; reason: string; field?: "analyses" }) =>
+        `Invalid Doctor config at ${params.field ?? "overrides"}${params.index === undefined ? "" : `[${params.index}]`}: ${params.reason}`,
+      fix: (params: { field?: "analyses" }) =>
+        params.field === "analyses"
+          ? 'List analyses by name, such as { "analyses": ["dead-code"] }.'
+          : 'Give each override a non-empty `files` array of globs and optional `rules` and `extends`, such as { "files": ["playground/**"], "rules": { "vue/props/no-unused-props": "off" } }.',
     },
     DOC0034: {
       why: (params: UnknownRuleHook) =>

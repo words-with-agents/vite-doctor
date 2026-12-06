@@ -13,12 +13,7 @@ import { evidenceSourceFlags, evidenceSourceInputs } from "./core/internal/evide
 import { githubAnnotations } from "./core/internal/github-annotations.js";
 import type { prepareViteDoctorEvidenceSources } from "./doctor.js";
 import { DOCTOR_PROCESS_ENV } from "./doctor-process/protocol.js";
-import {
-  createCliConfigError,
-  declarativeConfig,
-  isLoadedConfigValidationError,
-  loadCliConfig,
-} from "./cli-config.js";
+import { attributeCliConfigError, declarativeConfig, loadCliConfig } from "./cli-config.js";
 import {
   applyHostExtensions,
   formatFlag,
@@ -189,12 +184,8 @@ export function addDoctorRunCommand(
       if (declarative?.file === resolve(root, "doctor.config.json")) {
         runOptions.declarativeConfigFile = declarative.file;
       }
-      const attributeConfigError = (error: unknown) => {
-        if (configFile && isLoadedConfigValidationError(error, runOptions)) {
-          return createCliConfigError(configFile, error);
-        }
-        return error;
-      };
+      const attributeConfigError = (error: unknown) =>
+        attributeCliConfigError(error, runOptions, configFile);
       let preparation:
         | { prepared: Awaited<ReturnType<typeof prepareViteDoctorEvidenceSources>> }
         | { error: unknown }
