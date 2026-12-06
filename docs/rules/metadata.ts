@@ -2906,6 +2906,23 @@ export const ruleDocumentationMetadata = {
       },
     ],
   },
+  "vue/size/max-block-lines": {
+    description:
+      "Reports a template, script, script setup or style block with more lines than the maxLines option allows: 500 by default, as one number or as one number for each of template, script and style. Lines are counted between the block's tags. Opt-in: no Preset turns it on, so only a rules entry runs it. With a baseline and --new-only, a block already over its limit passes until it grows, and --update-baseline records its current length as the ceiling.",
+    why: "A component with one very long block mixes concerns that change for different reasons, and an agent has to read the whole block to edit part of it. A budget per block stops the growth without a rewrite: the baseline records each oversized block at its current length.",
+    recommendedReplacement:
+      "Move the part that changes on its own into a child component for a template, or into a composable for a script. Do not raise the limit or the baseline ceiling to fit the change.",
+    examples: [
+      {
+        title: "Move a long template section into a child component",
+        language: "vue",
+        invalid:
+          "<template>\n  <!-- 600 lines: header, filters, table and dialogs -->\n</template>",
+        valid:
+          '<template>\n  <ReportHeader />\n  <ReportFilters v-model="filters" />\n  <ReportTable :rows="rows" />\n</template>',
+      },
+    ],
+  },
   "vue/attrs/no-duplicate-attr-inheritance": {
     description:
       'Flags single-root components that forward `v-bind="$attrs"` to an inner element while Vue still applies the same attrs to the root.',
