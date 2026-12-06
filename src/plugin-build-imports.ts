@@ -1,7 +1,6 @@
 import { isAbsolute } from "pathe";
 import { isBuiltin } from "node:module";
 import type { Plugin } from "vite";
-import { walkAstFacts } from "./core/internal/facts.js";
 import type { HostImportResolver } from "./core/internal/host-imports.js";
 import type { HookContext, HookParameters, PluginState } from "./plugin-build.js";
 import { hookEnvironment } from "./plugin-surface.js";
@@ -58,7 +57,8 @@ export function buildImportResolver(
 ): HostImportResolver {
   const staticModules = new Map<string, Map<string, string | undefined>>();
   const dynamicModules = new Map<string, Map<string, string | undefined>>();
-  function edges(id: string, dynamic: boolean) {
+  function edges(id: string, walkDynamic?: typeof import("./core/internal/facts.js").walkAstFacts) {
+    const dynamic = walkDynamic !== undefined;
     const modules = dynamic ? dynamicModules : staticModules;
     let imports = modules.get(id);
     if (imports) return imports;
@@ -72,8 +72,8 @@ export function buildImportResolver(
     } catch {
       return imports;
     }
-    if (dynamic) {
-      walkAstFacts(program, (node) => {
+    if (walkDynamic) {
+      walkDynamic(program, (node) => {
         if (
           node.type === "ImportExpression" &&
           node.source.type === "Literal" &&
@@ -121,6 +121,11 @@ export function buildImportResolver(
 
   return async (source, importer, kind) => {
     if (kind === "type-only") return;
+    // facts.js loads oxc-parser, which a serve-mode Doctor Run keeps off the main thread.
+    const walkDynamic =
+      kind === "dynamic-import"
+        ? (await import("./core/internal/facts.js")).walkAstFacts
+        : undefined;
     const candidates = [importer];
     if (importer.endsWith(".vue")) {
       for (const id of context.getModuleInfo(importer)?.importedIds ?? []) {
@@ -129,7 +134,7 @@ export function buildImportResolver(
     }
     const matches = new Set<string | undefined>();
     for (const id of candidates) {
-      const imports = edges(id, kind === "dynamic-import");
+      const imports = edges(id, walkDynamic);
       if (imports.has(source)) matches.add(imports.get(source));
     }
     if (matches.size !== 1) return;
