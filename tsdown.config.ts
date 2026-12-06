@@ -34,6 +34,7 @@ export default defineConfig({
     "src/rule-packs/design-system/index.ts",
     "src/rule-packs/pinia/index.ts",
     "src/rule-packs/mcp/index.ts",
+    "src/rule-packs/vitest/index.ts",
   ],
   exports: {
     exclude: ["bin", "nuxt-cli", "plugin-worker", "file-rules-worker", "doctor-process"],

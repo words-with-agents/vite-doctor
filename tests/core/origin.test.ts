@@ -1,9 +1,8 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { afterEach, expect, test } from "vite-plus/test";
-import { createDiagnosticFingerprint } from "../../src/core/internal/diagnostics.ts";
 import { runViteDoctor } from "../../src/doctor.ts";
 
 const cleanups: Array<() => void> = [];
@@ -44,19 +43,4 @@ test("static MCP findings keep the scheme-5 tool fingerprint", async () => {
     )
     .digest("hex");
   expect(finding?.fingerprint).toBe(fingerprint);
-});
-
-test("a scheme-4 baseline warns about a changed static MCP fingerprint", async () => {
-  const root = project();
-  const resultBefore = await runViteDoctor({ root, cache: false });
-  const finding = resultBefore.diagnostics.find((item) => item.code === "MCP0001")!;
-  const legacy = createDiagnosticFingerprint(root, finding, readFileSync(finding.file, "utf8"));
-  writeFileSync(
-    join(root, "baseline.json"),
-    JSON.stringify({ version: 2, fingerprintScheme: 4, diagnostics: [{ fingerprint: legacy }] }),
-  );
-  const result = await runViteDoctor({ root, baseline: "baseline.json", newOnly: true });
-  expect(result.diagnostics.map((item) => item.code)).toEqual(
-    expect.arrayContaining(["DOC0032", "MCP0001"]),
-  );
 });

@@ -11,6 +11,7 @@ import type {
 import type {
   ComponentUsageGraph,
   ExportFact,
+  ExportUsageIndex,
   FileFacts,
   ImportGraph,
   ImportGraphEdge,
@@ -49,8 +50,14 @@ export interface DoctorConfigOverride {
  * include `"auto"` or `"strict"`.
  */
 export type DoctorExtends = "auto" | "strict" | string[];
+export type DoctorAnalysis = "dead-code" | "graph" | "dupes" | "health";
 export interface DoctorSerializableConfig {
   extends?: DoctorExtends;
+  /**
+   * Workspace analyses every run adds to the file Rules. The `--analyses` flag still replaces
+   * them, and then runs no file Rules.
+   */
+  analyses?: DoctorAnalysis[];
   include?: string[];
   exclude?: string[];
   rules?: Record<string, DoctorRuleConfig>;
@@ -280,6 +287,8 @@ interface RuleInventory {
   componentUsage(): Promise<ComponentUsageGraph>;
   /** Also available to uncached file Rules that require cross-file context. */
   importGraph(): Promise<ImportGraph>;
+  /** How each export of the run's source files is used. Available wherever `importGraph` is. */
+  exportUsage(): Promise<ExportUsageIndex>;
   /** Authored files selected by the run. Uncached cross-file Rules may request HTML paths. */
   sourcePaths(kind?: "html"): Promise<readonly string[]>;
 }
@@ -453,6 +462,7 @@ export type RuleReportMetadata = Omit<
   "ruleId" | "severity" | "category"
 > &
   Partial<Pick<DoctorDiagnosticMetadata, "ruleId" | "severity" | "category">> & {
+    fingerprintAnchor?: string;
     /** A workspace-rule finding with no source owner; anchored at the project root. */
     projectLevel?: boolean;
   };
@@ -533,6 +543,19 @@ export interface RulePack {
       };
 }
 
+export interface BaselineSummary {
+  /** Entries the baseline file held before this run. */
+  recorded: number;
+  /**
+   * Recorded entries this run proves resolved, the ones `pruneBaseline` removes. Absent when the
+   * run is scoped by `changed`, `since`, `affectedFiles`, `rules`, `analyses`, or a severity above
+   * info, or when the baseline uses a different fingerprint scheme.
+   */
+  resolved?: number;
+  /** Reported Diagnostics not in the baseline, excluding baseline bookkeeping (DOC0039). */
+  added: number;
+}
+
 export interface DoctorRunResult {
   version: string;
   reportVersion?: 4;
@@ -562,6 +585,8 @@ export interface DoctorRunResult {
     warn: number;
     info: number;
     fixable: number;
+    /** Set when the run read a `baseline`. */
+    baseline?: BaselineSummary;
   };
   diagnostics: Diagnostic[];
   suppressedDiagnostics?: Diagnostic[];
@@ -707,27 +732,29 @@ export function createRule(rule: DoctorRule): DoctorRule {
   return rule;
 }
 
-export class RemovedRuntimeEvidenceActivationError extends Error {
-  constructor(
-    message: string,
-    readonly fromConfig = false,
-    options?: ErrorOptions,
-  ) {
-    super(message, options);
-  }
+// A Rule Pack written in plain JavaScript can leave out `presets`, pass `null`, or omit the
+// preset the types require. An explicit empty array is a pack whose Rules are all opt-in.
+function hasRecommendedPreset(presets: Partial<RulePack["presets"]> | null | undefined): boolean {
+  return Array.isArray(presets?.recommended);
 }
 
-// A Rule Pack written in plain JavaScript can leave out `presets`, pass `null`, or omit the
-// preset the types require.
-function hasRecommendedPreset(presets: Partial<RulePack["presets"]> | null | undefined): boolean {
-  return Boolean(presets?.recommended?.length);
-}
+const activationKeys = new Set([
+  "frameworks",
+  "languages",
+  "packages",
+  "modules",
+  "runtimes",
+  "nuxt",
+]);
 
 export function defineRulePack(pack: RulePack): RulePack {
-  if (pack.activation && "runtimeEvidence" in pack.activation) {
-    throw new RemovedRuntimeEvidenceActivationError(
-      `Rule Pack "${pack.name}" uses the removed activation.runtimeEvidence hook. Use Project Inventory activation (such as packages or runtimes) or set activation: false and select a Preset explicitly. To check a running MCP server, run npx is-mcp-ok <url>.`,
-    );
+  for (const key of Object.keys(pack.activation || {})) {
+    if (!activationKeys.has(key))
+      throw doctorInternalDiagnostics.DOC0042({
+        pack: pack.name,
+        key,
+        keys: [...activationKeys].join(", "),
+      });
   }
   if (!hasRecommendedPreset(pack.presets)) {
     throw doctorInternalDiagnostics.DOC0015({ pack: pack.name });

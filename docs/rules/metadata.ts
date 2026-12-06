@@ -2425,6 +2425,23 @@ export const ruleDocumentationMetadata = {
       },
     ],
   },
+  "vite/define/no-dead-define-guard": {
+    description:
+      "Reports a try/catch whose try block only reads a Vite define constant, in a file the config that declares the constant transforms.",
+    why: "Vite replaces a define constant with its value before the code runs. Reading a primitive literal cannot throw. Doctor follows local runtime imports from external module scripts in the app's index.html and skips public assets, tests, published packages, and modules also imported from outside that graph. It skips configs with plugins or settings that can change the entry graph or replacement, and it does not evaluate calls such as JSON.stringify. It also checks that the rest of the statement cannot throw, so a property assignment or destructuring initializer does not qualify.",
+    recommendedReplacement:
+      "Read the constant directly and remove the catch, preserving any finally block. Keep the guard if the file also runs outside this Vite application.",
+    examples: [
+      {
+        title: "Read the define constant directly",
+        language: "ts",
+        invalid:
+          "// index.html loads /src/base.ts as a module\n// vite.config.ts\nexport default { define: { __APP_BASE_URL__: '\"/app/\"' } }\n\n// src/base.ts\nexport function appBaseURL(): string {\n  try {\n    return __APP_BASE_URL__\n  } catch {\n    return '/'\n  }\n}",
+        valid:
+          "// src/base.ts\nexport function appBaseURL(): string {\n  return __APP_BASE_URL__\n}",
+      },
+    ],
+  },
   "vite/define/no-loadenv-all-in-define": {
     description:
       "Reports Vite define entries that receive the whole result of loadEnv with an empty prefix, or the whole process.env.",
@@ -2684,6 +2701,22 @@ export const ruleDocumentationMetadata = {
       },
     ],
   },
+  "vite/plugin/no-dead-resolved-config-guard": {
+    description:
+      "Reports a fallback or optional chain on a field that Vite always sets in the config passed to a configResolved hook.",
+    why: "Vite calls configResolved with the fully resolved config, where fields such as plugins, resolve, build, server, root and mode always have a value. A fallback like config.plugins ?? [] or a chain like config.resolve?.alias never takes its other branch unless code changes the config or passes a partial one. Doctor reports only on a plugin object with a name, when the hook only reads fields rather than mutating or handing off the config, and when the workspace's scripts (including Vue script blocks) do not reference the hook by hand.",
+    recommendedReplacement: "Read the field directly and remove the fallback.",
+    examples: [
+      {
+        title: "Read resolved config fields directly",
+        language: "ts",
+        invalid:
+          "export function pluginList() {\n  return {\n    name: 'plugin-list',\n    configResolved(config) {\n      names = (config.plugins ?? []).map((plugin) => plugin.name)\n    },\n  }\n}",
+        valid:
+          "export function pluginList() {\n  return {\n    name: 'plugin-list',\n    configResolved(config) {\n      names = config.plugins.map((plugin) => plugin.name)\n    },\n  }\n}",
+      },
+    ],
+  },
   "vite/plugin/no-unreachable-hook": {
     description:
       'Reports configureServer, configurePreviewServer, handleHotUpdate and hotUpdate hooks on Vite plugin objects whose apply is "build".',
@@ -2870,6 +2903,23 @@ export const ruleDocumentationMetadata = {
           '<script setup lang="ts">\ndefineProps<{\n  title: string\n  subtitle?: string\n  icon?: string\n  iconColor?: string\n  badge?: string\n  badgeColor?: string\n  actionLabel?: string\n  actionIcon?: string\n  actionTo?: string\n  actionVariant?: string\n  footerText?: string\n  footerLink?: string\n  dense?: boolean\n}>()\n</script>',
         valid:
           '<script setup lang="ts">\ndefineProps<{\n  title: string\n  dense?: boolean\n}>()\n</script>\n\n<template>\n  <section>\n    <header>{{ title }} <slot name="badge" /></header>\n    <slot />\n    <footer><slot name="actions" /></footer>\n  </section>\n</template>',
+      },
+    ],
+  },
+  "vue/size/max-block-lines": {
+    description:
+      "Reports a template, script, script setup or style block with more lines than the maxLines option allows: 500 by default, as one number or as one number for each of template, script and style. Lines are counted between the block's tags. Opt-in: no Preset turns it on, so only a rules entry runs it. With a baseline and --new-only, a block already over its limit passes until it grows, and --update-baseline records its current length as the ceiling.",
+    why: "A component with one very long block mixes concerns that change for different reasons, and an agent has to read the whole block to edit part of it. A budget per block stops the growth without a rewrite: the baseline records each oversized block at its current length.",
+    recommendedReplacement:
+      "Move the part that changes on its own into a child component for a template, or into a composable for a script. Do not raise the limit or the baseline ceiling to fit the change.",
+    examples: [
+      {
+        title: "Move a long template section into a child component",
+        language: "vue",
+        invalid:
+          "<template>\n  <!-- 600 lines: header, filters, table and dialogs -->\n</template>",
+        valid:
+          '<template>\n  <ReportHeader />\n  <ReportFilters v-model="filters" />\n  <ReportTable :rows="rows" />\n</template>',
       },
     ],
   },
@@ -3094,6 +3144,39 @@ export const ruleDocumentationMetadata = {
           '<script setup lang="ts">\nconst props = defineProps<{ title: string; legacySize?: string }>()\n</script>\n\n<template>\n  <h1>{{ props.title }}</h1>\n</template>',
         valid:
           '<script setup lang="ts">\nconst props = defineProps<{ title: string }>()\n</script>\n\n<template>\n  <h1>{{ props.title }}</h1>\n</template>',
+      },
+    ],
+  },
+  "vue/props/prefer-declared-prop-default": {
+    description:
+      "Reports props.name ?? literal, or a destructured prop read as name ?? literal, in a component whose defineProps<Type>() type Doctor resolves in the same file. The prop must be optional, have no declared default, and have a type that admits neither null nor boolean. Doctor reports a string or number fallback only when the local prop type accepts that value and all detected ?? reads of the prop use the same fallback value. Imported and generic prop types are skipped. Doctor reads the declared type and not the callers, so a caller that passes null at runtime still reaches the fallback; the message says to keep ?? in that case. Strict Preset only.",
+    why: "A prop default applies in script and in the template and shows in the component's type. A fallback written beside one read applies only there, so the template renders the bare prop and a second read has to repeat the fallback.",
+    recommendedReplacement:
+      "Declare the default with the prop in withDefaults, or in the destructuring on Vue 3.5, and read the prop directly. Keep ?? when callers can pass null.",
+    examples: [
+      {
+        title: "Declare the default with the prop",
+        language: "vue",
+        invalid:
+          '<script setup lang="ts">\nconst props = defineProps<{ viewKey?: string }>()\nconst key = props.viewKey ?? "media"\n</script>',
+        valid:
+          '<script setup lang="ts">\nconst props = withDefaults(defineProps<{ viewKey?: string }>(), { viewKey: "media" })\nconst key = props.viewKey\n</script>',
+      },
+    ],
+  },
+  "vue/props/no-undefined-prop-default": {
+    description:
+      "Reports a withDefaults entry set to the global undefined identifier, for a prop declared in the component's own defineProps<Type>() with a type that cannot be Boolean. A Boolean prop is skipped, as is a prop whose type Doctor cannot resolve, because an explicit undefined default turns off Boolean casting. Strict Preset only.",
+    why: "An absent prop is already undefined. The entry declares no default, and a reader takes it for one.",
+    recommendedReplacement:
+      "Delete the entry. Keep it only on a Boolean prop that must stay undefined when absent.",
+    examples: [
+      {
+        title: "Delete the empty default",
+        language: "vue",
+        invalid:
+          '<script setup lang="ts">\nwithDefaults(defineProps<{ label?: string }>(), { label: undefined })\n</script>',
+        valid: '<script setup lang="ts">\ndefineProps<{ label?: string }>()\n</script>',
       },
     ],
   },
@@ -3422,16 +3505,19 @@ export const ruleDocumentationMetadata = {
     ],
   },
   "vue/template/html-button-has-type": {
-    description: "Requires native buttons to declare an explicit type attribute.",
-    why: "Native buttons default to submit inside forms, which can trigger accidental submissions when a button is only meant to run a click action.",
+    description:
+      "Requires native buttons associated with a form to declare an explicit type attribute.",
+    why: "A native button without an explicit type can submit its form on click. Doctor looks for a form ancestor or a matching literal form reference in the same template. It does not infer ancestry across a Teleport that may move the button, or resolve dynamic form references or cross-file ownership.",
     recommendedReplacement:
-      'Add type="button", type="submit", or type="reset" to native button elements.',
+      'Add type="button", type="submit", or type="reset" to native buttons associated with a form.',
     examples: [
       {
         title: "Add an explicit button type",
         language: "vue",
-        invalid: '<template>\n  <button @click="save">Save</button>\n</template>',
-        valid: '<template>\n  <button type="button" @click="save">Save</button>\n</template>',
+        invalid:
+          '<template>\n  <form @submit.prevent="send">\n    <button @click="cancel">Cancel</button>\n  </form>\n</template>',
+        valid:
+          '<template>\n  <form @submit.prevent="send">\n    <button type="button" @click="cancel">Cancel</button>\n  </form>\n</template>',
       },
     ],
   },

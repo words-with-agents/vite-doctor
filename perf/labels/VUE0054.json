@@ -1,0 +1,66 @@
+{
+  "code": "VUE0054",
+  "rule": "vue/props/prefer-declared-prop-default",
+  "positives": [
+    {
+      "corpus": "vitehub",
+      "file": "packages/vite-hub/src/console/runtime/components/console-media-browser.vue",
+      "line": 71,
+      "note": "viewKey?: string is read as props.viewKey ?? \"vitehub:console:media-view\"; its one caller passes a string, so the default covers it"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/vite-hub/src/console/runtime/components/console-media-browser.vue",
+      "line": 71,
+      "note": "the same line before the plan pin"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/vite-hub/src/console/runtime/components/console-schema-field.vue",
+      "line": 65,
+      "note": "depth?: number is read as props.depth ?? 0; callers pass :depth=\"level + 1\""
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/vite-hub/src/console/runtime/components/console-markdown-editor.vue",
+      "line": 147,
+      "note": "label?: string falls back to \"Body\" in script and again in the template at line 463"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/vite-hub/src/console/runtime/components/console-account-link.vue",
+      "line": 33,
+      "note": "url?: string; its one caller passes a string or undefined, never null"
+    },
+    {
+      "corpus": "doctor",
+      "file": "docs/app/components/RuleMetadata.vue",
+      "line": 18,
+      "note": "diagnosticCodes?: string read as props.diagnosticCodes ?? \"\""
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "vitehub",
+      "file": "packages/vite-hub/src/console/runtime/components/console-account-rename.vue",
+      "note": "label: string | null admits null, which a default does not replace"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/vite-hub/src/console/runtime/components/console-auth-action.vue",
+      "line": 33,
+      "note": "action?: AuthConsoleAction is an imported type; Doctor cannot tell whether it admits null"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/vite-hub/src/console/runtime/components/console-media-browser.vue",
+      "line": 94,
+      "note": "the fallback consoleFolderName(path) is a call, not a literal a default could hold"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/vite-hub/src/console/runtime/components/console-section.vue",
+      "note": "headingId ?? generatedId falls back to a value computed per instance, and the prop has an explicit undefined entry"
+    }
+  ]
+}

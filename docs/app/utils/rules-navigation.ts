@@ -40,6 +40,7 @@ const frameworkNavigationOrder = [
   "h3",
   "pinia",
   "mcp",
+  "vitest",
   "package",
 ] as const satisfies Framework[];
 
