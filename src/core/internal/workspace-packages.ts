@@ -75,7 +75,7 @@ function withoutClientApps(root: string, packages: WorkspacePackage[]): Workspac
     const manifest = readManifest(join(root, item.root, "package.json"));
     const renderer = manifestRenderReason(manifest, false);
     if (!item.ssr && !renderer && !shipsVue(manifest) && item.framework !== "nitro") continue;
-    const { mounts, rendererModule } = appSources(root, item.root, packages);
+    const { mounts, rendererModule, sites } = appSources(root, item.root, packages, manifest);
     if (rendererModule) {
       const reason = `its source renders Vue with ${rendererModule}`;
       item.serverRender = { reason };
@@ -87,11 +87,12 @@ function withoutClientApps(root: string, packages: WorkspacePackage[]): Workspac
       continue;
     }
     delete item.ssr;
-    const sites = siteDirectories(root, item.root, packages, manifest);
     if (sites.length)
       item.serverRender = {
         reason: `it sits in a ${[...new Set(sites.map(({ tool }) => tool))].join(" or ")} site, which renders on the server`,
-        directories: [...new Set(sites.map(({ directory }) => directory))].sort(),
+        directories: [
+          ...new Set(sites.map(({ directory }) => relative(root, directory) || ".")),
+        ].sort(),
       };
   }
   return packages;
@@ -264,6 +265,7 @@ function mountsClientApp(
 interface AppSources {
   mounts: boolean;
   rendererModule?: string;
+  sites: SiteDirectory[];
 }
 
 const appSourceCache = new WeakMap<readonly WorkspacePackage[], Map<string, AppSources>>();
@@ -272,11 +274,20 @@ function appSources(
   root: string,
   packageRoot: string,
   packages: readonly WorkspacePackage[],
+  manifest?: PackageManifest | null,
 ): AppSources {
   let cache = appSourceCache.get(packages);
   if (!cache) appSourceCache.set(packages, (cache = new Map()));
   let sources = cache.get(packageRoot);
-  if (!sources) cache.set(packageRoot, (sources = scanAppSources(root, packageRoot, packages)));
+  if (!sources) {
+    sources = scanAppSources(
+      root,
+      packageRoot,
+      packages,
+      manifest === undefined ? readManifest(join(root, packageRoot, "package.json")) : manifest,
+    );
+    cache.set(packageRoot, sources);
+  }
   return sources;
 }
 
@@ -284,9 +295,11 @@ function scanAppSources(
   root: string,
   packageRoot: string,
   packages: readonly WorkspacePackage[],
+  manifest: PackageManifest | null,
 ): AppSources {
   const directory = join(root, packageRoot);
   const nested = nestedPackageDirectories(root, packageRoot, packages);
+  const sites = siteDirectories(directory, nested, manifest);
   let mounts = false;
   for (const file of globSync(APP_SOURCES, {
     cwd: directory,
@@ -295,22 +308,26 @@ function scanAppSources(
       nested.has(resolve(directory, String(entry))) ||
       /\.(test|spec)\.[cm]?[jt]sx?$/.test(String(entry)),
   })) {
+    const absolute = join(directory, file);
     let text: string;
     try {
-      text = readFileSync(join(directory, String(file)), "utf8");
+      text = readFileSync(absolute, "utf8");
     } catch {
       continue;
     }
-    if (text.includes("vue/server-renderer")) {
+    if (
+      text.includes("vue/server-renderer") &&
+      !sites.some((site) => isInsideOrSame(absolute, site.directory))
+    ) {
       const rendererModule = vueRenderCall(file, text);
-      if (rendererModule) return { mounts, rendererModule };
+      if (rendererModule) return { mounts, rendererModule, sites };
     }
     if (!mounts && text.includes("createApp")) {
       const code = text.replace(/\/\*[\s\S]*?\*\/|(^|[^:\\])\/\/.*$/gm, "$1");
       mounts = /\bcreateApp\s*\(/.test(code) && /\.mount\s*\(/.test(code);
     }
   }
-  return { mounts };
+  return { mounts, sites };
 }
 
 function vueRenderCall(file: string, text: string): string | undefined {
@@ -357,23 +374,21 @@ function nestedPackageDirectories(
   );
 }
 
-/**
- * Root-relative site directories identified by their config or a literal build target.
- */
+type SiteDirectory = { tool: (typeof SITE_TOOLS)[number]; directory: string };
+
+/** Absolute site directories identified by their config or a literal build target. */
 function siteDirectories(
-  root: string,
-  packageRoot: string,
-  packages: readonly WorkspacePackage[],
+  directory: string,
+  nestedPackages: ReadonlySet<string>,
   manifest: PackageManifest | null,
-): { tool: (typeof SITE_TOOLS)[number]; directory: string }[] {
-  const directory = join(root, packageRoot);
+): SiteDirectory[] {
   const dependencies = rendererDependencies(manifest);
   const scripts = Object.values(manifest?.scripts ?? {});
-  const nested = [...nestedPackageDirectories(root, packageRoot, packages)];
+  const nested = [...nestedPackages];
   return SITE_TOOLS.flatMap((tool) => {
     const command = new RegExp(
-      `(?:^|[;&|])\\s*(?:pnpm (?:exec )?|npx |yarn )?${tool}\\s+build\\s+` +
-        `(?:"([^"$\\x60]+)"|'([^']+)'|([^\\s;&|$\\x60<>]+))`,
+      String.raw`(?:^|[;&|])\s*(?:pnpm (?:exec )?|npx |yarn )?${tool}\s+build\s+` +
+        String.raw`(?:"([^"$\x60\\]+)"|'([^']+)'|([^\s;&|$\x60<>"'\\*?\[\]{}()~]+))(?=$|[\s;&|<>])`,
       "g",
     );
     const targets = scripts.flatMap((script) =>
@@ -402,7 +417,7 @@ function siteDirectories(
           })
         : [];
     return [...targets, ...configs.map((config) => dirname(dirname(join(directory, config))))].map(
-      (site) => ({ tool, directory: relative(root, site) || "." }),
+      (site) => ({ tool, directory: site }),
     );
   });
 }

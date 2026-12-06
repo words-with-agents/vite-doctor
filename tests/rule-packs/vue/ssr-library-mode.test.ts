@@ -790,28 +790,40 @@ export const html = renderToString({});
   expect(await setupFindings(root)).toEqual([]);
 });
 
-test("a VitePress docs folder beside a browser app renders on the server only in docs", async () => {
-  const root = fixture({
-    "package.json": JSON.stringify({
-      name: "spa",
-      dependencies: { vue: "^3.5.0" },
-      devDependencies: { "@vue/server-renderer": "^3.5.0", vitepress: "^1.6.0" },
-    }),
-    "src/main.ts": clientEntry,
-    "src/App.vue": browserSetup,
-    "docs/.vitepress/config.ts": "export default {}\n",
-    "docs/components/Banner.vue": browserSetup,
-  });
+test.each([false, true])(
+  "a VitePress site stays scoped beside an SPA (renders directly: %s)",
+  async (rendersDirectly) => {
+    const root = fixture({
+      "package.json": JSON.stringify({
+        name: "spa",
+        dependencies: { vue: "^3.5.0" },
+        devDependencies: { "@vue/server-renderer": "^3.5.0", vitepress: "^1.6.0" },
+      }),
+      "src/main.ts": clientEntry,
+      "src/App.vue": browserSetup,
+      "docs/.vitepress/config.ts": rendersDirectly
+        ? `import { renderBanner } from "../render";
+export default { transformHtml: () => renderBanner() };`
+        : "export default {}\n",
+      ...(rendersDirectly && {
+        "docs/render.ts": `import { h } from "vue";
+import { renderToString } from "@vue/server-renderer";
+import Banner from "./components/Banner.vue";
+export const renderBanner = () => renderToString(h(Banner));`,
+      }),
+      "docs/components/Banner.vue": browserSetup,
+    });
 
-  expect(await setupFindings(root)).toEqual([
-    "vue/ssr/no-browser-api-in-setup:docs/components/Banner.vue",
-    "vue/ssr/use-id-for-stable-ids:docs/components/Banner.vue",
-  ]);
-  const result = await runViteDoctor({ root, cache: false, extends: ["vite-doctor/vue/strict"] });
-  expect(
-    result.diagnostics.find((item) => item.ruleId === "vue/ssr/no-browser-api-in-setup")?.why,
-  ).toContain("server-rendered because it sits in a vitepress site");
-});
+    expect(await setupFindings(root)).toEqual([
+      "vue/ssr/no-browser-api-in-setup:docs/components/Banner.vue",
+      "vue/ssr/use-id-for-stable-ids:docs/components/Banner.vue",
+    ]);
+    const result = await runViteDoctor({ root, cache: false, extends: ["vite-doctor/vue/strict"] });
+    expect(
+      result.diagnostics.find((item) => item.ruleId === "vue/ssr/no-browser-api-in-setup")?.why,
+    ).toContain("server-rendered because it sits in a vitepress site");
+  },
+);
 
 test("a Nitro mock server beside a browser app leaves the app client-rendered", async () => {
   const root = fixture({
@@ -854,7 +866,11 @@ export const html = renderToString("mock");`,
     "apps/mock/App.vue": browserSetup,
     "apps/site/package.json": JSON.stringify({
       dependencies: { vue: "^3.5.0", nitropack: "^2.0.0" },
+      scripts: { "docs:build": "vitepress build docs" },
     }),
+    "apps/site/main.ts": clientEntry,
+    "apps/site/docs/render.ts": `import { renderToString } from "vue/server-renderer";
+export const renderDocs = () => renderToString({});`,
     "apps/site/routes/index.ts": `import { createSSRApp } from "vue";
 import { renderToString as render } from "vue/server-renderer";
 import App from "../App.vue";
@@ -885,6 +901,23 @@ test("a docs build script identifies a configless VitePress site beside an SPA",
     "vue/ssr/use-id-for-stable-ids:docs site/Banner.vue",
   ]);
 });
+
+test.each(["DOCS_DIR=docs; vitepress build ./$DOCS_DIR", 'vitepress build "./docs"-en'])(
+  "an unsupported docs build target supplies no site scope: %s",
+  async (script) => {
+    const root = fixture({
+      "package.json": JSON.stringify({
+        dependencies: { vue: "^3.5.0" },
+        scripts: { "docs:build": script },
+      }),
+      "src/main.ts": clientEntry,
+      "src/App.vue": browserSetup,
+      "docs/Banner.vue": browserSetup,
+    });
+
+    expect(await setupFindings(root)).toEqual([]);
+  },
+);
 
 test("a workspace bracket path does not hide a sibling docs site", async () => {
   const root = fixture({
