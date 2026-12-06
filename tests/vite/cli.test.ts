@@ -2639,6 +2639,180 @@ test("CLI baseline updates require an explicit output path", async () => {
   });
 });
 
+test("--compare sets a run against a saved report and refuses one from another preset", async () => {
+  await withFixture(viteWarningFixture(), async (root) => {
+    const base = [".", "--framework", "vite", "--no-cache", "--format", "json"];
+    const saved = await runCli(base, root);
+    writeFileSync(join(root, "before.json"), saved.output);
+
+    const same = await runCli([...base, "--compare", "before.json"], root);
+    const report = JSON.parse(same.output);
+    expect(report.comparison.against).toBe("before.json");
+    expect(report.comparison.warnings).toMatchObject({
+      value: report.summary.warn,
+      threshold: null,
+    });
+    expect(report.comparison.rows).toContainEqual(
+      expect.objectContaining({ kind: "code", previous: expect.any(Number), threshold: null }),
+    );
+
+    const text = await runCli(
+      [".", "--framework", "vite", "--no-cache", "--compare", "before.json"],
+      root,
+    );
+    expect(text.output).toMatch(/Compared with before\.json\n {2}warnings: \d+ \(was \d+\)/);
+
+    const strict = await runCli([...base, "--strict", "--compare", "before.json"], root);
+    expect(strict.code).toBe(2);
+    expect(JSON.parse(strict.output).error.message).toMatch(
+      /^Cannot compare with before\.json: preset differs \(saved report: "auto"; this run: "strict"\)\.$/,
+    );
+
+    expect(JSON.parse(saved.output).summary.warn).toBe(1);
+    for (const flags of [
+      ["--severity", "error"],
+      ["--rules", "typescript/*"],
+      ["--new-only", "--baseline", "before.json"],
+    ]) {
+      const filtered = await runCli([...base, "--compare", "before.json", ...flags], root);
+      expect(filtered.code).toBe(2);
+      expect(JSON.parse(filtered.output).error.message).toContain("Diagnostic selection differs");
+    }
+
+    const baseline = join(root, "baseline.json");
+    const updated = await runCli(
+      [
+        ...base,
+        "--strict",
+        "--compare",
+        "before.json",
+        "--baseline",
+        "baseline.json",
+        "--update-baseline",
+      ],
+      root,
+    );
+    expect(updated.code).toBe(2);
+    expect(JSON.parse(updated.output).error.message).toContain("--compare cannot be combined");
+    expect(existsSync(baseline)).toBe(false);
+
+    const recorded = await runCli(
+      [...base, "--baseline", "baseline.json", "--update-baseline"],
+      root,
+    );
+    expect(recorded.code).toBe(0);
+    const baselineData = JSON.parse(readFileSync(baseline, "utf8"));
+    const entry = baselineData.diagnostics.find(
+      (entry: { code: string }) => entry.code === "VITE0008",
+    );
+    const originalFingerprint = entry.fingerprint;
+    entry.fingerprint = "not-in-this-run";
+    const baselineBeforePrune = JSON.stringify(baselineData);
+    writeFileSync(baseline, baselineBeforePrune);
+    const prune = await runCli(
+      [...base, "--compare", "before.json", "--baseline", "baseline.json", "--prune-baseline"],
+      root,
+    );
+    expect(prune.code).toBe(2);
+    expect(JSON.parse(prune.output).error.message).toMatch(
+      /--compare cannot be combined.*--prune-baseline/,
+    );
+    expect(readFileSync(baseline, "utf8")).toBe(baselineBeforePrune);
+
+    const newOnly = [...base, "--new-only", "--baseline", "baseline.json"];
+    const filtered = await runCli(newOnly, root);
+    expect(filtered.code).toBe(0);
+    writeFileSync(join(root, "filtered.json"), filtered.output);
+    writeFileSync(baseline, JSON.stringify(baselineData, null, 2));
+    const reformattedBaseline = await runCli([...newOnly, "--compare", "filtered.json"], root);
+    expect(reformattedBaseline.code).toBe(0);
+    expect(JSON.parse(reformattedBaseline.output).comparison.warnings.previous).toBe(1);
+    entry.fingerprint = originalFingerprint;
+    writeFileSync(baseline, JSON.stringify(baselineData));
+    const changedBaseline = await runCli([...newOnly, "--compare", "filtered.json"], root);
+    expect(changedBaseline.code).toBe(2);
+    expect(JSON.parse(changedBaseline.output).error.message).toContain(
+      "Diagnostic selection differs",
+    );
+
+    const missing = await runCli([...base, "--compare", "nope.json"], root);
+    expect(missing.code).toBe(2);
+    expect(JSON.parse(missing.output).error.message).toContain(
+      "Cannot read the saved report nope.json",
+    );
+
+    const sarif = await runCli([".", "--format", "sarif", "--compare", "before.json"], root);
+    expect(sarif.code).toBe(2);
+  });
+});
+
+test("--compare refuses different configured analyses unless the CLI overrides them", async () => {
+  await withFixture(viteWarningFixture(), async (root) => {
+    const base = [".", "--framework", "vite", "--no-cache", "--format", "json"];
+    const override = [...base, "--analyses", "health"];
+    for (const [file, args] of [
+      ["before.json", base],
+      ["override.json", override],
+    ] as const) {
+      const saved = await runCli(args, root);
+      expect(saved.code).toBe(0);
+      writeFileSync(join(root, file), saved.output);
+    }
+    writeFileSync(join(root, "doctor.config.json"), JSON.stringify({ analyses: ["dead-code"] }));
+
+    const changed = await runCli([...base, "--compare", "before.json"], root);
+    expect(changed.code).toBe(2);
+    expect(JSON.parse(changed.output).error.message).toContain("Diagnostic selection differs");
+
+    const unchanged = await runCli([...override, "--compare", "override.json"], root);
+    expect(unchanged.code).toBe(0);
+  });
+});
+
+test("--compare keeps metrics available when Rule options cannot be fingerprinted", async () => {
+  await withFixture(
+    {
+      ...viteWarningFixture(),
+      "src/example.ts": "export const value = { count: 1 } as unknown as string;\n",
+      "doctor.config.mjs": `
+export default {
+  rules: { 'fixture/bigint': ['warn', 1n] },
+  extensions: [{ name: 'fixture', rulePacks: [{
+    name: 'fixture', version: '0.0.0', activation: { frameworks: ['vite'] },
+    rules: [{
+      meta: { id: 'fixture/bigint', title: 'BigInt', category: 'fixture', severity: 'warn' },
+      validateOptions(value) { if (typeof value !== 'bigint') throw new Error('Expected BigInt'); },
+      create() {},
+    }],
+    presets: { recommended: ['fixture/bigint'] },
+  }] }],
+};
+`,
+    },
+    async (root) => {
+      const base = [".", "--framework", "vite", "--no-cache", "--format", "json"];
+      const saved = await runCli(base, root);
+      expect(saved.code).toBe(0);
+      writeFileSync(join(root, "before.json"), saved.output);
+      const config = [...base, "--config", "doctor.config.mjs"];
+      const ordinary = await runCli(config, root);
+      expect(ordinary.code).toBe(0);
+      const report = JSON.parse(ordinary.output);
+      expect(report).not.toHaveProperty("diagnosticSelection");
+
+      const compared = await runCli([...config, "--compare", "before.json"], root);
+      expect(compared.code).toBe(0);
+      expect(JSON.parse(compared.output).comparison).toMatchObject({
+        warnings: { value: report.summary.warn, previous: null },
+        rows: expect.arrayContaining([
+          expect.objectContaining({ kind: "code", name: "VITE0008", previous: null }),
+          expect.objectContaining({ kind: "metric", name: "assertions", previous: 2, value: 2 }),
+        ]),
+      });
+    },
+  );
+});
+
 async function withFixture(
   files: Record<string, string>,
   fn: (root: string) => void | Promise<void>,

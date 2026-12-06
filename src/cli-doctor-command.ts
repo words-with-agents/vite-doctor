@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { cac } from "cac";
 import { dirname, relative, resolve } from "pathe";
 import {
@@ -28,6 +29,7 @@ import {
 } from "./cli-options.js";
 import { writeStdout } from "./cli-stdout.js";
 import { stringOrUndefined } from "./core/internal/utils.js";
+import { compareWithSavedReport } from "./core/reports/compare.js";
 
 const sourceArgumentBoundary = "--doctorSourceArgument=1";
 
@@ -143,6 +145,10 @@ export function addDoctorRunCommand(
       "--allow-raise <codes>",
       "Comma-separated Diagnostic Codes --update-baseline may add to an existing baseline.",
     )
+    .option(
+      "--compare <report>",
+      "Set the run against a saved JSON report with the same preset, scope, and evidence.",
+    )
     .option("--format <format>", "Output: text, json, sarif, or agent.")
     .option(
       "--max-chars <count>",
@@ -177,6 +183,22 @@ export function addDoctorRunCommand(
       applyHostExtensions(runOptions, surface, options);
       validateCliRunOptions(runOptions);
       validateReportBudget(options, format);
+      const compareFile = stringOrUndefined(options.compare);
+      if (compareFile && format === "sarif")
+        throw new Error("--compare applies to text, json, and agent reports.");
+      if (
+        compareFile &&
+        (runOptions.fix ||
+          runOptions.unsafeFix ||
+          runOptions.updateBaseline ||
+          runOptions.pruneBaseline)
+      )
+        throw new Error(
+          "--compare cannot be combined with --fix, --unsafe-fix, --update-baseline, or --prune-baseline.",
+        );
+      const compare = compareFile
+        ? readSavedReport(resolve(cwd, compareFile), compareFile)
+        : undefined;
       const parsedEvidenceArgs = evidenceArgs();
       const report = {
         cwd,
@@ -215,11 +237,16 @@ export function addDoctorRunCommand(
           : undefined;
       const run = async () => {
         if (preparation && "error" in preparation) throw preparation.error;
-        return runDoctorCommand(runOptions, format, explicitConfig, report, prepared).catch(
-          (error: unknown) => {
-            throw attributeConfigError(error);
-          },
-        );
+        return runDoctorCommand(
+          runOptions,
+          format,
+          explicitConfig,
+          report,
+          prepared,
+          compare,
+        ).catch((error: unknown) => {
+          throw attributeConfigError(error);
+        });
       };
       if (options.watch) {
         const initialRun = () => run().catch((error: unknown) => reportCliError(args, error));
@@ -279,15 +306,40 @@ async function watchDoctorCommand(
   }
 }
 
+interface SavedReport {
+  /** The path as the caller wrote it, which the comparison and its errors repeat. */
+  file: string;
+  report: unknown;
+}
+
+function readSavedReport(path: string, file: string): SavedReport {
+  try {
+    return { file, report: JSON.parse(readFileSync(path, "utf8")) };
+  } catch (error) {
+    throw new Error(
+      `Cannot read the saved report ${file}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
 async function runDoctorCommand(
   options: DoctorRunOptions,
   format: DoctorReportFormat,
   configFile: string | undefined,
   report: Pick<DoctorReportContext, "formatFlag" | "reader"> & { cwd: string },
   prepared?: DoctorRunOptions,
+  compare?: SavedReport,
 ): Promise<number> {
   const { runPreparedViteDoctor, runViteDoctor, shouldFailDoctorRun } = await import("./doctor.js");
   const result = prepared ? await runPreparedViteDoctor(prepared) : await runViteDoctor(options);
+  if (compare) {
+    result.comparison = compareWithSavedReport(
+      result,
+      compare.report,
+      compare.file,
+      options.maxWarnings,
+    );
+  }
   writeStdout(createReport(result, format, { ...report, runOptions: options, configFile }));
   const annotations = githubAnnotations(result, format, report.reader, report.cwd);
   if (annotations) process.stderr.write(annotations);

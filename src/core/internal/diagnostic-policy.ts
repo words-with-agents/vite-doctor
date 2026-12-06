@@ -5,6 +5,7 @@ import type { Diagnostic } from "../primitives.js";
 import {
   baselineOwner,
   baselinePaths,
+  baselineSelectionDigest,
   readBaseline,
   refuseBaselineGrowth,
   baselineArguments,
@@ -43,6 +44,7 @@ export interface DiagnosticPolicyInput {
 export interface DiagnosticPolicyResult {
   diagnostics: Diagnostic[];
   suppressedDiagnostics: Diagnostic[];
+  baselineSelection?: string;
   /** Baseline files `newOnly` filters through that were written with the current fingerprint scheme. */
   currentBaselines: Baseline[];
   /** The baseline files as they were before this run: those `options.baseline` names that exist. */
@@ -215,6 +217,7 @@ export function applyDiagnosticPolicy(
   return {
     diagnostics: nextDiagnostics,
     suppressedDiagnostics: suppressed,
+    baselineSelection: options.newOnly ? baselineSelectionDigest(root, recorded) : undefined,
     recorded,
     isRecorded,
     matchedBudgets: budgets.claimed(),

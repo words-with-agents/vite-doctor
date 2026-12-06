@@ -27,6 +27,7 @@ import { assertBaselineOptions, assertPrunableRun } from "./internal/baseline.js
 import { applyRequestedFixes } from "./internal/fix-application.js";
 import { collectMetrics } from "./internal/metrics.js";
 import { reportRuntimeFrameworkDiagnostics } from "./internal/runtime-diagnostics.js";
+import { diagnosticSelection } from "./internal/diagnostic-selection.js";
 
 export * from "./primitives.js";
 export * from "./config.js";
@@ -81,7 +82,7 @@ async function executeDoctorRun(
   await runPhase(session, "graphRules", () => runGraphRules(session));
   await runPhase(session, "duplication", () => runDuplicationPhase(session));
   await runPhase(session, "health", () => runHealthPhase(session));
-  await applyPolicyFilters(session);
+  const baselineSelection = await applyPolicyFilters(session);
   const metrics = await collectMetrics(
     session,
     session.gitChanges ? "changed" : options.affectedFiles ? "affected" : "all",
@@ -117,6 +118,7 @@ async function executeDoctorRun(
   result.fixes = fixes;
   if (session.baselineSummary) result.summary.baseline = session.baselineSummary;
   result.extends = options.extends ?? session.config.extends;
+  result.diagnosticSelection = diagnosticSelection(session, baselineSelection);
   result.workspacePackages = session.workspaceActivations;
   result.metrics = metrics;
   result.rulePacks = session.rulePacks;
