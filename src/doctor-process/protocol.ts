@@ -66,6 +66,7 @@ export type DoctorProcessResponse =
   | { kind: "error"; message: string };
 
 const RUN_COMMANDS = new Set([
+  "hook",
   "migrate",
   "rules",
   "explain",
@@ -88,6 +89,7 @@ const VALUE_OPTIONS = new Set([
   "allow-raise",
   "format",
   "max-chars",
+  "files",
 ]);
 const BOOLEAN_OPTIONS = new Set([
   "changed",

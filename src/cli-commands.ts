@@ -253,7 +253,7 @@ function formatServerStatus(status: DoctorProcessStatus, format: MetadataReportF
   ].join("\n")}\n`;
 }
 
-function doctorProcessEntry(): URL | undefined {
+export function doctorProcessEntry(): URL | undefined {
   const entry = new URL("./doctor-process.mjs", import.meta.url);
   return existsSync(fileURLToPath(entry)) ? entry : undefined;
 }

@@ -1,0 +1,286 @@
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import type { cac } from "cac";
+import { dirname, relative, resolve } from "pathe";
+import type { Confidence, DoctorSeverity } from "./core/index.js";
+import { writeFileAtomic } from "./core/internal/atomic-write.js";
+import { assertCacheDirectory } from "./core/internal/cache-directory.js";
+import { findNuxtConfig } from "./core/internal/nuxt-config.js";
+import { sha256 } from "./core/internal/utils.js";
+import { doctorProcessRequested, requestThroughDoctorProcess } from "./doctor-process/client.js";
+import { DOCTOR_PROCESS_ENV } from "./doctor-process/protocol.js";
+import { declarativeConfig } from "./cli-config.js";
+import { doctorProcessEntry } from "./cli-commands.js";
+import { captureStdout, writeStdout } from "./cli-stdout.js";
+import {
+  blockReply,
+  contextReply,
+  hookConfig,
+  hookHosts,
+  parseHookEvent,
+  type HookEvent,
+  type HookHost,
+  type HookReply,
+} from "./hook/host.js";
+
+const DEFAULT_TIMEOUT_SECONDS = 30;
+/** Diagnostics an edit hook may interrupt the agent with: the ones Doctor proved. */
+const EDIT_CONFIDENCE = new Set<Confidence>(["proven", "manifest-backed"]);
+const MAX_LISTED = 10;
+
+interface HookOptions {
+  baseline?: string;
+  server: boolean;
+}
+
+interface ReportedDiagnostic {
+  fingerprint: string;
+  code: string;
+  severity: DoctorSeverity;
+  confidence?: Confidence;
+  message: string;
+  remediation?: string;
+  docs?: string;
+  location: { path: string; line?: number; column?: number };
+}
+
+/** `vite-doctor hook`: answers the hook events of an agent host, such as Claude Code or Codex. */
+export function addHookCommand(
+  cli: ReturnType<typeof cac>,
+  cwd: string,
+  setExitCode: (code: number) => void,
+): void {
+  const command = cli
+    .command("hook", "Answer an agent hook event (Claude Code or Codex) read from stdin.")
+    .option("--print-config <host>", "Print the hooks config to paste: claude or codex.")
+    .option("--baseline <file>", "Let Stop pass errors recorded in this baseline.")
+    .option(
+      "--timeout <seconds>",
+      `Let the agent continue when Doctor takes longer (default: ${DEFAULT_TIMEOUT_SECONDS}).`,
+    )
+    .option(
+      "--server",
+      `Run through the long-lived Doctor process (or set ${DOCTOR_PROCESS_ENV}=1).`,
+    )
+    .option("--no-server", "Run in this process even when the Doctor process is enabled.")
+    .action(async (options) => {
+      if (options.printConfig !== undefined) {
+        const host = String(options.printConfig);
+        if (!isHookHost(host)) throw new Error(`Unknown hook host: ${host}. Use claude or codex.`);
+        writeStdout(hookConfig(host, { command: hookCommand(host), timeout: 60 }));
+        return;
+      }
+      const timeout = Number(options.timeout ?? DEFAULT_TIMEOUT_SECONDS);
+      if (!(timeout > 0)) throw new Error("--timeout must be a positive number of seconds.");
+      if (process.stdin.isTTY) {
+        throw new Error("vite-doctor hook reads a hook event from stdin. Run it from a hook.");
+      }
+      const reply = await answerWithin(timeout, async () =>
+        answerHookEvent(parseHookEvent(await readStdin()), cwd, {
+          baseline: typeof options.baseline === "string" ? options.baseline : undefined,
+          server: options.server ?? doctorProcessRequested([]),
+        }),
+      );
+      if (!reply) return;
+      writeStdout(reply.stdout);
+      setExitCode(reply.exitCode);
+    });
+  for (const option of command.options) if (option.negated) option.config.default = undefined;
+}
+
+function isHookHost(host: string): host is HookHost {
+  return (hookHosts as readonly string[]).includes(host);
+}
+
+function hookCommand(host: HookHost): string {
+  return host === "claude"
+    ? `"$CLAUDE_PROJECT_DIR"/node_modules/.bin/vite-doctor hook`
+    : "node_modules/.bin/vite-doctor hook";
+}
+
+/**
+ * A hook must never stop the agent because Doctor failed: an error or a timeout prints one line on
+ * stderr and answers nothing.
+ */
+async function answerWithin(
+  seconds: number,
+  answer: () => Promise<HookReply | undefined>,
+): Promise<HookReply | undefined> {
+  const failOpen = (reason: string) => {
+    process.stderr.write(`vite-doctor hook: ${reason}; the agent continues without Doctor.\n`);
+  };
+  let timer: NodeJS.Timeout | undefined;
+  const timedOut = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new HookTimeout()), seconds * 1000);
+  });
+  try {
+    return await Promise.race([answer(), timedOut]);
+  } catch (error) {
+    if (error instanceof HookTimeout) {
+      failOpen(`Doctor took longer than ${seconds} s`);
+      // A Doctor Run cannot be cancelled, and the host waits for this process to exit.
+      process.exit(0);
+    }
+    failOpen(error instanceof Error ? error.message.split("\n")[0] : String(error));
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+class HookTimeout extends Error {}
+
+async function answerHookEvent(
+  event: HookEvent,
+  root: string,
+  options: HookOptions,
+): Promise<HookReply | undefined> {
+  if (event.kind === "session-start") {
+    const run = await doctor(["inventory", "--format", "text"], root, options.server);
+    if (run.exitCode !== 0) throw new Error(run.stdout.trim() || "vite-doctor inventory failed");
+    return contextReply(event, run.stdout.trimEnd());
+  }
+  if (event.kind === "edit") return answerEdit(event, root, options);
+  if (event.kind === "stop" && !event.stopHookActive) {
+    const baseline = options.baseline ? ["--baseline", options.baseline, "--new-only"] : [];
+    const report = await doctorReport(
+      [".", "--changed", "--severity", "error", ...baseline],
+      root,
+      options.server,
+    );
+    const errors = report.filter((diagnostic) => diagnostic.confidence === "proven");
+    if (!errors.length) return undefined;
+    return blockReply(
+      describe(
+        `Doctor proved ${count(errors.length, "new error")} on lines you changed. Fix ${errors.length === 1 ? "it" : "them"} before you stop:`,
+        errors,
+        "vite-doctor . --changed",
+      ),
+    );
+  }
+  return undefined;
+}
+
+/** Reports each proven finding in the edited files once per session, and never blocks. */
+async function answerEdit(event: HookEvent, root: string, options: HookOptions) {
+  const files = event.files
+    .map((file) => relative(root, resolve(event.cwd ?? root, file)))
+    .filter((file) => !file.startsWith("..") && existsSync(resolve(root, file)));
+  if (!files.length) return undefined;
+  const list = files.join(",");
+  const report = await doctorReport(
+    [".", "--files", list, "--severity", "warn"],
+    root,
+    options.server,
+  );
+  const seenFile = sessionFile(root, event.sessionId);
+  const seen = readSeen(seenFile);
+  const fresh = report.filter(
+    (diagnostic) =>
+      diagnostic.confidence !== undefined &&
+      EDIT_CONFIDENCE.has(diagnostic.confidence) &&
+      !seen.has(diagnostic.fingerprint),
+  );
+  if (!fresh.length) return undefined;
+  const shown = fresh.slice(0, MAX_LISTED);
+  mkdirSync(dirname(seenFile), { recursive: true });
+  writeFileAtomic(
+    seenFile,
+    JSON.stringify([...seen, ...shown.map(({ fingerprint }) => fingerprint)]),
+  );
+  return contextReply(
+    event,
+    describe(
+      `Doctor found ${count(fresh.length, "problem")} in the files you just edited:`,
+      fresh,
+      `vite-doctor . --files ${list}`,
+    ),
+  );
+}
+
+function describe(intro: string, diagnostics: ReportedDiagnostic[], command: string): string {
+  const lines = [intro];
+  for (const diagnostic of diagnostics.slice(0, MAX_LISTED)) {
+    const { path, line, column } = diagnostic.location;
+    const where = line === undefined ? path : `${path}:${line}:${column}`;
+    lines.push(`- ${where} ${diagnostic.code} (${diagnostic.severity}): ${diagnostic.message}`);
+    if (diagnostic.remediation) lines.push(`  Fix: ${diagnostic.remediation}`);
+    if (diagnostic.docs) lines.push(`  Docs: ${diagnostic.docs}`);
+  }
+  const hidden = diagnostics.length - MAX_LISTED;
+  if (hidden > 0) lines.push(`${count(hidden, "more")}: run \`${command}\` for the full report.`);
+  return lines.join("\n");
+}
+
+function count(value: number, noun: string): string {
+  return `${value} ${noun}${value === 1 || noun === "more" ? "" : "s"}`;
+}
+
+async function doctorReport(
+  args: string[],
+  root: string,
+  server: boolean,
+): Promise<ReportedDiagnostic[]> {
+  const run = await doctor([...args, "--format", "json"], root, server);
+  const report = parseJson(run.stdout) as
+    | { diagnostics?: ReportedDiagnostic[]; error?: { message: string } }
+    | undefined;
+  if (run.exitCode !== 2 && Array.isArray(report?.diagnostics)) return report.diagnostics;
+  throw new Error(
+    report?.error?.message ??
+      (run.stdout.trim().split("\n")[0] || `Doctor exited with ${run.exitCode}`),
+  );
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * One Doctor Run path: the warm Doctor process when enabled, this process otherwise. The hook runs
+ * here rather than in the Doctor process because only this process can read the host's stdin.
+ */
+async function doctor(args: string[], root: string, server: boolean) {
+  if (server) {
+    const result = await requestThroughDoctorProcess(args, root, { entry: doctorProcessEntry() });
+    if (result) {
+      let stdout = "";
+      for (const [fd, chunk] of result.output) {
+        const bytes = Buffer.from(chunk, "base64");
+        if (fd === 1) stdout += bytes.toString("utf8");
+        else process.stderr.write(bytes);
+      }
+      return { exitCode: result.exitCode, stdout };
+    }
+  }
+  const { main } = await import("./cli-main.js");
+  return captureStdout(() => main(args, root));
+}
+
+/**
+ * Where the hook remembers what it told one session, inside Doctor's cache directory. The default
+ * directory depends on the framework, and detecting it would cost the hook a project scan, so a
+ * Nuxt config is enough to pick Nuxt's.
+ */
+function sessionFile(root: string, sessionId: string): string {
+  const dir = resolve(
+    root,
+    declarativeConfig(root)?.config.cache?.dir ??
+      (findNuxtConfig(root) ? ".nuxt/doctor/cache" : ".vite-doctor/cache"),
+  );
+  assertCacheDirectory(root, dir);
+  return resolve(dir, "hook-sessions", `${sha256(sessionId).slice(0, 16)}.json`);
+}
+
+function readSeen(file: string): Set<string> {
+  return new Set(existsSync(file) ? (parseJson(readFileSync(file, "utf8")) as string[]) : []);
+}
+
+async function readStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
+  return Buffer.concat(chunks).toString("utf8");
+}

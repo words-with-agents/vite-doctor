@@ -176,6 +176,7 @@ _Avoid_: Agent surface
 - A **Rule Catalog** documents **Rule Packs** and **Rules**.
 - A **Diagnostic Reference** documents **Diagnostic Codes**.
 - An **Agent Consumer** runs Doctor or consumes Doctor reports; it is not a Doctor surface.
+- `vite-doctor hook` is a **CLI Surface** command that an **Agent Consumer**'s host calls on edit, stop, and session-start events; it runs the same **Doctor Run** and is not a separate surface.
 - Text and agent reports are **Progressive Reports** under a **Report Budget**; JSON and SARIF reports are always complete, and a **Report Budget** never changes a **Doctor Run**.
 - The **Report Reader** picks the default format and **Report Budget**: an agent gets the agent report, CI gets the complete text report, and a terminal or pipe gets the budgeted text report.
 
