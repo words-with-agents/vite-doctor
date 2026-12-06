@@ -15,7 +15,10 @@ export const noPhantomDependencies = createRule({
         title: "Declare a package that dist/index.js imports",
         language: "json",
         filename: "package.json",
-        files: { "dist/index.js": 'import { defineEventHandler } from "h3";\nexport const h = defineEventHandler(() => "ok");\n' },
+        files: {
+          "dist/index.js":
+            'import { defineEventHandler } from "h3";\nexport const h = defineEventHandler(() => "ok");\n',
+        },
         invalid: '{ "main": "dist/index.js", "devDependencies": { "h3": "^1.15.0" } }',
         valid: '{ "main": "dist/index.js", "dependencies": { "h3": "^1.15.0" } }',
       },
