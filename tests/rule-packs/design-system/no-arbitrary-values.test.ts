@@ -332,6 +332,19 @@ Use the arbitrary value \`m-[9px]\`.
 
 Don’t use the arbitrary value \`m-[6px]\`.
 
+> ~~~md
+> Use the arbitrary value \`m-[8px]\`.
+> ~~~
+
+Use the arbitrary value <!-- \`m-[11px]\` --> \`m-[10px]\`.
+
+Avoid
+-----
+
+### Sizing
+
+The arbitrary value \`h-[11px]\` is a bad example.
+
 ## Don'ts
 
 ### Spacing
@@ -346,14 +359,25 @@ Use the arbitrary value \`top-[3px]\` for badges.
     "DESIGN.md": designDoc,
     "src/styles.css": v4Theme,
     "src/Card.vue": `<template>
-  <div class="bg-[var(--Brand,#0d102c)]/[var(--alpha)] bg-[var(--Brand,#0D102C)]/(--alpha) gap-[5px] top-[3px]" />
-  <div class="bg-[var(--brand,#0D102C)] m-[9px] m-[6px] p-[7px]" />
+  <div class="bg-[var(--Brand,#0d102c)]/[var(--alpha)] bg-[var(--Brand,#0D102C)]/(--alpha) gap-[5px] m-[10px] top-[3px]" />
+  <div class="bg-[var(--brand,#0D102C)] m-[9px] m-[6px] m-[8px] m-[11px] h-[11px] p-[7px]" />
 </template>`,
   });
   expect(result.map(({ className }) => className)).toEqual([
     "bg-[var(--brand,#0D102C)]",
     "m-[9px]",
     "m-[6px]",
+    "m-[8px]",
+    "m-[11px]",
+    "h-[11px]",
     "p-[7px]",
   ]);
+});
+
+test("keeps URL fragments case-sensitive in arbitrary values", async () => {
+  const result = await findings({
+    "DESIGN.md": "Use the arbitrary value `fill-[url(#ABC)]` for the icon.",
+    "src/Card.vue": '<template><svg class="fill-[url(#ABC)] fill-[url(#abc)]" /></template>',
+  });
+  expect(result.map(({ className }) => className)).toEqual(["fill-[url(#abc)]"]);
 });
