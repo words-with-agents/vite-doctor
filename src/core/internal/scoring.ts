@@ -1,5 +1,5 @@
 import type { DoctorConfig } from "../config.js";
-import type { Diagnostic, DoctorSeverity } from "../primitives.js";
+import type { Diagnostic } from "../primitives.js";
 import { DEFAULT_WEIGHTS } from "./utils.js";
 
 type Weights = typeof DEFAULT_WEIGHTS;
@@ -29,20 +29,27 @@ export function scoreDiagnostics(diagnostics: Diagnostic[], config: DoctorConfig
 }
 
 /**
- * 100 × e^(−penalty / 100). The first Diagnostic of a Rule costs its severity's full weight and
- * repeats of that Rule cost log2(1 + n) times it, so the score counts kinds of problem more than
- * copies, keeps falling as findings grow, and never divides by project size.
+ * 100 × e^(−penalty / 100). Give each Rule's highest weights the largest logarithmic increments
+ * so a lighter Diagnostic never costs more just because it has a different severity.
  */
 function score(diagnostics: Diagnostic[], weights: Weights) {
-  const counts = new Map<string, { severity: DoctorSeverity; count: number }>();
+  const countsByRule = new Map<string, Map<number, number>>();
   for (const diagnostic of diagnostics) {
-    const key = `${diagnostic.ruleId}\0${diagnostic.severity}`;
-    const group = counts.get(key);
-    if (group) group.count++;
-    else counts.set(key, { severity: diagnostic.severity, count: 1 });
+    let counts = countsByRule.get(diagnostic.ruleId);
+    if (!counts) {
+      counts = new Map();
+      countsByRule.set(diagnostic.ruleId, counts);
+    }
+    const weight = Math.max(0, weights[diagnostic.severity]);
+    counts.set(weight, (counts.get(weight) ?? 0) + 1);
   }
   let penalty = 0;
-  for (const { severity, count } of counts.values())
-    penalty += weights[severity] * Math.log2(1 + count);
+  for (const counts of countsByRule.values()) {
+    let repeats = 0;
+    for (const [weight, count] of [...counts].sort(([left], [right]) => right - left)) {
+      penalty += weight * (Math.log2(1 + repeats + count) - Math.log2(1 + repeats));
+      repeats += count;
+    }
+  }
   return Math.round(100 * Math.exp(-penalty / 100));
 }

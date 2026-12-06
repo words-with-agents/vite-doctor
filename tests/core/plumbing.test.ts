@@ -1816,6 +1816,36 @@ test("repeats of one Rule cost log2(1 + n) times its weight", () => {
   expect(scoreDiagnostics(warnings(10), { score: { weights: { warn: 1 } } }).score).toBe(97);
 });
 
+test("mixed severities share one Rule's repeat discount in weight order", () => {
+  const error = diagnostic("error", "strict");
+  const warn = { ...error, severity: "warn" };
+  const errors = Array.from({ length: 20 }, () => error);
+  const mixed = [...errors.slice(1), warn];
+
+  expect(scoreDiagnostics(errors, {})).toMatchObject({
+    score: 70,
+    categoryScores: { strict: 70 },
+  });
+  const result = scoreDiagnostics(mixed, {});
+  expect(result).toMatchObject({
+    score: 71,
+    categoryScores: { strict: 71 },
+    summary: { error: 19, warn: 1 },
+  });
+  expect(scoreDiagnostics(mixed.toReversed(), {})).toEqual(result);
+  expect(scoreDiagnostics([error, warn], { score: { weights: { warn: 20 } } })).toMatchObject({
+    score: 78,
+    categoryScores: { strict: 78 },
+  });
+});
+
+test("negative weights do not produce scores outside 0–100", () => {
+  const warn = diagnostic("warn", "strict");
+  const result = scoreDiagnostics([warn], { score: { weights: { warn: -100000 } } });
+
+  expect(result).toMatchObject({ score: 100, categoryScores: { strict: 100 } });
+});
+
 test("distinct Rules cost more than repeats of one Rule", () => {
   const distinct = Array.from({ length: 10 }, (_, index) => ({
     ...diagnostic("warn", "architecture"),
