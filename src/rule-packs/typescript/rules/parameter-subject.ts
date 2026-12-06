@@ -1,7 +1,9 @@
-import { memberName, type Node } from "../../../core/ast.js";
+import { memberName, type Node, type NodeOf } from "../../../core/ast.js";
 import { parameterIdentifier } from "./caller-sets.js";
 import { bindingWritten, expression, type LocalEvidence } from "./local-evidence.js";
 import type { FunctionNode } from "./shared.js";
+
+type Identifier = NodeOf<"Identifier">;
 
 /** A parameter of a function, or a field of it, that an expression reads. */
 export interface ParameterSubject {
@@ -9,6 +11,8 @@ export interface ParameterSubject {
   name: string;
   /** The fields read from the parameter, outermost first: `input.a.b` gives `["a", "b"]`. */
   path: readonly string[];
+  /** The parameter's own binding and every `const` through which the subject is read. */
+  bindings: readonly Identifier[];
 }
 
 /**
@@ -21,6 +25,7 @@ export function parameterSubject(
   evidence: LocalEvidence,
 ): ParameterSubject | undefined {
   const path: string[] = [];
+  const bindings: Identifier[] = [];
   let current = expression(node, true);
   for (;;) {
     while (current.type === "MemberExpression") {
@@ -38,10 +43,12 @@ export function parameterSubject(
         (parameter) => parameterIdentifier(parameter) === target.node,
       );
       if (index < 0 || target.owner !== fn || target.node.name === "this") return undefined;
-      return { index, name: target.node.name, path };
+      bindings.push(target.node);
+      return { index, name: target.node.name, path, bindings };
     }
     if (target.kind !== "const" || !target.init || target.init.end > current.start)
       return undefined;
+    bindings.push(target.node);
     current = expression(target.init, true);
   }
 }
@@ -54,4 +61,75 @@ export function isGlobalName(
 ): boolean {
   const value = node && expression(node, true);
   return value?.type === "Identifier" && value.name === name && !evidence.binding(value);
+}
+
+/** The value `Object.prototype.toString.call(value)` or `.apply(value, [])` names, if `call` is one. */
+export function tagProbeSubject(
+  call: NodeOf<"CallExpression">,
+  evidence: LocalEvidence,
+): Node | undefined {
+  if (call.optional) return undefined;
+  const callee = expression(call.callee, true);
+  const method = callee.type === "MemberExpression" ? memberName(callee) : undefined;
+  if (
+    callee.type !== "MemberExpression" ||
+    callee.optional ||
+    (method !== "call" && method !== "apply")
+  )
+    return undefined;
+  const toString = expression(callee.object, true);
+  const prototype =
+    toString.type === "MemberExpression" ? expression(toString.object, true) : undefined;
+  if (
+    toString.type !== "MemberExpression" ||
+    toString.optional ||
+    memberName(toString) !== "toString" ||
+    prototype?.type !== "MemberExpression" ||
+    prototype.optional ||
+    memberName(prototype) !== "prototype" ||
+    !isGlobalName(prototype.object, "Object", evidence)
+  )
+    return undefined;
+  const subject = call.arguments.at(0);
+  if (!subject || subject.type === "SpreadElement") return undefined;
+  if (call.arguments.length === 1) return subject;
+  if (method !== "apply" || call.arguments.length !== 2) return undefined;
+  const array = expression(call.arguments[1], true);
+  return array.type === "ArrayExpression" && array.elements.length === 0 ? subject : undefined;
+}
+
+/**
+ * Follow member reads to their use: a field can escape or be written just like the whole object.
+ * Source order alone cannot exclude writes in loops or in a closure called before the probe.
+ */
+export function isReadOnlySubject(subject: ParameterSubject, evidence: LocalEvidence): boolean {
+  const renames = new Set<Node>(subject.bindings);
+  return subject.bindings.every((binding) => {
+    if (evidence.memberWritten(binding)) return false;
+    return evidence.references(binding).every((reference) => {
+      let node: Node = reference;
+      let parent = evidence.parent(node);
+      while (
+        parent &&
+        (expression(parent, true) === expression(node, true) ||
+          (parent.type === "MemberExpression" &&
+            parent.object === node &&
+            memberName(parent) !== undefined))
+      ) {
+        node = parent;
+        parent = evidence.parent(node);
+      }
+      if (parent?.type === "CallExpression") return tagProbeSubject(parent, evidence) === node;
+      if (parent?.type === "VariableDeclarator")
+        return parent.init === node && renames.has(parent.id);
+      if (parent?.type === "UnaryExpression")
+        return parent.operator === "typeof" || parent.operator === "!";
+      return (
+        parent?.type === "BinaryExpression" &&
+        (parent.operator === "===" ||
+          parent.operator === "!==" ||
+          (parent.operator === "in" && parent.right === node))
+      );
+    });
+  });
 }

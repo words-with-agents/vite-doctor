@@ -14,6 +14,8 @@ export { noCallerProvenGuard } from "./no-caller-proven-guard.js";
 export { noDeadParameterDefault, noUnpassedParameter } from "./no-dead-parameter-default.js";
 export { noObjectParameters } from "./no-object-parameters.js";
 export { noProbeOnOwnedValue } from "./no-probe-on-owned-value.js";
+export { noDuplicateRecognizers } from "./no-duplicate-recognizers.js";
+export { noRealmProbeOnJson } from "./no-realm-probe-on-json.js";
 export { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 export { noUnvalidatedDeserialization } from "./no-unvalidated-deserialization.js";
 export { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
@@ -31,6 +33,8 @@ import { noCallerProvenGuard } from "./no-caller-proven-guard.js";
 import { noDeadParameterDefault, noUnpassedParameter } from "./no-dead-parameter-default.js";
 import { noObjectParameters } from "./no-object-parameters.js";
 import { noProbeOnOwnedValue } from "./no-probe-on-owned-value.js";
+import { noDuplicateRecognizers } from "./no-duplicate-recognizers.js";
+import { noRealmProbeOnJson } from "./no-realm-probe-on-json.js";
 import { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 import { noUnvalidatedDeserialization } from "./no-unvalidated-deserialization.js";
 import { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
@@ -59,13 +63,14 @@ const strictRules = [
   noUnpassedParameter,
   noCallerProvenGuard,
   noProbeOnOwnedValue,
+  noRealmProbeOnJson,
   traceExportedCallers,
   requireSafetyCommentForTypeAssertion,
 ];
 
 // Opt-in policy Rules: only a `rules` entry turns them on, so `--strict` stays a set of findings
 // to fix rather than a house style to adopt.
-const optInRules = [noComments];
+const optInRules = [noComments, noDuplicateRecognizers];
 
 const typescriptRulePack = defineRulePack({
   name: "vite-doctor/typescript",

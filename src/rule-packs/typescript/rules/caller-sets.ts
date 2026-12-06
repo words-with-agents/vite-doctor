@@ -1,4 +1,11 @@
-import { isFunctionNode, walk, type Node, type NodeOf } from "../../../core/ast.js";
+import {
+  isFunctionNode,
+  memberName,
+  propertyName,
+  walk,
+  type Node,
+  type NodeOf,
+} from "../../../core/ast.js";
 import type { ExportUsage, RuleContext } from "../../../core/index.js";
 import {
   bindingWritten,
@@ -32,14 +39,15 @@ type CallerSet =
   | { closed: false; reason: OpenReason };
 
 /**
- * What Doctor can prove about a value without running the program. `owned` comes from where the
- * value is built, never from a declared type: an object, array or function this project constructs.
+ * What Doctor can prove about a value from syntax. `owned` is a project-constructed object.
+ * `inlineOrigin` describes only the argument expression itself, not a binding or its initializer.
  */
 interface ValueFacts {
   notUndefined: boolean;
   notNull: boolean;
   truthy: boolean;
   owned: boolean;
+  inlineOrigin?: "literal" | "decoded";
 }
 
 const UNKNOWN: ValueFacts = { notUndefined: false, notNull: false, truthy: false, owned: false };
@@ -389,7 +397,41 @@ function createFacts(evidence: LocalEvidence): (value: Node) => ValueFacts {
     return { ...facts(target.init, seen), truthy: false };
   }
 
-  return (value) => facts(value);
+  return (value) => {
+    const result = facts(value);
+    const inlineOrigin = originOf(expression(value, true));
+    return inlineOrigin ? { ...result, inlineOrigin } : result;
+  };
+
+  function originOf(node: Node): ValueFacts["inlineOrigin"] {
+    if (
+      node.type === "ArrayExpression" ||
+      (node.type === "ObjectExpression" &&
+        node.properties.every((property) => {
+          const key = propertyName(property);
+          return key !== undefined && key !== "__proto__";
+        })) ||
+      (node.type === "Literal" && !("regex" in node))
+    )
+      return "literal";
+    if (
+      node.type !== "CallExpression" ||
+      node.optional ||
+      node.arguments.length !== 1 ||
+      node.arguments[0].type === "SpreadElement"
+    )
+      return undefined;
+    const callee = expression(node.callee, true);
+    if (callee.type !== "MemberExpression" || callee.optional || memberName(callee) !== "parse")
+      return undefined;
+    const object = expression(callee.object, true);
+    return object.type === "Identifier" &&
+      object.name === "JSON" &&
+      !evidence.binding(object) &&
+      !evidence.propertyWritten("JSON", "parse")
+      ? "decoded"
+      : undefined;
+  }
 }
 
 function both(left: ValueFacts, right: ValueFacts): ValueFacts {
