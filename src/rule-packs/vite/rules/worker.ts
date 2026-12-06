@@ -1,13 +1,17 @@
 import { dirname, isAbsolute, relative, resolve } from "pathe";
+import { subset, validRange } from "semver";
 import { createRule, type RuleContext } from "../../../core/index.js";
+import { loadTypeScript } from "../../../core/internal/lazy-parsers.js";
 import {
   analyzeScript,
   analyzeVueScriptBlocks,
   scopeDialect,
 } from "../../../core/internal/script-scope.js";
 import { parseSfcFile } from "../../../core/internal/sfc.js";
+import { isRecord } from "../../../core/internal/utils.js";
 import { VITE_CONFIG_FILES } from "../../../core/internal/vite-config-file.js";
 import { owningWorkspacePackage } from "../../../core/internal/workspace-packages.js";
+import { readViteTypeConfig } from "./env-type-projects.js";
 import { resolveConst, staticConfig } from "./static-config.js";
 import {
   globalReferenceStarts,
@@ -302,9 +306,9 @@ async function browserWorkerEntries(ctx: RuleContext) {
         const source = runtimeModuleSource(node);
         if (!source) return;
         const [path, query] = splitQuery(source);
-        if (/(?:^|&)(?:worker|sharedworker)(?:&|$)/.test(query)) {
-          entries.add(resolve(dirname(file), path));
-        }
+        if (!/(?:^|&)(?:worker|sharedworker)(?:&|$)/.test(query)) return;
+        if (isInlineTypeOnly(node) && !preservesInlineTypeEdges(ctx, file)) return;
+        entries.add(resolve(dirname(file), path));
       }
     });
   }
@@ -315,21 +319,71 @@ async function browserWorkerEntries(ctx: RuleContext) {
 function runtimeModuleSource(node: Node): string | undefined {
   switch (node.type) {
     case "ImportDeclaration":
-      if (node.importKind === "type") return;
-      if (
-        node.specifiers.length > 0 &&
-        node.specifiers.every(
-          (item) => item.type === "ImportSpecifier" && item.importKind === "type",
-        )
-      )
-        return;
-      return node.source.value;
+      return node.importKind === "type" ? undefined : node.source.value;
     case "ExportNamedDeclaration":
-      if (node.specifiers.length > 0 && node.specifiers.every((item) => item.exportKind === "type"))
-        return;
       return node.exportKind === "type" ? undefined : node.source?.value;
     case "ExportAllDeclaration":
       return node.exportKind === "type" ? undefined : node.source.value;
+  }
+}
+
+function isInlineTypeOnly(node: Node): boolean {
+  if (node.type === "ImportDeclaration") {
+    return (
+      node.specifiers.length > 0 &&
+      node.specifiers.every((item) => item.type === "ImportSpecifier" && item.importKind === "type")
+    );
+  }
+  return (
+    node.type === "ExportNamedDeclaration" &&
+    node.specifiers.length > 0 &&
+    node.specifiers.every((item) => item.exportKind === "type")
+  );
+}
+
+function preservesInlineTypeEdges(ctx: RuleContext, file: string): boolean {
+  const root = resolve(ctx.project.root);
+  const packages = ctx.project.workspacePackages ?? [];
+  const owner = owningWorkspacePackage(packages, relative(root, file));
+  const ownerRoot = resolve(root, owner);
+  const key = `vite:worker-esbuild:${ownerRoot}`;
+  let usesEsbuild = ctx.cache.get<boolean>(key);
+  if (usesEsbuild === undefined) {
+    const installed = findInstalledVite(ctx, ownerRoot, root);
+    const declared = packages.find((item) => item.root === owner)?.packages.vite;
+    const version = installed ?? declared;
+    usesEsbuild = Boolean(version && validRange(version) && subset(version, ">=5 <8"));
+    ctx.cache.set(key, usesEsbuild);
+  }
+  if (!usesEsbuild) return false;
+
+  const typescript = loadTypeScript();
+  const seen = new Set<string>();
+  function resolveConfig(configPath: string, referenced: boolean): boolean | undefined {
+    if (seen.has(configPath)) return;
+    seen.add(configPath);
+    const parsed = readViteTypeConfig(ctx, configPath);
+    if (!parsed) return;
+    for (const reference of parsed.projectReferences ?? []) {
+      const option = resolveConfig(typescript.resolveProjectReferencePath(reference), true);
+      if (option !== undefined) return option;
+    }
+    if (!referenced || parsed.fileNames.includes(file)) {
+      return parsed.options.verbatimModuleSyntax === true;
+    }
+  }
+  for (let directory = dirname(file); ; directory = dirname(directory)) {
+    const config = resolve(directory, "tsconfig.json");
+    if (ctx.fs.stat(config)?.isFile()) return resolveConfig(config, false) === true;
+    if (directory === root || directory === dirname(directory)) return false;
+  }
+}
+
+function findInstalledVite(ctx: RuleContext, owner: string, root: string): string | undefined {
+  for (let directory = owner; ; directory = dirname(directory)) {
+    const manifest = ctx.fs.readJson(resolve(directory, "node_modules/vite/package.json"));
+    if (isRecord(manifest) && typeof manifest.version === "string") return manifest.version;
+    if (directory === root || directory === dirname(directory)) return;
   }
 }
 

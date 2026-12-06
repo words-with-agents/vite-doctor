@@ -4,8 +4,13 @@ import { noNodeApiInWorker } from "../../src/rule-packs/vite/rules/worker.ts";
 
 const nodeImport = "import { createRequire } from 'node:module'; console.log(createRequire)";
 
-async function run(files: Record<string, string>) {
-  return runProjectFixture({ framework: "vite", rules: [noNodeApiInWorker], files });
+async function run(files: Record<string, string>, vite = "^8.0.0") {
+  return runProjectFixture({
+    framework: "vite",
+    dependencies: { vite },
+    rules: [noNodeApiInWorker],
+    files,
+  });
 }
 
 describe("worker entry discovery", () => {
@@ -73,5 +78,61 @@ describe("worker entry discovery", () => {
   ])("ignores a type-only worker import or re-export: %s", async (source) => {
     const result = await run({ "src/main.ts": source, "src/task.ts": nodeImport });
     expect(result.diagnostics).toEqual([]);
+  });
+
+  test.each([
+    ["import { type Task } from './task.ts?worker'", ["VITE0020"]],
+    ["export { type Task } from './task.ts?sharedworker'", ["VITE0020"]],
+    ["import type Task from './task.ts?worker'", []],
+    ["export type { Task } from './task.ts?worker'", []],
+  ])(
+    "follows only the edges that Vite 7 preserves with verbatim syntax: %s",
+    async (source, codes) => {
+      const result = await run(
+        {
+          "tsconfig.json": '{"compilerOptions":{"verbatimModuleSyntax":true}}',
+          "src/main.ts": source,
+          "src/task.ts": nodeImport,
+        },
+        "^7.0.0",
+      );
+      expect(result.diagnostics.map(({ code }) => code)).toEqual(codes);
+    },
+  );
+
+  test.each([
+    ["^7.0.0", false],
+    ["^8.0.0", true],
+  ])(
+    "ignores erased inline types on Vite %s (verbatim: %s)",
+    async (vite, verbatimModuleSyntax) => {
+      const result = await run(
+        {
+          "tsconfig.json": JSON.stringify({ compilerOptions: { verbatimModuleSyntax } }),
+          "src/main.ts": "import { type Task } from './task.ts?worker'",
+          "src/task.ts": nodeImport,
+        },
+        vite,
+      );
+      expect(result.diagnostics).toEqual([]);
+    },
+  );
+
+  test("uses the referenced tsconfig that includes the importer", async () => {
+    const result = await run(
+      {
+        "tsconfig.json": '{"files":[],"references":[{"path":"./tsconfig.app.json"}]}',
+        "tsconfig.app.json": '{"extends":"./tsconfig.base.json","include":["src"]}',
+        "tsconfig.base.json": '{"compilerOptions":{"verbatimModuleSyntax":true}}',
+        "src/main.ts": "import { type Task } from './task.ts?worker'",
+        "src/task.ts": nodeImport,
+        "other/main.ts": "import { type Task } from './task.ts?worker'",
+        "other/task.ts": nodeImport,
+      },
+      "^7.0.0",
+    );
+    expect(result.diagnostics.map(({ code, file }) => [code, file])).toEqual([
+      ["VITE0020", expect.stringMatching(/[/\\]src[/\\]task\.ts$/)],
+    ]);
   });
 });
