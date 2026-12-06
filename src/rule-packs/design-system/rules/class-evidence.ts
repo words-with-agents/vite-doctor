@@ -12,6 +12,7 @@ import { loadVueCompilerSfc } from "../../../core/internal/lazy-parsers.js";
 import { parseScriptSync } from "../../../core/internal/script.js";
 import { analyzeScriptProgram } from "../../../core/internal/script-scope.js";
 import { isRecord } from "../../../core/internal/utils.js";
+import { toPosixPath } from "../../../core/project-paths.js";
 import {
   nuxtInventoryOwner,
   owningWorkspacePackage,
@@ -90,7 +91,7 @@ async function collectProjectClasses(
     if (path.endsWith(".module.css")) return;
     if (seenCss.has(path)) return;
     seenCss.add(path);
-    const pkg = packageRoot.exec(path)?.[1];
+    const pkg = packageRoot.exec(toPosixPath(path))?.[1];
     let sheet = classes;
     if (pkg) {
       sheet = packageSheets.get(pkg) ?? new Set();
@@ -187,11 +188,11 @@ async function collectProjectClasses(
     for (const name of loaded) classes.add(name);
     const prefix = ownedPrefix(loaded);
     if (!prefix) continue;
-    // Component libraries ship CSS that their components inject at runtime, such as Ionic's
-    // `.header-md.ion-no-border`, so a class under the prefix of the sheets the app loads from the
-    // package is not a typo when any sheet of the package or its same-scope dependencies defines it.
+    // Stencil components inject their own CSS at runtime, such as Ionic's `.header-md.ion-no-border`,
+    // so a class under the prefix of the sheets the app loads from the package is not a typo when a
+    // component style of the package or its same-scope dependencies defines it.
     for (const root of packageFamily(ctx.fs, pkg)) {
-      for (const file of ctx.fs.glob("**/*.css", { cwd: root, exclude: ["**/node_modules/**"] })) {
+      for (const file of componentStyles(ctx.fs, root)) {
         const shipped = new Set<string>();
         parseCss(ctx.fs.readText(file))?.walkRules(({ selector }) =>
           collectSelectorClasses(parser, selector, shipped),
@@ -204,6 +205,30 @@ async function collectProjectClasses(
 }
 
 const packageRoot = /^(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//;
+const styleUrls = /\bstatic\s+get\s+styleUrls?\s*\(\)\s*\{\s*return\s*([^;]*);/g;
+
+/** The stylesheets a Stencil collection's components declare in `styleUrl` or `styleUrls`. */
+function componentStyles(fs: RuleFileSystem, root: string): string[] {
+  const pkg = fs.readJson(join(root, "package.json"));
+  const manifestPath = isRecord(pkg) ? pkg.collection : undefined;
+  if (typeof manifestPath !== "string") return [];
+  const manifest = fs.readJson(resolve(root, manifestPath));
+  const entries = isRecord(manifest) && Array.isArray(manifest.entries) ? manifest.entries : [];
+  const dir = dirname(resolve(root, manifestPath));
+  return entries.flatMap((entry) => {
+    if (typeof entry !== "string") return [];
+    const component = resolve(dir, entry);
+    const source = fs.readText(component) ?? "";
+    return [...source.matchAll(styleUrls)].flatMap(([, styles = ""]) =>
+      [...styles.matchAll(/["']([^"'\\]+\.css)["']/g)].flatMap(([, url = ""]) => {
+        const path = resolve(dirname(component), url);
+        return !path.endsWith(".module.css") && !relative(root, path).startsWith("../")
+          ? [path]
+          : [];
+      }),
+    );
+  });
+}
 
 /** The class prefix most classes in a package's loaded sheets share, such as Ionic's `ion-`. */
 function ownedPrefix(loaded: ReadonlySet<string>): string | undefined {
