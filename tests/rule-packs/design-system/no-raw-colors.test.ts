@@ -887,16 +887,23 @@ Console Slate is the neutral family; slate-400 is used for captions.
       "src/styles.css": theme,
       "src/App.vue": `<template>
   <p class="text-slate-600 dark:text-white bg-slate-600/50 bg-slate-600/(--alpha) bg-slate-600/[var(--alpha)] text-slate-400 bg-slate-900 text-gray-600" />
+  <i class="border-slate-900 dark:bg-slate-900/50" />
 </template>`,
     },
   });
   expect(result.diagnostics.map(({ why }) => why)).toEqual([
     expect.stringMatching(/^"text-slate-400" uses the raw Tailwind palette/),
-    '"bg-slate-900" uses base color #0f172b, but DESIGN.md declares slate-900 as #1e293b. The utility\'s color token differs from the documented token.',
     expect.stringMatching(/^"text-gray-600" uses the raw Tailwind palette/),
+    '"bg-slate-900" uses base color #0f172b, but DESIGN.md declares slate-900 as #1e293b. The utility\'s color token differs from the documented token. 3 classes in this file use it; each one after the first is listed in related.',
   ]);
-  expect(result.diagnostics[1].suggestion).toContain("--color-slate-900: #1e293b");
-  expect(result.diagnostics[1].fix).toBeNull();
+  expect(result.diagnostics[2].suggestion).toContain("--color-slate-900: #1e293b");
+  expect(result.diagnostics[2].fix).toBeNull();
+  expect(
+    result.diagnostics[2].related?.map(({ range, message }) => [range?.line, message]),
+  ).toEqual([
+    [3, '"border-slate-900" is another slate-900 class'],
+    [3, '"dark:bg-slate-900/50" is another slate-900 class'],
+  ]);
 });
 
 test.each([
