@@ -86,7 +86,7 @@ const view = <span>{process.env.NODE_ENV}</span>
   });
 
   expect(result.diagnostics).toHaveLength(1);
-  expect(result.diagnostics[0]?.why).toContain("should not rely on process");
+  expect(result.diagnostics[0]?.why).toContain("reads process, which does not exist");
 });
 
 test.each(["ts", "vue"])(

@@ -26,8 +26,8 @@ export const preferUseIdForStableIds = createRule({
         "vue/ssr/use-id-for-stable-ids",
         "warn",
         "ssr",
-        "Generated ids rendered during SSR must match during hydration.",
-        "Use Vue's useId() for stable SSR-safe ids.",
+        `${name}() is used near an id, for, or aria- attribute. If this value becomes an element id, the server and the client generate different ids and hydration mismatches.`,
+        "Use useId() (Vue 3.5+) for ids that are rendered.",
       );
     };
     return { CallExpression: visit, NewExpression: visit };

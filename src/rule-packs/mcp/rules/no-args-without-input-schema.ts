@@ -25,7 +25,7 @@ export const noArgsWithoutInputSchema = createRule({
     id: "mcp/tools/no-args-without-input-schema",
     title: "Declare an inputSchema for MCP tools that read arguments",
     description:
-      "Report h3-mcp and nitro-mcp-toolkit tools without an `inputSchema` whose handler destructures arguments from its first parameter.",
+      "Reports h3-mcp and nitro-mcp-toolkit tools without an `inputSchema` whose handler destructures arguments from its first parameter. A handler that destructures h3 event properties such as `req`, `context`, or `headers`, or uses a rest element, is not reported.",
     why: "Without an `inputSchema`, h3-mcp (okmcp) and nitro-mcp-toolkit call `handler(event)`, not `handler(args, event)`. A handler written as `({ id }) =>` then reads `event.id`, which is always `undefined`, and the tool also advertises that it takes no arguments, so clients never send any.",
     recommendedReplacement:
       "Declare an `inputSchema` that describes the arguments the handler reads.",
@@ -37,7 +37,7 @@ export const noArgsWithoutInputSchema = createRule({
         invalid:
           "import { defineTool } from 'h3-mcp'\n\ndefineTool({\n  name: 'get_order',\n  handler: async ({ id }) => orderResult(await findOrder(id)),\n})",
         valid:
-          "import { defineTool } from 'h3-mcp'\n\ndefineTool({\n  name: 'get_order',\n  inputSchema: z.object({ id: z.string() }),\n  handler: async ({ id }) => orderResult(await findOrder(id)),\n})",
+          "import { defineTool } from 'h3-mcp'\nimport { z } from 'zod' // 4.2 or later\n\ndefineTool({\n  name: 'get_order',\n  inputSchema: z.object({ id: z.string() }),\n  handler: async ({ id }) => orderResult(await findOrder(id)),\n})",
       },
     ],
     category: "tools",

@@ -173,7 +173,7 @@ export const noUntranslatedText = createRule({
           if (!isUserFacingText(value)) return;
           reportText(
             node,
-            `Visible text "${truncate(value)}" should come from Vue i18n.`,
+            `"${truncate(value)}" is hardcoded in the template, so it stays in this language when the user switches locale.`,
             "Replace the hardcoded text with t(), $t(), or <i18n-t>.",
           );
         },
@@ -183,7 +183,7 @@ export const noUntranslatedText = createRule({
           if (!isUserFacingText(value)) return;
           reportText(
             node,
-            `Attribute "${node.name}" contains untranslated text "${truncate(value)}".`,
+            `Attribute "${node.name}" has hardcoded text "${truncate(value)}", so it stays in this language when the user switches locale.`,
             "Bind the attribute to t() or $t().",
           );
         },

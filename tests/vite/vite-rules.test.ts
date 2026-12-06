@@ -56,15 +56,15 @@ export default defineConfig({
     });
 
     expect(result.diagnostics.map(({ ruleId, why }) => `${ruleId}: ${why}`).sort()).toEqual([
-      'vite/define/no-runtime-object-define: Vite define "__OBJECT__" uses a non-primitive replacement value.',
-      'vite/define/no-secret-define: Vite define "__SECRET_TOKEN__" looks like a secret and will be bundled into client code.',
-      'vite/define/no-untyped-define: Vite define global "__OBJECT__" is not declared in a project .d.ts file.',
-      'vite/define/no-untyped-define: Vite define global "__SECRET_TOKEN__" is not declared in a project .d.ts file.',
-      'vite/define/no-untyped-define: Vite define global "__UNTYPED__" is not declared in a project .d.ts file.',
-      'vite/define/no-untyped-define: Vite define global "__UNUSED__" is not declared in a project .d.ts file.',
-      'vite/define/no-unused-define: Vite define constant "__OBJECT__" is configured but never referenced.',
-      'vite/define/no-unused-define: Vite define constant "__SECRET_TOKEN__" is configured but never referenced.',
-      'vite/define/no-unused-define: Vite define constant "__UNUSED__" is configured but never referenced.',
+      'vite/define/no-runtime-object-define: Vite define "__OBJECT__" is neither a literal nor a JSON.stringify(...) call. If it evaluates to a string, Vite inserts that string into the code as an expression.',
+      'vite/define/no-secret-define: Vite define "__SECRET_TOKEN__" has a secret-looking name or value. Vite inlines define values into every module that references the key, so the value ships to the browser if client code uses it. Doctor did not check which modules reference it.',
+      'vite/define/no-untyped-define: Vite define global "__OBJECT__" has no declare const in vite-env.d.ts or env.d.ts (project root or src/). Doctor does not read other declaration files.',
+      'vite/define/no-untyped-define: Vite define global "__SECRET_TOKEN__" has no declare const in vite-env.d.ts or env.d.ts (project root or src/). Doctor does not read other declaration files.',
+      'vite/define/no-untyped-define: Vite define global "__UNTYPED__" has no declare const in vite-env.d.ts or env.d.ts (project root or src/). Doctor does not read other declaration files.',
+      'vite/define/no-untyped-define: Vite define global "__UNUSED__" has no declare const in vite-env.d.ts or env.d.ts (project root or src/). Doctor does not read other declaration files.',
+      'vite/define/no-unused-define: Vite define constant "__OBJECT__" is not referenced in any project source file. Doctor does not search dependencies or index.html.',
+      'vite/define/no-unused-define: Vite define constant "__SECRET_TOKEN__" is not referenced in any project source file. Doctor does not search dependencies or index.html.',
+      'vite/define/no-unused-define: Vite define constant "__UNUSED__" is not referenced in any project source file. Doctor does not search dependencies or index.html.',
     ]);
   });
 
@@ -409,12 +409,12 @@ console.log(logo)`,
     });
 
     expect(result.diagnostics.map(({ ruleId, why }) => `${ruleId}: ${why}`).sort()).toEqual([
-      'vite/env/no-broad-env-prefix: Vite envPrefix "APP_" is broad enough to expose unrelated variables.',
-      "vite/env/no-client-secret-pattern: import.meta.env.APP_SECRET looks like a secret and may be exposed to the browser.",
+      'vite/env/no-broad-env-prefix: envPrefix "APP_" matches any variable that starts with it, including server-only names such as APP_SECRET, and Vite exposes all of them to client code.',
+      "vite/env/no-client-secret-pattern: import.meta.env.APP_SECRET has a secret-looking name. If APP_SECRET matches envPrefix, Vite inlines its value into the client bundle.",
       'vite/env/no-empty-env-prefix: Vite throws while resolving a config whose envPrefix contains "", so vite dev and vite build stop before loading any env variable.',
-      'vite/server/no-broad-fs-allow: Vite server.fs.allow entry "/" is broader than a project path.',
-      'vite/server/no-broad-fs-allow: Vite server.fs.allow entry "/Users/maxi" is broader than a project path.',
-      "vite/server/no-disabled-fs-strict: Vite dev server filesystem strict mode is disabled.",
+      'vite/server/no-broad-fs-allow: server.fs.allow entry "/" lets the Vite dev server serve every file under it, which reaches outside this project.',
+      'vite/server/no-broad-fs-allow: server.fs.allow entry "/Users/maxi" lets the Vite dev server serve every file under it, which reaches outside this project.',
+      "vite/server/no-disabled-fs-strict: server.fs.strict is false, so the Vite dev server serves any file its user can read through /@fs/ URLs, to every client that can reach the server.",
     ]);
   });
 
@@ -456,17 +456,17 @@ console.log(logo)`,
     });
 
     expect(result.diagnostics.map(({ ruleId, why }) => `${ruleId}: ${why}`).sort()).toEqual([
-      'vite/define/no-secret-define: Vite define "__BRAVE_CONFIG__" looks like a secret and will be bundled into client code.',
-      'vite/define/no-secret-define: Vite define "import.meta.env.FIREBASE_GEMINI_API_KEY" looks like a secret and will be bundled into client code.',
-      'vite/define/no-secret-define: Vite define "import.meta.env.OPENAI_API_KEY" looks like a secret and will be bundled into client code.',
-      "vite/env/no-client-secret-pattern: import.meta.env.VITE_ALGOLIA_WRITE_API_KEY looks like a secret and may be exposed to the browser.",
-      "vite/env/no-client-secret-pattern: import.meta.env.VITE_BRAVE_SEARCH_API_KEY looks like a secret and may be exposed to the browser.",
-      "vite/env/no-client-secret-pattern: import.meta.env.VITE_FIREBASE_ADMIN_API_KEY looks like a secret and may be exposed to the browser.",
-      "vite/env/no-client-secret-pattern: import.meta.env.VITE_FIREBASE_GEMINI_API_KEY looks like a secret and may be exposed to the browser.",
-      "vite/env/no-client-secret-pattern: import.meta.env.VITE_OPENAI_API_KEY looks like a secret and may be exposed to the browser.",
-      "vite/env/no-client-secret-pattern: import.meta.env.VITE_PUBLIC_API_SECRET looks like a secret and may be exposed to the browser.",
-      "vite/env/no-client-secret-pattern: import.meta.env.VITE_PUBLIC_BRAVE_SEARCH_API_KEY looks like a secret and may be exposed to the browser.",
-      "vite/env/no-client-secret-pattern: import.meta.env.VITE_SITE_BACKEND_API_KEY looks like a secret and may be exposed to the browser.",
+      'vite/define/no-secret-define: Vite define "__BRAVE_CONFIG__" has a secret-looking name or value. Vite inlines define values into every module that references the key, so the value ships to the browser if client code uses it. Doctor did not check which modules reference it.',
+      'vite/define/no-secret-define: Vite define "import.meta.env.FIREBASE_GEMINI_API_KEY" has a secret-looking name or value. Vite inlines define values into every module that references the key, so the value ships to the browser if client code uses it. Doctor did not check which modules reference it.',
+      'vite/define/no-secret-define: Vite define "import.meta.env.OPENAI_API_KEY" has a secret-looking name or value. Vite inlines define values into every module that references the key, so the value ships to the browser if client code uses it. Doctor did not check which modules reference it.',
+      "vite/env/no-client-secret-pattern: import.meta.env.VITE_ALGOLIA_WRITE_API_KEY has a secret-looking name. If VITE_ALGOLIA_WRITE_API_KEY matches envPrefix, Vite inlines its value into the client bundle.",
+      "vite/env/no-client-secret-pattern: import.meta.env.VITE_BRAVE_SEARCH_API_KEY has a secret-looking name. If VITE_BRAVE_SEARCH_API_KEY matches envPrefix, Vite inlines its value into the client bundle.",
+      "vite/env/no-client-secret-pattern: import.meta.env.VITE_FIREBASE_ADMIN_API_KEY has a secret-looking name. If VITE_FIREBASE_ADMIN_API_KEY matches envPrefix, Vite inlines its value into the client bundle.",
+      "vite/env/no-client-secret-pattern: import.meta.env.VITE_FIREBASE_GEMINI_API_KEY has a secret-looking name. If VITE_FIREBASE_GEMINI_API_KEY matches envPrefix, Vite inlines its value into the client bundle.",
+      "vite/env/no-client-secret-pattern: import.meta.env.VITE_OPENAI_API_KEY has a secret-looking name. If VITE_OPENAI_API_KEY matches envPrefix, Vite inlines its value into the client bundle.",
+      "vite/env/no-client-secret-pattern: import.meta.env.VITE_PUBLIC_API_SECRET has a secret-looking name. If VITE_PUBLIC_API_SECRET matches envPrefix, Vite inlines its value into the client bundle.",
+      "vite/env/no-client-secret-pattern: import.meta.env.VITE_PUBLIC_BRAVE_SEARCH_API_KEY has a secret-looking name. If VITE_PUBLIC_BRAVE_SEARCH_API_KEY matches envPrefix, Vite inlines its value into the client bundle.",
+      "vite/env/no-client-secret-pattern: import.meta.env.VITE_SITE_BACKEND_API_KEY has a secret-looking name. If VITE_SITE_BACKEND_API_KEY matches envPrefix, Vite inlines its value into the client bundle.",
     ]);
   });
 });

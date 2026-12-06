@@ -25,7 +25,7 @@ test.each([
   ['export { createNitro } from "nitropack/core"', 'Import builder APIs from "nitro/builder".'],
   [
     'export { useStorage } from "nitropack/runtime/storage"',
-    "Use the documented Nitro 3 public subpath for this runtime API.",
+    'Import from the Nitro 3 subpath that owns the API, such as "nitro/storage", "nitro/runtime-config", "nitro/cache", "nitro/task", "nitro/h3", or "nitro".',
   ],
   [
     'export * from "nitropack/kit"',

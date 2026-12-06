@@ -18,10 +18,11 @@ export const noSetupPropsDestructure = createRule({
   meta: {
     id: "vue/reactivity/no-setup-props-destructure",
     title: "Do not destructure setup props",
-    description: "Classic setup(props) props lose reactivity when destructured directly.",
-    why: "The props proxy is reactive, but local destructured bindings are snapshots.",
+    description:
+      "Reports destructuring the `props` argument of a `setup(props)` function, in the parameter list or in the function body. `<script setup>` with `defineProps()` is not reported: Vue 3.5 keeps destructured `defineProps()` bindings reactive.",
+    why: "`setup()` receives `props` as a reactive object. Destructuring it copies each current value into a plain local variable, so a `computed()`, watcher, or render function that reads the variable never sees a later prop update.",
     recommendedReplacement:
-      "Use props.foo, toRefs(props), or <script setup> reactive props destructuring.",
+      "Read `props.count` where the value is needed, or use `toRefs(props)` / `toRef(props, 'count')` when a ref has to be passed on.",
     category: "reactivity",
     severity: "error",
     confidence: "proven",

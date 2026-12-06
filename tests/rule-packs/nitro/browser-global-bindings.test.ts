@@ -95,7 +95,9 @@ test("nitro/server/no-browser-api still reports the global document in a server 
       `export default defineEventHandler(() => ({ title: document.title }))`,
       "server/api/title.get.ts",
     ),
-  ).toEqual(["document is not available in Nitro server runtime."]);
+  ).toEqual([
+    "document is not defined in server runtimes, so this throws a ReferenceError when the code runs.",
+  ]);
 });
 
 test("nitro/server/no-browser-api reports shorthand browser-global references", async () => {
@@ -104,7 +106,9 @@ test("nitro/server/no-browser-api reports shorthand browser-global references", 
       `export default defineEventHandler(() => ({ document }))`,
       "server/api/title.get.ts",
     ),
-  ).toEqual(["document is not available in Nitro server runtime."]);
+  ).toEqual([
+    "document is not defined in server runtimes, so this throws a ReferenceError when the code runs.",
+  ]);
 });
 
 test("nitro/server/no-browser-api still reports document imported only as a type", async () => {
@@ -113,7 +117,9 @@ test("nitro/server/no-browser-api still reports document imported only as a type
       `import type { document } from "./documents"
 export const title = () => document.title`,
     ),
-  ).toEqual(["document is not available in Nitro server runtime."]);
+  ).toEqual([
+    "document is not defined in server runtimes, so this throws a ReferenceError when the code runs.",
+  ]);
 });
 
 test("nitro/server/no-browser-api reports the global when the binding lives in another scope", async () => {
@@ -123,7 +129,9 @@ test("nitro/server/no-browser-api reports the global when the binding lives in a
   return document
 }
 export default defineEventHandler(() => document.title)`),
-  ).toEqual(["document is not available in Nitro server runtime."]);
+  ).toEqual([
+    "document is not defined in server runtimes, so this throws a ReferenceError when the code runs.",
+  ]);
 });
 
 test("vue/ssr/no-browser-api-in-setup ignores a parameter named document", async () => {
