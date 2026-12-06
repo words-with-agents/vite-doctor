@@ -52,11 +52,19 @@ export function stateFromRun(run: SurfaceRunReport): DiagnosticState {
   };
 }
 
+export function needsNestedGapRecheck(previous: DiagnosticState, run: SurfaceRunReport): boolean {
+  const reported = new Set(run.evidenceGaps.map((gap) => gap.id));
+  return [...previous.evidenceGaps.values()].some(
+    (gap) => gap.source === NESTED_PROJECT_GAP_SOURCE && !reported.has(gap.id),
+  );
+}
+
 /**
  * Replaces what `previous` knew about the affected files with an affected-files run. The run
  * reports every Diagnostic with a location in those files, so earlier ones that touch them and
  * are missing now were resolved. Diagnostics and file-scoped evidence gaps elsewhere keep their
- * previous state. Nested project gaps are recomputed by source selection for the entire project.
+ * previous state. Confirm missing nested project gaps with a full run before merging, since
+ * an affected run can skip the Rules that query additional source inventories such as HTML.
  */
 export function mergeAffectedRun(
   previous: DiagnosticState,

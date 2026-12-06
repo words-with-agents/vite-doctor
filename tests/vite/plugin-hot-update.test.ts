@@ -249,7 +249,9 @@ test.each(["entry.ts", "index.html"])(
         await rm(file);
         server.watcher.emit("unlink", file);
         await settled();
-        expect(doctorRuns[1]!.options.affectedFiles).toEqual([file]);
+        expect(doctorRuns[1]!.options.affectedFiles).toEqual(
+          filename.endsWith(".html") ? undefined : [file],
+        );
         expect(deltas().at(-1)).toContain("Evidence restored:");
         expect(deltas().at(-1)).toContain("lab/package.json");
         expect(deltas().at(-1)).not.toContain("sandbox/package.json");
@@ -260,6 +262,50 @@ test.each(["entry.ts", "index.html"])(
     });
   },
 );
+
+test("an unrelated HTML save does not restore evidence from an HTML-only nested project", async () => {
+  await withProject(async (root) => {
+    const lab = join(root, "lab");
+    await mkdir(lab);
+    await writeFile(join(lab, "package.json"), "{}");
+    await writeFile(join(lab, "yarn.lock"), "");
+    const html = "<p>Hello</p>";
+    const nestedHtml = join(lab, "index.html");
+    const rootHtml = join(root, "index.html");
+    await writeFile(nestedHtml, html);
+    await writeFile(rootHtml, html);
+    await writeFile(join(root, "entry-server.ts"), 'export { greeting } from "./entry";');
+    const { logger, reports, deltas } = captureLogger();
+    const server = await startServer(root, logger, {
+      extends: ["auto", "vite/strict"],
+      rules: "vite/imports/no-barrel-files",
+    });
+    try {
+      await initialReport();
+      expect(reports()[0]).toContain("lab/package.json");
+
+      await save(server, rootHtml, "<p>Updated</p>");
+      await settled();
+      expect(deltas()).toEqual([]);
+
+      const readme = join(root, "README.md");
+      await save(server, readme, "# Updated");
+      await settled();
+      expect(doctorRuns[2]!.options.affectedFiles).toEqual([readme]);
+      expect(doctorRuns[3]!.options.affectedFiles).toBeUndefined();
+      expect(deltas()).toEqual([]);
+
+      await rm(nestedHtml);
+      server.watcher.emit("unlink", nestedHtml);
+      await settled();
+      expect(deltas()).toHaveLength(1);
+      expect(deltas()[0]).toContain("Evidence restored:");
+      expect(deltas()[0]).toContain("lab/package.json");
+    } finally {
+      await server.close();
+    }
+  });
+});
 
 test("rapid saves within the debounce window rerun Doctor once", async () => {
   await withProject(async (root) => {
