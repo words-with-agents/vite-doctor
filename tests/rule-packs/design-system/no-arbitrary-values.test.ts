@@ -77,8 +77,9 @@ test("does not name v3 scale and fraction defaults when the config overrides the
     },
     { tailwindcss: "^3.4.0" },
   );
-  expect(result.slice(0, 2).map(({ fix }) => fix)).toEqual([generic, generic]);
-  expect(result[2]?.fix).toContain('"top-1/2"');
+  expect(result[0]?.fix).toBe(generic);
+  expect(result[1]?.fix).toContain('"top-1/2"');
+  expect(result).toHaveLength(2);
 });
 
 test("does not treat a rounded third or a v4 whole-element scale as equivalent", async () => {
@@ -86,7 +87,7 @@ test("does not treat a rounded third or a v4 whole-element scale as equivalent",
     "src/Card.vue":
       '<template><div class="scale-[1.05] hover:scale-y-75 w-[33.333%]" /></template>',
   });
-  expect(result.map(({ fix }) => fix)).toEqual([generic, generic]);
+  expect(result.map(({ fix }) => fix)).toEqual([generic]);
 });
 
 test.each([
@@ -182,7 +183,6 @@ test("linkcraftstudio/feedlog app/components/ui/alert-dialog/AlertDialogContent.
       "left-[50%]",
       'Consider "left-1/2"; check the generated styles before replacing "left-[50%]".',
     ],
-    ["max-w-[calc(100%-2rem)]", "Use a theme token or scale value instead."],
     [
       "translate-x-[-50%]",
       'Consider "-translate-x-1/2"; check the generated styles before replacing "translate-x-[-50%]".',
@@ -192,9 +192,6 @@ test("linkcraftstudio/feedlog app/components/ui/alert-dialog/AlertDialogContent.
       'Consider "-translate-y-1/2"; check the generated styles before replacing "translate-y-[-50%]".',
     ],
   ]);
-  expect(result.find((item) => item.className === "max-w-[calc(100%-2rem)]")?.why).toBe(
-    '"max-w-[calc(100%-2rem)]" hardcodes an off-token value. An arbitrary value bypasses the theme, so this element keeps it when the theme\'s tokens or scale change.',
-  );
   expect(result.map(({ why }) => why).join("\n")).not.toContain("renders the same");
 });
 
@@ -209,9 +206,6 @@ test("nurRiyad/nuxt-blog app/components/category/card.vue:26", async () => {
   expect(v4.map(({ className, fix }) => [className, fix])).toEqual([
     ["hover:scale-[1.05]", generic],
     ["active:scale-[0.98]", generic],
-    ["w-[33.33%]", "Use a theme token or scale value instead."],
-    ["w-[40%]", "Use a theme token or scale value instead."],
-    ["h-[-50%]", "Use a theme token or scale value instead."],
   ]);
   // Tailwind v3 has no scale-98.
   const v3 = await findings({ "src/card.vue": card }, { tailwindcss: "^3.4.0" });
@@ -250,5 +244,33 @@ test("vercel-labs/knowledge-agent-template apps/app/app/layouts/default.vue:364"
     "transition-[opacity]",
     "transition-[box-shadow]",
     "transition-[all]",
+  ]);
+});
+
+test("skips values no token scale can express and keeps colors and plain lengths", async () => {
+  const classes = [
+    "w-[calc(100vw-2rem)] mb-[max(env(safe-area-inset-bottom),1rem)] mt-[30%] max-h-[90vh] max-w-[26ch]",
+    "aspect-[9/16] grid-cols-[auto,1fr] ease-[cubic-bezier(0.5,0,0.15,1.4)] will-change-[width]",
+    "z-[999998] duration-[350ms] delay-[50ms] shadow-[0_0_0_100vh_currentColor]",
+    "w-[calc(var(--layout_white)_*_1px)] shadow-[0_0_1vh_var(--shadow_white,var(--theme_black))]",
+    "shadow-[0_0_1vh_var(--shadow_white,var(--theme_black,white))]",
+    "shadow-[0_0_1vh_#ff0000] shadow-[0_0_1vh_white] shadow-[0_4px_12px_var(--shadow-color,rgba(0,0,0,0.2))] shadow-[0_0_1vh_var(--shadow-color,rebeccapurple)]",
+    "bg-[#DADADA] h-[74px] border-[1.5px] shadow-[0_4px_12px_rgba(31,35,72,0.2)] text-[0.625rem]",
+  ].join(" ");
+  const result = await findings({
+    "src/styles.css": v4Theme,
+    "src/Card.vue": `<template><div class="${classes}" /></template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "shadow-[0_0_1vh_var(--shadow_white,var(--theme_black,white))]",
+    "shadow-[0_0_1vh_#ff0000]",
+    "shadow-[0_0_1vh_white]",
+    "shadow-[0_4px_12px_var(--shadow-color,rgba(0,0,0,0.2))]",
+    "shadow-[0_0_1vh_var(--shadow-color,rebeccapurple)]",
+    "bg-[#DADADA]",
+    "h-[74px]",
+    "border-[1.5px]",
+    "shadow-[0_4px_12px_rgba(31,35,72,0.2)]",
+    "text-[0.625rem]",
   ]);
 });
