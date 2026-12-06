@@ -34,8 +34,8 @@ export const noBrowserGlobalInSsrEntry = createRule({
           return;
         ctx.report(
           diagnostics.VITE0018({
-            why: `Vite SSR entry "${ctx.file.relativePath}" reads browser global "${name}".`,
-            fix: "Guard browser-only code behind client execution or move it to the client entry.",
+            why: `Vite SSR entry "${ctx.file.relativePath}" reads browser global "${name}", which does not exist in Node and throws when this code runs on the server. Doctor only recognizes import.meta.env.SSR guards.`,
+            fix: "Pass the value in from the request, move the code to the client entry, or wrap it in if (!import.meta.env.SSR).",
           }),
           {
             ruleId: "vite/ssr/no-browser-global-in-ssr-entry",

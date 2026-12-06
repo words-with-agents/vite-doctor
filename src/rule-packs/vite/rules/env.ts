@@ -101,8 +101,8 @@ export const noClientSecretPattern = createRule({
           return;
         ctx.report(
           diagnostics.VITE0009({
-            why: `import.meta.env.${name} looks like a secret and may be exposed to the browser.`,
-            fix: "Read secrets only in server-only code and expose deliberate public values.",
+            why: `import.meta.env.${name} has a secret-looking name. If ${name} matches envPrefix, Vite inlines its value into the client bundle.`,
+            fix: "Rename the variable so it does not match envPrefix, read it from process.env in server-only code, and call that code from the client.",
           }),
           {
             ruleId: "vite/env/no-client-secret-pattern",
@@ -158,7 +158,7 @@ export const preferDirectImportMetaEnvAccess = createRule({
         if (memberPath(node.init) !== "import.meta.env") return;
         ctx.report(
           diagnostics.VITE0012({
-            why: "Destructuring import.meta.env hides individual compile-time env reads.",
+            why: "Destructuring import.meta.env makes Vite inline the whole env object here instead of replacing each key with its value.",
             fix: "Read Vite env values directly as import.meta.env.VITE_NAME.",
           }),
           {
@@ -217,7 +217,8 @@ export const noBroadEnvPrefix = createRule({
   meta: {
     id: "vite/env/no-broad-env-prefix",
     title: "Avoid broad Vite env prefixes",
-    description: "Keep Vite client env prefixes narrow enough to avoid accidental exposure.",
+    description:
+      "Reports envPrefix values short or generic enough to match variables that were never meant for the browser: a single character, APP_, or PUBLIC_.",
     category: "security",
     severity: "warn",
     confidence: "heuristic-medium",
@@ -234,8 +235,8 @@ export const noBroadEnvPrefix = createRule({
             if (prefix.value === "" || !isBroadPrefix(prefix.value)) continue;
             ctx.report(
               diagnostics.VITE0008({
-                why: `Vite envPrefix "${prefix.value}" is broad enough to expose unrelated variables.`,
-                fix: "Use a narrow public prefix and keep secret names outside client env prefixes.",
+                why: `envPrefix "${prefix.value}" matches any variable that starts with it, including server-only names such as ${prefix.value}SECRET, and Vite exposes all of them to client code.`,
+                fix: "Use a prefix that marks the value as public, such as VITE_ or APP_PUBLIC_, and rename the variables the client reads.",
               }),
               {
                 ruleId: "vite/env/no-broad-env-prefix",
