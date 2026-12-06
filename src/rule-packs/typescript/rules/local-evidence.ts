@@ -48,6 +48,7 @@ type EvidenceState = {
   namespaces: WeakMap<Scope, Map<string, Scope>>;
   root: Scope;
   writtenTargets: Set<Node>;
+  bindingWrites: Map<Binding, Node[]>;
   /** Bindings whose object a member write changes. */
   memberWrites: Set<Binding>;
   unwrapArrayAssertions: boolean;
@@ -87,6 +88,7 @@ export function createLocalEvidence(
     namespaces: new WeakMap(),
     root: { owner: program, bindings: new Map(), types: new Set() },
     writtenTargets: new Set(),
+    bindingWrites: new Map(),
     memberWrites: new Set(),
     unwrapArrayAssertions,
     unwrapWriteAssertions,
@@ -101,6 +103,7 @@ export function createLocalEvidence(
     references: (declaration: MaybeNode) => references(state, declaration),
     parent: (node: Node) => state.parents.get(node),
     written: (node: Node) => state.writtenTargets.has(node),
+    bindingWrites: (target: Binding): readonly Node[] => state.bindingWrites.get(target) ?? [],
     memberWritten: (node: MaybeNode) => {
       const target = binding(state, node);
       return target !== null && state.memberWrites.has(target);
@@ -357,7 +360,12 @@ function markWrite(state: EvidenceState, input: MaybeNode) {
   state.writtenTargets.add(node);
   if (node.type === "Identifier") {
     const target = binding(state, node);
-    if (target && target.owner === state.scopes.get(node)?.owner) target.written = true;
+    if (target) {
+      const writes = state.bindingWrites.get(target);
+      if (writes) writes.push(node);
+      else state.bindingWrites.set(target, [node]);
+      if (target.owner === state.scopes.get(node)?.owner) target.written = true;
+    }
   } else if (isMemberExpression(node)) {
     for (
       let target = memberRootBinding(state, node.object);
