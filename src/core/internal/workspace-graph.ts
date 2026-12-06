@@ -42,6 +42,7 @@ import {
 } from "./workspace-dependencies.js";
 import { reportUnusedExports } from "./workspace-unused-exports.js";
 import { createGraphIndex, createVirtualRoots, type GraphIndex } from "./workspace-graph-index.js";
+import { projectNuxtInventories } from "./workspace-nuxt.js";
 
 const graphIndexes = new WeakMap<WorkspaceGraph, GraphIndex>();
 
@@ -416,6 +417,12 @@ function sessionImportGraph(session: ScanSession, index?: GraphIndex): ImportGra
   if (!graph) {
     const resolver = index ?? createGraphIndex(session, session.ruleInputs.frame().fs);
     const paths = new Map(session.facts.map((fact) => [fact.fileId, fact.path]));
+    const restrictedSourceSelection =
+      session.config.include !== undefined ||
+      !!session.config.exclude?.length ||
+      projectNuxtInventories(session.project).some((nuxt) =>
+        nuxt.moduleSources?.some((source) => source.include?.length || source.exclude?.length),
+      );
     graph = buildImportGraph(
       session.root,
       session.facts,
@@ -434,6 +441,7 @@ function sessionImportGraph(session: ScanSession, index?: GraphIndex): ImportGra
           typeOnly: false,
           range: edge.range,
         })),
+      restrictedSourceSelection,
     );
     importGraphs.set(session, graph);
   }
