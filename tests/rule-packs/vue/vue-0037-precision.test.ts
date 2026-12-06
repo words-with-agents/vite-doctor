@@ -338,6 +338,95 @@ export const steps = [Step]`,
   );
 });
 
+const typedRegistry = {
+  "src/flows/types.ts": `import type { Component } from 'vue'
+export type Step = { name: string; main: Component }
+export type Panel = { name: string; main: Component }
+export type StepInit = () => Promise<Step>`,
+  "src/components/Flow.vue": `<script setup lang="ts">
+import type { Ref } from 'vue'
+import type { Step } from '../flows/types'
+const props = defineProps<{ load: () => Promise<Step[]> }>()
+const history: Ref<Step[]> = ref([])
+props.load().then((steps) => { history.value = steps })
+</script>
+<template>
+  <component
+    v-for="{ name, main } in history"
+    :key="name"
+    :is="main"
+    v-bind="{ errorMsg: undefined, canSkip: false, stepName: name }"
+  />
+</template>`,
+  "src/components/AmountStep.vue": `<script setup lang="ts">
+defineProps<{ errorMsg?: string; canSkip?: boolean; staleLabel?: string }>()
+</script>
+<template><p>amount</p><p>step</p></template>`,
+  "src/components/PinStep.vue": `<script setup lang="ts">
+defineProps<{ canSkip?: boolean; length?: number }>()
+</script>
+<template><p>{{ length }}</p><p>step</p></template>`,
+  "src/components/SummaryStep.vue": `<script setup lang="ts">
+defineProps<{ stepName?: string }>()
+</script>
+<template><p>summary</p><p>step</p></template>`,
+  "src/components/PanelBody.vue": `<script setup lang="ts">
+defineProps<{ canSkip?: boolean }>()
+</script>
+<template><p>panel</p><p>step</p></template>`,
+};
+
+const typedSteps = `import { defineAsyncComponent, h, markRaw } from 'vue'
+import type { Panel, Step, StepInit } from './types'
+const AmountStep = defineAsyncComponent(() => import('../components/AmountStep.vue'))
+const PinStep = defineAsyncComponent(() => import('../components/PinStep.vue'))
+const PanelBody = defineAsyncComponent(() => import('../components/PanelBody.vue'))
+export const amountStep: StepInit = async () => ({ name: 'amount', main: markRaw(AmountStep) })
+export const pinStep: StepInit = async () => {
+  const length = 4
+  return { name: 'pin', main: markRaw(props => h(PinStep, { ...props, length })) }
+}
+export const summaryStep = async () => ({
+  name: 'summary',
+  main: markRaw(defineAsyncComponent(() => import('../components/SummaryStep.vue'))),
+} satisfies Step)
+export const panel: Panel = { name: 'panel', main: markRaw(PanelBody) }`;
+
+test("follows registries typed by the type a dynamic component's loop renders", async () => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noUnusedProps,
+    files: { ...typedRegistry, "src/flows/steps.ts": typedSteps },
+  });
+  expect(
+    diagnostics.map(({ file, why, confidence }) => [file.split("/").pop(), why, confidence]),
+  ).toEqual([
+    ["AmountStep.vue", expect.stringContaining('prop "staleLabel"'), "heuristic-high"],
+    ["PanelBody.vue", expect.stringContaining('prop "canSkip"'), "heuristic-high"],
+  ]);
+});
+
+test("lowers confidence for a registry whose objects Doctor cannot link by type", async () => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noUnusedProps,
+    files: {
+      ...typedRegistry,
+      "src/flows/steps.ts": `import { defineAsyncComponent, markRaw } from 'vue'
+const AmountStep = defineAsyncComponent(() => import('../components/AmountStep.vue'))
+export const amountStep = async () => ({ name: 'amount', main: markRaw(AmountStep) })`,
+    },
+  });
+  expect(
+    diagnostics.map(({ file, why, confidence }) => [file.split("/").pop(), why, confidence]),
+  ).toEqual([
+    ["AmountStep.vue", expect.stringContaining('prop "errorMsg"'), "heuristic-medium"],
+    ["AmountStep.vue", expect.stringContaining('prop "canSkip"'), "heuristic-medium"],
+    ["AmountStep.vue", expect.stringContaining('prop "staleLabel"'), "heuristic-high"],
+    ["PanelBody.vue", expect.stringContaining('prop "canSkip"'), "heuristic-high"],
+    ["PinStep.vue", expect.stringContaining('prop "canSkip"'), "heuristic-high"],
+    ["SummaryStep.vue", expect.stringContaining('prop "stepName"'), "heuristic-high"],
+  ]);
+});
+
 test("keeps a single kebab-case prop for a local loop, but not for an unresolved loop", async () => {
   const { diagnostics } = await runRuleFixture({
     rule: noUnusedProps,
@@ -385,6 +474,7 @@ test.skipIf(!existsSync(cli))(
         .map((d) => [d.location.path, d.message.match(/"(\w+)"/)?.[1]]),
     ).toEqual([
       ["src/components/AmountStep.vue", "staleLabel"],
+      ["src/components/PanelBody.vue", "canSkip"],
       ["src/components/ProfileCard.vue", "canSkip"],
     ]);
   },
