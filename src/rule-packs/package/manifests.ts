@@ -236,3 +236,46 @@ export function singletonMatcher(options: unknown): (name: string) => boolean {
 export function inRunScope(item: WorkspaceManifest): boolean {
   return item.root !== ".." && !item.root.startsWith("../");
 }
+
+export type PackageManagerName = "pnpm" | "npm" | "yarn" | "bun";
+
+const LOCKFILES: ReadonlyArray<readonly [file: string, manager: PackageManagerName]> = [
+  ["pnpm-lock.yaml", "pnpm"],
+  ["package-lock.json", "npm"],
+  ["npm-shrinkwrap.json", "npm"],
+  ["yarn.lock", "yarn"],
+  ["bun.lock", "bun"],
+  ["bun.lockb", "bun"],
+];
+
+const MANAGERS = new Set<string>(["pnpm", "npm", "yarn", "bun"]);
+
+/**
+ * The package manager a project declares: the `packageManager` field of the package or the
+ * workspace root, else the one manager whose lockfile sits in either directory. `undefined` when
+ * nothing is declared or the lockfiles disagree, so callers stay silent instead of guessing.
+ */
+export function declaredPackageManager(
+  ctx: RuleContext,
+  workspace: PackageWorkspace,
+  item: WorkspaceManifest,
+): { name: PackageManagerName; source: string } | undefined {
+  const rootManifest = workspace.packages.find((entry) => dirname(entry.file) === workspace.root);
+  for (const candidate of [item.manifest, rootManifest?.manifest]) {
+    const name = candidate?.packageManager?.split("@")[0];
+    if (name !== undefined && MANAGERS.has(name))
+      return {
+        name: name as PackageManagerName,
+        source: `packageManager "${candidate?.packageManager}"`,
+      };
+    if (candidate?.packageManager !== undefined) return undefined;
+  }
+  const found = new Map<PackageManagerName, string>();
+  for (const directory of new Set([dirname(item.file), workspace.root]))
+    for (const [file, manager] of LOCKFILES)
+      if (ctx.fs.exists(resolve(directory, file)) && !found.has(manager))
+        found.set(manager, relative(workspace.root, resolve(directory, file)));
+  if (found.size !== 1) return undefined;
+  const [[name, file]] = found;
+  return { name, source: file };
+}

@@ -20,6 +20,8 @@ export interface PackageManifest {
   peerDependencies?: Record<string, string>;
   peerDependenciesMeta?: Record<string, { optional?: boolean }>;
   devDependencies?: Record<string, string>;
+  packageManager?: string;
+  scripts?: Record<string, string>;
 }
 
 export const defaultEntry = ".";
@@ -63,6 +65,8 @@ export function parsePackageManifest(value: unknown): PackageManifest {
           isRecord(meta) && (meta.optional === undefined || typeof meta.optional === "boolean"),
       ),
     devDependencies: (entry) => recordOf(entry, isString),
+    packageManager: isString,
+    scripts: (entry) => recordOf(entry, isString),
   };
   for (const [field, accepts] of Object.entries(fields)) {
     if (value[field] !== undefined && !accepts(value[field]))
