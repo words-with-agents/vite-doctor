@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { globSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, posix } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { join, posix } from "node:path";
+import { globSync } from "tinyglobby";
 
 export const manifestPath = ".nuxt/doctor.manifest.json";
 
@@ -50,11 +51,16 @@ export function manifestProvenance(root, state, doctorCommit, build) {
   const verified = new Map(
     state.nuxtApps
       .filter((app) => app.status === "ok" && app.manifestDigest)
-      .map((app) => [join(app.dir, manifestPath), app.manifestDigest]),
+      .map((app) => [posix.join(app.dir, manifestPath), app.manifestDigest]),
   );
   const paths = new Set([
     ...verified.keys(),
-    ...globSync(`**/${manifestPath}`, { cwd: root, exclude: ["**/node_modules", "**/.git"] }),
+    ...globSync([manifestPath, `**/${manifestPath}`], {
+      cwd: root,
+      dot: true,
+      followSymbolicLinks: false,
+      ignore: [...fixtureSegments, ".git"].map((segment) => `**/${segment}/**`),
+    }),
   ]);
   for (const file of paths) {
     const digest = verified.get(file);
@@ -105,7 +111,7 @@ export function nuxtApps(files) {
   const set = new Set(files);
   return files
     .filter((file) => nuxtConfig.test(posix.basename(file)))
-    .map((file) => ({ dir: dirname(file), config: file }))
+    .map((file) => ({ dir: posix.dirname(file), config: file }))
     .filter(({ dir }) => !dir.split("/").some((segment) => fixtureSegments.has(segment)))
     .filter(({ dir }) => set.has(posix.join(dir, "package.json")))
     .sort((a, b) => a.dir.localeCompare(b.dir));

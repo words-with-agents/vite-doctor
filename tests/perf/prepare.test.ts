@@ -134,6 +134,32 @@ describe("prepared state summary", () => {
     }
   });
 
+  it("checks root and nested manifests but skips fixture directories", () => {
+    const root = mkdtempSync(join(tmpdir(), "doctor-perf-"));
+    try {
+      for (const dir of [
+        ".",
+        "apps/site",
+        "test/example",
+        "apps/tests/example",
+        "apps/fixtures/example",
+        "apps/__fixtures__/example",
+        "node_modules/example",
+        ".git/example",
+      ]) {
+        mkdirSync(join(root, dir, ".nuxt"), { recursive: true });
+        writeFileSync(join(root, dir, manifestPath), "{}");
+      }
+      const notes = manifestProvenance(root, state, state.doctor, "build");
+      expect(notes.map((note) => note.split(":")[0]).sort()).toEqual([
+        manifestPath,
+        `apps/site/${manifestPath}`,
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("rejects timeouts that spawnSync cannot enforce", () => {
     expect(stepTimeout("10")).toBe(600_000);
     expect(stepTimeout("0.5")).toBe(30_000);
