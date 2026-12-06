@@ -9,6 +9,9 @@ import type { DiagnosticDocument, RuleDocument, RuleExample, RuleUsefulLink } fr
 const noCommentsSetup =
   'This opt-in rule is in no preset, `strict` included. Turn it on with `"rules": { "typescript/strict/no-comments": "warn" }` in `doctor.config.json`. See the [TypeScript guide](/typescript#delete-comments-no-tool-reads) for what it keeps, its options, how to adopt it with `--since`, and how `--unsafe-fix` deletes comments once you have classified them.';
 
+const agentAreasSetup =
+  'This opt-in rule is in no preset, `strict` included, and does nothing until you configure the area map. Turn it on with `"rules": { "package/agent-areas": ["warn", { "areas": [{ "name": "core", "paths": ["src/core/**"], "doc": "docs/core.md", "check": "test:core" }] }] }` in `doctor.config.json`. See the [Package guide](/package#agent-docs) for the fields.';
+
 export function renderDiagnosticPage(diagnostic: DiagnosticDocument) {
   const lines = [
     "---",
@@ -67,6 +70,7 @@ export function renderDiagnosticPage(diagnostic: DiagnosticDocument) {
   } else if (diagnostic.rulePath && diagnostic.framework) {
     lines.push("## Verify the fix", "");
     if (diagnostic.ruleId === "typescript/strict/no-comments") lines.push(noCommentsSetup, "");
+    if (diagnostic.ruleId === "package/agent-areas") lines.push(agentAreasSetup, "");
     lines.push(
       ...renderRuleInstructions(
         { id: diagnostic.ruleId, framework: diagnostic.framework },
@@ -123,6 +127,7 @@ export function renderRulePage(rule: RuleDocument) {
       "",
     );
   if (rule.id === "typescript/strict/no-comments") lines.push(noCommentsSetup, "");
+  if (rule.id === "package/agent-areas") lines.push(agentAreasSetup, "");
   lines.push("## Run this rule", "", ...renderRuleInstructions(rule));
   if (rule.why) lines.push("## Why it matters", "", escapeMarkdownText(rule.why), "");
   if (rule.recommendedReplacement) {
@@ -181,6 +186,7 @@ function renderUsefulLink(link: RuleUsefulLink) {
 
 export const strictOnlyRulePresets: ReadonlyMap<string, string> = new Map([
   ["vite/imports/no-barrel-files", "vite/strict"],
+  ["package/no-stale-agent-docs", "package/strict"],
 ]);
 
 function renderRuleInstructions(rule: Pick<RuleDocument, "id" | "framework">, intro?: string) {
