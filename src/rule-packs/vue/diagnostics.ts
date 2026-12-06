@@ -56,6 +56,8 @@ export const vueDiagnosticEntries = [
   { code: "VUE0051", ruleId: "vue/attrs/no-multi-root-fallthrough" },
   { code: "VUE0052", ruleId: "vue/ssr/no-invalid-root-nesting" },
   { code: "VUE0053", ruleId: "vue/router/no-redirect-cycle" },
+  { code: "VUE0054", ruleId: "vue/props/prefer-declared-prop-default" },
+  { code: "VUE0055", ruleId: "vue/props/no-undefined-prop-default" },
 ] as const;
 
 const vueDiagnosticRegistry = defineDoctorDiagnostics(vueDiagnosticEntries);

@@ -1,14 +1,14 @@
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "pathe";
+import { dirname, resolve } from "pathe";
 import { loadDoctorConfig, type DoctorConfig, type DoctorRunOptions } from "./core/index.js";
 import { readViteConfigDoctor } from "./core/internal/vite-config-doctor.js";
 import { findViteConfigFile } from "./core/internal/vite-config-file.js";
+import { findNuxtConfig } from "./core/internal/nuxt-config.js";
 import { errorCode } from "./core/internal/utils.js";
-import { RemovedRuntimeEvidenceActivationError } from "./core/primitives.js";
 
 export class CliConfigError extends Error {
   constructor(
-    readonly file: string,
+    readonly file: string | undefined,
     message: string,
     readonly code?: string,
   ) {
@@ -38,18 +38,7 @@ export async function loadCliRulePacks(
 ) {
   options.config = await loadCliConfig(root, explicitConfig);
   const { viteDoctorRulePacks } = await import("./doctor.js");
-  try {
-    return await viteDoctorRulePacks(options);
-  } catch (error) {
-    if (
-      explicitConfig &&
-      error instanceof RemovedRuntimeEvidenceActivationError &&
-      error.fromConfig
-    ) {
-      throw createCliConfigError(resolve(root, explicitConfig), error);
-    }
-    throw error;
-  }
+  return await viteDoctorRulePacks(options);
 }
 
 /**
@@ -88,7 +77,7 @@ export function declarativeConfig(
   }
 }
 
-export function createCliConfigError(file: string, error: unknown): CliConfigError {
+function createCliConfigError(file: string, error: unknown): CliConfigError {
   const reason = error instanceof Error ? error.message : String(error);
   return new CliConfigError(
     file,
@@ -97,8 +86,29 @@ export function createCliConfigError(file: string, error: unknown): CliConfigErr
   );
 }
 
-export function isLoadedConfigValidationError(error: unknown, options: DoctorRunOptions): boolean {
-  if (error instanceof RemovedRuntimeEvidenceActivationError) return error.fromConfig;
+export function attributeCliConfigError(
+  error: unknown,
+  options: DoctorRunOptions,
+  configFile?: string,
+): unknown {
+  if (
+    error instanceof Error &&
+    "nuxtConfigManifest" in error &&
+    typeof error.nuxtConfigManifest === "string"
+  ) {
+    const manifest = error.nuxtConfigManifest;
+    return new CliConfigError(
+      findNuxtConfig(dirname(dirname(manifest)))?.file,
+      `${error.message} This value was read from ${manifest}. Fix the Doctor options in the Nuxt module settings and run nuxt prepare to regenerate the manifest.`,
+      errorCode(error),
+    );
+  }
+  return configFile && isLoadedConfigValidationError(error, options)
+    ? createCliConfigError(configFile, error)
+    : error;
+}
+
+function isLoadedConfigValidationError(error: unknown, options: DoctorRunOptions): boolean {
   if (!(error instanceof Error)) return false;
   if ("doctorConfigOverride" in error && error.doctorConfigOverride === true) return true;
   if (error.name === "DOC0019" || error.name === "DOC0020" || error.name === "DOC0035") return true;
