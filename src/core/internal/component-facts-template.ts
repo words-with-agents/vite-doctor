@@ -16,6 +16,7 @@ import {
   bindDirectiveMayHide,
   bindingVnodeKey,
 } from "./component-facts-bindings.js";
+import { propertyName } from "../ast.js";
 import { bindingMaySet, camelize, tagCandidates } from "./component-facts.js";
 import type { RangeOf } from "./component-facts.js";
 import type { setupComponentLookups } from "./component-facts-script.js";
@@ -236,6 +237,22 @@ function findIsProp(element: TemplateElementNode): ElementProp | undefined {
   );
 }
 
+/** Static keys of the object literals that `v-bind="{ ... }"` passes to the element, camelized. */
+function objectBindKeys(element: TemplateElementNode): string[] {
+  const keys: string[] = [];
+  for (const prop of element.props) {
+    if (prop.type !== TemplateNodeType.DIRECTIVE || prop.name !== "bind" || prop.arg || !prop.exp)
+      continue;
+    const object = parseTemplateExpression(prop.exp);
+    if (object?.type !== "ObjectExpression") continue;
+    for (const property of object.properties) {
+      const key = propertyName(property);
+      if (key !== undefined) keys.push(camelize(key));
+    }
+  }
+  return keys;
+}
+
 /** Records the target of a `<component is>` or `<component :is>` as a dynamic render. */
 function readDynamicRender(
   walk: TemplateWalk,
@@ -254,7 +271,13 @@ function readDynamicRender(
   const binding = identifier && !scope.includes(identifier) ? identifier : undefined;
   const name =
     target?.type === "Literal" && typeof target.value === "string" ? target.value : undefined;
-  walk.facts.dynamicRenders.push({ wrappers, binding, name });
+  const boundKeys = objectBindKeys(element);
+  walk.facts.dynamicRenders.push({
+    wrappers,
+    binding,
+    name,
+    ...(boundKeys.length && { boundKeys }),
+  });
   const tracked =
     binding &&
     (walk.lookups.has(binding) || walk.facts.imports.some((item) => item.local === binding))
