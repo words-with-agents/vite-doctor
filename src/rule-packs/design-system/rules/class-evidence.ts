@@ -276,7 +276,7 @@ function slidevEntries(fs: RuleFileSystem, cwd: string): string[] | undefined {
   return [...entries];
 }
 
-function collectSelectorClasses(
+export function collectSelectorClasses(
   parser: ReturnType<typeof selectorParser>,
   selector: string,
   classes: Set<string>,
