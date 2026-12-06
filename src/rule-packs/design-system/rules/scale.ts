@@ -202,23 +202,67 @@ function namedCandidate(ctx: RuleContext, className: string, major: 3 | 4): stri
   return undefined;
 }
 
-const hairlineUtilities =
-  /^(?:border(?:-[xytrblse])?|divide-[xy]|outline|ring(?:-offset)?|inset-ring|decoration|stroke|w|h|size|min-w|min-h|max-w|max-h)$/;
+// The theme namespaces each utility reads named steps from: `--border-width-*` in a v4 `@theme`,
+// `borderWidth` in a v3 config.
+const hairlineScales: Partial<Record<string, string[]>> = {
+  border: ["border-width"],
+  "divide-x": ["divide-width", "border-width"],
+  "divide-y": ["divide-width", "border-width"],
+  outline: ["outline-width"],
+  ring: ["ring-width"],
+  "inset-ring": ["ring-width"],
+  "ring-offset": ["ring-offset-width"],
+  decoration: ["text-decoration-thickness"],
+  stroke: ["stroke-width"],
+  w: ["width", "container", "spacing"],
+  h: ["height", "spacing"],
+  size: ["size", "spacing"],
+  "min-w": ["min-width", "container", "spacing"],
+  "min-h": ["min-height", "spacing"],
+  "max-w": ["max-width", "container", "spacing"],
+  "max-h": ["max-height", "spacing"],
+};
 
 /**
  * A hairline thinner than 2px that is not a whole pixel, such as `border-[1.5px]` or `stroke-[1.5]`.
  * The width, stroke, and spacing scales of Tailwind v3 and v4 step from 0 to 1px to 2px, so no
- * step holds it unless the project's Tailwind config or theme stylesheet declares that value.
+ * step holds it unless the project's Tailwind config or theme stylesheet declares one on the scale
+ * the utility reads.
  */
 export function isHairline(ctx: RuleContext, className: string, themeFile: string | null): boolean {
   const parts = arbitraryParts.exec(className);
-  if (!parts || parts[3] || !hairlineUtilities.test(parts[4])) return false;
+  const utility = parts?.[4].replace(/^border-[xytrblse]$/, "border") ?? "";
+  const scales = hairlineScales[utility];
+  if (!parts || parts[3] || !scales) return false;
   const value = /^(\d*\.?\d+)(px)?$/.exec(parts[5]);
-  if (!value || (!value[2] && parts[4] !== "stroke")) return false;
+  if (!value || (!value[2] && utility !== "stroke")) return false;
   const width = Number(value[1]);
   if (!(width > 0 && width < 2) || Number.isInteger(width)) return false;
-  const literal = value[1].replace(".", "\\.");
-  const declared = new RegExp(`(["'])${literal}(?:px)?\\1|:\\s*${literal}(?:px)?\\s*[;}]`);
   const files = themeFile ? [...projectConfigs(ctx), themeFile] : projectConfigs(ctx);
-  return !files.some((file) => declared.test(ctx.fs.readText(file) ?? ""));
+  return !files.some((file) => declaresStep(ctx.fs.readText(file) ?? "", scales, width));
+}
+
+function declaresStep(source: string, scales: string[], width: number): boolean {
+  const values: string[] = [];
+  const v4 = new RegExp(`--(?:${scales.join("|")})-[\\w-]+\\s*:\\s*([^;}]+)`, "g");
+  for (const match of source.matchAll(v4)) values.push(match[1]);
+  const keys = scales.map((scale) =>
+    scale.replace(/-(\w)/g, (_, char: string) => char.toUpperCase()),
+  );
+  for (const match of source.matchAll(new RegExp(`\\b(?:${keys.join("|")})\\s*:\\s*\\{`, "g"))) {
+    const block = source.slice(match.index, source.indexOf("}", match.index));
+    for (const entry of block.matchAll(/:\s*["']?(\d*\.?\d+(?:px|rem)?)(?![\w.])/g))
+      values.push(entry[1]);
+  }
+  if (values.some((text) => Math.abs((pixels(text) ?? -1) - width) < 1e-6)) return true;
+  // A v4 `--spacing` sets the unit spacing utilities multiply in quarter steps.
+  const unit = scales.includes("spacing")
+    ? pixels(/--spacing\s*:\s*([^;}]+)/.exec(source)?.[1] ?? "")
+    : undefined;
+  return !!unit && Number.isInteger(Math.round(((width * 4) / unit) * 1e6) / 1e6);
+}
+
+function pixels(text: string): number | undefined {
+  const match = /^(\d*\.?\d+)(px|rem)?$/.exec(text.trim());
+  return match ? Number(match[1]) * (match[2] === "rem" ? 16 : 1) : undefined;
 }

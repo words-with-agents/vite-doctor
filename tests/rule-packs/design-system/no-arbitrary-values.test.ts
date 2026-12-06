@@ -318,7 +318,7 @@ test.each([
   [
     "a v4 theme",
     "^4.0.0",
-    { "src/styles.css": `${v4Theme}@theme { --border-width-hair: 1.5px; }\n` },
+    { "src/styles.css": `${v4Theme}@theme { --border-width-hair: 1.50px; }\n` },
   ],
 ] as const)("reports a hairline that %s declares as a step", async (_, tailwindcss, files) => {
   const result = await findings(
@@ -327,3 +327,32 @@ test.each([
   );
   expect(result.map(({ className }) => className)).toEqual(["border-[1.5px]"]);
 });
+
+test.each([
+  [
+    "a v3 config",
+    "^3.4.0",
+    {
+      "tailwind.config.js":
+        "export default { theme: { extend: { spacing: { hair: '0.09375rem' } } } };\n",
+    },
+  ],
+  [
+    "a v4 theme",
+    "^4.0.0",
+    { "src/styles.css": `${v4Theme}:root { --hair: 1.5px; }\n@theme { --spacing-hair: 1.5px; }\n` },
+  ],
+] as const)(
+  "reports a hairline only on the scale where %s declares it",
+  async (_, tailwindcss, files) => {
+    const result = await findings(
+      {
+        ...files,
+        "src/Card.vue":
+          '<template><div class="h-[1.5px] border-[1.5px] stroke-[1.5]" /></template>',
+      },
+      { tailwindcss },
+    );
+    expect(result.map(({ className }) => className)).toEqual(["h-[1.5px]"]);
+  },
+);
