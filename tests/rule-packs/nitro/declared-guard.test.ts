@@ -483,3 +483,76 @@ test("middleware that config registers stays partial until Doctor can read the r
   ]);
   expect(diagnostics[0]!.why).toContain("handlers");
 });
+
+test.each([
+  "export default defineEventHandler(async (event) => {\n  await auth?.requireAdmin(event)\n  return readBody(event)\n})",
+  "export default defineEventHandler({ onRequest: [auth?.requireAdmin], handler: (event) => readBody(event) })",
+])("a guard method behind an optional receiver is partial: %s", async (text) => {
+  const diagnostics = await guardDiagnostics({
+    "server/api/admin/users.post.ts": `import { auth } from "../../utils/auth"\n${text}`,
+  });
+  expect(diagnostics.map(({ code }) => code)).toEqual(["NITRO0039"]);
+});
+
+const GUARD_MIDDLEWARE =
+  "export default defineEventHandler(async (event) => { await requireAdmin(event) })";
+
+async function manifestRun(
+  nitroMajorVersion: number,
+  route: string,
+  middleware: Array<{ route: string; method?: string; text: string }>,
+) {
+  const result = await runProjectFixture({
+    framework: "nuxt",
+    files: {
+      "modules/runtime/admin.ts": "export default defineEventHandler(() => [])",
+      ...Object.fromEntries(middleware.map(({ text }, index) => [`server/mw/${index}.ts`, text])),
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: "2100-01-01T00:00:00.000Z",
+        nitroMajorVersion,
+        resolvedServerHandlers: [
+          { file: "modules/runtime/admin.ts", route, method: "post" },
+          ...middleware.map(({ route, method }, index) => ({
+            file: `server/mw/${index}.ts`,
+            middleware: true,
+            route,
+            method,
+          })),
+        ],
+      }),
+    },
+    rules: [requireDeclaredGuard],
+    config: { guards: [{ routes: "/api/admin/**", guard: "requireAdmin" }] },
+  });
+  return result.diagnostics.map(({ code }) => code);
+}
+
+test("Nitro 2 strips a trailing slash from a middleware mount", async () => {
+  expect(
+    await manifestRun(2, "/api/admin", [{ route: "/api/admin/", text: GUARD_MIDDLEWARE }]),
+  ).toEqual([]);
+});
+
+test("Nitro 3 may dispatch a method-specific middleware instead of the one with the guard", async () => {
+  expect(
+    await manifestRun(3, "/api/admin/users", [
+      { route: "/api/admin/**", text: GUARD_MIDDLEWARE },
+      {
+        route: "/api/admin/**",
+        method: "post",
+        text: "export default defineEventHandler(() => {})",
+      },
+    ]),
+  ).toEqual(["NITRO0039"]);
+});
+
+test("path checks inside prefix-mounted middleware see the path after the mount", async () => {
+  expect(
+    await manifestRun(2, "/api/admin/users", [
+      {
+        route: "/api/admin",
+        text: 'export default defineEventHandler(async (event) => { if (event.path.startsWith("/users")) await requireAdmin(event) })',
+      },
+    ]),
+  ).toEqual(["NITRO0039"]);
+});

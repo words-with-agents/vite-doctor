@@ -302,10 +302,17 @@ function checkRoute(
   registration: { nitroMajor?: number; unreadRegistration?: string },
 ) {
   const conditionalMiddleware: string[] = [];
+  // rou3 calls method-agnostic middleware only as a fallback to a method-specific one on the
+  // same pattern, so Doctor cannot tell which of them Nitro 3 dispatches.
+  const methodMounts = new Set(middleware.flatMap((item) => (item.method ? [item.route] : [])));
   for (const item of middleware) {
-    const mount = mountCoverage(item, route.route, registration.nitroMajor);
+    let mount = mountCoverage(item, route.route, registration.nitroMajor);
     if (mount === "none") continue;
-    const coverage = middlewareCoverage(ctx, item.file, guard.guard, route.route);
+    if (registration.nitroMajor !== 2 && !item.method && methodMounts.has(item.route))
+      mount = "conditional";
+    // h3 v1 strips a prefix mount from event.path, so path checks inside it see another path.
+    const pathsComparable = !item.route || item.route === "/";
+    const coverage = middlewareCoverage(ctx, item.file, guard.guard, route.route, pathsComparable);
     if (item.registered && mount === "covers" && coverage === "covers") return;
     if (coverage !== "none") conditionalMiddleware.push(item.file);
   }
@@ -443,8 +450,8 @@ function checkRoute(
 function mountCoverage(middleware: ServerMiddleware, route: string, nitroMajor?: number): Coverage {
   const { route: mount, method } = middleware;
   let coverage: Coverage = "covers";
-  if (mount && mount !== "/") {
-    const prefix = prefixMountCoverage(mount, route);
+  if (mount) {
+    const prefix = prefixMountCoverage(route, mount);
     const pattern = patternMountCoverage(mount, route);
     if (nitroMajor === 2) coverage = prefix;
     else if (nitroMajor === 3) coverage = pattern;
@@ -453,7 +460,8 @@ function mountCoverage(middleware: ServerMiddleware, route: string, nitroMajor?:
   return method && coverage === "covers" ? "conditional" : coverage;
 }
 
-function prefixMountCoverage(mount: string, route: string): Coverage {
+function prefixMountCoverage(route: string, mount: string): Coverage {
+  mount = mount.replace(/\/+$/, "") || "/";
   const fixed = routePrefix(route);
   if (fixed.startsWith(mount)) return "covers";
   return fixed !== route && mount.startsWith(fixed) ? "conditional" : "none";
@@ -482,6 +490,7 @@ function middlewareCoverage(
   file: string,
   guard: string,
   route: string,
+  pathsComparable: boolean,
 ): Coverage {
   const text = ctx.fs.readText(file) ?? "";
   if (!text.includes(guard)) return "none";
@@ -495,7 +504,7 @@ function middlewareCoverage(
   if (order.kind === "late") return "conditional";
   if (order.kind === "missing") return "none";
   return order.conditions.every((tests) =>
-    tests.some((test) => excludesRoute(scope, handler, test, route)),
+    tests.some((test) => pathsComparable && excludesRoute(scope, handler, test, route)),
   )
     ? "none"
     : "conditional";
@@ -516,6 +525,17 @@ function isGuard(scope: ScriptScope, callee: Node, guard: string): boolean {
       );
     }),
   );
+}
+
+/** Whether a member chain such as `auth?.requireAdmin` may stop before it reaches the method. */
+function optionalReceiver(node: Node): boolean {
+  for (
+    let item = unwrapExpression(node, TYPE_PARENS_CHAIN);
+    item.type === "MemberExpression";
+    item = unwrapExpression(item.object, TYPE_PARENS_CHAIN)
+  )
+    if (item.optional) return true;
+  return false;
 }
 
 /**
@@ -889,7 +909,10 @@ function factoryHookOrder(
     const fn = nitroHandlerFunction(scope, node);
     let callbackRead: ReadEvidence | undefined;
     let order: GuardOrder;
-    if (isGuard(scope, node, guard)) order = completedGuard(node, read);
+    if (isGuard(scope, node, guard))
+      order = optionalReceiver(node)
+        ? { kind: "partial", guard: node, conditions: [[]] }
+        : completedGuard(node, read);
     else if (fn) {
       const evidence = functionEvidence(scope, fn, guard);
       order = guardOrder(evidence, read);
