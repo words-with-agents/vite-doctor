@@ -530,6 +530,7 @@ function serializableDoctorConfig(config: DoctorConfig = {}): DoctorConfig | und
   if (config.suppressions !== undefined) payload.suppressions = config.suppressions;
   if (config.cache !== undefined) payload.cache = config.cache;
   if (config.score !== undefined) payload.score = config.score;
+  if (config.guards !== undefined) payload.guards = config.guards;
   return Object.keys(payload).length ? payload : undefined;
 }
 

@@ -3,6 +3,7 @@ import { assertExtensionDiagnosticCode, type DoctorDiagnosticRegistry } from "./
 import { doctorInternalDiagnostics } from "./internal-diagnostic-handles.js";
 export { RESERVED_DIAGNOSTIC_CODE_PREFIXES } from "./diagnostic-constants.js";
 import type {
+  DeclaredGuard,
   NuxtProjectInfo,
   ProjectInfo,
   RulePackActivation,
@@ -65,6 +66,11 @@ export interface DoctorSerializableConfig {
   suppressions?: Array<{ ruleId?: string; fingerprint?: string; file?: string; reason: string }>;
   cache?: { dir?: string; strategy?: "content-hash" };
   score?: { weights?: Partial<Record<"blocker" | "error" | "warn" | "info", number>> };
+  /**
+   * Declared Guards: route globs that must run a named guard first, such as
+   * `{ routes: "/api/admin/**", guard: "requireAdmin" }`. Rules read them from Project Inventory.
+   */
+  guards?: DeclaredGuard[];
 }
 export type FixSafety = "safe" | "unsafe" | "suggestion" | "structural-review";
 export type DoctorFramework = "vue" | "nuxt" | "vite" | "nitro";

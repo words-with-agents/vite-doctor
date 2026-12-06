@@ -458,6 +458,21 @@ export interface ProjectInfo {
   evidenceUsed?: Array<{ source: string; message: string }>;
   inventory?: Record<string, unknown>;
   runtimeEvidence?: Record<string, unknown>;
+  /** Declared Guards from Doctor config, so any Rule can read them. */
+  guards?: DeclaredGuard[];
+}
+
+/**
+ * Routes that must run a named guard before they read the request body or storage. Doctor config
+ * declares them under `guards`.
+ */
+export interface DeclaredGuard {
+  /** Route globs, such as `/api/admin/**`. */
+  routes: string | string[];
+  /** The function that guards, such as `requireAdmin`. */
+  guard: string;
+  /** HTTP methods the declaration covers. Unset covers every method. */
+  methods?: string[];
 }
 
 /**
