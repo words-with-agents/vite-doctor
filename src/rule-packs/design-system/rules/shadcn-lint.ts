@@ -171,7 +171,8 @@ function verify(
     | { script?: { lang?: string } | null; scriptSetup?: { lang?: string } | null }
     | undefined;
   const scriptLang = descriptor?.scriptSetup?.lang ?? descriptor?.script?.lang;
-  return recordingReports(() =>
+  const nuxt = sfcParser ? ctx.project.nuxt : undefined;
+  return recordingReports(nuxt, () =>
     linter.verify(
       file.sourceCode ?? ctx.file.text,
       [

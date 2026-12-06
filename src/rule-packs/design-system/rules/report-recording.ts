@@ -11,6 +11,7 @@ import {
   unwrapExpression,
 } from "../../../core/ast.js";
 import { escapeRegExp } from "../../../core/internal/utils.js";
+import type { NuxtProjectInfo } from "../../../core/project-info.js";
 import type { StyleCall } from "./nuxt-ui.js";
 import type { LintNode } from "./shadcn-lint.js";
 import { svgPaintsOf, type SvgPaintEvidence } from "./svg-paint.js";
@@ -31,7 +32,7 @@ export type RecordedReport = {
   styleCall?: StyleCall;
 };
 export const recordedReports = new WeakMap<Linter.LintMessage, RecordedReport>();
-let reports: Map<string, RecordedReport[]> | undefined;
+let recordingRun: { reports: Map<string, RecordedReport[]>; nuxt?: NuxtProjectInfo } | undefined;
 
 const reportKey = (ruleId: string, line: number, column: number) => `${ruleId}\0${line}\0${column}`;
 
@@ -85,7 +86,8 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                 value(descriptor: ReportDescriptor) {
                   const loc = descriptor.loc ?? descriptor.node?.loc;
                   const start = loc && ("start" in loc ? loc.start : loc);
-                  if (reports && start) {
+                  if (recordingRun && start) {
+                    const { reports, nuxt } = recordingRun;
                     const key = reportKey(ruleId, start.line, start.column + 1);
                     const data = descriptor.data ?? {};
                     const report: RecordedReport = {
@@ -104,8 +106,8 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                           ? !data.property.startsWith("--") &&
                             !deniesProperty(data.component, data.property) &&
                             isExemptInlineStyle(source, descriptor.node, data.property)
-                          : descriptor.messageId === "dynamicStyle" &&
-                            isGeometryBinding(source, descriptor.node, (key) =>
+                          : typeof data.component === "string" &&
+                            isGeometryBinding(source, descriptor.node, nuxt, (key) =>
                               deniesProperty(data.component, key),
                             )),
                       classList:
@@ -373,8 +375,12 @@ function styleCallOf(source: ScopeSource, node: LintNode | undefined): StyleCall
 }
 
 /** Runs `lint` while recording each report's data, then attaches it to the matching message. */
-export function recordingReports(lint: () => Linter.LintMessage[]): Linter.LintMessage[] {
-  reports = new Map();
+export function recordingReports(
+  nuxt: NuxtProjectInfo | undefined,
+  lint: () => Linter.LintMessage[],
+): Linter.LintMessage[] {
+  const reports = new Map<string, RecordedReport[]>();
+  recordingRun = { reports, nuxt };
   try {
     const messages = lint();
     for (const message of messages) {
@@ -385,7 +391,7 @@ export function recordingReports(lint: () => Linter.LintMessage[]): Linter.LintM
     }
     return messages;
   } finally {
-    reports = undefined;
+    recordingRun = undefined;
   }
 }
 
@@ -483,21 +489,66 @@ const geometryProperties = new Set([
   "transition-duration",
 ]);
 
-/**
- * Whether a `:style` identifier names a `computed()` that returns one object literal whose keys
- * are all geometry, such as `computed(() => ({ left: `${x.value}px`, top: `${y.value}px` }))`.
- */
+const vueComputedSource = /^(?:vue|@vue\/(?:reactivity|runtime-core|runtime-dom))$/;
+
+function isVueComputed(
+  source: ScopeSource,
+  callee: LintNode & { type: "Identifier" },
+  nuxt: NuxtProjectInfo | undefined,
+): boolean {
+  const isVueAutoImport = (name: string) => {
+    const entry = nuxt?.autoImports.get(name);
+    return (
+      !!entry && !entry.type && entry.name === "computed" && vueComputedSource.test(entry.from)
+    );
+  };
+  const variable = referencedVariable(source, callee);
+  if (!variable) {
+    return !!nuxt?.autoImportEnabled && !nuxt.autoImportHasResolver && isVueAutoImport(callee.name);
+  }
+  if (variable.defs.length !== 1) return false;
+  const [binding] = variable.defs;
+  if (
+    binding.type !== "ImportBinding" ||
+    binding.node.type !== "ImportSpecifier" ||
+    ("importKind" in binding.node && binding.node.importKind === "type") ||
+    binding.parent?.type !== "ImportDeclaration" ||
+    ("importKind" in binding.parent && binding.parent.importKind === "type")
+  )
+    return false;
+  const { imported } = binding.node;
+  const name = imported.type === "Identifier" ? imported.name : imported.value;
+  const from = binding.parent.source.value;
+  return (
+    typeof from === "string" &&
+    (from === "#imports"
+      ? isVueAutoImport(name)
+      : name === "computed" && vueComputedSource.test(from))
+  );
+}
+
 function isGeometryBinding(
   source: ScopeSource,
   node: LintNode | undefined,
+  nuxt: NuxtProjectInfo | undefined,
   denied: (property: string) => boolean,
 ): boolean {
   if (node?.type !== "Identifier") return false;
-  const call = resolveStyleBinding(source, node, { remaining: 128 });
-  if (call?.type !== "CallExpression" || call.callee.type !== "Identifier") return false;
-  const getter = call.callee.name === "computed" ? call.arguments[0] : undefined;
-  if (getter?.type !== "ArrowFunctionExpression" && getter?.type !== "FunctionExpression")
+  const budget = { remaining: 128 };
+  const call = resolveStyleBinding(source, node, budget);
+  if (
+    call?.type !== "CallExpression" ||
+    call.callee.type !== "Identifier" ||
+    !isVueComputed(source, call.callee, nuxt)
+  )
     return false;
+  const getter = call.arguments.at(0);
+  if (
+    !getter ||
+    (getter.type !== "ArrowFunctionExpression" && getter.type !== "FunctionExpression")
+  )
+    return false;
+  if (getter.async || (getter.type === "FunctionExpression" && getter.generator)) return false;
   const body = getter.body;
   if (!body) return false;
   let returned: LintNode | null | undefined = body;
@@ -511,15 +562,20 @@ function isGeometryBinding(
   }
   const object = returned && unwrapExpression(returned as Node, TYPE_AND_PARENS);
   if (object?.type !== "ObjectExpression") return false;
-  const keys = object.properties.map((property) =>
-    property.type === "Property" ? propertyName(property, TYPE_AND_PARENS) : undefined,
-  );
   return (
-    keys.length > 0 &&
-    keys.every((key) => {
-      const property = key?.replace(/[A-Z]/g, (char) => `-${char.toLowerCase()}`);
-      return property !== undefined && geometryProperties.has(property) && !denied(property);
-    })
+    object.properties.length > 0 &&
+    object.properties.every((entry) => {
+      if (entry.type !== "Property" || entry.computed || entry.kind !== "init" || entry.method)
+        return false;
+      const property = propertyName(entry)?.replace(/[A-Z]/g, (char) => `-${char.toLowerCase()}`);
+      return (
+        property !== undefined &&
+        geometryProperties.has(property) &&
+        !denied(property) &&
+        !isConstantValue(source, entry.value, budget)
+      );
+    }) &&
+    budget.remaining > 0
   );
 }
 

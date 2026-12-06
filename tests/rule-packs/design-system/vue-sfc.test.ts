@@ -1002,7 +1002,7 @@ test("DS0004 skips a computed style binding whose keys are all geometry", async 
     "const placed = computed(() => ({ left: `${props.x}px`, top: `${props.y}px` }))",
     "const sized = computed(() => {",
     "  const width = Math.min(props.x, 320)",
-    "  return { width: `${width}px`, minHeight: '4rem', gridTemplateColumns: 'auto 1fr' }",
+    "  return { width: `${width}px` }",
     "})",
     "const tinted = computed(() => ({ color: props.tint }))",
     "const mixed = computed(() => ({ left: `${props.x}px`, color: props.tint }))",
@@ -1027,6 +1027,110 @@ test("DS0004 skips a computed style binding whose keys are all geometry", async 
     files: { "src/styles.css": theme, "src/Story.vue": source },
   });
   expect(result.diagnostics.map(({ range }) => range?.line)).toEqual([19, 20, 21]);
+});
+
+test("DS0004 retains constants and unproven computed bindings", async () => {
+  const source = [
+    "<script setup>",
+    "import { computed, computed as derive } from 'vue'",
+    "const props = defineProps(['x'])",
+    "const width = '320px'",
+    "const literal = computed(() => ({ width: '320px' }))",
+    "const mixed = computed(() => ({ left: `${props.x}px`, width }))",
+    "const runtime = derive(() => ({ left: `${props.x}px` }))",
+    "const computedKey = computed(() => ({ ['left']: `${props.x}px` }))",
+    "const accessor = computed(() => ({ get left() { return `${props.x}px` } }))",
+    "</script>",
+    "<template>",
+    ...["literal", "mixed", "runtime", "computedKey", "accessor"].map(
+      (binding) => `<i :style="${binding}" />`,
+    ),
+    "</template>",
+  ].join("\n");
+  const files = { "src/styles.css": theme, "src/Story.vue": source };
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    files,
+  });
+  expect(located(result.diagnostics, files).map((entry) => entry[3])).toEqual([
+    "literal",
+    "mixed",
+    "computedKey",
+    "accessor",
+  ]);
+});
+
+test.each([
+  ["vue", "", true],
+  ["nuxt", "", false],
+  ["nuxt", "const computed = getter => vueComputed(() => ({ ...getter(), color: 'red' }))", true],
+] as const)(
+  "DS0004 checks where computed comes from in %s (%s)",
+  async (framework, helper, reported) => {
+    const result = await runProjectFixture({
+      framework,
+      dependencies: tailwind,
+      rules: [noInlineStyles],
+      files: {
+        "src/styles.css": theme,
+        "src/Story.vue": [
+          "<script setup>",
+          "import { computed as vueComputed } from 'vue'",
+          "const props = defineProps(['x'])",
+          helper,
+          "const placed = computed(() => ({ left: `${props.x}px` }))",
+          "</script>",
+          '<template><i :style="placed" /></template>',
+        ].join("\n"),
+      },
+    });
+    expect(result.diagnostics.map(({ range }) => range?.line)).toEqual(reported ? [7] : []);
+  },
+);
+
+test.each([
+  { options: { message: "Custom rule wording." } },
+  { settings: { note: "Custom settings note." } },
+  { options: { contracts: [{ pattern: "^Card$", message: "Custom contract wording." }] } },
+])("DS0004 computed geometry exemptions ignore diagnostic wording (%j)", async (options) => {
+  const source = [
+    "<script setup>",
+    "import { computed } from 'vue'",
+    "const props = defineProps(['x'])",
+    "const placed = computed(() => ({ left: `${props.x}px` }))",
+    "</script>",
+    "<template>",
+    '<Card :style="placed" />',
+    '<Panel :style="placed" />',
+    "</template>",
+  ].join("\n");
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    config: {
+      rules: {
+        "design-system/no-inline-styles": [
+          "warn",
+          {
+            ...options,
+            options: {
+              ...options.options,
+              contracts: [
+                ...(options.options?.contracts ?? []),
+                { pattern: "^Panel$", deny: ["left"], message: "Keep the panel policy." },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    files: { "src/styles.css": theme, "src/Story.vue": source },
+  });
+  expect(result.diagnostics.map(({ range }) => range?.line)).toEqual([8]);
+  expect(result.diagnostics[0]?.why).toContain("Keep the panel policy.");
 });
 
 test("DS0004 keeps inline values backed by constants", async () => {
