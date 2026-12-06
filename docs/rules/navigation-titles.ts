@@ -259,6 +259,8 @@ export const ruleNavigationTitles: Record<string, string> = {
   "vue/lifecycle/require-cleanup": "Lifecycle cleanup",
   "vue/perf/prefer-stable-list-props": "Stable list props",
   "vue/props/no-unpassed-props": "Unpassed props",
+  "vue/props/prefer-declared-prop-default": "Declare prop default",
+  "vue/props/no-undefined-prop-default": "Undefined defaults",
 
   "vue/props/no-unused-props": "Unused props",
 
