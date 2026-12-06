@@ -17,6 +17,11 @@ import {
   takeProjectFileWalk,
   type WalkSelectionMemo,
 } from "./project-files.js";
+import {
+  addNestedProjectGaps,
+  clearNestedProjectGaps,
+  nestedProjectMatcher,
+} from "./nested-projects.js";
 import { errorCode } from "./utils.js";
 import { projectNuxtInventories } from "./workspace-nuxt.js";
 
@@ -82,6 +87,8 @@ export interface SourceInventorySelection {
 export interface SourceInventoryRequest {
   /** Also select authored test code, for Rules that declare `meta.includeTestFiles`. */
   testFiles?: boolean;
+  /** Record skipped roots on the project for the primary selection, not for individual Rule queries. */
+  recordNestedProjects?: boolean;
   memo?: SourceInventoryMemo;
 }
 
@@ -102,6 +109,7 @@ export async function selectSourceInventory(
   project: ProjectInfo,
   request: SourceInventoryRequest = {},
 ): Promise<SourceInventorySelection> {
+  if (request.recordNestedProjects) clearNestedProjectGaps(project);
   const affected = options.affectedFiles
     ? new Set(options.affectedFiles.map((file) => resolve(root, file)))
     : undefined;
@@ -184,7 +192,7 @@ async function selectAllFiles(
   root: string,
   config: DoctorConfig,
   project: ProjectInfo,
-  { memo, testFiles = false }: SourceInventoryRequest,
+  { memo, testFiles = false, recordNestedProjects = false }: SourceInventoryRequest,
   htmlOnly = false,
 ): Promise<Pick<SourceInventorySelection, "files" | "hasGitIgnoredSources">> {
   const authored = (file: string) => {
@@ -195,6 +203,18 @@ async function selectAllFiles(
     return result;
   };
   const files = new Map<string, ScanFileEntry>();
+  const finalize = () => {
+    const nestedOwner = nestedProjectMatcher(root, project);
+    const skipped = new Set<string>();
+    const selected = [...files.values()].filter((file) => {
+      const owner = nestedOwner(file.path);
+      if (!owner) return true;
+      skipped.add(owner);
+      return false;
+    });
+    if (recordNestedProjects) addNestedProjectGaps(project, skipped);
+    return selected;
+  };
   const exclude = [...DEFAULT_EXCLUDE, ...(config.exclude ?? [])];
   const include = config.include ?? (htmlOnly ? ["**/*.html"] : defaultIncludeForProject(project));
   const ignoredPaths = listGitIgnoredPaths(root);
@@ -218,7 +238,7 @@ async function selectAllFiles(
     }
     if (authored(file)) files.set(file, createAppFileEntry(root, file));
   }
-  if (htmlOnly) return { files: [...files.values()] };
+  if (htmlOnly) return { files: finalize() };
   const moduleSources = projectNuxtInventories(project).flatMap((nuxt) => nuxt.moduleSources ?? []);
   if (testFiles) {
     // Without the test-file excludes the same walk selects a superset; the extra files are test
@@ -257,13 +277,19 @@ async function selectAllFiles(
   }
 
   return {
-    files: [...files.values()].sort((a, b) => a.displayPath.localeCompare(b.displayPath)),
+    files: finalize().sort((a, b) => a.displayPath.localeCompare(b.displayPath)),
     hasGitIgnoredSources,
   };
 }
 
 export async function selectHtmlPaths(root: string, config: DoctorConfig, project: ProjectInfo) {
-  const { files } = await selectAllFiles(root, config, project, {}, true);
+  const { files } = await selectAllFiles(
+    root,
+    config,
+    project,
+    { recordNestedProjects: true },
+    true,
+  );
   return files.map((file) => file.path);
 }
 

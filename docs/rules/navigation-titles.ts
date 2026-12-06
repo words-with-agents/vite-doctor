@@ -160,6 +160,8 @@ export const ruleNavigationTitles: Record<string, string> = {
   "package/no-duplicate-singleton": "Duplicate singletons",
   "package/no-condition-after-default": "Default condition",
   "package/no-shadowed-doctor-script": "Doctor script",
+  "package/no-stale-agent-docs": "Stale agent docs",
+  "package/agent-areas": "Agent areas",
 
   "mcp/tools/require-annotation-title": "Annotation titles",
   "mcp/tools/require-safety-hint": "Safety hints",
