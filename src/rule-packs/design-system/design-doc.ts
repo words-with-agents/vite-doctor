@@ -74,7 +74,7 @@ const tableDelimiter = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 /** The key a prescribed class matches by: hex digits fold case, custom property names keep it. */
 export function arbitraryClassKey(className: string): string {
   const token =
-    /\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\burl\((?:\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^)"'\\])*\)|(?<=[[,(\s_])#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?=[\]),\s_])/gi;
+    /\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\burl\((?:\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^)"'\\])*\)|(?<=[[,(\s_]|^-?[a-z][\w-]*-\[color:)#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?=[\]),\s_])/gi;
   return className.replace(token, (part) => (part.startsWith("#") ? part.toLowerCase() : part));
 }
 

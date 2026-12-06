@@ -374,6 +374,20 @@ Use the arbitrary value \`top-[3px]\` for badges.
   ]);
 });
 
+test.each(["bg", "text"])(
+  "matches hex case in prescribed %s colors with a type hint",
+  async (utility) => {
+    const result = await findings({
+      "DESIGN.md": `Use the arbitrary value \`${utility}-[color:#0D102C]\`.`,
+      "src/Card.vue": `<template><div class="${utility}-[color:#0d102c] ${utility}-[color:#0d102d] ${utility}-[#0d102c]" /></template>`,
+    });
+    expect(result.map(({ className }) => className)).toEqual([
+      `${utility}-[color:#0d102d]`,
+      `${utility}-[#0d102c]`,
+    ]);
+  },
+);
+
 test("keeps URL fragments case-sensitive in arbitrary values", async () => {
   const result = await findings({
     "DESIGN.md": "Use the arbitrary value `fill-[url(#ABC)]` for the icon.",
