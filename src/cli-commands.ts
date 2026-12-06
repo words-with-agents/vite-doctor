@@ -1,8 +1,8 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { resolve as resolveNativePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { cac } from "cac";
-import { resolve } from "pathe";
+import { isAbsolute, relative, resolve } from "pathe";
 import {
   createRulesReport,
   explainRule,
@@ -12,7 +12,12 @@ import {
 import { applyDoctorOptions } from "./core/internal/cli.js";
 import type { DoctorProcessStatus } from "./doctor-process/client.js";
 import { DOCTOR_PROCESS_ENV } from "./doctor-process/protocol.js";
-import { loadCliConfig, loadCliRulePacks } from "./cli-config.js";
+import {
+  attributeCliConfigError,
+  declarativeConfig,
+  loadCliConfig,
+  loadCliRulePacks,
+} from "./cli-config.js";
 import {
   applyHostExtensions,
   hostExtensionsHelp,
@@ -26,13 +31,66 @@ import {
 import { writeStdout } from "./cli-stdout.js";
 import { stringOrUndefined } from "./core/internal/utils.js";
 
-/** The commands that describe Doctor rather than run it: migrate, rules, explain, cache, server. */
+/**
+ * The commands that describe Doctor or the project rather than run Rules: migrate, inventory,
+ * rules, explain, cache, server.
+ */
 export function addMetadataCommands(
   cli: ReturnType<typeof cac>,
   cwd: string,
   surface: CliSurfaceOptions,
   setExitCode: (code: number) => void,
 ): void {
+  const inventory = cli
+    .command("inventory [path]", "Print the Project Inventory of the project or one file.")
+    .option("--config <path>", "Explicitly load an executable Doctor config.")
+    .option("--host-extensions", hostExtensionsHelp)
+    .option("--framework <framework>", "Framework override: vite, vue, nitro, or nuxt.")
+    .option("--format <format>", "Output: text, json, or agent.")
+    .option(
+      "--server",
+      `Run through the long-lived Doctor process (or set ${DOCTOR_PROCESS_ENV}=1).`,
+    )
+    .option("--no-server", "Run in this process even when the Doctor process is enabled.")
+    .action(async (path = ".", options) => {
+      const format = metadataFormat(options.format);
+      const target = resolve(cwd, path);
+      const stats = statSync(target, { throwIfNoEntry: false });
+      const root = stats?.isDirectory() ? target : resolve(cwd);
+      const local = relative(root, target);
+      if (
+        !stats ||
+        (stats.isFile() && (local === ".." || local.startsWith("../") || isAbsolute(local)))
+      ) {
+        writeCliError(
+          stats
+            ? `${target} is outside ${root}. Run vite-doctor inventory from the project root.`
+            : `No file or directory found at ${target}`,
+          format,
+        );
+        setExitCode(2);
+        return;
+      }
+      const runOptions: DoctorRunOptions = { root, format };
+      applyDoctorOptions(runOptions, options);
+      applyHostExtensions(runOptions, surface, options);
+      validateCliRunOptions(runOptions);
+      const explicitConfig = stringOrUndefined(options.config);
+      runOptions.config = await loadCliConfig(root, explicitConfig);
+      const { createInventoryReport, formatInventoryReport } = await import("./inventory.js");
+      const report = await createInventoryReport(
+        runOptions,
+        stats.isFile() ? target : undefined,
+      ).catch((error: unknown) => {
+        throw attributeCliConfigError(
+          error,
+          runOptions,
+          explicitConfig ? resolve(root, explicitConfig) : declarativeConfig(root)?.file,
+        );
+      });
+      writeStdout(formatInventoryReport(report, format));
+    });
+  for (const option of inventory.options) if (option.negated) option.config.default = undefined;
   cli
     .command("migrate [path]", "Evaluate source against a future runtime graph.")
     .option("--to <target>", "Explicit target: nuxt@5, nitro@3, or h3@2.")
