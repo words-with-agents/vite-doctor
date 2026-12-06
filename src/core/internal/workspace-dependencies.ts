@@ -367,7 +367,8 @@ const SKIPPED_DIRECTORIES = new Set([
   ".turbo",
   ".cache",
 ]);
-const CONSUMER_FILE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|html|json[c5]?|ya?ml|toml|sh|css|scss)$/;
+const CONSUMER_FILE =
+  /\.(?:[cm]?[jt]sx?|vue|svelte|astro|html|json[c5]?|ya?ml|toml|sh|bash|css|scss)$/;
 const LOCKFILE = /(?:^|\/)(?:pnpm-lock\.yaml|package-lock\.json|yarn\.lock|bun\.lockb?)$/;
 const NAME_TOKEN = /@?[\w~][\w.~-]*(?:\/[\w.~-]+)*/g;
 const LOADED_BY_NAME =
@@ -375,16 +376,21 @@ const LOADED_BY_NAME =
 
 /**
  * devDependencies that no file of the project mentions: not as a specifier, in a script, a
- * workflow, or a config file. Whether a tool loads a package implicitly depends on its installed
- * manifest, so a manifest is judged only when every package it declares is installed, and then the
- * binaries and peer dependencies of those packages count as consumers.
+ * workflow, or a config file. Only judge manifests with all required dependencies installed: their
+ * binaries and peers count as consumers, alongside installed optional peers and known toolchains.
  */
 export function readUnusedDevDependencies(root: string, fs: RuleFileSystem): UnusedDevDependency[] {
   const manifests = new Map<string, Record<string, unknown>>();
+  const declared = new Set<string>();
   for (const file of findPackageJsonFiles(root, fs)) {
     const json = fs.readJson(file);
-    if (isRecord(json)) manifests.set(dirname(file), json);
+    if (!isRecord(json)) continue;
+    manifests.set(dirname(file), json);
+    for (const key of ["dependencies", "devDependencies", "optionalDependencies"]) {
+      for (const name of objectKeys(json[key])) declared.add(name);
+    }
   }
+  let usesNitro = ["nuxt", "nitro", "nitropack"].some((name) => declared.has(name));
   const consumed = new Set<string>();
   const visit = (dir: string) => {
     for (const entry of fs.readDir(dir) ?? []) {
@@ -396,6 +402,7 @@ export function readUnusedDevDependencies(root: string, fs: RuleFileSystem): Unu
       const dotfile = entry.name.startsWith(".") && !entry.name.includes(".", 1);
       if (!entry.isFile() || (!CONSUMER_FILE.test(entry.name) && !dotfile) || LOCKFILE.test(file))
         continue;
+      if (/^(?:nuxt|nitro)\.config\.[cm]?[jt]s$/.test(entry.name)) usesNitro = true;
       const text =
         entry.name === "package.json" ? manifestConsumerText(fs, file) : fs.readText(file);
       if (!text) continue;
@@ -403,18 +410,24 @@ export function readUnusedDevDependencies(root: string, fs: RuleFileSystem): Unu
     }
   };
   if (fs.stat(root)?.isDirectory()) visit(resolve(root));
+  if (usesNitro)
+    for (const name of ["wrangler", "miniflare", "@cloudflare/workers-types"]) consumed.add(name);
+  if (declared.has("@nuxthub/core"))
+    for (const name of ["drizzle-kit", "chokidar"]) consumed.add(name);
 
   const unused: UnusedDevDependency[] = [];
   for (const [dir, json] of manifests) {
     const installed = new Map<string, Record<string, unknown>>();
-    for (const name of [...objectKeys(json.dependencies), ...objectKeys(json.devDependencies)]) {
+    const optional = new Set(objectKeys(json.optionalDependencies));
+    const required = new Set([
+      ...objectKeys(json.dependencies).filter((name) => !optional.has(name)),
+      ...objectKeys(json.devDependencies),
+    ]);
+    for (const name of new Set([...required, ...optional])) {
       const manifest = readInstalledPackage(fs, dir, root, name);
       if (manifest) installed.set(name, manifest);
     }
-    const complete = [...objectKeys(json.dependencies), ...objectKeys(json.devDependencies)].every(
-      (name) => installed.has(name),
-    );
-    if (!complete) continue;
+    if (![...required].every((name) => installed.has(name))) continue;
     const peers = new Set(
       [...installed.values()].flatMap((manifest) => objectKeys(manifest.peerDependencies)),
     );

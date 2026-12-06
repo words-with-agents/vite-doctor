@@ -16,6 +16,16 @@ async function findings(
   rule: string,
   options: { framework?: "nuxt" | "vue" } = {},
 ) {
+  return (await diagnostics(files, rule, options))
+    .map((item) => `${item.file}: ${item.message}`)
+    .toSorted();
+}
+
+async function diagnostics(
+  files: Record<string, string>,
+  rule: string,
+  options: { framework?: "nuxt" | "vue" } = {},
+) {
   const root = await mkdtemp(join(tmpdir(), "doctor-unused-bindings-"));
   try {
     for (const [file, text] of Object.entries({ "package.json": pkg(), ...files })) {
@@ -30,8 +40,7 @@ async function findings(
     });
     return result.diagnostics
       .filter((item) => item.ruleId === rule)
-      .map((item) => `${relative(root, item.file)}: ${item.message}`)
-      .toSorted();
+      .map((item) => ({ ...item, file: relative(root, item.file) }));
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -46,21 +55,39 @@ test("reports an export no file imports and keeps its sibling", async () => {
   ]);
 });
 
-test("reports the origin of an export that a barrel re-exports and nobody imports", async () => {
+test("keeps exports forwarded through a retained barrel even without a downstream consumer", async () => {
   const files = {
     "src/main.ts": "import './barrel'\n",
-    "src/barrel.ts": "export { value } from './lib'\n",
-    "src/lib.ts": "export const value = 1\n",
+    "src/barrel.ts": "export { value as forwarded } from './lib'\n",
+    "src/lib.ts": "export const value = 1\nexport const spare = 2\n",
   };
   expect(await findings(files, EXPORT_RULE)).toEqual([
-    'src/lib.ts: Export "value" is not imported or called by any file of the run.',
+    'src/lib.ts: Export "spare" is not imported or called by any file of the run.',
   ]);
   expect(
     await findings(
-      { ...files, "src/main.ts": "import { value } from './barrel'\nconsole.log(value)\n" },
+      { ...files, "src/main.ts": "import { forwarded } from './barrel'\nconsole.log(forwarded)\n" },
       EXPORT_RULE,
     ),
-  ).toEqual([]);
+  ).toEqual(['src/lib.ts: Export "spare" is not imported or called by any file of the run.']);
+});
+
+test.each([
+  ["a type import", "import type { Model as Item } from './lib'\nexport type Use = Item\n"],
+  ["an inline type import", "import { type Model } from './lib'\nexport type Use = Model\n"],
+  ["a type re-export", "export type { Model as Item } from './lib'\n"],
+  ["an inline type re-export", "export { type Model } from './lib'\n"],
+  ["an import type expression", "export type Use = import('./lib').Model\n"],
+])("preserves a value export needed by %s", async (_, consumer) => {
+  expect(
+    await findings(
+      {
+        "src/main.ts": `import './lib'\n${consumer}`,
+        "src/lib.ts": "export class Model {}\nexport const spare = 2\n",
+      },
+      EXPORT_RULE,
+    ),
+  ).toEqual(['src/lib.ts: Export "spare" is not imported or called by any file of the run.']);
 });
 
 test.each([
@@ -212,4 +239,67 @@ test("counts a mention in another package or at the root, and judges each manife
     'package.json: devDependency "root-tool" is not used by any file of the project.',
     'packages/a/package.json: devDependency "orphan" is not used by any file of the project.',
   ]);
+});
+
+test("keeps implicit Nitro and NuxtHub tools while reporting an unrelated unused dependency", async () => {
+  expect(
+    await findings(
+      {
+        "package.json": pkg({
+          scripts: { dev: "nuxt dev", generate: "nuxt db generate" },
+          dependencies: { nuxt: "4.4.6", "@nuxthub/core": "0.10.15" },
+          devDependencies: { wrangler: "4.0.0", "drizzle-kit": "0.31.0", orphan: "1.0.0" },
+        }),
+        ...installed("nuxt", "@nuxthub/core", "wrangler", "drizzle-kit", "orphan"),
+        "nuxt.config.ts":
+          "export default { modules: ['@nuxthub/core'], nitro: { preset: 'cloudflare-module', compatibilityDate: '2025-07-15' } }\n",
+        "wrangler.toml": '[[kv_namespaces]]\nbinding = "CACHE"\nid = "dummy"\n',
+      },
+      DEV_RULE,
+      { framework: "nuxt" },
+    ),
+  ).toEqual(['package.json: devDependency "orphan" is not used by any file of the project.']);
+});
+
+test("counts a binary invoked by a Bash script", async () => {
+  expect(
+    await findings(
+      {
+        "package.json": pkg({
+          scripts: { build: "bash scripts/build.bash" },
+          devDependencies: { "shell-tool": "1.0.0" },
+        }),
+        "node_modules/shell-tool/package.json": JSON.stringify({ bin: { "my-command": "bin.js" } }),
+        "scripts/build.bash": "my-command\n",
+      },
+      DEV_RULE,
+    ),
+  ).toEqual([]);
+});
+
+test("counts installed optional peers without requiring missing optional packages", async () => {
+  expect(
+    await findings(
+      {
+        "package.json": pkg({
+          optionalDependencies: { "optional-host": "1.0.0", missing: "1.0.0" },
+          devDependencies: { "peer-tool": "1.0.0", orphan: "1.0.0" },
+        }),
+        ...installed("peer-tool", "orphan"),
+        "node_modules/optional-host/package.json": JSON.stringify({
+          peerDependencies: { "peer-tool": "*" },
+        }),
+      },
+      DEV_RULE,
+    ),
+  ).toEqual(['package.json: devDependency "orphan" is not used by any file of the project.']);
+});
+
+test("locates an unused dependency in devDependencies rather than an earlier override", async () => {
+  const manifest = pkg({ overrides: { tool: "1.0.0" }, devDependencies: { tool: "1.0.0" } });
+  const [diagnostic] = await diagnostics(
+    { "package.json": manifest, ...installed("tool") },
+    DEV_RULE,
+  );
+  expect(diagnostic?.range).toMatchObject({ start: manifest.lastIndexOf('"tool"') });
 });

@@ -12,10 +12,11 @@ import type {
 } from "../primitives.js";
 import { selectedAnalyses } from "./analyses.js";
 import type { ScanSession } from "./scan-session.js";
-import { isNode } from "../ast.js";
+import { isNode, PARENS, propertyName, unwrapExpression } from "../ast.js";
 import { nativeMatch, sha256 } from "./utils.js";
 import { pushDiagnostic, scopedReportLocations } from "./diagnostics.js";
 import { sourceFacts, walkAstFacts } from "./facts.js";
+import { parseScriptResult } from "./script.js";
 import {
   buildImportGraph,
   computeSccs,
@@ -309,27 +310,38 @@ function reportUnusedBindings(
     session,
     graph,
     sessionImportGraph(session, index),
+    index,
     live,
     packageDeps,
     report,
   );
   const fs = session.ruleInputs.frame().fs;
+  const locations = new Map<string, ReturnType<typeof devDependencyLocations>>();
   for (const dependency of readUnusedDevDependencies(session.root, fs)) {
-    const text = fs.readText(dependency.manifest) ?? "";
-    const start = Math.max(0, text.indexOf(`"${dependency.name}"`));
+    let location = locations.get(dependency.manifest);
+    if (!location) {
+      location = devDependencyLocations(
+        dependency.manifest,
+        fs.readText(dependency.manifest) ?? "",
+      );
+      locations.set(dependency.manifest, location);
+    }
+    const key = location.keys.get(dependency.name);
     report({
       ruleId: "workspace/dead-code/unused-dev-dependency",
       severity: "info",
       category: "dead-code",
       message: `devDependency "${dependency.name}" is not used by any file of the project.`,
-      suggestion: `Remove "${dependency.name}" from devDependencies, or keep it and suppress this Diagnostic with the consumer Doctor cannot read.`,
+      suggestion: `Check for implicit consumers before removing "${dependency.name}" from devDependencies. If a tool still needs it, keep it and suppress this Diagnostic with the consumer Doctor cannot read.`,
       file: dependency.manifest,
-      range: session.helpers.rangeFromOffsets(
-        dependency.manifest,
-        text,
-        start,
-        start + dependency.name.length + 2,
-      ),
+      range:
+        key &&
+        session.helpers.rangeFromOffsets(
+          dependency.manifest,
+          location.text,
+          key.start - 1,
+          key.end - 1,
+        ),
       confidence: "manifest-backed",
       evidence: [
         {
@@ -341,6 +353,26 @@ function reportUnusedBindings(
       analysisPhase: "graph",
     });
   }
+}
+
+function devDependencyLocations(file: string, text: string) {
+  const keys = new Map<string, { start: number; end: number }>();
+  const { ast, errors } = parseScriptResult(file, `(${text})`, "js");
+  const statement = ast?.body[0];
+  if (!errors.length && statement?.type === "ExpressionStatement") {
+    const manifest = unwrapExpression(statement.expression, PARENS);
+    const dev =
+      manifest.type === "ObjectExpression"
+        ? manifest.properties.findLast((property) => propertyName(property) === "devDependencies")
+        : undefined;
+    if (dev?.type === "Property" && dev.value.type === "ObjectExpression") {
+      for (const property of dev.value.properties) {
+        const name = propertyName(property);
+        if (name !== undefined && property.type === "Property") keys.set(name, property.key);
+      }
+    }
+  }
+  return { text, keys };
 }
 
 function runtimeSccs(nodes: number[], edges: GraphEdge[]): number[][] {
