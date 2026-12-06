@@ -107,3 +107,15 @@ test.each([
     noAsyncWatchEffectAfterAwaitRead.meta.id,
   ]);
 });
+
+test.each([
+  "const count = ref(0); watchEffect(async () => { switch (mode) { case 1: await load(); return }; console.log(count.value) })",
+  "const count = ref(0); watchEffect(async () => { switch (mode) { case 1: await load(); throw new Error(); default: return }; console.log(count.value) })",
+  "const count = ref(0); watchEffect(async () => { switch (mode) { case 1: { await load(); return } case 2: await load(); return }; console.log(count.value) })",
+])("ignores reads after a switch whose awaiting cases exit: %s", async (script) => {
+  const result = await runVueSfcRuleFixture(
+    noAsyncWatchEffectAfterAwaitRead,
+    `<script setup lang="ts">${script}</script>`,
+  );
+  expect(result.diagnostics).toEqual([]);
+});
