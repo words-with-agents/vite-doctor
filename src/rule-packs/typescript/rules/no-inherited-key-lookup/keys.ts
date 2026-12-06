@@ -152,6 +152,20 @@ function iteratedKeys(
     if (
       callee.type === "MemberExpression" &&
       !callee.computed &&
+      callee.property.name === "concat" &&
+      value.arguments.every((argument) => {
+        const key = expression(argument, true);
+        return (
+          key.type === "Literal" &&
+          typeof key.value === "string" &&
+          !PROTOTYPE_NAMES.includes(key.value)
+        );
+      })
+    )
+      return iteratedKeys(state, callee.object, record, depth + 1);
+    if (
+      callee.type === "MemberExpression" &&
+      !callee.computed &&
       callee.object.type === "Identifier" &&
       callee.object.name === "Object" &&
       OWN_KEY_SOURCES.has(callee.property.name)
@@ -244,9 +258,47 @@ function literalField(
   );
 }
 
+function keyUnwrittenAt(
+  state: InheritedKeyState,
+  binding: Binding,
+  read: Node,
+  body: Node,
+): boolean {
+  return state.evidence.bindingWrites(binding).every((write) => {
+    if (
+      state.evidence.owner(read) !== binding.owner ||
+      state.evidence.owner(write) !== binding.owner ||
+      write.start < read.end ||
+      write.end > body.end
+    )
+      return false;
+    let laterStatement = false;
+    let child = read;
+    while (child !== body) {
+      const parent = state.evidence.parent(child);
+      if (!parent || parent.type === "PropertyDefinition") return false;
+      switch (parent.type) {
+        case "BlockStatement":
+          if (write.start >= child.end && write.end <= parent.end) laterStatement = true;
+          break;
+        case "ForStatement":
+        case "ForInStatement":
+        case "ForOfStatement":
+        case "WhileStatement":
+        case "DoWhileStatement":
+          laterStatement = false;
+          break;
+      }
+      child = parent;
+    }
+    return laterStatement;
+  });
+}
+
 function boundKey(
   state: InheritedKeyState,
   binding: Binding,
+  read: Node,
   record: Node | null | undefined,
   depth: number,
 ): KeyKind {
@@ -258,7 +310,8 @@ function boundKey(
     const loop = declaration && state.evidence.parent(declaration);
     if (
       (loop?.type !== "ForOfStatement" && loop?.type !== "ForInStatement") ||
-      loop.left !== declaration
+      loop.left !== declaration ||
+      !keyUnwrittenAt(state, binding, read, loop.body)
     )
       return "unknown";
     if (loop.type === "ForOfStatement" && tupleKey(state, loop.right, pattern, binding.node))
@@ -272,7 +325,8 @@ function boundKey(
   }
   if (binding.kind !== "parameter") return "unknown";
   const fn = binding.owner;
-  if (!isFunctionNode(fn)) return "unknown";
+  if (!isFunctionNode(fn) || !fn.body || !keyUnwrittenAt(state, binding, read, fn.body))
+    return "unknown";
   const collection = iteratedBy(state, fn);
   if (!collection) {
     const passed = callerArguments(state, binding);
@@ -349,7 +403,7 @@ export function keyKind(
     // A `string` annotation is an upper bound; the values that reach a parameter can be narrower.
     const declared = annotatedKey(state, annotation);
     if (declared === "safe" || binding.kind !== "parameter") return declared;
-    return boundKey(state, binding, record, depth) === "safe" ? "safe" : declared;
+    return boundKey(state, binding, value, record, depth) === "safe" ? "safe" : declared;
   }
   if (
     (binding.kind === "const" || (binding.kind === "let" && !binding.written)) &&
@@ -357,7 +411,7 @@ export function keyKind(
     binding.node.start < value.start
   )
     return keyKind(state, binding.init, record, depth + 1);
-  return boundKey(state, binding, record, depth);
+  return boundKey(state, binding, value, record, depth);
 }
 
 // `keys[0]`, `keys.at(-1)` or `keys.find(...)`: one element of a key list.
