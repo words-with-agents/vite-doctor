@@ -74,11 +74,16 @@ export function cannotThrow(
 
   const owner = evidence.owner(block);
   const asyncGenerator = isFunctionNode(owner) && owner.async && owner.generator;
+  const inFunctionBody =
+    isFunctionNode(owner) &&
+    owner.body !== null &&
+    owner.body.start <= block.start &&
+    block.end <= owner.body.end;
   const initialized = (node: NodeOf<"Identifier">, writable: boolean): boolean => {
     if (node.name === "undefined" && !writable && !ctx.helpers.hasLocalBinding(node)) return true;
     const binding = evidence.binding(node);
     if (!binding || binding.owner !== evidence.owner(node)) return false;
-    if (binding.kind === "parameter") return true;
+    if (binding.kind === "parameter") return inFunctionBody;
     if (binding.kind !== "let" && binding.kind !== "var" && (writable || binding.kind !== "const"))
       return false;
     return declarationRunsBefore(evidence, binding.node, node);

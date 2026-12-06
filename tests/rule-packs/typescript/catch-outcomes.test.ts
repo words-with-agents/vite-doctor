@@ -232,6 +232,14 @@ describe("TS0032", () => {
       "for (const value of class { static { try { value } catch {} } }) {}",
     ],
     [
+      "a later parameter read during default initialization",
+      "function make(value = class { static { try { later } catch {} } }, later = 1) { return value }",
+    ],
+    [
+      "a later parameter write during default initialization",
+      "function make(value = class { static { try { later = 2 } catch {} } }, later = 1) { return value }",
+    ],
+    [
       "an async generator return with implicit await",
       "async function* read(p: Promise<number>) { try { return p } catch { return 0 } }",
     ],
