@@ -6,6 +6,7 @@ import {
   readBaseline,
   refuseBaselineGrowth,
   writeBaseline,
+  type Baseline,
   type BaselineEntry,
 } from "./baseline.js";
 import { lineColumnAt } from "./line-index.js";
@@ -35,6 +36,8 @@ export interface DiagnosticPolicyResult {
   suppressedDiagnostics: Diagnostic[];
   /** Set when `newOnly` filters through a baseline. */
   baseline?: { file: string; entries: BaselineEntry[] };
+  /** The baseline file as it was before this run, when `options.baseline` names an existing one. */
+  recorded?: Baseline;
 }
 
 export interface InlineSuppression {
@@ -147,6 +150,7 @@ export function applyDiagnosticPolicy(
   return {
     diagnostics: nextDiagnostics,
     suppressedDiagnostics: suppressed,
+    recorded: baseline,
     baseline:
       baseline && input.options.newOnly && !input.options.updateBaseline
         ? { file: baseline.file, entries: baseline.entries }

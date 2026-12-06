@@ -1,5 +1,6 @@
 import { lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "pathe";
+import type { DoctorRunOptions } from "../config.js";
 import type { Diagnostic } from "../primitives.js";
 import { doctorInternalDiagnostics } from "../internal-diagnostic-handles.js";
 import { writeFileAtomic, type AtomicWriteOptions } from "./atomic-write.js";
@@ -11,13 +12,15 @@ const BASELINE_VERSION = 3;
 
 export interface BaselineEntry {
   fingerprint: string;
+  code?: string;
   ruleId?: string;
   /** As recorded, usually relative to the project root. */
   file?: string;
 }
 
-interface Baseline {
+export interface Baseline {
   file: string;
+  current: boolean;
   fingerprints: Set<string>;
   entries: BaselineEntry[];
 }
@@ -67,6 +70,7 @@ export function readBaseline(
         : undefined;
     recorded.set(fingerprint, {
       fingerprint,
+      code: typeof object.code === "string" ? object.code : undefined,
       ruleId:
         typeof object.ruleId === "string"
           ? object.ruleId
@@ -84,11 +88,12 @@ export function readBaseline(
   if (!current && !update) {
     const path = relative(root, file) || file;
     throw invalid(
-      `It is in a baseline format this Doctor no longer reads. Rewrite it with: vite-doctor . --baseline ${shellArgument(path)} --update-baseline`,
+      `It is in a baseline format this Doctor no longer reads. Rewrite it with: vite-doctor . --baseline ${shellArgument(path)} --update-baseline. Changed fingerprints can count as new entries even when findings are unchanged. If the update is refused, review the listed Diagnostic Codes and rerun with --allow-raise for the approved codes.`,
     );
   }
   return {
     file,
+    current,
     fingerprints: new Set(recorded.keys()),
     entries: [...recorded.values()],
   };
@@ -143,7 +148,23 @@ export function writeBaseline(
   diagnostics: Diagnostic[],
   hooks: BaselineWriteHooks = {},
 ): void {
-  const file = resolve(root, baseline);
+  writeBaselineEntries(
+    resolve(root, baseline),
+    diagnostics.map((diagnostic) => ({
+      code: diagnostic.code,
+      ruleId: diagnostic.ruleId,
+      file: relative(root, diagnostic.file),
+      fingerprint: diagnostic.fingerprint ?? "",
+    })),
+    hooks,
+  );
+}
+
+function writeBaselineEntries(
+  file: string,
+  entries: readonly BaselineEntry[],
+  hooks: BaselineWriteHooks = {},
+): void {
   mkdirSync(dirname(file), { recursive: true });
   const target = baselineTarget(file);
   const text = `${JSON.stringify(
@@ -151,13 +172,8 @@ export function writeBaseline(
       version: BASELINE_VERSION,
       fingerprintScheme: FINGERPRINT_SCHEME,
       doctorVersion: viteDoctorVersion,
-      diagnostics: diagnostics
-        .map((diagnostic) => ({
-          code: diagnostic.code,
-          ruleId: diagnostic.ruleId,
-          file: relative(root, diagnostic.file),
-          fingerprint: diagnostic.fingerprint,
-        }))
+      diagnostics: entries
+        .map(({ code, ruleId, file, fingerprint }) => ({ code, ruleId, file, fingerprint }))
         .sort((a, b) =>
           `${a.ruleId}:${a.file}:${a.fingerprint}`.localeCompare(
             `${b.ruleId}:${b.file}:${b.fingerprint}`,
@@ -171,6 +187,45 @@ export function writeBaseline(
     mode: target.mode === undefined ? undefined : target.mode & 0o7777,
     fs: hooks,
   });
+}
+
+/**
+ * Rewrites the baseline without the entries a complete run proved resolved. It never adds an
+ * entry, and it leaves the file alone when nothing is resolved.
+ */
+export function pruneBaselineEntries(
+  baseline: Baseline,
+  resolved: readonly { fingerprint: string }[],
+): void {
+  if (!resolved.length) return;
+  const drop = new Set(resolved.map((entry) => entry.fingerprint));
+  writeBaselineEntries(
+    baseline.file,
+    baseline.entries.filter((entry) => !drop.has(entry.fingerprint)),
+  );
+}
+
+/** Rejects a `pruneBaseline` run that is not complete, before it analyzes anything. */
+export function assertPrunableRun(options: DoctorRunOptions): void {
+  if (!options.pruneBaseline) return;
+  if (!options.baseline) throw new Error("--prune-baseline requires --baseline <file>.");
+  if (options.updateBaseline)
+    throw new Error(
+      "--prune-baseline cannot be combined with --update-baseline: prune only removes entries, update rewrites the set.",
+    );
+  const scoped = [
+    options.changed && "--changed",
+    options.since !== undefined && "--since",
+    options.affectedFiles && "affectedFiles",
+    options.rules && "--rules",
+    options.analyses && "--analyses",
+    (options.severity === "warn" || options.severity === "error") &&
+      `--severity ${options.severity}`,
+  ].filter(Boolean);
+  if (scoped.length)
+    throw new Error(
+      `--prune-baseline needs a complete run, because a finding a scoped run does not report may be out of its scope. Remove ${scoped.join(", ")}.`,
+    );
 }
 
 function baselineTarget(file: string): { path: string; mode?: number } {
