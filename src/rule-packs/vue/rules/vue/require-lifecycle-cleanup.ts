@@ -22,8 +22,12 @@ export const requireLifecycleCleanup = createRule({
             "vue/lifecycle/require-cleanup",
             "warn",
             "lifecycle",
-            "This Vue scope creates a long-lived browser resource without lifecycle cleanup.",
-            "Register cleanup for this resource with onUnmounted() or onScopeDispose().",
+            resource.cleanupDependsOnAcquisitionTiming
+              ? "Lifecycle cleanup is registered, but Doctor could not verify that this resource is acquired before teardown. If acquisition is delayed, cleanup could run first."
+              : "This Vue scope creates a long-lived browser resource without lifecycle cleanup.",
+            resource.cleanupDependsOnAcquisitionTiming
+              ? "Verify that lifecycle cleanup covers this resource even if acquisition is delayed."
+              : "Register cleanup for this resource with onUnmounted() or onScopeDispose().",
           );
         }
       },

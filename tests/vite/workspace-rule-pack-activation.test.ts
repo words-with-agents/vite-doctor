@@ -32,7 +32,7 @@ function fixture(files: Record<string, string>) {
   return root;
 }
 
-const button = "<template><button>Save</button></template>\n";
+const button = "<template><form><button>Save</button></form></template>\n";
 
 function nitroRootMonorepo(members: Record<string, string> = {}) {
   return fixture({

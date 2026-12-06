@@ -15,7 +15,6 @@ import {
   type FileFacts,
   type ProjectInfo,
   type ProjectInventoryContributor,
-  RemovedRuntimeEvidenceActivationError,
   type RulePack,
   type RulePackActivation,
   type RuntimeEvidenceContributor,
@@ -45,6 +44,7 @@ import {
   type GraphSummary,
   readCacheStatus,
 } from "./cache-store.js";
+import { validateConfigAnalyses } from "./analyses.js";
 import { sha256 } from "./utils.js";
 import { owningWorkspacePackage } from "./workspace-packages.js";
 import { doctorInternalDiagnostics } from "../internal-diagnostic-handles.js";
@@ -74,6 +74,8 @@ export interface RuleRegistry {
 export interface ScanSession {
   root: string;
   options: DoctorRunOptions;
+  /** Set on the first pass of a run that fixes and updates the baseline, which leaves the write to the verification pass. */
+  deferBaselineWrite?: boolean;
   config: DoctorConfig;
   registry: RuleRegistry;
   project: ProjectInfo;
@@ -153,6 +155,7 @@ export async function createScanSession(options: DoctorRunOptions): Promise<Scan
   const phases: Record<string, number> = {};
 
   let started = performance.now();
+  validateConfigAnalyses(options.config?.analyses);
   let config = mergeDoctorConfig(DEFAULT_CONFIG, options.config);
   const sessionBase = { root, options, config, timings };
   markSession(sessionBase, "config", started);
@@ -162,6 +165,7 @@ export async function createScanSession(options: DoctorRunOptions): Promise<Scan
   const project = options.project
     ? { ...options.project }
     : await detectProject(root, options.framework ?? "auto", options.runtimeTarget);
+  validateConfigAnalyses(project.nuxt?.doctorConfig?.analyses, project.nuxt?.manifestPath);
   config = resolveProjectDoctorConfig(project, options.config);
   sessionBase.config = config;
   const fromConfig = config.extensions === options.config?.extensions;
@@ -397,13 +401,9 @@ export async function resolveExtensionRegistrations(
   const loaded = await Promise.all(
     [...configInputs, ...inputs].map(async (input, index) => {
       const fromConfig = index < configInputs.length;
-      try {
-        if (typeof input !== "function") return { extension: input, fromConfig };
-        const value = await input();
-        return { extension: "default" in value ? value.default : value, fromConfig };
-      } catch (error) {
-        throw attributePackError(error, fromConfig);
-      }
+      if (typeof input !== "function") return { extension: input, fromConfig };
+      const value = await input();
+      return { extension: "default" in value ? value.default : value, fromConfig };
     }),
   );
   const names = new Set<string>();
@@ -414,55 +414,37 @@ export async function resolveExtensionRegistrations(
   });
 }
 
-function attributePackError(error: unknown, fromConfig: boolean): unknown {
-  return fromConfig && error instanceof RemovedRuntimeEvidenceActivationError
-    ? new RemovedRuntimeEvidenceActivationError(error.message, true, { cause: error })
-    : error;
-}
-
 export async function collectRulePacks(
   inputs: readonly DoctorExtensionInput[],
   configInputs: readonly DoctorExtensionInput[] = [],
 ): Promise<RuleRegistry> {
   const extensions = await resolveExtensionRegistrations(inputs, configInputs);
-  const registeredPacks: Array<{ pack: RulePack; fromConfig: boolean }> = [];
+  const registeredPacks: RulePack[] = [];
   const inventoryContributors: ProjectInventoryContributor[] = [];
   const runtimeEvidenceContributors: RuntimeEvidenceContributor[] = [];
-  for (const { extension, fromConfig } of extensions) {
-    try {
-      await extension.setup?.({
-        registerRulePack(pack) {
-          registeredPacks.push({ pack, fromConfig });
-        },
-        registerProjectInventoryContributor(contributor) {
-          inventoryContributors.push({
-            name: contributor.name,
-            contribute: contributor.contribute.bind(contributor),
-          });
-        },
-        registerRuntimeEvidenceContributor(contributor) {
-          runtimeEvidenceContributors.push({
-            name: contributor.name,
-            contribute: contributor.contribute.bind(contributor),
-          });
-        },
-      });
-    } catch (error) {
-      throw attributePackError(error, fromConfig);
-    }
+  for (const { extension } of extensions) {
+    await extension.setup?.({
+      registerRulePack(pack) {
+        registeredPacks.push(pack);
+      },
+      registerProjectInventoryContributor(contributor) {
+        inventoryContributors.push({
+          name: contributor.name,
+          contribute: contributor.contribute.bind(contributor),
+        });
+      },
+      registerRuntimeEvidenceContributor(contributor) {
+        runtimeEvidenceContributors.push({
+          name: contributor.name,
+          contribute: contributor.contribute.bind(contributor),
+        });
+      },
+    });
   }
   const packs = [
-    ...extensions.flatMap(({ extension, fromConfig }) =>
-      (extension.rulePacks ?? []).map((pack) => ({ pack, fromConfig })),
-    ),
+    ...extensions.flatMap(({ extension }) => extension.rulePacks ?? []),
     ...registeredPacks,
-  ].map(({ pack, fromConfig }) => {
-    try {
-      return defineRulePack(pack);
-    } catch (error) {
-      throw attributePackError(error, fromConfig);
-    }
-  });
+  ].map(defineRulePack);
   const names = new Set<string>();
   const codes = new Set<string>();
   for (const pack of packs) {

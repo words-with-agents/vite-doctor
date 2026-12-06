@@ -2425,6 +2425,23 @@ export const ruleDocumentationMetadata = {
       },
     ],
   },
+  "vite/define/no-dead-define-guard": {
+    description:
+      "Reports a try/catch whose try block only reads a Vite define constant, in a file the config that declares the constant transforms.",
+    why: "Vite replaces a define constant with its value before the code runs. Reading a primitive literal cannot throw. Doctor follows local runtime imports from external module scripts in the app's index.html and skips public assets, tests, published packages, and modules also imported from outside that graph. It skips configs with plugins or settings that can change the entry graph or replacement, and it does not evaluate calls such as JSON.stringify. It also checks that the rest of the statement cannot throw, so a property assignment or destructuring initializer does not qualify.",
+    recommendedReplacement:
+      "Read the constant directly and remove the catch, preserving any finally block. Keep the guard if the file also runs outside this Vite application.",
+    examples: [
+      {
+        title: "Read the define constant directly",
+        language: "ts",
+        invalid:
+          "// index.html loads /src/base.ts as a module\n// vite.config.ts\nexport default { define: { __APP_BASE_URL__: '\"/app/\"' } }\n\n// src/base.ts\nexport function appBaseURL(): string {\n  try {\n    return __APP_BASE_URL__\n  } catch {\n    return '/'\n  }\n}",
+        valid:
+          "// src/base.ts\nexport function appBaseURL(): string {\n  return __APP_BASE_URL__\n}",
+      },
+    ],
+  },
   "vite/define/no-loadenv-all-in-define": {
     description:
       "Reports Vite define entries that receive the whole result of loadEnv with an empty prefix, or the whole process.env.",
@@ -2684,6 +2701,22 @@ export const ruleDocumentationMetadata = {
       },
     ],
   },
+  "vite/plugin/no-dead-resolved-config-guard": {
+    description:
+      "Reports a fallback or optional chain on a field that Vite always sets in the config passed to a configResolved hook.",
+    why: "Vite calls configResolved with the fully resolved config, where fields such as plugins, resolve, build, server, root and mode always have a value. A fallback like config.plugins ?? [] or a chain like config.resolve?.alias never takes its other branch unless code changes the config or passes a partial one. Doctor reports only on a plugin object with a name, when the hook only reads fields rather than mutating or handing off the config, and when the workspace's scripts (including Vue script blocks) do not reference the hook by hand.",
+    recommendedReplacement: "Read the field directly and remove the fallback.",
+    examples: [
+      {
+        title: "Read resolved config fields directly",
+        language: "ts",
+        invalid:
+          "export function pluginList() {\n  return {\n    name: 'plugin-list',\n    configResolved(config) {\n      names = (config.plugins ?? []).map((plugin) => plugin.name)\n    },\n  }\n}",
+        valid:
+          "export function pluginList() {\n  return {\n    name: 'plugin-list',\n    configResolved(config) {\n      names = config.plugins.map((plugin) => plugin.name)\n    },\n  }\n}",
+      },
+    ],
+  },
   "vite/plugin/no-unreachable-hook": {
     description:
       'Reports configureServer, configurePreviewServer, handleHotUpdate and hotUpdate hooks on Vite plugin objects whose apply is "build".',
@@ -2858,7 +2891,7 @@ export const ruleDocumentationMetadata = {
   },
   "vue/component/max-props": {
     description:
-      "Reports Vue components that declare more props than the maxProps option allows (default 12), counting props the way Vue compiles them: type-based defineProps with extended interfaces and imported types, runtime declarations, and the Options API props option. Each defineModel contributes its model and modifier props. Files whose prop types Vue cannot resolve, or whose runtime declaration spreads a shared object, are skipped instead of undercounted. Strict Preset only.",
+      "Reports Vue components that declare more props than the maxProps option allows (default 12), counting props the way Vue resolves them: type-based defineProps with extended interfaces and imported types, runtime declarations, and the Options API props option. Each defineModel contributes its model prop; generated modifier props count only when explicitly declared. Files whose prop types Vue cannot resolve, or whose runtime declaration spreads a shared object, are skipped instead of undercounted. Strict Preset only.",
     why: "A large prop surface is a review signal, not a defect. It often means the component relays most of its props to one child, or holds several responsibilities behind one tag. The vuejs-ai vue-best-practices skill treats API size as a review signal rather than an extraction threshold, so this rule is opt-in.",
     recommendedReplacement:
       "Check whether most props are forwarded to a single child; if so, let parents use that child directly or pass it through a slot. Otherwise split the component by responsibility, or turn content-shaped props such as labels, icons and render variants into slots. Do not group unrelated props into one object prop; the contract stays the same size. Raise maxProps when the surface is intentional, such as a design-system primitive.",
@@ -3082,7 +3115,7 @@ export const ruleDocumentationMetadata = {
   },
   "vue/props/no-unused-props": {
     description:
-      "Reports props a component declares but never reads in its script, inline template, or style v-bind(), using eslint-plugin-vue no-unused-properties limited to props. Files that pass the whole props object to code eslint cannot follow, such as useVModel(props) or reactiveOmit(props, 'class'), and files with src or non-HTML templates are skipped. It also keeps an unread prop that stops a fallthrough attribute: when inheritAttrs is on and the template has one root, a prop named like a global attribute, a native attribute of the root element, or an attribute set on the root element or component would otherwise land on the root. The same applies to object, array, and function props. Components in components/content/ and Prose components are skipped, since Markdown passes them every attribute an author writes. Single-file only. It cannot see reads on slot VNodes in other components. Strict Preset only.",
+      "Reports props a component declares but never reads in its script, inline template, or style v-bind(), using eslint-plugin-vue no-unused-properties limited to props. Files that pass the whole props object to code eslint cannot follow, such as useVModel(props) or reactiveOmit(props, 'class'), and files with src or non-HTML templates are skipped. It also keeps an unread prop that stops a fallthrough attribute: when inheritAttrs is on and the template has one root, a prop named like a global attribute, a native attribute of the root element, or an attribute set on the root element or component would otherwise land on the root. The same applies to object, array, and function props, except that arrays of primitive values are treated like scalar props when every fallthrough root is a native element. Components in components/content/ and Prose components are skipped, since Markdown passes them every attribute an author writes. Single-file only. It cannot see reads on slot VNodes in other components. Strict Preset only.",
     why: "A declared prop with no local reads may be left over from a refactor. A component that inspects its slot VNodes can still read the value.",
     recommendedReplacement:
       "Before removing the prop, check whether a component reads it from a slot VNode or whether the declaration prevents attribute fallthrough. Keep the declaration if either applies, or restore the local read if it was lost in a refactor.",
@@ -3422,16 +3455,19 @@ export const ruleDocumentationMetadata = {
     ],
   },
   "vue/template/html-button-has-type": {
-    description: "Requires native buttons to declare an explicit type attribute.",
-    why: "Native buttons default to submit inside forms, which can trigger accidental submissions when a button is only meant to run a click action.",
+    description:
+      "Requires native buttons associated with a form to declare an explicit type attribute.",
+    why: "A native button without an explicit type can submit its form on click. Doctor looks for a form ancestor or a matching literal form reference in the same template. It does not infer ancestry across a Teleport that may move the button, or resolve dynamic form references or cross-file ownership.",
     recommendedReplacement:
-      'Add type="button", type="submit", or type="reset" to native button elements.',
+      'Add type="button", type="submit", or type="reset" to native buttons associated with a form.',
     examples: [
       {
         title: "Add an explicit button type",
         language: "vue",
-        invalid: '<template>\n  <button @click="save">Save</button>\n</template>',
-        valid: '<template>\n  <button type="button" @click="save">Save</button>\n</template>',
+        invalid:
+          '<template>\n  <form @submit.prevent="send">\n    <button @click="cancel">Cancel</button>\n  </form>\n</template>',
+        valid:
+          '<template>\n  <form @submit.prevent="send">\n    <button type="button" @click="cancel">Cancel</button>\n  </form>\n</template>',
       },
     ],
   },

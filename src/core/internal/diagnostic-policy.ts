@@ -25,15 +25,14 @@ export interface DiagnosticPolicyInput {
   config: DoctorConfig;
   options: DoctorRunOptions;
   diagnostics: Diagnostic[];
+  deferBaselineWrite?: boolean;
 }
 
 export interface DiagnosticPolicyResult {
   diagnostics: Diagnostic[];
   suppressedDiagnostics: Diagnostic[];
   baselineSelection?: string;
-  /** Set when `newOnly` filters through a baseline written with another fingerprint scheme. */
-  staleBaseline?: StaleBaseline;
-  /** Set when `newOnly` filters through a baseline written with the current fingerprint scheme. */
+  /** Set when `newOnly` filters through a baseline. */
   baseline?: { file: string; entries: BaselineEntry[] };
 }
 
@@ -44,13 +43,8 @@ export interface BaselineEntry {
   file?: string;
 }
 
-export interface StaleBaseline {
+interface Baseline {
   file: string;
-  fingerprintScheme?: number;
-  doctorVersion?: string;
-}
-
-interface Baseline extends StaleBaseline {
   fingerprints: Set<string>;
   entries: BaselineEntry[];
 }
@@ -141,7 +135,7 @@ export function applyDiagnosticPolicy(
 ): DiagnosticPolicyResult {
   const suppressed: Diagnostic[] = [];
   const inline = new InlineSuppressionIndex();
-  const baseline = readBaseline(input.root, input.options.baseline);
+  const baseline = readBaseline(input.root, input.options.baseline, input.options.updateBaseline);
   const fingerprints = baseline?.fingerprints ?? new Set<string>();
   const eligible = input.diagnostics.filter((diagnostic) => {
     const suppression = findSuppression(input.root, input.config, diagnostic, inline);
@@ -151,7 +145,7 @@ export function applyDiagnosticPolicy(
   });
   const selected = selectOverlappingDiagnostics?.(eligible) ?? eligible;
 
-  if (input.options.updateBaseline && input.options.baseline)
+  if (input.options.updateBaseline && input.options.baseline && !input.deferBaselineWrite)
     writeBaseline(input.root, input.options.baseline, [...selected, ...suppressed]);
 
   const nextDiagnostics = input.options.newOnly
@@ -162,11 +156,6 @@ export function applyDiagnosticPolicy(
       })
     : selected;
 
-  const filtering = baseline && input.options.newOnly && !input.options.updateBaseline;
-  const stale =
-    filtering &&
-    baseline.fingerprints.size > 0 &&
-    baseline.fingerprintScheme !== FINGERPRINT_SCHEME;
   return {
     diagnostics: nextDiagnostics,
     suppressedDiagnostics: suppressed,
@@ -175,20 +164,13 @@ export function applyDiagnosticPolicy(
         ? sha256(
             JSON.stringify([
               relative(input.root, baseline.file),
-              baseline.fingerprintScheme,
+              FINGERPRINT_SCHEME,
               baseline.entries.map(({ fingerprint, ruleId, file }) => [fingerprint, ruleId, file]),
             ]),
           )
         : undefined,
-    staleBaseline: stale
-      ? {
-          file: baseline.file,
-          fingerprintScheme: baseline.fingerprintScheme,
-          doctorVersion: baseline.doctorVersion,
-        }
-      : undefined,
     baseline:
-      filtering && baseline.fingerprintScheme === FINGERPRINT_SCHEME
+      baseline && input.options.newOnly && !input.options.updateBaseline
         ? { file: baseline.file, entries: baseline.entries }
         : undefined,
   };
@@ -238,7 +220,10 @@ export function settleDiagnosticIdentity(diagnostics: Diagnostic[]): Diagnostic[
   return unique;
 }
 
-function readBaseline(root: string, baseline?: string): Baseline | undefined {
+// A baseline in a removed format is read only to be replaced: an update run skips it, and any
+// other run stops with DOC0025. A file is checked whole before that choice, so a damaged file is
+// never replaced, whatever order its entries are in.
+function readBaseline(root: string, baseline?: string, replace?: boolean): Baseline | undefined {
   if (!baseline) return undefined;
   const file = resolve(root, baseline);
   const invalid = (reason: string) => doctorInternalDiagnostics.DOC0025({ file, reason });
@@ -256,43 +241,27 @@ function readBaseline(root: string, baseline?: string): Baseline | undefined {
   } catch {
     throw invalid("The file is not valid JSON.");
   }
-  let entries: unknown[];
-  let fingerprintScheme: number | undefined;
-  let doctorVersion: string | undefined;
-  let report = false;
-  if (Array.isArray(json)) entries = json;
-  else if (json && typeof json === "object" && "diagnostics" in json) {
-    const scheme = "fingerprintScheme" in json ? json.fingerprintScheme : undefined;
-    if (scheme !== undefined && typeof scheme !== "number")
-      throw invalid('Expected "fingerprintScheme" to be a number.');
-    fingerprintScheme = scheme;
-    if ("reportVersion" in json) {
-      if (json.reportVersion !== 3 && json.reportVersion !== 4)
-        throw invalid("Expected Doctor JSON report version 3 or 4.");
-      report = true;
-      if ("version" in json && typeof json.version === "string") doctorVersion = json.version;
-    } else if ("version" in json && json.version === 2) {
-      if (scheme === undefined) throw invalid('Baseline version 2 requires "fingerprintScheme".');
-      if ("doctorVersion" in json && typeof json.doctorVersion === "string")
-        doctorVersion = json.doctorVersion;
-    } else if ("version" in json && json.version !== 1)
-      throw invalid("Expected baseline version 1 or 2.");
-    if (!Array.isArray(json.diagnostics)) throw invalid('Expected a "diagnostics" array.');
-    const suppressedEntries =
-      "suppressedDiagnostics" in json ? json.suppressedDiagnostics : undefined;
-    if (suppressedEntries !== undefined && !Array.isArray(suppressedEntries))
-      throw invalid('Expected a "suppressedDiagnostics" array.');
-    entries = [...json.diagnostics, ...(suppressedEntries ?? [])];
-  } else throw invalid('Expected an array or an object containing a "diagnostics" array.');
+  const { current, report, entries } = baselineShape(json, invalid);
+  const damaged = entries.findIndex((entry) =>
+    typeof entry === "string"
+      ? entry.length === 0
+      : !isRecord(entry) || typeof entry.fingerprint !== "string" || entry.fingerprint.length === 0,
+  );
+  if (damaged !== -1)
+    throw invalid(`Entry ${damaged + 1} must contain a non-empty string fingerprint.`);
+  if (!current || entries.some((entry) => typeof entry === "string")) {
+    if (replace) return undefined;
+    throw invalid(
+      "It is in a baseline format this Doctor no longer reads. Run with --update-baseline to rewrite it.",
+    );
+  }
 
   const recorded = new Map<string, BaselineEntry>();
-  for (const [index, entry] of entries.entries()) {
-    const object = isRecord(entry) ? entry : {};
-    const fingerprint = "fingerprint" in object ? object.fingerprint : entry;
-    if (typeof fingerprint !== "string" || !fingerprint.length)
-      throw invalid(`Entry ${index + 1} must contain a non-empty string fingerprint.`);
+  for (const entry of entries) {
+    if (!isRecord(entry) || typeof entry.fingerprint !== "string") continue;
+    const fingerprint = entry.fingerprint;
     if (recorded.has(fingerprint)) continue;
-    const location = object.location;
+    const location = entry.location;
     const reportPath =
       report && location && typeof location === "object" && "path" in location
         ? location.path
@@ -300,14 +269,14 @@ function readBaseline(root: string, baseline?: string): Baseline | undefined {
     recorded.set(fingerprint, {
       fingerprint,
       ruleId:
-        typeof object.ruleId === "string"
-          ? object.ruleId
-          : report && typeof object.rule === "string"
-            ? object.rule
+        typeof entry.ruleId === "string"
+          ? entry.ruleId
+          : report && typeof entry.rule === "string"
+            ? entry.rule
             : undefined,
       file:
-        typeof object.file === "string"
-          ? object.file
+        typeof entry.file === "string"
+          ? entry.file
           : typeof reportPath === "string"
             ? reportPath
             : undefined,
@@ -317,8 +286,46 @@ function readBaseline(root: string, baseline?: string): Baseline | undefined {
     file,
     fingerprints: new Set(recorded.keys()),
     entries: [...recorded.values()],
-    fingerprintScheme,
-    doctorVersion,
+  };
+}
+
+const unversionedKeys = new Set(["diagnostics", "suppressedDiagnostics"]);
+
+/**
+ * The entries of a baseline, and whether its header is the current one. The removed headers are
+ * a fingerprint array, version 1, no version, a JSON report with reportVersion 3 or without this
+ * Doctor's fingerprintScheme, and version 2 with another fingerprintScheme.
+ */
+function baselineShape(
+  json: unknown,
+  invalid: (reason: string) => Error,
+): { current: boolean; report: boolean; entries: unknown[] } {
+  if (Array.isArray(json)) return { current: false, report: false, entries: json };
+  if (!isRecord(json) || !Array.isArray(json.diagnostics))
+    throw invalid('Expected an array or an object containing a "diagnostics" array.');
+  const scheme = json.fingerprintScheme;
+  if (scheme !== undefined && typeof scheme !== "number")
+    throw invalid('Expected "fingerprintScheme" to be a number.');
+  const report = "reportVersion" in json;
+  if (report && json.reportVersion !== 3 && json.reportVersion !== 4)
+    throw invalid("Expected Doctor JSON report version 3 or 4.");
+  if (!report && "version" in json && json.version !== 1 && json.version !== 2)
+    throw invalid("Expected baseline version 1 or 2.");
+  if (!report && json.version === 2 && scheme === undefined)
+    throw invalid('Baseline version 2 requires "fingerprintScheme".');
+  // An unversioned baseline holds nothing else, so an object with other keys is not one.
+  if (!report && !("version" in json) && Object.keys(json).some((key) => !unversionedKeys.has(key)))
+    throw invalid(
+      'Expected an unversioned baseline to hold only "diagnostics" and "suppressedDiagnostics".',
+    );
+  const suppressed = json.suppressedDiagnostics;
+  if (suppressed !== undefined && !Array.isArray(suppressed))
+    throw invalid('Expected a "suppressedDiagnostics" array.');
+  return {
+    current:
+      (report ? json.reportVersion === 4 : json.version === 2) && scheme === FINGERPRINT_SCHEME,
+    report,
+    entries: [...json.diagnostics, ...(suppressed ?? [])],
   };
 }
 

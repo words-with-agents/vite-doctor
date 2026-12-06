@@ -11,13 +11,11 @@ import type {
 } from "../primitives.js";
 import { unresolvedRuntimeInventory } from "./runtime-packages.js";
 import type { GraphSummary } from "./cache-store.js";
-import { FINGERPRINT_SCHEME } from "../diagnostic-constants.js";
 import { defaultConfigDiagnosticMetadata } from "../diagnostic-metadata.js";
 import {
   applyDiagnosticPolicy,
   settleDiagnosticIdentity,
   type BaselineEntry,
-  type StaleBaseline,
 } from "./diagnostic-policy.js";
 import { hasRuleSourceCoverage, isTestFileHandle } from "./facts.js";
 import { collectExternalGitChanges } from "./git-change-ranges.js";
@@ -34,7 +32,7 @@ import {
 } from "./scan-session.js";
 import { GitChangeUnavailableError, type ScanFileEntry } from "./source-inventory.js";
 import { scoreDiagnostics } from "./scoring.js";
-import { VERSION, isRecord, sha256, shellArgument, readFileSyncIfExists } from "./utils.js";
+import { VERSION, isRecord, sha256, readFileSyncIfExists } from "./utils.js";
 import { allDiagnosticCodesByRuleId, allDiagnostics } from "../diagnostic-code-map.js";
 import { codeForRuleId, diagnosticForCode } from "../diagnostics.js";
 import { doctorInternalDiagnostics } from "../internal-diagnostic-handles.js";
@@ -57,7 +55,6 @@ export async function applyPolicyFilters(session: ScanSession): Promise<string |
   const result = applyDiagnosticPolicy(session, preferModuleStateDiagnostics);
   session.diagnostics = result.diagnostics;
   session.suppressedDiagnostics = result.suppressedDiagnostics;
-  if (result.staleBaseline) reportStaleBaseline(session, result.staleBaseline);
   if (result.baseline)
     reportResolvedBaselineEntries(session, result.baseline, beforeOverlapSelection);
   return result.baselineSelection;
@@ -93,28 +90,6 @@ function preferModuleStateDiagnostics(diagnostics: Diagnostic[]): Diagnostic[] {
     const key = overlapKey(diagnostic);
     return !key || winners.get(key)?.code === diagnostic.code;
   });
-}
-
-function reportStaleBaseline(session: ScanSession, baseline: StaleBaseline): void {
-  const ruleId = "doctor/baseline/stale-fingerprint-scheme";
-  const severity = configuredDiagnosticSeverity(session, ruleId, baseline.file, "warn");
-  if (!severity || !meetsMinimumSeverity(session, severity)) return;
-  const path = relative(session.root, baseline.file) || baseline.file;
-  const writer =
-    baseline.fingerprintScheme === undefined
-      ? "does not record the fingerprint scheme it was written with"
-      : `was written with fingerprint scheme ${baseline.fingerprintScheme}`;
-  const warning = normalizeDiagnosticFromRuleCode({
-    ruleId,
-    severity,
-    category: "baseline",
-    file: baseline.file,
-    why: `Baseline "${path}"${baseline.doctorVersion ? ` (Doctor ${baseline.doctorVersion})` : ""} ${writer}, but this Doctor uses fingerprint scheme ${FINGERPRINT_SCHEME}. Recorded findings whose fingerprints changed are reported as new by --new-only.`,
-    suggestion: `Regenerate the baseline with a full Doctor Run, without --changed, --since, or --rules: vite-doctor . --baseline ${shellArgument(path)} --update-baseline. Then commit the updated baseline.`,
-    confidence: "proven",
-    analysisPhase: "manifest",
-  });
-  pushBaselineDiagnostic(session, warning);
 }
 
 // A missing fingerprint only proves resolution when a full run covered the recorded file,

@@ -1,4 +1,5 @@
 import { types } from "node:util";
+import { selectedAnalyses } from "./analyses.js";
 import type { ScanSession } from "./scan-session.js";
 import { sha256 } from "./utils.js";
 
@@ -11,11 +12,14 @@ export function diagnosticSelection(
       ?.split(",")
       .map((item) => item.trim())
       .sort();
+  const configuredAnalyses =
+    options.analyses === undefined ? [...selectedAnalyses({ options, config })].sort() : [];
   const policy = {
     framework: options.framework ?? "auto",
     severity: options.severity ?? "info",
     rules: selectors(options.rules),
     analyses: selectors(options.analyses),
+    configuredAnalyses: configuredAnalyses.length ? configuredAnalyses : undefined,
     include: config.include,
     exclude: config.exclude,
     configuredRules: config.rules,

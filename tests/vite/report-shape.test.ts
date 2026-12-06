@@ -29,7 +29,7 @@ function nitroRootWorkspace() {
       name: "@workspace/app",
       dependencies: { vue: "^3.5.0" },
     }),
-    "packages/app/src/Save.vue": "<template><button>Save</button></template>\n",
+    "packages/app/src/Save.vue": "<template><form><button>Save</button></form></template>\n",
     "packages/site/package.json": JSON.stringify({
       name: "@workspace/site",
       dependencies: { nuxt: "^4.0.0" },

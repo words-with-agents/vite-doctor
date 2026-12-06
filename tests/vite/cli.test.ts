@@ -42,7 +42,7 @@ test.each(["auto", "explicit"])(
     await withFixture(
       {
         "package.json": JSON.stringify({ dependencies: { nuxt: "^4.0.0", vue: "^3.5.0" } }),
-        "app/app.vue": "<template><button>Save</button></template>",
+        "app/app.vue": "<template><form><button>Save</button></form></template>",
       },
       async (root) => {
         const frameworkOptions = selection === "explicit" ? ["--framework", "nuxt"] : [];
@@ -2443,8 +2443,8 @@ test("CLI reports resolved baseline findings when syntax is removed, not when it
       "src/TemplateOnly.vue": component,
       "src/Broken.vue": component,
       "src/External.vue": component,
-      "src/ScriptOnly.vue": "<template><button>Save</button></template>",
-      "src/Pug.vue": "<template><button>Save</button></template>",
+      "src/ScriptOnly.vue": "<template><form><button>Save</button></form></template>",
+      "src/Pug.vue": "<template><form><button>Save</button></form></template>",
     },
     async (root) => {
       const rule = "vite/env/prefer-direct-import-meta-env-access";
@@ -2566,13 +2566,21 @@ test("--compare sets a run against a saved report and refuses one from another p
     expect(existsSync(baseline)).toBe(false);
 
     const newOnly = [...base, "--new-only", "--baseline", "baseline.json"];
-    writeFileSync(baseline, "[]");
-    writeFileSync(join(root, "filtered.json"), (await runCli(newOnly, root)).output);
-    writeFileSync(baseline, "[\n]\n");
+    const baselineData = {
+      version: 2,
+      fingerprintScheme: FINGERPRINT_SCHEME,
+      diagnostics: [{ fingerprint: "not-in-this-run" }],
+    };
+    writeFileSync(baseline, JSON.stringify(baselineData));
+    const filtered = await runCli(newOnly, root);
+    expect(filtered.code).toBe(0);
+    writeFileSync(join(root, "filtered.json"), filtered.output);
+    writeFileSync(baseline, JSON.stringify(baselineData, null, 2));
     const reformattedBaseline = await runCli([...newOnly, "--compare", "filtered.json"], root);
     expect(reformattedBaseline.code).toBe(0);
     expect(JSON.parse(reformattedBaseline.output).comparison.warnings.previous).toBe(1);
-    writeFileSync(baseline, JSON.stringify([JSON.parse(saved.output).diagnostics[0].fingerprint]));
+    baselineData.diagnostics[0].fingerprint = JSON.parse(saved.output).diagnostics[0].fingerprint;
+    writeFileSync(baseline, JSON.stringify(baselineData));
     const changedBaseline = await runCli([...newOnly, "--compare", "filtered.json"], root);
     expect(changedBaseline.code).toBe(2);
     expect(JSON.parse(changedBaseline.output).error.message).toContain(
@@ -2587,6 +2595,29 @@ test("--compare sets a run against a saved report and refuses one from another p
 
     const sarif = await runCli([".", "--format", "sarif", "--compare", "before.json"], root);
     expect(sarif.code).toBe(2);
+  });
+});
+
+test("--compare refuses different configured analyses unless the CLI overrides them", async () => {
+  await withFixture(viteWarningFixture(), async (root) => {
+    const base = [".", "--framework", "vite", "--no-cache", "--format", "json"];
+    const override = [...base, "--analyses", "health"];
+    for (const [file, args] of [
+      ["before.json", base],
+      ["override.json", override],
+    ] as const) {
+      const saved = await runCli(args, root);
+      expect(saved.code).toBe(0);
+      writeFileSync(join(root, file), saved.output);
+    }
+    writeFileSync(join(root, "doctor.config.json"), JSON.stringify({ analyses: ["dead-code"] }));
+
+    const changed = await runCli([...base, "--compare", "before.json"], root);
+    expect(changed.code).toBe(2);
+    expect(JSON.parse(changed.output).error.message).toContain("Diagnostic selection differs");
+
+    const unchanged = await runCli([...override, "--compare", "override.json"], root);
+    expect(unchanged.code).toBe(0);
   });
 });
 
