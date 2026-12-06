@@ -1,8 +1,6 @@
-import { importedName, moduleExportName, staticString } from "../ast.js";
 import type { ImportGraph, WorkspaceGraph } from "../primitives.js";
 import { pushDiagnostic } from "./diagnostics.js";
 import { exportUsageInventory } from "./export-usage.js";
-import { walkAstFacts } from "./facts.js";
 import type { ScanSession } from "./scan-session.js";
 import {
   isLikelyForeignFrameworkFile,
@@ -77,38 +75,12 @@ const allBindings = Symbol();
 function collectTypeConsumers(session: ScanSession, index: GraphIndex) {
   const consumers = new Map<number, Set<string | typeof allBindings>>();
   for (const fact of session.facts) {
-    const ast = session.handlesByPath.get(fact.path)?.scriptAst;
-    const record = (specifier: string, name: string | typeof allBindings) => {
-      const target = index.resolveImport(fact, specifier);
-      if (target === undefined) return;
+    for (const reference of fact.typeReferences) {
+      const target = index.resolveImport(fact, reference.source);
+      if (target === undefined) continue;
       const names = consumers.get(target) ?? new Set<string | typeof allBindings>();
-      consumers.set(target, names.add(name));
-    };
-    walkAstFacts(ast, (node) => {
-      if (node.type === "ImportDeclaration") {
-        for (const binding of node.specifiers) {
-          if (binding.type === "ImportSpecifier") {
-            if (node.importKind === "type" || binding.importKind === "type")
-              record(node.source.value, importedName(binding));
-          } else if (node.importKind === "type" && binding.type === "ImportNamespaceSpecifier") {
-            record(node.source.value, allBindings);
-          }
-        }
-      } else if (node.type === "ExportNamedDeclaration" && node.source) {
-        for (const binding of node.specifiers) {
-          if (node.exportKind === "type" || binding.exportKind === "type")
-            record(node.source.value, moduleExportName(binding.local));
-        }
-      } else if (node.type === "ExportAllDeclaration" && node.exportKind === "type") {
-        record(node.source.value, allBindings);
-      } else if (node.type === "TSImportType") {
-        const source = staticString(node.source);
-        if (source === undefined) return;
-        let name = node.qualifier;
-        while (name?.type === "TSQualifiedName") name = name.left;
-        record(source, name?.name ?? allBindings);
-      }
-    });
+      consumers.set(target, names.add(reference.name ?? allBindings));
+    }
   }
   return consumers;
 }

@@ -1,4 +1,4 @@
-import { basename, dirname, extname, join, resolve } from "pathe";
+import { basename, dirname, extname, join, relative, resolve } from "pathe";
 import {
   importedName,
   moduleExportName,
@@ -26,6 +26,12 @@ import type { ScanSession } from "./scan-session.js";
 import { analyzeScript, scopeDialect, type ScriptScope } from "./script-scope.js";
 import { createGraphIndex } from "./workspace-graph-index.js";
 import { projectNuxtInventories } from "./workspace-nuxt.js";
+import {
+  importCandidates,
+  isLocalSpecifier,
+  isNodeBuiltin,
+  packageNameFromSpecifier,
+} from "./workspace-dependencies.js";
 
 type Call = NodeOf<"CallExpression">;
 type Identifier = NodeOf<"Identifier">;
@@ -34,12 +40,13 @@ const SCRIPT_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 const LOADER = /import\.meta\.glob|\brequire\s*\(/;
 const LITERAL_REQUIRE = /\brequire\s*\(\s*(["'])([^"'`]+)\1\s*\)/g;
 // Doctor leaves test files out of the graph, so a test that names a module counts as an importer it
-// cannot read: `import`, `vi.mock` and `require` all take a path literal.
+// cannot read: `import`, `vi.mock` and `require` all take a module specifier.
 const TEST_FILES = [
   "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
   "**/{test,tests,__tests__,test-utils}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
 ];
-const PATH_LITERAL = /["'`]((?:\.{1,2}|[@~])\/[^"'`\n]*)["'`]/g;
+const TEST_SPECIFIER =
+  /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*|\b(?:vi|jest)\.\w+\s*\(\s*)["'`]([^"'`\n$]+)["'`]/g;
 const REGISTERS_IMPORTS =
   /\baddImports(?:Dir|Sources)?\b|["'`]imports:(?:extend|dirs|sources)["'`]/;
 const STRING_LITERAL = /["'`]([^"'`\n$]+)["'`]/g;
@@ -70,6 +77,7 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
   const registered = { paths: [] as string[], segments: new Set<string>() };
   const packageRoots = new Map<string, string>();
   const parsed = new Map<string, ParsedImporter | null>();
+  const testImported = new Set<string>();
   const fileReasons = new Map<string, ExportUsageOpenReason[]>();
   const entries = new Map<string, ExportUsage["entry"]>();
   const usages = new Map<string, ExportUsage>();
@@ -107,13 +115,34 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
   const testFiles = new Set(
     TEST_FILES.flatMap((pattern) => fs.glob(pattern, { exclude: ["**/node_modules/**"] })),
   );
+  const testFilePaths = new Set([...testFiles].map((file) => relative(session.root, file)));
+  const graphIndex = createGraphIndex(session, fs);
+  const factsById = new Map(session.facts.map((fact) => [fact.fileId, fact.path]));
+  // A specifier that names a project file marks that file as imported; one that resolves to
+  // nothing Doctor can see and is no dependency could be any file, so it opens the test's package.
+  const readTestSpecifier = (file: string, specifier: string) => {
+    const target = graphIndex.resolveImport({ path: file }, specifier);
+    if (target !== undefined) {
+      testImported.add(factsById.get(target)!);
+      return;
+    }
+    if (isLocalSpecifier(specifier)) {
+      const base = relative(session.root, resolve(dirname(file), specifier));
+      if (specifier.startsWith(".") && importCandidates(base).some((c) => testFilePaths.has(c)))
+        return;
+    } else {
+      const name = packageNameFromSpecifier(specifier);
+      if (isNodeBuiltin(name) || graphIndex.packageDeps().all.has(name)) return;
+    }
+    unresolvedSegments.add(lastSegment(specifier));
+    openPackages.add(packageRoot(file));
+  };
   for (const file of new Set([...graph.files, ...testFiles])) {
     if (!SCRIPT_FILE.test(file)) continue;
     const text = session.handlesByPath.get(file)?.text ?? fs.readText(file);
     if (!text) continue;
     if (testFiles.has(file)) {
-      for (const specifier of text.matchAll(PATH_LITERAL))
-        unresolvedSegments.add(lastSegment(specifier[1]));
+      for (const match of text.matchAll(TEST_SPECIFIER)) readTestSpecifier(file, match[1]);
       if (!facts.has(file) && /\bimport\s*\(/.test(text)) {
         const scope = analyzeScript(text, scopeDialect(file));
         if (!scope) openPackages.add(packageRoot(file));
@@ -165,6 +194,7 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
     if (
       restrictedSelection ||
       openPackages.has(packageRoot(file)) ||
+      testImported.has(file) ||
       unresolvedSegments.has(name) ||
       (name === "index" && unresolvedSegments.has(basename(dirname(file))))
     )

@@ -160,6 +160,69 @@ test("stays silent on open reasons the usage index reports", async () => {
   ).toEqual([]);
 });
 
+test("keeps an export a test imports through an alias or an unresolved path", async () => {
+  const files = { "src/main.ts": main, "src/lib.ts": lib };
+  const aliased = {
+    "package.json": pkg({ dependencies: { nuxt: "4.4.6" } }),
+    "nuxt.config.ts": "export default {}\n",
+    "app/main.ts": "import { used } from './lib'\nconsole.log(used)\n",
+    "app/lib.ts": lib,
+  };
+  const cases: Array<[Record<string, string>, "nuxt" | "vue"]> = [
+    [{ ...files, "tests/a.test.ts": "import { CACHE_STORE_FILE } from '~~/src/lib'\n" }, "vue"],
+    [{ ...files, "tests/a.test.ts": "vi.mock('#shared/lib')\n" }, "vue"],
+    [{ ...files, "tests/a.test.ts": "const lib = await import('@/missing/lib')\n" }, "vue"],
+    [{ ...aliased, "tests/a.test.ts": "import { CACHE_STORE_FILE } from '@@/app/lib'\n" }, "nuxt"],
+  ];
+  for (const [project, framework] of cases)
+    expect(await findings(project, EXPORT_RULE, { framework })).toEqual([]);
+  // Test helpers and dependencies are no importers of project files.
+  expect(
+    await findings(
+      {
+        ...files,
+        "tests/helper.ts": "export const helper = 1\n",
+        "tests/a.test.ts": "import { helper } from './helper'\nimport { it } from 'vitest'\n",
+        "package.json": pkg({ devDependencies: { vitest: "4.0.0" } }),
+      },
+      EXPORT_RULE,
+    ),
+  ).toEqual([
+    'src/lib.ts: Export "CACHE_STORE_FILE" is not imported or called by any file of the run.',
+  ]);
+});
+
+test("reads the cached File Facts on a second run", async () => {
+  const root = await mkdtemp(join(tmpdir(), "doctor-unused-bindings-cache-"));
+  try {
+    const files = {
+      "package.json": pkg(),
+      "src/main.ts":
+        "import type { Shape } from './types'\nimport { used } from './lib'\nexport const area = (shape: Shape) => [shape, used]\n",
+      "src/types.ts": "export const Shape = 1\n",
+      "src/lib.ts": lib,
+    };
+    for (const [file, text] of Object.entries(files)) {
+      await mkdir(dirname(join(root, file)), { recursive: true });
+      await writeFile(join(root, file), text);
+    }
+    const options = { root, analyses: "dead-code", cache: true, framework: "vue" as const };
+    const messages = async () =>
+      (await runViteDoctor(options)).diagnostics
+        .filter((item) => item.ruleId === EXPORT_RULE)
+        .map((item) => `${relative(root, item.file)}: ${item.message}`)
+        .toSorted();
+    const first = await messages();
+    expect(first).toContain(
+      'src/lib.ts: Export "CACHE_STORE_FILE" is not imported or called by any file of the run.',
+    );
+    expect(first.join()).not.toContain("src/types.ts");
+    expect(await messages()).toEqual(first);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 const installed = (...names: string[]) =>
   Object.fromEntries(
     names.map((name) => [`node_modules/${name}/package.json`, JSON.stringify({ name })]),

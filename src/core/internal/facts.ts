@@ -9,6 +9,7 @@ import type {
   FileFacts,
   ImportFact,
   ReExportFact,
+  TypeReferenceFact,
   SourceFileHandle,
   TemplateFact,
   TemplateRootNode,
@@ -22,7 +23,14 @@ import { pushDiagnostic } from "./diagnostics.js";
 import { nativeMatch, sha256 } from "./utils.js";
 import { getNodeVisitorKeys } from "./visitor-keys.js";
 import type { Declaration } from "oxc-parser";
-import { isNode, moduleExportName, patternNames, staticString, type Node } from "../ast.js";
+import {
+  importedName,
+  isNode,
+  moduleExportName,
+  patternNames,
+  staticString,
+  type Node,
+} from "../ast.js";
 import type { EvidenceGap } from "./cache-store.js";
 import { isCachedFileFacts } from "./cached-file-facts.js";
 import { createComponentFactsCollector } from "./component-facts.js";
@@ -399,6 +407,7 @@ function createFileFacts(
   const exports: ExportFact[] = [];
   const reExports: ReExportFact[] = [];
   const dynamicImports: DynamicImportFact[] = [];
+  const typeReferences: TypeReferenceFact[] = [];
   const calls: Array<{ name: string; range?: ReturnType<DoctorHelpers["rangeFromOffsets"]> }> = [];
   const macros: Array<{ name: string; range?: ReturnType<DoctorHelpers["rangeFromOffsets"]> }> = [];
   const templateRefs: TemplateFact[] = [];
@@ -424,6 +433,7 @@ function createFileFacts(
           range: range(),
         });
       }
+      collectTypeReferences(node, typeReferences);
       if (node.type === "ImportDeclaration") {
         imports.push({
           source: node.source.value,
@@ -496,12 +506,40 @@ function createFileFacts(
     exports,
     reExports,
     dynamicImports,
+    typeReferences,
     calls,
     templateRefs,
     macros,
     diagnosticsHints: [],
     ...(componentFacts && { component: componentFacts }),
   };
+}
+
+/** The exports a file names only as types, which stay declared even when nothing calls them. */
+function collectTypeReferences(node: Node, references: TypeReferenceFact[]) {
+  if (node.type === "ImportDeclaration") {
+    for (const binding of node.specifiers) {
+      if (binding.type === "ImportSpecifier") {
+        if (node.importKind === "type" || binding.importKind === "type")
+          references.push({ source: node.source.value, name: importedName(binding) });
+      } else if (node.importKind === "type" && binding.type === "ImportNamespaceSpecifier") {
+        references.push({ source: node.source.value });
+      }
+    }
+  } else if (node.type === "ExportNamedDeclaration" && node.source) {
+    for (const binding of node.specifiers) {
+      if (node.exportKind === "type" || binding.exportKind === "type")
+        references.push({ source: node.source.value, name: moduleExportName(binding.local) });
+    }
+  } else if (node.type === "ExportAllDeclaration" && node.exportKind === "type") {
+    references.push({ source: node.source.value });
+  } else if (node.type === "TSImportType") {
+    const source = staticString(node.source);
+    if (source === undefined) return;
+    let name = node.qualifier;
+    while (name?.type === "TSQualifiedName") name = name.left;
+    references.push({ source, name: name?.name });
+  }
 }
 
 function collectDeclarationExports(

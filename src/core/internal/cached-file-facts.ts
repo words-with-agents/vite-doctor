@@ -39,6 +39,10 @@ export function isCachedFileFacts(value: unknown): value is FileFacts {
       value.dynamicImports,
       (item) => item.source === null || typeof item.source === "string",
     ) &&
+    facts(
+      value.typeReferences,
+      (item) => typeof item.source === "string" && optionalString(item.name),
+    ) &&
     facts(value.calls, named) &&
     facts(value.macros, named) &&
     facts(value.templateRefs, (item) => named(item) && optionalString(item.value)) &&
