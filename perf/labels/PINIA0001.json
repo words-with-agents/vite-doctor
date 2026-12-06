@@ -1,0 +1,37 @@
+{
+  "code": "PINIA0001",
+  "rule": "pinia/stores/unique-store-id",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "capgo",
+      "file": "src/stores/main.ts",
+      "note": "unique store id"
+    },
+    {
+      "corpus": "shadcn-vue-admin",
+      "file": "src/stores/theme.ts",
+      "note": "unique store id"
+    },
+    {
+      "corpus": "vitesse",
+      "file": "src/stores/user.ts",
+      "note": "unique store id"
+    }
+  ],
+  "audit": {
+    "doctor": "93002f70c",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "same store id defined in each of nine separate apps of a pnpm workspace",
+        "corpus": "fantastic-admin",
+        "findings": 54,
+        "read": 54,
+        "correct": 0,
+        "debatable": 0,
+        "false": 54
+      }
+    ]
+  }
+}

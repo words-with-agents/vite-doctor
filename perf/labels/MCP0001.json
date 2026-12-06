@@ -1,0 +1,61 @@
+{
+  "code": "MCP0001",
+  "rule": "mcp/tools/require-annotation-title",
+  "positives": [
+    {
+      "corpus": "capgo",
+      "file": "cli/src/mcp/server.ts",
+      "line": 262,
+      "note": "registered tool carries no title so clients show only the bare name"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "sink",
+      "file": "server/services/mcp/tools.ts",
+      "note": "registerTool with a title derived from the tool name"
+    }
+  ],
+  "audit": {
+    "doctor": "93002f70c",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "tool has no title",
+        "corpus": "capgo",
+        "findings": 40,
+        "read": 40,
+        "correct": 40,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "tool title is derived from the filename or set explicitly",
+        "corpus": "nuxt-com",
+        "findings": 26,
+        "read": 26,
+        "correct": 0,
+        "debatable": 0,
+        "false": 26
+      },
+      {
+        "shape": "tool title is derived from the filename or set explicitly",
+        "corpus": "nuxt-ui-docs",
+        "findings": 2,
+        "read": 2,
+        "correct": 0,
+        "debatable": 0,
+        "false": 2
+      },
+      {
+        "shape": "tool title is derived from the filename or set explicitly",
+        "corpus": "slidev",
+        "findings": 8,
+        "read": 8,
+        "correct": 0,
+        "debatable": 0,
+        "false": 8
+      }
+    ]
+  }
+}
