@@ -1,0 +1,44 @@
+{
+  "code": "VUE0007",
+  "rule": "vue/reactivity/no-setup-props-destructure",
+  "positives": [
+    {
+      "corpus": "slidev",
+      "file": "packages/client/builtin/VSwitch.ts",
+      "line": 36,
+      "note": "destructures setup props so the local stops tracking the prop"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/og/Mark.vue",
+      "note": "reactive props destructure with a default in script setup, kept reactive by Vue 3.5"
+    },
+    {
+      "corpus": "nuxt-ui-landing",
+      "file": "app/components/HeroTerminal.vue",
+      "note": "reactive props destructure in script setup"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/pages/settings/organization/DeleteOrgDialog.vue",
+      "note": "reads props through the props object"
+    }
+  ],
+  "audit": {
+    "doctor": "93002f70c",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "props destructured in setup of a script file",
+        "corpus": "slidev",
+        "findings": 1,
+        "read": 1,
+        "correct": 1,
+        "debatable": 0,
+        "false": 0
+      }
+    ]
+  }
+}
