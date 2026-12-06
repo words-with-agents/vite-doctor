@@ -83,7 +83,12 @@ export default defineConfig({
     server: { deps: { inline: ["@nuxt/test-utils"] } },
     // Agent worktrees under .claude/ are full repo checkouts; collecting them duplicates and breaks the suite.
     // The perf lab's corpora are cloned and installed there, with test files of their own.
-    exclude: [...configDefaults.exclude, "**/.claude/**", "**/.perf-lab/**"],
+    exclude: [
+      ...configDefaults.exclude,
+      "**/.claude/**",
+      "**/.perf-lab/**",
+      "tests/fixtures/apps/**",
+    ],
     setupFiles: [fileURLToPath(new URL("./tests/setup.ts", import.meta.url))],
   },
 });

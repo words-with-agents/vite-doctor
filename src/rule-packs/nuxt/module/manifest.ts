@@ -320,6 +320,7 @@ function serverHandlerSection({ nuxt, evidence, rootDir }: ManifestContext) {
       middleware: handler.middleware,
     })),
     resolvedServerHandlers: evidence?.resolvedServerHandlers,
+    nitroMajorVersion: evidence?.nitroMajorVersion,
     serverDispatchCaptured: evidence?.serverDispatchCaptured,
     serverInventory: evidence?.serverInventory,
     serverHandlerMtimes: evidence?.serverHandlerMtimes,
@@ -530,6 +531,7 @@ function serializableDoctorConfig(config: DoctorConfig = {}): DoctorConfig | und
   if (config.suppressions !== undefined) payload.suppressions = config.suppressions;
   if (config.cache !== undefined) payload.cache = config.cache;
   if (config.score !== undefined) payload.score = config.score;
+  if (config.guards !== undefined) payload.guards = config.guards;
   return Object.keys(payload).length ? payload : undefined;
 }
 
