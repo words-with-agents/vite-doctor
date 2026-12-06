@@ -108,6 +108,7 @@ import { noUnsafeUseHeadScript } from "./no-unsafe-use-head-script.js";
 import { preferUseHeadSafeForUntrustedValues } from "./prefer-use-head-safe-for-untrusted-values.js";
 import { noServerTypesInApp, noServerUtilsInApp } from "./no-server-utils-in-app.js";
 import { noAppCodeInServer, noAppTypesInServer } from "./no-app-code-in-server.js";
+import { noSwallowedAsyncDataError } from "./no-swallowed-async-data-error.js";
 import { exportNameMatchesFile } from "./export-name-matches-file.js";
 import { requireClientOnlyFallback } from "./require-client-only-fallback.js";
 import { noComposableInUtils, noStatelessComposable } from "./composable-placement.js";
@@ -199,6 +200,7 @@ const strictOnlyRules = [
   exportNameMatchesFile,
   noModuleScopeRequestState,
   requireClientOnlyFallback,
+  noSwallowedAsyncDataError,
 ];
 
 const nuxtRulePack = defineRulePack({

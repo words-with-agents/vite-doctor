@@ -1,0 +1,17 @@
+{
+  "code": "NITRO0037",
+  "rule": "nitro/handler/no-swallowed-error",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "vitehub",
+      "file": "templates/nuxt/dashboard/server/api/dashboard/posts/[id].put.ts",
+      "note": "the catch throws HTTPError for a known conflict and rethrows the rest"
+    },
+    {
+      "corpus": "loadsheet",
+      "file": "apps/site/server/api/resolve.get.ts",
+      "note": "the catch throws an HTTPError with the status of the resolve failure"
+    }
+  ]
+}

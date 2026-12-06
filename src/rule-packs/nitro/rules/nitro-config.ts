@@ -200,18 +200,43 @@ function isNitroRouteFile(ctx: RuleContext, file: string): boolean {
 }
 
 export function isNitroHandlerFile(ctx: RuleContext, file: string): boolean {
-  if (
-    isNitroRouteFile(ctx, file) ||
-    nitroScanDirs(ctx).some((dir) => isStrictlyInside(file, resolve(dir, "middleware")))
-  )
-    return true;
+  return (
+    isNitroRouteFile(ctx, file) || isScannedMiddleware(ctx, file) || hasConfiguredHandler(ctx, file)
+  );
+}
+
+export function isNitroMiddlewareOnlyFile(ctx: RuleContext, file: string): boolean {
+  return (
+    (isScannedMiddleware(ctx, file) || hasConfiguredHandler(ctx, file, "middleware")) &&
+    !isNitroRouteFile(ctx, file) &&
+    !hasConfiguredHandler(ctx, file, "route")
+  );
+}
+
+function isScannedMiddleware(ctx: RuleContext, file: string): boolean {
+  return nitroScanDirs(ctx).some((dir) => isStrictlyInside(file, resolve(dir, "middleware")));
+}
+
+function hasConfiguredHandler(
+  ctx: RuleContext,
+  file: string,
+  kind?: "middleware" | "route",
+): boolean {
   return nitroConfigSources(ctx).some(({ nitro }) => {
     const handlers = findProperty(nitro, "handlers");
     return (
       handlers?.type === "ArrayExpression" &&
       handlers.elements.some((entry) => {
         const handler = staticStringOrBoolean(findProperty(entry, "handler"));
-        return typeof handler === "string" && resolve(ctx.project.root, handler) === file;
+        if (typeof handler !== "string" || resolve(ctx.project.root, handler) !== file)
+          return false;
+        if (!kind) return true;
+        const middleware = findProperty(entry, "middleware");
+        const value = staticStringOrBoolean(middleware);
+        return kind === "middleware"
+          ? value === true
+          : (middleware === undefined || value === false) &&
+              typeof staticStringOrBoolean(findProperty(entry, "route")) === "string";
       })
     );
   });

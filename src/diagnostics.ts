@@ -42,6 +42,7 @@ export const viteDiagnosticEntries = [
 
   { code: "VITE0033", ruleId: "vite/build/no-node-builtin-in-client-chunk" },
   { code: "VITE0035", ruleId: "vite/plugin/no-dead-resolved-config-guard" },
+  { code: "VITE0036", ruleId: "vite/plugin/no-swallowed-hook-error" },
 ] as const;
 
 const viteDiagnosticRegistry = defineDoctorDiagnostics(viteDiagnosticEntries);
