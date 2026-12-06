@@ -6,6 +6,7 @@ import type { RuleContext } from "../../../core/index.js";
 import { propertyKey, TYPE_AND_PARENS, unwrapExpression, walk } from "../../../core/ast.js";
 import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
 import { ownerRoot } from "./inventory.js";
+import { arbitraryUtility } from "./tailwind.js";
 
 /** How Doctor reads an arbitrary value against the project's scale, when it differs from @shadcn/lint. */
 export type ScaleReading =
@@ -31,6 +32,8 @@ export function readScale(
     return undefined;
   const generic = { messageId: "arbitraryValue" } as const;
   if (!version) return scaleComparison ? generic : undefined;
+  const equivalent = namedKeywordOrLineHeight(ctx, className, version.major);
+  if (equivalent) return { messageId: "arbitraryValueWithScale", replacement: equivalent };
   if (version.major === 3) {
     const spacing = v3Spacing(ctx, className, version.minor);
     if (spacing) return spacing;
@@ -166,6 +169,53 @@ function customizesTheme(ctx: RuleContext, key: string): boolean {
 function projectConfigs(ctx: RuleContext): string[] {
   const roots = new Set([join(ctx.project.root, ownerRoot(ctx)), ctx.project.root]);
   return [...roots].flatMap((root) => configFiles.map((file) => join(root, file)));
+}
+
+const colorThemeKeys: Partial<Record<string, string>> = {
+  bg: "backgroundColor",
+  text: "textColor",
+  border: "borderColor",
+  divide: "divideColor|borderColor",
+  ring: "ringColor",
+  "ring-offset": "ringOffsetColor",
+  outline: "outlineColor",
+  decoration: "textDecorationColor",
+  accent: "accentColor",
+  caret: "caretColor",
+  fill: "fill",
+  stroke: "stroke",
+  from: "gradientColorStops",
+  via: "gradientColorStops",
+  to: "gradientColorStops",
+};
+
+function namedKeywordOrLineHeight(
+  ctx: RuleContext,
+  className: string,
+  major: 3 | 4,
+): string | undefined {
+  const parts = arbitraryUtility(className);
+  if (!parts || parts.negative) return undefined;
+  const { variants, leading, utility, hint, value, modifier, trailing } = parts;
+  const named = (suffix: string) =>
+    `${variants}${leading}${utility}-${suffix}${modifier}${trailing}`;
+  if (
+    major === 4 &&
+    !hint &&
+    !modifier &&
+    /^(?:min-|max-)?h$/.test(utility) &&
+    /^\+?(?:\d*\.\d+|\d+)lh$/i.test(value) &&
+    Number(value.slice(0, -2)) === 1
+  )
+    return named("lh");
+  const keyword = value.toLowerCase();
+  if ((hint && hint !== "color") || (keyword !== "inherit" && keyword !== "currentcolor"))
+    return undefined;
+  const key = colorThemeKeys[utility.replace(/^border-[xytrblse]$/, "border")];
+  if (major === 3 && (!key || customizesTheme(ctx, `colors|${key}`))) return undefined;
+  if (!key && !(major === 4 && /^(?:inset-ring|border-b[se]|placeholder)$/.test(utility)))
+    return undefined;
+  return named(keyword === "inherit" ? "inherit" : "current");
 }
 
 const fractions = new Map([

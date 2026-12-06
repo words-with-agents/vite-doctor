@@ -33,7 +33,13 @@ import {
   tailwindConfigClasses,
   type TailwindConfigClasses,
 } from "./tailwind-config.js";
-import { baseUtility, colorUtility, plainUtility, splitVariants } from "./tailwind.js";
+import {
+  arbitraryUtility,
+  baseUtility,
+  colorUtility,
+  plainUtility,
+  splitVariants,
+} from "./tailwind.js";
 import {
   attributeFix,
   isSvgArtwork,
@@ -207,7 +213,7 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     report?.defaultArbitraryPolicy &&
     (isCustomArbitraryUtility(className, version?.major) ||
       isThemeVariableUtility(className) ||
-      isKeywordValue(className) ||
+      (report.arbitraryValueKind !== "arbitraryValueWithScale" && isKeywordValue(className)) ||
       (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
       isPrescribed(run.designDoc, className) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
@@ -482,7 +488,7 @@ const unscaledUtilities = new Set([
   "content",
 ]);
 const relativeValue =
-  /\b(?:calc|env|min|max|clamp|var)\(|%|\d(?:[dsl]?v(?:w|h|i|b|min|max)|r?lh|cq(?:w|h|i|b|min|max)|ch)(?![a-z])/i;
+  /\b(?:calc|env|min|max|clamp|var)\(|%|(?:^|[\s_,(])[+-]?(?:\d*\.\d+|\d+)(?:[dsl]?v(?:w|h|i|b|min|max)|r?lh|cq(?:w|h|i|b|min|max)|ch)(?=$|[\s_,)])/i;
 
 // CSS-wide keywords and system colors name no value a theme could hold: `rounded-[inherit]` says
 // "use the parent's", and `bg-[Canvas]` is whatever the browser's color scheme paints.
@@ -490,15 +496,21 @@ const keywordValue =
   /^(?:inherit|initial|unset|revert(?:-layer)?|currentcolor|canvas(?:text)?|(?:link|visited|active|gray)text|button(?:face|text|border)|field(?:text)?|highlight(?:text)?|selecteditem(?:text)?|mark(?:text)?|accentcolor(?:text)?)$/i;
 
 function isKeywordValue(token: string): boolean {
-  const value = /^-?[a-z][\w-]*?-\[([^\]]*)\]!?$/.exec(baseUtility(token))?.[1];
-  return value !== undefined && keywordValue.test(value);
+  const parts = arbitraryUtility(token);
+  return !!parts && !parts.negative && keywordValue.test(parts.value);
 }
 
 function isUnscaledUtility(token: string): boolean {
-  const match = /^-?([a-z][\w-]*?)-\[([^\]]*)\]!?$/.exec(baseUtility(token));
-  if (!match) return false;
-  const [, utility, value] = match;
-  return (unscaledUtilities.has(utility) || relativeValue.test(value)) && !hasLiteralColor(value);
+  const parts = arbitraryUtility(token);
+  if (!parts || parts.modifier) return false;
+  const { utility, value } = parts;
+  const unquoted = value.replace(
+    /\burl\((?:\\.|[^\\)])*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gi,
+    "",
+  );
+  return (
+    (unscaledUtilities.has(utility) || relativeValue.test(unquoted)) && !hasLiteralColor(value)
+  );
 }
 
 const colorTransition =

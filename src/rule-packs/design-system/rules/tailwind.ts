@@ -4,6 +4,26 @@ export function baseUtility(token: string): string {
   return parts[parts.length - 1];
 }
 
+export function arbitraryUtility(token: string) {
+  const parts = splitVariants(token);
+  const base = parts.pop()!;
+  const match =
+    /^(!?)(-?)([a-z][\w-]*?)-\[([^\]]+)\](\/(?:[\w.%]+|\[[^\]]*\]|\([^)]*\)))?(!?)$/.exec(base);
+  if (!match) return undefined;
+  const [, leading, negative, utility, raw, modifier = "", trailing] = match;
+  const hint = /^[a-z][a-z-]*:/.exec(raw)?.[0] ?? "";
+  return {
+    variants: parts.length ? `${parts.join(":")}:` : "",
+    leading,
+    negative,
+    utility,
+    hint: hint.slice(0, -1),
+    value: raw.slice(hint.length),
+    modifier,
+    trailing,
+  };
+}
+
 const colorPrefix =
   /^(ring-offset|border-[xytrblse]|inset-ring|inset-shadow|text-shadow|drop-shadow|bg|text|border|ring|shadow|divide|outline|decoration|accent|caret|fill|stroke|from|via|to|placeholder)-(.+)$/;
 

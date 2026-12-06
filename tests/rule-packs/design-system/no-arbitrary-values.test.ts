@@ -547,9 +547,11 @@ test("skips CSS-wide keywords, system colors, and viewport-like units, and keeps
     "src/styles.css": v4Theme,
     "src/Card.vue": [
       "<template>",
-      '  <div class="rounded-[inherit] leading-[inherit] h-[unset]! bg-[Canvas] text-[CanvasText] bg-[currentColor]" />',
+      '  <div class="rounded-[inherit] leading-[inherit] h-[unset]! bg-[Canvas] text-[CanvasText]" />',
+      '  <div class="text-[color:CanvasText] hover:!rounded-[inherit] bg-[Canvas]/50! text-[length:inherit]" />',
+      '  <div class="shadow-[inherit]" />',
       '  <div class="text-[5vmin] w-[16vmax] max-h-[3lh] min-h-[2rlh] w-[10cqw] h-[20vi]" />',
-      '  <div class="rounded-[7px] h-[13px] max-h-[3em] bg-[Highlighted]" />',
+      '  <div class="rounded-[7px] h-[13px] max-h-[3em] bg-[Highlighted] font-[body2lh] bg-[url(foo1lh.png)]" />',
       "</template>",
       "",
     ].join("\n"),
@@ -559,5 +561,35 @@ test("skips CSS-wide keywords, system colors, and viewport-like units, and keeps
     "h-[13px]",
     "max-h-[3em]",
     "bg-[Highlighted]",
+    "font-[body2lh]",
+    "bg-[url(foo1lh.png)]",
   ]);
 });
+
+test("keeps variants, important markers, and opacity on named color equivalents", async () => {
+  const result = await findings({
+    "src/Card.vue":
+      '<template><div class="hover:!text-[color:currentColor]/50 bg-[inherit]!" /></template>',
+  });
+  expect(result.map(({ fix }) => fix)).toEqual([
+    expect.stringContaining("hover:!text-current/50"),
+    expect.stringContaining("bg-inherit!"),
+  ]);
+});
+
+test.each([
+  ["^3.4.0", ["bg-inherit", "text-current"]],
+  ["^4.0.0", ["bg-inherit", "text-current", "h-lh", "min-h-lh", "max-h-lh"]],
+] as const)(
+  "keeps exact keyword and line-height equivalents on Tailwind %s",
+  async (tailwindcss, names) => {
+    const classes =
+      "bg-[inherit] text-[currentColor] h-[1lh] min-h-[1.0lh] max-h-[1LH] max-h-[3lh]";
+    const result = await findings(
+      { "src/Card.vue": `<template><div class="${classes}" /></template>` },
+      { tailwindcss },
+    );
+    expect(result).toHaveLength(names.length);
+    for (const [index, name] of names.entries()) expect(result[index].fix).toContain(name);
+  },
+);
