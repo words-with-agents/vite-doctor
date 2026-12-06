@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, relative } from "pathe";
 import { expect, test } from "vite-plus/test";
+import { hostImportResolvers } from "../../../src/core/internal/host-imports.js";
+import { detectProject } from "../../../src/core/internal/project.js";
 import { runViteDoctor } from "../../../src/doctor.js";
 import { withPackage } from "./fixture.js";
 
@@ -110,6 +112,52 @@ test("reports an area that matches no file", async () => {
   ]);
 });
 
+test("uses the same glob semantics for membership and empty areas", async () => {
+  const diagnostics = await check(
+    { areas: { domain: "!src/ui/**", ui: "src/ui/**", hidden: "src/private/**" } },
+    { ...domainImportsUi, "src/private/.keep": "" },
+  );
+  expect(diagnostics.map(({ code }) => code)).toEqual(["PKG0016"]);
+});
+
+const aliasFiles = {
+  "vite.config.ts":
+    'export default { resolve: { alias: { "@": new URL("./src/shared", import.meta.url).pathname } } };\n',
+  "src/domain/cart.ts": 'import { format } from "@/ui/f";\nexport const total = format(1);\n',
+  "src/shared/ui/f.ts": "export const format = (n: number) => String(n);\n",
+  "ui/f.ts": "export const format = (n: number) => String(n);\n",
+};
+const aliasAreas = { domain: "src/domain/**", shared: "src/shared/**", ui: "ui/**" };
+
+test("does not mistake a conventional alias guess for the configured Vite target", async () => {
+  expect(await check({ areas: aliasAreas, allow: { domain: ["shared"] } }, aliasFiles)).toEqual([]);
+});
+
+test("uses the Vite host's resolved alias instead of a conventional guess", async () => {
+  await withPackage({}, aliasFiles, async (root) => {
+    const project = await detectProject(root, "vite");
+    const vite = {};
+    project.runtimeEvidence = { vite };
+    project.inventory = { ...project.inventory, vite: { aliases: [{ find: "@" }] } };
+    hostImportResolvers.set(vite, async (source) =>
+      source === "@/ui/f" ? join(root, "src/shared/ui/f.ts") : undefined,
+    );
+    const diagnostics = async (allowed: string[]) => {
+      const result = await runViteDoctor({
+        root,
+        project,
+        cache: false,
+        config: { rules: { [RULE]: ["error", { areas: aliasAreas, allow: { domain: allowed } }] } },
+      });
+      return result.diagnostics.filter(({ ruleId }) => ruleId === RULE);
+    };
+    expect(await diagnostics(["shared"])).toEqual([]);
+    const denied = await diagnostics(["ui"]);
+    expect(denied).toHaveLength(1);
+    expect(denied[0]?.message).toContain("from src/shared/ui/f.ts");
+  });
+});
+
 test.each([
   [{ areas: ["src/**"] }],
   [{ areas: { domain: "" } }],
@@ -119,23 +167,38 @@ test.each([
   await expect(check(options, {})).rejects.toThrow(/package\/boundaries/);
 });
 
-test("reports a template that renders a component Nuxt registers from another area", async () => {
+test("distinguishes implicit Nuxt renders, local bindings and explicit component imports", async () => {
   const diagnostics = await check(
     { areas: { pages: "app/pages/**", admin: "app/components/admin/**" } },
     {
       "package.json": JSON.stringify({ type: "module", dependencies: { nuxt: "4.4.6" } }),
       "app/components/admin/Panel.vue": "<template><div /></template>\n",
       "app/pages/index.vue": "<template>\n  <AdminPanel />\n</template>\n",
+      "app/pages/local.vue":
+        "<script setup>\nconst AdminPanel = () => 'local';\n</script>\n<template><AdminPanel /></template>\n",
+      "app/pages/alias.ts": 'export { default } from "@/components/admin/Panel.vue";\n',
+      "app/pages/script.ts":
+        'import { h } from "vue";\nimport { AdminPanel as Panel } from "#components";\nexport const render = () => h(Panel);\n',
+      "app/pages/explicit.vue":
+        '<script setup>\nimport { LazyAdminPanel as Panel } from "#components";\n</script>\n<template><Panel /></template>\n',
     },
     "nuxt",
     () =>
       JSON.stringify({
         generatedAt: new Date(Date.now() + 10000).toISOString(),
+        aliases: { "@": "app" },
         components: [{ name: "AdminPanel", file: "app/components/admin/Panel.vue", mode: "all" }],
       }),
   );
-  expect(diagnostics.map(({ file, line, confidence }) => [file, line, confidence])).toEqual([
+  expect(
+    diagnostics
+      .toSorted((left, right) => left.file.localeCompare(right.file))
+      .map(({ file, line, confidence }) => [file, line, confidence]),
+  ).toEqual([
+    ["app/pages/alias.ts", 1, "manifest-backed"],
+    ["app/pages/explicit.vue", 2, "manifest-backed"],
     ["app/pages/index.vue", 2, "manifest-backed"],
+    ["app/pages/script.ts", 2, "manifest-backed"],
   ]);
 }, 60_000);
 
