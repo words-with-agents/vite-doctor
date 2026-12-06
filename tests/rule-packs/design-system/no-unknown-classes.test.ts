@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "pathe";
@@ -501,3 +503,107 @@ test("prefers a root-relative CSS import to a filesystem path, with an absolute 
     },
   );
 });
+
+const tailwindV3 = (config: string, template: string) =>
+  runProjectFixture({
+    framework: "vite",
+    dependencies: { tailwindcss: "^3.4.0" },
+    rules: [noUnknownClasses],
+    files: {
+      "tailwind.config.js": config,
+      "src/style.css": "@tailwind base;\n@tailwind components;\n@tailwind utilities;",
+      "src/main.ts": "import './style.css';",
+      "src/App.vue": `<template><div class="${template}" /></template>`,
+    },
+  });
+
+test("knows the animations and inline plugin classes a Tailwind v3 config adds", async () => {
+  const { diagnostics, project } = await tailwindV3(
+    `const plugin = require('tailwindcss/plugin')
+module.exports = {
+  content: ['./src/**/*.vue'],
+  theme: {
+    extend: {
+      keyframes: { wiggle: { '50%': { transform: 'rotate(3deg)' } } },
+      animation: { wiggle: 'wiggle 1s', 'slide-up': 'wiggle 2s' },
+    },
+  },
+  plugins: [
+    function ({ addComponents }) {
+      addComponents({ '.no-scrollbar': { '&::-webkit-scrollbar': { display: 'none' } } })
+    },
+    plugin(({ addUtilities }) => addUtilities({ '@media print': { '.print-hidden': { display: 'none' } } })),
+  ],
+}`,
+    "animate-wiggle hover:animate-slide-up no-scrollbar print:print-hidden animate-wigle card-marker",
+  );
+  expect(diagnostics.map(({ why }) => why)).toEqual([
+    expect.stringContaining('"animate-wigle"'),
+    expect.stringContaining('"card-marker"'),
+  ]);
+  expect(project.evidenceGaps ?? []).toEqual([]);
+});
+
+test("stays silent on theme-shaped classes an unread Tailwind v3 theme part could add", async () => {
+  const { diagnostics, project } = await tailwindV3(
+    `export default {
+  theme: { extend: { ...require('brand-theme'), animation: { pulse2: 'pulse 2s' } } },
+}`,
+    "animate-pulse2 animate-brand card-marker",
+  );
+  expect(diagnostics.map(({ why }) => why)).toEqual([expect.stringContaining('"card-marker"')]);
+  expect(project.evidenceGaps).toContainEqual(
+    expect.objectContaining({
+      message: expect.stringContaining("...require('brand-theme') in theme.extend"),
+      files: ["src/App.vue"],
+    }),
+  );
+});
+
+test("stays silent on unknown classes when a Tailwind v3 plugin comes from a package", async () => {
+  const { diagnostics, project } = await tailwindV3(
+    "module.exports = { plugins: [require('@tailwindcss/forms')] }",
+    "form-input card-marker",
+  );
+  expect(diagnostics).toEqual([]);
+  expect(project.evidenceGaps).toContainEqual(
+    expect.objectContaining({ message: expect.stringContaining("require('@tailwindcss/forms')") }),
+  );
+});
+
+const cli = fileURLToPath(new URL("../../../dist/cli.mjs", import.meta.url));
+
+test.skipIf(!existsSync(cli))(
+  "the built CLI reads tests/fixtures/apps/tailwind-v3-config-classes without running its config",
+  () => {
+    const root = fileURLToPath(
+      new URL("../../fixtures/apps/tailwind-v3-config-classes", import.meta.url),
+    );
+    const run = spawnSync(
+      process.execPath,
+      [
+        cli,
+        root,
+        "--format",
+        "json",
+        "--no-cache",
+        "--strict",
+        "--rules",
+        noUnknownClasses.meta.id,
+      ],
+      { encoding: "utf8", env: { ...process.env, VITE_DOCTOR_SERVER: "0" } },
+    );
+    const report = JSON.parse(run.stdout) as {
+      diagnostics: Array<{ code: string; message: string }>;
+      evidenceGaps: Array<{ message: string }>;
+    };
+    const unknown = report.diagnostics.filter(({ code }) => code === "DS0006");
+    expect(unknown.map(({ message }) => message)).toEqual([
+      expect.stringContaining('"danger-button"'),
+    ]);
+    expect(report.evidenceGaps).toContainEqual(
+      expect.objectContaining({ message: expect.stringContaining('...require("brand-theme")') }),
+    );
+  },
+  60_000,
+);
