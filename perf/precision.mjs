@@ -94,17 +94,18 @@ export function precisionRules(labelsList, preset) {
 }
 
 /**
- * One row per code: labeled positives reported, labeled controls reported, findings, and verdict.
- * @param {{ labels: { code: string, rule: string }, findings: unknown[], checked: ReturnType<typeof checkLabels> }[]} results
+ * One row per code: reported labels, unchecked labels, findings, and verdict.
+ * @param {{ labels: { code: string, rule: string }, findings: unknown[], checked: ReturnType<typeof checkLabels>, unchecked: unknown[] }[]} results
  */
 export function precisionTable(results) {
   return [
-    "| Code | Rule | Positives reported | Controls reported | Findings | Result |",
-    "|---|---|---:|---:|---:|---|",
-    ...results.map(({ labels, findings, checked }) => {
+    "| Code | Rule | Positives reported | Controls reported | Unchecked labels | Findings | Result |",
+    "|---|---|---:|---:|---:|---:|---|",
+    ...results.map(({ labels, findings, checked, unchecked }) => {
       const hit = checked.positives.filter((entry) => entry.reported).length;
       const reported = checked.controls.filter((entry) => entry.reported.length).length;
-      return `| ${labels.code} | ${labels.rule} | ${hit}/${checked.positives.length} | ${reported}/${checked.controls.length} | ${findings.length} | ${checked.ok ? "ok" : "FAIL"} |`;
+      const verdict = !checked.ok ? "FAIL" : unchecked.length ? "unchecked" : "ok";
+      return `| ${labels.code} | ${labels.rule} | ${hit}/${checked.positives.length} | ${reported}/${checked.controls.length} | ${unchecked.length} | ${findings.length} | ${verdict} |`;
     }),
   ].join("\n");
 }

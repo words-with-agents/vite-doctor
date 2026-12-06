@@ -33,5 +33,6 @@ export function precisionTable(
     labels: { code: string; rule: string };
     findings: unknown[];
     checked: ReturnType<typeof checkLabels>;
+    unchecked: Label[];
   }[],
 ): string;

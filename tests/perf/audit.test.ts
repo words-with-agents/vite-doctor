@@ -109,10 +109,10 @@ describe("precision table", () => {
     const ok = { positives: [{ reported: true }], controls: [{ reported: [] }], ok: true };
     const bad = { positives: [], controls: [{ reported: [{}] }], ok: false };
     const table = precisionTable([
-      { labels: { code: "VUE0036", rule: "vue/a" }, findings: [{}], checked: ok },
-      { labels: { code: "VUE0037", rule: "vue/b" }, findings: [], checked: bad },
+      { labels: { code: "VUE0036", rule: "vue/a" }, findings: [{}], checked: ok, unchecked: [] },
+      { labels: { code: "VUE0037", rule: "vue/b" }, findings: [], checked: bad, unchecked: [] },
     ] as never);
-    expect(table).toContain("| VUE0036 | vue/a | 1/1 | 0/1 | 1 | ok |");
-    expect(table).toContain("| VUE0037 | vue/b | 0/0 | 1/1 | 0 | FAIL |");
+    expect(table).toContain("| VUE0036 | vue/a | 1/1 | 0/1 | 0 | 1 | ok |");
+    expect(table).toContain("| VUE0037 | vue/b | 0/0 | 1/1 | 0 | 0 | FAIL |");
   });
 });

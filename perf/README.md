@@ -66,7 +66,8 @@ anything; [Prepare corpora](#prepare-corpora) does that on request:
 | `calories`       | [vite-hub/calories](https://github.com/vite-hub/calories)                         | `a7db4e47` |
 | `strata`         | [vite-hub/strata](https://github.com/vite-hub/strata)                             | `ad980b1c` |
 
-The campaign corpora below are public Vue, Nuxt, and Vite apps, all opt-in (`"optIn": true`, `"campaign": true`), so the default gate skips them. Select them with `--corpus <name>`.
+The campaign corpora below are public Vue, Nuxt, and Vite apps. They are included by default with
+`precision --all` but opt-in with `precision --code`. Select them with `--corpus <name>`.
 
 | Corpus              | Project                                                                       | SHA        |
 | ------------------- | ----------------------------------------------------------------------------- | ---------- |
@@ -124,11 +125,13 @@ but zero observed findings do not establish that the corpus is clean.
 
 `pnpm perf precision --all [--preset auto|strict] [--corpus a,b]` reads every `perf/labels/*.json`
 and runs Doctor once per corpus with all labeled Rules, then checks every label against that run. It
-defaults to all precision corpora, opt-in and campaign ones included, prints one row per code
-(positives reported, controls reported, findings, `ok` or `FAIL`) and lists each missed positive and
-reported control after it. It exits 1 on any missed positive, reported control, or corpus where
-Doctor failed. `--code` and `--all` exclude each other; `--code` without `--preset` behaves as
-described above.
+defaults to the standard and public campaign precision corpora. The credential-only `strata` corpus
+still requires explicit selection with `--corpus strata`. The gate prints one row per code and
+lists each missed positive, reported control, and unchecked label. Labels from a failed Doctor Run
+do not count toward the reported ratios. A code is `FAIL` if a checked label fails, `unchecked` if
+any labels remain unchecked and none failed, or `ok` otherwise. The gate exits 1 on any missed
+positive, reported control, or corpus where Doctor failed. `--code` and `--all` exclude each other;
+`--code` without `--preset` behaves as described above.
 
 Without `--preset`, the config is the one `--code` writes: `extends: "strict"` with every labeled
 Rule set to `warn`, and `--rules` naming them. A control stays reported there even after its code

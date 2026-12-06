@@ -342,7 +342,7 @@ function runStep(command, cwd, timeoutMs) {
 // so a code that left it stops firing instead of being forced back on.
 async function precision() {
   const preset = values.preset;
-  if (preset && !["auto", "strict"].includes(preset))
+  if (preset !== undefined && !["auto", "strict"].includes(preset))
     throw new Error(`Unknown preset ${preset}: use auto or strict.`);
   if (values.all && values.code) throw new Error("Pass --all or --code <CODE>, not both.");
   if (!values.all && !values.code)
@@ -363,7 +363,7 @@ async function precision() {
     );
   const selected = wanted
     ? precisionCorpora.filter((corpus) => wanted.includes(corpus.name))
-    : precisionCorpora.filter((corpus) => values.all || !corpus.optIn);
+    : precisionCorpora.filter((corpus) => !corpus.optIn || (values.all && corpus.campaign));
   if (!selected.length) throw new Error("No precision corpora selected.");
   for (const labels of labelsList)
     for (const label of [...(labels.positives ?? []), ...(labels.controls ?? [])]) {
@@ -406,7 +406,7 @@ async function precision() {
   const codes = new Set(labelsList.map((labels) => labels.code));
   const findings = [];
   const incomplete = [];
-  const crashed = [];
+  const crashed = new Set();
   console.log("\n| Corpus | Pin | Prepared | Files | Findings | Coverage |");
   console.log("|---|---|---|---:|---:|---|");
   for (const corpus of selected) {
@@ -417,7 +417,7 @@ async function precision() {
       sample = runDoctor(cli, doctor, root, args);
     } catch (error) {
       if (!values.all) throw error;
-      crashed.push(corpus.name);
+      crashed.add(corpus.name);
       console.log(
         `| ${corpus.name} | ${corpus.sha.slice(0, 8)} | - | - | - | FAILED: ${String(error.message).split("\n")[0]} |`,
       );
@@ -461,21 +461,27 @@ async function precision() {
   const inScope = (label) => selected.some((corpus) => corpus.name === label.corpus);
   const results = labelsList.map((labels) => {
     const own = findings.filter((finding) => finding.code === labels.code);
+    const positives = (labels.positives ?? []).filter(inScope);
+    const controls = (labels.controls ?? []).filter(inScope);
+    const unchecked = [...positives, ...controls].filter((label) => crashed.has(label.corpus));
+    const available = (label) => !crashed.has(label.corpus);
     const checked = checkLabels(
-      { positives: labels.positives?.filter(inScope), controls: labels.controls?.filter(inScope) },
+      { positives: positives.filter(available), controls: controls.filter(available) },
       own,
     );
-    return { labels, findings: own, checked };
+    return { labels, findings: own, checked, unchecked };
   });
   const where = (label) => `${label.corpus} ${label.file}${label.line ? `:${label.line}` : ""}`;
   const note = (label) => (label.note ? `: ${label.note}` : "");
   if (values.all) {
     console.log(`\n${precisionTable(results)}`);
-    for (const { labels, checked } of results) {
+    for (const { labels, checked, unchecked } of results) {
       for (const { label } of checked.positives.filter((entry) => !entry.reported))
         console.log(`  ${labels.code} MISSED ${where(label)}${note(label)}`);
       for (const { label } of checked.controls.filter((entry) => entry.reported.length))
         console.log(`  ${labels.code} REPORTED ${where(label)}${note(label)}`);
+      for (const label of unchecked)
+        console.log(`  ${labels.code} UNCHECKED ${where(label)}${note(label)}`);
     }
   } else {
     const [{ checked, findings: own }] = results;
@@ -496,12 +502,14 @@ async function precision() {
     for (const finding of shown) console.log(`  ${where(finding)}  ${finding.message}`);
   }
   const failed = results.filter((result) => !result.checked.ok);
-  if (failed.length || crashed.length) {
-    console.log(
-      values.all
-        ? `\nFAIL: ${failed.map((result) => result.labels.code).join(", ") || "no code"} missed a positive or reported a control${crashed.length ? `; Doctor failed on ${crashed.join(", ")}` : ""}.`
-        : `\nFAIL: ${values.code} missed a positive or reported a control.`,
-    );
+  if (failed.length || crashed.size) {
+    const reasons = [];
+    if (failed.length)
+      reasons.push(
+        `${failed.map((result) => result.labels.code).join(", ")} missed a positive or reported a control`,
+      );
+    if (crashed.size) reasons.push(`Doctor failed on ${[...crashed].join(", ")}`);
+    console.log(`\nFAIL: ${reasons.join("; ")}.`);
     process.exitCode = 1;
   } else {
     const label = values.all ? `${labelsList.length} codes` : values.code;
@@ -518,7 +526,7 @@ function loadLabels(code) {
   if (!existsSync(file))
     throw new Error(`No labels at ${relative(process.cwd(), file)}. See perf/README.md.`);
   const labels = JSON.parse(readFileSync(file, "utf8"));
-  if (labels.audit)
+  if (Object.hasOwn(labels, "audit"))
     validateAudit(labels.audit, `${relative(process.cwd(), file)} audit`, (name) =>
       precisionCorpora.some((corpus) => corpus.name === name),
     );
