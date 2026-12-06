@@ -197,7 +197,7 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     (isCustomArbitraryUtility(className, version?.major) ||
       isThemeVariableUtility(className) ||
       (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
-      isUnthemedProperty(className) ||
+      isKnownUnthemedProperty(className) ||
       isPrescribed(run.designDoc, className) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
         isHairline(ctx, className, run.themeFile)))
@@ -457,21 +457,22 @@ function isThemeVariableUtility(token: string): boolean {
   return withoutVariables !== base && !/[[\]]/.test(withoutVariables);
 }
 
-// `[view-transition-name:x]` writes a CSS property, and only color, size, spacing, radius, shadow
-// and font properties have a theme namespace to move the value into.
-const themedProperty = new RegExp(
-  [
-    "(?:^|-)color$",
-    "^(?:background|mask|fill|stroke|filter|backdrop-filter)(?:-image)?$",
-    "^(?:font(?:-(?:size|family|weight))?|text-shadow)$",
-    "^(?:line-height|letter-spacing|word-spacing|box-shadow|gap|row-gap|column-gap|top|right|bottom|left)$",
-    "^(?:(?:min-|max-)?(?:width|height|inline-size|block-size)|inset|border|outline|margin|padding|scroll-margin|scroll-padding)(?:-[a-z]+)*$",
-  ].join("|"),
-);
+const knownUnthemedProperties = new Set([
+  "clip-path",
+  "contain-intrinsic-size",
+  "content-visibility",
+  "mask-type",
+  "overflow-wrap",
+  "scrollbar-width",
+  "transform-box",
+  "view-transition-name",
+]);
 
-function isUnthemedProperty(token: string): boolean {
+function isKnownUnthemedProperty(token: string): boolean {
   const property = /^!?\[(--[\w-]+|[a-z][a-z-]*):/.exec(baseUtility(token))?.[1];
-  return property !== undefined && !themedProperty.test(property);
+  return (
+    property !== undefined && (property.startsWith("--") || knownUnthemedProperties.has(property))
+  );
 }
 
 // No token scale holds these: they have no theme namespace, or their value is relative to the
