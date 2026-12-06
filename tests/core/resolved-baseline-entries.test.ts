@@ -21,7 +21,7 @@ async function recordedFinding() {
 
 function baselineJson(entries: object[]) {
   return JSON.stringify({
-    version: 2,
+    version: 3,
     fingerprintScheme: FINGERPRINT_SCHEME,
     diagnostics: entries,
   });

@@ -46,11 +46,12 @@ afterEach(() => {
 });
 
 const unsupported = [
-  ["unsupported version", '{"version":3,"diagnostics":[]}'],
-  ["non-numeric fingerprint scheme", '{"version":2,"fingerprintScheme":"2","diagnostics":[]}'],
+  ["unsupported version", '{"version":4,"diagnostics":[]}'],
+  ["non-numeric fingerprint scheme", '{"version":3,"fingerprintScheme":"2","diagnostics":[]}'],
   ["string version", '{"version":"2","diagnostics":[]}'],
   ["unsupported report version", '{"version":"0.0.12","reportVersion":5,"diagnostics":[]}'],
   ["string report version", '{"version":"0.0.12","reportVersion":"4","diagnostics":[]}'],
+  ["version 3 without a fingerprint scheme", '{"version":3,"diagnostics":[]}'],
   ["version 2 without a fingerprint scheme", '{"version":2,"diagnostics":[{"fingerprint":"x"}]}'],
   ["no version and other keys", '{"tool":"other","diagnostics":[{"fingerprint":"x"}]}'],
 ];
@@ -70,7 +71,7 @@ test.each(unsupported)(
 );
 
 const entries = (entry: string) =>
-  `{"version":2,"fingerprintScheme":${FINGERPRINT_SCHEME},"diagnostics":[${entry}]}`;
+  `{"version":3,"fingerprintScheme":${FINGERPRINT_SCHEME},"diagnostics":[${entry}]}`;
 
 test.each([
   ["truncated JSON", '{"diagnostics":['],
@@ -139,7 +140,7 @@ test("Doctor JSON reports remain usable as baselines and can be updated", () => 
   expect(readFileSync(baseline, "utf8")).toBe(report);
   applyDiagnosticPolicy({ ...input, options: { ...input.options, updateBaseline: true } });
   expect(JSON.parse(readFileSync(baseline, "utf8"))).toMatchObject({
-    version: 2,
+    version: 3,
     fingerprintScheme: FINGERPRINT_SCHEME,
   });
   expect(applyDiagnosticPolicy(input).diagnostics).toEqual([]);
@@ -170,7 +171,7 @@ test("a missing baseline can still be initialized and used on the next run", () 
   expect(applyDiagnosticPolicy(input).diagnostics).toEqual([diagnostic]);
   applyDiagnosticPolicy({ ...input, options: { ...input.options, updateBaseline: true } });
   expect(JSON.parse(readFileSync(baseline, "utf8"))).toMatchObject({
-    version: 2,
+    version: 3,
     fingerprintScheme: FINGERPRINT_SCHEME,
   });
   expect(applyDiagnosticPolicy(input).diagnostics).toEqual([]);
@@ -178,7 +179,7 @@ test("a missing baseline can still be initialized and used on the next run", () 
 
 test("an empty current baseline keeps current findings", () => {
   const { input, diagnostic } = fixture(
-    JSON.stringify({ version: 2, fingerprintScheme: FINGERPRINT_SCHEME, diagnostics: [] }),
+    JSON.stringify({ version: 3, fingerprintScheme: FINGERPRINT_SCHEME, diagnostics: [] }),
   );
   expect(applyDiagnosticPolicy(input).diagnostics).toEqual([diagnostic]);
 });
@@ -230,7 +231,7 @@ const removedShapes: Array<[string, (fingerprint: string) => unknown]> = [
   [
     "a baseline from another fingerprint scheme",
     (fingerprint) => ({
-      version: 2,
+      version: 3,
       fingerprintScheme: FINGERPRINT_SCHEME - 1,
       doctorVersion: "0.0.12",
       diagnostics: [{ fingerprint }],
@@ -262,7 +263,7 @@ test("baselines record the fingerprint scheme and Doctor version that wrote them
   const { baseline, input } = fixture();
   applyDiagnosticPolicy({ ...input, options: { ...input.options, updateBaseline: true } });
   expect(JSON.parse(readFileSync(baseline, "utf8"))).toMatchObject({
-    version: 2,
+    version: 3,
     fingerprintScheme: FINGERPRINT_SCHEME,
     doctorVersion: viteDoctorVersion,
   });
@@ -281,7 +282,7 @@ test.each(removedShapes)("updating %s rewrites it as the current one", (_name, c
   writeFileSync(baseline, JSON.stringify(contents(diagnostic.fingerprint!)));
   applyDiagnosticPolicy({ ...input, options: { ...input.options, updateBaseline: true } });
   expect(JSON.parse(readFileSync(baseline, "utf8"))).toMatchObject({
-    version: 2,
+    version: 3,
     fingerprintScheme: FINGERPRINT_SCHEME,
   });
   expect(applyDiagnosticPolicy(input).diagnostics).toEqual([]);
@@ -306,7 +307,7 @@ test("--fix --update-baseline rewrites a version 1 baseline", async () => {
   ]);
   expect(code).not.toBe(2);
   expect(JSON.parse(readFileSync(baseline, "utf8"))).toMatchObject({
-    version: 2,
+    version: 3,
     fingerprintScheme: FINGERPRINT_SCHEME,
   });
 });
@@ -317,5 +318,5 @@ test("callers cannot skip the baseline write of an update run", async () => {
   // A variable, not a literal, so the extra key passes the type check the way a JS caller's would.
   const outside = { root, cache: false, baseline, updateBaseline: true, deferBaselineWrite: true };
   await runDoctor(outside);
-  expect(JSON.parse(readFileSync(baseline, "utf8"))).toMatchObject({ version: 2 });
+  expect(JSON.parse(readFileSync(baseline, "utf8"))).toMatchObject({ version: 3 });
 });

@@ -1,0 +1,242 @@
+import { lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, relative, resolve } from "pathe";
+import type { Diagnostic } from "../primitives.js";
+import { doctorInternalDiagnostics } from "../internal-diagnostic-handles.js";
+import { writeFileAtomic, type AtomicWriteOptions } from "./atomic-write.js";
+import { errorCode, isRecord, shellArgument } from "./utils.js";
+import { viteDoctorVersion } from "../../version.js";
+import { FINGERPRINT_SCHEME } from "../diagnostic-constants.js";
+
+const BASELINE_VERSION = 3;
+
+export interface BaselineEntry {
+  fingerprint: string;
+  ruleId?: string;
+  /** As recorded, usually relative to the project root. */
+  file?: string;
+}
+
+interface Baseline {
+  file: string;
+  fingerprints: Set<string>;
+  entries: BaselineEntry[];
+}
+
+export type BaselineWriteHooks = NonNullable<AtomicWriteOptions["fs"]>;
+
+/**
+ * Reads a baseline file, a Doctor JSON report, or a list of fingerprints. A missing file reads as
+ * undefined. Older baseline formats are only read during explicit updates, which still
+ * validate their entries and check for added fingerprints.
+ */
+export function readBaseline(
+  root: string,
+  baseline?: string,
+  update = false,
+): Baseline | undefined {
+  if (!baseline) return undefined;
+  const file = resolve(root, baseline);
+  const invalid = (reason: string) => doctorInternalDiagnostics.DOC0025({ file, reason });
+  let source: string;
+  try {
+    source = readFileSync(file, "utf8");
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === "ENOENT") return undefined;
+    throw invalid(`Cannot read the file${code ? ` (${code})` : ""}.`);
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(source);
+  } catch {
+    throw invalid("The file is not valid JSON.");
+  }
+  const { current: currentHeader, report, entries } = baselineShape(json, invalid);
+  const current = currentHeader && !entries.some((entry) => typeof entry === "string");
+  const recorded = new Map<string, BaselineEntry>();
+  for (const [index, entry] of entries.entries()) {
+    const object = isRecord(entry) ? entry : {};
+    const fingerprint = "fingerprint" in object ? object.fingerprint : entry;
+    if (typeof fingerprint !== "string" || !fingerprint.length)
+      throw invalid(`Entry ${index + 1} must contain a non-empty string fingerprint.`);
+    if (recorded.has(fingerprint)) continue;
+    const location = object.location;
+    const reportPath =
+      report && location && typeof location === "object" && "path" in location
+        ? location.path
+        : undefined;
+    recorded.set(fingerprint, {
+      fingerprint,
+      ruleId:
+        typeof object.ruleId === "string"
+          ? object.ruleId
+          : report && typeof object.rule === "string"
+            ? object.rule
+            : undefined,
+      file:
+        typeof object.file === "string"
+          ? object.file
+          : typeof reportPath === "string"
+            ? reportPath
+            : undefined,
+    });
+  }
+  if (!current && !update) {
+    const path = relative(root, file) || file;
+    throw invalid(
+      `It is in a baseline format this Doctor no longer reads. Rewrite it with: vite-doctor . --baseline ${shellArgument(path)} --update-baseline`,
+    );
+  }
+  return {
+    file,
+    fingerprints: new Set(recorded.keys()),
+    entries: [...recorded.values()],
+  };
+}
+
+const unversionedKeys = new Set(["diagnostics", "suppressedDiagnostics"]);
+
+function baselineShape(
+  json: unknown,
+  invalid: (reason: string) => Error,
+): { current: boolean; report: boolean; entries: unknown[] } {
+  if (Array.isArray(json)) return { current: false, report: false, entries: json };
+  if (!isRecord(json) || !Array.isArray(json.diagnostics))
+    throw invalid('Expected an array or an object containing a "diagnostics" array.');
+  const scheme = json.fingerprintScheme;
+  if (scheme !== undefined && typeof scheme !== "number")
+    throw invalid('Expected "fingerprintScheme" to be a number.');
+  const report = "reportVersion" in json;
+  if (report && json.reportVersion !== 3 && json.reportVersion !== 4)
+    throw invalid("Expected Doctor JSON report version 3 or 4.");
+  const version = json.version;
+  if (
+    !report &&
+    "version" in json &&
+    version !== 1 &&
+    version !== 2 &&
+    version !== BASELINE_VERSION
+  )
+    throw invalid(`Expected baseline version 1, 2, or ${BASELINE_VERSION}.`);
+  if (!report && (version === 2 || version === BASELINE_VERSION) && scheme === undefined)
+    throw invalid(`Baseline version ${version} requires "fingerprintScheme".`);
+  // An unversioned baseline holds nothing else, so an object with other keys is not one.
+  if (!report && !("version" in json) && Object.keys(json).some((key) => !unversionedKeys.has(key)))
+    throw invalid(
+      'Expected an unversioned baseline to hold only "diagnostics" and "suppressedDiagnostics".',
+    );
+  const suppressed = json.suppressedDiagnostics;
+  if (suppressed !== undefined && !Array.isArray(suppressed))
+    throw invalid('Expected a "suppressedDiagnostics" array.');
+  return {
+    current:
+      (report ? json.reportVersion === 4 : version === BASELINE_VERSION) &&
+      scheme === FINGERPRINT_SCHEME,
+    report,
+    entries: [...json.diagnostics, ...(suppressed ?? [])],
+  };
+}
+
+export function writeBaseline(
+  root: string,
+  baseline: string,
+  diagnostics: Diagnostic[],
+  hooks: BaselineWriteHooks = {},
+): void {
+  const file = resolve(root, baseline);
+  mkdirSync(dirname(file), { recursive: true });
+  const target = baselineTarget(file);
+  const text = `${JSON.stringify(
+    {
+      version: BASELINE_VERSION,
+      fingerprintScheme: FINGERPRINT_SCHEME,
+      doctorVersion: viteDoctorVersion,
+      diagnostics: diagnostics
+        .map((diagnostic) => ({
+          code: diagnostic.code,
+          ruleId: diagnostic.ruleId,
+          file: relative(root, diagnostic.file),
+          fingerprint: diagnostic.fingerprint,
+        }))
+        .sort((a, b) =>
+          `${a.ruleId}:${a.file}:${a.fingerprint}`.localeCompare(
+            `${b.ruleId}:${b.file}:${b.fingerprint}`,
+          ),
+        ),
+    },
+    null,
+    2,
+  )}\n`;
+  writeFileAtomic(target.path, text, {
+    mode: target.mode === undefined ? undefined : target.mode & 0o7777,
+    fs: hooks,
+  });
+}
+
+function baselineTarget(file: string): { path: string; mode?: number } {
+  let target = file;
+  const visited = new Set<string>();
+  for (;;) {
+    let entry;
+    try {
+      entry = lstatSync(target);
+    } catch (error) {
+      if (errorCode(error) === "ENOENT") return { path: target };
+      throw error;
+    }
+    if (!entry.isSymbolicLink()) return { path: target, mode: entry.mode };
+    if (visited.has(target))
+      throw Object.assign(new Error(`Baseline path contains a symlink loop: ${file}`), {
+        code: "ELOOP",
+      });
+    visited.add(target);
+    const link = readlinkSync(target);
+    if (isAbsolute(link)) target = link;
+    else target = resolve(realpathSync(dirname(target)), link);
+  }
+}
+
+/**
+ * The Diagnostics a baseline update would add: those whose fingerprints the recorded baseline
+ * lacks, grouped by Diagnostic Code.
+ */
+function baselineGrowth(
+  previous: Baseline,
+  next: readonly Diagnostic[],
+): Map<string, Diagnostic[]> {
+  const added = new Map<string, Diagnostic[]>();
+  const seen = new Set<string>();
+  for (const diagnostic of next) {
+    const fingerprint = diagnostic.fingerprint ?? "";
+    if (previous.fingerprints.has(fingerprint) || seen.has(fingerprint)) continue;
+    seen.add(fingerprint);
+    const group = added.get(diagnostic.code);
+    if (group) group.push(diagnostic);
+    else added.set(diagnostic.code, [diagnostic]);
+  }
+  return added;
+}
+
+/** Throws before anything is written when the update adds a code `--allow-raise` does not name. */
+export function refuseBaselineGrowth(
+  root: string,
+  previous: Baseline | undefined,
+  next: readonly Diagnostic[],
+  allowRaise: readonly string[] = [],
+): void {
+  if (!previous) return;
+  const growth = baselineGrowth(previous, next);
+  if ([...growth.keys()].every((code) => allowRaise.includes(code))) return;
+  const path = relative(root, previous.file) || previous.file;
+  let total = 0;
+  const lines = [...growth].map(([code, diagnostics]) => {
+    total += diagnostics.length;
+    const files = [...new Set(diagnostics.map((diagnostic) => relative(root, diagnostic.file)))];
+    const shown = files.slice(0, 3).join(", ");
+    const allowed = allowRaise.includes(code) ? " (allowed)" : "";
+    return `  ${code}: ${diagnostics.length} new in ${shown}${files.length > 3 ? `, and ${files.length - 3} more files` : ""}${allowed}`;
+  });
+  throw new Error(
+    `Baseline "${path}" was not updated: it would add ${total} ${total === 1 ? "entry" : "entries"}.\n${lines.join("\n")}\nFix the unapproved findings, or rerun with --allow-raise ${[...growth.keys()].join(",")} if a reviewer agrees to record them.`,
+  );
+}
