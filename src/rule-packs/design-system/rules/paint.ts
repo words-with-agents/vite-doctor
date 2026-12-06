@@ -7,6 +7,45 @@ const named: Partial<Record<string, Rgb>> = {
   transparent: [0, 0, 0, 0],
 };
 
+const colorKeywords = new Set(
+  (
+    "aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet " +
+    "brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan " +
+    "darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen " +
+    "darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey " +
+    "darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite " +
+    "forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew " +
+    "hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue " +
+    "lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon " +
+    "lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen " +
+    "linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen " +
+    "mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream " +
+    "mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid " +
+    "palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum " +
+    "powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen " +
+    "seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal " +
+    "thistle tomato transparent turquoise violet wheat white whitesmoke yellow yellowgreen"
+  ).split(" "),
+);
+
+export function hasLiteralColor(arbitraryValue: string): boolean {
+  const value = arbitraryValue
+    .replace(/(?<![a-z\d-])var\(\s*--(?:[\w\p{L}\p{N}-]|\\.)+(?=\s*[,)])/giu, "var(")
+    .replace(/(?<!\\)_/g, " ");
+  const tokens =
+    /\burl\((?:\\.|[^\\)])*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|#[\da-z]+|[-\w]+\(?/gi;
+  for (const [raw] of value.matchAll(tokens)) {
+    const token = raw.toLowerCase();
+    if (
+      colorKeywords.has(token) ||
+      /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/.test(token) ||
+      /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\($/.test(token)
+    )
+      return true;
+  }
+  return false;
+}
+
 export function parseRgb(text: string): Rgb | undefined {
   const value = text.trim().toLowerCase();
   const namedColor = named[value];

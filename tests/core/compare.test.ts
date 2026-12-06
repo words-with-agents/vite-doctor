@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { DoctorRunOptions } from "../../src/core/config.ts";
 import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
 import { afterEach, expect, test, vi } from "vite-plus/test";
@@ -80,6 +81,32 @@ test("a saved report from another preset, scope or evidence is refused with the 
   ).toThrow(/evidence differs \(saved report: missing:nuxt-manifest; this run: none\)/);
   expect(() => compareWithSavedReport(result, { nope: true }, "old.json", undefined)).toThrow(
     "old.json is not a vite-doctor JSON report",
+  );
+});
+
+test("comparison rejects a changed size ceiling in a package baseline", async () => {
+  const root = workspace({ "packages/app/src/a.ts": cast });
+  const options: DoctorRunOptions = {
+    root,
+    cache: false,
+    config: { rules: { "typescript/strict/max-lines": ["warn", { maxLines: 1 }] } },
+    baseline: "baseline.json",
+    baselinePerPackage: true,
+  };
+  await runViteDoctor({ ...options, updateBaseline: true });
+  const baselinePath = join(root, "packages/app/baseline.json");
+  const baseline = JSON.parse(readFileSync(baselinePath, "utf8"));
+  const entry = baseline.diagnostics.find((entry: { code: string }) => entry.code === "TS0035");
+  expect(entry.budget.ceiling).toBe(2);
+
+  const saved = JSON.parse(createJsonReport(await runViteDoctor({ ...options, newOnly: true })));
+  expect(saved.diagnostics).not.toContainEqual(expect.objectContaining({ code: "TS0035" }));
+  entry.budget.ceiling = 1;
+  writeFileSync(baselinePath, JSON.stringify(baseline));
+  const result = await runViteDoctor({ ...options, newOnly: true });
+  expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: "TS0035" }));
+  expect(() => compareWithSavedReport(result, saved, "before.json", undefined)).toThrow(
+    /Diagnostic selection differs/,
   );
 });
 

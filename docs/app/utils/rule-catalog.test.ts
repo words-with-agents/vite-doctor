@@ -381,6 +381,7 @@ test("rules navigation keeps framework overview pages above category groups", ()
     "H3",
     "Pinia",
     "MCP",
+    "Vitest",
     "Package",
   ]);
 
@@ -405,6 +406,8 @@ test("rules navigation keeps framework overview pages above category groups", ()
     "Installation",
     "MCP rules",
     "Installation",
+    "Vitest rules",
+    "Installation",
     "Package rules",
   ]);
 
@@ -417,7 +420,19 @@ test("rules navigation keeps framework overview pages above category groups", ()
 
   expect(
     appendRulesNavigation([{ title: "CLI", path: "/cli" }], navigation).map((item) => item.title),
-  ).toEqual(["CLI", "TypeScript", "Nuxt", "Vue", "Vite", "Nitro", "H3", "Pinia", "MCP", "Package"]);
+  ).toEqual([
+    "CLI",
+    "TypeScript",
+    "Nuxt",
+    "Vue",
+    "Vite",
+    "Nitro",
+    "H3",
+    "Pinia",
+    "MCP",
+    "Vitest",
+    "Package",
+  ]);
 });
 
 test("rules navigation keeps the MCP guide off the MCP endpoint", () => {

@@ -61,7 +61,7 @@ export const ruleDocumentationMetadata = {
       {
         title: "Replace an inline color with a theme class",
         language: "tsx",
-        invalid: '<div style={{ color: "var(--color-primary)" }}>Account settings</div>',
+        invalid: '<div style={{ color: "#3b82f6" }}>Account settings</div>',
         valid: '<div className="text-primary">Account settings</div>',
       },
     ],
@@ -2906,6 +2906,23 @@ export const ruleDocumentationMetadata = {
       },
     ],
   },
+  "vue/size/max-block-lines": {
+    description:
+      "Reports a template, script, script setup or style block with more lines than the maxLines option allows: 500 by default, as one number or as one number for each of template, script and style. Lines are counted between the block's tags. Opt-in: no Preset turns it on, so only a rules entry runs it. With a baseline and --new-only, a block already over its limit passes until it grows, and --update-baseline records its current length as the ceiling.",
+    why: "A component with one very long block mixes concerns that change for different reasons, and an agent has to read the whole block to edit part of it. A budget per block stops the growth without a rewrite: the baseline records each oversized block at its current length.",
+    recommendedReplacement:
+      "Move the part that changes on its own into a child component for a template, or into a composable for a script. Do not raise the limit or the baseline ceiling to fit the change.",
+    examples: [
+      {
+        title: "Move a long template section into a child component",
+        language: "vue",
+        invalid:
+          "<template>\n  <!-- 600 lines: header, filters, table and dialogs -->\n</template>",
+        valid:
+          '<template>\n  <ReportHeader />\n  <ReportFilters v-model="filters" />\n  <ReportTable :rows="rows" />\n</template>',
+      },
+    ],
+  },
   "vue/attrs/no-duplicate-attr-inheritance": {
     description:
       'Flags single-root components that forward `v-bind="$attrs"` to an inner element while Vue still applies the same attrs to the root.',
@@ -3127,6 +3144,39 @@ export const ruleDocumentationMetadata = {
           '<script setup lang="ts">\nconst props = defineProps<{ title: string; legacySize?: string }>()\n</script>\n\n<template>\n  <h1>{{ props.title }}</h1>\n</template>',
         valid:
           '<script setup lang="ts">\nconst props = defineProps<{ title: string }>()\n</script>\n\n<template>\n  <h1>{{ props.title }}</h1>\n</template>',
+      },
+    ],
+  },
+  "vue/props/prefer-declared-prop-default": {
+    description:
+      "Reports props.name ?? literal, or a destructured prop read as name ?? literal, in a component whose defineProps<Type>() type Doctor resolves in the same file. The prop must be optional, have no declared default, and have a type that admits neither null nor boolean. Doctor reports a string or number fallback only when the local prop type accepts that value and all detected ?? reads of the prop use the same fallback value. Imported and generic prop types are skipped. Doctor reads the declared type and not the callers, so a caller that passes null at runtime still reaches the fallback; the message says to keep ?? in that case. Strict Preset only.",
+    why: "A prop default applies in script and in the template and shows in the component's type. A fallback written beside one read applies only there, so the template renders the bare prop and a second read has to repeat the fallback.",
+    recommendedReplacement:
+      "Declare the default with the prop in withDefaults, or in the destructuring on Vue 3.5, and read the prop directly. Keep ?? when callers can pass null.",
+    examples: [
+      {
+        title: "Declare the default with the prop",
+        language: "vue",
+        invalid:
+          '<script setup lang="ts">\nconst props = defineProps<{ viewKey?: string }>()\nconst key = props.viewKey ?? "media"\n</script>',
+        valid:
+          '<script setup lang="ts">\nconst props = withDefaults(defineProps<{ viewKey?: string }>(), { viewKey: "media" })\nconst key = props.viewKey\n</script>',
+      },
+    ],
+  },
+  "vue/props/no-undefined-prop-default": {
+    description:
+      "Reports a withDefaults entry set to the global undefined identifier, for a prop declared in the component's own defineProps<Type>() with a type that cannot be Boolean. A Boolean prop is skipped, as is a prop whose type Doctor cannot resolve, because an explicit undefined default turns off Boolean casting. Strict Preset only.",
+    why: "An absent prop is already undefined. The entry declares no default, and a reader takes it for one.",
+    recommendedReplacement:
+      "Delete the entry. Keep it only on a Boolean prop that must stay undefined when absent.",
+    examples: [
+      {
+        title: "Delete the empty default",
+        language: "vue",
+        invalid:
+          '<script setup lang="ts">\nwithDefaults(defineProps<{ label?: string }>(), { label: undefined })\n</script>',
+        valid: '<script setup lang="ts">\ndefineProps<{ label?: string }>()\n</script>',
       },
     ],
   },

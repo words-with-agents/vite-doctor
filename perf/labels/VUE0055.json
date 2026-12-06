@@ -1,0 +1,37 @@
+{
+  "code": "VUE0055",
+  "rule": "vue/props/no-undefined-prop-default",
+  "positives": [
+    {
+      "corpus": "vitehub",
+      "file": "packages/vite-hub/src/console/runtime/components/console-state.vue",
+      "line": 29,
+      "note": "actions, description, docs, fix, icon, prompt, retry and section are all set to undefined, none is Boolean"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/vite-hub/src/console/runtime/components/console-section.vue",
+      "line": 14,
+      "note": "count, description and headingId are set to undefined next to real defaults for focusable and level"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/vite-hub/src/console/runtime/components/console-confirm.vue",
+      "line": 16,
+      "note": "description?: string is set to undefined next to real defaults for the Boolean props"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/vite-hub/src/console/runtime/components/console-state.vue",
+      "line": 29,
+      "note": "the same line before the plan pin"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "vitehub",
+      "file": "packages/vite-hub/src/console/runtime/components/console-session-loading.vue",
+      "note": "error?: unknown has a type Doctor does not resolve, so the entry is left alone"
+    }
+  ]
+}

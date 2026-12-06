@@ -159,6 +159,9 @@ export const ruleNavigationTitles: Record<string, string> = {
   "package/no-unforwarded-peer": "Forwarded peers",
   "package/no-duplicate-singleton": "Duplicate singletons",
   "package/no-condition-after-default": "Default condition",
+  "package/no-shadowed-doctor-script": "Doctor script",
+  "package/no-stale-agent-docs": "Stale agent docs",
+  "package/agent-areas": "Agent areas",
 
   "mcp/tools/require-annotation-title": "Annotation titles",
   "mcp/tools/require-safety-hint": "Safety hints",
@@ -170,6 +173,8 @@ export const ruleNavigationTitles: Record<string, string> = {
   "mcp/tools/object-output-schema": "Object output",
   "mcp/tools/no-http-error-in-tool": "HTTP errors in tools",
   "mcp/tools/no-args-without-input-schema": "Args need a schema",
+  "vitest/mocks/no-own-module-mock": "Own-module mocks",
+  "vitest/mocks/max-module-mocks": "Module mock ceiling",
   "pinia/state/no-action-bypass": "Action bypass",
   "pinia/state/no-store-destructure": "Store destructuring",
   "pinia/stores/no-module-scope-store": "Module-scope stores",
@@ -195,12 +200,14 @@ export const ruleNavigationTitles: Record<string, string> = {
   "typescript/boundaries/no-unvalidated-deserialization": "Deserialized values",
   "typescript/evidence/no-caller-chosen-result-type": "Caller-chosen types",
   "typescript/evidence/no-chained-type-assertions": "Chained assertions",
+  "typescript/evidence/no-fallback-after-proof": "Fallback after proof",
   "typescript/evidence/no-known-value-widening": "Value widening",
   "typescript/evidence/no-object-parameters": "object parameters",
   "typescript/evidence/no-unknown-type-aliases": "unknown aliases",
   "typescript/evidence/no-widen-then-assert": "Widen then assert",
   "typescript/performance/no-array-filter-map": "filter().map()",
   "typescript/performance/no-reduce-accumulator-copy": "Reducer copies",
+  "typescript/strict/max-lines": "File length",
   "typescript/strict/no-comments": "Comments",
   "typescript/strict/require-safety-comment-for-type-assertion": "Assertion notes",
 
@@ -247,6 +254,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "vue/component/no-prop-relay": "Prop relays",
 
   "vue/component/max-props": "Prop surface size",
+  "vue/size/max-block-lines": "Block length",
 
   "vue/attrs/no-duplicate-attr-inheritance": "Duplicate $attrs",
   "vue/attrs/no-multi-root-fallthrough": "Multi-root attrs",
@@ -261,6 +269,8 @@ export const ruleNavigationTitles: Record<string, string> = {
   "vue/lifecycle/require-cleanup": "Lifecycle cleanup",
   "vue/perf/prefer-stable-list-props": "Stable list props",
   "vue/props/no-unpassed-props": "Unpassed props",
+  "vue/props/prefer-declared-prop-default": "Declare prop default",
+  "vue/props/no-undefined-prop-default": "Undefined defaults",
 
   "vue/props/no-unused-props": "Unused props",
 

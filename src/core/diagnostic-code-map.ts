@@ -9,6 +9,7 @@ import { nuxtDiagnosticEntries } from "../rule-packs/nuxt/diagnostics.js";
 import { packageDiagnosticEntries } from "../rule-packs/package/diagnostics.js";
 import { piniaDiagnosticEntries } from "../rule-packs/pinia/diagnostics.js";
 import { typescriptDiagnosticEntries } from "../rule-packs/typescript/diagnostics.js";
+import { vitestDiagnosticEntries } from "../rule-packs/vitest/diagnostics.js";
 import { vueDiagnosticEntries } from "../rule-packs/vue/diagnostics.js";
 
 /** Every built-in Diagnostic Code; each Rule Pack and Doctor itself owns its list. */
@@ -24,6 +25,7 @@ const allDoctorDiagnosticRegistry = defineDoctorDiagnostics([
   ...nitroDiagnosticEntries,
   ...nuxtDiagnosticEntries,
   ...typescriptDiagnosticEntries,
+  ...vitestDiagnosticEntries,
 ]);
 
 export const allDiagnosticCodesByRuleId = allDoctorDiagnosticRegistry.codesByRuleId;

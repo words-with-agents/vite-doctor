@@ -462,6 +462,7 @@ export type RuleReportMetadata = Omit<
   "ruleId" | "severity" | "category"
 > &
   Partial<Pick<DoctorDiagnosticMetadata, "ruleId" | "severity" | "category">> & {
+    fingerprintAnchor?: string;
     /** A workspace-rule finding with no source owner; anchored at the project root. */
     projectLevel?: boolean;
   };
@@ -599,6 +600,19 @@ export interface ReportComparison {
   warnings: { value: number; previous: number | null; threshold: number | null };
 }
 
+export interface BaselineSummary {
+  /** Entries the baseline file held before this run. */
+  recorded: number;
+  /**
+   * Recorded entries this run proves resolved, the ones `pruneBaseline` removes. Absent when the
+   * run is scoped by `changed`, `since`, `affectedFiles`, `rules`, `analyses`, or a severity above
+   * info, or when the baseline uses a different fingerprint scheme.
+   */
+  resolved?: number;
+  /** Reported Diagnostics not in the baseline, excluding baseline bookkeeping (DOC0039). */
+  added: number;
+}
+
 export interface DoctorRunResult {
   version: string;
   reportVersion?: 4;
@@ -630,6 +644,8 @@ export interface DoctorRunResult {
     warn: number;
     info: number;
     fixable: number;
+    /** Set when the run read a `baseline`. */
+    baseline?: BaselineSummary;
   };
   diagnostics: Diagnostic[];
   suppressedDiagnostics?: Diagnostic[];
@@ -780,9 +796,9 @@ export function createRule(rule: DoctorRule): DoctorRule {
 }
 
 // A Rule Pack written in plain JavaScript can leave out `presets`, pass `null`, or omit the
-// preset the types require.
+// preset the types require. An explicit empty array is a pack whose Rules are all opt-in.
 function hasRecommendedPreset(presets: Partial<RulePack["presets"]> | null | undefined): boolean {
-  return Boolean(presets?.recommended?.length);
+  return Array.isArray(presets?.recommended);
 }
 
 const activationKeys = new Set([
