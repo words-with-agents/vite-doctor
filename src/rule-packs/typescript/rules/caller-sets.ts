@@ -1,6 +1,7 @@
 import { isFunctionNode, walk, type Node, type NodeOf } from "../../../core/ast.js";
 import type { ExportUsage, RuleContext } from "../../../core/index.js";
 import {
+  bindingWritten,
   createLocalEvidence,
   expression,
   type Binding,
@@ -358,7 +359,7 @@ function createFacts(evidence: LocalEvidence): (value: Node) => ValueFacts {
 
   /** The function a never reassigned binding declares: `function f() {}` or `const f = () => {}`. */
   function localFunction(target: Binding) {
-    if (target.written || target.kind === "ambiguous") return undefined;
+    if (target.kind === "ambiguous" || bindingWritten(evidence, target)) return undefined;
     if (target.kind === "other") {
       const declaration = evidence.parent(target.node);
       return declaration?.type === "FunctionDeclaration" && declaration.id === target.node
@@ -374,7 +375,7 @@ function createFacts(evidence: LocalEvidence): (value: Node) => ValueFacts {
   function identifierFacts(reference: Identifier, seen: Set<Node>): ValueFacts {
     const target = evidence.binding(reference);
     if (!target || target.kind === "ambiguous" || seen.has(target.node)) return UNKNOWN;
-    if (evidence.references(target.node).some((use) => evidence.written(use))) return UNKNOWN;
+    if (bindingWritten(evidence, target)) return UNKNOWN;
     seen = new Set(seen).add(target.node);
     if (target.kind === "parameter") {
       return target.init

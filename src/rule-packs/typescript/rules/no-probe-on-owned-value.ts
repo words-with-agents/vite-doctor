@@ -48,17 +48,21 @@ export const probeOnOwnedValueCheck: CallerSetCheck = {
     if (!fn.body) return;
     walk(fn.body, (node) => {
       const probe = reflectedValue(node, evidence);
-      const subject = probe && parameterSubject(probe.value, fn, evidence);
-      if (!probe || !subject || subject.path.length > 0) return;
+      if (!probe) return;
+      const target = expression(probe.value, true);
+      if (target.type !== "Identifier") return;
+      const subject = parameterSubject(target, fn, evidence);
+      if (!subject || subject.path.length > 0) return;
       const built = set.calls.every((call) => sets.valueOnEntry(fn, call, subject.index).owned);
       if (!built) return;
-      const name = `\`${subject.name}\``;
+      const replacement =
+        probe.method === "get"
+          ? `Read the property directly with \`${target.name}[key]\`.`
+          : `Check for property presence with \`key in ${target.name}\`.`;
       emit(
         node,
-        `\`Reflect.${probe.method}\` probes ${name} as if it could be anything, but ${callsTo(set)} pass a value this project builds with an object, array or function literal or \`new\`, so it is always an object.`,
-        probe.method === "get"
-          ? `Read the property directly, as ${name}[key] or ${name}.key. Narrow the type of ${name} to what the callers pass instead of probing it.`
-          : `Use the \`in\` operator on ${name}, or read the property directly. Narrow the type of ${name} to what the callers pass instead of probing it.`,
+        `\`Reflect.${probe.method}\` probes \`${target.name}\` as if it could be anything, but ${callsTo(set)} pass a value this project builds with an object, array or function literal or \`new\`, so it is always an object.`,
+        `${replacement} Narrow the type of parameter \`${subject.name}\` to what the callers pass.`,
       );
     });
   },
@@ -72,7 +76,7 @@ export const noProbeOnOwnedValue = createRule({
       "Report `Reflect.get(Object(value), key)` and `Reflect.has(value, key)` on a parameter that every call Doctor can list passes as an object this project constructs.",
     why: "`Reflect.get(Object(value), key)` is written for a value that may be null, a primitive or an object from elsewhere. When every caller passes an object, array or function literal, or a `new` expression, or the result of a function that always returns one, the value can only be an object and `value[key]` reads the same property. The probe then reads as if the input were untrusted, and an agent may keep it or copy it. Doctor takes the proof from where the value is built in the calling file, never from a declared type: a parameter typed `unknown` with a caller that passes anything else, an exported function with an importer Doctor cannot list, a function read as a value or called with a spread, and values from `JSON.parse`, `await`, request bodies, `import()`, a Proxy trap or a getter all keep the probe.",
     recommendedReplacement:
-      "Read the property directly and narrow the parameter's type to what the callers pass. Keep the probe when a caller outside the project could pass any value.",
+      "Use `value[key]` for `Reflect.get` and `key in value` for `Reflect.has`. Narrow the parameter's type to what the callers pass. Keep the probe when a caller outside the project could pass any value.",
     examples: [
       {
         title: "Every call passes an object literal",

@@ -1,6 +1,7 @@
 import { afterAll, expect, test } from "vite-plus/test";
 import { createProjectFixture } from "../../../src/core/testkit.js";
 import {
+  noCallerProvenGuard,
   noProbeOnOwnedValue,
   traceExportedCallers,
 } from "../../../src/rule-packs/typescript/index.js";
@@ -78,6 +79,73 @@ export const run = () => has({}, new Map())
 `;
   expect(await lines(noProbeOnOwnedValue, source)).toEqual([2, 2]);
 });
+
+test("suggests only a presence check for Reflect.has", async () => {
+  const result = await project.run({
+    rule: noProbeOnOwnedValue,
+    files: {
+      "src/index.ts": `function has(value: unknown) { return Reflect.has(value, 'flag') }
+export const run = () => [has({ flag: undefined }), has({ flag: false })]
+`,
+    },
+  });
+  expect(result.diagnostics.map((item) => item.diagnostic.fix)).toEqual([
+    expect.stringContaining("`key in value`"),
+  ]);
+  expect(result.diagnostics[0]?.diagnostic.fix).not.toContain("read the property");
+});
+
+test("suggests reading the probe alias, not a shadowed parameter name", async () => {
+  const result = await project.run({
+    rule: noProbeOnOwnedValue,
+    files: {
+      "src/index.ts": `function read(value: unknown) {
+  const plugin = value
+  return [null].map(value => Reflect.get(Object(plugin), 'name'))
+}
+export const run = () => read({ name: 'plugin' })
+`,
+    },
+  });
+  expect(result.diagnostics.map((item) => item.diagnostic.fix)).toEqual([
+    expect.stringContaining("`plugin[key]`"),
+  ]);
+  expect(result.diagnostics[0]?.diagnostic.fix).toContain("parameter `value`");
+});
+
+test("keeps a probe after a nested function writes the parameter", async () => {
+  const source = `function read(value: unknown) {
+  const clear = () => { value = null }
+  clear()
+  return Reflect.get(Object(value), 'name')
+}
+export const run = () => read({})
+`;
+  expect(await lines(noProbeOnOwnedValue, source)).toEqual([]);
+});
+
+test.each([noProbeOnOwnedValue, noCallerProvenGuard])(
+  "$meta.id does not trust a factory reassigned by another function",
+  async (rule) => {
+    const result = await project.run({
+      rule,
+      files: {
+        "src/index.ts": `function make(): object | undefined { return {} }
+function reset() { make = () => undefined }
+function read(value: object | undefined) {
+  return Reflect.get(Object(value), 'name')
+}
+function guard(value: object | undefined) {
+  if (value === undefined) return 'missing'
+  return value
+}
+export const run = () => { reset(); return [read(make()), guard(make())] }
+`,
+      },
+    });
+    expect(result.diagnostics).toEqual([]);
+  },
+);
 
 test.each([
   [

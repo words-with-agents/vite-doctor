@@ -1,6 +1,6 @@
 import { memberName, type Node } from "../../../core/ast.js";
 import { parameterIdentifier } from "./caller-sets.js";
-import { expression, type LocalEvidence } from "./local-evidence.js";
+import { bindingWritten, expression, type LocalEvidence } from "./local-evidence.js";
 import type { FunctionNode } from "./shared.js";
 
 /** A parameter of a function, or a field of it, that an expression reads. */
@@ -31,7 +31,8 @@ export function parameterSubject(
     }
     if (current.type !== "Identifier") return undefined;
     const target = evidence.binding(current);
-    if (!target || target.kind === "ambiguous" || target.written) return undefined;
+    if (!target || target.kind === "ambiguous" || bindingWritten(evidence, target))
+      return undefined;
     if (target.kind === "parameter") {
       const index = fn.params.findIndex(
         (parameter) => parameterIdentifier(parameter) === target.node,
