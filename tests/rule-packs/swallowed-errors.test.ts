@@ -60,6 +60,43 @@ describe("VITE0036", () => {
     expect(await run([noSwallowedHookError], "vite", { "vite.config.ts": source })).toEqual([]);
   });
 
+  const hook = `async load(id) { try { return await readFile(id, "utf8") } catch { return "export default {}" } }`;
+
+  test.each([
+    `export default defineConfig(() => ({ plugins: [{ name: "svg", ${hook} }] }))`,
+    `export default defineConfig(({ mode }) => { return { plugins: [{ name: "svg", ${hook} }] } })`,
+    `export default () => ({ plugins: [{ name: "svg", ${hook} }] })`,
+    `const svg = { name: "svg", ${hook} }; export default defineConfig({ plugins: [svg] })`,
+    `const svg = { name: "svg", ${hook} }; export default { plugins: [svg] }`,
+  ])("reports a plugin that a config registers: %s", async (source) => {
+    expect(
+      await run([noSwallowedHookError], "vite", {
+        "vite.config.ts": `import { defineConfig } from "vite"\nimport { readFile } from "node:fs/promises"\n${source}`,
+      }),
+    ).toEqual([["VITE0036", 3]]);
+  });
+
+  test("follows defineConfig through an aliased import", async () => {
+    expect(
+      await run([noSwallowedHookError], "vite", {
+        "vite.config.ts": `import { defineConfig as config } from "vite"
+import { readFile } from "node:fs/promises"
+export default config({ plugins: [{ name: "svg", ${hook} }] })`,
+      }),
+    ).toEqual([["VITE0036", 3]]);
+  });
+
+  test("ignores a hook-shaped constant that no config registers", async () => {
+    expect(
+      await run([noSwallowedHookError], "vite", {
+        "vite.config.ts": `import { defineConfig } from "vite"
+const helper = { name: "svg", ${hook} }
+const other = { name: "other" }
+export default defineConfig(() => ({ plugins: [other] }))`,
+      }),
+    ).toEqual([]);
+  });
+
   test.each(["load", "transform"])(
     "describes the %s result without promising a build outcome",
     async (hook) => {

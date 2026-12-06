@@ -9,6 +9,7 @@ import {
   parentOf,
   propertyName,
   unwrapExpression,
+  walk,
 } from "../../../../core/ast.js";
 import { isFixturePath, isViteConfigFile } from "../shared.js";
 import { isFunctionNode, resourceBindings } from "./scope.js";
@@ -106,7 +107,11 @@ function isPluginPosition(node: Node, program: Program, configFile = false): boo
     )
       return isVitePluginType(parent.typeAnnotation, program);
     if (parent.type === "VariableDeclarator")
-      return parent.init === current && isVitePluginType(parent.id.typeAnnotation, program);
+      return (
+        parent.init === current &&
+        (isVitePluginType(parent.id.typeAnnotation, program) ||
+          (configFile && node === current && isRegisteredConstant(parent, program)))
+      );
     if (parent.type === "ReturnStatement")
       return isVitePluginType(returnTypeAround(parent), program);
     if (parent.type === "ArrowFunctionExpression")
@@ -145,31 +150,62 @@ function isViteConfigPosition(node: Node, program: Program, configFile: boolean)
     if (parent.type === "VariableDeclarator")
       return parent.init === current && isViteConfigType(parent.id.typeAnnotation, program);
     if (parent.type === "ReturnStatement")
-      return isViteConfigType(returnTypeAround(parent), program);
+      return (
+        isViteConfigType(returnTypeAround(parent), program) ||
+        (configFile && isConfigFactory(functionAround(parent), program))
+      );
     if (parent.type === "ArrowFunctionExpression")
-      return parent.body === current && isViteConfigType(parent.returnType, program);
-    if (parent.type === "CallExpression" && parent.arguments[0] === current) {
-      const callee = parent.callee;
-      if (
-        callee.type === "Identifier" &&
-        callee.name === "defineConfig" &&
-        isImportedFromVite(callee, "defineConfig", program)
-      )
-        return true;
-      if (
-        callee.type === "MemberExpression" &&
-        !callee.computed &&
-        callee.property.type === "Identifier" &&
-        callee.property.name === "defineConfig" &&
-        callee.object.type === "Identifier" &&
-        isImportedFromVite(callee.object, "*", program)
-      )
-        return true;
-    }
+      return (
+        parent.body === current &&
+        (isViteConfigType(parent.returnType, program) ||
+          (configFile && isConfigFactory(parent, program)))
+      );
+    if (parent.type === "CallExpression" && parent.arguments[0] === current)
+      if (isDefineConfigCall(parent, program)) return true;
     if (parent.type !== "TSNonNullExpression" && !passesValue(parent, current)) return false;
     current = parent;
   }
   return false;
+}
+
+function isDefineConfigCall(call: NodeOf<"CallExpression">, program: Program): boolean {
+  const { callee } = call;
+  if (callee.type === "Identifier") return isImportedFromVite(callee, "defineConfig", program);
+  return (
+    callee.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.property.type === "Identifier" &&
+    callee.property.name === "defineConfig" &&
+    callee.object.type === "Identifier" &&
+    isImportedFromVite(callee.object, "*", program)
+  );
+}
+
+/** Vite calls a function that is exported as the config or passed to `defineConfig`. */
+function isConfigFactory(fn: FunctionNode | undefined, program: Program): boolean {
+  const parent = fn && parentOf(fn);
+  if (parent?.type === "ExportDefaultDeclaration") return true;
+  return (
+    parent?.type === "CallExpression" &&
+    parent.arguments[0] === fn &&
+    isDefineConfigCall(parent, program)
+  );
+}
+
+/** Whether a `const` plugin object is listed in the `plugins` of a Vite config in the same file. */
+function isRegisteredConstant(declarator: NodeOf<"VariableDeclarator">, program: Program): boolean {
+  const { id } = declarator;
+  const declaration = parentOf(declarator);
+  if (id.type !== "Identifier" || declaration?.type !== "VariableDeclaration") return false;
+  if (declaration.kind !== "const") return false;
+  const resolve = resourceBindings(program);
+  let registered = false;
+  walk(program, (node) => {
+    if (registered) return false;
+    if (node.type === "Identifier" && node.name === id.name && node !== id)
+      registered = resolve(node) === id && isPluginPosition(node, program, true);
+  });
+  return registered;
 }
 
 function isViteConfigType(
@@ -237,11 +273,15 @@ function importedNameOrStar(specifier: Node): string | undefined {
     : undefined;
 }
 
-/** The declared return type of the function a `return` statement belongs to. */
-function returnTypeAround(node: NodeOf<"ReturnStatement">) {
+function functionAround(node: NodeOf<"ReturnStatement">): FunctionNode | undefined {
   let current = parentOf(node);
   while (current && !isFunctionNode(current)) current = parentOf(current);
-  return current?.returnType;
+  return current;
+}
+
+/** The declared return type of the function a `return` statement belongs to. */
+function returnTypeAround(node: NodeOf<"ReturnStatement">) {
+  return functionAround(node)?.returnType;
 }
 
 const PLUGIN_TYPE_SOURCES = /^(?:vite|rollup|rolldown)$/;
