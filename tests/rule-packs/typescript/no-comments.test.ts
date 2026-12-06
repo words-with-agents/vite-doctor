@@ -544,7 +544,12 @@ describe("presets", () => {
     expect(typescriptRulePack.presets.strict).toEqual(
       typescriptRulePack.rules
         .map((rule) => rule.meta.id)
-        .filter((id) => id !== ruleId && id !== "typescript/strict/no-repeated-safety-reason"),
+        .filter(
+          (id) =>
+            id !== ruleId &&
+            id !== "typescript/strict/max-lines" &&
+            id !== "typescript/strict/no-repeated-safety-reason",
+        ),
     );
   });
 

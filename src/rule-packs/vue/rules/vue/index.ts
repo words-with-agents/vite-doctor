@@ -54,6 +54,7 @@ export { noRedirectCycle } from "./no-redirect-cycle.js";
 export { noUndefinedPropDefault } from "./no-undefined-prop-default.js";
 export { preferDeclaredPropDefault } from "./prefer-declared-prop-default.js";
 export { noInvalidRootNesting } from "./no-invalid-root-nesting.js";
+export { maxBlockLines } from "./max-block-lines.js";
 
 import { definePropsWatchGetter } from "./define-props-watch-getter.js";
 import { noRefAsOperand } from "./no-ref-as-operand.js";
@@ -111,6 +112,7 @@ import { noRedirectCycle } from "./no-redirect-cycle.js";
 import { noUndefinedPropDefault } from "./no-undefined-prop-default.js";
 import { preferDeclaredPropDefault } from "./prefer-declared-prop-default.js";
 import { noInvalidRootNesting } from "./no-invalid-root-nesting.js";
+import { maxBlockLines } from "./max-block-lines.js";
 
 import { defineRulePack } from "../../../../core/index.js";
 
@@ -201,11 +203,14 @@ const strictOnlyRules = [
   noUndefinedPropDefault,
 ];
 
+// Opt-in policy Rules: only a `rules` entry turns them on, so no Preset lists them.
+const optInRules = [maxBlockLines];
+
 const vueRulePack = defineRulePack({
   name: "vite-doctor/vue",
   version: "0.0.0",
   activation: { frameworks: ["vue", "nuxt"] },
-  rules,
+  rules: [...rules, ...optInRules],
   presets: {
     recommended: rules
       .map((rule) => rule.meta.id)

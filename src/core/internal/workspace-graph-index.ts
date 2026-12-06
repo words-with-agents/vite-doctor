@@ -12,7 +12,7 @@ import {
 } from "./workspace-dependencies.js";
 
 export interface GraphIndex {
-  resolveImport(from: FileFacts, specifier: string): number | undefined;
+  resolveImport(from: Pick<FileFacts, "path">, specifier: string): number | undefined;
   /** The source file of the run at `path`, an absolute path that may omit the extension. */
   resolveFile(path: string): number | undefined;
   packageDeps(): PackageDependencyFacts;
@@ -41,7 +41,7 @@ export function createGraphIndex(session: ScanSession, fs: RuleFileSystem): Grap
     return firstMatch([file]);
   };
 
-  const sourceDirectory = (from: FileFacts): string => {
+  const sourceDirectory = (from: Pick<FileFacts, "path">): string => {
     let directory = directories.get(from.path);
     if (directory === undefined) {
       directory = dirname(from.path);
@@ -50,7 +50,10 @@ export function createGraphIndex(session: ScanSession, fs: RuleFileSystem): Grap
     return directory;
   };
 
-  const resolveUncached = (from: FileFacts, specifier: string): number | undefined => {
+  const resolveUncached = (
+    from: Pick<FileFacts, "path">,
+    specifier: string,
+  ): number | undefined => {
     const packageRoot = packageRootForFile(session, from.path);
     if (specifier.startsWith("~~/") || specifier.startsWith("@@/")) {
       const roots = packageRoot ? [packageRoot] : ["", ...workspacePackageRoots(session)];
