@@ -69,13 +69,16 @@ test("reports required references despite nearby example or creation wording", a
 
 test("reports required scripts that resemble optional commands or npm built-ins", async () => {
   const result = await stale({
-    "AGENTS.md":
+    "AGENTS.md": [
       "`pnpm run env`, `npm run lint --if-present=false` and `pnpm run format --if-present`.",
+      "`npm run typecheck -- --if-present=TRUE`.",
+    ].join("\n"),
   });
   expect(result.map((diagnostic) => diagnostic.message)).toEqual([
     expect.stringContaining('script "env"'),
     expect.stringContaining('script "lint"'),
     expect.stringContaining('script "format"'),
+    expect.stringContaining('script "typecheck"'),
   ]);
 });
 
@@ -112,6 +115,10 @@ test.each([
   ["a four-backtick fence around a three-backtick line", "````md\n```\n`docs/gone.md`\n```\n````"],
   ["a link inside a code span", "`[guide](docs/gone.md)`"],
   ["an optional script", "`npm run lint --if-present` and `pnpm --if-present run lint`"],
+  [
+    "npm's less common optional flag forms",
+    "`npm run lint --if-present=TRUE` and `npm run format --no-if-present=false`",
+  ],
   ["a built-in npm script", "`npm run env`"],
   [
     "a command named inside a quoted argument",
@@ -261,6 +268,8 @@ test("PKG0013 stays silent for an area whose files, doc and check script exist",
 
 test.each([
   "npm run lint --if-present",
+  "npm run lint --if-present=TRUE",
+  "npm run lint --no-if-present=false",
   "pnpm --if-present run lint",
   "pnpm run --if-present lint",
   "npm run env",

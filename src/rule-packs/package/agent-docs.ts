@@ -156,9 +156,11 @@ export function runScripts(command: string): string[] {
     const end = words.indexOf("--");
     const tokens = end === -1 ? words : words.slice(0, end);
     if (tokens.some((token) => CHANGES_DIRECTORY.has(token.split("=")[0]))) continue;
-    const isOptional = (scriptIndex: number) => {
-      const options = manager === "npm" ? tokens : tokens.slice(0, scriptIndex);
-      const flag = options.findLast((token) => IF_PRESENT.test(token));
+    const mayBeOptional = (scriptIndex: number) => {
+      if (manager === "npm") {
+        return tokens.some((token) => IF_PRESENT.test(token) && token !== "--if-present=false");
+      }
+      const flag = tokens.slice(0, scriptIndex).findLast((token) => IF_PRESENT.test(token));
       return flag === "--if-present" || flag === "--if-present=true";
     };
     for (let index = 0; index < tokens.length; index++) {
@@ -171,7 +173,7 @@ export function runScripts(command: string): string[] {
           name !== undefined &&
           SCRIPT_NAME.test(name) &&
           !name.startsWith("-") &&
-          !isOptional(scriptIndex) &&
+          !mayBeOptional(scriptIndex) &&
           !(manager === "npm" && name === "env")
         )
           names.push(name);
@@ -186,7 +188,7 @@ export function runScripts(command: string): string[] {
         manager === "pnpm" &&
         token.includes(":") &&
         SCRIPT_NAME.test(token) &&
-        !isOptional(index)
+        !mayBeOptional(index)
       )
         names.push(token);
       break;
