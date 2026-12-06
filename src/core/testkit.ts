@@ -75,6 +75,69 @@ export async function runRuleFixture(options: RuleFixtureOptions): Promise<Docto
   });
 }
 
+export interface RuleExamplesOptions {
+  /** Defaults to `"nuxt"`, which gives Vue, Nuxt, and Nitro Rules their project. */
+  framework?: FixtureFramework;
+  dependencies?: Record<string, string>;
+}
+
+const EXAMPLE_FILENAMES: Record<string, string> = {
+  ts: "src/example.ts",
+  js: "src/example.js",
+  vue: "app/components/Example.vue",
+  json: "package.json",
+};
+
+/**
+ * Runs each `meta.examples` entry of a Rule: the `invalid` snippet must produce a Diagnostic from
+ * the Rule, and the `valid` snippet must produce none. Throws one error that lists every miss.
+ * Returns how many snippets it ran.
+ */
+export async function runRuleExamples(
+  rule: DoctorRule,
+  options: RuleExamplesOptions = {},
+): Promise<number> {
+  const failures: string[] = [];
+  let ran = 0;
+  for (const [index, example] of (rule.meta.examples ?? []).entries()) {
+    const filename =
+      example.filename ?? (example.language ? EXAMPLE_FILENAMES[example.language] : undefined);
+    const label = `${rule.meta.id} example ${index + 1}${example.title ? ` (${example.title})` : ""}`;
+    if (!filename) {
+      failures.push(`${label}: set \`filename\`, language \`${example.language}\` has no default`);
+      continue;
+    }
+    for (const kind of ["invalid", "valid"] as const) {
+      const source = example[kind];
+      if (source === undefined) continue;
+      ran++;
+      const result = await runProjectFixture({
+        rules: [rule],
+        framework: options.framework ?? "nuxt",
+        dependencies: { ...options.dependencies, ...example.dependencies },
+        files: { ...example.files, [filename]: source },
+        config:
+          example.options === undefined
+            ? undefined
+            : { rules: { [rule.meta.id]: ["warn", example.options] } },
+      });
+      const reported = result.diagnostics.filter(
+        (diagnostic) => diagnostic.ruleId === rule.meta.id,
+      );
+      if (kind === "invalid" && reported.length === 0) {
+        failures.push(`${label}: the invalid snippet in ${filename} reported nothing`);
+      }
+      if (kind === "valid" && reported.length > 0) {
+        failures.push(
+          `${label}: the valid snippet in ${filename} reported ${reported.map((d) => d.code).join(", ")}`,
+        );
+      }
+    }
+  }
+  if (failures.length) throw new Error(failures.join("\n"));
+  return ran;
+}
+
 export async function runNuxtManifestRuleFixture(
   rule: DoctorRule,
   files: Record<string, string>,

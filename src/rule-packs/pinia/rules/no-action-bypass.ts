@@ -64,10 +64,19 @@ export const noActionBypass = createRule({
       {
         title: "Change state through the store's action",
         language: "vue",
+        filename: "app/components/AddButton.vue",
+        files: {
+          "package.json":
+            '{ "type": "module", "dependencies": { "vue": "^3.5.0", "pinia": "^3.0.0" } }',
+          "app/components/ClearButton.vue":
+            '<script setup lang="ts">\nimport { useCartStore } from \'~/stores/cart\'\n\nconst cart = useCartStore()\n</script>\n\n<template>\n  <button @click="cart.items = []">Clear</button>\n</template>',
+          "app/stores/cart.ts":
+            "import { defineStore } from 'pinia'\nimport { ref } from 'vue'\n\nexport const useCartStore = defineStore('cart', () => {\n  const items = ref<string[]>([])\n  function addItem(item: string) {\n    items.value.push(item)\n  }\n  return { items, addItem }\n})\n",
+        },
         invalid:
-          '<!-- stores/cart.ts -->\nexport const useCartStore = defineStore(\'cart\', () => {\n  const items = ref<string[]>([])\n  function addItem(item: string) {\n    items.value.push(item)\n  }\n  return { items, addItem }\n})\n\n<!-- AddButton.vue and ClearButton.vue -->\n<script setup lang="ts">\nconst cart = useCartStore()\n</script>\n\n<template>\n  <button @click="cart.items.push(\'apple\')">Add</button>\n  <button @click="cart.items = []">Clear</button>\n</template>',
+          "<script setup lang=\"ts\">\nimport { useCartStore } from '~/stores/cart'\n\nconst cart = useCartStore()\n</script>\n\n<template>\n  <button @click=\"cart.items.push('apple')\">Add</button>\n</template>",
         valid:
-          '<!-- stores/cart.ts -->\nexport const useCartStore = defineStore(\'cart\', () => {\n  const items = ref<string[]>([])\n  function addItem(item: string) {\n    items.value.push(item)\n  }\n  function clear() {\n    items.value = []\n  }\n  return { items, addItem, clear }\n})\n\n<!-- AddButton.vue and ClearButton.vue -->\n<script setup lang="ts">\nconst cart = useCartStore()\n</script>\n\n<template>\n  <button @click="cart.addItem(\'apple\')">Add</button>\n  <button @click="cart.clear()">Clear</button>\n</template>',
+          "<script setup lang=\"ts\">\nimport { useCartStore } from '~/stores/cart'\n\nconst cart = useCartStore()\n</script>\n\n<template>\n  <button @click=\"cart.addItem('apple')\">Add</button>\n</template>",
       },
     ],
     category: "state",
