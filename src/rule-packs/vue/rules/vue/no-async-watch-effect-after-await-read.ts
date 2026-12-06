@@ -21,6 +21,17 @@ export const noAsyncWatchEffectAfterAwaitRead = createRule({
   meta: {
     id: "vue/watch/no-async-watcheffect-after-await-read",
     title: "Do not read watchEffect dependencies after await",
+    examples: [
+      {
+        title: "Read every dependency before the first await",
+        language: "vue",
+        filename: "app/components/UserCard.vue",
+        invalid:
+          "<script setup lang=\"ts\">\nconst id = ref(1)\nconst locale = ref('en')\nconst label = ref('')\n\nwatchEffect(async () => {\n  const user = await $fetch(`/api/users/${id.value}`)\n  label.value = `${user.name} (${locale.value})`\n})\n</script>",
+        valid:
+          "<script setup lang=\"ts\">\nconst id = ref(1)\nconst locale = ref('en')\nconst label = ref('')\n\nwatchEffect(async () => {\n  const currentLocale = locale.value\n  const user = await $fetch(`/api/users/${id.value}`)\n  label.value = `${user.name} (${currentLocale})`\n})\n</script>",
+      },
+    ],
     category: "watchers",
     severity: "warn",
     confidence: "heuristic-high",
