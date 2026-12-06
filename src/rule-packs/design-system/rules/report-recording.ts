@@ -1,5 +1,16 @@
 import type { Linter, SourceCode } from "eslint";
 import { parse as parseCss, type Declaration } from "postcss";
+import type { AST } from "vue-eslint-parser";
+import {
+  memberName,
+  type Node,
+  type NodeOf,
+  propertyName,
+  TYPE_AND_PARENS,
+  TYPE_PARENS_CHAIN,
+  unwrapExpression,
+} from "../../../core/ast.js";
+import { escapeRegExp } from "../../../core/internal/utils.js";
 import type { StyleCall } from "./nuxt-ui.js";
 import type { LintNode } from "./shadcn-lint.js";
 import { svgPaintsOf, type SvgPaintEvidence } from "./svg-paint.js";
@@ -10,9 +21,10 @@ export type ShadcnPlugin = NonNullable<Linter.Config["plugins"]>[string];
 // note replaces the text the data could be read back from, so it is recorded at report time.
 export type RecordedReport = {
   data: Record<string, unknown>;
+  arbitraryValueKind?: "arbitraryValue" | "arbitraryValueWithScale" | "arbitraryValueNearScale";
   defaultArbitraryPolicy: boolean;
   baselineRestylePolicy?: "default" | "configured";
-  themeVariableStyle: boolean;
+  exemptInlineStyle: boolean;
   /** The whole class string a raw palette class was found in. */
   classList?: string;
   svgPaints?: SvgPaintEvidence;
@@ -25,10 +37,12 @@ const reportKey = (ruleId: string, line: number, column: number) => `${ruleId}\0
 
 type ScopeVariable = {
   defs: Array<{ type: string; node: LintNode; parent?: LintNode | null }>;
+  references: Array<{ identifier: LintNode; isValueReference?: boolean }>;
   scope: EslintScope;
 };
 type EslintScope = { type: string; set: Map<string, ScopeVariable>; upper: EslintScope | null };
 type ScopeSource = {
+  ast: { templateBody?: AST.VElement };
   getScope(node: unknown): EslintScope;
   scopeManager: { globalScope: EslintScope & { childScopes: EslintScope[] } } | null;
 };
@@ -60,6 +74,10 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
               name === "no-arbitrary-values" && !hasVocabularyPolicy(context.options[0]);
             const layoutBaseline =
               name === "no-restyle" ? restyleLayoutBaseline(context.options[0]) : undefined;
+            const deniesProperty =
+              name === "no-inline-styles" ? inlineStyleDeny(context.options[0]) : undefined;
+            // Boundary: ESLint's scope types name ESTree nodes; these scopes hold the parser's nodes.
+            const source = context.sourceCode as ScopeSource;
             const recording = Object.create(context, {
               report: {
                 // Boundary: the upstream Rule hands ESLint's report descriptor, typed here by the
@@ -70,26 +88,28 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                   if (reports && start) {
                     const key = reportKey(ruleId, start.line, start.column + 1);
                     const data = descriptor.data ?? {};
-                    const report = {
+                    const report: RecordedReport = {
                       data,
+                      arbitraryValueKind:
+                        name === "no-arbitrary-values" ? arbitraryValueKind(data) : undefined,
                       defaultArbitraryPolicy,
                       baselineRestylePolicy:
                         descriptor.messageId === "layoutClassClosed" &&
                         typeof data.component === "string"
                           ? layoutBaseline?.(data.component)
                           : undefined,
-                      themeVariableStyle:
-                        name === "no-inline-styles" &&
-                        descriptor.messageId === "inlineStyle" &&
+                      exemptInlineStyle:
+                        deniesProperty !== undefined &&
                         typeof data.property === "string" &&
-                        isThemeVariableStyle(descriptor.node, data.property),
+                        !data.property.startsWith("--") &&
+                        !deniesProperty(data.component, data.property) &&
+                        isExemptInlineStyle(source, descriptor.node, data.property),
                       classList:
                         name === "no-raw-colors" && descriptor.messageId?.startsWith("paletteClass")
                           ? stringValue(descriptor.node)
                           : undefined,
                       svgPaints:
-                        name === "no-raw-colors" &&
-                        descriptor.messageId?.startsWith("rawColorAttribute")
+                        name === "no-raw-colors" && typeof data.attribute === "string"
                           ? // Boundary: a JavaScript Rule's context holds a JavaScript SourceCode.
                             svgPaintsOf(
                               descriptor.node,
@@ -98,9 +118,7 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                           : undefined,
                       styleCall:
                         name === "no-inline-styles" && descriptor.messageId === "dynamicStyle"
-                          ? // Boundary: ESLint's scope types name ESTree nodes; these scopes hold
-                            // the parser's nodes.
-                            styleCallOf(context.sourceCode as ScopeSource, descriptor.node)
+                          ? styleCallOf(source, descriptor.node)
                           : undefined,
                     };
                     const queue = reports.get(key);
@@ -127,6 +145,181 @@ function findVariable(scope: EslintScope | null, name: string): ScopeVariable | 
   }
 }
 
+function referencedVariable(source: ScopeSource, target: LintNode & { type: "Identifier" }) {
+  let container: LintNode | null | undefined = target.parent;
+  while (container && container.type !== "VExpressionContainer") container = container.parent;
+  const targetNode: object = target;
+  if (container?.references.some((reference) => reference.id === targetNode && reference.variable))
+    return;
+  return (
+    findVariable(source.getScope(target), target.name) ??
+    (container && findVariable(templateScriptScope(source), target.name)) ??
+    undefined
+  );
+}
+
+function constDeclaration(variable: ScopeVariable | undefined) {
+  if (variable?.defs.length !== 1) return;
+  const [definition] = variable.defs;
+  if (
+    definition.type === "Variable" &&
+    definition.node.type === "VariableDeclarator" &&
+    definition.parent?.type === "VariableDeclaration" &&
+    definition.parent.kind === "const"
+  )
+    return definition.node;
+}
+
+const templateReferences = new WeakMap<AST.VElement, Map<string, AST.Reference[]>>();
+const templateWrites = new WeakMap<AST.Reference[], Set<string> | null>();
+
+/** Vue's script scope only records synthetic uses; collect the actual template references. */
+function templateBindingReferences(source: ScopeSource, variable: ScopeVariable, name: string) {
+  const template = source.ast.templateBody;
+  if (!template || findVariable(templateScriptScope(source), name) !== variable) return;
+  let byName = templateReferences.get(template);
+  if (!byName) {
+    byName = new Map();
+    templateReferences.set(template, byName);
+    const pending: AST.VNode[] = [template];
+    for (let node = pending.pop(); node; node = pending.pop()) {
+      switch (node.type) {
+        case "VElement":
+          pending.push(node.startTag);
+          for (const child of node.children) pending.push(child);
+          break;
+        case "VStartTag":
+          for (const attribute of node.attributes) pending.push(attribute);
+          break;
+        case "VAttribute":
+          if (!node.directive) break;
+          if (node.value) pending.push(node.value);
+          if (node.key.argument?.type === "VExpressionContainer") pending.push(node.key.argument);
+          break;
+        case "VExpressionContainer":
+          for (const reference of node.references) {
+            if (reference.variable || reference.isValueReference === false) continue;
+            const uses = byName.get(reference.id.name);
+            if (uses) uses.push(reference);
+            else byName.set(reference.id.name, [reference]);
+          }
+          break;
+      }
+    }
+  }
+  return byName.get(name);
+}
+
+function templateScriptScope(source: ScopeSource) {
+  const global = source.scopeManager?.globalScope;
+  return global?.childScopes.find((scope) => scope.type === "module") ?? global ?? null;
+}
+
+function templateCanMutate(
+  source: ScopeSource,
+  variable: ScopeVariable,
+  name: string,
+  initializer: LintNode,
+  key: string,
+): boolean {
+  const references = templateBindingReferences(source, variable, name);
+  if (!references) return false;
+  let writes = templateWrites.get(references);
+  if (writes === undefined) {
+    writes = new Set();
+    for (const reference of references) {
+      const written = templateWrite(reference, initializer);
+      if (written === null) {
+        writes = null;
+        break;
+      }
+      if (written !== undefined) writes.add(written);
+    }
+    templateWrites.set(references, writes);
+  }
+  return writes === null || writes.has(key);
+}
+
+const templateReadWrappers: ReadonlySet<string> = TYPE_PARENS_CHAIN;
+
+function templateWrite(reference: AST.Reference, initializer: LintNode): string | null | undefined {
+  if (reference.mode !== "r") return null;
+  let node: LintNode = reference.id;
+  let value: LintNode | undefined = initializer;
+  let directOwnKey: string | undefined;
+  let depth = 0;
+  for (let parent = node.parent; parent; parent = node.parent) {
+    if (templateReadWrappers.has(parent.type)) {
+      node = parent;
+      continue;
+    }
+    if (parent.type !== "MemberExpression" || parent.object !== node) break;
+    depth++;
+    const key = memberName(parent as NodeOf<"MemberExpression">, TYPE_AND_PARENS);
+    if (key === undefined) {
+      return depth === 1 &&
+        parent.parent?.type === "VExpressionContainer" &&
+        parent.parent.parent.type === "VElement" &&
+        isPrimitiveRecord(initializer)
+        ? undefined
+        : null;
+    }
+    const entry = objectEntry(value, key);
+    directOwnKey = depth === 1 && entry && key !== "__proto__" ? key : undefined;
+    value = entry && unwrapExpression(entry as Node, TYPE_AND_PARENS);
+    node = parent;
+  }
+  const effect = templateMemberEffect(node);
+  if (effect === "write" && directOwnKey !== undefined) return directOwnKey;
+  if (effect || depth === 0 || value?.type === "ObjectExpression") return null;
+}
+
+function isPrimitiveRecord(node: LintNode): boolean {
+  if (node.type !== "ObjectExpression") return false;
+  return (node as NodeOf<"ObjectExpression">).properties.every((property) => {
+    const key = propertyName(property, TYPE_AND_PARENS);
+    if (key === undefined || key === "__proto__" || property.type !== "Property") return false;
+    if (property.kind !== "init" || property.method) return false;
+    const value = unwrapExpression(property.value, TYPE_AND_PARENS);
+    return value.type === "Literal" && !("regex" in value);
+  });
+}
+
+function templateMemberEffect(member: LintNode): "write" | "invoke" | undefined {
+  let node = member;
+  for (let parent = node.parent; parent; parent = node.parent) {
+    switch (parent.type) {
+      case "AssignmentExpression":
+      case "AssignmentPattern":
+      case "ForInStatement":
+      case "ForOfStatement":
+        return parent.left === node ? "write" : undefined;
+      case "UpdateExpression":
+        return "write";
+      case "UnaryExpression":
+        return parent.operator === "delete" ? "write" : undefined;
+      case "CallExpression":
+        return parent.callee === node ? "invoke" : undefined;
+      case "TaggedTemplateExpression":
+        return parent.tag === node ? "invoke" : undefined;
+      case "VExpressionContainer":
+        return parent.parent.type === "VAttribute" && parent.parent.key.name.name === "model"
+          ? "write"
+          : undefined;
+      case "Property":
+        if (parent.parent?.type !== "ObjectPattern" || parent.value !== node) return;
+        break;
+      case "ArrayPattern":
+      case "ObjectPattern":
+      case "RestElement":
+        break;
+      default:
+        return;
+    }
+    node = parent;
+  }
+}
+
 /** The `const` call a dynamic style binding reads, such as `const { style } = useScrollShadow(el)`. */
 function styleCallOf(source: ScopeSource, node: LintNode | undefined): StyleCall | undefined {
   if (!node) return;
@@ -143,25 +336,13 @@ function styleCallOf(source: ScopeSource, node: LintNode | undefined): StyleCall
   }
   if (target.type !== "Identifier") return;
   const name = target.name;
-  const template = node.parent?.type === "VExpressionContainer" ? node.parent : undefined;
-  const targetNode: object = target;
-  if (template?.references.some((reference) => reference.id === targetNode && reference.variable))
-    return;
-  const global = source.scopeManager?.globalScope;
-  // Vue template expressions are outside the script's scopes, so they read `<script setup>` bindings.
-  const variable =
-    findVariable(source.getScope(target), name) ??
-    (template &&
-      findVariable(global?.childScopes.find((scope) => scope.type === "module") ?? null, name));
-  if (variable?.defs.length !== 1) return;
-  const [definition] = variable.defs;
-  if (definition.type !== "Variable" || definition.node.type !== "VariableDeclarator") return;
-  if (definition.parent?.type !== "VariableDeclaration" || definition.parent.kind !== "const")
-    return;
-  const declared = definition.node.init;
+  const variable = referencedVariable(source, target);
+  const definition = constDeclaration(variable);
+  if (!variable || !definition) return;
+  const declared = definition.init;
   const init = declared?.type === "AwaitExpression" ? declared.argument : declared;
   if (init?.type !== "CallExpression" || init.callee.type !== "Identifier") return;
-  const id = definition.node.id;
+  const id = definition.id;
   if (id.type === "ObjectPattern") {
     if (property) return;
     const entry = id.properties.find(
@@ -219,37 +400,185 @@ function stringValue(node: LintNode | undefined): string | undefined {
 }
 
 const themeVariable = /^var\(\s*--[\w-]+\s*\)$/i;
+const interpolation = "\ufffc";
 
-function isThemeVariableStyle(node: LintNode | undefined, property: string): boolean {
-  let text: string;
-  if (node?.type === "TemplateLiteral") {
-    const quasis = node.quasis.map(({ value }) => value.cooked);
-    if (quasis.length === 2)
-      return (
-        /^var\(\s*$/i.test(quasis.at(0)?.trimStart() ?? "") &&
-        /^\s*\)$/.test(quasis.at(1)?.trimEnd() ?? "")
-      );
-    const [only] = quasis;
-    if (quasis.length !== 1 || typeof only !== "string") return false;
-    text = only;
-  } else if (
-    (node?.type === "Literal" || node?.type === "VLiteral") &&
-    typeof node.value === "string"
-  ) {
-    text = node.value;
-  } else return false;
-
-  if (themeVariable.test(text.trim())) return true;
-  if (node.parent?.type === "Property" || !text.includes(":") || !/var\(/i.test(text)) return false;
+/**
+ * Whether the value reported for `property` reads runtime data. The Rule reports the value node of
+ * an object entry, or the whole CSS string, whose declaration for `property` holds the expression.
+ */
+function isExemptInlineStyle(
+  source: ScopeSource,
+  node: LintNode | undefined,
+  property: string,
+): boolean {
+  if (!node) return false;
+  const budget = { remaining: 128 };
+  const value = resolveStyleBinding(source, node, budget);
+  if (!value) return node.parent?.type === "Property";
+  if (value.type !== "TemplateLiteral" && value.type !== "Literal" && value.type !== "VLiteral")
+    return !isConstantValue(source, value, budget);
+  const text =
+    value.type === "TemplateLiteral"
+      ? value.quasis
+          .map(({ value: part }, index) => {
+            const expression = value.expressions.at(index);
+            if (!expression) return part.cooked ?? "";
+            const resolved = resolveStyleBinding(source, expression, budget);
+            const replacement =
+              resolved?.type === "Literal"
+                ? String(resolved.value)
+                : resolved && isConstantValue(source, resolved, budget)
+                  ? "_"
+                  : interpolation;
+            return (part.cooked ?? "") + replacement;
+          })
+          .join("")
+      : value.value;
+  if (typeof text !== "string") return false;
+  const exempt = (text: string) => text.includes(interpolation) || themeVariable.test(text.trim());
+  if (node.parent?.type === "Property") return exempt(text);
+  if (!text.includes(":")) return exempt(text);
   try {
     const declarations = parseCss(text).nodes.filter(
       (entry): entry is Declaration =>
         entry.type === "decl" && entry.prop.toLowerCase() === property.toLowerCase(),
     );
-    return declarations.length === 1 && themeVariable.test(declarations[0].value.trim());
+    return declarations.length > 0 && declarations.every((entry) => exempt(entry.value));
   } catch {
     return false;
   }
+}
+
+function resolveStyleBinding(
+  source: ScopeSource,
+  node: LintNode,
+  budget: { remaining: number },
+): LintNode | undefined {
+  while (budget.remaining-- > 0) {
+    switch (node.type) {
+      case "TSAsExpression":
+      case "TSNonNullExpression":
+      case "TSSatisfiesExpression":
+      case "TSTypeAssertion":
+      case "ParenthesizedExpression":
+        node = node.expression;
+        break;
+      case "Identifier": {
+        const declaration = constDeclaration(referencedVariable(source, node));
+        if (declaration?.id.type !== "Identifier" || !declaration.init) return;
+        node = declaration.init;
+        break;
+      }
+      case "MemberExpression": {
+        const member = node as NodeOf<"MemberExpression">;
+        const key = memberName(member, TYPE_AND_PARENS);
+        if (key === undefined || key === "__proto__") return node;
+        const object = unwrapExpression(member.object, TYPE_AND_PARENS);
+        let literal: LintNode | undefined;
+        if (object.type === "Identifier") {
+          const variable = referencedVariable(source, object);
+          const declaration = constDeclaration(variable);
+          if (
+            !variable ||
+            declaration?.id.type !== "Identifier" ||
+            !declaration.init ||
+            variable.references.some(
+              (ref) =>
+                ref.identifier !== declaration.id &&
+                ref.identifier !== object &&
+                ref.isValueReference !== false,
+            )
+          )
+            return node;
+          const initializer = unwrapExpression(declaration.init as Node, TYPE_AND_PARENS);
+          if (templateCanMutate(source, variable, object.name, initializer, key)) return node;
+          literal = initializer;
+        } else {
+          literal = resolveStyleBinding(source, object, budget);
+        }
+        const entry = objectEntry(literal, key);
+        if (!entry) return node;
+        node = entry;
+        break;
+      }
+      default:
+        return node;
+    }
+  }
+}
+
+function objectEntry(node: LintNode | undefined, key: string): LintNode | undefined {
+  if (node?.type !== "ObjectExpression") return;
+  for (const property of (node as NodeOf<"ObjectExpression">).properties.toReversed()) {
+    const name = propertyName(property, TYPE_AND_PARENS);
+    if (name === undefined) return;
+    if (name === key && property.type === "Property")
+      return property.kind === "init" && !property.method ? property.value : undefined;
+  }
+}
+
+function isConstantValue(
+  source: ScopeSource,
+  value: LintNode,
+  budget: { remaining: number },
+): boolean {
+  const node = resolveStyleBinding(source, value, budget);
+  if (!node) return false;
+  const constant = (child: LintNode) => isConstantValue(source, child, budget);
+  switch (node.type) {
+    case "Literal":
+    case "VLiteral":
+      return true;
+    case "UnaryExpression":
+      return constant(node.argument);
+    case "BinaryExpression":
+    case "LogicalExpression":
+      return constant(node.left) && constant(node.right);
+    case "ConditionalExpression":
+      return constant(node.test) && constant(node.consequent) && constant(node.alternate);
+    case "TemplateLiteral":
+      return node.expressions.every(constant);
+    default:
+      return false;
+  }
+}
+
+function arbitraryValueKind(data: Record<string, unknown>): RecordedReport["arbitraryValueKind"] {
+  if (typeof data.replacement !== "string") return;
+  if (data.replacement) return "arbitraryValueWithScale";
+  return data.suggestions ? "arbitraryValueNearScale" : "arbitraryValue";
+}
+
+function inlineStyleDeny(options: unknown) {
+  const config = options as
+    | { deny?: string[]; contracts?: { pattern: string; deny?: string[] }[] }
+    | undefined;
+  const normalize = (property: string) =>
+    property.startsWith("--")
+      ? property
+      : property.replace(/[A-Z]/g, (char) => `-${char.toLowerCase()}`);
+  const compile = (deny: string[] | undefined) =>
+    (deny ?? []).map(
+      (property) => new RegExp(`^${normalize(property).split("*").map(escapeRegExp).join(".*")}$`),
+    );
+  const baseline = compile(config?.deny);
+  const contracts: { pattern: RegExp; deny: RegExp[] }[] = [];
+  try {
+    for (const contract of config?.contracts ?? [])
+      contracts.push({
+        pattern: new RegExp(contract.pattern),
+        deny: contract.deny ? compile(contract.deny) : baseline,
+      });
+  } catch {
+    return () => false;
+  }
+  return (component: unknown, property: string) => {
+    const contract =
+      typeof component === "string" && component
+        ? contracts.findLast(({ pattern }) => pattern.test(component))
+        : undefined;
+    return (contract?.deny ?? baseline).some((pattern) => pattern.test(normalize(property)));
+  };
 }
 
 function hasVocabularyPolicy(options: unknown): boolean {
