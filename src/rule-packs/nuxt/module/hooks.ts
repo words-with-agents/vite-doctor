@@ -35,11 +35,16 @@ import {
 } from "./pages.js";
 import { toArray } from "./shared.js";
 
-export async function setupNuxtDoctor(options: DoctorConfig, nuxt: Nuxt) {
+export async function setupNuxtDoctor(
+  options: DoctorConfig & { __perfManifestNonce?: string },
+  nuxt: Nuxt,
+) {
+  const { __perfManifestNonce, ...config } = options;
   const state: SetupState = {
     nuxt,
     host: nuxt,
     evidence: {
+      perfManifestNonce: __perfManifestNonce,
       nitroHandlerResolutionIncomplete: false,
       prerenderRoutes: new Set<string>(),
       componentDirs: [],
@@ -51,7 +56,7 @@ export async function setupNuxtDoctor(options: DoctorConfig, nuxt: Nuxt) {
     callHook: nuxt.callHook,
   };
   const { host, evidence } = state;
-  host.options.doctor = options;
+  host.options.doctor = config;
 
   // Nuxt removes every hook when it starts closing, so the final manifest write cannot call them.
   host.hook?.("modules:done", () => captureModuleInputs(state));

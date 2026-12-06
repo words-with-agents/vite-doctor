@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   appendFileSync,
   existsSync,
@@ -12,6 +12,18 @@ import {
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import {
+  describePrepared,
+  doctorBuild,
+  installPlan,
+  manifestPath,
+  manifestProvenance,
+  manifestSnapshot,
+  nuxtApps,
+  precisionIncomplete,
+  preparedManifest,
+  stepTimeout,
+} from "./prepare.mjs";
 import { checkLabels, sampleFindings } from "./precision.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -19,6 +31,9 @@ const repoRoot = resolve(here, "..");
 const labDir = resolve(process.env.PERF_LAB_DIR ?? join(repoRoot, ".perf-lab"));
 const corporaDir = join(labDir, "corpora");
 const resultsDir = join(labDir, "results");
+const preparedDir = join(labDir, "prepared");
+const preparedRoot = (corpus) => join(preparedDir, corpus.name);
+const preparedStateFile = (corpus) => join(preparedDir, `${corpus.name}.json`);
 const probe = join(here, "probe.mjs");
 const allCorpora = JSON.parse(readFileSync(join(here, "corpora.json"), "utf8"));
 // Precision corpora are pinned for labels, not for timing, so measurements skip them.
@@ -41,22 +56,31 @@ const { values, positionals } = parseArgs({
     "allow-diff": { type: "boolean", default: false },
     code: { type: "string" },
     seed: { type: "string", default: "precision" },
+    timeout: { type: "string", default: "10" },
+    help: { type: "boolean", default: false },
   },
 });
 
 const commands = {
   prepare,
+  install: locked(install),
   run: locked(run),
   compare,
   trace: locked(trace),
   report,
   precision: locked(precision),
 };
-if (!commands[command]) {
+const installHelp = `install [--corpus a,b] [--timeout minutes] [--doctor path]
+    Installs corpora and runs nuxt prepare so precision sees complete evidence. Run it through
+    heavy, after pnpm build: HEAVY_MAX=3600 heavy pnpm perf install
+    Trust boundary: this runs third-party install and Nuxt config code from the pinned corpora, with
+    your ordinary filesystem and network permissions. The prepared directory is not a sandbox.
+    Install scripts are disabled. This command is never part of precision, run or CI.`;
+if (!commands[command] || values.help) {
   console.error(
-    "Usage: node perf/lab.mjs <prepare|run|compare|trace|report|precision> [options]\nSee perf/README.md.",
+    `Usage: node perf/lab.mjs <prepare|install|run|compare|trace|report|precision> [options]\nSee perf/README.md.\n\n${installHelp}`,
   );
-  process.exit(1);
+  process.exit(commands[command] && values.help ? 0 : 1);
 }
 await commands[command]();
 
@@ -131,15 +155,15 @@ async function prepare() {
   for (const corpus of selectedCorpora()) prepareCorpus(corpus);
 }
 
-function prepareCorpus(corpus) {
+// A prepared copy keeps the files its install wrote, so it is reset to the pin but never cleaned.
+function prepareCorpus(corpus, root = corpusRoot(corpus), { keepIgnored = false } = {}) {
   if (corpus.local) return;
-  mkdirSync(corporaDir, { recursive: true });
-  const root = corpusRoot(corpus);
+  mkdirSync(dirname(root), { recursive: true });
   if (existsSync(join(root, ".git"))) {
     const head = git(root, ["rev-parse", "HEAD"]).trim();
     if (head === corpus.sha) {
       git(root, ["checkout", "--quiet", "--", "."]);
-      git(root, ["clean", "-fdxq"]);
+      if (!keepIgnored) git(root, ["clean", "-fdxq"]);
       console.log(`${corpus.name}: ready at ${corpus.sha.slice(0, 12)}`);
       return;
     }
@@ -151,6 +175,141 @@ function prepareCorpus(corpus) {
   git(root, ["fetch", "--quiet", "--depth", "1", "origin", corpus.sha]);
   git(root, ["checkout", "--quiet", "FETCH_HEAD"]);
   console.log(`${corpus.name}: cloned ${corpus.repo} at ${corpus.sha.slice(0, 12)}`);
+}
+
+function readPrepared(corpus) {
+  const file = preparedStateFile(corpus);
+  if (!existsSync(file) || !existsSync(preparedRoot(corpus))) return undefined;
+  const state = JSON.parse(readFileSync(file, "utf8"));
+  return state.sha === corpus.sha ? state : undefined;
+}
+
+// Installs a corpus's dependencies and runs `nuxt prepare` in its apps, so Doctor sees resolved
+// packages and Nuxt's own manifest. It runs third-party install and config code, so it is never part
+// of `precision` or `run`: the copy lives in .perf-lab/prepared and only `precision` reads it.
+async function install() {
+  const timeoutMs = stepTimeout(values.timeout);
+  const wanted = values.corpus?.split(",").map((name) => name.trim());
+  const unknown = wanted?.filter((name) => !allCorpora.some((corpus) => corpus.name === name));
+  if (unknown?.length)
+    throw new Error(`Unknown corpus: ${unknown.map((name) => JSON.stringify(name)).join(", ")}`);
+  const selected = wanted
+    ? allCorpora.filter((corpus) => wanted.includes(corpus.name))
+    : precisionCorpora.filter((corpus) => !corpus.optIn);
+  if (!selected.length) throw new Error("No corpora selected.");
+  const doctor = resolve(values.doctor);
+  const distEntry = join(doctor, "dist/nuxt.mjs");
+  if (!existsSync(distEntry))
+    throw new Error(`No built Doctor at ${distEntry}. Run pnpm build first.`);
+  const commit = git(doctor, ["rev-parse", "HEAD"]).trim();
+  const build = doctorBuild(dirname(distEntry));
+  // Nuxt apps whose config does not register vite-doctor/nuxt get the local build through a layer.
+  const layer = join(labDir, "doctor-layer");
+  mkdirSync(layer, { recursive: true });
+
+  mkdirSync(preparedDir, { recursive: true });
+  for (const corpus of selected) {
+    const root = preparedRoot(corpus);
+    rmSync(preparedStateFile(corpus), { force: true });
+    prepareCorpus(corpus, root, { keepIgnored: true });
+    const files = git(root, ["ls-files"]).split("\n").filter(Boolean);
+    const state = {
+      name: corpus.name,
+      sha: corpus.sha,
+      doctor: commit,
+      doctorBuild: build,
+      preparedAt: new Date().toISOString(),
+      install: { status: "skipped", reason: "no lockfile, so nothing to install frozen" },
+      nuxtApps: [],
+    };
+    const plan = installPlan(files);
+    if (plan) {
+      console.log(`${corpus.name}: ${plan.command.join(" ")}`);
+      const step = runStep(plan.command, root, timeoutMs);
+      state.install = {
+        status: step.ok ? "ok" : "failed",
+        packageManager: plan.name,
+        seconds: step.seconds,
+        ...(step.ok ? {} : { reason: step.reason }),
+      };
+    }
+    if (state.install.status === "ok") {
+      for (const app of nuxtApps(files)) {
+        const dir = join(root, app.dir);
+        const own = readFileSync(join(root, app.config), "utf8").includes("vite-doctor");
+        const nonce = own ? undefined : randomUUID();
+        if (nonce)
+          writeFileSync(
+            join(layer, "nuxt.config.mjs"),
+            `export default { modules: ${JSON.stringify([[distEntry, { __perfManifestNonce: nonce }]])} }\n`,
+          );
+        const manifest = join(dir, manifestPath);
+        const before = manifestSnapshot(manifest);
+        const bin = findBin(dir, root, "nuxt");
+        const command = [bin ?? "nuxt", "prepare", ...(own ? [] : ["--extends", layer])];
+        console.log(`${corpus.name}: nuxt prepare in ${app.dir}${own ? "" : " (lab layer)"}`);
+        const step = bin
+          ? runStep(command, dir, timeoutMs)
+          : { ok: false, reason: "nuxt is not installed for this app" };
+        const output = step.ok && preparedManifest(before, manifestSnapshot(manifest), nonce);
+        state.nuxtApps.push({
+          dir: app.dir,
+          status: output ? "ok" : "failed",
+          registration: own ? "corpus" : "lab",
+          seconds: step.seconds,
+          ...(output
+            ? output
+            : {
+                reason: step.ok
+                  ? "nuxt prepare did not write a fresh doctor.manifest.json"
+                  : step.reason,
+              }),
+        });
+      }
+    }
+    writeFileSync(preparedStateFile(corpus), `${JSON.stringify(state, null, 2)}\n`);
+    const { summary, notes } = describePrepared(state);
+    console.log(`${corpus.name}: ${summary}`);
+    for (const note of [...notes, ...manifestProvenance(root, state, commit, build)])
+      console.log(`  ${note}`);
+  }
+}
+
+function findBin(from, stop, name) {
+  for (let dir = from; ; dir = dirname(dir)) {
+    const bin = join(dir, "node_modules/.bin", name);
+    if (existsSync(bin)) return bin;
+    if (dir === stop || dir === dirname(dir)) return undefined;
+  }
+}
+
+// A step that fails or runs past the limit is recorded and skipped, never retried.
+function runStep(command, cwd, timeoutMs) {
+  const started = performance.now();
+  const child = spawnSync(command[0], command.slice(1), {
+    cwd,
+    encoding: "utf8",
+    timeout: timeoutMs,
+    maxBuffer: 1024 * 1024 * 64,
+    env: { ...process.env, CI: "1", NO_COLOR: "1", NUXT_TELEMETRY_DISABLED: "1" },
+  });
+  const seconds = Math.round((performance.now() - started) / 1000);
+  if (child.status === 0) return { ok: true, seconds };
+  const lines = `${child.stderr ?? ""}\n${child.stdout ?? ""}`
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  // The first error line names the cause; the tail of a stack trace does not.
+  const first = lines.findIndex((line) => /error|ERR_/i.test(line));
+  const tail = lines
+    .slice(Math.max(first, 0), Math.max(first, 0) + 3)
+    .join(" | ")
+    .slice(0, 500);
+  const reason =
+    child.error?.code === "ETIMEDOUT"
+      ? `timed out after ${timeoutMs / 60_000} minutes`
+      : `exit ${child.status ?? child.signal ?? child.error?.message}: ${tail}`;
+  return { ok: false, seconds, reason };
 }
 
 // A new Rule is judged on the same pinned projects every time: labeled positives must be reported,
@@ -207,13 +366,18 @@ async function precision() {
   if (omitted.length)
     console.log(`Opt-in corpora not checked: ${omitted.map((corpus) => corpus.name).join(", ")}`);
 
-  for (const corpus of selected) prepareCorpus(corpus);
+  // A corpus prepared by `perf install` is read where it was installed; the others stay bare.
+  const prepared = new Map(selected.map((corpus) => [corpus.name, readPrepared(corpus)]));
+  for (const corpus of selected) if (!prepared.get(corpus.name)) prepareCorpus(corpus);
+  const doctorCommit = git(doctor, ["rev-parse", "HEAD"]).trim();
+  const build = doctorBuild(dirname(cli));
   const findings = [];
   const incomplete = [];
-  console.log("\n| Corpus | Pin | Files | Findings | Coverage |");
-  console.log("|---|---|---:|---:|---|");
+  console.log("\n| Corpus | Pin | Prepared | Files | Findings | Coverage |");
+  console.log("|---|---|---|---:|---:|---|");
   for (const corpus of selected) {
-    const root = corpusRoot(corpus);
+    const state = prepared.get(corpus.name);
+    const root = state ? preparedRoot(corpus) : corpusRoot(corpus);
     const sample = runDoctor(cli, doctor, root, args);
     const own = sample.report.diagnostics
       .filter((diagnostic) => diagnostic.code === code)
@@ -224,17 +388,28 @@ async function precision() {
         message: diagnostic.message.split(/(?<=\.)\s/)[0],
       }));
     findings.push(...own);
-    const partial = sample.report.status === "incomplete" || sample.exitCode === 3;
-    if (partial) incomplete.push({ name: corpus.name, gaps: sample.report.evidenceGaps ?? [] });
+    const provenance = state ? manifestProvenance(root, state, doctorCommit, build) : [];
+    const partial = precisionIncomplete(sample.report, sample.exitCode, provenance);
+    const { summary, notes } = describePrepared(state);
+    if (partial)
+      incomplete.push({
+        name: corpus.name,
+        gaps: sample.report.evidenceGaps ?? [],
+        notes,
+        provenance,
+      });
     console.log(
-      `| ${corpus.name} | ${corpus.sha.slice(0, 8)} | ${sample.files} | ${own.length} | ${partial ? "incomplete" : "complete"} |`,
+      `| ${corpus.name} | ${corpus.sha.slice(0, 8)} | ${summary} | ${sample.files} | ${own.length} | ${partial ? "incomplete" : "complete"} |`,
     );
   }
   if (incomplete.length) {
     console.log("\nIncomplete coverage: counts and label results reflect available evidence only.");
-    for (const { name, gaps } of incomplete) {
-      if (!gaps.length) console.log(`  ${name}: Doctor reported incomplete evidence.`);
+    for (const { name, gaps, notes, provenance } of incomplete) {
+      if (!gaps.length && !provenance.length)
+        console.log(`  ${name}: Doctor reported incomplete evidence.`);
       for (const gap of gaps) console.log(`  ${name}: ${gap.message}`);
+      for (const note of notes) console.log(`  ${name}: ${note}`);
+      for (const note of provenance) console.log(`  ${name}: ${note}`);
     }
   }
 
