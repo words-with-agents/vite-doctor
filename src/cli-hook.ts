@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import type { cac } from "cac";
 import { dirname, relative, resolve } from "pathe";
@@ -18,6 +19,7 @@ import {
   hookConfig,
   hookHosts,
   parseHookEvent,
+  warnReply,
   type HookEvent,
   type HookHost,
   type HookReply,
@@ -31,6 +33,14 @@ const MAX_LISTED = 10;
 interface HookOptions {
   baseline?: string;
   server: boolean;
+}
+
+/** What the hook remembers about one session, in Doctor's cache directory. */
+interface SessionState {
+  /** HEAD and the errors Doctor reported when the session started; Stop blocks only on newer ones. */
+  start?: { head: string; errors: string[] };
+  /** Findings PostToolUse already told the agent about. */
+  seen: string[];
 }
 
 interface ReportedDiagnostic {
@@ -114,9 +124,6 @@ async function answerWithin(
   seconds: number,
   answer: () => Promise<HookReply | undefined>,
 ): Promise<HookReply | undefined> {
-  const failOpen = (reason: string) => {
-    process.stderr.write(`vite-doctor hook: ${reason}; the agent continues without Doctor.\n`);
-  };
   let timer: NodeJS.Timeout | undefined;
   const timedOut = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new HookTimeout()), seconds * 1000);
@@ -125,11 +132,11 @@ async function answerWithin(
     return await Promise.race([answer(), timedOut]);
   } catch (error) {
     if (error instanceof HookTimeout) {
-      failOpen(`Doctor took longer than ${seconds} s`);
+      failHookOpen(`Doctor took longer than ${seconds} s`);
       // A Doctor Run cannot be cancelled, and the host waits for this process to exit.
       process.exit(0);
     }
-    failOpen(error instanceof Error ? error.message.split("\n")[0] : String(error));
+    failHookOpen(error);
     return undefined;
   } finally {
     clearTimeout(timer);
@@ -138,35 +145,80 @@ async function answerWithin(
 
 class HookTimeout extends Error {}
 
+/**
+ * Exit 2 tells a host to block, so a hook that fails, even on a typo in its own flags, exits 0 with
+ * one line on stderr and the agent carries on.
+ */
+export function failHookOpen(error: unknown): number {
+  const reason = error instanceof Error ? error.message.split("\n")[0] : String(error);
+  process.stderr.write(`vite-doctor hook: ${reason}; the agent continues without Doctor.\n`);
+  return 0;
+}
+
 async function answerHookEvent(
   event: HookEvent,
   root: string,
   options: HookOptions,
 ): Promise<HookReply | undefined> {
   if (event.kind === "session-start") {
+    await recordSessionStart(event, root, options);
     const run = await doctor(["inventory", "--format", "text"], root, options.server);
     if (run.exitCode !== 0) throw new Error(run.stdout.trim() || "vite-doctor inventory failed");
     return contextReply(event, run.stdout.trimEnd());
   }
   if (event.kind === "edit") return answerEdit(event, root, options);
-  if (event.kind === "stop" && !event.stopHookActive) {
-    const baseline = options.baseline ? ["--baseline", options.baseline, "--new-only"] : [];
-    const report = await doctorReport(
-      [".", "--changed", "--severity", "error", ...baseline],
-      root,
-      options.server,
-    );
-    const errors = report.filter((diagnostic) => diagnostic.confidence === "proven");
-    if (!errors.length) return undefined;
-    return blockReply(
+  if (event.kind === "stop" && !event.stopHookActive) return answerStop(event, root, options);
+  return undefined;
+}
+
+/**
+ * Remembers where the session started, so Stop can tell the agent's errors from ones that were
+ * already there. Resumed and compacted sessions keep their first record.
+ */
+async function recordSessionStart(event: HookEvent, root: string, options: HookOptions) {
+  const file = sessionFile(root, event.sessionId);
+  const state = readState(file);
+  if (state.start) return;
+  const head = spawnSync("git", ["rev-parse", "--verify", "HEAD"], { cwd: root, encoding: "utf8" });
+  if (head.status !== 0) return;
+  const report = await doctorReport([".", "--severity", "error"], root, options.server);
+  writeState(file, {
+    ...state,
+    start: { head: head.stdout.trim(), errors: report.map(({ fingerprint }) => fingerprint) },
+  });
+}
+
+async function answerStop(event: HookEvent, root: string, options: HookOptions) {
+  const { start } = readState(sessionFile(root, event.sessionId));
+  const baseline = options.baseline ? ["--baseline", options.baseline, "--new-only"] : [];
+  const scope = start ? ["--since", start.head] : ["--changed"];
+  const report = await doctorReport(
+    [".", ...scope, "--severity", "error", ...baseline],
+    root,
+    options.server,
+  );
+  const known = new Set(start?.errors);
+  const errors = report.filter(
+    (diagnostic) => diagnostic.confidence === "proven" && !known.has(diagnostic.fingerprint),
+  );
+  if (!errors.length) return undefined;
+  const command = `vite-doctor . ${scope.join(" ")}`;
+  if (!start) {
+    return warnReply(
       describe(
-        `Doctor proved ${count(errors.length, "error")} on lines changed relative to Git. Fix ${errors.length === 1 ? "it" : "them"} before you stop:`,
+        `Doctor proved ${count(errors.length, "error")} on lines changed relative to Git HEAD. Without a SessionStart record Doctor cannot tell whether this session added ${errors.length === 1 ? "it" : "them"}, so it does not block:`,
         errors,
-        "vite-doctor . --changed",
+        command,
       ),
     );
   }
-  return undefined;
+  return blockReply(
+    describe(
+      `Doctor proved ${count(errors.length, "new error")} in this session's changes. Fix ${errors.length === 1 ? "it" : "them"} before you stop:`,
+      errors,
+      command,
+    ),
+  );
 }
 
 /** Reports each proven finding in the edited files once per session, and never blocks. */
@@ -177,8 +229,9 @@ async function answerEdit(event: HookEvent, root: string, options: HookOptions) 
     .map((file) => relative(root, file));
   if (!files.length) return undefined;
   const report = await doctorReport([".", "--severity", "warn"], root, options.server, files);
-  const seenFile = sessionFile(root, event.sessionId);
-  const seen = readSeen(seenFile);
+  const stateFile = sessionFile(root, event.sessionId);
+  const state = readState(stateFile);
+  const seen = new Set(state.seen);
   const fresh = report.filter(
     (diagnostic) =>
       diagnostic.confidence !== undefined &&
@@ -187,11 +240,10 @@ async function answerEdit(event: HookEvent, root: string, options: HookOptions) 
   );
   if (!fresh.length) return undefined;
   const shown = fresh.slice(0, MAX_LISTED);
-  mkdirSync(dirname(seenFile), { recursive: true });
-  writeFileAtomic(
-    seenFile,
-    JSON.stringify([...seen, ...shown.map(({ fingerprint }) => fingerprint)]),
-  );
+  writeState(stateFile, {
+    ...state,
+    seen: [...state.seen, ...shown.map(({ fingerprint }) => fingerprint)],
+  });
   return contextReply(
     event,
     describe(
@@ -289,8 +341,13 @@ function sessionFile(root: string, sessionId: string): string {
   return file;
 }
 
-function readSeen(file: string): Set<string> {
-  return new Set(existsSync(file) ? (parseJson(readFileSync(file, "utf8")) as string[]) : []);
+function readState(file: string): SessionState {
+  return existsSync(file) ? (parseJson(readFileSync(file, "utf8")) as SessionState) : { seen: [] };
+}
+
+function writeState(file: string, state: SessionState): void {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileAtomic(file, JSON.stringify(state));
 }
 
 async function readStdin(): Promise<string> {

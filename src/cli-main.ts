@@ -1,6 +1,6 @@
 import { cac } from "cac";
 import { addMetadataCommands } from "./cli-commands.js";
-import { addHookCommand } from "./cli-hook.js";
+import { addHookCommand, failHookOpen } from "./cli-hook.js";
 import {
   addDoctorRunCommand,
   splitEvidenceSourceArgs,
@@ -84,6 +84,7 @@ async function runCommand(
     if (typeof result === "number") exitCode = result;
     return exitCode;
   } catch (error) {
+    if (command === "hook" || cli.matchedCommandName === "hook") return failHookOpen(error);
     return reportCliError(args, error);
   }
 }

@@ -39,7 +39,8 @@ export function parseHookEvent(input: string): HookEvent {
     stopHookActive: payload.stop_hook_active === true,
   };
   if (name === "SessionStart") return { ...event, kind: "session-start" };
-  if (name === "Stop" || name === "SubagentStop") return { ...event, kind: "stop" };
+  // SubagentStop is not a stop: blocking a read-only subagent on the parent's errors would trap it.
+  if (name === "Stop") return { ...event, kind: "stop" };
   if (name !== "PostToolUse") return event;
   const tool = stringField(payload, "tool_name");
   const toolInput = isRecord(payload.tool_input) ? payload.tool_input : {};
@@ -77,6 +78,11 @@ export function blockReply(reason: string): HookReply {
   return reply({ decision: "block", reason });
 }
 
+/** Shows `text` to the person running the agent without blocking it. */
+export function warnReply(text: string): HookReply {
+  return reply({ systemMessage: text });
+}
+
 function reply(output: unknown): HookReply {
   return { stdout: `${JSON.stringify(output)}\n`, exitCode: 0 };
 }
@@ -105,7 +111,6 @@ export function hookConfig(
       { matcher: host === "claude" ? "Write|Edit|MultiEdit" : "^apply_patch$", ...hook },
     ],
     Stop: [hook],
-    ...(host === "claude" ? { SubagentStop: [hook] } : {}),
   };
   return `${JSON.stringify({ hooks }, null, 2)}\n`;
 }

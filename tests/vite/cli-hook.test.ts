@@ -215,26 +215,83 @@ test(
   timeout,
 );
 
+const stop = (session: string) => ({
+  session_id: session,
+  hook_event_name: "Stop",
+  stop_hook_active: false,
+});
+
 test(
-  "Stop blocks on a new proven error on a changed line, for Claude Code and Codex",
+  "Stop blocks on a proven error the session added, for Claude Code and Codex",
   () => {
     const root = project();
+    for (const session of ["s", "c"])
+      hook(root, { session_id: session, hook_event_name: "SessionStart" });
     writeFileSync(join(root, "src/widgets.ts"), newError);
-    for (const event of [
-      { session_id: "s", hook_event_name: "Stop", stop_hook_active: false },
-      { session_id: "s", hook_event_name: "SubagentStop", stop_hook_active: false },
-      { session_id: "c", turn_id: "t", hook_event_name: "Stop", stop_hook_active: false },
-    ]) {
+    for (const event of [stop("s"), { ...stop("c"), turn_id: "t" }]) {
       const run = hook(root, event);
       expect(run.status).toBe(0);
       const reply = JSON.parse(run.stdout);
       expect(reply.decision).toBe("block");
-      expect(reply.reason).toContain("Doctor proved 1 error on lines changed relative to Git.");
+      expect(reply.reason).toContain("Doctor proved 1 new error in this session's changes.");
       expect(reply.reason).toContain("- src/widgets.ts:2:41 VITE0022 (error)");
       expect(reply.reason).not.toContain("src/routes.ts");
     }
-    const active = hook(root, { session_id: "s", hook_event_name: "Stop", stop_hook_active: true });
+    const active = hook(root, { ...stop("s"), stop_hook_active: true });
     expect([active.status, active.stdout]).toEqual([0, ""]);
+  },
+  timeout,
+);
+
+test(
+  "Stop checks work the session committed",
+  () => {
+    const root = project();
+    hook(root, { session_id: "committed", hook_event_name: "SessionStart" });
+    writeFileSync(join(root, "src/widgets.ts"), newError);
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
+    git("add", "-A");
+    git(
+      "-c",
+      "user.name=Doctor",
+      "-c",
+      "user.email=doctor@example.com",
+      "commit",
+      "-qm",
+      "widgets",
+    );
+    const reply = JSON.parse(hook(root, stop("committed")).stdout);
+    expect(reply.decision).toBe("block");
+    expect(reply.reason).toContain("src/widgets.ts:2:41 VITE0022");
+  },
+  timeout,
+);
+
+test(
+  "Stop does not blame the session for errors that were there when it started",
+  () => {
+    const root = project();
+    writeFileSync(join(root, "src/preexisting.ts"), newError);
+    hook(root, { session_id: "dirty", hook_event_name: "SessionStart" });
+    hook(root, { session_id: "dirty", hook_event_name: "SessionStart", source: "compact" });
+    writeFileSync(join(root, "src/preexisting.ts"), `// touched\n${newError}`);
+    const run = hook(root, stop("dirty"));
+    expect([run.status, run.stdout, run.stderr]).toEqual([0, "", ""]);
+  },
+  timeout,
+);
+
+test(
+  "Stop without a SessionStart record warns instead of blocking",
+  () => {
+    const root = project();
+    writeFileSync(join(root, "src/widgets.ts"), newError);
+    const run = hook(root, stop("unrecorded"));
+    expect(run.status).toBe(0);
+    const reply = JSON.parse(run.stdout);
+    expect(reply).not.toHaveProperty("decision");
+    expect(reply.systemMessage).toContain("Without a SessionStart record");
+    expect(reply.systemMessage).toContain("- src/widgets.ts:2:41 VITE0022 (error)");
   },
   timeout,
 );
@@ -244,23 +301,8 @@ test(
   () => {
     const root = project();
     writeFileSync(join(root, "src/main.ts"), "export const answer = 43;\n");
-    const run = hook(root, { session_id: "s", hook_event_name: "Stop", stop_hook_active: false });
+    const run = hook(root, stop("s"));
     expect([run.status, run.stdout, run.stderr]).toEqual([0, "", ""]);
-  },
-  timeout,
-);
-
-test(
-  "Stop gates dirty worktree lines without attributing them to the session",
-  () => {
-    const root = project();
-    writeFileSync(join(root, "src/preexisting.ts"), newError);
-    hook(root, { session_id: "dirty", hook_event_name: "SessionStart" });
-    const run = hook(root, { session_id: "dirty", hook_event_name: "Stop" });
-    const reply = JSON.parse(run.stdout);
-    expect(reply.decision).toBe("block");
-    expect(reply.reason).toContain("on lines changed relative to Git");
-    expect(reply.reason).toContain("src/preexisting.ts");
   },
   timeout,
 );
@@ -269,6 +311,7 @@ test(
   "Stop passes errors the baseline records",
   () => {
     const root = project();
+    hook(root, { session_id: "s", hook_event_name: "SessionStart" });
     writeFileSync(join(root, "src/widgets.ts"), newError);
     const update = spawnSync(
       process.execPath,
@@ -276,9 +319,8 @@ test(
       { cwd: root, encoding: "utf8", env: { ...process.env, VITE_DOCTOR_SERVER: "0" } },
     );
     expect(JSON.parse(update.stdout).summary.error).toBe(3);
-    const stop = { session_id: "s", hook_event_name: "Stop", stop_hook_active: false };
-    expect(hook(root, stop, "--baseline", "doctor-baseline.json").stdout).toBe("");
-    expect(JSON.parse(hook(root, stop).stdout).decision).toBe("block");
+    expect(hook(root, stop("s"), "--baseline", "doctor-baseline.json").stdout).toBe("");
+    expect(JSON.parse(hook(root, stop("s")).stdout).decision).toBe("block");
   },
   timeout,
 );
@@ -369,8 +411,23 @@ test("--print-config prints the hooks block for each host", () => {
       /^Set-Location -LiteralPath '.+' -ErrorAction Stop; & '\.\\node_modules\\\.bin\\vite-doctor\.cmd' hook$/,
     );
   }
-  const unknown = hook(process.cwd(), "", "--print-config", "cursor");
-  expect(unknown.status).toBe(2);
+  expect(Object.keys(JSON.parse(claude.stdout).hooks)).toEqual([
+    "SessionStart",
+    "PostToolUse",
+    "Stop",
+  ]);
+});
+
+test("usage errors fail open, because exit 2 from a Stop hook blocks the agent", () => {
+  for (const args of [
+    ["--timeout", "0"],
+    ["--basline", "doctor-baseline.json"],
+    ["--print-config", "cursor"],
+  ]) {
+    const run = hook(process.cwd(), { session_id: "s", hook_event_name: "Stop" }, ...args);
+    expect([run.status, run.stdout]).toEqual([0, ""]);
+    expect(run.stderr).toMatch(/^vite-doctor hook: .+; the agent continues without Doctor\.\n$/);
+  }
 });
 
 test.skipIf(process.platform === "win32")(
