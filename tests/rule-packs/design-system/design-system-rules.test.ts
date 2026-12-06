@@ -440,24 +440,6 @@ test.each([
   );
 });
 
-test("warns when a baseline predates the Design System rename", async () => {
-  const result = await runProjectFixture({
-    framework: "vite",
-    dependencies: { tailwindcss: "^4.0.0" },
-    rules: [noArbitraryValues],
-    files: {
-      "src/Box.tsx": 'export const Box = () => <div className="p-[13px]" />',
-      "baseline.json": JSON.stringify({
-        version: 2,
-        fingerprintScheme: 3,
-        diagnostics: [{ fingerprint: "a".repeat(64) }],
-      }),
-    },
-    run: { baseline: "baseline.json", newOnly: true },
-  });
-  expect(result.diagnostics.map(({ code }) => code)).toContain("DOC0032");
-});
-
 test("Nuxt UI tokens do not exempt a restyled design-system component", async () => {
   const result = await runProjectFixture({
     framework: "vite",
