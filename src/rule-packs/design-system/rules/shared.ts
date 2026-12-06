@@ -20,10 +20,10 @@ import { projectClassEvidence } from "./class-evidence.js";
 import { ownerUses } from "./inventory.js";
 import { readScale, tailwindVersion } from "./scale.js";
 import { isUiKitFile } from "../contracts.js";
-import { designDoc } from "../design-doc.js";
+import { arbitraryClassKey, designDoc, type DesignDoc } from "../design-doc.js";
 import { isNuxtUiColorClass, isNuxtUiStyle, nuxtUiColors, nuxtUiColorUtility } from "./nuxt-ui.js";
 import { packageLayers, type PackageLayers } from "./layers.js";
-import { hasLiteralColor, parseRgb, type Rgb, samePaint } from "./paint.js";
+import { hasLiteralColor, parseRgb, samePaint } from "./paint.js";
 import { recordedReports, type RecordedReport } from "./report-recording.js";
 import { addEvidenceGap, lintRange, lintShadcnRule, loadShadcnLint } from "./shadcn-lint.js";
 import { styleBlockColors, type StyleColor } from "./style-blocks.js";
@@ -67,7 +67,7 @@ interface FileRun {
   masks: SourceSpan[];
   layers: PackageLayers | undefined;
   semanticColors: ReadonlySet<string>;
-  designColors: readonly Rgb[];
+  designDoc: DesignDoc | undefined;
   version: ReturnType<typeof tailwindVersion>;
 }
 
@@ -153,7 +153,7 @@ async function fileRun(
     semanticColors: rawColors
       ? new Set([...(lint.colorTokensFor(ctx.file.path) ?? []), ...(layers?.colors ?? [])])
       : new Set<string>(),
-    designColors: (rawColors && designDoc(ctx)?.colors) || [],
+    designDoc: rawColors || options.rule === "no-arbitrary-values" ? designDoc(ctx) : undefined,
     version: options.rule === "no-arbitrary-values" ? tailwindVersion(ctx) : undefined,
   };
 }
@@ -177,7 +177,8 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     report?.defaultArbitraryPolicy &&
     (isCustomArbitraryUtility(className, version?.major) ||
       isThemeVariableUtility(className) ||
-      (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)))
+      (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
+      isPrescribed(run.designDoc, className))
   )
     return false;
   // Nuxt UI generates its color tokens at build time, where @shadcn/lint cannot read them.
@@ -191,10 +192,19 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
 const tintProperty =
   /^(?:(?:-webkit-)?box-shadow|text-shadow|border(?:-[a-z-]+)?|outline(?:-color)?)$/i;
 
+// `bg-[#0d102c]/40` is the prescribed `bg-[#0d102c]` with an opacity, under any variant.
+function isPrescribed(doc: DesignDoc | undefined, className: string): boolean {
+  const base = baseUtility(className)
+    .replace(/^!|!$/g, "")
+    .replace(/(\])\/(?:[\w.%]+|\[[^\]]*\]|\([^)]*\))$/, "$1");
+  return !!doc?.arbitraryClasses.includes(arbitraryClassKey(base));
+}
+
 function isDeclaredTint(run: FileRun, color: StyleColor): boolean {
-  if (!run.designColors.length || color.nested || !tintProperty.test(color.property)) return false;
+  const colors = run.designDoc?.colors ?? [];
+  if (!colors.length || color.nested || !tintProperty.test(color.property)) return false;
   const rgb = parseRgb(color.text);
-  return !!rgb && run.designColors.some((token) => samePaint(rgb, token));
+  return !!rgb && colors.some((token) => samePaint(rgb, token));
 }
 
 function reportStyleColor(run: FileRun, color: StyleColor, styleColors: readonly StyleColor[]) {
