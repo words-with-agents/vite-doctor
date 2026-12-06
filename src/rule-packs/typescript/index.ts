@@ -14,6 +14,7 @@ export {
   noCrossRealmPrototypeIdentity,
   noCrossRealmWebInstanceof,
   noFallbackAfterProof,
+  noIdentityHelperAssertion,
   noInheritedKeyLookup,
   noObjectParameters,
   noUnknownTypeAliases,
