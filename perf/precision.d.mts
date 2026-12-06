@@ -20,3 +20,19 @@ export function checkLabels(
   ok: boolean;
 };
 export function sampleFindings(findings: Finding[], seed: string, limit?: number): Finding[];
+export function precisionConfig(
+  labelsList: { rule: string; analysis?: string }[],
+  preset: "auto" | "strict" | undefined,
+): { extends: string; analyses?: string[]; rules?: Record<string, string> };
+export function precisionRules(
+  labelsList: { rule: string }[],
+  preset: "auto" | "strict" | undefined,
+): string[];
+export function precisionTable(
+  results: {
+    labels: { code: string; rule: string };
+    findings: unknown[];
+    checked: ReturnType<typeof checkLabels>;
+    unchecked: Label[];
+  }[],
+): string;

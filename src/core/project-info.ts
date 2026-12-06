@@ -515,6 +515,13 @@ export interface WorkspacePackage {
    * Project Inventory says whether they render on the server, and for packages without evidence.
    */
   ssr?: string;
+  /**
+   * Why the package renders Vue on a server itself, such as an SSR renderer or framework in its
+   * own manifest, unlike `ssr`, which also counts the packages that render it. `directories`, root
+   * relative, limits it to the VitePress or VuePress sites of a package that mounts a browser app.
+   * Unset for Nuxt packages, libraries, and browser apps.
+   */
+  serverRender?: { reason: string; directories?: string[] };
 }
 
 export interface WorkspaceNuxtInventory extends Pick<
