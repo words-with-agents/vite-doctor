@@ -696,6 +696,51 @@ test("requires the main daisyUI plugin to register custom theme colors", async (
 });
 
 test.each([
+  [
+    "tailwind.config.ts",
+    'import ui from "daisyui"; export default { plugins: [ui({ themes: false })] } satisfies Config;',
+    ["bg-primary-400"],
+  ],
+  [
+    "tailwind.config.cjs",
+    'const ui = require("daisyui"); module.exports = { plugins: [ui] };',
+    ["bg-primary-400"],
+  ],
+  [
+    "tailwind.config.cjs",
+    'module.exports = { plugins: [require("daisyui")({ themes: false })] };',
+    ["bg-primary-400"],
+  ],
+  [
+    "tailwind.config.mjs",
+    'import ui from "daisyui"; const unused = { plugins: [ui] }; export default { plugins: [] };',
+    ["bg-primary", "bg-primary-400"],
+  ],
+  [
+    "tailwind.config.mjs",
+    'import ui from "daisyui"; export default { plugins: [ui], ...otherOptions };',
+    ["bg-primary", "bg-primary-400"],
+  ],
+])("checks registration in the exported plugins of %s (%s)", async (file, config, expected) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: { ...tailwind, daisyui: "^5.0.0" },
+    rules: [noRawColors],
+    files: {
+      "src/styles/style.css": '@import "tailwindcss";\n@import "./themes/custom.css";',
+      "src/styles/themes/custom.css": `@config '../../../${file}';\n${daisyTheme}`,
+      [file]: config,
+      "src/App.vue": '<template><div class="bg-primary bg-primary-400" /></template>',
+    },
+  });
+  expect(
+    result.diagnostics
+      .map((d) => d.why.match(/^"([^"]+)"/)?.[1])
+      .toSorted((left, right) => String(left).localeCompare(String(right))),
+  ).toEqual(expected);
+});
+
+test.each([
   ["./daisy.css", "daisy.css"],
   ["./daisy", "daisy.css"],
   ["./custom theme.css", "custom theme.css"],
