@@ -1,0 +1,25 @@
+{
+  "code": "TS0030",
+  "rule": "typescript/evidence/no-duplicate-recognizers",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "vitehub",
+      "file": "packages/workspace/src/build/assets.ts",
+      "line": 132,
+      "note": "the only function in the project that recognizes a String by its tag; the other isString helpers use typeof"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/presets/src/babysitter/install.ts",
+      "line": 13,
+      "note": "checks the error name as well as the class, so it is not a plain recognizer"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/ui/src/motion/effects/label.ts",
+      "line": 40,
+      "note": "the only recognizer of SVGSVGElement in the project"
+    }
+  ]
+}

@@ -25,6 +25,10 @@ export const typescriptDiagnosticEntries = [
   { code: "TS0022", ruleId: "typescript/evidence/no-any-type-aliases" },
   { code: "TS0025", ruleId: "typescript/evidence/no-dead-parameter-default" },
   { code: "TS0026", ruleId: "typescript/evidence/no-unpassed-parameter" },
+  { code: "TS0027", ruleId: "typescript/evidence/no-caller-proven-guard" },
+  { code: "TS0028", ruleId: "typescript/evidence/no-probe-on-owned-value" },
+  { code: "TS0029", ruleId: "typescript/evidence/no-realm-probe-on-json" },
+  { code: "TS0030", ruleId: "typescript/evidence/no-duplicate-recognizers" },
   { code: "TS0034", ruleId: "typescript/evidence/no-fallback-after-proof" },
   { code: "TS0035", ruleId: "typescript/strict/max-lines" },
 ] as const;

@@ -599,10 +599,14 @@ function createRuleRun(
         : fileRuleConfig(session, input.ruleId, input.file);
       if (diagnosticConfig.enabled === false) return;
       if (input.file !== file.path) frame.log.push(`t:${resolve(session.root, input.file)}`);
+      const companion = rule.meta.runsWith?.includes(input.ruleId);
       const severity =
         diagnosticConfig.severity ??
-        (input.ruleId === rule.meta.id ? undefined : currentRuleConfig.severity) ??
+        (companion || input.ruleId === rule.meta.id ? undefined : currentRuleConfig.severity) ??
         metadata.severity ??
+        (companion
+          ? session.registry.rules.find((item) => item.meta.id === input.ruleId)?.meta.severity
+          : undefined) ??
         rule.meta.severity;
       const next: AnchoredDiagnostic = {
         ...input,

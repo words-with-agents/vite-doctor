@@ -1,0 +1,13 @@
+{
+  "code": "TS0028",
+  "rule": "typescript/evidence/no-probe-on-owned-value",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "vitehub",
+      "file": "packages/cms/src/vite.ts",
+      "line": 108,
+      "note": "the plugin comes from awaited, user-configured plugins, so the callers do not build it"
+    }
+  ]
+}

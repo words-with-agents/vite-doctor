@@ -52,6 +52,7 @@ type EvidenceState = {
   /** Bindings whose object a member write changes. */
   memberWrites: Set<Binding>;
   unwrapArrayAssertions: boolean;
+  unwrapWriteAssertions: boolean;
 };
 
 // Parentheses, optional chains, `satisfies` and `!`, but not `as`: a cast can claim any type.
@@ -75,7 +76,10 @@ export function arrayMethod(input: MaybeNode): { object: Node; name: string } | 
   return name === undefined ? null : { object: expression(node.object), name };
 }
 
-export function createLocalEvidence(program: Node, { unwrapArrayAssertions = true } = {}) {
+export function createLocalEvidence(
+  program: Node,
+  { unwrapArrayAssertions = true, unwrapWriteAssertions = false } = {},
+) {
   const state: EvidenceState = {
     scopes: new WeakMap(),
     parents: new WeakMap(),
@@ -87,11 +91,13 @@ export function createLocalEvidence(program: Node, { unwrapArrayAssertions = tru
     bindingWrites: new Map(),
     memberWrites: new Set(),
     unwrapArrayAssertions,
+    unwrapWriteAssertions,
   };
   collect(state, program, state.root);
   for (const write of state.writes) markWrite(state, write);
   return {
     binding: (node: MaybeNode) => binding(state, node),
+    bindingAt: (name: string, node: Node) => bindingAt(state, name, node),
     propertyWritten: (objectName: string, propertyName: string) =>
       propertyWritten(state, objectName, propertyName),
     references: (declaration: MaybeNode) => references(state, declaration),
@@ -111,6 +117,10 @@ export function createLocalEvidence(program: Node, { unwrapArrayAssertions = tru
 }
 
 export type LocalEvidence = ReturnType<typeof createLocalEvidence>;
+
+export function bindingWritten(evidence: LocalEvidence, target: Binding): boolean {
+  return evidence.references(target.node).some((use) => evidence.written(use));
+}
 
 function bind(pattern: MaybeNode, scope: Scope, info: Omit<Binding, "node" | "written" | "owner">) {
   switch (pattern?.type) {
@@ -326,8 +336,12 @@ function propertyWritten(state: EvidenceState, objectName: string, propertyName:
 function binding(state: EvidenceState, input: MaybeNode): Binding | null {
   const node = expression(input);
   if (node?.type !== "Identifier") return null;
+  return bindingAt(state, node.name, node);
+}
+
+function bindingAt(state: EvidenceState, name: string, node: Node): Binding | null {
   for (let scope = state.scopes.get(node); scope; scope = scope.parent) {
-    const found = scope.bindings.get(node.name);
+    const found = scope.bindings.get(name);
     if (found)
       return found.length === 1 ? found[0] : { ...found[0], kind: "ambiguous", written: true };
   }
@@ -341,7 +355,7 @@ function memberRootBinding(state: EvidenceState, input: MaybeNode): Binding | nu
 }
 
 function markWrite(state: EvidenceState, input: MaybeNode) {
-  const node = expression(input);
+  const node = expression(input, state.unwrapWriteAssertions);
   if (!node) return;
   state.writtenTargets.add(node);
   if (node.type === "Identifier") {

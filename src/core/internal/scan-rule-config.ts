@@ -127,9 +127,23 @@ export function selectRules(
       (rule) => !wanted?.length || wanted.some((pattern) => nativeMatch(rule.meta.id, pattern)),
     );
   const viewRoots = workspaceViewRoots(project);
+  const withCompanionRules = (rules: DoctorRule[]) => {
+    const active = new Set(rules.map((rule) => rule.meta.id));
+    return [
+      ...rules,
+      ...registry.rules.filter(
+        (rule) =>
+          rule.meta.execution === "workspace" &&
+          !active.has(rule.meta.id) &&
+          (resolvedConfig(ruleConfigs, rule.meta.id).enabled ||
+            turnedOnByOverride.has(rule.meta.id)) &&
+          rule.meta.runsWith?.some((id) => active.has(id)),
+      ),
+    ];
+  };
   if (!viewRoots.length) {
-    const rules = candidates.filter(
-      (rule) => evaluateRuleApplicability(rule, project).state === "active",
+    const rules = withCompanionRules(
+      candidates.filter((rule) => evaluateRuleApplicability(rule, project).state === "active"),
     );
     return {
       rules,
@@ -157,12 +171,13 @@ export function selectRules(
     if (scope || included.length < roots.length)
       selected.scopes.set(rule.meta.id, new Set(included));
   }
+  const allRules = withCompanionRules(rules);
   return {
-    rules,
+    rules: allRules,
     coversConfiguredPresets,
     scopes: selected.scopes,
     packs: selected.packs,
-    overrideOnly: overrideOnly(rules),
+    overrideOnly: overrideOnly(allRules),
   };
 }
 

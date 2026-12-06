@@ -13,8 +13,13 @@ export { noCrossRealmWebInstanceof } from "./no-cross-realm-web-instanceof.js";
 export { noFallbackAfterProof } from "./no-fallback-after-proof.js";
 export { noIdentityHelperAssertion } from "./no-identity-helper-assertion.js";
 export { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
+export { traceExportedCallers } from "./exported-callers.js";
+export { noCallerProvenGuard } from "./no-caller-proven-guard.js";
 export { noDeadParameterDefault, noUnpassedParameter } from "./no-dead-parameter-default.js";
 export { noObjectParameters } from "./no-object-parameters.js";
+export { noProbeOnOwnedValue } from "./no-probe-on-owned-value.js";
+export { noDuplicateRecognizers } from "./no-duplicate-recognizers.js";
+export { noRealmProbeOnJson } from "./no-realm-probe-on-json.js";
 export { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 export { noUnvalidatedDeserialization } from "./no-unvalidated-deserialization.js";
 export { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
@@ -30,8 +35,13 @@ import { noCrossRealmWebInstanceof } from "./no-cross-realm-web-instanceof.js";
 import { noFallbackAfterProof } from "./no-fallback-after-proof.js";
 import { noIdentityHelperAssertion } from "./no-identity-helper-assertion.js";
 import { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
+import { traceExportedCallers } from "./exported-callers.js";
+import { noCallerProvenGuard } from "./no-caller-proven-guard.js";
 import { noDeadParameterDefault, noUnpassedParameter } from "./no-dead-parameter-default.js";
 import { noObjectParameters } from "./no-object-parameters.js";
+import { noProbeOnOwnedValue } from "./no-probe-on-owned-value.js";
+import { noDuplicateRecognizers } from "./no-duplicate-recognizers.js";
+import { noRealmProbeOnJson } from "./no-realm-probe-on-json.js";
 import { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 import { noUnvalidatedDeserialization } from "./no-unvalidated-deserialization.js";
 import { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
@@ -62,12 +72,16 @@ const strictRules = [
   noAnyTypeAliases,
   noDeadParameterDefault,
   noUnpassedParameter,
+  noCallerProvenGuard,
+  noProbeOnOwnedValue,
+  noRealmProbeOnJson,
+  traceExportedCallers,
   requireSafetyCommentForTypeAssertion,
 ];
 
 // Opt-in policy Rules: only a `rules` entry turns them on, so `--strict` stays a set of findings
 // to fix rather than a house style to adopt.
-const optInRules = [noComments, maxLines];
+const optInRules = [noComments, maxLines, noDuplicateRecognizers];
 
 const typescriptRulePack = defineRulePack({
   name: "vite-doctor/typescript",

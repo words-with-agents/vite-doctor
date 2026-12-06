@@ -757,6 +757,21 @@ console.log(manifest, token, read)`,
     expect(messages[2]).toContain("`Payload`");
   });
 
+  test("reports an unchecked JSON claim after an assertion-wrapped Response assignment", async () => {
+    const result = await runProjectFixture({
+      framework: "vite",
+      rules: [noUnvalidatedDeserialization],
+      files: {
+        "src/index.ts": `type User = { name: string }
+export async function load(response: Response, next: Response) {
+  (response as Response) = next
+  return await response.json() as User
+}`,
+      },
+    });
+    expect(result.diagnostics).toHaveLength(1);
+  });
+
   test("ignores json() calls without Fetch API evidence or a type claim", async () => {
     const result = await runProjectFixture({
       framework: "vite",
