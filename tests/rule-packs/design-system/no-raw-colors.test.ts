@@ -703,13 +703,23 @@ test.each([
   ],
   [
     "tailwind.config.cjs",
-    'const ui = require("daisyui"); module.exports = { plugins: [ui] };',
+    'const ui = require("daisyui").default; module.exports = { plugins: [ui] };',
     ["bg-primary-400"],
   ],
   [
     "tailwind.config.cjs",
-    'module.exports = { plugins: [require("daisyui")({ themes: false })] };',
+    'module.exports = { plugins: [require("daisyui").default({ themes: false })] };',
     ["bg-primary-400"],
+  ],
+  [
+    "tailwind.config.cjs",
+    'const ui = require("daisyui"); module.exports = { plugins: [ui] };',
+    ["bg-primary", "bg-primary-400"],
+  ],
+  [
+    "tailwind.config.cjs",
+    'module.exports = { plugins: [require("daisyui")({ themes: false })] };',
+    ["bg-primary", "bg-primary-400"],
   ],
   [
     "tailwind.config.mjs",

@@ -27,13 +27,17 @@ function isDaisyPlugin(name: string | undefined): boolean {
 
 function requiresDaisyPlugin(input: Node | null): boolean {
   const node = unwrapExpression(input, TYPE_AND_PARENS);
+  if (node?.type !== "MemberExpression" || memberName(node, TYPE_AND_PARENS) !== "default") {
+    return false;
+  }
+  const call = unwrapExpression(node.object, TYPE_AND_PARENS);
   return (
-    node?.type === "CallExpression" &&
-    !node.optional &&
-    node.callee.type === "Identifier" &&
-    node.callee.name === "require" &&
-    node.arguments.length === 1 &&
-    isDaisyPlugin(staticString(node.arguments[0], TYPE_AND_PARENS))
+    call.type === "CallExpression" &&
+    !call.optional &&
+    call.callee.type === "Identifier" &&
+    call.callee.name === "require" &&
+    call.arguments.length === 1 &&
+    isDaisyPlugin(staticString(call.arguments[0], TYPE_AND_PARENS))
   );
 }
 
@@ -86,7 +90,6 @@ function configRegistersDaisyPlugin(ctx: RuleContext, file: string): boolean {
       plugins.elements.some((element) => {
         const plugin = unwrapExpression(element, TYPE_AND_PARENS);
         if (!plugin || plugin.type === "SpreadElement") return false;
-        if (requiresDaisyPlugin(plugin)) return true;
         const entry =
           plugin.type === "CallExpression"
             ? unwrapExpression(plugin.callee, TYPE_AND_PARENS)
