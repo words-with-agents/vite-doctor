@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import type { cac } from "cac";
 import { dirname, relative, resolve } from "pathe";
@@ -37,8 +36,8 @@ interface HookOptions {
 
 /** What the hook remembers about one session, in Doctor's cache directory. */
 interface SessionState {
-  /** HEAD and the errors Doctor reported when the session started; Stop blocks only on newer ones. */
-  start?: { head: string; errors: string[] };
+  /** Errors Doctor reported when the session started; Stop blocks only on others. */
+  start?: { errors: string[] };
   /** Findings PostToolUse already told the agent about. */
   seen: string[];
 }
@@ -179,19 +178,18 @@ async function recordSessionStart(event: HookEvent, root: string, options: HookO
   const file = sessionFile(root, event.sessionId);
   const state = readState(file);
   if (state.start) return;
-  const head = spawnSync("git", ["rev-parse", "--verify", "HEAD"], { cwd: root, encoding: "utf8" });
-  if (head.status !== 0) return;
   const report = await doctorReport([".", "--severity", "error"], root, options.server);
-  writeState(file, {
-    ...state,
-    start: { head: head.stdout.trim(), errors: report.map(({ fingerprint }) => fingerprint) },
-  });
+  writeState(file, { ...state, start: { errors: report.map(({ fingerprint }) => fingerprint) } });
 }
 
+/**
+ * With a start record, Stop compares a whole-project run with it rather than scoping to Git: a
+ * file the agent restored to HEAD has no changed lines but can bring an error back.
+ */
 async function answerStop(event: HookEvent, root: string, options: HookOptions) {
   const { start } = readState(sessionFile(root, event.sessionId));
   const baseline = options.baseline ? ["--baseline", options.baseline, "--new-only"] : [];
-  const scope = start ? ["--since", start.head] : ["--changed"];
+  const scope = start ? [] : ["--changed"];
   const report = await doctorReport(
     [".", ...scope, "--severity", "error", ...baseline],
     root,
@@ -202,7 +200,7 @@ async function answerStop(event: HookEvent, root: string, options: HookOptions) 
     (diagnostic) => diagnostic.confidence === "proven" && !known.has(diagnostic.fingerprint),
   );
   if (!errors.length) return undefined;
-  const command = `vite-doctor . ${scope.join(" ")}`;
+  const command = ["vite-doctor .", ...scope].join(" ");
   if (!start) {
     return warnReply(
       describe(
@@ -214,7 +212,7 @@ async function answerStop(event: HookEvent, root: string, options: HookOptions) 
   }
   return blockReply(
     describe(
-      `Doctor proved ${count(errors.length, "new error")} in this session's changes. Fix ${errors.length === 1 ? "it" : "them"} before you stop:`,
+      `Doctor proved ${count(errors.length, "error")} that ${errors.length === 1 ? "was" : "were"} not there when this session started. Fix ${errors.length === 1 ? "it" : "them"} before you stop:`,
       errors,
       command,
     ),

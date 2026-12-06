@@ -233,7 +233,9 @@ test(
       expect(run.status).toBe(0);
       const reply = JSON.parse(run.stdout);
       expect(reply.decision).toBe("block");
-      expect(reply.reason).toContain("Doctor proved 1 new error in this session's changes.");
+      expect(reply.reason).toContain(
+        "Doctor proved 1 error that was not there when this session started.",
+      );
       expect(reply.reason).toContain("- src/widgets.ts:2:41 VITE0022 (error)");
       expect(reply.reason).not.toContain("src/routes.ts");
     }
@@ -277,6 +279,20 @@ test(
     writeFileSync(join(root, "src/preexisting.ts"), `// touched\n${newError}`);
     const run = hook(root, stop("dirty"));
     expect([run.status, run.stdout, run.stderr]).toEqual([0, "", ""]);
+  },
+  timeout,
+);
+
+test(
+  "Stop blocks on an error the session brought back by restoring a file to HEAD",
+  () => {
+    const root = project();
+    writeFileSync(join(root, "src/routes.ts"), "export const routes = {};\n");
+    hook(root, { session_id: "restored", hook_event_name: "SessionStart" });
+    execFileSync("git", ["checkout", "--", "src/routes.ts"], { cwd: root, stdio: "ignore" });
+    const reply = JSON.parse(hook(root, stop("restored")).stdout);
+    expect(reply.decision).toBe("block");
+    expect(reply.reason).toContain("src/routes.ts");
   },
   timeout,
 );
