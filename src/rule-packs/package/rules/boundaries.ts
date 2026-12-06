@@ -203,7 +203,12 @@ async function checkBoundaries(ctx: RuleContext, { areas, allow }: Boundaries) {
     } else if (edge.specifier === "#components") {
       continue;
     } else if (resolveImport && usesViteAlias(ctx, edge.specifier)) {
-      const target = await resolveImport(edge.specifier, edge.from).catch(() => undefined);
+      const kind = edge.typeOnly
+        ? "type-only"
+        : edge.kind === "dynamic-import"
+          ? edge.kind
+          : undefined;
+      const target = await resolveImport(edge.specifier, edge.from, kind).catch(() => undefined);
       if (target && isAbsolute(target) && files.has(resolve(target))) to = resolve(target);
     } else if (edge.manifestAliasTarget) {
       to = edge.manifestAliasTarget;
