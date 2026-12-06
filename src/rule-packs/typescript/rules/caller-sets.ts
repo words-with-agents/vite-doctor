@@ -269,8 +269,20 @@ function createCallerSets(program: NodeOf<"Program">, evidence: LocalEvidence): 
     // `const` and `let` throw before their initializer runs, so a read never sees `undefined`
     // there. `var` is hoisted and does.
     if ((target.kind !== "const" && target.kind !== "let") || !target.init) return UNKNOWN;
+    if (target.kind === "let" && canHaveUntrackedWrites(target.node)) return UNKNOWN;
     if (target.init.end > reference.start) return UNKNOWN;
     return { ...facts(target.init, seen), truthy: false };
+  }
+
+  function canHaveUntrackedWrites(identifier: Node): boolean {
+    const declarator = evidence.parent(identifier);
+    const declaration = declarator && evidence.parent(declarator);
+    const container = declaration && evidence.parent(declaration);
+    return (
+      (container?.type === "Program" && !scan().module) ||
+      (container?.type === "ExportNamedDeclaration" &&
+        evidence.parent(container)?.type === "TSModuleBlock")
+    );
   }
 
   return { of, argument, valueOnEntry, facts: (value) => facts(value) };
