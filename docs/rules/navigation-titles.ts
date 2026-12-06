@@ -209,6 +209,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "vite/assets/no-src-absolute-public-url": "Source public URLs",
   "vite/build/no-node-builtin-in-client-chunk": "Node in client code",
   "vite/config/no-url-pathname-as-fs-path": "URL pathname paths",
+  "vite/define/no-dead-define-guard": "Dead define guards",
   "vite/define/no-loadenv-all-in-define": "Whole env in define",
   "vite/define/no-runtime-object-define": "Object defines",
   "vite/define/no-secret-define": "Secrets in define",
@@ -232,6 +233,7 @@ export const ruleNavigationTitles: Record<string, string> = {
 
   "vite/plugin/no-lossy-set-cookie-bridge": "Set-Cookie bridges",
 
+  "vite/plugin/no-dead-resolved-config-guard": "Dead config guards",
   "vite/plugin/no-unreachable-hook": "Unreachable hooks",
   "vite/plugin/prefer-transform-filter": "Transform filters",
   "vite/plugin/require-name": "Plugin names",
