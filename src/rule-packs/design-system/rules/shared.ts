@@ -20,7 +20,7 @@ import { projectClassEvidence } from "./class-evidence.js";
 import { ownerUses } from "./inventory.js";
 import { readScale, tailwindVersion } from "./scale.js";
 import { isUiKitFile } from "../contracts.js";
-import { designDoc, type DesignDoc } from "../design-doc.js";
+import { arbitraryClassKey, designDoc, type DesignDoc } from "../design-doc.js";
 import { isNuxtUiColorClass, isNuxtUiStyle, nuxtUiColors, nuxtUiColorUtility } from "./nuxt-ui.js";
 import { packageLayers, type PackageLayers } from "./layers.js";
 import { hasLiteralColor, parseRgb, samePaint } from "./paint.js";
@@ -196,8 +196,8 @@ const tintProperty =
 function isPrescribed(doc: DesignDoc | undefined, className: string): boolean {
   const base = baseUtility(className)
     .replace(/^!|!$/g, "")
-    .replace(/(\])\/[\w.%[\]]+$/, "$1");
-  return !!doc?.arbitraryClasses.includes(base.toLowerCase());
+    .replace(/(\])\/(?:[\w.%]+|\[[^\]]*\]|\([^)]*\))$/, "$1");
+  return !!doc?.arbitraryClasses.includes(arbitraryClassKey(base));
 }
 
 function isDeclaredTint(run: FileRun, color: StyleColor): boolean {

@@ -65,30 +65,66 @@ function colorLeaves(tokens: unknown): unknown[] {
   return values;
 }
 
-const arbitraryClass = /^-?[a-z][\w-]*-\[[^\]\s]+\]$/i;
-const prohibition = /\b(?:don'?t|do not|never|avoid|instead of|wrong|forbidden)\b/i;
+const arbitraryClass = /^-?[a-z][\w-]*-\[[^\]\s]+\]$/;
+const prohibition = /\b(?:don['’]?t|do not|never|avoid|instead of|wrong|forbidden)\b/i;
+const avoidHeading = /\b(?:don['’]?ts?|avoid|anti-?patterns?)\b/i;
+const tableDelimiter = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+
+/** The key a prescribed class matches by: hex digits fold case, custom property names keep it. */
+export function arbitraryClassKey(className: string): string {
+  return className.replace(/#[\da-f]{3,8}\b/gi, (hex) => hex.toLowerCase());
+}
 
 /**
  * A code span such as `bg-[#0D102C]` in a sentence or table row that calls it an arbitrary value
- * to use, outside fenced code and a Don'ts section. A sentence that forbids it does not count.
+ * to use, outside fenced code and outside a Don'ts section and its subsections. A sentence that
+ * forbids it does not count.
  */
 function prescribedArbitraryClasses(markdown: string): string[] {
   const found: string[] = [];
-  let fence = false;
-  let avoided = false;
+  const read = (unit: string) => {
+    if (!/\barbitrary\b/i.test(unit) || prohibition.test(unit)) return;
+    for (const [, span] of unit.matchAll(/`([^`]+)`/g))
+      if (arbitraryClass.test(span)) found.push(arbitraryClassKey(span));
+  };
+  let paragraph: string[] = [];
+  const flush = () => {
+    for (const sentence of paragraph.join(" ").split(/(?<=[.!?])\s+(?=[A-Z*_])/)) read(sentence);
+    paragraph = [];
+  };
+  let fence: string | undefined;
+  let avoidedLevel = 0;
+  let table = false;
   for (const line of markdown.split(/\r?\n/)) {
-    if (/^\s*(?:```|~~~)/.test(line)) fence = !fence;
-    if (fence) continue;
-    const heading = /^#{1,6}\s+(.*)$/.exec(line)?.[1];
-    if (heading !== undefined) avoided = /\b(?:don'?ts?|avoid|anti-?patterns?)\b/i.test(heading);
-    if (avoided) continue;
-    const parts = line.trimStart().startsWith("|") ? [line] : line.split(/(?<=[.!?])\s+/);
-    for (const part of parts) {
-      if (!/\barbitrary\b/i.test(part) || prohibition.test(part)) continue;
-      for (const [, span] of part.matchAll(/`([^`]+)`/g))
-        if (arbitraryClass.test(span)) found.push(span.toLowerCase());
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      const [, run = "", rest = ""] = marker ?? [];
+      if (run[0] === fence[0] && run.length >= fence.length && !rest.trim()) fence = undefined;
+      continue;
+    }
+    const heading = /^ {0,3}(#{1,6})\s+(.*)$/.exec(line);
+    if (marker || heading || !line.trim()) {
+      flush();
+      table = false;
+    }
+    if (marker) fence = marker[1];
+    else if (heading) {
+      const level = heading[1].length;
+      if (avoidedLevel && level <= avoidedLevel) avoidedLevel = 0;
+      if (!avoidedLevel && avoidHeading.test(heading[2])) avoidedLevel = level;
+    } else if (avoidedLevel || !line.trim()) continue;
+    else if (table) read(line);
+    else if (line.includes("|") && tableDelimiter.test(line) && paragraph.length) {
+      const header = paragraph.pop() ?? "";
+      flush();
+      read(header);
+      table = true;
+    } else {
+      if (/^\s*(?:[-*+>]|\d+[.)])\s/.test(line)) flush();
+      paragraph.push(line.trim());
     }
   }
+  flush();
   return found;
 }
 

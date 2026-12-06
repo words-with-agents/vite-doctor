@@ -314,3 +314,46 @@ colors:
     "p-[7px]",
   ]);
 });
+
+test("reads a prescription by Markdown block and section, and matches its exact value", async () => {
+  const designDoc = `# Design System
+
+Surfaces use the arbitrary value
+\`bg-[var(--Brand,#0D102C)]\` until the token lands.
+
+Name | Class
+--- | ---
+Gap | e.g. \`gap-[5px]\`, an arbitrary value
+
+~~~md
+\`\`\`
+Use the arbitrary value \`m-[9px]\`.
+~~~
+
+Don’t use the arbitrary value \`m-[6px]\`.
+
+## Don'ts
+
+### Spacing
+
+- An arbitrary value such as \`p-[7px]\` drifts.
+
+## Layout
+
+Use the arbitrary value \`top-[3px]\` for badges.
+`;
+  const result = await findings({
+    "DESIGN.md": designDoc,
+    "src/styles.css": v4Theme,
+    "src/Card.vue": `<template>
+  <div class="bg-[var(--Brand,#0d102c)]/[var(--alpha)] bg-[var(--Brand,#0D102C)]/(--alpha) gap-[5px] top-[3px]" />
+  <div class="bg-[var(--brand,#0D102C)] m-[9px] m-[6px] p-[7px]" />
+</template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "bg-[var(--brand,#0D102C)]",
+    "m-[9px]",
+    "m-[6px]",
+    "p-[7px]",
+  ]);
+});
