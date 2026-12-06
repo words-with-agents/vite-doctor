@@ -16,9 +16,12 @@ import { noRouteMiddlewareApiSecurity } from "../../../src/rule-packs/nuxt/rules
 const cli = fileURLToPath(new URL("../../../dist/cli.mjs", import.meta.url));
 const app = fileURLToPath(new URL("../../fixtures/apps/declared-guard", import.meta.url));
 
-test.each([false, true])(
-  "treats a Nuxt snapshot with configured Nitro routes as incomplete: %s",
-  async (configured) => {
+test.each([
+  [false, { version: "2.14.0" }, 2],
+  [true, { majorVersion: 3 }, 3],
+] as const)(
+  "captures Nitro runtime evidence and marks configured routes incomplete: %s",
+  async (configured, meta, majorVersion) => {
     const root = await mkdtemp(join(tmpdir(), "doctor-nitro-routes-"));
     try {
       let nitroInit: ((nitro: NitroInstanceView) => Promise<void>) | undefined;
@@ -30,12 +33,13 @@ test.each([false, true])(
       } as Nuxt);
       if (!nitroInit) throw new Error("Doctor did not register nitro:init");
       await nitroInit({
-        meta: { majorVersion: 3 },
+        meta,
         options: { handlers: [], routes: configured ? { "/api/admin/report": "./report" } : {} },
         scannedHandlers: [],
         hooks: { hook() {} },
       });
       const manifest = JSON.parse(await readFile(join(root, ".nuxt/doctor.manifest.json"), "utf8"));
+      expect(manifest.nitroMajorVersion).toBe(majorVersion);
       expect(manifest.nitroRegistrationResolutionIncomplete).toBe(configured || undefined);
       const result = await runProjectFixture({
         framework: "nuxt",
@@ -180,10 +184,17 @@ test("a declaration alone does not silence NUXT0037, even without the Nitro rule
   expect(await run([{ routes: "/api/admin/**", guard: "requireAdmin" }])).toEqual(["NUXT0037"]);
 });
 
-test.each([undefined, "/", "/**", "/api/other/**", null])(
-  "checks module-registered handlers and only credits global registered middleware: %s",
-  async (middlewareRoute) => {
-    const middlewareCovers = middlewareRoute !== null && middlewareRoute !== "/api/other/**";
+test.each([
+  [undefined, undefined, true],
+  [2, "/", true],
+  [3, "/**", true],
+  [2, "/**", false],
+  [undefined, "/**", false],
+  [3, "/api/other/**", false],
+  [undefined, null, false],
+] as const)(
+  "checks module-registered handlers with Nitro %s and a middleware mount of %s",
+  async (nitroMajorVersion, middlewareRoute, middlewareCovers) => {
     const result = await runProjectFixture({
       framework: "nuxt",
       files: {
@@ -194,6 +205,7 @@ test.each([undefined, "/", "/**", "/api/other/**", null])(
           "export default defineEventHandler(async event => { await requireAdmin(event) })",
         ".nuxt/doctor.manifest.json": JSON.stringify({
           generatedAt: "2100-01-01T00:00:00.000Z",
+          nitroMajorVersion,
           resolvedServerHandlers: [
             { file: "modules/runtime/admin.ts", route: "/api/admin/users", method: "post" },
             ...(middlewareRoute !== null
@@ -208,7 +220,7 @@ test.each([undefined, "/", "/**", "/api/other/**", null])(
     expect(
       result.diagnostics.filter(({ code }) => code.startsWith("NITRO")).map(({ code }) => code),
     ).toEqual(middlewareCovers ? [] : ["NITRO0038"]);
-    if (!middlewareCovers)
+    if (middlewareRoute === null || middlewareRoute === "/api/other/**")
       expect(result.diagnostics.some(({ code }) => code === "NUXT0037")).toBe(true);
   },
 );
@@ -299,6 +311,9 @@ test.each([
   ["[readBody]", "proven"],
   ["[requireAdmin, event => readBody(event)]", undefined],
   ["[event => { const load = () => readBody(event) }, requireAdmin]", undefined],
+  ["undefined", undefined],
+  ["void 0", undefined],
+  ["void load()", "heuristic-medium"],
 ])("keeps read evidence across request hooks: %s", async (hooks, confidence) => {
   const result = await runProjectFixture({
     framework: "nitro",

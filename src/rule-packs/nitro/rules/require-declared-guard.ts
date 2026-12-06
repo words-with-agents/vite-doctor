@@ -148,7 +148,9 @@ export const requireDeclaredGuard = createRule({
           ? registered.flatMap((handler) =>
               handler.middleware &&
               !handler.method &&
-              (!handler.route || handler.route === "/" || handler.route === "/**")
+              (!handler.route ||
+                handler.route === "/" ||
+                (handler.route === "/**" && manifest?.nitroMajorVersion === 3))
                 ? [{ file: handler.file, registered: true }]
                 : [],
             )
@@ -594,6 +596,16 @@ function factoryHookOrder(
   }
   if (!hook) return undefined;
   const value = unwrapExpression(constInitializer(scope, hook) ?? hook, TYPE_PARENS_CHAIN);
+  if (
+    !overwritten &&
+    ((value.type === "Identifier" &&
+      value.name === "undefined" &&
+      !resolvedVariable(scope, value)?.defs.length) ||
+      (value.type === "UnaryExpression" &&
+        value.operator === "void" &&
+        value.argument.type === "Literal"))
+  )
+    return undefined;
   const callbacks = value.type === "ArrayExpression" ? value.elements : [value];
   let partial: GuardOrder | undefined;
   let read: ReadEvidence | undefined;

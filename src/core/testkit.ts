@@ -125,15 +125,25 @@ export async function runRuleExamples(
         continue;
       }
       ran++;
+      const setting = example.config?.rules?.[rule.meta.id];
       const result = await runProjectFixture({
         rules: [rule],
         framework: options.framework ?? "nuxt",
         dependencies,
         files,
         config:
-          example.options === undefined
+          example.options === undefined || setting === "off"
             ? example.config
-            : { ...example.config, rules: { [rule.meta.id]: ["warn", example.options] } },
+            : {
+                ...example.config,
+                rules: {
+                  ...example.config?.rules,
+                  [rule.meta.id]: [
+                    Array.isArray(setting) ? setting[0] : (setting ?? "warn"),
+                    example.options,
+                  ],
+                },
+              },
       });
       const reported = result.diagnostics.filter(
         (diagnostic) => diagnostic.ruleId === rule.meta.id,

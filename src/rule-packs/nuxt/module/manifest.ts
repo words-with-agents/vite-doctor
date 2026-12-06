@@ -320,6 +320,7 @@ function serverHandlerSection({ nuxt, evidence, rootDir }: ManifestContext) {
       middleware: handler.middleware,
     })),
     resolvedServerHandlers: evidence?.resolvedServerHandlers,
+    nitroMajorVersion: evidence?.nitroMajorVersion,
     serverDispatchCaptured: evidence?.serverDispatchCaptured,
     serverInventory: evidence?.serverInventory,
     serverHandlerMtimes: evidence?.serverHandlerMtimes,

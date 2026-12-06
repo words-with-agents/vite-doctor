@@ -134,6 +134,7 @@ export interface NuxtProjectInfo {
     isCurrent: boolean;
     serverHandlers?: NuxtDoctorManifest["serverHandlers"];
     resolvedServerHandlers?: NuxtDoctorManifest["serverHandlers"];
+    nitroMajorVersion?: number;
     serverDispatchCaptured?: boolean;
     nitroRegistrationResolutionIncomplete?: boolean;
     resolvedRouteRules?: Record<string, unknown>;
@@ -365,6 +366,7 @@ export interface NuxtDoctorManifest {
     synthetic?: boolean;
   }>;
   resolvedServerHandlers?: NuxtDoctorManifest["serverHandlers"];
+  nitroMajorVersion?: number;
   /** Resolved handlers cover the active router, apart from rows marked synthetic. */
   serverDispatchCaptured?: boolean;
   serverInventory?: Record<string, string[]>;
