@@ -148,6 +148,7 @@ const helperCleanup = ({
   caller = "watch(open, (value) => { if (value) startWatching(); else stopWatching() })",
   stopKeyword = "function",
   teardown = "onBeforeUnmount(() => {\n  stopWatching()\n})",
+  acquire = "poller = setInterval(checkLanded, 3000)",
 } = {}) => `<script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from "vue"
 const open = ref(false)
@@ -155,7 +156,7 @@ let poller: ReturnType<typeof setInterval> | undefined
 function checkLanded() {}
 function startWatching() {
   ${start}
-  poller = setInterval(checkLanded, 3000)
+  ${acquire}
 }
 ${stopKeyword} stopWatching() {
   ${stop}
@@ -173,6 +174,97 @@ test.each(["vue", "nuxt"] as const)(
       files: { "app/components/OnboardingDemoWidget.vue": helperCleanup() },
     });
     expect(result.diagnostics).toHaveLength(0);
+  },
+);
+
+test.each([
+  ["if (poller !== undefined) return", 0],
+  ["if (poller) return", 0],
+  ["if (!open.value || poller != null) return", 0],
+])("cleanup accepts a helper that returns while the interval runs: %s", async (start, count) => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: { "src/components/Poller.vue": helperCleanup({ start }) },
+  });
+  expect(result.diagnostics).toHaveLength(count);
+});
+
+test.each([
+  ["the guard checks other state", { start: "if (open.value) return" }],
+  ["the guard does not exit", { start: "if (poller) console.log(poller)" }],
+  ["the guard needs both conditions", { start: "if (open.value && poller) return" }],
+  [
+    "the guard runs only before entering the loop",
+    {
+      start: "if (poller) return",
+      acquire:
+        "for (const channel of [1, 2]) { poller = setInterval(() => checkLanded(channel), 3000) }",
+    },
+  ],
+  [
+    "a later stop forgets the handle without clearing it",
+    { start: "if (poller) return", stop: "poller = undefined" },
+  ],
+] as const)("cleanup reports a guarded interval when %s", async (_, options) => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: { "src/components/Poller.vue": helperCleanup(options) },
+  });
+  expect(result.diagnostics.map(({ code }) => code)).toEqual(["VUE0004"]);
+});
+
+test.each([
+  ["getCurrentInstance", true],
+  ["getCurrentScope", true],
+  ["getCurrentInstance", false],
+  ["getCurrentScope", false],
+] as const)(
+  "cleanup trusts %s only at setup registration (guard at registration: %s)",
+  async (probe, atRegistration) => {
+    const cleanup = atRegistration
+      ? `if (${probe}()) onScopeDispose(() => clearInterval(timer))`
+      : `onScopeDispose(() => { if (${probe}()) clearInterval(timer) })`;
+    const result = await runRuleFixture({
+      rule: requireLifecycleCleanup,
+      framework: "vue",
+      files: {
+        "src/Component.vue": `<script setup>
+const timer = setInterval(() => {}, 1000)
+${cleanup}
+</script>`,
+      },
+    });
+    expect(result.diagnostics.map(({ code }) => code)).toEqual(atRegistration ? [] : ["VUE0004"]);
+  },
+);
+
+test.each([
+  ["onMounted", "getCurrentInstance", "", false, 0],
+  ["onBeforeMount", "getCurrentScope", "", false, 0],
+  ["onMounted", "getCurrentScope", "await load();", false, 1],
+  ["onMounted", "getCurrentInstance", "", true, 1],
+] as const)(
+  "%s cleanup with %s (%s, deferred probe: %s)",
+  async (hook, probe, before, deferred, count) => {
+    const cleanup = deferred
+      ? `onScopeDispose(() => { if (${probe}()) clearInterval(timer) })`
+      : `if (${probe}()) onScopeDispose(() => clearInterval(timer))`;
+    const result = await runRuleFixture({
+      rule: requireLifecycleCleanup,
+      framework: "vue",
+      files: {
+        "src/Component.vue": `<script setup>
+${hook}(${before ? "async " : ""}() => {
+  const timer = setInterval(tick, 1000)
+  ${before}
+  ${cleanup}
+})
+</script>`,
+      },
+    });
+    expect(result.diagnostics).toHaveLength(count);
   },
 );
 
@@ -240,4 +332,54 @@ test.each([
   });
   expect(result.diagnostics).toHaveLength(1);
   expect(result.diagnostics[0]?.code).toBe("VUE0004");
+});
+
+test.each([
+  { body: "await load(); start()", hook: "onUnmounted" },
+  { body: "if (skip) { await load(); return }; start()", hook: "onUnmounted" },
+  { body: "await load(); if (disposed) return; start()", hook: "onUnmounted" },
+  { body: "await load(); start()", hook: "onBeforeUnmount" },
+  { body: "start()", hook: "onUnmounted", synchronous: true },
+])("describes cleanup timing for $body ($hook)", async ({ body, hook, synchronous }) => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: {
+      "src/Late.vue": `<script setup>
+import { onMounted, ${hook} } from 'vue'
+let timer = null
+let disposed = false
+function stop() {
+  if (timer !== null) {
+    clearInterval(timer)
+    timer = null
+  }
+}
+function start() {
+  stop()
+  timer = setInterval(tick, 1000)
+}
+onMounted(async () => {
+  ${body}
+})
+${hook}(() => {
+  disposed = true
+  stop()
+})
+</script>`,
+    },
+  });
+  expect(
+    result.diagnostics.map(({ code, why, diagnostic }) => ({ code, why, fix: diagnostic.fix })),
+  ).toEqual(
+    synchronous
+      ? []
+      : [
+          {
+            code: "VUE0004",
+            why: "Lifecycle cleanup is registered, but Doctor could not verify that this resource is acquired before teardown. If acquisition is delayed, cleanup could run first.",
+            fix: "Verify that lifecycle cleanup covers this resource even if acquisition is delayed.",
+          },
+        ],
+  );
 });

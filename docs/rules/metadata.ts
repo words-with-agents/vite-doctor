@@ -2858,7 +2858,7 @@ export const ruleDocumentationMetadata = {
   },
   "vue/component/max-props": {
     description:
-      "Reports Vue components that declare more props than the maxProps option allows (default 12), counting props the way Vue compiles them: type-based defineProps with extended interfaces and imported types, runtime declarations, and the Options API props option. Each defineModel contributes its model and modifier props. Files whose prop types Vue cannot resolve, or whose runtime declaration spreads a shared object, are skipped instead of undercounted. Strict Preset only.",
+      "Reports Vue components that declare more props than the maxProps option allows (default 12), counting props the way Vue resolves them: type-based defineProps with extended interfaces and imported types, runtime declarations, and the Options API props option. Each defineModel contributes its model prop; generated modifier props count only when explicitly declared. Files whose prop types Vue cannot resolve, or whose runtime declaration spreads a shared object, are skipped instead of undercounted. Strict Preset only.",
     why: "A large prop surface is a review signal, not a defect. It often means the component relays most of its props to one child, or holds several responsibilities behind one tag. The vuejs-ai vue-best-practices skill treats API size as a review signal rather than an extraction threshold, so this rule is opt-in.",
     recommendedReplacement:
       "Check whether most props are forwarded to a single child; if so, let parents use that child directly or pass it through a slot. Otherwise split the component by responsibility, or turn content-shaped props such as labels, icons and render variants into slots. Do not group unrelated props into one object prop; the contract stays the same size. Raise maxProps when the surface is intentional, such as a design-system primitive.",
@@ -3082,7 +3082,7 @@ export const ruleDocumentationMetadata = {
   },
   "vue/props/no-unused-props": {
     description:
-      "Reports props a component declares but never reads in its script, inline template, or style v-bind(), using eslint-plugin-vue no-unused-properties limited to props. Files that pass the whole props object to code eslint cannot follow, such as useVModel(props) or reactiveOmit(props, 'class'), and files with src or non-HTML templates are skipped. It also keeps an unread prop that stops a fallthrough attribute: when inheritAttrs is on and the template has one root, a prop named like a global attribute, a native attribute of the root element, or an attribute set on the root element or component would otherwise land on the root. The same applies to object, array, and function props. Components in components/content/ and Prose components are skipped, since Markdown passes them every attribute an author writes. Single-file only. It cannot see reads on slot VNodes in other components. Strict Preset only.",
+      "Reports props a component declares but never reads in its script, inline template, or style v-bind(), using eslint-plugin-vue no-unused-properties limited to props. Files that pass the whole props object to code eslint cannot follow, such as useVModel(props) or reactiveOmit(props, 'class'), and files with src or non-HTML templates are skipped. It also keeps an unread prop that stops a fallthrough attribute: when inheritAttrs is on and the template has one root, a prop named like a global attribute, a native attribute of the root element, or an attribute set on the root element or component would otherwise land on the root. The same applies to object, array, and function props, except that arrays of primitive values are treated like scalar props when every fallthrough root is a native element. Components in components/content/ and Prose components are skipped, since Markdown passes them every attribute an author writes. Single-file only. It cannot see reads on slot VNodes in other components. Strict Preset only.",
     why: "A declared prop with no local reads may be left over from a refactor. A component that inspects its slot VNodes can still read the value.",
     recommendedReplacement:
       "Before removing the prop, check whether a component reads it from a slot VNode or whether the declaration prevents attribute fallthrough. Keep the declaration if either applies, or restore the local read if it was lost in a refactor.",
@@ -3422,16 +3422,19 @@ export const ruleDocumentationMetadata = {
     ],
   },
   "vue/template/html-button-has-type": {
-    description: "Requires native buttons to declare an explicit type attribute.",
-    why: "Native buttons default to submit inside forms, which can trigger accidental submissions when a button is only meant to run a click action.",
+    description:
+      "Requires native buttons associated with a form to declare an explicit type attribute.",
+    why: "A native button without an explicit type can submit its form on click. Doctor looks for a form ancestor or a matching literal form reference in the same template. It does not infer ancestry across a Teleport that may move the button, or resolve dynamic form references or cross-file ownership.",
     recommendedReplacement:
-      'Add type="button", type="submit", or type="reset" to native button elements.',
+      'Add type="button", type="submit", or type="reset" to native buttons associated with a form.',
     examples: [
       {
         title: "Add an explicit button type",
         language: "vue",
-        invalid: '<template>\n  <button @click="save">Save</button>\n</template>',
-        valid: '<template>\n  <button type="button" @click="save">Save</button>\n</template>',
+        invalid:
+          '<template>\n  <form @submit.prevent="send">\n    <button @click="cancel">Cancel</button>\n  </form>\n</template>',
+        valid:
+          '<template>\n  <form @submit.prevent="send">\n    <button type="button" @click="cancel">Cancel</button>\n  </form>\n</template>',
       },
     ],
   },

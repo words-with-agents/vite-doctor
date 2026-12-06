@@ -195,8 +195,9 @@ const keptOffRoot = new WeakMap<object, { text: string; props: Set<string> }>();
 /**
  * Unread props that keep an attribute off the single root. Without the declaration, a value a
  * parent passes falls through to that root: a global or element attribute such as `title` changes
- * what the element does, and an object, array or function renders as a string such as
- * `[object Object]`. Doctor cannot tell that declaration from a leftover, so it reports neither.
+ * what the element does, and a structured value may stringify poorly or be passed to a component.
+ * Doctor cannot tell that declaration from a leftover. Only primitive arrays on native roots
+ * are treated like scalar props.
  */
 function propsKeptOffRoot(ctx: RuleContext): Set<string> {
   const cached = keptOffRoot.get(ctx.file);
@@ -210,7 +211,8 @@ function propsKeptOffRoot(ctx: RuleContext): Set<string> {
     (element) => element.tagType !== 1 || !NON_INHERITING_ROOT_TAGS.has(element.tag),
   );
   if (!root?.length) return kept;
-  for (const [name, structured] of declaredProps(program)) {
+  const nativeRootsOnly = root.every((element) => element.tagType === 0);
+  for (const [name, structured] of declaredProps(program, nativeRootsOnly)) {
     if (structured || isRootAttribute(name, root)) kept.add(name);
   }
   return kept;
@@ -287,6 +289,7 @@ function inheritsNoAttrs(program: Program | undefined): boolean {
 
 type TypeDeclaration = NodeOf<"TSInterfaceDeclaration" | "TSTypeAliasDeclaration">;
 type TypeMember = NodeOf<"TSTypeLiteral">["members"][number];
+type PropShape = "structured" | "primitive-array" | "other";
 
 /** Only `as` and `satisfies`: unlike vue-api `unwrapTs`, `Object!` and `<T>x` stay wrapped. */
 const AS_OR_SATISFIES: WrapperSet = new Set(["TSAsExpression", "TSSatisfiesExpression"]);
@@ -295,8 +298,11 @@ function unwrapAs<T extends Node | null | undefined>(node: T) {
   return unwrapExpression(node, AS_OR_SATISFIES);
 }
 
-/** Declared prop names, each with whether its type is an object, array or function. */
-function declaredProps(program: Program | undefined): Map<string, boolean> {
+/** Declared prop names, each with whether its type needs fallthrough protection. */
+function declaredProps(
+  program: Program | undefined,
+  nativeRootsOnly: boolean,
+): Map<string, boolean> {
   const props = new Map<string, boolean>();
   if (!program) return props;
   const types = new Map<string, TypeDeclaration>();
@@ -311,34 +317,42 @@ function declaredProps(program: Program | undefined): Map<string, boolean> {
   }
   const referencedLocalType = (type: NodeOf<"TSTypeReference">) =>
     type.typeName.type === "Identifier" ? types.get(type.typeName.name) : undefined;
-  const structured = (type: Node | null | undefined, seen = new Set<Node>()): boolean => {
-    if (!type || seen.has(type)) return false;
+  const shapeOf = (type: Node | null | undefined, seen = new Set<Node>()): PropShape => {
+    if (!type || seen.has(type)) return "other";
     seen.add(type);
     switch (type.type) {
-      case "TSTypeLiteral":
       case "TSArrayType":
+        return primitive(type.elementType) ? "primitive-array" : "structured";
+      case "TSTypeLiteral":
       case "TSTupleType":
       case "TSFunctionType":
       case "TSMappedType":
       case "TSObjectKeyword":
-        return true;
+        return "structured";
       case "TSParenthesizedType":
-        return structured(type.typeAnnotation, seen);
+        return shapeOf(type.typeAnnotation, seen);
       case "TSUnionType": {
         const members = type.types.filter(
           (member) => member.type !== "TSNullKeyword" && member.type !== "TSUndefinedKeyword",
         );
-        return members.length > 0 && members.every((member) => structured(member, seen));
+        const shapes = members.map((member) => shapeOf(member, new Set(seen)));
+        if (shapes.length === 0 || shapes.includes("other")) return "other";
+        return shapes.includes("structured") ? "structured" : "primitive-array";
       }
       case "TSTypeReference": {
         const { typeName } = type;
-        if (typeName.type === "Identifier" && STRUCTURED_TYPE_NAMES.has(typeName.name)) return true;
         const local = referencedLocalType(type);
-        if (local?.type === "TSInterfaceDeclaration") return true;
-        return local ? structured(local.typeAnnotation, seen) : false;
+        if (typeName.type === "Identifier" && STRUCTURED_TYPE_NAMES.has(typeName.name))
+          return !local &&
+            ARRAY_TYPE_NAMES.has(typeName.name) &&
+            primitive(type.typeArguments?.params.at(0))
+            ? "primitive-array"
+            : "structured";
+        if (local?.type === "TSInterfaceDeclaration") return "structured";
+        return local ? shapeOf(local.typeAnnotation, seen) : "other";
       }
       default:
-        return false;
+        return "other";
     }
   };
   const members = (type: Node | null | undefined): TypeMember[] => {
@@ -392,9 +406,13 @@ function declaredProps(program: Program | undefined): Map<string, boolean> {
         if (member.type !== "TSPropertySignature" && member.type !== "TSMethodSignature") continue;
         const name = propertyName(member);
         if (name === undefined) continue;
+        const shape =
+          member.type === "TSMethodSignature"
+            ? "structured"
+            : shapeOf(member.typeAnnotation?.typeAnnotation);
         props.set(
           name,
-          member.type === "TSMethodSignature" || structured(member.typeAnnotation?.typeAnnotation),
+          shape === "structured" || (shape === "primitive-array" && !nativeRootsOnly),
         );
       }
       readRuntime(node.arguments.at(0));
@@ -403,6 +421,29 @@ function declaredProps(program: Program | undefined): Map<string, boolean> {
       readRuntime(node.value);
   });
   return props;
+}
+
+const ARRAY_TYPE_NAMES = new Set(["Array", "ReadonlyArray"]);
+
+/**
+ * An array of these falls through to the root as a readable attribute such as `highlights="1,2"`,
+ * which leaves a stray attribute and nothing worse. An array of objects renders `[object Object]`.
+ */
+function primitive(type: Node | null | undefined): boolean {
+  switch (type?.type) {
+    case "TSStringKeyword":
+    case "TSNumberKeyword":
+    case "TSBooleanKeyword":
+    case "TSBigIntKeyword":
+    case "TSLiteralType":
+      return true;
+    case "TSParenthesizedType":
+      return primitive(type.typeAnnotation);
+    case "TSUnionType":
+      return type.types.every(primitive);
+    default:
+      return false;
+  }
 }
 
 const STRUCTURED_TYPE_NAMES = new Set([

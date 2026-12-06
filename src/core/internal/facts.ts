@@ -449,7 +449,7 @@ function createFileFacts(
             name: moduleExportName(specifier.exported),
             localName: moduleExportName(specifier.local),
             source,
-            kind: node.exportKind === "type" ? "type" : "value",
+            kind: node.exportKind === "type" || specifier.exportKind === "type" ? "type" : "value",
             range: nodeRange(session, file.path, text, specifier),
           });
         }
