@@ -9,8 +9,13 @@ import type { DiagnosticDocument, RuleDocument, RuleExample, RuleUsefulLink } fr
 const noCommentsSetup =
   'This opt-in rule is in no preset, `strict` included. Turn it on with `"rules": { "typescript/strict/no-comments": "warn" }` in `doctor.config.json`. See the [TypeScript guide](/typescript#delete-comments-no-tool-reads) for what it keeps, its options, how to adopt it with `--since`, and how `--unsafe-fix` deletes comments once you have classified them.';
 
-const agentAreasSetup =
-  'This opt-in rule is in no preset, `strict` included, and does nothing until you configure the area map. Turn it on with `"rules": { "package/agent-areas": ["warn", { "areas": [{ "name": "core", "paths": ["src/core/**"], "doc": "docs/core.md", "check": "test:core" }] }] }` in `doctor.config.json`. See the [Package guide](/package#agent-docs) for the fields.';
+const optInSetup: Record<string, string> = {
+  "typescript/strict/no-comments": noCommentsSetup,
+  "package/agent-areas":
+    'This opt-in rule is in no preset, `strict` included, and does nothing until you configure the area map. Turn it on with `"rules": { "package/agent-areas": ["warn", { "areas": [{ "name": "core", "paths": ["src/core/**"], "doc": "docs/core.md", "check": "test:core" }] }] }` in `doctor.config.json`. See the [Package guide](/package#agent-docs) for the fields.',
+  "package/chokepoints":
+    'This opt-in rule is in no preset, `strict` included, and does nothing until you declare a chokepoint. Turn it on with `"rules": { "package/chokepoints": ["error", { "chokepoints": [{ "protects": "drizzle-orm", "through": "server/utils/db.ts" }] }] }` in `doctor.config.json`. See the [Package guide](/package#chokepoints) for the fields.',
+};
 
 export function renderDiagnosticPage(diagnostic: DiagnosticDocument) {
   const lines = [
@@ -69,8 +74,8 @@ export function renderDiagnosticPage(diagnostic: DiagnosticDocument) {
     );
   } else if (diagnostic.rulePath && diagnostic.framework) {
     lines.push("## Verify the fix", "");
-    if (diagnostic.ruleId === "typescript/strict/no-comments") lines.push(noCommentsSetup, "");
-    if (diagnostic.ruleId === "package/agent-areas") lines.push(agentAreasSetup, "");
+    const setup = optInSetup[diagnostic.ruleId];
+    if (setup) lines.push(setup, "");
     lines.push(
       ...renderRuleInstructions(
         { id: diagnostic.ruleId, framework: diagnostic.framework },
@@ -126,8 +131,8 @@ export function renderRulePage(rule: RuleDocument) {
       "This opt-in rule requires a `doctor.config.ts` that registers `createNuxtAuthorizationReviewExtension`. See the [Nuxt authorization review setup](/nuxt#optional-api-authorization-review) before running it.",
       "",
     );
-  if (rule.id === "typescript/strict/no-comments") lines.push(noCommentsSetup, "");
-  if (rule.id === "package/agent-areas") lines.push(agentAreasSetup, "");
+  const setup = optInSetup[rule.id];
+  if (setup) lines.push(setup, "");
   lines.push("## Run this rule", "", ...renderRuleInstructions(rule));
   if (rule.why) lines.push("## Why it matters", "", escapeMarkdownText(rule.why), "");
   if (rule.recommendedReplacement) {

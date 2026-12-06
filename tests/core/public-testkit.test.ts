@@ -57,6 +57,31 @@ test.each([
   ]);
 });
 
+test("runRuleExamples preserves configured severity when applying example options", async () => {
+  const rule = createRule({
+    meta: {
+      id: "fixture/example-config",
+      title: "Observe example config",
+      severity: "warn",
+      category: "correctness",
+      execution: "manifest",
+      examples: [
+        {
+          valid: "export {}",
+          config: { rules: { "fixture/example-config": "error" } },
+          options: { enabled: true },
+        },
+      ],
+    },
+    create(ctx) {
+      expect(ctx.severity).toBe("error");
+      expect(ctx.options).toEqual({ enabled: true });
+      return {};
+    },
+  });
+  expect(await runRuleExamples(rule)).toBe(1);
+});
+
 test("runRuleFixture reports a single Rule's Diagnostics", async () => {
   const result = await runRuleFixture({
     rule: noLegacyKvImport,

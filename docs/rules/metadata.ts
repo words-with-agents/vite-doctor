@@ -407,6 +407,23 @@ export const ruleDocumentationMetadata = {
       },
     ],
   },
+  "nitro/security/require-declared-guard": {
+    description:
+      "For every Nitro route that a Declared Guard in Doctor config matches, prove that the guard runs before the route reads the request body or storage: awaited at the top of the handler, in h3's onRequest hook, or in server middleware that runs for every request. Reports a missing guard (NITRO0038), a guard that runs after a body or storage read or only behind a condition (NITRO0039), and a declaration that matches no route (NITRO0040).",
+    why: "A guard function is only as good as the routes that call it. Nitro runs server middleware for every request and then the route handler, so a guard protects a route only when one of them calls it before the route touches data. A new file under server/api/admin/ that forgets the call is public. Doctor checks the routes the project says need the guard, by name, instead of guessing which helpers authorize. It reads route files from Nitro's scan directories and, in Nuxt, the routes a current Doctor manifest lists. A guard behind a path condition Doctor cannot evaluate is partial evidence and reported with heuristic confidence; a declaration that matches nothing is only reported when Doctor can list every route.",
+    recommendedReplacement:
+      "Await the guard as the first statement of the handler, or call it from server middleware without a path condition. Fix or remove a declaration that matches no route.",
+    examples: [
+      {
+        title: "Run the declared guard before reading the body",
+        language: "ts",
+        invalid:
+          '// doctor.config.json: { "guards": [{ "routes": "/api/admin/**", "guard": "requireAdmin" }] }\n\n// server/api/admin/invite.post.ts\nexport default defineEventHandler(async (event) => {\n  const body = await readBody(event)\n  await requireAdmin(event)\n  return useStorage("data").setItem(`invite:${body.email}`, body)\n})',
+        valid:
+          '// doctor.config.json: { "guards": [{ "routes": "/api/admin/**", "guard": "requireAdmin" }] }\n\n// server/api/admin/invite.post.ts\nexport default defineEventHandler(async (event) => {\n  await requireAdmin(event)\n  const body = await readBody(event)\n  return useStorage("data").setItem(`invite:${body.email}`, body)\n})',
+      },
+    ],
+  },
   "nitro/request/prefer-route-method-suffix": {
     description: "Finds manual HTTP method dispatch in file-routed Nitro handlers.",
     why: "Nitro can select a method-suffixed file before running the handler. Moving an entire handler can skip work before a guard and drop responses for other methods.",
