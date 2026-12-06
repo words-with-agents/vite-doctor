@@ -133,6 +133,8 @@ test("generates rule and diagnostic pages for every package diagnostic code", as
       expect(source).toContain("--extends auto,package/strict --rules package/no-stale-agent-docs");
     else if (rule.meta.id === "package/agent-areas")
       expect(source).toContain('"package/agent-areas": ["warn", { "areas"');
+    else if (rule.meta.id === "package/boundaries")
+      expect(source).toContain('"package/boundaries": ["error", { "areas"');
     else expect(source).toContain("--extends package/recommended");
     for (const code of rule.meta.diagnosticCodes!) {
       expect(getDiagnosticDocuments().find((entry) => entry.code === code)).toMatchObject({
