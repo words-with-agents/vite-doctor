@@ -84,9 +84,18 @@ export const boundaries = createRule({
       {
         title: "Keep domain code independent of the UI",
         language: "ts",
+        filename: "src/domain/cart.ts",
+        files: {
+          "src/ui/format.ts":
+            'export const formatPrice = (cents: number) => (cents / 100).toFixed(2) + " EUR";\n',
+        },
+        options: {
+          areas: { domain: "src/domain/**", ui: "src/ui/**" },
+          allow: { ui: ["domain"] },
+        },
         invalid:
-          '// src/domain/cart.ts, with { "areas": { "domain": "src/domain/**", "ui": "src/ui/**" }, "allow": { "ui": ["domain"] } }\nimport { formatPrice } from "../ui/format";',
-        valid: '// src/ui/CartView.ts\nimport { total } from "../domain/cart";',
+          'import { formatPrice } from "../ui/format";\nexport const label = (cents: number) => formatPrice(cents);',
+        valid: "export const total = (cents: number[]) => cents.reduce((sum, c) => sum + c, 0);",
       },
     ],
     category: "architecture",
