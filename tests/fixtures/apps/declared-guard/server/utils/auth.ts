@@ -11,3 +11,14 @@ export async function requireMember(event: H3Event) {
 export async function requireBilling(event: H3Event) {
   if (!event.context.user?.billing) throw createError({ statusCode: 403 });
 }
+
+export async function requireAdminUser(event: H3Event) {
+  await requireAdmin(event);
+  return event.context.user;
+}
+
+export async function requireOps(event: H3Event) {
+  if (!event.context.user?.ops) throw createError({ statusCode: 403 });
+}
+
+export const auth = { requireAdmin };
