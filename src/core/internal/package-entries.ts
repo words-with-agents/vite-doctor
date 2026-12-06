@@ -8,21 +8,13 @@ const SCRIPT_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs",
 export type PackageEntryStatus = "entry" | "internal" | "unknown";
 
 export function isPackageEntry(fs: RuleFileSystem, projectRoot: string, file: string): boolean {
-  return packageEntryStatus(fs, projectRoot, file) === "entry";
+  return packageEntryCoverage(fs, projectRoot, file).entry === "entry";
 }
 
 /**
  * Whether `file` is a source file that its nearest package manifest publishes: a target of
  * `exports`, `main`, `module`, `types` or `bin`, mapped from build output to source.
  */
-export function packageEntryStatus(
-  fs: RuleFileSystem,
-  projectRoot: string,
-  file: string,
-): PackageEntryStatus {
-  return packageEntryCoverage(fs, projectRoot, file).entry;
-}
-
 export function packageEntryCoverage(
   fs: RuleFileSystem,
   projectRoot: string,
