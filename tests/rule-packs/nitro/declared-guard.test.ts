@@ -456,6 +456,16 @@ test.each([
     "NITRO0038",
   ],
   [
+    "a path check with a start position",
+    'if (event.path.startsWith("/users", "/api/admin".length)) await requireAdmin(event)',
+    "NITRO0039",
+  ],
+  [
+    "a raw URL check that includes the query",
+    'if (event.node.req.url?.startsWith("/api/admin/users?")) await requireAdmin(event)',
+    "NITRO0039",
+  ],
+  [
     "a path check and a header check that exclude the route",
     'if (event.path.startsWith("/api/billing") && getHeader(event, "x-admin")) await requireAdmin(event)',
     "NITRO0038",
@@ -463,6 +473,20 @@ test.each([
 ])("middleware behind %s", async (_name, body, code) => {
   const diagnostics = await guardDiagnostics({
     "server/middleware/admin.ts": `export default defineEventHandler(async (event) => {\n  ${body}\n})`,
+    "server/api/admin/users.post.ts":
+      "export default defineEventHandler(async (event) => readBody(event))",
+  });
+  expect(diagnostics.map(({ code }) => code)).toEqual([code]);
+});
+
+test.each([
+  ['import { getRequestURL as requestURL } from "h3"', "NITRO0038"],
+  ['const requestURL = () => ({ pathname: "/api/billing" })', "NITRO0039"],
+])("middleware path recognition respects the request URL binding: %s", async (binding, code) => {
+  const diagnostics = await guardDiagnostics({
+    "server/middleware/admin.ts": `${binding}\nexport default defineEventHandler(async (event) => {
+  if (requestURL(event).pathname.startsWith("/api/billing")) await requireAdmin(event)
+})`,
     "server/api/admin/users.post.ts":
       "export default defineEventHandler(async (event) => readBody(event))",
   });

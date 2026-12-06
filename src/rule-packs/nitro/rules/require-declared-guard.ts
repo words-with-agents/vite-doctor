@@ -44,6 +44,7 @@ import {
   nitroHandlerFunctions,
   nitroHandlerOptions,
   resolvedVariable,
+  resolvesToImport,
   walkOwnBody,
 } from "./nitro-handlers.js";
 import { readStaticConfigOptions } from "./nitro-static-config.js";
@@ -58,6 +59,7 @@ import {
 import { createRule } from "./shared.js";
 
 const RULE_ID = "nitro/security/require-declared-guard";
+const REQUEST_URL_MODULES = new Set(["h3", "#imports"]);
 const BODY_READERS = new Set([
   "readBody",
   "readValidatedBody",
@@ -808,13 +810,15 @@ function excludesRoute(
   if (
     callee.type !== "MemberExpression" ||
     memberName(callee) !== "startsWith" ||
+    test.arguments.length !== 1 ||
     prefix?.type !== "Literal" ||
     typeof prefix.value !== "string" ||
     !isRequestPath(scope, handler, callee.object)
   )
     return false;
+  const [pathPrefix = ""] = prefix.value.split("?", 1);
   const fixed = routePrefix(route);
-  return !route.startsWith(prefix.value) && !(fixed !== route && prefix.value.startsWith(fixed));
+  return !route.startsWith(pathPrefix) && !(fixed !== route && pathPrefix.startsWith(fixed));
 }
 
 /** `event.path`, `event.node.req.url`, `getRequestURL(event).pathname`, or a const bound to one. */
@@ -852,9 +856,7 @@ function isRequestPath(scope: ScriptScope, handler: FunctionNode, value: Node): 
       if (object.type !== "CallExpression") return false;
       const callee = unwrapExpression(object.callee, TYPE_PARENS_CHAIN);
       return (
-        callee.type === "Identifier" &&
-        callee.name === "getRequestURL" &&
-        !resolvedVariable(scope, callee)?.defs.length &&
+        resolvesToImport(scope, callee, "getRequestURL", REQUEST_URL_MODULES) &&
         isEvent(object.arguments.at(0))
       );
     }
