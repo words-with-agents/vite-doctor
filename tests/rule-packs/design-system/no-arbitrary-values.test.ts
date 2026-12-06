@@ -255,7 +255,7 @@ test("skips values no token scale can express and keeps colors and plain lengths
     "w-[calc(var(--layout_white)_*_1px)] shadow-[0_0_1vh_var(--shadow_white,var(--theme_black))]",
     "shadow-[0_0_1vh_var(--shadow_white,var(--theme_black,white))]",
     "shadow-[0_0_1vh_#ff0000] shadow-[0_0_1vh_white] shadow-[0_4px_12px_var(--shadow-color,rgba(0,0,0,0.2))] shadow-[0_0_1vh_var(--shadow-color,rebeccapurple)]",
-    "bg-[#DADADA] h-[74px] border-[1.5px] shadow-[0_4px_12px_rgba(31,35,72,0.2)] text-[0.625rem]",
+    "bg-[#DADADA] h-[74px] border-[3px] shadow-[0_4px_12px_rgba(31,35,72,0.2)] text-[0.625rem]",
   ].join(" ");
   const result = await findings({
     "src/styles.css": v4Theme,
@@ -269,8 +269,61 @@ test("skips values no token scale can express and keeps colors and plain lengths
     "shadow-[0_0_1vh_var(--shadow-color,rebeccapurple)]",
     "bg-[#DADADA]",
     "h-[74px]",
-    "border-[1.5px]",
+    "border-[3px]",
     "shadow-[0_4px_12px_rgba(31,35,72,0.2)]",
     "text-[0.625rem]",
   ]);
+});
+
+const hairlines =
+  '<template><div class="border-[1.5px] hover:border-b-[0.5px] h-[1.5px] w-[1.5px] ring-[1.5px] outline-[1.5px]"><svg class="stroke-[1.5]" /></div></template>';
+
+test.each([
+  ["v3", "^3.4.0", {}],
+  ["v4", "^4.0.0", { "src/styles.css": v4Theme }],
+] as const)(
+  "allows a hairline between 0, 1px, and 2px on the %s scale",
+  async (_, tailwindcss, files) => {
+    const result = await findings(
+      {
+        ...files,
+        "tailwind.config.js":
+          "export default { plugins: [({ addComponents }) => addComponents({ '.bar': { height: '0' } })] };\n",
+        "src/Card.vue": hairlines,
+        "src/Other.vue":
+          '<template><div class="border-[3px] h-[2.5px] p-[1.5px] -mt-[1.5px] border-[1px] stroke-[1]" /></template>',
+      },
+      { tailwindcss },
+    );
+    expect(result.map(({ className }) => className)).toEqual([
+      "border-[3px]",
+      "h-[2.5px]",
+      "p-[1.5px]",
+      "-mt-[1.5px]",
+      "border-[1px]",
+      "stroke-[1]",
+    ]);
+  },
+);
+
+test.each([
+  [
+    "a v3 config",
+    "^3.4.0",
+    {
+      "tailwind.config.js":
+        "export default { theme: { extend: { borderWidth: { hair: '1.5px' } } } };\n",
+    },
+  ],
+  [
+    "a v4 theme",
+    "^4.0.0",
+    { "src/styles.css": `${v4Theme}@theme { --border-width-hair: 1.5px; }\n` },
+  ],
+] as const)("reports a hairline that %s declares as a step", async (_, tailwindcss, files) => {
+  const result = await findings(
+    { ...files, "src/Card.vue": '<template><div class="border-[1.5px]" /></template>' },
+    { tailwindcss },
+  );
+  expect(result.map(({ className }) => className)).toEqual(["border-[1.5px]"]);
 });

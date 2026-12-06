@@ -157,10 +157,12 @@ const configFiles = ["tailwind.config", "nuxt.config"].flatMap((name) =>
 /** Whether a Tailwind config may change the v3 steps `key` reads. Doctor never runs the config. */
 function customizesTheme(ctx: RuleContext, key: string): boolean {
   const pattern = new RegExp(`\\b(?:spacing|presets|corePlugins|${key})\\b`);
+  return projectConfigs(ctx).some((file) => pattern.test(ctx.fs.readText(file) ?? ""));
+}
+
+function projectConfigs(ctx: RuleContext): string[] {
   const roots = new Set([join(ctx.project.root, ownerRoot(ctx)), ctx.project.root]);
-  return [...roots].some((root) =>
-    configFiles.some((file) => pattern.test(ctx.fs.readText(join(root, file)) ?? "")),
-  );
+  return [...roots].flatMap((root) => configFiles.map((file) => join(root, file)));
 }
 
 const fractions = new Map([
@@ -198,4 +200,25 @@ function namedCandidate(ctx: RuleContext, className: string, major: 3 | 4): stri
     return major === 4 || v3ScaleSteps.has(step) ? named("", String(step)) : undefined;
   }
   return undefined;
+}
+
+const hairlineUtilities =
+  /^(?:border(?:-[xytrblse])?|divide-[xy]|outline|ring(?:-offset)?|inset-ring|decoration|stroke|w|h|size|min-w|min-h|max-w|max-h)$/;
+
+/**
+ * A hairline thinner than 2px that is not a whole pixel, such as `border-[1.5px]` or `stroke-[1.5]`.
+ * The width, stroke, and spacing scales of Tailwind v3 and v4 step from 0 to 1px to 2px, so no
+ * step holds it unless the project's Tailwind config or theme stylesheet declares that value.
+ */
+export function isHairline(ctx: RuleContext, className: string, themeFile: string | null): boolean {
+  const parts = arbitraryParts.exec(className);
+  if (!parts || parts[3] || !hairlineUtilities.test(parts[4])) return false;
+  const value = /^(\d*\.?\d+)(px)?$/.exec(parts[5]);
+  if (!value || (!value[2] && parts[4] !== "stroke")) return false;
+  const width = Number(value[1]);
+  if (!(width > 0 && width < 2) || Number.isInteger(width)) return false;
+  const literal = value[1].replace(".", "\\.");
+  const declared = new RegExp(`(["'])${literal}(?:px)?\\1|:\\s*${literal}(?:px)?\\s*[;}]`);
+  const files = themeFile ? [...projectConfigs(ctx), themeFile] : projectConfigs(ctx);
+  return !files.some((file) => declared.test(ctx.fs.readText(file) ?? ""));
 }
