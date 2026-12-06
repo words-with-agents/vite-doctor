@@ -399,6 +399,9 @@ async function applyReportEligibility(session: ScanSession): Promise<void> {
   const affected =
     session.options.affectedFiles &&
     new Set(session.options.affectedFiles.map((file) => resolve(session.root, file)));
+  if (!session.gitChanges) {
+    for (const path of affected ?? []) eligibility.set(path, { kind: "file" });
+  }
   for (const change of session.gitChanges?.files ?? []) {
     if (!change.path) continue;
     const path = resolve(session.root, change.path);
