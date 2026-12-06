@@ -571,19 +571,36 @@ test("reads the prefix, matcher values and core plugins a Tailwind v3 config set
       addUtilities({ '.raw-marker': { display: 'none' } }, { respectPrefix: false })
       addComponents({ '.card-shell': { padding: '1rem' } })
       matchUtilities({ tab: (value) => ({ tabSize: value }) }, { values: { DEFAULT: '4', 2: '2' } })
+      matchUtilities(
+        { shift: (value) => ({ left: value }) },
+        { values: { sm: '2px', auto: 'auto' }, supportsNegativeValues: true },
+      )
     },
   ],
 }`,
-    "raw-marker tw-card-shell tw-tab tw-tab-2 tw-tab-[8] tw-raw-marker card-shell tw-tab-3 -tw-tab-2 tw-animate-wiggle",
+    "raw-marker tw-card-shell tw-tab tw-tab-2 tw-tab-[8] -tw-shift-sm tw--shift-sm tw-raw-marker card-shell tw-tab-3 -tw-tab-2 -tw-shift-auto tw-animate-wiggle",
   );
   expect(diagnostics.map(({ why }) => why)).toEqual([
     expect.stringContaining('"tw-raw-marker"'),
     expect.stringContaining('"card-shell"'),
     expect.stringContaining('"tw-tab-3"'),
     expect.stringContaining('"-tw-tab-2"'),
+    expect.stringContaining('"-tw-shift-auto"'),
     expect.stringContaining('"tw-animate-wiggle"'),
   ]);
   expect(project.evidenceGaps ?? []).toEqual([]);
+});
+
+test("stays silent on animations when Doctor cannot read a Tailwind v3 config's core plugins", async () => {
+  const { diagnostics, project } = await tailwindV3(
+    `const flags = { preflight: false }
+module.exports = { corePlugins: flags, theme: { extend: { animation: { wiggle: 'wiggle 1s' } } } }`,
+    "animate-wiggle card-marker",
+  );
+  expect(diagnostics.map(({ why }) => why)).toEqual([expect.stringContaining('"card-marker"')]);
+  expect(project.evidenceGaps).toContainEqual(
+    expect.objectContaining({ message: expect.stringContaining("could not read corePlugins") }),
+  );
 });
 
 test("stays silent when a Tailwind v3 plugin reaches its API through a binding Doctor cannot follow", async () => {

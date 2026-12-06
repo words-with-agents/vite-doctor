@@ -23,6 +23,8 @@ export interface TailwindConfigClasses {
   arbitrary: string[];
   /** Parts that can add any class, such as a plugin from a package. */
   unreadPlugins: string[];
+  /** Classes the config adds only if a part Doctor could not read allows it, with that part. */
+  uncertain: Map<string, string>;
   /** Theme parts that can add values to any theme-driven utility. */
   unreadTheme: string[];
   prefix: string;
@@ -59,12 +61,16 @@ export function configClass(
   const utility = base.replace(/^-/, "");
   const themed =
     unknownVariant ||
-    (utility.startsWith(config.prefix) && themeUtility.test(utility.slice(config.prefix.length)));
+    (utility.startsWith(config.prefix) &&
+      themeUtility.test(utility.slice(config.prefix.length).replace(/^-/, "")));
+  const uncertain = config.uncertain.get(base);
   const unread = config.unreadPlugins.length
     ? config.unreadPlugins
-    : config.unreadTheme.length && themed
-      ? config.unreadTheme
-      : [];
+    : uncertain
+      ? [uncertain]
+      : config.unreadTheme.length && themed
+        ? config.unreadTheme
+        : [];
   if (!unread.length) return undefined;
   return {
     gap: `Doctor reads ${config.file} without running it and could not read ${unread.join(", ")}, so it did not report classes that could come from there as unknown.`,
@@ -91,6 +97,7 @@ async function readConfig(
     file: name,
     classes: new Set(),
     arbitrary: [],
+    uncertain: new Map(),
     unreadPlugins: [],
     unreadTheme: [],
     prefix: "",
@@ -134,12 +141,6 @@ async function readConfig(
     }
     return found;
   };
-  const literal = (value: Expression | undefined, fallback: boolean) =>
-    value === undefined
-      ? fallback
-      : value.type === "Literal" && typeof value.value === "boolean"
-        ? value.value
-        : undefined;
   const readPlugin = (plugin: ConfigFunction) => {
     const param = plugin.params.at(0);
     if (!param) return;
@@ -200,19 +201,21 @@ async function readConfig(
         const values = options?.get("values");
         const prefixed = literal(options?.get("respectPrefix"), true);
         const negative = literal(options?.get("supportsNegativeValues"), false);
-        const names =
+        const entries =
           values === undefined
             ? []
             : values.type === "ObjectExpression"
               ? values.properties.map((value) =>
-                  value.type === "Property" ? keyName(value) : undefined,
+                  value.type === "Property"
+                    ? { name: keyName(value), value: value.value }
+                    : { name: undefined },
                 )
-              : [undefined];
+              : [{ name: undefined }];
         if (
           rules?.type !== "ObjectExpression" ||
           prefixed === undefined ||
           negative === undefined ||
-          names.includes(undefined)
+          entries.some(({ name }) => name === undefined)
         ) {
           read.unreadPlugins.push(text(node));
           return;
@@ -223,12 +226,22 @@ async function readConfig(
             read.unreadPlugins.push(text(property));
             continue;
           }
-          const stem = `${prefixed ? read.prefix : ""}${key}`;
-          const signs = negative ? ["", "-"] : [""];
-          for (const sign of signs) {
-            read.arbitrary.push(`${sign}${stem}-[`);
-            for (const name of names)
-              read.classes.add(`${sign}${stem}${name === "DEFAULT" ? "" : `-${name}`}`);
+          const prefix = prefixed ? read.prefix : "";
+          // Tailwind v3 writes a negative as `-tw-mt-2` or `tw--mt-2`, and only for values it can negate.
+          const negatives = negative ? [...new Set([`-${prefix}${key}`, `${prefix}-${key}`])] : [];
+          for (const stem of [`${prefix}${key}`, ...negatives]) read.arbitrary.push(`${stem}-[`);
+          for (const { name, value } of entries) {
+            const suffix = name === "DEFAULT" ? "" : `-${name}`;
+            read.classes.add(`${prefix}${key}${suffix}`);
+            const css =
+              value?.type === "Literal" &&
+              (typeof value.value === "string" || typeof value.value === "number")
+                ? String(value.value)
+                : undefined;
+            for (const stem of negatives) {
+              if (css === undefined) read.uncertain.set(`${stem}${suffix}`, text(property));
+              else if (negatable(css)) read.classes.add(`${stem}${suffix}`);
+            }
           }
         }
       }
@@ -246,7 +259,7 @@ async function readConfig(
       if (key === "extend" && path === "theme") {
         if (value.type === "ObjectExpression") readTheme(value, "theme.extend");
         else read.unreadTheme.push("theme.extend");
-      } else if (key === "animation" && animations) {
+      } else if (key === "animation" && animations !== false) {
         if (value.type !== "ObjectExpression") {
           read.unreadTheme.push(`${path}.animation`);
           continue;
@@ -254,7 +267,11 @@ async function readConfig(
         for (const animation of value.properties) {
           const name = animation.type === "Property" ? keyName(animation) : undefined;
           if (name === undefined) read.unreadTheme.push(`${text(animation)} in ${path}.animation`);
-          else read.classes.add(`${read.prefix}animate${name === "DEFAULT" ? "" : `-${name}`}`);
+          else {
+            const animate = `${read.prefix}animate${name === "DEFAULT" ? "" : `-${name}`}`;
+            if (animations) read.classes.add(animate);
+            else read.uncertain.set(animate, "corePlugins");
+          }
         }
       }
     }
@@ -269,20 +286,7 @@ async function readConfig(
   const prefix = properties.find(({ key }) => key === "prefix")?.value;
   if (prefix?.type === "Literal" && typeof prefix.value === "string") read.prefix = prefix.value;
   else if (prefix) read.unreadPlugins.push("prefix");
-  const corePlugins = properties.find(({ key }) => key === "corePlugins")?.value;
-  // A config that turns the animation core plugin off, or lists core plugins Doctor cannot read, generates no `animate-*`.
-  const animations =
-    !corePlugins ||
-    (corePlugins.type === "ObjectExpression" &&
-      corePlugins.properties.every(
-        (property) =>
-          property.type === "Property" &&
-          keyName(property) !== undefined &&
-          (keyName(property) !== "animation" ||
-            (property.value.type === "Literal" && property.value.value === true)),
-      )) ||
-    (corePlugins.type === "ArrayExpression" &&
-      corePlugins.elements.some((item) => item?.type === "Literal" && item.value === "animation"));
+  const animations = animationPlugin(properties.find(({ key }) => key === "corePlugins")?.value);
   for (const { key, value } of properties) {
     if (key === "theme") {
       if (value.type === "ObjectExpression") readTheme(value, "theme");
@@ -312,6 +316,35 @@ async function readConfig(
     }
   }
   return read;
+}
+
+/** Whether `corePlugins` keeps Tailwind's animation plugin, or undefined when Doctor cannot read it. */
+function animationPlugin(corePlugins: Expression | undefined): boolean | undefined {
+  if (!corePlugins) return true;
+  if (corePlugins.type === "ArrayExpression") {
+    if (!corePlugins.elements.every((item) => item?.type === "Literal")) return undefined;
+    return corePlugins.elements.some((item) => item.value === "animation");
+  }
+  if (corePlugins.type !== "ObjectExpression") return undefined;
+  for (const property of corePlugins.properties) {
+    const key = property.type === "Property" ? keyName(property) : undefined;
+    if (property.type !== "Property" || key === undefined) return undefined;
+    if (key === "animation") return literal(property.value, true);
+  }
+  return true;
+}
+
+function literal(value: Expression | undefined, fallback: boolean) {
+  if (value === undefined) return fallback;
+  return value.type === "Literal" && typeof value.value === "boolean" ? value.value : undefined;
+}
+
+/** Tailwind v3's `negateValue`: numbers and numeric functions negate, keywords such as `auto` do not. */
+function negatable(value: string) {
+  return (
+    /^[+-]?(?:\d+|\d*\.\d+)(?:e[+-]?\d+)?(?:%|\w+)?$/.test(value) ||
+    /(?:var|calc|min|max|clamp)\(/.test(value)
+  );
 }
 
 function keyName({ key, computed }: { key: PropertyKey; computed: boolean }): string | undefined {
