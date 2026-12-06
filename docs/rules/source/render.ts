@@ -1,5 +1,6 @@
 import { h3RecommendedRuleIds } from "../../../src/rule-packs/h3/presets.js";
 import { mcpRecommendedRuleIds } from "../../../src/rule-packs/mcp/presets.js";
+import { vueuseRecommendedRuleIds } from "../../../src/rule-packs/nuxt/rules/vueuse-presets.js";
 import { piniaRecommendedRuleIds } from "../../../src/rule-packs/pinia/presets.js";
 import { getStrictOnlyRuleIds } from "./strict-only.js";
 import { escapeMarkdownText, trimCode, yamlString } from "./text.js";
@@ -8,6 +9,9 @@ import type { DiagnosticDocument, RuleDocument, RuleExample, RuleUsefulLink } fr
 
 const noCommentsSetup =
   'This opt-in rule is in no preset, `strict` included. Turn it on with `"rules": { "typescript/strict/no-comments": "warn" }` in `doctor.config.json`. See the [TypeScript guide](/typescript#delete-comments-no-tool-reads) for what it keeps, its options, how to adopt it with `--since`, and how `--unsafe-fix` deletes comments once you have classified them.';
+
+const maxLinesSetup =
+  'This opt-in rule is in no preset, `strict` included. Turn it on with `"rules": { "typescript/strict/max-lines": ["warn", { "maxLines": 1000 }] }` in `doctor.config.json`. The `--rules` flag narrows the run; it does not enable the rule. See the [TypeScript guide](/typescript#cap-file-length) for adopting it with a baseline.';
 
 const agentAreasSetup =
   'This opt-in rule is in no preset, `strict` included, and does nothing until you configure the area map. Turn it on with `"rules": { "package/agent-areas": ["warn", { "areas": [{ "name": "core", "paths": ["src/core/**"], "doc": "docs/core.md", "check": "test:core" }] }] }` in `doctor.config.json`. See the [Package guide](/package#agent-docs) for the fields.';
@@ -70,6 +74,7 @@ export function renderDiagnosticPage(diagnostic: DiagnosticDocument) {
   } else if (diagnostic.rulePath && diagnostic.framework) {
     lines.push("## Verify the fix", "");
     if (diagnostic.ruleId === "typescript/strict/no-comments") lines.push(noCommentsSetup, "");
+    if (diagnostic.ruleId === "typescript/strict/max-lines") lines.push(maxLinesSetup, "");
     if (diagnostic.ruleId === "package/agent-areas") lines.push(agentAreasSetup, "");
     lines.push(
       ...renderRuleInstructions(
@@ -127,6 +132,7 @@ export function renderRulePage(rule: RuleDocument) {
       "",
     );
   if (rule.id === "typescript/strict/no-comments") lines.push(noCommentsSetup, "");
+  if (rule.id === "typescript/strict/max-lines") lines.push(maxLinesSetup, "");
   if (rule.id === "package/agent-areas") lines.push(agentAreasSetup, "");
   lines.push("## Run this rule", "", ...renderRuleInstructions(rule));
   if (rule.why) lines.push("## Why it matters", "", escapeMarkdownText(rule.why), "");
@@ -230,6 +236,10 @@ function renderRuleCommand(rule: Pick<RuleDocument, "id" | "framework">) {
     return piniaRecommendedRuleIds.includes(rule.id)
       ? `pnpm vite-doctor . --rules ${rule.id}`
       : `pnpm vite-doctor . --extends auto,pinia/strict --rules ${rule.id}`;
+  if (rule.id.startsWith("vueuse/"))
+    return vueuseRecommendedRuleIds.includes(rule.id)
+      ? `pnpm nuxt doctor --rules ${rule.id}`
+      : `pnpm nuxt doctor --extends auto,vueuse/strict --rules ${rule.id}`;
   const strict = getStrictOnlyRuleIds().has(rule.id)
     ? ` --extends auto,${rule.framework}/strict`
     : "";
