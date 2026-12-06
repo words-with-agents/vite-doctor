@@ -224,6 +224,44 @@ describe("token clones", () => {
     }
   });
 
+  test("baselines shifted clone ranges but not replacement sites in the same files", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "doctor-clone-baseline-"));
+    const baseline = join(directory, "baseline.json");
+    const project = { framework: "vite" as const, files: cloneFiles };
+    const run = { analyses: "dupes", baseline };
+    try {
+      const written = await runProjectFixture({
+        ...project,
+        run: { ...run, updateBaseline: true },
+      });
+      expect(written.diagnostics.filter(({ code }) => code === "DOC0009")).toHaveLength(1);
+
+      const shifted = await runProjectFixture({
+        ...project,
+        files: {
+          "src/one.ts": `\n\n${cloneFiles["src/one.ts"]}`,
+          "src/two.ts": `\n${cloneFiles["src/two.ts"]}`,
+        },
+        run: { ...run, newOnly: true },
+      });
+      expect(shifted.diagnostics.filter(({ code }) => code === "DOC0009")).toHaveLength(0);
+
+      for (const replacement of [
+        copy("replacement"),
+        copy("two", block.replace("items[0]", "items[100]")),
+      ]) {
+        const replaced = await runProjectFixture({
+          ...project,
+          files: { ...cloneFiles, "src/two.ts": replacement },
+          run: { ...run, newOnly: true },
+        });
+        expect(replaced.diagnostics.filter(({ code }) => code === "DOC0009")).toHaveLength(1);
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   test("keeps a token-only copy outside the TS0023 group", async () => {
     const reported = await runProjectFixture({
       ...typedClones,

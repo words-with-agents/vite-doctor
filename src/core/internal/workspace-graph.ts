@@ -483,11 +483,14 @@ interface CloneRun {
 export function runDuplicationRules(session: ScanSession) {
   if (!selectedAnalyses(session).has("dupes")) return;
   const texts = new Map<string, string>();
+  const tokensByFile = new Map<string, CloneToken[]>();
   const byHash = new Map<string, Map<string, WindowAt[]>>();
   for (const file of session.handles) {
     if (!file.facts) continue;
     texts.set(file.path, file.text);
-    for (const [index, window] of tokenWindows(file.text).entries()) {
+    const tokens = cloneTokens(file.text);
+    tokensByFile.set(file.path, tokens);
+    for (const [index, window] of tokenWindows(tokens).entries()) {
       const files = byHash.get(window.hash) ?? new Map<string, WindowAt[]>();
       const positions = files.get(file.path) ?? [];
       positions.push({ index, ...window });
@@ -534,10 +537,15 @@ export function runDuplicationRules(session: ScanSession) {
       hashes: [first.hash],
     });
   }
-  for (const run of [...runs.values()].flat()) reportCloneRun(session, run, texts);
+  for (const run of [...runs.values()].flat()) reportCloneRun(session, run, texts, tokensByFile);
 }
 
-function reportCloneRun(session: ScanSession, run: CloneRun, texts: ReadonlyMap<string, string>) {
+function reportCloneRun(
+  session: ScanSession,
+  run: CloneRun,
+  texts: ReadonlyMap<string, string>,
+  tokensByFile: ReadonlyMap<string, CloneToken[]>,
+) {
   const lines = (file: string, first: WindowAt, last: WindowAt) => {
     const text = texts.get(file) ?? "";
     return {
@@ -547,7 +555,12 @@ function reportCloneRun(session: ScanSession, run: CloneRun, texts: ReadonlyMap<
   };
   const primary = lines(run.primary, run.first, run.last);
   const ruleId = "workspace/duplication/exact-clone";
-  const files = [run.primary, ...run.others.keys()].map((file) => relative(session.root, file));
+  const sites = [[run.primary, { first: run.first, last: run.last }] as const, ...run.others]
+    .map(([file, { first, last }]) => [
+      relative(session.root, file),
+      cloneSiteAnchor(tokensByFile.get(file)!, first, last),
+    ])
+    .sort(([left], [right]) => left.localeCompare(right));
   const tokens = tokenWindowSize + (run.hashes.length - 1) * tokenWindowStride;
   reportWorkspaceDiagnostic(session, {
     ruleId,
@@ -557,7 +570,7 @@ function reportCloneRun(session: ScanSession, run: CloneRun, texts: ReadonlyMap<
     suggestion: "Extract the repeated code into a shared helper or keep one intentional copy.",
     file: run.primary,
     range: primary.range,
-    fingerprint: sha256(JSON.stringify([ruleId, files.sort(), run.hashes])),
+    fingerprint: sha256(JSON.stringify([ruleId, sites])),
     related: [...run.others].map(([file, { first, last }]) => {
       const where = lines(file, first, last);
       return {
@@ -623,19 +636,45 @@ export function runHealthRules(session: ScanSession) {
 const tokenWindowSize = 30;
 const tokenWindowStride = 10;
 
-function tokenWindows(text: string): Array<{ hash: string; start: number; end: number }> {
-  const tokens = [
-    ...text.matchAll(/[A-Za-z_$][\w$]*|\d+|=>|===|!==|==|!=|[{}()[\].,;:+\-*/%<>]/g),
-  ].map((match) => ({
-    value: /^[A-Za-z_$]/.test(match[0]) ? match[0] : match[0].replace(/\d+/g, "0"),
-    start: match.index,
-    end: match.index + match[0].length,
-  }));
+interface CloneToken {
+  value: string;
+  normalized: string;
+  start: number;
+  end: number;
+}
+
+function cloneTokens(text: string): CloneToken[] {
+  return [...text.matchAll(/[A-Za-z_$][\w$]*|\d+|=>|===|!==|==|!=|[{}()[\].,;:+\-*/%<>]/g)].map(
+    (match) => ({
+      value: match[0],
+      normalized: /^[A-Za-z_$]/.test(match[0]) ? match[0] : match[0].replace(/\d+/g, "0"),
+      start: match.index,
+      end: match.index + match[0].length,
+    }),
+  );
+}
+
+function cloneSiteAnchor(tokens: readonly CloneToken[], first: WindowAt, last: WindowAt): string {
+  const start = first.index * tokenWindowStride;
+  const end = last.index * tokenWindowStride + tokenWindowSize;
+  const values = (from: number, to: number) => tokens.slice(from, to).map((token) => token.value);
+  return sha256(
+    JSON.stringify([
+      values(Math.max(0, start - tokenWindowStride), start),
+      values(start, end),
+      values(end, end + tokenWindowStride),
+    ]),
+  );
+}
+
+function tokenWindows(
+  tokens: readonly CloneToken[],
+): Array<{ hash: string; start: number; end: number }> {
   const windows: Array<{ hash: string; start: number; end: number }> = [];
   for (let index = 0; index + tokenWindowSize <= tokens.length; index += tokenWindowStride) {
     const slice = tokens.slice(index, index + tokenWindowSize);
     windows.push({
-      hash: sha256(slice.map((token) => token.value).join(" ")).slice(0, 16),
+      hash: sha256(slice.map((token) => token.normalized).join(" ")).slice(0, 16),
       start: slice[0].start,
       end: slice[slice.length - 1].end,
     });
