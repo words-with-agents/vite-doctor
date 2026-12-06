@@ -8,7 +8,8 @@ export type Framework =
   | "design-system"
   | "package"
   | "pinia"
-  | "mcp";
+  | "mcp"
+  | "vitest";
 export type FrameworkFilter = Framework | "all";
 export type Severity = "error" | "warn" | "info";
 export type FixKind = "safe" | "unsafe" | "suggestion" | "no";
@@ -43,6 +44,7 @@ export const FRAMEWORK_META: Record<Framework, { label: string; pack: string; ic
   },
   pinia: { label: "Pinia", pack: "vite-doctor/pinia", icon: "i-logos-pinia" },
   mcp: { label: "MCP", pack: "vite-doctor/mcp", icon: "i-simple-icons-modelcontextprotocol" },
+  vitest: { label: "Vitest", pack: "vite-doctor/vitest", icon: "i-logos-vitest" },
   typescript: {
     label: "TypeScript",
     pack: "vite-doctor/typescript",
@@ -92,6 +94,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   links: "Links",
   middleware: "Middleware",
   migration: "Migration",
+  mocks: "Mocks",
   modules: "Modules",
   plugin: "Plugins",
   plugins: "Plugins",
@@ -134,6 +137,7 @@ export function frameworkOfPack(pack: string): Framework {
   if (pack === "vite-doctor/design-system") return "design-system";
   if (pack === "vite-doctor/pinia") return "pinia";
   if (pack === "vite-doctor/mcp") return "mcp";
+  if (pack === "vite-doctor/vitest") return "vitest";
   if (pack === "vite-doctor/nitro") return "nitro";
   if (pack === "vite-doctor/h3") return "h3";
   if (pack === "vite-doctor/vue") return "vue";
