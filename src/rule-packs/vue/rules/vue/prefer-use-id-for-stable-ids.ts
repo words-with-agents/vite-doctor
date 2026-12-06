@@ -1,6 +1,6 @@
 import type { NodeOf } from "../../../../core/ast.js";
 import { createRule, report } from "./shared.js";
-import { isVueSsrRun } from "./ssr-evidence.js";
+import { vueServerRenderEvidence } from "./ssr-evidence.js";
 
 export const preferUseIdForStableIds = createRule({
   meta: {
@@ -14,7 +14,8 @@ export const preferUseIdForStableIds = createRule({
     requires: { script: true, vue: true },
   },
   create(ctx) {
-    if (!isVueSsrRun(ctx)) return;
+    const evidence = vueServerRenderEvidence(ctx);
+    if (!evidence) return;
     const visit = (node: NodeOf<"CallExpression" | "NewExpression">) => {
       const name = ctx.helpers.getCalleeName(node);
       if (name !== "Math.random" && name !== "Date.now") return;
@@ -26,7 +27,7 @@ export const preferUseIdForStableIds = createRule({
         "vue/ssr/use-id-for-stable-ids",
         "warn",
         "ssr",
-        "Generated ids rendered during SSR must match during hydration.",
+        `Generated ids rendered during SSR must match during hydration. Doctor treats this file as server-rendered because ${evidence}.`,
         "Use Vue's useId() for stable SSR-safe ids.",
       );
     };

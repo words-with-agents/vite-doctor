@@ -429,11 +429,12 @@ function createFileFacts(
       ) {
         reExports.push({
           source: node.source.value,
-          typeOnly:
-            node.exportKind === "type" ||
-            (node.type === "ExportNamedDeclaration" &&
-              node.specifiers.length > 0 &&
-              node.specifiers.every((specifier) => specifier.exportKind === "type")),
+          typeOnly: node.exportKind === "type",
+          ...(node.type === "ExportNamedDeclaration" &&
+            node.specifiers.length > 0 &&
+            node.specifiers.every((specifier) => specifier.exportKind === "type") && {
+              inlineTypeOnly: true,
+            }),
           range: range(),
         });
       }
@@ -442,15 +443,24 @@ function createFileFacts(
         imports.push({
           source: node.source.value,
           specifiers: node.specifiers.map((specifier) => specifier.local.name),
-          kind:
-            node.importKind === "type" ||
-            (node.specifiers.length > 0 &&
-              node.specifiers.every(
-                (specifier) =>
-                  specifier.type === "ImportSpecifier" && specifier.importKind === "type",
-              ))
-              ? "type"
-              : "value",
+          kind: node.importKind === "type" ? "type" : "value",
+          ...(file.path.endsWith(".vue") && {
+            runtimeImportedNames:
+              node.importKind === "type"
+                ? []
+                : node.specifiers.flatMap<string | null>((specifier) =>
+                    specifier.type === "ImportNamespaceSpecifier"
+                      ? [null]
+                      : specifier.type === "ImportSpecifier" && specifier.importKind === "type"
+                        ? []
+                        : [importedName(specifier)],
+                  ),
+          }),
+          ...(node.specifiers.length > 0 &&
+            node.specifiers.every(
+              (specifier) =>
+                specifier.type === "ImportSpecifier" && specifier.importKind === "type",
+            ) && { inlineTypeOnly: true }),
           range: range(),
         });
       } else if (node.type === "ExportNamedDeclaration") {

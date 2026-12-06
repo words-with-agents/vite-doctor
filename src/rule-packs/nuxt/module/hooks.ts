@@ -4,6 +4,7 @@ import { getLayerDirectories, resolveIgnorePatterns } from "nuxt/kit";
 import type { Nuxt, NuxtApp, NuxtPage, TSReference } from "nuxt/schema";
 import { isAbsolute, join, relative, resolve } from "pathe";
 import { resolveAlias as resolveNitroAlias } from "pathe/utils";
+import { parse } from "semver";
 import type { DoctorConfig } from "../../../core/index.js";
 import { nuxtAppInputSignature } from "../../../core/internal/nuxt-app-inputs.js";
 import { nuxtServerInventory } from "../../../core/internal/runtime-graph.js";
@@ -134,6 +135,9 @@ async function captureModuleInputs(state: SetupState) {
 async function captureNitroInit(state: SetupState, nitro: NitroInstanceView) {
   const { nuxt, host, evidence } = state;
   evidence.nitroOptions = nitro.options;
+  evidence.nitroMajorVersion =
+    nitro.meta?.majorVersion ??
+    (nitro.meta?.version ? parse(nitro.meta.version)?.major : undefined);
   evidence.resolveNitroRegistration = createNitroRegistrationResolver(nuxt.options.rootDir);
   if (!evidence.routeRulePageMtimes) capturePageInputs(host, evidence);
   evidence.nitroAutoImports = await captureNitroAutoImports(nitro, nuxt);
@@ -160,7 +164,8 @@ async function captureNitroInit(state: SetupState, nitro: NitroInstanceView) {
 
 async function captureNitroHandlers(state: SetupState, nitro: NitroInstanceView) {
   const { nuxt, host, evidence } = state;
-  evidence.nitroHandlerResolutionIncomplete = false;
+  const hasConfiguredRoutes = Object.keys(nitro.options.routes ?? {}).length > 0;
+  evidence.nitroHandlerResolutionIncomplete = hasConfiguredRoutes;
   const environments = new Set<string | undefined>([
     nitro.options.dev ? "dev" : "prod",
     nitro.options.preset,
@@ -169,7 +174,7 @@ async function captureNitroHandlers(state: SetupState, nitro: NitroInstanceView)
   evidence.serverDispatchCaptured =
     (nitro.meta?.majorVersion ?? 2) < 3 &&
     (!nitro.options.baseURL || nitro.options.baseURL === "/") &&
-    !Object.keys(nitro.options.routes ?? {}).length &&
+    !hasConfiguredRoutes &&
     (!nitro.options.dev || !toArray(nitro.options.devHandlers).length);
   evidence.resolvedServerHandlers = [...nitro.scannedHandlers, ...nitro.options.handlers]
     .filter((handler): handler is NitroHandler => {

@@ -198,7 +198,7 @@ async function workspaceLoaders(
     return owner;
   };
   for (const edge of (await ctx.inventory.importGraph()).edges) {
-    if (!edge.typeOnly && edge.to && !TOOL_CONFIG.test(edge.from)) {
+    if (!edge.typeOnly && !edge.inlineTypeOnly && edge.to && !TOOL_CONFIG.test(edge.from)) {
       addDependency(ownerOf(edge.from), ownerOf(edge.to));
     }
   }

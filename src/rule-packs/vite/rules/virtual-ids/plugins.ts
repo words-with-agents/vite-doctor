@@ -10,8 +10,8 @@ import {
   type FunctionNode,
   type Node,
   type NodeOf,
+  memberPath,
 } from "../../../../core/ast.js";
-import { memberPath } from "../shared.js";
 import { evaluate, type Scope, type Value } from "./evaluate.js";
 import { scriptExtensions, within, type ModuleReader } from "./modules.js";
 
