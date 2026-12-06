@@ -1,5 +1,6 @@
 import { cac } from "cac";
 import { addMetadataCommands } from "./cli-commands.js";
+import { addHookCommand } from "./cli-hook.js";
 import {
   addDoctorRunCommand,
   splitEvidenceSourceArgs,
@@ -65,6 +66,7 @@ async function runCommand(
     (runArgs) => main(runArgs, cwd, surface),
   );
   addMetadataCommands(cli, cwd, surface, setExitCode);
+  addHookCommand(cli, cwd, setExitCode);
   cli.help();
   writeHelpToStdout(cli);
 
