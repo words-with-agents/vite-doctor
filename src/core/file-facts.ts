@@ -350,6 +350,7 @@ export interface ComponentNode {
 export interface ComponentUsageGraph {
   /** Every Vue SFC in the Doctor Run with component facts, keyed by absolute path. */
   components: ReadonlyMap<string, ComponentNode>;
+  nuxtImports?: Array<{ from: string; to: string; name: string; range: SourceRange }>;
   /**
    * Usages Doctor cannot resolve to an SFC in the run: globally registered or auto-imported
    * components without a known registry entry, package components, and namespaced tags.
@@ -366,6 +367,8 @@ export interface ImportGraphEdge {
   from: string;
   /** The imported file, when the specifier resolves to a source file in the Doctor Run. */
   to?: string;
+  /** Alias target backed by the current Nuxt manifest, not by a conventional directory guess. */
+  manifestAliasTarget?: string;
   /**
    * The specifier as written, such as `./b` or `~/utils/format`. For an `auto-import` edge, the
    * auto-imported identifier, such as `useCart`.

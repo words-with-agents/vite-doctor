@@ -434,6 +434,7 @@ function sessionImportGraph(session: ScanSession, index?: GraphIndex): ImportGra
           typeOnly: false,
           range: edge.range,
         })),
+      (from, specifier) => resolver.resolveManifestAlias(from, specifier),
     );
     importGraphs.set(session, graph);
   }

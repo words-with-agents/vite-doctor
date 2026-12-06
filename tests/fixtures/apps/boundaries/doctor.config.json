@@ -1,0 +1,11 @@
+{
+  "rules": {
+    "package/boundaries": [
+      "error",
+      {
+        "areas": { "domain": "src/domain/**", "ui": "src/ui/**" },
+        "allow": { "ui": ["domain"] }
+      }
+    ]
+  }
+}

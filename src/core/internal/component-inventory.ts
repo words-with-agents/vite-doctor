@@ -53,9 +53,37 @@ async function buildComponentUsageGraph(session: ScanSession): Promise<Component
   const resolveSfc: ResolveSfc = (from, source, imported) =>
     resolveImportedSfc(index, byId, from, source, imported);
   const components = componentNodes(session, facts, resolveSfc);
+  const nuxtImports: NonNullable<ComponentUsageGraph["nuxtImports"]> = [];
   const unresolved: ComponentUsageEdge[] = [];
   const prunedLookups = new Map<string, Set<number>>();
   for (const fact of facts) {
+    if (fact.imports.some((item) => item.source === "#components")) {
+      const handle = session.handlesByPath.get(fact.path);
+      const registry = handle?.project.nuxt?.components;
+      if (handle && registry) {
+        for (const statement of handle.scriptAst?.body ?? []) {
+          if (statement.type !== "ImportDeclaration" || statement.source.value !== "#components")
+            continue;
+          for (const specifier of statement.specifiers) {
+            if (specifier.type !== "ImportSpecifier") continue;
+            const name = moduleExportName(specifier.imported);
+            const entry = registry.get(name) ?? registry.get(name.replace(/^Lazy(?=[A-Z])/, ""));
+            if (!entry?.file) continue;
+            nuxtImports.push({
+              from: fact.path,
+              to: resolve(session.root, entry.file),
+              name,
+              range: session.helpers.rangeFromOffsets(
+                fact.path,
+                handle.text,
+                specifier.start,
+                specifier.end,
+              ),
+            });
+          }
+        }
+      }
+    }
     const node = components.get(fact.path);
     if (!node) continue;
     const usage = usageContext(session, fs, fact, node);
@@ -64,7 +92,7 @@ async function buildComponentUsageGraph(session: ScanSession): Promise<Component
     linkStaticUsages(usage, components, unresolved);
   }
   linkIndirectImporters(session, facts, components, prunedLookups, resolveSfc);
-  return { components, unresolved };
+  return { components, unresolved, ...(nuxtImports.length > 0 && { nuxtImports }) };
 }
 
 /** One node per SFC with component facts, with its imports resolved and no edges yet. */
@@ -317,7 +345,7 @@ function resolveUsageEdge(usage: UsageContext, edge: ComponentUsageEdge): void {
     edge.target = isAbsolute(entry.file) ? entry.file : resolve(session.root, entry.file);
     edge.resolvedBy = "nuxt-components";
     edge.nuxtMode = entry.mode;
-    if (runtimeEntry) edge.nuxtRuntimeBinding = true;
+    if (runtimeEntry && !shadowedLocally) edge.nuxtRuntimeBinding = true;
     if (
       usage.usesLazyHydration &&
       runtimeEntry &&
