@@ -1,6 +1,6 @@
 import { memberName, type Node, type NodeOf } from "../../../core/ast.js";
 import { parameterIdentifier } from "./caller-sets.js";
-import { expression, type LocalEvidence } from "./local-evidence.js";
+import { bindingWritten, expression, type LocalEvidence } from "./local-evidence.js";
 import type { FunctionNode } from "./shared.js";
 
 type Identifier = NodeOf<"Identifier">;
@@ -11,7 +11,7 @@ export interface ParameterSubject {
   name: string;
   /** The fields read from the parameter, outermost first: `input.a.b` gives `["a", "b"]`. */
   path: readonly string[];
-  /** The parameter's own binding and every `const` that only renames it, for `isUntouchedBefore`. */
+  /** The parameter's own binding and every `const` through which the subject is read. */
   bindings: readonly Identifier[];
 }
 
@@ -36,7 +36,8 @@ export function parameterSubject(
     }
     if (current.type !== "Identifier") return undefined;
     const target = evidence.binding(current);
-    if (!target || target.kind === "ambiguous" || target.written) return undefined;
+    if (!target || target.kind === "ambiguous" || bindingWritten(evidence, target))
+      return undefined;
     if (target.kind === "parameter") {
       const index = fn.params.findIndex(
         (parameter) => parameterIdentifier(parameter) === target.node,
@@ -67,62 +68,68 @@ export function tagProbeSubject(
   call: NodeOf<"CallExpression">,
   evidence: LocalEvidence,
 ): Node | undefined {
+  if (call.optional) return undefined;
   const callee = expression(call.callee, true);
   const method = callee.type === "MemberExpression" ? memberName(callee) : undefined;
-  if (callee.type !== "MemberExpression" || (method !== "call" && method !== "apply"))
+  if (
+    callee.type !== "MemberExpression" ||
+    callee.optional ||
+    (method !== "call" && method !== "apply")
+  )
     return undefined;
   const toString = expression(callee.object, true);
   const prototype =
     toString.type === "MemberExpression" ? expression(toString.object, true) : undefined;
   if (
     toString.type !== "MemberExpression" ||
+    toString.optional ||
     memberName(toString) !== "toString" ||
     prototype?.type !== "MemberExpression" ||
+    prototype.optional ||
     memberName(prototype) !== "prototype" ||
     !isGlobalName(prototype.object, "Object", evidence)
   )
     return undefined;
   const subject = call.arguments.at(0);
-  return subject && subject.type !== "SpreadElement" ? subject : undefined;
+  if (!subject || subject.type === "SpreadElement") return undefined;
+  if (call.arguments.length === 1) return subject;
+  if (method !== "apply" || call.arguments.length !== 2) return undefined;
+  const array = expression(call.arguments[1], true);
+  return array.type === "ArrayExpression" && array.elements.length === 0 ? subject : undefined;
 }
 
-const COMPARISONS = new Set(["===", "!==", "==", "!=", "in"]);
-
 /**
- * Whether nothing before `before` can have changed the fields of the object a subject reads:
- * every earlier use of the parameter or its renames only reads a field, renames it, compares it,
- * or takes its `typeof`. A call that receives the object could add a field of another kind.
+ * Follow member reads to their use: a field can escape or be written just like the whole object.
+ * Source order alone cannot exclude writes in loops or in a closure called before the probe.
  */
-export function isUntouchedBefore(
-  subject: ParameterSubject,
-  before: number,
-  evidence: LocalEvidence,
-): boolean {
+export function isReadOnlySubject(subject: ParameterSubject, evidence: LocalEvidence): boolean {
   const renames = new Set<Node>(subject.bindings);
   return subject.bindings.every((binding) => {
     if (evidence.memberWritten(binding)) return false;
     return evidence.references(binding).every((reference) => {
-      if (reference.start >= before) return true;
       let node: Node = reference;
       let parent = evidence.parent(node);
       while (
         parent &&
-        (parent.type === "ParenthesizedExpression" ||
-          parent.type === "TSAsExpression" ||
-          parent.type === "TSNonNullExpression" ||
-          parent.type === "TSSatisfiesExpression" ||
-          parent.type === "ChainExpression")
+        (expression(parent, true) === expression(node, true) ||
+          (parent.type === "MemberExpression" &&
+            parent.object === node &&
+            memberName(parent) !== undefined))
       ) {
         node = parent;
         parent = evidence.parent(node);
       }
       if (parent?.type === "CallExpression") return tagProbeSubject(parent, evidence) === node;
-      if (parent?.type === "MemberExpression") return parent.object === node;
       if (parent?.type === "VariableDeclarator")
         return parent.init === node && renames.has(parent.id);
       if (parent?.type === "UnaryExpression")
         return parent.operator === "typeof" || parent.operator === "!";
-      return parent?.type === "BinaryExpression" && COMPARISONS.has(parent.operator);
+      return (
+        parent?.type === "BinaryExpression" &&
+        (parent.operator === "===" ||
+          parent.operator === "!==" ||
+          (parent.operator === "in" && parent.right === node))
+      );
     });
   });
 }

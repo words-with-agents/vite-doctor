@@ -1,6 +1,7 @@
 import { afterAll, expect, test } from "vite-plus/test";
 import { createProjectFixture } from "../../../src/core/testkit.js";
 import {
+  noCallerProvenGuard,
   noProbeOnOwnedValue,
   noRealmProbeOnJson,
   traceExportedCallers,
@@ -79,6 +80,73 @@ export const run = () => has({}, new Map())
 `;
   expect(await lines(noProbeOnOwnedValue, source)).toEqual([2, 2]);
 });
+
+test("suggests only a presence check for Reflect.has", async () => {
+  const result = await project.run({
+    rule: noProbeOnOwnedValue,
+    files: {
+      "src/index.ts": `function has(value: unknown) { return Reflect.has(value, 'flag') }
+export const run = () => [has({ flag: undefined }), has({ flag: false })]
+`,
+    },
+  });
+  expect(result.diagnostics.map((item) => item.diagnostic.fix)).toEqual([
+    expect.stringContaining("`key in value`"),
+  ]);
+  expect(result.diagnostics[0]?.diagnostic.fix).not.toContain("read the property");
+});
+
+test("suggests reading the probe alias, not a shadowed parameter name", async () => {
+  const result = await project.run({
+    rule: noProbeOnOwnedValue,
+    files: {
+      "src/index.ts": `function read(value: unknown) {
+  const plugin = value
+  return [null].map(value => Reflect.get(Object(plugin), 'name'))
+}
+export const run = () => read({ name: 'plugin' })
+`,
+    },
+  });
+  expect(result.diagnostics.map((item) => item.diagnostic.fix)).toEqual([
+    expect.stringContaining("`plugin[key]`"),
+  ]);
+  expect(result.diagnostics[0]?.diagnostic.fix).toContain("parameter `value`");
+});
+
+test("keeps a probe after a nested function writes the parameter", async () => {
+  const source = `function read(value: unknown) {
+  const clear = () => { value = null }
+  clear()
+  return Reflect.get(Object(value), 'name')
+}
+export const run = () => read({})
+`;
+  expect(await lines(noProbeOnOwnedValue, source)).toEqual([]);
+});
+
+test.each([noProbeOnOwnedValue, noCallerProvenGuard])(
+  "$meta.id does not trust a factory reassigned by another function",
+  async (rule) => {
+    const result = await project.run({
+      rule,
+      files: {
+        "src/index.ts": `function make(): object | undefined { return {} }
+function reset() { make = () => undefined }
+function read(value: object | undefined) {
+  return Reflect.get(Object(value), 'name')
+}
+function guard(value: object | undefined) {
+  if (value === undefined) return 'missing'
+  return value
+}
+export const run = () => { reset(); return [read(make()), guard(make())] }
+`,
+      },
+    });
+    expect(result.diagnostics).toEqual([]);
+  },
+);
 
 test.each([
   [
@@ -237,7 +305,11 @@ test("reports a tag probe on the value itself for a literal or a JSON.parse resu
   const source = `function isObject(value: unknown) { return Object.prototype.toString.apply(value) === "[object Object]" }
 export const run = (text: string) => [isObject({}), isObject([]), isObject(JSON.parse(text))]
 `;
-  expect(await lines(noRealmProbeOnJson, source)).toEqual([1]);
+  const result = await project.run({ rule: noRealmProbeOnJson, files: { "src/index.ts": source } });
+  expect(result.diagnostics.map((item) => item.range?.line)).toEqual([1]);
+  expect(result.diagnostics[0].suggestion).toContain(
+    "typeof value === 'object' && value !== null && !Array.isArray(value)",
+  );
 });
 
 test("reports a probe on nested fields and through a renamed constant", async () => {
@@ -252,6 +324,49 @@ export const run = (text: string) => read(JSON.parse(text))
 });
 
 test.each([
+  [
+    "a tag returned as a string",
+    `function read(value: unknown) { return Object.prototype.toString.call(value) }
+export const run = (text: string) => read(JSON.parse(text))`,
+  ],
+  [
+    "a tag without a supported predicate",
+    `function read(value: unknown) { return Object.prototype.toString.call(value) === '[object Date]' }
+export const run = (text: string) => read(JSON.parse(text))`,
+  ],
+  [
+    "a bound parse result mutated in the caller",
+    `function read(row: { repository: unknown }) {
+  return Object.prototype.toString.call(row.repository) === '[object Object]'
+}
+export function run(text: string) {
+  const row = JSON.parse(text)
+  row.repository = new Date()
+  return read(row)
+}`,
+  ],
+  [
+    "a nested object passed to a mutator",
+    `declare function hydrate(value: object): void
+function read(value: { inner: { date: unknown } }) {
+  hydrate(value.inner)
+  return Object.prototype.toString.call(value.inner.date) === '[object String]'
+}
+export const run = (text: string) => read(JSON.parse(text))`,
+  ],
+  [
+    "a whole argument passed to a mutator",
+    `function read(value: object) {
+  Object.assign(value, { [Symbol.toStringTag]: 'Report' })
+  return Object.prototype.toString.call(value) === '[object Object]'
+}
+export const run = (text: string) => read(JSON.parse(text))`,
+  ],
+  [
+    "a literal that can customize its own tag",
+    `function read(value: unknown) { return Object.prototype.toString.call(value) === '[object Object]' }
+export const run = () => read({ [Symbol.toStringTag]: 'Report' })`,
+  ],
   [
     "a caller that spreads a parsed schema output",
     parseRow(`parseRow(JSON.parse(text))`, `parseRow({ ...record.output })`),

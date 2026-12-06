@@ -114,6 +114,10 @@ export function createLocalEvidence(
 
 export type LocalEvidence = ReturnType<typeof createLocalEvidence>;
 
+export function bindingWritten(evidence: LocalEvidence, target: Binding): boolean {
+  return evidence.references(target.node).some((use) => evidence.written(use));
+}
+
 function bind(pattern: MaybeNode, scope: Scope, info: Omit<Binding, "node" | "written" | "owner">) {
   switch (pattern?.type) {
     case "Identifier": {

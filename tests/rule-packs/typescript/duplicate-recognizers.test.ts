@@ -49,6 +49,41 @@ test("recognizes the Symbol.toStringTag form and joined tests of one class", asy
 
 test.each([
   [
+    "export default function retained(value: unknown) { return value instanceof Response }",
+    'import chosen from "./shared"',
+    "default export",
+  ],
+  [
+    "function retained(value: unknown) { return value instanceof Response }; export { retained as chosen }",
+    'import { chosen } from "./shared"',
+    "`chosen`",
+  ],
+])("ranks the actual export in %s", async (declaration, imported, expected) => {
+  const found = await reports({
+    "src/shared.ts": declaration,
+    "src/use.ts": `${imported}\nexport const used = chosen`,
+    "src/local.ts": `export const local = (value: unknown) => ${tag("Response")}`,
+  });
+  expect(found.map((item) => item.at)).toEqual(["local.ts:1"]);
+  expect(found[0].suggestion).toContain(expected);
+});
+
+test.each([
+  [
+    "distinct bound constructors sharing a name",
+    {
+      "src/a.ts": `class Result {}; export const a = (value: unknown) => value instanceof Result`,
+      "src/b.ts": `class Result {}; export const b = (value: unknown) => value instanceof Result`,
+    },
+  ],
+  [
+    "an environment condition on only one recognizer",
+    {
+      "src/a.ts": `export const a = (value: unknown) => typeof window === 'object' && value instanceof Response`,
+      "src/b.ts": `export const b = (value: unknown) => value instanceof Response`,
+    },
+  ],
+  [
     "a single recognizer",
     { "src/a.ts": `export const isResponse = (value: unknown) => value instanceof Response\n` },
   ],

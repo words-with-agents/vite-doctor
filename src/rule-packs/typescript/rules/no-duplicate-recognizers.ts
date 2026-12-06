@@ -5,7 +5,12 @@ import { doctorInternalDiagnostics } from "../../../core/internal-diagnostic-han
 import { canReportFromWorkspace } from "../../../core/internal/rule-execution.js";
 import { analyzeScript, scopeDialect } from "../../../core/internal/script-scope.js";
 import { diagnosticCodesByRuleId, diagnostics } from "../diagnostics.js";
-import { createLocalEvidence, expression, type LocalEvidence } from "./local-evidence.js";
+import {
+  bindingWritten,
+  createLocalEvidence,
+  expression,
+  type LocalEvidence,
+} from "./local-evidence.js";
 import { isGlobalName, tagProbeSubject } from "./parameter-subject.js";
 
 const ruleId = "typescript/evidence/no-duplicate-recognizers";
@@ -17,7 +22,7 @@ const SKIPPED_CLASSES = new Set(["Object", "Array"]);
 interface Recognizer {
   file: string;
   name: string;
-  exported: boolean;
+  exportNames: readonly string[];
   className: string;
   node: Node;
   text: string;
@@ -36,7 +41,7 @@ function className(node: Node, parameter: string, evidence: LocalEvidence): stri
   if (value.type === "BinaryExpression") {
     if (value.operator === "instanceof" && isParameter(value.left)) {
       const target = expression(value.right, true);
-      if (target.type === "Identifier") return target.name;
+      if (target.type === "Identifier") return evidence.binding(target) ? undefined : target.name;
       return target.type === "MemberExpression" &&
         isGlobalName(target.object, "globalThis", evidence)
         ? memberName(target)
@@ -101,10 +106,13 @@ function isNeutral(node: Node, parameter: string): boolean {
       right.value === null
     );
   if (value.operator !== "===" && value.operator !== "==") return false;
+  const operand = left.type === "UnaryExpression" && expression(left.argument, true);
   return (
     left.type === "UnaryExpression" &&
     left.operator === "typeof" &&
-    expression(left.argument, true).type === "Identifier" &&
+    operand &&
+    operand.type === "Identifier" &&
+    operand.name === parameter &&
     right.type === "Literal" &&
     (right.value === "object" || right.value === "function")
   );
@@ -137,19 +145,72 @@ function recognizersOf(file: string, text: string): Recognizer[] {
   });
   const evidence = createLocalEvidence(program, { unwrapWriteAssertions: true });
   const found: Recognizer[] = [];
-  const add = (name: string, exported: boolean, fn: FunctionLike, node: Node) => {
+  const add = (
+    id: NodeOf<"Identifier"> | null,
+    exportedAs: string | undefined,
+    fn: FunctionLike,
+  ) => {
     const recognized = recognizedClass(fn, evidence);
-    if (recognized) found.push({ file, name, exported, className: recognized, node, text });
+    if (!recognized) return;
+    const exportNames = new Set<string>();
+    if (exportedAs !== undefined) exportNames.add(exportedAs);
+    if (id) {
+      const binding = evidence.binding(id);
+      if (!binding || binding.kind === "ambiguous" || bindingWritten(evidence, binding)) return;
+      for (const reference of evidence.references(id)) {
+        const parent = evidence.parent(reference);
+        if (
+          parent?.type === "ExportSpecifier" &&
+          parent.local === reference &&
+          parent.exportKind !== "type"
+        ) {
+          const declaration = evidence.parent(parent);
+          if (
+            declaration?.type !== "ExportNamedDeclaration" ||
+            declaration.exportKind === "type" ||
+            declaration.source
+          )
+            continue;
+          const { exported } = parent;
+          exportNames.add(exported.type === "Identifier" ? exported.name : String(exported.value));
+        } else if (
+          parent?.type === "ExportDefaultDeclaration" &&
+          parent.declaration === reference
+        ) {
+          exportNames.add("default");
+        }
+      }
+    }
+    found.push({
+      file,
+      name: id?.name ?? "default",
+      exportNames: [...exportNames],
+      className: recognized,
+      node: id ?? fn,
+      text,
+    });
   };
   for (const statement of program.body) {
-    const exported =
-      statement.type === "ExportNamedDeclaration" || statement.type === "ExportDefaultDeclaration";
     const declaration =
       statement.type === "ExportNamedDeclaration" || statement.type === "ExportDefaultDeclaration"
         ? statement.declaration
         : statement;
-    if (declaration?.type === "FunctionDeclaration" && declaration.id && declaration.body)
-      add(declaration.id.name, exported, declaration, declaration.id);
+    if (declaration?.type === "FunctionDeclaration" && declaration.body)
+      add(
+        declaration.id,
+        statement.type === "ExportDefaultDeclaration"
+          ? "default"
+          : statement.type === "ExportNamedDeclaration"
+            ? declaration.id?.name
+            : undefined,
+        declaration,
+      );
+    if (
+      statement.type === "ExportDefaultDeclaration" &&
+      (declaration?.type === "ArrowFunctionExpression" ||
+        declaration?.type === "FunctionExpression")
+    )
+      add(null, "default", declaration);
     if (declaration?.type !== "VariableDeclaration" || declaration.kind !== "const") continue;
     for (const declarator of declaration.declarations) {
       const init = expression(declarator.init, true);
@@ -157,7 +218,11 @@ function recognizersOf(file: string, text: string): Recognizer[] {
         declarator.id.type === "Identifier" &&
         (init?.type === "ArrowFunctionExpression" || init?.type === "FunctionExpression")
       )
-        add(declarator.id.name, exported, init, declarator.id);
+        add(
+          declarator.id,
+          statement.type === "ExportNamedDeclaration" ? declarator.id.name : undefined,
+          init,
+        );
     }
   }
   return found;
@@ -169,7 +234,7 @@ export const noDuplicateRecognizers = createRule({
     title: "Keep one recognizer for each class",
     description:
       "Report a function whose body only checks that its argument is an instance or tagged value of a class when another function of the project already recognizes the same class.",
-    why: "Two functions that answer 'is this a Response?' are two chances to answer differently, one with `instanceof` and one with the string tag, and a project that keeps both gives an agent two helpers to choose from and a third to write. Doctor reads each function in the run whose body is one test on its parameter, built from `instanceof`, `Object.prototype.toString.call(value) === '[object X]'` or `value[Symbol.toStringTag] === 'X'`, optionally joined with `||` between tests of one class or `&&` with a null or `typeof` check. It groups them by the class they name. When one exported recognizer is imported by more files than any other, the rest are reported with its path; with no clear winner every recognizer of the class is reported and the advice is to pick one. Plain-object and array guards are left to divergent-guard checks. The Rule is opt-in because the right recognizer is a policy of the project.",
+    why: "Two functions that answer 'is this a Response?' are two chances to answer differently. Doctor groups single-parameter tests built from `instanceof` with an unshadowed global constructor, `Object.prototype.toString.call(value) === '[object X]'` or `value[Symbol.toStringTag] === 'X'`. Tests of one class can be joined by `||` or combined with a null or `typeof` check on the parameter. Local and imported constructors are not matched by spelling alone. When one recognizer has more importing files than any other, the rest are reported with its export name and path; otherwise the advice is to pick one. Plain-object and array guards are left to divergent-guard checks. The Rule is opt-in because the right recognizer is a policy of the project.",
     recommendedReplacement:
       "Import the recognizer the project already exports, or pick one, export it from a shared module, and delete the others.",
     examples: [
@@ -209,26 +274,33 @@ export const noDuplicateRecognizers = createRule({
         const usage = await ctx.inventory.exportUsage();
         for (const [name, group] of groups) {
           if (group.length < 2) continue;
-          const importers = (recognizer: Recognizer) =>
-            recognizer.exported
-              ? new Set(
-                  usage.of(recognizer.file, recognizer.name).importers.map((item) => item.file),
-                ).size
-              : 0;
-          const ranked = group.map((recognizer) => ({ recognizer, count: importers(recognizer) }));
+          const ranked = group.map((recognizer) => {
+            const exports = recognizer.exportNames.map((name) => usage.of(recognizer.file, name));
+            const used = exports.find((item) => item.importers.length > 0);
+            return {
+              recognizer,
+              name: used?.name,
+              count: new Set(
+                exports.flatMap((item) => item.importers.map((importer) => importer.file)),
+              ).size,
+            };
+          });
           const top = Math.max(...ranked.map((item) => item.count));
           const leaders = ranked.filter((item) => item.count === top);
-          const keep = top > 0 && leaders.length === 1 ? leaders[0].recognizer : undefined;
-          const others = group.filter((recognizer) => recognizer !== keep);
+          const keep = top > 0 && leaders.length === 1 ? leaders[0] : undefined;
+          const others = group.filter((recognizer) => recognizer !== keep?.recognizer);
           for (const recognizer of others) {
             const where = (item: Recognizer) =>
               `\`${item.name}\` in ${relative(ctx.project.root, item.file)}`;
             const peers = group.filter((item) => item !== recognizer);
+            const keptExport =
+              keep &&
+              `${keep.name === "default" ? "the default export" : `\`${keep.name}\``} from ${relative(ctx.project.root, keep.recognizer.file)}`;
             ctx.report(
               diagnostic({
-                why: `\`${recognizer.name}\` recognizes \`${name}\`, and so ${keep ? `does ${where(keep)}, which ${top === 1 ? "one other file imports" : `${top} other files import`}` : `${peers.length === 1 ? "does" : "do"} ${peers.map(where).join(", ")}, and no one of them is imported by more files than the rest`}.`,
+                why: `\`${recognizer.name}\` recognizes \`${name}\`, and so ${keep ? `does ${where(keep.recognizer)}, which ${top === 1 ? "one other file imports" : `${top} other files import`}` : `${peers.length === 1 ? "does" : "do"} ${peers.map(where).join(", ")}, and no one of them is imported by more files than the rest`}.`,
                 fix: keep
-                  ? `Import ${where(keep)} and delete \`${recognizer.name}\`.`
+                  ? `Import ${keptExport} and delete \`${recognizer.name}\`.`
                   : `Pick one recognizer for \`${name}\`, export it from a shared module, import it where the others are, and delete them.`,
               }),
               {

@@ -6,10 +6,23 @@ import {
   parameterIdentifier,
   type CallerSetCheck,
 } from "./caller-sets.js";
-import { isUntouchedBefore, parameterSubject, tagProbeSubject } from "./parameter-subject.js";
+import { expression } from "./local-evidence.js";
+import { isReadOnlySubject, parameterSubject, tagProbeSubject } from "./parameter-subject.js";
 import { isTypeScriptSource, report } from "./shared.js";
 
 const ruleId = "typescript/evidence/no-realm-probe-on-json";
+const prototypeFields = new Set(["__proto__", "prototype", "constructor"]);
+
+const predicates = new Map([
+  ["[object String]", "typeof value === 'string'"],
+  ["[object Number]", "typeof value === 'number'"],
+  ["[object Boolean]", "typeof value === 'boolean'"],
+  ["[object BigInt]", "typeof value === 'bigint'"],
+  ["[object Undefined]", "typeof value === 'undefined'"],
+  ["[object Null]", "value === null"],
+  ["[object Array]", "Array.isArray(value)"],
+  ["[object Object]", "typeof value === 'object' && value !== null && !Array.isArray(value)"],
+]);
 
 export const realmProbeOnJsonCheck: CallerSetCheck = {
   ruleId,
@@ -18,25 +31,42 @@ export const realmProbeOnJsonCheck: CallerSetCheck = {
   visit(fn, set, sets, evidence, _text, emit) {
     if (!fn.body) return;
     walk(fn.body, (node) => {
-      const probed = node.type === "CallExpression" ? tagProbeSubject(node, evidence) : undefined;
+      if (
+        node.type !== "BinaryExpression" ||
+        (node.operator !== "===" &&
+          node.operator !== "!==" &&
+          node.operator !== "==" &&
+          node.operator !== "!=")
+      )
+        return;
+      const left = expression(node.left, true);
+      const right = expression(node.right, true);
+      const [tag, probe] = left.type === "Literal" ? [left, right] : [right, left];
+      const predicate =
+        tag.type === "Literal" && typeof tag.value === "string" && predicates.get(tag.value);
+      if (!predicate || probe.type !== "CallExpression") return;
+      const probed = tagProbeSubject(probe, evidence);
       const subject = probed && parameterSubject(probed, fn, evidence);
       if (!probed || !subject) return;
+      if (subject.path.some((field) => prototypeFields.has(field))) return;
       const fields = subject.path.length > 0;
       // A field is JSON only when the whole value is decoded; a literal's fields can hold anything.
       const proven = set.calls.every((call) => {
-        const facts = sets.valueOnEntry(fn, call, subject.index);
-        return fields ? facts.decoded : facts.plain;
+        const origin = sets.passed(call, subject.index)?.inlineOrigin;
+        return origin === "decoded" || (!fields && origin === "literal");
       });
-      if (!proven || (fields && !isUntouchedBefore(subject, node.start, evidence))) return;
+      if (!proven || !isReadOnlySubject(subject, evidence)) return;
       const target = [subject.name, ...subject.path].join(".");
+      const check =
+        node.operator === "!==" || node.operator === "!=" ? `!(${predicate})` : predicate;
       emit(
-        node,
+        probe,
         `\`Object.prototype.toString\` tags \`${target}\`, but ${callsTo(set)} pass ${
           fields
             ? "a value decoded by `JSON.parse`, whose fields are strings, numbers, booleans, null, arrays and plain objects from this realm"
-            : "an object or array literal or a `JSON.parse` result, which this realm built"
+            : "a plain literal or a `JSON.parse` result, which this realm built"
         }. No other realm can have made it.`,
-        "Keep the check on the value and replace the tag with `typeof`, `Array.isArray` or a comparison with `null`. The tag is for values that may come from another realm.",
+        `Replace the tag comparison with \`${check}\`, where \`value\` is the original probe target. Keep any field presence checks.`,
       );
     });
   },
@@ -47,10 +77,10 @@ export const noRealmProbeOnJson = createRule({
     id: ruleId,
     title: "Check decoded JSON with typeof instead of a realm probe",
     description:
-      "Report `Object.prototype.toString.call(value)` on a parameter, or a field of one, that every call Doctor can list passes as decoded JSON or a plain literal.",
-    why: "`Object.prototype.toString.call(value)` is a probe for a value that another realm or another copy of a class may have built. `JSON.parse` returns strings, numbers, booleans, null, arrays and plain objects of the realm that parsed them, and a literal is built by the file that writes it, so `typeof`, `Array.isArray` and `=== null` give the same answer, and a reader no longer wonders which foreign value the probe expects. Doctor reports only when every caller's argument is built that way in the calling file: for a field, the whole object must come from `JSON.parse` with one argument, nothing may call out with the object or write to it before the probe, and a literal is proof only for the value itself. A declared type, a request body, an `import()` result, a schema output, a provider proxy, a getter or a boxed value is never proof, and an exported function with an importer Doctor cannot list keeps the probe.",
+      "Report tag comparisons on a parameter, or a field of one, when every caller passes inline decoded JSON or a plain literal and an equivalent predicate is available.",
+    why: "`Object.prototype.toString.call(value)` is a probe for a value that another realm or another copy of a class may have built. For decoded JSON or plain literals, comparisons with standard tags can use `typeof`, `Array.isArray` or a null check instead. Doctor only uses a one-argument `JSON.parse` or a plain literal passed inline; a field requires the parse form. Doctor keeps the probe when it cannot rule out writes or escapes of the input or its fields, or when it cannot list every caller.",
     recommendedReplacement:
-      "Replace the tag check with `typeof`, `Array.isArray` or a null check. Keep the field presence checks around it.",
+      "Use the suggested predicate on the original probe target. For `[object Object]`, check that the value is an object but neither null nor an array. Keep any field presence checks.",
     examples: [
       {
         title: "Every call passes decoded JSON",
