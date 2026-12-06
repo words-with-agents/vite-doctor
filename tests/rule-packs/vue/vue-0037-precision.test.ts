@@ -395,7 +395,14 @@ export const panel: Panel = { name: 'panel', main: markRaw(PanelBody) }`;
 test("follows registries typed by the type a dynamic component's loop renders", async () => {
   const { diagnostics } = await runRuleFixture({
     rule: noUnusedProps,
-    files: { ...typedRegistry, "src/flows/steps.ts": typedSteps },
+    files: {
+      ...typedRegistry,
+      "src/flows/steps.ts": typedSteps,
+      "src/flows/index.ts": `export async function load() {
+  const { amountStep, pinStep, summaryStep } = await import('./steps')
+  return Promise.all([amountStep(), pinStep(), summaryStep()])
+}`,
+    },
   });
   expect(
     diagnostics.map(({ file, why, confidence }) => [file.split("/").pop(), why, confidence]),
@@ -413,6 +420,8 @@ test("lowers confidence for a registry whose objects Doctor cannot link by type"
       "src/flows/steps.ts": `import { defineAsyncComponent, markRaw } from 'vue'
 const AmountStep = defineAsyncComponent(() => import('../components/AmountStep.vue'))
 export const amountStep = async () => ({ name: 'amount', main: markRaw(AmountStep) })`,
+      "src/flows/index.ts": `import { amountStep } from './steps'
+export const load = async () => [await amountStep()]`,
     },
   });
   expect(
@@ -425,6 +434,72 @@ export const amountStep = async () => ({ name: 'amount', main: markRaw(AmountSte
     ["PinStep.vue", expect.stringContaining('prop "canSkip"'), "heuristic-high"],
     ["SummaryStep.vue", expect.stringContaining('prop "stepName"'), "heuristic-high"],
   ]);
+});
+
+test("follows only typed values a render can reach and returns", async () => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noUnusedProps,
+    files: {
+      ...typedRegistry,
+      "src/flows/steps.ts": `import { defineAsyncComponent, h, markRaw } from 'vue'
+import type { Step } from './types'
+const AmountStep = defineAsyncComponent(() => import('../components/AmountStep.vue'))
+const PinStep = defineAsyncComponent(() => import('../components/PinStep.vue'))
+const PanelBody = defineAsyncComponent(() => import('../components/PanelBody.vue'))
+const SummaryStep = defineAsyncComponent(() => import('../components/SummaryStep.vue'))
+export async function amountStep(): Promise<Step> {
+  return { name: 'amount', main: markRaw(AmountStep) }
+}
+export const pinStep: Step = {
+  name: 'pin',
+  main: markRaw((props) => {
+    const debug = () => h(PanelBody, props)
+    return props ? h(PinStep, props) : []
+  }),
+}
+const preview: Step = { name: 'preview', main: markRaw(SummaryStep) }`,
+      "src/flows/index.ts": `import { amountStep, pinStep } from './steps'
+export const load = async () => [await amountStep(), pinStep]`,
+    },
+  });
+  expect(
+    diagnostics.map(({ file, why, confidence }) => [file.split("/").pop(), why, confidence]),
+  ).toEqual([
+    ["AmountStep.vue", expect.stringContaining('prop "staleLabel"'), "heuristic-high"],
+    ["PanelBody.vue", expect.stringContaining('prop "canSkip"'), "heuristic-high"],
+    ["SummaryStep.vue", expect.stringContaining('prop "stepName"'), "heuristic-high"],
+  ]);
+});
+
+test("follows a quoted rendered member without reading it as a pattern", async () => {
+  const flow = (member: string) => `<script setup lang="ts">
+import type { Ref } from 'vue'
+import type { Step } from '../flows/types'
+const props = defineProps<{ load: () => Promise<Step[]> }>()
+const history: Ref<Step[]> = ref([])
+props.load().then((steps) => { history.value = steps })
+</script>
+<template>
+  <component v-for="step in history" :is="step['${member}']" v-bind="{ canSkip: false }" />
+</template>`;
+  for (const member of ["main-view", "["]) {
+    const { diagnostics } = await runRuleFixture({
+      rule: noUnusedProps,
+      files: {
+        "src/flows/types.ts": `import type { Component } from 'vue'
+export type Step = { name: string; '${member}': Component }`,
+        "src/components/Flow.vue": flow(member),
+        "src/components/PinStep.vue": typedRegistry["src/components/PinStep.vue"],
+        "src/flows/steps.ts": `import { markRaw } from 'vue'
+import PinStep from '../components/PinStep.vue'
+import type { Step } from './types'
+export const pinStep: Step = { name: 'pin', '${member}': markRaw(PinStep) }`,
+        "src/flows/index.ts": `import { pinStep } from './steps'
+export const steps = [pinStep]`,
+      },
+    });
+    expect(diagnostics.map(({ why }) => why)).toEqual([]);
+  }
 });
 
 test("keeps a single kebab-case prop for a local loop, but not for an unresolved loop", async () => {

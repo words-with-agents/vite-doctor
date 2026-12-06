@@ -17,6 +17,7 @@ import { callsIdentifier } from "./component-facts-props.js";
 import { camelize } from "./component-facts.js";
 import { loadSourceFile } from "./facts.js";
 import type { ScanSession } from "./scan-session.js";
+import { escapeRegExp } from "./utils.js";
 import type { GraphIndex } from "./workspace-graph-index.js";
 
 type ScriptImport = { imported: string; source: string };
@@ -174,7 +175,12 @@ export async function linkLoopContracts(
       for (const item of node.elements) await typedObjects(file, item, element, found);
       return;
     }
-    if (node?.type !== "ArrowFunctionExpression" && node?.type !== "FunctionExpression") return;
+    if (
+      node?.type !== "ArrowFunctionExpression" &&
+      node?.type !== "FunctionExpression" &&
+      node?.type !== "FunctionDeclaration"
+    )
+      return;
     const returned = node.returnType
       ? { file, type: unwrapPromise(node.returnType.typeAnnotation) }
       : type && (await returnType(type));
@@ -197,25 +203,39 @@ export async function linkLoopContracts(
 
   async function readPlacements(member: string): Promise<Placement[]> {
     const placed: Placement[] = [];
-    const pattern = new RegExp(`(?<![\\w$.])${member}\\s*:`);
+    const key = escapeRegExp(member);
+    const pattern = new RegExp(`(?<![\\w$.])(?:${key}|(["'])${key}\\1)\\s*:`);
     facts ??= new Map([...byId.values()].map((fact) => [fact.path, fact]));
     for (const file of facts.values()) {
-      if (!pattern.test(session.handlesByPath.get(file.path)?.text ?? "")) continue;
+      if (!pattern.test(text(file))) continue;
       const bindings = await script(file);
       if (!bindings) continue;
       const typed = new Map<Node, TypeKey | undefined>();
+      const unreached = new Set<Node>();
       for (const statement of bindings.body) {
         const declaration =
           statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
-        if (declaration?.type !== "VariableDeclaration") continue;
-        for (const { id, init } of declaration.declarations) {
-          const annotation = id.typeAnnotation?.typeAnnotation;
-          await typedObjects(file, init, annotation && { file, type: annotation }, typed);
+        const declared = new Map<Node, TypeKey | undefined>();
+        let name: string | undefined;
+        if (declaration?.type === "FunctionDeclaration") {
+          name = declaration.id?.name;
+          await typedObjects(file, declaration, undefined, declared);
+        } else if (declaration?.type === "VariableDeclaration") {
+          for (const { id, init } of declaration.declarations) {
+            if (id.type === "Identifier") name = id.name;
+            const annotation = id.typeAnnotation?.typeAnnotation;
+            await typedObjects(file, init, annotation && { file, type: annotation }, declared);
+          }
         }
+        // A value nothing reads cannot reach the rendered list.
+        const reachable = name !== undefined && (await used(file, name));
+        for (const [object, type] of declared)
+          if (reachable) typed.set(object, type);
+          else unreached.add(object);
       }
       for (const statement of bindings.body)
         walk(statement, (node) => {
-          if (node.type !== "ObjectExpression") return;
+          if (node.type !== "ObjectExpression" || unreached.has(node)) return;
           for (const imported of componentImports(bindings, readMember(node, member))) {
             const target = resolveSfc(file, imported.source, imported.imported);
             if (target) placed.push({ type: typed.get(node), target });
@@ -223,6 +243,49 @@ export async function linkLoopContracts(
         });
     }
     return placed;
+  }
+
+  function text(file: FileFacts) {
+    return session.handlesByPath.get(file.path)?.text ?? "";
+  }
+
+  /** Whether a top-level binding is read in its own file or imported by another. */
+  async function used(file: FileFacts, name: string) {
+    const reads: Node[] = [];
+    for (const statement of (await script(file))?.body ?? [])
+      walk(statement, (node, parent) => {
+        if (reads.length) return false;
+        if (node.type === "Identifier" && node.name === name && readsBinding(node, parent))
+          reads.push(node);
+      });
+    const template = (
+      session.handlesByPath.get(file.path)?.sfc?.descriptor as SFCDescriptor | undefined
+    )?.template?.content;
+    if (
+      reads.length ||
+      new RegExp(`(?<![\\w$.])${escapeRegExp(name)}(?![\\w$])`).test(template ?? "")
+    )
+      return true;
+    const resolves = (from: FileFacts, source: string | undefined) => {
+      const id = source === undefined ? undefined : index.resolveImport(from, source);
+      return id !== undefined && byId.get(id) === file;
+    };
+    for (const other of facts?.values() ?? []) {
+      if (other === file || !text(other).includes(name)) continue;
+      const bindings = await script(other);
+      for (const imported of bindings?.imports.values() ?? [])
+        if (imported.imported === name && resolves(other, imported.source)) return true;
+      // `const { step } = await import('./steps')`
+      const seen = { loaded: false, named: false };
+      for (const statement of bindings?.body ?? [])
+        walk(statement, (node) => {
+          if (node.type === "ImportExpression")
+            seen.loaded ||= resolves(other, staticString(node.source));
+          else if (node.type === "Identifier" && node.name === name) seen.named = true;
+        });
+      if (seen.loaded && seen.named) return true;
+    }
+    return false;
   }
 
   for (const node of components.values()) {
@@ -277,6 +340,24 @@ const LIST_WRAPPERS = new Set([
   "Array",
   "ReadonlyArray",
 ]);
+
+/** Whether an identifier named like a binding reads it, rather than declaring it or naming a key. */
+function readsBinding(node: Node, parent: Node | undefined) {
+  switch (parent?.type) {
+    case "VariableDeclarator":
+    case "FunctionDeclaration":
+      return parent.id !== node;
+    case "Property":
+      return parent.computed || parent.value === node;
+    case "MemberExpression":
+      return parent.computed || parent.object === node;
+    case "ImportSpecifier":
+    case "ExportSpecifier":
+      return false;
+    default:
+      return true;
+  }
+}
 
 function unwrapPromise(type: Node): Node {
   return type.type === "TSTypeReference" &&
@@ -409,8 +490,10 @@ function componentImports(
     const props = node.params.at(0);
     if (props?.type !== "Identifier" || !node.body) return [];
     const rendered: ScriptImport[] = [];
-    walk(node.body, (child) => {
-      if (child.type !== "CallExpression" || !callsVue(bindings, child, "h")) return;
+    const results = node.body.type === "BlockStatement" ? functionReturns(node.body) : [node.body];
+    for (const result of results.flatMap(branches)) {
+      const child = unwrapExpression(result, PARENS);
+      if (child.type !== "CallExpression" || !callsVue(bindings, child, "h")) continue;
       const component = child.arguments.at(0);
       const data = child.arguments.at(1);
       const passes =
@@ -423,7 +506,7 @@ function componentImports(
               property.argument.name === props.name,
           ));
       if (passes) rendered.push(...componentImports(bindings, component, seen));
-    });
+    }
     return rendered;
   }
   if (node.type !== "CallExpression") return [];
@@ -435,6 +518,15 @@ function componentImports(
     return [];
   const source = staticString(loader.body.source);
   return source === undefined ? [] : [{ source, imported: "default" }];
+}
+
+/** The values an expression can evaluate to, through `?:`, `&&`, `||` and `??`. */
+function branches(expression: Node): Node[] {
+  const node = unwrapExpression(expression, PARENS);
+  if (node.type === "ConditionalExpression")
+    return [...branches(node.consequent), ...branches(node.alternate)];
+  if (node.type === "LogicalExpression") return [...branches(node.left), ...branches(node.right)];
+  return [node];
 }
 
 function callsVue(bindings: ScriptBindings, call: NodeOf<"CallExpression">, name: string) {
