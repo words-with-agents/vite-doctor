@@ -1,3 +1,4 @@
+export { noAnyTypeAliases } from "./no-any-type-aliases.js";
 export { noArrayFilterMap } from "./no-array-filter-map.js";
 export { noKnownValueWidening } from "./no-known-value-widening.js";
 export { noWidenThenAssert } from "./no-widen-then-assert.js";
@@ -10,6 +11,7 @@ export { noCrossRealmBuiltinInstanceof } from "./no-cross-realm-builtin-instance
 export { noCrossRealmPrototypeIdentity } from "./no-cross-realm-prototype-identity.js";
 export { noCrossRealmWebInstanceof } from "./no-cross-realm-web-instanceof.js";
 export { noFallbackAfterProof } from "./no-fallback-after-proof.js";
+export { noIdentityHelperAssertion } from "./no-identity-helper-assertion.js";
 export { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
 export { noNeverUnderSafety } from "./no-never-under-safety.js";
 export { noObjectParameters } from "./no-object-parameters.js";
@@ -28,6 +30,7 @@ import { noCrossRealmBuiltinInstanceof } from "./no-cross-realm-builtin-instance
 import { noCrossRealmPrototypeIdentity } from "./no-cross-realm-prototype-identity.js";
 import { noCrossRealmWebInstanceof } from "./no-cross-realm-web-instanceof.js";
 import { noFallbackAfterProof } from "./no-fallback-after-proof.js";
+import { noIdentityHelperAssertion } from "./no-identity-helper-assertion.js";
 import { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
 import { noNeverUnderSafety } from "./no-never-under-safety.js";
 import { noObjectParameters } from "./no-object-parameters.js";
@@ -37,6 +40,7 @@ import { noUnvalidatedDeserialization } from "./no-unvalidated-deserialization.j
 import { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
 import { safetyWitnessRunsFirst } from "./safety-witness-runs-first.js";
 
+import { noAnyTypeAliases } from "./no-any-type-aliases.js";
 import { noArrayFilterMap } from "./no-array-filter-map.js";
 import { noKnownValueWidening } from "./no-known-value-widening.js";
 import { noWidenThenAssert } from "./no-widen-then-assert.js";
@@ -55,10 +59,12 @@ const strictRules = [
   noCrossRealmBuiltinInstanceof,
   noCrossRealmPrototypeIdentity,
   noFallbackAfterProof,
+  noIdentityHelperAssertion,
   noInheritedKeyLookup,
   noNeverUnderSafety,
   noObjectParameters,
   noUnknownTypeAliases,
+  noAnyTypeAliases,
   requireSafetyCommentForTypeAssertion,
   safetyWitnessRunsFirst,
 ];

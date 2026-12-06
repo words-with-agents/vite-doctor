@@ -1,0 +1,42 @@
+{
+  "code": "TS0021",
+  "rule": "typescript/evidence/no-identity-helper-assertion",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "vitehub",
+      "file": "packages/agent/src/invocation/finish-delivery.ts",
+      "line": 314,
+      "note": "origin of TS0021; the standalone CLI has no host resolution for the imported helper (positive covered by the host-backed rule fixture)"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/agent/src/channels/github-triggers.ts",
+      "line": 251,
+      "note": "imported helper without host resolution, followed by an assertion to a payload member"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/agent/src/channels/message-delivery.ts",
+      "line": 62,
+      "note": "imported helper without host resolution, followed by an assertion to a finish extension"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/agent/src/index.ts",
+      "line": 1381,
+      "note": "imported helper without host resolution, followed by an assertion to WorkspaceAgentOptions"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/agent/src/internal/runtime-type.ts",
+      "note": "declares the helper and the type guards; makes no assertion through them"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/forms/src/operations.ts",
+      "line": 29,
+      "note": "asserts the result of Object(data), a call to a function Doctor cannot prove is an identity"
+    }
+  ]
+}
