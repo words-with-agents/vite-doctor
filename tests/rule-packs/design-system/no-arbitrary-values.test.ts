@@ -541,3 +541,23 @@ test.each([
   });
   expect(result.map(({ className }) => className)).toEqual(expected);
 });
+
+test("skips arbitrary properties no theme namespace holds and keeps themed ones", async () => {
+  const result = await findings({
+    "src/styles.css": v4Theme,
+    "src/Card.vue": [
+      "<template>",
+      '  <div class="[mask-type:luminance] [content-visibility:auto] sm:[--modal-panel-cap:90vh] [view-transition-name:chat-prompt]" />',
+      '  <div class="[contain-intrinsic-size:auto_10rem] [overflow-wrap:anywhere] [clip-path:inset(0_50%_0_0)] [scrollbar-width:none]" />',
+      '  <div class="[margin-top:13px] hover:[border-radius:7px] [color:#ff0000] [box-shadow:0_4px_12px_rgba(0,0,0,0.2)]" />',
+      "</template>",
+      "",
+    ].join("\n"),
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "[margin-top:13px]",
+    "hover:[border-radius:7px]",
+    "[color:#ff0000]",
+    "[box-shadow:0_4px_12px_rgba(0,0,0,0.2)]",
+  ]);
+});
