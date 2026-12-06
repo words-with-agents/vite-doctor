@@ -78,15 +78,18 @@ const boundContracts = new WeakMap<object, Set<string>>();
  * Keys of the object literals a parent v-binds into `<component :is>` when the render may be this
  * component. A parent that passes one props object to whichever step it renders makes every step
  * declare the keys it ignores, or they fall through as attributes. A render resolved to this
- * component counts whole. An unresolved one counts when this component declares two or more of
- * its keys, since one shared name such as `state` can be a coincidence.
+ * component counts whole. An unresolved one can only reach a component some file imports as a
+ * value instead of rendering it as a tag, and counts for that component when it declares two or
+ * more of the keys, since one shared name such as `state` can be a coincidence.
  */
 async function boundContractKeys(ctx: RuleContext): Promise<Set<string>> {
   const graph = await ctx.inventory.componentUsage();
   const self = graph.components.get(ctx.file.path);
   const keys = new Set<string>();
   if (!self) return keys;
-  const declared = new Set(declaredProps(mergedProgram(ctx), true).keys());
+  const declared = self.indirectImporters.length
+    ? new Set(declaredProps(mergedProgram(ctx), true).keys())
+    : new Set<string>();
   for (const node of graph.components.values()) {
     for (const render of node.dynamicRenders ?? [])
       if (render.target === self.file) for (const key of render.boundKeys ?? []) keys.add(key);

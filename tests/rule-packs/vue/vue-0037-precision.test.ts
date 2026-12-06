@@ -260,9 +260,9 @@ defineProps<{ steps: Array<{ name: string; main: object }>; state: object }>()
     v-bind="{ errorMsg: undefined, 'can-skip': true, state, stepName: name }"
   />
 </template>`,
-      "src/steps.ts": `import AmountStep from '@/components/AmountStep.vue'
-import ConfirmStep from '@/components/ConfirmStep.vue'
-import OptionsStep from '@/components/OptionsStep.vue'
+      "src/steps.ts": `import AmountStep from './components/AmountStep.vue'
+import ConfirmStep from './components/ConfirmStep.vue'
+import OptionsStep from './components/OptionsStep.vue'
 import Icon from './components/Icon.vue'
 export const icon = Icon
 export const steps = [{ name: 'amount', main: AmountStep }, { name: 'confirm', main: ConfirmStep }, { name: 'options', main: OptionsStep }]`,
@@ -284,7 +284,10 @@ import Badge from './Badge.vue'
 <template><component :is="Badge" v-bind="{ tone: 'info', size: 'sm' }" /></template>`,
       "src/components/Badge.vue": step("tone?: string; size?: string", "{{ tone }}"),
       "src/components/Icon.vue": step("name?: string; size?: string", "{{ name }}"),
-      "src/components/Card.vue": step("canSkip?: boolean; title?: string", "{{ title }}"),
+      "src/components/Card.vue": step(
+        "canSkip?: boolean; errorMsg?: string; title?: string",
+        "{{ title }} {{ errorMsg }}",
+      ),
       "src/components/Page.vue": `<script setup lang="ts">
 import Card from './Card.vue'
 </script>
@@ -304,7 +307,7 @@ const boundContract = fileURLToPath(
 );
 
 test.skipIf(!existsSync(cli))(
-  "vue-bound-contract-props fixture app reports only the leftover prop under the Strict Preset",
+  "vue-bound-contract-props fixture app reports the leftover prop and the static lookalike under the Strict Preset",
   () => {
     const run = spawnSync(
       process.execPath,
@@ -318,7 +321,10 @@ test.skipIf(!existsSync(cli))(
       report.diagnostics
         .filter((d) => d.code === "VUE0037")
         .map((d) => [d.location.path, d.message.match(/"(\w+)"/)?.[1]]),
-    ).toEqual([["src/components/AmountStep.vue", "staleLabel"]]);
+    ).toEqual([
+      ["src/components/AmountStep.vue", "staleLabel"],
+      ["src/components/ProfileCard.vue", "canSkip"],
+    ]);
   },
   60_000,
 );
