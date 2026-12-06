@@ -208,6 +208,7 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     (isCustomArbitraryUtility(className, version?.major) ||
       isThemeVariableUtility(className) ||
       (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
+      isKnownUnthemedProperty(className) ||
       isPrescribed(run.designDoc, className) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
         isDeclaredTintUtility(run.designDoc, className)) ||
@@ -483,6 +484,24 @@ function isThemeVariableUtility(token: string): boolean {
   const base = baseUtility(token);
   const withoutVariables = base.replace(/\[(?:[\w-]+:)?var\(--[\w-]+\)\]/g, "");
   return withoutVariables !== base && !/[[\]]/.test(withoutVariables);
+}
+
+const knownUnthemedProperties = new Set([
+  "clip-path",
+  "contain-intrinsic-size",
+  "content-visibility",
+  "mask-type",
+  "overflow-wrap",
+  "scrollbar-width",
+  "transform-box",
+  "view-transition-name",
+]);
+
+function isKnownUnthemedProperty(token: string): boolean {
+  const property = /^!?\[(--[\w-]+|[a-z][a-z-]*):/.exec(baseUtility(token))?.[1];
+  return (
+    property !== undefined && (property.startsWith("--") || knownUnthemedProperties.has(property))
+  );
 }
 
 // No token scale holds these: they have no theme namespace, or their value is relative to the

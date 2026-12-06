@@ -145,6 +145,30 @@
       "file": "app/pages/templates/index.vue",
       "line": 136,
       "note": "w-[calc(50%-0.25rem)]: percentage arithmetic for a two-column row"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/header/HeaderToggle.vue",
+      "line": 19,
+      "note": "[transform-box:fill-box]: transform-box has no theme namespace to move the value into"
+    },
+    {
+      "corpus": "nuxt-ui-chat",
+      "file": "app/pages/chat/[id].vue",
+      "line": 293,
+      "note": "[view-transition-name:chat-prompt]: an identifier, not a themeable value"
+    },
+    {
+      "corpus": "nuxt-ui-portfolio",
+      "file": "app/components/landing/Hero.vue",
+      "line": 161,
+      "note": "[--duration:40s]: a custom property definition the marquee reads, not a theme token"
+    },
+    {
+      "corpus": "sink",
+      "file": "app/components/dashboard/realtime/globe/Globe.vue",
+      "line": 263,
+      "note": "[content-visibility:auto] and [contain-intrinsic-size:auto_none_auto_360px]: rendering hints with no theme namespace"
     }
   ],
   "audit": {
