@@ -10,7 +10,11 @@ export function applyDoctorOptions(
   if (flags.structuralReview) options.structuralReview = true;
   if (flags.profile) options.profile = true;
   if (flags.newOnly) options.newOnly = true;
+  if (flags.baselinePerPackage) options.baselinePerPackage = true;
   if (flags.updateBaseline) options.updateBaseline = true;
+  if (flags.pruneBaseline) options.pruneBaseline = true;
+  const allowRaise = stringOrUndefined(flags.allowRaise);
+  if (allowRaise !== undefined) options.allowRaise = commaList(allowRaise);
   if (flags.cache) options.cache = true;
   if (flags.cache === false) options.cache = false;
   if (flags.fix) options.fix = true;
@@ -38,6 +42,10 @@ export function applyDoctorOptions(
 function parseExtends(value: string | undefined): DoctorRunOptions["extends"] {
   if (!value || value === "auto") return "auto";
   if (value === "strict") return "strict";
+  return commaList(value);
+}
+
+function commaList(value: string): string[] {
   return value
     .split(",")
     .map((item) => item.trim())

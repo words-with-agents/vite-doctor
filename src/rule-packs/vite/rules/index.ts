@@ -37,8 +37,6 @@ export { noSwallowedHookError } from "./plugin-catch.js";
 
 export { noNodeBuiltinInClientChunk } from "./build.js";
 
-export { noDeadDefineGuard } from "./dead-define-guard.js";
-
 export { noDeadResolvedConfigGuard } from "./dead-resolved-config-guard.js";
 export {
   requireDisposeForSideEffects,
@@ -86,8 +84,6 @@ import { noUnreachableHook } from "./plugin-apply.js";
 import { noSwallowedHookError } from "./plugin-catch.js";
 
 import { noNodeBuiltinInClientChunk } from "./build.js";
-
-import { noDeadDefineGuard } from "./dead-define-guard.js";
 
 import { noDeadResolvedConfigGuard } from "./dead-resolved-config-guard.js";
 import {
@@ -139,7 +135,6 @@ const rules = [
 
   noNodeBuiltinInClientChunk,
 
-  noDeadDefineGuard,
   noDeadResolvedConfigGuard,
 ];
 

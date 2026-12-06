@@ -20,6 +20,7 @@ export {
   preferRouteMethodSuffix,
   preferServerUtils,
   requireAbsoluteGeneratedPaths,
+  requireDeclaredGuard,
   requireDefaultHandler,
   requireEventRuntimeConfigInServer,
   requireVariesForHeaderRead,

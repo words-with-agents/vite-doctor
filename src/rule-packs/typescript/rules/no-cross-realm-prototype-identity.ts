@@ -27,6 +27,11 @@ export const noCrossRealmPrototypeIdentity = createRule({
       {
         title: "Check plain objects without Object.prototype",
         language: "ts",
+        filename: "src/index.ts",
+        files: {
+          "tsconfig.json": "{}",
+          "package.json": '{ "name": "library", "type": "module", "exports": "./dist/index.mjs" }',
+        },
         invalid:
           "export function isPlainObject(value: unknown): value is Record<string, unknown> {\n  if (typeof value !== 'object' || value === null) return false\n  const prototype = Object.getPrototypeOf(value)\n  return prototype === Object.prototype || prototype === null\n}",
         valid:

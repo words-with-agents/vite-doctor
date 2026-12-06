@@ -97,7 +97,12 @@ function passesValue(parent: Node, current: Node): boolean {
   );
 }
 
-function isPluginPosition(node: Node, program: Program, configFile = false): boolean {
+function isPluginPosition(
+  node: Node,
+  program: Program,
+  configFile = false,
+  registrationOnly = false,
+): boolean {
   let current = node;
   for (let parent = parentOf(current); parent; parent = parentOf(current)) {
     if (
@@ -105,17 +110,20 @@ function isPluginPosition(node: Node, program: Program, configFile = false): boo
       parent.type === "TSSatisfiesExpression" ||
       parent.type === "TSTypeAssertion"
     )
-      return isVitePluginType(parent.typeAnnotation, program);
+      return !registrationOnly && isVitePluginType(parent.typeAnnotation, program);
     if (parent.type === "VariableDeclarator")
       return (
+        !registrationOnly &&
         parent.init === current &&
         (isVitePluginType(parent.id.typeAnnotation, program) ||
           (configFile && node === current && isRegisteredConstant(parent, program)))
       );
     if (parent.type === "ReturnStatement")
-      return isVitePluginType(returnTypeAround(parent), program);
+      return !registrationOnly && isVitePluginType(returnTypeAround(parent), program);
     if (parent.type === "ArrowFunctionExpression")
-      return parent.body === current && isVitePluginType(parent.returnType, program);
+      return (
+        !registrationOnly && parent.body === current && isVitePluginType(parent.returnType, program)
+      );
     if (parent.type === "Property") {
       if (current.type !== "ArrayExpression" || parent.value !== current) return false;
       if ((configFile ? propertyName(parent, TYPE_AND_PARENS) : keyName(parent)) !== "plugins")
@@ -198,15 +206,21 @@ function isRegisteredConstant(declarator: NodeOf<"VariableDeclarator">, program:
   const declaration = parentOf(declarator);
   if (id.type !== "Identifier" || declaration?.type !== "VariableDeclaration") return false;
   if (declaration.kind !== "const") return false;
-  const resolve = resourceBindings(program);
-  let registered = false;
-  walk(program, (node) => {
-    if (registered) return false;
-    if (node.type === "Identifier" && node.name === id.name && node !== id)
-      registered = resolve(node) === id && isPluginPosition(node, program, true);
-  });
-  return registered;
+  let registered = registeredPluginBindings.get(program);
+  if (!registered) {
+    const bindings = new Set<Node>();
+    const resolve = bindingResolver(program);
+    walk(program, (node) => {
+      if (node.type !== "Identifier" || !isPluginPosition(node, program, true, true)) return;
+      const binding = resolve(node);
+      if (binding) bindings.add(binding);
+    });
+    registeredPluginBindings.set(program, (registered = bindings));
+  }
+  return registered.has(id);
 }
+
+const registeredPluginBindings = new WeakMap<Program, Set<Node>>();
 
 function isViteConfigType(
   node: Node | null | undefined,
@@ -255,7 +269,7 @@ function isImportedFromVite(
   imported: string,
   program: Program,
 ): boolean {
-  const binding = resourceBindings(program)(identifier);
+  const binding = bindingResolver(program)(identifier);
   if (!binding) return false;
   let declaration = parentOf(binding);
   while (declaration && declaration.type !== "ImportDeclaration")
@@ -404,14 +418,18 @@ export function hookFunction(
 
 const bindingResolvers = new WeakMap<Program, ReturnType<typeof resourceBindings>>();
 
+function bindingResolver(program: Program) {
+  let resolve = bindingResolvers.get(program);
+  if (!resolve) bindingResolvers.set(program, (resolve = resourceBindings(program)));
+  return resolve;
+}
+
 // Shorthand hooks such as `{ name, transform }` count when the binding is a local function.
 function localFunction(
   identifier: NodeOf<"Identifier">,
   program: Program,
 ): FunctionNode | undefined {
-  let resolve = bindingResolvers.get(program);
-  if (!resolve) bindingResolvers.set(program, (resolve = resourceBindings(program)));
-  const binding = resolve(identifier);
+  const binding = bindingResolver(program)(identifier);
   const parent = parentOf(binding);
   if (isFunctionNode(parent) && parent.type === "FunctionDeclaration" && parent.id === binding)
     return parent;

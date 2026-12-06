@@ -23,6 +23,7 @@ import { requireWaitUntilForBackgroundWork } from "./require-waituntil-for-backg
 import { noUndeclaredStorageMount } from "./no-undeclared-storage-mount.js";
 import { noRequestDataInModuleState } from "./no-request-data-in-module-state.js";
 import { noSwallowedHandlerError } from "./no-swallowed-handler-error.js";
+import { requireDeclaredGuard } from "./require-declared-guard.js";
 
 export {
   noUseNuxtAppInNitro,
@@ -49,6 +50,7 @@ export {
   noUndeclaredStorageMount,
   noRequestDataInModuleState,
   noSwallowedHandlerError,
+  requireDeclaredGuard,
 };
 
 const rules = [
@@ -72,6 +74,7 @@ const rules = [
   noRuntimeConfigInResponse,
   requireWaitUntilForBackgroundWork,
   noRequestDataInModuleState,
+  requireDeclaredGuard,
 ];
 
 const strictOnlyRules = [

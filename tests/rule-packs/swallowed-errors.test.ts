@@ -286,6 +286,24 @@ describe("NITRO0037", () => {
     ).toEqual([["NITRO0037", 2]]);
   });
 
+  test.each([
+    ["server/api/posts.get.ts", false, [["NITRO0037", 2]]],
+    ["server/utils/posts.ts", true, [["NITRO0037", 2]]],
+    ["server/utils/posts.ts", false, []],
+  ])("checks route evidence for %s (configured route: %s)", async (file, route, expected) => {
+    expect(
+      await run([noSwallowedHandlerError], "nuxt", {
+        "nuxt.config.ts": `export default defineNuxtConfig({ nitro: { handlers: [
+          { handler: './${file}', middleware: true },
+          ${route ? `{ handler: './${file}', route: '/posts' },` : ""}
+        ] } })`,
+        [file]: `export default defineEventHandler(async () => {
+          try { await read() } catch { return }
+        })`,
+      }),
+    ).toEqual(expected);
+  });
+
   test("is strict only", () => {
     expect(nitroRulePack.presets.strict).toContain(noSwallowedHandlerError.meta.id);
     expect(nitroRulePack.presets.recommended).not.toContain(noSwallowedHandlerError.meta.id);

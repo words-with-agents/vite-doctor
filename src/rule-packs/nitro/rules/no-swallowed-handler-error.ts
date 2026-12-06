@@ -1,6 +1,6 @@
 import { operationLabel, swallowedCatches } from "../../../core/internal/catch-outcomes.js";
 import { fileTextScope } from "../../../core/internal/script-scope.js";
-import { isNitroMiddlewareFile } from "./nitro-config.js";
+import { isNitroMiddlewareOnlyFile } from "./nitro-config.js";
 import { nitroHandlerFunctions } from "./nitro-handlers.js";
 import { isServerRuntimeFile } from "./no-runtime-config-in-response.js";
 import { createRule, report } from "./shared.js";
@@ -45,14 +45,14 @@ export const noSwallowedHandlerError = createRule({
   },
   create(ctx) {
     if (!isServerRuntimeFile(ctx)) return;
-    const middleware = isNitroMiddlewareFile(ctx, ctx.file.path);
+    const middlewareOnly = isNitroMiddlewareOnlyFile(ctx, ctx.file.path);
     return {
       Program() {
         const scope = fileTextScope(ctx);
         if (!scope) return;
         for (const fn of nitroHandlerFunctions(scope)) {
           for (const { handler, operations, result, nullish } of swallowedCatches(ctx, fn)) {
-            if (middleware && nullish === "undefined") continue;
+            if (middlewareOnly && nullish === "undefined") continue;
             const names = operations
               .slice(0, 3)
               .map((operation) => `\`${operationLabel(ctx, operation)}\``);

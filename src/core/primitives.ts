@@ -3,6 +3,7 @@ import { assertExtensionDiagnosticCode, type DoctorDiagnosticRegistry } from "./
 import { doctorInternalDiagnostics } from "./internal-diagnostic-handles.js";
 export { RESERVED_DIAGNOSTIC_CODE_PREFIXES } from "./diagnostic-constants.js";
 import type {
+  DeclaredGuard,
   NuxtProjectInfo,
   ProjectInfo,
   RulePackActivation,
@@ -65,6 +66,11 @@ export interface DoctorSerializableConfig {
   suppressions?: Array<{ ruleId?: string; fingerprint?: string; file?: string; reason: string }>;
   cache?: { dir?: string; strategy?: "content-hash" };
   score?: { weights?: Partial<Record<"blocker" | "error" | "warn" | "info", number>> };
+  /**
+   * Declared Guards: route globs that must run a named guard first, such as
+   * `{ routes: "/api/admin/**", guard: "requireAdmin" }`. Rules read them from Project Inventory.
+   */
+  guards?: DeclaredGuard[];
 }
 export type FixSafety = "safe" | "unsafe" | "suggestion" | "structural-review";
 export type DoctorFramework = "vue" | "nuxt" | "vite" | "nitro";
@@ -462,6 +468,7 @@ export type RuleReportMetadata = Omit<
   "ruleId" | "severity" | "category"
 > &
   Partial<Pick<DoctorDiagnosticMetadata, "ruleId" | "severity" | "category">> & {
+    fingerprintAnchor?: string;
     /** A workspace-rule finding with no source owner; anchored at the project root. */
     projectLevel?: boolean;
   };
@@ -486,6 +493,16 @@ export interface RuleContext {
 interface RuleExample {
   title?: string;
   language?: string;
+  /** Project path the snippet is written to when `runRuleExamples` runs it. Defaults to a name for `language`. */
+  filename?: string;
+  /** Dependencies the snippet's project declares, which also set the runtime versions Rules read, such as `h3`. */
+  dependencies?: Record<string, string>;
+  /** Other project files `runRuleExamples` writes next to the snippet, such as an installed package or a sibling module. */
+  files?: Record<string, string>;
+  /** Rule options `runRuleExamples` runs the snippet with, for a Rule that does nothing until configured. */
+  options?: unknown;
+  /** Doctor config `runRuleExamples` runs the snippet with, for a Rule that reads top-level config such as `guards`. */
+  config?: DoctorSerializableConfig;
   invalid?: string;
   valid?: string;
 }
@@ -542,6 +559,19 @@ export interface RulePack {
       };
 }
 
+export interface BaselineSummary {
+  /** Entries the baseline file held before this run. */
+  recorded: number;
+  /**
+   * Recorded entries this run proves resolved, the ones `pruneBaseline` removes. Absent when the
+   * run is scoped by `changed`, `since`, `affectedFiles`, `rules`, `analyses`, or a severity above
+   * info, or when the baseline uses a different fingerprint scheme.
+   */
+  resolved?: number;
+  /** Reported Diagnostics not in the baseline, excluding baseline bookkeeping (DOC0039). */
+  added: number;
+}
+
 export interface DoctorRunResult {
   version: string;
   reportVersion?: 4;
@@ -571,6 +601,8 @@ export interface DoctorRunResult {
     warn: number;
     info: number;
     fixable: number;
+    /** Set when the run read a `baseline`. */
+    baseline?: BaselineSummary;
   };
   diagnostics: Diagnostic[];
   suppressedDiagnostics?: Diagnostic[];

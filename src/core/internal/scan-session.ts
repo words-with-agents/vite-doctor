@@ -4,6 +4,7 @@ import { relative, resolve } from "pathe";
 import type { DoctorConfig, DoctorRunOptions } from "../config.js";
 import {
   defineRulePack,
+  type BaselineSummary,
   type Diagnostic,
   type DoctorExtension,
   type DoctorExtensionInput,
@@ -45,6 +46,7 @@ import {
   readCacheStatus,
 } from "./cache-store.js";
 import { validateConfigAnalyses } from "./analyses.js";
+import { validateConfigGuards } from "./declared-guards.js";
 import { sha256 } from "./utils.js";
 import { owningWorkspacePackage } from "./workspace-packages.js";
 import { doctorInternalDiagnostics } from "../internal-diagnostic-handles.js";
@@ -80,6 +82,7 @@ export interface ScanSession {
   registry: RuleRegistry;
   project: ProjectInfo;
   files: ScanFileEntry[];
+  hasGitIgnoredSources?: boolean;
   /**
    * Authored test code, selected only when an enabled file Rule declares `meta.includeTestFiles`.
    * Only those Rules run on it; Project Inventory, graphs, and analyses never see it.
@@ -101,6 +104,7 @@ export interface ScanSession {
   graphSummary?: GraphSummary;
   diagnostics: Diagnostic[];
   suppressedDiagnostics: Diagnostic[];
+  baselineSummary?: BaselineSummary;
   cache: DoctorCache;
   /** Digest of the Project Inventory and Rule config every cached result depends on. */
   contextKey: string;
@@ -155,6 +159,7 @@ export async function createScanSession(options: DoctorRunOptions): Promise<Scan
 
   let started = performance.now();
   validateConfigAnalyses(options.config?.analyses);
+  validateConfigGuards(options.config?.guards);
   let config = mergeDoctorConfig(DEFAULT_CONFIG, options.config);
   const sessionBase = { root, options, config, timings };
   markSession(sessionBase, "config", started);
@@ -165,8 +170,10 @@ export async function createScanSession(options: DoctorRunOptions): Promise<Scan
     ? { ...options.project }
     : await detectProject(root, options.framework ?? "auto", options.runtimeTarget);
   validateConfigAnalyses(project.nuxt?.doctorConfig?.analyses, project.nuxt?.manifestPath);
+  validateConfigGuards(project.nuxt?.doctorConfig?.guards, project.nuxt?.manifestPath);
   config = resolveProjectDoctorConfig(project, options.config);
   sessionBase.config = config;
+  if (config.guards) project.guards = config.guards;
   const fromConfig = config.extensions === options.config?.extensions;
   const registry = await collectRulePacks(
     [...(fromConfig ? [] : (config.extensions ?? [])), ...(options.extensions ?? [])],
@@ -214,6 +221,7 @@ export async function createScanSession(options: DoctorRunOptions): Promise<Scan
   const cache = new DoctorCache(root, cacheDirectory(root, config), options.cache !== false);
   const sourceInventory = await selectSourceInventory(root, config, options, project, {
     memo: cache,
+    recordNestedProjects: true,
     testFiles: runsFileRules(options) && selection.rules.some(analyzesTestFiles),
   });
   if (sourceInventory.git?.status === "unavailable") {
@@ -239,6 +247,7 @@ export async function createScanSession(options: DoctorRunOptions): Promise<Scan
     evidenceSources,
     files,
     testFiles: sourceInventory.testFiles,
+    hasGitIgnoredSources: sourceInventory.hasGitIgnoredSources,
     gitChanges: sourceInventory.git,
     scopedReport: Boolean(sourceInventory.git || options.affectedFiles),
     handles: [],

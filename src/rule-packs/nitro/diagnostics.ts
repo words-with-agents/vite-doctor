@@ -28,6 +28,9 @@ export const nitroDiagnosticEntries = [
   { code: "NITRO0034", ruleId: "nitro/storage/no-undeclared-mount" },
   { code: "NITRO0035", ruleId: "nitro/state/no-request-data-in-module-state" },
   { code: "NITRO0037", ruleId: "nitro/handler/no-swallowed-error" },
+  { code: "NITRO0038", ruleId: "nitro/security/require-declared-guard" },
+  { code: "NITRO0039", ruleId: "nitro/security/require-declared-guard" },
+  { code: "NITRO0040", ruleId: "nitro/security/require-declared-guard" },
 ] as const;
 
 const nitroDiagnosticRegistry = defineDoctorDiagnostics(nitroDiagnosticEntries);

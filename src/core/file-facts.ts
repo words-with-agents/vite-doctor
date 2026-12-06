@@ -29,6 +29,12 @@ export interface DynamicImportFact {
   range?: SourceRange;
 }
 
+/** A type-only reference to another module: `name` is absent when it reaches every export. */
+export interface TypeReferenceFact {
+  source: string;
+  name?: string;
+}
+
 interface CallFact {
   name: string;
   range?: SourceRange;
@@ -58,6 +64,7 @@ export interface FileFacts {
   exports: ExportFact[];
   reExports: ReExportFact[];
   dynamicImports: DynamicImportFact[];
+  typeReferences: TypeReferenceFact[];
   calls: CallFact[];
   templateRefs: TemplateFact[];
   macros: MacroFact[];

@@ -61,7 +61,7 @@ export const ruleDocumentationMetadata = {
       {
         title: "Replace an inline color with a theme class",
         language: "tsx",
-        invalid: '<div style={{ color: "var(--color-primary)" }}>Account settings</div>',
+        invalid: '<div style={{ color: "#3b82f6" }}>Account settings</div>',
         valid: '<div className="text-primary">Account settings</div>',
       },
     ],
@@ -404,6 +404,23 @@ export const ruleDocumentationMetadata = {
           "// nuxt.config.ts\nexport default defineNuxtConfig({\n  nitro: { devStorage: { sessions: { driver: 'fs', base: './.data/sessions' } } },\n})\n\n// server/api/session.get.ts\nexport default defineEventHandler(() => useStorage('sessions').getKeys())",
         valid:
           "// nuxt.config.ts\nexport default defineNuxtConfig({\n  nitro: { storage: { sessions: { driver: 'redis', url: process.env.REDIS_URL } } },\n})\n\n// server/api/session.get.ts\nexport default defineEventHandler(() => useStorage('sessions').getKeys())",
+      },
+    ],
+  },
+  "nitro/security/require-declared-guard": {
+    description:
+      "For every Nitro route that a Declared Guard in Doctor config matches, prove that the guard runs before the route reads the request body or storage: awaited at the top of the handler, in h3's onRequest hook, or in server middleware that runs for every request. Reports a missing guard (NITRO0038), a guard that runs after a body or storage read or only behind a condition (NITRO0039), and a declaration that matches no route (NITRO0040).",
+    why: "A guard function is only as good as the routes that call it. Nitro runs server middleware for every request and then the route handler, so a guard protects a route only when one of them calls it before the route touches data. A new file under server/api/admin/ that forgets the call is public. Doctor checks the routes the project says need the guard, by name, instead of guessing which helpers authorize. It reads route files from Nitro's scan directories and, in Nuxt, the routes a current Doctor manifest lists. A guard behind a path condition Doctor cannot evaluate is partial evidence and reported with heuristic confidence; a declaration that matches nothing is only reported when Doctor can list every route.",
+    recommendedReplacement:
+      "Await the guard as the first statement of the handler, or call it from server middleware without a path condition. Fix or remove a declaration that matches no route.",
+    examples: [
+      {
+        title: "Run the declared guard before reading the body",
+        language: "ts",
+        invalid:
+          '// doctor.config.json: { "guards": [{ "routes": "/api/admin/**", "guard": "requireAdmin" }] }\n\n// server/api/admin/invite.post.ts\nexport default defineEventHandler(async (event) => {\n  const body = await readBody(event)\n  await requireAdmin(event)\n  return useStorage("data").setItem(`invite:${body.email}`, body)\n})',
+        valid:
+          '// doctor.config.json: { "guards": [{ "routes": "/api/admin/**", "guard": "requireAdmin" }] }\n\n// server/api/admin/invite.post.ts\nexport default defineEventHandler(async (event) => {\n  await requireAdmin(event)\n  const body = await readBody(event)\n  return useStorage("data").setItem(`invite:${body.email}`, body)\n})',
       },
     ],
   },
@@ -2425,23 +2442,6 @@ export const ruleDocumentationMetadata = {
       },
     ],
   },
-  "vite/define/no-dead-define-guard": {
-    description:
-      "Reports a try/catch whose try block only reads a Vite define constant, in a file the config that declares the constant transforms.",
-    why: "Vite replaces a define constant with its value before the code runs. Reading a primitive literal cannot throw. Doctor follows local runtime imports from external module scripts in the app's index.html and skips public assets, tests, published packages, and modules also imported from outside that graph. It skips configs with plugins or settings that can change the entry graph or replacement, and it does not evaluate calls such as JSON.stringify. It also checks that the rest of the statement cannot throw, so a property assignment or destructuring initializer does not qualify.",
-    recommendedReplacement:
-      "Read the constant directly and remove the catch, preserving any finally block. Keep the guard if the file also runs outside this Vite application.",
-    examples: [
-      {
-        title: "Read the define constant directly",
-        language: "ts",
-        invalid:
-          "// index.html loads /src/base.ts as a module\n// vite.config.ts\nexport default { define: { __APP_BASE_URL__: '\"/app/\"' } }\n\n// src/base.ts\nexport function appBaseURL(): string {\n  try {\n    return __APP_BASE_URL__\n  } catch {\n    return '/'\n  }\n}",
-        valid:
-          "// src/base.ts\nexport function appBaseURL(): string {\n  return __APP_BASE_URL__\n}",
-      },
-    ],
-  },
   "vite/define/no-loadenv-all-in-define": {
     description:
       "Reports Vite define entries that receive the whole result of loadEnv with an empty prefix, or the whole process.env.",
@@ -2843,7 +2843,7 @@ export const ruleDocumentationMetadata = {
   },
   "vite/worker/no-node-api-in-worker": {
     description:
-      "Flags node API in worker in Vite worker code before it leaks into runtime behavior.",
+      "Flags Node APIs in browser worker entry files. For imports and re-exports with only inline type specifiers, Doctor needs evidence that Vite processed the import as a worker during the build.",
     why: "Vite configuration runs in both dev and build pipelines. Narrow, explicit settings reduce surprises across SSR, workers, and local file access.",
     recommendedReplacement:
       "Remove node API in worker, or move it to the Vite runtime/API that owns that behavior.",
@@ -2903,6 +2903,23 @@ export const ruleDocumentationMetadata = {
           '<script setup lang="ts">\ndefineProps<{\n  title: string\n  subtitle?: string\n  icon?: string\n  iconColor?: string\n  badge?: string\n  badgeColor?: string\n  actionLabel?: string\n  actionIcon?: string\n  actionTo?: string\n  actionVariant?: string\n  footerText?: string\n  footerLink?: string\n  dense?: boolean\n}>()\n</script>',
         valid:
           '<script setup lang="ts">\ndefineProps<{\n  title: string\n  dense?: boolean\n}>()\n</script>\n\n<template>\n  <section>\n    <header>{{ title }} <slot name="badge" /></header>\n    <slot />\n    <footer><slot name="actions" /></footer>\n  </section>\n</template>',
+      },
+    ],
+  },
+  "vue/size/max-block-lines": {
+    description:
+      "Reports a template, script, script setup or style block with more lines than the maxLines option allows: 500 by default, as one number or as one number for each of template, script and style. Lines are counted between the block's tags. Opt-in: no Preset turns it on, so only a rules entry runs it. With a baseline and --new-only, a block already over its limit passes until it grows, and --update-baseline records its current length as the ceiling.",
+    why: "A component with one very long block mixes concerns that change for different reasons, and an agent has to read the whole block to edit part of it. A budget per block stops the growth without a rewrite: the baseline records each oversized block at its current length.",
+    recommendedReplacement:
+      "Move the part that changes on its own into a child component for a template, or into a composable for a script. Do not raise the limit or the baseline ceiling to fit the change.",
+    examples: [
+      {
+        title: "Move a long template section into a child component",
+        language: "vue",
+        invalid:
+          "<template>\n  <!-- 600 lines: header, filters, table and dialogs -->\n</template>",
+        valid:
+          '<template>\n  <ReportHeader />\n  <ReportFilters v-model="filters" />\n  <ReportTable :rows="rows" />\n</template>',
       },
     ],
   },
