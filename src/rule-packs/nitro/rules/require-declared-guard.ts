@@ -85,6 +85,22 @@ export const requireDeclaredGuard = createRule({
     confidence: "proven",
     fixable: "suggestion",
     docsUrl: "https://nitro.build/docs/routing#middleware",
+    examples: [
+      {
+        title: "Call the declared guard before reading the body",
+        language: "ts",
+        filename: "server/api/admin/invite.post.ts",
+        files: {
+          "server/utils/auth.ts":
+            'import type { H3Event } from "h3";\nexport async function requireAdmin(event: H3Event) {\n  if (!event.context.user?.admin) throw createError({ statusCode: 403 });\n}\n',
+        },
+        config: { guards: [{ routes: "/api/admin/**", guard: "requireAdmin" }] },
+        invalid:
+          "export default defineEventHandler(async (event) => {\n  const body = await readBody(event);\n  await requireAdmin(event);\n  return body;\n});\n",
+        valid:
+          "export default defineEventHandler(async (event) => {\n  await requireAdmin(event);\n  return readBody(event);\n});\n",
+      },
+    ],
     execution: "workspace",
     cacheScope: "none",
     requires: { nitro: true, crossFile: true },

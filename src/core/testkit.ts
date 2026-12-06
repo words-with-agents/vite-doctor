@@ -132,8 +132,8 @@ export async function runRuleExamples(
         files,
         config:
           example.options === undefined
-            ? undefined
-            : { rules: { [rule.meta.id]: ["warn", example.options] } },
+            ? example.config
+            : { ...example.config, rules: { [rule.meta.id]: ["warn", example.options] } },
       });
       const reported = result.diagnostics.filter(
         (diagnostic) => diagnostic.ruleId === rule.meta.id,

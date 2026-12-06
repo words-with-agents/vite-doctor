@@ -501,6 +501,8 @@ interface RuleExample {
   files?: Record<string, string>;
   /** Rule options `runRuleExamples` runs the snippet with, for a Rule that does nothing until configured. */
   options?: unknown;
+  /** Doctor config `runRuleExamples` runs the snippet with, for a Rule that reads top-level config such as `guards`. */
+  config?: DoctorSerializableConfig;
   invalid?: string;
   valid?: string;
 }
