@@ -198,6 +198,20 @@ describe("cloned functions", () => {
     expect(await run({ "src/a/a.ts": helper, "src/b/b.ts": helper })).toEqual([]);
   });
 
+  test.each([false, true])("compares JSX component bindings (shared: %s)", async (shared) => {
+    const render = (source: string) => `import { Card } from "./${source}.js";
+export function preview(title: string) {
+  return <section><Card title={title.trim()} /></section>;
+}`;
+    const found = await run({
+      "src/a.tsx": render("one"),
+      "src/b.tsx": render(shared ? "one" : "two"),
+      "src/one.ts": "export const Card = () => 'one';",
+      "src/two.ts": "export const Card = () => 'two';",
+    });
+    expect(found).toHaveLength(shared ? 1 : 0);
+  });
+
   test("uses the public subpath and aliased name of the runtime export", async () => {
     const found = await run({
       ...monorepo,
