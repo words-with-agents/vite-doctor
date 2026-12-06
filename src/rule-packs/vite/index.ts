@@ -24,6 +24,7 @@ export {
   noSrcAbsolutePublicUrl,
   noUnprefixedClientEnv,
   noUnreachableHook,
+  noSwallowedHookError,
   noUntypedDefine,
   noUntypedEnv,
   noUnusedDefine,

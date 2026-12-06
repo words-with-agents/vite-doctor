@@ -1,0 +1,17 @@
+{
+  "code": "NUXT0112",
+  "rule": "nuxt/fetch/no-swallowed-async-data-error",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "vitehub",
+      "file": "docs/app/pages/learn/index.vue",
+      "note": "useAsyncData without a catch that returns a constant"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "docs/app/components/content/LandingDemo.vue",
+      "note": "useAsyncData without a catch that returns a constant"
+    }
+  ]
+}

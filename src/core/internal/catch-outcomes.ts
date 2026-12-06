@@ -4,6 +4,7 @@ import {
   TYPE_PARENS_CHAIN,
   unwrapExpression,
   walk,
+  type FunctionNode,
   type Node,
   type NodeOf,
 } from "../ast.js";
@@ -110,4 +111,30 @@ export function constantCatchResult(ctx: RuleContext, handler: Catch): string | 
     .slice(statement.argument.start, statement.argument.end)
     .replace(/\s+/g, " ")
     .slice(0, 40);
+}
+
+export interface SwallowedCatch {
+  handler: Catch;
+  /** The calls in the try, which can fail. */
+  operations: Node[];
+  /** What the function hands back instead of the failure, as written. */
+  result: string;
+}
+
+/**
+ * The catches in `fn`, not counting its nested functions, whose only statement returns a constant
+ * while the try runs something that can fail.
+ */
+export function swallowedCatches(ctx: RuleContext, fn: FunctionNode): SwallowedCatch[] {
+  const found: SwallowedCatch[] = [];
+  if (!fn.body) return found;
+  walk(fn.body, (node) => {
+    if (isFunctionNode(node)) return false;
+    if (node.type !== "TryStatement" || !node.handler) return;
+    const result = constantCatchResult(ctx, node.handler);
+    const operations = throwingOperations(node.block);
+    if (result !== undefined && operations.length)
+      found.push({ handler: node.handler, operations, result });
+  });
+  return found;
 }

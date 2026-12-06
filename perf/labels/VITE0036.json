@@ -1,0 +1,17 @@
+{
+  "code": "VITE0036",
+  "rule": "vite/plugin/no-swallowed-hook-error",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "vitehub",
+      "file": "packages/ui/src/standalone/stylesheet.ts",
+      "note": "a transform hook that fails through this.error"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/i18n/src/vite.ts",
+      "note": "a load hook that reads files and catches through promise callbacks, not a try statement"
+    }
+  ]
+}

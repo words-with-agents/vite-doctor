@@ -31,6 +31,7 @@ export {
   noCircularImportAtHmrBoundary,
   noLoadEnvAllInDefine,
   noUnreachableHook,
+  noSwallowedHookError,
   noNodeBuiltinInClientChunk,
   requireDisposeForSideEffects,
   requirePluginName,
