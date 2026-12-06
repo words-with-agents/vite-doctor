@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
-import { afterEach, expect, test } from "vite-plus/test";
+import { afterEach, expect, test, vi } from "vite-plus/test";
 import { runViteDoctor } from "../../src/doctor.ts";
 import { main } from "../../src/cli.ts";
 
@@ -25,6 +25,7 @@ function fixture(extra: Record<string, string> = {}): string {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -57,19 +58,12 @@ test("the --analyses flag keeps its meaning and replaces the config analyses", a
 
 test("doctor.config.json selects analyses for the CLI", async () => {
   const root = fixture({ "doctor.config.json": JSON.stringify({ analyses: ["dead-code"] }) });
-  let output = "";
-  const write = process.stdout.write.bind(process.stdout);
-  process.stdout.write = ((chunk: string) => ((output += chunk), true)) as typeof write;
-  try {
-    await main([root, "--no-cache", "--format", "json"]);
-  } finally {
-    process.stdout.write = write;
-  }
-  const report = JSON.parse(output) as { diagnostics: Array<{ code: string }> };
-  expect(report.diagnostics.map((item) => item.code)).toContain("DOC0007");
+  const { reports, run } = captureReports(root);
+  await run();
+  expect(reports).toEqual([deadCodeReport]);
 });
 
-test.each([["dead-code"], ["unknown"], [["dead-code", "nope"]]])(
+test.each([["dead-code"], ["unknown"], [["dead-code", "nope"]], [Array(1)]])(
   "rejects the config analyses %j",
   async (analyses) => {
     const root = fixture();
@@ -78,3 +72,85 @@ test.each([["dead-code"], ["unknown"], [["dead-code", "nope"]]])(
     ).rejects.toThrow(/Invalid Doctor config at analyses/);
   },
 );
+
+test.each([[], ["--config", "doctor.config.json"]])(
+  "rejects null analyses in JSON config with args %j",
+  async (...args) => {
+    const root = fixture({ "doctor.config.json": '{"analyses":null}' });
+    const { reports, run } = captureReports(root);
+    expect(await run(...args)).toBe(2);
+    expect(reports).toEqual([
+      expect.objectContaining({
+        error: expect.objectContaining({ code: "DOC0035" }),
+        next: { action: "fix-config", file: join(root, "doctor.config.json") },
+      }),
+    ]);
+  },
+);
+
+test("attributes invalid inherited analyses to the Nuxt module settings", async () => {
+  const root = fixture({
+    "package.json": JSON.stringify({ dependencies: { nuxt: "^4.0.0" } }),
+    "nuxt.config.ts": "export default {}",
+    ".nuxt/doctor.manifest.json": JSON.stringify({ doctorConfig: { analyses: ["typo"] } }),
+    "doctor.config.json": "{}",
+  });
+  const { reports, run } = captureReports(root);
+  expect(await run()).toBe(2);
+  expect(reports).toEqual([
+    expect.objectContaining({
+      error: expect.objectContaining({
+        code: "DOC0035",
+        message: expect.stringMatching(
+          /doctor\.manifest\.json.*Nuxt module settings.*nuxt prepare/s,
+        ),
+      }),
+      next: { action: "fix-config", file: join(root, "nuxt.config.ts") },
+    }),
+  ]);
+});
+
+test.each([[], ["--config", "doctor.config.json"]])(
+  "watch recovers from invalid analyses with args %j",
+  async (...args) => {
+    const root = fixture({ "doctor.config.json": '{"analyses":["typo"]}' });
+    const configFile = join(root, "doctor.config.json");
+    let edit: NodeJS.Immediate | undefined;
+    const { reports, run } = captureReports(root, (reportCount) => {
+      if (reportCount === 1)
+        edit = setImmediate(() => writeFileSync(configFile, '{"analyses":["dead-code"]}'));
+      else process.emit("SIGINT");
+    });
+    const timeout = setTimeout(() => process.emit("SIGINT"), 10_000);
+    try {
+      await run("--watch", ...args);
+      expect(reports).toEqual([
+        expect.objectContaining({
+          error: expect.objectContaining({ code: "DOC0035" }),
+          next: { action: "fix-config", file: configFile },
+        }),
+        deadCodeReport,
+      ]);
+    } finally {
+      clearTimeout(timeout);
+      clearImmediate(edit);
+    }
+  },
+);
+
+const deadCodeReport = expect.objectContaining({
+  diagnostics: expect.arrayContaining([expect.objectContaining({ code: "DOC0007" })]),
+});
+
+function captureReports(root: string, onReport?: (reportCount: number) => void) {
+  const reports: unknown[] = [];
+  vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+    reports.push(JSON.parse(String(chunk)));
+    onReport?.(reports.length);
+    return true;
+  });
+  return {
+    reports,
+    run: (...args: string[]) => main([".", "--no-cache", "--format", "json", ...args], root),
+  };
+}

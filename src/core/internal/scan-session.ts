@@ -45,7 +45,7 @@ import {
   type GraphSummary,
   readCacheStatus,
 } from "./cache-store.js";
-import { DOCTOR_ANALYSES, isDoctorAnalysis } from "./analyses.js";
+import { validateConfigAnalyses } from "./analyses.js";
 import { sha256 } from "./utils.js";
 import { owningWorkspacePackage } from "./workspace-packages.js";
 import { doctorInternalDiagnostics } from "../internal-diagnostic-handles.js";
@@ -153,6 +153,7 @@ export async function createScanSession(options: DoctorRunOptions): Promise<Scan
   const phases: Record<string, number> = {};
 
   let started = performance.now();
+  validateConfigAnalyses(options.config?.analyses);
   let config = mergeDoctorConfig(DEFAULT_CONFIG, options.config);
   const sessionBase = { root, options, config, timings };
   markSession(sessionBase, "config", started);
@@ -162,6 +163,7 @@ export async function createScanSession(options: DoctorRunOptions): Promise<Scan
   const project = options.project
     ? { ...options.project }
     : await detectProject(root, options.framework ?? "auto", options.runtimeTarget);
+  validateConfigAnalyses(project.nuxt?.doctorConfig?.analyses, project.nuxt?.manifestPath);
   config = resolveProjectDoctorConfig(project, options.config);
   sessionBase.config = config;
   const fromConfig = config.extensions === options.config?.extensions;
@@ -357,14 +359,6 @@ function mergeDoctorConfig(defaults: DoctorConfig, config: DoctorConfig = {}): D
     if (overrides !== undefined && !Array.isArray(overrides))
       throw doctorInternalDiagnostics.DOC0035({ reason: "`overrides` must be an array." });
   }
-  if (
-    config.analyses !== undefined &&
-    (!Array.isArray(config.analyses) || !config.analyses.every(isDoctorAnalysis))
-  )
-    throw doctorInternalDiagnostics.DOC0035({
-      field: "analyses",
-      reason: `\`analyses\` must be an array of ${DOCTOR_ANALYSES.join(", ")}.`,
-    });
   return {
     ...defaults,
     ...config,

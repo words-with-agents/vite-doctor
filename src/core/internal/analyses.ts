@@ -1,10 +1,23 @@
 import type { DoctorConfig, DoctorRunOptions } from "../config.js";
+import { doctorInternalDiagnostics } from "../internal-diagnostic-handles.js";
 import type { DoctorAnalysis } from "../primitives.js";
 
 export const DOCTOR_ANALYSES: readonly DoctorAnalysis[] = ["dead-code", "graph", "dupes", "health"];
 
 export function isDoctorAnalysis(value: unknown): value is DoctorAnalysis {
   return DOCTOR_ANALYSES.includes(value as DoctorAnalysis);
+}
+
+export function validateConfigAnalyses(analyses: unknown, nuxtConfigManifest?: string): void {
+  if (analyses === undefined) return;
+  if (Array.isArray(analyses) && Array.from(analyses).every(isDoctorAnalysis)) return;
+  throw Object.assign(
+    doctorInternalDiagnostics.DOC0035({
+      field: "analyses",
+      reason: `\`analyses\` must be an array of ${DOCTOR_ANALYSES.join(", ")}.`,
+    }),
+    { nuxtConfigManifest },
+  );
 }
 
 export function parseAnalysesFlag(value: string | undefined): string[] {
