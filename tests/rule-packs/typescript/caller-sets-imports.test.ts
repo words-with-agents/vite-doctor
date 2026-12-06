@@ -1,4 +1,9 @@
 import { afterAll, expect, test } from "vite-plus/test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { type DoctorRunOptions } from "../../../src/index.js";
+import { runViteDoctor } from "../../../src/doctor.js";
 import { createProjectFixture } from "../../../src/core/testkit.js";
 import {
   noCallerProvenGuard,
@@ -36,6 +41,124 @@ async function reports(
 }
 
 const dead = (files: Record<string, string>) => reports(noDeadParameterDefault, files);
+
+async function builtInReports(files: Record<string, string>, options: DoctorRunOptions) {
+  const root = mkdtempSync(join(tmpdir(), "doctor-built-in-callers-"));
+  try {
+    for (const [file, text] of Object.entries({
+      "package.json": JSON.stringify({ name: "app", private: true, dependencies: { vite: "^8" } }),
+      "tsconfig.json": JSON.stringify({ compilerOptions: { strict: true } }),
+      ...files,
+    })) {
+      const path = join(root, file);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, text);
+    }
+    return (await runViteDoctor({ root, framework: "vite", cache: false, ...options })).diagnostics;
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+const deadId = noDeadParameterDefault.meta.id;
+
+test.each([
+  { extends: ["vite-doctor/typescript/strict"], rules: deadId },
+  { config: { rules: { [deadId]: "error" as const } } },
+] satisfies DoctorRunOptions[])(
+  "runs exported caller analysis when selecting only its Diagnostic Rule (%j)",
+  async (options) => {
+    const diagnostics = await builtInReports(
+      { "src/lib.ts": lib, "src/a.ts": caller("a") },
+      options,
+    );
+    expect(diagnostics.filter((item) => item.ruleId === deadId)).toEqual([
+      expect.objectContaining({ code: "TS0025", severity: options.config ? "error" : "warn" }),
+    ]);
+  },
+);
+
+test.each([
+  [noUnpassedParameter.meta.id, "TS0026", lib, caller("a", "clone(1)")],
+  [
+    noCallerProvenGuard.meta.id,
+    "TS0027",
+    "export function run(options: object | undefined) { if (options === undefined) return; return options }",
+    "import { run } from './lib'; run({})",
+  ],
+])("traces exported callers with the exact filter for %s", async (ruleId, code, target, use) => {
+  const diagnostics = await builtInReports(
+    { "src/lib.ts": target, "src/a.ts": use },
+    { extends: ["vite-doctor/typescript/strict"], rules: ruleId },
+  );
+  expect(diagnostics.filter((item) => item.ruleId === ruleId).map((item) => item.code)).toEqual([
+    code,
+  ]);
+});
+
+test("honors the selected Rule's inline suppression for an export", async () => {
+  const diagnostics = await builtInReports(
+    {
+      "src/lib.ts": `// doctor-disable-next-line ${deadId} -- keep the fallback\n${lib}`,
+      "src/a.ts": caller("a"),
+    },
+    { extends: ["vite-doctor/typescript/strict"], rules: deadId },
+  );
+  expect(diagnostics.filter((item) => item.ruleId === deadId)).toEqual([]);
+});
+
+test.each([
+  [
+    "excluded source",
+    { "src/ignored.ts": caller("ignored", "clone(1)") },
+    { exclude: ["**/ignored.ts"] },
+  ],
+  [
+    "inline HTML module",
+    {
+      "index.html": '<script type="module">import { clone } from "/src/lib.ts"; clone(1)</script>',
+    },
+    {},
+  ],
+  [
+    "alias in a test",
+    {
+      "tsconfig.json": JSON.stringify({
+        compilerOptions: { strict: true, paths: { helpers: ["./src/lib.ts"] } },
+      }),
+      "tests/lib.test.ts": caller("ignored", "clone(1)", "helpers"),
+    },
+    {},
+  ],
+  [
+    "concatenated dynamic import",
+    { "src/lazy.ts": 'export const load = (name: string) => import("./" + name + ".ts")' },
+    {},
+  ],
+  [
+    "computed Vue import",
+    { "src/lazy.vue": "<script setup>const load = (name) => import(`./${name}.ts`)</script>" },
+    {},
+  ],
+] as const)(
+  "keeps defaults open for %s without skipping local functions",
+  async (_label, extra, config) => {
+    const diagnostics = await builtInReports(
+      {
+        "src/lib.ts": `${lib}\nfunction local(value = 0) { return value }\nlocal(1)`,
+        "src/a.ts": caller("a"),
+        ...extra,
+      },
+      {
+        extends: ["vite-doctor/typescript/strict"],
+        config: { exclude: "exclude" in config ? [...config.exclude] : undefined },
+      },
+    );
+    expect(
+      diagnostics.filter((item) => item.ruleId === deadId).map((item) => item.range?.line),
+    ).toEqual([5]);
+  },
+);
 
 test("an export no package publishes closes when every importer passes the argument", async () => {
   expect(
@@ -299,7 +422,14 @@ test("a Nuxt project with no proven auto-import registry keeps the default open"
   });
   try {
     expect(await reports(noDeadParameterDefault, files)).toEqual(["src/lib.ts:1"]);
-    const result = await nuxt.run({ rules: [traceExportedCallers, noDeadParameterDefault], files });
+    const result = await nuxt.run({
+      rules: [traceExportedCallers, noDeadParameterDefault],
+      files: {
+        "app/utils/lib.ts": lib,
+        "app/plugins/visible.ts": caller("a", undefined, "../utils/lib"),
+        "app/plugins/implicit.ts": "export default () => clone(1)",
+      },
+    });
     expect(
       result.diagnostics.filter((item) => item.ruleId === noDeadParameterDefault.meta.id),
     ).toEqual([]);

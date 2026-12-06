@@ -18,7 +18,13 @@ interface RunOptions {
 }
 
 const pkg = (extra: Record<string, unknown> = {}) =>
-  JSON.stringify({ name: "app", type: "module", dependencies: { vue: "3.5.0" }, ...extra });
+  JSON.stringify({
+    name: "app",
+    private: true,
+    type: "module",
+    dependencies: { vue: "3.5.0" },
+    ...extra,
+  });
 
 async function usageOf(
   files: Record<string, string>,
@@ -115,6 +121,41 @@ async function usageOf(
 }
 
 const target = "export function fn(a?: string) { return a }\nexport function other() {}\n";
+
+test.each([
+  { main: "./dist/index.js", files: ["dist"] },
+  { exports: [{ require: "./compat.cjs" }, "./dist/lib.js"] },
+])("keeps externally importable modules open (%j)", async (fields) => {
+  const [usage] = await usageOf(
+    {
+      "package.json": pkg({ ...fields, private: false }),
+      "src/lib.ts": target,
+      "src/a.ts": "import { fn } from './lib'; fn('x')",
+    },
+    [["src/lib.ts", "fn"]],
+  );
+  expect(usage.calls).toEqual(["src/a.ts:1"]);
+  expect(usage.open).toContain(fields.exports ? "public-entry" : "unknown-package");
+});
+
+test.each([
+  ["explicit declaration", "export function fn() {}"],
+  ["named re-export", "export { fn } from './other'"],
+  ["ambiguous stars", "export * from './other'"],
+])("does not attribute a barrel's call to a hidden star export (%s)", async (kind, statement) => {
+  const [usage] = await usageOf(
+    {
+      "src/lib.ts": target,
+      "src/other.ts": target,
+      "src/barrel.ts": `export * from './lib'; ${statement}`,
+      "src/a.ts": "import { fn } from './barrel'; fn()",
+    },
+    [["src/lib.ts", "fn"]],
+  );
+  expect(usage.calls).toEqual([]);
+  expect(usage.reExports).toEqual([]);
+  expect(usage.open).toEqual(kind === "explicit declaration" ? [] : ["unseen-importer"]);
+});
 
 test("lists the importers and calls of one binding, not of its siblings", async () => {
   const [fn, other] = await usageOf(

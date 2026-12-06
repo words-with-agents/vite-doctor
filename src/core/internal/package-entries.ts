@@ -8,7 +8,7 @@ const SCRIPT_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs",
 export type PackageEntryStatus = "entry" | "internal" | "unknown";
 
 export function isPackageEntry(fs: RuleFileSystem, projectRoot: string, file: string): boolean {
-  return packageEntryStatus(fs, projectRoot, file) === "entry";
+  return entryStatus(fs, projectRoot, file, false) === "entry";
 }
 
 /**
@@ -20,14 +20,31 @@ export function packageEntryStatus(
   projectRoot: string,
   file: string,
 ): PackageEntryStatus {
+  return entryStatus(fs, projectRoot, file, true);
+}
+
+function entryStatus(
+  fs: RuleFileSystem,
+  projectRoot: string,
+  file: string,
+  forCallerCoverage: boolean,
+): PackageEntryStatus {
   let dir = dirname(file);
   const root = resolve(projectRoot);
-  while (dir.startsWith(root)) {
+  while (dir === root || dir.startsWith(`${root}/`)) {
     const manifestPath = join(dir, "package.json");
     if (fs.stat(manifestPath)?.isFile()) {
       const manifest = fs.readJson(manifestPath);
       if (!isRecord(manifest)) return "unknown";
-      return publishes(dir, manifest, file) ? "entry" : "internal";
+      if (publishes(dir, manifest, file, forCallerCoverage)) return "entry";
+      if (
+        forCallerCoverage &&
+        typeof manifest.name === "string" &&
+        manifest.private !== true &&
+        manifest.exports == null
+      )
+        return "unknown";
+      return "internal";
     }
     if (dir === root) break;
     dir = dirname(dir);
@@ -35,8 +52,13 @@ export function packageEntryStatus(
   return "unknown";
 }
 
-function publishes(dir: string, manifest: Record<string, unknown>, file: string): boolean {
-  const entries = packageEntryTargets(manifest);
+function publishes(
+  dir: string,
+  manifest: Record<string, unknown>,
+  file: string,
+  forCallerCoverage: boolean,
+): boolean {
+  const entries = packageEntryTargets(manifest, forCallerCoverage);
   return entries.some((entry) => {
     if (!entry.target) return false;
     for (const candidate of entrySourceCandidates(dir, entry.target)) {
@@ -58,6 +80,7 @@ function publishes(dir: string, manifest: Record<string, unknown>, file: string)
 
 function packageEntryTargets(
   manifest: Record<string, unknown>,
+  forCallerCoverage: boolean,
 ): Array<{ key: string | null; target: string | null; pattern: boolean }> {
   const targets: Array<{ key: string | null; target: string | null; pattern: boolean }> = [];
   const collect = (value: unknown, key: string | null, pattern: boolean) => {
@@ -67,12 +90,13 @@ function packageEntryTargets(
       for (const item of value) {
         const before = targets.length;
         collect(item, key, pattern);
-        if (targets.slice(before).some((entry) => entry.target !== null)) break;
+        if (!forCallerCoverage && targets.slice(before).some((entry) => entry.target !== null))
+          break;
       }
     } else if (value && typeof value === "object") {
       for (const [condition, target] of Object.entries(value)) {
         collect(target, key, pattern);
-        if (condition === "default") break;
+        if (!forCallerCoverage && condition === "default") break;
       }
     }
   };

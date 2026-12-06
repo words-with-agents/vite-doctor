@@ -45,6 +45,7 @@ export const traceExportedCallers = createRule({
     confidence: "heuristic-high",
     fixable: false,
     execution: "workspace",
+    runsWith: checks.map((check) => check.ruleId),
     requires: { script: true, crossFile: true },
     requiresContext: ["cross-file"],
     consumesEvidence: ["facts", "graph"],

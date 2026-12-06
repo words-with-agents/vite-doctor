@@ -1,8 +1,9 @@
-import { basename, dirname, extname, join, resolve } from "pathe";
+import { basename, dirname, extname, resolve } from "pathe";
 import {
   importedName,
   moduleExportName,
   parentOf,
+  patternNames,
   scopeNode,
   setParent,
   walk,
@@ -26,16 +27,10 @@ type Call = NodeOf<"CallExpression">;
 type Identifier = NodeOf<"Identifier">;
 
 const SCRIPT_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
-// A computed `import()`, `import.meta.glob` and `require` load modules by a name or a pattern.
-const LOADER = /import\.meta\.glob|\brequire\s*\(|\bimport\s*\(\s*(?:[^"'\s`)]|`[^`]*\$\{)/;
+const LOADER = /\bimport\s*\.\s*meta\s*\.\s*glob\b|\brequire\s*\(/;
 const LITERAL_REQUIRE = /\brequire\s*\(\s*(["'])([^"'`]+)\1\s*\)/g;
-// Doctor leaves test files out of the graph, so a test that names a module counts as an importer it
-// cannot read: `import`, `vi.mock` and `require` all take a path literal.
-const TEST_FILES = [
-  "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-  "**/{test,tests,__tests__,test-utils}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-];
-const PATH_LITERAL = /["'`]((?:\.{1,2}|[@~])\/[^"'`\n]*)["'`]/g;
+const POSSIBLE_IMPORT =
+  /\b(?:import|require|mock|doMock|importActual|importOriginal)\b|\bfrom\s*["'`]/;
 const REGISTERS_IMPORTS =
   /\baddImports(?:Dir|Sources)?\b|["'`]imports:(?:extend|dirs|sources)["'`]/;
 const STRING_LITERAL = /["'`]([^"'`\n$]+)["'`]/g;
@@ -62,47 +57,44 @@ interface Slot {
 function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex {
   const fs = session.ruleInputs.frame().fs;
   const unresolvedSegments = new Set<string>();
-  const openPackages = new Set<string>();
   const registered = { paths: [] as string[], segments: new Set<string>() };
-  const packageRoots = new Map<string, string>();
   const parsed = new Map<string, ParsedImporter | null>();
   const fileReasons = new Map<string, ExportUsageOpenReason[]>();
   const usages = new Map<string, ExportUsage>();
 
-  const packageRoot = (file: string): string => {
-    const start = dirname(file);
-    const known = packageRoots.get(start);
-    if (known !== undefined) return known;
-    const root = resolve(session.root);
-    let dir = start;
-    while (dir.startsWith(root) && !fs.stat(join(dir, "package.json"))?.isFile()) {
-      const parent = dirname(dir);
-      if (parent === dir) break;
-      dir = parent;
-    }
-    packageRoots.set(start, dir);
-    return dir;
-  };
-
   for (const edge of graph.edges)
     if (!edge.to && !edge.typeOnly && edge.kind !== "auto-import")
       unresolvedSegments.add(lastSegment(edge.specifier));
-  const testFiles = new Set(
-    TEST_FILES.flatMap((pattern) => fs.glob(pattern, { exclude: ["**/node_modules/**"] })),
+  let hasUnseenImporter = session.facts.some((fact) =>
+    fact.dynamicImports.some((item) => item.source === null),
   );
-  for (const file of new Set([...graph.files, ...testFiles])) {
-    if (!SCRIPT_FILE.test(file)) continue;
-    const text = session.handlesByPath.get(file)?.text ?? fs.readText(file);
+  for (const file of graph.files) {
+    const text = session.handlesByPath.get(file)?.text;
     if (!text) continue;
-    if (testFiles.has(file))
-      for (const specifier of text.matchAll(PATH_LITERAL))
-        unresolvedSegments.add(lastSegment(specifier[1]));
     if (REGISTERS_IMPORTS.test(text)) registerPaths(registered, file, text);
     if (!LOADER.test(text)) continue;
-    // A literal `require("./x")` names its target; anything else could load any file in the package.
-    for (const literal of text.matchAll(LITERAL_REQUIRE))
-      unresolvedSegments.add(lastSegment(literal[2]));
-    if (LOADER.test(text.replace(LITERAL_REQUIRE, ""))) openPackages.add(packageRoot(file));
+    for (const literal of text.matchAll(LITERAL_REQUIRE)) {
+      if (literal[2].startsWith(".")) unresolvedSegments.add(lastSegment(literal[2]));
+      else hasUnseenImporter = true;
+    }
+    if (LOADER.test(text.replace(LITERAL_REQUIRE, ""))) hasUnseenImporter = true;
+  }
+  if (!hasUnseenImporter) {
+    const tracked = new Set(graph.files);
+    hasUnseenImporter = fs
+      .glob("**/*.{vue,html,ts,tsx,mts,cts,js,jsx,mjs,cjs}", {
+        exclude: ["**/node_modules/**", "**/dist/**", "**/coverage/**"],
+      })
+      .some((file) => {
+        if (tracked.has(file) || /\.d\.[cm]?ts$/.test(file)) return false;
+        const source = fs.readText(file);
+        if (source === undefined) return true;
+        if (file.endsWith(".html"))
+          return [...source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)].some(
+            ([, script]) => POSSIBLE_IMPORT.test(script),
+          );
+        return POSSIBLE_IMPORT.test(source);
+      });
   }
 
   const parse = (file: string): ParsedImporter | undefined => {
@@ -132,7 +124,7 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
     else if (status === "unknown") reasons.push("unknown-package");
     const name = basename(file, extname(file));
     if (
-      openPackages.has(packageRoot(file)) ||
+      hasUnseenImporter ||
       unresolvedSegments.has(name) ||
       (name === "index" && unresolvedSegments.has(basename(dirname(file))))
     )
@@ -380,6 +372,22 @@ function scanImporter(
       if (statement.exportKind === "type" || !specifiers.has(statement.source.value)) continue;
       if (statement.exported) open.push("unseen-importer");
       else if (slot.name !== "default") {
+        const shadow = explicitExport(ast.body, slot.name);
+        if (shadow === "value") continue;
+        if (
+          shadow === "uncertain" ||
+          ast.body.some(
+            (other) =>
+              other !== statement &&
+              other.type === "ExportAllDeclaration" &&
+              !other.exported &&
+              other.exportKind !== "type" &&
+              other.source.value !== statement.source.value,
+          )
+        ) {
+          open.push("unseen-importer");
+          continue;
+        }
         scan.kind = "re-export";
         scan.range ??= rangeOf(statement);
         forward(slot.name);
@@ -387,6 +395,40 @@ function scanImporter(
     }
   }
   return scan;
+}
+
+function explicitExport(body: ParsedImporter["scope"]["ast"]["body"], name: string) {
+  for (const statement of body) {
+    if (
+      statement.type === "ExportAllDeclaration" &&
+      statement.exportKind !== "type" &&
+      statement.exported &&
+      moduleExportName(statement.exported) === name
+    )
+      return "value";
+    if (statement.type !== "ExportNamedDeclaration" || statement.exportKind === "type") continue;
+    if (
+      statement.specifiers.some(
+        (specifier) =>
+          specifier.exportKind !== "type" && moduleExportName(specifier.exported) === name,
+      )
+    )
+      return "uncertain";
+    const declaration = statement.declaration;
+    if (!declaration || ("declare" in declaration && declaration.declare)) continue;
+    if (declaration.type === "VariableDeclaration") {
+      if (declaration.declarations.some((item) => patternNames(item.id).includes(name)))
+        return "value";
+    } else if (
+      (declaration.type === "FunctionDeclaration" ||
+        declaration.type === "ClassDeclaration" ||
+        declaration.type === "TSEnumDeclaration" ||
+        declaration.type === "TSModuleDeclaration") &&
+      declaration.id?.type === "Identifier" &&
+      declaration.id.name === name
+    )
+      return "value";
+  }
 }
 
 /** The call whose callee is `node`, looking through `!`. */
