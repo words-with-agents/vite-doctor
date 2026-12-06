@@ -201,11 +201,11 @@ export const noUntypedDefine = createRule({
 });
 
 /**
- * Whether a define value is a boolean or number whatever its operands hold. Vite pastes a string
- * value into client code verbatim, so `+`, `typeof`, template literals and string fallbacks can
- * still produce an object.
+ * Recognize boolean and number literals and operators that can only return non-string primitives.
+ * Check every possible result separately from legacy exemptions: Vite pastes string values into
+ * client code verbatim, where they can become objects.
  */
-function booleanOrNumber(value: Node): boolean {
+function isNonStringPrimitiveResult(value: Node): boolean {
   const expression = unwrapExpression(value, TYPE_AND_PARENS);
   switch (expression.type) {
     case "Literal":
@@ -215,9 +215,14 @@ function booleanOrNumber(value: Node): boolean {
     case "UnaryExpression":
       return expression.operator !== "typeof";
     case "LogicalExpression":
-      return booleanOrNumber(expression.left) && booleanOrNumber(expression.right);
+      return (
+        isNonStringPrimitiveResult(expression.left) && isNonStringPrimitiveResult(expression.right)
+      );
     case "ConditionalExpression":
-      return booleanOrNumber(expression.consequent) && booleanOrNumber(expression.alternate);
+      return (
+        isNonStringPrimitiveResult(expression.consequent) &&
+        isNonStringPrimitiveResult(expression.alternate)
+      );
     default:
       return false;
   }
@@ -244,11 +249,10 @@ export const noRuntimeObjectDefine = createRule({
         );
         for (const entry of readDefineEntriesFromCurrentFile(ctx, node)) {
           if (wholeEnv.has(`${entry.valueNode.start}:${entry.valueNode.end}`)) continue;
-          function primitive(value: Node): boolean {
+          function legacyPrimitive(value: Node): boolean {
+            if (value.type === "ConditionalExpression")
+              return legacyPrimitive(value.consequent) && legacyPrimitive(value.alternate);
             const expression = unwrapExpression(value, TYPE_AND_PARENS);
-            if (expression.type === "ConditionalExpression")
-              return primitive(expression.consequent) && primitive(expression.alternate);
-            if (booleanOrNumber(value)) return true;
             const raw = ctx.file.text.slice(value.start, value.end);
             return (
               isLiteralPrimitive(raw) ||
@@ -259,7 +263,8 @@ export const noRuntimeObjectDefine = createRule({
                 bindingKeys.get(expression.object.object.start) === "global:process")
             );
           }
-          if (primitive(entry.valueNode)) continue;
+          if (isNonStringPrimitiveResult(entry.valueNode) || legacyPrimitive(entry.valueNode))
+            continue;
           ctx.report(
             diagnostics.VITE0004({
               why: `Vite define "${entry.key}" uses a non-primitive replacement value.`,
