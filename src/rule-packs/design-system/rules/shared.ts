@@ -24,6 +24,7 @@ import { arbitraryClassKey, designDoc, type DesignDoc } from "../design-doc.js";
 import { isNuxtUiColorClass, isNuxtUiStyle, nuxtUiColors, nuxtUiColorUtility } from "./nuxt-ui.js";
 import { packageLayers, type PackageLayers } from "./layers.js";
 import { hasLiteralColor, parseRgb, samePaint } from "./paint.js";
+import { pluginThemeColors } from "./plugin-theme.js";
 import { recordedReports, type RecordedReport } from "./report-recording.js";
 import { addEvidenceGap, lintRange, lintShadcnRule, loadShadcnLint } from "./shadcn-lint.js";
 import { styleBlockColors, type StyleColor } from "./style-blocks.js";
@@ -32,7 +33,7 @@ import {
   tailwindConfigClasses,
   type TailwindConfigClasses,
 } from "./tailwind-config.js";
-import { baseUtility, colorUtility, splitVariants } from "./tailwind.js";
+import { baseUtility, colorUtility, plainUtility, splitVariants } from "./tailwind.js";
 import {
   attributeFix,
   isSvgArtwork,
@@ -72,6 +73,8 @@ interface FileRun {
   /** A mask's colors set its luminance, which is never painted. */
   masks: SourceSpan[];
   layers: PackageLayers | undefined;
+  /** Colors the theme stylesheet declares in `@plugin` blocks, which @shadcn/lint does not read. */
+  pluginColors: ReadonlySet<string>;
   semanticColors: ReadonlySet<string>;
   designDoc: DesignDoc | undefined;
   version: ReturnType<typeof tailwindVersion>;
@@ -152,6 +155,7 @@ async function fileRun(
   const arbitrary = options.rule === "no-arbitrary-values";
   const masks = rawColors ? svgMasks(ctx) : [];
   const layers = rawColors ? packageLayers(ctx) : undefined;
+  const themeFile = rawColors || arbitrary ? lint.themeFileFor(ctx.file.path) : null;
   return {
     ctx,
     options,
@@ -163,12 +167,13 @@ async function fileRun(
     tailwindConfig,
     masks,
     layers,
+    pluginColors: rawColors && themeFile ? pluginThemeColors(ctx, themeFile) : new Set(),
     semanticColors: rawColors
       ? new Set([...(lint.colorTokensFor(ctx.file.path) ?? []), ...(layers?.colors ?? [])])
       : new Set<string>(),
     designDoc: rawColors || options.rule === "no-arbitrary-values" ? designDoc(ctx) : undefined,
     version: arbitrary ? tailwindVersion(ctx) : undefined,
-    themeFile: arbitrary ? lint.themeFileFor(ctx.file.path) : null,
+    themeFile,
   };
 }
 
@@ -193,10 +198,17 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   if (layers && undeclaredIds.has(message.messageId ?? "") && layers.declares(className))
     return false;
   if (
+    run.pluginColors.size &&
+    undeclaredIds.has(message.messageId ?? "") &&
+    colorUtility(plainUtility(className), run.pluginColors)
+  )
+    return false;
+  if (
     report?.defaultArbitraryPolicy &&
     (isCustomArbitraryUtility(className, version?.major) ||
       isThemeVariableUtility(className) ||
       (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
+      isKnownUnthemedProperty(className) ||
       isPrescribed(run.designDoc, className) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
         isHairline(ctx, className, run.themeFile)))
@@ -454,6 +466,24 @@ function isThemeVariableUtility(token: string): boolean {
   const base = baseUtility(token);
   const withoutVariables = base.replace(/\[(?:[\w-]+:)?var\(--[\w-]+\)\]/g, "");
   return withoutVariables !== base && !/[[\]]/.test(withoutVariables);
+}
+
+const knownUnthemedProperties = new Set([
+  "clip-path",
+  "contain-intrinsic-size",
+  "content-visibility",
+  "mask-type",
+  "overflow-wrap",
+  "scrollbar-width",
+  "transform-box",
+  "view-transition-name",
+]);
+
+function isKnownUnthemedProperty(token: string): boolean {
+  const property = /^!?\[(--[\w-]+|[a-z][a-z-]*):/.exec(baseUtility(token))?.[1];
+  return (
+    property !== undefined && (property.startsWith("--") || knownUnthemedProperties.has(property))
+  );
 }
 
 // No token scale holds these: they have no theme namespace, or their value is relative to the

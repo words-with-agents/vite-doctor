@@ -746,3 +746,125 @@ test("still reports the literal inputs to a static color mix", async () => {
     ["#FFFFFF", "border"],
   ]);
 });
+
+const daisyPlugin =
+  '@plugin "daisyui" { themes: mylight --default; prefix: "d-"; --color-accent: #123456; }';
+const daisyTheme = [
+  '@plugin "daisyui/theme" {',
+  '  name: "mylight";',
+  "  --color-primary: #515271;",
+  "  --color-base-100: #ffffff;",
+  "  --color-primary-content: #ffffff;",
+  "  --color-primary-400: #abcdef;",
+  "  --radius-field: 0.5rem;",
+  "}",
+  "@theme { --color-brand-500: #123456; }",
+  "",
+].join("\n");
+
+test("counts colors declared in a daisyUI theme @plugin block, not colors declared nowhere", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles/style.css": `@import "tailwindcss";\n${daisyPlugin}\n${daisyTheme}
+@plugin "other-plugin" { --color-secondary: #123456; }`,
+      "src/App.vue": `<template>
+  <div class="border-primary bg-base-100/50 text-primary-content hover:bg-primary/10 text-shadow-primary drop-shadow-primary bg-primary/(--alpha) bg-primary/[var(--alpha)]" />
+  <div class="bg-brand-500 bg-brand-400 bg-primary-400 text-accent text-secondary d-btn" />
+</template>`,
+    },
+  });
+  expect(
+    result.diagnostics
+      .map((d) => d.why.match(/^"([^"]+)" is not a declared/)?.[1])
+      .toSorted((a, b) => String(a).localeCompare(String(b))),
+  ).toEqual(["bg-brand-400", "bg-primary-400", "text-accent", "text-secondary"]);
+});
+
+test("requires the main daisyUI plugin to register custom theme colors", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles/style.css": `@import "tailwindcss";\n${daisyTheme}`,
+      "src/App.vue": '<template><div class="border-primary" /></template>',
+    },
+  });
+  expect(result.diagnostics.map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual(["border-primary"]);
+});
+
+test.each([
+  [
+    "tailwind.config.ts",
+    'import ui from "daisyui"; export default { plugins: [ui({ themes: false })] } satisfies Config;',
+    ["bg-primary-400"],
+  ],
+  [
+    "tailwind.config.cjs",
+    'const ui = require("daisyui").default; module.exports = { plugins: [ui] };',
+    ["bg-primary-400"],
+  ],
+  [
+    "tailwind.config.cjs",
+    'module.exports = { plugins: [require("daisyui").default({ themes: false })] };',
+    ["bg-primary-400"],
+  ],
+  [
+    "tailwind.config.cjs",
+    'const ui = require("daisyui"); module.exports = { plugins: [ui] };',
+    ["bg-primary", "bg-primary-400"],
+  ],
+  [
+    "tailwind.config.cjs",
+    'module.exports = { plugins: [require("daisyui")({ themes: false })] };',
+    ["bg-primary", "bg-primary-400"],
+  ],
+  [
+    "tailwind.config.mjs",
+    'import ui from "daisyui"; const unused = { plugins: [ui] }; export default { plugins: [] };',
+    ["bg-primary", "bg-primary-400"],
+  ],
+  [
+    "tailwind.config.mjs",
+    'import ui from "daisyui"; export default { plugins: [ui], ...otherOptions };',
+    ["bg-primary", "bg-primary-400"],
+  ],
+])("checks registration in the exported plugins of %s (%s)", async (file, config, expected) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: { ...tailwind, daisyui: "^5.0.0" },
+    rules: [noRawColors],
+    files: {
+      "src/styles/style.css": '@import "tailwindcss";\n@import "./themes/custom.css";',
+      "src/styles/themes/custom.css": `@config '../../../${file}';\n${daisyTheme}`,
+      [file]: config,
+      "src/App.vue": '<template><div class="bg-primary bg-primary-400" /></template>',
+    },
+  });
+  expect(
+    result.diagnostics
+      .map((d) => d.why.match(/^"([^"]+)"/)?.[1])
+      .toSorted((left, right) => String(left).localeCompare(String(right))),
+  ).toEqual(expected);
+});
+
+test.each([
+  ["./daisy.css", "daisy.css"],
+  ["./daisy", "daisy.css"],
+  ["./custom theme.css", "custom theme.css"],
+])("reads daisyUI theme colors from an import of %s", async (specifier, file) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles/style.css": `@import "tailwindcss";\n@import "${specifier}";\n${daisyPlugin}`,
+      [`src/styles/${file}`]: daisyTheme,
+      "src/App.vue": '<template><div class="border-primary text-secondary" /></template>',
+    },
+  });
+  expect(result.diagnostics.map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual(["text-secondary"]);
+});
