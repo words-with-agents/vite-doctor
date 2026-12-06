@@ -6,6 +6,8 @@ export function applyDoctorOptions(
   flags: Record<string, unknown>,
 ): void {
   if (flags.changed) options.changed = true;
+  if (Array.isArray(flags.files))
+    options.affectedFiles = flags.files.map(String).flatMap(commaList);
   options.analyses = stringOrUndefined(flags.analyses) ?? options.analyses;
   if (flags.structuralReview) options.structuralReview = true;
   if (flags.profile) options.profile = true;
