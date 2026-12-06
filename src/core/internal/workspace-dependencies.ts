@@ -339,3 +339,132 @@ export function importCandidates(base: string): string[] {
   ];
   return [clean, ...sourceCandidates, ...exts.map((ext) => `${clean}${ext}`)];
 }
+
+export interface UnusedDevDependency {
+  manifest: string;
+  name: string;
+}
+
+const DEPENDENCY_FIELDS = [
+  "dependencies",
+  "devDependencies",
+  "peerDependencies",
+  "optionalDependencies",
+  "peerDependenciesMeta",
+  "overrides",
+  "resolutions",
+  "dependenciesMeta",
+] as const;
+const SKIPPED_DIRECTORIES = new Set([
+  "node_modules",
+  ".git",
+  ".nuxt",
+  ".next",
+  ".output",
+  "dist",
+  "coverage",
+  ".vite-doctor",
+  ".turbo",
+  ".cache",
+]);
+const CONSUMER_FILE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|html|json[c5]?|ya?ml|toml|sh|css|scss)$/;
+const LOCKFILE = /(?:^|\/)(?:pnpm-lock\.yaml|package-lock\.json|yarn\.lock|bun\.lockb?)$/;
+const NAME_TOKEN = /@?[\w~][\w.~-]*(?:\/[\w.~-]+)*/g;
+const LOADED_BY_NAME =
+  /(?:^|\/)(?:eslint-(?:plugin|config)|prettier-plugin|babel-(?:plugin|preset)|stylelint-)|^@types\//;
+
+/**
+ * devDependencies that no file of the project mentions: not as a specifier, in a script, a
+ * workflow, or a config file. Whether a tool loads a package implicitly depends on its installed
+ * manifest, so a manifest is judged only when every package it declares is installed, and then the
+ * binaries and peer dependencies of those packages count as consumers.
+ */
+export function readUnusedDevDependencies(root: string, fs: RuleFileSystem): UnusedDevDependency[] {
+  const manifests = new Map<string, Record<string, unknown>>();
+  for (const file of findPackageJsonFiles(root, fs)) {
+    const json = fs.readJson(file);
+    if (isRecord(json)) manifests.set(dirname(file), json);
+  }
+  const consumed = new Set<string>();
+  const visit = (dir: string) => {
+    for (const entry of fs.readDir(dir) ?? []) {
+      const file = resolve(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!SKIPPED_DIRECTORIES.has(entry.name)) visit(file);
+        continue;
+      }
+      const dotfile = entry.name.startsWith(".") && !entry.name.includes(".", 1);
+      if (!entry.isFile() || (!CONSUMER_FILE.test(entry.name) && !dotfile) || LOCKFILE.test(file))
+        continue;
+      const text =
+        entry.name === "package.json" ? manifestConsumerText(fs, file) : fs.readText(file);
+      if (!text) continue;
+      for (const [token] of text.matchAll(NAME_TOKEN)) addNameTokens(consumed, token);
+    }
+  };
+  if (fs.stat(root)?.isDirectory()) visit(resolve(root));
+
+  const unused: UnusedDevDependency[] = [];
+  for (const [dir, json] of manifests) {
+    const installed = new Map<string, Record<string, unknown>>();
+    for (const name of [...objectKeys(json.dependencies), ...objectKeys(json.devDependencies)]) {
+      const manifest = readInstalledPackage(fs, dir, root, name);
+      if (manifest) installed.set(name, manifest);
+    }
+    const complete = [...objectKeys(json.dependencies), ...objectKeys(json.devDependencies)].every(
+      (name) => installed.has(name),
+    );
+    if (!complete) continue;
+    const peers = new Set(
+      [...installed.values()].flatMap((manifest) => objectKeys(manifest.peerDependencies)),
+    );
+    for (const name of objectKeys(json.devDependencies)) {
+      if (
+        LOADED_BY_NAME.test(name) ||
+        isIgnoredDependencyForUnusedReport(name) ||
+        peers.has(name) ||
+        consumed.has(name) ||
+        binNames(installed.get(name)!, name).some((bin) => consumed.has(bin))
+      )
+        continue;
+      unused.push({ manifest: resolve(dir, "package.json"), name });
+    }
+  }
+  return unused;
+}
+
+/** A manifest names consumers outside its dependency fields, such as scripts and tool config. */
+function manifestConsumerText(fs: RuleFileSystem, file: string): string | undefined {
+  const json = fs.readJson(file);
+  if (!isRecord(json)) return undefined;
+  const rest = { ...json };
+  for (const field of DEPENDENCY_FIELDS) delete rest[field];
+  return JSON.stringify(rest);
+}
+
+function addNameTokens(names: Set<string>, token: string): void {
+  names.add(token);
+  const parts = token.split("/");
+  for (const [index, part] of parts.entries()) {
+    names.add(part);
+    if (part.startsWith("@") && parts[index + 1]) names.add(`${part}/${parts[index + 1]}`);
+  }
+}
+
+function readInstalledPackage(
+  fs: RuleFileSystem,
+  dir: string,
+  root: string,
+  name: string,
+): Record<string, unknown> | undefined {
+  for (const base of new Set([dir, resolve(root)])) {
+    const json = fs.readJson(resolve(base, "node_modules", name, "package.json"));
+    if (isRecord(json)) return json;
+  }
+  return undefined;
+}
+
+function binNames(json: Record<string, unknown>, name: string): string[] {
+  if (typeof json.bin === "string") return [name.split("/").at(-1)!];
+  return isRecord(json.bin) ? Object.keys(json.bin) : [];
+}

@@ -109,6 +109,8 @@ Write `perf/labels/<CODE>.json` in the same PR as the Rule:
 ```
 
 - `rule` is the Rule id from the Rule Pack's `diagnostics.ts`.
+- `analysis` is optional. A code from a workspace analysis (`dead-code`, `graph`, `dupes`,
+  `health`) names it here, and the lab runs only that analysis through the config's `analyses`.
 - A positive needs `corpus`, `file` and `line`, where `line` is the line of the finding's range. The
   lab reports a positive as missed unless a finding of the code sits on that file and line.
 - A control needs `corpus` and `file`. Add `line` to guard one spot; leave it out to say the whole

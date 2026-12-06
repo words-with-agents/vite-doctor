@@ -36,7 +36,10 @@ import {
   isNodeBuiltin,
   isTypeSurfaceFile,
   packageNameFromSpecifier,
+  readUnusedDevDependencies,
+  type PackageDependencyFacts,
 } from "./workspace-dependencies.js";
+import { reportUnusedExports } from "./workspace-unused-exports.js";
 import { createGraphIndex, createVirtualRoots, type GraphIndex } from "./workspace-graph-index.js";
 
 const graphIndexes = new WeakMap<WorkspaceGraph, GraphIndex>();
@@ -254,6 +257,8 @@ function runDeadCodeRules(session: ScanSession, graph: WorkspaceGraph, index: Gr
     }
   }
 
+  reportUnusedBindings(session, graph, index, live, packageDeps);
+
   for (const dep of packageDeps.runtime) {
     if (!importedPackages.has(dep) && !isIgnoredDependencyForUnusedReport(dep)) {
       reportWorkspaceDiagnostic(session, {
@@ -288,6 +293,53 @@ function runDeadCodeRules(session: ScanSession, graph: WorkspaceGraph, index: Gr
         analysisPhase: "graph",
       });
     }
+  }
+}
+
+function reportUnusedBindings(
+  session: ScanSession,
+  graph: WorkspaceGraph,
+  index: GraphIndex,
+  live: ReadonlySet<number>,
+  packageDeps: PackageDependencyFacts,
+) {
+  const report = (diagnostic: Parameters<typeof pushDiagnostic>[1]) =>
+    reportWorkspaceDiagnostic(session, diagnostic);
+  reportUnusedExports(
+    session,
+    graph,
+    sessionImportGraph(session, index),
+    live,
+    packageDeps,
+    report,
+  );
+  const fs = session.ruleInputs.frame().fs;
+  for (const dependency of readUnusedDevDependencies(session.root, fs)) {
+    const text = fs.readText(dependency.manifest) ?? "";
+    const start = Math.max(0, text.indexOf(`"${dependency.name}"`));
+    report({
+      ruleId: "workspace/dead-code/unused-dev-dependency",
+      severity: "info",
+      category: "dead-code",
+      message: `devDependency "${dependency.name}" is not used by any file of the project.`,
+      suggestion: `Remove "${dependency.name}" from devDependencies, or keep it and suppress this Diagnostic with the consumer Doctor cannot read.`,
+      file: dependency.manifest,
+      range: session.helpers.rangeFromOffsets(
+        dependency.manifest,
+        text,
+        start,
+        start + dependency.name.length + 2,
+      ),
+      confidence: "manifest-backed",
+      evidence: [
+        {
+          kind: "manifest",
+          summary:
+            "No source, script, workflow or config file of the project names the package or one of its installed binaries, and no installed dependency lists it as a peer.",
+        },
+      ],
+      analysisPhase: "graph",
+    });
   }
 }
 
