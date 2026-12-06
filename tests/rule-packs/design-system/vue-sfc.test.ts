@@ -1002,6 +1002,8 @@ test("DS0004 skips arithmetic over a theme variable or the element's own box", a
     "  <i :style=\"{ top: 'min(var(--a), 2rem)' }\" />",
     '  <i style="width: calc(100% - 13px)" />',
     '  <i style="margin: calc(2rem + 13px)" />',
+    '  <i style="top: calc(\n    var(--sticky-fold) + 1rem\n  )" />',
+    "  <i :style=\"{ margin: 'calc(2rem /* var(--unused) */ + 13px)' }\" />",
     "</template>",
     "",
   ].join("\n");
@@ -1016,6 +1018,7 @@ test("DS0004 skips arithmetic over a theme variable or the element's own box", a
   ).toEqual([
     [5, "Inline style sets width."],
     [6, "Inline style sets margin."],
+    [10, "Inline style sets margin."],
   ]);
 });
 
