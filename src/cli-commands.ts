@@ -2,7 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { resolve as resolveNativePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { cac } from "cac";
-import { relative, resolve } from "pathe";
+import { isAbsolute, relative, resolve } from "pathe";
 import {
   createRulesReport,
   explainRule,
@@ -57,7 +57,11 @@ export function addMetadataCommands(
       const target = resolve(cwd, path);
       const stats = statSync(target, { throwIfNoEntry: false });
       const root = stats?.isDirectory() ? target : resolve(cwd);
-      if (!stats || (stats.isFile() && relative(root, target).startsWith(".."))) {
+      const local = relative(root, target);
+      if (
+        !stats ||
+        (stats.isFile() && (local === ".." || local.startsWith("../") || isAbsolute(local)))
+      ) {
         writeCliError(
           stats
             ? `${target} is outside ${root}. Run vite-doctor inventory from the project root.`

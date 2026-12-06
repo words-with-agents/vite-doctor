@@ -1,5 +1,16 @@
-import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { spawn } from "node:child_process";
+import {
+  closeSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { buildNuxt, loadNuxt } from "nuxt/kit";
@@ -12,6 +23,7 @@ const fixture = fileURLToPath(new URL("../fixtures/apps/inventory", import.meta.
 const root = mkdtempSync(join(tmpdir(), "vite-doctor-inventory-"));
 // nuxt prepare and a Doctor Run over a Nuxt app with a layer.
 const timeout = 120_000;
+let unprepared: Awaited<ReturnType<typeof inventory>>;
 
 beforeAll(async () => {
   if (!existsSync(cli)) throw new Error("Build Doctor first: these tests run dist/cli.mjs.");
@@ -21,6 +33,7 @@ beforeAll(async () => {
     join(root, "node_modules"),
     "junction",
   );
+  unprepared = await inventory("--format", "json");
   const cwd = process.cwd();
   process.chdir(root);
   try {
@@ -39,20 +52,34 @@ beforeAll(async () => {
 }, timeout);
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-function inventory(...args: string[]) {
-  const run = spawnSync(process.execPath, [cli, "inventory", ...args], {
-    cwd: root,
-    encoding: "utf8",
-    env: { ...process.env, VITE_DOCTOR_SERVER: "0", NO_COLOR: "1" },
-  });
-  if (run.error) throw run.error;
-  return run;
+async function inventory(...args: string[]) {
+  const output = mkdtempSync(join(tmpdir(), "vite-doctor-inventory-output-"));
+  const stdout = join(output, "stdout");
+  const stderr = join(output, "stderr");
+  const out = openSync(stdout, "w");
+  const err = openSync(stderr, "w");
+  try {
+    const status = await new Promise<number | null>((resolve, reject) => {
+      const child = spawn(process.execPath, [cli, "inventory", ...args], {
+        cwd: root,
+        stdio: ["ignore", out, err],
+        env: { ...process.env, VITE_DOCTOR_SERVER: "0", NO_COLOR: "1" },
+      });
+      child.once("error", reject);
+      child.once("close", resolve);
+    });
+    return { status, stdout: readFileSync(stdout, "utf8"), stderr: readFileSync(stderr, "utf8") };
+  } finally {
+    closeSync(out);
+    closeSync(err);
+    rmSync(output, { recursive: true, force: true });
+  }
 }
 
 test(
   "summarizes a Nuxt app with its layers, entrances, helpers, and declarations",
-  () => {
-    const run = inventory("--format", "json");
+  async () => {
+    const run = await inventory("--format", "json");
     expect(run.stderr).toBe("");
     expect(run.status).toBe(0);
     const report = JSON.parse(run.stdout);
@@ -70,7 +97,7 @@ test(
         { root: ".", priority: 0 },
         { root: "layers/base", priority: 1 },
       ],
-      entrances: { pages: 1, layouts: 1, serverRoutes: 1, serverMiddleware: 0 },
+      entrances: { pages: 2, layouts: 1, serverRoutes: 1, serverMiddleware: 0 },
     });
     expect(project.helpers).toEqual(
       expect.arrayContaining([
@@ -86,9 +113,9 @@ test(
 );
 
 test(
-  "prints an auto-imported composable's runtimes, importers, renderers, and Views",
-  () => {
-    const run = inventory("app/composables/useCart.ts", "--format", "json");
+  "prints an auto-imported composable's runtimes, importers, renderers, and render roots",
+  async () => {
+    const run = await inventory("app/composables/useCart.ts", "--format", "json");
     expect(run.status).toBe(0);
     const { file, gaps } = JSON.parse(run.stdout);
     expect(gaps).toEqual([]);
@@ -104,20 +131,22 @@ test(
       ],
       importedBy: [],
       renderedBy: [],
-      views: [{ kind: "page", file: "app/pages/index.vue", route: "/" }],
+      renderRoots: [{ kind: "page", file: "app/pages/index.vue", route: "/" }],
     });
 
     const component = JSON.parse(
-      inventory("app/components/CartSummary.vue", "--format", "json").stdout,
+      (await inventory("app/components/CartSummary.vue", "--format", "json")).stdout,
     ).file;
     expect(component.renderedBy).toEqual(["app/pages/index.vue"]);
     expect(component.runtimes).toEqual(["client", "server"]);
 
-    const route = JSON.parse(inventory("server/api/cart.get.ts", "--format", "json").stdout).file;
+    const route = JSON.parse(
+      (await inventory("server/api/cart.get.ts", "--format", "json")).stdout,
+    ).file;
     expect(route.runtimes).toEqual(["server"]);
 
     const templateHelper = JSON.parse(
-      inventory("layers/base/app/composables/formatPrice.ts", "--format", "json").stdout,
+      (await inventory("layers/base/app/composables/formatPrice.ts", "--format", "json")).stdout,
     );
     expect(templateHelper.file).toMatchObject({
       layer: "layers/base",
@@ -133,15 +162,15 @@ test(
 
 test(
   "prints compact text for an agent's session start",
-  () => {
-    const summary = inventory("--format", "text");
+  async () => {
+    const summary = await inventory("--format", "text");
     expect(summary.status).toBe(0);
     expect(summary.stdout).toContain("layers, highest priority first: ., layers/base");
     expect(summary.stdout).toContain("app/composables/useCart.ts: useCart");
     expect(summary.stdout).toContain(
       'declared guards: [{"routes":"/api/admin/**","guard":"requireAdmin"}]',
     );
-    const file = inventory("app/composables/useCart.ts", "--format", "text");
+    const file = await inventory("app/composables/useCart.ts", "--format", "text");
     expect(file.stdout).toBe(
       [
         "app/composables/useCart.ts",
@@ -149,7 +178,7 @@ test(
         "  runtimes: client, server",
         "  auto-imports: useCart",
         "  auto-imported by: app/components/CartSummary.vue (useCart), app/pages/index.vue (useCart)",
-        "  views: / (app/pages/index.vue)",
+        "  render roots: / (app/pages/index.vue)",
         "",
       ].join("\n"),
     );
@@ -157,11 +186,95 @@ test(
   timeout,
 );
 
-test("reports a missing path as an invocation error", () => {
-  const run = inventory("missing.ts", "--format", "json");
+test("reports a missing path as an invocation error", async () => {
+  const run = await inventory("missing.ts", "--format", "json");
   expect(run.status).toBe(2);
   expect(JSON.parse(run.stdout)).toMatchObject({
     status: "failed",
     error: { kind: "invocation" },
   });
 });
+
+test(
+  "uses registered, runtime-specific entries and leaves dynamic edges unproven",
+  async () => {
+    const report = async (path: string) =>
+      JSON.parse((await inventory(path, "--format", "json")).stdout);
+    expect((await report("app/utils/auditHelper.ts")).file.runtimes).toEqual(["server"]);
+    expect((await report("app/pages/kiosk.client.vue")).file.runtimes).toEqual(["client"]);
+    const ignored = await report("server/api/ignored.get.ts");
+    expect(ignored.file.runtimes).toEqual([]);
+    expect(ignored.gaps).not.toEqual([]);
+    const lazy = await report("app/helpers/auditLazy.ts");
+    expect(lazy.file.runtimes).toEqual([]);
+    expect(lazy.gaps).not.toEqual([]);
+  },
+  timeout,
+);
+
+test(
+  "omits missing and stale registrations instead of reporting counts or routes",
+  async () => {
+    expect(unprepared.status).toBe(0);
+    const missing = JSON.parse(unprepared.stdout);
+    expect(missing.project.nuxt.entrances).not.toHaveProperty("pages");
+    expect(missing.project.nuxt.entrances).not.toHaveProperty("layouts");
+    expect(missing.gaps).not.toEqual([]);
+
+    const index = join(root, "app/pages/index.vue");
+    const added = join(root, "app/pages/new.vue");
+    const original = readFileSync(index, "utf8");
+    try {
+      writeFileSync(
+        index,
+        original.replace(
+          '<script setup lang="ts">',
+          '<script setup lang="ts">\ndefinePageMeta({ path: "/shop" });',
+        ),
+      );
+      writeFileSync(added, "<template><div>New page</div></template>");
+      const stale = JSON.parse((await inventory("--format", "json")).stdout);
+      expect(stale.project.nuxt.entrances).not.toHaveProperty("pages");
+      expect(stale.project.nuxt.entrances.layouts).toBe(1);
+      expect(stale.gaps).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ message: expect.stringContaining("pages") }),
+        ]),
+      );
+      const file = JSON.parse(
+        (await inventory("app/composables/useCart.ts", "--format", "json")).stdout,
+      );
+      expect(file.file.renderRoots).toEqual([]);
+      expect(file.gaps).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ message: expect.stringContaining("pages") }),
+        ]),
+      );
+    } finally {
+      writeFileSync(index, original);
+      rmSync(added, { force: true });
+    }
+  },
+  timeout,
+);
+
+test("accepts a project file whose first path segment starts with two dots", async () => {
+  const dir = join(root, "..notes");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "a.ts"), "export const note = 1;");
+  expect((await inventory("..notes/a.ts", "--format", "json")).status).toBe(0);
+});
+
+test(
+  "identifies a layout render root without claiming composed route reachability",
+  async () => {
+    const run = await inventory("layers/base/app/components/ShopBanner.vue", "--format", "json");
+    expect(run.status).toBe(0);
+    const { file } = JSON.parse(run.stdout);
+    expect(file.renderRoots).toEqual([
+      { kind: "layout", file: "layers/base/app/layouts/default.vue" },
+    ]);
+    expect(file).not.toHaveProperty("views");
+  },
+  timeout,
+);

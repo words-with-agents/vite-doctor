@@ -43,14 +43,8 @@ const edgesBySession = new WeakMap<ScanSession, Promise<readonly AutoImportEdge[
 const completedEdges = new WeakMap<ScanSession, readonly AutoImportEdge[]>();
 const completedBundles = new WeakMap<ScanSession, AutoImportBundles>();
 
-/**
- * What the collection of auto-import edges established about each Nuxt project's bundles: the
- * files the Nitro and app walks reached from their entries through written imports, and the
- * project-owned bindings each registry auto-imports.
- */
+/** The project-owned bindings each registry auto-imports. */
 export interface AutoImportBundles {
-  serverFiles: ReadonlySet<number>;
-  appFiles: ReadonlySet<number>;
   providers: Array<{ name: string; file: number; bundle: "nuxt" | "nitro" }>;
 }
 
@@ -59,7 +53,7 @@ export function sessionAutoImportEdges(session: ScanSession): readonly AutoImpor
   return completedEdges.get(session) ?? [];
 }
 
-/** The bundles the edge collection walked for this run, once it finished. */
+/** The registries the edge collection read for this run, once it finished. */
 export function sessionAutoImportBundles(session: ScanSession): AutoImportBundles | undefined {
   return completedBundles.get(session);
 }
@@ -149,8 +143,6 @@ async function collect(
       ...state.gaps.values(),
     ];
   completedBundles.set(session, {
-    serverFiles: state.serverFiles,
-    appFiles: state.appFiles,
     providers: [...state.registries].flatMap(([key, registry]) =>
       [...registry.owned].map(([name, { file }]) => ({
         name,

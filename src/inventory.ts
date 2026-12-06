@@ -47,7 +47,7 @@ interface ProjectInventorySummary {
     ssr: boolean;
     /** Highest priority first: the app, then each layer it extends. */
     layers: Array<{ root: string; name?: string; priority: number }>;
-    entrances: Record<NuxtEntrance, number>;
+    entrances: Partial<Record<NuxtEntrance, number>>;
   };
   /** Project-owned bindings Nuxt or Nitro auto-imports, so code calls them without an import. */
   helpers: Array<{ name: string; file: string; bundle: "nuxt" | "nitro" }>;
@@ -73,14 +73,14 @@ interface FileInventory {
   layer?: string;
   /** Runtimes whose bundles Doctor proved include the file; unset when it cannot tell. */
   runtimes?: InventoryRuntime[];
-  /** Runtimes the file may also run in, when a template may read an auto-import that leads to it. */
+  /** Runtimes the file may also run in through unproven auto-import or dynamic edges. */
   possibleRuntimes?: InventoryRuntime[];
   provides: Array<{ name: string; bundle: "nuxt" | "nitro" }>;
   autoImportedBy: Array<{ file: string; name: string; bundle: "nuxt" | "nitro" }>;
   importedBy: string[];
   renderedBy: string[];
-  /** Page, layout, and app roots whose render tree can reach the file. */
-  views: Array<{ kind: "page" | "layout" | "app"; file: string; route?: string }>;
+  /** Independent registered roots that reach the file through source edges, not composed Views. */
+  renderRoots: Array<{ kind: "page" | "layout" | "app"; file: string; route?: string }>;
   contract?: unknown;
 }
 
@@ -110,7 +110,7 @@ export async function createInventoryReport(
   await parseSourceFiles(session);
   const graph = await importGraphInventory(session);
   const components = await componentUsageGraph(session);
-  const runtimes = fileRuntimes(session, graph);
+  const registrations = nuxtRegistrations(session.project.nuxt);
   const gaps = (session.project.evidenceGaps ?? []).map(({ source, message, files }) => ({
     source,
     message,
@@ -124,16 +124,31 @@ export async function createInventoryReport(
   };
   if (file === undefined) {
     report.project = projectSummary(session, components);
+    const entrances = report.project.nuxt?.entrances;
+    if (entrances) {
+      const unknown = ENTRANCES.filter(([, key]) => entrances[key] === undefined);
+      if (unknown.length) report.gaps.push(registrationGap(unknown.map(([label]) => label)));
+    }
     return report;
   }
   const path = relative(session.root, file);
+  const runtimes = fileRuntimes(session, graph, components);
   report.file = fileInventory(session, graph, components, runtimes, file);
   report.gaps = gaps.filter(({ files }) => !files.length || files.includes(path));
+  if (report.file.analyzed && session.project.nuxt) {
+    const unknown = [
+      ...(registrations.pages === undefined ? ["pages"] : []),
+      ...(registrations.layouts === undefined ? ["layouts"] : []),
+      ...(!registrations.mainCurrent ? ["app root"] : []),
+    ];
+    if (unknown.length) report.gaps.push(registrationGap(unknown, [path]));
+  }
   if (report.file.possibleRuntimes) {
     report.gaps.push({
       source: "vite-doctor/inventory",
-      message:
-        "Doctor does not follow auto-imports that templates read, so the app bundle may include this file.",
+      message: runtimes?.dynamic.has(file)
+        ? "Doctor cannot establish the runtime of all dynamic imports or component usages that may reach this file."
+        : "Doctor does not follow auto-imports that templates read, so the app bundle may include this file.",
       files: [path],
     });
   }
@@ -146,8 +161,52 @@ export async function createInventoryReport(
           : "Doctor establishes runtimes for Nuxt projects only.",
       files: [path],
     });
+  } else if (report.file.runtimes?.length === 0 && !report.file.possibleRuntimes) {
+    report.gaps.push({
+      source: "vite-doctor/inventory",
+      message:
+        "No registered entry or supported dependency path established a runtime for this file.",
+      files: [path],
+    });
   }
   return report;
+}
+
+const ENTRANCES = [
+  ["pages", "pages"],
+  ["layouts", "layouts"],
+  ["components", "components"],
+  ["plugins", "plugins"],
+  ["route middleware", "routeMiddleware"],
+  ["server routes", "serverRoutes"],
+  ["server middleware", "serverMiddleware"],
+] as const;
+
+function registrationGap(labels: string[], files: string[] = []): InventoryReport["gaps"][number] {
+  return {
+    source: "vite-doctor/inventory",
+    message: `No current Nuxt registration evidence for ${labels.join(", ")}. Run nuxt prepare with the Doctor module installed.`,
+    files,
+  };
+}
+
+function nuxtRegistrations(nuxt: NuxtProjectInfo | undefined) {
+  const manifest = nuxt?.manifest?.isCurrent ? nuxt.manifest : undefined;
+  return {
+    pages:
+      manifest?.resolvedAppCurrent?.pages && manifest.resolvedApp?.pagesResolved
+        ? manifest.pages
+        : undefined,
+    layouts: manifest?.resolvedAppCurrent?.layouts ? manifest.resolvedApp?.layouts : undefined,
+    mainCurrent: manifest?.resolvedAppCurrent?.mainComponent === true,
+    app: manifest?.resolvedAppCurrent?.mainComponent
+      ? manifest.resolvedApp?.mainComponent
+      : undefined,
+    components: manifest?.resolvedComponents,
+    plugins: manifest?.resolvedPlugins,
+    middleware: manifest?.resolvedMiddleware,
+    handlers: manifest?.resolvedServerHandlers?.filter((handler) => !handler.synthetic),
+  };
 }
 
 function projectSummary(
@@ -206,11 +265,16 @@ function nuxtSummary(
         return path && session.handlesByPath.has(path) ? [path] : [];
       }),
     ).size;
-  const handlers = current
-    ? (manifest?.resolvedServerHandlers ?? manifest?.serverHandlers ?? []).filter(
-        (handler) => !handler.synthetic,
-      )
-    : undefined;
+  const { pages, layouts, components, plugins, middleware, handlers } = nuxtRegistrations(nuxt);
+  const counts = {
+    pages: pages?.map(({ file }) => file),
+    layouts: layouts && Object.values(layouts),
+    components: components?.map(({ file }) => file),
+    plugins: plugins?.map(({ file }) => file),
+    routeMiddleware: middleware,
+    serverRoutes: handlers?.filter(({ middleware }) => !middleware).map(({ file }) => file),
+    serverMiddleware: handlers?.filter(({ middleware }) => middleware).map(({ file }) => file),
+  };
   return {
     manifest: current ? "current" : manifest?.hasManifest ? "stale" : "missing",
     ssr: nuxt.ssr !== false,
@@ -221,23 +285,9 @@ function nuxtSummary(
         ...(layer.name ? { name: layer.name } : {}),
         priority: layer.priority,
       })),
-    entrances: {
-      pages: owned(manifest?.pages?.map(({ file }) => file) ?? []),
-      layouts: owned(Object.values(manifest?.resolvedApp?.layouts ?? {})),
-      components: owned([...nuxt.components.values()].map(({ file }) => file)),
-      plugins: owned(manifest?.resolvedPlugins?.map(({ file }) => file) ?? []),
-      routeMiddleware: owned(manifest?.middleware?.map(({ path }) => path) ?? []),
-      serverRoutes: owned(
-        handlers
-          ? handlers.filter((handler) => !handler.middleware).map(({ file }) => file)
-          : [...nuxt.serverDirs.api, ...nuxt.serverDirs.routes],
-      ),
-      serverMiddleware: owned(
-        handlers
-          ? handlers.filter((handler) => handler.middleware).map(({ file }) => file)
-          : nuxt.serverDirs.middleware,
-      ),
-    },
+    entrances: Object.fromEntries(
+      Object.entries(counts).flatMap(([name, files]) => (files ? [[name, owned(files)]] : [])),
+    ),
   };
 }
 
@@ -255,30 +305,35 @@ function helpers(session: ScanSession): ProjectInventorySummary["helpers"] {
 
 interface FileRuntimes {
   proven: Map<string, Set<InventoryRuntime>>;
-  /** App runtimes of files reached only through an auto-import provider no script reads. */
   possible: Map<string, Set<InventoryRuntime>>;
+  dynamic: Set<string>;
 }
 
-/**
- * The runtimes of each file in a Nuxt project whose manifest is current: the app bundle runs in
- * the client and, with SSR, on the server; the Nitro bundle on the server; nuxt.config and local
- * modules at build time. Each bundle grows from the files the auto-import walk reached through
- * written imports and the auto-imports of its own registry. Templates can call app auto-imports
- * the walk does not follow, so a provider it never reached may still be in the app bundle.
- */
-function fileRuntimes(session: ScanSession, graph: ImportGraph): FileRuntimes | undefined {
+function fileRuntimes(
+  session: ScanSession,
+  graph: ImportGraph,
+  components: ComponentUsageGraph,
+): FileRuntimes | undefined {
   const nuxt = session.project.nuxt;
-  const bundles = sessionAutoImportBundles(session);
-  if (!nuxt?.manifest?.isCurrent || !bundles) return undefined;
+  if (!nuxt?.manifest?.isCurrent) return undefined;
+  const {
+    app,
+    layouts,
+    pages,
+    plugins,
+    middleware,
+    handlers,
+    components: registered,
+  } = nuxtRegistrations(nuxt);
   const proven = new Map<string, Set<InventoryRuntime>>();
   const possible = new Map<string, Set<InventoryRuntime>>();
+  const dynamic = new Set<string>();
   const add = (runtimes: typeof proven, file: string, runtime: InventoryRuntime) => {
     let set = runtimes.get(file);
     if (!set) runtimes.set(file, (set = new Set()));
     set.add(runtime);
   };
   const paths = new Map(session.facts.map((fact) => [fact.fileId, fact.path]));
-  const files = (ids: Iterable<number>) => [...ids].flatMap((id) => paths.get(id) ?? []);
   const modules = new Set(
     (session.project.nuxtModuleDefinitions ?? []).map(({ entry }) => resolve(session.root, entry)),
   );
@@ -288,41 +343,92 @@ function fileRuntimes(session: ScanSession, graph: ImportGraph): FileRuntimes | 
         /^(?:nuxt|vite)\.config\.[cm]?[jt]s$/.test(basename(fact.path)) || modules.has(fact.path),
     )
     .map((fact) => fact.path);
-  const modes = new Map(
-    [...(nuxt.manifest.resolvedComponents ?? []), ...(nuxt.manifest.resolvedPlugins ?? [])].map(
-      ({ file, mode }) => [resolve(session.root, file), mode],
-    ),
-  );
-  const appRuntimes = (file: string) => {
-    const mode = modes.get(file);
-    return [
-      ...(mode === "server" ? [] : ["client" as const]),
-      ...(nuxt.ssr !== false && mode !== "client" ? ["server" as const] : []),
-    ];
+  const appEntries = [app, ...Object.values(layouts ?? {}), ...(middleware ?? [])];
+  const nitroEntries = handlers?.map(({ file }) => file) ?? [];
+  const registeredComponents = new Set(registered?.map(({ file }) => resolve(session.root, file)));
+  const collect = (
+    runtime: InventoryRuntime,
+    entries: Array<string | undefined>,
+    bundle?: "nuxt" | "nitro",
+  ) => {
+    const roots = entries.flatMap((file) => (file ? [resolve(session.root, file)] : []));
+    const walk = (uncertain: boolean, seeds = roots) =>
+      reach(seeds, (file) => [
+        ...graph
+          .importsOf(file)
+          .flatMap((edge) =>
+            edge.to &&
+            !edge.typeOnly &&
+            (edge.kind !== "auto-import" || edge.autoImportBundle === bundle) &&
+            (edge.kind !== "dynamic-import" || uncertain) &&
+            edge.specifier !== "#components"
+              ? [edge.to]
+              : [],
+          ),
+        ...(bundle === "nuxt"
+          ? (components.components.get(file)?.renders ?? []).flatMap((edge) =>
+              edge.target &&
+              edge.resolvedBy === "nuxt-components" &&
+              edge.nuxtRuntimeBinding &&
+              registeredComponents.has(edge.target) &&
+              (edge.nuxtMode !== "client" || runtime === "client") &&
+              (edge.nuxtMode !== "server" || runtime === "server") &&
+              (runtime !== "server" ||
+                (!edge.clientOnlySlot && (!edge.unknownSsrSlot || uncertain)))
+                ? [edge.target]
+                : [],
+            )
+          : []),
+      ]);
+    const reached = walk(false);
+    for (const file of reached) add(proven, file, runtime);
+    for (const file of walk(true)) {
+      if (reached.has(file)) continue;
+      add(possible, file, runtime);
+      dynamic.add(file);
+    }
+    return walk;
   };
-  const app = reach(graph, files(bundles.appFiles), "nuxt");
-  for (const file of app) for (const runtime of appRuntimes(file)) add(proven, file, runtime);
-  for (const file of reach(graph, files(bundles.serverFiles), "nitro")) add(proven, file, "server");
-  for (const file of reach(graph, build)) add(proven, file, "build");
-  const unread = bundles.providers.filter(
-    ({ file, bundle }) => bundle === "nuxt" && !app.has(paths.get(file) ?? ""),
+  const appWalks = (["client", "server"] as const)
+    .filter((runtime) => runtime !== "server" || nuxt.ssr !== false)
+    .map((runtime) => {
+      const entries = [...(pages ?? []), ...(plugins ?? [])].filter(({ file, mode }) => {
+        const effectiveMode = mode ?? /\.(client|server)\.[^./]+$/.exec(file ?? "")?.[1];
+        return (
+          (!effectiveMode || effectiveMode === "all" || effectiveMode === runtime) &&
+          !(
+            runtime === "server" &&
+            file &&
+            nuxt.manifest?.clientOnlyRoutePages?.includes(resolve(session.root, file))
+          )
+        );
+      });
+      return {
+        runtime,
+        walk: collect(runtime, [...appEntries, ...entries.map(({ file }) => file)], "nuxt"),
+      };
+    });
+  const unread = (sessionAutoImportBundles(session)?.providers ?? []).flatMap(
+    ({ file, bundle }) => {
+      const path = paths.get(file);
+      return bundle === "nuxt" && path && !proven.has(path) ? [path] : [];
+    },
   );
-  for (const file of reach(graph, files(unread.map(({ file }) => file)), "nuxt"))
-    for (const runtime of appRuntimes(file))
-      if (!proven.get(file)?.has(runtime)) add(possible, file, runtime);
-  return { proven, possible };
+  for (const { runtime, walk } of appWalks)
+    for (const file of walk(false, unread)) add(possible, file, runtime);
+  collect("server", nitroEntries, "nitro");
+  collect("build", build);
+  return { proven, possible, dynamic };
 }
 
-/** Files reachable from `entries` through runtime imports and, when given, one registry's auto-imports. */
-function reach(graph: ImportGraph, entries: string[], bundle?: "nuxt" | "nitro"): Set<string> {
+function reach(entries: string[], dependencies: (file: string) => string[]): Set<string> {
   const seen = new Set(entries);
   const queue = [...entries];
   for (const file of queue) {
-    for (const edge of graph.importsOf(file)) {
-      if (!edge.to || edge.typeOnly || seen.has(edge.to)) continue;
-      if (edge.kind === "auto-import" && edge.autoImportBundle !== bundle) continue;
-      seen.add(edge.to);
-      queue.push(edge.to);
+    for (const target of dependencies(file)) {
+      if (seen.has(target)) continue;
+      seen.add(target);
+      queue.push(target);
     }
   }
   return seen;
@@ -345,7 +451,10 @@ function fileInventory(
   const node = components.components.get(file);
   const fileId = session.facts.find((fact) => fact.path === file)?.fileId;
   const order = ["client", "server", "build"] as const;
-  const possible = order.filter((runtime) => runtimes?.possible.get(file)?.has(runtime));
+  const possible = order.filter(
+    (runtime) =>
+      runtimes?.possible.get(file)?.has(runtime) && !runtimes.proven.get(file)?.has(runtime),
+  );
   return {
     path,
     analyzed,
@@ -372,7 +481,7 @@ function fileInventory(
       ),
     ],
     renderedBy: [...new Set(node?.callers.map((edge) => relative(root, edge.from)))],
-    views: views(session, graph, components, file),
+    renderRoots: renderRoots(session, graph, components, file),
     ...(node?.facts.doctorOption && "value" in node.facts.doctorOption
       ? { contract: node.facts.doctorOption.value }
       : {}),
@@ -380,28 +489,26 @@ function fileInventory(
 }
 
 /** The page, layout, and app roots that reach `file` through imports and template usages. */
-function views(
+function renderRoots(
   session: ScanSession,
   graph: ImportGraph,
   components: ComponentUsageGraph,
   file: string,
-): FileInventory["views"] {
+): FileInventory["renderRoots"] {
   const { root } = session;
-  const manifest = session.project.nuxt?.manifest;
-  if (!manifest) return [];
+  const { pages, layouts, app } = nuxtRegistrations(session.project.nuxt);
   const roots = new Map<string, { kind: "page" | "layout" | "app"; route?: string }>();
-  for (const page of manifest.pages ?? []) {
+  for (const page of pages ?? []) {
     if (!page.file) continue;
     const route = page.fullPath ?? page.path;
     roots.set(resolve(root, page.file), { kind: "page", ...(route ? { route } : {}) });
   }
-  for (const layout of Object.values(manifest.resolvedApp?.layouts ?? {}))
+  for (const layout of Object.values(layouts ?? {}))
     roots.set(resolve(root, layout), { kind: "layout" });
-  const app = manifest.resolvedApp?.mainComponent;
   if (app) roots.set(resolve(root, app), { kind: "app" });
   const seen = new Set([file]);
   const queue = [file];
-  const found: FileInventory["views"] = [];
+  const found: FileInventory["renderRoots"] = [];
   for (const current of queue) {
     const view = roots.get(current);
     if (view) found.push({ ...view, file: relative(root, current) });
@@ -465,7 +572,7 @@ function projectLines(root: string, project: ProjectInventorySummary): string[] 
     );
     const entrances = nuxt.entrances;
     lines.push(
-      `  entrances: ${entrances.pages} pages, ${entrances.layouts} layouts, ${entrances.components} components, ${entrances.plugins} plugins, ${entrances.routeMiddleware} route middleware, ${entrances.serverRoutes} server routes, ${entrances.serverMiddleware} server middleware`,
+      `  entrances: ${ENTRANCES.map(([label, key]) => `${entrances[key] ?? "unknown"} ${label}`).join(", ")}`,
     );
   }
   if (project.helpers.length) {
@@ -517,11 +624,11 @@ function fileLines(file: FileInventory): string[] {
     );
   if (file.importedBy.length) lines.push(`  imported by: ${listed(file.importedBy, 20)}`);
   if (file.renderedBy.length) lines.push(`  rendered by: ${listed(file.renderedBy, 20)}`);
-  if (file.views.length)
+  if (file.renderRoots.length)
     lines.push(
-      `  views: ${listed(
-        file.views.map((view) =>
-          view.route ? `${view.route} (${view.file})` : `${view.kind} ${view.file}`,
+      `  render roots: ${listed(
+        file.renderRoots.map((root) =>
+          root.route ? `${root.route} (${root.file})` : `${root.kind} ${root.file}`,
         ),
         20,
       )}`,

@@ -1,3 +1,3 @@
 <template>
-  <main><slot /></main>
+  <main><ShopBanner /><slot /></main>
 </template>
