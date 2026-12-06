@@ -70,9 +70,14 @@ export const chokepoints = createRule({
       {
         title: "Import the database client through its wrapper",
         language: "ts",
-        invalid:
-          '// server/api/users.get.ts, with { "protects": "drizzle-orm", "through": "server/utils/db.ts" }\nimport { drizzle } from "drizzle-orm/node-postgres";',
-        valid: '// server/api/users.get.ts\nimport { db } from "../utils/db";',
+        filename: "server/api/users.get.ts",
+        files: {
+          "server/utils/db.ts":
+            'import { drizzle } from "drizzle-orm/node-postgres";\nexport const db = drizzle(process.env.DATABASE_URL!);\n',
+        },
+        options: { chokepoints: [{ protects: "drizzle-orm", through: "server/utils/db.ts" }] },
+        invalid: 'import { drizzle } from "drizzle-orm/node-postgres";',
+        valid: 'import { db } from "../utils/db";',
       },
     ],
     category: "architecture",
