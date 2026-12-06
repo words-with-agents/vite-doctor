@@ -1,5 +1,6 @@
 import { isAbsolute } from "pathe";
 import { isBuiltin } from "node:module";
+import type { Plugin } from "vite";
 import type { HostImportResolver } from "./core/internal/host-imports.js";
 import type { HookContext, HookParameters, PluginState } from "./plugin-build.js";
 import { hookEnvironment } from "./plugin-surface.js";
@@ -7,6 +8,47 @@ import { hookEnvironment } from "./plugin-surface.js";
 export type CachedResolution = { id: string; external: boolean | "absolute" | "relative" };
 export type BuildImports = Map<string, Map<string, string | CachedResolution | undefined>>;
 export type BuildContext = HookContext<"buildEnd">;
+
+const workerQueryMeta = "vite-doctor:worker-query";
+const workerRequest = /[?&](?:worker|sharedworker)(?:&|$)/;
+const workerFileRequest = /[?&]worker_file&type=/;
+
+export function trackWorkerQueries(plugins: readonly Plugin[]) {
+  const worker = plugins.find(({ name }) => name === "vite:worker");
+  if (!worker) return;
+  const load = worker.load;
+  const loadHandler = typeof load === "object" ? load.handler : load;
+  if (loadHandler) {
+    const handler: NonNullable<typeof loadHandler> = async function (id, ...args) {
+      const result = await loadHandler.call(this, id, ...args);
+      if (!workerRequest.test(id)) return result;
+      return typeof result === "string"
+        ? result && markWorkerQuery({ code: result })
+        : result?.code
+          ? markWorkerQuery(result)
+          : result;
+    };
+    worker.load = typeof load === "object" ? { ...load, handler } : handler;
+  }
+  const transform = worker.transform;
+  const transformHandler = typeof transform === "object" ? transform.handler : transform;
+  if (transformHandler) {
+    const handler: NonNullable<typeof transformHandler> = async function (code, id, ...args) {
+      const result = await transformHandler.call(this, code, id, ...args);
+      if (!workerRequest.test(id) || workerFileRequest.test(id)) return result;
+      return typeof result === "string"
+        ? result && markWorkerQuery({ code: result })
+        : result?.code
+          ? markWorkerQuery(result)
+          : result;
+    };
+    worker.transform = typeof transform === "object" ? { ...transform, handler } : handler;
+  }
+}
+
+function markWorkerQuery<T extends { code?: unknown; meta?: object | null }>(result: T) {
+  return { ...result, meta: { ...result.meta, [workerQueryMeta]: true } };
+}
 
 export function buildImportResolver(
   context: BuildContext,
@@ -59,7 +101,7 @@ export function buildImportResolver(
     return imports;
   }
 
-  return async (source, importer) => {
+  return async (source, importer, kind) => {
     const candidates = [importer];
     if (importer.endsWith(".vue")) {
       for (const id of context.getModuleInfo(importer)?.importedIds ?? []) {
@@ -71,7 +113,11 @@ export function buildImportResolver(
       const imports = edges(id);
       if (imports.has(source)) matches.add(imports.get(source));
     }
-    if (matches.size === 1) return matches.values().next().value;
+    if (matches.size !== 1) return;
+    const id = matches.values().next().value;
+    if (kind === "worker" && (!id || context.getModuleInfo(id)?.meta[workerQueryMeta] !== true))
+      return;
+    return id;
   };
 }
 

@@ -23,8 +23,13 @@ export const noUnforwardedPeer = createRule({
       {
         title: "Forward Auth's drizzle-orm peer from Realtime",
         language: "json",
-        invalid:
-          '{ "name": "@acme/realtime", "dependencies": { "@acme/auth": "workspace:*" } }\n// @acme/auth: { "peerDependencies": { "drizzle-orm": "^1.0.0" } }',
+        filename: "packages/realtime/package.json",
+        files: {
+          "pnpm-workspace.yaml": "packages:\n  - packages/*\n",
+          "packages/auth/package.json":
+            '{ "name": "@acme/auth", "peerDependencies": { "drizzle-orm": "^1.0.0" } }',
+        },
+        invalid: '{ "name": "@acme/realtime", "dependencies": { "@acme/auth": "workspace:*" } }',
         valid:
           '{ "name": "@acme/realtime", "dependencies": { "@acme/auth": "workspace:*" }, "peerDependencies": { "drizzle-orm": "^1.0.0" } }',
       },
