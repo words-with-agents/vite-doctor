@@ -213,6 +213,25 @@ test.each([
   ).toEqual([]);
 });
 
+test.each(["module.require", "module['require']"])(
+  "keeps exports loaded through %s in a CommonJS test",
+  async (loader) => {
+    expect(
+      await findings(
+        {
+          "src/main.ts": "import './lib.mjs'\nimport './unused.mjs'\n",
+          "src/lib.mjs": "export const spare = 1\n",
+          "src/unused.mjs": "export const orphan = 2\n",
+          "tests/lib.test.cjs": `const assert = require('node:assert/strict')\nassert.equal(${loader}('../src/lib.mjs').spare, 1)\n`,
+        },
+        EXPORT_RULE,
+      ),
+    ).toEqual([
+      'src/unused.mjs: Export "orphan" is not imported or called by any file of the run.',
+    ]);
+  },
+);
+
 test.each([
   "vi.stubGlobal('fetch', vi.fn())",
   "// import 'unknown-alias'",

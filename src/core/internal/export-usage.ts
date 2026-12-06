@@ -118,7 +118,9 @@ function visitTestImports(
       } else if (callee.type === "MemberExpression") {
         const method = memberName(callee);
         const receiver = callee.object;
-        if (
+        if (method === "require" && receiver.type === "Identifier" && receiver.name === "module") {
+          readSource(args[0]);
+        } else if (
           (method === "glob" || method === "globEager") &&
           receiver.type === "MetaProperty" &&
           receiver.meta.name === "import" &&
