@@ -7,17 +7,28 @@ export const noPhantomDependencies = createRule({
     title: "Declare dependencies referenced by published output",
     description:
       "Find external packages referenced by library entrypoints and their reachable JavaScript or declarations but absent from consumer dependency declarations.",
-    why: "A library can work in its own workspace while its JavaScript or declarations fail for consumers under isolated dependency layouts. Development dependencies and another package's transitive dependencies do not establish the consumer contract.",
+    why: "pnpm and Yarn PnP install only what a package declares. If `dist/index.js` or `dist/index.d.ts` imports `h3` and `h3` is only in devDependencies, or arrives through another dependency, the consumer's install has no `h3` for your package: the import throws at run time, or the consumer's `tsc` reports that it cannot find the module.",
     recommendedReplacement:
       "Declare the referenced package in dependencies or peerDependencies according to who owns it. For a guarded optional integration, declare an optional peer. For declaration-only references, preserve the type dependency for consumers or remove it from the emitted declarations. Rebuild and rerun Doctor; do not infer a compatible version range from an installed transitive dependency.",
     examples: [
       {
-        title: "Declare a dependency retained in dist/index.js",
+        title: "Declare a package that dist/index.js imports",
         language: "json",
         filename: "package.json",
-        files: { "dist/index.js": 'import "h3";\n' },
-        invalid: '{ "main": "dist/index.js", "devDependencies": { "h3": "^1.0.0" } }',
-        valid: '{ "main": "dist/index.js", "dependencies": { "h3": "^1.0.0" } }',
+        files: { "dist/index.js": 'import { defineEventHandler } from "h3";\nexport const h = defineEventHandler(() => "ok");\n' },
+        invalid: '{ "main": "dist/index.js", "devDependencies": { "h3": "^1.15.0" } }',
+        valid: '{ "main": "dist/index.js", "dependencies": { "h3": "^1.15.0" } }',
+      },
+      {
+        title: "Declare a package that dist/index.d.ts references",
+        language: "json",
+        filename: "package.json",
+        files: {
+          "dist/index.d.ts":
+            'import type { H3Event } from "h3";\nexport declare function readUser(event: H3Event): Promise<unknown>;\n',
+        },
+        invalid: '{ "types": "dist/index.d.ts", "devDependencies": { "h3": "^1.15.0" } }',
+        valid: '{ "types": "dist/index.d.ts", "peerDependencies": { "h3": "^1.15.0" } }',
       },
     ],
     category: "dependencies",

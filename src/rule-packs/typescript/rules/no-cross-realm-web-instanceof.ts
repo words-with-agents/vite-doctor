@@ -16,7 +16,7 @@ export const noCrossRealmWebInstanceof = createRule({
       "Use a realm-safe intrinsic or a tag shared by the implementations you support where applicable. A member check only narrows to the capabilities it verifies, not the full class. If you need full class semantics, validate or normalize the value at the integration boundary.",
     examples: [
       {
-        title: "Brand-check values from host callbacks",
+        title: "Accept a Response built by another fetch implementation",
         language: "ts",
         filename: "src/index.ts",
         files: {
@@ -24,9 +24,9 @@ export const noCrossRealmWebInstanceof = createRule({
           "package.json": '{ "name": "library", "type": "module", "exports": "./dist/index.mjs" }',
         },
         invalid:
-          "export function toResponse(value: unknown): Response {\n  if (value instanceof Response) return value\n  return Response.json(value)\n}",
+          "// src/index.ts of a published library\nexport function toResponse(value: unknown): Response {\n  if (value instanceof Response) return value\n  return Response.json(value)\n}",
         valid:
-          "function isResponse(value: unknown): value is Response {\n  return Object.prototype.toString.call(value) === '[object Response]'\n}\n\nexport function toResponse(value: unknown): Response {\n  if (isResponse(value)) return value\n  return Response.json(value)\n}",
+          "// src/index.ts of a published library\ninterface ResponseLike {\n  status: number\n  headers: Headers\n  body: ReadableStream<Uint8Array> | null\n}\n\nfunction isResponseLike(value: unknown): value is ResponseLike {\n  return (\n    typeof value === 'object' &&\n    value !== null &&\n    'status' in value &&\n    typeof value.status === 'number' &&\n    'headers' in value &&\n    'body' in value\n  )\n}\n\nexport function toResponse(value: unknown): Response {\n  if (isResponseLike(value)) return new Response(value.body, value)\n  return Response.json(value)\n}",
       },
     ],
     category: "boundaries",
