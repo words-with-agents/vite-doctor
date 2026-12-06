@@ -13,6 +13,7 @@ import type {
 } from "../primitives.js";
 import { isNode, moduleExportName, staticString, walk, type NodeOf } from "../ast.js";
 import { camelize, pascalCase, tagCandidates } from "./component-facts.js";
+import { linkLoopContracts } from "./component-contracts.js";
 import { sourceFacts } from "./facts.js";
 import type { ScanSession } from "./scan-session.js";
 import { NUXT_CLIENT_ONLY_TAG, nuxtDefaultSlotSsr } from "./sfc.js";
@@ -63,6 +64,7 @@ async function buildComponentUsageGraph(session: ScanSession): Promise<Component
     prunedLookups.set(fact.path, prunedLookupOffsets(node, ssrDynamicBindings));
     linkStaticUsages(usage, components, unresolved);
   }
+  await linkLoopContracts(session, components, byId, index, resolveSfc);
   linkIndirectImporters(session, facts, components, prunedLookups, resolveSfc);
   return { components, unresolved };
 }
@@ -235,6 +237,7 @@ function linkDynamicRenders(
         ...(entry?.mode && { nuxtMode: entry.mode }),
         ...(render.boundKeys && { boundKeys: render.boundKeys }),
       });
+      for (const key of render.boundKeys ?? []) (callee.boundContractKeys ??= new Set()).add(key);
       if (callee !== node && !callee.indirectImporters.includes(fact.path))
         callee.indirectImporters.push(fact.path);
     } else if (!slot.clientOnlySlot && !slot.unknownSsrSlot && render.name === undefined) {
@@ -244,8 +247,6 @@ function linkDynamicRenders(
         pascalCase(render.name).replace(/^Lazy(?=[A-Z])/, ""),
       );
     }
-    if (!callee && render.name === undefined && render.boundKeys)
-      (node.unresolvedDynamicBoundKeys ??= []).push(render.boundKeys);
   }
   return ssrDynamicBindings;
 }

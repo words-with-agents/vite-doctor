@@ -33,7 +33,8 @@ export const noUnusedProps = withCompleteReferences(
     keepMessage: (message, ctx) => {
       const name = /^'([^']+)'/.exec(message.message)?.[1];
       return (
-        !name || (!propsKeptOffRoot(ctx).has(name) && !boundContracts.get(ctx.file)?.has(name))
+        !name ||
+        (!propsKeptOffRoot(ctx).has(name) && !boundContracts.get(ctx.file)?.has(camelize(name)))
       );
     },
     meta: {
@@ -66,39 +67,14 @@ function withCompleteReferences(rule: DoctorRule): DoctorRule {
       const propsNames = propsObjectNames(ctx);
       if (propsNames === null) return;
       if (templateUsesWholeProps(template?.content ?? "", propsNames)) return;
-      boundContracts.set(ctx.file, await boundContractKeys(ctx));
+      const graph = await ctx.inventory.componentUsage();
+      boundContracts.set(ctx.file, graph.components.get(ctx.file.path)?.boundContractKeys);
       return rule.create(ctx);
     },
   });
 }
 
-const boundContracts = new WeakMap<object, Set<string>>();
-
-/**
- * Keys of the object literals a parent v-binds into `<component :is>` when the render may be this
- * component. A parent that passes one props object to whichever step it renders makes every step
- * declare the keys it ignores, or they fall through as attributes. A render resolved to this
- * component counts whole. An unresolved one can only reach a component some file imports as a
- * value instead of rendering it as a tag, and counts for that component when it declares two or
- * more of the keys, since one shared name such as `state` can be a coincidence.
- */
-async function boundContractKeys(ctx: RuleContext): Promise<Set<string>> {
-  const graph = await ctx.inventory.componentUsage();
-  const self = graph.components.get(ctx.file.path);
-  const keys = new Set<string>();
-  if (!self) return keys;
-  const declared = self.indirectImporters.length
-    ? new Set(declaredProps(mergedProgram(ctx), true).keys())
-    : new Set<string>();
-  for (const node of graph.components.values()) {
-    for (const render of node.dynamicRenders ?? [])
-      if (render.target === self.file) for (const key of render.boundKeys ?? []) keys.add(key);
-    for (const contract of node.unresolvedDynamicBoundKeys ?? [])
-      if (contract.filter((key) => declared.has(key)).length >= 2)
-        for (const key of contract) keys.add(key);
-  }
-  return keys;
-}
+const boundContracts = new WeakMap<object, Set<string> | undefined>();
 
 function mergedProgram(ctx: RuleContext): Program | undefined {
   return ctx.file.sfc?.getScriptAst("merged") ?? undefined;

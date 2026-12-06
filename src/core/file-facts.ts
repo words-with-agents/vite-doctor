@@ -217,6 +217,7 @@ export interface ComponentFacts {
     name?: string;
     /** Camelized keys of the object literals `v-bind="{ ... }"` passes to whatever renders. */
     boundKeys?: string[];
+    loop?: { list: string; member?: string };
   }>;
   /** Script lookup calls whose result is only used as a dynamic template component. */
   templateOnlyDynamicLookups?: Array<{ binding: string; offset: number }>;
@@ -340,8 +341,8 @@ export interface ComponentNode {
   >;
   /** A dynamic component outside a recognized client-only default slot may render other SFCs. */
   hasUnresolvedDynamicRender?: true;
-  /** `v-bind="{ ... }"` keys of each dynamic render whose target Doctor could not resolve. */
-  unresolvedDynamicBoundKeys?: string[][];
+  /** Object-bind keys of dynamic renders that reach this SFC. */
+  boundContractKeys?: Set<string>;
   unresolvedDynamicNames?: string[];
   /** A reference can render this SFC on the server outside the tracked static and dynamic usages. */
   hasUntrackedImporter?: true;

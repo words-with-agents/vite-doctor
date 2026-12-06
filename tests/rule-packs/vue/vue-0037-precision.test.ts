@@ -264,8 +264,15 @@ defineProps<{ steps: Array<{ name: string; main: object }>; state: object }>()
 import ConfirmStep from './components/ConfirmStep.vue'
 import OptionsStep from './components/OptionsStep.vue'
 import Icon from './components/Icon.vue'
+import Card from './components/Card.vue'
 export const icon = Icon
+export const card = Card
 export const steps = [{ name: 'amount', main: AmountStep }, { name: 'confirm', main: ConfirmStep }, { name: 'options', main: OptionsStep }]`,
+      "src/App.vue": `<script setup lang="ts">
+import Wizard from './components/Wizard.vue'
+import { steps } from './steps'
+</script>
+<template><Wizard :steps="steps" :state="{}" /></template>`,
       "src/components/AmountStep.vue": step(
         "errorMsg?: string; canSkip?: boolean; amount?: number; staleLabel?: string",
         "{{ errorMsg }} {{ amount }}",
@@ -301,6 +308,30 @@ import Card from './Card.vue'
   ]);
 });
 
+test("keeps a single kebab-case prop for a local loop, but not for an unresolved loop", async () => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noUnusedProps,
+    files: {
+      "src/Wizard.vue": `<script setup>
+import Step from './Step.vue'
+import Other from './Other.vue'
+defineProps(['unknownSteps'])
+const steps = [Step]
+const unrelated = [Other]
+</script>
+<template>
+  <component v-for="step in steps" :is="step" v-bind="{ canSkip: true }" />
+  <component v-for="step in unknownSteps" :is="step" v-bind="{ 'can-skip': false, canSkip: true }" />
+</template>`,
+      "src/Step.vue": `<script setup>defineProps({ 'can-skip': Boolean })</script><template><p /></template>`,
+      "src/Other.vue": `<script setup>defineProps({ canSkip: Boolean })</script><template><p /></template>`,
+    },
+  });
+  expect(diagnostics.map(({ file, why }) => [file.split("/").pop(), why])).toEqual([
+    ["Other.vue", expect.stringContaining('prop "canSkip"')],
+  ]);
+});
+
 const cli = fileURLToPath(new URL("../../../dist/cli.mjs", import.meta.url));
 const boundContract = fileURLToPath(
   new URL("../../fixtures/apps/vue-bound-contract-props", import.meta.url),
@@ -314,6 +345,7 @@ test.skipIf(!existsSync(cli))(
       [cli, boundContract, "--format", "json", "--no-cache", "--strict"],
       { encoding: "utf8", env: { ...process.env, VITE_DOCTOR_SERVER: "0" } },
     );
+    if (run.error) throw run.error;
     const report = JSON.parse(run.stdout) as {
       diagnostics: Array<{ code: string; message: string; location: { path: string } }>;
     };
