@@ -31,13 +31,15 @@ export function diagnosticSelection(
         .filter(([, value]) => value !== undefined)
         .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
     );
-    return sha256(encodeSelection(defined, new WeakSet()));
+    return sha256(encodeSelection(defined, new WeakSet(), "policy"));
   } catch {
     return undefined;
   }
 }
 
-function encodeSelection(value: unknown, seen: WeakSet<object>): string {
+type SelectionShape = "policy" | "overrides" | "override" | "rules";
+
+function encodeSelection(value: unknown, seen: WeakSet<object>, shape?: SelectionShape): string {
   const unsupported = () => new TypeError("Diagnostic selection is not plain JSON data.");
   if (
     value === null ||
@@ -50,21 +52,33 @@ function encodeSelection(value: unknown, seen: WeakSet<object>): string {
   seen.add(value);
 
   const keys = Reflect.ownKeys(value);
-  const encodeProperty = (key: string) => {
+  const encodeProperty = (key: string, childShape?: SelectionShape) => {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (!descriptor?.enumerable || !("value" in descriptor)) throw unsupported();
-    return encodeSelection(descriptor.value, seen);
+    return encodeSelection(descriptor.value, seen, childShape);
   };
   if (Array.isArray(value)) {
     if (Object.getPrototypeOf(value) !== Array.prototype || keys.length !== value.length + 1)
       throw unsupported();
-    return `[${Array.from({ length: value.length }, (_, index) => encodeProperty(String(index))).join(",")}]`;
+    const childShape = shape === "overrides" ? "override" : undefined;
+    return `[${Array.from({ length: value.length }, (_, index) => encodeProperty(String(index), childShape)).join(",")}]`;
   }
   if (Object.getPrototypeOf(value) !== Object.prototype) throw unsupported();
-  return `{${keys
+  const names = keys.map((key) => {
+    if (typeof key !== "string") throw unsupported();
+    return key;
+  });
+  if (shape === "rules") names.sort();
+  return `{${names
     .map((key) => {
-      if (typeof key !== "string") throw unsupported();
-      return `${JSON.stringify(key)}:${encodeProperty(key)}`;
+      const childShape =
+        (shape === "policy" && key === "configuredRules") ||
+        (shape === "override" && key === "rules")
+          ? "rules"
+          : shape === "policy" && key === "overrides"
+            ? "overrides"
+            : undefined;
+      return `${JSON.stringify(key)}:${encodeProperty(key, childShape)}`;
     })
     .join(",")}}`;
 }

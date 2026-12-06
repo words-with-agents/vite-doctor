@@ -134,6 +134,35 @@ test("reports without Diagnostic selection compare metrics but not Diagnostic co
   );
 });
 
+test.each(["top-level", "override"])("Diagnostic selection ignores %s Rule map order", (scope) => {
+  const first = "vite/env/no-broad-env-prefix";
+  const second = "vite/env/prefer-direct-import-meta-env-access";
+  const rules = { [first]: "warn", [second]: "off" } as const;
+  const reordered = { [second]: "off", [first]: "warn" } as const;
+  const digest = (settings: typeof rules) =>
+    diagnosticSelection(
+      {
+        options: {},
+        config:
+          scope === "top-level"
+            ? { rules: settings }
+            : { overrides: [{ files: ["**"], rules: settings }] },
+      },
+      undefined,
+    );
+  expect(digest(rules)).toEqual(expect.any(String));
+  expect(digest(rules)).toBe(digest(reordered));
+});
+
+test("Diagnostic selection preserves override precedence", () => {
+  const first = { files: ["**"], rules: { "fixture/check": "warn" as const } };
+  const second = { files: ["**"], rules: { "fixture/check": "off" as const } };
+  const digest = (overrides: (typeof first | typeof second)[]) =>
+    diagnosticSelection({ options: {}, config: { overrides } }, undefined);
+  expect(digest([first, second])).toEqual(expect.any(String));
+  expect(digest([first, second])).not.toBe(digest([second, first]));
+});
+
 test("Diagnostic selection omits the digest instead of coercing Rule options to JSON", () => {
   const digest = (option: unknown) =>
     diagnosticSelection(
@@ -142,6 +171,7 @@ test("Diagnostic selection omits the digest instead of coercing Rule options to 
     );
   expect(digest({ limit: 1 })).toEqual(expect.any(String));
   expect(digest({ limit: 1 })).not.toBe(digest({ limit: 2 }));
+  expect(digest({ limit: 1, exact: true })).not.toBe(digest({ exact: true, limit: 1 }));
   expect(digest(new Map([["limit", 1]]))).toBeUndefined();
   expect(digest({ limit: undefined })).toBeUndefined();
   const toJSON = vi.fn(() => ({}));
