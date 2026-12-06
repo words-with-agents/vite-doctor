@@ -27,6 +27,11 @@ import { hasLiteralColor, parseRgb, samePaint } from "./paint.js";
 import { recordedReports, type RecordedReport } from "./report-recording.js";
 import { addEvidenceGap, lintRange, lintShadcnRule, loadShadcnLint } from "./shadcn-lint.js";
 import { styleBlockColors, type StyleColor } from "./style-blocks.js";
+import {
+  configClass,
+  tailwindConfigClasses,
+  type TailwindConfigClasses,
+} from "./tailwind-config.js";
 import { baseUtility, colorUtility, splitVariants } from "./tailwind.js";
 import {
   attributeFix,
@@ -63,6 +68,7 @@ interface FileRun {
   bomOffset: number;
   nuxtUi: ReturnType<typeof nuxtUiColors>;
   classEvidence: ReadonlySet<string> | null | undefined;
+  tailwindConfig: TailwindConfigClasses | undefined;
   /** A mask's colors set its luminance, which is never painted. */
   masks: SourceSpan[];
   layers: PackageLayers | undefined;
@@ -132,8 +138,12 @@ async function fileRun(
   nuxtUi: ReturnType<typeof nuxtUiColors>,
   linted: boolean,
 ): Promise<FileRun> {
-  const classEvidence =
-    options.rule === "no-unknown-classes" && linted ? await projectClassEvidence(ctx) : undefined;
+  const unknownClasses = options.rule === "no-unknown-classes" && linted;
+  const classEvidence = unknownClasses ? await projectClassEvidence(ctx) : undefined;
+  const tailwindConfig =
+    unknownClasses && tailwindVersion(ctx)?.major === 3
+      ? await tailwindConfigClasses(ctx)
+      : undefined;
   const code = codeForRuleId(diagnosticCodesByRuleId, options.id);
   const diagnostic = diagnosticForCode(diagnostics, code);
   if (!code || !diagnostic) throw doctorInternalDiagnostics.DOC0013({ ruleId: options.id });
@@ -150,6 +160,7 @@ async function fileRun(
     bomOffset: ctx.file.text.startsWith("\uFEFF") ? 1 : 0,
     nuxtUi,
     classEvidence,
+    tailwindConfig,
     masks,
     layers,
     semanticColors: rawColors
@@ -174,6 +185,11 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   const className = (report?.data ?? findingData(message, run.templates)?.data)?.className;
   if (typeof className !== "string" || !className) return true;
   if (run.classEvidence?.has(className)) return false;
+  if (run.tailwindConfig) {
+    const read = configClass(run.tailwindConfig, className, message.messageId === "unknownVariant");
+    if (typeof read === "object") addEvidenceGap(ctx, read.gap);
+    if (read) return false;
+  }
   if (layers && undeclaredIds.has(message.messageId ?? "") && layers.declares(className))
     return false;
   if (
