@@ -127,6 +127,32 @@ test("CLI rejects an unknown flag as an invocation error", async () => {
   });
 });
 
+test.each([
+  { baseline: "missing", message: "--baseline-per-package requires --baseline <name>." },
+  { baseline: "absolute", message: "--baseline-per-package needs a relative --baseline name" },
+])(
+  "CLI rejects the $baseline per-package baseline before config loading in watch mode",
+  async ({ baseline, message }) => {
+    await withFixture({}, async (root) => {
+      const args = [
+        ".",
+        "--watch",
+        "--baseline-per-package",
+        "--config",
+        "missing.ts",
+        "--format",
+        "json",
+      ];
+      if (baseline === "absolute") args.push("--baseline", join(root, "baseline.json"));
+
+      const result = await runCli(args, root);
+
+      expect(result.code).toBe(2);
+      expect(JSON.parse(result.output).error.message).toContain(message);
+    });
+  },
+);
+
 test("CLI prints the public package version", async () => {
   const repoRoot = findRepoRoot();
   const writes: string[] = [];
@@ -972,7 +998,7 @@ test("baseline recovery keeps the full Rule coverage that produced DOC0039", asy
         (_, index) => `export const { MODE: mode${index} } = import.meta.env;`,
       ).join("\n"),
       "baseline.json": JSON.stringify({
-        version: 2,
+        version: 3,
         fingerprintScheme: FINGERPRINT_SCHEME,
         diagnostics: Array.from({ length: 15 }, (_, index) => ({
           ruleId: "vite/env/no-client-secret-pattern",
@@ -2360,8 +2386,14 @@ test("CLI can record and refresh a baseline while retaining new-only findings", 
       expect(first.diagnostics.map((item: { code: string }) => item.code)).toEqual(["VITE0009"]);
       const readBaseline = () => JSON.parse(readFileSync(join(root, baseline), "utf8"));
       expect(readBaseline()).toMatchObject({
-        version: 2,
-        diagnostics: [{ fingerprint: first.diagnostics[0].fingerprint, file: "src/known.ts" }],
+        version: 3,
+        diagnostics: [
+          {
+            code: "VITE0009",
+            fingerprint: first.diagnostics[0].fingerprint,
+            file: "src/known.ts",
+          },
+        ],
       });
 
       const known = await runCli([...args, "--new-only"], root);
@@ -2372,7 +2404,23 @@ test("CLI can record and refresh a baseline while retaining new-only findings", 
         join(root, "src/new.ts"),
         "export const token = import.meta.env.VITE_API_SECRET",
       );
-      const added = await runCli([...args, "--new-only", "--update-baseline"], root);
+      const recorded = readFileSync(join(root, baseline), "utf8");
+      const refused = await runCli([...args, "--new-only", "--update-baseline"], root);
+      expect(refused.code).toBe(2);
+      expect(JSON.parse(refused.output).error.message).toContain("--allow-raise VITE0009");
+      expect(readFileSync(join(root, baseline), "utf8")).toBe(recorded);
+      const otherCode = await runCli(
+        [...args, "--new-only", "--update-baseline", "--allow-raise", "H30006"],
+        root,
+      );
+      expect(otherCode.code).toBe(2);
+      expect(JSON.parse(otherCode.output).error.message).toContain("--allow-raise VITE0009");
+      expect(readFileSync(join(root, baseline), "utf8")).toBe(recorded);
+
+      const added = await runCli(
+        [...args, "--new-only", "--update-baseline", "--allow-raise", "VITE0009"],
+        root,
+      );
       expect(added.code).toBe(1);
       expect(JSON.parse(added.output).diagnostics).toHaveLength(1);
       expect(JSON.parse(added.output).suppressedDiagnostics).toHaveLength(1);
@@ -2385,6 +2433,89 @@ test("CLI can record and refresh a baseline while retaining new-only findings", 
         "src/new.ts",
       ]);
       expect((await runCli([...args, "--new-only"], root)).code).toBe(0);
+    },
+  );
+});
+
+test("CLI keeps known findings suppressed while migrating a v2 baseline with --new-only", async () => {
+  await withFixture(
+    {
+      "package.json": JSON.stringify({ dependencies: { vite: "^8.0.0" } }),
+      "src/known.ts": "export const secret = import.meta.env.VITE_SECRET_TOKEN",
+    },
+    async (root) => {
+      const baseline = "baseline.json";
+      const path = join(root, baseline);
+      const args = [".", "--baseline", baseline, "--format", "json", "--no-cache"];
+      const original = await runCli([...args, "--update-baseline"], root);
+      expect(original.code).toBe(1);
+      const { diagnostics } = JSON.parse(original.output);
+      expect(diagnostics).toMatchObject([{ code: "VITE0009" }]);
+      const { fingerprint } = diagnostics[0];
+      const legacy = JSON.stringify({
+        version: 2,
+        fingerprintScheme: FINGERPRINT_SCHEME,
+        diagnostics: [{ fingerprint }],
+      });
+      writeFileSync(path, legacy);
+
+      const readOnly = await runCli([...args, "--new-only"], root);
+      expect(readOnly.code).toBe(2);
+      expect(readOnly.output).toContain("DOC0025");
+      expect(readFileSync(path, "utf8")).toBe(legacy);
+
+      const migrated = await runCli([...args, "--new-only", "--update-baseline"], root);
+      expect(migrated.code).toBe(0);
+      expect(JSON.parse(migrated.output)).toMatchObject({
+        diagnostics: [],
+        suppressedDiagnostics: [{ code: "VITE0009", fingerprint }],
+      });
+      expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({
+        version: 3,
+        diagnostics: [{ code: "VITE0009", fingerprint }],
+      });
+    },
+  );
+});
+
+test("CLI can retry a baseline update with a reported H3 Diagnostic Code", async () => {
+  await withFixture(
+    {
+      "package.json": JSON.stringify({ dependencies: { nuxt: "^4.0.0" } }),
+      "baseline.json": JSON.stringify({
+        version: 3,
+        fingerprintScheme: FINGERPRINT_SCHEME,
+        diagnostics: [],
+      }),
+      "server/api/user.ts":
+        "export default defineEventHandler((event) => rateLimit(getHeader(event, 'x-forwarded-for')))\n",
+    },
+    async (root) => {
+      const path = join(root, "baseline.json");
+      const before = readFileSync(path, "utf8");
+      const args = [
+        ".",
+        "--rules",
+        "h3/request/prefer-get-request-ip",
+        "--max-warnings",
+        "0",
+        "--baseline",
+        "baseline.json",
+        "--update-baseline",
+        "--format",
+        "json",
+        "--no-cache",
+      ];
+      const refused = await runCli(args, root);
+      expect(refused.code).toBe(2);
+      expect(JSON.parse(refused.output).error.message).toContain("--allow-raise H30006");
+      expect(readFileSync(path, "utf8")).toBe(before);
+
+      const approved = await runCli([...args, "--allow-raise", "H30006"], root);
+      expect(approved.code).toBe(1);
+      expect(JSON.parse(readFileSync(path, "utf8")).diagnostics).toMatchObject([
+        { code: "H30006" },
+      ]);
     },
   );
 });

@@ -42,6 +42,7 @@ export function runArguments(
     if (value !== undefined) args.push(flag, String(value));
   }
   for (const source of result.evidenceSources ?? []) args.push(...source.args);
+  if (options?.baseline && options.baselinePerPackage) args.push("--baseline-per-package");
   if (options?.newOnly) args.push("--new-only");
   if (options?.profile) args.push("--profile");
   if (options?.cache !== undefined) args.push(options.cache ? "--cache" : "--no-cache");
