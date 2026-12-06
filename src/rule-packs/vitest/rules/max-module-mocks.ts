@@ -17,7 +17,7 @@ export const maxModuleMocks = createRule({
       "Split the file along the seams its mocks cut, or replace mocks with fakes passed as arguments. Lower `max` as the count falls, so it cannot grow again.",
     examples: [
       {
-        title: "Fake one dependency instead of mocking many modules",
+        title: "Use fakes to stay within the mock budget (with max set to 2)",
         language: "ts",
         filename: "tests/checkout.test.ts",
         files: {

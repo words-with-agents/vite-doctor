@@ -17,7 +17,7 @@ export const maxLines = createRule({
       "Move a group of functions that change together into a new module. Do not raise the limit or the baseline ceiling to fit the change, and do not split the file at arbitrary line counts.",
     examples: [
       {
-        title: "Move a group of functions into their own module",
+        title: "Move related functions into their own module (with maxLines set to 6)",
         language: "ts",
         filename: "src/routes.ts",
         options: { maxLines: 6 },
