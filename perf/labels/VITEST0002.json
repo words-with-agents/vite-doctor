@@ -1,0 +1,32 @@
+{
+  "code": "VITEST0002",
+  "rule": "vitest/mocks/max-module-mocks",
+  "positives": [
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/vite-hub/test/vite.test.ts",
+      "line": 121,
+      "note": "20 vi.mock calls; the 11th is the first over the default ceiling of 10"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/vite-hub/test/vite.test.ts",
+      "line": 121,
+      "note": "the same file at the plan pin"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/database/test/postgres.test.ts",
+      "line": 23,
+      "note": "2 vi.mock calls, under the ceiling"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/database/test/node-postgres.test.ts",
+      "line": 17,
+      "note": "2 vi.mock calls, under the ceiling"
+    }
+  ]
+}

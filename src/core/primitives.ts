@@ -717,9 +717,9 @@ export function createRule(rule: DoctorRule): DoctorRule {
 }
 
 // A Rule Pack written in plain JavaScript can leave out `presets`, pass `null`, or omit the
-// preset the types require.
+// preset the types require. An explicit empty array is a pack whose Rules are all opt-in.
 function hasRecommendedPreset(presets: Partial<RulePack["presets"]> | null | undefined): boolean {
-  return Boolean(presets?.recommended?.length);
+  return Array.isArray(presets?.recommended);
 }
 
 const activationKeys = new Set([

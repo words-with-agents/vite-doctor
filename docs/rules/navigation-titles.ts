@@ -159,6 +159,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "package/no-unforwarded-peer": "Forwarded peers",
   "package/no-duplicate-singleton": "Duplicate singletons",
   "package/no-condition-after-default": "Default condition",
+  "package/no-shadowed-doctor-script": "Doctor script",
 
   "mcp/tools/require-annotation-title": "Annotation titles",
   "mcp/tools/require-safety-hint": "Safety hints",
@@ -170,6 +171,8 @@ export const ruleNavigationTitles: Record<string, string> = {
   "mcp/tools/object-output-schema": "Object output",
   "mcp/tools/no-http-error-in-tool": "HTTP errors in tools",
   "mcp/tools/no-args-without-input-schema": "Args need a schema",
+  "vitest/mocks/no-own-module-mock": "Own-module mocks",
+  "vitest/mocks/max-module-mocks": "Module mock ceiling",
   "pinia/state/no-action-bypass": "Action bypass",
   "pinia/state/no-store-destructure": "Store destructuring",
   "pinia/stores/no-module-scope-store": "Module-scope stores",
