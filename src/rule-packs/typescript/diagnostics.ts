@@ -22,7 +22,9 @@ export const typescriptDiagnosticEntries = [
   { code: "TS0017", ruleId: "typescript/strict/no-comments" },
   // TS0018 to TS0022 are reserved for the SAFETY-note and any-alias Rules.
   { code: "TS0023", ruleId: "typescript/strict/no-cloned-functions" },
+  // TS0024 to TS0033 belong to rules in open pull requests.
   { code: "TS0034", ruleId: "typescript/evidence/no-fallback-after-proof" },
+  { code: "TS0035", ruleId: "typescript/strict/max-lines" },
 ] as const;
 
 const typescriptDiagnosticRegistry = defineDoctorDiagnostics(typescriptDiagnosticEntries);

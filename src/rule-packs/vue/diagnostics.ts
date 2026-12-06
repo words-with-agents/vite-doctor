@@ -58,6 +58,8 @@ export const vueDiagnosticEntries = [
   { code: "VUE0053", ruleId: "vue/router/no-redirect-cycle" },
   { code: "VUE0054", ruleId: "vue/props/prefer-declared-prop-default" },
   { code: "VUE0055", ruleId: "vue/props/no-undefined-prop-default" },
+  // VUE0056 belongs to a rule in an open pull request.
+  { code: "VUE0057", ruleId: "vue/size/max-block-lines" },
 ] as const;
 
 const vueDiagnosticRegistry = defineDoctorDiagnostics(vueDiagnosticEntries);
