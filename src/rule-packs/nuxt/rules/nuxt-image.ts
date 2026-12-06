@@ -67,6 +67,17 @@ export const preferNuxtImg = createRule({
   meta: {
     id: "nuxt-image/prefer-nuxtimg",
     title: "Use NuxtImg for app images",
+    examples: [
+      {
+        title: "Render app images with NuxtImg",
+        language: "vue",
+        filename: "app/components/Hero.vue",
+        invalid:
+          '<template>\n  <img src="/images/hero.jpg" alt="Product dashboard" width="1200" height="630">\n</template>',
+        valid:
+          '<template>\n  <NuxtImg src="/images/hero.jpg" alt="Product dashboard" width="1200" height="630" />\n</template>',
+      },
+    ],
     category: "images",
     severity: "info",
     confidence: "proven",
@@ -106,6 +117,17 @@ export const requireImageAlt = createRule({
   meta: {
     id: "nuxt-image/require-alt",
     title: "Provide alt text for Nuxt images",
+    examples: [
+      {
+        title: "Describe the image",
+        language: "vue",
+        filename: "app/components/Team.vue",
+        invalid:
+          '<template>\n  <NuxtImg src="/images/team.jpg" width="640" height="480" />\n</template>',
+        valid:
+          '<template>\n  <NuxtImg src="/images/team.jpg" alt="The team at the 2026 offsite" width="640" height="480" />\n</template>',
+      },
+    ],
     category: "images",
     severity: "error",
     confidence: "heuristic-high",
@@ -197,6 +219,16 @@ export const preferResponsiveDimensions = createRule({
   meta: {
     id: "nuxt-image/prefer-responsive-dimensions",
     title: "Provide image dimensions or sizes",
+    examples: [
+      {
+        title: "Declare the image size",
+        language: "vue",
+        filename: "app/components/Avatar.vue",
+        invalid: '<template>\n  <NuxtImg src="/images/avatar.jpg" alt="Maria" />\n</template>',
+        valid:
+          '<template>\n  <NuxtImg src="/images/avatar.jpg" alt="Maria" width="96" height="96" />\n</template>',
+      },
+    ],
     category: "images",
     severity: "warn",
     confidence: "heuristic-high",
@@ -238,6 +270,17 @@ export const preferNuxtPictureForFormats = createRule({
   meta: {
     id: "nuxt-image/prefer-nuxtpicture-for-formats",
     title: "Use NuxtPicture for format negotiation",
+    examples: [
+      {
+        title: "Negotiate formats with NuxtPicture",
+        language: "vue",
+        filename: "app/components/Cover.vue",
+        invalid:
+          '<template>\n  <NuxtImg src="/images/cover.jpg" alt="Cover" width="1200" height="630" format="avif" />\n</template>',
+        valid:
+          '<template>\n  <NuxtPicture src="/images/cover.jpg" alt="Cover" width="1200" height="630" format="avif,webp" />\n</template>',
+      },
+    ],
     category: "images",
     severity: "info",
     confidence: "proven",

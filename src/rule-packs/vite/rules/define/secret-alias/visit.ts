@@ -15,8 +15,9 @@ import {
   propertyKeyOrIndex,
   type FunctionNode,
   type NodeOf,
+  memberPath,
 } from "../../../../../core/ast.js";
-import { looksLikeSecretName, memberPath } from "../../shared.js";
+import { looksLikeSecretName } from "../../shared.js";
 import { visitReturnValues } from "../control-flow.js";
 import {
   secretChildren,

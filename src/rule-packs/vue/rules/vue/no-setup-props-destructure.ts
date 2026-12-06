@@ -22,6 +22,17 @@ export const noSetupPropsDestructure = createRule({
     why: "The props proxy is reactive, but local destructured bindings are snapshots.",
     recommendedReplacement:
       "Use props.foo, toRefs(props), or <script setup> reactive props destructuring.",
+    examples: [
+      {
+        title: "Keep setup props reactive",
+        language: "vue",
+        filename: "app/components/Title.vue",
+        invalid:
+          "<script lang=\"ts\">\nexport default defineComponent({\n  props: { title: String },\n  setup({ title }) {\n    return () => h('h1', title)\n  },\n})\n</script>",
+        valid:
+          "<script lang=\"ts\">\nexport default defineComponent({\n  props: { title: String },\n  setup(props) {\n    return () => h('h1', props.title)\n  },\n})\n</script>",
+      },
+    ],
     category: "reactivity",
     severity: "error",
     confidence: "proven",
