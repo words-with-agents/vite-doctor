@@ -201,6 +201,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "typescript/evidence/no-caller-chosen-result-type": "Caller-chosen types",
   "typescript/evidence/no-chained-type-assertions": "Chained assertions",
   "typescript/evidence/no-fallback-after-proof": "Fallback after proof",
+  "typescript/evidence/no-identity-helper-assertion": "Identity helpers",
   "typescript/evidence/no-known-value-widening": "Value widening",
   "typescript/evidence/no-never-under-safety": "never under SAFETY",
   "typescript/evidence/no-object-parameters": "object parameters",
