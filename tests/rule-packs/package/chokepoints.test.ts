@@ -1,0 +1,256 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { join, relative } from "pathe";
+import { createUnimport } from "unimport";
+import { expect, test } from "vite-plus/test";
+import { captureNitroAutoImportScan } from "../../../src/core/internal/nitro-auto-import-scan.js";
+import { runViteDoctor } from "../../../src/doctor.js";
+import { withPackage } from "./fixture.js";
+
+const RULE = "package/chokepoints";
+const db = { protects: "fake-db", through: "server/utils/db.ts" };
+const wrapper = 'import { connect } from "fake-db";\nexport const db = connect();\n';
+
+async function check(
+  options: unknown,
+  files: Record<string, string>,
+  framework: "vite" | "nuxt" = "vite",
+  manifest?: (root: string) => Promise<string> | string,
+) {
+  return withPackage({ dependencies: { "fake-db": "1.0.0" } }, files, async (root) => {
+    if (manifest) {
+      mkdirSync(join(root, ".nuxt"), { recursive: true });
+      writeFileSync(join(root, ".nuxt/doctor.manifest.json"), await manifest(root));
+    }
+    const result = await runViteDoctor({
+      root,
+      framework,
+      cache: false,
+      config: { rules: { [RULE]: options === undefined ? "error" : ["error", options] } },
+    });
+    return result.diagnostics
+      .filter((diagnostic) => diagnostic.ruleId === RULE)
+      .map((diagnostic) => ({
+        code: diagnostic.code,
+        file: relative(root, diagnostic.file),
+        line: diagnostic.range?.line,
+        confidence: diagnostic.confidence,
+        message: diagnostic.message,
+      }));
+  });
+}
+
+test("stays silent until chokepoints are configured", async () => {
+  expect(
+    await check(undefined, {
+      "server/utils/db.ts": wrapper,
+      "server/api/users.ts": 'import { connect } from "fake-db";\nexport default connect;\n',
+    }),
+  ).toEqual([]);
+});
+
+test("reports static, subpath, dynamic and re-export bypasses as proven, and spares the chokepoint and type imports", async () => {
+  const diagnostics = await check(
+    { chokepoints: [db] },
+    {
+      "server/utils/db.ts": wrapper,
+      "server/api/users.ts": 'import { connect } from "fake-db";\nexport default connect;\n',
+      "server/api/pg.ts": 'import { pg } from "fake-db/pg";\nexport default pg;\n',
+      "server/api/lazy.ts": 'export default () => import("fake-db");\n',
+      "server/api/types.ts": 'import type { Client } from "fake-db";\nexport type C = Client;\n',
+      "server/utils/raw.ts": 'export { connect } from "fake-db";\n',
+      "server/api/ok.ts": 'import { db } from "../utils/db";\nexport default db;\n',
+    },
+  );
+  expect(
+    diagnostics.map(({ file, line, code, confidence }) => [file, line, code, confidence]),
+  ).toEqual(
+    expect.arrayContaining([
+      ["server/api/users.ts", 1, "PKG0014", "proven"],
+      ["server/api/pg.ts", 1, "PKG0014", "proven"],
+      ["server/api/lazy.ts", 1, "PKG0014", "proven"],
+      ["server/utils/raw.ts", 1, "PKG0014", "proven"],
+    ]),
+  );
+  expect(diagnostics).toHaveLength(4);
+  expect(diagnostics.find((item) => item.file === "server/api/users.ts")?.message).toBe(
+    `server/api/users.ts imports 'fake-db', but the ${RULE} config lets only server/utils/db.ts import "fake-db". Code that skips the chokepoint skips whatever it adds around "fake-db".`,
+  );
+});
+
+test("follows a module that re-exports the protected package to the files that import it", async () => {
+  const diagnostics = await check(
+    { chokepoints: [db] },
+    {
+      "server/utils/db.ts": wrapper,
+      "server/utils/raw.ts": 'import { connect } from "fake-db";\nexport { connect };\n',
+      "server/api/users.ts": 'import { connect } from "../utils/raw";\nexport default connect;\n',
+    },
+  );
+  expect(diagnostics.map(({ file, confidence }) => [file, confidence])).toEqual([
+    ["server/utils/raw.ts", "proven"],
+    ["server/api/users.ts", "proven"],
+  ]);
+  expect(diagnostics[1]!.message).toContain(
+    "imports 'connect', which server/utils/raw.ts re-exports from 'fake-db'",
+  );
+});
+
+test("protects a project module by path, including Vue SFC script imports", async () => {
+  const diagnostics = await check(
+    { chokepoints: [{ protects: "src/db/client.ts", through: "src/db/index.ts" }] },
+    {
+      "src/db/client.ts": "export const client = {};\n",
+      "src/db/index.ts": 'import { client } from "./client";\nexport const query = () => client;\n',
+      "src/ui/List.vue":
+        '<script setup lang="ts">\nimport { client } from "../db/client";\n</script>\n<template>{{ client }}</template>\n',
+      "src/ok.ts": 'import { query } from "./db/index";\nexport default query;\n',
+    },
+  );
+  expect(diagnostics.map(({ file, line, confidence }) => [file, line, confidence])).toEqual([
+    ["src/ui/List.vue", 2, "proven"],
+  ]);
+});
+
+test("reports a declaration that matches nothing, so it is never vacuous", async () => {
+  const diagnostics = await check(
+    {
+      chokepoints: [
+        { protects: "fake-db", through: "server/utils/gone.ts" },
+        { protects: "never-imported", through: "server/utils/db.ts" },
+      ],
+    },
+    { "server/utils/db.ts": wrapper },
+  );
+  expect(diagnostics.map(({ code, file, message }) => [code, file, message])).toEqual([
+    [
+      "PKG0015",
+      "",
+      'Chokepoint for "fake-db": `through` "server/utils/gone.ts" matches no file. The declaration checks nothing until it names a module the project imports and the module that wraps it.',
+    ],
+    [
+      "PKG0015",
+      "",
+      'Chokepoint for "never-imported": "never-imported" matches no source file and no file imports it as a package. The declaration checks nothing until it names a module the project imports and the module that wraps it.',
+    ],
+  ]);
+});
+
+test("rejects options that are not a list of chokepoints", async () => {
+  await expect(check({ chokepoints: [{ protects: "fake-db" }] }, {})).rejects.toThrow(
+    /package\/chokepoints/,
+  );
+});
+
+test("reports a Nitro auto-import of a server util that re-exports the protected package as manifest-backed", async () => {
+  const diagnostics = await check(
+    { chokepoints: [db] },
+    {
+      "package.json": JSON.stringify({
+        type: "module",
+        dependencies: { nuxt: "4.4.6", "fake-db": "1.0.0" },
+      }),
+      "server/utils/db.ts": wrapper,
+      "server/utils/raw.ts": 'export { connect } from "fake-db";\n',
+      "server/api/users.ts": "export default defineEventHandler(() => connect());\n",
+    },
+    "nuxt",
+    (root) => nitroManifest(root, [{ name: "connect", from: join(root, "server/utils/raw.ts") }]),
+  );
+  expect(diagnostics.map(({ file, line, confidence }) => [file, line, confidence])).toEqual([
+    ["server/utils/raw.ts", 1, "proven"],
+    ["server/api/users.ts", 1, "manifest-backed"],
+  ]);
+}, 60_000);
+
+test("reports a template that renders a protected component Nuxt registers", async () => {
+  const diagnostics = await check(
+    {
+      chokepoints: [
+        { protects: "app/components/RawEditor.vue", through: "app/components/Editor.vue" },
+      ],
+    },
+    {
+      "package.json": JSON.stringify({ type: "module", dependencies: { nuxt: "4.4.6" } }),
+      "app/components/RawEditor.vue": "<template><textarea /></template>\n",
+      "app/components/Editor.vue": "<template><RawEditor /></template>\n",
+      "app/pages/index.vue": "<template>\n  <RawEditor />\n</template>\n",
+    },
+    "nuxt",
+    () =>
+      JSON.stringify({
+        generatedAt: new Date(Date.now() + 10000).toISOString(),
+        components: [{ name: "RawEditor", file: "app/components/RawEditor.vue", mode: "all" }],
+      }),
+  );
+  expect(diagnostics.map(({ file, line, confidence }) => [file, line, confidence])).toEqual([
+    ["app/pages/index.vue", 2, "manifest-backed"],
+  ]);
+}, 60_000);
+
+async function nitroManifest(
+  root: string,
+  nitroAutoImports: Array<{ name: string; from: string }>,
+) {
+  const imports = { dirs: [join(root, "server/utils/**/*")] };
+  const unimport = createUnimport(imports);
+  await unimport.init();
+  return JSON.stringify({
+    nuxtVersion: "4.4.6",
+    rootDir: root,
+    srcDir: join(root, "app"),
+    appDir: join(root, "app"),
+    buildDir: join(root, ".nuxt"),
+    generatedAt: new Date(Date.now() + 10000).toISOString(),
+    autoImportEnabled: true,
+    autoImports: [],
+    runtimeAutoImports: [],
+    nitroAutoImportEnabled: true,
+    nitroAutoImportCustomResolver: false,
+    nitroAutoImportScan: await captureNitroAutoImportScan(
+      await import("unimport"),
+      unimport.version,
+      imports,
+      await unimport.getImportMap(),
+    ),
+    nitroAutoImportTransform: {
+      include: [{ source: String.raw`\.[jt]sx?$`, flags: "" }],
+      exclude: [],
+      commentsDisable: [],
+    },
+    nitroAutoImports: [{ name: "defineEventHandler", from: "h3" }, ...nitroAutoImports],
+    components: [],
+    layers: [{ root, priority: 0, serverDir: join(root, "server") }],
+    routeRules: {},
+    serverHandlers: [],
+    modules: [],
+    moduleSources: [],
+  });
+}
+
+const cli = fileURLToPath(new URL("../../../dist/cli.mjs", import.meta.url));
+
+test.skipIf(!existsSync(cli))(
+  "the chokepoint fixture app reports its one bypassing route through the built CLI",
+  () => {
+    const root = fileURLToPath(new URL("../../fixtures/apps/chokepoint", import.meta.url));
+    const run = spawnSync(process.execPath, [cli, root, "--format", "json", "--no-cache"], {
+      encoding: "utf8",
+      env: { ...process.env, VITE_DOCTOR_SERVER: "0" },
+    });
+    const report = JSON.parse(run.stdout) as {
+      diagnostics: Array<{
+        code: string;
+        confidence: string;
+        location: { path: string; line: number };
+      }>;
+    };
+    expect(
+      report.diagnostics
+        .filter((diagnostic) => diagnostic.code === "PKG0014" || diagnostic.code === "PKG0015")
+        .map(({ code, location, confidence }) => [code, location.path, location.line, confidence]),
+    ).toEqual([["PKG0014", "server/api/users.get.ts", 2, "proven"]]);
+  },
+  60_000,
+);
