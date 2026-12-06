@@ -994,11 +994,17 @@ test("DS0004 skips theme-variable and runtime inline styles and keeps constant o
   ]);
 });
 
-test("DS0004 skips inline styles inside an svg and keeps the same style outside it", async () => {
+test("DS0004 skips inline styles on svg elements and keeps them on the HTML around them", async () => {
   const source = [
+    "<script setup>",
+    "const paint = { fill: '#f00' }",
+    "const shared = { fill: '#00f' }",
+    "</script>",
     "<template>",
-    '  <svg viewBox="0 0 10 10"><polygon style="fill:#CA2C31" /><g><path :style="{ stroke: \'#fff\' }" /></g></svg>',
+    '  <svg viewBox="0 0 10 10"><polygon style="fill:#CA2C31" /><g><path :style="{ stroke: \'#fff\' }" /></g><path :style="paint" /><path :style="shared" /></svg>',
+    '  <svg><foreignObject><div style="color: #f00" /></foreignObject></svg>',
     '  <b style="fill:#CA2C31" />',
+    '  <i :style="shared" />',
     "</template>",
     "",
   ].join("\n");
@@ -1010,7 +1016,11 @@ test("DS0004 skips inline styles inside an svg and keeps the same style outside 
   });
   expect(
     result.diagnostics.map((d) => [d.range!.line, d.why.split(" ").slice(0, 4).join(" ")]),
-  ).toEqual([[3, "Inline style sets fill."]]);
+  ).toEqual([
+    [3, "Inline style sets fill."],
+    [7, "Inline style sets color."],
+    [8, "Inline style sets fill."],
+  ]);
 });
 
 test("DS0004 keeps inline values backed by constants", async () => {

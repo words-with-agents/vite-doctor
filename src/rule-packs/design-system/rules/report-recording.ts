@@ -78,7 +78,18 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
               name === "no-inline-styles" ? inlineStyleDeny(context.options[0]) : undefined;
             // Boundary: ESLint's scope types name ESTree nodes; these scopes hold the parser's nodes.
             const source = context.sourceCode as ScopeSource;
+            let styleElement: AST.VElement | undefined;
             const recording = Object.create(context, {
+              sourceCode: {
+                value:
+                  name === "no-inline-styles"
+                    ? trackingStyleElement(
+                        // Boundary: a JavaScript Rule's context holds a JavaScript SourceCode.
+                        context.sourceCode as SourceCode,
+                        (element) => (styleElement = element),
+                      )
+                    : context.sourceCode,
+              },
               report: {
                 // Boundary: the upstream Rule hands ESLint's report descriptor, typed here by the
                 // fields read.
@@ -103,7 +114,8 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                         typeof data.property === "string" &&
                         !data.property.startsWith("--") &&
                         !deniesProperty(data.component, data.property) &&
-                        isExemptInlineStyle(source, descriptor.node, data.property),
+                        (receivesSvgStyle(styleElement) ||
+                          isExemptInlineStyle(source, descriptor.node, data.property)),
                       classList:
                         name === "no-raw-colors" && descriptor.messageId?.startsWith("paletteClass")
                           ? stringValue(descriptor.node)
@@ -403,7 +415,7 @@ const themeVariable = /^var\(\s*--[\w-]+\s*\)$/i;
 const interpolation = "\ufffc";
 
 /**
- * Whether the value reported for `property` reads runtime data or belongs to an `<svg>` drawing. The Rule reports the value node of
+ * Whether the value reported for `property` reads runtime data. The Rule reports the value node of
  * an object entry, or the whole CSS string, whose declaration for `property` holds the expression.
  */
 function isExemptInlineStyle(
@@ -412,7 +424,6 @@ function isExemptInlineStyle(
   property: string,
 ): boolean {
   if (!node) return false;
-  if (insideSvg(node)) return true;
   const budget = { remaining: 128 };
   const value = resolveStyleBinding(source, node, budget);
   if (!value) return node.parent?.type === "Property";
@@ -450,12 +461,62 @@ function isExemptInlineStyle(
   }
 }
 
+const svgNamespace = "http://www.w3.org/2000/svg";
+
 // What an `<svg>` draws is part of the drawing, such as a polygon's `fill` or a gradient sheet's
-// `position`, so no class or theme value stands in for it.
-function insideSvg(node: LintNode): boolean {
-  for (let ancestor = node.parent; ancestor; ancestor = ancestor.parent)
-    if (ancestor.type === "VElement" && ancestor.name === "svg") return true;
-  return false;
+// `position`, so no class or theme value stands in for it. The HTML inside a `<foreignObject>`
+// has the HTML namespace and is still checked.
+function receivesSvgStyle(element: AST.VElement | undefined): boolean {
+  return element?.namespace === svgNamespace;
+}
+
+/**
+ * The Rule reports a bound style object where it is written, which may be in `<script setup>`
+ * far from the element that receives it. This reads the element from the template attribute the
+ * Rule is visiting when it reports.
+ */
+function trackingStyleElement(
+  sourceCode: SourceCode,
+  visiting: (element: AST.VElement | undefined) => void,
+): SourceCode {
+  const services = sourceCode.parserServices as {
+    defineTemplateBodyVisitor?: (template: Record<string, unknown>, script?: unknown) => unknown;
+  };
+  const define = services.defineTemplateBodyVisitor;
+  if (typeof define !== "function") return sourceCode;
+  // The proxies wrap an empty object so the traps need not honor frozen properties of the originals.
+  const trackedServices = new Proxy(Object.create(services), {
+    get: (_, key) =>
+      key === "defineTemplateBodyVisitor"
+        ? (template: Record<string, (node: LintNode) => void>, script?: unknown) =>
+            define.call(
+              services,
+              Object.fromEntries(
+                Object.entries(template).map(([selector, visit]) => [
+                  selector,
+                  (node: LintNode) => {
+                    let element = node as LintNode | null | undefined;
+                    while (element && element.type !== "VElement") element = element.parent;
+                    visiting(element as AST.VElement | undefined);
+                    try {
+                      visit(node);
+                    } finally {
+                      visiting(undefined);
+                    }
+                  },
+                ]),
+              ),
+              script,
+            )
+        : Reflect.get(services, key),
+  });
+  return new Proxy(Object.create(sourceCode), {
+    get(_, key) {
+      if (key === "parserServices") return trackedServices;
+      const value = Reflect.get(sourceCode, key, sourceCode);
+      return typeof value === "function" ? value.bind(sourceCode) : value;
+    },
+  });
 }
 
 function resolveStyleBinding(
