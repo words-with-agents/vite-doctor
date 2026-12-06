@@ -63,6 +63,42 @@ async function builtInReports(files: Record<string, string>, options: DoctorRunO
 const deadId = noDeadParameterDefault.meta.id;
 const traceId = traceExportedCallers.meta.id;
 
+test("an exact filter preserves an override-only companion's file scope", async () => {
+  const diagnostics = await builtInReports(
+    {
+      "src/lib.ts": lib,
+      "src/other.ts": lib,
+      "src/a.ts": caller("a"),
+      "src/b.ts": caller("b", undefined, "./other"),
+    },
+    {
+      extends: [],
+      rules: deadId,
+      config: {
+        rules: { [deadId]: "warn" },
+        overrides: [{ files: ["src/lib.ts"], rules: { [traceId]: "warn" } }],
+      },
+    },
+  );
+  expect(diagnostics.filter((item) => item.ruleId === deadId)).toEqual([
+    expect.objectContaining({ file: expect.stringMatching(/[/\\]src[/\\]lib\.ts$/) }),
+  ]);
+});
+
+test("the companion's severity does not replace the reported Rule's default severity", async () => {
+  const diagnostics = await builtInReports(
+    { "src/lib.ts": lib, "src/a.ts": caller("a") },
+    {
+      extends: ["vite-doctor/typescript/strict"],
+      rules: deadId,
+      config: { rules: { [traceId]: "info" } },
+    },
+  );
+  expect(diagnostics.filter((item) => item.ruleId === deadId)).toEqual([
+    expect.objectContaining({ severity: "warn" }),
+  ]);
+});
+
 test.each([undefined, deadId])(
   "honors the workspace pass opt-out with filter %s",
   async (rules) => {
@@ -401,6 +437,71 @@ test("an importer Doctor cannot resolve keeps the default open", async () => {
   ).toEqual([]);
 });
 
+test.each([
+  [
+    "Vite alias",
+    "helpers",
+    { "vite.config.ts": `export default { resolve: { alias: { helpers: '/src/lib.ts' } } }` },
+  ],
+  [
+    "Vite tsconfig paths",
+    "helpers",
+    {
+      "vite.config.ts": `export default { resolve: { tsconfigPaths: true } }`,
+      "tsconfig.json": JSON.stringify({
+        compilerOptions: { paths: { helpers: ["./src/lib.ts"] } },
+      }),
+    },
+  ],
+  [
+    "package imports",
+    "#helpers",
+    {
+      "package.json": JSON.stringify({
+        name: "app",
+        private: true,
+        imports: { "#helpers": "./src/lib.ts" },
+      }),
+    },
+  ],
+] satisfies Array<[string, string, Record<string, string>]>)(
+  "keeps the default open when a %s caller cannot be resolved",
+  async (_label, specifier, extra) => {
+    const diagnostics = await builtInReports(
+      {
+        "src/lib.ts": lib,
+        "src/a.ts": caller("a"),
+        "src/b.ts": caller("b", "clone(1)", specifier),
+        ...extra,
+      },
+      { extends: ["vite-doctor/typescript/strict"], rules: deadId },
+    );
+    expect(diagnostics.filter((item) => item.ruleId === deadId)).toEqual([]);
+  },
+);
+
+test.each([
+  [
+    "a namespace self-import",
+    { "src/lib.ts": `${lib}\nimport * as self from './lib'; self.clone(1)` },
+  ],
+  [
+    "a Vitest mock factory",
+    {
+      "src/mock.ts": `vi.mock('./lib', async (importOriginal) => { const actual = await importOriginal(); actual.clone(1); return actual })`,
+    },
+  ],
+  [
+    "a commented glob call",
+    { "src/routes.ts": `const routes = import.meta./* modules */glob('./*.ts')` },
+  ],
+] satisfies Array<[string, Record<string, string>]>)(
+  "keeps the default open with %s",
+  async (_label, extra) => {
+    expect(await dead({ "src/lib.ts": lib, "src/a.ts": caller("a"), ...extra })).toEqual([]);
+  },
+);
+
 test("a loader that picks files by pattern keeps the whole package open", async () => {
   expect(
     await dead({
@@ -422,6 +523,7 @@ test("a package entry stays open", async () => {
   const manifest = (fields: object) => JSON.stringify({ name: "pkg", ...fields });
   const files = (fields: object, entry = "src/lib.ts") => ({
     "packages/pkg/package.json": manifest(fields),
+    "packages/pkg/src/other.ts": "export {}",
     [`packages/pkg/${entry}`]: lib,
     "packages/pkg/src/use.ts": caller(
       "use",
@@ -442,6 +544,7 @@ test("a barrel re-export is followed, and a barrel that is an entry keeps it ope
   const package_ = (entry: string) => ({
     "packages/pkg/package.json": JSON.stringify({ name: "pkg", exports: { ".": entry } }),
     "packages/pkg/src/lib.ts": lib,
+    "packages/pkg/src/main.ts": "export {}",
     "packages/pkg/src/use.ts": caller("use", undefined, "./barrel"),
   });
   expect(

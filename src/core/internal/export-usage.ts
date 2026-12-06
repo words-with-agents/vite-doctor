@@ -1,5 +1,5 @@
 import { createRequire, isBuiltin } from "node:module";
-import { basename, dirname, extname, isAbsolute, resolve } from "pathe";
+import { dirname, isAbsolute, resolve } from "pathe";
 import {
   calleeName,
   importedName,
@@ -34,9 +34,7 @@ type Call = NodeOf<"CallExpression">;
 type Identifier = NodeOf<"Identifier">;
 
 const SCRIPT_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
-const IMPORT_GLOB = /\bimport\s*\.\s*meta\s*\.\s*glob\b/;
-const LOADER = /\bimport\s*\.\s*meta\s*\.\s*glob\b|\brequire\s*\(/;
-const LITERAL_REQUIRE = /\brequire\s*\(\s*(["'])([^"'`]+)\1\s*\)/g;
+const POSSIBLE_LOADER = /\b(?:meta|require|mock|doMock|importActual|importOriginal)\b|\\u/;
 const POSSIBLE_IMPORT =
   /\b(?:import|require|mock|doMock|importActual|importOriginal)\b|\bfrom\s*["'`]/;
 const LOAD_CALLS = new Set(["require", "mock", "doMock", "importActual", "importOriginal"]);
@@ -65,32 +63,65 @@ interface Slot {
 
 function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex {
   const fs = session.ruleInputs.frame().fs;
-  const unresolvedSegments = new Set<string>();
   const registered = { paths: [] as string[], segments: new Set<string>() };
   const parsed = new Map<string, ParsedImporter | null>();
   const fileReasons = new Map<string, ExportUsageOpenReason[]>();
   const usages = new Map<string, ExportUsage>();
 
-  for (const edge of graph.edges)
-    if (!edge.to && !edge.typeOnly && edge.kind !== "auto-import")
-      unresolvedSegments.add(lastSegment(edge.specifier));
-  let hasUnseenImporter = session.facts.some((fact) =>
-    fact.dynamicImports.some((item) => item.source === null),
-  );
+  const external = externalImportLookup(session.root, fs);
+  const tracked = new Set(graph.files);
+  let hasUnseenImporter =
+    session.facts.some((fact) => fact.dynamicImports.some((item) => item.source === null)) ||
+    graph.edges.some(
+      (edge) =>
+        !edge.typeOnly &&
+        edge.kind !== "auto-import" &&
+        !(edge.to && /^\.\.?\//.test(edge.specifier)) &&
+        !external(edge.from, edge.specifier),
+    );
+  const mayLoadLocal = (file: string, source: string, tracked: boolean) => {
+    const ast = SCRIPT_FILE.test(file)
+      ? parseScriptResult(file, source, undefined, { astType: "ts" })
+      : undefined;
+    if (!ast?.ast || ast.errors.length) return true;
+    let unseen = false;
+    const check = (specifier: string | undefined) => {
+      if (!specifier || !external(file, specifier)) unseen = true;
+    };
+    walk(ast.ast, (node) => {
+      if (unseen) return;
+      if (!tracked && node.type === "ImportDeclaration") {
+        if (node.importKind !== "type") check(node.source.value);
+      } else if (
+        !tracked &&
+        (node.type === "ExportNamedDeclaration" || node.type === "ExportAllDeclaration")
+      ) {
+        if (node.source && node.exportKind !== "type") check(node.source.value);
+      } else if (!tracked && node.type === "ImportExpression") {
+        check(staticString(node.source));
+      } else if (node.type === "TSExternalModuleReference") {
+        check(staticString(node.expression));
+      } else if (node.type === "CallExpression") {
+        const name = calleeName(node);
+        if (
+          (name === "glob" || name === "globEager") &&
+          node.callee.type === "MemberExpression" &&
+          node.callee.object.type === "MetaProperty"
+        )
+          unseen = true;
+        if (name && LOAD_CALLS.has(name)) check(staticString(node.arguments[0]));
+      }
+    });
+    return unseen;
+  };
   for (const file of graph.files) {
     const text = session.handlesByPath.get(file)?.text;
     if (!text) continue;
     if (REGISTERS_IMPORTS.test(text)) registerPaths(registered, file, text);
-    if (!LOADER.test(text)) continue;
-    for (const literal of text.matchAll(LITERAL_REQUIRE)) {
-      if (literal[2].startsWith(".")) unresolvedSegments.add(lastSegment(literal[2]));
-      else hasUnseenImporter = true;
-    }
-    if (LOADER.test(text.replace(LITERAL_REQUIRE, ""))) hasUnseenImporter = true;
+    if (!hasUnseenImporter && POSSIBLE_LOADER.test(text) && mayLoadLocal(file, text, true))
+      hasUnseenImporter = true;
   }
   if (!hasUnseenImporter) {
-    const tracked = new Set(graph.files);
-    const external = externalImportLookup(session.root, fs);
     hasUnseenImporter = fs
       .glob("**/*.{vue,html,ts,tsx,mts,cts,js,jsx,mjs,cjs}", {
         exclude: ["**/node_modules/**", "**/dist/**", "**/coverage/**"],
@@ -103,39 +134,10 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
           return [...source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)].some(
             ([, script]) => POSSIBLE_IMPORT.test(script),
           );
-        if (!POSSIBLE_IMPORT.test(source)) return false;
-        if (!SCRIPT_FILE.test(file) || IMPORT_GLOB.test(source)) return true;
-        const { ast, errors } = parseScriptResult(file, source, undefined, { astType: "ts" });
-        if (!ast || errors.length) return true;
-        let unseen = false;
-        const check = (specifier: string | undefined) => {
-          if (!specifier || !external(file, specifier)) unseen = true;
-        };
-        walk(ast, (node) => {
-          if (unseen) return;
-          if (node.type === "ImportDeclaration") {
-            if (node.importKind !== "type") check(node.source.value);
-          } else if (
-            node.type === "ExportNamedDeclaration" ||
-            node.type === "ExportAllDeclaration"
-          ) {
-            if (node.source && node.exportKind !== "type") check(node.source.value);
-          } else if (node.type === "ImportExpression") {
-            check(staticString(node.source));
-          } else if (node.type === "TSExternalModuleReference") {
-            check(staticString(node.expression));
-          } else if (node.type === "CallExpression") {
-            const name = calleeName(node);
-            if (
-              name === "glob" &&
-              node.callee.type === "MemberExpression" &&
-              node.callee.object.type === "MetaProperty"
-            )
-              unseen = true;
-            if (name && LOAD_CALLS.has(name)) check(staticString(node.arguments[0]));
-          }
-        });
-        return unseen;
+        return (
+          (POSSIBLE_IMPORT.test(source) || POSSIBLE_LOADER.test(source)) &&
+          mayLoadLocal(file, source, false)
+        );
       });
   }
 
@@ -164,13 +166,7 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
     const status = packageEntryStatus(fs, session.root, file);
     if (status === "entry") reasons.push("public-entry");
     else if (status === "unknown") reasons.push("unknown-package");
-    const name = basename(file, extname(file));
-    if (
-      hasUnseenImporter ||
-      unresolvedSegments.has(name) ||
-      (name === "index" && unresolvedSegments.has(basename(dirname(file))))
-    )
-      reasons.push("unseen-importer");
+    if (hasUnseenImporter) reasons.push("unseen-importer");
     reasons.push(...autoImportReasons(session, file, registered));
     fileReasons.set(file, reasons);
     return reasons;
@@ -204,9 +200,8 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
       for (const reason of reasonsOfFile(slot.file)) open.add(reason);
       const specifiersByImporter = new Map<string, Set<string>>();
       for (const edge of graph.importersOf(slot.file)) {
-        if (edge.typeOnly || edge.from === slot.file) continue;
+        if (edge.typeOnly) continue;
         if (edge.kind === "auto-import") {
-          if (edge.specifier !== slot.name) continue;
           importers.push({ file: edge.from, kind: edge.kind, range: edge.range });
           open.add("auto-import-path");
           continue;

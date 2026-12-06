@@ -4,61 +4,91 @@ import { isRecord } from "./utils.js";
 
 const SCRIPT_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
 
-/** Whether a package manifest publishes a source file, does not, or none could be read. */
+/** Whether package manifests identify a possible entry, rule it out, or leave it unknown. */
 export type PackageEntryStatus = "entry" | "internal" | "unknown";
 
 export function isPackageEntry(fs: RuleFileSystem, projectRoot: string, file: string): boolean {
-  return entryStatus(fs, projectRoot, file, false) === "entry";
-}
-
-/**
- * Whether `file` is a source file that its nearest package manifest publishes: a target of
- * `exports`, `main`, `module`, `types` or `bin`, mapped from build output to source.
- */
-export function packageEntryStatus(
-  fs: RuleFileSystem,
-  projectRoot: string,
-  file: string,
-): PackageEntryStatus {
-  return entryStatus(fs, projectRoot, file, true);
-}
-
-function entryStatus(
-  fs: RuleFileSystem,
-  projectRoot: string,
-  file: string,
-  forCallerCoverage: boolean,
-): PackageEntryStatus {
   let dir = dirname(file);
   const root = resolve(projectRoot);
   while (dir === root || dir.startsWith(`${root}/`)) {
     const manifestPath = join(dir, "package.json");
     if (fs.stat(manifestPath)?.isFile()) {
       const manifest = fs.readJson(manifestPath);
-      if (!isRecord(manifest)) return "unknown";
-      if (publishes(dir, manifest, file, forCallerCoverage)) return "entry";
-      if (
-        forCallerCoverage &&
-        typeof manifest.name === "string" &&
-        manifest.private !== true &&
-        manifest.exports == null
-      )
-        return "unknown";
-      return "internal";
+      return isRecord(manifest) && publishes(dir, manifest, file);
     }
     if (dir === root) break;
     dir = dirname(dir);
   }
-  return "unknown";
+  return false;
 }
 
-function publishes(
-  dir: string,
-  manifest: Record<string, unknown>,
+/**
+ * Whether an enclosing package publishes `file`. A build output can identify a possible
+ * entry, but cannot prove an unmatched source file is internal.
+ */
+export function packageEntryStatus(
+  fs: RuleFileSystem,
+  projectRoot: string,
   file: string,
-  forCallerCoverage: boolean,
-): boolean {
-  const entries = packageEntryTargets(manifest, forCallerCoverage);
+): PackageEntryStatus {
+  const root = resolve(projectRoot);
+  let internal = false;
+  let unknown = false;
+  for (let dir = dirname(file); dir === root || dir.startsWith(`${root}/`); dir = dirname(dir)) {
+    const manifestPath = join(dir, "package.json");
+    if (fs.stat(manifestPath)?.isFile()) {
+      const manifest = fs.readJson(manifestPath);
+      if (!isRecord(manifest)) unknown = true;
+      else {
+        const targets = packageEntryTargets(manifest, true);
+        for (const { target, pattern } of targets) {
+          if (target === null) continue;
+          const decoded = decodeEntryTarget(target);
+          if (
+            decoded &&
+            entrySourceCandidates(dir, decoded).some(
+              (candidate) => matchesEntry(candidate, file, pattern).matched,
+            )
+          )
+            return "entry";
+          if (!decoded || !isDirectSourceTarget(fs, dir, decoded, pattern)) unknown = true;
+        }
+        if (
+          manifest.private === true ||
+          manifest.exports != null ||
+          (dir === root && typeof manifest.name !== "string")
+        )
+          internal = true;
+        else if (typeof manifest.name === "string") unknown = true;
+      }
+    }
+    if (dir === root) break;
+  }
+  return internal && !unknown ? "internal" : "unknown";
+}
+
+function decodeEntryTarget(target: string): string | undefined {
+  try {
+    return decodeURIComponent(target);
+  } catch {
+    return undefined;
+  }
+}
+
+function isDirectSourceTarget(fs: RuleFileSystem, dir: string, target: string, pattern: boolean) {
+  const path = resolve(dir, target);
+  return (
+    !pattern &&
+    path.startsWith(`${dir}/`) &&
+    !/^(?:dist|lib|build|out|esm|cjs|es)\//.test(relative(dir, path)) &&
+    /\.(?:[cm]?ts|tsx)$/.test(path) &&
+    !/\.d\.[cm]?ts$/.test(path) &&
+    fs.stat(path)?.isFile() === true
+  );
+}
+
+function publishes(dir: string, manifest: Record<string, unknown>, file: string): boolean {
+  const entries = packageEntryTargets(manifest, false);
   return entries.some((entry) => {
     if (!entry.target) return false;
     for (const candidate of entrySourceCandidates(dir, entry.target)) {

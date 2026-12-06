@@ -83,7 +83,6 @@ export const traceExportedCallers = createRule({
             ruleId,
             file: path,
             range: ctx.helpers.rangeFromOffsets(path, text, node.start, node.end),
-            severity: "warn",
             category: "evidence",
           });
         };

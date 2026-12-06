@@ -142,11 +142,11 @@ export function selectRules(
     ];
   };
   if (!viewRoots.length) {
-    const rules = candidates.filter(
-      (rule) => evaluateRuleApplicability(rule, project).state === "active",
+    const rules = withCompanionRules(
+      candidates.filter((rule) => evaluateRuleApplicability(rule, project).state === "active"),
     );
     return {
-      rules: withCompanionRules(rules),
+      rules,
       coversConfiguredPresets,
       scopes: selected.scopes,
       packs: selected.packs,
@@ -171,12 +171,13 @@ export function selectRules(
     if (scope || included.length < roots.length)
       selected.scopes.set(rule.meta.id, new Set(included));
   }
+  const allRules = withCompanionRules(rules);
   return {
-    rules: withCompanionRules(rules),
+    rules: allRules,
     coversConfiguredPresets,
     scopes: selected.scopes,
     packs: selected.packs,
-    overrideOnly: overrideOnly(rules),
+    overrideOnly: overrideOnly(allRules),
   };
 }
 
