@@ -92,22 +92,123 @@ test('e', () => { run() })
       }),
     ).toEqual([]);
   });
+
+  test("recognizes Vitest assertion aliases and test context bindings", async () => {
+    expect(
+      await codes(`
+import { expect as match } from 'vitest'
+test('import', () => match(Math.sqrt(4)).toBe(2))
+test.concurrent('destructured', ({ expect: check }) => check(Math.sqrt(4)).toBe(2))
+test('context', (ctx) => ctx.expect(Math.sqrt(4)).toBe(2))
+test.for([4])('parameterized', (input, { expect: check }) => check(Math.sqrt(input)).toBe(2))
+test('shadowed', () => { const match = () => {}; match(2) })
+`),
+    ).toEqual(["VITEST0003"]);
+  });
+
+  test("resolves named callbacks and helpers in their own lexical scopes", async () => {
+    expect(
+      await codes(`
+import { checkTotals } from './helpers'
+function check() { expect(Math.sqrt(4)).toBe(2) }
+function callback() { check() }
+test('outer helper', () => check())
+test('outer callback', callback)
+describe('inner', () => {
+  function check() {}
+  function callback() {}
+  test('inner helper', () => check())
+  test('inner callback', callback)
+  test('shadowed import', () => { const checkTotals = () => {}; checkTotals() })
+})
+`),
+    ).toEqual(Array(3).fill("VITEST0003"));
+  });
+
+  test("selects handlers by position and excludes statically disabled tests", async () => {
+    expect(
+      await codes(`
+const title = 'named title'
+const options = { timeout: 1000 }
+const callback = () => {}
+test(title, () => {})
+test('named options', options, callback)
+test('timeout', callback, 1000)
+test('skip false', { skip: false }, callback)
+test.runIf(true)('runs', callback)
+test('options skip', { skip: true }, callback)
+test('options todo', { todo: true }, callback)
+test.skipIf(true).concurrent('skipped', callback)
+test.runIf(false)('not run', callback)
+`),
+    ).toEqual(Array(5).fill("VITEST0003"));
+  });
 });
 
 describe("VITEST0004 self-fulfilling expects", () => {
-  test("reports identical expressions and literal subjects", async () => {
+  test("reports stable self-comparisons and literal-only assertions", async () => {
     expect(
       await codes(`
-test('a', () => {
+test('a', ({ task: x }) => {
   expect(x).toBe(x)
-  expect(user.name).toEqual(user.name)
   expect(1).toBe(1)
   expect(true).toBeTruthy()
   expect({ a: 1 }).toEqual({ a: 1 })
   expect('a').not.toBe('b')
 })
 `),
-    ).toEqual(Array(6).fill("VITEST0004"));
+    ).toEqual(Array(5).fill("VITEST0004"));
+  });
+
+  test("does not report executable matcher arguments or unrelated expect bindings", async () => {
+    expect(
+      await codes(
+        `
+test('runtime behavior', () => {
+  const port = 80
+  expect(200).toBe(parseStatus('200 OK'))
+  expect('theme').toSatisfy(isValid)
+  expect(port).toBe(toPort('80'))
+})
+`,
+        {
+          "src/production.ts": "import { expect } from './project'; expect(1).toBe(1)",
+          "src/custom.ts": "function expect(value) { return project(value) }; expect(1).toBe(1)",
+        },
+      ),
+    ).toEqual([]);
+  });
+
+  test("does not equate repeated property reads, different keys or negated self-comparisons", async () => {
+    expect(
+      await codes(`
+test('properties', () => {
+  const stable = load()
+  expect(counter.next).not.toBe(counter.next)
+  expect(labels['in progress']).not.toBe(labels['inprogress'])
+  expect(counter.next).toBe(counter.next)
+  expect(stable).not.toBe(stable)
+})
+`),
+    ).toEqual([]);
+  });
+
+  test("counts references to the resolved constant only", async () => {
+    expect(
+      await codes(`
+import { settings } from './project'
+import { expect as match } from 'vitest'
+test('shadowed constant', () => {
+  { const settings = { enabled: true } }
+  expect(settings).toEqual({ enabled: true })
+})
+test('isolated constant', () => {
+  const settings = { enabled: true }
+  { const settings = load(); consume(settings) }
+  match(settings).toEqual({ enabled: true })
+})
+`),
+    ).toEqual(["VITEST0004"]);
   });
 
   test("reports a literal-built constant that is otherwise unused", async () => {
@@ -151,6 +252,8 @@ describe("fake-tests fixture app through the built CLI", () => {
         [cli, fixture, "--format", "json", "--no-cache", "--extends", "auto,vitest/strict"],
         { encoding: "utf8", env: { ...process.env, VITE_DOCTOR_SERVER: "0" } },
       );
+      expect(run.error).toBeUndefined();
+      expect(run.status, run.stderr).toBe(0);
       const report = JSON.parse(run.stdout) as {
         diagnostics: Array<{ code: string; location: { path: string; line: number } }>;
       };

@@ -1,7 +1,8 @@
 import {
   TYPE_PARENS_CHAIN,
-  isFunctionNode,
+  literalValueOf,
   memberName,
+  propertyKey,
   unwrapExpression,
   walk,
   type FunctionNode,
@@ -9,86 +10,94 @@ import {
   type NodeOf,
 } from "../../core/ast.js";
 import type { RuleContext } from "../../core/index.js";
-import { namedImportSource } from "../../core/internal/doctor-helpers/framework-calls.js";
+import { fileScriptScope, perFile, type ScriptScope } from "../../core/internal/script-scope.js";
+import { resolveFunction, vitestApi } from "./bindings.js";
 
-export interface TestCase {
+interface TestCase {
   call: NodeOf<"CallExpression">;
-  /** The test function, or the identifier that names it when it is declared elsewhere. */
-  body: Node | undefined;
+  fn: FunctionNode;
+  disabled: boolean;
 }
 
-const VITEST_SOURCE = /^(?:vitest|vite-plus\/test)$/;
-// `skip`, `todo` and `fails` are absent on purpose: those tests do not have to assert.
-const RUNNING_MODIFIERS = new Set([
-  "concurrent",
-  "sequential",
-  "only",
-  "each",
-  "for",
-  "skipIf",
-  "runIf",
-]);
+const MODIFIERS = new Set(["concurrent", "sequential", "only", "skip", "todo", "fails"]);
+const FACTORIES = new Set(["each", "for", "skipIf", "runIf"]);
 
-/**
- * Every `test` and `it` that runs: `test(...)`, `it.concurrent(...)`, `test.each(table)(...)`,
- * `test.for\`...\`(...)`.
- */
-export function findTestCases(ctx: RuleContext, program: NodeOf<"Program">): TestCase[] {
-  const cases: TestCase[] = [];
-  walk(program, (node) => {
-    if (node.type !== "CallExpression" || !isRunningTestCallee(ctx, node.callee)) return;
-    const body = node.arguments.find(
-      (argument) => isFunctionNode(argument) || argument.type === "Identifier",
-    );
-    cases.push({ call: node, body });
+export function testAnalysis(ctx: RuleContext) {
+  return perFile(ctx, "vitest-test-analysis", () => {
+    const scope = fileScriptScope(ctx);
+    if (!scope) return;
+    const cases: TestCase[] = [];
+    const parents = new Map<Node, Node>();
+    const contexts = new Set<Node>();
+    walk(scope.ast, (node, parent) => {
+      if (parent) parents.set(node, parent);
+      if (node.type !== "CallExpression" || node.arguments.length < 2) return;
+      const registration = testRegistration(scope, node.callee);
+      if (!registration || node.arguments.some((arg) => arg.type === "SpreadElement")) return;
+      const [, second, third] = node.arguments;
+      const secondFn = resolveFunction(scope, second);
+      const fn = secondFn ?? resolveFunction(scope, third);
+      if (!fn) return;
+      const { contextIndex } = registration;
+      const param = contextIndex === undefined ? undefined : fn.params[contextIndex];
+      if (param) contexts.add(param.type === "AssignmentPattern" ? param.left : param);
+      cases.push({
+        call: node,
+        fn,
+        disabled: registration.disabled || disabledOptions(secondFn ? third : second),
+      });
+    });
+    return { scope, cases, parents, contexts };
   });
-  return cases;
 }
 
-function isRunningTestCallee(ctx: RuleContext, callee: Node): boolean {
+function testRegistration(scope: ScriptScope, callee: Node) {
   let current = unwrapExpression(callee, TYPE_PARENS_CHAIN);
+  let contextIndex: number | undefined = 0;
+  let disabled = false;
+  let conditional = false;
   for (;;) {
-    // `test.each(table)` and test.each`...` are a call or a tagged template around the member.
-    if (current.type === "CallExpression")
-      current = unwrapExpression(current.callee, TYPE_PARENS_CHAIN);
-    else if (current.type === "TaggedTemplateExpression")
-      current = unwrapExpression(current.tag, TYPE_PARENS_CHAIN);
-    else if (current.type === "MemberExpression") {
+    const api = vitestApi(scope, current);
+    if (api === "test" || api === "it") return { contextIndex, disabled };
+    if (current.type === "MemberExpression") {
       const modifier = memberName(current);
-      if (modifier === undefined || !RUNNING_MODIFIERS.has(modifier)) return false;
+      if (!modifier || !MODIFIERS.has(modifier)) return;
+      disabled ||= modifier === "skip" || modifier === "todo" || modifier === "fails";
       current = unwrapExpression(current.object, TYPE_PARENS_CHAIN);
-    } else break;
+      continue;
+    }
+    if (current.type !== "CallExpression" && current.type !== "TaggedTemplateExpression") return;
+    const factory = unwrapExpression(
+      current.type === "CallExpression" ? current.callee : current.tag,
+      TYPE_PARENS_CHAIN,
+    );
+    if (factory.type !== "MemberExpression") return;
+    const modifier = memberName(factory);
+    if (!modifier || !FACTORIES.has(modifier)) return;
+    if (modifier === "each") contextIndex = undefined;
+    else if (modifier === "for") contextIndex = 1;
+    else {
+      if (current.type !== "CallExpression") return;
+      const condition = literalValueOf(unwrapExpression(current.arguments[0], TYPE_PARENS_CHAIN));
+      if (!conditional && typeof condition === "boolean")
+        disabled ||= modifier === "skipIf" ? condition : !condition;
+      conditional = true;
+    }
+    current = unwrapExpression(factory.object, TYPE_PARENS_CHAIN);
   }
-  if (current.type !== "Identifier") return false;
-  if (!ctx.helpers.hasLocalBinding(current))
-    return current.name === "test" || current.name === "it";
-  const source = namedImportSource(current, "test") ?? namedImportSource(current, "it");
-  return source !== undefined && VITEST_SOURCE.test(source);
 }
 
-export interface ProgramIndex {
-  /** Functions the file declares by name, to follow one level from a test. */
-  functions: Map<string, FunctionNode>;
-  /** Names bound by imports, mapped to the module they come from. */
-  imports: Map<string, string>;
-}
-
-export function indexProgram(program: NodeOf<"Program">): ProgramIndex {
-  const functions = new Map<string, FunctionNode>();
-  const imports = new Map<string, string>();
-  for (const statement of program.body) {
-    if (statement.type !== "ImportDeclaration" || statement.importKind === "type") continue;
-    for (const specifier of statement.specifiers)
-      imports.set(specifier.local.name, statement.source.value);
+function disabledOptions(expression: Node | undefined): boolean {
+  const options = unwrapExpression(expression, TYPE_PARENS_CHAIN);
+  if (options?.type !== "ObjectExpression") return false;
+  const seen = new Set<string>();
+  for (const property of [...options.properties].reverse()) {
+    if (property.type === "SpreadElement") break;
+    const name = propertyKey(property.key, property.computed);
+    if (!name && property.computed) break;
+    if ((name !== "skip" && name !== "todo" && name !== "fails") || seen.has(name)) continue;
+    if (literalValueOf(unwrapExpression(property.value, TYPE_PARENS_CHAIN)) === true) return true;
+    seen.add(name);
   }
-  walk(program, (node) => {
-    if (node.type === "FunctionDeclaration" && node.id) functions.set(node.id.name, node);
-    else if (
-      node.type === "VariableDeclarator" &&
-      node.id.type === "Identifier" &&
-      isFunctionNode(node.init)
-    )
-      functions.set(node.id.name, node.init);
-  });
-  return { functions, imports };
+  return false;
 }

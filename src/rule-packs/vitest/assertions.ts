@@ -1,35 +1,64 @@
 import {
   TYPE_PARENS_CHAIN,
+  memberName,
+  propertyKey,
+  scopeNode,
   unwrapExpression,
   walk,
   type FunctionNode,
   type Node,
 } from "../../core/ast.js";
-import type { ProgramIndex } from "./test-calls.js";
+import { binding, importedBinding, resolveFunction, vitestApi } from "./bindings.js";
+import type { testAnalysis } from "./test-calls.js";
+
+type TestAnalysis = NonNullable<ReturnType<typeof testAnalysis>>;
 
 const ASSERTION_ROOTS = new Set(["expect", "expectTypeOf", "assertType", "assert", "should"]);
 // An imported helper called with its result discarded or named like a check can assert for the test.
 const CHECK_NAME = /assert|expect|check|verify|ensure|should|validate|must|snapshot/i;
 
-/** The names along `a.b(c).d`, from the root `a` outward. */
-function calleeChain(callee: Node): string[] {
-  const names: string[] = [];
-  let current: Node = unwrapExpression(callee, TYPE_PARENS_CHAIN);
-  for (;;) {
-    if (current.type === "MemberExpression") {
-      if (!current.computed && current.property.type === "Identifier")
-        names.unshift(current.property.name);
-      current = unwrapExpression(current.object, TYPE_PARENS_CHAIN);
-    } else if (current.type === "CallExpression") {
-      current = unwrapExpression(current.callee, TYPE_PARENS_CHAIN);
-    } else break;
-  }
-  if (current.type === "Identifier") names.unshift(current.name);
-  return names;
-}
-
 function isAssertionName(name: string): boolean {
   return ASSERTION_ROOTS.has(name) || /^assert[A-Z_]/.test(name);
+}
+
+function contextAssertion({ scope, contexts, parents }: TestAnalysis, node: Node): boolean {
+  const member = node.type === "MemberExpression";
+  if (member && memberName(node) !== "expect") return false;
+  const identifier = member ? unwrapExpression(node.object, TYPE_PARENS_CHAIN) : node;
+  if (identifier.type !== "Identifier") return false;
+  const variable = binding(scope, identifier);
+  if (variable?.defs.length !== 1 || variable.references.some((ref) => ref.isWrite())) return false;
+  const [def] = variable.defs;
+  if (def.type !== "Parameter") return false;
+  const name = scopeNode(def.name);
+  if (member) return contexts.has(name);
+  const parent = parents.get(name);
+  const property = parent?.type === "AssignmentPattern" ? parents.get(parent) : parent;
+  if (property?.type !== "Property" || propertyKey(property.key, property.computed) !== "expect")
+    return false;
+  const pattern = parents.get(property);
+  return pattern !== undefined && contexts.has(pattern);
+}
+
+export function isVitestExpect(
+  analysis: TestAnalysis,
+  callee: Node,
+  allowGlobal: boolean,
+): boolean {
+  const node = unwrapExpression(callee, TYPE_PARENS_CHAIN);
+  return (
+    vitestApi(analysis.scope, node, allowGlobal) === "expect" || contextAssertion(analysis, node)
+  );
+}
+
+function isAssertionCall(analysis: TestAnalysis, callee: Node): boolean {
+  let node = unwrapExpression(callee, TYPE_PARENS_CHAIN);
+  for (;;) {
+    const api = vitestApi(analysis.scope, node);
+    if ((api && isAssertionName(api)) || contextAssertion(analysis, node)) return true;
+    if (node.type !== "MemberExpression") return false;
+    node = unwrapExpression(node.object, TYPE_PARENS_CHAIN);
+  }
 }
 
 /**
@@ -37,32 +66,23 @@ function isAssertionName(name: string): boolean {
  * same-file function that does (one level), or calls an imported function Doctor cannot read and
  * that may assert. Nested callbacks count, so `await vi.waitFor(() => expect(x))` is an assertion.
  */
-export function mayAssert(body: Node, index: ProgramIndex, followLocal = true): boolean {
+export function mayAssert(body: Node, analysis: TestAnalysis, followLocal = true): boolean {
   let found = false;
   walk(body, (node, parent) => {
     if (found) return false;
-    if (
-      node.type === "Identifier" &&
-      ASSERTION_ROOTS.has(node.name) &&
-      parent?.type !== "Property"
-    ) {
-      found = true;
-      return;
-    }
     if (node.type !== "CallExpression") return;
-    const chain = calleeChain(node.callee);
-    if (chain.some(isAssertionName)) {
+    if (isAssertionCall(analysis, node.callee)) {
       found = true;
       return;
     }
     const callee = unwrapExpression(node.callee, TYPE_PARENS_CHAIN);
     if (callee.type !== "Identifier") return;
-    const local = index.functions.get(callee.name);
+    const local = resolveFunction(analysis.scope, callee);
     if (local) {
-      if (followLocal && local.body && mayAssert(local.body, index, false)) found = true;
+      if (followLocal && local.body && mayAssert(local.body, analysis, false)) found = true;
       return;
     }
-    if (!index.imports.has(callee.name)) return;
+    if (!importedBinding(analysis.scope, callee)) return;
     const discarded = parent?.type === "ExpressionStatement" || parent?.type === "AwaitExpression";
     if (discarded || CHECK_NAME.test(callee.name)) found = true;
   });
