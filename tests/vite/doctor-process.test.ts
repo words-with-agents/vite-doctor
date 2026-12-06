@@ -13,6 +13,7 @@ import {
 } from "../../src/doctor-process/client.ts";
 import {
   doctorProcessPaths,
+  protocolVersion,
   readDoctorProcessState,
   requestDoctorProcess,
   type DoctorProcessResponse,
@@ -109,7 +110,7 @@ test("a Doctor process that died is replaced", async () => {
   writeFileSync(
     paths.state,
     JSON.stringify({
-      protocol: 1,
+      protocol: protocolVersion(),
       pid: 1,
       root,
       key: "test",
@@ -256,7 +257,15 @@ test("only declarative Doctor Run invocations are served by the Doctor process",
   expect(doctorProcessRoot(["--full", "."], root)).toBe(root);
   expect(doctorProcessRoot([".", "--max-chars", "2000"], root)).toBe(root);
   expect(doctorProcessRoot([".", "--max-chars=2000"], root)).toBe(root);
+  writeFileSync(join(root, "apps/web/page.ts"), "export {};\n");
+  expect(doctorProcessRoot(["inventory"], root)).toBe(root);
+  expect(doctorProcessRoot(["inventory", "apps/web", "--format", "json"], root)).toBe(
+    join(root, "apps/web"),
+  );
+  expect(doctorProcessRoot(["inventory", "apps/web/page.ts"], root)).toBe(root);
   for (const args of [
+    ["inventory", "--config", "doctor.config.ts"],
+    ["inventory", "missing.ts"],
     ["--config", "doctor.config.ts"],
     ["--config=doctor.config.ts"],
     ["--host-extensions"],

@@ -14,7 +14,7 @@ The lab runs a built `dist/cli.mjs` against pinned public corpora:
 
 Corpora are cloned without `node_modules`, so Runtime Evidence that depends on installed packages
 reports as unknown. That keeps runs deterministic; use `--corpus-path` to measure an installed local
-project.
+project. `pnpm perf install` prepares a separate copy for precision checks and leaves these alone.
 
 ## Usage
 
@@ -38,7 +38,7 @@ Options:
 - `--corpus-path name=/abs/path[:path/to/changed-file.ts]` measures a local project; when used
   without `--corpus`, local projects are selected instead of the pinned corpora.
 - `--runs 3` sets samples per scenario. Results report the median.
-- `--scenarios nocache,cold,warm,changed,profile,startup` limits scenarios.
+- `--scenarios nocache,cold,warm,changed,profile,startup,hook-cold,hook-warm` limits scenarios. `hook-cold` and `hook-warm` time one `vite-doctor hook` PostToolUse event for the corpus `changeFile`, without and with a running Doctor process.
 - `PERF_LAB_DIR` moves corpora and results out of the repository, for sharing between worktrees.
 
 ## Precision gate
@@ -53,7 +53,8 @@ heavy pnpm perf precision --code VUE0036   # fetches the corpora on first use
 ```
 
 The precision corpora are the entries marked `"precision": true` in `corpora.json`. Each is pinned
-by SHA, shallow-fetched into `.perf-lab/corpora` (git-ignored) and never installed:
+by SHA and shallow-fetched into `.perf-lab/corpora` (git-ignored). `precision` never installs
+anything; [Prepare corpora](#prepare-corpora) does that on request:
 
 | Corpus           | Project                                                                           | SHA        |
 | ---------------- | --------------------------------------------------------------------------------- | ---------- |
@@ -65,6 +66,40 @@ by SHA, shallow-fetched into `.perf-lab/corpora` (git-ignored) and never install
 | `calories`       | [vite-hub/calories](https://github.com/vite-hub/calories)                         | `a7db4e47` |
 | `strata`         | [vite-hub/strata](https://github.com/vite-hub/strata)                             | `ad980b1c` |
 
+The campaign corpora below are public Vue, Nuxt, and Vite apps. They are included by default with
+`precision --all` but opt-in with `precision --code`. Select them with `--corpus <name>`.
+
+| Corpus              | Project                                                                       | SHA        |
+| ------------------- | ----------------------------------------------------------------------------- | ---------- |
+| `elk`               | [elk-zone/elk](https://github.com/elk-zone/elk)                               | `8b6ffc77` |
+| `nuxt-com`          | [nuxt/nuxt.com](https://github.com/nuxt/nuxt.com)                             | `027dd2dc` |
+| `nuxt-ui-dashboard` | [nuxt-ui-templates/dashboard](https://github.com/nuxt-ui-templates/dashboard) | `65379edf` |
+| `nuxt-ui-landing`   | [nuxt-ui-templates/landing](https://github.com/nuxt-ui-templates/landing)     | `180cdd3f` |
+| `nuxt-ui-docs`      | [nuxt-ui-templates/docs](https://github.com/nuxt-ui-templates/docs)           | `b71d1fcd` |
+| `nuxt-ui-chat`      | [nuxt-ui-templates/chat](https://github.com/nuxt-ui-templates/chat)           | `b9404c01` |
+| `nuxt-ui-portfolio` | [nuxt-ui-templates/portfolio](https://github.com/nuxt-ui-templates/portfolio) | `bf5b592e` |
+| `vitesse`           | [antfu-collective/vitesse](https://github.com/antfu-collective/vitesse)       | `a8785264` |
+| `slidev`            | [slidevjs/slidev](https://github.com/slidevjs/slidev)                         | `dd05e1d9` |
+| `nuxt-devtools`     | [nuxt/devtools](https://github.com/nuxt/devtools)                             | `ee09f7dd` |
+| `vue-vben-admin`    | [vbenjs/vue-vben-admin](https://github.com/vbenjs/vue-vben-admin)             | `1b46346f` |
+| `soybean-admin`     | [soybeanjs/soybean-admin](https://github.com/soybeanjs/soybean-admin)         | `61f2e7ff` |
+| `hoppscotch`        | [hoppscotch/hoppscotch](https://github.com/hoppscotch/hoppscotch)             | `f690151d` |
+| `koel`              | [koel/koel](https://github.com/koel/koel)                                     | `b5a0069b` |
+| `capgo`             | [Cap-go/capgo.app](https://github.com/Cap-go/capgo.app)                       | `a4a9685e` |
+| `nuxt-movies`       | [nuxt/movies](https://github.com/nuxt/movies)                                 | `0922223b` |
+| `atidone`           | [atinux/atidone](https://github.com/atinux/atidone)                           | `315fd7ab` |
+| `sink`              | [miantiao-me/Sink](https://github.com/miantiao-me/Sink)                       | `ca157b2f` |
+| `activist`          | [activist-org/activist](https://github.com/activist-org/activist)             | `83eeda1b` |
+| `v3-admin-vite`     | [un-pany/v3-admin-vite](https://github.com/un-pany/v3-admin-vite)             | `9d781ad3` |
+| `shadcn-vue-admin`  | [Whbbit1999/shadcn-vue-admin](https://github.com/Whbbit1999/shadcn-vue-admin) | `52942ca5` |
+| `kun-galgame`       | [KunMoe/kun-galgame-forum](https://github.com/KunMoe/kun-galgame-forum)       | `27bb9dc8` |
+| `vuesion`           | [vuesion/vuesion](https://github.com/vuesion/vuesion)                         | `db9789ac` |
+| `artsite`           | [ArthurDanjou/artsite](https://github.com/ArthurDanjou/artsite)               | `bc2ea5fd` |
+| `agency-os`         | [directus-labs/agency-os](https://github.com/directus-labs/agency-os)         | `9201dd07` |
+| `fantastic-admin`   | [fantastic-admin/basic](https://github.com/fantastic-admin/basic)             | `d5632daf` |
+| `vueuse`            | [vueuse/vueuse](https://github.com/vueuse/vueuse)                             | `6680e578` |
+| `vitest`            | [vitest-dev/vitest](https://github.com/vitest-dev/vitest)                     | `fa853023` |
+
 The default gate skips opt-in corpora. `strata` requires Git credentials with access to
 `vite-hub/strata`; run `pnpm perf precision --code <CODE> --corpus strata` to check it separately.
 Only labels for selected corpora are checked, so put the default gate's labels in default corpora.
@@ -72,8 +107,8 @@ Only labels for selected corpora are checked, so put the default gate's labels i
 The invocation per corpus is `node dist/cli.mjs <corpus> --format json --no-cache --config
 .perf-lab/precision/<CODE>.config.json --rules <rule>`. The command writes that config: `extends:
 "strict"` plus the labeled Rule set to `warn`, so an opt-in Rule runs and the corpus's own
-`doctor.config.json` stays out. Without `node_modules`, Runtime Evidence reports as unknown; label
-only what the Rule can see without it.
+`doctor.config.json` stays out. On a bare corpus, Runtime Evidence reports as unknown; label only
+what the Rule can see without it, or prepare the corpus first.
 
 It prints, per code:
 
@@ -85,6 +120,122 @@ It prints, per code:
 Unknown or empty corpus selectors fail instead of silently narrowing the gate. If coverage is
 incomplete, the label verdict only reflects the available evidence: a label pass still exits 0,
 but zero observed findings do not establish that the corpus is clean.
+
+### Check every label at once
+
+`pnpm perf precision --all [--preset auto|strict] [--corpus a,b]` reads every `perf/labels/*.json`
+and runs Doctor once per corpus with all labeled Rules, then checks every label against that run. It
+defaults to the standard and public campaign precision corpora. The credential-only `strata` corpus
+still requires explicit selection with `--corpus strata`. The gate prints one row per code and
+lists each missed positive, reported control, and unchecked label. Labels from a failed Doctor Run
+do not count toward the reported ratios. A code is `FAIL` if a checked label fails, `unchecked` if
+any labels remain unchecked and none failed, or `ok` otherwise. The gate exits 1 on any missed
+positive, reported control, or corpus where Doctor failed. `--code` and `--all` exclude each other;
+`--code` without `--preset` behaves as described above.
+
+Without `--preset`, the config is the one `--code` writes: `extends: "strict"` with every labeled
+Rule set to `warn`, and `--rules` naming them. A control stays reported there even after its code
+moves to `strict`. With `--preset auto`, the config is `extends: "auto"` and nothing else, with no
+forced Rule and no `--rules`, so a code that leaves the default preset stops firing and its
+positives show as `MISSED`. A label that names an `analysis` adds it to the config either way,
+because workspace analyses are opt-in. `--preset` also works with `--code`.
+
+### Audit a code's false rate
+
+A labels file may carry an `audit` block: the result of reading a code's findings on a campaign run.
+
+```json
+{
+  "audit": {
+    "doctor": "349f58c",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "props destructured with a default",
+        "corpus": "elk",
+        "findings": 12,
+        "read": 12,
+        "correct": 9,
+        "debatable": 2,
+        "false": 1
+      }
+    ]
+  }
+}
+```
+
+`doctor` is the Doctor commit SHA the findings come from, `preset` the preset they were reported
+under, and each cluster groups findings of one shape in one corpus. `findings` is how many the
+cluster holds, `read` how many you read, and `correct + debatable + false` must equal `read`. The
+lab validates the block whenever it loads labels, and `pnpm perf audit` prints one row per code
+with an audit: findings, read, correct, debatable, false, and `false %` (false over read, `-` when
+nothing was read).
+
+### Inventory
+
+`pnpm perf inventory [--corpus a,b] [--preset auto|strict] [--label name]` lists every finding of every
+code, for labeling. It defaults to the campaign corpora and the `auto` preset (what a user gets with
+no config), and runs `node dist/cli.mjs <corpus> --format json --no-cache --config
+.perf-lab/inventory/<label>.config.json`, so a corpus's own config stays out. It reads the prepared
+copy when there is one, else the bare clone. A corpus whose setup or scan fails (including a
+mismatched prepared checkout or a 15-minute timeout) is recorded with its error and no coverage.
+The run continues with the remaining corpora, then exits 1.
+
+It writes `.perf-lab/inventory/<label>.json` (default label `<preset>-<short sha>`) with the Doctor
+commit, per corpus pin, files, coverage, gaps and error, and every finding with its corpus, code,
+rule, severity, confidence, file, line, and message. It prints a table of code, rule, findings, and
+corpora with hits, then the corpus table.
+
+### Corpus root
+
+A corpus entry may set `root`, a folder relative to the clone, when the app sits in a subfolder
+(`activist` uses `frontend`, `agency-os` uses `nuxt`). `inventory`, `precision` and `install` run
+Doctor, the install and `nuxt prepare` there, and `install` reads the lockfile and finds Nuxt apps
+inside it. Labels name files relative to that root, as Doctor reports them. Without `root`, the
+clone is the project.
+
+### Prepare corpora
+
+A bare corpus has no `node_modules` and no `.nuxt/doctor.manifest.json`, so auto-import edges, the
+export usage index and cross-file caller sets stay open and a zero-hit count proves little.
+`install` closes those gaps:
+
+```sh
+pnpm build
+HEAVY_MAX=3600 heavy pnpm perf install                      # the default precision corpora
+HEAVY_MAX=3600 heavy pnpm perf install --corpus loadsheet,medium --timeout 10
+```
+
+Per corpus, in a copy under `.perf-lab/prepared/<name>` (the bare clone and `run` stay untouched):
+
+1. Installs with the package manager its lockfile names, frozen and with scripts off (`pnpm install
+   --frozen-lockfile --ignore-scripts`, `npm ci --ignore-scripts`, and the Yarn and Bun
+   equivalents). A corpus without a lockfile is skipped.
+2. Runs `nuxt prepare` in every Nuxt app, meaning a `nuxt.config.*` beside a `package.json` outside
+   `test`, `tests` and `fixtures` folders. An app whose config already registers `vite-doctor` uses
+   its own registration; every other app gets the local `dist/nuxt.mjs` through a layer
+   (`nuxt prepare --extends`). The lab registration tags the manifest with a per-invocation marker
+   so the lab can verify which build wrote it.
+3. Writes `.perf-lab/prepared/<name>.json`: package manager, seconds, and for each step `ok` or
+   `failed` with the reason. A step that fails or passes `--timeout` minutes (default 10) is
+   recorded and skipped; nothing is retried. An unchanged manifest doesn't count as a successful
+   prepare. `--timeout` must be positive and convert to a whole number of milliseconds.
+
+Known limits: the install does not build workspace packages, so a Nuxt app that loads a sibling
+package's `dist` fails `nuxt prepare` (vitehub's apps, glosslint's `examples/nuxt`), and a pin whose
+dependency has vanished from the registry fails the install (npmx.dev: a `pkg.pr.new` tarball
+returns 404). Both are recorded, not retried.
+
+`precision` uses a prepared copy when its pin matches, and prints a `Prepared` column. Prepared Nuxt
+manifests count as complete evidence only when the lab verified a fresh write by its Doctor
+registration and the build and manifest still match. An unverified manifest (including one from a
+corpus's own registration or an older Doctor without the marker) gives a labels-only verdict even if
+the CLI reports complete coverage. Rerun `install` after rebuilding Doctor to refresh lab manifests.
+
+**Trust boundary.** This runs third-party package managers and Nuxt config code from the pinned
+corpora with your ordinary filesystem and network permissions. The prepared directory is not a
+sandbox, and disabling install scripts does not restrict what Nuxt config code can do. `precision`,
+`run` and CI never call it.
 
 ### Add labels for a new code
 

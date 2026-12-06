@@ -2,11 +2,85 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "pathe";
 import { expect, test } from "vite-plus/test";
-import { detectProject, runDoctor } from "../../src/core/index.ts";
-import { createProjectFixture, runProjectFixture, runRuleFixture } from "../../src/testkit.ts";
+import { createRule, detectProject, runDoctor } from "../../src/core/index.ts";
+import {
+  createProjectFixture,
+  runProjectFixture,
+  runRuleExamples,
+  runRuleFixture,
+} from "../../src/testkit.ts";
 import vitehubExtension, { noLegacyKvImport } from "../fixtures/extension-library/doctor.ts";
 
 const legacy = 'import { kv } from "@vite-hub/kv/legacy";\nexport const store = kv;\n';
+
+test("runRuleExamples defaults to TypeScript", async () => {
+  const rule = {
+    ...noLegacyKvImport,
+    meta: {
+      ...noLegacyKvImport.meta,
+      examples: [{ invalid: legacy, valid: 'import { kv } from "@vite-hub/kv";' }],
+    },
+  };
+  expect(await runRuleExamples(rule)).toBe(2);
+});
+
+const manifest = '{"name":"example","dependencies":{"pinia":"2.0.0","vue":"3.5.0"}}';
+
+test.each([
+  ["snippet", { language: "json", valid: manifest }],
+  ["companion file", { language: "ts", valid: "export {};", files: { "package.json": manifest } }],
+] as const)("runRuleExamples adds dependencies to a manifest %s", async (_kind, example) => {
+  const observed: unknown[] = [];
+  const rule = createRule({
+    meta: {
+      id: "fixture/manifest-dependencies",
+      title: "Observe manifest dependencies",
+      severity: "warn",
+      category: "correctness",
+      execution: "manifest",
+      examples: [{ ...example, dependencies: { pinia: "3.0.0" } }],
+    },
+    create(ctx) {
+      return {
+        onProjectStart() {
+          observed.push(ctx.project.workspacePackages?.find((pkg) => pkg.root === "."));
+        },
+      };
+    },
+  });
+  expect(await runRuleExamples(rule, { dependencies: { pinia: "1.0.0", h3: "2.0.0" } })).toBe(1);
+  expect(observed).toEqual([
+    expect.objectContaining({
+      name: "example",
+      packages: expect.objectContaining({ pinia: "3.0.0", h3: "2.0.0", vue: "3.5.0" }),
+    }),
+  ]);
+});
+
+test("runRuleExamples preserves configured severity when applying example options", async () => {
+  const rule = createRule({
+    meta: {
+      id: "fixture/example-config",
+      title: "Observe example config",
+      severity: "warn",
+      category: "correctness",
+      execution: "manifest",
+      examples: [
+        {
+          valid: "export {}",
+          config: { rules: { "fixture/example-config": "error" } },
+          options: { enabled: true },
+        },
+      ],
+    },
+    create(ctx) {
+      expect(ctx.severity).toBe("error");
+      expect(ctx.options).toEqual({ enabled: true });
+      return {};
+    },
+  });
+  expect(await runRuleExamples(rule)).toBe(1);
+});
 
 test("runRuleFixture reports a single Rule's Diagnostics", async () => {
   const result = await runRuleFixture({

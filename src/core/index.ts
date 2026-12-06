@@ -82,7 +82,7 @@ async function executeDoctorRun(
   await runPhase(session, "graphRules", () => runGraphRules(session));
   await runPhase(session, "duplication", () => runDuplicationPhase(session));
   await runPhase(session, "health", () => runHealthPhase(session));
-  const baselineSelection = await applyPolicyFilters(session);
+  const { affectedFileCount, baselineSelection } = await applyPolicyFilters(session);
   const metrics = await collectMetrics(
     session,
     session.gitChanges ? "changed" : options.affectedFiles ? "affected" : "all",
@@ -112,7 +112,7 @@ async function executeDoctorRun(
           deletedFiles: session.gitChanges.files.filter((file) => file.kind === "deleted").length,
         }
       : options.affectedFiles
-        ? { mode: "affected", files: analyzed.filter((file) => file.reportEligibility).length }
+        ? { mode: "affected", files: affectedFileCount ?? 0 }
         : { mode: "all", files: analyzed.length },
   );
   result.fixes = fixes;

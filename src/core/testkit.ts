@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "pathe";
+import { dirname, join, normalize } from "pathe";
 import {
   defineDoctorExtension,
   defineRulePack,
@@ -15,6 +15,7 @@ import {
   type ProjectInfo,
   type RuntimeTarget,
 } from "./index.js";
+import { isRecord } from "./internal/utils.js";
 
 type FixtureFramework = "vue" | "nuxt" | "vite" | "nitro";
 
@@ -73,6 +74,115 @@ export async function runRuleFixture(options: RuleFixtureOptions): Promise<Docto
     dependencies: options.dependencies,
     rules: [options.rule],
   });
+}
+
+export interface RuleExamplesOptions {
+  /** Defaults to `"nuxt"`, which gives Vue, Nuxt, and Nitro Rules their project. */
+  framework?: FixtureFramework;
+  /** Added to the fixture manifest's dependencies, with example dependencies taking precedence. */
+  dependencies?: Record<string, string>;
+}
+
+const EXAMPLE_FILENAMES: Record<string, string> = {
+  ts: "src/example.ts",
+  js: "src/example.js",
+  vue: "app/components/Example.vue",
+  json: "package.json",
+};
+
+/**
+ * Runs each `meta.examples` entry of a Rule: the `invalid` snippet must produce a Diagnostic from
+ * the Rule, and the `valid` snippet must produce none. Throws one error that lists every miss.
+ * Returns how many snippets it ran.
+ */
+export async function runRuleExamples(
+  rule: DoctorRule,
+  options: RuleExamplesOptions = {},
+): Promise<number> {
+  const failures: string[] = [];
+  let ran = 0;
+  for (const [index, example] of (rule.meta.examples ?? []).entries()) {
+    const language = example.language ?? "ts";
+    const filename =
+      example.filename ??
+      (Object.hasOwn(EXAMPLE_FILENAMES, language) ? EXAMPLE_FILENAMES[language] : undefined);
+    const label = `${rule.meta.id} example ${index + 1}${example.title ? ` (${example.title})` : ""}`;
+    if (!filename) {
+      failures.push(`${label}: set \`filename\`, language \`${language}\` has no default`);
+      continue;
+    }
+    const dependencies = { ...options.dependencies, ...example.dependencies };
+    for (const kind of ["invalid", "valid"] as const) {
+      const source = example[kind];
+      if (source === undefined) continue;
+      const files = { ...example.files, [filename]: source };
+      try {
+        addExampleDependencies(files, dependencies);
+      } catch (error) {
+        failures.push(
+          `${label}: cannot add dependencies to the ${kind} fixture's package.json: ${String(error)}`,
+        );
+        continue;
+      }
+      ran++;
+      const setting = example.config?.rules?.[rule.meta.id];
+      const result = await runProjectFixture({
+        rules: [rule],
+        framework: options.framework ?? "nuxt",
+        dependencies,
+        files,
+        config:
+          example.options === undefined || setting === "off"
+            ? example.config
+            : {
+                ...example.config,
+                rules: {
+                  ...example.config?.rules,
+                  [rule.meta.id]: [
+                    Array.isArray(setting) ? setting[0] : (setting ?? "warn"),
+                    example.options,
+                  ],
+                },
+              },
+      });
+      const reported = result.diagnostics.filter(
+        (diagnostic) => diagnostic.ruleId === rule.meta.id,
+      );
+      if (kind === "invalid" && reported.length === 0) {
+        failures.push(`${label}: the invalid snippet in ${filename} reported nothing`);
+      }
+      if (kind === "valid" && reported.length > 0) {
+        failures.push(
+          `${label}: the valid snippet in ${filename} reported ${reported.map((d) => d.code).join(", ")}`,
+        );
+      }
+    }
+  }
+  if (failures.length) throw new Error(failures.join("\n"));
+  return ran;
+}
+
+function addExampleDependencies(
+  files: Record<string, string>,
+  dependencies: Record<string, string>,
+): void {
+  if (!Object.keys(dependencies).length) return;
+  const filename = Object.keys(files).findLast((file) => normalize(file) === "package.json");
+  if (!filename) return;
+  const manifest: unknown = JSON.parse(files[filename]);
+  if (!isRecord(manifest)) throw new Error("The manifest must be a JSON object.");
+  const existing = manifest.dependencies;
+  if (existing !== undefined && !isRecord(existing)) {
+    throw new Error("The dependencies field must be a JSON object.");
+  }
+  files[filename] = JSON.stringify(
+    {
+      ...manifest,
+      dependencies: { ...existing, ...dependencies },
+    },
+    null,
+    2,
+  );
 }
 
 export async function runNuxtManifestRuleFixture(

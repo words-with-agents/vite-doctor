@@ -119,7 +119,7 @@ export const noRouteMiddlewareApiSecurity = createRule({
           ctx.report(
             diagnostics.NUXT0037({
               why: `Route middleware only protects app navigation. This auth-sensitive server handler has no visible server guard: ${toPosixPath(relative(ctx.project.root, file))}.`,
-              fix: 'Await a server guard with the event at the top of the handler, or protect it with server middleware. If the handler already calls an app guard Doctor cannot follow, list it in this rule\'s guards option: ["warn", { guards: ["requireAdmin"] }]. If the route is public on purpose, start a comment line in the handler file with nuxt-doctor: public-route -- <reason>.',
+              fix: 'Await a server guard with the event at the top of the handler, or protect it with server middleware. If the handler already calls an app guard Doctor cannot follow, declare it in Doctor config: guards: [{ routes: "/api/admin/**", guard: "requireAdmin" }]. If the route is public on purpose, start a comment line in the handler file with nuxt-doctor: public-route -- <reason>.',
             }),
             {
               ruleId: "nuxt/middleware/no-route-middleware-api-security",
