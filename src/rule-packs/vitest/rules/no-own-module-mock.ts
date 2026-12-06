@@ -18,10 +18,15 @@ export const noOwnModuleMock = createRule({
       {
         title: "Run the real module",
         language: "ts",
+        filename: "tests/checkout.test.ts",
+        files: {
+          "package.json": '{ "type": "module", "devDependencies": { "vitest": "^3.0.0" } }',
+          "src/prices.ts": "export const priceOf = (sku: string) => (sku === 'a' ? 10 : 0)\n",
+        },
         invalid:
-          "vi.mock('../src/prices', () => ({ priceOf: () => 10 }))\nexpect(total(cart)).toBe(10)",
+          "import { expect, vi } from 'vitest'\n\nvi.mock('../src/prices', () => ({ priceOf: () => 10 }))\nexpect(total(cart)).toBe(10)",
         valid:
-          "expect(total({ items: [{ sku: 'a', quantity: 1 }] }, { priceOf: () => 10 })).toBe(10)",
+          "import { expect } from 'vitest'\n\nexpect(total({ items: [{ sku: 'a', quantity: 1 }] }, { priceOf: () => 10 })).toBe(10)",
       },
     ],
     category: "mocks",

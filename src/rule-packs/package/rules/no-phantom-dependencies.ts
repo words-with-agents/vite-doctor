@@ -14,6 +14,8 @@ export const noPhantomDependencies = createRule({
       {
         title: "Declare a dependency retained in dist/index.js",
         language: "json",
+        filename: "package.json",
+        files: { "dist/index.js": 'import "h3";\n' },
         invalid: '{ "main": "dist/index.js", "devDependencies": { "h3": "^1.0.0" } }',
         valid: '{ "main": "dist/index.js", "dependencies": { "h3": "^1.0.0" } }',
       },
