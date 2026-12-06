@@ -1,6 +1,7 @@
 import { createRule } from "../../../core/index.js";
 import { walk, type Node, type NodeOf } from "../../../core/ast.js";
 import {
+  callsTo,
   eachClosedFunction,
   parameterIdentifier,
   type CallerSetCheck,
@@ -130,12 +131,6 @@ function inspect(
       found(node.test, [...new Set(names)], "guard");
     }
   });
-}
-
-function callsTo(set: ClosedCallerSet): string {
-  return set.calls.length === 1
-    ? `the one call to \`${set.name}\``
-    : `all ${set.calls.length} calls to \`${set.name}\``;
 }
 
 export const callerProvenGuardCheck: CallerSetCheck = {

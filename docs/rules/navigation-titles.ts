@@ -199,6 +199,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "typescript/evidence/no-dead-parameter-default": "Dead defaults",
   "typescript/evidence/no-known-value-widening": "Value widening",
   "typescript/evidence/no-object-parameters": "object parameters",
+  "typescript/evidence/no-probe-on-owned-value": "Probes on own values",
   "typescript/evidence/no-unpassed-parameter": "Unpassed parameters",
   "typescript/evidence/no-unknown-type-aliases": "unknown aliases",
   "typescript/evidence/no-widen-then-assert": "Widen then assert",
