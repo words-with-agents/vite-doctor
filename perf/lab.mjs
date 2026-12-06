@@ -24,6 +24,7 @@ import {
   preparedManifest,
   stepTimeout,
 } from "./prepare.mjs";
+import { codeTable, inventoryFinding, tallyCodes } from "./inventory.mjs";
 import { checkLabels, sampleFindings } from "./precision.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -55,6 +56,7 @@ const { values, positionals } = parseArgs({
     markdown: { type: "boolean", default: false },
     "allow-diff": { type: "boolean", default: false },
     code: { type: "string" },
+    preset: { type: "string" },
     seed: { type: "string", default: "precision" },
     timeout: { type: "string", default: "10" },
     help: { type: "boolean", default: false },
@@ -69,6 +71,7 @@ const commands = {
   trace: locked(trace),
   report,
   precision: locked(precision),
+  inventory: locked(inventory),
 };
 const installHelp = `install [--corpus a,b] [--timeout minutes] [--doctor path]
     Installs corpora and runs nuxt prepare so precision sees complete evidence. Run it through
@@ -78,7 +81,7 @@ const installHelp = `install [--corpus a,b] [--timeout minutes] [--doctor path]
     Install scripts are disabled. This command is never part of precision, run or CI.`;
 if (!commands[command] || values.help) {
   console.error(
-    `Usage: node perf/lab.mjs <prepare|install|run|compare|trace|report|precision> [options]\nSee perf/README.md.\n\n${installHelp}`,
+    `Usage: node perf/lab.mjs <prepare|install|run|compare|trace|report|precision|inventory> [options]\nSee perf/README.md.\n\n${installHelp}`,
   );
   process.exit(commands[command] && values.help ? 0 : 1);
 }
@@ -445,6 +448,98 @@ async function precision() {
   else console.log(`\nPASS: ${code}`);
 }
 
+// Every finding of every code on the selected corpora, for labeling. Each corpus runs under a config
+// that only extends a preset, so its own doctor.config.json stays out.
+async function inventory() {
+  const preset = values.preset ?? "auto";
+  if (!["auto", "strict"].includes(preset))
+    throw new Error(`Unknown preset ${preset}: use auto or strict.`);
+  const wanted = values.corpus?.split(",").map((name) => name.trim());
+  const unknown = wanted?.filter(
+    (name) => !precisionCorpora.some((corpus) => corpus.name === name),
+  );
+  if (unknown?.length)
+    throw new Error(
+      `Unknown precision corpus: ${unknown.map((name) => JSON.stringify(name)).join(", ")}`,
+    );
+  const selected = wanted
+    ? precisionCorpora.filter((corpus) => wanted.includes(corpus.name))
+    : precisionCorpora.filter((corpus) => corpus.campaign);
+  if (!selected.length) throw new Error("No precision corpora selected.");
+
+  const doctor = resolve(values.doctor);
+  const cli = join(doctor, "dist/cli.mjs");
+  if (!existsSync(cli)) throw new Error(`No built CLI at ${cli}. Run pnpm build first.`);
+  const doctorCommit = git(doctor, ["rev-parse", "HEAD"]).trim();
+  const label = values.label ?? `${preset}-${doctorCommit.slice(0, 7)}`;
+  const dir = join(labDir, "inventory");
+  const configFile = join(dir, `${label}.config.json`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(configFile, `${JSON.stringify({ extends: preset }, null, 2)}\n`);
+
+  const build = doctorBuild(dirname(cli));
+  const findings = [];
+  const results = [];
+  for (const corpus of selected) {
+    const entry = { name: corpus.name, sha: corpus.sha, prepared: false };
+    results.push(entry);
+    try {
+      const state = readPrepared(corpus);
+      if (!state) prepareCorpus(corpus);
+      const root = state ? preparedRoot(corpus) : corpusRoot(corpus);
+      if (state) {
+        const head = existsSync(join(root, ".git"))
+          ? git(root, ["rev-parse", "HEAD"]).trim()
+          : "missing";
+        if (head !== corpus.sha)
+          throw new Error(
+            `Prepared checkout HEAD is ${head}; expected ${corpus.sha}. Rerun perf install.`,
+          );
+        entry.prepared = true;
+      }
+      const sample = runDoctor(
+        cli,
+        doctor,
+        root,
+        ["--no-cache", "--config", configFile],
+        {},
+        15 * 60_000,
+      );
+      const provenance = state ? manifestProvenance(root, state, doctorCommit, build) : [];
+      const partial = precisionIncomplete(sample.report, sample.exitCode, provenance);
+      const own = sample.report.diagnostics.map((diagnostic) =>
+        inventoryFinding(corpus.name, diagnostic),
+      );
+      Object.assign(entry, {
+        files: sample.files,
+        coverage: partial ? "incomplete" : "complete",
+        gaps: [...(sample.report.evidenceGaps ?? []).map((gap) => gap.message), ...provenance],
+        findings: own.length,
+      });
+      findings.push(...own);
+    } catch (error) {
+      entry.error = error instanceof Error ? error.message.slice(0, 500) : String(error);
+    }
+  }
+
+  const file = join(dir, `${label}.json`);
+  writeFileSync(
+    file,
+    `${JSON.stringify({ label, doctor: doctorCommit, preset, corpora: results, findings }, null, 2)}\n`,
+  );
+  console.log(`Doctor ${doctorCommit.slice(0, 7)}, preset ${preset}, ${findings.length} findings`);
+  console.log(`Written to ${relative(process.cwd(), file)}\n`);
+  console.log(codeTable(tallyCodes(findings)));
+  console.log("\n| Corpus | Pin | Prepared | Files | Findings | Coverage |");
+  console.log("|---|---|---|---:|---:|---|");
+  for (const entry of results)
+    console.log(
+      `| ${entry.name} | ${entry.sha.slice(0, 8)} | ${entry.prepared ? "yes" : "no"} | ${entry.files ?? "-"} | ${entry.findings ?? "-"} | ${entry.error ? `FAILED: ${entry.error.split("\n")[0]}` : entry.coverage} |`,
+    );
+  const failed = results.filter((entry) => entry.error);
+  if (failed.length) process.exitCode = 1;
+}
+
 async function run() {
   const doctor = resolve(values.doctor);
   const cli = join(doctor, "dist/cli.mjs");
@@ -506,7 +601,7 @@ function runScenario(scenario, cli, doctor, root, corpus) {
   throw new Error(`Unknown scenario ${scenario}`);
 }
 
-function runDoctor(cli, doctor, root, args, extraEnv = {}) {
+function runDoctor(cli, doctor, root, args, extraEnv = {}, timeout) {
   const probeOut = join(labDir, `probe-${process.pid}.json`);
   mkdirSync(labDir, { recursive: true });
   rmSync(probeOut, { force: true });
@@ -518,6 +613,7 @@ function runDoctor(cli, doctor, root, args, extraEnv = {}) {
       cwd: root,
       encoding: "utf8",
       maxBuffer: 1024 * 1024 * 512,
+      timeout,
       env: {
         ...process.env,
         NO_COLOR: "1",
@@ -530,30 +626,45 @@ function runDoctor(cli, doctor, root, args, extraEnv = {}) {
     },
   );
   const wallMs = Math.round(performance.now() - started);
-  const usage = existsSync(probeOut) ? JSON.parse(readFileSync(probeOut, "utf8")) : {};
-  rmSync(probeOut, { force: true });
-  let report;
   try {
-    report = JSON.parse(child.stdout);
-  } catch {
-    throw new Error(
-      `Doctor did not print a JSON report for ${root} (exit ${child.status}).\n${child.stderr.slice(0, 2000)}`,
-    );
+    if (child.error?.code === "ETIMEDOUT")
+      throw new Error(`Doctor timed out after ${timeout} ms for ${root}.`);
+    if (child.error) throw child.error;
+    if (child.signal) throw new Error(`Doctor was terminated by ${child.signal} for ${root}.`);
+
+    let report;
+    try {
+      report = JSON.parse(child.stdout);
+    } catch {
+      throw new Error(
+        `Doctor did not print a JSON report for ${root} (exit ${child.status}).\n${child.stderr.slice(0, 2000)}`,
+      );
+    }
+    if (report?.status === "failed")
+      throw new Error(report.error?.message || `Doctor failed for ${root} (exit ${child.status}).`);
+    if (![0, 1, 3].includes(child.status) || !Array.isArray(report?.diagnostics))
+      throw new Error(
+        `Doctor did not produce a findings report for ${root} (exit ${child.status}).`,
+      );
+
+    const usage = existsSync(probeOut) ? JSON.parse(readFileSync(probeOut, "utf8")) : {};
+    const diagnostics = normalizeDiagnostics(report, root);
+    return {
+      wallMs,
+      ...usage,
+      exitCode: child.status,
+      files: report.scope?.files,
+      diagnostics: diagnostics.length,
+      digest: createHash("sha256").update(JSON.stringify(diagnostics)).digest("hex").slice(0, 16),
+      normalized: diagnostics,
+      timings: report.timings,
+      phases: report.phases,
+      ruleTimings: report.ruleTimings,
+      report,
+    };
+  } finally {
+    rmSync(probeOut, { force: true });
   }
-  const diagnostics = normalizeDiagnostics(report, root);
-  return {
-    wallMs,
-    ...usage,
-    exitCode: child.status,
-    files: report.scope?.files,
-    diagnostics: diagnostics.length,
-    digest: createHash("sha256").update(JSON.stringify(diagnostics)).digest("hex").slice(0, 16),
-    normalized: diagnostics,
-    timings: report.timings,
-    phases: report.phases,
-    ruleTimings: report.ruleTimings,
-    report,
-  };
 }
 
 function normalizeDiagnostics(report, root) {

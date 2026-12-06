@@ -76,6 +76,10 @@ _Avoid_: Formatter, reporter
 The discovered facts about a target project that rules use during analysis.
 _Avoid_: Project metadata, scan data
 
+**Declared Guard**:
+A route glob, the guard function that must run for it, and optionally the HTTP methods, declared under `guards` in Doctor config. Doctor copies the list into **Project Inventory** so every Rule reads the same declaration; Nitro Rules prove the guard runs before the route reads data.
+_Avoid_: Auth rule, guard option
+
 **Chokepoint**:
 The one module a project lets import a package or another module directly, declared in the `package/chokepoints` Rule options as `{ protects, through }`. Every other import of the protected module is a bypass.
 _Avoid_: Gateway, wrapper rule
