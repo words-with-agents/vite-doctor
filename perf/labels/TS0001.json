@@ -9,12 +9,6 @@
       "note": "data.channel_id is cast through any to the whole channels Row, so the compiler cannot say what channelDevice holds and any Row field read later is unchecked"
     },
     {
-      "corpus": "hoppscotch",
-      "file": "packages/hoppscotch-common/src/helpers/workers/sandbox.worker.ts",
-      "line": 89,
-      "note": "parsedCookies is Cookie[] | null and the chain through unknown removes the null the compiler would have reported"
-    },
-    {
       "corpus": "vue-vben-admin",
       "file": "apps/backend-mock/utils/jwt-utils.ts",
       "line": 43,
@@ -56,6 +50,15 @@
   "audit": {
     "doctor": "02b903179d",
     "preset": "auto",
+    "corrections": [
+      {
+        "corpus": "hoppscotch",
+        "file": "packages/hoppscotch-common/src/helpers/workers/sandbox.worker.ts",
+        "lines": [89, 126],
+        "verdict": "false",
+        "note": "Both sandbox option types already accept Cookie[] | null, so assigning parsedCookies needs no assertion. The original cluster totals are retained because the audit does not map individual sites to those rows."
+      }
+    ],
     "clusters": [
       {
         "shape": "library or platform type gap",

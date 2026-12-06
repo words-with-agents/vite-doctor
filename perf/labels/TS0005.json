@@ -39,12 +39,6 @@
       "file": "packages/hoppscotch-common/src/helpers/import-export/export/runnerResults.ts",
       "line": 365,
       "note": "annotated clone of a value this function holds: JSON.parse(JSON.stringify(report)) is a deep copy, not deserialization"
-    },
-    {
-      "corpus": "nuxt-devtools",
-      "file": "packages/devtools/client/components/TimelineArgumentView.vue",
-      "line": 16,
-      "note": "JSON.parse(JSON.stringify(props.value)) is a deep copy of a prop, not deserialization"
     }
   ],
   "audit": {
