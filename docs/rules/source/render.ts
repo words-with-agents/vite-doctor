@@ -9,6 +9,9 @@ import type { DiagnosticDocument, RuleDocument, RuleExample, RuleUsefulLink } fr
 const noCommentsSetup =
   'This opt-in rule is in no preset, `strict` included. Turn it on with `"rules": { "typescript/strict/no-comments": "warn" }` in `doctor.config.json`. See the [TypeScript guide](/typescript#delete-comments-no-tool-reads) for what it keeps, its options, how to adopt it with `--since`, and how `--unsafe-fix` deletes comments once you have classified them.';
 
+const vitestOptInSetup =
+  'This opt-in rule is in no preset, `strict` included. Turn it on with `"rules": { "<rule id>": "warn" }` in `doctor.config.json`. See the [Vitest guide](/vitest) for what it reads.';
+
 export function renderDiagnosticPage(diagnostic: DiagnosticDocument) {
   const lines = [
     "---",
@@ -121,6 +124,7 @@ export function renderRulePage(rule: RuleDocument) {
       "",
     );
   if (rule.id === "typescript/strict/no-comments") lines.push(noCommentsSetup, "");
+  if (rule.framework === "vitest") lines.push(vitestOptInSetup.replace("<rule id>", rule.id), "");
   lines.push("## Run this rule", "", ...renderRuleInstructions(rule));
   if (rule.why) lines.push("## Why it matters", "", escapeMarkdownText(rule.why), "");
   if (rule.recommendedReplacement) {
@@ -210,6 +214,7 @@ function renderRuleCommand(rule: Pick<RuleDocument, "id" | "framework">) {
     return mcpRecommendedRuleIds.includes(rule.id)
       ? `pnpm vite-doctor . --rules ${rule.id}`
       : `pnpm vite-doctor . --extends auto,mcp/strict --rules ${rule.id}`;
+  if (rule.framework === "vitest") return `pnpm vite-doctor . --rules ${rule.id}`;
   if (rule.framework === "pinia")
     return piniaRecommendedRuleIds.includes(rule.id)
       ? `pnpm vite-doctor . --rules ${rule.id}`

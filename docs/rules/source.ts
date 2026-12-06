@@ -75,6 +75,7 @@ export function getRuleReports(): Record<ReportKey, RulesReport> {
     "design-system": byFramework("design-system"),
     pinia: byFramework("pinia"),
     mcp: byFramework("mcp"),
+    vitest: byFramework("vitest"),
     all: report(rules),
   };
 }
