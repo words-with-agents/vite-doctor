@@ -76,6 +76,10 @@ _Avoid_: Formatter, reporter
 The discovered facts about a target project that rules use during analysis.
 _Avoid_: Project metadata, scan data
 
+**Declared Guard**:
+A route glob, the guard function that must run for it, and optionally the HTTP methods, declared under `guards` in Doctor config. Doctor copies the list into **Project Inventory** so every Rule reads the same declaration; Nitro Rules prove the guard runs before the route reads data.
+_Avoid_: Auth rule, guard option
+
 **Component Contract**:
 What a component promises the design system, declared statically so Rules can enforce it at call sites. A project component declares it in `<script setup>` as `defineOptions({ doctor: { replaces: "button" } })`; a component the project does not own gets the same object in a design-system Rule's `contracts` option. It holds `replaces`, the raw HTML elements call sites should render the component instead of, and `limits`, how many matching usages one **View** may render.
 _Avoid_: Component metadata, component annotation

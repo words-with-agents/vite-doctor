@@ -46,6 +46,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "nitro/runtime/no-process-env-in-server": "Server process.env",
   "nitro/runtime/no-runtime-config-in-response": "Runtime config leaks",
   "nitro/runtime/require-event-runtime-config-in-server": "Pass the event",
+  "nitro/security/require-declared-guard": "Declared guards",
   "nitro/server/no-browser-api": "Browser APIs",
   "nitro/server/no-client-composables": "App composables",
   "nitro/state/no-request-data-in-module-state": "Request data state",
