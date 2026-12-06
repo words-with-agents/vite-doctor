@@ -45,6 +45,132 @@
       "file": "test/coverage-test/test/include-exclude.unit.test.ts",
       "line": 216,
       "note": "unit test casts the coverage provider through unknown to its base class; main does not report chains in test files"
+    },
+    {
+      "corpus": "capgo",
+      "file": "cli/src/build/last-output-command.ts",
+      "line": 70,
+      "note": "record is cast through unknown to Record<string, unknown> to read a field by name; the final type claims nothing about the value"
+    },
+    {
+      "corpus": "capgo",
+      "file": "cli/src/build/onboarding/mcp/engine.ts",
+      "line": 1261,
+      "note": "ctx is passed as Record<string, unknown>; the final type claims nothing about the value"
+    },
+    {
+      "corpus": "capgo",
+      "file": "cli/src/build/onboarding/mcp/engine.ts",
+      "line": 2539,
+      "note": "ctx is passed as Record<string, unknown>; the final type claims nothing about the value"
+    },
+    {
+      "corpus": "capgo",
+      "file": "cli/src/build/onboarding/mcp/engine.ts",
+      "line": 4330,
+      "note": "input is cast to Record<string, unknown> for a validator; the final type claims nothing about the value"
+    },
+    {
+      "corpus": "capgo",
+      "file": "cli/src/build/onboarding/mcp/engine.ts",
+      "line": 4464,
+      "note": "input is cast to Record<string, unknown> for a validator; the final type claims nothing about the value"
+    },
+    {
+      "corpus": "capgo",
+      "file": "cli/src/build/onboarding/mcp/engine.ts",
+      "line": 4510,
+      "note": "two chains to Record<string, unknown> read optional keys; the final type claims nothing about the value"
+    },
+    {
+      "corpus": "capgo",
+      "file": "cli/src/build/onboarding/mcp/engine.ts",
+      "line": 4540,
+      "note": "input is cast to Record<string, unknown> for a validator; the final type claims nothing about the value"
+    },
+    {
+      "corpus": "capgo",
+      "file": "cli/src/init/replay.ts",
+      "line": 271,
+      "note": "globalThis as Record<string, unknown>; the final type claims nothing about the value"
+    },
+    {
+      "corpus": "capgo",
+      "file": "cli/src/init/replay.ts",
+      "line": 272,
+      "note": "window as Record<string, unknown>; the final type claims nothing about the value"
+    },
+    {
+      "corpus": "capgo",
+      "file": "cli/src/sdk.ts",
+      "line": 1597,
+      "note": "a class prototype as Record<string, unknown> to read a method by name; the final type claims nothing about the value"
+    },
+    {
+      "corpus": "capgo",
+      "file": "supabase/functions/_backend/plugin_runtime/utils/alert_webhook.ts",
+      "line": 194,
+      "note": "an error as Record<string, unknown> to copy its keys; the final type claims nothing about the value"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-ant-design-vue/src/slots/index.ts",
+      "line": 14,
+      "note": "name is declared as Slots, a union of string literals, so the chain to string claims what the declaration already says"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-antdv-next/src/slots/index.ts",
+      "line": 14,
+      "note": "name is declared as Slots, a union of string literals, so the chain to string claims what the declaration already says"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-arco-design-vue/src/slots/index.ts",
+      "line": 14,
+      "note": "name is declared as Slots, a union of string literals, so the chain to string claims what the declaration already says"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-element-plus/src/slots/index.ts",
+      "line": 14,
+      "note": "name is declared as Slots, a union of string literals, so the chain to string claims what the declaration already says"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-naive-ui/src/slots/index.ts",
+      "line": 14,
+      "note": "name is declared as Slots, a union of string literals, so the chain to string claims what the declaration already says"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-tdesign/src/slots/index.ts",
+      "line": 14,
+      "note": "name is declared as Slots, a union of string literals, so the chain to string claims what the declaration already says"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-vexip-ui/src/slots/index.ts",
+      "line": 14,
+      "note": "name is declared as Slots, a union of string literals, so the chain to string claims what the declaration already says"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core/src/slots/index.ts",
+      "line": 14,
+      "note": "name is declared as Slots, a union of string literals, so the chain to string claims what the declaration already says"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/example/src/slots/index.ts",
+      "line": 14,
+      "note": "name is declared as Slots, a union of string literals, so the chain to string claims what the declaration already says"
+    },
+    {
+      "corpus": "sink",
+      "file": "app/components/dashboard/links/QRCode.vue",
+      "line": 52,
+      "note": "qrCodeEl comes from useTemplateRef<HTMLElement> and the chain sits inside if (qrCodeEl.value), so it already is an HTMLElement"
     }
   ],
   "audit": {
@@ -396,29 +522,29 @@
       {
         "shape": "chain to a claim-nothing type",
         "corpus": "capgo",
-        "findings": 14,
-        "read": 14,
+        "findings": 2,
+        "read": 2,
         "correct": 0,
         "debatable": 0,
-        "false": 14
+        "false": 2
       },
       {
         "shape": "chain between a type and its own supertype",
         "corpus": "sink",
-        "findings": 1,
-        "read": 1,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 1
+        "false": 0
       },
       {
         "shape": "chain between a type and its own supertype",
         "corpus": "fantastic-admin",
-        "findings": 9,
-        "read": 9,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 9
+        "false": 0
       },
       {
         "shape": "build tooling, script, demo or playground",

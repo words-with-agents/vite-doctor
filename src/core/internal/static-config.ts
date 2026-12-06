@@ -1,6 +1,5 @@
 import type { Program } from "oxc-parser";
-import type { ScriptScope } from "../../../core/internal/script-scope.js";
-import { memberPath } from "./shared.js";
+import type { ScriptScope } from "./script-scope.js";
 import {
   scopeNode,
   unwrapExpression,
@@ -10,7 +9,8 @@ import {
   propertyKeyOrIndex,
   TYPE_AND_PARENS,
   type Node,
-} from "../../../core/ast.js";
+  memberPath,
+} from "../ast.js";
 
 export const VITE_MODULES = new Set(["vite", "vite-plus", "vitest/config"]);
 
