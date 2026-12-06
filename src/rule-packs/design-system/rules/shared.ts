@@ -18,7 +18,7 @@ import {
 } from "./copy.js";
 import { projectClassEvidence } from "./class-evidence.js";
 import { ownerUses } from "./inventory.js";
-import { readScale, tailwindVersion } from "./scale.js";
+import { isHairline, readScale, tailwindVersion } from "./scale.js";
 import { isUiKitFile } from "../contracts.js";
 import { arbitraryClassKey, designDoc, type DesignDoc } from "../design-doc.js";
 import { isNuxtUiColorClass, isNuxtUiStyle, nuxtUiColors, nuxtUiColorUtility } from "./nuxt-ui.js";
@@ -69,6 +69,7 @@ interface FileRun {
   semanticColors: ReadonlySet<string>;
   designDoc: DesignDoc | undefined;
   version: ReturnType<typeof tailwindVersion>;
+  themeFile: string | null;
 }
 
 export function createDesignSystemRule(options: DesignSystemRuleOptions): DoctorRule {
@@ -138,6 +139,7 @@ async function fileRun(
   if (!code || !diagnostic) throw doctorInternalDiagnostics.DOC0013({ ruleId: options.id });
   const lint = await loadShadcnLint();
   const rawColors = options.rule === "no-raw-colors";
+  const arbitrary = options.rule === "no-arbitrary-values";
   const masks = rawColors ? svgMasks(ctx) : [];
   const layers = rawColors ? packageLayers(ctx) : undefined;
   return {
@@ -154,7 +156,8 @@ async function fileRun(
       ? new Set([...(lint.colorTokensFor(ctx.file.path) ?? []), ...(layers?.colors ?? [])])
       : new Set<string>(),
     designDoc: rawColors || options.rule === "no-arbitrary-values" ? designDoc(ctx) : undefined,
-    version: options.rule === "no-arbitrary-values" ? tailwindVersion(ctx) : undefined,
+    version: arbitrary ? tailwindVersion(ctx) : undefined,
+    themeFile: arbitrary ? lint.themeFileFor(ctx.file.path) : null,
   };
 }
 
@@ -178,7 +181,9 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     (isCustomArbitraryUtility(className, version?.major) ||
       isThemeVariableUtility(className) ||
       (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
-      isPrescribed(run.designDoc, className))
+      isPrescribed(run.designDoc, className) ||
+      (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
+        isHairline(ctx, className, run.themeFile)))
   )
     return false;
   // Nuxt UI generates its color tokens at build time, where @shadcn/lint cannot read them.
