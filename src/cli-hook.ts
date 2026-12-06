@@ -67,7 +67,7 @@ export function addHookCommand(
       if (options.printConfig !== undefined) {
         const host = String(options.printConfig);
         if (!isHookHost(host)) throw new Error(`Unknown hook host: ${host}. Use claude or codex.`);
-        writeStdout(hookConfig(host, { command: hookCommand(host, cwd), timeout: 60 }));
+        writeStdout(hookConfig(host, { ...hookCommands(host, cwd), timeout: 60 }));
         return;
       }
       const timeout = Number(options.timeout ?? DEFAULT_TIMEOUT_SECONDS);
@@ -92,10 +92,14 @@ function isHookHost(host: string): host is HookHost {
   return (hookHosts as readonly string[]).includes(host);
 }
 
-function hookCommand(host: HookHost, root: string): string {
-  return host === "claude"
-    ? `"$CLAUDE_PROJECT_DIR"/node_modules/.bin/vite-doctor hook`
-    : `cd ${shellQuote(root)} && ./node_modules/.bin/vite-doctor hook`;
+function hookCommands(host: HookHost, root: string) {
+  if (host === "claude")
+    return { command: `"$CLAUDE_PROJECT_DIR"/node_modules/.bin/vite-doctor hook` };
+  const powerShellRoot = `'${root.replaceAll("'", "''")}'`;
+  return {
+    command: `cd ${shellQuote(root)} && ./node_modules/.bin/vite-doctor hook`,
+    commandWindows: `Set-Location -LiteralPath ${powerShellRoot} -ErrorAction Stop; & '.\\node_modules\\.bin\\vite-doctor.cmd' hook`,
+  };
 }
 
 function shellQuote(value: string): string {

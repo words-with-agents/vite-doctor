@@ -155,11 +155,15 @@ test(
         cwd: root,
         encoding: "utf8",
       });
-      return JSON.parse(run.stdout).diagnostics.map(({ code }: { code: string }) => code);
+      const { diagnostics, scope } = JSON.parse(run.stdout);
+      return { codes: diagnostics.map(({ code }: { code: string }) => code), scope };
     };
-    expect(scoped()).toContain("PKG0010");
-    expect(scoped("--files", "package.json")).toEqual(["PKG0010"]);
-    expect(scoped("--files", "package.json", "--changed")).not.toContain("PKG0010");
+    expect(scoped().codes).toContain("PKG0010");
+    expect(scoped("--files", "package.json,./package.json,missing.json,src")).toEqual({
+      codes: ["PKG0010"],
+      scope: { mode: "affected", files: 1 },
+    });
+    expect(scoped("--files", "package.json", "--changed").codes).not.toContain("PKG0010");
     expect(context(hook(root, claudeEdit("manifest", file)).stdout)).toContain("PKG0010");
   },
   timeout,
@@ -358,11 +362,13 @@ test("--print-config prints the hooks block for each host", () => {
     },
   ]);
   const codex = hook(process.cwd(), "", "--print-config", "codex");
-  expect(Object.keys(JSON.parse(codex.stdout).hooks)).toEqual([
-    "SessionStart",
-    "PostToolUse",
-    "Stop",
-  ]);
+  const { hooks } = JSON.parse(codex.stdout);
+  expect(Object.keys(hooks)).toEqual(["SessionStart", "PostToolUse", "Stop"]);
+  for (const event of ["SessionStart", "PostToolUse", "Stop"]) {
+    expect(hooks[event][0].hooks[0].commandWindows).toMatch(
+      /^Set-Location -LiteralPath '.+' -ErrorAction Stop; & '\.\\node_modules\\\.bin\\vite-doctor\.cmd' hook$/,
+    );
+  }
   const unknown = hook(process.cwd(), "", "--print-config", "cursor");
   expect(unknown.status).toBe(2);
 });
