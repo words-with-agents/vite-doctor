@@ -13,6 +13,7 @@ import {
 } from "../../src/doctor-process/client.ts";
 import {
   doctorProcessPaths,
+  protocolVersion,
   readDoctorProcessState,
   requestDoctorProcess,
   type DoctorProcessResponse,
@@ -109,7 +110,7 @@ test("a Doctor process that died is replaced", async () => {
   writeFileSync(
     paths.state,
     JSON.stringify({
-      protocol: 1,
+      protocol: protocolVersion(),
       pid: 1,
       root,
       key: "test",

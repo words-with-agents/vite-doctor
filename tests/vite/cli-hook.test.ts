@@ -1,5 +1,14 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join } from "pathe";
@@ -111,6 +120,82 @@ test(
 );
 
 test(
+  "file scope includes a selected manifest without widening Git line scope",
+  () => {
+    const root = project();
+    writeFileSync(
+      join(root, "doctor.config.json"),
+      JSON.stringify({ extends: ["auto", "vite-doctor/package/recommended"] }),
+    );
+    const manifest = {
+      name: "vite-doctor-hook-fixture",
+      packageManager: "npm@11.0.0",
+      scripts: { doctor: "vite-doctor" },
+      devDependencies: { vite: "^7.0.0" },
+    };
+    const file = join(root, "package.json");
+    const write = () => writeFileSync(file, JSON.stringify(manifest, null, 2));
+    write();
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
+    git("add", "package.json");
+    git(
+      "-c",
+      "user.name=Doctor",
+      "-c",
+      "user.email=doctor@example.com",
+      "commit",
+      "-qm",
+      "manifest",
+    );
+    manifest.name += "-renamed";
+    write();
+
+    const scoped = (...args: string[]) => {
+      const run = spawnSync(process.execPath, [cli, ".", "--format", "json", ...args], {
+        cwd: root,
+        encoding: "utf8",
+      });
+      return JSON.parse(run.stdout).diagnostics.map(({ code }: { code: string }) => code);
+    };
+    expect(scoped()).toContain("PKG0010");
+    expect(scoped("--files", "package.json")).toEqual(["PKG0010"]);
+    expect(scoped("--files", "package.json", "--changed")).not.toContain("PKG0010");
+    expect(context(hook(root, claudeEdit("manifest", file)).stdout)).toContain("PKG0010");
+  },
+  timeout,
+);
+
+test(
+  "literal commas in edit paths are not list separators in cold or warm runs",
+  () => {
+    const root = project();
+    writeFileSync(join(root, "src/edit.ts,clean.ts"), "export const clean = true;\n");
+    for (const flags of [[], ["--server"]]) {
+      const run = hook(root, codexPatch("comma", "src/edit.ts,clean.ts"), ...flags);
+      expect([run.status, run.stdout, run.stderr]).toEqual([0, "", ""]);
+    }
+  },
+  timeout,
+);
+
+test.skipIf(process.platform === "win32")(
+  "PostToolUse fails open when session state points outside the project",
+  () => {
+    const root = project();
+    const outside = mkdtempSync(join(tmpdir(), "vite-doctor-hook-cache-"));
+    projects.push(outside);
+    const cache = join(root, ".vite-doctor/cache");
+    mkdirSync(cache, { recursive: true });
+    symlinkSync(outside, join(cache, "hook-sessions"), "dir");
+    const run = hook(root, claudeEdit("linked", "src/edit.ts"));
+    expect([run.status, run.stdout]).toEqual([0, ""]);
+    expect(run.stderr).toContain("Doctor cache directory must be inside the project root");
+    expect(readdirSync(outside)).toEqual([]);
+  },
+  timeout,
+);
+
+test(
   "PostToolUse after a Codex apply_patch reports the patched file",
   () => {
     const root = project();
@@ -140,7 +225,7 @@ test(
       expect(run.status).toBe(0);
       const reply = JSON.parse(run.stdout);
       expect(reply.decision).toBe("block");
-      expect(reply.reason).toContain("Doctor proved 1 new error on lines you changed.");
+      expect(reply.reason).toContain("Doctor proved 1 error on lines changed relative to Git.");
       expect(reply.reason).toContain("- src/widgets.ts:2:41 VITE0022 (error)");
       expect(reply.reason).not.toContain("src/routes.ts");
     }
@@ -151,12 +236,27 @@ test(
 );
 
 test(
-  "Stop stays silent on errors that were there before the session",
+  "Stop stays silent on errors on unchanged lines",
   () => {
     const root = project();
     writeFileSync(join(root, "src/main.ts"), "export const answer = 43;\n");
     const run = hook(root, { session_id: "s", hook_event_name: "Stop", stop_hook_active: false });
     expect([run.status, run.stdout, run.stderr]).toEqual([0, "", ""]);
+  },
+  timeout,
+);
+
+test(
+  "Stop gates dirty worktree lines without attributing them to the session",
+  () => {
+    const root = project();
+    writeFileSync(join(root, "src/preexisting.ts"), newError);
+    hook(root, { session_id: "dirty", hook_event_name: "SessionStart" });
+    const run = hook(root, { session_id: "dirty", hook_event_name: "Stop" });
+    const reply = JSON.parse(run.stdout);
+    expect(reply.decision).toBe("block");
+    expect(reply.reason).toContain("on lines changed relative to Git");
+    expect(reply.reason).toContain("src/preexisting.ts");
   },
   timeout,
 );
@@ -266,3 +366,28 @@ test("--print-config prints the hooks block for each host", () => {
   const unknown = hook(process.cwd(), "", "--print-config", "cursor");
   expect(unknown.status).toBe(2);
 });
+
+test.skipIf(process.platform === "win32")(
+  "generated Codex config runs from a nested session directory",
+  () => {
+    const root = project();
+    rmSync(join(root, "node_modules"));
+    mkdirSync(join(root, "node_modules/.bin"), { recursive: true });
+    writeFileSync(
+      join(root, "node_modules/.bin/vite-doctor"),
+      `#!/bin/sh\nexec '${process.execPath}' '${cli}' "$@"\n`,
+      { mode: 0o755 },
+    );
+    const config = hook(root, "", "--print-config", "codex");
+    const command: string = JSON.parse(config.stdout).hooks.SessionStart[0].hooks[0].command;
+    const cwd = join(root, "src");
+    const run = spawnSync("sh", ["-c", command], {
+      cwd,
+      input: JSON.stringify({ cwd, session_id: "nested", hook_event_name: "SessionStart" }),
+      encoding: "utf8",
+    });
+    expect(run.status).toBe(0);
+    expect(context(run.stdout)).toContain("Rule Packs: vite-doctor/vite, vite-doctor/typescript");
+  },
+  timeout,
+);

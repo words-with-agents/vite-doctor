@@ -36,6 +36,7 @@ export interface DoctorProcessLaunch {
 }
 
 export interface DoctorProcessClientOptions {
+  affectedFiles?: string[];
   /** The Doctor process entry. Without one, as in source checkouts, Doctor runs directly. */
   entry?: URL;
   /** Starts a Doctor process; resolves `exited` if it stops before serving. */
@@ -99,6 +100,7 @@ export async function requestThroughDoctorProcess(
         root,
         cwd,
         args,
+        affectedFiles: options.affectedFiles,
         env: stringEnvironment(process.env),
       });
     } catch {

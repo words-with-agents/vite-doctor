@@ -179,6 +179,7 @@ export function addDoctorRunCommand(
       }
       const runOptions: DoctorRunOptions = { root, format };
       applyDoctorOptions(runOptions, options);
+      if (surface.affectedFiles) runOptions.affectedFiles = surface.affectedFiles;
       applyHostExtensions(runOptions, surface, options);
       validateCliRunOptions(runOptions);
       validateReportBudget(options, format);

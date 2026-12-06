@@ -3,7 +3,8 @@ import type { cac } from "cac";
 import { dirname, relative, resolve } from "pathe";
 import type { Confidence, DoctorSeverity } from "./core/index.js";
 import { writeFileAtomic } from "./core/internal/atomic-write.js";
-import { assertCacheDirectory } from "./core/internal/cache-directory.js";
+import { assertCacheDirectory, assertCachePath } from "./core/internal/cache-directory.js";
+import { isPathInside } from "./core/internal/fix-application.js";
 import { findNuxtConfig } from "./core/internal/nuxt-config.js";
 import { sha256 } from "./core/internal/utils.js";
 import { doctorProcessRequested, requestThroughDoctorProcess } from "./doctor-process/client.js";
@@ -66,7 +67,7 @@ export function addHookCommand(
       if (options.printConfig !== undefined) {
         const host = String(options.printConfig);
         if (!isHookHost(host)) throw new Error(`Unknown hook host: ${host}. Use claude or codex.`);
-        writeStdout(hookConfig(host, { command: hookCommand(host), timeout: 60 }));
+        writeStdout(hookConfig(host, { command: hookCommand(host, cwd), timeout: 60 }));
         return;
       }
       const timeout = Number(options.timeout ?? DEFAULT_TIMEOUT_SECONDS);
@@ -91,10 +92,14 @@ function isHookHost(host: string): host is HookHost {
   return (hookHosts as readonly string[]).includes(host);
 }
 
-function hookCommand(host: HookHost): string {
+function hookCommand(host: HookHost, root: string): string {
   return host === "claude"
     ? `"$CLAUDE_PROJECT_DIR"/node_modules/.bin/vite-doctor hook`
-    : "node_modules/.bin/vite-doctor hook";
+    : `cd ${shellQuote(root)} && ./node_modules/.bin/vite-doctor hook`;
+}
+
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
 /**
@@ -151,7 +156,7 @@ async function answerHookEvent(
     if (!errors.length) return undefined;
     return blockReply(
       describe(
-        `Doctor proved ${count(errors.length, "new error")} on lines you changed. Fix ${errors.length === 1 ? "it" : "them"} before you stop:`,
+        `Doctor proved ${count(errors.length, "error")} on lines changed relative to Git. Fix ${errors.length === 1 ? "it" : "them"} before you stop:`,
         errors,
         "vite-doctor . --changed",
       ),
@@ -163,15 +168,11 @@ async function answerHookEvent(
 /** Reports each proven finding in the edited files once per session, and never blocks. */
 async function answerEdit(event: HookEvent, root: string, options: HookOptions) {
   const files = event.files
-    .map((file) => relative(root, resolve(event.cwd ?? root, file)))
-    .filter((file) => !file.startsWith("..") && existsSync(resolve(root, file)));
+    .map((file) => resolve(event.cwd ?? root, file))
+    .filter((file) => file !== root && isPathInside(root, file) && existsSync(file))
+    .map((file) => relative(root, file));
   if (!files.length) return undefined;
-  const list = files.join(",");
-  const report = await doctorReport(
-    [".", "--files", list, "--severity", "warn"],
-    root,
-    options.server,
-  );
+  const report = await doctorReport([".", "--severity", "warn"], root, options.server, files);
   const seenFile = sessionFile(root, event.sessionId);
   const seen = readSeen(seenFile);
   const fresh = report.filter(
@@ -192,7 +193,9 @@ async function answerEdit(event: HookEvent, root: string, options: HookOptions) 
     describe(
       `Doctor found ${count(fresh.length, "problem")} in the files you just edited:`,
       fresh,
-      `vite-doctor . --files ${list}`,
+      files.some((file) => file.includes(","))
+        ? "vite-doctor ."
+        : `vite-doctor . --files ${shellQuote(files.join(","))}`,
     ),
   );
 }
@@ -219,8 +222,9 @@ async function doctorReport(
   args: string[],
   root: string,
   server: boolean,
+  affectedFiles?: string[],
 ): Promise<ReportedDiagnostic[]> {
-  const run = await doctor([...args, "--format", "json"], root, server);
+  const run = await doctor([...args, "--format", "json"], root, server, affectedFiles);
   const report = parseJson(run.stdout) as
     | { diagnostics?: ReportedDiagnostic[]; error?: { message: string } }
     | undefined;
@@ -243,9 +247,12 @@ function parseJson(text: string): unknown {
  * One Doctor Run path: the warm Doctor process when enabled, this process otherwise. The hook runs
  * here rather than in the Doctor process because only this process can read the host's stdin.
  */
-async function doctor(args: string[], root: string, server: boolean) {
+async function doctor(args: string[], root: string, server: boolean, affectedFiles?: string[]) {
   if (server) {
-    const result = await requestThroughDoctorProcess(args, root, { entry: doctorProcessEntry() });
+    const result = await requestThroughDoctorProcess(args, root, {
+      entry: doctorProcessEntry(),
+      affectedFiles,
+    });
     if (result) {
       let stdout = "";
       for (const [fd, chunk] of result.output) {
@@ -257,7 +264,7 @@ async function doctor(args: string[], root: string, server: boolean) {
     }
   }
   const { main } = await import("./cli-main.js");
-  return captureStdout(() => main(args, root));
+  return captureStdout(() => main(args, root, { affectedFiles }));
 }
 
 /**
@@ -272,7 +279,10 @@ function sessionFile(root: string, sessionId: string): string {
       (findNuxtConfig(root) ? ".nuxt/doctor/cache" : ".vite-doctor/cache"),
   );
   assertCacheDirectory(root, dir);
-  return resolve(dir, "hook-sessions", `${sha256(sessionId).slice(0, 16)}.json`);
+  const file = resolve(dir, "hook-sessions", `${sha256(sessionId).slice(0, 16)}.json`);
+  assertCachePath(root, dirname(file));
+  assertCachePath(root, file);
+  return file;
 }
 
 function readSeen(file: string): Set<string> {
