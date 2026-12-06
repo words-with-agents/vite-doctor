@@ -25,6 +25,7 @@ export interface DiagnosticPolicyInput {
   config: DoctorConfig;
   options: DoctorRunOptions;
   diagnostics: Diagnostic[];
+  deferBaselineWrite?: boolean;
 }
 
 export interface DiagnosticPolicyResult {
@@ -143,7 +144,7 @@ export function applyDiagnosticPolicy(
   });
   const selected = selectOverlappingDiagnostics?.(eligible) ?? eligible;
 
-  if (input.options.updateBaseline && input.options.baseline && !input.options.deferBaselineWrite)
+  if (input.options.updateBaseline && input.options.baseline && !input.deferBaselineWrite)
     writeBaseline(input.root, input.options.baseline, [...selected, ...suppressed]);
 
   const nextDiagnostics = input.options.newOnly
@@ -277,10 +278,12 @@ function readBaseline(root: string, baseline?: string, replace?: boolean): Basel
   };
 }
 
+const unversionedKeys = new Set(["diagnostics", "suppressedDiagnostics"]);
+
 /**
  * The entries of a baseline, and whether its header is the current one. The removed headers are
- * a fingerprint array, version 1, no version, a JSON report with reportVersion 3, and a header
- * without this Doctor's fingerprintScheme.
+ * a fingerprint array, version 1, no version, a JSON report with reportVersion 3 or without this
+ * Doctor's fingerprintScheme, and version 2 with another fingerprintScheme.
  */
 function baselineShape(
   json: unknown,
@@ -297,6 +300,13 @@ function baselineShape(
     throw invalid("Expected Doctor JSON report version 3 or 4.");
   if (!report && "version" in json && json.version !== 1 && json.version !== 2)
     throw invalid("Expected baseline version 1 or 2.");
+  if (!report && json.version === 2 && scheme === undefined)
+    throw invalid('Baseline version 2 requires "fingerprintScheme".');
+  // An unversioned baseline holds nothing else, so an object with other keys is not one.
+  if (!report && !("version" in json) && Object.keys(json).some((key) => !unversionedKeys.has(key)))
+    throw invalid(
+      'Expected an unversioned baseline to hold only "diagnostics" and "suppressedDiagnostics".',
+    );
   const suppressed = json.suppressedDiagnostics;
   if (suppressed !== undefined && !Array.isArray(suppressed))
     throw invalid('Expected a "suppressedDiagnostics" array.');

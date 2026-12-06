@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "pathe";
-import { afterEach, expect, test, vi } from "vite-plus/test";
+import { afterEach, expect, expectTypeOf, test, vi } from "vite-plus/test";
 import { applyDiagnosticPolicy } from "../../src/core/internal/diagnostic-policy.ts";
 import { FINGERPRINT_SCHEME } from "../../src/core/diagnostic-constants.ts";
 import {
@@ -10,6 +10,8 @@ import {
 } from "../../src/core/internal/diagnostics.ts";
 import { createJsonReport } from "../../src/core/reports.ts";
 import { main } from "../../src/cli.ts";
+import type { DoctorRunOptions } from "../../src/core/config.ts";
+import { runDoctor } from "../../src/core/index.ts";
 import { viteDoctorVersion } from "../../src/version.ts";
 
 const roots: string[] = [];
@@ -49,6 +51,8 @@ const unsupported = [
   ["string version", '{"version":"2","diagnostics":[]}'],
   ["unsupported report version", '{"version":"0.0.12","reportVersion":5,"diagnostics":[]}'],
   ["string report version", '{"version":"0.0.12","reportVersion":"4","diagnostics":[]}'],
+  ["version 2 without a fingerprint scheme", '{"version":2,"diagnostics":[{"fingerprint":"x"}]}'],
+  ["no version and other keys", '{"tool":"other","diagnostics":[{"fingerprint":"x"}]}'],
 ];
 
 test.each(unsupported)(
@@ -224,10 +228,6 @@ const removedShapes: Array<[string, (fingerprint: string) => unknown]> = [
   ["a fingerprint array", (fingerprint) => [fingerprint]],
   ["an array of fingerprint objects", (fingerprint) => [{ fingerprint }]],
   [
-    "a version 2 baseline without a fingerprint scheme",
-    (fingerprint) => ({ version: 2, diagnostics: [{ fingerprint }] }),
-  ],
-  [
     "a baseline from another fingerprint scheme",
     (fingerprint) => ({
       version: 2,
@@ -309,4 +309,13 @@ test("--fix --update-baseline rewrites a version 1 baseline", async () => {
     version: 2,
     fingerprintScheme: FINGERPRINT_SCHEME,
   });
+});
+
+test("callers cannot skip the baseline write of an update run", async () => {
+  expectTypeOf<DoctorRunOptions>().not.toHaveProperty("deferBaselineWrite");
+  const { root, baseline } = fixture();
+  // A variable, not a literal, so the extra key passes the type check the way a JS caller's would.
+  const outside = { root, cache: false, baseline, updateBaseline: true, deferBaselineWrite: true };
+  await runDoctor(outside);
+  expect(JSON.parse(readFileSync(baseline, "utf8"))).toMatchObject({ version: 2 });
 });

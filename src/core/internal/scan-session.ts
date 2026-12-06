@@ -74,6 +74,8 @@ export interface RuleRegistry {
 export interface ScanSession {
   root: string;
   options: DoctorRunOptions;
+  /** Set on the first pass of a run that fixes and updates the baseline, which leaves the write to the verification pass. */
+  deferBaselineWrite?: boolean;
   config: DoctorConfig;
   registry: RuleRegistry;
   project: ProjectInfo;
