@@ -9,6 +9,11 @@
       "note": "tool declares no safety hint so a client cannot gate it"
     },
     {
+      "corpus": "nuxt-com",
+      "file": "server/mcp/tools/admin/start-template-checks.ts",
+      "note": "upserts check records but explicitly sets both readOnlyHint and destructiveHint to false"
+    },
+    {
       "corpus": "nuxt-ui-docs",
       "file": "server/mcp/tools/get-page.ts",
       "line": 4,
@@ -48,13 +53,13 @@
         "false": 0
       },
       {
-        "shape": "hints are declared explicitly as false",
+        "shape": "tool upserts check records but sets both safety hints to false instead of setting destructiveHint to true",
         "corpus": "nuxt-com",
         "findings": 1,
         "read": 1,
-        "correct": 0,
+        "correct": 1,
         "debatable": 0,
-        "false": 1
+        "false": 0
       },
       {
         "shape": "mutating or reading tool declares no readOnlyHint or destructiveHint",

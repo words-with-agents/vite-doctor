@@ -6,7 +6,12 @@
       "corpus": "capgo",
       "file": "cli/src/mcp/server.ts",
       "line": 262,
-      "note": "registered tool carries no title so clients show only the bare name"
+      "note": "registered tool has neither annotations.title nor a top-level title"
+    },
+    {
+      "corpus": "nuxt-ui-docs",
+      "file": "server/mcp/tools/get-page.ts",
+      "note": "the tool has a top-level title but no annotations.title"
     }
   ],
   "controls": [
@@ -30,31 +35,31 @@
         "false": 0
       },
       {
-        "shape": "tool title is derived from the filename or set explicitly",
+        "shape": "missing annotations.title despite an explicit or filename-derived top-level title",
         "corpus": "nuxt-com",
         "findings": 26,
         "read": 26,
-        "correct": 0,
+        "correct": 26,
         "debatable": 0,
-        "false": 26
+        "false": 0
       },
       {
-        "shape": "tool title is derived from the filename or set explicitly",
+        "shape": "missing annotations.title despite an explicit or filename-derived top-level title",
         "corpus": "nuxt-ui-docs",
         "findings": 2,
         "read": 2,
-        "correct": 0,
+        "correct": 2,
         "debatable": 0,
-        "false": 2
+        "false": 0
       },
       {
-        "shape": "tool title is derived from the filename or set explicitly",
+        "shape": "missing annotations.title despite an explicit or filename-derived top-level title",
         "corpus": "slidev",
         "findings": 8,
         "read": 8,
-        "correct": 0,
+        "correct": 8,
         "debatable": 0,
-        "false": 8
+        "false": 0
       }
     ]
   }
