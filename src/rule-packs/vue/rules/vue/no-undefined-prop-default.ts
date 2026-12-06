@@ -46,7 +46,11 @@ function undefinedDefaults(ctx: RuleContext): Map<number, string> {
   for (const props of typedProps(script)) {
     for (const [prop, entry] of defaultEntries(props) ?? []) {
       const signature = props.members.get(prop);
-      if (!signature || !isUndefined(entry.value, (id) => !script.references.get(id)?.resolved))
+      if (
+        !signature ||
+        entry.value.type !== "Identifier" ||
+        !isUndefined(entry.value, (id) => !script.references.get(id)?.resolved)
+      )
         continue;
       const kinds = typeKinds(signature.typeAnnotation?.typeAnnotation, props.types);
       if (kinds && !kinds.boolean) result.set(entry.start, prop);

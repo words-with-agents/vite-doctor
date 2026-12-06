@@ -42,11 +42,56 @@ test.each([
     "a type alias that spells optionality as undefined",
     `type Label = string | undefined\nconst props = defineProps<{ label?: Label }>()\nconst l = props["label"] ?? "none"`,
   ],
+  [
+    "a matching numeric literal in a local union",
+    `type Size = (-1 | 2)\nconst { size } = defineProps<{ size?: Size }>()\nconst n = size ?? -1`,
+  ],
+  [
+    "a matching string literal in a local union",
+    `type Label = 'pending' | 'done'\nconst { label } = defineProps<{ label?: Label }>()\nconst l = label ?? \`pending\``,
+  ],
 ])("VUE0054 reports %s", async (_, script) => {
   expect(await codes(preferDeclaredPropDefault, script)).toEqual(["VUE0054"]);
 });
 
+test("VUE0054 reports repeated fallbacks with the same value", async () => {
+  const script = `const props = defineProps<{ label?: string }>()
+const title = props.label ?? 'Details'
+const ariaLabel = props['label'] ?? \`Details\``;
+  expect(await codes(preferDeclaredPropDefault, script)).toEqual(["VUE0054", "VUE0054"]);
+});
+
+test("VUE0054 quotes non-identifier prop names in its recommendation", async () => {
+  const { diagnostics } = await runRuleFixture({
+    rule: preferDeclaredPropDefault,
+    files: {
+      "components/Panel.vue": sfc(`const props = defineProps<{ 'aria-label'?: string }>()
+const label = props['aria-label'] ?? 'Details'`),
+    },
+  });
+  expect(diagnostics.map(({ diagnostic }) => diagnostic.fix)).toEqual([
+    expect.stringContaining(`"aria-label": 'Details'`),
+  ]);
+  expect(diagnostics[0]?.diagnostic.fix).not.toContain("{ aria-label");
+});
+
 test.each([
+  [
+    "a fallback of the wrong primitive type",
+    `const props = defineProps<{ size?: number }>()\nconst n = props.size ?? 'auto'`,
+  ],
+  [
+    "a fallback outside the prop's literal union",
+    `type Status = 'pending' | 'done'\nconst props = defineProps<{ status?: Status }>()\nconst s = props.status ?? 'idle'`,
+  ],
+  [
+    "different literals for the same prop",
+    `const props = defineProps<{ label?: string }>()\nconst title = props.label ?? 'Untitled'\nconst ariaLabel = props['label'] ?? 'Open details'`,
+  ],
+  [
+    "a literal that would override a computed fallback on another read",
+    `const { label } = defineProps<{ label?: string }>()\nconst title = label ?? 'Untitled'\nconst ariaLabel = label ?? fallback()`,
+  ],
   [
     "a prop whose type admits null",
     `const props = defineProps<{ label?: string | null }>()\nconst l = props.label ?? "none"`,
@@ -149,6 +194,10 @@ test.each([
   [
     "a shadowed undefined",
     `const undefined = 1\nwithDefaults(defineProps<{ title?: string }>(), { title: undefined })`,
+  ],
+  [
+    "a void expression whose operand can have side effects",
+    `withDefaults(defineProps<{ title?: string }>(), { title: void console.log('register') })`,
   ],
   ["a default that is a value", `withDefaults(defineProps<{ title?: string }>(), { title: "x" })`],
 ])("VUE0055 leaves %s alone", async (_, script) => {
