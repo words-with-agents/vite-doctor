@@ -71,7 +71,7 @@ export function hasLiteralColor(arbitraryValue: string): boolean {
 
 export function parseRgb(text: string): Rgb | undefined {
   const value = text.trim().toLowerCase();
-  const namedColor = named[value];
+  const namedColor = Object.hasOwn(named, value) ? named[value] : undefined;
   if (namedColor) return namedColor;
   const hex = /^#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/.exec(value)?.[1];
   if (hex) {
@@ -206,5 +206,5 @@ export function hexColor(rgb: Rgb): string {
     Math.round(Math.max(0, Math.min(255, value)))
       .toString(16)
       .padStart(2, "0");
-  return `#${channel(rgb[0])}${channel(rgb[1])}${channel(rgb[2])}`;
+  return `#${channel(rgb[0])}${channel(rgb[1])}${channel(rgb[2])}${rgb[3] === 1 ? "" : channel(rgb[3] * 255)}`;
 }

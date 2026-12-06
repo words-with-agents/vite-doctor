@@ -5,10 +5,16 @@ import ts from "typescript";
 import { expect, test } from "vite-plus/test";
 import { runViteDoctor } from "../../src/doctor.ts";
 
-async function diagnose(first: string, second: string, analyses = "graph") {
+async function diagnose(first: string, second: string, analyses = "graph", verbatim = false) {
   const root = mkdtempSync(join(tmpdir(), "doctor-type-cycles-"));
   try {
     writeFileSync(join(root, "package.json"), '{"type":"module"}');
+    if (verbatim) {
+      writeFileSync(
+        join(root, "tsconfig.json"),
+        '{"compilerOptions":{"verbatimModuleSyntax":true}}',
+      );
+    }
     mkdirSync(join(root, "src"));
     writeFileSync(join(root, "src/main.ts"), first);
     writeFileSync(join(root, "src/other.ts"), second);
@@ -63,6 +69,26 @@ test.each([
     result.diagnostics.filter((d) => d.ruleId === "workspace/dead-code/circular-dependency"),
   ).toHaveLength(1);
 });
+
+test.each(["import", "export"])(
+  "retains an inline type %s preserved by TypeScript",
+  async (kind) => {
+    const first = `${kind} { type Other } from './other.ts'; export const main = 1;`;
+    const emitted = ts.transpileModule(first, {
+      compilerOptions: { module: ts.ModuleKind.ESNext, verbatimModuleSyntax: true },
+    }).outputText;
+    expect(emitted).toContain(`${kind} {} from './other.ts'`);
+    const result = await diagnose(
+      first,
+      "import { main } from './main.ts'; export interface Other {} export const other = main;",
+      "graph",
+      true,
+    );
+    expect(
+      result.diagnostics.filter((d) => d.ruleId === "workspace/dead-code/circular-dependency"),
+    ).toHaveLength(1);
+  },
+);
 
 test("type dependencies remain reachable for dead-code analysis", async () => {
   const result = await diagnose(

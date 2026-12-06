@@ -36,3 +36,12 @@ export function precisionTable(
     unchecked: Label[];
   }[],
 ): string;
+export function labelsInPreset<L extends { rule: string }>(
+  labelsList: L[],
+  packs: {
+    rules: { meta: { id: string } }[];
+    presets: Record<string, string[] | undefined>;
+    activation?: unknown;
+  }[],
+  preset: "auto" | "strict",
+): { checked: L[]; skipped: L[] };

@@ -113,6 +113,11 @@ export function addDoctorRunCommand(
     .command("[path]", "Run Doctor diagnostics.")
     .option("--changed", "Report diagnostics on changed lines.")
     .option(
+      "--files <paths>",
+      "Comma-separated files to report diagnostics in; the run still reads the whole project.",
+      { type: [String] },
+    )
+    .option(
       "--analyses <analyses>",
       "Comma-separated analyses: dead-code, graph, dupes, or health.",
     )
@@ -174,6 +179,7 @@ export function addDoctorRunCommand(
       }
       const runOptions: DoctorRunOptions = { root, format };
       applyDoctorOptions(runOptions, options);
+      if (surface.affectedFiles) runOptions.affectedFiles = surface.affectedFiles;
       applyHostExtensions(runOptions, surface, options);
       validateCliRunOptions(runOptions);
       validateReportBudget(options, format);

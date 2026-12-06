@@ -18,16 +18,23 @@ import {
 } from "./copy.js";
 import { projectClassEvidence } from "./class-evidence.js";
 import { ownerUses } from "./inventory.js";
-import { readScale, tailwindVersion } from "./scale.js";
+import { isHairline, readScale, tailwindVersion } from "./scale.js";
 import { isUiKitFile } from "../contracts.js";
 import { arbitraryClassKey, designDoc, type DesignDoc } from "../design-doc.js";
 import { isNuxtUiColorClass, isNuxtUiStyle, nuxtUiColors, nuxtUiColorUtility } from "./nuxt-ui.js";
 import { packageLayers, type PackageLayers } from "./layers.js";
-import { hasLiteralColor, hexColor, parseRgb, samePaint, tailwindPaletteColor } from "./paint.js";
+import { hasLiteralColor, hexColor, parseRgb, samePaint } from "./paint.js";
+import { projectPaletteColor } from "./palette-theme.js";
+import { pluginThemeColors } from "./plugin-theme.js";
 import { recordedReports, type RecordedReport } from "./report-recording.js";
 import { addEvidenceGap, lintRange, lintShadcnRule, loadShadcnLint } from "./shadcn-lint.js";
 import { styleBlockColors, type StyleColor } from "./style-blocks.js";
-import { baseUtility, colorUtility, splitVariants } from "./tailwind.js";
+import {
+  configClass,
+  tailwindConfigClasses,
+  type TailwindConfigClasses,
+} from "./tailwind-config.js";
+import { baseUtility, colorUtility, plainUtility, splitVariants } from "./tailwind.js";
 import {
   attributeFix,
   isSvgArtwork,
@@ -63,14 +70,18 @@ interface FileRun {
   bomOffset: number;
   nuxtUi: ReturnType<typeof nuxtUiColors>;
   classEvidence: ReadonlySet<string> | null | undefined;
+  tailwindConfig: TailwindConfigClasses | undefined;
   /** A mask's colors set its luminance, which is never painted. */
   masks: SourceSpan[];
   layers: PackageLayers | undefined;
+  /** Colors the theme stylesheet declares in `@plugin` blocks, which @shadcn/lint does not read. */
+  pluginColors: ReadonlySet<string>;
   semanticColors: ReadonlySet<string>;
   designDoc: DesignDoc | undefined;
-  /** DESIGN.md color names, read only where Tailwind v4's palette is what a palette class renders. */
+  /** DESIGN.md color names for v4 palette findings. */
   designTokens: DesignDoc["named"] | undefined;
   version: ReturnType<typeof tailwindVersion>;
+  themeFile: string | null;
 }
 
 export function createDesignSystemRule(options: DesignSystemRuleOptions): DoctorRule {
@@ -133,16 +144,22 @@ async function fileRun(
   nuxtUi: ReturnType<typeof nuxtUiColors>,
   linted: boolean,
 ): Promise<FileRun> {
-  const classEvidence =
-    options.rule === "no-unknown-classes" && linted ? await projectClassEvidence(ctx) : undefined;
+  const unknownClasses = options.rule === "no-unknown-classes" && linted;
+  const classEvidence = unknownClasses ? await projectClassEvidence(ctx) : undefined;
+  const tailwindConfig =
+    unknownClasses && tailwindVersion(ctx)?.major === 3
+      ? await tailwindConfigClasses(ctx)
+      : undefined;
   const code = codeForRuleId(diagnosticCodesByRuleId, options.id);
   const diagnostic = diagnosticForCode(diagnostics, code);
   if (!code || !diagnostic) throw doctorInternalDiagnostics.DOC0013({ ruleId: options.id });
   const lint = await loadShadcnLint();
   const rawColors = options.rule === "no-raw-colors";
+  const arbitrary = options.rule === "no-arbitrary-values";
   const masks = rawColors ? svgMasks(ctx) : [];
   const layers = rawColors ? packageLayers(ctx) : undefined;
-  const doc = rawColors || options.rule === "no-arbitrary-values" ? designDoc(ctx) : undefined;
+  const doc = rawColors || arbitrary ? designDoc(ctx) : undefined;
+  const themeFile = rawColors || arbitrary ? lint.themeFileFor(ctx.file.path) : null;
   return {
     ctx,
     options,
@@ -151,14 +168,18 @@ async function fileRun(
     bomOffset: ctx.file.text.startsWith("\uFEFF") ? 1 : 0,
     nuxtUi,
     classEvidence,
+    tailwindConfig,
     masks,
     layers,
+    pluginColors: rawColors && themeFile ? pluginThemeColors(ctx, themeFile) : new Set(),
     semanticColors: rawColors
       ? new Set([...(lint.colorTokensFor(ctx.file.path) ?? []), ...(layers?.colors ?? [])])
       : new Set<string>(),
     designDoc: doc,
-    designTokens: doc?.named.size && tailwindVersion(ctx)?.major === 4 ? doc.named : undefined,
-    version: options.rule === "no-arbitrary-values" ? tailwindVersion(ctx) : undefined,
+    designTokens:
+      rawColors && doc?.named.size && tailwindVersion(ctx)?.major === 4 ? doc.named : undefined,
+    version: arbitrary ? tailwindVersion(ctx) : undefined,
+    themeFile,
   };
 }
 
@@ -177,14 +198,27 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   if (run.classEvidence?.has(className)) return false;
   if (message.messageId?.startsWith("paletteClass") && designToken(run, className)?.matches)
     return false;
+  if (run.tailwindConfig) {
+    const read = configClass(run.tailwindConfig, className, message.messageId === "unknownVariant");
+    if (typeof read === "object") addEvidenceGap(ctx, read.gap);
+    if (read) return false;
+  }
   if (layers && undeclaredIds.has(message.messageId ?? "") && layers.declares(className))
+    return false;
+  if (
+    run.pluginColors.size &&
+    undeclaredIds.has(message.messageId ?? "") &&
+    colorUtility(plainUtility(className), run.pluginColors)
+  )
     return false;
   if (
     report?.defaultArbitraryPolicy &&
     (isCustomArbitraryUtility(className, version?.major) ||
       isThemeVariableUtility(className) ||
       (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
-      isPrescribed(run.designDoc, className))
+      isPrescribed(run.designDoc, className) ||
+      (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
+        isHairline(ctx, className, run.themeFile)))
   )
     return false;
   // Nuxt UI generates its color tokens at build time, where @shadcn/lint cannot read them.
@@ -215,14 +249,17 @@ function isDeclaredTint(run: FileRun, color: StyleColor): boolean {
 
 /** The DESIGN.md color a palette class names, such as `slate-600` for `dark:bg-slate-600/50`. */
 function designToken(run: FileRun, className: string) {
-  if (!run.designTokens) return undefined;
-  const name = paletteColorClass.exec(baseUtility(className).replace(/^!|!$/g, ""))?.[2];
+  if (!run.designTokens || !run.themeFile || run.layers?.unread.length) return undefined;
+  const utility = plainUtility(className);
+  const name = paletteColorClass.exec(utility)?.[2];
   const token = name && run.designTokens.get(name);
-  const rendered = token && tailwindPaletteColor(name);
-  if (!rendered) return undefined;
-  // DESIGN.md files often quote Tailwind v3's hex for a shade, a few units off v4's oklch value.
-  const matches = [0, 1, 2].every((index) => Math.abs(rendered[index] - token.rgb[index]) <= 4);
-  return { name, declared: token.text, rendered: hexColor(rendered), matches };
+  if (!token) return undefined;
+  const color = projectPaletteColor(run.ctx, run.themeFile, utility, name);
+  if (!color) return undefined;
+  const matches =
+    Math.abs(color.rgb[3] - token.rgb[3]) <= 0.0001 &&
+    [0, 1, 2].every((index) => Math.abs(color.rgb[index] - token.rgb[index]) <= color.tolerance);
+  return { name, declared: token.text, baseColor: hexColor(color.rgb), matches };
 }
 
 function reportStyleColor(run: FileRun, color: StyleColor, styleColors: readonly StyleColor[]) {

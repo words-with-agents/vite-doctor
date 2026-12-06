@@ -256,7 +256,7 @@ export function designSystemCopy(
   },
   facts: {
     darkMode?: "pair" | "dark-only";
-    designDrift?: { name: string; declared: string; rendered: string };
+    designDrift?: { name: string; declared: string; baseColor: string };
     attributeFix?: string;
     unreadLayers?: string[];
   } = {},
@@ -280,10 +280,10 @@ export function designSystemCopy(
   if (rule === "no-raw-colors" && drift && id?.startsWith("paletteClass"))
     copy = {
       problem: (d) =>
-        `"${d.className}" renders ${drift.rendered}, but DESIGN.md declares ${drift.name} as ${drift.declared}.`,
-      consequence: "The page shows a different color than the design doc documents for that name.",
+        `"${d.className}" uses base color ${drift.baseColor}, but DESIGN.md declares ${drift.name} as ${drift.declared}.`,
+      consequence: "The utility's color token differs from the documented token.",
       fix: () =>
-        `Declare --color-${drift.name}: ${drift.declared} in the theme stylesheet so every ${drift.name} class renders the documented color, or correct ${drift.name} in DESIGN.md if ${drift.rendered} is intended.`,
+        `Set --color-${drift.name}: ${drift.declared} in the theme stylesheet, or correct ${drift.name} in DESIGN.md if ${drift.baseColor} is intended.`,
     };
   const { attributeFix } = facts;
   if (rule === "no-raw-colors" && attributeFix && id?.startsWith("rawColorAttribute"))

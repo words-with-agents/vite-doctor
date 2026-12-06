@@ -29,6 +29,7 @@ import { codeTable, inventoryFinding, tallyCodes } from "./inventory.mjs";
 import { auditRows, auditTable, validateAudit } from "./audit.mjs";
 import {
   checkLabels,
+  labelsInPreset,
   precisionConfig,
   precisionRules,
   precisionTable,
@@ -49,7 +50,16 @@ const allCorpora = JSON.parse(readFileSync(join(here, "corpora.json"), "utf8"));
 // Precision corpora are pinned for labels, not for timing, so measurements skip them.
 const corpora = allCorpora.filter((corpus) => !corpus.precision);
 const precisionCorpora = allCorpora.filter((corpus) => corpus.precision);
-const allScenarios = ["nocache", "cold", "warm", "changed", "profile", "startup"];
+const allScenarios = [
+  "nocache",
+  "cold",
+  "warm",
+  "changed",
+  "profile",
+  "startup",
+  "hook-cold",
+  "hook-warm",
+];
 
 const [command, ...rest] = process.argv.slice(2);
 const { values, positionals } = parseArgs({
@@ -347,7 +357,7 @@ async function precision() {
   if (values.all && values.code) throw new Error("Pass --all or --code <CODE>, not both.");
   if (!values.all && !values.code)
     throw new Error("Expected --code <CODE> or --all. See perf/README.md.");
-  const labelsList = values.all
+  const loaded = values.all
     ? readdirSync(labelsDir)
         .filter((file) => file.endsWith(".json"))
         .sort()
@@ -365,7 +375,7 @@ async function precision() {
     ? precisionCorpora.filter((corpus) => wanted.includes(corpus.name))
     : precisionCorpora.filter((corpus) => !corpus.optIn || (values.all && corpus.campaign));
   if (!selected.length) throw new Error("No precision corpora selected.");
-  for (const labels of labelsList)
+  for (const labels of loaded)
     for (const label of [...(labels.positives ?? []), ...(labels.controls ?? [])]) {
       if (!precisionCorpora.some((corpus) => corpus.name === label.corpus))
         throw new Error(`Labels of ${labels.code} name unknown corpus ${label.corpus}`);
@@ -374,6 +384,9 @@ async function precision() {
   const doctor = resolve(values.doctor);
   const cli = join(doctor, "dist/cli.mjs");
   if (!existsSync(cli)) throw new Error(`No built CLI at ${cli}. Run pnpm build first.`);
+  const { checked: labelsList, skipped } = preset
+    ? labelsInPreset(loaded, await doctorRulePacks(doctor), preset)
+    : { checked: loaded, skipped: [] };
   // An explicit config keeps each corpus's own doctor.config.json out of the run, and naming the
   // Rule runs it even when no preset includes it. A workspace Rule also needs its analysis.
   const name = values.all ? "all" : values.code;
@@ -391,9 +404,17 @@ async function precision() {
   console.log(
     values.all
       ? `${labelsList.length} labeled codes${preset ? `, preset ${preset}` : ""} on Doctor ${doctorShort}`
-      : `${values.code} (${labelsList[0].rule})${preset ? `, preset ${preset}` : ""} on Doctor ${doctorShort}`,
+      : `${values.code} (${loaded[0].rule})${preset ? `, preset ${preset}` : ""} on Doctor ${doctorShort}`,
   );
   console.log(`Invocation: node dist/cli.mjs <corpus> --format json ${args.join(" ")}\n`);
+  if (skipped.length)
+    console.log(
+      `Not in preset ${preset}, skipped: ${skipped.map((labels) => `${labels.code} (${labels.rule})`).join(", ")}`,
+    );
+  if (!labelsList.length) {
+    console.log(`\nSKIP: no labeled code runs under preset ${preset}.`);
+    return;
+  }
   const omitted = precisionCorpora.filter((corpus) => corpus.optIn && !selected.includes(corpus));
   if (omitted.length)
     console.log(`Opt-in corpora not checked: ${omitted.map((corpus) => corpus.name).join(", ")}`);
@@ -519,6 +540,20 @@ async function precision() {
         : `\nPASS: ${label}`,
     );
   }
+}
+
+// The Rule Packs a Doctor build ships, read from its public `rule-packs/*` exports. Nuxt's packs
+// come from a factory, the others are exported values.
+async function doctorRulePacks(doctor) {
+  const { exports } = JSON.parse(readFileSync(join(doctor, "package.json"), "utf8"));
+  const packs = new Map();
+  for (const [key, target] of Object.entries(exports)) {
+    if (!key.startsWith("./rule-packs/")) continue;
+    const entry = await import(pathToFileURL(join(doctor, target)).href);
+    for (const value of [...Object.values(entry), ...(entry.nuxtRulePacks?.() ?? [])])
+      if (Array.isArray(value?.rules) && value.presets) packs.set(value.name, value);
+  }
+  return [...packs.values()];
 }
 
 function loadLabels(code) {
@@ -666,13 +701,19 @@ async function run() {
     const entry = (results.corpora[corpus.name] = {});
     for (const scenario of scenarios) {
       if (scenario === "startup") continue;
-      if (scenario === "changed" && !corpus.changeFile) continue;
+      if ((scenario === "changed" || scenario.startsWith("hook-")) && !corpus.changeFile) continue;
       const samples = [];
       const count = scenario === "profile" ? 1 : runs;
-      if (scenario === "warm") runDoctor(cli, doctor, root, []);
-      for (let index = 0; index < count; index++) {
-        if (scenario === "cold") clearCache(root);
-        samples.push(runScenario(scenario, cli, doctor, root, corpus));
+      if (scenario === "warm" || scenario === "hook-cold") runDoctor(cli, doctor, root, []);
+      if (scenario === "hook-warm") runHook(cli, doctor, root, corpus, ["--server"]);
+      try {
+        for (let index = 0; index < count; index++) {
+          if (scenario === "cold") clearCache(root);
+          samples.push(runScenario(scenario, cli, doctor, root, corpus));
+        }
+      } finally {
+        if (scenario === "hook-warm")
+          spawnSync(process.execPath, [cli, "server", "stop"], { cwd: root, stdio: "ignore" });
       }
       entry[scenario] = summarize(samples);
       log(corpus.name, scenario, entry[scenario]);
@@ -699,7 +740,60 @@ function runScenario(scenario, cli, doctor, root, corpus) {
       writeFileSync(target, original);
     }
   }
+  if (scenario === "hook-cold") return runHook(cli, doctor, root, corpus, ["--no-server"]);
+  if (scenario === "hook-warm") return runHook(cli, doctor, root, corpus, ["--server"]);
   throw new Error(`Unknown scenario ${scenario}`);
+}
+
+// Times one PostToolUse event for corpus.changeFile, as an agent host sends it after an edit.
+function runHook(cli, doctor, root, corpus, args) {
+  const target = join(root, corpus.changeFile);
+  const original = readFileSync(target, "utf8");
+  const event = {
+    session_id: randomUUID(),
+    cwd: root,
+    hook_event_name: "PostToolUse",
+    tool_name: "Edit",
+    tool_input: { file_path: target },
+  };
+  const probeOut = join(labDir, `probe-${process.pid}.json`);
+  mkdirSync(labDir, { recursive: true });
+  rmSync(probeOut, { force: true });
+  try {
+    appendFileSync(target, "\nexport const __perfLabEdit = 1\n");
+    const started = performance.now();
+    const child = spawnSync(
+      process.execPath,
+      ["--import", pathToFileURL(probe).href, cli, "hook", "--timeout", "600", ...args],
+      {
+        cwd: root,
+        input: JSON.stringify(event),
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          NO_COLOR: "1",
+          PERF_LAB_PROBE_OUT: probeOut,
+          PERF_LAB_DOCTOR: doctor,
+          PERF_LAB_DOCTOR_DIST: pathToFileURL(join(doctor, "dist")).href,
+          PERF_LAB_CORPUS: root,
+        },
+      },
+    );
+    const wallMs = Math.round(performance.now() - started);
+    if (child.status !== 0 || child.stderr.includes("continues without Doctor"))
+      throw new Error(`The hook failed for ${root} (exit ${child.status}).\n${child.stderr}`);
+    const usage = existsSync(probeOut) ? JSON.parse(readFileSync(probeOut, "utf8")) : {};
+    return {
+      wallMs,
+      ...usage,
+      exitCode: child.status,
+      diagnostics: child.stdout.match(/^- /gm)?.length ?? 0,
+      digest: createHash("sha256").update(child.stdout).digest("hex").slice(0, 16),
+    };
+  } finally {
+    writeFileSync(target, original);
+    rmSync(probeOut, { force: true });
+  }
 }
 
 function runDoctor(cli, doctor, root, args, extraEnv = {}, timeout) {
