@@ -19,8 +19,7 @@ import { baseUtility } from "./tailwind.js";
 export interface TailwindConfigClasses {
   file: string;
   classes: Set<string>;
-  /** Stems such as `tab-[` that take arbitrary values through `matchUtilities`. */
-  arbitrary: string[];
+  arbitrary: { stem: string; negative: boolean; typeGap?: string }[];
   /** Parts that can add any class, such as a plugin from a package. */
   unreadPlugins: string[];
   /** Classes the config adds only if a part Doctor could not read allows it, with that part. */
@@ -56,14 +55,22 @@ export function configClass(
   unknownVariant: boolean,
 ): "known" | { gap: string } | undefined {
   const base = baseUtility(token).replace(/^!|!$/g, "");
-  if (config.classes.has(base) || config.arbitrary.some((stem) => base.startsWith(stem)))
-    return "known";
+  if (config.classes.has(base)) return "known";
+  let arbitraryGap: string | undefined;
+  for (const { stem, negative, typeGap } of config.arbitrary) {
+    if (!base.startsWith(stem) || !base.endsWith("]")) continue;
+    const raw = base.slice(stem.length, -1);
+    const value = raw.startsWith("--") ? `var(${raw})` : raw.replaceAll("_", " ").trim();
+    if (!value) continue;
+    if (typeGap) arbitraryGap ??= typeGap;
+    else if (!negative || negatable(value)) return "known";
+  }
   const utility = base.replace(/^-/, "");
   const themed =
     unknownVariant ||
     (utility.startsWith(config.prefix) &&
       themeUtility.test(utility.slice(config.prefix.length).replace(/^-/, "")));
-  const uncertain = config.uncertain.get(base);
+  const uncertain = config.uncertain.get(base) ?? arbitraryGap;
   const unread = config.unreadPlugins.length
     ? config.unreadPlugins
     : uncertain
@@ -183,8 +190,9 @@ async function readConfig(
       calls++;
       const [rules, second] = [node.arguments.at(0), node.arguments.at(1)];
       if (/^add(?:Components|Utilities|Base)$/.test(method)) {
-        const options = pluginOptions(second, ["respectPrefix"]);
-        const prefixed = literal(options?.get("respectPrefix"), method !== "addBase");
+        const options = pluginOptions(second, ["respectPrefix", "respectImportant"]);
+        const prefixed =
+          method === "addBase" ? false : options && literal(options.get("respectPrefix"), true);
         const objects = rules?.type === "ArrayExpression" ? rules.elements : [rules];
         for (const object of objects) {
           if (object?.type === "ObjectExpression" && prefixed !== undefined)
@@ -196,6 +204,7 @@ async function readConfig(
           "values",
           "type",
           "respectPrefix",
+          "respectImportant",
           "supportsNegativeValues",
         ]);
         const values = options?.get("values");
@@ -212,6 +221,7 @@ async function readConfig(
                 )
               : [{ name: undefined }];
         if (
+          !options ||
           rules?.type !== "ObjectExpression" ||
           prefixed === undefined ||
           negative === undefined ||
@@ -229,7 +239,14 @@ async function readConfig(
           const prefix = prefixed ? read.prefix : "";
           // Tailwind v3 writes a negative as `-tw-mt-2` or `tw--mt-2`, and only for values it can negate.
           const negatives = negative ? [...new Set([`-${prefix}${key}`, `${prefix}-${key}`])] : [];
-          for (const stem of [`${prefix}${key}`, ...negatives]) read.arbitrary.push(`${stem}-[`);
+          const type = options.get("type");
+          const typeGap =
+            type && !(type.type === "Literal" && type.value === "any")
+              ? `the arbitrary value constraints in ${text(type)}`
+              : undefined;
+          read.arbitrary.push({ stem: `${prefix}${key}-[`, negative: false, typeGap });
+          for (const stem of negatives)
+            read.arbitrary.push({ stem: `${stem}-[`, negative: true, typeGap });
           for (const { name, value } of entries) {
             const suffix = name === "DEFAULT" ? "" : `-${name}`;
             read.classes.add(`${prefix}${key}${suffix}`);

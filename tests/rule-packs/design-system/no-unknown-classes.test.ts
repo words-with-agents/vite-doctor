@@ -567,10 +567,11 @@ test("reads the prefix, matcher values and core plugins a Tailwind v3 config set
   corePlugins: { animation: false },
   theme: { extend: { animation: { wiggle: 'wiggle 1s' } } },
   plugins: [
-    ({ addUtilities, addComponents, matchUtilities }) => {
+    ({ addUtilities, addComponents, matchUtilities, matchComponents }) => {
       addUtilities({ '.raw-marker': { display: 'none' } }, { respectPrefix: false })
       addComponents({ '.card-shell': { padding: '1rem' } })
       matchUtilities({ tab: (value) => ({ tabSize: value }) }, { values: { DEFAULT: '4', 2: '2' } })
+      matchComponents({ panel: (value) => ({ padding: value }) }, { values: { sm: '2px' }, respectPrefix: false })
       matchUtilities(
         { shift: (value) => ({ left: value }) },
         { values: { sm: '2px', auto: 'auto' }, supportsNegativeValues: true },
@@ -578,17 +579,71 @@ test("reads the prefix, matcher values and core plugins a Tailwind v3 config set
     },
   ],
 }`,
-    "raw-marker tw-card-shell tw-tab tw-tab-2 tw-tab-[8] -tw-shift-sm tw--shift-sm tw-raw-marker card-shell tw-tab-3 -tw-tab-2 -tw-shift-auto tw-animate-wiggle",
+    "raw-marker tw-card-shell tw-tab tw-tab-2 tw-tab-[8] panel-sm -tw-shift-sm tw--shift-sm tw-raw-marker card-shell tw-tab-3 tw-panel-sm -tw-tab-2 -tw-shift-auto tw-animate-wiggle",
   );
   expect(diagnostics.map(({ why }) => why)).toEqual([
     expect.stringContaining('"tw-raw-marker"'),
     expect.stringContaining('"card-shell"'),
     expect.stringContaining('"tw-tab-3"'),
+    expect.stringContaining('"tw-panel-sm"'),
     expect.stringContaining('"-tw-tab-2"'),
     expect.stringContaining('"-tw-shift-auto"'),
     expect.stringContaining('"tw-animate-wiggle"'),
   ]);
   expect(project.evidenceGaps ?? []).toEqual([]);
+});
+
+test("only recognizes negative arbitrary matcher values Tailwind can negate", async () => {
+  const { diagnostics, project } = await tailwindV3(
+    `module.exports = {
+      prefix: 'tw-',
+      plugins: [({ matchUtilities }) => matchUtilities(
+        { shift: (value) => ({ left: value }) }, { supportsNegativeValues: true },
+      )],
+    }`,
+    "tw-shift-[auto] -tw-shift-[2px] tw--shift-[var(--shift)] -tw-shift-[auto] tw--shift-[auto]",
+  );
+  expect(diagnostics.map(({ why }) => why)).toEqual([
+    expect.stringContaining('"-tw-shift-[auto]"'),
+    expect.stringContaining('"tw--shift-[auto]"'),
+  ]);
+  expect(project.evidenceGaps ?? []).toEqual([]);
+});
+
+test("scopes unread matcher type constraints to arbitrary candidates", async () => {
+  const { diagnostics, project } = await tailwindV3(
+    `module.exports = {
+      plugins: [({ matchUtilities }) => matchUtilities(
+        { shift: (value) => ({ left: value }) }, { type: 'length', values: { sm: '2px' } },
+      )],
+    }`,
+    "shift-sm shift-[2px] shift-lg card-marker",
+  );
+  expect(diagnostics.map(({ why }) => why)).toEqual([
+    expect.stringContaining('"shift-lg"'),
+    expect.stringContaining('"card-marker"'),
+  ]);
+  expect(project.evidenceGaps).toContainEqual(
+    expect.objectContaining({ message: expect.stringContaining("arbitrary value constraints") }),
+  );
+});
+
+test.each([
+  ["addComponents", "{ '.card-marker': { display: 'block' } }", "card-marker"],
+  ["matchComponents", "{ tab: (value) => ({ tabSize: value }) }", "tab-two"],
+])("records a gap for %s with unread options", async (method, rules, className) => {
+  const { diagnostics, project } = await tailwindV3(
+    `const options = { respectPrefix: false, values: { two: '2' } }
+    module.exports = {
+      prefix: 'tw-',
+      plugins: [({ ${method} }) => ${method}(${rules}, options)],
+    }`,
+    className,
+  );
+  expect(diagnostics).toEqual([]);
+  expect(project.evidenceGaps).toContainEqual(
+    expect.objectContaining({ message: expect.stringContaining(`could not read ${method}`) }),
+  );
 });
 
 test("stays silent on animations when Doctor cannot read a Tailwind v3 config's core plugins", async () => {
