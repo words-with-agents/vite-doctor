@@ -2,6 +2,7 @@ import { createRule } from "../../../core/index.js";
 import { hasSafetyComment } from "./safety-comment.js";
 import { isConstAssertion, isOutermostTypeAssertion, isTypeAssertion, report } from "./shared.js";
 import { PARENS, unwrapExpression, type Node, type NodeOf } from "../../../core/ast.js";
+import type { TSType } from "oxc-parser";
 
 const ruleId = "typescript/evidence/no-chained-type-assertions";
 
@@ -48,7 +49,13 @@ export const noChainedTypeAssertions = createRule({
         hasNonConst ||= !isConstAssertion(current);
         current = unwrapExpression(current.expression, PARENS);
       }
-      if (count < 2 || !hasNonConst || hasSafetyComment(ctx, node)) return;
+      if (
+        count < 2 ||
+        !hasNonConst ||
+        claimsNothing(node.typeAnnotation) ||
+        hasSafetyComment(ctx, node)
+      )
+        return;
       report(
         ctx,
         node,
@@ -60,3 +67,39 @@ export const noChainedTypeAssertions = createRule({
     return { TSAsExpression: visit, TSTypeAssertion: visit };
   },
 });
+
+// Any value is `unknown`, and any object is `object`, `{}` or an open record of `unknown`, so a chain
+// that ends there asks the compiler to trust nothing the reader still has to check.
+function claimsNothing(type: TSType): boolean {
+  switch (type.type) {
+    case "TSUnknownKeyword":
+    case "TSObjectKeyword":
+      return true;
+    case "TSTypeLiteral": {
+      const members = type.members;
+      if (!members.length) return true;
+      const [member] = members;
+      return (
+        members.length === 1 &&
+        member.type === "TSIndexSignature" &&
+        member.typeAnnotation.typeAnnotation.type === "TSUnknownKeyword"
+      );
+    }
+    case "TSTypeReference": {
+      const params = type.typeArguments?.params ?? [];
+      if (params.length !== 2) return false;
+      const [key, value] = params;
+      return (
+        type.typeName.type === "Identifier" &&
+        type.typeName.name === "Record" &&
+        value.type === "TSUnknownKeyword" &&
+        (key.type === "TSStringKeyword" ||
+          (key.type === "TSTypeReference" &&
+            key.typeName.type === "Identifier" &&
+            key.typeName.name === "PropertyKey"))
+      );
+    }
+    default:
+      return false;
+  }
+}
