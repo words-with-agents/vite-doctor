@@ -123,9 +123,10 @@
       }
 
       .hero {
-        padding: 80px 32px 64px;
+        --hero-bottom-padding: 64px;
+        padding: 80px 32px var(--hero-bottom-padding);
         display: grid;
-        grid-template-columns: 1fr 1.05fr;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
         gap: 56px;
         align-items: center;
       }
@@ -176,6 +177,7 @@
         flex: 1;
         font: var(--text-code);
         font-size: 14px;
+        overflow-wrap: anywhere;
       }
       .next {
         margin-top: 12px;
@@ -249,8 +251,9 @@
           display: none;
         }
         .hero {
-          grid-template-columns: 1fr;
-          padding: 48px 20px;
+          --hero-bottom-padding: 48px;
+          grid-template-columns: minmax(0, 1fr);
+          padding: 48px 20px var(--hero-bottom-padding);
           gap: 40px;
         }
         h1 {
@@ -275,6 +278,7 @@
       #v-hero-watch .term {
         align-self: start;
         height: 340px;
+        margin-bottom: calc(228px - var(--hero-bottom-padding));
       }
       #v-hero-watch .term pre,
       #v-hero-watch .standin {
@@ -292,26 +296,18 @@
         font-size: 12.5px;
         color: var(--color-ink);
         pointer-events: none;
-        -webkit-mask-image: linear-gradient(to bottom, transparent 4px, #000 22px);
-        mask-image: linear-gradient(to bottom, transparent 4px, #000 22px);
+        -webkit-mask-image: linear-gradient(to bottom, transparent 4px, #000 18px);
+        mask-image: linear-gradient(to bottom, transparent 4px, #000 18px);
       }
       #v-hero-watch .demo .roll {
         margin: 0;
         font: inherit;
-        white-space: pre;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
         will-change: transform;
       }
       #v-hero-watch .demo .l {
         opacity: 0;
-      }
-      #v-hero-watch .demo::after {
-        content: "";
-        position: absolute;
-        top: 0;
-        right: 0;
-        bottom: 0;
-        width: 56px;
-        background: linear-gradient(to right, transparent, var(--color-dark));
       }
       #v-hero-watch .demo .cmd,
       #v-hero-watch .demo .dim,
@@ -740,15 +736,17 @@ Detected: Nuxt 4.4.5 + Vue 3.5.34
               // The transcript: when each line arrives, and how far the box must scroll so the newest line is in view.
               cache = new Map();
               const pad = 18,
-                inner = box.h - 2 * pad;
+                inner = box.h - 2 * pad,
+                rollTop = env.rect(roll).y;
               lines = [...roll.querySelectorAll(".l")].map((el) => {
                 const at = +el.dataset.at;
+                const line = env.rect(el);
                 return {
                   el,
                   at,
                   add: el.classList.contains("add"),
-                  bottom: el.offsetTop - roll.offsetTop + el.offsetHeight,
-                  shown: el.offsetHeight > 0,
+                  bottom: line.y + line.h - rollTop,
+                  shown: line.h > 0,
                 };
               });
               events = [...new Set(lines.map((l) => l.at))].sort((a, b) => a - b);

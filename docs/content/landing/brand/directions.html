@@ -98,7 +98,7 @@
       .hero {
         padding: 72px 32px 56px;
         display: grid;
-        grid-template-columns: 1fr 1.05fr;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
         gap: 56px;
         align-items: center;
       }
@@ -152,6 +152,7 @@
         font-family: var(--mono);
         font-size: 14px;
         color: var(--text);
+        overflow-wrap: anywhere;
       }
       .next {
         margin-top: 12px;
@@ -202,6 +203,23 @@
       .term pre {
         font: inherit;
         white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      @media (max-width: 900px) {
+        .frame {
+          margin: 0 16px;
+        }
+        .nav a {
+          display: none;
+        }
+        .hero {
+          grid-template-columns: minmax(0, 1fr);
+          padding: 48px 20px;
+          gap: 40px;
+        }
+        h1 {
+          font-size: 40px;
+        }
       }
       .standin {
         position: absolute;
