@@ -11,6 +11,7 @@ import type {
 import type {
   ComponentUsageGraph,
   ExportFact,
+  ExportUsageIndex,
   FileFacts,
   ImportGraph,
   ImportGraphEdge,
@@ -280,6 +281,8 @@ interface RuleInventory {
   componentUsage(): Promise<ComponentUsageGraph>;
   /** Also available to uncached file Rules that require cross-file context. */
   importGraph(): Promise<ImportGraph>;
+  /** How each export of the run's source files is used. Available wherever `importGraph` is. */
+  exportUsage(): Promise<ExportUsageIndex>;
   /** Authored files selected by the run. Uncached cross-file Rules may request HTML paths. */
   sourcePaths(kind?: "html"): Promise<readonly string[]>;
 }
