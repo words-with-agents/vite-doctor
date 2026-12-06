@@ -1,5 +1,19 @@
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
-import { describePrepared, installPlan, nuxtApps } from "../../perf/prepare.mjs";
+import {
+  describePrepared,
+  doctorBuild,
+  installPlan,
+  manifestPath,
+  manifestProvenance,
+  manifestSnapshot,
+  nuxtApps,
+  precisionIncomplete,
+  preparedManifest,
+  stepTimeout,
+} from "../../perf/prepare.mjs";
 import type { PreparedState } from "../../perf/prepare.mjs";
 
 describe("corpus install plan", () => {
@@ -51,17 +65,13 @@ describe("prepared state summary", () => {
   };
 
   it("says why an unprepared corpus is partial", () => {
-    expect(describePrepared(undefined, "abc").notes[0]).toContain("perf install");
+    expect(describePrepared(undefined).notes[0]).toContain("perf install");
   });
 
   it("names the apps nuxt prepare failed in", () => {
-    const { summary, notes } = describePrepared(state, state.doctor);
+    const { summary, notes } = describePrepared(state);
     expect(summary).toBe("installed (pnpm), nuxt 1/2");
     expect(notes).toEqual(["nuxt prepare failed in docs: exit 1: boom"]);
-  });
-
-  it("flags manifests written by another Doctor build", () => {
-    expect(describePrepared(state, "fedcba9876543210").notes.join("\n")).toContain("rerun install");
   });
 
   it("records a failed install without listing apps", () => {
@@ -70,9 +80,64 @@ describe("prepared state summary", () => {
       install: { status: "failed", reason: "timed out after 10 minutes" },
       nuxtApps: [],
     };
-    expect(describePrepared(failed, state.doctor)).toEqual({
+    expect(describePrepared(failed)).toEqual({
       summary: "install failed",
       notes: ["install failed: timed out after 10 minutes"],
     });
+  });
+
+  it("does not credit a manifest left behind by a previous prepare", () => {
+    const before = { stamp: "before", digest: "old", nonce: "previous" };
+    expect(preparedManifest(before, before, "current")).toBeUndefined();
+    expect(preparedManifest(before, { stamp: "after", digest: "new" }, "current")).toEqual({});
+    expect(
+      preparedManifest(before, { stamp: "after", digest: "new", nonce: "current" }, "current"),
+    ).toEqual({ manifestDigest: "new" });
+  });
+
+  it("requires matching build and manifest provenance even when Doctor reports complete", () => {
+    const root = mkdtempSync(join(tmpdir(), "doctor-perf-"));
+    try {
+      const file = join(root, manifestPath);
+      const dist = join(root, "dist");
+      mkdirSync(join(root, ".nuxt"));
+      mkdirSync(dist);
+      writeFileSync(join(dist, "chunk.mjs"), "export {};");
+      writeFileSync(file, '{"perfManifestNonce":"current"}');
+      const build = doctorBuild(dist);
+      const manifest = preparedManifest(undefined, manifestSnapshot(file), "current");
+      const prepared: PreparedState = {
+        ...state,
+        doctorBuild: build,
+        nuxtApps: [{ dir: ".", status: "ok", registration: "lab", ...manifest }],
+      };
+      const report = { status: "complete" };
+      expect(
+        precisionIncomplete(report, 0, manifestProvenance(root, prepared, state.doctor, build)),
+      ).toBe(false);
+      const differentCommit = manifestProvenance(root, prepared, "different", build);
+      expect(differentCommit.join()).toContain("different Doctor build");
+      expect(precisionIncomplete(report, 0, differentCommit)).toBe(true);
+      writeFileSync(join(dist, "chunk.mjs"), "export const changed = true;");
+      expect(manifestProvenance(root, prepared, state.doctor, doctorBuild(dist)).join()).toContain(
+        "different Doctor build",
+      );
+      expect(manifestProvenance(root, state, state.doctor, build).join()).toContain(
+        "unverified producer",
+      );
+      writeFileSync(file, "{}");
+      expect(manifestProvenance(root, prepared, state.doctor, build).join()).toContain(
+        "manifest changed",
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects timeouts that spawnSync cannot enforce", () => {
+    expect(stepTimeout("10")).toBe(600_000);
+    expect(stepTimeout("0.5")).toBe(30_000);
+    for (const timeout of ["0", "0.00001", "-1", "Infinity", "100000", "invalid"])
+      expect(() => stepTimeout(timeout)).toThrow("--timeout");
   });
 });

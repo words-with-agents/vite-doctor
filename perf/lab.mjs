@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   appendFileSync,
   existsSync,
@@ -12,7 +12,18 @@ import {
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { describePrepared, installPlan, nuxtApps } from "./prepare.mjs";
+import {
+  describePrepared,
+  doctorBuild,
+  installPlan,
+  manifestPath,
+  manifestProvenance,
+  manifestSnapshot,
+  nuxtApps,
+  precisionIncomplete,
+  preparedManifest,
+  stepTimeout,
+} from "./prepare.mjs";
 import { checkLabels, sampleFindings } from "./precision.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -63,8 +74,8 @@ const installHelp = `install [--corpus a,b] [--timeout minutes] [--doctor path]
     Installs corpora and runs nuxt prepare so precision sees complete evidence. Run it through
     heavy, after pnpm build: HEAVY_MAX=3600 heavy pnpm perf install
     Trust boundary: this runs third-party install and Nuxt config code from the pinned corpora, with
-    the registry network only (frozen lockfile, --ignore-scripts). It is never part of precision,
-    run or CI. Output stays in .perf-lab/prepared; failures are recorded and skipped.`;
+    your ordinary filesystem and network permissions. The prepared directory is not a sandbox.
+    Install scripts are disabled. This command is never part of precision, run or CI.`;
 if (!commands[command] || values.help) {
   console.error(
     `Usage: node perf/lab.mjs <prepare|install|run|compare|trace|report|precision> [options]\nSee perf/README.md.\n\n${installHelp}`,
@@ -177,6 +188,7 @@ function readPrepared(corpus) {
 // packages and Nuxt's own manifest. It runs third-party install and config code, so it is never part
 // of `precision` or `run`: the copy lives in .perf-lab/prepared and only `precision` reads it.
 async function install() {
+  const timeoutMs = stepTimeout(values.timeout);
   const wanted = values.corpus?.split(",").map((name) => name.trim());
   const unknown = wanted?.filter((name) => !allCorpora.some((corpus) => corpus.name === name));
   if (unknown?.length)
@@ -190,14 +202,10 @@ async function install() {
   if (!existsSync(distEntry))
     throw new Error(`No built Doctor at ${distEntry}. Run pnpm build first.`);
   const commit = git(doctor, ["rev-parse", "HEAD"]).trim();
-  const timeoutMs = Number(values.timeout) * 60_000;
+  const build = doctorBuild(dirname(distEntry));
   // Nuxt apps whose config does not register vite-doctor/nuxt get the local build through a layer.
   const layer = join(labDir, "doctor-layer");
   mkdirSync(layer, { recursive: true });
-  writeFileSync(
-    join(layer, "nuxt.config.mjs"),
-    `export default { modules: [${JSON.stringify(distEntry)}] }\n`,
-  );
 
   mkdirSync(preparedDir, { recursive: true });
   for (const corpus of selected) {
@@ -209,6 +217,7 @@ async function install() {
       name: corpus.name,
       sha: corpus.sha,
       doctor: commit,
+      doctorBuild: build,
       preparedAt: new Date().toISOString(),
       install: { status: "skipped", reason: "no lockfile, so nothing to install frozen" },
       nuxtApps: [],
@@ -228,31 +237,41 @@ async function install() {
       for (const app of nuxtApps(files)) {
         const dir = join(root, app.dir);
         const own = readFileSync(join(root, app.config), "utf8").includes("vite-doctor");
+        const nonce = own ? undefined : randomUUID();
+        if (nonce)
+          writeFileSync(
+            join(layer, "nuxt.config.mjs"),
+            `export default { modules: ${JSON.stringify([[distEntry, { __perfManifestNonce: nonce }]])} }\n`,
+          );
+        const manifest = join(dir, manifestPath);
+        const before = manifestSnapshot(manifest);
         const bin = findBin(dir, root, "nuxt");
         const command = [bin ?? "nuxt", "prepare", ...(own ? [] : ["--extends", layer])];
         console.log(`${corpus.name}: nuxt prepare in ${app.dir}${own ? "" : " (lab layer)"}`);
         const step = bin
           ? runStep(command, dir, timeoutMs)
           : { ok: false, reason: "nuxt is not installed for this app" };
-        const manifest = existsSync(join(dir, ".nuxt/doctor.manifest.json"));
-        const ok = step.ok && manifest;
+        const output = step.ok && preparedManifest(before, manifestSnapshot(manifest), nonce);
         state.nuxtApps.push({
           dir: app.dir,
-          status: ok ? "ok" : "failed",
+          status: output ? "ok" : "failed",
           registration: own ? "corpus" : "lab",
           seconds: step.seconds,
-          ...(ok
-            ? {}
+          ...(output
+            ? output
             : {
-                reason: step.ok ? "nuxt prepare did not write doctor.manifest.json" : step.reason,
+                reason: step.ok
+                  ? "nuxt prepare did not write a fresh doctor.manifest.json"
+                  : step.reason,
               }),
         });
       }
     }
     writeFileSync(preparedStateFile(corpus), `${JSON.stringify(state, null, 2)}\n`);
-    const { summary, notes } = describePrepared(state, commit);
+    const { summary, notes } = describePrepared(state);
     console.log(`${corpus.name}: ${summary}`);
-    for (const note of notes) console.log(`  ${note}`);
+    for (const note of [...notes, ...manifestProvenance(root, state, commit, build)])
+      console.log(`  ${note}`);
   }
 }
 
@@ -288,7 +307,7 @@ function runStep(command, cwd, timeoutMs) {
     .slice(0, 500);
   const reason =
     child.error?.code === "ETIMEDOUT"
-      ? `timed out after ${Math.round(timeoutMs / 60_000)} minutes`
+      ? `timed out after ${timeoutMs / 60_000} minutes`
       : `exit ${child.status ?? child.signal ?? child.error?.message}: ${tail}`;
   return { ok: false, seconds, reason };
 }
@@ -343,6 +362,7 @@ async function precision() {
   const prepared = new Map(selected.map((corpus) => [corpus.name, readPrepared(corpus)]));
   for (const corpus of selected) if (!prepared.get(corpus.name)) prepareCorpus(corpus);
   const doctorCommit = git(doctor, ["rev-parse", "HEAD"]).trim();
+  const build = doctorBuild(dirname(cli));
   const findings = [];
   const incomplete = [];
   console.log("\n| Corpus | Pin | Prepared | Files | Findings | Coverage |");
@@ -360,20 +380,28 @@ async function precision() {
         message: diagnostic.message.split(/(?<=\.)\s/)[0],
       }));
     findings.push(...own);
-    const partial = sample.report.status === "incomplete" || sample.exitCode === 3;
-    const { summary, notes } = describePrepared(state, doctorCommit);
+    const provenance = state ? manifestProvenance(root, state, doctorCommit, build) : [];
+    const partial = precisionIncomplete(sample.report, sample.exitCode, provenance);
+    const { summary, notes } = describePrepared(state);
     if (partial)
-      incomplete.push({ name: corpus.name, gaps: sample.report.evidenceGaps ?? [], notes });
+      incomplete.push({
+        name: corpus.name,
+        gaps: sample.report.evidenceGaps ?? [],
+        notes,
+        provenance,
+      });
     console.log(
       `| ${corpus.name} | ${corpus.sha.slice(0, 8)} | ${summary} | ${sample.files} | ${own.length} | ${partial ? "incomplete" : "complete"} |`,
     );
   }
   if (incomplete.length) {
     console.log("\nIncomplete coverage: counts and label results reflect available evidence only.");
-    for (const { name, gaps, notes } of incomplete) {
-      if (!gaps.length) console.log(`  ${name}: Doctor reported incomplete evidence.`);
+    for (const { name, gaps, notes, provenance } of incomplete) {
+      if (!gaps.length && !provenance.length)
+        console.log(`  ${name}: Doctor reported incomplete evidence.`);
       for (const gap of gaps) console.log(`  ${name}: ${gap.message}`);
       for (const note of notes) console.log(`  ${name}: ${note}`);
+      for (const note of provenance) console.log(`  ${name}: ${note}`);
     }
   }
 

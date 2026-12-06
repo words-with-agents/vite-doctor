@@ -1,4 +1,76 @@
-import { dirname, posix } from "node:path";
+import { createHash } from "node:crypto";
+import { globSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, posix } from "node:path";
+
+export const manifestPath = ".nuxt/doctor.manifest.json";
+
+export function stepTimeout(minutes) {
+  const ms = Number(minutes) * 60_000;
+  if (!Number.isInteger(ms) || ms < 1 || ms > 0xffff_ffff)
+    throw new Error(
+      "--timeout must specify a positive duration representable in whole milliseconds.",
+    );
+  return ms;
+}
+
+export function doctorBuild(dist) {
+  const hash = createHash("sha256");
+  for (const file of globSync("**/*.mjs", { cwd: dist }).sort()) {
+    hash.update(JSON.stringify([file, manifestDigest(readFileSync(join(dist, file)))]));
+  }
+  return hash.digest("hex");
+}
+
+function manifestDigest(bytes) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+export function manifestSnapshot(file) {
+  try {
+    const stat = statSync(file, { bigint: true });
+    const bytes = readFileSync(file);
+    const digest = manifestDigest(bytes);
+    return {
+      stamp: `${stat.ino}:${stat.mtimeNs}:${stat.ctimeNs}:${digest}`,
+      digest,
+      nonce: JSON.parse(bytes.toString())?.perfManifestNonce,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+export function preparedManifest(before, after, nonce) {
+  if (!after || after.stamp === before?.stamp) return undefined;
+  return nonce && after.nonce === nonce ? { manifestDigest: after.digest } : {};
+}
+
+export function manifestProvenance(root, state, doctorCommit, build) {
+  const notes = [];
+  const verified = new Map(
+    state.nuxtApps
+      .filter((app) => app.status === "ok" && app.manifestDigest)
+      .map((app) => [join(app.dir, manifestPath), app.manifestDigest]),
+  );
+  const paths = new Set([
+    ...verified.keys(),
+    ...globSync(`**/${manifestPath}`, { cwd: root, exclude: ["**/node_modules", "**/.git"] }),
+  ]);
+  for (const file of paths) {
+    const digest = verified.get(file);
+    if (!digest)
+      notes.push(`${file}: unverified producer (not written by the lab's Doctor registration).`);
+    else if (state.doctor !== doctorCommit || state.doctorBuild !== build)
+      notes.push(`${file}: prepared with a different Doctor build; rerun install.`);
+    else if (manifestSnapshot(join(root, file))?.digest !== digest)
+      notes.push(`${file}: manifest changed or is missing; rerun install.`);
+  }
+  return notes;
+}
+
+export function precisionIncomplete(report, exitCode, provenanceNotes) {
+  return report.status === "incomplete" || exitCode === 3 || provenanceNotes.length > 0;
+}
 
 // Paths that hold fixtures for someone's tests, not an app a developer runs.
 const fixtureSegments = new Set(["test", "tests", "fixtures", "__fixtures__", "node_modules"]);
@@ -42,10 +114,9 @@ export function nuxtApps(files) {
 /**
  * What a precision table says about a corpus's preparation, and why coverage may still be partial.
  * @param {PreparedState | undefined} state
- * @param {string} doctorCommit
  * @returns {{ summary: string, notes: string[] }}
  */
-export function describePrepared(state, doctorCommit) {
+export function describePrepared(state) {
   if (!state)
     return {
       summary: "not prepared",
@@ -61,10 +132,6 @@ export function describePrepared(state, doctorCommit) {
     notes.push(
       `nuxt prepare ${app.status} in ${app.dir}: ${(app.reason ?? "no reason recorded").slice(0, 240)}`,
     );
-  if (state.doctor !== doctorCommit)
-    notes.push(
-      `prepared with Doctor ${state.doctor.slice(0, 9)}, run with ${doctorCommit.slice(0, 9)}: rerun install to refresh the manifests.`,
-    );
   const summary = [
     installed ? `installed (${state.install.packageManager})` : `install ${state.install.status}`,
     apps.length ? `nuxt ${ready}/${apps.length}` : undefined,
@@ -75,11 +142,12 @@ export function describePrepared(state, doctorCommit) {
 }
 
 /**
- * @typedef {{ dir: string, status: "ok" | "failed", registration: "corpus" | "lab", reason?: string }} PreparedApp
+ * @typedef {{ dir: string, status: "ok" | "failed", registration: "corpus" | "lab", reason?: string, manifestDigest?: string }} PreparedApp
  * @typedef {{
  *   name: string,
  *   sha: string,
  *   doctor: string,
+ *   doctorBuild?: string,
  *   preparedAt: string,
  *   install: { status: "ok" | "failed" | "skipped", packageManager?: string, seconds?: number, reason?: string },
  *   nuxtApps: PreparedApp[],
