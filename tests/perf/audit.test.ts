@@ -117,23 +117,35 @@ describe("labels in preset", () => {
       presets: { recommended: ["ts/a"], strict: ["ts/a", "ts/b"] },
     },
     { rules: [rule("vue/c")], presets: { recommended: ["vue/c"] } },
+    {
+      rules: [rule("package/no-shadowed-doctor-script")],
+      presets: {
+        recommended: ["package/no-shadowed-doctor-script"],
+        strict: ["package/no-shadowed-doctor-script"],
+      },
+      activation: false,
+    },
   ];
   const labels = [
     { code: "TS1", rule: "ts/a" },
     { code: "TS2", rule: "ts/b" },
     { code: "VUE3", rule: "vue/c" },
     { code: "DOC4", rule: "workspace/d" },
+    { code: "PKG0010", rule: "package/no-shadowed-doctor-script" },
   ];
 
   it("skips a code its preset leaves off, so a strict-only code is not checked under auto", () => {
     expect(labelsInPreset(labels, packs, "auto")).toEqual({
       checked: [labels[0], labels[2], labels[3]],
-      skipped: [labels[1]],
+      skipped: [labels[1], labels[4]],
     });
   });
 
   it("falls back to recommended for a pack without a strict preset", () => {
-    expect(labelsInPreset(labels, packs, "strict")).toEqual({ checked: labels, skipped: [] });
+    expect(labelsInPreset(labels, packs, "strict")).toEqual({
+      checked: labels.slice(0, 4),
+      skipped: [labels[4]],
+    });
   });
 });
 

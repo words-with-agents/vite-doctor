@@ -112,21 +112,24 @@ export function precisionTable(results) {
 
 /**
  * Splits labels by whether a preset turns their Rule on, read from the Rule Packs a Doctor build
- * ships. `strict` falls back to a pack's recommended list, as Doctor does. A Rule no pack ships
- * (a workspace analysis) runs whenever its analysis is named, so its labels are always checked.
+ * ships. Global presets cannot activate explicit-only packs, and `strict` falls back to a pack's
+ * recommended list. A Rule no pack ships (a workspace analysis) runs whenever its analysis is named,
+ * so its labels are always checked.
  * @template {{ rule: string }} L
  * @param {L[]} labelsList
- * @param {{ rules: { meta: { id: string } }[], presets: Record<string, string[] | undefined> }[]} packs
+ * @param {{ rules: { meta: { id: string } }[], presets: Record<string, string[] | undefined>, activation?: unknown }[]} packs
  * @param {"auto" | "strict"} preset
  */
 export function labelsInPreset(labelsList, packs, preset) {
   const shipped = new Set(packs.flatMap((pack) => pack.rules.map((rule) => rule.meta.id)));
   const enabled = new Set(
-    packs.flatMap((pack) =>
-      preset === "strict"
-        ? (pack.presets.strict ?? pack.presets.recommended ?? [])
-        : (pack.presets.recommended ?? []),
-    ),
+    packs
+      .filter((pack) => pack.activation !== false)
+      .flatMap((pack) =>
+        preset === "strict"
+          ? (pack.presets.strict ?? pack.presets.recommended ?? [])
+          : (pack.presets.recommended ?? []),
+      ),
   );
   const checked = labelsList.filter(
     (labels) => enabled.has(labels.rule) || !shipped.has(labels.rule),
