@@ -549,13 +549,59 @@ test("stays silent on theme-shaped classes an unread Tailwind v3 theme part coul
     `export default {
   theme: { extend: { ...require('brand-theme'), animation: { pulse2: 'pulse 2s' } } },
 }`,
-    "animate-pulse2 animate-brand card-marker",
+    "animate-pulse2 animate-brand rounded-brand card-marker",
   );
   expect(diagnostics.map(({ why }) => why)).toEqual([expect.stringContaining('"card-marker"')]);
   expect(project.evidenceGaps).toContainEqual(
     expect.objectContaining({
       message: expect.stringContaining("...require('brand-theme') in theme.extend"),
       files: ["src/App.vue"],
+    }),
+  );
+});
+
+test("reads the prefix, matcher values and core plugins a Tailwind v3 config sets", async () => {
+  const { diagnostics, project } = await tailwindV3(
+    `module.exports = {
+  prefix: 'tw-',
+  corePlugins: { animation: false },
+  theme: { extend: { animation: { wiggle: 'wiggle 1s' } } },
+  plugins: [
+    ({ addUtilities, addComponents, matchUtilities }) => {
+      addUtilities({ '.raw-marker': { display: 'none' } }, { respectPrefix: false })
+      addComponents({ '.card-shell': { padding: '1rem' } })
+      matchUtilities({ tab: (value) => ({ tabSize: value }) }, { values: { DEFAULT: '4', 2: '2' } })
+    },
+  ],
+}`,
+    "raw-marker tw-card-shell tw-tab tw-tab-2 tw-tab-[8] tw-raw-marker card-shell tw-tab-3 -tw-tab-2 tw-animate-wiggle",
+  );
+  expect(diagnostics.map(({ why }) => why)).toEqual([
+    expect.stringContaining('"tw-raw-marker"'),
+    expect.stringContaining('"card-shell"'),
+    expect.stringContaining('"tw-tab-3"'),
+    expect.stringContaining('"-tw-tab-2"'),
+    expect.stringContaining('"tw-animate-wiggle"'),
+  ]);
+  expect(project.evidenceGaps ?? []).toEqual([]);
+});
+
+test("stays silent when a Tailwind v3 plugin reaches its API through a binding Doctor cannot follow", async () => {
+  const { diagnostics, project } = await tailwindV3(
+    `module.exports = {
+  plugins: [
+    function (api) {
+      const { addUtilities } = api
+      addUtilities({ '.hidden-marker': { display: 'none' } })
+    },
+  ],
+}`,
+    "hidden-marker card-marker",
+  );
+  expect(diagnostics).toEqual([]);
+  expect(project.evidenceGaps).toContainEqual(
+    expect.objectContaining({
+      message: expect.stringContaining("the plugin API in function (api)"),
     }),
   );
 });

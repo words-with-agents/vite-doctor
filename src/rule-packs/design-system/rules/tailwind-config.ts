@@ -1,5 +1,6 @@
 import { join, resolve } from "pathe";
 import type {
+  Argument,
   ArrowFunctionExpression,
   Expression,
   Function,
@@ -18,7 +19,8 @@ import { baseUtility } from "./tailwind.js";
 export interface TailwindConfigClasses {
   file: string;
   classes: Set<string>;
-  prefixes: string[];
+  /** Stems such as `tab-[` that take arbitrary values through `matchUtilities`. */
+  arbitrary: string[];
   /** Parts that can add any class, such as a plugin from a package. */
   unreadPlugins: string[];
   /** Theme parts that can add values to any theme-driven utility. */
@@ -52,12 +54,15 @@ export function configClass(
   unknownVariant: boolean,
 ): "known" | { gap: string } | undefined {
   const base = baseUtility(token).replace(/^!|!$/g, "");
-  if (config.classes.has(base) || config.prefixes.some((prefix) => base.startsWith(prefix)))
+  if (config.classes.has(base) || config.arbitrary.some((stem) => base.startsWith(stem)))
     return "known";
+  const utility = base.replace(/^-/, "");
+  const themed =
+    unknownVariant ||
+    (utility.startsWith(config.prefix) && themeUtility.test(utility.slice(config.prefix.length)));
   const unread = config.unreadPlugins.length
     ? config.unreadPlugins
-    : config.unreadTheme.length &&
-        (unknownVariant || themeUtility.test(base.replace(/^-/, "").slice(config.prefix.length)))
+    : config.unreadTheme.length && themed
       ? config.unreadTheme
       : [];
   if (!unread.length) return undefined;
@@ -68,7 +73,7 @@ export function configClass(
 
 // Tailwind v3 utilities whose values come from the theme, so an unread theme part can add one.
 const themeUtility =
-  /^(?:accent|animate|aspect|auto-(?:cols|rows)|backdrop-[a-z-]+|basis|bg|blur|border|bottom|brightness|caret|col|columns|content|contrast|cursor|decoration|delay|divide|drop-shadow|duration|ease|end|fill|flex|font|from|gap|grayscale|grid-(?:cols|rows)|grow|h|hue-rotate|indent|inset|invert|leading|left|line-clamp|list|m[xytrblse]?|max-[wh]|min-[wh]|object|opacity|order|origin|outline|p[xytrblse]?|placeholder|right|ring|rotate|row|saturate|scale|scroll-[mp][xytrblse]?|sepia|shadow|shrink|size|skew|space|start|stroke|text|to|top|tracking|transition|translate|underline-offset|via|w|will-change|z)(?:-|$)/;
+  /^(?:accent|animate|aspect|auto-(?:cols|rows)|backdrop-[a-z-]+|basis|bg|blur|border|bottom|brightness|caret|col|columns|content|contrast|cursor|decoration|delay|divide|drop-shadow|duration|ease|end|fill|flex|font|from|gap|grayscale|grid-(?:cols|rows)|grow|h|hue-rotate|indent|inset|invert|leading|left|line-clamp|list|m[xytrblse]?|max-[wh]|min-[wh]|object|opacity|order|origin|outline|p[xytrblse]?|placeholder|right|ring|rotate|rounded|row|saturate|scale|scroll-[mp][xytrblse]?|sepia|shadow|shrink|size|skew|space|start|stroke|text|to|top|tracking|transition|translate|underline-offset|via|w|will-change|z)(?:-|$)/;
 
 async function readConfig(
   ctx: RuleContext,
@@ -85,7 +90,7 @@ async function readConfig(
   const read: TailwindConfigClasses = {
     file: name,
     classes: new Set(),
-    prefixes: [],
+    arbitrary: [],
     unreadPlugins: [],
     unreadTheme: [],
     prefix: "",
@@ -102,7 +107,7 @@ async function readConfig(
   }
   const pluginHelper = pluginImport(program);
 
-  const readRules = (rules: ObjectExpression, prefixed: boolean) => {
+  const readRules = (rules: ObjectExpression, prefix: string) => {
     for (const property of rules.properties) {
       const key = property.type === "Property" ? keyName(property) : undefined;
       if (property.type !== "Property" || key === undefined) {
@@ -112,11 +117,29 @@ async function readConfig(
       if (!key.startsWith("@")) {
         const found = new Set<string>();
         collectSelectorClasses(selectors, key, found);
-        for (const name of found) read.classes.add(prefixed ? `${read.prefix}${name}` : name);
+        for (const name of found) read.classes.add(`${prefix}${name}`);
       }
-      if (property.value.type === "ObjectExpression") readRules(property.value, prefixed);
+      if (property.value.type === "ObjectExpression") readRules(property.value, prefix);
     }
   };
+  /** A plugin call's literal options, or undefined when Doctor cannot read them. */
+  const pluginOptions = (options: Argument | undefined, names: readonly string[]) => {
+    const found = new Map<string, Expression>();
+    if (!options) return found;
+    if (options.type !== "ObjectExpression") return undefined;
+    for (const property of options.properties) {
+      const key = property.type === "Property" ? keyName(property) : undefined;
+      if (property.type !== "Property" || key === undefined || !names.includes(key)) return;
+      found.set(key, property.value);
+    }
+    return found;
+  };
+  const literal = (value: Expression | undefined, fallback: boolean) =>
+    value === undefined
+      ? fallback
+      : value.type === "Literal" && typeof value.value === "boolean"
+        ? value.value
+        : undefined;
   const readPlugin = (plugin: ConfigFunction) => {
     const param = plugin.params.at(0);
     if (!param) return;
@@ -134,7 +157,15 @@ async function readConfig(
         else read.unreadPlugins.push(text(property));
       }
     } else read.unreadPlugins.push(text(param));
+    // Every use of the plugin API must be a call Doctor reads, or a registration could hide behind it.
+    let uses = 0;
+    let calls = 0;
     walkScriptLocal(plugin.body, (node) => {
+      if (node.type === "Identifier" && (node.name === api || methods.has(node.name))) uses++;
+      if (node.type === "MemberExpression" && !node.computed && node.property.type === "Identifier")
+        if (node.property.name === api || methods.has(node.property.name)) uses--;
+      if (node.type === "Property" && !node.computed && node.key.type === "Identifier")
+        if (node.key.name === api || methods.has(node.key.name)) uses--;
       if (node.type !== "CallExpression") return;
       const { callee } = node;
       const method =
@@ -148,23 +179,61 @@ async function readConfig(
             ? callee.property.name
             : undefined;
       if (!method) return;
-      const rules = node.arguments.at(0);
+      calls++;
+      const [rules, second] = [node.arguments.at(0), node.arguments.at(1)];
       if (/^add(?:Components|Utilities|Base)$/.test(method)) {
+        const options = pluginOptions(second, ["respectPrefix"]);
+        const prefixed = literal(options?.get("respectPrefix"), method !== "addBase");
         const objects = rules?.type === "ArrayExpression" ? rules.elements : [rules];
         for (const object of objects) {
-          if (object?.type === "ObjectExpression") readRules(object, method !== "addBase");
+          if (object?.type === "ObjectExpression" && prefixed !== undefined)
+            readRules(object, prefixed ? read.prefix : "");
           else read.unreadPlugins.push(text(node));
         }
       } else if (/^match(?:Components|Utilities)$/.test(method)) {
-        if (rules?.type !== "ObjectExpression") read.unreadPlugins.push(text(node));
-        else
-          for (const property of rules.properties) {
-            const key = property.type === "Property" ? keyName(property) : undefined;
-            if (key === undefined) read.unreadPlugins.push(text(property));
-            else read.prefixes.push(`${read.prefix}${key}-`);
+        const options = pluginOptions(second, [
+          "values",
+          "type",
+          "respectPrefix",
+          "supportsNegativeValues",
+        ]);
+        const values = options?.get("values");
+        const prefixed = literal(options?.get("respectPrefix"), true);
+        const negative = literal(options?.get("supportsNegativeValues"), false);
+        const names =
+          values === undefined
+            ? []
+            : values.type === "ObjectExpression"
+              ? values.properties.map((value) =>
+                  value.type === "Property" ? keyName(value) : undefined,
+                )
+              : [undefined];
+        if (
+          rules?.type !== "ObjectExpression" ||
+          prefixed === undefined ||
+          negative === undefined ||
+          names.includes(undefined)
+        ) {
+          read.unreadPlugins.push(text(node));
+          return;
+        }
+        for (const property of rules.properties) {
+          const key = property.type === "Property" ? keyName(property) : undefined;
+          if (key === undefined) {
+            read.unreadPlugins.push(text(property));
+            continue;
           }
+          const stem = `${prefixed ? read.prefix : ""}${key}`;
+          const signs = negative ? ["", "-"] : [""];
+          for (const sign of signs) {
+            read.arbitrary.push(`${sign}${stem}-[`);
+            for (const name of names)
+              read.classes.add(`${sign}${stem}${name === "DEFAULT" ? "" : `-${name}`}`);
+          }
+        }
       }
     });
+    if (uses !== calls) read.unreadPlugins.push(`the plugin API in ${text(plugin)}`);
   };
   const readTheme = (theme: ObjectExpression, path: string) => {
     for (const property of theme.properties) {
@@ -177,7 +246,7 @@ async function readConfig(
       if (key === "extend" && path === "theme") {
         if (value.type === "ObjectExpression") readTheme(value, "theme.extend");
         else read.unreadTheme.push("theme.extend");
-      } else if (key === "animation") {
+      } else if (key === "animation" && animations) {
         if (value.type !== "ObjectExpression") {
           read.unreadTheme.push(`${path}.animation`);
           continue;
@@ -200,6 +269,20 @@ async function readConfig(
   const prefix = properties.find(({ key }) => key === "prefix")?.value;
   if (prefix?.type === "Literal" && typeof prefix.value === "string") read.prefix = prefix.value;
   else if (prefix) read.unreadPlugins.push("prefix");
+  const corePlugins = properties.find(({ key }) => key === "corePlugins")?.value;
+  // A config that turns the animation core plugin off, or lists core plugins Doctor cannot read, generates no `animate-*`.
+  const animations =
+    !corePlugins ||
+    (corePlugins.type === "ObjectExpression" &&
+      corePlugins.properties.every(
+        (property) =>
+          property.type === "Property" &&
+          keyName(property) !== undefined &&
+          (keyName(property) !== "animation" ||
+            (property.value.type === "Literal" && property.value.value === true)),
+      )) ||
+    (corePlugins.type === "ArrayExpression" &&
+      corePlugins.elements.some((item) => item?.type === "Literal" && item.value === "animation"));
   for (const { key, value } of properties) {
     if (key === "theme") {
       if (value.type === "ObjectExpression") readTheme(value, "theme");
