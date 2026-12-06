@@ -2,7 +2,10 @@ import { afterAll, expect, test } from "vite-plus/test";
 import { createProjectFixture } from "../../../src/core/testkit.js";
 import { noInheritedKeyLookup } from "../../../src/rule-packs/typescript/index.js";
 
-const project = createProjectFixture({ framework: "vite", files: { "tsconfig.json": "{}" } });
+const project = createProjectFixture({
+  framework: "vite",
+  files: { "tsconfig.json": "{}", "src/extra.ts": "export const extra = ['toString']" },
+});
 afterAll(() => project.dispose());
 
 async function run(source: string) {
@@ -21,6 +24,20 @@ test.each([
   [
     "a for-of over Object.entries of the same object",
     "export function f(o: Record<string, number>) { let n = 0; for (const [k] of Object.entries(o)) n += o[k]; return n }",
+  ],
+  [
+    "an iteration callback that reassigns its key after the lookup",
+    `export function f(o: Record<string, number>) {
+      return Object.keys(o).map(k => { const value = o[k]; k = k.toLowerCase(); return [k, value] })
+    }`,
+  ],
+  [
+    "a for-of that reassigns its fresh key after the lookup",
+    `export function f(o: Record<string, number>, other: string) {
+      const values = []
+      for (let k of Object.keys(o)) { values.push(o[k]); k = other }
+      return values
+    }`,
   ],
   [
     "a for-in guarded by Object.hasOwn on the same object",
@@ -56,6 +73,37 @@ test.each([
   [
     "a key list extended with a runtime key",
     "const glyphs = { ts: 'TS' }\nexport function f(table: Record<string, number>, extra: string) { return Object.keys(glyphs).concat(extra).map(k => table[k]) }",
+  ],
+  [
+    "a key list extended with an imported array",
+    `import { extra } from './extra'
+    export function f(o: Record<string, number>) { return Object.keys(o).concat(extra).map(k => o[k]) }`,
+  ],
+  [
+    "a key list extended with a prototype name",
+    `export function f(o: Record<string, number>) { return Object.keys(o).concat('toString').map(k => o[k]) }`,
+  ],
+  [
+    "a callback key reassigned before the lookup",
+    `export function f(o: Record<string, number>, other: string) {
+      return Object.keys(o).map(k => { k = other; return o[k] })
+    }`,
+  ],
+  [
+    "a callback key reassigned on a previous inner loop iteration",
+    `export function f(o: Record<string, number>, other: string) {
+      return Object.keys(o).map(k => {
+        const values = []
+        for (let i = 0; i < 2; i++) { values.push(o[k]); k = other }
+        return values
+      })
+    }`,
+  ],
+  [
+    "a callback key reassigned by a closure before the lookup",
+    `export function f(o: Record<string, number>, other: string) {
+      return Object.keys(o).map(k => { change(); return o[k]; function change() { k = other } })
+    }`,
   ],
 ])("still reports %s", async (_name, source) => {
   expect(await run(source)).toHaveLength(1);
