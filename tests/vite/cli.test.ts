@@ -42,7 +42,7 @@ test.each(["auto", "explicit"])(
     await withFixture(
       {
         "package.json": JSON.stringify({ dependencies: { nuxt: "^4.0.0", vue: "^3.5.0" } }),
-        "app/app.vue": "<template><button>Save</button></template>",
+        "app/app.vue": "<template><form><button>Save</button></form></template>",
       },
       async (root) => {
         const frameworkOptions = selection === "explicit" ? ["--framework", "nuxt"] : [];
@@ -2507,8 +2507,8 @@ test("CLI reports resolved baseline findings when syntax is removed, not when it
       "src/TemplateOnly.vue": component,
       "src/Broken.vue": component,
       "src/External.vue": component,
-      "src/ScriptOnly.vue": "<template><button>Save</button></template>",
-      "src/Pug.vue": "<template><button>Save</button></template>",
+      "src/ScriptOnly.vue": "<template><form><button>Save</button></form></template>",
+      "src/Pug.vue": "<template><form><button>Save</button></form></template>",
     },
     async (root) => {
       const rule = "vite/env/prefer-direct-import-meta-env-access";

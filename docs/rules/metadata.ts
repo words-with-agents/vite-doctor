@@ -3422,16 +3422,19 @@ export const ruleDocumentationMetadata = {
     ],
   },
   "vue/template/html-button-has-type": {
-    description: "Requires native buttons to declare an explicit type attribute.",
-    why: "Native buttons default to submit inside forms, which can trigger accidental submissions when a button is only meant to run a click action.",
+    description:
+      "Requires native buttons associated with a form to declare an explicit type attribute.",
+    why: "A native button without an explicit type can submit its form on click. Doctor looks for a form ancestor or a matching literal form reference in the same template. It does not infer ancestry across a Teleport that may move the button, or resolve dynamic form references or cross-file ownership.",
     recommendedReplacement:
-      'Add type="button", type="submit", or type="reset" to native button elements.',
+      'Add type="button", type="submit", or type="reset" to native buttons associated with a form.',
     examples: [
       {
         title: "Add an explicit button type",
         language: "vue",
-        invalid: '<template>\n  <button @click="save">Save</button>\n</template>',
-        valid: '<template>\n  <button type="button" @click="save">Save</button>\n</template>',
+        invalid:
+          '<template>\n  <form @submit.prevent="send">\n    <button @click="cancel">Cancel</button>\n  </form>\n</template>',
+        valid:
+          '<template>\n  <form @submit.prevent="send">\n    <button type="button" @click="cancel">Cancel</button>\n  </form>\n</template>',
       },
     ],
   },
