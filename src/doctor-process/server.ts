@@ -147,7 +147,9 @@ export async function serveDoctorProcess(
     await engine
       .enqueue(async () => {
         const { main } = await import("../cli-main.js");
-        const result = await captureRun(request.env, () => main(request.args, request.cwd));
+        const result = await captureRun(request.env, () =>
+          main(request.args, request.cwd, { affectedFiles: request.affectedFiles }),
+        );
         await reply({ kind: "output", ...result }).catch(() => {});
       })
       .catch(async (error: unknown) => {
@@ -232,7 +234,7 @@ function sameToken(value: unknown, token: string): boolean {
 function runRequest(
   message: Record<string, unknown>,
 ): Extract<DoctorProcessRequest, { kind: "run" }> | undefined {
-  const { kind, token, key, root, cwd, args, env } = message;
+  const { kind, token, key, root, cwd, args, affectedFiles, env } = message;
   if (
     kind !== "run" ||
     typeof token !== "string" ||
@@ -240,10 +242,11 @@ function runRequest(
     typeof root !== "string" ||
     typeof cwd !== "string" ||
     !isStringArray(args) ||
+    (affectedFiles !== undefined && !isStringArray(affectedFiles)) ||
     !isStringRecord(env)
   )
     return undefined;
-  return { kind, token, key, root, cwd, args, env };
+  return { kind, token, key, root, cwd, args, affectedFiles, env };
 }
 
 function isDoctorProcessPaths(value: unknown): value is DoctorProcessPaths {
