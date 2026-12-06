@@ -1,0 +1,47 @@
+import { describe, expect, test } from "vite-plus/test";
+import { runProjectFixture } from "../../src/core/testkit.ts";
+import { noNodeApiInWorker } from "../../src/rule-packs/vite/rules/worker.ts";
+
+const nodeImport = "import { createRequire } from 'node:module'; console.log(createRequire)";
+
+async function run(files: Record<string, string>) {
+  return runProjectFixture({ framework: "vite", rules: [noNodeApiInWorker], files });
+}
+
+describe("worker entry discovery", () => {
+  test("reports a file reached by a real worker construction", async () => {
+    const result = await run({
+      "src/main.ts": "new Worker(new URL('./task.ts', import.meta.url))",
+      "src/task.ts": nodeImport,
+    });
+    expect(result.diagnostics.map(({ code }) => code)).toEqual(["VITE0020"]);
+  });
+
+  test("reports a file reached by a worker construction in a Vue script", async () => {
+    const result = await run({
+      "src/App.vue":
+        "<script setup lang='ts'>new SharedWorker(new URL('./task.ts', import.meta.url))</script>",
+      "src/task.ts": nodeImport,
+    });
+    expect(result.diagnostics.map(({ code }) => code)).toEqual(["VITE0020"]);
+  });
+
+  test.each([
+    ["a string literal", "const fix = \"new Worker(new URL('./task.ts', import.meta.url))\""],
+    ["a template literal", "const fix = `new Worker(new URL('./task.ts', import.meta.url))`"],
+    ["a line comment", "// new Worker(new URL('./task.ts', import.meta.url))"],
+    ["a block comment", "/* new Worker(new URL('./task.ts', import.meta.url)) */"],
+    ["a worker import in a string", "const note = \"import task from './task.ts?worker'\""],
+  ])("ignores a worker construction inside %s", async (_name, source) => {
+    const result = await run({ "src/main.ts": source, "src/task.ts": nodeImport });
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  test("still follows ?worker imports and re-exports", async () => {
+    const result = await run({
+      "src/main.ts": "export { default } from './task.ts?worker'",
+      "src/task.ts": nodeImport,
+    });
+    expect(result.diagnostics.map(({ code }) => code)).toEqual(["VITE0020"]);
+  });
+});

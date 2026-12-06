@@ -1,6 +1,11 @@
 import { dirname, isAbsolute, relative, resolve } from "pathe";
 import { createRule, type RuleContext } from "../../../core/index.js";
-import { analyzeScript } from "../../../core/internal/script-scope.js";
+import {
+  analyzeScript,
+  analyzeVueScriptBlocks,
+  scopeDialect,
+} from "../../../core/internal/script-scope.js";
+import { parseSfcFile } from "../../../core/internal/sfc.js";
 import { VITE_CONFIG_FILES } from "../../../core/internal/vite-config-file.js";
 import { owningWorkspacePackage } from "../../../core/internal/workspace-packages.js";
 import { resolveConst, staticConfig } from "./static-config.js";
@@ -12,7 +17,7 @@ import {
   memberPath,
   readProjectSources,
 } from "./shared.js";
-import { staticString, TYPE_AND_PARENS, type Node } from "../../../core/ast.js";
+import { staticString, TYPE_AND_PARENS, walk, type Node } from "../../../core/ast.js";
 import { diagnostics } from "../../../diagnostics.js";
 import { isNodeBuiltin } from "../../../core/internal/workspace-dependencies.js";
 
@@ -279,18 +284,36 @@ async function browserWorkerEntries(ctx: RuleContext) {
   const cached = ctx.cache.get<Set<string>>(cacheKey);
   if (cached) return cached;
   const entries = new Set<string>();
-  for (const source of await readProjectSources(ctx)) {
-    if (isServerSidePath(source.file)) continue;
-    for (const match of source.text.matchAll(
-      /new\s+(?:Shared)?Worker\s*\(\s*new\s+URL\s*\(\s*["'`]([^"'`]+)["'`]\s*,\s*import\.meta\.url\s*\)/g,
-    )) {
-      entries.add(resolve(dirname(source.file), match[1]));
-    }
-    for (const match of source.text.matchAll(/from\s+["'`]([^"'`?]+)\?([^"'`]*)["'`]/g)) {
-      if (!/(?:^|&)(?:worker|sharedworker)(?:&|$)/.test(match[2])) continue;
-      entries.add(resolve(dirname(source.file), match[1]));
-    }
+  for (const { file, text } of await readProjectSources(ctx)) {
+    if (isServerSidePath(file) || !/worker/i.test(text)) continue;
+    const scope = file.endsWith(".vue")
+      ? analyzeVueScriptBlocks((await parseSfcFile(file, text)).descriptor, text)
+      : analyzeScript(text, scopeDialect(file));
+    if (!scope) continue;
+    walk(scope.ast, (node) => {
+      if (node.type === "NewExpression" && isWorkerConstructor(node)) {
+        const url = node.arguments.at(0);
+        if (url?.type !== "NewExpression" || !isStaticNewUrlWithImportMeta(url)) return;
+        const path = staticString(url.arguments.at(0), TYPE_AND_PARENS);
+        if (path) entries.add(resolve(dirname(file), path));
+      } else if (
+        (node.type === "ImportDeclaration" ||
+          node.type === "ExportNamedDeclaration" ||
+          node.type === "ExportAllDeclaration") &&
+        node.source
+      ) {
+        const [path, query] = splitQuery(node.source.value);
+        if (/(?:^|&)(?:worker|sharedworker)(?:&|$)/.test(query)) {
+          entries.add(resolve(dirname(file), path));
+        }
+      }
+    });
   }
   ctx.cache.set(cacheKey, entries);
   return entries;
+}
+
+function splitQuery(source: string): [path: string, query: string] {
+  const index = source.indexOf("?");
+  return index === -1 ? [source, ""] : [source.slice(0, index), source.slice(index + 1)];
 }
