@@ -11,10 +11,27 @@ async function run(files: Record<string, string>) {
 describe("worker entry discovery", () => {
   test("reports a file reached by a real worker construction", async () => {
     const result = await run({
-      "src/main.ts": "new Worker(new URL('./task.ts', import.meta.url))",
+      "src/main.ts": "new Worker(new URL('./task.ts', import.meta.url,))",
       "src/task.ts": nodeImport,
     });
     expect(result.diagnostics.map(({ code }) => code)).toEqual(["VITE0020"]);
+  });
+
+  test("does not treat a Node worker thread as a browser worker", async () => {
+    const result = await run({
+      "electron/main.ts":
+        "import { Worker } from 'node:worker_threads'; new Worker(new URL('./task.ts', import.meta.url,))",
+      "electron/task.ts": "import { parentPort } from 'node:worker_threads'; parentPort?.close()",
+    });
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  test.each([
+    "function start(SharedWorker: typeof Worker) { new SharedWorker(new URL('./task.ts', import.meta.url)) }",
+    "function start(URL: typeof globalThis.URL) { new Worker(new URL('./task.ts', import.meta.url)) }",
+  ])("ignores a locally bound constructor: %s", async (source) => {
+    const result = await run({ "src/main.ts": source, "src/task.ts": nodeImport });
+    expect(result.diagnostics).toEqual([]);
   });
 
   test("reports a file reached by a worker construction in a Vue script", async () => {
@@ -37,11 +54,24 @@ describe("worker entry discovery", () => {
     expect(result.diagnostics).toEqual([]);
   });
 
-  test("still follows ?worker imports and re-exports", async () => {
-    const result = await run({
-      "src/main.ts": "export { default } from './task.ts?worker'",
-      "src/task.ts": nodeImport,
-    });
+  test.each([
+    "import './task.ts?worker'",
+    "import Task, { type Options } from './task.ts?worker'",
+    "export { default, type Options } from './task.ts?worker'",
+    "export * from './task.ts?sharedworker'",
+  ])("follows a runtime worker import or re-export: %s", async (source) => {
+    const result = await run({ "src/main.ts": source, "src/task.ts": nodeImport });
     expect(result.diagnostics.map(({ code }) => code)).toEqual(["VITE0020"]);
+  });
+
+  test.each([
+    "import type Task from './task.ts?worker'",
+    "import { type Task } from './task.ts?worker'",
+    "export type { default as Task } from './task.ts?worker'",
+    "export { type Task } from './task.ts?worker'",
+    "export type * from './task.ts?sharedworker'",
+  ])("ignores a type-only worker import or re-export: %s", async (source) => {
+    const result = await run({ "src/main.ts": source, "src/task.ts": nodeImport });
+    expect(result.diagnostics).toEqual([]);
   });
 });

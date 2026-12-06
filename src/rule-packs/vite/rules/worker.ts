@@ -292,17 +292,16 @@ async function browserWorkerEntries(ctx: RuleContext) {
     if (!scope) continue;
     walk(scope.ast, (node) => {
       if (node.type === "NewExpression" && isWorkerConstructor(node)) {
+        if (scope.references.get(node.callee)?.resolved) return;
         const url = node.arguments.at(0);
         if (url?.type !== "NewExpression" || !isStaticNewUrlWithImportMeta(url)) return;
+        if (scope.references.get(url.callee)?.resolved) return;
         const path = staticString(url.arguments.at(0), TYPE_AND_PARENS);
         if (path) entries.add(resolve(dirname(file), path));
-      } else if (
-        (node.type === "ImportDeclaration" ||
-          node.type === "ExportNamedDeclaration" ||
-          node.type === "ExportAllDeclaration") &&
-        node.source
-      ) {
-        const [path, query] = splitQuery(node.source.value);
+      } else {
+        const source = runtimeModuleSource(node);
+        if (!source) return;
+        const [path, query] = splitQuery(source);
         if (/(?:^|&)(?:worker|sharedworker)(?:&|$)/.test(query)) {
           entries.add(resolve(dirname(file), path));
         }
@@ -311,6 +310,27 @@ async function browserWorkerEntries(ctx: RuleContext) {
   }
   ctx.cache.set(cacheKey, entries);
   return entries;
+}
+
+function runtimeModuleSource(node: Node): string | undefined {
+  switch (node.type) {
+    case "ImportDeclaration":
+      if (node.importKind === "type") return;
+      if (
+        node.specifiers.length > 0 &&
+        node.specifiers.every(
+          (item) => item.type === "ImportSpecifier" && item.importKind === "type",
+        )
+      )
+        return;
+      return node.source.value;
+    case "ExportNamedDeclaration":
+      if (node.specifiers.length > 0 && node.specifiers.every((item) => item.exportKind === "type"))
+        return;
+      return node.exportKind === "type" ? undefined : node.source?.value;
+    case "ExportAllDeclaration":
+      return node.exportKind === "type" ? undefined : node.source.value;
+  }
 }
 
 function splitQuery(source: string): [path: string, query: string] {
