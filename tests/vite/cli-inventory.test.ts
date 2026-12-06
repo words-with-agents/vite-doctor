@@ -34,6 +34,11 @@ beforeAll(async () => {
     "junction",
   );
   unprepared = await inventory("--format", "json");
+  await prepare();
+}, timeout);
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+async function prepare() {
   const cwd = process.cwd();
   process.chdir(root);
   try {
@@ -49,8 +54,7 @@ beforeAll(async () => {
   } finally {
     process.chdir(cwd);
   }
-}, timeout);
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+}
 
 async function inventory(...args: string[]) {
   const output = mkdtempSync(join(tmpdir(), "vite-doctor-inventory-output-"));
@@ -328,6 +332,8 @@ test(
       }
     } finally {
       writeFileSync(ignore, original);
+      // Registration signatures record the stat of .nuxtignore, so restoring its text is not enough.
+      await prepare();
     }
   },
   timeout,
