@@ -17,7 +17,7 @@ import {
   typescriptRulePack,
 } from "../../../src/rule-packs/typescript/index.ts";
 
-const recommendedRules = [noChainedTypeAssertions, noUnvalidatedDeserialization];
+const warningRules = [noChainedTypeAssertions, noUnvalidatedDeserialization];
 
 const evidenceRules = [
   noCallerChosenResultType,
@@ -31,11 +31,12 @@ describe("TypeScript rule pack", () => {
   test("exports conservative recommended and opt-in strict presets", () => {
     expect(typescriptRulePack.name).toBe("vite-doctor/typescript");
     expect(typescriptRulePack.activation).toEqual({ languages: ["typescript"] });
-    expect(typescriptRulePack.presets.recommended.toSorted()).toEqual(
-      recommendedRules.map((rule) => rule.meta.id).toSorted(),
-    );
+    expect(typescriptRulePack.presets.recommended).toEqual([
+      "typescript/boundaries/no-unvalidated-deserialization",
+    ]);
     expect(typescriptRulePack.presets.strict).toEqual(
       expect.arrayContaining([
+        "typescript/evidence/no-chained-type-assertions",
         "typescript/evidence/no-caller-chosen-result-type",
         "typescript/evidence/no-object-parameters",
         "typescript/evidence/no-unknown-type-aliases",
@@ -52,10 +53,10 @@ describe("TypeScript rule pack", () => {
     },
   );
 
-  test("reports recommended syntax-only evidence as warnings", async () => {
+  test("reports syntax-only assertion and parse evidence as warnings", async () => {
     const result = await runProjectFixture({
       framework: "vite",
-      rules: recommendedRules,
+      rules: warningRules,
       files: {
         "src/index.ts": `const driver = (await import("driver")) as unknown as Driver
 const user = JSON.parse(text) as User
@@ -819,14 +820,14 @@ console.log(userId, safeUserId)`,
 
   test("activates recommended rules automatically for TypeScript only", async () => {
     const typescriptResult = await runBuiltinFixture({
-      "src/index.ts": "export const user = input as object as User",
+      "src/index.ts": "export const user = JSON.parse(text) as User",
     });
     const javascriptResult = await runBuiltinFixture({
       "src/index.js": "export function save(value) { return value }",
     });
 
     expect(typescriptResult.diagnostics.map((item) => item.ruleId)).toContain(
-      "typescript/evidence/no-chained-type-assertions",
+      "typescript/boundaries/no-unvalidated-deserialization",
     );
     expect(javascriptResult.diagnostics.some((item) => item.ruleId.startsWith("typescript/"))).toBe(
       false,
@@ -837,11 +838,11 @@ console.log(userId, safeUserId)`,
     "scans TypeScript .%s files after automatic activation",
     async (ext) => {
       const result = await runBuiltinFixture({
-        [`src/index.${ext}`]: "export const user = input as object as User",
+        [`src/index.${ext}`]: "export const user = JSON.parse(text) as User",
       });
 
       expect(result.diagnostics.map((item) => item.ruleId)).toContain(
-        "typescript/evidence/no-chained-type-assertions",
+        "typescript/boundaries/no-unvalidated-deserialization",
       );
     },
   );
@@ -850,7 +851,7 @@ console.log(userId, safeUserId)`,
     const result = await runBuiltinFixture(
       {
         "app.vue": `<script setup lang="ts">
-const user = input as object as User
+const user = JSON.parse(text) as User
 </script>`,
       },
       undefined,
@@ -858,6 +859,19 @@ const user = input as object as User
     );
 
     expect(result.diagnostics.map((item) => item.ruleId)).toContain(
+      "typescript/boundaries/no-unvalidated-deserialization",
+    );
+  });
+
+  test("reports assertion chains under the strict preset only", async () => {
+    const files = { "src/index.ts": "export const user = input as object as User" };
+    const auto = await runBuiltinFixture(files);
+    const strict = await runBuiltinFixture(files, ["auto", "vite-doctor/typescript/strict"]);
+
+    expect(auto.diagnostics.map((item) => item.ruleId)).not.toContain(
+      "typescript/evidence/no-chained-type-assertions",
+    );
+    expect(strict.diagnostics.map((item) => item.ruleId)).toContain(
       "typescript/evidence/no-chained-type-assertions",
     );
   });

@@ -106,7 +106,7 @@ test(
     const text = context(first.stdout);
     expect(text).toContain("Doctor found 2 problems in the files you just edited:");
     expect(text).toContain("- src/edit.ts:2:39 VITE0022 (error): Vite requires literal");
-    expect(text).toContain("- src/edit.ts:3:22 TS0001 (warn):");
+    expect(text).toContain("- src/edit.ts:3:38 VITE0022 (error):");
     expect(text).toContain("Docs: https://vite-doctor.onmax.me/diagnostics/VITE0022");
     expect(text).not.toContain("src/routes.ts");
 
@@ -334,7 +334,7 @@ test(
       [cli, ".", "--baseline", "doctor-baseline.json", "--update-baseline", "--format", "json"],
       { cwd: root, encoding: "utf8", env: { ...process.env, VITE_DOCTOR_SERVER: "0" } },
     );
-    expect(JSON.parse(update.stdout).summary.error).toBe(3);
+    expect(JSON.parse(update.stdout).summary.error).toBe(4);
     expect(hook(root, stop("s"), "--baseline", "doctor-baseline.json").stdout).toBe("");
     expect(JSON.parse(hook(root, stop("s")).stdout).decision).toBe("block");
   },
