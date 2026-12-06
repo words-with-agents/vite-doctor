@@ -133,7 +133,7 @@
   },
   "peerDependencies": {
     "nuxt": ">=4.1.0",
-    "vite": "*"
+    "vite": ">=6.0.0"
   },
   "peerDependenciesMeta": {
     "nuxt": {

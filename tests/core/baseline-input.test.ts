@@ -47,26 +47,22 @@ afterEach(() => {
 
 const unsupported = [
   ["unsupported version", '{"version":4,"diagnostics":[]}'],
-  ["non-numeric fingerprint scheme", '{"version":3,"fingerprintScheme":"2","diagnostics":[]}'],
   ["string version", '{"version":"2","diagnostics":[]}'],
   ["unsupported report version", '{"version":"0.0.12","reportVersion":5,"diagnostics":[]}'],
   ["string report version", '{"version":"0.0.12","reportVersion":"4","diagnostics":[]}'],
-  ["version 3 without a fingerprint scheme", '{"version":3,"diagnostics":[]}'],
-  ["version 2 without a fingerprint scheme", '{"version":2,"diagnostics":[{"fingerprint":"x"}]}'],
   ["no version and other keys", '{"tool":"other","diagnostics":[{"fingerprint":"x"}]}'],
 ];
 
 test.each(unsupported)(
-  "rejects a baseline with %s, also when updating, without overwriting it",
+  "refuses a baseline with %s, and an update overwrites it",
   (_name, contents) => {
     const { baseline, input } = fixture(contents);
     expect(() => applyDiagnosticPolicy(input)).toThrow(
       expect.objectContaining({ code: "DOC0025" }),
     );
-    expect(() =>
-      applyDiagnosticPolicy({ ...input, options: { ...input.options, updateBaseline: true } }),
-    ).toThrow(expect.objectContaining({ code: "DOC0025" }));
     expect(readFileSync(baseline, "utf8")).toBe(contents);
+    applyDiagnosticPolicy({ ...input, options: { ...input.options, updateBaseline: true } });
+    expect(JSON.parse(readFileSync(baseline, "utf8"))).toMatchObject({ version: 3 });
   },
 );
 
@@ -79,6 +75,9 @@ test.each([
   ["scalar document", "42"],
   ["missing diagnostics", "{}"],
   ["non-array diagnostics", '{"diagnostics":{}}'],
+  ["JSON array", '["fp"]'],
+  ["non-numeric fingerprint scheme", '{"version":3,"fingerprintScheme":"2","diagnostics":[]}'],
+  ["version 3 without a fingerprint scheme", '{"version":3,"diagnostics":[]}'],
   [
     "malformed report entry",
     `{"reportVersion":4,"fingerprintScheme":${FINGERPRINT_SCHEME},"diagnostics":[null]}`,
@@ -90,18 +89,6 @@ test.each([
   ["empty fingerprint", entries('{"fingerprint":""}')],
   ["missing fingerprint", entries('{"ruleId":"test/baseline"}')],
   ["non-string fingerprint", entries('{"fingerprint":42}')],
-  ["fingerprint array with a null after a fingerprint", '["fp",null]'],
-  ["fingerprint array with a null before a fingerprint", '[null,"fp"]'],
-  ["fingerprint array with an empty fingerprint", '[""]'],
-  ["version 1 baseline with a null entry", '{"version":1,"diagnostics":[null]}'],
-  [
-    "version 1 baseline with a non-array suppressedDiagnostics",
-    '{"version":1,"diagnostics":[],"suppressedDiagnostics":{}}',
-  ],
-  [
-    "version 1 baseline with a damaged suppressed entry",
-    '{"version":1,"diagnostics":["fp"],"suppressedDiagnostics":[42]}',
-  ],
   ["current baseline with a bare fingerprint and a null", entries('"fp",null')],
 ])("rejects an existing baseline with %s without overwriting it", (_name, contents) => {
   const { baseline, input } = fixture(contents);
@@ -223,11 +210,16 @@ test.each(["json", "agent", "sarif"])(
   },
 );
 
-const removedShapes: Array<[string, (fingerprint: string) => unknown]> = [
-  ["a version 1 baseline", (fingerprint) => ({ version: 1, diagnostics: [{ fingerprint }] })],
-  ["an unversioned baseline", (fingerprint) => ({ diagnostics: [{ fingerprint }] })],
-  ["a fingerprint array", (fingerprint) => [fingerprint]],
-  ["an array of fingerprint objects", (fingerprint) => [{ fingerprint }]],
+const otherShapes: Array<[string, (fingerprint: string) => unknown]> = [
+  [
+    "another baseline version",
+    (fingerprint) => ({
+      version: 2,
+      fingerprintScheme: FINGERPRINT_SCHEME,
+      diagnostics: [{ fingerprint }],
+    }),
+  ],
+  ["a baseline without a version", (fingerprint) => ({ diagnostics: [{ fingerprint }] })],
   [
     "a baseline from another fingerprint scheme",
     (fingerprint) => ({
@@ -238,7 +230,7 @@ const removedShapes: Array<[string, (fingerprint: string) => unknown]> = [
     }),
   ],
   [
-    "a version 3 JSON report",
+    "another JSON report version",
     (fingerprint) => ({
       version: "0.0.12",
       reportVersion: 3,
@@ -252,7 +244,7 @@ const removedShapes: Array<[string, (fingerprint: string) => unknown]> = [
   ],
 ];
 
-test.each(removedShapes)("%s fails with DOC0025 and asks to regenerate", (_name, contents) => {
+test.each(otherShapes)("%s fails with DOC0025 and asks to regenerate", (_name, contents) => {
   const { baseline, diagnostic, input } = fixture();
   writeFileSync(baseline, JSON.stringify(contents(diagnostic.fingerprint!)));
   expect(() => applyDiagnosticPolicy(input)).toThrow(expect.objectContaining({ code: "DOC0025" }));
@@ -269,15 +261,7 @@ test("baselines record the fingerprint scheme and Doctor version that wrote them
   });
 });
 
-test("updating a current baseline with bare fingerprint strings rewrites it", () => {
-  const { baseline, diagnostic, input } = fixture();
-  writeFileSync(baseline, entries(JSON.stringify(diagnostic.fingerprint)));
-  expect(() => applyDiagnosticPolicy(input)).toThrow(expect.objectContaining({ code: "DOC0025" }));
-  applyDiagnosticPolicy({ ...input, options: { ...input.options, updateBaseline: true } });
-  expect(applyDiagnosticPolicy(input).diagnostics).toEqual([]);
-});
-
-test.each(removedShapes)("updating %s rewrites it as the current one", (_name, contents) => {
+test.each(otherShapes)("updating %s rewrites it as the current one", (_name, contents) => {
   const { baseline, diagnostic, input } = fixture();
   writeFileSync(baseline, JSON.stringify(contents(diagnostic.fingerprint!)));
   applyDiagnosticPolicy({ ...input, options: { ...input.options, updateBaseline: true } });
@@ -288,9 +272,9 @@ test.each(removedShapes)("updating %s rewrites it as the current one", (_name, c
   expect(applyDiagnosticPolicy(input).diagnostics).toEqual([]);
 });
 
-test("--fix --update-baseline rewrites a version 1 baseline", async () => {
+test("--fix --update-baseline rewrites a baseline of another version", async () => {
   const { root, baseline } = fixture(
-    JSON.stringify({ version: 1, diagnostics: [{ fingerprint: "old-fingerprint" }] }),
+    JSON.stringify({ version: 2, diagnostics: [{ fingerprint: "other-fingerprint" }] }),
   );
   vi.spyOn(process.stdout, "write").mockImplementation(() => true);
   const code = await main([

@@ -122,7 +122,7 @@ returns 404). Both are recorded, not retried.
 `precision` uses a prepared copy when its pin matches, and prints a `Prepared` column. Prepared Nuxt
 manifests count as complete evidence only when the lab verified a fresh write by its Doctor
 registration and the build and manifest still match. An unverified manifest (including one from a
-corpus's own registration or an older Doctor without the marker) gives a labels-only verdict even if
+corpus's own registration or a manifest without the marker) gives a labels-only verdict even if
 the CLI reports complete coverage. Rerun `install` after rebuilding Doctor to refresh lab manifests.
 
 **Trust boundary.** This runs third-party package managers and Nuxt config code from the pinned

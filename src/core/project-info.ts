@@ -78,7 +78,7 @@ export interface NuxtProjectInfo {
     priority: number;
   }>;
   localLayerAliases?: boolean;
-  /** Production-resolved `experimental.buildCache`; unset for development or old manifests. */
+  /** Production-resolved `experimental.buildCache`; unset in development or without a current manifest. */
   productionBuildCache?: boolean;
   asyncContext?: boolean;
   /**
@@ -145,7 +145,7 @@ export interface NuxtProjectInfo {
     resolvedApp?: NuxtDoctorManifest["resolvedApp"];
     resolvedAppCurrent?: Record<NuxtAppInventoryKind, boolean>;
     pages?: NuxtDoctorManifest["pages"];
-    /** Route middleware Nuxt resolved, with absolute paths. Absent in manifests that predate it. */
+    /** Route middleware Nuxt resolved, with absolute paths. Absent without a Doctor manifest. */
     middleware?: NuxtResolvedMiddleware[];
     /** Page routes Nuxt resolved, with absolute files. Absent unless `scanPageMeta` is on. */
     routes?: NuxtResolvedRoute[];

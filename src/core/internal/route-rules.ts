@@ -304,6 +304,6 @@ function stalePageRules(): RouteRulesFact {
 function unknownRules(): RouteRulesFact {
   return {
     state: "unknown",
-    reason: "the Doctor manifest predates resolved route rules; regenerate it",
+    reason: "the Doctor manifest records no resolved route rules; regenerate it",
   };
 }

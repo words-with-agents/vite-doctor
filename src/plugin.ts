@@ -61,11 +61,6 @@ declare module "vite" {
 }
 
 export function doctor(options: ViteDoctorSurfaceOptions = {}): Plugin {
-  if ("mcp" in options) {
-    throw new Error(
-      "The Vite Doctor plugin's mcp option was removed. Remove it from doctor() and run `npx is-mcp-ok <url>` to check a running MCP server.",
-    );
-  }
   const state: PluginState = {
     options,
     inspectBuild:

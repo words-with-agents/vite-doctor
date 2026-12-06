@@ -162,10 +162,6 @@ interface UnknownRuleHook {
 
 function unknownRuleHookFix(params: UnknownRuleHook): string {
   switch (params.reason) {
-    case "removed-script-node":
-      return 'The catch-all ScriptNode hook was removed. Move its body into visitors for the node types it checked: `ScriptNode(node) { if (node.type !== "CallExpression") return; ... }` becomes `CallExpression(node) { ... }`.';
-    case "removed-template-node":
-      return "The catch-all TemplateNode hook was removed. Move its body into template visitors keyed by node kind, such as `template: { element(node) {} }`.";
     case "lifecycle-on-file":
       return 'Lifecycle hooks run only on workspace and manifest Rules. Set meta.execution to "workspace" or "manifest", or do the work in create() and node visitors.';
     case "node-on-lifecycle":

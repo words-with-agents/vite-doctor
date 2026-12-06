@@ -2,7 +2,7 @@
 
 Doctor, published as `vite-doctor`, gives framework-aware diagnostics for Vue, Vite, Nitro, Nuxt, and H3 projects: what a generic linter can't see, reported in a form an agent can fix. Rule Packs live in `src/rule-packs/`, the shared engine in `src/core/`, and the docs site in `docs/`. Read `CONTEXT.md` for the vocabulary before you touch architecture, diagnosis, surface design, issue generation, or broad refactors.
 
-Doctor is pre-1.0. Breaking changes are fine when they improve the developer experience; remove legacy paths and compatibility code instead of carrying them forward.
+**No backwards compatibility.** When a format, flag, name or behaviour changes, delete the old one in the same change: no alias, fallback, migration, redirect or deprecation period, and no comment, test or doc about what it used to be. Code that reads the user's installed framework version or another tool's current format is not compatibility code.
 
 Most of Doctor's output is read by agents, not people. Here _developers_ are our users, who run Doctor in their projects, and _agents_ are the agents developers use to read Doctor reports and fix their code. That does not mean you.
 
