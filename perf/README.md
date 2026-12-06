@@ -14,7 +14,7 @@ The lab runs a built `dist/cli.mjs` against pinned public corpora:
 
 Corpora are cloned without `node_modules`, so Runtime Evidence that depends on installed packages
 reports as unknown. That keeps runs deterministic; use `--corpus-path` to measure an installed local
-project.
+project. `pnpm perf install` prepares a separate copy for precision checks and leaves these alone.
 
 ## Usage
 
@@ -53,7 +53,8 @@ heavy pnpm perf precision --code VUE0036   # fetches the corpora on first use
 ```
 
 The precision corpora are the entries marked `"precision": true` in `corpora.json`. Each is pinned
-by SHA, shallow-fetched into `.perf-lab/corpora` (git-ignored) and never installed:
+by SHA and shallow-fetched into `.perf-lab/corpora` (git-ignored). `precision` never installs
+anything; [Prepare corpora](#prepare-corpora) does that on request:
 
 | Corpus           | Project                                                                           | SHA        |
 | ---------------- | --------------------------------------------------------------------------------- | ---------- |
@@ -72,8 +73,8 @@ Only labels for selected corpora are checked, so put the default gate's labels i
 The invocation per corpus is `node dist/cli.mjs <corpus> --format json --no-cache --config
 .perf-lab/precision/<CODE>.config.json --rules <rule>`. The command writes that config: `extends:
 "strict"` plus the labeled Rule set to `warn`, so an opt-in Rule runs and the corpus's own
-`doctor.config.json` stays out. Without `node_modules`, Runtime Evidence reports as unknown; label
-only what the Rule can see without it.
+`doctor.config.json` stays out. On a bare corpus, Runtime Evidence reports as unknown; label only
+what the Rule can see without it, or prepare the corpus first.
 
 It prints, per code:
 
@@ -85,6 +86,44 @@ It prints, per code:
 Unknown or empty corpus selectors fail instead of silently narrowing the gate. If coverage is
 incomplete, the label verdict only reflects the available evidence: a label pass still exits 0,
 but zero observed findings do not establish that the corpus is clean.
+
+### Prepare corpora
+
+A bare corpus has no `node_modules` and no `.nuxt/doctor.manifest.json`, so auto-import edges, the
+export usage index and cross-file caller sets stay open and a zero-hit count proves little.
+`install` closes those gaps:
+
+```sh
+pnpm build
+HEAVY_MAX=3600 heavy pnpm perf install                      # the default precision corpora
+HEAVY_MAX=3600 heavy pnpm perf install --corpus loadsheet,medium --timeout 10
+```
+
+Per corpus, in a copy under `.perf-lab/prepared/<name>` (the bare clone and `run` stay untouched):
+
+1. Installs with the package manager its lockfile names, frozen and with scripts off (`pnpm install
+   --frozen-lockfile --ignore-scripts`, `npm ci --ignore-scripts`, and the Yarn and Bun
+   equivalents). A corpus without a lockfile is skipped.
+2. Runs `nuxt prepare` in every Nuxt app, meaning a `nuxt.config.*` beside a `package.json` outside
+   `test`, `tests` and `fixtures` folders. An app whose config already registers `vite-doctor` uses
+   its own registration; every other app gets the local `dist/nuxt.mjs` through a layer
+   (`nuxt prepare --extends`), so the manifest comes from this build of Doctor.
+3. Writes `.perf-lab/prepared/<name>.json`: package manager, seconds, and for each step `ok` or
+   `failed` with the reason. A step that fails or passes `--timeout` minutes (default 10) is
+   recorded and skipped; nothing is retried.
+
+Known limits: the install does not build workspace packages, so a Nuxt app that loads a sibling
+package's `dist` fails `nuxt prepare` (vitehub's apps, glosslint's `examples/nuxt`), and a pin whose
+dependency has vanished from the registry fails the install (npmx.dev: a `pkg.pr.new` tarball
+returns 404). Both are recorded, not retried.
+
+`precision` uses a prepared copy when its pin matches, and prints a `Prepared` column. For a corpus
+that is still incomplete it adds why: not prepared, install failed, which `nuxt prepare` failed, or
+manifests written by a different Doctor commit. Rerun `install` after rebuilding Doctor.
+
+**Trust boundary.** This runs third-party install and Nuxt config code from the pinned corpora, on
+your machine, with the network the install needs and nothing more. It is explicit, so `precision`,
+`run` and CI never call it. Keep it out of CI unless `.perf-lab` is cached and the run is cheap.
 
 ### Add labels for a new code
 
