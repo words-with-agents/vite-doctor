@@ -2826,7 +2826,7 @@ export const ruleDocumentationMetadata = {
   },
   "vite/worker/no-node-api-in-worker": {
     description:
-      "Flags node API in worker in Vite worker code before it leaks into runtime behavior.",
+      "Flags Node APIs in browser worker entry files. For imports and re-exports with only inline type specifiers, Doctor needs evidence that Vite processed the import as a worker during the build.",
     why: "Vite configuration runs in both dev and build pipelines. Narrow, explicit settings reduce surprises across SSR, workers, and local file access.",
     recommendedReplacement:
       "Remove node API in worker, or move it to the Vite runtime/API that owns that behavior.",
