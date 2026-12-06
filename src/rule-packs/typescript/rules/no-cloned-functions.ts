@@ -27,9 +27,14 @@ export const noClonedFunctions = createRule({
       {
         title: "Import the shared guard",
         language: "ts",
+        filename: "src/git.ts",
+        files: {
+          "src/guards.ts":
+            "export const isRecord = (value: unknown): value is Record<string, unknown> =>\n  typeof value === 'object' && value !== null && !Array.isArray(value)",
+        },
         invalid:
-          "// packages/agent/src/git.ts\nconst isGitRecord = (value: unknown): value is Record<string, unknown> =>\n  typeof value === 'object' && value !== null && !Array.isArray(value)",
-        valid: "// packages/agent/src/git.ts\nimport { isRecord } from '@acme/internal'",
+          "// src/git.ts — duplicates isRecord in src/guards.ts\nconst isGitRecord = (value: unknown): value is Record<string, unknown> =>\n  typeof value === 'object' && value !== null && !Array.isArray(value)",
+        valid: "// src/git.ts\nimport { isRecord as isGitRecord } from './guards'",
       },
     ],
     category: "strict",

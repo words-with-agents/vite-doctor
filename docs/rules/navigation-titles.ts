@@ -163,6 +163,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "package/no-shadowed-doctor-script": "Doctor script",
   "package/no-stale-agent-docs": "Stale agent docs",
   "package/agent-areas": "Agent areas",
+  "package/chokepoints": "Chokepoints",
 
   "mcp/tools/require-annotation-title": "Annotation titles",
   "mcp/tools/require-safety-hint": "Safety hints",
@@ -176,6 +177,8 @@ export const ruleNavigationTitles: Record<string, string> = {
   "mcp/tools/no-args-without-input-schema": "Args need a schema",
   "vitest/mocks/no-own-module-mock": "Own-module mocks",
   "vitest/mocks/max-module-mocks": "Module mock ceiling",
+  "vitest/tests/no-assertionless-test": "Assertionless tests",
+  "vitest/tests/no-self-fulfilling-expect": "Self-proving expects",
   "pinia/state/no-action-bypass": "Action bypass",
   "pinia/state/no-store-destructure": "Store destructuring",
   "pinia/stores/no-module-scope-store": "Module-scope stores",
