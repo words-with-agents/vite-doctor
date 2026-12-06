@@ -251,48 +251,85 @@ const LOCKFILES: ReadonlyArray<readonly [file: string, manager: PackageManagerNa
 
 const MANAGERS = new Set<string>(["pnpm", "npm", "yarn", "bun"]);
 
+interface WorkspaceDeclaration {
+  packageManager: unknown;
+  hasPnpmMarker: boolean;
+  pnpmPatterns: string[];
+  npmPatterns: string[];
+  npmExclusions: string[];
+}
+
 function owningWorkspace(ctx: RuleContext, packageRoot: string) {
+  let canUsePnpm = !ctx.fs.exists(resolve(packageRoot, "pnpm-workspace.yaml"));
   for (let root = dirname(packageRoot); root !== packageRoot; root = dirname(root)) {
     const workspace = workspaceDeclaration(ctx, root);
     const member = relative(root, packageRoot);
-    if (
-      workspace.patterns.some(
+    const pnpmMember =
+      canUsePnpm &&
+      workspace.pnpmPatterns.some(
         (pattern) => !pattern.startsWith("!") && matchesGlob(member, pattern),
       ) &&
-      !workspace.patterns.some(
+      !workspace.pnpmPatterns.some(
         (pattern) => pattern.startsWith("!") && matchesGlob(member, pattern.slice(1)),
-      )
-    ) {
-      return { root, packageManager: workspace.packageManager };
+      );
+    const npmMember =
+      !member.split("/").includes("node_modules") &&
+      workspace.npmPatterns.some((pattern) => matchesGlob(member, pattern)) &&
+      !workspace.npmExclusions.some((pattern) => matchesGlob(member, pattern));
+    const appliesTo = (manager: string) =>
+      manager === "pnpm" ? pnpmMember : manager === "npm" ? npmMember : pnpmMember || npmMember;
+    const declaration = workspace.packageManager;
+    const manager = typeof declaration === "string" ? declaration.split("@", 1)[0] : "";
+    if (appliesTo(manager)) {
+      return { root, packageManager: declaration, appliesTo };
     }
+    if (workspace.hasPnpmMarker) canUsePnpm = false;
     if (dirname(root) === root) break;
   }
 }
 
-function workspaceDeclaration(ctx: RuleContext, root: string) {
+function workspaceDeclaration(ctx: RuleContext, root: string): WorkspaceDeclaration {
   const key = `package:workspace-declaration:${root}`;
-  const cached = ctx.cache.get<{ packageManager: unknown; patterns: string[] }>(key);
+  const cached = ctx.cache.get<WorkspaceDeclaration>(key);
   if (cached) return cached;
   const manifest = readWorkspaceRecord(ctx.fs.readText(resolve(root, "package.json")), JSON.parse);
-  const pnpmText = ctx.fs.readText(resolve(root, "pnpm-workspace.yaml"));
-  const pnpm = readWorkspaceRecord(pnpmText, parse);
+  const pnpmFile = resolve(root, "pnpm-workspace.yaml");
+  const pnpm = readWorkspaceRecord(ctx.fs.readText(pnpmFile), parse);
   const npm = manifest?.workspaces;
-  const declared =
-    pnpmText !== undefined
-      ? (pnpm?.packages ?? (pnpm ? ["**"] : []))
-      : isRecord(npm)
-        ? npm.packages
-        : npm;
-  const patterns = Array.isArray(declared)
-    ? declared.flatMap((pattern) =>
-        typeof pattern === "string" && pattern.length > 0
-          ? [pattern.replace(/^(!?)\.\//, "$1").replace(/\/+$/, "")]
-          : [],
-      )
-    : [];
-  const workspace = { packageManager: manifest?.packageManager, patterns };
+  const pnpmPatterns = workspacePatterns(pnpm?.packages).map((pattern) =>
+    pattern.replace(/^(!?)\.\//, "$1").replace(/\/+$/, ""),
+  );
+  const npmPatterns: string[] = [];
+  let npmExclusions: string[] = [];
+  for (const raw of workspacePatterns(isRecord(npm) ? npm.packages : npm)) {
+    const negations = raw.match(/^!+/)?.[0].length ?? 0;
+    const pattern = raw
+      .slice(negations)
+      .replace(/^\.?\/+/, "")
+      .replace(/\/+$/, "");
+    if (negations % 2 === 1) {
+      npmExclusions.push(pattern);
+    } else {
+      npmExclusions = npmExclusions.filter((excluded) => !matchesGlob(pattern, excluded));
+      npmPatterns.push(pattern.replace(/\\/g, "/"));
+    }
+  }
+  const workspace = {
+    packageManager: manifest?.packageManager,
+    hasPnpmMarker: ctx.fs.exists(pnpmFile),
+    pnpmPatterns,
+    npmPatterns,
+    npmExclusions,
+  };
   ctx.cache.set(key, workspace);
   return workspace;
+}
+
+function workspacePatterns(value: unknown): string[] {
+  return Array.isArray(value) &&
+    value.every((pattern): pattern is string => typeof pattern === "string")
+    ? value.filter(Boolean)
+    : [];
 }
 
 function readWorkspaceRecord(text: string | undefined, parseText: (text: string) => unknown) {
@@ -336,7 +373,11 @@ export function declaredPackageManager(
   const found = new Map<PackageManagerName, string>();
   for (const directory of new Set([packageRoot, root]))
     for (const [file, manager] of LOCKFILES)
-      if (ctx.fs.exists(resolve(directory, file)) && !found.has(manager))
+      if (
+        (directory === packageRoot || workspace?.appliesTo(manager)) &&
+        ctx.fs.exists(resolve(directory, file)) &&
+        !found.has(manager)
+      )
         found.set(manager, relative(root, resolve(directory, file)));
   if (found.size !== 1) return undefined;
   const [[name, file]] = found;

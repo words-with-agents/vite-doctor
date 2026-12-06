@@ -86,7 +86,7 @@ test.each([
     { packageManager: "pnpm@11.20.0" },
     { "pnpm-workspace.yaml": "packages:\n  - packages/*\n  - '!packages/excluded'\n" },
   ],
-  ["npm", { packageManager: "npm@11.0.0", workspaces: ["packages/*", "!packages/excluded"] }, {}],
+  ["npm", { packageManager: "npm@11.0.0", workspaces: ["packages/*", "!/packages/excluded"] }, {}],
 ])("inherits a %s workspace declaration only for its members", async (_name, manifest, files) => {
   const member = JSON.stringify({ private: true, scripts });
   await withPackage(
@@ -114,6 +114,71 @@ test.each([
           expected,
         );
       }
+    },
+  );
+});
+
+test.each([
+  [
+    "does not cross a nearer pnpm workspace marker",
+    { packageManager: "pnpm@11.20.0" },
+    {
+      "pnpm-workspace.yaml": "packages: ['team/apps/*']\n",
+      "team/pnpm-workspace.yaml": "packages: ['libs/*']\n",
+      "team/package.json": JSON.stringify({ packageManager: "pnpm@11.13.1" }),
+    },
+    "team/apps/app",
+    false,
+  ],
+  [
+    "does not treat a settings-only pnpm workspace as including every package",
+    { packageManager: "pnpm@11.20.0" },
+    { "pnpm-workspace.yaml": "sharedWorkspaceLockfile: true\n", "packages/app/bun.lock": "" },
+    "packages/app",
+    false,
+  ],
+  [
+    "uses npm workspace patterns even alongside a pnpm marker",
+    { packageManager: "npm@11.0.0", workspaces: ["packages/*"] },
+    { "pnpm-workspace.yaml": "packages: ['other/*']\n" },
+    "packages/app",
+    true,
+  ],
+  [
+    "does not use npm workspace patterns to inherit pnpm evidence",
+    { packageManager: "pnpm@11.20.0", workspaces: ["packages/*"] },
+    {},
+    "packages/app",
+    false,
+  ],
+  [
+    "lets a later npm pattern cancel an earlier exclusion",
+    { packageManager: "npm@11.0.0", workspaces: ["packages/*", "!packages/app", "/packages/app"] },
+    {},
+    "packages/app",
+    true,
+  ],
+  [
+    "keeps an npm exclusion when a later broader pattern does not cancel it",
+    { packageManager: "npm@11.0.0", workspaces: ["!packages/app", "packages/*"] },
+    {},
+    "packages/app",
+    false,
+  ],
+] as const)("%s", async (_name, manifest, files, directory, expected) => {
+  await withPackage(
+    manifest,
+    { ...files, [`${directory}/package.json`]: JSON.stringify({ scripts }) },
+    async (root) => {
+      const result = await runViteDoctor({
+        root: join(root, directory),
+        framework: "vite",
+        cache: false,
+        extends: ["package/recommended"],
+      });
+      expect(result.diagnostics.filter((d) => d.ruleId === RULE).map((d) => d.file)).toEqual(
+        expected ? [join(root, directory, "package.json")] : [],
+      );
     },
   );
 });
