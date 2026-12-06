@@ -200,6 +200,29 @@ export const noUntypedDefine = createRule({
   },
 });
 
+/**
+ * Whether a define value is a boolean or number whatever its operands hold. Vite pastes a string
+ * value into client code verbatim, so `+`, `typeof`, template literals and string fallbacks can
+ * still produce an object.
+ */
+function booleanOrNumber(value: Node): boolean {
+  const expression = unwrapExpression(value, TYPE_AND_PARENS);
+  switch (expression.type) {
+    case "Literal":
+      return typeof expression.value === "boolean" || typeof expression.value === "number";
+    case "BinaryExpression":
+      return expression.operator !== "+";
+    case "UnaryExpression":
+      return expression.operator !== "typeof";
+    case "LogicalExpression":
+      return booleanOrNumber(expression.left) && booleanOrNumber(expression.right);
+    case "ConditionalExpression":
+      return booleanOrNumber(expression.consequent) && booleanOrNumber(expression.alternate);
+    default:
+      return false;
+  }
+}
+
 export const noRuntimeObjectDefine = createRule({
   meta: {
     id: "vite/define/no-runtime-object-define",
@@ -225,16 +248,7 @@ export const noRuntimeObjectDefine = createRule({
             const expression = unwrapExpression(value, TYPE_AND_PARENS);
             if (expression.type === "ConditionalExpression")
               return primitive(expression.consequent) && primitive(expression.alternate);
-            if (expression.type === "LogicalExpression")
-              return primitive(expression.left) && primitive(expression.right);
-            // Every unary and binary operator, including comparisons, `in` and `+`, yields a
-            // primitive whatever its operands are.
-            if (
-              expression.type === "BinaryExpression" ||
-              expression.type === "UnaryExpression" ||
-              expression.type === "TemplateLiteral"
-            )
-              return true;
+            if (booleanOrNumber(value)) return true;
             const raw = ctx.file.text.slice(value.start, value.end);
             return (
               isLiteralPrimitive(raw) ||

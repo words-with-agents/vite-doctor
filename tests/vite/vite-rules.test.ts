@@ -71,7 +71,7 @@ export default defineConfig({
     ]);
   });
 
-  test("treats operator results in define values as primitives", async () => {
+  test("treats boolean and number operator results in define values as primitives", async () => {
     const result = await runProjectFixture({
       framework: "vite",
       rules: [noRuntimeObjectDefine],
@@ -85,18 +85,23 @@ export default defineConfig(({ mode }) => {
       __NEGATED__: !!env.VITE_FLAG,
       __BOTH__: (env.VITE_A === '1' && env.VITE_B !== '0') as boolean,
       __FALLBACK__: env.VITE_A === '1' || false,
-      __KIND__: typeof env.VITE_A,
+      __PICKED__: env.VITE_A === '1' ? 1 : env.VITE_B !== '0',
       __COUNT__: Number.MAX_SAFE_INTEGER - 1,
-      __LABEL__: \`v\${env.VITE_VERSION}\`,
       __OBJECT_FALLBACK__: env.VITE_A === '1' || { enabled: true },
+      __STRING_FALLBACK__: env.VITE_CONFIG ?? '{"region":"us"}',
+      __CONCATENATED__: env.VITE_CONFIG + '',
+      __KIND__: typeof env.VITE_A,
     },
   }
 })`,
       },
     });
 
-    expect(result.diagnostics.map(({ why }) => why)).toEqual([
-      'Vite define "__OBJECT_FALLBACK__" uses a non-primitive replacement value.',
+    expect(result.diagnostics.map(({ why }) => why.match(/"(\w+)"/)?.[1])).toEqual([
+      "__OBJECT_FALLBACK__",
+      "__STRING_FALLBACK__",
+      "__CONCATENATED__",
+      "__KIND__",
     ]);
   });
 
