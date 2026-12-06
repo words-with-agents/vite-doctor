@@ -1,0 +1,55 @@
+{
+  "code": "VUE0044",
+  "rule": "vue/template/no-useless-template-attributes",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "capgo",
+      "file": "src/pages/app/[app].bundle.[bundle].vue",
+      "note": "key on a template v-for, which Vue uses"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/components/agent/Message.vue",
+      "note": "key on a template v-for, which Vue uses"
+    },
+    {
+      "corpus": "sink",
+      "file": "app/components/dashboard/analysis/ChartBody.vue",
+      "note": "key on a template v-for, which Vue uses"
+    }
+  ],
+  "audit": {
+    "doctor": "93002f70c",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "key on the template that wraps a v-for slot",
+        "corpus": "nuxt-com",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "key on the template that wraps a v-for slot",
+        "corpus": "shadcn-vue-admin",
+        "findings": 4,
+        "read": 4,
+        "correct": 0,
+        "debatable": 4,
+        "false": 0
+      },
+      {
+        "shape": "key on the template that wraps a v-for slot",
+        "corpus": "vue-vben-admin",
+        "findings": 9,
+        "read": 9,
+        "correct": 0,
+        "debatable": 9,
+        "false": 0
+      }
+    ]
+  }
+}

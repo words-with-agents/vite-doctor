@@ -1,0 +1,125 @@
+{
+  "code": "VUE0030",
+  "rule": "vue/attrs/no-duplicate-attr-inheritance",
+  "positives": [
+    {
+      "corpus": "nuxt-devtools",
+      "file": "packages/devtools/client/components/ServerRouteDetails.vue",
+      "line": 614,
+      "note": "attrs reach the root and the same element binds $attrs again"
+    },
+    {
+      "corpus": "nuxt-devtools",
+      "file": "packages/devtools/client/components/ServerTaskDetails.vue",
+      "line": 340,
+      "note": "attrs reach the root and the same element binds $attrs again"
+    },
+    {
+      "corpus": "slidev",
+      "file": "packages/client/layouts/iframe-left.vue",
+      "line": 21,
+      "note": "attrs reach the root and the same element binds $attrs again"
+    },
+    {
+      "corpus": "slidev",
+      "file": "packages/client/layouts/iframe-right.vue",
+      "line": 14,
+      "note": "attrs reach the root and the same element binds $attrs again"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "capgo",
+      "file": "src/components/forms/FormCheckbox.vue",
+      "note": "inheritAttrs: false with one deliberate $attrs binding"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/content/ThemedVideo.vue",
+      "note": "inheritAttrs: false with one deliberate $attrs binding"
+    },
+    {
+      "corpus": "sink",
+      "file": "app/components/ResponsiveModal.vue",
+      "note": "inheritAttrs: false with one deliberate $attrs binding"
+    }
+  ],
+  "audit": {
+    "doctor": "93002f70c",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "renderless or single-forwarding root where only one element receives the attrs",
+        "corpus": "elk",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 0,
+        "false": 1
+      },
+      {
+        "shape": "renderless or single-forwarding root where only one element receives the attrs",
+        "corpus": "nuxt-devtools",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 0,
+        "false": 1
+      },
+      {
+        "shape": "root receives $attrs and an inner element binds them again",
+        "corpus": "nuxt-devtools",
+        "findings": 5,
+        "read": 5,
+        "correct": 5,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "renderless or single-forwarding root where only one element receives the attrs",
+        "corpus": "shadcn-vue-admin",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 0,
+        "false": 1
+      },
+      {
+        "shape": "renderless or single-forwarding root where only one element receives the attrs",
+        "corpus": "sink",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 0,
+        "false": 1
+      },
+      {
+        "shape": "root receives $attrs and an inner element binds them again",
+        "corpus": "slidev",
+        "findings": 2,
+        "read": 2,
+        "correct": 2,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "root receives $attrs and an inner element binds them again",
+        "corpus": "vue-vben-admin",
+        "findings": 8,
+        "read": 8,
+        "correct": 8,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "component already reads class from $attrs on the root",
+        "corpus": "vuesion",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      }
+    ]
+  }
+}

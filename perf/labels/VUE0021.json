@@ -1,0 +1,98 @@
+{
+  "code": "VUE0021",
+  "rule": "vue/watch/require-side-effect-cleanup",
+  "positives": [
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/components/app/spotlight/index.vue",
+      "line": 287,
+      "note": "watch starts a side effect and never releases it"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "elk",
+      "file": "app/components/common/CommonInputImage.vue",
+      "note": "watch callback registers cleanup with onCleanup"
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/composables/chat-context.ts",
+      "note": "watch callback registers cleanup with onCleanup"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/composables/useInfiniteScroll.ts",
+      "note": "watch callback registers cleanup with onCleanup"
+    }
+  ],
+  "audit": {
+    "doctor": "93002f70c",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "cleanup exists on unmount or through a returned dispose function",
+        "corpus": "capgo",
+        "findings": 5,
+        "read": 5,
+        "correct": 0,
+        "debatable": 0,
+        "false": 5
+      },
+      {
+        "shape": "side effect is short-lived or idempotent",
+        "corpus": "elk",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "watch starts a side effect with no cleanup",
+        "corpus": "hoppscotch",
+        "findings": 1,
+        "read": 1,
+        "correct": 1,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "cleanup exists on unmount or through a returned dispose function",
+        "corpus": "koel",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 0,
+        "false": 1
+      },
+      {
+        "shape": "cleanup exists on unmount or through a returned dispose function",
+        "corpus": "kun-galgame",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 0,
+        "false": 1
+      },
+      {
+        "shape": "side effect is short-lived or idempotent",
+        "corpus": "slidev",
+        "findings": 3,
+        "read": 3,
+        "correct": 0,
+        "debatable": 3,
+        "false": 0
+      },
+      {
+        "shape": "side effect is short-lived or idempotent",
+        "corpus": "vue-vben-admin",
+        "findings": 2,
+        "read": 2,
+        "correct": 0,
+        "debatable": 2,
+        "false": 0
+      }
+    ]
+  }
+}
