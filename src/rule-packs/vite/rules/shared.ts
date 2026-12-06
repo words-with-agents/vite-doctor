@@ -4,15 +4,7 @@ import type { RuleContext, SourceRange } from "../../../core/index.js";
 import { fileScriptScope } from "../../../core/internal/script-scope.js";
 import type { Directive, Statement, TSInterfaceDeclaration } from "oxc-parser";
 import { envTypeProjects } from "./env-type-projects.js";
-import {
-  isNode,
-  patternNames,
-  propertyKeyOrIndex,
-  unwrapExpression,
-  TYPE_AND_PARENS,
-  type FunctionNode,
-  type Node,
-} from "../../../core/ast.js";
+import { isNode, patternNames, type FunctionNode, type Node } from "../../../core/ast.js";
 
 export function globalReferenceStarts(
   ctx: RuleContext,
@@ -106,17 +98,6 @@ export function isViteConfigFile(path: string): boolean {
 
 export function isLikelySsrFile(path: string): boolean {
   return /(?:^|\/)(entry-server|server|ssr|renderer)\.[cm]?[jt]sx?$/.test(path);
-}
-
-export function memberPath(input: unknown): string | null {
-  if (!isNode(input)) return null;
-  const node = unwrapExpression(input, TYPE_AND_PARENS);
-  if (node.type === "Identifier") return node.name;
-  if (node.type === "MetaProperty") return `${node.meta.name}.${node.property.name}`;
-  if (node.type !== "MemberExpression") return null;
-  const object = memberPath(node.object);
-  const property = propertyKeyOrIndex(node.property, node.computed, TYPE_AND_PARENS);
-  return object && property ? `${object}.${property}` : null;
 }
 
 export function isIdentifierNamed(node: Node, name: string): boolean {

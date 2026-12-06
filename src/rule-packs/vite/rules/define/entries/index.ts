@@ -1,8 +1,7 @@
 import type { Program } from "oxc-parser";
-import { moduleExportName, type Node } from "../../../../../core/ast.js";
+import { moduleExportName, type Node, memberPath } from "../../../../../core/ast.js";
 import type { RuleContext } from "../../../../../core/index.js";
 import { walkScriptLocal } from "../../../../../core/rule-authoring.js";
-import { memberPath } from "../../shared.js";
 import { readAliasInitializers } from "../aliases/index.js";
 import type { EntriesState } from "./state.js";
 import { entriesReadConfig } from "./config.js";

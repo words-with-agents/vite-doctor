@@ -20,10 +20,11 @@ function diagnostics(app: string) {
 }
 
 test.skipIf(!built)(
-  "design-doc-tints: reports only the shadow and border colors the design doc does not declare",
+  "design-doc-tints: reports only what the design doc does not declare or prescribe",
   () => {
     expect(diagnostics("design-doc-tints")).toEqual([
       'DS0002 The <style> block hardcodes the color rgba(255, 0, 0, 0.5) in "background"',
+      'DS0003 "text-[#0D102C]" hardcodes an off-token value',
     ]);
   },
   60_000,
