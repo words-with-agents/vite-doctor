@@ -119,6 +119,53 @@ mount(el.value as unknown as HTMLElement)
     ).toEqual([3, 4, 5, 8]);
   });
 
+  test("accepts declared type evidence before a later straight-line write", async () => {
+    expect(
+      await reportedLines(`type Slot = "header" | "footer"
+function show(name: Slot) {
+  render(name as unknown as string)
+  name = "footer"
+  render(name)
+}
+function local() {
+  let name: Slot = "header"
+  const label = name as unknown as string
+  if (label) name = "footer"
+  render(name)
+}
+`),
+    ).toEqual([]);
+  });
+
+  test("retains diagnostics when a write may precede the assertion", async () => {
+    expect(
+      await reportedLines(`function before(value: string) {
+  value = 0 as any
+  render(value as unknown as string)
+}
+function deferredRead(value: string) {
+  const read = () => render(value as unknown as string)
+  value = 0 as any
+  read()
+}
+function deferredWrite(value: string) {
+  setValue()
+  render(value as unknown as string)
+  function setValue() { value = 0 as any }
+}
+function repeated(value: string) {
+  for (let i = 0; i < 2; i++) {
+    render(value as unknown as string)
+    value = 0 as any
+  }
+}
+function sameStatement(value: string) {
+  render(value = 0 as any, value as unknown as string)
+}
+`),
+    ).toEqual([3, 6, 12, 17, 22]);
+  });
+
   test("requires a non-optional annotation and the same type declaration", async () => {
     expect(
       await reportedLines(`interface User { id: string }

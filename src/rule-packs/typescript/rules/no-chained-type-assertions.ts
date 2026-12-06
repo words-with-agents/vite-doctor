@@ -4,6 +4,7 @@ import { hasSafetyComment } from "./safety-comment.js";
 import { isConstAssertion, isOutermostTypeAssertion, isTypeAssertion, report } from "./shared.js";
 import {
   importedName,
+  isFunctionNode,
   PARENS,
   unwrapExpression,
   type Node,
@@ -232,6 +233,35 @@ type Declared = {
   aliases: ReturnType<typeof createTypeAliasResolver>;
 };
 
+function writesMayReachAssertion(evidence: LocalEvidence, binding: Binding, chain: Node): boolean {
+  const writes = evidence.bindingWrites(binding);
+  if (!writes.length) return false;
+  const { owner } = binding;
+  if (!isFunctionNode(owner) || owner.body?.type !== "BlockStatement") return true;
+  const body = owner.body;
+
+  function bodyStatement(node: Node): Node | undefined {
+    for (let current: Node | undefined = node; current && current !== body;) {
+      if (
+        isFunctionNode(current) ||
+        current.type === "ClassDeclaration" ||
+        current.type === "ClassExpression"
+      )
+        return;
+      const parent = evidence.parent(current);
+      if (parent === body) return current;
+      current = parent;
+    }
+  }
+
+  const statement = bodyStatement(chain);
+  if (!statement) return true;
+  return writes.some((write) => {
+    const writeStatement = bodyStatement(write);
+    return !writeStatement || writeStatement.start <= statement.start;
+  });
+}
+
 function alreadyFits(declared: Declared, chain: TypeAssertion, operand: Node): boolean {
   const value = expression(operand);
   const target = chain.typeAnnotation;
@@ -240,9 +270,8 @@ function alreadyFits(declared: Declared, chain: TypeAssertion, operand: Node): b
     binding?.annotation &&
     (binding.kind === "parameter" ||
       ((binding.kind === "const" || binding.kind === "let") && binding.init != null)) &&
-    !binding.written &&
-    !declared.evidence.bindingWrites(binding).length &&
-    !(binding.node as { optional?: boolean }).optional
+    !(binding.node as { optional?: boolean }).optional &&
+    !writesMayReachAssertion(declared.evidence, binding, chain)
   )
     return fits(declared, binding.annotation, target);
   const ref = valueBinding(declared.evidence, value);
