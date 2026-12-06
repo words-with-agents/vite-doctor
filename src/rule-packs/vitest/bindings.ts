@@ -57,7 +57,10 @@ export function vitestApi(
 export function constDeclaration(scope: ScriptScope, identifier: NodeOf<"Identifier">) {
   const def = definition(scope, identifier);
   if (def?.type !== "Variable" || def.parent.kind !== "const") return;
-  const node = scopeNode(def.node);
+  return identifierDeclarator(scopeNode(def.node));
+}
+
+function identifierDeclarator(node: Node) {
   if (node.type === "VariableDeclarator" && node.id.type === "Identifier") return node;
 }
 
@@ -65,13 +68,14 @@ export function resolveFunction(scope: ScriptScope, expression: Node | undefined
   const node = unwrapExpression(expression, TYPE_PARENS_CHAIN);
   if (isFunctionNode(node)) return node;
   if (node?.type !== "Identifier") return;
-  const def = definition(scope, node);
-  if (def?.type === "FunctionName") {
-    const fn = scopeNode(def.node);
-    if (isFunctionNode(fn) && !binding(scope, node)?.references.some((ref) => ref.isWrite()))
-      return fn;
-  }
-  const declaration = constDeclaration(scope, node);
+  const variable = binding(scope, node);
+  if (variable?.defs.length !== 1 || variable.references.some((ref) => ref.isWrite() && !ref.init))
+    return;
+  const [def] = variable.defs;
+  const declared = scopeNode(def.node);
+  if (def.type === "FunctionName" && isFunctionNode(declared)) return declared;
+  if (def.type !== "Variable") return;
+  const declaration = identifierDeclarator(declared);
   const init = unwrapExpression(declaration?.init, TYPE_PARENS_CHAIN);
   if (isFunctionNode(init)) return init;
 }

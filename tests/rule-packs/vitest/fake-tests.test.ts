@@ -106,6 +106,72 @@ test('shadowed', () => { const match = () => {}; match(2) })
     ).toEqual(["VITEST0003"]);
   });
 
+  test.each([
+    ["import check from 'node:assert/strict'", "check.equal(sum(), 3)"],
+    ["import * as check from 'assert'", "check.strict.equal(sum(), 3)"],
+    ["import { strictEqual as equal } from 'node:assert'", "equal(sum(), 3)"],
+    ["import { assert as check } from 'chai'", "check.equal(sum(), 3)"],
+    ["import * as chai from 'chai'", "chai.assert.equal(sum(), 3)"],
+  ])("recognizes external assertions from %s", async (declaration, assertion) => {
+    expect(await codes(`${declaration}\ntest('sum', () => ${assertion})`)).toEqual([]);
+  });
+
+  test("recognizes external assertions in teardown hooks", async () => {
+    expect(
+      await codes(`
+import { afterEach } from 'vitest'
+import check from 'node:assert/strict'
+afterEach(() => { check.equal(leaks(), 0) })
+test('with teardown assertion', () => { run() })
+`),
+    ).toEqual([]);
+  });
+
+  test("does not treat shadowed or unrelated assert objects as assertions", async () => {
+    expect(
+      await codes(`
+import check from 'node:assert/strict'
+import * as project from './project'
+test('shadowed', () => { const check = project.assert; check.equal(sum(), 3) })
+test('unrelated', () => { const assert = project.assert; assert.equal(sum(), 3) })
+test('namespace member', () => project.assert.equal(sum(), 3))
+`),
+    ).toEqual(Array(3).fill("VITEST0003"));
+  });
+
+  test.each(["let", "var"])("follows stable %s function initializers", async (kind) => {
+    expect(
+      await codes(`
+${kind} verify = () => expect(sum()).toBe(3)
+test('local helper', () => { verify() })
+`),
+    ).toEqual([]);
+    expect(
+      await codes(`
+${kind} empty = () => {}
+test('empty callback', empty)
+`),
+    ).toEqual(["VITEST0003"]);
+    expect(
+      await codes(`
+import { afterEach } from 'vitest'
+${kind} verify = () => expect(leaks()).toBe(0)
+afterEach(verify)
+test('with teardown assertion', () => { run() })
+`),
+    ).toEqual([]);
+  });
+
+  test("does not follow a reassigned helper's initializer", async () => {
+    expect(
+      await codes(`
+let verify = () => expect(sum()).toBe(3)
+verify = () => {}
+test('reassigned helper', () => { verify() })
+`),
+    ).toEqual(["VITEST0003"]);
+  });
+
   test("resolves named callbacks and helpers in their own lexical scopes", async () => {
     expect(
       await codes(`

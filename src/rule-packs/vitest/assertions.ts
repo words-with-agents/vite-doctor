@@ -16,6 +16,27 @@ type TestAnalysis = NonNullable<ReturnType<typeof testAnalysis>>;
 const ASSERTION_ROOTS = new Set(["expect", "expectTypeOf", "assertType", "assert", "should"]);
 // An imported helper called with its result discarded or named like a check can assert for the test.
 const CHECK_NAME = /assert|expect|check|verify|ensure|should|validate|must|snapshot/i;
+const NODE_ASSERT_SOURCE = /^(?:node:)?assert(?:\/strict)?$/;
+const NODE_ASSERT_METHODS = new Set([
+  "ok",
+  "fail",
+  "equal",
+  "notEqual",
+  "deepEqual",
+  "notDeepEqual",
+  "deepStrictEqual",
+  "notDeepStrictEqual",
+  "strictEqual",
+  "notStrictEqual",
+  "partialDeepStrictEqual",
+  "match",
+  "doesNotMatch",
+  "throws",
+  "rejects",
+  "doesNotThrow",
+  "doesNotReject",
+  "ifError",
+]);
 
 function isAssertionName(name: string): boolean {
   return ASSERTION_ROOTS.has(name) || /^assert[A-Z_]/.test(name);
@@ -53,12 +74,36 @@ export function isVitestExpect(
 
 function isAssertionCall(analysis: TestAnalysis, callee: Node): boolean {
   let node = unwrapExpression(callee, TYPE_PARENS_CHAIN);
+  if (isExternalAssertCall(analysis, node)) return true;
   for (;;) {
     const api = vitestApi(analysis.scope, node);
     if ((api && isAssertionName(api)) || contextAssertion(analysis, node)) return true;
     if (node.type !== "MemberExpression") return false;
     node = unwrapExpression(node.object, TYPE_PARENS_CHAIN);
   }
+}
+
+function isExternalAssertCall({ scope }: TestAnalysis, callee: Node): boolean {
+  const members: string[] = [];
+  let root = callee;
+  while (root.type === "MemberExpression") {
+    const name = memberName(root);
+    if (!name) return false;
+    members.unshift(name);
+    root = unwrapExpression(root.object, TYPE_PARENS_CHAIN);
+  }
+  const imported = importedBinding(scope, root);
+  if (!imported) return false;
+  if (NODE_ASSERT_SOURCE.test(imported.source)) {
+    if (!imported.namespace) members.unshift(imported.name);
+    if (members.length === 0) return false;
+    if (members[0] === "default") members.shift();
+    if (members[0] === "strict") members.shift();
+    return members.length === 0 || (members.length === 1 && NODE_ASSERT_METHODS.has(members[0]));
+  }
+  if (imported.source !== "chai") return false;
+  const chaiAssert = imported.namespace ? members.shift() === "assert" : imported.name === "assert";
+  return chaiAssert && members.length <= 1;
 }
 
 /**
