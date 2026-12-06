@@ -65,6 +65,7 @@ export async function applyPolicyFilters(session: ScanSession): Promise<void> {
   reportUnusedInlineSuppressions(session);
   reportUnusedConfigSuppressions(session);
   reportDefaultDeclarativeConfig(session);
+  const budgetDiagnostics = session.diagnostics;
   await applyReportEligibility(session);
   applySeverityFilter(session);
   const beforeOverlapSelection = session.diagnostics;
@@ -74,6 +75,7 @@ export async function applyPolicyFilters(session: ScanSession): Promise<void> {
       config: session.config,
       options: session.options,
       diagnostics: beforeOverlapSelection,
+      budgetDiagnostics,
       packageRoots: baselinePackageRoots(session),
       completeRun: isCompleteRun(session),
       fingerprintAt,
@@ -91,7 +93,7 @@ export async function applyPolicyFilters(session: ScanSession): Promise<void> {
       baseline,
       beforeOverlapSelection,
       fingerprintAt,
-      result.movedBudgets,
+      result.matchedBudgets,
     );
   for (const diagnostic of [...session.diagnostics, ...session.suppressedDiagnostics])
     delete (diagnostic as AnchoredDiagnostic).fingerprintAnchor;
@@ -160,7 +162,7 @@ function resolvedBaselineEntries(
   emittedDiagnostics: Diagnostic[],
   projectScoped: boolean,
   fingerprintAt: BaselineFingerprint,
-  moved: ReadonlySet<string>,
+  matchedBudgets: ReadonlySet<string>,
 ): ResolvedBaselineEntry[] {
   const { root } = session;
   const { projectRoot } = baseline;
@@ -178,7 +180,13 @@ function resolvedBaselineEntries(
   const rules = new Map(session.enabledRules.map((rule) => [rule.meta.id, rule] as const));
   return baseline.entries.filter((entry): entry is ResolvedBaselineEntry => {
     const { fingerprint, ruleId, file } = entry;
-    if (reported.has(fingerprint) || moved.has(fingerprint) || !ruleId || !file) return false;
+    if (
+      (entry.budget?.group === undefined && reported.has(fingerprint)) ||
+      matchedBudgets.has(fingerprint) ||
+      !ruleId ||
+      !file
+    )
+      return false;
     const rule = rules.get(ruleId);
     if (!rule || coverage.partial.has(ruleId) || !topLevelRuleConfig(session, ruleId).enabled)
       return false;
@@ -214,7 +222,7 @@ function settleBaselineTotals(
           emittedDiagnostics,
           true,
           fingerprintAt,
-          result.movedBudgets,
+          result.matchedBudgets,
         )
       : [],
   );

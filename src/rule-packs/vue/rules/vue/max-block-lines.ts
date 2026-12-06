@@ -1,5 +1,6 @@
 import type { SFCBlock, SFCDescriptor } from "@vue/compiler-sfc";
 import { invalidRuleOptions } from "../../../../core/internal-diagnostic-handles.js";
+import { blockBudget } from "../../../../core/internal/size-budget.js";
 import { diagnostics } from "../../diagnostics.js";
 import { createRule } from "./shared.js";
 
@@ -44,7 +45,22 @@ export const maxBlockLines = createRule({
     descriptor.styles.forEach((block, index) =>
       blocks.push({ kind: "style", subject: `style ${index + 1}`, block }),
     );
+    const styleOccurrences = new Map<string, number>();
     for (const { kind, subject, block } of blocks) {
+      const group =
+        kind === "style"
+          ? JSON.stringify(
+              Object.keys(block.attrs)
+                .sort()
+                .map((key) => [key, block.attrs[key]]),
+            )
+          : undefined;
+      let anchor = subject;
+      if (group !== undefined) {
+        const occurrence = (styleOccurrences.get(group) ?? 0) + 1;
+        styleOccurrences.set(group, occurrence);
+        anchor = `style:${group}:${occurrence}`;
+      }
       const lines = blockLines(block.content);
       const limit = limits[kind];
       if (lines <= limit) continue;
@@ -54,9 +70,9 @@ export const maxBlockLines = createRule({
           fix: `${moves[kind]} A baseline records this block at its current length, so it fails again only when it grows.`,
         }),
         {
-          range: ctx.range(block.loc.start.offset, block.loc.start.offset),
-          fingerprintAnchor: subject,
-          data: { budget: { measured: lines, subject } },
+          range: ctx.range(block.loc.start.offset, block.loc.end.offset + 1),
+          fingerprintAnchor: anchor,
+          data: { budget: blockBudget(lines, subject, block.content, group) },
         },
       );
     }

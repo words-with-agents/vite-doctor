@@ -5,19 +5,22 @@ import { isRecord, readFileSyncIfExists, sha256 } from "./utils.js";
 
 /**
  * What a size-budget Diagnostic reports in `data.budget`. `subject` names what was measured, such
- * as `file` or an SFC block, and stays the same when the file is renamed.
+ * as `file` or an SFC block. A group identifies blocks with the same attributes; their bodies
+ * distinguish them within that group.
  */
 interface SizeBudget {
   measured: number;
   subject: string;
+  sketch?: string;
+  group?: string;
 }
 
 /** A budget as a baseline records it: the largest `measured` a finding may have and still count as recorded. */
 export interface RecordedBudget {
   ceiling: number;
   subject: string;
-  /** Lets the budget follow its file to a new path. */
   sketch?: string;
+  group?: string;
 }
 
 const SKETCH_SIZE = 12;
@@ -34,11 +37,18 @@ function budgetOf(diagnostic: Pick<Diagnostic, "data">): SizeBudget | undefined 
   return isRecord(budget) &&
     typeof budget.measured === "number" &&
     typeof budget.subject === "string"
-    ? { measured: budget.measured, subject: budget.subject }
+    ? { measured: budget.measured, subject: budget.subject, ...budgetEvidence(budget) }
     : undefined;
 }
 
-/** The smallest hashes of a file's distinct lines. Two versions of one file share most of them. */
+function budgetEvidence(budget: Record<string, unknown>) {
+  return {
+    ...(typeof budget.sketch === "string" ? { sketch: budget.sketch } : {}),
+    ...(typeof budget.group === "string" ? { group: budget.group } : {}),
+  };
+}
+
+/** The smallest hashes of the subject's distinct lines. */
 function contentSketch(text: string): string {
   const lines = new Set(text.split("\n").map((line) => line.trim()));
   lines.delete("");
@@ -49,11 +59,22 @@ function contentSketch(text: string): string {
     .join("");
 }
 
+export function blockBudget(measured: number, subject: string, text: string, group?: string) {
+  return {
+    measured,
+    subject,
+    sketch: `${sha256(text)}:${contentSketch(text)}`,
+    ...(group === undefined ? {} : { group }),
+  };
+}
+
 function sketchHashes(sketch: string): string[] {
-  return sketch.match(new RegExp(`.{${SKETCH_DIGITS}}`, "g")) ?? [];
+  const hashes = sketch.slice(sketch.indexOf(":") + 1);
+  return hashes.match(new RegExp(`.{${SKETCH_DIGITS}}`, "g")) ?? [];
 }
 
 function sameContent(a: string, b: string): number {
+  if (a === b && a.includes(":")) return 2;
   const left = new Set(sketchHashes(a));
   const right = new Set(sketchHashes(b));
   const smallest = [...new Set([...left, ...right])].sort().slice(0, SKETCH_SIZE);
@@ -66,7 +87,10 @@ export function readRecordedBudget(entry: unknown): RecordedBudget | undefined {
   const { budget, data } = entry;
   // A Doctor JSON report used as a baseline carries what the Rule measured, not a ceiling.
   const reported = isRecord(data) ? budgetOf({ data }) : undefined;
-  if (reported) return { ceiling: reported.measured, subject: reported.subject };
+  if (reported) {
+    const { measured, ...evidence } = reported;
+    return { ceiling: measured, ...evidence };
+  }
   if (
     isRecord(budget) &&
     typeof budget.ceiling === "number" &&
@@ -75,7 +99,7 @@ export function readRecordedBudget(entry: unknown): RecordedBudget | undefined {
     return {
       ceiling: budget.ceiling,
       subject: budget.subject,
-      ...(typeof budget.sketch === "string" ? { sketch: budget.sketch } : {}),
+      ...budgetEvidence(budget),
     };
   }
   return undefined;
@@ -85,12 +109,16 @@ export function readRecordedBudget(entry: unknown): RecordedBudget | undefined {
 export function recordBudget(diagnostic: Diagnostic): RecordedBudget | undefined {
   const budget = budgetOf(diagnostic);
   if (!budget) return undefined;
+  const { measured, ...evidence } = budget;
+  const sketch = sketchFor(diagnostic, budget);
+  return { ceiling: measured, ...evidence, ...(sketch === undefined ? {} : { sketch }) };
+}
+
+function sketchFor(diagnostic: Diagnostic, budget: SizeBudget): string | undefined {
+  if (budget.sketch !== undefined) return budget.sketch;
+  if (budget.subject !== "file") return undefined;
   const text = readFileSyncIfExists(diagnostic.file);
-  return {
-    ceiling: budget.measured,
-    subject: budget.subject,
-    ...(text === null ? {} : { sketch: contentSketch(text) }),
-  };
+  return text === null ? undefined : contentSketch(text);
 }
 
 interface BudgetLedgerEntry {
@@ -106,13 +134,12 @@ export interface BudgetLedgerBaseline {
 }
 
 /**
- * Decides whether a budget Diagnostic is within a recorded ceiling. A finding matches the entry
- * with its fingerprint, and a finding in a file no entry names matches the entry of a file that
- * no longer exists and has the same content, so a rename keeps its ceiling.
+ * Decides whether a budget Diagnostic is within a recorded ceiling. Use the fingerprint for
+ * unique subjects at the same path, and content evidence for repeated blocks or missing paths.
  */
 export class BudgetLedger {
   private readonly ceilings = new Map<string, number>();
-  private readonly renamed = new Map<string, { ceiling: number; from: string }>();
+  private readonly contentMatches = new Map<string, { ceiling: number; from: string }>();
 
   constructor(
     baselines: readonly BudgetLedgerBaseline[],
@@ -121,7 +148,12 @@ export class BudgetLedger {
   ) {
     const unmatched: Diagnostic[] = [];
     for (const diagnostic of diagnostics) {
-      if (!budgetOf(diagnostic)) continue;
+      const budget = budgetOf(diagnostic);
+      if (!budget) continue;
+      if (budget.group !== undefined) {
+        unmatched.push(diagnostic);
+        continue;
+      }
       let found = false;
       for (const { projectRoot, entries } of baselines) {
         const fingerprint = fingerprintAt(diagnostic, projectRoot);
@@ -135,7 +167,7 @@ export class BudgetLedger {
       }
       if (!found) unmatched.push(diagnostic);
     }
-    if (unmatched.length) this.matchRenames(baselines, unmatched);
+    if (unmatched.length) this.matchContent(baselines, unmatched);
   }
 
   /** Whether a recorded entry covers `diagnostic`; undefined when it is not a budget Diagnostic. */
@@ -143,53 +175,80 @@ export class BudgetLedger {
     const budget = budgetOf(diagnostic);
     if (!budget) return undefined;
     const key = diagnostic.fingerprint ?? "";
-    const ceiling = this.ceilings.get(key) ?? this.renamed.get(key)?.ceiling;
+    const ceiling = this.ceilings.get(key) ?? this.contentMatches.get(key)?.ceiling;
     return ceiling !== undefined && budget.measured <= ceiling;
   }
 
-  /** Fingerprints of entries whose budget moved to another path, so they are not resolved. */
+  /** Fingerprints of entries matched by content, so they are not resolved. */
   claimed(): Set<string> {
-    return new Set([...this.renamed.values()].map(({ from }) => from));
+    return new Set([...this.contentMatches.values()].map(({ from }) => from));
   }
 
-  private matchRenames(
+  private matchContent(
     baselines: readonly BudgetLedgerBaseline[],
     diagnostics: readonly Diagnostic[],
   ): void {
-    const candidates: { key: string; from: string; ceiling: number; score: number }[] = [];
+    const candidates: ContentMatch[] = [];
+    const missing = new Map<string, boolean>();
     for (const diagnostic of diagnostics) {
       const budget = budgetOf(diagnostic);
-      const text = budget ? readFileSyncIfExists(diagnostic.file) : null;
-      if (!budget || text === null) continue;
-      const sketch = contentSketch(text);
+      const sketch = budget && sketchFor(diagnostic, budget);
+      if (!budget || !sketch || !diagnostic.fingerprint) continue;
       for (const { projectRoot, entries } of baselines) {
         for (const entry of entries) {
+          const recorded = entry.budget;
           if (
             entry.ruleId !== diagnostic.ruleId ||
-            entry.budget?.subject !== budget.subject ||
-            !entry.budget.sketch ||
+            !recorded?.sketch ||
             !entry.file ||
-            existsSync(resolve(projectRoot, entry.file))
+            recorded.group !== budget.group ||
+            (budget.group === undefined && recorded.subject !== budget.subject)
           )
             continue;
-          const score = sameContent(sketch, entry.budget.sketch);
-          if (score >= SAME_FILE)
-            candidates.push({
-              key: diagnostic.fingerprint ?? "",
-              from: entry.fingerprint,
-              ceiling: entry.budget.ceiling,
-              score,
-            });
+          const path = resolve(projectRoot, entry.file);
+          const samePath = path === diagnostic.file;
+          if (samePath) {
+            if (budget.group === undefined) continue;
+          } else {
+            if (!missing.has(path)) missing.set(path, !existsSync(path));
+            if (!missing.get(path)) continue;
+          }
+          const similarity = sameContent(sketch, recorded.sketch);
+          if (similarity < SAME_FILE) continue;
+          candidates.push({
+            key: diagnostic.fingerprint,
+            from: entry.fingerprint,
+            ceiling: recorded.ceiling,
+            score: similarity + (samePath ? 3 : 0),
+          });
         }
       }
     }
-    const taken = new Set<string>();
-    for (const { key, from, ceiling } of candidates.sort((a, b) => b.score - a.score)) {
-      if (taken.has(from) || this.renamed.has(key)) continue;
-      taken.add(from);
-      this.renamed.set(key, { ceiling, from });
+    const bestByFinding = uniqueBest(candidates, "key");
+    const bestByEntry = uniqueBest(candidates, "from");
+    for (const { match, tied } of bestByFinding.values()) {
+      const other = bestByEntry.get(match.from);
+      if (!tied && other?.match === match && !other.tied) this.contentMatches.set(match.key, match);
     }
   }
+}
+
+interface ContentMatch {
+  key: string;
+  from: string;
+  ceiling: number;
+  score: number;
+}
+
+function uniqueBest(candidates: ContentMatch[], groupBy: "key" | "from") {
+  const best = new Map<string, { match: ContentMatch; tied: boolean }>();
+  for (const match of candidates) {
+    const key = match[groupBy];
+    const previous = best.get(key);
+    if (!previous || match.score > previous.match.score) best.set(key, { match, tied: false });
+    else if (match.score === previous.match.score) previous.tied = true;
+  }
+  return best;
 }
 
 // An entry without a ceiling, such as a plain fingerprint list, records the finding itself.

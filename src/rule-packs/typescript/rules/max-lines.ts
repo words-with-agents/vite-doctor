@@ -40,7 +40,7 @@ export const maxLines = createRule({
         fix: "Move a group of functions that change together into a new module. A baseline records this file at its current length, so it fails again only when it grows.",
       }),
       {
-        range: ctx.range(0, 0),
+        range: ctx.range(0, ctx.file.text.length),
         fingerprintAnchor: "file",
         data: { budget: { measured: lines, subject: "file" } },
       },

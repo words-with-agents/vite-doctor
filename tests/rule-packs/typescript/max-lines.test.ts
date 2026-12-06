@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
@@ -35,6 +36,7 @@ function project(files: Record<string, string>, maxLines = 10) {
     });
   const baseline = { baseline: "baseline.json" };
   return {
+    root,
     put,
     run,
     baseline,
@@ -53,6 +55,27 @@ function project(files: Record<string, string>, maxLines = 10) {
 }
 
 describe("TS0035", () => {
+  test.each([{ changed: true }, { since: "HEAD" }])(
+    "reports a file when a Git-scoped append puts it over budget (%j)",
+    async (scope) => {
+      const fixture = project({ "src/long.ts": lines(10) });
+      const git = (...args: string[]) =>
+        execFileSync("git", args, { cwd: fixture.root, stdio: "ignore" });
+      git("init");
+      git("add", ".");
+      git(
+        "-c",
+        "user.name=Doctor",
+        "-c",
+        "user.email=doctor@example.test",
+        "commit",
+        "-m",
+        "fixture",
+      );
+      fixture.put("src/long.ts", lines(11));
+      expect(await fixture.reports(scope)).toHaveLength(1);
+    },
+  );
   test("reports a file above maxLines with its measure, and passes a file at the limit", async () => {
     const fixture = project({ "src/long.ts": lines(11), "src/exact.ts": lines(10) });
     const found = await fixture.reports();

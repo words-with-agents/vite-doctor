@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
@@ -14,6 +15,11 @@ afterEach(() => {
 
 function rows(count: number): string {
   return Array.from({ length: count }, (_, index) => `  <p>${index}</p>`).join("\n");
+}
+
+function style(count: number, prefix: string, attrs = ""): string {
+  const body = Array.from({ length: count }, (_, index) => `.${prefix}${index} { color: red; }`);
+  return `<style${attrs}>\n${body.join("\n")}\n</style>\n`;
 }
 
 function component(parts: { template?: number; setup?: number; style?: number }): string {
@@ -46,6 +52,7 @@ function project(files: Record<string, string>, maxLines: unknown = 10) {
       ...options,
     });
   return {
+    root,
     put,
     run,
     remove: (name: string) => rmSync(join(root, name)),
@@ -64,10 +71,83 @@ function project(files: Record<string, string>, maxLines: unknown = 10) {
 }
 
 describe("VUE0057", () => {
+  test.each([{ changed: true }, { since: "HEAD" }])(
+    "reports only the over-budget block touched by a Git-scoped edit (%j)",
+    async (scope) => {
+      const file = "src/A.vue";
+      const fixture = project({ [file]: component({ template: 14, setup: 10 }) });
+      const git = (...args: string[]) =>
+        execFileSync("git", args, { cwd: fixture.root, stdio: "ignore" });
+      git("init");
+      git("add", ".");
+      git(
+        "-c",
+        "user.name=Doctor",
+        "-c",
+        "user.email=doctor@example.test",
+        "commit",
+        "-m",
+        "fixture",
+      );
+      fixture.put(file, component({ template: 14, setup: 11 }));
+      expect((await fixture.reports(scope)).map((item) => item.data?.budget)).toMatchObject([
+        { measured: 11, subject: "script setup" },
+      ]);
+    },
+  );
+
+  test.each(["", " scoped"])("keeps ceilings with reordered styles (%j)", async (attrs) => {
+    const file = "src/A.vue";
+    const template = "<template><div /></template>\n";
+    const global = style(12, "global");
+    const fixture = project({ [file]: template + global + style(6, "local", attrs) }, 5);
+    await fixture.run({ baseline: "baseline.json", updateBaseline: true });
+    expect(fixture.recorded()).toHaveLength(2);
+    const newOnly = { baseline: "baseline.json", newOnly: true };
+
+    fixture.put(file, template + style(8, "local", attrs) + global);
+    expect((await fixture.reports(newOnly)).map((item) => item.data?.budget)).toMatchObject([
+      { measured: 8 },
+    ]);
+    expect((await fixture.run(newOnly)).summary.baseline).toMatchObject({
+      resolved: 0,
+      added: 1,
+    });
+    await expect(fixture.run({ baseline: "baseline.json", updateBaseline: true })).rejects.toThrow(
+      /VUE0057: 1 new/,
+    );
+
+    fixture.put(file, template + style(7, "unrelated") + global);
+    expect((await fixture.reports(newOnly)).map((item) => item.data?.budget)).toMatchObject([
+      { measured: 7 },
+    ]);
+  });
+
+  test("does not assign a ceiling when a style's match is ambiguous", async () => {
+    const file = "src/A.vue";
+    const original = "<template><div /></template>\n" + style(12, "shared");
+    const fixture = project({ [file]: original });
+    await fixture.run({ baseline: "baseline.json", updateBaseline: true });
+    fixture.put(file, original + style(12, "shared"));
+    expect(await fixture.reports({ baseline: "baseline.json", newOnly: true })).toHaveLength(2);
+  });
+
+  test("similar template markup cannot transfer a different script's ceiling", async () => {
+    const original = component({ template: 60, setup: 16 });
+    const fixture = project({ "src/A.vue": original }, { template: 100, script: 10 });
+    await fixture.run({ baseline: "baseline.json", updateBaseline: true });
+    expect(fixture.recorded()).toEqual([["VUE0057", "script setup", 16]]);
+    fixture.remove("src/A.vue");
+    fixture.put(
+      "src/B.vue",
+      component({ template: 60, setup: 12 }).replaceAll("const v", "const b"),
+    );
+    expect(await fixture.reports({ baseline: "baseline.json", newOnly: true })).toHaveLength(1);
+  });
   test("reports each block above the limit by its own measure", async () => {
     const fixture = project({ "src/A.vue": component({ template: 14, setup: 12, style: 3 }) });
     const found = await fixture.reports();
-    expect(found.map((item) => [item.code, item.data])).toEqual([
+    expect(found.map((item) => [item.code, item.data])).toMatchObject([
       ["VUE0057", { budget: { measured: 16, subject: "template" } }],
       ["VUE0057", { budget: { measured: 12, subject: "script setup" } }],
     ]);
@@ -83,7 +163,7 @@ describe("VUE0057", () => {
       { "src/A.vue": component({ template: 14, setup: 12, style: 3 }) },
       { template: 100, script: 11, style: 2 },
     );
-    expect((await fixture.reports()).map((item) => item.data?.budget)).toEqual([
+    expect((await fixture.reports()).map((item) => item.data?.budget)).toMatchObject([
       { measured: 12, subject: "script setup" },
       { measured: 3, subject: "style 1" },
     ]);

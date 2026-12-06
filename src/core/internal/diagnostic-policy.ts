@@ -31,6 +31,7 @@ export interface DiagnosticPolicyInput {
   config: DoctorConfig;
   options: DoctorRunOptions;
   diagnostics: Diagnostic[];
+  budgetDiagnostics?: readonly Diagnostic[];
   /** Workspace package roots relative to `root`; each keeps its own baseline file under `baselinePerPackage`. */
   packageRoots?: readonly string[];
   /** Whether the run covered every package, so an update may also empty a package's file. */
@@ -47,8 +48,8 @@ export interface DiagnosticPolicyResult {
   /** The baseline files as they were before this run: those `options.baseline` names that exist. */
   recorded: Baseline[];
   isRecorded: (diagnostic: Diagnostic) => boolean;
-  /** Fingerprints of recorded size budgets that followed their file to a new path. */
-  movedBudgets: ReadonlySet<string>;
+  /** Fingerprints of recorded size budgets matched by content, not by position. */
+  matchedBudgets: ReadonlySet<string>;
 }
 
 export interface InlineSuppression {
@@ -156,7 +157,11 @@ export function applyDiagnosticPolicy(
     fingerprints.set(baseline.projectRoot, known);
   }
   const fingerprintAt = input.fingerprintAt ?? ((diagnostic: Diagnostic) => diagnostic.fingerprint);
-  const budgets = new BudgetLedger(recorded, input.diagnostics, fingerprintAt);
+  const budgets = new BudgetLedger(
+    recorded,
+    input.budgetDiagnostics ?? input.diagnostics,
+    fingerprintAt,
+  );
   const isRecorded = (diagnostic: Diagnostic) => {
     const withinBudget = budgets.allows(diagnostic);
     if (withinBudget !== undefined) return withinBudget;
@@ -212,7 +217,7 @@ export function applyDiagnosticPolicy(
     suppressedDiagnostics: suppressed,
     recorded,
     isRecorded,
-    movedBudgets: budgets.claimed(),
+    matchedBudgets: budgets.claimed(),
     currentBaselines: filtering.filter((baseline) => baseline.current),
   };
 }
