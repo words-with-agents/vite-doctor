@@ -136,9 +136,11 @@ positive, reported control, or corpus where Doctor failed. `--code` and `--all` 
 Without `--preset`, the config is the one `--code` writes: `extends: "strict"` with every labeled
 Rule set to `warn`, and `--rules` naming them. A control stays reported there even after its code
 moves to `strict`. With `--preset auto`, the config is `extends: "auto"` and nothing else, with no
-forced Rule and no `--rules`, so a code that leaves the default preset stops firing and its
-positives show as `MISSED`. A label that names an `analysis` adds it to the config either way,
-because workspace analyses are opt-in. `--preset` also works with `--code`.
+forced Rule and no `--rules`. A code whose Rule the preset leaves off, read from the Rule Packs the
+Doctor build exports, is listed as skipped and not checked, so a code that moves to `strict` drops
+out of the `auto` gate instead of failing it with `MISSED` positives. A label that names an
+`analysis` adds it to the config either way, because workspace analyses are opt-in, and is always
+checked. `--preset` also works with `--code`; a skipped code prints `SKIP` and exits 0.
 
 ### Audit a code's false rate
 

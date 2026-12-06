@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 import { auditRows, auditTable, validateAudit } from "../../perf/audit.mjs";
-import { precisionConfig, precisionRules, precisionTable } from "../../perf/precision.mjs";
+import {
+  labelsInPreset,
+  precisionConfig,
+  precisionRules,
+  precisionTable,
+} from "../../perf/precision.mjs";
 
 const cluster = {
   shape: "defineProps destructure with a default",
@@ -101,6 +106,34 @@ describe("precision config", () => {
   it("only extends the preset, so a code the preset dropped stops firing", () => {
     expect(precisionConfig([{ rule: "vue/a" }], "auto")).toEqual({ extends: "auto" });
     expect(precisionRules(labelsList, "auto")).toEqual([]);
+  });
+});
+
+describe("labels in preset", () => {
+  const rule = (id: string) => ({ meta: { id } });
+  const packs = [
+    {
+      rules: [rule("ts/a"), rule("ts/b")],
+      presets: { recommended: ["ts/a"], strict: ["ts/a", "ts/b"] },
+    },
+    { rules: [rule("vue/c")], presets: { recommended: ["vue/c"] } },
+  ];
+  const labels = [
+    { code: "TS1", rule: "ts/a" },
+    { code: "TS2", rule: "ts/b" },
+    { code: "VUE3", rule: "vue/c" },
+    { code: "DOC4", rule: "workspace/d" },
+  ];
+
+  it("skips a code its preset leaves off, so a strict-only code is not checked under auto", () => {
+    expect(labelsInPreset(labels, packs, "auto")).toEqual({
+      checked: [labels[0], labels[2], labels[3]],
+      skipped: [labels[1]],
+    });
+  });
+
+  it("falls back to recommended for a pack without a strict preset", () => {
+    expect(labelsInPreset(labels, packs, "strict")).toEqual({ checked: labels, skipped: [] });
   });
 });
 
