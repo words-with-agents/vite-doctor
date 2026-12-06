@@ -1,0 +1,69 @@
+{
+  "code": "NUXT0045",
+  "rule": "nuxt/routing/no-hash-sensitive-route-fullpath-in-ssr-markup",
+  "positives": [
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/components/doc/detail/CategoryTree.vue",
+      "line": 60,
+      "note": "fullPath compared to a path in SSR markup"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/pages/update.vue",
+      "line": 21,
+      "note": "tab read from the last fullPath segment"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/layouts/dashboard.vue",
+      "line": 192,
+      "note": "fullPath in a rendered href"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "elk",
+      "file": "app/app.vue",
+      "note": "uses route.path"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "app/app.vue",
+      "note": "uses route.path"
+    }
+  ],
+  "audit": {
+    "doctor": "0ddb65ffec4",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "fullPath behind isHydrated",
+        "corpus": "elk",
+        "findings": 2,
+        "read": 2,
+        "correct": 0,
+        "debatable": 0,
+        "false": 2
+      },
+      {
+        "shape": "fullPath in SSR markup",
+        "corpus": "nuxt-com",
+        "findings": 2,
+        "read": 2,
+        "correct": 2,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "fullPath in SSR markup",
+        "corpus": "kun-galgame",
+        "findings": 3,
+        "read": 3,
+        "correct": 3,
+        "debatable": 0,
+        "false": 0
+      }
+    ]
+  }
+}

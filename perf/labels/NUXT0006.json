@@ -1,0 +1,79 @@
+{
+  "code": "NUXT0006",
+  "rule": "nuxt-image/prefer-nuxtimg",
+  "positives": [
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/module/ModuleProseImg.vue",
+      "line": 24,
+      "note": "remote content image with dynamic src"
+    },
+    {
+      "corpus": "nuxt-ui-portfolio",
+      "file": "app/components/PolaroidItem.vue",
+      "line": 19,
+      "note": "content photo as a raw img"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/components/admin/section/Manager.vue",
+      "line": 90,
+      "note": "banner from a URL"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "layers/portal/pages/portal/projects/[id]/index.vue",
+      "line": 112,
+      "note": "organization logo as a raw img"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "agency-os",
+      "file": "layers/portal/components/FileCard.vue",
+      "note": "no raw img"
+    }
+  ],
+  "audit": {
+    "doctor": "0ddb65ffec4",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "raw img",
+        "corpus": "nuxt-com",
+        "findings": 6,
+        "read": 6,
+        "correct": 1,
+        "debatable": 3,
+        "false": 2
+      },
+      {
+        "shape": "raw img",
+        "corpus": "nuxt-ui-portfolio",
+        "findings": 2,
+        "read": 1,
+        "correct": 1,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "raw img",
+        "corpus": "kun-galgame",
+        "findings": 28,
+        "read": 6,
+        "correct": 3,
+        "debatable": 3,
+        "false": 0
+      },
+      {
+        "shape": "raw img",
+        "corpus": "agency-os",
+        "findings": 3,
+        "read": 3,
+        "correct": 1,
+        "debatable": 0,
+        "false": 2
+      }
+    ]
+  }
+}

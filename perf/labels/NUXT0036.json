@@ -1,0 +1,21 @@
+{
+  "code": "NUXT0036",
+  "rule": "nuxt/imports/no-explicit-auto-import",
+  "positives": [],
+  "controls": [],
+  "audit": {
+    "doctor": "0ddb65ffec4",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "explicit import of an auto-imported util",
+        "corpus": "kun-galgame",
+        "findings": 318,
+        "read": 6,
+        "correct": 0,
+        "debatable": 6,
+        "false": 0
+      }
+    ]
+  }
+}
