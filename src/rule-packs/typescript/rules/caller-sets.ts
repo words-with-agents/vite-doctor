@@ -1,4 +1,4 @@
-import { isFunctionNode, walk, type Node, type NodeOf } from "../../../core/ast.js";
+import { isFunctionNode, memberName, walk, type Node, type NodeOf } from "../../../core/ast.js";
 import type { ExportUsage, RuleContext } from "../../../core/index.js";
 import {
   createLocalEvidence,
@@ -31,20 +31,33 @@ type CallerSet =
   | { closed: false; reason: OpenReason };
 
 /**
- * What Doctor can prove about a value without running the program. `owned` comes from where the
- * value is built, never from a declared type: an object, array or function this project constructs.
+ * What Doctor can prove about a value without running the program. `owned`, `plain` and `decoded`
+ * come from where the value is built, never from a declared type: `owned` is an object this
+ * project constructs, `plain` an object or array literal or `JSON.parse` result, and `decoded` a
+ * `JSON.parse` result, whose fields are JSON values too.
  */
 interface ValueFacts {
   notUndefined: boolean;
   notNull: boolean;
   truthy: boolean;
   owned: boolean;
+  plain: boolean;
+  decoded: boolean;
 }
 
-const UNKNOWN: ValueFacts = { notUndefined: false, notNull: false, truthy: false, owned: false };
+const UNKNOWN: ValueFacts = {
+  notUndefined: false,
+  notNull: false,
+  truthy: false,
+  owned: false,
+  plain: false,
+  decoded: false,
+};
 const DEFINED: ValueFacts = { ...UNKNOWN, notUndefined: true, notNull: true };
 const TRUTHY: ValueFacts = { ...DEFINED, truthy: true };
 const OWNED: ValueFacts = { ...TRUTHY, owned: true };
+const LITERAL: ValueFacts = { ...OWNED, plain: true };
+const PARSED: ValueFacts = { ...UNKNOWN, plain: true, decoded: true };
 
 /** The uses of the export `name` of the file the callers are listed for. */
 type ExportedUsage = (name: string) => ExportUsage;
@@ -303,6 +316,7 @@ function createFacts(evidence: LocalEvidence): (value: Node) => ValueFacts {
         return node.quasis.some((part) => part.value.cooked) ? TRUTHY : DEFINED;
       case "ArrayExpression":
       case "ObjectExpression":
+        return LITERAL;
       case "ArrowFunctionExpression":
       case "FunctionExpression":
       case "ClassExpression":
@@ -321,9 +335,9 @@ function createFacts(evidence: LocalEvidence): (value: Node) => ValueFacts {
         const right = facts(node.right, seen);
         // `a ?? b` and `a || b` are `b` whenever `a` is nullish or falsy, and `a` otherwise.
         if (node.operator !== "&&")
-          return { ...right, owned: both(left, right).owned, truthy: false };
+          return { ...right, ...origin(both(left, right)), truthy: false };
         // `a && b` is `a` itself when `a` is falsy, so only the value kinds of `b` could hold.
-        return { ...both(left, right), owned: false, truthy: false };
+        return { ...both(left, right), ...NO_ORIGIN, truthy: false };
       }
       case "Identifier":
         return identifierFacts(node, seen);
@@ -332,11 +346,22 @@ function createFacts(evidence: LocalEvidence): (value: Node) => ValueFacts {
     }
   }
 
-  /** A call to a function of this file that returns an owned object on every path. */
+  /** `JSON.parse(text)`, or a call to a function of this file that returns an owned object on every path. */
   function callFacts(call: Call, seen: Set<Node>): ValueFacts {
     const callee = expression(call.callee, true);
     if (call.optional || call.arguments.some((argument) => argument.type === "SpreadElement"))
       return UNKNOWN;
+    if (callee.type === "MemberExpression") {
+      const object = expression(callee.object, true);
+      // A reviver can return any value, so only the one-argument form is plain JSON.
+      return object.type === "Identifier" &&
+        object.name === "JSON" &&
+        !evidence.binding(object) &&
+        memberName(callee) === "parse" &&
+        call.arguments.length === 1
+        ? PARSED
+        : UNKNOWN;
+    }
     const target = callee.type === "Identifier" ? evidence.binding(callee) : null;
     if (!target || seen.has(target.node)) return UNKNOWN;
     const fn = localFunction(target);
@@ -391,12 +416,20 @@ function createFacts(evidence: LocalEvidence): (value: Node) => ValueFacts {
   return (value) => facts(value);
 }
 
+const NO_ORIGIN = { owned: false, plain: false, decoded: false };
+
+function origin({ owned, plain, decoded }: ValueFacts) {
+  return { owned, plain, decoded };
+}
+
 function both(left: ValueFacts, right: ValueFacts): ValueFacts {
   return {
     notUndefined: left.notUndefined && right.notUndefined,
     notNull: left.notNull && right.notNull,
     truthy: left.truthy && right.truthy,
     owned: left.owned && right.owned,
+    plain: left.plain && right.plain,
+    decoded: left.decoded && right.decoded,
   };
 }
 

@@ -1,0 +1,101 @@
+import { afterAll, expect, test } from "vite-plus/test";
+import { createProjectFixture } from "../../../src/core/testkit.js";
+import { noDuplicateRecognizers } from "../../../src/rule-packs/typescript/index.js";
+
+const project = createProjectFixture({
+  framework: "vite",
+  files: { "tsconfig.json": JSON.stringify({ compilerOptions: { strict: true } }) },
+});
+afterAll(() => project.dispose());
+
+async function reports(files: Record<string, string>) {
+  const result = await project.run({ rule: noDuplicateRecognizers, files });
+  return result.diagnostics.map((item) => ({
+    at: `${item.file.replace(/^.*\/src\//, "")}:${item.range?.line}`,
+    message: item.message,
+    suggestion: item.suggestion,
+  }));
+}
+
+const tag = (name: string) => `Object.prototype.toString.call(value) === '[object ${name}]'`;
+
+test("reports both recognizers of a class when no file imports either more", async () => {
+  const found = await reports({
+    "src/a.ts": `export const isResponse = (value: unknown) => value instanceof Response\n`,
+    "src/b.ts": `export function isWebResponse(value: unknown) { return ${tag("Response")} }\n`,
+  });
+  expect(found.map((item) => item.at).sort()).toEqual(["a.ts:1", "b.ts:1"]);
+  expect(found[0].suggestion).toContain("Pick one");
+});
+
+test("points the extras at the recognizer most files import", async () => {
+  const found = await reports({
+    "src/shared.ts": `export const isResponse = (value: unknown) => value instanceof Response\n`,
+    "src/one.ts": `import { isResponse } from "./shared"\nexport const a = isResponse\n`,
+    "src/two.ts": `import { isResponse } from "./shared"\nexport const b = isResponse\n`,
+    "src/local.ts": `const isRes = (value: unknown) => ${tag("Response")}\nexport const c = isRes\n`,
+  });
+  expect(found.map((item) => item.at)).toEqual(["local.ts:1"]);
+  expect(found[0].suggestion).toContain("src/shared.ts");
+});
+
+test("recognizes the Symbol.toStringTag form and joined tests of one class", async () => {
+  const found = await reports({
+    "src/a.ts": `export const isBlob = (value: unknown) => typeof value === "object" && value !== null && value[Symbol.toStringTag] === "Blob"\n`,
+    "src/b.ts": `export const isBlobLike = (value: unknown) => value instanceof Blob || ${tag("Blob")}\n`,
+  });
+  expect(found).toHaveLength(2);
+});
+
+test.each([
+  [
+    "a single recognizer",
+    { "src/a.ts": `export const isResponse = (value: unknown) => value instanceof Response\n` },
+  ],
+  [
+    "plain-object and array guards",
+    {
+      "src/a.ts": `export const a = (value: unknown) => ${tag("Object")}\n`,
+      "src/b.ts": `export const b = (value: unknown) => value instanceof Object\n`,
+      "src/c.ts": `export const c = (value: unknown) => value instanceof Array\n`,
+      "src/d.ts": `export const d = (value: unknown) => ${tag("Array")}\n`,
+    },
+  ],
+  [
+    "recognizers of different classes",
+    {
+      "src/a.ts": `export const isDate = (value: unknown) => value instanceof Date\n`,
+      "src/b.ts": `export const isRegExp = (value: unknown) => value instanceof RegExp\n`,
+    },
+  ],
+  [
+    "a function that does more than recognize",
+    {
+      "src/a.ts": `export const a = (value: unknown) => value instanceof Response && value.ok\n`,
+      "src/b.ts": `export const b = (value: unknown) => value instanceof Response\n`,
+    },
+  ],
+  [
+    "a function with a second parameter",
+    {
+      "src/a.ts": `export const a = (value: unknown, other: unknown) => value instanceof Response\n`,
+      "src/b.ts": `export const b = (value: unknown) => value instanceof Response\n`,
+    },
+  ],
+  [
+    "a shadowed Symbol",
+    {
+      "src/a.ts": `const Symbol = { toStringTag: "x" }\nexport const a = (value: any) => value[Symbol.toStringTag] === "Response"\n`,
+      "src/b.ts": `export const b = (value: unknown) => value instanceof Response\n`,
+    },
+  ],
+  [
+    "a recognizer in a test file",
+    {
+      "src/a.test.ts": `export const a = (value: unknown) => value instanceof Response\n`,
+      "src/b.ts": `export const b = (value: unknown) => value instanceof Response\n`,
+    },
+  ],
+])("reports nothing for %s", async (_name, files) => {
+  expect(await reports(files)).toEqual([]);
+});

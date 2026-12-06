@@ -1,0 +1,37 @@
+{
+  "code": "TS0029",
+  "rule": "typescript/evidence/no-realm-probe-on-json",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "vitehub",
+      "file": "packages/presets/src/babysitter/inbox/store.ts",
+      "line": 82,
+      "note": "parseSnapshot has four callers, two of them pass callback values, so the row is not proven decoded JSON"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/presets/src/babysitter/inbox/store.ts",
+      "line": 88,
+      "note": "a field of the same row; one caller passes a spread of a schema output"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/presets/src/babysitter/inbox/store.ts",
+      "line": 90,
+      "note": "a field of the same row; one caller passes a spread of a schema output"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/presets/src/babysitter/inbox/store.ts",
+      "line": 93,
+      "note": "the probe is on a callback element of a row field, which is not a proven subject"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/workspace/src/build/assets.ts",
+      "line": 132,
+      "note": "callers pass elements of a binding bound to JSON.parse, not an inline JSON.parse, so the value is not proven decoded"
+    }
+  ]
+}

@@ -2,6 +2,7 @@ import { afterAll, expect, test } from "vite-plus/test";
 import { createProjectFixture } from "../../../src/core/testkit.js";
 import {
   noProbeOnOwnedValue,
+  noRealmProbeOnJson,
   traceExportedCallers,
 } from "../../../src/rule-packs/typescript/index.js";
 
@@ -220,7 +221,128 @@ test("keeps the probe on an export that a package entry publishes", async () => 
   );
 });
 
-test.each([noProbeOnOwnedValue])(
+const parseRow = (...calls: string[]) => `function parseRow(value: unknown) {
+  const input = value as Record<string, unknown>
+  return Object.prototype.toString.call(input.repository) !== "[object String]"
+}
+export const run = (text: string, record: { output: object }) => [${calls.join(", ")}]
+`;
+
+test("reports a tag probe on a field when every caller passes a JSON.parse result", async () => {
+  const source = parseRow(`parseRow(JSON.parse(text))`, `parseRow(JSON.parse("{}"))`);
+  expect(await lines(noRealmProbeOnJson, source)).toEqual([3]);
+});
+
+test("reports a tag probe on the value itself for a literal or a JSON.parse result", async () => {
+  const source = `function isObject(value: unknown) { return Object.prototype.toString.apply(value) === "[object Object]" }
+export const run = (text: string) => [isObject({}), isObject([]), isObject(JSON.parse(text))]
+`;
+  expect(await lines(noRealmProbeOnJson, source)).toEqual([1]);
+});
+
+test("reports a probe on nested fields and through a renamed constant", async () => {
+  const source = `function read(value: unknown) {
+  const input = value as { a: { b: unknown } }
+  const inner = input.a
+  return Object.prototype.toString.call(inner.b) === "[object Array]"
+}
+export const run = (text: string) => read(JSON.parse(text))
+`;
+  expect(await lines(noRealmProbeOnJson, source)).toEqual([4]);
+});
+
+test.each([
+  [
+    "a caller that spreads a parsed schema output",
+    parseRow(`parseRow(JSON.parse(text))`, `parseRow({ ...record.output })`),
+  ],
+  ["an object literal, whose fields can hold anything", parseRow(`parseRow({ repository: "a" })`)],
+  ["a JSON.parse with a reviver", parseRow(`parseRow(JSON.parse(text, (_key, item) => item))`)],
+  [
+    "a value that is not built in the file",
+    `function parseRow(value: unknown) { return Object.prototype.toString.call((value as { a: unknown }).a) === "[object String]" }
+export const run = async (request: { json(): Promise<unknown> }) => parseRow(await request.json())
+`,
+  ],
+  [
+    "a caller that passes a value of an open function",
+    `function parseRow(value: unknown) { return Object.prototype.toString.call((value as { a: unknown }).a) === "[object String]" }
+export const run = (text: string, input: unknown) => [parseRow(JSON.parse(text)), parseRow(input)]
+`,
+  ],
+  [
+    "a call that receives the object before the probe",
+    `declare function normalize(value: object): void
+function parseRow(value: unknown) {
+  const input = value as Record<string, unknown>
+  normalize(input)
+  return Object.prototype.toString.call(input.repository) === "[object String]"
+}
+export const run = (text: string) => parseRow(JSON.parse(text))
+`,
+  ],
+  [
+    "a write to the object before the probe",
+    `function parseRow(value: unknown) {
+  const input = value as Record<string, unknown>
+  input.repository = new String("a")
+  return Object.prototype.toString.call(input.repository) === "[object String]"
+}
+export const run = (text: string) => parseRow(JSON.parse(text))
+`,
+  ],
+  [
+    "an exported function with importers Doctor does not list",
+    `export function parseRow(value: unknown) { return Object.prototype.toString.call((value as { a: unknown }).a) === "[object String]" }
+parseRow(JSON.parse("{}"))
+`,
+  ],
+  [
+    "a shadowed JSON",
+    `function parseRow(value: unknown) { return Object.prototype.toString.call((value as { a: unknown }).a) === "[object String]" }
+export const run = (JSON: { parse(text: string): unknown }, text: string) => parseRow(JSON.parse(text))
+`,
+  ],
+  [
+    "a probe on a value that is not a parameter",
+    `export const run = (text: string) => Object.prototype.toString.call(JSON.parse(text)) === "[object Object]"
+`,
+  ],
+  [
+    "a parameter the function writes",
+    `function parseRow(value: unknown) { value = globalThis; return Object.prototype.toString.call(value) === "[object Object]" }
+export const run = (text: string) => parseRow(JSON.parse(text))
+`,
+  ],
+])("keeps the realm probe for %s", async (_name, source) => {
+  expect(await lines(noRealmProbeOnJson, source)).toEqual([]);
+});
+
+test("follows an export to every importer for a realm probe", async () => {
+  const parse = `export function parseRow(value: unknown) {
+  return Object.prototype.toString.call((value as { a: unknown }).a) === "[object String]"
+}
+`;
+  const importer = (name: string, argument: string) => `import { parseRow } from "./parse"
+export const ${name} = (text: string) => parseRow(${argument})
+`;
+  expect(
+    await reports(noRealmProbeOnJson, {
+      "src/parse.ts": parse,
+      "src/a.ts": importer("a", "JSON.parse(text)"),
+      "src/b.ts": importer("b", "JSON.parse(text)"),
+    }),
+  ).toEqual(["parse.ts:2"]);
+  expect(
+    await reports(noRealmProbeOnJson, {
+      "src/parse.ts": parse,
+      "src/a.ts": importer("a", "JSON.parse(text)"),
+      "src/b.ts": importer("b", "{}"),
+    }),
+  ).toEqual([]);
+});
+
+test.each([noProbeOnOwnedValue, noRealmProbeOnJson])(
   "the documented examples trigger only on the invalid sample ($meta.id)",
   async (rule) => {
     const example = rule.meta.examples?.[0];
