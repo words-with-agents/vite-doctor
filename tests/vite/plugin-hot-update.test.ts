@@ -95,16 +95,14 @@ function gatedInventory() {
 }
 
 async function startServer(root: string, logger: Logger, options: ViteDoctorSurfaceOptions = {}) {
-  const server = await createServer({
+  return createServer({
     root,
     configFile: false,
     customLogger: logger,
     plugins: [doctor({ run: "serve", rules: secretRule, cache: false, ...options })],
-    server: { port: 0, ws: false, watch: null },
+    server: { middlewareMode: true, ws: false, watch: null },
     optimizeDeps: { noDiscovery: true },
   });
-  await server.listen();
-  return server;
 }
 
 async function save(server: ViteDevServer, file: string, text?: string) {
@@ -140,7 +138,7 @@ async function settled() {
   } while (doctorRuns.length !== started);
 }
 
-/** Waits for the report of the Doctor Run that starts once the dev server listens. */
+/** Waits for the initial Doctor Run. */
 async function initialReport() {
   await untilLength(doctorRuns, 1);
   await settled();
@@ -192,6 +190,117 @@ test("warn mode logs a new failing Diagnostic as a warning", async () => {
       expect(deltas()).toHaveLength(1);
       expect(logs.warn.at(-1)).toContain(secretRule);
       expect(logs.error).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+test.each(["npm-shrinkwrap.json", "vite.config.ts"])(
+  "adding and removing a nested %s refreshes diagnostics for its directory",
+  async (marker) => {
+    await withProject(async (root) => {
+      const lab = join(root, "lab");
+      await mkdir(lab);
+      await writeFile(join(lab, "package.json"), "{}");
+      await writeFile(join(lab, "entry.ts"), secret);
+      const { logger, reports, deltas } = captureLogger();
+      const server = await startServer(root, logger);
+      try {
+        await initialReport();
+        expect(reports()[0]).toContain(secretRule);
+
+        const path = join(lab, marker);
+        await writeFile(path, marker.endsWith(".ts") ? "export default {};" : "{}");
+        server.watcher.emit("add", path);
+        await settled();
+        expect(deltas().at(-1)).toContain("resolved:");
+        expect(deltas().at(-1)).toContain("Evidence missing:");
+        expect(deltas().at(-1)).toContain("0 errors");
+
+        await rm(path);
+        server.watcher.emit("unlink", path);
+        await settled();
+        expect(deltas().at(-1)).toContain("1 new Diagnostic");
+        expect(deltas().at(-1)).toContain("Evidence restored:");
+      } finally {
+        await server.close();
+      }
+    });
+  },
+);
+
+test.each(["entry.ts", "index.html"])(
+  "deleting the last eligible source (%s) retires only its nested project gap",
+  async (filename) => {
+    await withProject(async (root) => {
+      for (const name of ["lab", "sandbox"]) {
+        const dir = join(root, name);
+        await mkdir(dir);
+        await writeFile(join(dir, "package.json"), "{}");
+        await writeFile(join(dir, "yarn.lock"), "");
+        await writeFile(join(dir, filename), filename.endsWith(".ts") ? clean : "<p>Hello</p>");
+      }
+      const { logger, deltas } = captureLogger();
+      const server = await startServer(root, logger, { config: { include: ["**/*.{ts,html}"] } });
+      try {
+        await initialReport();
+        const file = join(root, "lab", filename);
+        await rm(file);
+        server.watcher.emit("unlink", file);
+        await settled();
+        expect(doctorRuns[1]!.options.affectedFiles).toEqual(
+          filename.endsWith(".html") ? undefined : [file],
+        );
+        expect(deltas().at(-1)).toContain("Evidence restored:");
+        expect(deltas().at(-1)).toContain("lab/package.json");
+        expect(deltas().at(-1)).not.toContain("sandbox/package.json");
+        expect(deltas().at(-1)).toContain("status incomplete");
+      } finally {
+        await server.close();
+      }
+    });
+  },
+);
+
+test("an unrelated HTML save does not restore evidence from an HTML-only nested project", async () => {
+  await withProject(async (root) => {
+    const lab = join(root, "lab");
+    await mkdir(lab);
+    await writeFile(join(lab, "package.json"), "{}");
+    await writeFile(join(lab, "yarn.lock"), "");
+    const html = "<p>Hello</p>";
+    const nestedHtml = join(lab, "index.html");
+    const rootHtml = join(root, "index.html");
+    await writeFile(nestedHtml, html);
+    await writeFile(rootHtml, html);
+    await writeFile(join(root, "entry-server.ts"), 'export { greeting } from "./entry";');
+    const { logger, reports, deltas } = captureLogger();
+    const server = await startServer(root, logger, {
+      extends: ["auto", "vite/strict"],
+      rules: "vite/imports/no-barrel-files",
+    });
+    try {
+      await initialReport();
+      expect(reports()[0]).toContain("lab/package.json");
+
+      await save(server, rootHtml, "<p>Updated</p>");
+      await settled();
+      expect(deltas()).toEqual([]);
+
+      const readme = join(root, "README.md");
+      await save(server, readme, "# Updated");
+      await settled();
+      expect(doctorRuns[2]!.options.affectedFiles).toEqual([readme]);
+      expect(doctorRuns[3]!.options.affectedFiles).toBeUndefined();
+      expect(deltas()).toEqual([]);
+
+      await rm(nestedHtml);
+      server.watcher.emit("unlink", nestedHtml);
+      await settled();
+      expect(deltas()).toHaveLength(1);
+      expect(deltas()[0]).toContain("Evidence restored:");
+      expect(deltas()[0]).toContain("lab/package.json");
     } finally {
       await server.close();
     }
