@@ -59,10 +59,29 @@ export async function detectWorkspacePackages(root: string): Promise<WorkspacePa
   ]);
 }
 
-/** Drops server-rendering evidence from packages that mount their own browser app. */
+/**
+ * Records which packages render Vue on a server themselves, and drops server-rendering evidence
+ * from packages that mount their own browser app. Such a package renders on the server only in the
+ * VitePress or VuePress site it keeps beside the app, such as a `docs` folder.
+ */
 function withoutClientApps(root: string, packages: WorkspacePackage[]): WorkspacePackage[] {
-  for (const item of packages)
+  for (const item of packages) {
     if (item.ssr && mountsClientApp(root, item.root, packages)) delete item.ssr;
+    if (item.framework === "nuxt") continue;
+    const renderer = manifestRenderer(readManifest(join(root, item.root, "package.json")));
+    if (!renderer) continue;
+    if (!mountsClientApp(root, item.root, packages)) {
+      item.serverRender = { reason: renderer.reason };
+      continue;
+    }
+    if (!SITE_RENDERERS.test(renderer.name)) continue;
+    const directories = siteDirectories(root, item.root, packages);
+    if (directories.length)
+      item.serverRender = {
+        reason: `it sits in a ${renderer.name} site, which renders on the server`,
+        directories,
+      };
+  }
   return packages;
 }
 
@@ -152,13 +171,14 @@ function describePackage(
 const SSR_RENDERERS =
   /^(vitepress|vuepress|@vuepress\/.*|@vue\/server-renderer|vite-ssg|vite-plugin-ssr|vike|nuxt)$/;
 const SSR_SCRIPTS = /\b(vitepress|vuepress|vite-ssg|vike|vite\s+build\s+--ssr)\b/;
+const SITE_RENDERERS = /^(vitepress|vuepress|@vuepress\/.*)$/;
 
 /**
  * Why a package's own manifest says its Vue components render on a server: an SSR renderer or
  * framework among its dependencies or scripts, a `./nuxt` export, or a `nuxt` peer. A Nuxt app
  * server-renders its components by default, so a library built for Nuxt is server-rendered too.
  */
-export function manifestSsrEvidence(
+function manifestSsrEvidence(
   manifest: {
     dependencies?: Record<string, string>;
     devDependencies?: Record<string, string>;
@@ -174,14 +194,24 @@ export function manifestSsrEvidence(
     return "its package.json exports ./nuxt, and Nuxt server-renders components by default";
   if (manifest.peerDependencies?.nuxt)
     return "it declares a nuxt peer dependency, and Nuxt server-renders components by default";
+  return manifestRenderer(manifest)?.reason;
+}
+
+/** The SSR renderer or framework among a package's own dependencies or scripts. */
+function manifestRenderer(
+  manifest: Pick<
+    PackageManifest,
+    "dependencies" | "devDependencies" | "optionalDependencies" | "scripts"
+  > | null,
+): { name: string; reason: string } | undefined {
   for (const key of ["dependencies", "optionalDependencies", "devDependencies"] as const) {
-    const name = Object.keys(manifest[key] ?? {}).find((item) => SSR_RENDERERS.test(item));
-    if (name) return `it depends on ${name}`;
+    const name = Object.keys(manifest?.[key] ?? {}).find((item) => SSR_RENDERERS.test(item));
+    if (name) return { name, reason: `it depends on ${name}` };
   }
-  const script = Object.values(manifest.scripts ?? {})
+  const script = Object.values(manifest?.scripts ?? {})
     .map((item) => SSR_SCRIPTS.exec(item)?.[1])
     .find(Boolean);
-  return script ? `a package script runs ${script}` : undefined;
+  return script ? { name: script, reason: `a package script runs ${script}` } : undefined;
 }
 
 function shipsVue(manifest: PackageManifest | null): boolean {
@@ -229,16 +259,7 @@ function scanClientApp(
   packages: readonly WorkspacePackage[],
 ): boolean {
   const directory = join(root, packageRoot);
-  // Workspace packages nested in this one, such as every package under the workspace root.
-  const nested = new Set(
-    packages
-      .filter(
-        (item) =>
-          item.root !== packageRoot &&
-          (packageRoot === "." || item.root.startsWith(`${packageRoot}/`)),
-      )
-      .map((item) => join(root, item.root)),
-  );
+  const nested = nestedPackageDirectories(root, packageRoot, packages);
   let mounts = false;
   for (const file of globSync(CLIENT_APP_SOURCES, {
     cwd: directory,
@@ -260,6 +281,41 @@ function scanClientApp(
     mounts ||= /\bcreateApp\s*\(/.test(code) && /\.mount\s*\(/.test(code);
   }
   return mounts;
+}
+
+/** Workspace packages nested in this one, such as every package under the workspace root. */
+function nestedPackageDirectories(
+  root: string,
+  packageRoot: string,
+  packages: readonly WorkspacePackage[],
+): Set<string> {
+  return new Set(
+    packages
+      .filter(
+        (item) =>
+          item.root !== packageRoot &&
+          (packageRoot === "." || item.root.startsWith(`${packageRoot}/`)),
+      )
+      .map((item) => join(root, item.root)),
+  );
+}
+
+/**
+ * Root-relative directories of the VitePress and VuePress sites in a workspace package: the parent
+ * of each `.vitepress` or `.vuepress` config directory outside nested workspace packages.
+ */
+function siteDirectories(
+  root: string,
+  packageRoot: string,
+  packages: readonly WorkspacePackage[],
+): string[] {
+  const directory = join(root, packageRoot);
+  const nested = nestedPackageDirectories(root, packageRoot, packages);
+  return globSync("**/.{vitepress,vuepress}", {
+    cwd: directory,
+    exclude: (entry) =>
+      basename(String(entry)) === "node_modules" || nested.has(resolve(directory, String(entry))),
+  }).map((config) => relative(root, dirname(join(directory, String(config)))) || ".");
 }
 
 /**

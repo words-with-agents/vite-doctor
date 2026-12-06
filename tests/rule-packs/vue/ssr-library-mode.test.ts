@@ -750,3 +750,92 @@ export default defineComponent({ setup() {
     "vue/ssr/no-setup-state-from-browser-read:packages/ui/src/initial.ts:7",
   ]);
 });
+
+const browserSetup = `<script setup>
+const width = window.innerWidth
+const id = \`field-\${Math.random()}\`
+</script>
+<template><label :for="id">{{ width }}</label></template>
+`;
+const clientEntry = `import { createApp } from "vue";
+import App from "./App.vue";
+createApp(App).mount("#app");
+`;
+
+async function setupFindings(root: string) {
+  const result = await runViteDoctor({ root, cache: false, extends: ["vite-doctor/vue/strict"] });
+  return result.diagnostics
+    .filter((item) =>
+      /^vue\/ssr\/(no-browser-api-in-setup|use-id-for-stable-ids)$/.test(item.ruleId),
+    )
+    .map((item) => `${item.ruleId}:${item.file.slice(root.length + 1)}`)
+    .sort();
+}
+
+test("a renderer devDependency that only tests use leaves a browser app client-rendered", async () => {
+  const root = fixture({
+    "package.json": JSON.stringify({
+      name: "spa",
+      dependencies: { vue: "^3.5.0" },
+      devDependencies: { "@vue/server-renderer": "^3.5.0" },
+    }),
+    "src/main.ts": clientEntry,
+    "src/App.vue": browserSetup,
+    "tests/render.test.ts": `import { renderToString } from "@vue/server-renderer";
+export const html = renderToString({});
+`,
+  });
+
+  expect((await detectProject(root)).ssr).toBe(false);
+  expect(await setupFindings(root)).toEqual([]);
+});
+
+test("a VitePress docs folder beside a browser app renders on the server only in docs", async () => {
+  const root = fixture({
+    "package.json": JSON.stringify({
+      name: "spa",
+      dependencies: { vue: "^3.5.0" },
+      devDependencies: { vitepress: "^1.6.0" },
+    }),
+    "src/main.ts": clientEntry,
+    "src/App.vue": browserSetup,
+    "docs/.vitepress/config.ts": "export default {}\n",
+    "docs/components/Banner.vue": browserSetup,
+  });
+
+  expect(await setupFindings(root)).toEqual([
+    "vue/ssr/no-browser-api-in-setup:docs/components/Banner.vue",
+    "vue/ssr/use-id-for-stable-ids:docs/components/Banner.vue",
+  ]);
+  const result = await runViteDoctor({ root, cache: false, extends: ["vite-doctor/vue/strict"] });
+  expect(
+    result.diagnostics.find((item) => item.ruleId === "vue/ssr/no-browser-api-in-setup")?.why,
+  ).toContain("server-rendered because it sits in a vitepress site");
+});
+
+test("a Nitro mock server beside a browser app leaves the app client-rendered", async () => {
+  const root = fixture({
+    "package.json": JSON.stringify({ name: "workspace", private: true }),
+    "pnpm-workspace.yaml": 'packages:\n  - "apps/*"\n',
+    "apps/web/package.json": JSON.stringify({ name: "web", dependencies: { vue: "^3.5.0" } }),
+    "apps/web/src/main.ts": clientEntry,
+    "apps/web/src/App.vue": browserSetup,
+    "apps/mock/package.json": JSON.stringify({
+      name: "mock",
+      dependencies: { nitropack: "^2.0.0" },
+    }),
+    "apps/mock/routes/user.ts": "export default defineEventHandler(() => ({ name: 'Ada' }))\n",
+    "apps/site/package.json": JSON.stringify({
+      name: "site",
+      dependencies: { vue: "^3.5.0", "vite-ssg": "^27.0.0" },
+    }),
+    "apps/site/src/App.vue": browserSetup,
+  });
+
+  const project = await detectProject(root);
+  expect(project.framework).toBe("nitro");
+  expect(await setupFindings(root)).toEqual([
+    "vue/ssr/no-browser-api-in-setup:apps/site/src/App.vue",
+    "vue/ssr/use-id-for-stable-ids:apps/site/src/App.vue",
+  ]);
+});
