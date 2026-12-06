@@ -1,5 +1,5 @@
 <template>
-  <button>Toast</button>
+  <form><button>Toast</button></form>
 </template>
 
 <script setup lang="ts">

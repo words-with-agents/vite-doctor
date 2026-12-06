@@ -235,32 +235,6 @@ test("registered extension Rules in the doctor namespace take normal settings", 
   ).toMatchObject([{ severity: "error" }]);
 });
 
-async function runWithStaleBaseline(config: DoctorConfig) {
-  const files = { "src/main.ts": "console.log(import.meta.env.VITE_SECRET)\n" };
-  const initial = await runProjectFixture({ framework: "vite", rules, files });
-  return runProjectFixture({
-    framework: "vite",
-    rules,
-    files: {
-      ...files,
-      "baseline.json": JSON.stringify({
-        version: 1,
-        diagnostics: [{ fingerprint: initial.diagnostics[0]!.fingerprint }],
-      }),
-    },
-    config,
-    run: { baseline: "baseline.json", newOnly: true },
-  });
-}
-
-test("rules set the severity of DOC0032 or turn it off", async () => {
-  const ruleId = "doctor/baseline/stale-fingerprint-scheme";
-  const raised = await runWithStaleBaseline({ rules: { [ruleId]: "error" } });
-  expect(raised.diagnostics).toMatchObject([{ code: "DOC0032", severity: "error" }]);
-  const off = await runWithStaleBaseline({ rules: { [ruleId]: "off" } });
-  expect(off.diagnostics).toEqual([]);
-});
-
 test.each([
   ["a Doctor error that is thrown, not reported", "doctor/config/invalid-rule-severity", "off"],
   ["a misspelled Doctor Rule ID", "doctor/inline/unused-suppresion", "error"],

@@ -22,8 +22,8 @@ export const doctorInternalDiagnostics = defineDiagnostics({
     },
     DOC0015: {
       why: (params: { pack: string }) =>
-        `Rule pack "${params.pack}" must define a non-empty recommended preset.`,
-      fix: "Add at least one rule ID to the rule pack recommended preset.",
+        `Rule pack "${params.pack}" must define a recommended preset.`,
+      fix: "Add `presets: { recommended: [...] }` to the rule pack. A pack whose Rules are all opt-in lists none.",
     },
     DOC0016: {
       why: (params: { entry: string; override?: boolean } & Partial<PresetSuggestion>) =>
@@ -92,7 +92,7 @@ export const doctorInternalDiagnostics = defineDiagnostics({
     DOC0025: {
       why: (params: { file: string; reason: string }) =>
         `Invalid Doctor baseline "${params.file}": ${params.reason}`,
-      fix: "Restore a readable baseline containing fingerprint strings or a version 2 diagnostics array, or regenerate it with --update-baseline, before retrying the Doctor Run.",
+      fix: "Regenerate the baseline with a full Doctor Run: vite-doctor . --baseline <file> --update-baseline. If that run fails the same way, the file is damaged: fix it or delete it, run the update again, and commit the result.",
     },
     DOC0026: {
       why: (params: { kind: string; name: string }) =>
@@ -121,9 +121,20 @@ export const doctorInternalDiagnostics = defineDiagnostics({
       fix: "Make the entry module's default export a Doctor Extension, rebuild the package that registers it, and regenerate host inventory (for Nuxt, run nuxt prepare) before retrying the Doctor Run.",
     },
     DOC0035: {
-      why: (params: { index?: number; reason: string }) =>
-        `Invalid Doctor config at overrides${params.index === undefined ? "" : `[${params.index}]`}: ${params.reason}`,
-      fix: 'Give each override a non-empty `files` array of globs and optional `rules` and `extends`, such as { "files": ["playground/**"], "rules": { "vue/props/no-unused-props": "off" } }.',
+      why: (params: { index?: number; reason: string; field?: "analyses" | "guards" }) =>
+        `Invalid Doctor config at ${params.field ?? "overrides"}${params.index === undefined ? "" : `[${params.index}]`}: ${params.reason}`,
+      fix: (params: { field?: "analyses" | "guards" }) =>
+        params.field === "analyses"
+          ? 'List analyses by name, such as { "analyses": ["dead-code"] }.'
+          : params.field === "guards"
+            ? 'Give each guard a route glob and the guard function\'s name, such as { "guards": [{ "routes": "/api/admin/**", "guard": "requireAdmin" }] }, with optional "methods" such as ["POST"].'
+            : 'Give each override a non-empty `files` array of globs and optional `rules` and `extends`, such as { "files": ["playground/**"], "rules": { "vue/props/no-unused-props": "off" } }.',
+    },
+    DOC0042: {
+      why: (params: { pack: string; key: string; keys: string }) =>
+        `Rule pack "${params.pack}" sets activation.${params.key}, which Doctor does not read. Use only ${params.keys}, or set activation: false and select a Preset explicitly.`,
+      fix: (params: { keys: string }) =>
+        `Use only the activation keys Doctor reads: ${params.keys}. Or set activation: false and select a Preset explicitly.`,
     },
     DOC0034: {
       why: (params: UnknownRuleHook) =>

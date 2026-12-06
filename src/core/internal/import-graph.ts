@@ -12,6 +12,7 @@ export function buildImportGraph(
   facts: readonly FileFacts[],
   resolveImport: (from: FileFacts, specifier: string) => number | undefined,
   autoImports: readonly ImportGraphEdge[] = [],
+  restrictedSourceSelection = false,
 ): ImportGraph {
   const pathsById = new Map(facts.map((fact) => [fact.fileId, fact.path]));
   const edges: ImportGraphEdge[] = [];
@@ -25,6 +26,7 @@ export function buildImportGraph(
         specifier: item.source,
         kind: "import",
         typeOnly: item.kind === "type",
+        ...(item.inlineTypeOnly && { inlineTypeOnly: true }),
         range: item.range,
       });
     }
@@ -33,6 +35,7 @@ export function buildImportGraph(
         specifier: item.source,
         kind: "re-export",
         typeOnly: item.typeOnly,
+        ...(item.inlineTypeOnly && { inlineTypeOnly: true }),
         range: item.range,
       });
     }
@@ -71,6 +74,7 @@ export function buildImportGraph(
   const files = facts.map((fact) => fact.path);
   return {
     files,
+    restrictedSourceSelection,
     edges,
     importsOf: (file) => importsByFile.get(resolve(root, file)) ?? [],
     importersOf: (file) => importersByFile.get(resolve(root, file)) ?? [],

@@ -14,7 +14,6 @@ import type {
 import {
   addConsumerSsrEvidence,
   detectWorkspacePackages,
-  manifestSsrEvidence,
   nuxtInventoryOwner,
   owningWorkspacePackage,
   runtimeGraphPackage,
@@ -75,12 +74,7 @@ export async function detectProject(
     framework !== "nuxt"
       ? undefined
       : (detectedOwner?.root ?? (requested === "nuxt" ? "." : undefined));
-  const ssr =
-    framework === "nuxt" ||
-    framework === "nitro" ||
-    manifestSsrEvidence(
-      packageJson ? { ...packageJson, exports: undefined, peerDependencies: undefined } : null,
-    ) !== undefined;
+  const ssr = framework === "nuxt" || workspacePackages.some((item) => item.serverRender);
   const isMonorepo =
     workspacePackages.length > 1 ||
     existsSync(join(root, "pnpm-workspace.yaml")) ||

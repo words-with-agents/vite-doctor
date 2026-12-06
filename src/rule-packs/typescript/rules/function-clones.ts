@@ -187,14 +187,19 @@ function digestFunction(
       parts.push("self");
       return;
     }
-    if (node.type === "Identifier") {
+    if (node.type === "Identifier" || node.type === "JSXIdentifier") {
       const local = locals.get(node);
       const reference = scope.references.get(node);
-      parts.push(
-        local ? `#${local}` : reference ? bindingOf(reference, file, id, imports) : `.${node.name}`,
-      );
-      for (const key of ["optional", "typeAnnotation", "decorators"]) {
-        write(Reflect.get(node, key));
+      const name = local
+        ? `#${local}`
+        : reference
+          ? bindingOf(reference, file, id, imports)
+          : `.${node.name}`;
+      parts.push(node.type === "JSXIdentifier" ? `jsx:${name}` : name);
+      if (node.type === "Identifier") {
+        for (const key of ["optional", "typeAnnotation", "decorators"]) {
+          write(Reflect.get(node, key));
+        }
       }
       return;
     }
@@ -227,7 +232,7 @@ function digestFunction(
     parts.push(")");
   };
   writeNode(fn);
-  return parts.join(" ");
+  return JSON.stringify(parts);
 }
 
 const moduleGlobals = new Set(["require", "module", "exports", "__dirname", "__filename"]);

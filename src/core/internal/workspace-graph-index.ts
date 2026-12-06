@@ -2,6 +2,7 @@
 import { isAbsolute } from "node:path";
 import { dirname, relative, resolve } from "pathe";
 import type { FileFacts, RuleFileSystem, VirtualRootNode } from "../primitives.js";
+import { projectAliases } from "./project-aliases.js";
 import type { ScanSession } from "./scan-session.js";
 import { projectNuxtInventories } from "./workspace-nuxt.js";
 import {
@@ -12,9 +13,11 @@ import {
 } from "./workspace-dependencies.js";
 
 export interface GraphIndex {
-  resolveImport(from: FileFacts, specifier: string): number | undefined;
+  resolveImport(from: Pick<FileFacts, "path">, specifier: string): number | undefined;
   /** The source file of the run at `path`, an absolute path that may omit the extension. */
   resolveFile(path: string): number | undefined;
+  /** Whether a Vite alias or tsconfig Doctor can't read statically may name `specifier`. */
+  aliasUnreadable(from: Pick<FileFacts, "path">, specifier: string): boolean;
   packageDeps(): PackageDependencyFacts;
 }
 
@@ -23,6 +26,7 @@ export function createGraphIndex(session: ScanSession, fs: RuleFileSystem): Grap
   const resolved = new Map<string, number | undefined>();
   const directories = new Map<string, string>();
   const aliasKeys = new WeakMap<Record<string, string>, string[]>();
+  const aliasesByRoot = new Map<string, ReturnType<typeof projectAliases>>();
   let packageDeps: PackageDependencyFacts | undefined;
 
   const firstMatch = (bases: string[]): number | undefined => {
@@ -41,7 +45,7 @@ export function createGraphIndex(session: ScanSession, fs: RuleFileSystem): Grap
     return firstMatch([file]);
   };
 
-  const sourceDirectory = (from: FileFacts): string => {
+  const sourceDirectory = (from: Pick<FileFacts, "path">): string => {
     let directory = directories.get(from.path);
     if (directory === undefined) {
       directory = dirname(from.path);
@@ -50,7 +54,10 @@ export function createGraphIndex(session: ScanSession, fs: RuleFileSystem): Grap
     return directory;
   };
 
-  const resolveUncached = (from: FileFacts, specifier: string): number | undefined => {
+  const resolveUncached = (
+    from: Pick<FileFacts, "path">,
+    specifier: string,
+  ): number | undefined => {
     const packageRoot = packageRootForFile(session, from.path);
     if (specifier.startsWith("~~/") || specifier.startsWith("@@/")) {
       const roots = packageRoot ? [packageRoot] : ["", ...workspacePackageRoots(session)];
@@ -64,8 +71,18 @@ export function createGraphIndex(session: ScanSession, fs: RuleFileSystem): Grap
     return firstMatch([relative(session.root, resolve(sourceDirectory(from), specifier))]);
   };
 
+  // Nuxt's manifest already carries the aliases Nuxt writes into its tsconfig and Vite config.
+  const aliasTargets = (from: Pick<FileFacts, "path">, specifier: string) => {
+    const project = session.handlesByPath.get(from.path)?.project;
+    if (!project || project.nuxt || specifier.startsWith(".") || isAbsolute(specifier)) return;
+    let aliases = aliasesByRoot.get(project.root);
+    if (!aliases) aliasesByRoot.set(project.root, (aliases = projectAliases(fs, project.root)));
+    return aliases(from.path, specifier);
+  };
+
   return {
     resolveFile,
+    aliasUnreadable: (from, specifier) => aliasTargets(from, specifier) === null,
     resolveImport(from, specifier) {
       const project = session.handlesByPath.get(from.path)?.project;
       const nuxt = project?.nuxt;
@@ -91,6 +108,14 @@ export function createGraphIndex(session: ScanSession, fs: RuleFileSystem): Grap
             resolve(project.root, layer?.sharedDir ?? "shared", specifier.slice(8)),
           );
         }
+      }
+      const targets = aliasTargets(from, specifier);
+      if (targets !== undefined) {
+        for (const target of targets ?? []) {
+          const file = resolveFile(target);
+          if (file !== undefined) return file;
+        }
+        return undefined;
       }
       if (!isLocalSpecifier(specifier)) return undefined;
       // Alias imports are scoped to the importing Nuxt package; relative ones are per directory.

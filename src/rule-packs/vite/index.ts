@@ -7,6 +7,7 @@ export {
   noCircularImportAtHmrBoundary,
   noClientSecretPattern,
   noConfigHookArrayEcho,
+  noDeadResolvedConfigGuard,
   noDisabledFsStrict,
   noDynamicNewUrl,
   noDynamicWorkerUrl,

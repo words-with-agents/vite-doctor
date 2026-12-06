@@ -16,7 +16,6 @@ const codeEntryOf = <const Code extends string, const RuleId extends string>(met
  */
 const reportedDoctorDiagnosticEntries = [
   { code: "DOC0022", ruleId: "doctor/inventory/unresolved-runtime" },
-  { code: "DOC0032", ruleId: "doctor/baseline/stale-fingerprint-scheme" },
   codeEntryOf(resolvedBaselineDiagnosticMetadata),
   { code: "DOC0031", ruleId: "doctor/config/unused-suppression" },
   { code: "DOC0033", ruleId: "doctor/inventory/empty-sfc" },
@@ -39,6 +38,7 @@ const thrownDoctorDiagnosticEntries = [
   { code: "DOC0020", ruleId: "doctor/config/invalid-rule-config", docs: false },
   { code: "DOC0021", ruleId: "doctor/internal/missing-diagnostic-fix", docs: false },
   { code: "DOC0041", ruleId: "doctor/internal/fix-repeats-why", docs: false },
+  { code: "DOC0042", ruleId: "doctor/rule-pack/unknown-activation-key", docs: false },
   { code: "DOC0023", ruleId: "doctor/rule-pack/duplicate-name", docs: false },
   { code: "DOC0024", ruleId: "doctor/config/ambiguous-rule-pack-alias", docs: false },
   { code: "DOC0025", ruleId: "doctor/baseline/invalid-input", docs: false },

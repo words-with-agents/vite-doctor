@@ -1,11 +1,15 @@
 // File, component and import graph facts. `primitives.ts` re-exports them.
+import type { CallExpression, Program } from "oxc-parser";
 import type { SfcBlockHashes } from "./syntax-types.js";
 import type { SourceFileHandle, SourceRange } from "./primitives.js";
 
 export interface ImportFact {
   source: string;
   specifiers: string[];
+  /** Vue script runtime import names; null represents a namespace import. */
+  runtimeImportedNames?: Array<string | null>;
   kind: "value" | "type" | "mixed";
+  inlineTypeOnly?: true;
   range?: SourceRange;
 }
 
@@ -20,12 +24,19 @@ export interface ExportFact {
 export interface ReExportFact {
   source: string;
   typeOnly: boolean;
+  inlineTypeOnly?: true;
   range?: SourceRange;
 }
 
 export interface DynamicImportFact {
   source: string | null;
   range?: SourceRange;
+}
+
+/** A type-only reference to another module: `name` is absent when it reaches every export. */
+export interface TypeReferenceFact {
+  source: string;
+  name?: string;
 }
 
 interface CallFact {
@@ -57,6 +68,7 @@ export interface FileFacts {
   exports: ExportFact[];
   reExports: ReExportFact[];
   dynamicImports: DynamicImportFact[];
+  typeReferences: TypeReferenceFact[];
   calls: CallFact[];
   templateRefs: TemplateFact[];
   macros: MacroFact[];
@@ -207,6 +219,9 @@ export interface ComponentFacts {
     wrappers: ComponentUsageFact["wrappers"];
     binding?: string;
     name?: string;
+    /** Camelized keys of the object literals `v-bind="{ ... }"` passes to whatever renders. */
+    boundKeys?: string[];
+    loop?: { list: string; member?: string };
   }>;
   /** Script lookup calls whose result is only used as a dynamic template component. */
   templateOnlyDynamicLookups?: Array<{ binding: string; offset: number }>;
@@ -323,10 +338,15 @@ export interface ComponentNode {
   callers: ComponentUsageEdge[];
   /** Resolved dynamic renders, separate from static usages and their prop contracts. */
   dynamicRenders?: Array<
-    Pick<ComponentUsageEdge, "clientOnlySlot" | "unknownSsrSlot" | "nuxtMode"> & { target: string }
+    Pick<ComponentUsageEdge, "clientOnlySlot" | "unknownSsrSlot" | "nuxtMode"> & {
+      target: string;
+      boundKeys?: string[];
+    }
   >;
   /** A dynamic component outside a recognized client-only default slot may render other SFCs. */
   hasUnresolvedDynamicRender?: true;
+  /** Object-bind keys of dynamic renders that reach this SFC. */
+  boundContractKeys?: Set<string>;
   unresolvedDynamicNames?: string[];
   /** A reference can render this SFC on the server outside the tracked static and dynamic usages. */
   hasUntrackedImporter?: true;
@@ -376,6 +396,8 @@ export interface ImportGraphEdge {
   requiresVerbatimModuleSyntax?: boolean;
   /** Whether TypeScript erases the dependency: `import type` or `export type ... from`. */
   typeOnly: boolean;
+  /** All specifiers are marked `type` inline. TS can retain an empty import or re-export. */
+  inlineTypeOnly?: true;
   /**
    * The import or re-export declaration, the `import()` call, or the file's first
    * unshadowed reference to the auto-imported identifier (or its imported name in `#imports`).
@@ -397,10 +419,76 @@ export interface ImportCycle {
   path: readonly ResolvedImportGraphEdge[];
 }
 
+/** Why Doctor cannot list everything that uses an export. */
+export type ExportUsageOpenReason =
+  /** A package manifest publishes the file, so code outside the run can import it. */
+  | "public-entry"
+  /** A publishable package has no exports map to block deep imports. */
+  | "public-subpath"
+  /** No manifest could be read for the file, so Doctor cannot tell whether it is published. */
+  | "unknown-package"
+  /** `import()` with a string literal loads the file, and Doctor does not follow what it binds. */
+  | "dynamic-import"
+  /** An importer could be omitted, unreadable, computed, or use an unresolved re-export. */
+  | "unseen-importer"
+  /** An importer passes the binding on as a value, reassigns it, or leaks its namespace. */
+  | "used-as-value"
+  /** A call passes its arguments with a spread, so Doctor cannot match them to parameters. */
+  | "spread-call"
+  /** A Nuxt or Nitro project has no proven auto-import registry, so any export may be injected. */
+  | "auto-import-registry-missing"
+  /** The file sits in a directory Nuxt or Nitro scans, and templates can use its exports. */
+  | "auto-import-directory"
+  /** The binding is registered for auto-import, or its file is named by a registration hook. */
+  | "auto-import-path";
+
+/** A file that imports or re-exports an export. */
+export interface ExportImporter {
+  file: string;
+  kind: ImportGraphEdge["kind"];
+  /** The importing declaration, or the first read of an auto-imported name. */
+  range?: SourceRange;
+}
+
+/** A call to an export, written in another file of the Doctor Run. */
+export interface ExportCall {
+  /** The file that makes the call. */
+  file: string;
+  call: CallExpression;
+  /** The parsed file that holds `call`, with parent links set. */
+  program: Program;
+  range?: SourceRange;
+}
+
+/** Everything Doctor knows about the uses of one export of a source file. */
+export interface ExportUsage {
+  file: string;
+  /** The exported name, `default` for the default export. */
+  name: string;
+  /** Whether a package manifest publishes the file. */
+  entry: "entry" | "internal" | "unknown";
+  /** Files that import the binding, directly or through the re-exports in `reExports`. */
+  importers: readonly ExportImporter[];
+  /** Calls to the binding, directly or through a re-export, in files of the run. */
+  calls: readonly ExportCall[];
+  /** Other bindings that re-export this one, transitively, nearest first. */
+  reExports: ReadonlyArray<{ file: string; name: string }>;
+  /** Empty when `importers` and `calls` list every use of the export. */
+  open: readonly ExportUsageOpenReason[];
+}
+
+/** Project Inventory of how each export of the run's source files is used, built from File Facts. */
+export interface ExportUsageIndex {
+  /** The uses of export `name` of `file`, an absolute path. */
+  of(file: string, name: string): ExportUsage;
+}
+
 /** Project Inventory of which source files import or auto-import which, built from File Facts. */
 export interface ImportGraph {
   /** Every source file in the Doctor Run with File Facts, as absolute paths. */
   files: readonly string[];
+  /** Whether configured source filters can leave imports out of the graph. */
+  restrictedSourceSelection: boolean;
   /**
    * Every import, re-export, literal dynamic import, and project-owned Nuxt auto-import. Each
    * file's written edges come in source order, followed by its auto-import edges.

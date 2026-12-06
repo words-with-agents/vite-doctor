@@ -41,10 +41,21 @@ export interface AutoImportEdge {
 
 const edgesBySession = new WeakMap<ScanSession, Promise<readonly AutoImportEdge[]>>();
 const completedEdges = new WeakMap<ScanSession, readonly AutoImportEdge[]>();
+const completedBundles = new WeakMap<ScanSession, AutoImportBundles>();
+
+/** The project-owned bindings each registry auto-imports. */
+export interface AutoImportBundles {
+  providers: Array<{ name: string; file: number; bundle: "nuxt" | "nitro" }>;
+}
 
 /** Auto-import edges collected for this run, or none when nothing asked for them. */
 export function sessionAutoImportEdges(session: ScanSession): readonly AutoImportEdge[] {
   return completedEdges.get(session) ?? [];
+}
+
+/** The registries the edge collection read for this run, once it finished. */
+export function sessionAutoImportBundles(session: ScanSession): AutoImportBundles | undefined {
+  return completedBundles.get(session);
 }
 
 /**
@@ -131,6 +142,15 @@ async function collect(
       ...(session.project.evidenceGaps ?? []),
       ...state.gaps.values(),
     ];
+  completedBundles.set(session, {
+    providers: [...state.registries].flatMap(([key, registry]) =>
+      [...registry.owned].map(([name, { file }]) => ({
+        name,
+        file,
+        bundle: key.endsWith(":nitro") ? ("nitro" as const) : ("nuxt" as const),
+      })),
+    ),
+  });
   const order = new Map(session.facts.map((fact, position) => [fact.fileId, position]));
   // Every edge starts at a file of `session.facts`.
   return state.edges.sort((left, right) => order.get(left.from)! - order.get(right.from)!);
@@ -265,7 +285,7 @@ interface FileCollection {
   possibleRuntime: boolean;
   /** The registry key, `<project id>:nitro` or `<project id>:nuxt`. */
   key: string;
-  owned: Map<string, number>;
+  owned: Map<string, OwnedAutoImport>;
   text: string;
   /** Edges already added, by name, and possible edges by `possible:<name>`. */
   seen: Map<string, AutoImportEdge>;
@@ -342,7 +362,7 @@ async function fileRegistry(
   nuxt: NuxtProjectInfo,
   server: boolean,
   written: boolean,
-): Promise<{ key: string; owned: Map<string, number> } | undefined> {
+): Promise<{ key: string; owned: Map<string, OwnedAutoImport> } | undefined> {
   const { session, gaps, registries } = state;
   const nitro = nuxt.nitroAutoImports;
   if (server ? nitro?.enabled === false : !nuxt.autoImportEnabled && !written) return undefined;
@@ -404,7 +424,7 @@ interface WrittenImport {
 function writtenImports(
   scope: ScriptScope,
   typescript: boolean,
-  owned: ReadonlyMap<string, number>,
+  owned: ReadonlyMap<string, OwnedAutoImport>,
 ): WrittenImport[] {
   const moduleScope = scope.scopeManager.scopes.find((item) => item.type === "module");
   const typeQueries = typeQueryRanges(scope);
@@ -442,7 +462,7 @@ function addEdge(
   unknownTransform = false,
 ): void {
   const { fact, seen } = file;
-  const to = file.owned.get(name);
+  const to = file.owned.get(name)?.file;
   if (to === undefined || to === fact.fileId) return;
   const possible = file.possibleRuntime || unknownTransform;
   const previous = seen.get(name);
@@ -514,9 +534,14 @@ function within(offset: number, [start, end]: readonly [number, number]): boolea
   return offset >= start && offset < end;
 }
 
+interface OwnedAutoImport {
+  file: number;
+  sourceName: string;
+}
+
 interface Registry {
-  /** Auto-imported runtime names whose source is a file of the run, mapped to that file. */
-  owned: Map<string, number>;
+  /** Auto-imported runtime names mapped to their original bindings in the run. */
+  owned: Map<string, OwnedAutoImport>;
   /** A registered name its source file no longer exports, proving the registry predates edits. */
   stale?: { name: string; file: string };
 }
@@ -525,7 +550,7 @@ interface Registry {
  * Mirrors Unimport's runtime import map: type entries are left out, and a later entry for a name
  * replaces an earlier one, so a class registered as both a value and a type keeps its value.
  */
-function projectOwnedAutoImports(
+export function projectOwnedAutoImports(
   entries: Iterable<AutoImportEntry>,
   aliases: ReadonlyArray<[string, string | undefined]>,
   resolveFile: (absolutePath: string) => number | undefined,
@@ -533,7 +558,7 @@ function projectOwnedAutoImports(
 ): Registry {
   const runtime = new Map<string, AutoImportEntry>();
   for (const entry of entries) if (!entry.type) runtime.set(entry.as ?? entry.name, entry);
-  const owned = new Map<string, number>();
+  const owned = new Map<string, OwnedAutoImport>();
   for (const [name, entry] of runtime) {
     const path = sourcePath(entry.from, aliases);
     const file = path === undefined ? undefined : resolveFile(path);
@@ -541,7 +566,7 @@ function projectOwnedAutoImports(
     const fact = factsById.get(file);
     if (fact && !exportsValue(fact, entry.name))
       return { owned: new Map(), stale: { name, file: fact.relativePath } };
-    owned.set(name, file);
+    owned.set(name, { file, sourceName: entry.name });
   }
   return { owned };
 }

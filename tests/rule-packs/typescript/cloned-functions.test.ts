@@ -314,6 +314,15 @@ describe("cloned functions", () => {
     expect(() => noClonedFunctions.validateOptions?.(options)).toThrow(message);
   });
 
+  test("distinguishes arrays with different string literal boundaries", async () => {
+    expect(
+      await run({
+        "src/a.ts": 'export function first() { return ["a", "b Lstring:c"].join(","); }',
+        "src/b.ts": 'export function second() { return ["a Lstring:b", "c"].join(","); }',
+      }),
+    ).toEqual([]);
+  });
+
   test("distinguishes template literals with different segment text", async () => {
     const helper =
       "export function label(value: string) { const result = value.trim(); return `left=${result}`; }";
@@ -366,6 +375,20 @@ describe("cloned functions", () => {
     const helper =
       "export function location() { return new URL('./data.json', import.meta.url).href; }";
     expect(await run({ "src/a/a.ts": helper, "src/b/b.ts": helper })).toEqual([]);
+  });
+
+  test.each([false, true])("compares JSX component bindings (shared: %s)", async (shared) => {
+    const render = (source: string) => `import { Card } from "./${source}.js";
+export function preview(title: string) {
+  return <section><Card title={title.trim()} /></section>;
+}`;
+    const found = await run({
+      "src/a.tsx": render("one"),
+      "src/b.tsx": render(shared ? "one" : "two"),
+      "src/one.ts": "export const Card = () => 'one';",
+      "src/two.ts": "export const Card = () => 'two';",
+    });
+    expect(found).toHaveLength(shared ? 1 : 0);
   });
 
   test("uses the public subpath and aliased name of the runtime export", async () => {
