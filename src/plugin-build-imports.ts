@@ -6,7 +6,8 @@ import type { HookContext, HookParameters, PluginState } from "./plugin-build.js
 import { hookEnvironment } from "./plugin-surface.js";
 
 export type CachedResolution = { id: string; external: boolean | "absolute" | "relative" };
-export type BuildImports = Map<string, Map<string, string | CachedResolution | undefined>>;
+type Observations = Map<string, Map<string, string | CachedResolution | undefined>>;
+export type BuildImports = Record<"static" | "dynamic" | "shared", Observations>;
 export type BuildContext = HookContext<"buildEnd">;
 
 const workerQueryMeta = "vite-doctor:worker-query";
@@ -54,8 +55,11 @@ export function buildImportResolver(
   context: BuildContext,
   observed: BuildImports,
 ): HostImportResolver {
-  const modules = new Map<string, Map<string, string | undefined>>();
-  function edges(id: string) {
+  const staticModules = new Map<string, Map<string, string | undefined>>();
+  const dynamicModules = new Map<string, Map<string, string | undefined>>();
+  function edges(id: string, walkDynamic?: typeof import("./core/internal/facts.js").walkAstFacts) {
+    const dynamic = walkDynamic !== undefined;
+    const modules = dynamic ? dynamicModules : staticModules;
     let imports = modules.get(id);
     if (imports) return imports;
     modules.set(id, (imports = new Map()));
@@ -68,27 +72,41 @@ export function buildImportResolver(
     } catch {
       return imports;
     }
-    for (const statement of program.body) {
-      if (
-        (statement.type === "ImportDeclaration" ||
-          statement.type === "ExportNamedDeclaration" ||
-          statement.type === "ExportAllDeclaration") &&
-        typeof statement.source?.value === "string"
-      )
-        sources.add(statement.source.value);
+    if (walkDynamic) {
+      walkDynamic(program, (node) => {
+        if (
+          node.type === "ImportExpression" &&
+          node.source.type === "Literal" &&
+          typeof node.source.value === "string"
+        )
+          sources.add(node.source.value);
+      });
+    } else {
+      for (const statement of program.body) {
+        if (
+          (statement.type === "ImportDeclaration" ||
+            statement.type === "ExportNamedDeclaration" ||
+            statement.type === "ExportAllDeclaration") &&
+          typeof statement.source?.value === "string"
+        )
+          sources.add(statement.source.value);
+      }
     }
-    const resolutions = info.importedIds;
-    const recorded = observed.get(id);
+    const resolutions = dynamic ? info.dynamicallyImportedIds : info.importedIds;
+    const resolutionKey = dynamic ? "dynamicallyImportedIdResolutions" : "importedIdResolutions";
+    const cachedResolutions: unknown = Reflect.get(info, resolutionKey);
+    const recorded = (dynamic ? observed.dynamic : observed.static).get(id);
     for (const source of sources) {
-      const observation = recorded?.get(source);
+      const observation = recorded?.has(source)
+        ? recorded.get(source)
+        : observed.shared.get(id)?.get(source);
       const resolved =
         typeof observation === "string"
           ? observation
           : observation &&
               !observation.external &&
-              "importedIdResolutions" in info &&
-              Array.isArray(info.importedIdResolutions) &&
-              info.importedIdResolutions.includes(observation)
+              Array.isArray(cachedResolutions) &&
+              cachedResolutions.includes(observation)
             ? observation.id
             : undefined;
       imports.set(
@@ -102,6 +120,12 @@ export function buildImportResolver(
   }
 
   return async (source, importer, kind) => {
+    if (kind === "type-only") return;
+    // facts.js loads oxc-parser, which a serve-mode Doctor Run keeps off the main thread.
+    const walkDynamic =
+      kind === "dynamic-import"
+        ? (await import("./core/internal/facts.js")).walkAstFacts
+        : undefined;
     const candidates = [importer];
     if (importer.endsWith(".vue")) {
       for (const id of context.getModuleInfo(importer)?.importedIds ?? []) {
@@ -110,7 +134,7 @@ export function buildImportResolver(
     }
     const matches = new Set<string | undefined>();
     for (const id of candidates) {
-      const imports = edges(id);
+      const imports = edges(id, walkDynamic);
       if (imports.has(source)) matches.add(imports.get(source));
     }
     if (matches.size !== 1) return;
@@ -137,14 +161,22 @@ export async function resolveId(
 ) {
   const env = hookEnvironment(context);
   const key = env ?? state.config;
-  const imports = key && state.buildImports.get(key);
+  const buildImports = key && state.buildImports.get(key);
+  const kind = "kind" in resolveContext ? resolveContext.kind : undefined;
+  const imports =
+    kind === "dynamic-import"
+      ? buildImports?.dynamic
+      : kind === "import-statement"
+        ? buildImports?.static
+        : kind === undefined
+          ? buildImports?.shared
+          : undefined;
   const observeImport =
     imports &&
     importer &&
     isAbsolute(importer) &&
     (!/[?#\0]/.test(importer) || vueScriptOwner(importer)) &&
-    !importer.split("/").includes("node_modules") &&
-    (!("kind" in resolveContext) || resolveContext.kind === "import-statement");
+    !importer.split("/").includes("node_modules");
   const inspectStub =
     state.inspectBuild &&
     context.meta.rolldownVersion &&
