@@ -1,7 +1,7 @@
 import {
   TYPE_PARENS_CHAIN,
   calleeName,
-  importedName,
+  propertyKey,
   staticString,
   unwrapExpression,
   walk,
@@ -9,16 +9,18 @@ import {
   type NodeOf,
 } from "../../core/ast.js";
 import type { RuleContext } from "../../core/index.js";
+import { namedImportSource } from "../../core/internal/doctor-helpers/framework-calls.js";
 
 type ModuleMockKind = "vi.mock" | "vi.doMock" | "mockNuxtImport";
 
 export interface ModuleMock {
   call: NodeOf<"CallExpression">;
   kind: ModuleMockKind;
-  /** The module specifier, or for `mockNuxtImport` the auto-imported name. Undefined when not a string literal. */
+  /** The static module specifier (possibly from import()), or the Nuxt auto-import name. */
   target: string | undefined;
-  /** The second argument, which is the mock's factory when the call has one. */
+  /** The second argument, which may be a factory or Vitest mock options. */
   factory: Node | undefined;
+  spyOnly: boolean;
 }
 
 const VITEST_OBJECTS = new Set(["vi", "vitest"]);
@@ -30,58 +32,58 @@ const NUXT_TEST_UTILS = /^@nuxt\/test-utils(?:\/|$)/;
  * Vitest with `globals`. A `vi` that the file declares itself is not Vitest's.
  */
 export function findModuleMocks(ctx: RuleContext, program: NodeOf<"Program">): ModuleMock[] {
-  const imports = importBindings(program);
   const mocks: ModuleMock[] = [];
   walk(program, (node) => {
     if (node.type !== "CallExpression") return;
-    const kind = mockKind(ctx, imports, node);
+    const kind = mockKind(ctx, node);
     if (!kind) return;
-    const [target, factory] = node.arguments;
-    mocks.push({ call: node, kind, target: staticString(target, TYPE_PARENS_CHAIN), factory });
+    const target = node.arguments.at(0);
+    const factory = node.arguments.at(1);
+    const argument = unwrapExpression(target, TYPE_PARENS_CHAIN);
+    const specifier =
+      kind !== "mockNuxtImport" && argument?.type === "ImportExpression"
+        ? argument.source
+        : argument;
+    mocks.push({
+      call: node,
+      kind,
+      target: staticString(specifier, TYPE_PARENS_CHAIN),
+      factory,
+      spyOnly: kind !== "mockNuxtImport" && isSpyOnly(factory),
+    });
   });
   return mocks;
 }
 
-interface ImportBinding {
-  source: string;
-  imported: string;
-}
-
-function importBindings(program: NodeOf<"Program">): Map<string, ImportBinding> {
-  const bindings = new Map<string, ImportBinding>();
-  for (const statement of program.body) {
-    if (statement.type !== "ImportDeclaration") continue;
-    for (const specifier of statement.specifiers) {
-      if (specifier.type === "ImportNamespaceSpecifier") continue;
-      bindings.set(specifier.local.name, {
-        source: String(statement.source.value),
-        imported: specifier.type === "ImportDefaultSpecifier" ? "default" : importedName(specifier),
-      });
-    }
+function isSpyOnly(options: Node | undefined): boolean {
+  const object = unwrapExpression(options, TYPE_PARENS_CHAIN);
+  if (object?.type !== "ObjectExpression") return false;
+  for (let index = object.properties.length - 1; index >= 0; index--) {
+    const property = object.properties[index];
+    if (property.type === "SpreadElement") return false;
+    const key = propertyKey(property.key, property.computed, TYPE_PARENS_CHAIN);
+    if (property.computed && key === undefined) return false;
+    if (key !== "spy") continue;
+    const value = unwrapExpression(property.value, TYPE_PARENS_CHAIN);
+    return property.kind === "init" && value.type === "Literal" && value.value === true;
   }
-  return bindings;
+  return false;
 }
 
-function mockKind(
-  ctx: RuleContext,
-  imports: Map<string, ImportBinding>,
-  call: NodeOf<"CallExpression">,
-): ModuleMockKind | undefined {
+function mockKind(ctx: RuleContext, call: NodeOf<"CallExpression">): ModuleMockKind | undefined {
   const callee = unwrapExpression(call.callee, TYPE_PARENS_CHAIN);
   if (callee.type === "Identifier") {
-    const binding = imports.get(callee.name);
-    return binding?.imported === "mockNuxtImport" && NUXT_TEST_UTILS.test(binding.source)
-      ? "mockNuxtImport"
-      : undefined;
+    const source = namedImportSource(callee, "mockNuxtImport");
+    return source && NUXT_TEST_UTILS.test(source) ? "mockNuxtImport" : undefined;
   }
   const method = calleeName(call);
   if (method !== "mock" && method !== "doMock") return undefined;
   if (callee.type !== "MemberExpression" || callee.object.type !== "Identifier") return undefined;
   const object = callee.object;
-  const binding = imports.get(object.name);
-  const isVitest = binding
-    ? binding.source === "vitest" && VITEST_OBJECTS.has(binding.imported)
-    : VITEST_OBJECTS.has(object.name) && !ctx.helpers.hasLocalBinding(object);
+  const isVitest = ctx.helpers.hasLocalBinding(object)
+    ? namedImportSource(object, "vi") === "vitest" ||
+      namedImportSource(object, "vitest") === "vitest"
+    : VITEST_OBJECTS.has(object.name);
   if (!isVitest) return undefined;
   return method === "mock" ? "vi.mock" : "vi.doMock";
 }

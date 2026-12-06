@@ -69,6 +69,99 @@ describe("VITEST0001 own-module mocks", () => {
     ).toEqual([]);
   });
 
+  test("reports literal import() targets but not dynamic specifiers", async () => {
+    expect(
+      await codes({
+        "auth.ts": "export const login = () => 1",
+        "a.test.ts": test1(`
+vi.mock(import('./auth.ts'))
+vi.doMock(import('./auth.ts'))
+vi.mock(import(target))
+vi.mock(import('lodash'))
+`),
+      }),
+    ).toEqual(["VITEST0001", "VITEST0001"]);
+  });
+
+  test("ignores proven spy-only options without changing the mock ceiling", async () => {
+    const result = await run(
+      {
+        "auth.ts": "export const login = () => 1",
+        "a.test.ts": test1(`
+vi.mock('./auth', { spy: true })
+vi.doMock(import('./auth'), { ['spy']: true })
+vi.mock('./auth', { spy: true, ...options })
+vi.doMock('./auth', { spy: true, spy: false })
+vi.doMock('./auth', { ...options, spy: true })
+`),
+      },
+      1,
+    );
+    expect(result.map(({ code, range }) => `${code}:${range?.line}`).sort()).toEqual([
+      "VITEST0001:5",
+      "VITEST0001:6",
+      "VITEST0002:5",
+    ]);
+  });
+
+  test("attributes only unshadowed references to Vitest and Nuxt Test Utils", async () => {
+    const result = await run(
+      {
+        "auth.ts": "export const login = () => 1",
+        ".nuxt/doctor.manifest.json": manifest({
+          autoImports: [{ name: "login", from: "~~/auth" }],
+          aliases: { "~~": "." },
+        }),
+        "a.test.ts": `import { vi as vitest } from 'vitest'
+import { mockNuxtImport } from '@nuxt/test-utils/runtime'
+function helper(vitest, mockNuxtImport) {
+  vitest.mock('./auth')
+  mockNuxtImport('login', () => () => 1)
+}
+{
+  const vitest = adapter
+  vitest.mock('./auth')
+}
+vitest.mock('./auth')
+mockNuxtImport('login', () => () => 1)
+`,
+      },
+      1,
+      "nuxt",
+    );
+    expect(result.map(({ code, range }) => [code, range?.line])).toEqual([
+      ["VITEST0001", 11],
+      ["VITEST0001", 12],
+    ]);
+  });
+
+  test("requires runtime files instead of declarations and generated Nuxt artifacts", async () => {
+    const result = await run(
+      {
+        "types.d.ts": "export declare const nonRuntime: number",
+        "mixed.d.ts": "export declare const runtime: number",
+        "mixed.js": "export const runtime = 1",
+        ".generated/fetch.d.ts": "export declare const $fetch: unknown",
+        ".generated/runtime.js": "export const frameworkRuntime = 1",
+        ".nuxt/doctor.manifest.json": manifest({
+          buildDir: ".generated",
+          aliases: { "#build": ".generated" },
+          autoImports: [{ name: "$fetch", from: "#build/fetch" }],
+        }),
+        "a.test.ts": test1(`import { mockNuxtImport } from '@nuxt/test-utils/runtime'
+mockNuxtImport('$fetch', () => fakeFetch)
+vi.mock('#imports', () => ({ $fetch: fakeFetch }))
+vi.mock('#build/runtime')
+vi.mock('./types')
+vi.mock('./types.d.ts')
+vi.mock('./mixed')`),
+      },
+      undefined,
+      "nuxt",
+    );
+    expect(result.map(({ code, range }) => [code, range?.line])).toEqual([["VITEST0001", 8]]);
+  });
+
   test("stays silent when vi is not Vitest's", async () => {
     expect(
       await codes({

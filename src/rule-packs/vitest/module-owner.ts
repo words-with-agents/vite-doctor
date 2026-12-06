@@ -1,4 +1,4 @@
-import { isAbsolute, resolve } from "pathe";
+import { dirname, isAbsolute, resolve } from "pathe";
 import { TYPE_PARENS_CHAIN, unwrapExpression, type NodeOf } from "../../core/ast.js";
 import type { RuleContext } from "../../core/index.js";
 import { importCandidates } from "../../core/internal/workspace-dependencies.js";
@@ -17,7 +17,7 @@ export interface OwnModule {
  * aliases, package `imports`, virtual modules, and Nuxt aliases without a Nuxt manifest.
  */
 export function ownModuleOf(ctx: RuleContext, mock: ModuleMock): OwnModule | undefined {
-  if (mock.target === undefined) return undefined;
+  if (mock.target === undefined || mock.spyOnly) return undefined;
   if (mock.kind === "mockNuxtImport") return nuxtImportOwner(ctx, mock.target);
   if (mock.target === "#imports" || mock.target === "#app/imports")
     return nuxtImportsFactoryOwner(ctx, mock);
@@ -34,8 +34,20 @@ function specifierOwner(ctx: RuleContext, specifier: string): OwnModule | undefi
 }
 
 function fileOwner(ctx: RuleContext, base: string): OwnModule | undefined {
+  const nuxt = ctx.file.project.nuxt;
+  const projectRoot = ctx.file.project.root;
+  const buildAlias = nuxt?.manifest?.aliases["#build"];
+  const buildDir = buildAlias ? resolve(projectRoot, buildAlias) : undefined;
+  const manifestDir = nuxt?.manifestPath
+    ? dirname(nuxt.manifestPath)
+    : resolve(projectRoot, ".nuxt");
   for (const candidate of importCandidates(base)) {
-    if (!ctx.fs.stat(candidate)?.isFile()) continue;
+    if (/\.d\.[cm]?ts$/i.test(candidate) || !ctx.fs.stat(candidate)?.isFile()) continue;
+    if (
+      candidate.startsWith(`${manifestDir}/`) ||
+      (buildDir && candidate.startsWith(`${buildDir}/`))
+    )
+      return undefined;
     return isProjectSource(ctx, candidate)
       ? { file: candidate, evidence: `resolves to ${relativeToRoot(ctx, candidate)}` }
       : undefined;
