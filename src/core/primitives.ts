@@ -50,8 +50,14 @@ export interface DoctorConfigOverride {
  * include `"auto"` or `"strict"`.
  */
 export type DoctorExtends = "auto" | "strict" | string[];
+export type DoctorAnalysis = "dead-code" | "graph" | "dupes" | "health";
 export interface DoctorSerializableConfig {
   extends?: DoctorExtends;
+  /**
+   * Workspace analyses every run adds to the file Rules. The `--analyses` flag still replaces
+   * them, and then runs no file Rules.
+   */
+  analyses?: DoctorAnalysis[];
   include?: string[];
   exclude?: string[];
   rules?: Record<string, DoctorRuleConfig>;

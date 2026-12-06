@@ -45,6 +45,7 @@ import {
   type GraphSummary,
   readCacheStatus,
 } from "./cache-store.js";
+import { validateConfigAnalyses } from "./analyses.js";
 import { sha256 } from "./utils.js";
 import { owningWorkspacePackage } from "./workspace-packages.js";
 import { doctorInternalDiagnostics } from "../internal-diagnostic-handles.js";
@@ -153,6 +154,7 @@ export async function createScanSession(options: DoctorRunOptions): Promise<Scan
   const phases: Record<string, number> = {};
 
   let started = performance.now();
+  validateConfigAnalyses(options.config?.analyses);
   let config = mergeDoctorConfig(DEFAULT_CONFIG, options.config);
   const sessionBase = { root, options, config, timings };
   markSession(sessionBase, "config", started);
@@ -162,6 +164,7 @@ export async function createScanSession(options: DoctorRunOptions): Promise<Scan
   const project = options.project
     ? { ...options.project }
     : await detectProject(root, options.framework ?? "auto", options.runtimeTarget);
+  validateConfigAnalyses(project.nuxt?.doctorConfig?.analyses, project.nuxt?.manifestPath);
   config = resolveProjectDoctorConfig(project, options.config);
   sessionBase.config = config;
   const fromConfig = config.extensions === options.config?.extensions;
