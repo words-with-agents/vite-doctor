@@ -41,6 +41,8 @@ test.each([
   ["a pnpm lockfile", {}, { "pnpm-lock.yaml": "" }],
   ["a package-lock.json", {}, { "package-lock.json": "{}" }],
   ["a packageManager field", { packageManager: "pnpm@11.20.0" }, {}],
+  ["the first pnpm pin with doctor", { packageManager: "pnpm@7.14.0" }, {}],
+  ["the restored pnpm doctor", { packageManager: "pnpm@11.14.0+sha512.abc" }, {}],
   ["an npm packageManager field", { packageManager: "npm@11.0.0" }, {}],
 ])("reports through %s", async (_name, extra, files) => {
   expect(await shadowed({ scripts, ...extra }, files)).toMatchObject([{ code: "PKG0010" }]);
@@ -59,6 +61,9 @@ test.each([
   ["no declared package manager", {}, {}],
   ["lockfiles of two managers", {}, { "pnpm-lock.yaml": "", "package-lock.json": "{}" }],
   ["an unknown packageManager field", { packageManager: "vlt@1.0.0" }, { "pnpm-lock.yaml": "" }],
+  ["an unreadable packageManager field", { packageManager: false }, { "pnpm-lock.yaml": "" }],
+  ["an older pnpm pin", { packageManager: "pnpm@6.35.1" }, { "pnpm-lock.yaml": "" }],
+  ["a pnpm pin before doctor returned", { packageManager: "pnpm@11.13.0" }, {}],
 ])("stays silent with %s", async (_name, extra, files) => {
   expect(await shadowed({ scripts, ...extra }, files)).toEqual([]);
 });
@@ -67,6 +72,50 @@ test("stays silent when the script is named so no built-in shadows it", async ()
   expect(
     await shadowed({ scripts: { "check:doctor": "vite-doctor ." } }, { "pnpm-lock.yaml": "" }),
   ).toEqual([]);
+});
+
+test("reads a valid doctor script despite a non-string sibling", async () => {
+  expect(
+    await shadowed({ packageManager: "npm@11.0.0", scripts: { ...scripts, other: false } }),
+  ).toMatchObject([{ code: "PKG0010" }]);
+});
+
+test.each([
+  [
+    "pnpm",
+    { packageManager: "pnpm@11.20.0" },
+    { "pnpm-workspace.yaml": "packages:\n  - packages/*\n  - '!packages/excluded'\n" },
+  ],
+  ["npm", { packageManager: "npm@11.0.0", workspaces: ["packages/*", "!packages/excluded"] }, {}],
+])("inherits a %s workspace declaration only for its members", async (_name, manifest, files) => {
+  const member = JSON.stringify({ private: true, scripts });
+  await withPackage(
+    { ...manifest, scripts },
+    {
+      ...files,
+      "packages/app/package.json": member,
+      "packages/sibling/package.json": member,
+      "packages/excluded/package.json": member,
+      "examples/standalone/package.json": member,
+    },
+    async (root) => {
+      for (const [directory, expected] of [
+        ["packages/app", [join(root, "packages/app/package.json")]],
+        ["packages/excluded", []],
+        ["examples/standalone", []],
+      ] as const) {
+        const result = await runViteDoctor({
+          root: join(root, directory),
+          framework: "vite",
+          cache: false,
+          extends: ["package/recommended"],
+        });
+        expect(result.diagnostics.filter((d) => d.ruleId === RULE).map((d) => d.file)).toEqual(
+          expected,
+        );
+      }
+    },
+  );
 });
 
 test("reports private packages and reads the root's package manager from a workspace package", async () => {

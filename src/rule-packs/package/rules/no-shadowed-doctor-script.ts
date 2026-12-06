@@ -1,4 +1,6 @@
+import { satisfies } from "semver";
 import { createRule } from "../../../core/index.js";
+import { isRecord } from "../../../core/internal/utils.js";
 import { diagnostics } from "../diagnostics.js";
 import {
   declaredPackageManager,
@@ -15,7 +17,7 @@ export const noShadowedDoctorScript = createRule({
     title: "Name the Doctor script so pnpm and npm do not shadow it",
     description:
       'Find a package.json script named "doctor" in a project that uses pnpm or npm, whose built-in `doctor` command runs instead of the script when it is called without `run`.',
-    why: "pnpm and npm each ship a `doctor` command that checks the installation. `pnpm doctor` and `npm doctor` run that built-in, never the script of the same name, and only `pnpm run doctor` reaches the script. An agent or a developer who types the short form, or reads it in a document, gets an unrelated installation report and no diagnosis of the code.",
+    why: "npm and versions of pnpm with a built-in `doctor` command run the installation check instead of the script when called without `run`. An agent or a developer who types the short form, or reads it in a document, gets an unrelated installation report and no diagnosis of the code.",
     recommendedReplacement:
       'Rename the script, for example to "check:doctor" or "vite-doctor", and update the documents and CI that call it. Calling it as `pnpm run doctor` also works but leaves the short form that misfires.',
     examples: [
@@ -41,10 +43,18 @@ export const noShadowedDoctorScript = createRule({
       onProjectStart() {
         const workspace = packageWorkspace(ctx);
         for (const item of workspace.packages) {
-          const script = item.manifest.scripts?.doctor;
-          if (script === undefined || !inRunScope(item)) continue;
-          const manager = declaredPackageManager(ctx, workspace, item);
+          const scripts = item.manifest.scripts;
+          if (!inRunScope(item) || !isRecord(scripts) || typeof scripts.doctor !== "string")
+            continue;
+          const script = scripts.doctor;
+          const manager = declaredPackageManager(ctx, item);
           if (manager?.name !== "pnpm" && manager?.name !== "npm") continue;
+          if (
+            manager.name === "pnpm" &&
+            manager.version !== undefined &&
+            !satisfies(manager.version, ">=7.14.0 <11.0.0-0 || >=11.14.0")
+          )
+            continue;
           const range =
             manifestPropertyRange(ctx, item.file, item.text, ["scripts", "doctor"]) ??
             ctx.helpers.rangeFromOffsets(item.file, item.text, 0, 0);

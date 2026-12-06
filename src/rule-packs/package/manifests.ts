@@ -1,3 +1,4 @@
+import { matchesGlob } from "node:path";
 import { dirname, relative, resolve } from "pathe";
 import { valid } from "semver";
 import { parse } from "yaml";
@@ -250,6 +251,60 @@ const LOCKFILES: ReadonlyArray<readonly [file: string, manager: PackageManagerNa
 
 const MANAGERS = new Set<string>(["pnpm", "npm", "yarn", "bun"]);
 
+function owningWorkspace(ctx: RuleContext, packageRoot: string) {
+  for (let root = dirname(packageRoot); root !== packageRoot; root = dirname(root)) {
+    const workspace = workspaceDeclaration(ctx, root);
+    const member = relative(root, packageRoot);
+    if (
+      workspace.patterns.some(
+        (pattern) => !pattern.startsWith("!") && matchesGlob(member, pattern),
+      ) &&
+      !workspace.patterns.some(
+        (pattern) => pattern.startsWith("!") && matchesGlob(member, pattern.slice(1)),
+      )
+    ) {
+      return { root, packageManager: workspace.packageManager };
+    }
+    if (dirname(root) === root) break;
+  }
+}
+
+function workspaceDeclaration(ctx: RuleContext, root: string) {
+  const key = `package:workspace-declaration:${root}`;
+  const cached = ctx.cache.get<{ packageManager: unknown; patterns: string[] }>(key);
+  if (cached) return cached;
+  const manifest = readWorkspaceRecord(ctx.fs.readText(resolve(root, "package.json")), JSON.parse);
+  const pnpmText = ctx.fs.readText(resolve(root, "pnpm-workspace.yaml"));
+  const pnpm = readWorkspaceRecord(pnpmText, parse);
+  const npm = manifest?.workspaces;
+  const declared =
+    pnpmText !== undefined
+      ? (pnpm?.packages ?? (pnpm ? ["**"] : []))
+      : isRecord(npm)
+        ? npm.packages
+        : npm;
+  const patterns = Array.isArray(declared)
+    ? declared.flatMap((pattern) =>
+        typeof pattern === "string" && pattern.length > 0
+          ? [pattern.replace(/^(!?)\.\//, "$1").replace(/\/+$/, "")]
+          : [],
+      )
+    : [];
+  const workspace = { packageManager: manifest?.packageManager, patterns };
+  ctx.cache.set(key, workspace);
+  return workspace;
+}
+
+function readWorkspaceRecord(text: string | undefined, parseText: (text: string) => unknown) {
+  if (text === undefined) return undefined;
+  try {
+    const value = parseText(text);
+    return isRecord(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The package manager a project declares: the `packageManager` field of the package or the
  * workspace root, else the one manager whose lockfile sits in either directory. `undefined` when
@@ -257,24 +312,32 @@ const MANAGERS = new Set<string>(["pnpm", "npm", "yarn", "bun"]);
  */
 export function declaredPackageManager(
   ctx: RuleContext,
-  workspace: PackageWorkspace,
   item: WorkspaceManifest,
-): { name: PackageManagerName; source: string } | undefined {
-  const rootManifest = workspace.packages.find((entry) => dirname(entry.file) === workspace.root);
-  for (const candidate of [item.manifest, rootManifest?.manifest]) {
-    const name = candidate?.packageManager?.split("@")[0];
-    if (name !== undefined && MANAGERS.has(name))
-      return {
-        name: name as PackageManagerName,
-        source: `packageManager "${candidate?.packageManager}"`,
-      };
-    if (candidate?.packageManager !== undefined) return undefined;
+): { name: PackageManagerName; version?: string; source: string } | undefined {
+  const packageRoot = dirname(item.file);
+  const workspace =
+    item.manifest.packageManager === undefined ? owningWorkspace(ctx, packageRoot) : undefined;
+  const declaration =
+    item.manifest.packageManager === undefined
+      ? workspace?.packageManager
+      : item.manifest.packageManager;
+  if (declaration !== undefined) {
+    if (typeof declaration !== "string") return undefined;
+    const separator = declaration.indexOf("@");
+    const name = separator < 0 ? declaration : declaration.slice(0, separator);
+    if (!MANAGERS.has(name)) return undefined;
+    return {
+      name: name as PackageManagerName,
+      version: separator < 0 ? undefined : declaration.slice(separator + 1),
+      source: `packageManager "${declaration}"`,
+    };
   }
+  const root = workspace?.root ?? packageRoot;
   const found = new Map<PackageManagerName, string>();
-  for (const directory of new Set([dirname(item.file), workspace.root]))
+  for (const directory of new Set([packageRoot, root]))
     for (const [file, manager] of LOCKFILES)
       if (ctx.fs.exists(resolve(directory, file)) && !found.has(manager))
-        found.set(manager, relative(workspace.root, resolve(directory, file)));
+        found.set(manager, relative(root, resolve(directory, file)));
   if (found.size !== 1) return undefined;
   const [[name, file]] = found;
   return { name, source: file };
