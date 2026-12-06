@@ -1,4 +1,4 @@
-import { relative, resolve } from "pathe";
+import { isAbsolute, relative, resolve } from "pathe";
 import picomatch from "picomatch";
 import {
   createRule,
@@ -8,6 +8,7 @@ import {
   type SourceRange,
 } from "../../../core/index.js";
 import { invalidRuleOptions } from "../../../core/internal-diagnostic-handles.js";
+import { hostImportResolvers } from "../../../core/internal/host-imports.js";
 import { isRecord } from "../../../core/internal/utils.js";
 import { diagnostics } from "../diagnostics.js";
 
@@ -76,7 +77,7 @@ export const boundaries = createRule({
     id: RULE_ID,
     title: "Import across declared areas only in allowed directions",
     description:
-      "Check configured boundaries: named areas of the project and which areas each may import. Reports every import from one area into another that `allow` does not list, and an area that matches no file. Does nothing until `areas` is configured.",
+      "Check configured boundaries: named areas of the project and which areas each may import. Reports resolved imports from one area into another that `allow` does not list, and areas that match no file. Does nothing until `areas` is configured.",
     why: "A project splits its code into areas, such as domain logic that must not know about the UI, so that each can change or be tested alone. One import in the wrong direction couples them for good, and every later change has to respect it. A boundary that names a moved directory checks nothing.",
     recommendedReplacement:
       'Configure the areas with `["error", { "areas": { "domain": "src/domain/**", "ui": "src/ui/**" }, "allow": { "ui": ["domain"] } }]`. Move the code the importing area needs into an area it may import, or pass it in from an area allowed to import both.',
@@ -120,6 +121,39 @@ export const boundaries = createRule({
   },
 });
 
+function emptyAreas(
+  ctx: RuleContext,
+  matchers: Array<{ name: string; matches: (path: string) => boolean }>,
+) {
+  const unmatched = new Set(matchers);
+  const dirs = [""];
+  while (dirs.length && unmatched.size) {
+    const dir = dirs.pop()!;
+    for (const entry of ctx.fs.readDir(dir || ".") ?? []) {
+      if (entry.name === "node_modules" || entry.name === ".git") continue;
+      const path = dir ? `${dir}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) dirs.push(path);
+      else if (entry.isFile() || (entry.isSymbolicLink() && ctx.fs.stat(path)?.isFile())) {
+        for (const matcher of unmatched) if (matcher.matches(path)) unmatched.delete(matcher);
+        if (!unmatched.size) break;
+      }
+    }
+  }
+  return new Set([...unmatched].map(({ name }) => name));
+}
+
+function usesViteAlias(ctx: RuleContext, specifier: string) {
+  const vite = ctx.project.inventory?.vite;
+  if (!isRecord(vite) || !Array.isArray(vite.aliases)) return false;
+  return vite.aliases.some((alias: unknown) => {
+    if (!isRecord(alias)) return false;
+    const { find } = alias;
+    return typeof find === "string"
+      ? specifier === find || specifier.startsWith(`${find}/`)
+      : find instanceof RegExp && new RegExp(find).test(specifier);
+  });
+}
+
 async function checkBoundaries(ctx: RuleContext, { areas, allow }: Boundaries) {
   const root = ctx.project.root;
   const path = (file: string) => relative(root, file);
@@ -135,13 +169,9 @@ async function checkBoundaries(ctx: RuleContext, { areas, allow }: Boundaries) {
     return areaCache.get(file);
   };
 
+  const empty = emptyAreas(ctx, matchers);
   for (const { name, globs } of areas) {
-    const matched = globs.some((pattern) =>
-      ctx.fs
-        .glob(pattern, { cwd: root, exclude: ["**/node_modules/**"] })
-        .some((match) => ctx.fs.stat(resolve(root, match))?.isFile()),
-    );
-    if (matched) continue;
+    if (!empty.has(name)) continue;
     const summary = `Area "${name}" (${globs.map((glob) => `"${glob}"`).join(", ")}) matches no file.`;
     ctx.report(
       diagnostics.PKG0017({
@@ -160,22 +190,63 @@ async function checkBoundaries(ctx: RuleContext, { areas, allow }: Boundaries) {
 
   const crossings: Crossing[] = [];
   const graph = await ctx.inventory.importGraph();
+  const vite = ctx.project.runtimeEvidence?.vite;
+  const resolveImport = isRecord(vite) ? hostImportResolvers.get(vite) : undefined;
+  const files = new Set(graph.files);
   for (const edge of graph.edges) {
-    if (!edge.to) continue;
+    if (!areaOf(edge.from)) continue;
+    let to: string | undefined;
+    let confidence: Confidence = "proven";
+    if (edge.kind === "auto-import") {
+      to = edge.to;
+      confidence = "manifest-backed";
+    } else if (edge.specifier === "#components") {
+      continue;
+    } else if (resolveImport && usesViteAlias(ctx, edge.specifier)) {
+      const target = await resolveImport(edge.specifier, edge.from).catch(() => undefined);
+      if (target && isAbsolute(target) && files.has(resolve(target))) to = resolve(target);
+    } else if (edge.manifestAliasTarget) {
+      to = edge.manifestAliasTarget;
+      confidence = "manifest-backed";
+    } else if (/^\.\.?(?:\/|$)/.test(edge.specifier)) {
+      to = edge.to;
+    }
+    if (!to) continue;
     crossings.push({
       from: edge.from,
-      to: edge.to,
+      to,
       range: edge.range,
       how: `${EDGE_VERB[edge.kind]}${edge.typeOnly ? " only types of" : ""} '${edge.specifier}'`,
-      confidence: edge.kind === "auto-import" ? "manifest-backed" : "proven",
+      confidence,
     });
   }
   // A template usage resolved by an import already has its import edge in the graph.
-  if (graph.files.some((file) => file.endsWith(".vue"))) {
+  if (
+    graph.files.some((file) => file.endsWith(".vue")) ||
+    graph.edges.some((edge) => edge.specifier === "#components")
+  ) {
     const usage = await ctx.inventory.componentUsage();
+    const importedBy = new Map<string, Set<string>>();
+    for (const { from, to, name, range } of usage.nuxtImports ?? []) {
+      const targets = importedBy.get(from) ?? new Set<string>();
+      targets.add(to);
+      importedBy.set(from, targets);
+      crossings.push({
+        from,
+        to,
+        range,
+        how: `imports the '#components' binding '${name}'`,
+        confidence: "manifest-backed",
+      });
+    }
     for (const component of usage.components.values())
       for (const render of component.renders)
-        if (render.target && render.resolvedBy === "nuxt-components")
+        if (
+          render.target &&
+          render.nuxtRuntimeBinding &&
+          render.resolvedBy === "nuxt-components" &&
+          !importedBy.get(render.from)?.has(render.target)
+        )
           crossings.push({
             from: render.from,
             to: render.target,
