@@ -56,6 +56,7 @@ async function collectProjectClasses(
   const packages = projectWorkspacePackages(ctx.project);
   const classes = new Set<string>();
   const seenCss = new Set<string>();
+  const packageSheets = new Map<string, Set<string>>();
   const files = (pattern: string) =>
     ctx.fs
       .glob(pattern, { cwd, exclude: sourceExclude })
@@ -89,18 +90,27 @@ async function collectProjectClasses(
     if (path.endsWith(".module.css")) return;
     if (seenCss.has(path)) return;
     seenCss.add(path);
-    collectCss(file, ctx.fs.readText(file));
+    const pkg = packageRoot.exec(path)?.[1];
+    let sheet = classes;
+    if (pkg) {
+      sheet = packageSheets.get(pkg) ?? new Set();
+      packageSheets.set(pkg, sheet);
+    }
+    collectCss(file, ctx.fs.readText(file), sheet);
   };
-  const collectCss = (file: string, css: string | undefined) => {
+  const parseCss = (css: string | undefined) => {
     if (css === undefined) return;
-    let root;
     try {
-      root = parse(css);
+      return parse(css);
     } catch (error) {
       if (error instanceof Error && error.name === "CssSyntaxError") return;
       throw error;
     }
-    root.walkRules(({ selector }) => collectSelectorClasses(parser, selector, classes));
+  };
+  const collectCss = (file: string, css: string | undefined, into = classes) => {
+    const root = parseCss(css);
+    if (!root) return;
+    root.walkRules(({ selector }) => collectSelectorClasses(parser, selector, into));
     root.walkAtRules("import", ({ params }) => {
       const match = cssImport.exec(params);
       const source = match?.[2] ?? match?.[4] ?? match?.[5];
@@ -173,7 +183,52 @@ async function collectProjectClasses(
       }
     } else collectScript(file, source);
   }
+  for (const [pkg, loaded] of packageSheets) {
+    for (const name of loaded) classes.add(name);
+    const prefix = ownedPrefix(loaded);
+    if (!prefix) continue;
+    // Component libraries ship CSS that their components inject at runtime, such as Ionic's
+    // `.header-md.ion-no-border`, so a class under the prefix of the sheets the app loads from the
+    // package is not a typo when any sheet of the package or its same-scope dependencies defines it.
+    for (const root of packageFamily(ctx.fs, pkg)) {
+      for (const file of ctx.fs.glob("**/*.css", { cwd: root, exclude: ["**/node_modules/**"] })) {
+        const shipped = new Set<string>();
+        parseCss(ctx.fs.readText(file))?.walkRules(({ selector }) =>
+          collectSelectorClasses(parser, selector, shipped),
+        );
+        for (const name of shipped) if (name.startsWith(prefix)) classes.add(name);
+      }
+    }
+  }
   return classes;
+}
+
+const packageRoot = /^(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//;
+
+/** The class prefix most classes in a package's loaded sheets share, such as Ionic's `ion-`. */
+function ownedPrefix(loaded: ReadonlySet<string>): string | undefined {
+  const counts = new Map<string, number>();
+  for (const name of loaded) {
+    const prefix = /^[a-z][a-z\d]*-/i.exec(name)?.[0];
+    if (prefix) counts.set(prefix, (counts.get(prefix) ?? 0) + 1);
+  }
+  for (const [prefix, count] of counts) if (count > loaded.size / 2) return prefix;
+}
+
+function packageFamily(fs: RuleFileSystem, root: string): string[] {
+  const manifest = fs.readJson(join(root, "package.json"));
+  const scope = /\/node_modules\/(@[^/]+\/)[^/]+$/.exec(root)?.[1];
+  if (!scope || !isRecord(manifest)) return [root];
+  const names = [manifest.dependencies, manifest.peerDependencies].flatMap((deps) =>
+    isRecord(deps) ? Object.keys(deps).filter((name) => name.startsWith(scope)) : [],
+  );
+  return [
+    root,
+    ...names.flatMap((name) => {
+      const found = packageDirectory(fs, join(root, "package.json"), name);
+      return found ? [found.root] : [];
+    }),
+  ];
 }
 
 const slidevCommand = /^(?:(?:pnpm|npm)[ \t]+exec[ \t]+)?slidev(?=\s|$)[ \t]*/;
@@ -385,21 +440,30 @@ function resolvePackageCss(
   // The subpath group is optional, so it is undefined for a bare package name.
   const subpath = match?.[2];
   if (!name) return undefined;
+  const found = packageDirectory(fs, from, name);
+  if (!found) return undefined;
+  const { root, manifest } = found;
+  const exports = "exports" in manifest ? manifest.exports : undefined;
+  const key = subpath ? `./${subpath}` : ".";
+  const file =
+    exports != null
+      ? stableCssExport(exports, key, inCss)
+      : (subpath ?? (inCss && "style" in manifest ? manifest.style : undefined));
+  if (typeof file !== "string") return undefined;
+  const path = resolve(root, file);
+  if (relative(root, path).startsWith("../")) return undefined;
+  return inCss ? cssFile(fs, path) : path.endsWith(".css") ? cssFile(fs, path) : undefined;
+}
+
+function packageDirectory(
+  fs: RuleFileSystem,
+  from: string,
+  name: string,
+): { root: string; manifest: object } | undefined {
   for (let dir = dirname(from); ; dir = dirname(dir)) {
     const root = resolve(dir, "node_modules", name);
     const manifest = fs.readJson(resolve(root, "package.json"));
-    if (manifest && typeof manifest === "object") {
-      const exports = "exports" in manifest ? manifest.exports : undefined;
-      const key = subpath ? `./${subpath}` : ".";
-      const file =
-        exports != null
-          ? stableCssExport(exports, key, inCss)
-          : (subpath ?? (inCss && "style" in manifest ? manifest.style : undefined));
-      if (typeof file !== "string") return undefined;
-      const path = resolve(root, file);
-      if (relative(root, path).startsWith("../")) return undefined;
-      return inCss ? cssFile(fs, path) : path.endsWith(".css") ? cssFile(fs, path) : undefined;
-    }
+    if (manifest && typeof manifest === "object") return { root, manifest };
     if (dir === dirname(dir)) return undefined;
   }
 }

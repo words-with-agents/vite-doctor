@@ -1,0 +1,7 @@
+{
+  "name": "@kit/vue",
+  "version": "1.0.0",
+  "dependencies": {
+    "@kit/core": "1.0.0"
+  }
+}
