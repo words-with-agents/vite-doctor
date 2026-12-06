@@ -62,7 +62,7 @@ export async function writeManifest(
   const moduleSources = evidence?.moduleSources ?? (await collectModuleSources(nuxt));
   const extensions = evidence?.extensions ?? (await collectExtensionEntries(nuxt));
   // The sections run in the order of the manifest's keys, so the written JSON keeps its key order.
-  const manifest: NuxtDoctorManifest = {
+  const manifest: NuxtDoctorManifest & { perfManifestNonce?: string } = {
     ...environmentSection(context),
     ...(await autoImportSection(context)),
     ...componentSection(context),
@@ -72,6 +72,7 @@ export async function writeManifest(
     ...pageSection(context),
     ...moduleSection(context, moduleSources, extensions),
     ...(await registrationSection(context)),
+    ...(evidence?.perfManifestNonce ? { perfManifestNonce: evidence.perfManifestNonce } : {}),
   };
   await nuxt.callHook?.("doctor:context", { nuxt: asNuxt(nuxt), manifest });
   return persistManifest(buildDir, manifest);
@@ -319,6 +320,7 @@ function serverHandlerSection({ nuxt, evidence, rootDir }: ManifestContext) {
       middleware: handler.middleware,
     })),
     resolvedServerHandlers: evidence?.resolvedServerHandlers,
+    nitroMajorVersion: evidence?.nitroMajorVersion,
     serverDispatchCaptured: evidence?.serverDispatchCaptured,
     serverInventory: evidence?.serverInventory,
     serverHandlerMtimes: evidence?.serverHandlerMtimes,
@@ -529,6 +531,7 @@ function serializableDoctorConfig(config: DoctorConfig = {}): DoctorConfig | und
   if (config.suppressions !== undefined) payload.suppressions = config.suppressions;
   if (config.cache !== undefined) payload.cache = config.cache;
   if (config.score !== undefined) payload.score = config.score;
+  if (config.guards !== undefined) payload.guards = config.guards;
   return Object.keys(payload).length ? payload : undefined;
 }
 

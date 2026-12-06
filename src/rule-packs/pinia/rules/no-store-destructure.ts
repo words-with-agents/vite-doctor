@@ -50,10 +50,17 @@ export const noStoreDestructure = createRule({
       {
         title: "Extract state and getters with storeToRefs()",
         language: "vue",
+        filename: "app/components/Counter.vue",
+        files: {
+          "package.json":
+            '{ "type": "module", "dependencies": { "vue": "^3.5.0", "pinia": "^3.0.0" } }',
+          "app/stores/counter.ts":
+            "import { defineStore } from 'pinia'\nimport { computed, ref } from 'vue'\n\nexport const useCounterStore = defineStore('counter', () => {\n  const count = ref(0)\n  const doubleCount = computed(() => count.value * 2)\n  function increment() {\n    count.value++\n  }\n  return { count, doubleCount, increment }\n})\n",
+        },
         invalid:
-          '<script setup lang="ts">\nconst store = useCounterStore()\nconst { count, doubleCount, increment } = store\n</script>',
+          "<script setup lang=\"ts\">\nimport { useCounterStore } from '~/stores/counter'\n\nconst store = useCounterStore()\nconst { count, doubleCount, increment } = store\n</script>",
         valid:
-          "<script setup lang=\"ts\">\nimport { storeToRefs } from 'pinia'\n\nconst store = useCounterStore()\nconst { count, doubleCount } = storeToRefs(store)\nconst { increment } = store\n</script>",
+          "<script setup lang=\"ts\">\nimport { storeToRefs } from 'pinia'\nimport { useCounterStore } from '~/stores/counter'\n\nconst store = useCounterStore()\nconst { count, doubleCount } = storeToRefs(store)\nconst { increment } = store\n</script>",
       },
     ],
     category: "state",

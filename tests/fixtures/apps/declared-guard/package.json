@@ -1,0 +1,8 @@
+{
+  "name": "vite-doctor-declared-guard-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "nitropack": "^2.12.0"
+  }
+}
