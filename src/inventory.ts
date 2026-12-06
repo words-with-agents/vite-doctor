@@ -344,7 +344,11 @@ function fileRuntimes(
     )
     .map((fact) => fact.path);
   const appEntries = [app, ...Object.values(layouts ?? {}), ...(middleware ?? [])];
-  const nitroEntries = handlers?.map(({ file }) => file) ?? [];
+  const nitroEntries = [
+    ...(handlers ?? []).map(({ file }) => file),
+    ...(nuxt.nitroAutoImports?.plugins ?? []),
+    ...(nuxt.nitroAutoImports?.taskHandlers ?? []),
+  ];
   const registeredComponents = new Set(registered?.map(({ file }) => resolve(session.root, file)));
   const collect = (
     runtime: InventoryRuntime,

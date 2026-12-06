@@ -213,6 +213,47 @@ test(
 );
 
 test(
+  "traces the runtime of a registered Nitro plugin and its imports",
+  async () => {
+    for (const path of ["server/plugins/auditor.ts", "server/utils/logStartup.ts"]) {
+      const run = await inventory(path, "--format", "json");
+      expect(run.status).toBe(0);
+      expect(JSON.parse(run.stdout).file.runtimes, path).toEqual(["server"]);
+    }
+  },
+  timeout,
+);
+
+test(
+  "uses Nitro task handlers captured in the manifest",
+  async () => {
+    const path = "tasks/reconcile.ts";
+    const dir = join(root, "tasks");
+    const manifest = join(root, ".nuxt/doctor.manifest.json");
+    const original = readFileSync(manifest, "utf8");
+    mkdirSync(dir);
+    try {
+      writeFileSync(join(root, path), "export default {};");
+      const before = await inventory(path, "--format", "json");
+      expect(before.status).toBe(0);
+      expect(JSON.parse(before.stdout).file.runtimes).toEqual([]);
+
+      writeFileSync(
+        manifest,
+        JSON.stringify({ ...JSON.parse(original), nitroTaskHandlers: [join(root, path)] }),
+      );
+      const after = await inventory(path, "--format", "json");
+      expect(after.status).toBe(0);
+      expect(JSON.parse(after.stdout).file.runtimes).toEqual(["server"]);
+    } finally {
+      writeFileSync(manifest, original);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+  timeout,
+);
+
+test(
   "omits missing and stale registrations instead of reporting counts or routes",
   async () => {
     expect(unprepared.status).toBe(0);
