@@ -426,27 +426,15 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
       for (const [importer, specifiers] of specifiersByImporter) {
         const file = parse(importer);
         if (!file) {
-          const handle = session.handlesByPath.get(importer);
-          if (handle?.isVueSfc) {
-            const declaration = handle.scriptAst?.body.find(
-              (statement) =>
-                statement.type === "ImportDeclaration" &&
-                statement.importKind !== "type" &&
-                specifiers.has(statement.source.value) &&
-                statement.specifiers.some((binding) => importsSlot(binding, slot.name)),
+          const declaration = facts
+            .get(importer)
+            ?.imports.find(
+              (fact) =>
+                specifiers.has(fact.source) &&
+                fact.runtimeImportedNames?.some((name) => name === null || name === slot.name),
             );
-            if (declaration)
-              importers.push({
-                file: importer,
-                kind: "import",
-                range: session.helpers.rangeFromOffsets(
-                  importer,
-                  handle.text,
-                  declaration.start,
-                  declaration.end,
-                ),
-              });
-          }
+          if (declaration)
+            importers.push({ file: importer, kind: "import", range: declaration.range });
           open.add("unseen-importer");
           continue;
         }

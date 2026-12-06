@@ -24,6 +24,11 @@ export function isCachedFileFacts(value: unknown): value is FileFacts {
         typeof item.source === "string" &&
         isStringArray(item.specifiers) &&
         factKind(item.kind) &&
+        ((value.lang !== "vue" && item.runtimeImportedNames === undefined) ||
+          (Array.isArray(item.runtimeImportedNames) &&
+            item.runtimeImportedNames.every(
+              (name) => name === null || typeof name === "string",
+            ))) &&
         (item.inlineTypeOnly === undefined || item.inlineTypeOnly === true),
     ) &&
     facts(

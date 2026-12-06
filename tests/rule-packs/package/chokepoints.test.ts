@@ -161,6 +161,67 @@ test("type-only references do not make a declaration useful", async () => {
   expect(diagnostics.map(({ code }) => code)).toEqual(["PKG0015"]);
 });
 
+test("counts retained inline type syntax as module access, not as forwarded bindings", async () => {
+  const diagnostics = await check(
+    { chokepoints: [db] },
+    {
+      "tsconfig.json": '{"files":[],"references":[{"path":"./tsconfig.app.json"}]}',
+      "tsconfig.app.json": '{"extends":"./tsconfig.base.json","include":["src/**/*"]}',
+      "tsconfig.base.json": '{"compilerOptions":{"verbatimModuleSyntax":true}}',
+      "server/utils/db.ts": "export {};",
+      "src/declaration-types.ts":
+        'import type { Client } from "fake-db";\nexport type { Client } from "fake-db";',
+      "src/import.ts": 'import { type Client } from "fake-db";',
+      "src/page.vue": '<script setup lang="ts">import { type Client } from "fake-db";</script>',
+      "src/export.ts": 'export { type Client } from "fake-db";',
+      "src/consumer.ts": 'import { Client } from "./export";',
+      "nested/tsconfig.json": '{"compilerOptions":{"verbatimModuleSyntax":false}}',
+      "nested/import.ts": 'import { type Client } from "fake-db";',
+      "outside/import.ts": 'import { type Client } from "fake-db";',
+    },
+  );
+  expect(diagnostics.map(({ code, file }) => [code, file])).toEqual([
+    ["PKG0014", "src/export.ts"],
+    ["PKG0014", "src/import.ts"],
+    ["PKG0014", "src/page.vue"],
+  ]);
+});
+
+test("reports the same Vue re-export bypass on cold and warm runs", async () => {
+  await withPackage(
+    { dependencies: { "fake-db": "1.0.0" } },
+    {
+      "server/utils/db.ts": wrapper,
+      "src/raw.ts": 'export { connect } from "fake-db";',
+      "src/page.vue":
+        '<script setup lang="ts">\nimport { connect as open } from "./raw";\n</script>',
+      "src/types.vue": '<script setup lang="ts">\nimport { type connect } from "./raw";\n</script>',
+    },
+    async (root) => {
+      const scan = async () => {
+        const result = await runViteDoctor({
+          root,
+          framework: "vite",
+          rules: RULE,
+          cache: true,
+          config: { rules: { [RULE]: ["error", { chokepoints: [db] }] } },
+        });
+        return result.diagnostics.map(({ code, file, range }) => [
+          code,
+          relative(root, file),
+          range?.line,
+        ]);
+      };
+      const expected = [
+        ["PKG0014", "src/raw.ts", 1],
+        ["PKG0014", "src/page.vue", 2],
+      ];
+      expect(await scan()).toEqual(expected);
+      expect(await scan()).toEqual(expected);
+    },
+  );
+});
+
 test("follows explicit re-exports to script and Vue SFC consumers", async () => {
   const diagnostics = await check(
     { chokepoints: [db] },

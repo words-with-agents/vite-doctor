@@ -6,6 +6,8 @@ import type { SourceFileHandle, SourceRange } from "./primitives.js";
 export interface ImportFact {
   source: string;
   specifiers: string[];
+  /** Vue script runtime import names; null represents a namespace import. */
+  runtimeImportedNames?: Array<string | null>;
   kind: "value" | "type" | "mixed";
   inlineTypeOnly?: true;
   range?: SourceRange;
