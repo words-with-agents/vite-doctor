@@ -127,6 +127,32 @@ test("CLI rejects an unknown flag as an invocation error", async () => {
   });
 });
 
+test.each([
+  { baseline: "missing", message: "--baseline-per-package requires --baseline <name>." },
+  { baseline: "absolute", message: "--baseline-per-package needs a relative --baseline name" },
+])(
+  "CLI rejects the $baseline per-package baseline before config loading in watch mode",
+  async ({ baseline, message }) => {
+    await withFixture({}, async (root) => {
+      const args = [
+        ".",
+        "--watch",
+        "--baseline-per-package",
+        "--config",
+        "missing.ts",
+        "--format",
+        "json",
+      ];
+      if (baseline === "absolute") args.push("--baseline", join(root, "baseline.json"));
+
+      const result = await runCli(args, root);
+
+      expect(result.code).toBe(2);
+      expect(JSON.parse(result.output).error.message).toContain(message);
+    });
+  },
+);
+
 test("CLI prints the public package version", async () => {
   const repoRoot = findRepoRoot();
   const writes: string[] = [];

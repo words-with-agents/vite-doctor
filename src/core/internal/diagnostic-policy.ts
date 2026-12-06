@@ -3,11 +3,13 @@ import { relative } from "pathe";
 import type { DoctorConfig, DoctorRunOptions } from "../config.js";
 import type { Diagnostic } from "../primitives.js";
 import {
+  baselineOwner,
+  baselinePaths,
   readBaseline,
   refuseBaselineGrowth,
+  baselineArguments,
   writeBaseline,
   type Baseline,
-  type BaselineEntry,
 } from "./baseline.js";
 import { lineColumnAt } from "./line-index.js";
 import { loadVueCompilerSfc } from "./lazy-parsers.js";
@@ -28,16 +30,22 @@ export interface DiagnosticPolicyInput {
   config: DoctorConfig;
   options: DoctorRunOptions;
   diagnostics: Diagnostic[];
+  /** Workspace package roots relative to `root`; each keeps its own baseline file under `baselinePerPackage`. */
+  packageRoots?: readonly string[];
+  /** Whether the run covered every package, so an update may also empty a package's file. */
+  completeRun?: boolean;
+  fingerprintAt?: (diagnostic: Diagnostic, projectRoot: string) => string | undefined;
   deferBaselineWrite?: boolean;
 }
 
 export interface DiagnosticPolicyResult {
   diagnostics: Diagnostic[];
   suppressedDiagnostics: Diagnostic[];
-  /** Set when `newOnly` filters through a baseline. */
-  baseline?: { file: string; entries: BaselineEntry[] };
-  /** The baseline file as it was before this run, when `options.baseline` names an existing one. */
-  recorded?: Baseline;
+  /** Baseline files `newOnly` filters through that were written with the current fingerprint scheme. */
+  currentBaselines: Baseline[];
+  /** The baseline files as they were before this run: those `options.baseline` names that exist. */
+  recorded: Baseline[];
+  isRecorded: (diagnostic: Diagnostic) => boolean;
 }
 
 export interface InlineSuppression {
@@ -124,7 +132,32 @@ export function applyDiagnosticPolicy(
 ): DiagnosticPolicyResult {
   const suppressed: Diagnostic[] = [];
   const inline = new InlineSuppressionIndex();
-  const baseline = readBaseline(input.root, input.options.baseline, input.options.updateBaseline);
+  const { root, options } = input;
+  const files = options.baseline
+    ? baselinePaths(root, options.baseline, input.packageRoots)
+    : new Map<string, string>();
+  const read = new Map(
+    [...files].map(([owner, file]): [string, Baseline | undefined] => [
+      owner,
+      readBaseline(root, file, {
+        update: options.updateBaseline,
+        args: baselineArguments(options),
+      }),
+    ]),
+  );
+  const recorded = [...read.values()].filter((baseline) => baseline !== undefined);
+  const fingerprints = new Map<string, Set<string>>();
+  for (const baseline of recorded) {
+    const known = fingerprints.get(baseline.projectRoot) ?? new Set<string>();
+    for (const fingerprint of baseline.fingerprints) known.add(fingerprint);
+    fingerprints.set(baseline.projectRoot, known);
+  }
+  const fingerprintAt = input.fingerprintAt ?? ((diagnostic: Diagnostic) => diagnostic.fingerprint);
+  const isRecorded = (diagnostic: Diagnostic) => {
+    for (const [projectRoot, known] of fingerprints)
+      if (known.has(fingerprintAt(diagnostic, projectRoot) ?? "")) return true;
+    return false;
+  };
   const eligible = input.diagnostics.filter((diagnostic) => {
     const suppression = findSuppression(input.root, input.config, diagnostic, inline);
     if (!suppression) return true;
@@ -133,28 +166,47 @@ export function applyDiagnosticPolicy(
   });
   const selected = selectOverlappingDiagnostics?.(eligible) ?? eligible;
 
-  if (input.options.updateBaseline && input.options.baseline && !input.deferBaselineWrite) {
-    const recorded = [...selected, ...suppressed];
-    refuseBaselineGrowth(input.root, baseline, recorded, input.options.allowRaise);
-    writeBaseline(input.root, input.options.baseline, recorded);
+  if (options.updateBaseline && options.baseline && !input.deferBaselineWrite) {
+    const byOwner = new Map<string, Diagnostic[]>();
+    for (const diagnostic of [...selected, ...suppressed]) {
+      const owner = baselineOwner(root, [...files.keys()], diagnostic.file);
+      byOwner.set(owner, [...(byOwner.get(owner) ?? []), diagnostic]);
+    }
+    const writes = options.baselinePerPackage
+      ? [...files].filter(
+          ([owner]) =>
+            byOwner.has(owner) ||
+            (input.completeRun !== false && (read.get(owner) || files.size === 1)),
+        )
+      : files;
+    const known = recorded.length
+      ? new Set(
+          [...byOwner.values()]
+            .flat()
+            .filter(isRecorded)
+            .map(({ fingerprint }) => fingerprint ?? ""),
+        )
+      : undefined;
+    for (const [owner, file] of writes)
+      refuseBaselineGrowth(root, file, known, byOwner.get(owner) ?? [], options.allowRaise);
+    for (const [owner, file] of writes) writeBaseline(root, file, byOwner.get(owner) ?? []);
   }
 
   const nextDiagnostics = input.options.newOnly
     ? selected.filter((diagnostic) => {
-        if (!baseline?.fingerprints.has(diagnostic.fingerprint ?? "")) return true;
+        if (!isRecorded(diagnostic)) return true;
         suppressed.push({ ...diagnostic, suppressed: true, suppressionReason: "baseline" });
         return false;
       })
     : selected;
 
+  const filtering = options.newOnly && !options.updateBaseline ? recorded : [];
   return {
     diagnostics: nextDiagnostics,
     suppressedDiagnostics: suppressed,
-    recorded: baseline,
-    baseline:
-      baseline && input.options.newOnly && !input.options.updateBaseline
-        ? { file: baseline.file, entries: baseline.entries }
-        : undefined,
+    recorded,
+    isRecorded,
+    currentBaselines: filtering.filter((baseline) => baseline.current),
   };
 }
 
@@ -175,7 +227,10 @@ export function diagnosticOccurrenceKey(diagnostic: Diagnostic): string {
 // different end offsets, such as a call and its callee. The first occurrence keeps the anchor
 // fingerprint so existing baselines and suppressions still match. This runs before scope and
 // severity filters so occurrence indexes never depend on which Diagnostics a run reports.
-export function settleDiagnosticIdentity(diagnostics: Diagnostic[]): Diagnostic[] {
+export function settleDiagnosticIdentity(
+  diagnostics: Diagnostic[],
+  occurrences?: Map<string, { fingerprint: string; occurrence: number }>,
+): Diagnostic[] {
   const seen = new Set<string>();
   const unique = diagnostics.filter((diagnostic) => {
     const key = diagnosticOccurrenceKey(diagnostic);
@@ -196,7 +251,9 @@ export function settleDiagnosticIdentity(diagnostics: Diagnostic[]): Diagnostic[
     group.sort((a, b) => (unique[a].range?.start ?? -1) - (unique[b].range?.start ?? -1) || a - b);
     for (const [occurrence, index] of group.entries()) {
       if (occurrence === 0) continue;
-      unique[index] = { ...unique[index], fingerprint: sha256(`${fingerprint}:${occurrence}`) };
+      const distinct = sha256(`${fingerprint}:${occurrence}`);
+      unique[index] = { ...unique[index], fingerprint: distinct };
+      occurrences?.set(distinct, { fingerprint, occurrence });
     }
   }
   return unique;

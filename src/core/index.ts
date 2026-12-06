@@ -23,7 +23,7 @@ import {
   createResult,
   reportRuntimeInventoryUnknown,
 } from "./internal/diagnostics.js";
-import { assertPrunableRun } from "./internal/baseline.js";
+import { assertBaselineOptions, assertPrunableRun } from "./internal/baseline.js";
 import { applyRequestedFixes } from "./internal/fix-application.js";
 import { reportRuntimeFrameworkDiagnostics } from "./internal/runtime-diagnostics.js";
 
@@ -41,6 +41,7 @@ export { detectProject } from "./internal/project.js";
 export { FRAMEWORK_DIAGNOSTICS_EVIDENCE } from "./internal/runtime-diagnostics.js";
 
 export async function runDoctor(options: DoctorRunOptions = {}): Promise<DoctorRunResult> {
+  assertBaselineOptions(options);
   assertPrunableRun(options);
   const requestedFixes = Boolean(options.fix || options.unsafeFix || options.structuralReview);
   const writesBaseline = Boolean(options.updateBaseline || options.pruneBaseline);

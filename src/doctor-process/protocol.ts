@@ -97,6 +97,7 @@ const BOOLEAN_OPTIONS = new Set([
   "no-cache",
   "fix",
   "unsafe-fix",
+  "baseline-per-package",
   "update-baseline",
   "prune-baseline",
   "strict",
