@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { relative, resolve } from "pathe";
 import type { DoctorConfig } from "../config.js";
 import type {
@@ -47,7 +47,7 @@ type ScopedReportLocations = {
 
 export type AnchoredDiagnostic = Diagnostic & { fingerprintAnchor?: string };
 
-export async function applyPolicyFilters(session: ScanSession): Promise<void> {
+export async function applyPolicyFilters(session: ScanSession): Promise<number | undefined> {
   const occurrences = new Map<string, { fingerprint: string; occurrence: number }>();
   session.diagnostics = settleDiagnosticIdentity(session.diagnostics, occurrences);
   const fingerprintAt: BaselineFingerprint = (diagnostic, projectRoot) => {
@@ -66,7 +66,7 @@ export async function applyPolicyFilters(session: ScanSession): Promise<void> {
   reportUnusedConfigSuppressions(session);
   reportDefaultDeclarativeConfig(session);
   const budgetDiagnostics = session.diagnostics;
-  await applyReportEligibility(session);
+  const affectedFileCount = await applyReportEligibility(session);
   applySeverityFilter(session);
   const beforeOverlapSelection = session.diagnostics;
   const result = applyDiagnosticPolicy(
@@ -97,6 +97,7 @@ export async function applyPolicyFilters(session: ScanSession): Promise<void> {
     );
   for (const diagnostic of [...session.diagnostics, ...session.suppressedDiagnostics])
     delete (diagnostic as AnchoredDiagnostic).fingerprintAnchor;
+  return affectedFileCount;
 }
 
 type BaselineFingerprint = (diagnostic: Diagnostic, projectRoot: string) => string | undefined;
@@ -387,7 +388,7 @@ function selectsOnlyDefaults(value: unknown): boolean {
   });
 }
 
-async function applyReportEligibility(session: ScanSession): Promise<void> {
+async function applyReportEligibility(session: ScanSession): Promise<number | undefined> {
   if (!session.scopedReport) return;
   const eligibility = new Map<string, ScanFileEntry["reportEligibility"]>(
     [...session.files, ...session.testFiles].map(
@@ -399,6 +400,13 @@ async function applyReportEligibility(session: ScanSession): Promise<void> {
   const affected =
     session.options.affectedFiles &&
     new Set(session.options.affectedFiles.map((file) => resolve(session.root, file)));
+  if (!session.gitChanges) {
+    for (const path of affected ?? []) {
+      if (!eligibility.has(path) && statSync(path, { throwIfNoEntry: false })?.isFile()) {
+        eligibility.set(path, { kind: "file" });
+      }
+    }
+  }
   for (const change of session.gitChanges?.files ?? []) {
     if (!change.path) continue;
     const path = resolve(session.root, change.path);
@@ -507,6 +515,9 @@ async function applyReportEligibility(session: ScanSession): Promise<void> {
       );
     },
   );
+  if (!session.gitChanges) {
+    return [...eligibility.values()].filter((entry) => entry?.kind === "file").length;
+  }
 }
 
 function readTextOrUndefined(file: string): string | undefined {
