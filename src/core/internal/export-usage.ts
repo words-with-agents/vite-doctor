@@ -175,18 +175,45 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
   };
 
   const bindings = new Map<string, ResolvedBinding>();
+  const rootBindings = new Map<string, ResolvedBinding>();
   function resolveBinding(slot: Slot): ResolvedBinding {
     const key = slotKey(slot);
-    const known = bindings.get(key);
+    const known = rootBindings.get(key);
     if (known !== undefined) return known;
-    const result = resolveExport(slot.file, slot.name, new Set());
-    bindings.set(key, result);
+    const walk = { active: new Set<string>(), cutoffs: 0 };
+    const result = resolveExport(slot.file, slot.name, walk);
+    if (walk.cutoffs > 0) rootBindings.set(key, result);
     return result;
   }
 
-  function resolveExport(file: string, name: string, visiting: Set<string>): ResolvedBinding {
+  function resolveExport(
+    file: string,
+    name: string,
+    walk: { active: Set<string>; cutoffs: number },
+  ): ResolvedBinding {
     const key = slotKey({ file, name });
-    if (visiting.has(key)) return null;
+    if (walk.active.has(key)) {
+      walk.cutoffs++;
+      return null;
+    }
+    const known = bindings.get(key);
+    if (known !== undefined) return known;
+    const cutoffsBefore = walk.cutoffs;
+    walk.active.add(key);
+    try {
+      const result = readExport(file, name, walk);
+      if (walk.cutoffs === cutoffsBefore) bindings.set(key, result);
+      return result;
+    } finally {
+      walk.active.delete(key);
+    }
+  }
+
+  function readExport(
+    file: string,
+    name: string,
+    walk: { active: Set<string>; cutoffs: number },
+  ): ResolvedBinding {
     const fact = facts.get(file);
     const script = parse(file);
     if (!fact || !script) return false;
@@ -201,65 +228,58 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
         )?.to;
     const follow = (source: string, imported: string) => {
       const target = targetOf(source);
-      return target ? resolveExport(target, imported, visiting) : false;
+      return target ? resolveExport(target, imported, walk) : false;
     };
     const namespaceOf = (source: string) => {
       const target = targetOf(source);
       return target ? JSON.stringify([target]) : false;
     };
-    visiting.add(key);
-    try {
-      const statements = script.scope.ast.body;
-      for (const statement of statements)
-        if (
-          statement.type === "ExportAllDeclaration" &&
-          statement.exportKind !== "type" &&
-          statement.exported &&
-          moduleExportName(statement.exported) === name
-        )
-          return namespaceOf(statement.source.value);
-      const explicit = fact.exports.find(
-        (item) =>
-          item.name === name &&
-          item.kind === "value" &&
-          (item.name !== "*" || item.localName !== undefined),
-      );
-      if (explicit) {
-        const local = explicit.localName ?? name;
-        if (explicit.source) return follow(explicit.source, local);
-        if (explicit.localName !== undefined)
-          for (const statement of statements) {
-            if (statement.type !== "ImportDeclaration" || statement.importKind === "type") continue;
-            const imported = statement.specifiers.find(
-              (specifier) => specifier.local.name === local,
-            );
-            if (imported?.type === "ImportNamespaceSpecifier")
-              return namespaceOf(statement.source.value);
-            if (imported?.type === "ImportDefaultSpecifier")
-              return follow(statement.source.value, "default");
-            if (imported?.type === "ImportSpecifier" && imported.importKind !== "type")
-              return follow(statement.source.value, importedName(imported));
-          }
-        return slotKey({ file, name: local });
-      }
-      if (name === "default") return null;
-      let found: string | null = null;
-      for (const statement of statements) {
-        if (
-          statement.type !== "ExportAllDeclaration" ||
-          statement.exportKind === "type" ||
-          statement.exported
-        )
-          continue;
-        const candidate = follow(statement.source.value, name);
-        if (candidate === false || (candidate !== null && found !== null && found !== candidate))
-          return false;
-        if (candidate !== null) found = candidate;
-      }
-      return found;
-    } finally {
-      visiting.delete(key);
+    const statements = script.scope.ast.body;
+    for (const statement of statements)
+      if (
+        statement.type === "ExportAllDeclaration" &&
+        statement.exportKind !== "type" &&
+        statement.exported &&
+        moduleExportName(statement.exported) === name
+      )
+        return namespaceOf(statement.source.value);
+    const explicit = fact.exports.find(
+      (item) =>
+        item.name === name &&
+        item.kind === "value" &&
+        (item.name !== "*" || item.localName !== undefined),
+    );
+    if (explicit) {
+      const local = explicit.localName ?? name;
+      if (explicit.source) return follow(explicit.source, local);
+      if (explicit.localName !== undefined)
+        for (const statement of statements) {
+          if (statement.type !== "ImportDeclaration" || statement.importKind === "type") continue;
+          const imported = statement.specifiers.find((specifier) => specifier.local.name === local);
+          if (imported?.type === "ImportNamespaceSpecifier")
+            return namespaceOf(statement.source.value);
+          if (imported?.type === "ImportDefaultSpecifier")
+            return follow(statement.source.value, "default");
+          if (imported?.type === "ImportSpecifier" && imported.importKind !== "type")
+            return follow(statement.source.value, importedName(imported));
+        }
+      return slotKey({ file, name: local });
     }
+    if (name === "default") return null;
+    let found: string | null = null;
+    for (const statement of statements) {
+      if (
+        statement.type !== "ExportAllDeclaration" ||
+        statement.exportKind === "type" ||
+        statement.exported
+      )
+        continue;
+      const candidate = follow(statement.source.value, name);
+      if (candidate === false || (candidate !== null && found !== null && found !== candidate))
+        return false;
+      if (candidate !== null) found = candidate;
+    }
+    return found;
   }
 
   return {

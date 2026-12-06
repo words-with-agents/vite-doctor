@@ -249,6 +249,40 @@ test("traces a diamond of stars reaching the same binding once", async () => {
   expect(usage.open).toEqual([]);
 });
 
+test("traces nested star diamonds without expanding every path", async () => {
+  const files: Record<string, string> = { "src/lib.ts": target };
+  let source = "lib";
+  for (let level = 0; level < 21; level++) {
+    const left = `left-${level}`;
+    const right = `right-${level}`;
+    const barrel = `barrel-${level}`;
+    files[`src/${left}.ts`] = files[`src/${right}.ts`] = `export * from './${source}'\n`;
+    files[`src/${barrel}.ts`] = `export * from './${left}'\nexport * from './${right}'\n`;
+    source = barrel;
+  }
+  files["src/use.ts"] = `import { fn } from './${source}'\nfn()\n`;
+
+  const [usage] = await usageOf(files, [["src/lib.ts", "fn"]]);
+  expect(usage.calls).toEqual(["src/use.ts:0"]);
+  expect(usage.reExports).toHaveLength(63);
+  expect(usage.open).toEqual([]);
+});
+
+test("does not reuse a cycle cutoff as a missing star export", async () => {
+  const [usage] = await usageOf(
+    {
+      "src/lib.ts": target,
+      "src/a.ts": "export * from './b'\nexport * from './lib'\n",
+      "src/b.ts": "export * from './a'\n",
+      "src/use.ts": "import { fn } from './b'\nfn()\n",
+    },
+    [["src/lib.ts", "fn"]],
+  );
+  expect(usage.calls).toEqual(["src/use.ts:0"]);
+  expect(usage.reExports).toEqual(["src/a.ts#fn", "src/b.ts#fn"]);
+  expect(usage.open).toEqual([]);
+});
+
 test("keeps published deep imports open without changing declared entry status", async () => {
   const [usage] = await usageOf(
     {
