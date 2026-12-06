@@ -6,8 +6,8 @@ import {
   type NodeOf,
   type NodeType,
   parentOf,
+  memberPath,
 } from "../../../../core/ast.js";
-import { memberPath } from "../shared.js";
 import { branch, merge, restore, snapshot } from "./branches.js";
 import { visit } from "./calls.js";
 import { walkClass, walkNew, walkObject } from "./classes.js";

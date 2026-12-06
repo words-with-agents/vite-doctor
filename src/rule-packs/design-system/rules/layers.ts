@@ -6,7 +6,7 @@ import {
   autoRegisteredNuxtLayers,
   readExportedNuxtOption,
 } from "../../../core/internal/nuxt-config.js";
-import { baseUtility, colorUtility } from "./tailwind.js";
+import { colorUtility, plainUtility } from "./tailwind.js";
 
 /** What the package layers a Nuxt app extends declare, as far as Doctor could read them. */
 export interface PackageLayers {
@@ -137,11 +137,8 @@ function readPackageLayers(
     unread: [...new Set(unread)],
     colors,
     declares(className) {
-      const base = baseUtility(className)
-        .replace(/^!|!$/g, "")
-        .replace(/\/[\w.%[\]]+$/, "");
-      if (classes.has(base)) return true;
-      return colorUtility(base, colors) !== undefined;
+      const base = plainUtility(className);
+      return classes.has(base) || colorUtility(base, colors) !== undefined;
     },
   };
 }

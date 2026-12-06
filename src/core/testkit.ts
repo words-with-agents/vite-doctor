@@ -128,7 +128,7 @@ export async function runRuleExamples(
       const setting = example.config?.rules?.[rule.meta.id];
       const result = await runProjectFixture({
         rules: [rule],
-        framework: options.framework ?? "nuxt",
+        framework: example.framework ?? options.framework ?? "nuxt",
         dependencies,
         files,
         config:
