@@ -84,6 +84,10 @@ _Avoid_: Auth rule, guard option
 The one module a project lets import a package or another module directly, declared in the `package/chokepoints` Rule options as `{ protects, through }`. Every other import of the protected module is a bypass.
 _Avoid_: Gateway, wrapper rule
 
+**Design Doc**:
+A project's `DESIGN.md`, in the DESIGN.md format Google Stitch exports, with its optional `DESIGN.json` sidecar. Doctor reads the tokens it declares into **Project Inventory** for design-system Rules.
+_Avoid_: Style guide, design spec
+
 **Component Contract**:
 What a component promises the design system, declared statically so Rules can enforce it at call sites. A project component declares it in `<script setup>` as `defineOptions({ doctor: { replaces: "button" } })`; a component the project does not own gets the same object in a design-system Rule's `contracts` option. It holds `replaces`, the raw HTML elements call sites should render the component instead of, and `limits`, how many matching usages one **View** may render.
 _Avoid_: Component metadata, component annotation
