@@ -555,6 +555,191 @@ test("knows classes under the prefix of a package's loaded CSS that its componen
   ]);
 });
 
+const tailwindV3 = (config: string, template: string) =>
+  runProjectFixture({
+    framework: "vite",
+    dependencies: { tailwindcss: "^3.4.0" },
+    rules: [noUnknownClasses],
+    files: {
+      "tailwind.config.js": config,
+      "src/style.css": "@tailwind base;\n@tailwind components;\n@tailwind utilities;",
+      "src/main.ts": "import './style.css';",
+      "src/App.vue": `<template><div class="${template}" /></template>`,
+    },
+  });
+
+test("knows the animations and inline plugin classes a Tailwind v3 config adds", async () => {
+  const { diagnostics, project } = await tailwindV3(
+    `const plugin = require('tailwindcss/plugin')
+module.exports = {
+  content: ['./src/**/*.vue'],
+  theme: {
+    extend: {
+      keyframes: { wiggle: { '50%': { transform: 'rotate(3deg)' } } },
+      animation: { wiggle: 'wiggle 1s', 'slide-up': 'wiggle 2s' },
+    },
+  },
+  plugins: [
+    function ({ addComponents }) {
+      addComponents({ '.no-scrollbar': { '&::-webkit-scrollbar': { display: 'none' } } })
+    },
+    plugin(({ addUtilities }) => addUtilities({ '@media print': { '.print-hidden': { display: 'none' } } })),
+  ],
+}`,
+    "animate-wiggle hover:animate-slide-up no-scrollbar print:print-hidden animate-wigle card-marker",
+  );
+  expect(diagnostics.map(({ why }) => why)).toEqual([
+    expect.stringContaining('"animate-wigle"'),
+    expect.stringContaining('"card-marker"'),
+  ]);
+  expect(project.evidenceGaps ?? []).toEqual([]);
+});
+
+test("stays silent on theme-shaped classes an unread Tailwind v3 theme part could add", async () => {
+  const { diagnostics, project } = await tailwindV3(
+    `export default {
+  theme: { extend: { ...require('brand-theme'), animation: { pulse2: 'pulse 2s' } } },
+}`,
+    "animate-pulse2 animate-brand rounded-brand card-marker",
+  );
+  expect(diagnostics.map(({ why }) => why)).toEqual([expect.stringContaining('"card-marker"')]);
+  expect(project.evidenceGaps).toContainEqual(
+    expect.objectContaining({
+      message: expect.stringContaining("...require('brand-theme') in theme.extend"),
+      files: ["src/App.vue"],
+    }),
+  );
+});
+
+test("reads the prefix, matcher values and core plugins a Tailwind v3 config sets", async () => {
+  const { diagnostics, project } = await tailwindV3(
+    `module.exports = {
+  prefix: 'tw-',
+  corePlugins: { animation: false },
+  theme: { extend: { animation: { wiggle: 'wiggle 1s' } } },
+  plugins: [
+    ({ addUtilities, addComponents, matchUtilities, matchComponents }) => {
+      addUtilities({ '.raw-marker': { display: 'none' } }, { respectPrefix: false })
+      addComponents({ '.card-shell': { padding: '1rem' } })
+      matchUtilities({ tab: (value) => ({ tabSize: value }) }, { values: { DEFAULT: '4', 2: '2' } })
+      matchComponents({ panel: (value) => ({ padding: value }) }, { values: { sm: '2px' }, respectPrefix: false })
+      matchUtilities(
+        { shift: (value) => ({ left: value }) },
+        { values: { sm: '2px', auto: 'auto' }, supportsNegativeValues: true },
+      )
+    },
+  ],
+}`,
+    "raw-marker tw-card-shell tw-tab tw-tab-2 tw-tab-[8] panel-sm -tw-shift-sm tw--shift-sm tw-raw-marker card-shell tw-tab-3 tw-panel-sm -tw-tab-2 -tw-shift-auto tw-animate-wiggle",
+  );
+  expect(diagnostics.map(({ why }) => why)).toEqual([
+    expect.stringContaining('"tw-raw-marker"'),
+    expect.stringContaining('"card-shell"'),
+    expect.stringContaining('"tw-tab-3"'),
+    expect.stringContaining('"tw-panel-sm"'),
+    expect.stringContaining('"-tw-tab-2"'),
+    expect.stringContaining('"-tw-shift-auto"'),
+    expect.stringContaining('"tw-animate-wiggle"'),
+  ]);
+  expect(project.evidenceGaps ?? []).toEqual([]);
+});
+
+test("only recognizes negative arbitrary matcher values Tailwind can negate", async () => {
+  const { diagnostics, project } = await tailwindV3(
+    `module.exports = {
+      prefix: 'tw-',
+      plugins: [({ matchUtilities }) => matchUtilities(
+        { shift: (value) => ({ left: value }) }, { supportsNegativeValues: true },
+      )],
+    }`,
+    "tw-shift-[auto] -tw-shift-[2px] tw--shift-[var(--shift)] -tw-shift-[auto] tw--shift-[auto]",
+  );
+  expect(diagnostics.map(({ why }) => why)).toEqual([
+    expect.stringContaining('"-tw-shift-[auto]"'),
+    expect.stringContaining('"tw--shift-[auto]"'),
+  ]);
+  expect(project.evidenceGaps ?? []).toEqual([]);
+});
+
+test("scopes unread matcher type constraints to arbitrary candidates", async () => {
+  const { diagnostics, project } = await tailwindV3(
+    `module.exports = {
+      plugins: [({ matchUtilities }) => matchUtilities(
+        { shift: (value) => ({ left: value }) }, { type: 'length', values: { sm: '2px' } },
+      )],
+    }`,
+    "shift-sm shift-[2px] shift-lg card-marker",
+  );
+  expect(diagnostics.map(({ why }) => why)).toEqual([
+    expect.stringContaining('"shift-lg"'),
+    expect.stringContaining('"card-marker"'),
+  ]);
+  expect(project.evidenceGaps).toContainEqual(
+    expect.objectContaining({ message: expect.stringContaining("arbitrary value constraints") }),
+  );
+});
+
+test.each([
+  ["addComponents", "{ '.card-marker': { display: 'block' } }", "card-marker"],
+  ["matchComponents", "{ tab: (value) => ({ tabSize: value }) }", "tab-two"],
+])("records a gap for %s with unread options", async (method, rules, className) => {
+  const { diagnostics, project } = await tailwindV3(
+    `const options = { respectPrefix: false, values: { two: '2' } }
+    module.exports = {
+      prefix: 'tw-',
+      plugins: [({ ${method} }) => ${method}(${rules}, options)],
+    }`,
+    className,
+  );
+  expect(diagnostics).toEqual([]);
+  expect(project.evidenceGaps).toContainEqual(
+    expect.objectContaining({ message: expect.stringContaining(`could not read ${method}`) }),
+  );
+});
+
+test("stays silent on animations when Doctor cannot read a Tailwind v3 config's core plugins", async () => {
+  const { diagnostics, project } = await tailwindV3(
+    `const flags = { preflight: false }
+module.exports = { corePlugins: { animation: false, ...flags }, theme: { extend: { animation: { wiggle: 'wiggle 1s' } } } }`,
+    "animate-wiggle card-marker",
+  );
+  expect(diagnostics.map(({ why }) => why)).toEqual([expect.stringContaining('"card-marker"')]);
+  expect(project.evidenceGaps).toContainEqual(
+    expect.objectContaining({ message: expect.stringContaining("could not read corePlugins") }),
+  );
+});
+
+test("stays silent when a Tailwind v3 plugin reaches its API through a binding Doctor cannot follow", async () => {
+  const { diagnostics, project } = await tailwindV3(
+    `module.exports = {
+  plugins: [
+    function (api) {
+      const { addUtilities } = api
+      addUtilities({ '.hidden-marker': { display: 'none' } })
+    },
+  ],
+}`,
+    "hidden-marker card-marker",
+  );
+  expect(diagnostics).toEqual([]);
+  expect(project.evidenceGaps).toContainEqual(
+    expect.objectContaining({
+      message: expect.stringContaining("the plugin API in function (api)"),
+    }),
+  );
+});
+
+test("stays silent on unknown classes when a Tailwind v3 plugin comes from a package", async () => {
+  const { diagnostics, project } = await tailwindV3(
+    "module.exports = { plugins: [require('@tailwindcss/forms')] }",
+    "form-input card-marker",
+  );
+  expect(diagnostics).toEqual([]);
+  expect(project.evidenceGaps).toContainEqual(
+    expect.objectContaining({ message: expect.stringContaining("require('@tailwindcss/forms')") }),
+  );
+});
+
 const cli = fileURLToPath(new URL("../../../dist/cli.mjs", import.meta.url));
 
 test.skipIf(!existsSync(cli))(
@@ -597,6 +782,41 @@ test.skipIf(!existsSync(cli))(
     } finally {
       await rm(root, { recursive: true, force: true });
     }
+  },
+  60_000,
+);
+
+test.skipIf(!existsSync(cli))(
+  "the built CLI reads tests/fixtures/apps/tailwind-v3-config-classes without running its config",
+  () => {
+    const root = fileURLToPath(
+      new URL("../../fixtures/apps/tailwind-v3-config-classes", import.meta.url),
+    );
+    const run = spawnSync(
+      process.execPath,
+      [
+        cli,
+        root,
+        "--format",
+        "json",
+        "--no-cache",
+        "--strict",
+        "--rules",
+        noUnknownClasses.meta.id,
+      ],
+      { encoding: "utf8", env: { ...process.env, VITE_DOCTOR_SERVER: "0" } },
+    );
+    const report = JSON.parse(run.stdout) as {
+      diagnostics: Array<{ code: string; message: string }>;
+      evidenceGaps: Array<{ message: string }>;
+    };
+    const unknown = report.diagnostics.filter(({ code }) => code === "DS0006");
+    expect(unknown.map(({ message }) => message)).toEqual([
+      expect.stringContaining('"danger-button"'),
+    ]);
+    expect(report.evidenceGaps).toContainEqual(
+      expect.objectContaining({ message: expect.stringContaining('...require("brand-theme")') }),
+    );
   },
   60_000,
 );

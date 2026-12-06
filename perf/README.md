@@ -38,7 +38,7 @@ Options:
 - `--corpus-path name=/abs/path[:path/to/changed-file.ts]` measures a local project; when used
   without `--corpus`, local projects are selected instead of the pinned corpora.
 - `--runs 3` sets samples per scenario. Results report the median.
-- `--scenarios nocache,cold,warm,changed,profile,startup` limits scenarios.
+- `--scenarios nocache,cold,warm,changed,profile,startup,hook-cold,hook-warm` limits scenarios. `hook-cold` and `hook-warm` time one `vite-doctor hook` PostToolUse event for the corpus `changeFile`, without and with a running Doctor process.
 - `PERF_LAB_DIR` moves corpora and results out of the repository, for sharing between worktrees.
 
 ## Precision gate
