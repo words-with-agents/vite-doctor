@@ -3,6 +3,12 @@
   "rule": "design-system/no-raw-colors",
   "positives": [
     {
+      "corpus": "doctor",
+      "file": "docs/app/components/home/HomeHeroShowcase.vue",
+      "line": 118,
+      "note": "focus-visible:outline-emerald-500 hardcodes the tab focus outline instead of using a theme color"
+    },
+    {
       "corpus": "capgo",
       "file": "src/layouts/404.vue",
       "line": 17,
@@ -34,6 +40,12 @@
     }
   ],
   "controls": [
+    {
+      "corpus": "doctor",
+      "file": "docs/app/components/docs/DocsAsideMobileBar.vue",
+      "line": 18,
+      "note": "bg-default/75 and border-default use Nuxt UI theme tokens rather than raw palette colors"
+    },
     {
       "corpus": "capgo",
       "file": "src/components/Sidebar.vue",
@@ -70,13 +82,13 @@
     "preset": "auto",
     "clusters": [
       {
-        "shape": "palette class, dark: pair, slate name+value declared in DESIGN.md",
+        "shape": "palette class, dark: pair, slate named in DESIGN.md without an exact palette match (e.g. slate-600: #475569 vs Tailwind 4.3.3 oklch(44.6% 0.043 257.281))",
         "corpus": "capgo",
         "findings": 2303,
         "read": 7,
         "correct": 0,
-        "debatable": 0,
-        "false": 2303
+        "debatable": 2303,
+        "false": 0
       },
       {
         "shape": "palette class, dark: pair, slate-900/800 (DESIGN.md name, different value)",
@@ -133,13 +145,13 @@
         "false": 0
       },
       {
-        "shape": "palette class, fixed, slate name+value declared in DESIGN.md",
+        "shape": "palette class, fixed, slate named in DESIGN.md without an exact palette match",
         "corpus": "capgo",
         "findings": 170,
         "read": 7,
         "correct": 0,
-        "debatable": 0,
-        "false": 170
+        "debatable": 170,
+        "false": 0
       },
       {
         "shape": "palette class, fixed, other",
