@@ -112,8 +112,9 @@ const BOOLEAN_OPTIONS = new Set([
  * executable code, which is an explicit `--config` or host Doctor Extensions.
  */
 export function doctorProcessRoot(args: readonly string[], cwd: string): string | undefined {
+  const inventory = args[0] === "inventory";
   let path: string | undefined;
-  for (let index = 0; index < args.length; index++) {
+  for (let index = inventory ? 1 : 0; index < args.length; index++) {
     const arg = args[index];
     if (arg.startsWith("--")) {
       const equals = arg.indexOf("=");
@@ -131,9 +132,12 @@ export function doctorProcessRoot(args: readonly string[], cwd: string): string 
     if (arg.startsWith("-") || path !== undefined) return undefined;
     path = arg;
   }
-  if (path !== undefined && RUN_COMMANDS.has(path)) return undefined;
-  const root = resolve(cwd, path ?? ".");
-  return statSync(root, { throwIfNoEntry: false })?.isDirectory() ? root : undefined;
+  if (!inventory && path !== undefined && RUN_COMMANDS.has(path)) return undefined;
+  const target = resolve(cwd, path ?? ".");
+  const stats = statSync(target, { throwIfNoEntry: false });
+  if (stats?.isDirectory()) return target;
+  // `inventory <file>` reads the project in the working directory.
+  return inventory && stats?.isFile() ? resolve(cwd) : undefined;
 }
 
 /**

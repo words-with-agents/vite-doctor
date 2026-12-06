@@ -1,0 +1,103 @@
+import {
+  TYPE_PARENS_CHAIN,
+  literalValueOf,
+  memberName,
+  propertyKey,
+  unwrapExpression,
+  walk,
+  type FunctionNode,
+  type Node,
+  type NodeOf,
+} from "../../core/ast.js";
+import type { RuleContext } from "../../core/index.js";
+import { fileScriptScope, perFile, type ScriptScope } from "../../core/internal/script-scope.js";
+import { resolveFunction, vitestApi } from "./bindings.js";
+
+interface TestCase {
+  call: NodeOf<"CallExpression">;
+  fn: FunctionNode;
+  disabled: boolean;
+}
+
+const MODIFIERS = new Set(["concurrent", "sequential", "only", "skip", "todo", "fails"]);
+const FACTORIES = new Set(["each", "for", "skipIf", "runIf"]);
+
+export function testAnalysis(ctx: RuleContext) {
+  return perFile(ctx, "vitest-test-analysis", () => {
+    const scope = fileScriptScope(ctx);
+    if (!scope) return;
+    const cases: TestCase[] = [];
+    const parents = new Map<Node, Node>();
+    const contexts = new Set<Node>();
+    walk(scope.ast, (node, parent) => {
+      if (parent) parents.set(node, parent);
+      if (node.type !== "CallExpression" || node.arguments.length < 2) return;
+      const registration = testRegistration(scope, node.callee);
+      if (!registration || node.arguments.some((arg) => arg.type === "SpreadElement")) return;
+      const [, second, third] = node.arguments;
+      const secondFn = resolveFunction(scope, second);
+      const fn = secondFn ?? resolveFunction(scope, third);
+      if (!fn) return;
+      const { contextIndex } = registration;
+      const param = contextIndex === undefined ? undefined : fn.params[contextIndex];
+      if (param) contexts.add(param.type === "AssignmentPattern" ? param.left : param);
+      cases.push({
+        call: node,
+        fn,
+        disabled: registration.disabled || disabledOptions(secondFn ? third : second),
+      });
+    });
+    return { scope, cases, parents, contexts };
+  });
+}
+
+function testRegistration(scope: ScriptScope, callee: Node) {
+  let current = unwrapExpression(callee, TYPE_PARENS_CHAIN);
+  let contextIndex: number | undefined = 0;
+  let disabled = false;
+  let conditional = false;
+  for (;;) {
+    const api = vitestApi(scope, current);
+    if (api === "test" || api === "it") return { contextIndex, disabled };
+    if (current.type === "MemberExpression") {
+      const modifier = memberName(current);
+      if (!modifier || !MODIFIERS.has(modifier)) return;
+      disabled ||= modifier === "skip" || modifier === "todo" || modifier === "fails";
+      current = unwrapExpression(current.object, TYPE_PARENS_CHAIN);
+      continue;
+    }
+    if (current.type !== "CallExpression" && current.type !== "TaggedTemplateExpression") return;
+    const factory = unwrapExpression(
+      current.type === "CallExpression" ? current.callee : current.tag,
+      TYPE_PARENS_CHAIN,
+    );
+    if (factory.type !== "MemberExpression") return;
+    const modifier = memberName(factory);
+    if (!modifier || !FACTORIES.has(modifier)) return;
+    if (modifier === "each") contextIndex = undefined;
+    else if (modifier === "for") contextIndex = 1;
+    else {
+      if (current.type !== "CallExpression") return;
+      const condition = literalValueOf(unwrapExpression(current.arguments[0], TYPE_PARENS_CHAIN));
+      if (!conditional && typeof condition === "boolean")
+        disabled ||= modifier === "skipIf" ? condition : !condition;
+      conditional = true;
+    }
+    current = unwrapExpression(factory.object, TYPE_PARENS_CHAIN);
+  }
+}
+
+function disabledOptions(expression: Node | undefined): boolean {
+  const options = unwrapExpression(expression, TYPE_PARENS_CHAIN);
+  if (options?.type !== "ObjectExpression") return false;
+  const seen = new Set<string>();
+  for (const property of [...options.properties].reverse()) {
+    if (property.type === "SpreadElement") break;
+    const name = propertyKey(property.key, property.computed);
+    if (!name && property.computed) break;
+    if ((name !== "skip" && name !== "todo" && name !== "fails") || seen.has(name)) continue;
+    if (literalValueOf(unwrapExpression(property.value, TYPE_PARENS_CHAIN)) === true) return true;
+    seen.add(name);
+  }
+  return false;
+}
