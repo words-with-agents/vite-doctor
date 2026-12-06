@@ -135,7 +135,8 @@ export function selectRules(
         (rule) =>
           rule.meta.execution === "workspace" &&
           !active.has(rule.meta.id) &&
-          resolvedConfig(ruleConfigs, rule.meta.id).enabled &&
+          (resolvedConfig(ruleConfigs, rule.meta.id).enabled ||
+            turnedOnByOverride.has(rule.meta.id)) &&
           rule.meta.runsWith?.some((id) => active.has(id)),
       ),
     ];

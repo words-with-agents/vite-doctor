@@ -83,6 +83,34 @@ test.each([undefined, deadId])(
   },
 );
 
+test.each([undefined, deadId])(
+  "honors a file override re-enabling the workspace pass with filter %s",
+  async (rules) => {
+    const diagnostics = await builtInReports(
+      {
+        "src/lib.ts": lib,
+        "src/other.ts": lib,
+        "src/a.ts": caller("a"),
+        "src/b.ts": caller("b", "clone(1, new Map())", "./other"),
+      },
+      {
+        extends: ["vite-doctor/typescript/strict"],
+        rules,
+        config: {
+          rules: { [traceId]: "off" },
+          overrides: [{ files: ["src/lib.ts"], rules: { [traceId]: "warn" } }],
+        },
+      },
+    );
+    expect(diagnostics.filter((item) => item.ruleId === deadId)).toEqual([
+      expect.objectContaining({
+        code: "TS0025",
+        file: expect.stringMatching(/[/\\]src[/\\]lib\.ts$/),
+      }),
+    ]);
+  },
+);
+
 const installedVitest = {
   "node_modules/vitest/package.json": JSON.stringify({ name: "vitest", main: "index.js" }),
   "node_modules/vitest/index.js": "exports.test = () => {}; exports.expect = () => {}",
