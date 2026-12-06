@@ -25,16 +25,20 @@ export const noClonedFunctions = createRule({
       "Reuse the function the Diagnostic names, preserving initialization order for functions in the same file. When the owner is not exported from an entry the copier's package can import, move the function to a package both can depend on.",
     examples: [
       {
-        title: "Import the shared guard",
+        title: "Reuse the guard in the same file",
         language: "ts",
         filename: "src/git.ts",
-        files: {
-          "src/guards.ts":
-            "export const isRecord = (value: unknown): value is Record<string, unknown> =>\n  typeof value === 'object' && value !== null && !Array.isArray(value)",
-        },
-        invalid:
-          "// src/git.ts — duplicates isRecord in src/guards.ts\nconst isGitRecord = (value: unknown): value is Record<string, unknown> =>\n  typeof value === 'object' && value !== null && !Array.isArray(value)",
-        valid: "// src/git.ts\nimport { isRecord as isGitRecord } from './guards'",
+        invalid: `export const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const isGitRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+export const gitRecords = (values: unknown[]) => values.filter(isGitRecord)`,
+        valid: `export const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+export const gitRecords = (values: unknown[]) => values.filter(isRecord)`,
       },
     ],
     category: "strict",

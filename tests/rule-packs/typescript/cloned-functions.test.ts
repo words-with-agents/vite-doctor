@@ -144,6 +144,15 @@ describe("cloned functions", () => {
     expect(found).toEqual([]);
   });
 
+  test("distinguishes arrays with different string literal boundaries", async () => {
+    expect(
+      await run({
+        "src/a.ts": 'export function first() { return ["a", "b Lstring:c"].join(","); }',
+        "src/b.ts": 'export function second() { return ["a Lstring:b", "c"].join(","); }',
+      }),
+    ).toEqual([]);
+  });
+
   test("distinguishes template literals with different segment text", async () => {
     const helper =
       "export function label(value: string) { const result = value.trim(); return `left=${result}`; }";

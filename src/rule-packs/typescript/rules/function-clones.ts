@@ -232,7 +232,7 @@ function digestFunction(
     parts.push(")");
   };
   writeNode(fn);
-  return parts.join(" ");
+  return JSON.stringify(parts);
 }
 
 const moduleGlobals = new Set(["require", "module", "exports", "__dirname", "__filename"]);
