@@ -26,6 +26,19 @@ export const noRandomOrLocalTimeRender = createRule({
   meta: {
     id: RULE_ID,
     title: "Avoid random, current-time, or locale-dependent SSR render values",
+    examples: [
+      {
+        title: "Render a value the server and client agree on",
+        language: "vue",
+        framework: "vue",
+        dependencies: { "@vue/server-renderer": "^3.5.0" },
+        filename: "app/components/Greeting.vue",
+        invalid:
+          '<script setup lang="ts">\nconst greeting = `Rendered at ${new Date().toLocaleTimeString()}`\n</script>\n\n<template>\n  <p>{{ greeting }}</p>\n</template>',
+        valid:
+          '<script setup lang="ts">\nimport { computed } from "vue"\n\nconst props = defineProps<{ renderedAt: string }>()\nconst greeting = computed(() => `Rendered at ${props.renderedAt}`)\n</script>\n\n<template>\n  <p>{{ greeting }}</p>\n</template>',
+      },
+    ],
     category: "ssr",
     severity: "warn",
     confidence: "heuristic-medium",
