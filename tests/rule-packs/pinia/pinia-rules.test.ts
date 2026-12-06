@@ -187,20 +187,38 @@ describe("pinia/stores/unique-store-id", () => {
     expect(result.diagnostics).toEqual([]);
   });
 
-  test("compares possible collisions across workspace packages", async () => {
+  test("compares ids only within the workspace packages that load both stores", async () => {
+    const store = (id: string) =>
+      `import { defineStore } from 'pinia'\nexport const useStore = defineStore('${id}', () => ({}))\n`;
+    const manifest = (name: string, dependencies: Record<string, string> = {}) =>
+      JSON.stringify({ name, dependencies: { ...pinia, ...dependencies } });
     const result = await duplicates({
-      "apps/web/package.json": "{}",
-      "apps/web/stores/user.ts":
-        "import { defineStore } from 'pinia'\nexport const useUserStore = defineStore('user', () => ({}))\n",
-      "apps/admin/package.json": "{}",
-      "apps/admin/stores/user.ts":
-        "import { defineStore } from 'pinia'\nexport const useUserStore = defineStore('user', () => ({}))\n",
-      "apps/admin/stores/session.ts":
-        "import { defineStore } from 'pinia'\nexport const useSessionStore = defineStore('user', () => ({}))\n",
+      "pnpm-workspace.yaml": "packages:\n  - apps/*\n  - packages/*\n",
+      "packages/stores/package.json": manifest("@acme/stores"),
+      "packages/stores/src/cart.ts": store("cart"),
+      "apps/web/package.json": manifest("web", { "@acme/stores": "workspace:*" }),
+      "apps/web/src/stores/user.ts": store("user"),
+      "apps/web/src/stores/cart.ts": store("cart"),
+      "apps/admin/package.json": manifest("admin"),
+      "apps/admin/src/stores/user.ts": store("user"),
+      "apps/admin/src/stores/session.ts": store("user"),
+      "apps/admin/src/stores/cart.ts": store("cart"),
     });
-    expect(
-      result.diagnostics.map((diagnostic) => diagnostic.file.split("/apps/")[1]).sort(),
-    ).toEqual(["admin/stores/session.ts", "admin/stores/user.ts", "web/stores/user.ts"]);
+    const relative = (file: string) => file.slice(file.search(/\/(apps|packages)\//) + 1);
+    expect(result.diagnostics.map((item) => relative(item.file)).sort()).toEqual([
+      "apps/admin/src/stores/session.ts",
+      "apps/admin/src/stores/user.ts",
+      "apps/web/src/stores/cart.ts",
+      "packages/stores/src/cart.ts",
+    ]);
+    const shared = result.diagnostics.find((item) =>
+      item.file.endsWith("packages/stores/src/cart.ts"),
+    );
+    expect(shared?.diagnostic.sources).toEqual([
+      "packages/stores/src/cart.ts:2:37",
+      "apps/web/src/stores/cart.ts:2:37",
+    ]);
+    expect(shared?.why).toContain("Workspace package apps/web loads both.");
   });
 });
 
