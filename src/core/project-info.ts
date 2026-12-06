@@ -430,6 +430,11 @@ export interface ProjectInfo {
   packageName?: string;
   workspacePackages?: WorkspacePackage[];
   /**
+   * Root-relative independent projects that the run skipped when selecting source files.
+   * Declared workspace packages beneath these directories remain in scope.
+   */
+  nestedProjects?: string[];
+  /**
    * Nuxt Project Inventory of Nuxt workspace packages that do not own `nuxt`. Rules read it
    * through `ctx.project` for files those packages own.
    */
