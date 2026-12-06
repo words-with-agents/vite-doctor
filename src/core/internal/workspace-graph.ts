@@ -10,6 +10,7 @@ import type {
   ScriptProgram,
   WorkspaceGraph,
 } from "../primitives.js";
+import { selectedAnalyses } from "./analyses.js";
 import type { ScanSession } from "./scan-session.js";
 import { isNode } from "../ast.js";
 import { nativeMatch, sha256 } from "./utils.js";
@@ -561,14 +562,6 @@ function tokenWindowHashes(text: string): string[] {
     hashes.push(sha256(tokens.slice(index, index + window).join(" ")).slice(0, 16));
   }
   return hashes;
-}
-
-function selectedAnalyses(session: ScanSession): Set<string> {
-  const requested = session.options.analyses
-    ?.split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-  return new Set(requested ?? []);
 }
 
 function reachableFiles(graph: WorkspaceGraph): Set<number> {

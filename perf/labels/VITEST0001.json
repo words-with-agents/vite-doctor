@@ -1,0 +1,56 @@
+{
+  "code": "VITEST0001",
+  "rule": "vitest/mocks/no-own-module-mock",
+  "positives": [
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/vite-hub/test/vite.test.ts",
+      "line": 147,
+      "note": "relative mock of ../src/task/vite.ts, a file of the same package"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/vite-hub/test/vite.test.ts",
+      "line": 86,
+      "note": "workspace package @vite-hub/agent, resolved through pnpm-workspace.yaml"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/comments/test/overlay.test.ts",
+      "line": 11,
+      "note": "workspace package @vite-hub/realtime in another package's test"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/vite-hub/test/vite.test.ts",
+      "line": 147,
+      "note": "the same relative mock at the plan pin"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/vite-hub/test/vite.test.ts",
+      "line": 23,
+      "note": "node:fs is Node's, not the project's"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/database/test/node-postgres.test.ts",
+      "line": 17,
+      "note": "pg is a published package outside the workspace"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/presets/test/github-repair.test.ts",
+      "line": 13,
+      "note": "node:fs/promises is Node's"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/database/test/node-postgres.test.ts",
+      "line": 17,
+      "note": "the same external mock at the plan pin"
+    }
+  ]
+}

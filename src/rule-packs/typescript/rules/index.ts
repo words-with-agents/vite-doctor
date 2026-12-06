@@ -9,6 +9,7 @@ export { noComments } from "./no-comments.js";
 export { noCrossRealmBuiltinInstanceof } from "./no-cross-realm-builtin-instanceof.js";
 export { noCrossRealmPrototypeIdentity } from "./no-cross-realm-prototype-identity.js";
 export { noCrossRealmWebInstanceof } from "./no-cross-realm-web-instanceof.js";
+export { noFallbackAfterProof } from "./no-fallback-after-proof.js";
 export { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
 export { noObjectParameters } from "./no-object-parameters.js";
 export { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
@@ -23,6 +24,7 @@ import { noComments } from "./no-comments.js";
 import { noCrossRealmBuiltinInstanceof } from "./no-cross-realm-builtin-instanceof.js";
 import { noCrossRealmPrototypeIdentity } from "./no-cross-realm-prototype-identity.js";
 import { noCrossRealmWebInstanceof } from "./no-cross-realm-web-instanceof.js";
+import { noFallbackAfterProof } from "./no-fallback-after-proof.js";
 import { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
 import { noObjectParameters } from "./no-object-parameters.js";
 import { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
@@ -46,6 +48,7 @@ const strictRules = [
   noCrossRealmWebInstanceof,
   noCrossRealmBuiltinInstanceof,
   noCrossRealmPrototypeIdentity,
+  noFallbackAfterProof,
   noInheritedKeyLookup,
   noObjectParameters,
   noUnknownTypeAliases,

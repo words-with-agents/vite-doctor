@@ -11,6 +11,7 @@ export {
   noCrossRealmBuiltinInstanceof,
   noCrossRealmPrototypeIdentity,
   noCrossRealmWebInstanceof,
+  noFallbackAfterProof,
   noInheritedKeyLookup,
   noObjectParameters,
   noUnknownTypeAliases,
