@@ -4,7 +4,6 @@ import { invalidRuleOptions } from "../../../core/internal-diagnostic-handles.js
 import { isRecord } from "../../../core/internal/utils.js";
 import { repositoryScripts, runScripts } from "../agent-docs.js";
 import { diagnostics } from "../diagnostics.js";
-import { packageWorkspace } from "../manifests.js";
 
 const RULE_ID = "package/agent-areas";
 
@@ -84,7 +83,8 @@ export const agentAreas = createRule({
     return {
       onProjectStart() {
         if (areas.length === 0) return;
-        const { root } = packageWorkspace(ctx);
+        // The map belongs to the selected package; workspace scripts are evidence only.
+        const root = ctx.project.root;
         const file = resolve(root, "package.json");
         const text = ctx.fs.readText(file);
         if (text === undefined) return;
@@ -92,15 +92,16 @@ export const agentAreas = createRule({
         const scripts = repositoryScripts(ctx);
         for (const area of areas) {
           const problems: string[] = [];
-          if (!ctx.fs.exists(resolve(root, area.doc)))
+          if (!ctx.fs.stat(resolve(root, area.doc))?.isFile())
             problems.push(`its doc "${area.doc}" does not exist`);
           const script = checkScript(area.check);
           if (script !== undefined && !scripts.has(script))
             problems.push(`no package.json defines its check script "${script}"`);
           if (
-            !area.paths.some(
-              (pattern) =>
-                ctx.fs.glob(pattern, { cwd: root, exclude: ["**/node_modules/**"] }).length,
+            !area.paths.some((pattern) =>
+              ctx.fs
+                .glob(pattern, { cwd: root, exclude: ["**/node_modules/**"] })
+                .some((match) => ctx.fs.stat(resolve(root, match))?.isFile()),
             )
           )
             problems.push(

@@ -1,4 +1,5 @@
 import ignore from "ignore";
+import { fromMarkdown } from "mdast-util-from-markdown";
 import { dirname, normalize, relative, resolve } from "pathe";
 import { isRecord } from "../../core/internal/utils.js";
 import type { RuleContext } from "../../core/primitives.js";
@@ -15,6 +16,8 @@ export interface DocReference {
   target: string;
   /** The text as written, for the message. */
   written: string;
+  /** A Markdown link target, which resolves against the doc's directory alone. */
+  link?: true;
   start: number;
   end: number;
 }
@@ -48,6 +51,13 @@ const GENERATED = new Set([
   ".perf-lab",
 ]);
 
+// An example or a file the reader is asked to create is not a claim that the path exists.
+const HYPOTHETICAL_CONTEXT =
+  /\be\.g\.|\bi\.e\.|\b(?:for (?:example|instance)|such as|examples?|samples?|hypothetical|placeholder|imagine|suppose|creates?|scaffold(?:s|ed)?|generates?|new)\b/i;
+const PLACEHOLDER_SEGMENT =
+  /^(?:foo|bar|baz|qux|example|sample|demo|my|your|new|name|something|xxx|filename)(?:[-_.]|$)/i;
+// npm runs `env` without a manifest script.
+const BUILT_IN_SCRIPTS = new Set(["env"]);
 const PATH_CHARACTERS = /^[\w.@+/-]+$/;
 const SCRIPT_NAME = /^[\w:.-]+$/;
 const VALUE_FLAGS = new Set(["--filter", "-F", "--workspace", "-w"]);
@@ -56,12 +66,15 @@ const CHANGES_DIRECTORY = new Set(["--dir", "-C", "--prefix", "--cwd"]);
 /** `AGENTS.md` and `CLAUDE.md` of the repository root and of each package in the run. */
 export function agentDocs(ctx: RuleContext): AgentDoc[] {
   const workspace = packageWorkspace(ctx);
-  const directories = new Set([
-    workspace.root,
-    ...workspace.packages
-      .filter((item) => !relative(ctx.project.root, item.file).startsWith("../"))
-      .map((item) => dirname(item.file)),
-  ]);
+  // A package-local run reports on that package's docs; the workspace root's doc is evidence only.
+  const directories = new Set(
+    [workspace.root, ...workspace.packages.map((item) => dirname(item.file))].filter(
+      (directory) => {
+        const path = relative(ctx.project.root, directory);
+        return path !== ".." && !path.startsWith("../");
+      },
+    ),
+  );
   const seen = new Set<string>();
   const docs: AgentDoc[] = [];
   for (const directory of directories)
@@ -95,19 +108,56 @@ export function repositoryScripts(ctx: RuleContext): Set<string> {
   return names;
 }
 
-/** Script names a `pnpm run <name>` or `npm run <name>` command in `command` runs. */
+/** Splits a shell command line into the words of each command, honoring quotes. */
+function shellCommands(line: string): string[][] {
+  const commands: string[][] = [[]];
+  let word: string | undefined;
+  let quote: string | undefined;
+  const endWord = () => {
+    if (word !== undefined) commands.at(-1)!.push(word);
+    word = undefined;
+  };
+  for (const char of line) {
+    if (quote) {
+      if (char === quote) quote = undefined;
+      else word += char;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+      word ??= "";
+    } else if (/\s/.test(char)) {
+      endWord();
+    } else if (char === "&" || char === "|" || char === ";") {
+      endWord();
+      if (commands.at(-1)!.length) commands.push([]);
+    } else {
+      word = (word ?? "") + char;
+    }
+  }
+  endWord();
+  return commands;
+}
+
+/** Script names a `pnpm run <name>` or `npm run <name>` command in `command` requires. */
 export function runScripts(command: string): string[] {
   const names: string[] = [];
-  for (const part of command.split(/&&|\|\||;|\|/)) {
-    const tokens = part.trim().split(/\s+/);
-    const manager = tokens.shift();
+  for (const words of shellCommands(command)) {
+    const manager = words.shift();
     if (manager !== "pnpm" && manager !== "npm") continue;
+    const end = words.indexOf("--");
+    const tokens = end === -1 ? words : words.slice(0, end);
     if (tokens.some((token) => CHANGES_DIRECTORY.has(token.split("=")[0]))) continue;
+    if (tokens.some((token) => token.split("=")[0] === "--if-present")) continue;
     for (let index = 0; index < tokens.length; index++) {
       const token = tokens[index];
       if (token === "run" || token === "run-script") {
         const name = tokens.at(index + 1);
-        if (name !== undefined && SCRIPT_NAME.test(name) && !name.startsWith("-")) names.push(name);
+        if (
+          name !== undefined &&
+          SCRIPT_NAME.test(name) &&
+          !name.startsWith("-") &&
+          !BUILT_IN_SCRIPTS.has(name)
+        )
+          names.push(name);
         break;
       }
       if (token.startsWith("-")) {
@@ -122,49 +172,80 @@ export function runScripts(command: string): string[] {
   return names;
 }
 
+interface MarkdownNode {
+  type: string;
+  children?: MarkdownNode[];
+  position?: { start: { offset?: number }; end: { offset?: number } };
+  value?: string;
+  url?: string;
+}
+
 /**
- * Backticked paths, backticked `pnpm run` commands and link targets outside fenced code. A
- * reference that is a URL, glob, placeholder, alias or generated directory is not returned.
+ * Inline code and link targets that Markdown itself parses, so fenced blocks of any shape, code
+ * spans and examples are not read. A reference that is a URL, glob, placeholder, alias, generated
+ * directory or example is not returned.
  */
 export function docReferences(text: string): DocReference[] {
   const references: DocReference[] = [];
-  let offset = 0;
-  let fence: string | undefined;
-  for (const line of text.split("\n")) {
-    const lineStart = offset;
-    offset += line.length + 1;
-    const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
-    if (marker) {
-      if (fence === undefined) fence = marker[0].repeat(3);
-      else if (marker.startsWith(fence)) fence = undefined;
-      continue;
+  const textOf = (node: MarkdownNode) =>
+    text.slice(node.position?.start.offset, node.position?.end.offset);
+  // `lead` is the paragraph that introduces a list, `block` the paragraph, heading or row around.
+  const visit = (node: MarkdownNode, lead: string, block: string) => {
+    const context = `${lead}\n${block}`;
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (start !== undefined && end !== undefined) {
+      const source = text.slice(start, end);
+      if (node.type === "inlineCode" && node.value !== undefined) {
+        const written = node.value.trim();
+        const at = source.indexOf(written);
+        const from = start + (at === -1 ? 0 : at);
+        const to = at === -1 ? end : from + written.length;
+        collect(references, context, { written, start: from, end: to });
+      } else if (
+        (node.type === "link" || node.type === "image" || node.type === "definition") &&
+        node.url
+      ) {
+        const at = source.indexOf(node.url, source.search(/\]\(|\]:/));
+        if (at !== -1)
+          collect(references, context, {
+            written: node.url,
+            start: start + at,
+            end: start + at + node.url.length,
+            link: true,
+          });
+      }
     }
-    if (fence !== undefined) continue;
-    for (const span of line.matchAll(/(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/g)) {
-      const written = span[2].trim();
-      const start =
-        lineStart + span.index + span[1].length + (span[2].length - span[2].trimStart().length);
-      const end = start + written.length;
-      for (const name of runScripts(written))
-        references.push({ kind: "script", target: name, written, start, end });
-      const path = cleanPath(written, true);
-      if (path) references.push({ kind: "path", target: path, written, start, end });
+    const kids = node.children ?? [];
+    let previous: MarkdownNode | undefined;
+    for (const child of kids) {
+      visit(
+        child,
+        child.type === "list" && previous?.type === "paragraph"
+          ? `${lead}\n${textOf(previous)}`
+          : lead,
+        ["paragraph", "heading", "tableRow"].includes(child.type) ? textOf(child) : block,
+      );
+      previous = child;
     }
-    for (const link of line.matchAll(/!?\[[^\]]*\]\(<?([^)\s>]+)>?(?:\s+"[^"]*")?\)/g)) {
-      const written = link[1];
-      const path = cleanPath(written, false);
-      const start = lineStart + link.index + link[0].indexOf(written);
-      if (path)
-        references.push({
-          kind: "path",
-          target: path,
-          written,
-          start,
-          end: start + written.length,
-        });
-    }
-  }
+  };
+  visit(fromMarkdown(text), "", "");
   return references;
+}
+
+function collect(
+  references: DocReference[],
+  context: string,
+  found: { written: string; start: number; end: number; link?: true },
+) {
+  if (HYPOTHETICAL_CONTEXT.test(context)) return;
+  const { written, start, end, link } = found;
+  if (!link)
+    for (const name of runScripts(written))
+      references.push({ kind: "script", target: name, written, start, end });
+  const path = cleanPath(written, !link);
+  if (path && !path.split("/").some((segment) => PLACEHOLDER_SEGMENT.test(segment)))
+    references.push({ kind: "path", target: path, written, start, end, ...(link && { link }) });
 }
 
 function cleanPath(written: string, code: boolean): string | undefined {
@@ -186,8 +267,9 @@ function cleanPath(written: string, code: boolean): string | undefined {
 }
 
 /**
- * Doc paths that do not exist. A path resolves against the doc's directory, the repository root
- * or any workspace package, because a root doc often names a file by its package-relative path. It
+ * Doc paths that do not exist. A backticked path resolves against the doc's directory, the
+ * repository root or any workspace package, because a root doc often names a file by its
+ * package-relative path; a link target resolves against the doc's directory alone. It
  * counts as repository-relative only when its first directory exists in the doc's directory or the
  * root, so `owner/repo`, aliases and examples stay silent.
  */
@@ -200,10 +282,13 @@ export function missingPaths(
   const ignored = ignore();
   const gitignore = ctx.fs.readText(resolve(root, ".gitignore"));
   if (gitignore !== undefined) ignored.add(gitignore);
-  const anchors = [...new Set([dirname(doc.file), root])];
-  const bases = [...new Set([...anchors, ...packages.map((item) => dirname(item.file))])];
+  const documentDirectory = [dirname(doc.file)];
+  const wideAnchors = [...new Set([dirname(doc.file), root])];
+  const wideBases = [...new Set([...wideAnchors, ...packages.map((item) => dirname(item.file))])];
   return references.filter((reference) => {
     if (reference.kind !== "path") return false;
+    const anchors = reference.link ? documentDirectory : wideAnchors;
+    const bases = reference.link ? documentDirectory : wideBases;
     for (const base of bases) {
       const absolute = resolve(base, reference.target);
       const inRepository = relative(root, absolute);

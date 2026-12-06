@@ -75,6 +75,15 @@ test.each([
     "`dist/cli.mjs`, `docs/.nuxt/doctor.manifest.json`, `docs/dist/x.js`",
   ],
   ["a fenced block", "```\ndocs/gone.md\npnpm run gone\n```"],
+  ["a blockquoted fence", "> ```\n> `docs/gone.md`\n> ```"],
+  ["a four-backtick fence around a three-backtick line", "````md\n```\n`docs/gone.md`\n```\n````"],
+  ["a link inside a code span", "`[guide](docs/gone.md)`"],
+  ["an optional script", "`npm run lint --if-present` and `pnpm --if-present run lint`"],
+  ["a built-in npm script", "`npm run env`"],
+  ["a command named inside a quoted argument", "`pnpm run test -- --grep 'x; npm run example; y'`"],
+  ["an example path", "For example, `docs/my-guide.md` or `docs/gone.md` in a new area."],
+  ["a placeholder file name", "`docs/example-guide.md` and `docs/foo.md`"],
+  ["an example list", "Such as:\n\n- `docs/gone.md`\n- `src/gone.ts`"],
   ["a bare file name", "`gone.md` and `docs.md`"],
   ["a command in another directory", "`pnpm --dir docs run gone`"],
   ["a path outside the repository", "`../elsewhere/docs/gone.md`"],
@@ -120,6 +129,55 @@ test("resolves a path against the doc's directory, the repository root, and ever
         join(root, "packages/app/AGENTS.md"),
       ]);
       expect(found.every((d) => d.message.includes("src/gone.ts"))).toBe(true);
+    },
+  );
+});
+
+test("resolves a link against the doc's directory, not the workspace", async () => {
+  await withPackage(
+    { private: true },
+    {
+      "pnpm-workspace.yaml": "packages:\n  - packages/*\n",
+      "packages/a/package.json": JSON.stringify({ name: "a" }),
+      "packages/a/docs/other.md": "",
+      "packages/b/package.json": JSON.stringify({ name: "b" }),
+      "packages/b/docs/guide.md": "",
+      "packages/a/AGENTS.md": "[guide](docs/guide.md) and `docs/guide.md`.\n",
+    },
+    async (root) => {
+      const result = await runViteDoctor({
+        root,
+        framework: "vite",
+        cache: false,
+        extends: ["package/strict"],
+      });
+      const found = result.diagnostics.filter((d) => d.ruleId === RULE);
+      expect(found).toHaveLength(1);
+      expect(found[0]!.range!.start).toBe("[guide](".length);
+    },
+  );
+});
+
+test("reports a package-local run on that package, not on the workspace doc", async () => {
+  await withPackage(
+    { private: true },
+    {
+      "pnpm-workspace.yaml": "packages:\n  - packages/*\n",
+      "packages/app/package.json": JSON.stringify({ name: "app", scripts }),
+      "packages/app/docs/a.md": "",
+      "packages/app/AGENTS.md": "`docs/gone.md`\n",
+      "docs/b.md": "",
+      "AGENTS.md": "`docs/gone.md`\n",
+    },
+    async (root) => {
+      const result = await runViteDoctor({
+        root: join(root, "packages/app"),
+        framework: "vite",
+        cache: false,
+        extends: ["package/strict"],
+      });
+      const found = result.diagnostics.filter((d) => d.ruleId === RULE);
+      expect(found.map((d) => d.file)).toEqual([join(root, "packages/app/AGENTS.md")]);
     },
   );
 });
@@ -177,6 +235,48 @@ test("PKG0013 reports a missing doc, a missing check script and paths that match
     expect.stringContaining('Area "no-check": no package.json defines its check script "gone".'),
     expect.stringContaining('Area "no-files": its paths "src/gone/**" match no file.'),
   ]);
+});
+
+test("PKG0013 counts a directory as neither a doc nor a file", async () => {
+  const result = await areas([{ ...core, doc: "docs/guide" }], {
+    ...files,
+    "docs/guide/page.md": "",
+  });
+  expect(result.map((diagnostic) => diagnostic.message)).toEqual([
+    expect.stringContaining('its doc "docs/guide" does not exist'),
+  ]);
+  // The glob still returns `src/core/nested`, a directory whose only content is a hidden file.
+  const emptied = await areas([core], { "src/core/nested/.keep": "", "docs/core.md": "" });
+  expect(emptied.map((diagnostic) => diagnostic.message)).toEqual([
+    expect.stringContaining('its paths "src/core/**" match no file'),
+  ]);
+  expect(await areas([core], { "src/core/nested/a.ts": "", "docs/core.md": "" })).toEqual([]);
+});
+
+test("PKG0013 resolves a package-local area map in the selected package", async () => {
+  await withPackage(
+    { private: true },
+    {
+      "pnpm-workspace.yaml": "packages:\n  - packages/*\n",
+      "packages/app/package.json": JSON.stringify({ name: "app", scripts }),
+      "packages/app/src/core/a.ts": "",
+      "packages/app/docs/core.md": "",
+      "packages/app/AGENTS.md": "No references.\n",
+    },
+    async (root) => {
+      const run = (path: string) =>
+        runViteDoctor({
+          root: join(root, path),
+          framework: "vite",
+          cache: false,
+          config: { rules: { [AREAS]: ["warn", { areas: [core] }] } },
+        });
+      const local = await run("packages/app");
+      expect(local.diagnostics.filter((d) => d.ruleId === AREAS)).toEqual([]);
+      const wrong = await run(".");
+      expect(wrong.diagnostics.filter((d) => d.ruleId === AREAS)).toHaveLength(1);
+    },
+  );
 });
 
 test.each([
