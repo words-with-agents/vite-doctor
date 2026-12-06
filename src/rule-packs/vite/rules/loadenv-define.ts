@@ -9,7 +9,7 @@ import {
   resolveConst,
   staticConfig,
   VITE_MODULES,
-} from "./static-config.js";
+} from "../../../core/internal/static-config.js";
 import {
   isNullish,
   memberName,

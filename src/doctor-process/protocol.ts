@@ -9,7 +9,7 @@ import { isRecord } from "../core/internal/utils.js";
 export const DOCTOR_PROCESS_ENV = "VITE_DOCTOR_SERVER";
 export const DOCTOR_PROCESS_IDLE_ENV = "VITE_DOCTOR_SERVER_IDLE_MS";
 export const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60_000;
-const PROTOCOL = 1;
+const PROTOCOL = 2;
 const MAX_MESSAGE_BYTES = 256 * 1024 * 1024;
 
 export interface DoctorProcessPaths {
@@ -44,6 +44,7 @@ export type DoctorProcessRequest =
       root: string;
       cwd: string;
       args: string[];
+      affectedFiles?: string[];
       env: Record<string, string>;
     }
   | { kind: "status"; token: string }
@@ -66,6 +67,7 @@ export type DoctorProcessResponse =
   | { kind: "error"; message: string };
 
 const RUN_COMMANDS = new Set([
+  "hook",
   "migrate",
   "rules",
   "explain",
@@ -88,6 +90,7 @@ const VALUE_OPTIONS = new Set([
   "allow-raise",
   "format",
   "max-chars",
+  "files",
 ]);
 const BOOLEAN_OPTIONS = new Set([
   "changed",

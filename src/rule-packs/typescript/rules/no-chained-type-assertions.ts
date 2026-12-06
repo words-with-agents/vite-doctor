@@ -20,6 +20,8 @@ import {
 import { createTypeAliasResolver } from "./type-aliases.js";
 
 const ruleId = "typescript/evidence/no-chained-type-assertions";
+type TypeAssertion = NodeOf<"TSAsExpression" | "TSTypeAssertion">;
+type TypeAnnotation = TypeAssertion["typeAnnotation"];
 
 export const noChainedTypeAssertions = createRule({
   meta: {
@@ -54,15 +56,16 @@ export const noChainedTypeAssertions = createRule({
     aiGeneratedCodeRisk: "high",
   },
   create(ctx) {
-    let program: Node;
+    let program: NodeOf<"Program">;
     let evidence: LocalEvidence | undefined;
     let aliases: ReturnType<typeof createTypeAliasResolver> | undefined;
+    const localEvidence = () => (evidence ??= createLocalEvidence(program));
     const declared = (): Declared => ({
       ctx,
-      evidence: (evidence ??= createLocalEvidence(program)),
+      evidence: localEvidence(),
       aliases: (aliases ??= createTypeAliasResolver(program, ctx)),
     });
-    const visit = (node: NodeOf<"TSAsExpression" | "TSTypeAssertion">) => {
+    const visit = (node: TypeAssertion) => {
       if (!isOutermostTypeAssertion(node)) return;
       let current: Node | null | undefined = node;
       let count = 0;
@@ -75,9 +78,9 @@ export const noChainedTypeAssertions = createRule({
       if (
         count < 2 ||
         !hasNonConst ||
-        claimsNothing(node.typeAnnotation) ||
-        alreadyFits(declared(), node, current) ||
-        hasSafetyComment(ctx, node)
+        hasSafetyComment(ctx, node) ||
+        claimsNothing(node.typeAnnotation, current, localEvidence) ||
+        alreadyFits(declared(), node, current)
       )
         return;
       report(
@@ -100,37 +103,124 @@ export const noChainedTypeAssertions = createRule({
   },
 });
 
-// Any value is `unknown`, and any object is `object`, `{}` or an open record of `unknown`, so a chain
-// that ends there asks the compiler to trust nothing the reader still has to check.
-function claimsNothing(type: TSType): boolean {
+function unwrapTypeParens(type: TypeAnnotation): TypeAnnotation {
+  while (type.type === "TSParenthesizedType") type = type.typeAnnotation;
+  return type;
+}
+
+type EvidenceKind = "object" | "non-nullish";
+
+function claimsNothing(
+  annotation: TypeAnnotation,
+  operand: Node | null | undefined,
+  localEvidence: () => LocalEvidence,
+): boolean {
+  const type = unwrapTypeParens(annotation);
   switch (type.type) {
     case "TSUnknownKeyword":
-    case "TSObjectKeyword":
       return true;
+    case "TSObjectKeyword":
+      return provesOperand(operand, "object", localEvidence);
     case "TSTypeLiteral": {
       const members = type.members;
-      if (!members.length) return true;
+      if (!members.length) return provesOperand(operand, "non-nullish", localEvidence);
       const [member] = members;
+      if (members.length !== 1 || member.type !== "TSIndexSignature") return false;
+      const key = member.parameters.at(0)?.typeAnnotation.typeAnnotation;
       return (
-        members.length === 1 &&
-        member.type === "TSIndexSignature" &&
-        member.typeAnnotation.typeAnnotation.type === "TSUnknownKeyword"
+        key != null &&
+        unwrapTypeParens(key).type === "TSStringKeyword" &&
+        unwrapTypeParens(member.typeAnnotation.typeAnnotation).type === "TSUnknownKeyword" &&
+        provesOperand(operand, "object", localEvidence)
       );
     }
     case "TSTypeReference": {
       const params = type.typeArguments?.params ?? [];
       if (params.length !== 2) return false;
-      const [key, value] = params;
+      const key = unwrapTypeParens(params[0]);
       return (
         type.typeName.type === "Identifier" &&
         type.typeName.name === "Record" &&
-        value.type === "TSUnknownKeyword" &&
+        unwrapTypeParens(params[1]).type === "TSUnknownKeyword" &&
         (key.type === "TSStringKeyword" ||
           (key.type === "TSTypeReference" &&
             key.typeName.type === "Identifier" &&
-            key.typeName.name === "PropertyKey"))
+            key.typeName.name === "PropertyKey" &&
+            key.typeArguments == null &&
+            localEvidence().globalType(key, "PropertyKey"))) &&
+        localEvidence().globalType(type, "Record") &&
+        provesOperand(operand, "object", localEvidence)
       );
     }
+    default:
+      return false;
+  }
+}
+
+function provesOperand(
+  input: Node | null | undefined,
+  kind: EvidenceKind,
+  localEvidence: () => LocalEvidence,
+  seen = new Set<Binding>(),
+): boolean {
+  const node = unwrapExpression(input, PARENS);
+  switch (node?.type) {
+    case "ObjectExpression":
+    case "ArrayExpression":
+    case "ArrowFunctionExpression":
+    case "FunctionExpression":
+    case "ClassExpression":
+      return true;
+    case "Literal":
+      return "regex" in node || (kind === "non-nullish" && node.value !== null);
+    case "TemplateLiteral":
+      return kind === "non-nullish";
+    case "TSSatisfiesExpression":
+      return provesOperand(node.expression, kind, localEvidence, seen);
+    case "Identifier": {
+      const evidence = localEvidence();
+      const binding = evidence.binding(node);
+      if (
+        !binding ||
+        (binding.node as { optional?: boolean }).optional ||
+        binding.written ||
+        seen.has(binding) ||
+        evidence.bindingWrites(binding).length
+      )
+        return false;
+      if (
+        binding.annotation &&
+        (binding.kind === "parameter" || (binding.kind !== "var" && binding.init))
+      )
+        return provesType(binding.annotation, kind);
+      if (binding.kind !== "const") return false;
+      seen.add(binding);
+      return provesOperand(binding.init, kind, localEvidence, seen);
+    }
+    default:
+      return false;
+  }
+}
+
+function provesType(annotation: TypeAnnotation, kind: EvidenceKind): boolean {
+  const type = unwrapTypeParens(annotation);
+  switch (type.type) {
+    case "TSObjectKeyword":
+    case "TSArrayType":
+    case "TSTupleType":
+    case "TSFunctionType":
+    case "TSConstructorType":
+      return true;
+    case "TSUnionType":
+      return type.types.every((part) => provesType(part, kind));
+    case "TSLiteralType":
+    case "TSTypeLiteral":
+    case "TSStringKeyword":
+    case "TSNumberKeyword":
+    case "TSBooleanKeyword":
+    case "TSBigIntKeyword":
+    case "TSSymbolKeyword":
+      return kind === "non-nullish";
     default:
       return false;
   }
@@ -142,22 +232,22 @@ type Declared = {
   aliases: ReturnType<typeof createTypeAliasResolver>;
 };
 
-function alreadyFits(
-  declared: Declared,
-  chain: NodeOf<"TSAsExpression" | "TSTypeAssertion">,
-  operand: Node,
-): boolean {
+function alreadyFits(declared: Declared, chain: TypeAssertion, operand: Node): boolean {
   const value = expression(operand);
   const target = chain.typeAnnotation;
   const binding = declared.evidence.binding(value);
   if (
     binding?.annotation &&
-    binding.kind !== "ambiguous" &&
+    (binding.kind === "parameter" ||
+      ((binding.kind === "const" || binding.kind === "let") && binding.init != null)) &&
+    !binding.written &&
+    !declared.evidence.bindingWrites(binding).length &&
     !(binding.node as { optional?: boolean }).optional
   )
     return fits(declared, binding.annotation, target);
   const ref = valueBinding(declared.evidence, value);
-  if (ref?.kind !== "const" || ref.annotation) return false;
+  if (ref?.kind !== "const" || ref.annotation || declared.evidence.memberWritten(ref.node))
+    return false;
   const init = expression(ref.init);
   if (
     init?.type !== "CallExpression" ||
@@ -303,9 +393,21 @@ function truthyWhere(evidence: LocalEvidence, chain: Node, subject: Binding): bo
       case "VariableDeclarator":
         if (parent.init !== child) return false;
         break;
-      case "CallExpression":
-        if (parent.callee.type !== "Identifier" || parent.arguments[0] !== child) return false;
+      case "CallExpression": {
+        if (parent.arguments[0] !== child) return false;
+        const callee = unwrapExpression(parent.callee, PARENS);
+        if (
+          callee.type !== "Identifier" &&
+          !(
+            callee.type === "MemberExpression" &&
+            !callee.computed &&
+            !callee.optional &&
+            callee.object.type === "Identifier"
+          )
+        )
+          return false;
         break;
+      }
       case "AwaitExpression":
       case "ExpressionStatement":
       case "ParenthesizedExpression":
