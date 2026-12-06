@@ -222,17 +222,27 @@ export const noRuntimeObjectDefine = createRule({
         for (const entry of readDefineEntriesFromCurrentFile(ctx, node)) {
           if (wholeEnv.has(`${entry.valueNode.start}:${entry.valueNode.end}`)) continue;
           function primitive(value: Node): boolean {
-            if (value.type === "ConditionalExpression")
-              return primitive(value.consequent) && primitive(value.alternate);
+            const expression = unwrapExpression(value, TYPE_AND_PARENS);
+            if (expression.type === "ConditionalExpression")
+              return primitive(expression.consequent) && primitive(expression.alternate);
+            if (expression.type === "LogicalExpression")
+              return primitive(expression.left) && primitive(expression.right);
+            // Every unary and binary operator, including comparisons, `in` and `+`, yields a
+            // primitive whatever its operands are.
+            if (
+              expression.type === "BinaryExpression" ||
+              expression.type === "UnaryExpression" ||
+              expression.type === "TemplateLiteral"
+            )
+              return true;
             const raw = ctx.file.text.slice(value.start, value.end);
-            const member = unwrapExpression(value, TYPE_AND_PARENS);
             return (
               isLiteralPrimitive(raw) ||
               raw.startsWith("JSON.stringify(") ||
               (/^process\.env\.[^.]+$/.test(memberPath(value) ?? "") &&
-                member.type === "MemberExpression" &&
-                member.object.type === "MemberExpression" &&
-                bindingKeys.get(member.object.object.start) === "global:process")
+                expression.type === "MemberExpression" &&
+                expression.object.type === "MemberExpression" &&
+                bindingKeys.get(expression.object.object.start) === "global:process")
             );
           }
           if (primitive(entry.valueNode)) continue;

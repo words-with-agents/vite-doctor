@@ -1,3 +1,6 @@
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vite-plus/test";
 import {
   viteRulePack,
@@ -65,6 +68,35 @@ export default defineConfig({
       'vite/define/no-unused-define: Vite define constant "__OBJECT__" is configured but never referenced.',
       'vite/define/no-unused-define: Vite define constant "__SECRET_TOKEN__" is configured but never referenced.',
       'vite/define/no-unused-define: Vite define constant "__UNUSED__" is configured but never referenced.',
+    ]);
+  });
+
+  test("treats operator results in define values as primitives", async () => {
+    const result = await runProjectFixture({
+      framework: "vite",
+      rules: [noRuntimeObjectDefine],
+      files: {
+        "vite.config.ts": `import { defineConfig, loadEnv } from 'vite'
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd())
+  return {
+    define: {
+      __COMPARISON__: env.VITE_FLAG === 'true',
+      __NEGATED__: !!env.VITE_FLAG,
+      __BOTH__: (env.VITE_A === '1' && env.VITE_B !== '0') as boolean,
+      __FALLBACK__: env.VITE_A === '1' || false,
+      __KIND__: typeof env.VITE_A,
+      __COUNT__: Number.MAX_SAFE_INTEGER - 1,
+      __LABEL__: \`v\${env.VITE_VERSION}\`,
+      __OBJECT_FALLBACK__: env.VITE_A === '1' || { enabled: true },
+    },
+  }
+})`,
+      },
+    });
+
+    expect(result.diagnostics.map(({ why }) => why)).toEqual([
+      'Vite define "__OBJECT_FALLBACK__" uses a non-primitive replacement value.',
     ]);
   });
 
@@ -469,4 +501,29 @@ console.log(logo)`,
       "vite/env/no-client-secret-pattern: import.meta.env.VITE_SITE_BACKEND_API_KEY looks like a secret and may be exposed to the browser.",
     ]);
   });
+});
+
+const cli = fileURLToPath(new URL("../../dist/cli.mjs", import.meta.url));
+const definePrimitives = fileURLToPath(
+  new URL("../fixtures/apps/vite-define-primitives", import.meta.url),
+);
+
+describe("vite-define-primitives fixture app through the built CLI", () => {
+  test.skipIf(!existsSync(cli))(
+    "reports only the object define under the Strict Preset",
+    () => {
+      const run = spawnSync(
+        process.execPath,
+        [cli, definePrimitives, "--format", "json", "--no-cache", "--strict"],
+        { encoding: "utf8", env: { ...process.env, VITE_DOCTOR_SERVER: "0" } },
+      );
+      const report = JSON.parse(run.stdout) as {
+        diagnostics: Array<{ code: string; message: string }>;
+      };
+      expect(report.diagnostics.filter((d) => d.code === "VITE0004").map((d) => d.message)).toEqual(
+        ['Vite define "__APP_CONFIG__" uses a non-primitive replacement value.'],
+      );
+    },
+    60_000,
+  );
 });
