@@ -2,66 +2,84 @@ import type ts from "typescript";
 import { dirname, resolve } from "pathe";
 import type { RuleFileSystem } from "../primitives.js";
 import { loadTypeScript } from "./lazy-parsers.js";
-import { matchViteAlias, readStaticViteAliases } from "./vite-aliases.js";
+import { parseTypeConfig, typeFiles } from "./typescript-config.js";
+import { matchViteAlias, readStaticViteResolution } from "./vite-aliases.js";
 
-/** tsconfig `paths` patterns and their absolute targets; `undefined` where two configs disagree. */
-export type TsconfigPaths = ReadonlyMap<string, string[] | undefined>;
+type TsconfigPaths = ReadonlyMap<string, string[]>;
+type PathLookup = (importer: string, specifier: string) => string[] | null | undefined;
 
 // The file an `extends` or reference names could not be read.
-const UNREADABLE = new Set([5083, 6053]);
+const UNREADABLE = new Set([5024, 5083, 6053]);
 
 /**
- * The `compilerOptions.paths` of the tsconfig.json at `root` and of the projects it references,
- * after `extends`. Undefined when one of those configs can't be read.
+ * Match `paths` against the config that includes the importer, not the whole solution.
+ * `null` means a config that could apply is unreadable.
  */
-export function readTsconfigPaths(fs: RuleFileSystem, root: string): TsconfigPaths | undefined {
+export function readTsconfigPaths(
+  fs: RuleFileSystem,
+  root: string,
+  includeStandaloneApp = false,
+): PathLookup {
+  const config = resolve(root, "tsconfig.json");
+  const app = resolve(root, "tsconfig.app.json");
+  const reads = typeFiles(fs);
+  if (!reads.fileExists(config) && !(includeStandaloneApp && reads.fileExists(app)))
+    return () => undefined;
   const typescript = loadTypeScript();
-  const host: ts.ParseConfigHost = {
-    useCaseSensitiveFileNames: true,
-    readDirectory: () => [],
-    fileExists: (path) => fs.stat(path)?.isFile() ?? false,
-    readFile: (path) => fs.readText(path),
-  };
-  const paths = new Map<string, string[] | undefined>();
+  const byImporter = new Map<string, TsconfigPaths | null>();
   const seen = new Set<string>();
-  const queue = [resolve(root, "tsconfig.json")];
-  for (const file of queue) {
-    if (seen.has(file) || !host.fileExists(file)) continue;
+  let incomplete = false;
+  const visit = (file: string) => {
+    if (seen.has(file)) return;
     seen.add(file);
-    const config = typescript.readConfigFile(file, (path) => fs.readText(path));
-    if (config.error) return undefined;
-    const parsed = typescript.parseJsonConfigFileContent(config.config, host, dirname(file));
-    if (parsed.errors.some((error) => UNREADABLE.has(error.code))) return undefined;
-    // TypeScript sets `pathsBasePath` on parsed options but leaves it out of the public type.
-    const options = parsed.options as ts.CompilerOptions & { pathsBasePath?: string };
-    const base = options.baseUrl ?? options.pathsBasePath ?? dirname(file);
-    for (const [pattern, targets] of Object.entries(options.paths ?? {})) {
-      const absolute = targets.map((target) => resolve(base, target));
-      const known = paths.get(pattern);
-      paths.set(
-        pattern,
-        paths.has(pattern) && known?.join("\0") !== absolute.join("\0") ? undefined : absolute,
-      );
+    const parsed = parseTypeConfig(typescript, file, reads);
+    if (!parsed) {
+      incomplete = true;
+      return;
     }
     for (const reference of parsed.projectReferences ?? [])
-      queue.push(typescript.resolveProjectReferencePath(reference));
+      visit(typescript.resolveProjectReferencePath(reference));
+    const paths = absolutePaths(parsed, file);
+    for (const source of parsed.fileNames) {
+      if (!byImporter.has(source)) byImporter.set(source, paths);
+    }
+  };
+  if (reads.fileExists(config)) visit(config);
+  if (includeStandaloneApp && reads.fileExists(app)) visit(app);
+  return (importer, specifier) => {
+    const paths = byImporter.get(importer);
+    if (paths === null) return null;
+    return (paths && matchTsconfigPaths(paths, specifier)) ?? (incomplete ? null : undefined);
+  };
+}
+
+function absolutePaths(parsed: ts.ParsedCommandLine, file: string): TsconfigPaths | null {
+  if (parsed.errors.some((error) => UNREADABLE.has(error.code))) return null;
+  // TypeScript sets `pathsBasePath` on parsed options but leaves it out of the public type.
+  const options = parsed.options as ts.CompilerOptions & { pathsBasePath?: string };
+  const base = options.baseUrl ?? options.pathsBasePath ?? dirname(file);
+  const paths = new Map<string, string[]>();
+  for (const [pattern, targets] of Object.entries<unknown>(options.paths ?? {})) {
+    if (!Array.isArray(targets) || !targets.every((target) => typeof target === "string"))
+      return null;
+    paths.set(
+      pattern,
+      targets.map((target) => resolve(base, target)),
+    );
   }
   return paths;
 }
 
 /**
  * The paths TypeScript tries for `specifier`: an exact pattern first, else the wildcard pattern
- * with the longest prefix. `null` when that pattern's configs disagree.
+ * with the longest prefix.
  */
-export function matchTsconfigPaths(
-  paths: TsconfigPaths,
-  specifier: string,
-): string[] | null | undefined {
+function matchTsconfigPaths(paths: TsconfigPaths, specifier: string): string[] | undefined {
   let best: { pattern: string; prefix: string; suffix: string } | undefined;
   for (const pattern of paths.keys()) {
     const star = pattern.indexOf("*");
     if (star === -1) {
-      if (pattern === specifier) return paths.get(pattern) ?? null;
+      if (pattern === specifier) return paths.get(pattern);
       continue;
     }
     const prefix = pattern.slice(0, star);
@@ -76,9 +94,8 @@ export function matchTsconfigPaths(
   }
   if (!best) return undefined;
   const targets = paths.get(best.pattern);
-  if (!targets) return null;
   const captured = specifier.slice(best.prefix.length, specifier.length - best.suffix.length);
-  return targets.map((target) => target.replace("*", captured));
+  return targets?.map((target) => target.replace("*", () => captured));
 }
 
 /**
@@ -86,21 +103,15 @@ export function matchTsconfigPaths(
  * paths to try in order, `undefined` when neither names it, and `null` when a config Doctor can't
  * read statically may name it.
  */
-export function projectAliases(
-  fs: RuleFileSystem,
-  root: string,
-): (specifier: string) => string[] | null | undefined {
-  const vite = readStaticViteAliases(fs, root);
-  let tsconfig: TsconfigPaths | undefined;
-  let tsconfigRead = false;
-  return (specifier) => {
-    const alias = matchViteAlias(vite, specifier);
+export function projectAliases(fs: RuleFileSystem, root: string): PathLookup {
+  const vite = readStaticViteResolution(fs, root);
+  let tsconfig: PathLookup | undefined;
+  return (importer, specifier) => {
+    const alias = matchViteAlias(vite.aliases, specifier);
     // Vite resolves an alias before any tsconfig plugin, and an unreadable entry may be the match.
     if (alias) return alias.path === undefined ? null : [alias.path];
-    if (!tsconfigRead) {
-      tsconfig = readTsconfigPaths(fs, root);
-      tsconfigRead = true;
-    }
-    return tsconfig ? matchTsconfigPaths(tsconfig, specifier) : null;
+    tsconfig ??= readTsconfigPaths(fs, root);
+    const targets = tsconfig(importer, specifier);
+    return targets && !vite.tsconfigPaths ? null : targets;
   };
 }

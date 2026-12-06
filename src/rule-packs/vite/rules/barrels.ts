@@ -1,11 +1,7 @@
 import { basename, dirname, extname, join, relative, resolve } from "pathe";
 import type { Declaration } from "oxc-parser";
 import { createRule, type ImportGraph, type RuleContext } from "../../../core/index.js";
-import {
-  matchTsconfigPaths,
-  readTsconfigPaths,
-  type TsconfigPaths,
-} from "../../../core/internal/project-aliases.js";
+import { readTsconfigPaths } from "../../../core/internal/project-aliases.js";
 import { parseScript } from "../../../core/internal/script.js";
 import { owningWorkspacePackage } from "../../../core/internal/workspace-packages.js";
 import { diagnostics } from "../../../diagnostics.js";
@@ -424,7 +420,7 @@ function resolveSpecifier(ctx: RuleContext, from: string, specifier: string): st
   const clean = specifier;
   const bases = /^\.\.?(?:\/|$)/.test(clean)
     ? [resolve(dirname(from), clean)]
-    : aliasBases(ctx, clean);
+    : aliasBases(ctx, from, clean);
   for (const base of bases) {
     const file = resolveFile(ctx, base);
     if (file && !GENERATED_PATH_RE.test(relative(ctx.project.root, file))) return file;
@@ -448,13 +444,12 @@ function resolveFile(ctx: RuleContext, base: string): string | null {
   return null;
 }
 
-function aliasBases(ctx: RuleContext, specifier: string): string[] {
+function aliasBases(ctx: RuleContext, from: string, specifier: string): string[] {
   const key = `vite:barrel-tsconfig-paths:${ctx.project.root}`;
-  let paths = ctx.cache.get<TsconfigPaths | null>(key);
-  if (paths === undefined)
-    ctx.cache.set(key, (paths = readTsconfigPaths(ctx.fs, ctx.project.root) ?? null));
-  const targets = paths && matchTsconfigPaths(paths, specifier);
-  if (targets) return targets;
+  let paths = ctx.cache.get<ReturnType<typeof readTsconfigPaths>>(key);
+  if (!paths) ctx.cache.set(key, (paths = readTsconfigPaths(ctx.fs, ctx.project.root, true)));
+  const targets = paths(from, specifier);
+  if (targets !== undefined) return targets ?? [];
   const alias = /^[@~]\/(.*)$/.exec(specifier);
   if (!alias) return [];
   return ["src", "app", ""].map((dir) => resolve(ctx.project.root, dir, alias[1]));

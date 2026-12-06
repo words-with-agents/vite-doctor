@@ -188,7 +188,8 @@ function runDeadCodeRules(session: ScanSession, graph: WorkspaceGraph, index: Gr
         !item.source.startsWith("~/") &&
         !item.source.startsWith("@/") &&
         !item.source.startsWith("~~/") &&
-        !isNodeBuiltin(item.source)
+        !isNodeBuiltin(item.source) &&
+        index.resolveImport(fact, item.source) === undefined
       )
         importedPackages.add(packageNameFromSpecifier(item.source));
       if (

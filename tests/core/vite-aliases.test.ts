@@ -8,7 +8,8 @@ import { createRule, type ImportGraph } from "../../src/core/index.ts";
 import { runProjectFixture } from "../../src/testkit.ts";
 
 const app = fileURLToPath(new URL("../fixtures/apps/vite-aliases", import.meta.url));
-const dependencies = { vite: "^7.0.0" };
+const dependencies = { vite: "^8.0.0", "@vitejs/plugin-vue": "^6.0.0" };
+const enablePaths = "export default { resolve: { tsconfigPaths: true } };";
 const cli = fileURLToPath(new URL("../../dist/cli.mjs", import.meta.url));
 
 async function appFiles(overrides: Record<string, string | undefined> = {}) {
@@ -41,16 +42,20 @@ async function edges(files: Record<string, string>) {
   });
   const { root } = await runProjectFixture({ files, dependencies, rules: [rule] });
   const deadCode = await runProjectFixture({ files, dependencies, run: { analyses: "dead-code" } });
-  const unresolved = deadCode.diagnostics.filter((item) => item.code === "DOC0004");
+  const unexpected = deadCode.diagnostics.filter((item) =>
+    ["DOC0003", "DOC0004"].includes(item.code),
+  );
   return graph!.edges
-    .filter((edge) => relative(root, edge.from).startsWith("src/") && edge.specifier !== "vue")
+    .filter((edge) => /^(src|tools)\//.test(relative(root, edge.from)) && edge.specifier !== "vue")
     .map(
       (edge) =>
         `${relative(root, edge.from)} ${edge.specifier} -> ${edge.to ? relative(root, edge.to) : "?"}`,
     )
     .sort()
     .concat(
-      unresolved.map((item) => `DOC0004 ${relative(deadCode.root, item.file)} ${item.message}`),
+      unexpected.map(
+        (item) => `${item.code} ${relative(deadCode.root, item.file)} ${item.message}`,
+      ),
     );
 }
 
@@ -64,7 +69,7 @@ test("the import graph follows tsconfig paths through references and extends, an
 
 test("an alias Doctor cannot read statically leaves its imports unresolved and unreported", async () => {
   const dynamic = `import { defineConfig } from "vite";
-export default defineConfig({ resolve: { alias: { "~": process.env.LIB_DIR } } });
+export default defineConfig({ resolve: { tsconfigPaths: true, alias: { "~": process.env.LIB_DIR } } });
 `;
   expect(await edges(await appFiles({ "vite.config.ts": dynamic }))).toEqual([
     "src/App.vue @/components/PriceTag.vue -> src/components/PriceTag.vue",
@@ -77,6 +82,80 @@ export default defineConfig({ resolve: { alias: { "~": process.env.LIB_DIR } } }
     "src/components/PriceTag.vue ~/format -> src/lib/format.ts",
     "src/main.ts @/App.vue -> ?",
   ]);
+  expect(await edges(await appFiles({ "tsconfig.app.json": undefined }))).toEqual([
+    "src/App.vue @/components/PriceTag.vue -> ?",
+    "src/components/PriceTag.vue ~/format -> src/lib/format.ts",
+    "src/main.ts @/App.vue -> ?",
+  ]);
+});
+
+test.each(["./src/*", [42]])(
+  "malformed path targets %j do not abort the graph",
+  async (targets) => {
+    expect(
+      await edges({
+        "vite.config.ts": enablePaths,
+        "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@/*": targets } } }),
+        "src/main.ts": 'import "@/value";',
+        "src/value.ts": "export {};",
+      }),
+    ).toEqual(["src/main.ts @/value -> ?"]);
+  },
+);
+
+test.each([true, false])(
+  "referenced paths are importer-scoped (app mapping: %s)",
+  async (appMapping) => {
+    const project = (directory: string, mapped: boolean) =>
+      JSON.stringify({
+        include: [`${directory}/**/*`],
+        compilerOptions: mapped ? { paths: { "@/*": [`./${directory}/*`] } } : {},
+      });
+    const result = await edges({
+      "vite.config.ts": enablePaths,
+      "tsconfig.json": JSON.stringify({
+        files: [],
+        references: [{ path: "./tsconfig.app.json" }, { path: "./tsconfig.node.json" }],
+      }),
+      "tsconfig.app.json": project("src", appMapping),
+      "tsconfig.node.json": project("tools", true),
+      "src/main.ts": 'import "@/value";',
+      "src/value.ts": "export {};",
+      "tools/main.ts": 'import "@/value";',
+      "tools/value.ts": "export {};",
+    });
+    expect(result.slice(0, 2)).toEqual([
+      `src/main.ts @/value -> ${appMapping ? "src/value.ts" : "?"}`,
+      "tools/main.ts @/value -> tools/value.ts",
+    ]);
+  },
+);
+
+test("tsconfig paths alone do not redirect runtime package imports", async () => {
+  expect(
+    await edges({
+      "vite.config.ts": "export default {};",
+      "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { vite: ["./src/local.ts"] } } }),
+      "src/main.ts": 'import "vite";',
+      "src/local.ts": "export {};",
+    }),
+  ).toEqual(["src/main.ts vite -> ?"]);
+});
+
+test("paired trailing slashes preserve the first alias and its target is not a dependency", async () => {
+  expect(
+    await edges({
+      "vite.config.ts": `import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+export default { resolve: { alias: [
+  { find: '@app/', replacement: fileURLToPath(new URL('./src/new/', import.meta.url)) },
+  { find: '@app', replacement: resolve(__dirname, 'src/old') },
+] } };`,
+      "src/main.ts": 'import "@app/value";',
+      "src/new/value.ts": "export {};",
+      "src/old/value.ts": "export {};",
+    }),
+  ).toEqual(["src/main.ts @app/value -> src/new/value.ts"]);
 });
 
 test.skipIf(!existsSync(cli))(

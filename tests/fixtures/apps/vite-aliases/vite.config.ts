@@ -5,6 +5,7 @@ import { defineConfig } from "vite";
 export default defineConfig({
   plugins: [vue()],
   resolve: {
+    tsconfigPaths: true,
     alias: [{ find: "~", replacement: fileURLToPath(new URL("./src/lib", import.meta.url)) }],
   },
 });

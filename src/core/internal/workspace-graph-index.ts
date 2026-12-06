@@ -77,7 +77,7 @@ export function createGraphIndex(session: ScanSession, fs: RuleFileSystem): Grap
     if (!project || project.nuxt || specifier.startsWith(".") || isAbsolute(specifier)) return;
     let aliases = aliasesByRoot.get(project.root);
     if (!aliases) aliasesByRoot.set(project.root, (aliases = projectAliases(fs, project.root)));
-    return aliases(specifier);
+    return aliases(from.path, specifier);
   };
 
   return {
