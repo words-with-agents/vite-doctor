@@ -325,7 +325,7 @@ async function collectBrowserWorkerEntries(ctx: RuleContext) {
         }
         if (!resolveTransformedImport) return;
         pending.push(
-          resolveTransformedImport(source, file).then((id) => {
+          resolveTransformedImport(source, file, "worker").then((id) => {
             if (!id) return;
             const [target, query] = splitQuery(id);
             if (isAbsolute(target) && workerQuery.test(query)) entries.add(target);

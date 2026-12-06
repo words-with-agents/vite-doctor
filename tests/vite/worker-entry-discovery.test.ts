@@ -135,4 +135,49 @@ describe("worker entry discovery", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  test.each([true, false])(
+    "checks an SSR worker query only when Vite loads it (stub: %s)",
+    async (stub) => {
+      const root = await mkdtemp(join(tmpdir(), "doctor-worker-ssr-"));
+      try {
+        const files = {
+          "package.json": '{"type":"module","devDependencies":{"vite":"^8.0.0"}}',
+          "tsconfig.json": '{"compilerOptions":{"verbatimModuleSyntax":true}}',
+          "main.ts": "import { type Task } from './task.ts?worker'",
+          "task.ts": nodeImport,
+        };
+        await Promise.all(
+          Object.entries(files).map(([file, text]) => writeFile(join(root, file), text)),
+        );
+        let loadedStub = false;
+        const output = build({
+          root,
+          configFile: false,
+          logLevel: "silent",
+          build: { ssr: "main.ts", write: false },
+          plugins: [
+            stub && {
+              name: "ssr-worker-stub",
+              enforce: "pre",
+              load(id) {
+                if (!id.endsWith("/task.ts?worker")) return;
+                loadedStub = true;
+                return "export default undefined";
+              },
+            },
+            doctor({ rules: noNodeApiInWorker.meta.id, extends: ["vite/strict"], format: "text" }),
+          ],
+        });
+        if (stub) {
+          await output;
+          expect(loadedStub).toBe(true);
+        } else {
+          await expect(output).rejects.toThrow(/VITE0020.*task\.ts/);
+        }
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
 });
