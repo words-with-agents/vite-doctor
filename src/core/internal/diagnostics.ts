@@ -86,7 +86,13 @@ export async function applyPolicyFilters(session: ScanSession): Promise<void> {
   if (session.options.baseline)
     settleBaselineTotals(session, result, beforeOverlapSelection, fingerprintAt);
   for (const baseline of result.currentBaselines)
-    reportResolvedBaselineEntries(session, baseline, beforeOverlapSelection, fingerprintAt);
+    reportResolvedBaselineEntries(
+      session,
+      baseline,
+      beforeOverlapSelection,
+      fingerprintAt,
+      result.movedBudgets,
+    );
   for (const diagnostic of [...session.diagnostics, ...session.suppressedDiagnostics])
     delete (diagnostic as AnchoredDiagnostic).fingerprintAnchor;
 }
@@ -154,6 +160,7 @@ function resolvedBaselineEntries(
   emittedDiagnostics: Diagnostic[],
   projectScoped: boolean,
   fingerprintAt: BaselineFingerprint,
+  moved: ReadonlySet<string>,
 ): ResolvedBaselineEntry[] {
   const { root } = session;
   const { projectRoot } = baseline;
@@ -171,7 +178,7 @@ function resolvedBaselineEntries(
   const rules = new Map(session.enabledRules.map((rule) => [rule.meta.id, rule] as const));
   return baseline.entries.filter((entry): entry is ResolvedBaselineEntry => {
     const { fingerprint, ruleId, file } = entry;
-    if (reported.has(fingerprint) || !ruleId || !file) return false;
+    if (reported.has(fingerprint) || moved.has(fingerprint) || !ruleId || !file) return false;
     const rule = rules.get(ruleId);
     if (!rule || coverage.partial.has(ruleId) || !topLevelRuleConfig(session, ruleId).enabled)
       return false;
@@ -201,7 +208,14 @@ function settleBaselineTotals(
   const provable = isCompleteRun(session) && recorded.every((baseline) => baseline.current);
   const resolved = recorded.map((baseline) =>
     provable
-      ? resolvedBaselineEntries(session, baseline, emittedDiagnostics, true, fingerprintAt)
+      ? resolvedBaselineEntries(
+          session,
+          baseline,
+          emittedDiagnostics,
+          true,
+          fingerprintAt,
+          result.movedBudgets,
+        )
       : [],
   );
   session.baselineSummary = {
@@ -221,6 +235,7 @@ function reportResolvedBaselineEntries(
   baseline: Baseline,
   emittedDiagnostics: Diagnostic[],
   fingerprintAt: BaselineFingerprint,
+  moved: ReadonlySet<string>,
 ): void {
   const { root } = session;
   if (!isCompleteRun(session)) return;
@@ -233,6 +248,7 @@ function reportResolvedBaselineEntries(
     emittedDiagnostics,
     false,
     fingerprintAt,
+    moved,
   );
   if (!resolved.length) return;
   const path = relative(root, baseline.file) || baseline.file;
