@@ -51,6 +51,7 @@ import {
   type RuleTiming,
   type ScanSession,
 } from "./scan-session.js";
+import { selectedAnalyses } from "./analyses.js";
 import { nativeMatch, nodeOffsets, sha256 } from "./utils.js";
 import { selectHtmlPaths } from "./source-inventory.js";
 
@@ -501,15 +502,6 @@ function summarizeGraph(graph: WorkspaceGraph): GraphSummary {
     virtualRoots: graph.virtualRoots.length,
     cycles: graph.sccs.filter((scc) => scc.length > 1).length,
   };
-}
-
-function selectedAnalyses(session: ScanSession): Set<string> {
-  return new Set(
-    session.options.analyses
-      ?.split(",")
-      .map((item) => item.trim())
-      .filter(Boolean) ?? [],
-  );
 }
 
 const workspaceReportingContexts = new WeakMap<

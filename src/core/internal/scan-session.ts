@@ -45,6 +45,7 @@ import {
   type GraphSummary,
   readCacheStatus,
 } from "./cache-store.js";
+import { DOCTOR_ANALYSES, isDoctorAnalysis } from "./analyses.js";
 import { sha256 } from "./utils.js";
 import { owningWorkspacePackage } from "./workspace-packages.js";
 import { doctorInternalDiagnostics } from "../internal-diagnostic-handles.js";
@@ -356,6 +357,14 @@ function mergeDoctorConfig(defaults: DoctorConfig, config: DoctorConfig = {}): D
     if (overrides !== undefined && !Array.isArray(overrides))
       throw doctorInternalDiagnostics.DOC0035({ reason: "`overrides` must be an array." });
   }
+  if (
+    config.analyses !== undefined &&
+    (!Array.isArray(config.analyses) || !config.analyses.every(isDoctorAnalysis))
+  )
+    throw doctorInternalDiagnostics.DOC0035({
+      field: "analyses",
+      reason: `\`analyses\` must be an array of ${DOCTOR_ANALYSES.join(", ")}.`,
+    });
   return {
     ...defaults,
     ...config,
