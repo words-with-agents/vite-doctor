@@ -64,6 +64,7 @@ export const noChainedTypeAssertions = createRule({
         !hasNonConst ||
         claimsNothing(node.typeAnnotation) ||
         alreadyFits(declared(), node, current) ||
+        checkedAtRuntime(declared(), node, current) ||
         hasSafetyComment(ctx, node)
       )
         return;
@@ -155,7 +156,7 @@ function alreadyFits(
     return false;
   return (
     fits(declared, init.typeArguments.params[0], target) &&
-    truthyWhere(declared, chain, textOf(declared, value))
+    guardedBy(declared, chain, (test) => textOf(declared, test) === textOf(declared, value))
   );
 }
 
@@ -197,15 +198,10 @@ function leafFits(declared: Declared, leaf: TSType, target: TSType): boolean {
   }
 }
 
-// Whether the chain only runs once `subject` is truthy: it sits in the consequent of an `if`, a
-// conditional or the right side of `&&` whose test, or one of its `&&` terms, is `subject`.
-function truthyWhere(declared: Declared, chain: Node, subject: string): boolean {
-  const tested = (test: Node): boolean => {
-    const node = expression(test);
-    if (node.type === "LogicalExpression" && node.operator === "&&")
-      return tested(node.left) || tested(node.right);
-    return textOf(declared, node) === subject;
-  };
+// Whether the chain only runs where `guard` holds: it sits in the consequent of an `if`, a conditional
+// or the right side of `&&` whose test, or one of its `&&` terms, passes `guard`.
+function guardedBy(declared: Declared, chain: Node, guard: (test: Node) => boolean): boolean {
+  const tested = (test: Node): boolean => terms(test, ["&&"]).some(guard);
   for (let child = chain, parent = declared.evidence.parent(chain); parent;) {
     if (
       (parent.type === "IfStatement" && parent.consequent === child && tested(parent.test)) ||
@@ -223,6 +219,142 @@ function truthyWhere(declared: Declared, chain: Node, subject: string): boolean 
     parent = declared.evidence.parent(parent);
   }
   return false;
+}
+
+const membershipMethods = new Set(["includes", "has", "indexOf"]);
+
+// The code checks the value at runtime before it trusts the claim, or never trusts it at all:
+// - the chain only feeds a membership check such as `list.includes(x as unknown as Item)`;
+// - an enclosing guard tests the operand's shape (`instanceof`, `in`, `Array.isArray`, `typeof`);
+// - the chain initializes a `const` whose first use is such a test;
+// - a validator returns the operand after testing at least two of its fields.
+function checkedAtRuntime(
+  declared: Declared,
+  chain: NodeOf<"TSAsExpression" | "TSTypeAssertion">,
+  operand: Node,
+): boolean {
+  const subject = textOf(declared, expression(operand));
+  const { node: use, parent } = outerUse(declared, chain);
+  if (
+    parent?.type === "CallExpression" &&
+    parent.arguments.includes(use as never) &&
+    parent.callee.type === "MemberExpression" &&
+    !parent.callee.computed &&
+    membershipMethods.has(parent.callee.property.name)
+  )
+    return true;
+  if (guardedBy(declared, chain, (test) => shapeTest(declared, test, subject))) return true;
+  const declarator = valueOwner(declared, use, parent);
+  // `typeof x === "symbol"` on a `string[] | symbol` claim tells the members apart without checking
+  // the one the code goes on to use.
+  if (declarator && chain.typeAnnotation.type !== "TSUnionType") {
+    const references = declared.evidence.references(declarator.id);
+    if (!references.length) return false;
+    const first = references.reduce((left, right) => (right.start < left.start ? right : left));
+    const name = declarator.id.type === "Identifier" ? declarator.id.name : "";
+    const test = declared.evidence.parent(first);
+    return (
+      !!test &&
+      (shapeTest(declared, test, name) ||
+        shapeTest(declared, declared.evidence.parent(test) ?? test, name))
+    );
+  }
+  return parent?.type === "ReturnStatement" && validatedBefore(declared, parent, subject);
+}
+
+// The node the chain's value reaches once parentheses are skipped, and that node's parent.
+function outerUse(declared: Declared, chain: Node): { node: Node; parent: Node | undefined } {
+  let node = chain;
+  let parent = declared.evidence.parent(node);
+  while (parent?.type === "ParenthesizedExpression") {
+    node = parent;
+    parent = declared.evidence.parent(node);
+  }
+  return { node, parent };
+}
+
+// The `const` declarator that holds the chain, directly or through a property read of it.
+function valueOwner(declared: Declared, use: Node, parent: Node | undefined) {
+  let node = use;
+  while (
+    (parent?.type === "MemberExpression" && parent.object === node && !parent.computed) ||
+    parent?.type === "ChainExpression" ||
+    parent?.type === "ParenthesizedExpression"
+  ) {
+    node = parent;
+    parent = declared.evidence.parent(node);
+  }
+  if (parent?.type !== "VariableDeclarator" || parent.init !== node) return null;
+  const declaration = declared.evidence.parent(parent);
+  return declaration?.type === "VariableDeclaration" &&
+    declaration.kind === "const" &&
+    parent.id.type === "Identifier"
+    ? parent
+    : null;
+}
+
+function validatedBefore(declared: Declared, statement: Node, subject: string): boolean {
+  const body = declared.evidence.parent(statement);
+  if (body?.type !== "BlockStatement") return false;
+  const checks = body.body
+    .slice(0, body.body.indexOf(statement as never))
+    .filter(
+      (node) =>
+        node.type === "IfStatement" &&
+        terms(node.test, ["&&", "||"]).some((term) =>
+          shapeTest(declared, term, subject, { fieldsOnly: true }),
+        ),
+    );
+  return checks.length >= 2;
+}
+
+function terms(node: Node, operators: string[]): Node[] {
+  const value = expression(node);
+  if (value.type === "LogicalExpression" && operators.includes(value.operator))
+    return [...terms(value.left, operators), ...terms(value.right, operators)];
+  if (value.type === "UnaryExpression" && value.operator === "!" && operators.includes("||"))
+    return terms(value.argument, operators);
+  return [value];
+}
+
+// A runtime test of `subject`'s shape. `typeof subject === "object"` alone proves too little to count.
+function shapeTest(
+  declared: Declared,
+  node: Node,
+  subject: string,
+  { fieldsOnly = false } = {},
+): boolean {
+  const text = (part: Node) => textOf(declared, expression(part));
+  const isField = (part: Node) =>
+    /^[.?]/.test(text(part).slice(subject.length)) && text(part).startsWith(subject);
+  const value = expression(node);
+  if (value.type === "BinaryExpression") {
+    if (value.operator === "instanceof") return !fieldsOnly && text(value.left) === subject;
+    if (value.operator === "in") return !fieldsOnly && text(value.right) === subject;
+    const [kind, other] =
+      value.left.type === "UnaryExpression" ? [value.left, value.right] : [value.right, value.left];
+    if (
+      !/^[!=]==?$/.test(value.operator) ||
+      kind.type !== "UnaryExpression" ||
+      kind.operator !== "typeof"
+    )
+      return false;
+    if (isField(kind.argument)) return true;
+    return (
+      !fieldsOnly &&
+      text(kind.argument) === subject &&
+      other.type === "Literal" &&
+      other.value !== "object" &&
+      other.value !== "undefined"
+    );
+  }
+  return (
+    !fieldsOnly &&
+    value.type === "CallExpression" &&
+    text(value.callee) === "Array.isArray" &&
+    value.arguments.length === 1 &&
+    text(value.arguments[0]) === subject
+  );
 }
 
 function textOf(declared: Declared, node: Node): string {

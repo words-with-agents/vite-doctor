@@ -171,6 +171,54 @@
       "file": "app/components/dashboard/links/QRCode.vue",
       "line": 52,
       "note": "qrCodeEl comes from useTemplateRef<HTMLElement> and the chain sits inside if (qrCodeEl.value), so it already is an HTMLElement"
+    },
+    {
+      "corpus": "vue-vben-admin",
+      "file": "packages/effects/plugins/src/vxe-table/use-vxe-grid.vue",
+      "line": 509,
+      "note": "the chain only reads $el, and the next line keeps it only when el instanceof HTMLElement"
+    },
+    {
+      "corpus": "vueuse",
+      "file": "packages/shared/reactiveOmit/index.ts",
+      "line": 85,
+      "note": "predicate is used as a function only after typeof predicate !== 'function' returns early"
+    },
+    {
+      "corpus": "vueuse",
+      "file": "packages/shared/reactivePick/index.ts",
+      "line": 29,
+      "note": "predicate is called only inside typeof predicate === 'function'"
+    },
+    {
+      "corpus": "vitest",
+      "file": "packages/expect/src/jest-expect.ts",
+      "line": 745,
+      "note": "the chain sits inside typeof expected === 'object' && 'asymmetricMatch' in expected && typeof asymmetricMatch === 'function'"
+    },
+    {
+      "corpus": "elk",
+      "file": "app/composables/notification.ts",
+      "line": 10,
+      "note": "the chain only satisfies the parameter type of includes, and the boolean result is the check"
+    },
+    {
+      "corpus": "elk",
+      "file": "app/composables/notification.ts",
+      "line": 19,
+      "note": "the chain only satisfies the parameter type of includes, and the boolean result is the check"
+    },
+    {
+      "corpus": "capgo",
+      "file": "cli/src/build/onboarding/appflow/auth.ts",
+      "line": 159,
+      "note": "a validator returns the value after it checked typeof access_token and expires_in and threw otherwise"
+    },
+    {
+      "corpus": "capgo",
+      "file": "supabase/functions/_backend/utils/manifest_upload.ts",
+      "line": 486,
+      "note": "a validator returns the request after it checked every field with typeof, Array.isArray and isRecord"
     }
   ],
   "audit": {
@@ -567,47 +615,47 @@
       {
         "shape": "chain after a guard that proves the claim",
         "corpus": "vue-vben-admin",
-        "findings": 1,
-        "read": 1,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 1
+        "false": 0
       },
       {
         "shape": "chain after a guard that proves the claim",
         "corpus": "vueuse",
-        "findings": 2,
-        "read": 2,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 2
+        "false": 0
       },
       {
         "shape": "chain after a guard that proves the claim",
         "corpus": "vitest",
-        "findings": 1,
-        "read": 1,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 1
+        "false": 0
       },
       {
         "shape": "cast operand of a membership check",
         "corpus": "elk",
-        "findings": 2,
-        "read": 2,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 2
+        "false": 0
       },
       {
         "shape": "chain returns the value after hand-written validation",
         "corpus": "capgo",
-        "findings": 2,
-        "read": 2,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 2
+        "false": 0
       },
       {
         "shape": "brand, injection key or opaque type",

@@ -61,4 +61,47 @@ mount(el.value as unknown as HTMLElement)
 `),
     ).toEqual([3, 4, 5, 8]);
   });
+  test("accepts a chain the code checks at runtime before it trusts the claim", async () => {
+    expect(
+      await reportedLines(`const known = TYPES.includes(input as unknown as Kind)
+if (typeof expected === "object" && "asymmetricMatch" in expected) use(expected as any as Matcher)
+function first(keys: Key[]) {
+  const predicate = keys[0] as unknown as Predicate
+  if (typeof predicate !== "function") return keys
+  return predicate
+}
+function root() {
+  const el = (grid.value as unknown as { $el?: HTMLElement })?.$el
+  return el instanceof HTMLElement ? el : null
+}
+function asToken(o: Record<string, unknown>): Token {
+  if (typeof o.access_token !== "string") throw new Error("access_token")
+  if (typeof o.expires_in !== "number") throw new Error("expires_in")
+  return o as unknown as Token
+}
+`),
+    ).toEqual([]);
+  });
+
+  test("still reports a chain whose runtime check proves too little or comes too late", async () => {
+    expect(
+      await reportedLines(`const kind = lookup(input as unknown as Kind)
+if (typeof input === "object") use(input as unknown as User)
+function first(keys: Key[]) {
+  const predicate = keys[0] as unknown as Predicate
+  run(predicate)
+  if (typeof predicate !== "function") return keys
+}
+function asToken(o: Record<string, unknown>): Token {
+  if (typeof o.access_token !== "string") throw new Error("access_token")
+  return o as unknown as Token
+}
+function pick() {
+  const answer = prompt() as unknown as string[] | symbol
+  if (typeof answer === "symbol") return []
+  return answer
+}
+`),
+    ).toEqual([1, 2, 4, 10, 13]);
+  });
 });
