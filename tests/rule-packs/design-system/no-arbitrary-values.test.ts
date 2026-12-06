@@ -334,13 +334,17 @@ test.each([
     "^3.4.0",
     {
       "tailwind.config.js":
-        "export default { theme: { extend: { spacing: { hair: '0.09375rem' } } } };\n",
+        "export default { theme: { extend: { spacing: { hair: '0.09375rem' }, borderWidth: { hair: '1.5%' } } } };\n",
     },
   ],
   [
     "a v4 theme",
     "^4.0.0",
-    { "src/styles.css": `${v4Theme}:root { --hair: 1.5px; }\n@theme { --spacing-hair: 1.5px; }\n` },
+    {
+      "src/styles.css": `${v4Theme}:root { --border-width-hair: 1.5px; }
+        /* @theme { --stroke-width-hair: 1.5px; } */
+        @theme { --spacing-hair: 1.5px; --border-width-invalid: 1.5; }`,
+    },
   ],
 ] as const)(
   "reports a hairline only on the scale where %s declares it",
@@ -356,3 +360,14 @@ test.each([
     expect(result.map(({ className }) => className)).toEqual(["h-[1.5px]"]);
   },
 );
+
+test.each([
+  ["a plain custom property", ":root", []],
+  ["a theme variable", "@theme", ["h-[1.5px]"]],
+] as const)("uses a spacing base declared as %s only in @theme", async (_, selector, expected) => {
+  const result = await findings({
+    "src/styles.css": `${v4Theme}${selector} { --spacing: 2px; }`,
+    "src/Card.vue": '<template><div class="h-[1.5px] border-[1.5px]" /></template>',
+  });
+  expect(result.map(({ className }) => className)).toEqual(expected);
+});

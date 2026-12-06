@@ -1,4 +1,5 @@
 import { join } from "pathe";
+import { parse as parseCss } from "postcss";
 import { minVersion, satisfies, subset, validRange } from "semver";
 import type { RuleContext } from "../../../core/index.js";
 import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
@@ -238,31 +239,76 @@ export function isHairline(ctx: RuleContext, className: string, themeFile: strin
   if (!value || (!value[2] && utility !== "stroke")) return false;
   const width = Number(value[1]);
   if (!(width > 0 && width < 2) || Number.isInteger(width)) return false;
-  const files = themeFile ? [...projectConfigs(ctx), themeFile] : projectConfigs(ctx);
-  return !files.some((file) => declaresStep(ctx.fs.readText(file) ?? "", scales, width));
+  const unitless = utility === "stroke";
+  return (
+    !(themeFile && stylesheetDeclaresStep(ctx, themeFile, scales, width, unitless)) &&
+    !projectConfigs(ctx).some((file) =>
+      configDeclaresStep(ctx.fs.readText(file) ?? "", scales, width, unitless),
+    )
+  );
 }
 
-function declaresStep(source: string, scales: string[], width: number): boolean {
-  const values: string[] = [];
-  const v4 = new RegExp(`--(?:${scales.join("|")})-[\\w-]+\\s*:\\s*([^;}]+)`, "g");
-  for (const match of source.matchAll(v4)) values.push(match[1]);
+function stylesheetDeclaresStep(
+  ctx: RuleContext,
+  file: string,
+  scales: string[],
+  width: number,
+  unitless: boolean,
+): boolean {
+  const declarations = themeDeclarations(ctx, file);
+  const named = new RegExp(`^--(?:${scales.join("|")})-[\\w-]+$`);
+  for (const [name, value] of declarations) {
+    if (named.test(name) && matchesWidth(value, width, unitless)) return true;
+  }
+  // A v4 `--spacing` sets the unit spacing utilities multiply in quarter steps.
+  const unit = scales.includes("spacing") ? pixels(declarations.get("--spacing") ?? "") : undefined;
+  return !!unit && Number.isInteger(Math.round(((width * 4) / unit) * 1e6) / 1e6);
+}
+
+function themeDeclarations(ctx: RuleContext, file: string): Map<string, string> {
+  const key = `design-system:hairline-theme:${file}`;
+  const cached = ctx.cache.get<Map<string, string>>(key);
+  if (cached) return cached;
+  const declarations = new Map<string, string>();
+  try {
+    parseCss(ctx.fs.readText(file) ?? "").walkDecls(/^--/, (decl) => {
+      if (decl.parent?.type === "atrule" && decl.parent.name === "theme") {
+        declarations.set(decl.prop, decl.value);
+      }
+    });
+  } catch {
+    declarations.clear();
+  }
+  ctx.cache.set(key, declarations);
+  return declarations;
+}
+
+function configDeclaresStep(
+  source: string,
+  scales: string[],
+  width: number,
+  unitless: boolean,
+): boolean {
   const keys = scales.map((scale) =>
     scale.replace(/-(\w)/g, (_, char: string) => char.toUpperCase()),
   );
   for (const match of source.matchAll(new RegExp(`\\b(?:${keys.join("|")})\\s*:\\s*\\{`, "g"))) {
     const block = source.slice(match.index, source.indexOf("}", match.index));
-    for (const entry of block.matchAll(/:\s*["']?(\d*\.?\d+(?:px|rem)?)(?![\w.])/g))
-      values.push(entry[1]);
+    for (const entry of block.matchAll(/:\s*("[^"]+"|'[^']+'|\d*\.?\d+)\s*(?=,|$)/g)) {
+      if (matchesWidth(entry[1].replace(/^["']|["']$/g, ""), width, unitless)) return true;
+    }
   }
-  if (values.some((text) => Math.abs((pixels(text) ?? -1) - width) < 1e-6)) return true;
-  // A v4 `--spacing` sets the unit spacing utilities multiply in quarter steps.
-  const unit = scales.includes("spacing")
-    ? pixels(/--spacing\s*:\s*([^;}]+)/.exec(source)?.[1] ?? "")
-    : undefined;
-  return !!unit && Number.isInteger(Math.round(((width * 4) / unit) * 1e6) / 1e6);
+  return false;
 }
 
-function pixels(text: string): number | undefined {
+function matchesWidth(text: string, width: number, unitless: boolean): boolean {
+  const value = pixels(text, unitless);
+  return value !== undefined && Math.abs(value - width) < 1e-6;
+}
+
+function pixels(text: string, unitless = false): number | undefined {
   const match = /^(\d*\.?\d+)(px|rem)?$/.exec(text.trim());
-  return match ? Number(match[1]) * (match[2] === "rem" ? 16 : 1) : undefined;
+  return match && (match[2] || unitless)
+    ? Number(match[1]) * (match[2] === "rem" ? 16 : 1)
+    : undefined;
 }
