@@ -7,7 +7,6 @@ import {
   refuseBaselineGrowth,
   writeBaseline,
   type BaselineEntry,
-  type StaleBaseline,
 } from "./baseline.js";
 import { lineColumnAt } from "./line-index.js";
 import { loadVueCompilerSfc } from "./lazy-parsers.js";
@@ -22,7 +21,6 @@ import {
   walkTemplate,
 } from "./template.js";
 import { isRecord, sha256 } from "./utils.js";
-import { FINGERPRINT_SCHEME } from "../diagnostic-constants.js";
 
 export interface DiagnosticPolicyInput {
   root: string;
@@ -35,9 +33,7 @@ export interface DiagnosticPolicyInput {
 export interface DiagnosticPolicyResult {
   diagnostics: Diagnostic[];
   suppressedDiagnostics: Diagnostic[];
-  /** Set when `newOnly` filters through a baseline written with another fingerprint scheme. */
-  staleBaseline?: StaleBaseline;
-  /** Set when `newOnly` filters through a baseline written with the current fingerprint scheme. */
+  /** Set when `newOnly` filters through a baseline. */
   baseline?: { file: string; entries: BaselineEntry[] };
 }
 
@@ -125,10 +121,8 @@ export function applyDiagnosticPolicy(
 ): DiagnosticPolicyResult {
   const suppressed: Diagnostic[] = [];
   const inline = new InlineSuppressionIndex();
-  const baseline = readBaseline(input.root, input.options.baseline, {
-    allowLegacy: input.options.updateBaseline,
-  });
-  const fingerprints = baseline?.fingerprints ?? new Set<string>();
+  const baseline = readBaseline(input.root, input.options.baseline, input.options.updateBaseline);
+  const fingerprints = baseline?.current ? baseline.fingerprints : new Set<string>();
   const eligible = input.diagnostics.filter((diagnostic) => {
     const suppression = findSuppression(input.root, input.config, diagnostic, inline);
     if (!suppression) return true;
@@ -151,23 +145,11 @@ export function applyDiagnosticPolicy(
       })
     : selected;
 
-  const filtering = baseline && input.options.newOnly && !input.options.updateBaseline;
-  const stale =
-    filtering &&
-    baseline.fingerprints.size > 0 &&
-    baseline.fingerprintScheme !== FINGERPRINT_SCHEME;
   return {
     diagnostics: nextDiagnostics,
     suppressedDiagnostics: suppressed,
-    staleBaseline: stale
-      ? {
-          file: baseline.file,
-          fingerprintScheme: baseline.fingerprintScheme,
-          doctorVersion: baseline.doctorVersion,
-        }
-      : undefined,
     baseline:
-      filtering && baseline.fingerprintScheme === FINGERPRINT_SCHEME
+      baseline && input.options.newOnly && !input.options.updateBaseline
         ? { file: baseline.file, entries: baseline.entries }
         : undefined,
   };

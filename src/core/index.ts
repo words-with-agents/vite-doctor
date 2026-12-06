@@ -41,7 +41,7 @@ export { FRAMEWORK_DIAGNOSTICS_EVIDENCE } from "./internal/runtime-diagnostics.j
 
 export async function runDoctor(options: DoctorRunOptions = {}): Promise<DoctorRunResult> {
   const requestedFixes = Boolean(options.fix || options.unsafeFix || options.structuralReview);
-  const initial = await executeDoctorRun(options, requestedFixes);
+  const initial = await executeDoctorRun(options, requestedFixes && options.updateBaseline);
   if (!requestedFixes || (!initial.fixes?.edits && !options.updateBaseline)) return initial;
 
   const verified = await executeDoctorRun({
@@ -53,11 +53,14 @@ export async function runDoctor(options: DoctorRunOptions = {}): Promise<DoctorR
   return { ...verified, fixes: initial.fixes };
 }
 
+// `deferBaselineWrite` is for the first pass of a run that fixes and updates the baseline: that
+// pass reads the baseline as an update does, and only the verification pass writes it.
 async function executeDoctorRun(
   input: DoctorRunOptions,
   deferBaselineWrite = false,
 ): Promise<DoctorRunResult> {
   const session = await createScanSession(input);
+  session.deferBaselineWrite = deferBaselineWrite;
   const { options } = session;
   reportRuntimeInventoryUnknown(session);
   reportRuntimeFrameworkDiagnostics(session);
@@ -74,7 +77,7 @@ async function executeDoctorRun(
   await runPhase(session, "graphRules", () => runGraphRules(session));
   await runPhase(session, "duplication", () => runDuplicationPhase(session));
   await runPhase(session, "health", () => runHealthPhase(session));
-  await applyPolicyFilters(session, deferBaselineWrite);
+  await applyPolicyFilters(session);
   let fixes: ReturnType<typeof applyRequestedFixes> = undefined;
   await runPhase(session, "fixPlanning", () => {
     fixes = applyRequestedFixes(session);

@@ -20,6 +20,8 @@ export interface PackageManifest {
   peerDependencies?: Record<string, string>;
   peerDependenciesMeta?: Record<string, { optional?: boolean }>;
   devDependencies?: Record<string, string>;
+  packageManager?: unknown;
+  scripts?: unknown;
 }
 
 export const defaultEntry = ".";

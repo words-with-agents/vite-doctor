@@ -10,6 +10,7 @@ export const packageDiagnosticEntries = [
   { code: "PKG0007", ruleId: "package/no-unforwarded-peer" },
   { code: "PKG0008", ruleId: "package/no-duplicate-singleton" },
   { code: "PKG0009", ruleId: "package/no-condition-after-default" },
+  { code: "PKG0010", ruleId: "package/no-shadowed-doctor-script" },
 ] as const;
 
 const packageDiagnosticRegistry = defineDoctorDiagnostics(packageDiagnosticEntries);

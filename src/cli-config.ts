@@ -5,7 +5,6 @@ import { readViteConfigDoctor } from "./core/internal/vite-config-doctor.js";
 import { findViteConfigFile } from "./core/internal/vite-config-file.js";
 import { findNuxtConfig } from "./core/internal/nuxt-config.js";
 import { errorCode } from "./core/internal/utils.js";
-import { RemovedRuntimeEvidenceActivationError } from "./core/primitives.js";
 
 export class CliConfigError extends Error {
   constructor(
@@ -39,18 +38,7 @@ export async function loadCliRulePacks(
 ) {
   options.config = await loadCliConfig(root, explicitConfig);
   const { viteDoctorRulePacks } = await import("./doctor.js");
-  try {
-    return await viteDoctorRulePacks(options);
-  } catch (error) {
-    if (
-      explicitConfig &&
-      error instanceof RemovedRuntimeEvidenceActivationError &&
-      error.fromConfig
-    ) {
-      throw createCliConfigError(resolve(root, explicitConfig), error);
-    }
-    throw error;
-  }
+  return await viteDoctorRulePacks(options);
 }
 
 /**
@@ -121,7 +109,6 @@ export function attributeCliConfigError(
 }
 
 function isLoadedConfigValidationError(error: unknown, options: DoctorRunOptions): boolean {
-  if (error instanceof RemovedRuntimeEvidenceActivationError) return error.fromConfig;
   if (!(error instanceof Error)) return false;
   if ("doctorConfigOverride" in error && error.doctorConfigOverride === true) return true;
   if (error.name === "DOC0019" || error.name === "DOC0020" || error.name === "DOC0035") return true;
