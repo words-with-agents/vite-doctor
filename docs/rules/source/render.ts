@@ -70,7 +70,9 @@ export function renderDiagnosticPage(diagnostic: DiagnosticDocument) {
     lines.push(
       ...renderRuleInstructions(
         { id: diagnostic.ruleId, framework: diagnostic.framework },
-        "Run only this rule after editing so the report stays focused on the diagnostic you are closing:",
+        diagnostic.framework === "vitest"
+          ? "After editing, rerun with the rule enabled to verify the fix:"
+          : "Run only this rule after editing so the report stays focused on the diagnostic you are closing:",
       ),
     );
   }
@@ -190,7 +192,14 @@ function renderRuleInstructions(rule: Pick<RuleDocument, "id" | "framework">, in
       "",
     ];
   }
-  return [...(intro ? [intro, ""] : []), "```bash", renderRuleCommand(rule), "```", ""];
+  const lines: string[] = [];
+  if (rule.framework === "vitest") {
+    lines.push(
+      `This opt-in rule is in no preset, \`strict\` included. Enable it in \`doctor.config.json\` by adding \`"${rule.id}": "warn"\` to \`rules\`. The \`--rules\` flag narrows the run; it does not enable the rule. See the [Vitest guide](/vitest) for setup details.`,
+      "",
+    );
+  }
+  return [...lines, ...(intro ? [intro, ""] : []), "```bash", renderRuleCommand(rule), "```", ""];
 }
 
 function renderRuleCommand(rule: Pick<RuleDocument, "id" | "framework">) {
@@ -210,6 +219,7 @@ function renderRuleCommand(rule: Pick<RuleDocument, "id" | "framework">) {
     return mcpRecommendedRuleIds.includes(rule.id)
       ? `pnpm vite-doctor . --rules ${rule.id}`
       : `pnpm vite-doctor . --extends auto,mcp/strict --rules ${rule.id}`;
+  if (rule.framework === "vitest") return `pnpm vite-doctor . --rules ${rule.id}`;
   if (rule.framework === "pinia")
     return piniaRecommendedRuleIds.includes(rule.id)
       ? `pnpm vite-doctor . --rules ${rule.id}`

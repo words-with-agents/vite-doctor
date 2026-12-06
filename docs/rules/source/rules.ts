@@ -128,6 +128,12 @@ const rulePackSources: RulePackSource[] = [
     basePath: "/mcp/rules",
     files: () => listRuleFiles(join(rulePacksDir, "mcp/rules"), ["index.ts", "shared.ts"]),
   },
+  {
+    pack: "vite-doctor/vitest",
+    framework: "vitest",
+    basePath: "/vitest/rules",
+    files: () => listRuleFiles(join(rulePacksDir, "vitest/rules"), ["index.ts", "shared.ts"]),
+  },
 ];
 
 export function collectRuleDocuments(): RuleDocument[] {
