@@ -159,6 +159,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "package/no-unforwarded-peer": "Forwarded peers",
   "package/no-duplicate-singleton": "Duplicate singletons",
   "package/no-condition-after-default": "Default condition",
+  "package/no-shadowed-doctor-script": "Doctor script",
 
   "mcp/tools/require-annotation-title": "Annotation titles",
   "mcp/tools/require-safety-hint": "Safety hints",
@@ -262,6 +263,8 @@ export const ruleNavigationTitles: Record<string, string> = {
   "vue/lifecycle/require-cleanup": "Lifecycle cleanup",
   "vue/perf/prefer-stable-list-props": "Stable list props",
   "vue/props/no-unpassed-props": "Unpassed props",
+  "vue/props/prefer-declared-prop-default": "Declare prop default",
+  "vue/props/no-undefined-prop-default": "Undefined defaults",
 
   "vue/props/no-unused-props": "Unused props",
 
