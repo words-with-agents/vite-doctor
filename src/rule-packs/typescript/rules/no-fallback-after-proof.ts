@@ -1,33 +1,34 @@
 import { createRule } from "../../../core/index.js";
 import { isTypeScriptSource, report } from "./shared.js";
 import { createLocalEvidence, expression, type LocalEvidence } from "./local-evidence.js";
-import { parentOf, type Node, type NodeOf } from "../../../core/ast.js";
+import { parentOf, walk, type Node, type NodeOf } from "../../../core/ast.js";
 
 const ruleId = "typescript/evidence/no-fallback-after-proof";
 
-// Fields every ESTree parser fills in with an array, whatever the node holds: oxc, Babel, acorn and
-// typescript-estree all emit `arguments: []` for `f()`. The rule's test parses each entry.
-const alwaysArrayFields: Readonly<Record<string, readonly string[]>> = {
-  ArrayExpression: ["elements"],
-  ArrayPattern: ["elements"],
-  ArrowFunctionExpression: ["params"],
-  BlockStatement: ["body"],
-  CallExpression: ["arguments"],
-  ClassBody: ["body"],
-  ExportNamedDeclaration: ["specifiers"],
-  FunctionDeclaration: ["params"],
-  FunctionExpression: ["params"],
-  ImportDeclaration: ["specifiers"],
-  NewExpression: ["arguments"],
-  ObjectExpression: ["properties"],
-  ObjectPattern: ["properties"],
-  Program: ["body"],
-  SequenceExpression: ["expressions"],
-  SwitchStatement: ["cases"],
-  SwitchCase: ["consequent"],
-  TemplateLiteral: ["quasis", "expressions"],
-  VariableDeclaration: ["declarations"],
-};
+const alwaysArrayFields: ReadonlyMap<string, readonly string[]> = new Map([
+  ["ArrayExpression", ["elements"]],
+  ["ArrayPattern", ["elements"]],
+  ["ArrowFunctionExpression", ["params"]],
+  ["BlockStatement", ["body"]],
+  ["CallExpression", ["arguments"]],
+  ["ClassBody", ["body"]],
+  ["ExportNamedDeclaration", ["specifiers"]],
+  ["FunctionDeclaration", ["params"]],
+  ["FunctionExpression", ["params"]],
+  ["ImportDeclaration", ["specifiers"]],
+  ["NewExpression", ["arguments"]],
+  ["ObjectExpression", ["properties"]],
+  ["ObjectPattern", ["properties"]],
+  ["Program", ["body"]],
+  ["SequenceExpression", ["expressions"]],
+  ["SwitchStatement", ["cases"]],
+  ["SwitchCase", ["consequent"]],
+  ["TemplateLiteral", ["quasis", "expressions"]],
+  ["VariableDeclaration", ["declarations"]],
+]);
+
+const childLists = new Set([...alwaysArrayFields.values()].flat());
+const childNodes = new Set(["body", "expression", "id", "init"]);
 
 type Subject = NonNullable<ReturnType<LocalEvidence["binding"]>>;
 type Constraint = { types: ReadonlySet<string>; test: Node };
@@ -41,6 +42,64 @@ function memberKey(node: NodeOf<"MemberExpression">): string | undefined {
   if (node.computed && node.property.type === "Literal" && typeof node.property.value === "string")
     return node.property.value;
   return undefined;
+}
+
+function fromEagerParser(evidence: LocalEvidence, input: Node): boolean {
+  const member = expression(input);
+  if (member.type !== "MemberExpression") return false;
+  const object = expression(member.object);
+  const key = memberKey(member);
+  if (key === "program" && object.type === "CallExpression" && object.arguments.length === 2) {
+    if (object.arguments.some((arg) => arg.type === "SpreadElement")) return false;
+    const callee = evidence.binding(object.callee);
+    const specifier = callee && evidence.parent(callee.node);
+    const declaration = specifier && evidence.parent(specifier);
+    return (
+      specifier?.type === "ImportSpecifier" &&
+      specifier.imported.type === "Identifier" &&
+      specifier.imported.name === "parseSync" &&
+      declaration?.type === "ImportDeclaration" &&
+      declaration.source.value === "oxc-parser"
+    );
+  }
+  if (key && childNodes.has(key)) return fromEagerParser(evidence, object);
+  if (
+    member.computed &&
+    member.property.type === "Literal" &&
+    typeof member.property.value === "number" &&
+    Number.isSafeInteger(member.property.value) &&
+    member.property.value >= 0 &&
+    object.type === "MemberExpression"
+  ) {
+    const list = memberKey(object);
+    return list !== undefined && childLists.has(list) && fromEagerParser(evidence, object.object);
+  }
+  return false;
+}
+
+function isTagRead(evidence: LocalEvidence, reference: Node): boolean {
+  let member = evidence.parent(reference);
+  while (member && expression(member) === reference) member = evidence.parent(member);
+  if (member?.type !== "MemberExpression" || memberKey(member) !== "type") return false;
+  if (expression(member.object) !== reference) return false;
+  let parent = evidence.parent(member);
+  while (parent && expression(parent) === member) parent = evidence.parent(parent);
+  if (parent?.type === "SwitchStatement") return expression(parent.discriminant) === member;
+  if (parent?.type !== "BinaryExpression" || !["===", "!==", "==", "!="].includes(parent.operator))
+    return false;
+  const other = expression(expression(parent.left) === member ? parent.right : parent.left);
+  return other.type === "Literal" && typeof other.value === "string";
+}
+
+function hasDirectEval(program: Node): boolean {
+  let found = false;
+  walk(program, (node) => {
+    if (found) return false;
+    if (node.type !== "CallExpression" || node.optional) return;
+    const callee = expression(node.callee);
+    if (callee.type === "Identifier" && callee.name === "eval") found = true;
+  });
+  return found;
 }
 
 function exits(statement: Node | null | undefined): boolean {
@@ -135,6 +194,13 @@ function constraintsAt(evidence: LocalEvidence, use: Node, subject: Subject): Co
   };
   let child = use;
   for (let parent = parentOf(child); parent; child = parent, parent = parentOf(parent)) {
+    if (
+      parent.type === "FunctionDeclaration" ||
+      parent.type === "FunctionExpression" ||
+      parent.type === "ArrowFunctionExpression" ||
+      parent.type === "ClassBody"
+    )
+      break;
     if (parent.type === "IfStatement" || parent.type === "ConditionalExpression") {
       if (child === parent.consequent) add(parent.test, true);
       else if (child === parent.alternate) add(parent.test, false);
@@ -162,8 +228,8 @@ export const noFallbackAfterProof = createRule({
     id: ruleId,
     title: "Do not add a fallback after a check that proves the value exists",
     description:
-      "Report `node.arguments ?? []`, `node.params || []` and `node.body?.length` on an ESTree node whose `type` an earlier check already pinned, because the parser always fills those fields in.",
-    why: 'A `node.type === "CallExpression"` check tells the reader and the parser that `node.arguments` is an array: oxc, Babel, acorn and typescript-estree all emit `[]` for `f()`. A `?? []`, `|| []` or `?.` on that field after the check can never take its fallback, so it only suggests that the field can be missing and hides a wrong node type behind an empty array. The rule reads the proof from the syntax: an `if`, `&&`, `||`, conditional, early return, `continue` or `switch (node.type)` on an unwritten binding, and a short list of fields that every ESTree parser fills in with an array. A declared TypeScript type is not proof, so a guard on a hand-written node type, or on a binding that is reassigned or whose members are written, is not reported.',
+      "Report `node.arguments ?? []`, `node.params || []` and `node.body?.length` when a tag check proves the field is populated on a fresh oxc AST node.",
+    why: "The eager oxc parser gives `CallExpression.arguments` an array even for `f()`. The rule traces a local `const` directly to a two-argument `parseSync` call imported from `oxc-parser`, through `program` and known AST child paths. It requires a dominating tag check in the same execution context, such as an `if`, early exit, short-circuit expression, conditional or `switch`. A TypeScript annotation or a matching tag alone is not parser evidence. The rule skips nodes with unknown parser options or other uses that could expose or change the node.",
     recommendedReplacement:
       "Read the field directly, as in `node.arguments`. When the node may come from a source that omits the field, validate it where it enters and say so there.",
     examples: [
@@ -171,9 +237,9 @@ export const noFallbackAfterProof = createRule({
         title: "Trust the field after the node type check",
         language: "ts",
         invalid:
-          'function firstArgument(node: Node) {\n  if (node.type !== "CallExpression") return undefined\n  return (node.arguments ?? [])[0]\n}',
+          'import { parseSync } from "oxc-parser"\nconst node = parseSync("input.js", source).program.body[0].expression\nif (node.type === "CallExpression") use((node.arguments ?? [])[0])',
         valid:
-          'function firstArgument(node: Node) {\n  if (node.type !== "CallExpression") return undefined\n  return node.arguments[0]\n}',
+          'import { parseSync } from "oxc-parser"\nconst node = parseSync("input.js", source).program.body[0].expression\nif (node.type === "CallExpression") use(node.arguments[0])',
       },
     ],
     category: "evidence",
@@ -185,28 +251,42 @@ export const noFallbackAfterProof = createRule({
   },
   create(ctx) {
     if (!isTypeScriptSource(ctx)) return;
-    let evidence: LocalEvidence;
+    let evidence: LocalEvidence | undefined;
 
-    function proven(subjectNode: Node, field: string, use: Node): Constraint | undefined {
+    function proven(evidence: LocalEvidence, subjectNode: Node, field: string, use: Node) {
+      const reference = expression(subjectNode);
       const subject = evidence.binding(subjectNode);
       if (
-        !subject ||
+        subject?.kind !== "const" ||
         subject.written ||
-        subject.kind === "ambiguous" ||
-        evidence.memberWritten(subjectNode)
+        !subject.init ||
+        evidence.parent(subject.node)?.type !== "VariableDeclarator" ||
+        !fromEagerParser(evidence, subject.init)
+      )
+        return undefined;
+      const declaration = evidence.parent(subject.node);
+      const statement = declaration && evidence.parent(declaration);
+      if (
+        !statement ||
+        evidence.parent(statement)?.type === "ExportNamedDeclaration" ||
+        evidence.memberWritten(subjectNode) ||
+        evidence
+          .references(subject.node)
+          .some((ref) => ref !== reference && !isTagRead(evidence, ref))
       )
         return undefined;
       return constraintsAt(evidence, use, subject).find(
         ({ types }) =>
-          types.size > 0 && [...types].every((type) => alwaysArrayFields[type]?.includes(field)),
+          types.size > 0 &&
+          [...types].every((type) => alwaysArrayFields.get(type)?.includes(field)),
       );
     }
 
     function check(use: Node, fallback: Node, kind: string) {
       const member = expression(fallback);
-      if (member.type !== "MemberExpression") return;
+      if (!evidence || member.type !== "MemberExpression") return;
       const field = memberKey(member);
-      const constraint = field && proven(member.object, field, use);
+      const constraint = field && proven(evidence, member.object, field, use);
       if (!field || !constraint) return;
       const subject = ctx.file.text.slice(member.object.start, member.object.end);
       const test = ctx.file.text
@@ -223,7 +303,14 @@ export const noFallbackAfterProof = createRule({
 
     return {
       Program(node) {
-        evidence = createLocalEvidence(node);
+        if (
+          !node.body.some(
+            (statement) =>
+              statement.type === "ImportDeclaration" && statement.source.value === "oxc-parser",
+          )
+        )
+          return;
+        evidence = hasDirectEval(node) ? undefined : createLocalEvidence(node);
       },
       LogicalExpression(node) {
         if (node.operator === "??" || node.operator === "||")

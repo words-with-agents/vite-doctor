@@ -282,7 +282,11 @@ function collect(state: EvidenceState, node: MaybeNode, outer: Scope, exports?: 
     for (const child of Array.isArray(value) ? value : [value]) {
       if (!isNode(child)) continue;
       state.parents.set(child, node);
-      collect(state, child, scope);
+      collect(
+        state,
+        child,
+        node.type === "SwitchStatement" && key === "discriminant" ? outer : scope,
+      );
     }
   }
 }

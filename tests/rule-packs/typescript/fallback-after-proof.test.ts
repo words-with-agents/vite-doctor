@@ -7,13 +7,84 @@ import {
 } from "../../../src/rule-packs/typescript/index.js";
 import { getRuleDocuments, getDiagnosticDocuments } from "../../../docs/rules/source.js";
 
-const parameters =
-  "node: any, other: any, call: any, options: any, program: any, request: any, accounts: any";
-const wrap = (source: string) => `export function check(${parameters}) {\n${source}\n}`;
+const parserImport = 'import { parseSync } from "oxc-parser";\n';
+const callNode = 'parseSync("a.js", "f()").program.body[0].expression';
+const parameters = "other: any, options: any, program: any, request: any, accounts: any";
+const wrap = (source: string, setup = `const node = ${callNode};`) =>
+  parserImport + `export function check(${parameters}) {\n${setup}\n${source}\n}`;
+
+const regressions = [
+  [
+    "an inherited tag",
+    `const node = ${callNode}; if (node.type === "constructor") return node.body ?? [];`,
+  ],
+  [
+    "a hoisted call before the guard",
+    `const node = ${callNode}; const args = collect();
+    if (node.type !== "CallExpression") return args;
+    function collect() { return node.arguments ?? []; }`,
+  ],
+  [
+    "a switch case shadows the discriminant",
+    `const node = ${callNode};
+    switch (node.type) { case "CallExpression":
+      const node = parseSync("a.js", "42").program.body[0].expression;
+      return node.arguments ?? [];
+    }`,
+  ],
+  [
+    "a mutation through Object.assign",
+    `const node = ${callNode}; if (node.type !== "CallExpression") return;
+    Object.assign(node, { arguments: undefined }); return node.arguments ?? [];`,
+  ],
+  [
+    "a rebind through a local helper",
+    `let node = ${callNode}; if (node.type !== "CallExpression") return;
+    mutate(); return node.arguments ?? [];
+    function mutate() { node = parseSync("a.js", "42").program.body[0].expression; }`,
+  ],
+  [
+    "a handwritten node with an optional field",
+    'const read = (node: { type: "CallExpression"; arguments?: string[] }) =>\n' +
+      '  node.type === "CallExpression" ? (node.arguments ?? []).map(String) : [];',
+  ],
+  [
+    "a lazy parser result",
+    `const node = parseSync("a.js", 'import "pkg";', { experimentalLazy: true }).program.body[0];
+    if (node.type === "ImportDeclaration") return node.specifiers ?? [];`,
+  ],
+  [
+    "an alias that exposes the fresh node",
+    `const node = ${callNode}; const alias = node;
+    if (node.type !== "CallExpression") return;
+    modify(alias); return node.arguments ?? [];`,
+  ],
+  [
+    "a shadowed parser import",
+    'const parseSync = () => ({ program: { type: "Program" } });\n' +
+      'const node = parseSync("a.js", "f()").program;\n' +
+      'if (node.type === "Program") return node.body ?? [];',
+  ],
+];
+
+test.each(regressions)("leaves fallbacks alone with %s", async (_name, source) => {
+  const result = await runProjectFixture({
+    framework: "vite",
+    rules: [noFallbackAfterProof],
+    files: { "index.ts": wrap(source, "") },
+  });
+  expect(result.diagnostics).toEqual([]);
+});
+
+test("the lazy parser can omit the specifiers array", () => {
+  const options = { lang: "js" as const, experimentalLazy: true };
+  const [node] = parseSync("a.js", 'import "pkg";', options).program.body;
+  expect(node).toMatchObject({ type: "ImportDeclaration", specifiers: null });
+});
 
 const cases: [string, string, number][] = [
   [
-    "early return on the node type, reduced from cross-realm.ts at 801d66ab",
+    "early return on a parent of unknown provenance, reduced from cross-realm.ts at 801d66ab",
     `function walk(evidence, references, index) {
   for (const reference of references) {
     const call = evidence.parent(reference);
@@ -22,9 +93,15 @@ const cases: [string, string, number][] = [
     const argument = args[index];
   }
 }`,
-    1,
+    0,
   ],
   ["if block", 'if (node.type === "CallExpression") { use(node.arguments || []) }', 1],
+  ["early return", 'if (node?.type !== "CallExpression") return; return node.arguments ?? [];', 1],
+  [
+    "early break",
+    'while (next()) { if (node.type !== "CallExpression") break; use(node.arguments ?? []); }',
+    1,
+  ],
   ["conditional", 'const list = node.type === "NewExpression" ? node.arguments ?? [] : []', 1],
   ["and chain", 'const first = node.type === "CallExpression" && (node.arguments ?? [])[0]', 1],
   [
@@ -54,13 +131,22 @@ const cases: [string, string, number][] = [
   ],
   [
     "early continue in a loop",
-    'for (const node of nodes) { if (node.type !== "ObjectExpression") continue; use(node.properties ?? []) }',
+    `for (const source of sources) {
+      const node = parseSync("a.js", source).program.body[0].expression;
+      if (node.type !== "ObjectExpression") continue;
+      use(node.properties ?? []);
+    }`,
     1,
   ],
   [
-    "inside a closure of an unwritten binding",
-    'const call = read(); if (call.type === "CallExpression") { items.map(() => call.arguments ?? []) }',
+    "guard inside the closure that reads the field",
+    'const read = () => { if (node.type === "CallExpression") return node.arguments ?? [] };',
     1,
+  ],
+  [
+    "guard outside a nested closure",
+    'if (node.type === "CallExpression") { items.map(() => node.arguments ?? []) }',
+    0,
   ],
   [
     "one of two types with the field",
@@ -115,7 +201,7 @@ const cases: [string, string, number][] = [
   ],
   [
     "a reassigned binding",
-    'if (node.type === "CallExpression") { node = other; use(node.arguments ?? []) }',
+    `let call = ${callNode}; if (call.type === "CallExpression") { call = other; use(call.arguments ?? []) }`,
     0,
   ],
   [
@@ -165,66 +251,66 @@ test.each(cases)("checks %s", async (_name, source, expected) => {
   expect(result.diagnostics.map((item) => item.code)).toEqual(Array(expected).fill("TS0034"));
 });
 
-const alwaysArray: [string, string, string][] = [
-  ["ArrayExpression", "elements", "[]"],
-  ["ArrayPattern", "elements", "const [] = value"],
-  ["ArrowFunctionExpression", "params", "() => {}"],
-  ["BlockStatement", "body", "{}"],
-  ["CallExpression", "arguments", "f()"],
-  ["ClassBody", "body", "class A {}"],
-  ["ExportNamedDeclaration", "specifiers", "export const a = 1"],
-  ["FunctionDeclaration", "params", "function f() {}"],
-  ["FunctionExpression", "params", "(function () {})"],
-  ["ImportDeclaration", "specifiers", 'import "a"'],
-  ["NewExpression", "arguments", "new A"],
-  ["ObjectExpression", "properties", "({})"],
-  ["ObjectPattern", "properties", "const {} = value"],
-  ["Program", "body", ""],
-  ["SequenceExpression", "expressions", "(a, b)"],
-  ["SwitchStatement", "cases", "switch (a) {}"],
-  ["SwitchCase", "consequent", "switch (a) { case 1: }"],
-  ["TemplateLiteral", "expressions", "`a`"],
-  ["TemplateLiteral", "quasis", "`a`"],
-  ["VariableDeclaration", "declarations", "let a"],
+const alwaysArray: [string, string, string, string][] = [
+  ["ArrayExpression", "elements", "[]", ".body[0].expression"],
+  ["ArrayPattern", "elements", "const [] = value", ".body[0].declarations[0].id"],
+  ["ArrowFunctionExpression", "params", "() => {}", ".body[0].expression"],
+  ["BlockStatement", "body", "{}", ".body[0]"],
+  ["CallExpression", "arguments", "f()", ".body[0].expression"],
+  ["ClassBody", "body", "class A {}", ".body[0].body"],
+  ["ExportNamedDeclaration", "specifiers", "export const a = 1", ".body[0]"],
+  ["FunctionDeclaration", "params", "function f() {}", ".body[0]"],
+  ["FunctionExpression", "params", "const f = function () {}", ".body[0].declarations[0].init"],
+  ["ImportDeclaration", "specifiers", 'import "a"', ".body[0]"],
+  ["NewExpression", "arguments", "new A", ".body[0].expression"],
+  ["ObjectExpression", "properties", "const o = {}", ".body[0].declarations[0].init"],
+  ["ObjectPattern", "properties", "const {} = value", ".body[0].declarations[0].id"],
+  ["Program", "body", "", ""],
+  ["SequenceExpression", "expressions", "a, b", ".body[0].expression"],
+  ["SwitchStatement", "cases", "switch (a) {}", ".body[0]"],
+  ["SwitchCase", "consequent", "switch (a) { case 1: }", ".body[0].cases[0]"],
+  ["TemplateLiteral", "expressions", "`a`", ".body[0].expression"],
+  ["TemplateLiteral", "quasis", "`a`", ".body[0].expression"],
+  ["VariableDeclaration", "declarations", "let a", ".body[0]"],
 ];
 
-function find(node: unknown, type: string): Record<string, unknown> | undefined {
-  if (!node || typeof node !== "object") return undefined;
-  if ("type" in node && node.type === type) return Object.fromEntries(Object.entries(node));
-  for (const value of Object.values(node)) {
-    const found = find(value, type);
-    if (found) return found;
-  }
-  return undefined;
-}
-
-test.each(alwaysArray)("the parser always gives %s an array in %s", async (type, field, source) => {
-  const node = find(parseSync("index.ts", source).program, type);
-  expect(Array.isArray(node?.[field])).toBe(true);
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules: [noFallbackAfterProof],
-    files: {
-      "index.ts": wrap(`if (node.type === "${type}") { use(node.${field} ?? []) }`),
-    },
-  });
-  expect(result.diagnostics.map((item) => item.code)).toEqual(["TS0034"]);
-});
+test.each(alwaysArray)(
+  "the parser always gives %s an array in %s",
+  async (type, field, source, path) => {
+    let node: unknown = parseSync("index.ts", source).program;
+    for (const key of path.match(/\w+/g) ?? []) {
+      if (!node || typeof node !== "object") throw new Error(`Missing AST child: ${key}`);
+      node = Reflect.get(node, key);
+    }
+    expect(node).toMatchObject({ type, [field]: expect.any(Array) });
+    const result = await runProjectFixture({
+      framework: "vite",
+      rules: [noFallbackAfterProof],
+      files: {
+        "index.ts": wrap(
+          `if (node.type === "${type}") { use(node.${field} ?? []) }`,
+          `const node = parseSync("index.ts", ${JSON.stringify(source)}).program${path};`,
+        ),
+      },
+    });
+    expect(result.diagnostics.map((item) => item.code)).toEqual(["TS0034"]);
+  },
+);
 
 test("reports the fallback with the check that proves the field", async () => {
   const result = await runProjectFixture({
     framework: "vite",
     rules: [noFallbackAfterProof],
     files: {
-      "index.ts": wrap('if (call.type === "CallExpression") { use(call.arguments ?? []) }'),
+      "index.ts": wrap('if (node.type === "CallExpression") { use(node.arguments ?? []) }'),
     },
   });
   expect(result.diagnostics).toHaveLength(1);
   expect(result.diagnostics[0]).toMatchObject({
     why: expect.stringContaining(
-      '`call.arguments` is always an array after `call.type === "CallExpression"`',
+      '`node.arguments` is always an array after `node.type === "CallExpression"`',
     ),
-    suggestion: expect.stringContaining("Read `call.arguments` directly"),
+    suggestion: expect.stringContaining("Read `node.arguments` directly"),
   });
 });
 
@@ -245,10 +331,10 @@ test("reports TypeScript Vue scripts with source locations", async () => {
     files: {
       "App.vue":
         '<template><p>Example</p></template>\n<script setup lang="ts">\n' +
-        wrap('if (call.type === "CallExpression") { use(call.arguments ?? []) }') +
+        wrap('if (node.type === "CallExpression") { use(node.arguments ?? []) }') +
         "\n</script>",
     },
   });
   expect(result.diagnostics).toHaveLength(1);
-  expect(result.diagnostics[0]?.range?.line).toBe(4);
+  expect(result.diagnostics[0]?.range?.line).toBe(6);
 });
