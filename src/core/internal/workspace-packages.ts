@@ -2,6 +2,7 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import { glob } from "node:fs/promises";
 import { matchesGlob } from "node:path";
 import { basename, dirname, join, relative, resolve } from "pathe";
+import { globSync as globFiles } from "tinyglobby";
 import { parse } from "yaml";
 import type { DoctorFramework, WorkspacePackage } from "../primitives.js";
 import { detectPackageModule } from "./nuxt-module-inventory.js";
@@ -310,12 +311,17 @@ function siteDirectories(
   packages: readonly WorkspacePackage[],
 ): string[] {
   const directory = join(root, packageRoot);
-  const nested = nestedPackageDirectories(root, packageRoot, packages);
-  return globSync("**/.{vitepress,vuepress}", {
+  const nested = [...nestedPackageDirectories(root, packageRoot, packages)];
+  const configs = globFiles(["**/.vitepress/config.*", "**/.vuepress/config.*"], {
     cwd: directory,
-    exclude: (entry) =>
-      basename(String(entry)) === "node_modules" || nested.has(resolve(directory, String(entry))),
-  }).map((config) => relative(root, dirname(join(directory, String(config)))) || ".");
+    dot: true,
+    ignore: ["**/node_modules/**", ...nested.map((item) => `${relative(directory, item)}/**`)],
+  });
+  return [
+    ...new Set(
+      configs.map((config) => relative(root, dirname(dirname(join(directory, config)))) || "."),
+    ),
+  ];
 }
 
 /**
