@@ -541,10 +541,14 @@ describe("presets", () => {
     expect(typescriptRulePack.rules.map((rule) => rule.meta.id)).toContain(ruleId);
     expect(typescriptRulePack.presets.recommended).not.toContain(ruleId);
     expect(typescriptRulePack.presets.strict).not.toContain(ruleId);
+    const optIn = new Set([
+      ruleId,
+      "typescript/strict/max-lines",
+      "typescript/strict/no-wide-constant-catch",
+      "typescript/strict/require-catch-reason",
+    ]);
     expect(typescriptRulePack.presets.strict).toEqual(
-      typescriptRulePack.rules
-        .map((rule) => rule.meta.id)
-        .filter((id) => id !== ruleId && id !== "typescript/strict/max-lines"),
+      typescriptRulePack.rules.map((rule) => rule.meta.id).filter((id) => !optIn.has(id)),
     );
   });
 

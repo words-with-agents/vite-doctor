@@ -1,0 +1,47 @@
+{
+  "code": "TS0031",
+  "rule": "typescript/strict/no-wide-constant-catch",
+  "positives": [
+    {
+      "corpus": "doctor",
+      "file": "src/core/internal/workspace-packages.ts",
+      "line": 442,
+      "note": "17 operations, from JSON.parse to a read, answered with null"
+    },
+    {
+      "corpus": "doctor",
+      "file": "src/core/internal/nuxt-app-inputs.ts",
+      "line": 44,
+      "note": "18 operations in one try, all answered with undefined"
+    },
+    {
+      "corpus": "loadsheet",
+      "file": "packages/kit/src/node/reader.ts",
+      "line": 597,
+      "note": "13 operations from a window guard to a hash, all answered with null"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/agent/src/usage.ts",
+      "line": 245,
+      "note": "11 operations from a schema parse to JSON.parse, all answered with undefined"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/agent/src/provider-agent.ts",
+      "note": "JSON.parse and readFile in one try, five operations: bounded recovery"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/blob/src/internal/upload-ticket.ts",
+      "note": "a base64 decode in one try, six operations: bounded recovery"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/agent/src/index.ts",
+      "note": "a Reflect.get probe, five operations: bounded recovery"
+    }
+  ]
+}

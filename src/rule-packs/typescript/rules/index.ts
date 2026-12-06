@@ -14,8 +14,11 @@ export { noFallbackAfterProof } from "./no-fallback-after-proof.js";
 export { noIdentityHelperAssertion } from "./no-identity-helper-assertion.js";
 export { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
 export { noObjectParameters } from "./no-object-parameters.js";
+export { noTryThatCannotThrow } from "./no-try-that-cannot-throw.js";
 export { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 export { noUnvalidatedDeserialization } from "./no-unvalidated-deserialization.js";
+export { noWideConstantCatch } from "./no-wide-constant-catch.js";
+export { requireCatchReason } from "./require-catch-reason.js";
 export { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
 
 import { defineRulePack } from "../../../core/index.js";
@@ -30,8 +33,11 @@ import { noFallbackAfterProof } from "./no-fallback-after-proof.js";
 import { noIdentityHelperAssertion } from "./no-identity-helper-assertion.js";
 import { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
 import { noObjectParameters } from "./no-object-parameters.js";
+import { noTryThatCannotThrow } from "./no-try-that-cannot-throw.js";
 import { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 import { noUnvalidatedDeserialization } from "./no-unvalidated-deserialization.js";
+import { noWideConstantCatch } from "./no-wide-constant-catch.js";
+import { requireCatchReason } from "./require-catch-reason.js";
 import { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
 
 import { noAnyTypeAliases } from "./no-any-type-aliases.js";
@@ -58,12 +64,13 @@ const strictRules = [
   noObjectParameters,
   noUnknownTypeAliases,
   noAnyTypeAliases,
+  noTryThatCannotThrow,
   requireSafetyCommentForTypeAssertion,
 ];
 
 // Opt-in policy Rules: only a `rules` entry turns them on, so `--strict` stays a set of findings
 // to fix rather than a house style to adopt.
-const optInRules = [noComments, maxLines];
+const optInRules = [noComments, maxLines, noWideConstantCatch, requireCatchReason];
 
 const typescriptRulePack = defineRulePack({
   name: "vite-doctor/typescript",

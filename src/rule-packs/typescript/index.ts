@@ -16,7 +16,10 @@ export {
   noIdentityHelperAssertion,
   noInheritedKeyLookup,
   noObjectParameters,
+  noTryThatCannotThrow,
   noUnknownTypeAliases,
   noUnvalidatedDeserialization,
+  noWideConstantCatch,
+  requireCatchReason,
   requireSafetyCommentForTypeAssertion,
 } from "./rules/index.js";
