@@ -160,7 +160,8 @@ async function captureNitroInit(state: SetupState, nitro: NitroInstanceView) {
 
 async function captureNitroHandlers(state: SetupState, nitro: NitroInstanceView) {
   const { nuxt, host, evidence } = state;
-  evidence.nitroHandlerResolutionIncomplete = false;
+  const hasConfiguredRoutes = Object.keys(nitro.options.routes ?? {}).length > 0;
+  evidence.nitroHandlerResolutionIncomplete = hasConfiguredRoutes;
   const environments = new Set<string | undefined>([
     nitro.options.dev ? "dev" : "prod",
     nitro.options.preset,
@@ -169,7 +170,7 @@ async function captureNitroHandlers(state: SetupState, nitro: NitroInstanceView)
   evidence.serverDispatchCaptured =
     (nitro.meta?.majorVersion ?? 2) < 3 &&
     (!nitro.options.baseURL || nitro.options.baseURL === "/") &&
-    !Object.keys(nitro.options.routes ?? {}).length &&
+    !hasConfiguredRoutes &&
     (!nitro.options.dev || !toArray(nitro.options.devHandlers).length);
   evidence.resolvedServerHandlers = [...nitro.scannedHandlers, ...nitro.options.handlers]
     .filter((handler): handler is NitroHandler => {

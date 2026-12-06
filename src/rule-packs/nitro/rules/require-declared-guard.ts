@@ -88,6 +88,8 @@ interface Read {
   label: string;
 }
 
+type ReadEvidence = Read | "possible";
+
 export const requireDeclaredGuard = createRule({
   meta: {
     id: RULE_ID,
@@ -144,7 +146,9 @@ export const requireDeclaredGuard = createRule({
         const scanUncertain = !registered && hasCustomScanIgnore(ctx);
         const middleware = registered
           ? registered.flatMap((handler) =>
-              handler.middleware && !handler.method && (!handler.route || handler.route === "/")
+              handler.middleware &&
+              !handler.method &&
+              (!handler.route || handler.route === "/" || handler.route === "/**")
                 ? [{ file: handler.file, registered: true }]
                 : [],
             )
@@ -235,7 +239,8 @@ function checkRoute(
   }
   const text = ctx.fs.readText(route.file) ?? "";
   const scope = analyzeScript(text, scopeDialect(route.file));
-  const hook = scope ? factoryHookOrder(scope, guard.guard) : undefined;
+  const hooks = scope ? factoryHookOrder(scope, guard.guard) : undefined;
+  const hook = hooks?.order;
   if (hook?.kind === "first") return;
   const handler = scope ? nitroHandlerFunctions(scope).at(0) : undefined;
   const display = toDisplay(ctx, route.file);
@@ -248,7 +253,10 @@ function checkRoute(
     );
     return;
   }
-  const order = hook?.kind === "late" ? hook : guardOrder(scope, handler, guard.guard);
+  const order =
+    hook?.kind === "late"
+      ? hook
+      : guardOrder(functionEvidence(scope, handler, guard.guard), hooks?.read);
   if (order.kind === "first" && !hook) return;
   const at = (node: Node) => ctx.helpers.rangeFromOffsets(route.file, text, node.start, node.end);
   const metadata = {
@@ -259,10 +267,15 @@ function checkRoute(
   };
   if (order.kind === "late" && !conditionalMiddleware.length && hook?.kind !== "partial") {
     const range = at(order.guard);
+    const readInHook = hook === order || hooks?.read === order.read;
+    const reader = readInHook ? "An onRequest hook" : "This handler";
+    const location = readInHook
+      ? "an earlier onRequest hook"
+      : "the first statement of the handler";
     ctx.report(
       diagnostics.NITRO0039({
-        why: `The project declares that ${declared} must run before the route reads the request or storage. This handler calls ${order.read.label} first, so an unauthorized request is read before ${guard.guard}() rejects it.`,
-        fix: `Move \`await ${guard.guard}(event)\` to the first statement of the handler, before ${order.read.label}, or call it from server middleware that runs for ${route.route}.`,
+        why: `The project declares that ${declared} must run before the route reads the request or storage. ${reader} calls ${order.read.label} first, so an unauthorized request is read before ${guard.guard}() rejects it.`,
+        fix: `Move \`await ${guard.guard}(event)\` before ${order.read.label}, in ${location} or in server middleware that runs for ${route.route}.`,
       }),
       {
         ...metadata,
@@ -296,7 +309,7 @@ function checkRoute(
     ctx.report(
       diagnostics.NITRO0039({
         why: `The project declares that ${declared} must run before the route reads the request or storage. ${where}, but cannot prove that it completes before reads on every request to ${route.route}. This is partial evidence: the guard may still run.`,
-        fix: `Call \`await ${guard.guard}(event)\` unconditionally as the handler's first statement, or in server middleware without a path condition. If the condition covers ${route.route}, keep it and suppress this Diagnostic with the reason.`,
+        fix: `Call \`await ${guard.guard}(event)\` unconditionally before any reads in request hooks or the handler, or in server middleware without a path condition. If the condition covers ${route.route}, keep it and suppress this Diagnostic with the reason.`,
       }),
       {
         ...metadata,
@@ -349,9 +362,8 @@ function middlewareCoverage(
   const handler = scope ? nitroHandlerFunctions(scope).at(0) : undefined;
   // The file names the guard in a shape Doctor cannot follow, so it may run.
   if (!scope || !handler) return "conditional";
-  const hook = factoryHookOrder(scope, guard);
-  const body = guardOrder(scope, handler, guard);
-  const order = hook ?? body;
+  const hooks = factoryHookOrder(scope, guard);
+  const order = hooks?.order ?? guardOrder(functionEvidence(scope, handler, guard), hooks?.read);
   if (order.kind === "first") return "covers";
   if (order.kind === "late") return "conditional";
   if (order.kind === "missing") return "none";
@@ -360,15 +372,10 @@ function middlewareCoverage(
     : "conditional";
 }
 
-/**
- * Where `fn` first calls `guard`. A call counts as unconditional when it is a statement of the
- * function's own body and no earlier statement can return.
- */
-function guardOrder(scope: ScriptScope, fn: FunctionNode, guard: string): GuardOrder {
+function functionEvidence(scope: ScriptScope, fn: FunctionNode, guard: string) {
   const parents = new Map<Node, Node>();
   const calls: Node[] = [];
   const reads: Read[] = [];
-  if (!fn.body) return { kind: "missing" };
   walkOwnBody(fn, (node, parent) => {
     parents.set(node, parent);
     if (node.type !== "CallExpression") return;
@@ -378,21 +385,45 @@ function guardOrder(scope: ScriptScope, fn: FunctionNode, guard: string): GuardO
     if (label) reads.push({ node, label });
   });
   calls.sort((first, second) => first.start - second.start);
-  const statements = fn.body.type === "BlockStatement" ? fn.body.body : [fn.body];
+  const statements = fn.body?.type === "BlockStatement" ? fn.body.body : fn.body ? [fn.body] : [];
   const statementOf = (node: Node) =>
     statements.find((item) => item.start <= node.start && node.end <= item.end);
-  const unconditional = calls.find((call) => {
-    const statement = statementOf(call);
-    return (
-      statement !== undefined &&
-      runsWithStatement(call, statement, parents) &&
-      call.type === "CallExpression" &&
-      !call.optional &&
-      runsToCompletion(call, statement, parents, fn) &&
+  const guaranteedStatement = (node: Node) => {
+    const statement = statementOf(node);
+    if (
+      statement &&
+      node.type === "CallExpression" &&
+      !node.optional &&
+      runsWithStatement(node, statement, parents) &&
       !statements.some((item) => item.end <= statement.start && canReturn(item))
-    );
+    )
+      return statement;
+  };
+  return { calls, reads, parents, statementOf, guaranteedStatement, fn };
+}
+
+/**
+ * Where the function first calls the guard. A call counts as unconditional when it is a statement
+ * of the function's own body and no earlier statement can return.
+ */
+function guardOrder(
+  {
+    calls,
+    reads,
+    parents,
+    statementOf,
+    guaranteedStatement,
+    fn,
+  }: ReturnType<typeof functionEvidence>,
+  earlierRead?: ReadEvidence,
+): GuardOrder {
+  const unconditional = calls.find((call) => {
+    const statement = guaranteedStatement(call);
+    return statement && runsToCompletion(call, statement, parents, fn);
   });
   if (unconditional) {
+    if (earlierRead && earlierRead !== "possible")
+      return completedGuard(unconditional, earlierRead);
     const statement = statementOf(unconditional);
     const priorReads = reads.filter(
       ({ node }) =>
@@ -411,7 +442,7 @@ function guardOrder(scope: ScriptScope, fn: FunctionNode, guard: string): GuardO
       );
     });
     if (proven) return { kind: "late", guard: unconditional, read: proven };
-    if (!priorReads.length) return { kind: "first" };
+    if (!priorReads.length || earlierRead) return completedGuard(unconditional, earlierRead);
     return { kind: "partial", guard: unconditional, conditions: [[]] };
   }
   const first = calls.at(0);
@@ -432,6 +463,12 @@ function guardOrder(scope: ScriptScope, fn: FunctionNode, guard: string): GuardO
     return tests;
   });
   return { kind: "partial", guard: first, conditions };
+}
+
+function completedGuard(guard: Node, earlierRead?: ReadEvidence): GuardOrder {
+  if (!earlierRead) return { kind: "first" };
+  if (earlierRead === "possible") return { kind: "partial", guard, conditions: [[]] };
+  return { kind: "late", guard, read: earlierRead };
 }
 
 // Only these wrappers run the call whenever their statement runs.
@@ -543,7 +580,7 @@ function excludesRoute(condition: Node, route: string): boolean {
 function factoryHookOrder(
   scope: ScriptScope,
   guard: string,
-): Exclude<GuardOrder, { kind: "missing" }> | undefined {
+): { order?: GuardOrder; read?: ReadEvidence } | undefined {
   const options = nitroHandlerOptions(scope);
   if (!options) return undefined;
   let hook: Node | undefined;
@@ -558,7 +595,8 @@ function factoryHookOrder(
   if (!hook) return undefined;
   const value = unwrapExpression(constInitializer(scope, hook) ?? hook, TYPE_PARENS_CHAIN);
   const callbacks = value.type === "ArrayExpression" ? value.elements : [value];
-  let partial: Exclude<GuardOrder, { kind: "missing" }> | undefined;
+  let partial: GuardOrder | undefined;
+  let read: ReadEvidence | undefined;
   for (const callback of callbacks) {
     const node = unwrapExpression(callback, TYPE_PARENS_CHAIN);
     if (!node) continue;
@@ -568,16 +606,30 @@ function factoryHookOrder(
         if (item.type === "Identifier" && item.name === guard) mentions.push(item);
       });
       if (mentions.length) partial ??= { kind: "partial", guard: node, conditions: [[]] };
+      read ??= "possible";
       continue;
     }
-    if (node.type === "Identifier" && node.name === guard) return { kind: "first" };
     const fn = nitroHandlerFunction(scope, node);
-    if (!fn) continue;
-    const order = guardOrder(scope, fn, guard);
-    if (order.kind === "first" || order.kind === "late") return order;
+    let callbackRead: ReadEvidence | undefined;
+    let order: GuardOrder;
+    if (node.type === "Identifier" && node.name === guard) order = completedGuard(node, read);
+    else if (fn) {
+      const evidence = functionEvidence(scope, fn, guard);
+      order = guardOrder(evidence, read);
+      if (evidence.reads.length)
+        callbackRead =
+          evidence.reads.find(({ node }) => evidence.guaranteedStatement(node)) ?? "possible";
+    } else {
+      const label = readLabel(scope, node);
+      callbackRead = label ? { node, label } : "possible";
+      order = { kind: "missing" };
+    }
+    if (order.kind === "first") return { order };
+    if (order.kind === "late") return { order: partial ?? order };
     if (order.kind === "partial") partial ??= order;
+    if (!read || read === "possible") read = callbackRead ?? read;
   }
-  return partial;
+  return { order: partial, read };
 }
 
 function recordGap(ctx: RuleContext, message: string, files: string[]) {
