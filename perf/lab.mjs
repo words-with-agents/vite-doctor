@@ -29,6 +29,7 @@ import { codeTable, inventoryFinding, tallyCodes } from "./inventory.mjs";
 import { auditRows, auditTable, validateAudit } from "./audit.mjs";
 import {
   checkLabels,
+  labelsInPreset,
   precisionConfig,
   precisionRules,
   precisionTable,
@@ -356,7 +357,7 @@ async function precision() {
   if (values.all && values.code) throw new Error("Pass --all or --code <CODE>, not both.");
   if (!values.all && !values.code)
     throw new Error("Expected --code <CODE> or --all. See perf/README.md.");
-  const labelsList = values.all
+  const loaded = values.all
     ? readdirSync(labelsDir)
         .filter((file) => file.endsWith(".json"))
         .sort()
@@ -374,7 +375,7 @@ async function precision() {
     ? precisionCorpora.filter((corpus) => wanted.includes(corpus.name))
     : precisionCorpora.filter((corpus) => !corpus.optIn || (values.all && corpus.campaign));
   if (!selected.length) throw new Error("No precision corpora selected.");
-  for (const labels of labelsList)
+  for (const labels of loaded)
     for (const label of [...(labels.positives ?? []), ...(labels.controls ?? [])]) {
       if (!precisionCorpora.some((corpus) => corpus.name === label.corpus))
         throw new Error(`Labels of ${labels.code} name unknown corpus ${label.corpus}`);
@@ -383,6 +384,9 @@ async function precision() {
   const doctor = resolve(values.doctor);
   const cli = join(doctor, "dist/cli.mjs");
   if (!existsSync(cli)) throw new Error(`No built CLI at ${cli}. Run pnpm build first.`);
+  const { checked: labelsList, skipped } = preset
+    ? labelsInPreset(loaded, await doctorRulePacks(doctor), preset)
+    : { checked: loaded, skipped: [] };
   // An explicit config keeps each corpus's own doctor.config.json out of the run, and naming the
   // Rule runs it even when no preset includes it. A workspace Rule also needs its analysis.
   const name = values.all ? "all" : values.code;
@@ -400,9 +404,17 @@ async function precision() {
   console.log(
     values.all
       ? `${labelsList.length} labeled codes${preset ? `, preset ${preset}` : ""} on Doctor ${doctorShort}`
-      : `${values.code} (${labelsList[0].rule})${preset ? `, preset ${preset}` : ""} on Doctor ${doctorShort}`,
+      : `${values.code} (${loaded[0].rule})${preset ? `, preset ${preset}` : ""} on Doctor ${doctorShort}`,
   );
   console.log(`Invocation: node dist/cli.mjs <corpus> --format json ${args.join(" ")}\n`);
+  if (skipped.length)
+    console.log(
+      `Not in preset ${preset}, skipped: ${skipped.map((labels) => `${labels.code} (${labels.rule})`).join(", ")}`,
+    );
+  if (!labelsList.length) {
+    console.log(`\nSKIP: no labeled code runs under preset ${preset}.`);
+    return;
+  }
   const omitted = precisionCorpora.filter((corpus) => corpus.optIn && !selected.includes(corpus));
   if (omitted.length)
     console.log(`Opt-in corpora not checked: ${omitted.map((corpus) => corpus.name).join(", ")}`);
@@ -528,6 +540,20 @@ async function precision() {
         : `\nPASS: ${label}`,
     );
   }
+}
+
+// The Rule Packs a Doctor build ships, read from its public `rule-packs/*` exports. Nuxt's packs
+// come from a factory, the others are exported values.
+async function doctorRulePacks(doctor) {
+  const { exports } = JSON.parse(readFileSync(join(doctor, "package.json"), "utf8"));
+  const packs = new Map();
+  for (const [key, target] of Object.entries(exports)) {
+    if (!key.startsWith("./rule-packs/")) continue;
+    const entry = await import(pathToFileURL(join(doctor, target)).href);
+    for (const value of [...Object.values(entry), ...(entry.nuxtRulePacks?.() ?? [])])
+      if (Array.isArray(value?.rules) && value.presets) packs.set(value.name, value);
+  }
+  return [...packs.values()];
 }
 
 function loadLabels(code) {

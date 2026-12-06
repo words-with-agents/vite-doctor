@@ -32,7 +32,10 @@ export const noUnusedProps = withCompleteReferences(
     templateReferences: true,
     keepMessage: (message, ctx) => {
       const name = /^'([^']+)'/.exec(message.message)?.[1];
-      return !name || !propsKeptOffRoot(ctx).has(name);
+      return (
+        !name ||
+        (!propsKeptOffRoot(ctx).has(name) && !boundContracts.get(ctx.file)?.has(camelize(name)))
+      );
     },
     meta: {
       id: RULE_ID,
@@ -42,7 +45,8 @@ export const noUnusedProps = withCompleteReferences(
       confidence: "heuristic-high",
       fixable: false,
       docsUrl: "https://eslint.vuejs.org/rules/no-unused-properties.html",
-      requires: { sfc: true, vue: true },
+      cacheScope: "none",
+      requires: { sfc: true, vue: true, crossFile: true },
     },
   }),
 );
@@ -55,7 +59,7 @@ export const noUnusedProps = withCompleteReferences(
 function withCompleteReferences(rule: DoctorRule): DoctorRule {
   return createRule({
     meta: rule.meta,
-    create(ctx) {
+    async create(ctx) {
       if (rendersMarkdown(ctx.file.relativePath)) return;
       // Boundary: the SFC handle types its descriptor `unknown`; it is the compiler-sfc descriptor.
       const template = (ctx.file.sfc?.descriptor as SFCDescriptor | undefined)?.template;
@@ -63,10 +67,14 @@ function withCompleteReferences(rule: DoctorRule): DoctorRule {
       const propsNames = propsObjectNames(ctx);
       if (propsNames === null) return;
       if (templateUsesWholeProps(template?.content ?? "", propsNames)) return;
+      const graph = await ctx.inventory.componentUsage();
+      boundContracts.set(ctx.file, graph.components.get(ctx.file.path)?.boundContractKeys);
       return rule.create(ctx);
     },
   });
 }
+
+const boundContracts = new WeakMap<object, Set<string> | undefined>();
 
 function mergedProgram(ctx: RuleContext): Program | undefined {
   return ctx.file.sfc?.getScriptAst("merged") ?? undefined;

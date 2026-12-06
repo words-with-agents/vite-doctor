@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "pathe";
 import { expect, test } from "vite-plus/test";
@@ -504,6 +505,56 @@ test("prefers a root-relative CSS import to a filesystem path, with an absolute 
   );
 });
 
+test("knows classes under the prefix of a package's loaded CSS that its component styles define", async () => {
+  const component = (tag: string, styles: string) =>
+    `export class ${tag} { static get styleUrls() { return ${styles}; } }`;
+  const { diagnostics } = await diagnose(
+    {
+      "src/theme.css": theme,
+      "src/main.ts": "import '@kit/vue/css/core.css';",
+      "src/App.vue":
+        '<template><header class="kit-no-border kit-activatable kit-other-theme kit-only-local kit-ripple plain-marker" /></template>',
+      "node_modules/@kit/vue/package.json": JSON.stringify({
+        name: "@kit/vue",
+        dependencies: { "@kit/core": "1.0.0", "other-kit": "1.0.0" },
+      }),
+      "node_modules/@kit/vue/css/core.css":
+        ".kit-page { display: flex } .kit-padding { padding: 1rem } .content-ltr { direction: ltr }",
+      "node_modules/@kit/core/package.json": JSON.stringify({
+        name: "@kit/core",
+        collection: "dist/collection/collection-manifest.json",
+      }),
+      "node_modules/@kit/core/dist/collection/collection-manifest.json": JSON.stringify({
+        entries: ["components/header/header.js", "components/item/item.js"],
+      }),
+      "node_modules/@kit/core/dist/collection/components/header/header.js": component(
+        "Header",
+        '{ "ios": ["header.ios.css"], "md": ["header.md.css"] }',
+      ),
+      "node_modules/@kit/core/dist/collection/components/header/header.md.css":
+        ".header-md.kit-no-border { box-shadow: none } .plain-marker { color: red }",
+      "node_modules/@kit/core/dist/collection/components/item/item.js": component(
+        "Item",
+        '["item.css", "item.module.css"]',
+      ),
+      "node_modules/@kit/core/dist/collection/components/item/item.css":
+        ":host(.kit-activatable:hover) .item-native { opacity: 0.5 }",
+      "node_modules/@kit/core/dist/collection/components/item/item.module.css":
+        ".kit-only-local { color: red }",
+      "node_modules/@kit/core/css/themes/other.css": ".kit-other-theme { color: red }",
+      "node_modules/other-kit/package.json": JSON.stringify({ name: "other-kit" }),
+      "node_modules/other-kit/style.css": ".kit-ripple { overflow: hidden }",
+    },
+    "vite",
+  );
+  expect(diagnostics.map(({ why }) => why)).toEqual([
+    expect.stringContaining('"kit-other-theme"'),
+    expect.stringContaining('"kit-only-local"'),
+    expect.stringContaining('"kit-ripple"'),
+    expect.stringContaining('"plain-marker"'),
+  ]);
+});
+
 const tailwindV3 = (config: string, template: string) =>
   runProjectFixture({
     framework: "vite",
@@ -690,6 +741,50 @@ test("stays silent on unknown classes when a Tailwind v3 plugin comes from a pac
 });
 
 const cli = fileURLToPath(new URL("../../../dist/cli.mjs", import.meta.url));
+
+test.skipIf(!existsSync(cli))(
+  "the built CLI knows a component library's classes in tests/fixtures/apps/package-component-css",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "package-component-css-"));
+    try {
+      const fixture = fileURLToPath(
+        new URL("../../fixtures/apps/package-component-css", import.meta.url),
+      );
+      await cp(fixture, root, { recursive: true });
+      await rename(join(root, "vendor"), join(root, "node_modules"));
+      await symlink(
+        dirname(fileURLToPath(import.meta.resolve("tailwindcss/package.json"))),
+        join(root, "node_modules/tailwindcss"),
+        "junction",
+      );
+      const run = spawnSync(
+        process.execPath,
+        [
+          cli,
+          root,
+          "--format",
+          "json",
+          "--no-cache",
+          "--strict",
+          "--rules",
+          noUnknownClasses.meta.id,
+        ],
+        { encoding: "utf8", env: { ...process.env, VITE_DOCTOR_SERVER: "0" } },
+      );
+      const report = JSON.parse(run.stdout) as {
+        diagnostics: Array<{ code: string; message: string }>;
+      };
+      const unknown = report.diagnostics.filter(({ code }) => code === "DS0006");
+      expect(unknown.map(({ message }) => message)).toEqual([
+        expect.stringContaining('"kit-ripple"'),
+        expect.stringContaining('"kit-other-theme"'),
+      ]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  60_000,
+);
 
 test.skipIf(!existsSync(cli))(
   "the built CLI reads tests/fixtures/apps/tailwind-v3-config-classes without running its config",
