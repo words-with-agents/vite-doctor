@@ -152,6 +152,13 @@ function iteratedKeys(
     if (
       callee.type === "MemberExpression" &&
       !callee.computed &&
+      callee.property.name === "concat" &&
+      value.arguments.every((argument) => keyKind(state, argument, undefined, depth + 1) === "safe")
+    )
+      return iteratedKeys(state, callee.object, record, depth + 1);
+    if (
+      callee.type === "MemberExpression" &&
+      !callee.computed &&
       callee.object.type === "Identifier" &&
       callee.object.name === "Object" &&
       OWN_KEY_SOURCES.has(callee.property.name)
@@ -250,6 +257,7 @@ function boundKey(
   record: Node | null | undefined,
   depth: number,
 ): KeyKind {
+  if (binding.written) return "unknown";
   const declarator = state.evidence.parent(binding.node);
   const pattern = declarator?.type === "ArrayPattern" ? declarator : binding.node;
   const holder = state.evidence.parent(pattern);
