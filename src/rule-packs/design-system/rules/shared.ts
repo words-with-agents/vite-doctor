@@ -23,10 +23,11 @@ import { isUiKitFile } from "../contracts.js";
 import { isNuxtUiColorClass, isNuxtUiStyle, nuxtUiColors, nuxtUiColorUtility } from "./nuxt-ui.js";
 import { packageLayers, type PackageLayers } from "./layers.js";
 import { hasLiteralColor, parseRgb, samePaint } from "./paint.js";
+import { pluginThemeColors } from "./plugin-theme.js";
 import { recordedReports, type RecordedReport } from "./report-recording.js";
 import { addEvidenceGap, lintRange, lintShadcnRule, loadShadcnLint } from "./shadcn-lint.js";
 import { styleBlockColors, type StyleColor } from "./style-blocks.js";
-import { baseUtility, colorUtility, splitVariants } from "./tailwind.js";
+import { baseUtility, colorUtility, plainUtility, splitVariants } from "./tailwind.js";
 import {
   attributeFix,
   isSvgArtwork,
@@ -65,6 +66,8 @@ interface FileRun {
   /** A mask's colors set its luminance, which is never painted. */
   masks: SourceSpan[];
   layers: PackageLayers | undefined;
+  /** Colors the theme stylesheet declares in `@plugin` blocks, which @shadcn/lint does not read. */
+  pluginColors: ReadonlySet<string>;
   semanticColors: ReadonlySet<string>;
   version: ReturnType<typeof tailwindVersion>;
 }
@@ -137,6 +140,7 @@ async function fileRun(
   const rawColors = options.rule === "no-raw-colors";
   const masks = rawColors ? svgMasks(ctx) : [];
   const layers = rawColors ? packageLayers(ctx) : undefined;
+  const themeFile = rawColors ? lint.themeFileFor(ctx.file.path) : null;
   return {
     ctx,
     options,
@@ -147,6 +151,7 @@ async function fileRun(
     classEvidence,
     masks,
     layers,
+    pluginColors: themeFile ? pluginThemeColors(ctx, themeFile) : new Set(),
     semanticColors: rawColors
       ? new Set([...(lint.colorTokensFor(ctx.file.path) ?? []), ...(layers?.colors ?? [])])
       : new Set<string>(),
@@ -168,6 +173,12 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   if (typeof className !== "string" || !className) return true;
   if (run.classEvidence?.has(className)) return false;
   if (layers && undeclaredIds.has(message.messageId ?? "") && layers.declares(className))
+    return false;
+  if (
+    run.pluginColors.size &&
+    undeclaredIds.has(message.messageId ?? "") &&
+    colorUtility(plainUtility(className), run.pluginColors)
+  )
     return false;
   if (
     report?.defaultArbitraryPolicy &&

@@ -16,6 +16,8 @@ export interface ShadcnLint {
   parser: Linter.Parser;
   plugin: ShadcnPlugin;
   colorTokensFor(file: string): Set<string> | null;
+  /** The stylesheet @shadcn/lint reads a file's theme from, or null when it found none. */
+  themeFileFor(file: string): string | null;
   /** Each upstream Rule's `meta.messages`, keyed by Rule name. */
   templates: Record<string, Record<string, string>>;
 }
@@ -59,6 +61,7 @@ export function loadShadcnLint(): Promise<ShadcnLint> {
     parser: parser.default,
     plugin: recordingReportData(shadcn.plugin),
     colorTokensFor: shadcn.project.colorTokensFor,
+    themeFileFor: shadcn.project.themeFileFor,
     templates: Object.fromEntries(
       Object.entries(shadcn.plugin.rules).map(([name, rule]) => [name, rule.meta.messages]),
     ),

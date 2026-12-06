@@ -20,6 +20,13 @@ export function colorUtility(base: string, tokens: ReadonlySet<string>) {
   return undefined;
 }
 
+/** The utility a class names, without variants, importance or an opacity modifier. */
+export function plainUtility(className: string): string {
+  return baseUtility(className)
+    .replace(/^!|!$/g, "")
+    .replace(/\/[\w.%[\]]+$/, "");
+}
+
 export function splitVariants(token: string): string[] {
   const parts: string[] = [];
   let start = 0;

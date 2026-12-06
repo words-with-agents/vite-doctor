@@ -645,3 +645,51 @@ test("keeps a raw Tailwind palette class inside artwork", async () => {
   });
   expect(result.diagnostics).toHaveLength(1);
 });
+
+const daisyTheme = [
+  '@import "tailwindcss";',
+  '@plugin "daisyui/index.js" { themes: mylight --default; prefix: "d-"; }',
+  '@plugin "daisyui/theme" {',
+  '  name: "mylight";',
+  "  --color-primary: #515271;",
+  "  --color-base-100: #ffffff;",
+  "  --color-primary-content: #ffffff;",
+  "  --radius-field: 0.5rem;",
+  "}",
+  "@theme { --color-brand-500: #123456; }",
+  "",
+].join("\n");
+
+test("counts colors declared in a daisyUI theme @plugin block, not colors declared nowhere", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles/style.css": daisyTheme,
+      "src/App.vue": `<template>
+  <div class="border-primary bg-base-100/50 text-primary-content hover:bg-primary/10" />
+  <div class="bg-brand-500 bg-brand-400 text-secondary d-btn" />
+</template>`,
+    },
+  });
+  expect(
+    result.diagnostics
+      .map((d) => d.why.match(/^"([^"]+)" is not a declared/)?.[1])
+      .toSorted((a, b) => String(a).localeCompare(String(b))),
+  ).toEqual(["bg-brand-400", "text-secondary"]);
+});
+
+test("reads daisyUI theme colors from a stylesheet the theme file imports", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles/style.css": '@import "tailwindcss";\n@import "./daisy.css";\n',
+      "src/styles/daisy.css": daisyTheme,
+      "src/App.vue": '<template><div class="border-primary text-secondary" /></template>',
+    },
+  });
+  expect(result.diagnostics.map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual(["text-secondary"]);
+});
