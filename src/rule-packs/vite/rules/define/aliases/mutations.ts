@@ -7,8 +7,8 @@ import {
   type FunctionNode,
   type Node,
   type NodeOf,
+  memberPath,
 } from "../../../../../core/ast.js";
-import { memberPath } from "../../shared.js";
 import { staticBoolean, isDefinitelyNonNullish, visitReturnValues } from "../control-flow.js";
 import {
   aliasChildren,
