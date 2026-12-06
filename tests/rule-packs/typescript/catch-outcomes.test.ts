@@ -28,7 +28,71 @@ export function readState(path: string) {
 }
 `;
 
+const wide = "a(); b(); c(); d(); e(); f(); g(); h(); i(); j()";
+
 describe("TS0031", () => {
+  test.each([
+    ["an inner try with its own catch", `try { ${wide} } catch {}`],
+    [
+      "deferred instance fields",
+      `class Example { ${Array.from({ length: 10 }, (_, index) => `field${index} = work();`).join(" ")} }`,
+    ],
+    [
+      "eight calls and an awaited optional call",
+      "a(); b(); c(); d(); e(); f(); g(); h(); await client?.load()",
+    ],
+    [
+      "eight calls and an awaited import",
+      "a(); b(); c(); d(); e(); f(); g(); h(); await import('./plugin')",
+    ],
+  ])("does not reach the threshold with %s", async (_, body) => {
+    expect(
+      await run(
+        noWideConstantCatch,
+        `async function load() { try { ${body} } catch { return false } }`,
+      ),
+    ).toEqual([]);
+  });
+
+  test.each([
+    [
+      "an inner catch and finally",
+      "try {} catch { a(); b(); c(); d(); e() } finally { f(); g(); h(); i(); j() }",
+    ],
+    ["an inner try with only a finally", `try { ${wide} } finally {}`],
+    [
+      "class definition-time expressions",
+      `class Example extends base() { [key()] = deferred(); static value = init(); static { a(); b(); c(); d(); e(); f(); g() } }`,
+    ],
+    [
+      "nine calls and an awaited optional call",
+      "a(); b(); c(); d(); e(); f(); g(); h(); i(); await client?.load()",
+    ],
+  ])("includes operations from %s", async (_, body) => {
+    expect(
+      await run(
+        noWideConstantCatch,
+        `async function load() { try { ${body} } catch { return false } }`,
+      ),
+    ).toEqual([["TS0031", 1]]);
+  });
+
+  test("does not treat a throwing unary plus as a constant fallback", async () => {
+    expect(
+      await run(
+        noWideConstantCatch,
+        `function load() { try { ${wide} } catch { return +(1n as any) } }`,
+      ),
+    ).toEqual([]);
+  });
+
+  test("the published example crosses the threshold only before the repair", async () => {
+    const example = noWideConstantCatch.meta.examples?.[0];
+    if (!example?.invalid || !example.valid) throw new Error("Expected a before and after example");
+    expect(await run(noWideConstantCatch, example.invalid)).toHaveLength(1);
+    expect(await run(noWideConstantCatch, example.valid)).toEqual([]);
+  });
+
   test("accepts bounded recovery around a read and a parse", async () => {
     expect(await run(noWideConstantCatch, boundedRecovery)).toEqual([]);
     expect(await run(noTryThatCannotThrow, boundedRecovery)).toEqual([]);
@@ -151,6 +215,43 @@ describe("TS0031", () => {
 
 describe("TS0032", () => {
   test.each([
+    [
+      "a lexical read from a different switch case",
+      `function f(mode: number) { switch (mode) { case 0: const value = 1; return value; case 1: try { return value } catch { return 2 } } }`,
+    ],
+    [
+      "a lexical write from a different switch case",
+      `function f(mode: number) { switch (mode) { case 0: let value = 1; return value; case 1: try { value = 2 } catch {} } }`,
+    ],
+    [
+      "an ambient binding",
+      "declare const FEATURE_FLAG: boolean; try { if (FEATURE_FLAG) {} } catch {}",
+    ],
+    [
+      "a loop binding used before the loop body",
+      "for (const value of class { static { try { value } catch {} } }) {}",
+    ],
+    [
+      "an async generator return with implicit await",
+      "async function* read(p: Promise<number>) { try { return p } catch { return 0 } }",
+    ],
+  ])("does not prove safe %s", async (_, source) => {
+    expect(await run(noTryThatCannotThrow, source)).toEqual([]);
+  });
+
+  test.each([
+    [
+      "a declaration in the same switch case",
+      "function f(mode: number) { switch (mode) { case 0: const value = 1; try { return value } catch {} } }",
+    ],
+    ["a bare async generator return", "async function* read() { try { return } catch {} }"],
+    ["a primitive async generator return", "async function* read() { try { return 1 } catch {} }"],
+    ["an exported declaration", "export const value = 1; try { const copy = value } catch {}"],
+  ])("proves safe %s", async (_, source) => {
+    expect(await run(noTryThatCannotThrow, source)).toEqual([["TS0032", 1]]);
+  });
+
+  test.each([
     ["a literal return", "return 1"],
     ["an empty block", ""],
     ["a negation of a parameter", "return !flag"],
@@ -236,10 +337,30 @@ try {
     const [diagnostic] = result.diagnostics;
     expect(diagnostic?.why).toContain("never runs");
     expect(diagnostic?.suggestion).toContain("Remove the try");
+    expect(diagnostic?.suggestion).toContain("keep the original block");
+  });
+
+  test("recommends keeping the finally block", async () => {
+    const result = await runProjectFixture({
+      framework: "vite",
+      rules: [noTryThatCannotThrow],
+      files: {
+        "src/a.ts": "function f() { try { return 1 } catch { return 2 } finally { cleanup() } }",
+      },
+    });
+    expect(result.diagnostics[0]?.suggestion).toBe(
+      "Remove only the catch; keep the try and finally blocks.",
+    );
   });
 });
 
 describe("TS0033", () => {
+  test("does not use a comment in a following finally as the reason", async () => {
+    expect(
+      await run(requireCatchReason, "try { work() } catch {} finally { /* Cleanup. */ cleanup() }"),
+    ).toEqual([["TS0033", 1]]);
+  });
+
   test.each([
     ["an empty catch", "catch {}"],
     ["an empty catch with a binding", "catch (error) {}"],

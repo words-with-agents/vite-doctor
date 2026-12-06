@@ -1,18 +1,60 @@
-import { TYPE_AND_PARENS, unwrapExpression, type Node, type NodeOf } from "../../../core/ast.js";
+import {
+  isFunctionNode,
+  TYPE_AND_PARENS,
+  unwrapExpression,
+  type Node,
+  type NodeOf,
+} from "../../../core/ast.js";
 import type { RuleContext } from "../../../core/index.js";
 import type { LocalEvidence } from "./local-evidence.js";
 import { scriptComments } from "./shared.js";
 
 /** Whether a comment sits inside the catch clause or trails it on its last line. */
 export function hasCatchReason(ctx: RuleContext, handler: NodeOf<"CatchClause">): boolean {
-  const lineEnd = ctx.file.text.indexOf("\n", handler.end);
-  const limit = lineEnd === -1 ? ctx.file.text.length : lineEnd;
+  const { text } = ctx.file;
+  const trailingWhitespace = /[^\S\r\n\u2028\u2029]*/y;
+  trailingWhitespace.lastIndex = handler.end;
+  trailingWhitespace.test(text);
+  const trailingStart = trailingWhitespace.lastIndex;
   return scriptComments(ctx).some(
-    (comment) => comment.start >= handler.start && comment.start <= limit,
+    (comment) =>
+      (comment.start >= handler.start && comment.end <= handler.end) ||
+      comment.start === trailingStart,
   );
 }
 
 type Safe = (node: Node) => boolean;
+
+function declarationRunsBefore(
+  evidence: LocalEvidence,
+  identifier: NodeOf<"Identifier">,
+  reference: NodeOf<"Identifier">,
+): boolean {
+  const declarator = evidence.parent(identifier);
+  if (declarator?.type !== "VariableDeclarator" || declarator.id !== identifier) return false;
+  const declaration = evidence.parent(declarator);
+  if (declaration?.type !== "VariableDeclaration" || declaration.declare) return false;
+  const wrapper = evidence.parent(declaration);
+  const statement = wrapper?.type === "ExportNamedDeclaration" ? wrapper : declaration;
+  const container = evidence.parent(statement);
+  const siblings =
+    container?.type === "SwitchCase"
+      ? container.consequent
+      : container?.type === "BlockStatement" ||
+          container?.type === "Program" ||
+          container?.type === "StaticBlock" ||
+          container?.type === "TSModuleBlock"
+        ? container.body
+        : undefined;
+  if (!siblings || declaration.end > reference.start) return false;
+
+  for (let child: Node = reference, parent = evidence.parent(child); parent;) {
+    if (parent === container) return siblings.some((sibling) => sibling === child);
+    child = parent;
+    parent = evidence.parent(child);
+  }
+  return false;
+}
 
 /**
  * Whether evaluating `block` cannot throw, from syntax alone. A property read can throw on a
@@ -26,15 +68,20 @@ export function cannotThrow(
   evidence: LocalEvidence,
   block: NodeOf<"BlockStatement">,
 ): boolean {
+  for (let ancestor = evidence.parent(block); ancestor; ancestor = evidence.parent(ancestor)) {
+    if (ancestor.type === "WithStatement") return false;
+  }
+
+  const owner = evidence.owner(block);
+  const asyncGenerator = isFunctionNode(owner) && owner.async && owner.generator;
   const initialized = (node: NodeOf<"Identifier">, writable: boolean): boolean => {
     if (node.name === "undefined" && !writable && !ctx.helpers.hasLocalBinding(node)) return true;
     const binding = evidence.binding(node);
     if (!binding || binding.owner !== evidence.owner(node)) return false;
-    if (writable ? !["let", "var", "parameter"].includes(binding.kind) : binding.kind === "other")
-      return false;
-    if (binding.kind === "ambiguous") return false;
     if (binding.kind === "parameter") return true;
-    return (binding.init ?? binding.node).end <= node.start;
+    if (binding.kind !== "let" && binding.kind !== "var" && (writable || binding.kind !== "const"))
+      return false;
+    return declarationRunsBefore(evidence, binding.node, node);
   };
 
   const expression: Safe = (input) => {
@@ -48,9 +95,11 @@ export function cannotThrow(
         return node.expressions.length === 0;
       case "Identifier":
         return initialized(node, false);
-      case "UnaryExpression":
-        if (node.operator === "-") return node.argument.type === "Literal";
+      case "UnaryExpression": {
+        if (node.operator === "-")
+          return node.argument.type === "Literal" && !("regex" in node.argument);
         return ["!", "typeof", "void"].includes(node.operator) && expression(node.argument);
+      }
       case "LogicalExpression":
         return expression(node.left) && expression(node.right);
       case "BinaryExpression":
@@ -99,8 +148,15 @@ export function cannotThrow(
         return node.body.every(statement);
       case "ExpressionStatement":
         return expression(node.expression);
-      case "ReturnStatement":
-        return !node.argument || expression(node.argument);
+      case "ReturnStatement": {
+        if (!node.argument) return true;
+        if (!asyncGenerator) return expression(node.argument);
+        const value = unwrapExpression(node.argument, TYPE_AND_PARENS);
+        return (
+          (value.type === "Literal" && !("regex" in value)) ||
+          (value.type === "TemplateLiteral" && value.expressions.length === 0)
+        );
+      }
       case "IfStatement":
         return (
           expression(node.test) &&

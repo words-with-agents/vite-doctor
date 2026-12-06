@@ -1,6 +1,7 @@
 import {
   isFunctionNode,
   TYPE_AND_PARENS,
+  TYPE_PARENS_CHAIN,
   unwrapExpression,
   walk,
   type Node,
@@ -10,21 +11,31 @@ import type { RuleContext } from "../primitives.js";
 
 type Catch = NodeOf<"CatchClause">;
 
-/** Calls, `new`, dynamic imports and awaited values in a block, not looking into nested functions. */
+function isOperation(node: Node): boolean {
+  return (
+    node.type === "CallExpression" ||
+    node.type === "NewExpression" ||
+    node.type === "ImportExpression" ||
+    node.type === "TaggedTemplateExpression"
+  );
+}
+
+/** Syntactic operations in the block, excluding deferred code and inner protected tries. */
 export function throwingOperations(block: Node): Node[] {
   const operations: Node[] = [];
-  walk(block, (node) => {
+  walk(block, (node, parent) => {
     if (node !== block && isFunctionNode(node)) return false;
+    if (parent?.type === "TryStatement" && parent.handler && parent.block === node) return false;
     if (
-      node.type === "CallExpression" ||
-      node.type === "NewExpression" ||
-      node.type === "ImportExpression" ||
-      node.type === "TaggedTemplateExpression"
+      (parent?.type === "PropertyDefinition" || parent?.type === "AccessorProperty") &&
+      !parent.static &&
+      parent.value === node
     )
-      operations.push(node);
-    else if (
-      node.type === "AwaitExpression" &&
-      unwrapExpression(node.argument, TYPE_AND_PARENS).type !== "CallExpression"
+      return false;
+    if (
+      isOperation(node) ||
+      (node.type === "AwaitExpression" &&
+        !isOperation(unwrapExpression(node.argument, TYPE_PARENS_CHAIN)))
     )
       operations.push(node);
   });
@@ -54,8 +65,17 @@ function isConstant(ctx: RuleContext, input: Node | null | undefined): boolean {
       return node.expressions.length === 0;
     case "Identifier":
       return node.name === "undefined" && !ctx.helpers.hasLocalBinding(node);
-    case "UnaryExpression":
-      return node.operator !== "delete" && isConstant(ctx, node.argument);
+    case "UnaryExpression": {
+      if (node.operator === "!" || node.operator === "typeof" || node.operator === "void")
+        return isConstant(ctx, node.argument);
+      if (node.operator === "delete") return false;
+      const operand = unwrapExpression(node.argument, TYPE_AND_PARENS);
+      return (
+        operand.type === "Literal" &&
+        !("regex" in operand) &&
+        (node.operator !== "+" || !("bigint" in operand))
+      );
+    }
     case "ArrayExpression":
       return node.elements.every(
         (element) =>
