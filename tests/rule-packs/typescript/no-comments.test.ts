@@ -543,6 +543,7 @@ describe("presets", () => {
     expect(typescriptRulePack.presets.strict).not.toContain(ruleId);
     const optIn = new Set([
       ruleId,
+      "typescript/strict/max-lines",
       "typescript/strict/no-wide-constant-catch",
       "typescript/strict/require-catch-reason",
     ]);
