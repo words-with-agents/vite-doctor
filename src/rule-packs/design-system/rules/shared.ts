@@ -23,7 +23,7 @@ import { isUiKitFile } from "../contracts.js";
 import { arbitraryClassKey, designDoc, type DesignDoc } from "../design-doc.js";
 import { isNuxtUiColorClass, isNuxtUiStyle, nuxtUiColors, nuxtUiColorUtility } from "./nuxt-ui.js";
 import { packageLayers, type PackageLayers } from "./layers.js";
-import { hasLiteralColor, parseRgb, samePaint } from "./paint.js";
+import { hasLiteralColor, literalColors, namedColorHex, parseRgb, samePaint } from "./paint.js";
 import { pluginThemeColors } from "./plugin-theme.js";
 import { recordedReports, type RecordedReport } from "./report-recording.js";
 import { addEvidenceGap, lintRange, lintShadcnRule, loadShadcnLint } from "./shadcn-lint.js";
@@ -210,6 +210,8 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
       (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
       isPrescribed(run.designDoc, className) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
+        isDeclaredTintUtility(run.designDoc, className)) ||
+      (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
         isHairline(ctx, className, run.themeFile)))
   )
     return false;
@@ -233,10 +235,25 @@ function isPrescribed(doc: DesignDoc | undefined, className: string): boolean {
 }
 
 function isDeclaredTint(run: FileRun, color: StyleColor): boolean {
-  const colors = run.designDoc?.colors ?? [];
-  if (!colors.length || color.nested || !tintProperty.test(color.property)) return false;
-  const rgb = parseRgb(color.text);
-  return !!rgb && colors.some((token) => samePaint(rgb, token));
+  return (
+    !color.nested && tintProperty.test(color.property) && isDeclaredColor(run.designDoc, color.text)
+  );
+}
+
+function isDeclaredColor(doc: DesignDoc | undefined, text: string): boolean {
+  const rgb = parseRgb(namedColorHex(text) ?? text);
+  return !!rgb && !!doc?.colors.some((token) => samePaint(rgb, token));
+}
+
+const tintUtility = /^(?:inset-shadow|text-shadow|shadow|border(?:-[xytrblse])?|outline)-\[(.+)\]$/;
+
+// `shadow-[0_4px_12px_rgba(31,35,72,0.2)]` is the same declared tint as the box-shadow in a style block.
+function isDeclaredTintUtility(doc: DesignDoc | undefined, className: string): boolean {
+  const value = tintUtility.exec(plainUtility(className))?.[1];
+  const colors = value ? literalColors(value) : [];
+  return (
+    colors.length > 0 && colors.every((color) => !color.nested && isDeclaredColor(doc, color.text))
+  );
 }
 
 function reportStyleColor(run: FileRun, color: StyleColor, styleColors: readonly StyleColor[]) {
