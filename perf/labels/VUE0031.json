@@ -6,13 +6,13 @@
       "corpus": "hoppscotch",
       "file": "packages/hoppscotch-common/src/components/collections/Collection.vue",
       "line": 385,
-      "note": "required prop given a default that never applies"
+      "note": "Vue applies the default when the prop is omitted but still warns that the required prop is missing"
     },
     {
       "corpus": "hoppscotch",
       "file": "packages/hoppscotch-common/src/components/collections/documentation/CollectionPreview.vue",
       "line": 67,
-      "note": "required prop given a default that never applies"
+      "note": "Vue applies the default when the prop is omitted but still warns that the required prop is missing"
     }
   ],
   "controls": [

@@ -1,7 +1,14 @@
 {
   "code": "VUE0044",
   "rule": "vue/template/no-useless-template-attributes",
-  "positives": [],
+  "positives": [
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/content-toc/ContentToc.vue",
+      "line": 39,
+      "note": "Vue drops :key when compiling this dynamic slot template"
+    }
+  ],
   "controls": [
     {
       "corpus": "capgo",
@@ -24,30 +31,30 @@
     "preset": "auto",
     "clusters": [
       {
-        "shape": "key on the template that wraps a v-for slot",
+        "shape": "Vue drops the key on a dynamic slot template with v-for",
         "corpus": "nuxt-com",
         "findings": 1,
         "read": 1,
-        "correct": 0,
-        "debatable": 1,
+        "correct": 1,
+        "debatable": 0,
         "false": 0
       },
       {
-        "shape": "key on the template that wraps a v-for slot",
+        "shape": "Vue drops the key on a dynamic slot template with v-for",
         "corpus": "shadcn-vue-admin",
         "findings": 4,
         "read": 4,
-        "correct": 0,
-        "debatable": 4,
+        "correct": 4,
+        "debatable": 0,
         "false": 0
       },
       {
-        "shape": "key on the template that wraps a v-for slot",
+        "shape": "Vue drops the key on a dynamic slot template with v-for",
         "corpus": "vue-vben-admin",
         "findings": 9,
         "read": 9,
-        "correct": 0,
-        "debatable": 9,
+        "correct": 9,
+        "debatable": 0,
         "false": 0
       }
     ]

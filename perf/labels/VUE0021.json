@@ -6,7 +6,7 @@
       "corpus": "hoppscotch",
       "file": "packages/hoppscotch-common/src/components/app/spotlight/index.vue",
       "line": 287,
-      "note": "watch starts a side effect and never releases it"
+      "note": "the watcher removes the listener when show becomes false but does not register cleanup for unmount while shown"
     }
   ],
   "controls": [

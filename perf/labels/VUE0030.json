@@ -6,25 +6,25 @@
       "corpus": "nuxt-devtools",
       "file": "packages/devtools/client/components/ServerRouteDetails.vue",
       "line": 614,
-      "note": "attrs reach the root and the same element binds $attrs again"
+      "note": "attrs fall through to the root and are also bound on an inner element"
     },
     {
       "corpus": "nuxt-devtools",
       "file": "packages/devtools/client/components/ServerTaskDetails.vue",
       "line": 340,
-      "note": "attrs reach the root and the same element binds $attrs again"
+      "note": "attrs fall through to the root and are also bound on an inner element"
     },
     {
       "corpus": "slidev",
       "file": "packages/client/layouts/iframe-left.vue",
       "line": 21,
-      "note": "attrs reach the root and the same element binds $attrs again"
+      "note": "attrs fall through to the root and are also bound on an inner element"
     },
     {
       "corpus": "slidev",
       "file": "packages/client/layouts/iframe-right.vue",
       "line": 14,
-      "note": "attrs reach the root and the same element binds $attrs again"
+      "note": "attrs fall through to the root and are also bound on an inner element"
     }
   ],
   "controls": [
