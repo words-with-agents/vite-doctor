@@ -83,6 +83,7 @@ function reply(output: unknown): HookReply {
 
 export interface HookCommand {
   command: string;
+  commandWindows?: string;
   /** Seconds the host waits before it gives up on the command. */
   timeout: number;
 }
@@ -91,8 +92,13 @@ export interface HookCommand {
  * The hooks block to paste into `.claude/settings.json` or `.codex/hooks.json`. Codex reports every
  * file edit as `apply_patch`.
  */
-export function hookConfig(host: HookHost, { command, timeout }: HookCommand): string {
-  const hook = { hooks: [{ type: "command", command, timeout }] };
+export function hookConfig(
+  host: HookHost,
+  { command, commandWindows, timeout }: HookCommand,
+): string {
+  const hook = {
+    hooks: [{ type: "command", command, ...(host === "codex" ? { commandWindows } : {}), timeout }],
+  };
   const hooks = {
     SessionStart: [hook],
     PostToolUse: [

@@ -177,7 +177,11 @@ describe("replies", () => {
 });
 
 describe("hookConfig", () => {
-  const command = { command: "vite-doctor hook", timeout: 60 };
+  const command = {
+    command: "vite-doctor hook",
+    commandWindows: "vite-doctor.cmd hook",
+    timeout: 60,
+  };
   const hook = { hooks: [{ type: "command", command: "vite-doctor hook", timeout: 60 }] };
 
   test("claude", () => {
@@ -192,11 +196,12 @@ describe("hookConfig", () => {
   });
 
   test("codex", () => {
+    const codexHook = { hooks: [{ ...hook.hooks[0], commandWindows: command.commandWindows }] };
     expect(JSON.parse(hookConfig("codex", command))).toEqual({
       hooks: {
-        SessionStart: [hook],
-        PostToolUse: [{ matcher: "^apply_patch$", ...hook }],
-        Stop: [hook],
+        SessionStart: [codexHook],
+        PostToolUse: [{ matcher: "^apply_patch$", ...codexHook }],
+        Stop: [codexHook],
       },
     });
   });
