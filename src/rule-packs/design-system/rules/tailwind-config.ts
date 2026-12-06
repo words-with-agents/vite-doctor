@@ -326,12 +326,13 @@ function animationPlugin(corePlugins: Expression | undefined): boolean | undefin
     return corePlugins.elements.some((item) => item.value === "animation");
   }
   if (corePlugins.type !== "ObjectExpression") return undefined;
+  let animation: boolean | undefined = true;
   for (const property of corePlugins.properties) {
     const key = property.type === "Property" ? keyName(property) : undefined;
     if (property.type !== "Property" || key === undefined) return undefined;
-    if (key === "animation") return literal(property.value, true);
+    if (key === "animation") animation = literal(property.value, true);
   }
-  return true;
+  return animation;
 }
 
 function literal(value: Expression | undefined, fallback: boolean) {

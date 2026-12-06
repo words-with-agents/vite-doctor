@@ -594,7 +594,7 @@ test("reads the prefix, matcher values and core plugins a Tailwind v3 config set
 test("stays silent on animations when Doctor cannot read a Tailwind v3 config's core plugins", async () => {
   const { diagnostics, project } = await tailwindV3(
     `const flags = { preflight: false }
-module.exports = { corePlugins: flags, theme: { extend: { animation: { wiggle: 'wiggle 1s' } } } }`,
+module.exports = { corePlugins: { animation: false, ...flags }, theme: { extend: { animation: { wiggle: 'wiggle 1s' } } } }`,
     "animate-wiggle card-marker",
   );
   expect(diagnostics.map(({ why }) => why)).toEqual([expect.stringContaining('"card-marker"')]);
