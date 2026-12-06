@@ -18,6 +18,11 @@ export const noCrossRealmWebInstanceof = createRule({
       {
         title: "Brand-check values from host callbacks",
         language: "ts",
+        filename: "src/index.ts",
+        files: {
+          "tsconfig.json": "{}",
+          "package.json": '{ "name": "library", "type": "module", "exports": "./dist/index.mjs" }',
+        },
         invalid:
           "export function toResponse(value: unknown): Response {\n  if (value instanceof Response) return value\n  return Response.json(value)\n}",
         valid:

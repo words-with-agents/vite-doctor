@@ -193,6 +193,28 @@ test("Nuxt UI projects still report raw palette classes, arbitrary colors, and u
   ]);
 });
 
+test("Nuxt UI gradient stops read the background color tokens, and still report undeclared stops", async () => {
+  const source = [
+    "<template>",
+    '  <div class="bg-gradient-to-r from-default/30 via-elevated to-default" />',
+    '  <div class="from-dimmed to-bg" />',
+    "</template>",
+    "",
+  ].join("\n");
+  const files = { "src/assets/main.css": nuxtUiCss, "src/components/Fade.vue": source };
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: { ...tailwind, "@nuxt/ui": "^4.0.0" },
+    rules: [noRawColors],
+    files,
+  });
+  // `dimmed` is a --text-color token and `bg` a --border-color one, so neither feeds a gradient.
+  expect(result.diagnostics.map((d) => [d.code, d.why.split(" ")[0]]).toSorted(byText)).toEqual([
+    ["DS0002", '"from-dimmed"'],
+    ["DS0002", '"to-bg"'],
+  ]);
+});
+
 const styled = [
   '<template><div class="card" /></template>',
   "",

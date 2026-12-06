@@ -33,10 +33,11 @@ export const noArgsWithoutInputSchema = createRule({
       {
         title: "Declare the arguments",
         language: "ts",
+        filename: "server/mcp/tools/get_order.ts",
         invalid:
-          "defineTool({\n  name: 'get_order',\n  handler: async ({ id }) => orderResult(await findOrder(id)),\n})",
+          "import { defineTool } from 'h3-mcp'\n\ndefineTool({\n  name: 'get_order',\n  handler: async ({ id }) => orderResult(await findOrder(id)),\n})",
         valid:
-          "defineTool({\n  name: 'get_order',\n  inputSchema: z.object({ id: z.string() }),\n  handler: async ({ id }) => orderResult(await findOrder(id)),\n})",
+          "import { defineTool } from 'h3-mcp'\n\ndefineTool({\n  name: 'get_order',\n  inputSchema: z.object({ id: z.string() }),\n  handler: async ({ id }) => orderResult(await findOrder(id)),\n})",
       },
     ],
     category: "tools",

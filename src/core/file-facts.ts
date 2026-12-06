@@ -6,7 +6,10 @@ import type { SourceFileHandle, SourceRange } from "./primitives.js";
 export interface ImportFact {
   source: string;
   specifiers: string[];
+  /** Vue script runtime import names; null represents a namespace import. */
+  runtimeImportedNames?: Array<string | null>;
   kind: "value" | "type" | "mixed";
+  inlineTypeOnly?: true;
   range?: SourceRange;
 }
 
@@ -21,6 +24,7 @@ export interface ExportFact {
 export interface ReExportFact {
   source: string;
   typeOnly: boolean;
+  inlineTypeOnly?: true;
   range?: SourceRange;
 }
 
@@ -384,6 +388,8 @@ export interface ImportGraphEdge {
   requiresVerbatimModuleSyntax?: boolean;
   /** Whether TypeScript erases the dependency: `import type` or `export type ... from`. */
   typeOnly: boolean;
+  /** All specifiers are marked `type` inline. TS can retain an empty import or re-export. */
+  inlineTypeOnly?: true;
   /**
    * The import or re-export declaration, the `import()` call, or the file's first
    * unshadowed reference to the auto-imported identifier (or its imported name in `#imports`).
@@ -473,6 +479,8 @@ export interface ExportUsageIndex {
 export interface ImportGraph {
   /** Every source file in the Doctor Run with File Facts, as absolute paths. */
   files: readonly string[];
+  /** Whether configured source filters can leave imports out of the graph. */
+  restrictedSourceSelection: boolean;
   /**
    * Every import, re-export, literal dynamic import, and project-owned Nuxt auto-import. Each
    * file's written edges come in source order, followed by its auto-import edges.
