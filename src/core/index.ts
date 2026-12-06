@@ -44,8 +44,8 @@ export async function runDoctor(options: DoctorRunOptions = {}): Promise<DoctorR
   assertBaselineOptions(options);
   assertPrunableRun(options);
   const requestedFixes = Boolean(options.fix || options.unsafeFix || options.structuralReview);
-  const initial = await executeDoctorRun(options, requestedFixes);
   const writesBaseline = Boolean(options.updateBaseline || options.pruneBaseline);
+  const initial = await executeDoctorRun(options, requestedFixes && writesBaseline);
   if (!requestedFixes || (!initial.fixes?.edits && !writesBaseline)) return initial;
 
   const verified = await executeDoctorRun({
@@ -57,11 +57,13 @@ export async function runDoctor(options: DoctorRunOptions = {}): Promise<DoctorR
   return { ...verified, fixes: initial.fixes };
 }
 
+// The first fix pass reads the baseline; only the verification pass updates or prunes it.
 async function executeDoctorRun(
   input: DoctorRunOptions,
   deferBaselineWrite = false,
 ): Promise<DoctorRunResult> {
   const session = await createScanSession(input);
+  session.deferBaselineWrite = deferBaselineWrite;
   const { options } = session;
   reportRuntimeInventoryUnknown(session);
   reportRuntimeFrameworkDiagnostics(session);
@@ -78,7 +80,7 @@ async function executeDoctorRun(
   await runPhase(session, "graphRules", () => runGraphRules(session));
   await runPhase(session, "duplication", () => runDuplicationPhase(session));
   await runPhase(session, "health", () => runHealthPhase(session));
-  await applyPolicyFilters(session, deferBaselineWrite);
+  await applyPolicyFilters(session);
   let fixes: ReturnType<typeof applyRequestedFixes> = undefined;
   await runPhase(session, "fixPlanning", () => {
     fixes = applyRequestedFixes(session);

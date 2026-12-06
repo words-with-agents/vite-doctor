@@ -135,7 +135,11 @@ test.each([1, 2])("version %i baselines require explicit, growth-checked migrati
   expect(() => update(next, { allowRaise: ["H30006"] })).toThrow(/--allow-raise VITE0009/);
   expect(readFileSync(path, "utf8")).toBe(legacy);
 
-  update(next, { allowRaise: ["VITE0009"] });
+  const result = update(next, { allowRaise: ["VITE0009"], newOnly: true });
+  expect(result.diagnostics).toEqual([next[1]]);
+  expect(result.suppressedDiagnostics).toEqual([
+    { ...next[0], suppressed: true, suppressionReason: "baseline" },
+  ]);
   expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({
     version: 3,
     diagnostics: [

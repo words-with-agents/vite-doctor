@@ -1,0 +1,883 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Vite Doctor: hero in the brand</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      /* CSS starter from content/landing/brand.md */
+      :root {
+        --color-primary: #47bfff;
+        --color-main-action: #47bfff;
+        --color-on-main-action: #08060d;
+        --color-ink: #f0f0f4;
+        --color-muted: #a3a3b2;
+        --color-code-dim: #7c7c8c;
+        --color-background: #14141c;
+        --color-surface: #1b1b25;
+        --color-dark: #101017;
+        --color-line: #2c2c38;
+        --color-grid: #24242c;
+        --color-accent: #47bfff;
+        --font-sans: "Inter", system-ui, sans-serif;
+        --font-mono: "JetBrains Mono", ui-monospace, monospace;
+        --text-display: 300 60px/1.06 var(--font-sans);
+        --text-display-track: -0.035em;
+        --text-lede: 400 17px/1.6 var(--font-sans);
+        --text-label: 500 14px/1.4 var(--font-sans);
+        --text-code: 400 13px/1.65 var(--font-mono);
+        --rounded-sm: 4px;
+        --rounded-md: 10px;
+        --rounded-full: 9999px;
+        --content-width: 1200px;
+        --glow-terminal:
+          0 0 0 1px rgba(71, 191, 255, 0.08), 0 30px 80px -30px rgba(71, 191, 255, 0.35);
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+      }
+      body {
+        background: var(--color-background);
+        color: var(--color-ink);
+        font-family: var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+      }
+      .page {
+        position: relative;
+        overflow: hidden;
+      }
+      .glow {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background: radial-gradient(
+          600px 380px at 74% 52%,
+          rgba(71, 191, 255, 0.13),
+          transparent 70%
+        );
+      }
+      .frame {
+        position: relative;
+        max-width: var(--content-width);
+        margin: 0 auto;
+        border-left: 1px solid var(--color-grid);
+        border-right: 1px solid var(--color-grid);
+      }
+
+      .nav {
+        padding: 20px 32px;
+        display: flex;
+        align-items: center;
+        gap: 32px;
+        border-bottom: 1px solid var(--color-grid);
+        background: rgba(20, 20, 28, 0.7);
+        backdrop-filter: blur(6px);
+      }
+      .logo {
+        font-size: 19px;
+        font-weight: 500;
+        letter-spacing: -0.02em;
+        margin-right: auto;
+      }
+      .logo b {
+        font-weight: inherit;
+        color: var(--color-primary);
+      }
+      .nav a {
+        color: var(--color-muted);
+        text-decoration: none;
+        font: var(--text-label);
+        font-weight: 400;
+      }
+      .nav a:hover {
+        color: var(--color-ink);
+      }
+      .btn {
+        font: var(--text-label);
+        padding: 9px 18px;
+        border-radius: var(--rounded-full);
+        border: 0;
+        background: var(--color-main-action);
+        color: var(--color-on-main-action);
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .btn-secondary {
+        display: inline-block;
+        font: var(--text-label);
+        font-weight: 400;
+        color: var(--color-ink);
+        text-decoration: none;
+        border: 1px solid var(--color-line);
+        border-radius: var(--rounded-full);
+        padding: 8px 18px;
+        background: var(--color-background);
+      }
+
+      .hero {
+        --hero-bottom-padding: 64px;
+        padding: 80px 32px var(--hero-bottom-padding);
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+        gap: 56px;
+        align-items: center;
+      }
+      h1 {
+        font: var(--text-display);
+        letter-spacing: var(--text-display-track);
+      }
+      h1 em {
+        font-style: normal;
+        color: var(--color-primary);
+      }
+      .sub {
+        margin-top: 24px;
+        font: var(--text-lede);
+        color: var(--color-muted);
+        max-width: 34em;
+      }
+      .widget {
+        margin-top: 32px;
+        border: 1px solid var(--color-line);
+        border-radius: var(--rounded-md);
+        background: var(--color-surface);
+        max-width: 520px;
+        overflow: hidden;
+      }
+      .tabs {
+        display: flex;
+        border-bottom: 1px solid var(--color-line);
+      }
+      .tabs span {
+        font: var(--text-label);
+        font-size: 13px;
+        font-weight: 400;
+        padding: 9px 14px;
+        color: var(--color-muted);
+      }
+      .tabs span.on {
+        color: var(--color-ink);
+        box-shadow: inset 0 -2px 0 var(--color-primary);
+      }
+      .widget-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 10px 10px 14px;
+      }
+      .widget-row code {
+        flex: 1;
+        font: var(--text-code);
+        font-size: 14px;
+        overflow-wrap: anywhere;
+      }
+      .next {
+        margin-top: 12px;
+        font-size: 13.5px;
+        line-height: 1.5;
+        color: var(--color-muted);
+        max-width: 520px;
+      }
+      .ctas2 {
+        margin-top: 20px;
+      }
+
+      .term {
+        position: relative;
+        background: var(--color-dark);
+        border-radius: var(--rounded-md);
+        font: var(--text-code);
+        font-size: 12.5px;
+        padding: 18px 20px;
+        border: 1px solid var(--color-line);
+        box-shadow: var(--glow-terminal);
+      }
+      .term pre {
+        font: inherit;
+        white-space: pre-wrap;
+      }
+      .dim {
+        color: var(--color-code-dim);
+      }
+      .badge {
+        color: var(--color-on-main-action);
+        background: var(--color-primary);
+        padding: 0 5px;
+        border-radius: var(--rounded-sm);
+        font-weight: 500;
+      }
+      .add {
+        color: var(--color-primary);
+      }
+      .del {
+        color: var(--color-code-dim);
+      }
+      .diff {
+        margin-top: 14px;
+        padding-top: 14px;
+        border-top: 1px solid var(--color-line);
+      }
+      .standin {
+        position: absolute;
+        top: -11px;
+        right: 14px;
+        font: 500 11px/1 var(--font-sans);
+        background: var(--color-background);
+        color: var(--color-muted);
+        border: 1px dashed var(--color-muted);
+        padding: 5px 8px;
+        border-radius: var(--rounded-full);
+      }
+      .trust {
+        padding: 18px 32px 22px;
+        font-size: 13.5px;
+        color: var(--color-muted);
+        border-top: 1px solid var(--color-grid);
+      }
+
+      @media (max-width: 900px) {
+        .frame {
+          margin: 0 16px;
+        }
+        .nav a {
+          display: none;
+        }
+        .hero {
+          --hero-bottom-padding: 48px;
+          grid-template-columns: minmax(0, 1fr);
+          padding: 48px 20px var(--hero-bottom-padding);
+          gap: 40px;
+        }
+        h1 {
+          font-size: 40px;
+        }
+      }
+
+      .page > canvas.bg,
+      .page > svg.bg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        pointer-events: none;
+      }
+      body > section[data-variant] {
+        padding: 0;
+      }
+    </style>
+    <style>
+      #v-hero-watch .term {
+        align-self: start;
+        height: 340px;
+        margin-bottom: calc(228px - var(--hero-bottom-padding));
+      }
+      #v-hero-watch .term pre,
+      #v-hero-watch .standin {
+        display: none;
+      }
+      #v-hero-watch .next {
+        display: none;
+      }
+      #v-hero-watch .demo {
+        position: absolute;
+        z-index: 1;
+        overflow: hidden;
+        padding: 18px 18px;
+        font: var(--text-code);
+        font-size: 12.5px;
+        color: var(--color-ink);
+        pointer-events: none;
+        -webkit-mask-image: linear-gradient(to bottom, transparent 4px, #000 18px);
+        mask-image: linear-gradient(to bottom, transparent 4px, #000 18px);
+      }
+      #v-hero-watch .demo .roll {
+        margin: 0;
+        font: inherit;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        will-change: transform;
+      }
+      #v-hero-watch .demo .l {
+        opacity: 0;
+      }
+      #v-hero-watch .demo .cmd,
+      #v-hero-watch .demo .dim,
+      #v-hero-watch .demo .src {
+        color: var(--color-code-dim);
+      }
+      #v-hero-watch .demo .res,
+      #v-hero-watch .demo .rerun {
+        color: var(--color-muted);
+      }
+      #v-hero-watch .demo .head,
+      #v-hero-watch .demo .count {
+        color: var(--color-ink);
+      }
+      #v-hero-watch .demo .clean {
+        color: var(--color-primary);
+      }
+    </style>
+    <script>
+      /* Shared harness for every background. A variant calls
+   heroBg("v-hero-<slug>", (env) => ({ resize() {}, frame(t) {} }))
+   env.page: the hero element the background fills; env.width/height: its size in CSS px
+   env.dpr; env.reduced: draw a still picture, frame(0) is called once per resize
+   env.pointer: {x,y} in page px or null; env.clear(): rects of the copy, nav text and
+   trust line (page px) that must stay a plain background; env.rect(el) for any element.
+   ?t=<ms> freezes time for screenshots, ?still forces reduced motion. */
+      window.heroBg = (id, make) => {
+        const root = document.getElementById(id);
+        const page = root.querySelector(".page");
+        const q = new URLSearchParams(location.search);
+        const freeze = q.has("t") ? +q.get("t") : null;
+        const env = {
+          root,
+          page,
+          width: 0,
+          height: 0,
+          dpr: 1,
+          pointer: null,
+          reduced: q.has("still") || matchMedia("(prefers-reduced-motion: reduce)").matches,
+          rect(el) {
+            // Drop's canvas shows each item scaled, and getBoundingClientRect reports scaled px; undo it so rects match the canvas.
+            const p = page.getBoundingClientRect(),
+              r = el.getBoundingClientRect(),
+              sx = p.width / page.offsetWidth || 1,
+              sy = p.height / page.offsetHeight || 1;
+            return {
+              x: (r.left - p.left) / sx,
+              y: (r.top - p.top) / sy,
+              w: r.width / sx,
+              h: r.height / sy,
+            };
+          },
+          clear() {
+            return [...root.querySelectorAll(".copy, .nav .logo, .nav a, .trust")].map((el) =>
+              env.rect(el),
+            );
+          },
+        };
+        const bg = make(env);
+        let visible = true,
+          start = null;
+        const paint = (t) => bg.frame(t);
+        const resize = () => {
+          env.dpr = Math.min(devicePixelRatio || 1, 2);
+          env.width = page.clientWidth;
+          env.height = page.clientHeight;
+          bg.resize?.();
+          if (freeze !== null) paint(freeze);
+          else if (env.reduced) paint(0);
+          if (q.has("check"))
+            document.body.setAttribute(
+              "data-rects",
+              JSON.stringify({ page: env.rect(document.body), clear: env.clear() }),
+            );
+        };
+        addEventListener("resize", resize);
+        new ResizeObserver(resize).observe(page);
+        document.fonts.ready.then(resize);
+        resize();
+        page.addEventListener("pointermove", (e) => {
+          const p = page.getBoundingClientRect();
+          env.pointer = {
+            x: ((e.clientX - p.left) * page.offsetWidth) / p.width,
+            y: ((e.clientY - p.top) * page.offsetHeight) / p.height,
+          };
+          if (env.reduced && freeze === null) paint(0);
+        });
+        page.addEventListener("pointerleave", () => {
+          env.pointer = null;
+          if (env.reduced && freeze === null) paint(0);
+        });
+        new IntersectionObserver(([e]) => {
+          visible = e.isIntersecting;
+        }).observe(page);
+        document.addEventListener("variantchange", (e) => {
+          visible = (e.detail?.visible ?? [id]).includes(id);
+        });
+        if (freeze !== null || env.reduced) return;
+        const loop = (now) => {
+          if (start === null) start = now;
+          if (visible) paint(now - start);
+          requestAnimationFrame(loop);
+        };
+        requestAnimationFrame(loop);
+      };
+    </script>
+  </head>
+  <body>
+    <section
+      id="v-hero-watch"
+      data-variant="Hero · pulse, watch"
+      data-note="Severity, with comment 9: the terminal is a real `npx vite-doctor . --watch` session instead of the agent. Each abnormal beat is one diagnostic of the first report and repeats until the rerun after its file is saved; the four rows and the big number count what the last report on screen says, 3 → 2 → 1 → 0. After the clean rerun the beats are normal and blue."
+      data-width="1440"
+    >
+      <div class="page">
+        <canvas class="bg" aria-hidden="true"></canvas>
+        <div class="glow"></div>
+        <div class="demo" aria-hidden="true">
+          <pre class="roll"><span class="l cmd" data-at="0">$ npx vite-doctor . --watch</span>
+
+<span class="l res" data-at="1000">Detected: Vue 3.5.47</span>
+<span class="l count" data-at="1000">  0 blockers, 1 errors, 2 warnings, 0 info</span>
+
+<span class="l head" data-at="1000">VUE0033  <span class="dim">Do not destructure primitives from reactive() · 1 Diagnostic · heuristic-high</span></span>
+<span class="l src" data-at="1000">    source: src/components/CartSummary.vue:5:7</span>
+<span class="l head" data-at="2100">TS0005  <span class="dim">Validate deserialized values before typing them · 1 Diagnostic · heuristic-high</span></span>
+<span class="l src" data-at="2100">    source: src/lib/user.ts:4:10</span>
+<span class="l head" data-at="3200">VITE0030  <span class="dim">Read only exposed env variables in client code · 1 Diagnostic · heuristic-high</span></span>
+<span class="l src" data-at="3200">    source: src/lib/api.ts:1:23</span>
+
+<span class="l rerun" data-at="5100">[vite-doctor] src/components/CartSummary.vue changed, rerunning</span>
+<span class="l count" data-at="5200">  0 blockers, 0 errors, 2 warnings, 0 info</span>
+
+<span class="l rerun" data-at="6300">[vite-doctor] src/lib/user.ts changed, rerunning</span>
+<span class="l count" data-at="6400">  0 blockers, 0 errors, 1 warnings, 0 info</span>
+
+<span class="l rerun" data-at="7500">[vite-doctor] src/lib/api.ts changed, rerunning</span>
+<span class="l count clean" data-at="7600">  0 blockers, 0 errors, 0 warnings, 0 info</span></pre>
+        </div>
+
+        <div class="frame">
+          <nav class="nav">
+            <span class="logo">Vite <b>Doctor</b></span>
+            <a href="#">How it works</a><a href="#">Pricing</a><a href="#">FAQ</a>
+            <button class="btn">Copy prompt</button>
+          </nav>
+          <div class="hero">
+            <div class="copy">
+              <h1>Stop telling your agent which API <em>your stack</em> uses.</h1>
+              <p class="sub">
+                Paste one prompt into Claude Code, Cursor or Codex and leave it working. Your agent
+                runs Vite Doctor on your Vite, Vue or Nuxt repo, looks up remediation and docs to
+                update the code, and reruns.
+              </p>
+              <div class="widget">
+                <div class="tabs"><span class="on">Copy prompt</span><span>Terminal</span></div>
+                <div class="widget-row">
+                  <code>npx vite-doctor .</code><button class="btn">Copy prompt</button>
+                </div>
+              </div>
+              <p class="next">
+                Free and MIT. The Terminal command doesn't edit source; the copied prompt asks your
+                agent to make changes.
+              </p>
+              <p class="ctas2"><a class="btn-secondary" href="#">Get started</a></p>
+            </div>
+            <div class="term">
+              <span class="standin">stand-in</span>
+              <pre><span class="dim">$ npx vite-doctor . --rules nuxt/fetch/no-raw-fetch-in-setup</span>
+
+Detected: Nuxt 4.4.5 + Vue 3.5.34
+<span class="dim">Summary  0 blockers, 0 errors, 1 warnings, 0 info</span>
+
+<span class="badge">NUXT0026</span>  Use Nuxt data fetching primitives for SSR render data
+  This fetch runs in setup for SSR-rendered data. Use useFetch()
+  or useAsyncData() to avoid duplicate fetching and hydration issues.
+  <span class="dim">├▶ fix: Replace with await useFetch(...) or await useAsyncData(key, ...)</span>
+  <span class="dim">╰▶ see: vite-doctor.onmax.me/diagnostics/NUXT0026</span>
+<div class="diff"><span class="del">- const dropData = await $fetch('/api/genart/list', { query: { alias } })</span>
+<span class="add">+ const { data, error } = await useAsyncData(`drop:${key}`, () =></span>
+<span class="add">+   $fetch('/api/genart/list', { query: { alias: slug } }))</span></div></pre>
+            </div>
+          </div>
+          <p class="trust">19,000 npm downloads a week, Nov 23 to 29, 2026.</p>
+        </div>
+      </div>
+      <script>
+        /* watch: a real `npx vite-doctor . --watch` session (captures/r7/watch.txt) over a patient monitor.
+   - Overlay rules as in r6-base: the NUXT0026 demo stays in .frame, hidden by style.css; .demo in bg.html sits over .term, placed in resize() from env.rect.
+     Each line of .demo carries data-at, the ms in the loop when it appears.
+   - The monitor: one tall primary trace and four small ones under it, each with a static dot at the same x; the dot only moves up and down
+     and the line scrolls left, so the history at x is signal(t - (xDot - x) / SPEED). Every signal is periodic over LOOP.
+   - Each abnormal beat is one diagnostic of the first report, labelled with its code; it repeats until the rerun after its file is saved.
+     From the clean rerun the beats are normal and blue. The four small rows are blockers, errors, warnings and info, and their counts
+     follow the report on screen: 0 1 2 0, then 0 0 2 0, 0 0 1 0, 0 0 0 0 (captures/r7/watch.txt).
+   - The real reruns came 6.5 s apart; here they are 1.2 s apart. */
+        heroBg("v-hero-watch", (env) => {
+          const canvas = env.page.querySelector("canvas.bg"),
+            ctx = canvas.getContext("2d");
+          const grid = document.createElement("canvas"),
+            gctx = grid.getContext("2d");
+          const demo = env.page.querySelector(".demo"),
+            roll = demo.querySelector(".roll");
+          const GAP = 24,
+            LOOP = 14000,
+            DT = 2,
+            SPEED = 0.09,
+            STILL_T = 9800,
+            REWIND = 13550;
+          const BLUE = [71, 191, 255],
+            GREY = [124, 124, 140];
+          const MONO = '12px "JetBrains Mono", ui-monospace, monospace';
+          // The first report (bg.html data-at 1000) and the three reruns, one per saved file (their counts at data-at 5200, 6400, 7600); the last one is clean.
+          const RESULT = 1000,
+            CLEAN = 7600;
+          // The three diagnostics in Doctor's order, each open until the rerun after its file is saved.
+          const DIAG = [
+            { code: "VUE0033", fixed: 5200 },
+            { code: "TS0005", fixed: 6400 },
+            { code: "VITE0030", fixed: 7600 },
+          ];
+          const open = (code, l) => l >= RESULT && DIAG.some((d) => d.code === code && d.fixed > l);
+          const ROWS = [
+            ["blockers", []],
+            ["errors", ["VUE0033"]],
+            ["warnings", ["TS0005", "VITE0030"]],
+            ["info", []],
+          ];
+
+          const g = (u, c, s) => Math.exp(-0.5 * ((u - c) / s) ** 2);
+          // u in ms from the beat. Normal sinus, and one wide or ectopic shape per diagnostic.
+          const SHAPE = {
+            sinus: (u) =>
+              0.1 * g(u, -170, 30) -
+              0.08 * g(u, -40, 12) +
+              g(u, 0, 16) -
+              0.28 * g(u, 38, 14) +
+              0.24 * g(u, 290, u < 290 ? 64 : 48),
+            VUE0033: (u) =>
+              0.92 * g(u, 0, 42) - 0.3 * g(u, 95, 40) - 0.3 * g(u, 320, u < 320 ? 80 : 60),
+            TS0005: (u) =>
+              0.09 * g(u, -200, 30) +
+              0.6 * g(u, -38, 26) +
+              0.72 * g(u, 52, 26) -
+              0.18 * g(u, 130, 22) +
+              0.2 * g(u, 350, 64),
+            VITE0030: (u) =>
+              0.14 * g(u, -90, 24) -
+              0.52 * g(u, 0, 38) +
+              0.58 * g(u, 100, 30) +
+              0.16 * g(u, 330, 70),
+          };
+          // From the result, one beat every 1.1 s, cycling through the diagnostics still open; normal beats every 0.9 s from clean.
+          const BEATS = [];
+          for (let b = RESULT, k = 0; DIAG.some((d) => d.fixed > b); b += 1100) {
+            while (DIAG[k % 3].fixed <= b) k++;
+            BEATS.push({ t: b, code: DIAG[k % 3].code });
+            k++;
+          }
+          for (let b = CLEAN; b < LOOP - 300; b += 900) BEATS.push({ t: b, code: "sinus" });
+          const N = LOOP / DT;
+          const wave = (keep) => {
+            const a = new Float32Array(N);
+            for (let i = 0; i < N; i++)
+              for (const o of [-LOOP, 0, LOOP])
+                for (const b of BEATS) {
+                  const u = i * DT - b.t - o;
+                  if (keep(b) && u > -300 && u < 520) a[i] += SHAPE[b.code](u);
+                }
+            return (s) => {
+              const f = (((s % LOOP) + LOOP) % LOOP) / DT,
+                i = Math.floor(f),
+                j = (i + 1) % N;
+              return a[i] + (a[j] - a[i]) * (f - i);
+            };
+          };
+          const primary = wave(() => true);
+          const small = ROWS.map(([, codes]) =>
+            wave((b) => b.code === "sinus" || codes.includes(b.code)),
+          );
+
+          const local = (s) => ((s % LOOP) + LOOP) % LOOP;
+          const blue = (s) => {
+            const l = local(s);
+            return l < CLEAN ? 0 : Math.min(1, (l - CLEAN) / 240);
+          };
+          const mix = (b, a) =>
+            `rgba(${GREY.map((c, i) => Math.round(c + (BLUE[i] - c) * b))},${a.toFixed(3)})`;
+          const swell = (since) =>
+            since < 0
+              ? 0
+              : since < 160
+                ? 1 - (1 - since / 160) ** 2
+                : Math.exp(-(since - 160) / 420);
+          const ease = (p) => (p <= 0 ? 0 : p >= 1 ? 1 : p * p * (3 - 2 * p));
+          const clamp = (v) => Math.max(0, Math.min(1, v));
+
+          let near = null,
+            col = null,
+            rows = [],
+            xDot = 0,
+            left = 0,
+            labelY = 0,
+            lines = [],
+            events = [],
+            scrolls = [],
+            cache = new Map();
+          const set = (el, key, v, apply) => {
+            const m = cache.get(el) || {};
+            if (m[key] !== v) {
+              m[key] = v;
+              cache.set(el, m);
+              apply(v);
+            }
+          };
+
+          // One row at time t: the history scrolls left from the static dot, in colour runs as the colour follows the time each x was written.
+          // Near the loop's end the whole history dims to OLD; after the wrap the previous loop's history stays dim, so the wrap is seamless
+          // and the quiet baseline before the first result is not crowded by the last loop's beats.
+          const OLD = 0.14;
+          const row = (r, t, start, rw) => {
+            const L = xDot - r.x0,
+              now = 1 - (1 - OLD) * rw;
+            ctx.lineWidth = r.width;
+            ctx.lineJoin = "round";
+            let run = null,
+              open = false,
+              prev = null;
+            const flush = () => {
+              if (open) {
+                ctx.strokeStyle = run;
+                ctx.stroke();
+              }
+              open = false;
+            };
+            for (let k = Math.floor(L / 0.5); k >= 0; k--) {
+              const x = xDot - k * 0.5,
+                s = t - (k * 0.5) / SPEED;
+              const a =
+                clamp((x - r.x0) / 120) *
+                (0.3 + 0.7 * (1 - (k * 0.5) / L)) *
+                r.strength *
+                near(x, r.y) *
+                (s < start ? OLD : now);
+              if (a <= 0.004) {
+                flush();
+                prev = null;
+                continue;
+              }
+              const c = mix(Math.round(blue(s) * 6) / 6, Math.round(a * 40) / 40),
+                pt = [x, r.y - r.amp * r.at(s)];
+              if (c !== run || !open) {
+                flush();
+                run = c;
+                ctx.beginPath();
+                open = true;
+                ctx.moveTo(...(prev || pt));
+              }
+              ctx.lineTo(...pt);
+              prev = pt;
+            }
+            flush();
+            // The static dot: same x on every row, only its height follows the signal.
+            const y = r.y - r.amp * r.at(t),
+              b = blue(t);
+            if (r.main) {
+              ctx.fillStyle = mix(b, 0.16);
+              ctx.beginPath();
+              ctx.arc(xDot, y, 7, 0, 7);
+              ctx.fill();
+              ctx.save();
+              ctx.shadowColor = mix(b, 0.9);
+              ctx.shadowBlur = 10;
+              ctx.fillStyle = mix(b, 0.95);
+              ctx.beginPath();
+              ctx.arc(xDot, y, 2.4, 0, 7);
+              ctx.fill();
+              ctx.restore();
+            } else {
+              ctx.fillStyle = mix(b, 0.5 + 0.5 * r.strength);
+              ctx.beginPath();
+              ctx.arc(xDot, y, 1.5, 0, 7);
+              ctx.fill();
+            }
+          };
+
+          return {
+            resize() {
+              for (const c of [canvas, grid]) {
+                c.width = env.width * env.dpr;
+                c.height = env.height * env.dpr;
+              }
+              ctx.setTransform(env.dpr, 0, 0, env.dpr, 0, 0);
+              gctx.setTransform(env.dpr, 0, 0, env.dpr, 0, 0);
+              const q = (s) => env.rect(env.root.querySelector(s));
+              const copy = q(".copy"),
+                box = q(".term"),
+                trust = q(".trust");
+              Object.assign(demo.style, {
+                left: box.x + "px",
+                top: box.y + "px",
+                width: box.w + "px",
+                height: box.h + "px",
+              });
+              demo.classList.toggle("compact", env.reduced);
+              near = (x, y) =>
+                Math.min(
+                  1,
+                  Math.hypot(
+                    Math.max(copy.x - 40 - x, 0, x - copy.x - copy.w - 24),
+                    Math.max(copy.y - 32 - y, 0, y - copy.y - copy.h - 32),
+                  ) / 120,
+                );
+              const ox = ((env.width - Math.min(env.width, 1200)) / 2) % GAP;
+              gctx.clearRect(0, 0, env.width, env.height);
+              for (let y = GAP / 2; y < env.height; y += GAP)
+                for (let x = ox; x < env.width; x += GAP) {
+                  const fade = near(x, y);
+                  if (fade < 0.02) continue;
+                  gctx.fillStyle = `rgba(60,60,76,${0.9 * fade})`;
+                  gctx.beginPath();
+                  gctx.arc(x, y, 1, 0, 7);
+                  gctx.fill();
+                }
+
+              // The transcript: when each line arrives, and how far the box must scroll so the newest line is in view.
+              cache = new Map();
+              const pad = 18,
+                inner = box.h - 2 * pad,
+                rollTop = env.rect(roll).y;
+              lines = [...roll.querySelectorAll(".l")].map((el) => {
+                const at = +el.dataset.at;
+                const line = env.rect(el);
+                return {
+                  el,
+                  at,
+                  add: el.classList.contains("add"),
+                  bottom: line.y + line.h - rollTop,
+                  shown: line.h > 0,
+                };
+              });
+              events = [...new Set(lines.map((l) => l.at))].sort((a, b) => a - b);
+              scrolls = events.map((a) =>
+                Math.max(
+                  0,
+                  Math.max(...lines.filter((l) => l.shown && l.at <= a).map((l) => l.bottom)) -
+                    inner,
+                ),
+              );
+
+              // The monitor under the terminal: a number column right-aligned to the terminal's right edge, the dots just left of it.
+              const below = box.y + box.h;
+              col = { right: box.x + box.w - 2 };
+              ctx.font = MONO;
+              const colW = Math.max(...ROWS.map(([lab]) => ctx.measureText(lab).width + 22));
+              xDot = Math.round(col.right - colW - 22);
+              left = box.x + 6;
+              const AMP = Math.min(50, (trust.y - below) * 0.24),
+                starts = [70, 26, 112, 48];
+              labelY = below + 20;
+              const base = labelY + 10 + AMP,
+                first = base + 52,
+                step = Math.min(26, (trust.y - 18 - first) / 3);
+              rows = [
+                { main: true, y: base, amp: AMP, x0: left, at: primary, strength: 1, width: 1.6 },
+                ...ROWS.map(([label, codes], k) => ({
+                  y: first + k * step,
+                  amp: 13,
+                  x0: left + starts[k],
+                  at: small[k],
+                  strength: [0.62, 0.54, 0.46, 0.38][k],
+                  width: 1,
+                  label,
+                  codes,
+                })),
+              ];
+              col.base = base + 14;
+            },
+            frame(t) {
+              if (env.reduced) t = STILL_T;
+              const l = local(t),
+                rw = l >= REWIND ? ease((l - REWIND) / (LOOP - REWIND)) : 0;
+
+              // Transcript lines arrive with their call; at the loop's end the later ones fade and the box scrolls back to the first run.
+              const heal = l < CLEAN ? 0.55 : 0.55 + 0.45 * Math.min(1, (l - CLEAN) / 240);
+              for (const ln of lines) {
+                let o = ln.at <= l ? Math.min(1, (l - ln.at) / 140) : 0;
+                if (ln.at > 0) o *= 1 - rw;
+                if (ln.add) o *= heal;
+                set(ln.el, "o", o.toFixed(2), (v) => {
+                  ln.el.style.opacity = v;
+                });
+              }
+              let k = 0;
+              while (k < events.length - 1 && events[k + 1] <= l) k++;
+              const from = k ? scrolls[k - 1] : 0,
+                sc = (from + (scrolls[k] - from) * ease((l - events[k]) / 300)) * (1 - rw);
+              set(roll, "y", sc.toFixed(1), (v) => {
+                roll.style.transform = `translateY(${-v}px)`;
+              });
+
+              const { width: w, height: hgt } = env;
+              ctx.clearRect(0, 0, w, hgt);
+              ctx.drawImage(grid, 0, 0, w, hgt);
+              for (const r of rows) row(r, t, t - l, rw);
+
+              // Each abnormal beat carries its code above it, scrolling with it and fading with age.
+              ctx.font = MONO;
+              ctx.textBaseline = "alphabetic";
+              ctx.textAlign = "center";
+              const span = xDot - left;
+              for (const b of BEATS) {
+                if (b.code === "sinus") continue;
+                const age = local(t - b.t),
+                  x = xDot - age * SPEED;
+                if (x < left) continue;
+                const a =
+                  0.85 *
+                  Math.min(1, age / 200) *
+                  (1 - (age * SPEED) / span) *
+                  clamp((x - left) / 120) *
+                  near(x, labelY);
+                if (a <= 0.01) continue;
+                ctx.fillStyle = mix(0, a);
+                ctx.fillText(b.code, x, labelY);
+              }
+
+              // The numbers: what Doctor printed last, from the first result on; they fade out with the rewind.
+              const ok = l >= CLEAN,
+                shown = (l < RESULT ? 0 : Math.min(1, (l - RESULT) / 240)) * (1 - rw);
+              let lb = -Infinity;
+              for (const b of BEATS) if (b.t <= l) lb = b.t;
+              if (lb < 0) lb = BEATS[BEATS.length - 1].t - LOOP;
+              const p = env.reduced ? 0 : swell(l - lb),
+                n = String(DIAG.filter((d) => open(d.code, l)).length);
+              ctx.textAlign = "right";
+              if (shown > 0) {
+                ctx.font = "300 44px Inter, system-ui, sans-serif";
+                const nw = ctx.measureText(n).width;
+                ctx.save();
+                ctx.translate(col.right - nw / 2, col.base - 16);
+                ctx.scale(1 + 0.07 * p, 1 + 0.07 * p);
+                ctx.translate(-(col.right - nw / 2), -(col.base - 16));
+                ctx.shadowColor = mix(ok ? 1 : 0, 0.7 * p * shown);
+                ctx.shadowBlur = 26 * p;
+                ctx.fillStyle = ok
+                  ? `rgba(71,191,255,${((0.78 + 0.22 * p) * shown).toFixed(3)})`
+                  : `rgba(163,163,178,${((0.7 + 0.3 * p) * shown).toFixed(3)})`;
+                ctx.fillText(n, col.right, col.base);
+                ctx.restore();
+              }
+              ctx.font = MONO;
+              for (const r of rows) {
+                if (r.main) continue;
+                const b = ok ? 1 : 0;
+                ctx.fillStyle = mix(b, 0.22 + 0.3 * r.strength);
+                ctx.fillText(r.label, col.right - 22, r.y + 4);
+                if (shown > 0) {
+                  ctx.fillStyle = mix(b, (0.4 + 0.5 * r.strength) * shown);
+                  ctx.fillText(
+                    String(r.codes.filter((c) => open(c, l)).length),
+                    col.right,
+                    r.y + 4,
+                  );
+                }
+              }
+            },
+          };
+        });
+      </script>
+    </section>
+  </body>
+</html>

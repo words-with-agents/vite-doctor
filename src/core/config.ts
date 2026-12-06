@@ -121,5 +121,8 @@ export async function loadDoctorConfig(options: LoadDoctorConfigOptions): Promis
     extend: false,
     name: "doctor",
   });
-  return defu(result.config, options.defaults ?? {});
+  const rawAnalyses = result.layers?.[0]?.config?.analyses;
+  const analyses = rawAnalyses === undefined ? options.defaults?.analyses : rawAnalyses;
+  const config = defu(result.config, options.defaults ?? {});
+  return analyses === undefined ? config : { ...config, analyses };
 }

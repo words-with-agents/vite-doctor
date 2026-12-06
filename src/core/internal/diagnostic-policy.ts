@@ -10,7 +10,6 @@ import {
   baselineArguments,
   writeBaseline,
   type Baseline,
-  type StaleBaseline,
 } from "./baseline.js";
 import { lineColumnAt } from "./line-index.js";
 import { loadVueCompilerSfc } from "./lazy-parsers.js";
@@ -25,7 +24,6 @@ import {
   walkTemplate,
 } from "./template.js";
 import { isRecord, sha256 } from "./utils.js";
-import { FINGERPRINT_SCHEME } from "../diagnostic-constants.js";
 
 export interface DiagnosticPolicyInput {
   root: string;
@@ -43,8 +41,6 @@ export interface DiagnosticPolicyInput {
 export interface DiagnosticPolicyResult {
   diagnostics: Diagnostic[];
   suppressedDiagnostics: Diagnostic[];
-  /** Baseline files `newOnly` filters through that were written with another fingerprint scheme. */
-  staleBaselines: StaleBaseline[];
   /** Baseline files `newOnly` filters through that were written with the current fingerprint scheme. */
   currentBaselines: Baseline[];
   /** The baseline files as they were before this run: those `options.baseline` names that exist. */
@@ -144,7 +140,7 @@ export function applyDiagnosticPolicy(
     [...files].map(([owner, file]): [string, Baseline | undefined] => [
       owner,
       readBaseline(root, file, {
-        allowLegacy: options.updateBaseline,
+        update: options.updateBaseline,
         args: baselineArguments(options),
       }),
     ]),
@@ -210,19 +206,7 @@ export function applyDiagnosticPolicy(
     suppressedDiagnostics: suppressed,
     recorded,
     isRecorded,
-    staleBaselines: filtering
-      .filter(
-        (baseline) =>
-          baseline.fingerprints.size > 0 && baseline.fingerprintScheme !== FINGERPRINT_SCHEME,
-      )
-      .map(({ file, fingerprintScheme, doctorVersion }) => ({
-        file,
-        fingerprintScheme,
-        doctorVersion,
-      })),
-    currentBaselines: filtering.filter(
-      (baseline) => baseline.fingerprintScheme === FINGERPRINT_SCHEME,
-    ),
+    currentBaselines: filtering.filter((baseline) => baseline.current),
   };
 }
 

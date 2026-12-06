@@ -336,12 +336,13 @@ test("colliding relative baseline destinations are rejected before writes", asyn
 test("regeneration commands keep the baseline flags of the run", async () => {
   const { root, run } = workspace(["packages/a/src/bad1.ts"]);
   const baseline = join(root, "absolute.json");
-  writeFileSync(join(root, "baseline.json"), JSON.stringify({ version: 2, diagnostics: [] }));
+  const legacy = JSON.stringify({ version: 2, fingerprintScheme: 0, diagnostics: [] });
+  writeFileSync(join(root, "baseline.json"), legacy);
   await expect(run({ newOnly: true })).rejects.toThrow(
     "--baseline baseline.json --baseline-per-package --update-baseline",
   );
 
-  writeFileSync(baseline, JSON.stringify({ version: 2, diagnostics: [] }));
+  writeFileSync(baseline, legacy);
   const one = { baseline, baselinePerPackage: false };
   await expect(run({ ...one, newOnly: true })).rejects.toThrow(
     `--baseline ${baseline} --update-baseline`,
@@ -351,11 +352,34 @@ test("regeneration commands keep the baseline flags of the run", async () => {
     baseline,
     JSON.stringify({ version: 3, fingerprintScheme: 0, diagnostics: ["stale"] }),
   );
-  const filtered = await run({ ...one, newOnly: true });
-  expect(filtered.diagnostics.find(({ code }) => code === "DOC0032")?.suggestion).toContain(
-    `--baseline ${baseline} --update-baseline`,
-  );
-  await expect(run({ ...one, pruneBaseline: true })).rejects.toThrow(
-    `--baseline ${baseline} --update-baseline`,
-  );
+  for (const flags of [{ newOnly: true }, { pruneBaseline: true }]) {
+    await expect(run({ ...one, ...flags })).rejects.toMatchObject({
+      code: "DOC0025",
+      message: expect.stringContaining(`--baseline ${baseline} --update-baseline`),
+    });
+  }
+});
+
+test("an older package baseline blocks all pruning but still filters during migration", async () => {
+  const resolved = "packages/a/src/bad1.ts";
+  const live = "packages/b/src/bad2.ts";
+  const { put, read, remove, run, entries } = workspace([resolved, live]);
+  const a = "packages/a/baseline.json";
+  const b = "packages/b/baseline.json";
+  await run({ updateBaseline: true });
+  const before = read(a);
+  const { fingerprintScheme, diagnostics } = JSON.parse(read(b));
+  put(b, JSON.stringify({ version: 2, fingerprintScheme, diagnostics }));
+  remove(resolved);
+
+  await expect(run({ pruneBaseline: true })).rejects.toMatchObject({ code: "DOC0025" });
+  expect(read(a)).toBe(before);
+
+  const migrated = await run({ updateBaseline: true, newOnly: true });
+  expect(migrated.diagnostics).toEqual([]);
+  expect(migrated.suppressedDiagnostics).toMatchObject([{ suppressionReason: "baseline" }]);
+  expect(migrated.summary.baseline).toEqual({ recorded: 2, added: 0 });
+  expect(entries(a)).toEqual([]);
+  expect(entries(b)).toEqual([live]);
+  expect(JSON.parse(read(b)).version).toBe(3);
 });

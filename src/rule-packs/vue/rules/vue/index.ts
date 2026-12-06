@@ -51,6 +51,8 @@ export { noMultiRootFallthrough } from "./no-multi-root-fallthrough.js";
 export { noShallowRefDeepMutation } from "./no-shallow-ref-deep-mutation.js";
 export { noPropertyReadWatchSource } from "./no-property-read-watch-source.js";
 export { noRedirectCycle } from "./no-redirect-cycle.js";
+export { noUndefinedPropDefault } from "./no-undefined-prop-default.js";
+export { preferDeclaredPropDefault } from "./prefer-declared-prop-default.js";
 export { noInvalidRootNesting } from "./no-invalid-root-nesting.js";
 
 import { definePropsWatchGetter } from "./define-props-watch-getter.js";
@@ -106,6 +108,8 @@ import { noMultiRootFallthrough } from "./no-multi-root-fallthrough.js";
 import { noShallowRefDeepMutation } from "./no-shallow-ref-deep-mutation.js";
 import { noPropertyReadWatchSource } from "./no-property-read-watch-source.js";
 import { noRedirectCycle } from "./no-redirect-cycle.js";
+import { noUndefinedPropDefault } from "./no-undefined-prop-default.js";
+import { preferDeclaredPropDefault } from "./prefer-declared-prop-default.js";
 import { noInvalidRootNesting } from "./no-invalid-root-nesting.js";
 
 import { defineRulePack } from "../../../../core/index.js";
@@ -166,6 +170,8 @@ const rules = [
   noPropertyReadWatchSource,
   noRedirectCycle,
   noInvalidRootNesting,
+  preferDeclaredPropDefault,
+  noUndefinedPropDefault,
 ];
 
 // Recommended only holds rules whose hits identify a specific defect; style, naming,
@@ -191,6 +197,8 @@ const strictOnlyRules = [
   requireExplicitEmits,
   noExternalSharedStateMutation,
   noMultiRootFallthrough,
+  preferDeclaredPropDefault,
+  noUndefinedPropDefault,
 ];
 
 const vueRulePack = defineRulePack({

@@ -29,6 +29,7 @@ import { canMatchPrefilter } from "./rule-prefilter.js";
 import { workspaceNuxtRoots, workspaceProjectView, workspaceViewRoot } from "./workspace-nuxt.js";
 import { nuxtInventoryOwner, owningWorkspacePackage } from "./workspace-packages.js";
 import { collectAutoImportEdges } from "./auto-import-edges.js";
+import { exportUsageInventory } from "./export-usage.js";
 import {
   buildWorkspaceGraph,
   importGraphInventory,
@@ -55,6 +56,7 @@ import {
   type RuleTiming,
   type ScanSession,
 } from "./scan-session.js";
+import { selectedAnalyses } from "./analyses.js";
 import { nativeMatch, nodeOffsets, sha256 } from "./utils.js";
 import { selectHtmlPaths } from "./source-inventory.js";
 
@@ -507,15 +509,6 @@ function summarizeGraph(graph: WorkspaceGraph): GraphSummary {
   };
 }
 
-function selectedAnalyses(session: ScanSession): Set<string> {
-  return new Set(
-    session.options.analyses
-      ?.split(",")
-      .map((item) => item.trim())
-      .filter(Boolean) ?? [],
-  );
-}
-
 const workspaceReportingContexts = new WeakMap<
   RuleContext,
   (file?: string, ruleId?: string) => boolean
@@ -657,6 +650,14 @@ function createRuleRun(
           );
         readsInventory = true;
         return importGraphInventory(session);
+      },
+      async exportUsage() {
+        if (phase === "file" && (!rule.meta.requires?.crossFile || rule.meta.cacheScope !== "none"))
+          throw new Error(
+            `Rule ${rule.meta.id} must use workspace execution or declare uncached cross-file execution to read export usage.`,
+          );
+        readsInventory = true;
+        return exportUsageInventory(session, await importGraphInventory(session));
       },
     },
     helpers: session.helpers,

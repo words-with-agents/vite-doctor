@@ -1,6 +1,7 @@
 import { statSync } from "node:fs";
 import { consola } from "consola";
 import type { DoctorReportFormat, DoctorRunOptions } from "./core/index.js";
+import { DOCTOR_ANALYSES, isDoctorAnalysis, parseAnalysesFlag } from "./core/internal/analyses.js";
 import { selectDoctorPresentation } from "./core/internal/agent-runtime.js";
 import { assertBaselineOptions } from "./core/internal/baseline.js";
 import { CliConfigError } from "./cli-config.js";
@@ -22,7 +23,6 @@ const frameworks = new Set<NonNullable<DoctorRunOptions["framework"]>>([
   "nuxt",
 ]);
 const severities = new Set<NonNullable<DoctorRunOptions["severity"]>>(["error", "warn", "info"]);
-const analyses = new Set(["dead-code", "graph", "dupes", "health"]);
 
 export interface CliSurfaceOptions {
   /** Trust host code as the Nuxt Doctor Command does. */
@@ -191,17 +191,14 @@ export function validateCliRunOptions(options: DoctorRunOptions): void {
   ) {
     throw new Error("--max-warnings must be a non-negative integer.");
   }
-  const requestedAnalyses = options.analyses
-    ?.split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-  if (options.analyses !== undefined && !requestedAnalyses?.length) {
+  const requestedAnalyses = parseAnalysesFlag(options.analyses);
+  if (options.analyses !== undefined && !requestedAnalyses.length) {
     throw new Error("--analyses must select at least one analysis.");
   }
-  const unknownAnalyses = requestedAnalyses?.filter((item) => !analyses.has(item));
-  if (unknownAnalyses?.length) {
+  const unknownAnalyses = requestedAnalyses.filter((item) => !isDoctorAnalysis(item));
+  if (unknownAnalyses.length) {
     throw new Error(
-      `Unknown analysis ${JSON.stringify(unknownAnalyses[0])}. Expected ${[...analyses].join(", ")}.`,
+      `Unknown analysis ${JSON.stringify(unknownAnalyses[0])}. Expected ${DOCTOR_ANALYSES.join(", ")}.`,
     );
   }
 }
