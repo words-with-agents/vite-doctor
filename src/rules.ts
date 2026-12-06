@@ -23,6 +23,8 @@ export {
   noBroadFsAllow,
   noDisabledFsStrict,
   noConfigHookArrayEcho,
+  noDeadDefineGuard,
+  noDeadResolvedConfigGuard,
   noLossySetCookieBridge,
   noUrlPathnameAsFsPath,
   noFragmentInVirtualId,

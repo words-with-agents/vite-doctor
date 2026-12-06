@@ -11,14 +11,8 @@ import type {
 } from "../primitives.js";
 import { unresolvedRuntimeInventory } from "./runtime-packages.js";
 import type { GraphSummary } from "./cache-store.js";
-import { FINGERPRINT_SCHEME } from "../diagnostic-constants.js";
 import { defaultConfigDiagnosticMetadata } from "../diagnostic-metadata.js";
-import {
-  pruneBaselineEntries,
-  staleBaselineRecovery,
-  type BaselineEntry,
-  type StaleBaseline,
-} from "./baseline.js";
+import { pruneBaselineEntries, type BaselineEntry } from "./baseline.js";
 import {
   applyDiagnosticPolicy,
   settleDiagnosticIdentity,
@@ -51,10 +45,7 @@ type ScopedReportLocations = {
   [scopedReportLocations]?: readonly { file: string; range: SourceRange }[];
 };
 
-export async function applyPolicyFilters(
-  session: ScanSession,
-  deferBaselineWrite = false,
-): Promise<void> {
+export async function applyPolicyFilters(session: ScanSession): Promise<void> {
   session.diagnostics = settleDiagnosticIdentity(session.diagnostics);
   reportUnusedInlineSuppressions(session);
   reportUnusedConfigSuppressions(session);
@@ -62,16 +53,10 @@ export async function applyPolicyFilters(
   await applyReportEligibility(session);
   applySeverityFilter(session);
   const beforeOverlapSelection = session.diagnostics;
-  const { root, config, options } = session;
-  const result = applyDiagnosticPolicy(
-    { root, config, options, diagnostics: beforeOverlapSelection, deferBaselineWrite },
-    preferModuleStateDiagnostics,
-  );
+  const result = applyDiagnosticPolicy(session, preferModuleStateDiagnostics);
   session.diagnostics = result.diagnostics;
   session.suppressedDiagnostics = result.suppressedDiagnostics;
-  if (session.options.baseline)
-    settleBaselineTotals(session, result, beforeOverlapSelection, deferBaselineWrite);
-  if (result.staleBaseline) reportStaleBaseline(session, result.staleBaseline);
+  if (session.options.baseline) settleBaselineTotals(session, result, beforeOverlapSelection);
   if (result.baseline)
     reportResolvedBaselineEntries(session, result.baseline, beforeOverlapSelection);
 }
@@ -108,28 +93,6 @@ function preferModuleStateDiagnostics(diagnostics: Diagnostic[]): Diagnostic[] {
   });
 }
 
-function reportStaleBaseline(session: ScanSession, baseline: StaleBaseline): void {
-  const ruleId = "doctor/baseline/stale-fingerprint-scheme";
-  const severity = configuredDiagnosticSeverity(session, ruleId, baseline.file, "warn");
-  if (!severity || !meetsMinimumSeverity(session, severity)) return;
-  const path = relative(session.root, baseline.file) || baseline.file;
-  const writer =
-    baseline.fingerprintScheme === undefined
-      ? "does not record the fingerprint scheme it was written with"
-      : `was written with fingerprint scheme ${baseline.fingerprintScheme}`;
-  const warning = normalizeDiagnosticFromRuleCode({
-    ruleId,
-    severity,
-    category: "baseline",
-    file: baseline.file,
-    why: `Baseline "${path}"${baseline.doctorVersion ? ` (Doctor ${baseline.doctorVersion})` : ""} ${writer}, but this Doctor uses fingerprint scheme ${FINGERPRINT_SCHEME}. Recorded findings whose fingerprints changed are reported as new by --new-only.`,
-    suggestion: `${staleBaselineRecovery(path)} Then commit the updated baseline.`,
-    confidence: "proven",
-    analysisPhase: "manifest",
-  });
-  pushBaselineDiagnostic(session, warning);
-}
-
 // Whether a Diagnostic the run does not report is proof that its finding is gone. A threshold
 // above info drops findings before the baseline sees them, so resolution is unproven there too.
 function isCompleteRun(session: ScanSession): boolean {
@@ -142,6 +105,8 @@ function isCompleteRun(session: ScanSession): boolean {
   );
 }
 
+type ResolvedBaselineEntry = BaselineEntry & { ruleId: string; file: string };
+
 // A missing fingerprint only proves resolution when a full run covered the recorded file,
 // or proved that the file or required syntax is gone. For Rules that execute or report across
 // files, the baseline location alone does not identify the inputs needed to reproduce the finding,
@@ -151,7 +116,7 @@ function resolvedBaselineEntries(
   entries: BaselineEntry[],
   emittedDiagnostics: Diagnostic[],
   projectScoped: boolean,
-): Array<Required<BaselineEntry>> {
+): ResolvedBaselineEntry[] {
   const { root } = session;
   const reported = new Set(emittedDiagnostics.map((diagnostic) => diagnostic.fingerprint));
   const coverage = ruleCoverage(session);
@@ -162,7 +127,7 @@ function resolvedBaselineEntries(
     !session.hasGitIgnoredSources &&
     !session.project.evidenceGaps?.length;
   const rules = new Map(session.enabledRules.map((rule) => [rule.meta.id, rule] as const));
-  return entries.filter((entry): entry is Required<BaselineEntry> => {
+  return entries.filter((entry): entry is ResolvedBaselineEntry => {
     const { fingerprint, ruleId, file } = entry;
     if (reported.has(fingerprint) || !ruleId || !file) return false;
     const rule = rules.get(ruleId);
@@ -187,12 +152,9 @@ function settleBaselineTotals(
   session: ScanSession,
   result: DiagnosticPolicyResult,
   emittedDiagnostics: Diagnostic[],
-  deferBaselineWrite: boolean,
 ): void {
   const { recorded } = result;
-  // Entries from another fingerprint scheme cannot match, so a missing one proves nothing.
-  const provable =
-    isCompleteRun(session) && (!recorded || recorded.fingerprintScheme === FINGERPRINT_SCHEME);
+  const provable = isCompleteRun(session) && (!recorded || recorded.current);
   const resolved =
     recorded && provable
       ? resolvedBaselineEntries(session, recorded.entries, emittedDiagnostics, true)
@@ -204,8 +166,8 @@ function settleBaselineTotals(
       (diagnostic) => !recorded?.fingerprints.has(diagnostic.fingerprint ?? ""),
     ).length,
   };
-  if (session.options.pruneBaseline && recorded && !deferBaselineWrite)
-    pruneBaselineEntries(session.root, recorded, resolved);
+  if (session.options.pruneBaseline && recorded && !session.deferBaselineWrite)
+    pruneBaselineEntries(recorded, resolved);
 }
 
 function reportResolvedBaselineEntries(
