@@ -120,15 +120,19 @@ export async function createMigrationReport(
     targetProject,
     { directH3, providerH3, explicitNitroOnly },
   );
-  const result = await runViteDoctor({
-    root,
-    runtimeTarget,
-    rules: migrationScopes.size ? [...migrationScopes.keys()].join(",") : "__doctor_no_rules__",
-    cache: false,
-  });
+  const findings = migrationScopes.size
+    ? (
+        await runViteDoctor({
+          root,
+          runtimeTarget,
+          rules: [...migrationScopes.keys()].join(","),
+          cache: false,
+        })
+      ).diagnostics
+    : [];
   const { sourceDiagnostics, targetDiagnostics } = await stageDiagnostics(
     root,
-    result.diagnostics,
+    findings,
     packages,
     migrationScopes,
     unshimmedScopes,

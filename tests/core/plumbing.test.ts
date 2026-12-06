@@ -459,7 +459,7 @@ test("Nuxt project inventory normalizes manifest scan roots", () => {
       pluginFiles: ["app/plugins/analytics.ts"],
       appScanRoots: ["app"],
       sharedScanRoots: ["shared/utils"],
-      keyedComposables: ["useUser"],
+      keyedComposables: [{ name: "useUser" }],
       pages: [{ path: "/", file: "app/pages/index.vue" }],
       prerenderRoutes: ["/"],
       buildManifest: { hasBuildManifest: true, chunks: [] },
