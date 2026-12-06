@@ -11,6 +11,7 @@ import type {
 import type {
   ComponentUsageGraph,
   ExportFact,
+  ExportUsageIndex,
   FileFacts,
   ImportGraph,
   ImportGraphEdge,
@@ -49,8 +50,14 @@ export interface DoctorConfigOverride {
  * include `"auto"` or `"strict"`.
  */
 export type DoctorExtends = "auto" | "strict" | string[];
+export type DoctorAnalysis = "dead-code" | "graph" | "dupes" | "health";
 export interface DoctorSerializableConfig {
   extends?: DoctorExtends;
+  /**
+   * Workspace analyses every run adds to the file Rules. The `--analyses` flag still replaces
+   * them, and then runs no file Rules.
+   */
+  analyses?: DoctorAnalysis[];
   include?: string[];
   exclude?: string[];
   rules?: Record<string, DoctorRuleConfig>;
@@ -280,6 +287,8 @@ interface RuleInventory {
   componentUsage(): Promise<ComponentUsageGraph>;
   /** Also available to uncached file Rules that require cross-file context. */
   importGraph(): Promise<ImportGraph>;
+  /** How each export of the run's source files is used. Available wherever `importGraph` is. */
+  exportUsage(): Promise<ExportUsageIndex>;
   /** Authored files selected by the run. Uncached cross-file Rules may request HTML paths. */
   sourcePaths(kind?: "html"): Promise<readonly string[]>;
 }

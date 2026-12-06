@@ -225,7 +225,7 @@ test("a config change keeps File Facts but replaces every Rule result", async ()
       expect(after.index.ruleKeys.length).toBeGreaterThan(0);
       expect(after.index.ruleKeys.filter((key) => before.index.ruleKeys.includes(key))).toEqual([]);
     },
-    { "src/App.vue": "<template><button>Save</button></template>\n" },
+    { "src/App.vue": "<template><form><button>Save</button></form></template>\n" },
   );
 });
 
@@ -343,7 +343,7 @@ test("a store written from an older snapshot never yields stale Diagnostics", as
       const older = readFileSync(storePath(root), "utf8");
       writeFileSync(
         app,
-        '<template><button>Save</button></template>\n<script setup lang="ts"></script>\n',
+        '<template><form><button>Save</button></form></template>\n<script setup lang="ts"></script>\n',
       );
       await runViteDoctor(run);
       writeFileSync(storePath(root), older);
@@ -358,7 +358,7 @@ test("a store written from an older snapshot never yields stale Diagnostics", as
     },
     {
       "src/App.vue":
-        '<template><button type="button">Save</button></template>\n<script setup lang="ts"></script>\n',
+        '<template><form><button type="button">Save</button></form></template>\n<script setup lang="ts"></script>\n',
     },
   );
 });
@@ -490,7 +490,10 @@ test("a Rule subset run keeps the cached results of the Rules it did not run", a
       };
       await runViteDoctor(run);
       const before = resultsFor("src/Other.vue");
-      writeFileSync(join(root, "src/App.vue"), "<template><button>Edit</button></template>\n");
+      writeFileSync(
+        join(root, "src/App.vue"),
+        "<template><form><button>Edit</button></form></template>\n",
+      );
 
       await runViteDoctor({ ...run, rules: "vue/template/html-button-has-type" });
 
@@ -507,8 +510,8 @@ test("a Rule subset run keeps the cached results of the Rules it did not run", a
       );
     },
     {
-      "src/App.vue": "<template><button>Save</button></template>\n",
-      "src/Other.vue": "<template><button>Open</button></template>\n",
+      "src/App.vue": "<template><form><button>Save</button></form></template>\n",
+      "src/Other.vue": "<template><form><button>Open</button></form></template>\n",
     },
   );
 });
