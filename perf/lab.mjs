@@ -49,7 +49,16 @@ const allCorpora = JSON.parse(readFileSync(join(here, "corpora.json"), "utf8"));
 // Precision corpora are pinned for labels, not for timing, so measurements skip them.
 const corpora = allCorpora.filter((corpus) => !corpus.precision);
 const precisionCorpora = allCorpora.filter((corpus) => corpus.precision);
-const allScenarios = ["nocache", "cold", "warm", "changed", "profile", "startup"];
+const allScenarios = [
+  "nocache",
+  "cold",
+  "warm",
+  "changed",
+  "profile",
+  "startup",
+  "hook-cold",
+  "hook-warm",
+];
 
 const [command, ...rest] = process.argv.slice(2);
 const { values, positionals } = parseArgs({
@@ -666,13 +675,19 @@ async function run() {
     const entry = (results.corpora[corpus.name] = {});
     for (const scenario of scenarios) {
       if (scenario === "startup") continue;
-      if (scenario === "changed" && !corpus.changeFile) continue;
+      if ((scenario === "changed" || scenario.startsWith("hook-")) && !corpus.changeFile) continue;
       const samples = [];
       const count = scenario === "profile" ? 1 : runs;
-      if (scenario === "warm") runDoctor(cli, doctor, root, []);
-      for (let index = 0; index < count; index++) {
-        if (scenario === "cold") clearCache(root);
-        samples.push(runScenario(scenario, cli, doctor, root, corpus));
+      if (scenario === "warm" || scenario === "hook-cold") runDoctor(cli, doctor, root, []);
+      if (scenario === "hook-warm") runHook(cli, doctor, root, corpus, ["--server"]);
+      try {
+        for (let index = 0; index < count; index++) {
+          if (scenario === "cold") clearCache(root);
+          samples.push(runScenario(scenario, cli, doctor, root, corpus));
+        }
+      } finally {
+        if (scenario === "hook-warm")
+          spawnSync(process.execPath, [cli, "server", "stop"], { cwd: root, stdio: "ignore" });
       }
       entry[scenario] = summarize(samples);
       log(corpus.name, scenario, entry[scenario]);
@@ -699,7 +714,60 @@ function runScenario(scenario, cli, doctor, root, corpus) {
       writeFileSync(target, original);
     }
   }
+  if (scenario === "hook-cold") return runHook(cli, doctor, root, corpus, ["--no-server"]);
+  if (scenario === "hook-warm") return runHook(cli, doctor, root, corpus, ["--server"]);
   throw new Error(`Unknown scenario ${scenario}`);
+}
+
+// Times one PostToolUse event for corpus.changeFile, as an agent host sends it after an edit.
+function runHook(cli, doctor, root, corpus, args) {
+  const target = join(root, corpus.changeFile);
+  const original = readFileSync(target, "utf8");
+  const event = {
+    session_id: randomUUID(),
+    cwd: root,
+    hook_event_name: "PostToolUse",
+    tool_name: "Edit",
+    tool_input: { file_path: target },
+  };
+  const probeOut = join(labDir, `probe-${process.pid}.json`);
+  mkdirSync(labDir, { recursive: true });
+  rmSync(probeOut, { force: true });
+  try {
+    appendFileSync(target, "\nexport const __perfLabEdit = 1\n");
+    const started = performance.now();
+    const child = spawnSync(
+      process.execPath,
+      ["--import", pathToFileURL(probe).href, cli, "hook", "--timeout", "600", ...args],
+      {
+        cwd: root,
+        input: JSON.stringify(event),
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          NO_COLOR: "1",
+          PERF_LAB_PROBE_OUT: probeOut,
+          PERF_LAB_DOCTOR: doctor,
+          PERF_LAB_DOCTOR_DIST: pathToFileURL(join(doctor, "dist")).href,
+          PERF_LAB_CORPUS: root,
+        },
+      },
+    );
+    const wallMs = Math.round(performance.now() - started);
+    if (child.status !== 0 || child.stderr.includes("continues without Doctor"))
+      throw new Error(`The hook failed for ${root} (exit ${child.status}).\n${child.stderr}`);
+    const usage = existsSync(probeOut) ? JSON.parse(readFileSync(probeOut, "utf8")) : {};
+    return {
+      wallMs,
+      ...usage,
+      exitCode: child.status,
+      diagnostics: child.stdout.match(/^- /gm)?.length ?? 0,
+      digest: createHash("sha256").update(child.stdout).digest("hex").slice(0, 16),
+    };
+  } finally {
+    writeFileSync(target, original);
+    rmSync(probeOut, { force: true });
+  }
 }
 
 function runDoctor(cli, doctor, root, args, extraEnv = {}, timeout) {
