@@ -5,6 +5,7 @@ import { basename, dirname, relative, resolve } from "pathe";
 import type { ViteDevServer } from "vite";
 import type { DoctorConfig, DoctorExtensionInput } from "./core/index.js";
 import type { HostImportResolver } from "./core/internal/host-imports.js";
+import { isNestedProjectMarker } from "./core/internal/nested-projects.js";
 import type { ViteDoctorSurfaceOptions } from "./plugin.js";
 import {
   diffStates,
@@ -305,12 +306,12 @@ function emptyChanges() {
 
 const WATCHED_EVENTS = ["add", "change", "unlink"] as const;
 const HOT_UPDATE_DEBOUNCE_MS = 100;
-const SOURCE_FILE = /\.(?:vue|[cm]?[jt]sx?|mdc?)$/;
+const SOURCE_FILE = /\.(?:vue|[cm]?[jt]sx?|mdc?|html)$/;
 const IGNORED_DIRECTORIES = new Set(["node_modules", ".git"]);
 
 /**
- * A saved source file reruns Doctor for itself. A package manifest feeds Project Inventory and
- * manifest Rules, so it reruns the whole project. Other files are not Doctor Run input.
+ * A saved source file reruns Doctor for itself. Package manifests and nested project markers
+ * can change the scope of the whole run, so they rerun the whole project.
  */
 function hotUpdateKind(
   root: string,
@@ -328,7 +329,8 @@ function hotUpdateKind(
   // Doctor writes its cache during a run, which must not schedule another run.
   if (isStrictlyInside(file, resolve(root, config?.cache?.dir ?? ".vite-doctor/cache")))
     return undefined;
-  if (basename(file) === "package.json") return "inventory";
+  const name = basename(file);
+  if (name === "package.json" || isNestedProjectMarker(name)) return "inventory";
   return SOURCE_FILE.test(file) ? "source" : undefined;
 }
 

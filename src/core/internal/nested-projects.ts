@@ -12,7 +12,11 @@ const LOCKFILES = new Set([
   "deno.lock",
 ]);
 const BUILD_CONFIG = /^(vite|nuxt|nitro|rollup|webpack)\.config\.[cm]?[jt]s$/;
-const GAP_SOURCE = "vite-doctor/nested-project";
+export const NESTED_PROJECT_GAP_SOURCE = "vite-doctor/nested-project";
+
+export function isNestedProjectMarker(name: string): boolean {
+  return LOCKFILES.has(name) || BUILD_CONFIG.test(name);
+}
 
 export function nestedProjectMatcher(root: string, project: ProjectInfo) {
   const declared = new Set(project.workspacePackages?.map(({ root }) => root));
@@ -48,7 +52,7 @@ function hasProjectMarkers(directory: string): boolean {
       statSync(join(directory, "package.json"), { throwIfNoEntry: false })?.isFile() === true &&
       readdirSync(directory, { withFileTypes: true }).some(
         (entry) =>
-          (LOCKFILES.has(entry.name) || BUILD_CONFIG.test(entry.name)) &&
+          isNestedProjectMarker(entry.name) &&
           (entry.isFile() ||
             (entry.isSymbolicLink() &&
               statSync(join(directory, entry.name), { throwIfNoEntry: false })?.isFile())),
@@ -61,8 +65,8 @@ function hasProjectMarkers(directory: string): boolean {
 
 export function clearNestedProjectGaps(project: ProjectInfo): void {
   delete project.nestedProjects;
-  if (!project.evidenceGaps?.some((gap) => gap.source === GAP_SOURCE)) return;
-  const otherGaps = project.evidenceGaps.filter((gap) => gap.source !== GAP_SOURCE);
+  if (!project.evidenceGaps?.some((gap) => gap.source === NESTED_PROJECT_GAP_SOURCE)) return;
+  const otherGaps = project.evidenceGaps.filter((gap) => gap.source !== NESTED_PROJECT_GAP_SOURCE);
   if (otherGaps.length) project.evidenceGaps = otherGaps;
   else delete project.evidenceGaps;
 }
@@ -75,7 +79,7 @@ export function addNestedProjectGaps(project: ProjectInfo, skipped: Set<string>)
   project.evidenceGaps = [
     ...(project.evidenceGaps ?? []),
     ...nestedProjects.map((path) => ({
-      source: GAP_SOURCE,
+      source: NESTED_PROJECT_GAP_SOURCE,
       message: `This Doctor Run skipped files owned by ${path}, which has its own package.json and is not a declared workspace package. Run Doctor from ${path} to scan it with its own Rule Packs.`,
       files: [`${path}/package.json`],
     })),

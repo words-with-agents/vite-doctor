@@ -1,4 +1,5 @@
 import { relative } from "pathe";
+import { NESTED_PROJECT_GAP_SOURCE } from "./core/internal/nested-projects.js";
 import type { DoctorSeverity } from "./core/primitives.js";
 
 /** A reported Diagnostic in a form that crosses a thread boundary and compares between runs. */
@@ -54,8 +55,8 @@ export function stateFromRun(run: SurfaceRunReport): DiagnosticState {
 /**
  * Replaces what `previous` knew about the affected files with an affected-files run. The run
  * reports every Diagnostic with a location in those files, so earlier ones that touch them and
- * are missing now were resolved. Diagnostics and evidence gaps elsewhere keep their previous
- * state until a run reports their files again.
+ * are missing now were resolved. Diagnostics and file-scoped evidence gaps elsewhere keep their
+ * previous state. Nested project gaps are recomputed by source selection for the entire project.
  */
 export function mergeAffectedRun(
   previous: DiagnosticState,
@@ -67,7 +68,11 @@ export function mergeAffectedRun(
     [...previous.diagnostics].filter(([, diagnostic]) => !touches(diagnostic.files)),
   );
   for (const diagnostic of run.diagnostics) diagnostics.set(diagnostic.id, diagnostic);
-  const evidenceGaps = new Map([...previous.evidenceGaps].filter(([, gap]) => !touches(gap.files)));
+  const evidenceGaps = new Map(
+    [...previous.evidenceGaps].filter(
+      ([, gap]) => gap.source !== NESTED_PROJECT_GAP_SOURCE && !touches(gap.files),
+    ),
+  );
   for (const gap of run.evidenceGaps) evidenceGaps.set(gap.id, gap);
   return { diagnostics, evidenceGaps, runtimeIncomplete: run.runtimeIncomplete };
 }
