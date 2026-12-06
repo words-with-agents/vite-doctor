@@ -1,0 +1,36 @@
+{
+  "code": "TS0035",
+  "rule": "typescript/strict/max-lines",
+  "positives": [
+    {
+      "corpus": "vitehub",
+      "file": "packages/agent/src/server/routes.ts",
+      "line": 1,
+      "note": "4,575 lines, ViteHub's largest max-file-lines baseline entry (ceiling 4800)"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/vite-hub/src/console/runtime/components/console-document-editor.vue",
+      "line": 1,
+      "note": "2,568 lines in one component; TS0035 counts a .vue file whole, as max-file-lines does"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/agent/src/index.ts",
+      "line": 1,
+      "note": "4,261 lines, in ViteHub's baseline"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "vitehub",
+      "file": "packages/agent/src/capabilities/content.ts",
+      "note": "ViteHub's baseline still lists it, but it is 1,000 lines or fewer, so the default limit does not report it"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/agent/src/channel-env-discovery.ts",
+      "note": "listed in ViteHub's baseline, 1,000 lines or fewer"
+    }
+  ]
+}
