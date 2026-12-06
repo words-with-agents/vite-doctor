@@ -63,3 +63,48 @@ export function sampleFindings(findings, seed, limit = sampleSize) {
     .map((entry) => entry.finding)
     .sort((a, b) => key(a).localeCompare(key(b)));
 }
+
+/**
+ * The config one Doctor run uses for these labels. Without a preset, every labeled Rule is forced to
+ * `warn` on top of `strict`, so an opt-in Rule runs and a control stays reported after its code moves
+ * to `strict`. With a preset, the config only extends it: a code the preset dropped stops firing.
+ * A workspace analysis is opt-in whichever way, so a label naming one adds it.
+ * @param {{ rule: string, analysis?: string }[]} labelsList
+ * @param {"auto" | "strict" | undefined} preset
+ */
+export function precisionConfig(labelsList, preset) {
+  const analyses = [...new Set(labelsList.flatMap((labels) => labels.analysis ?? []))].sort();
+  return {
+    extends: preset ?? "strict",
+    ...(analyses.length && { analyses }),
+    ...(!preset && {
+      rules: Object.fromEntries(labelsList.map((labels) => [labels.rule, "warn"])),
+    }),
+  };
+}
+
+/**
+ * The `--rules` selectors of that run: every labeled Rule, or none, so a preset run reports whatever
+ * the preset enables.
+ * @param {{ rule: string }[]} labelsList
+ * @param {"auto" | "strict" | undefined} preset
+ */
+export function precisionRules(labelsList, preset) {
+  return preset ? [] : [...new Set(labelsList.map((labels) => labels.rule))];
+}
+
+/**
+ * One row per code: labeled positives reported, labeled controls reported, findings, and verdict.
+ * @param {{ labels: { code: string, rule: string }, findings: unknown[], checked: ReturnType<typeof checkLabels> }[]} results
+ */
+export function precisionTable(results) {
+  return [
+    "| Code | Rule | Positives reported | Controls reported | Findings | Result |",
+    "|---|---|---:|---:|---:|---|",
+    ...results.map(({ labels, findings, checked }) => {
+      const hit = checked.positives.filter((entry) => entry.reported).length;
+      const reported = checked.controls.filter((entry) => entry.reported.length).length;
+      return `| ${labels.code} | ${labels.rule} | ${hit}/${checked.positives.length} | ${reported}/${checked.controls.length} | ${findings.length} | ${checked.ok ? "ok" : "FAIL"} |`;
+    }),
+  ].join("\n");
+}

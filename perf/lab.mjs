@@ -5,6 +5,7 @@ import {
   appendFileSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -25,12 +26,20 @@ import {
   stepTimeout,
 } from "./prepare.mjs";
 import { codeTable, inventoryFinding, tallyCodes } from "./inventory.mjs";
-import { checkLabels, sampleFindings } from "./precision.mjs";
+import { auditRows, auditTable, validateAudit } from "./audit.mjs";
+import {
+  checkLabels,
+  precisionConfig,
+  precisionRules,
+  precisionTable,
+  sampleFindings,
+} from "./precision.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "..");
 const labDir = resolve(process.env.PERF_LAB_DIR ?? join(repoRoot, ".perf-lab"));
 const corporaDir = join(labDir, "corpora");
+const labelsDir = join(here, "labels");
 const resultsDir = join(labDir, "results");
 const preparedDir = join(labDir, "prepared");
 const preparedRoot = (corpus) => join(preparedDir, corpus.name);
@@ -55,6 +64,7 @@ const { values, positionals } = parseArgs({
     scenarios: { type: "string", default: allScenarios.join(",") },
     markdown: { type: "boolean", default: false },
     "allow-diff": { type: "boolean", default: false },
+    all: { type: "boolean", default: false },
     code: { type: "string" },
     preset: { type: "string" },
     seed: { type: "string", default: "precision" },
@@ -72,6 +82,7 @@ const commands = {
   report,
   precision: locked(precision),
   inventory: locked(inventory),
+  audit,
 };
 const installHelp = `install [--corpus a,b] [--timeout minutes] [--doctor path]
     Installs corpora and runs nuxt prepare so precision sees complete evidence. Run it through
@@ -81,7 +92,7 @@ const installHelp = `install [--corpus a,b] [--timeout minutes] [--doctor path]
     Install scripts are disabled. This command is never part of precision, run or CI.`;
 if (!commands[command] || values.help) {
   console.error(
-    `Usage: node perf/lab.mjs <prepare|install|run|compare|trace|report|precision|inventory> [options]\nSee perf/README.md.\n\n${installHelp}`,
+    `Usage: node perf/lab.mjs <prepare|install|run|compare|trace|report|precision|inventory|audit> [options]\nSee perf/README.md.\n\n${installHelp}`,
   );
   process.exit(commands[command] && values.help ? 0 : 1);
 }
@@ -150,8 +161,17 @@ function selectedCorpora() {
       : corpora;
 }
 
-function corpusRoot(corpus) {
+function cloneRoot(corpus) {
   return corpus.local ?? join(corporaDir, corpus.name);
+}
+
+// A corpus whose app sits in a subfolder of its repository (`root`) is measured there.
+function projectRoot(corpus, clone) {
+  return corpus.root ? join(clone, corpus.root) : clone;
+}
+
+function corpusRoot(corpus) {
+  return projectRoot(corpus, cloneRoot(corpus));
 }
 
 async function prepare() {
@@ -159,7 +179,7 @@ async function prepare() {
 }
 
 // A prepared copy keeps the files its install wrote, so it is reset to the pin but never cleaned.
-function prepareCorpus(corpus, root = corpusRoot(corpus), { keepIgnored = false } = {}) {
+function prepareCorpus(corpus, root = cloneRoot(corpus), { keepIgnored = false } = {}) {
   if (corpus.local) return;
   mkdirSync(dirname(root), { recursive: true });
   if (existsSync(join(root, ".git"))) {
@@ -212,9 +232,10 @@ async function install() {
 
   mkdirSync(preparedDir, { recursive: true });
   for (const corpus of selected) {
-    const root = preparedRoot(corpus);
+    const clone = preparedRoot(corpus);
     rmSync(preparedStateFile(corpus), { force: true });
-    prepareCorpus(corpus, root, { keepIgnored: true });
+    prepareCorpus(corpus, clone, { keepIgnored: true });
+    const root = projectRoot(corpus, clone);
     const files = git(root, ["ls-files"]).split("\n").filter(Boolean);
     const state = {
       name: corpus.name,
@@ -317,13 +338,21 @@ function runStep(command, cwd, timeoutMs) {
 
 // A new Rule is judged on the same pinned projects every time: labeled positives must be reported,
 // labeled controls must not, and the rest of the findings are there for the author to read.
+// `--all` checks every labels file in one Doctor run per corpus; `--preset` runs the preset alone,
+// so a code that left it stops firing instead of being forced back on.
 async function precision() {
-  const code = values.code;
-  if (!code) throw new Error("Expected --code <CODE>. See perf/README.md.");
-  const labelsFile = join(here, "labels", `${code}.json`);
-  if (!existsSync(labelsFile))
-    throw new Error(`No labels at ${relative(process.cwd(), labelsFile)}. See perf/README.md.`);
-  const labels = JSON.parse(readFileSync(labelsFile, "utf8"));
+  const preset = values.preset;
+  if (preset && !["auto", "strict"].includes(preset))
+    throw new Error(`Unknown preset ${preset}: use auto or strict.`);
+  if (values.all && values.code) throw new Error("Pass --all or --code <CODE>, not both.");
+  if (!values.all && !values.code)
+    throw new Error("Expected --code <CODE> or --all. See perf/README.md.");
+  const labelsList = values.all
+    ? readdirSync(labelsDir)
+        .filter((file) => file.endsWith(".json"))
+        .sort()
+        .map((file) => loadLabels(file.slice(0, -".json".length)))
+    : [loadLabels(values.code)];
   const wanted = values.corpus?.split(",").map((name) => name.trim());
   const unknown = wanted?.filter(
     (name) => !precisionCorpora.some((corpus) => corpus.name === name),
@@ -334,35 +363,35 @@ async function precision() {
     );
   const selected = wanted
     ? precisionCorpora.filter((corpus) => wanted.includes(corpus.name))
-    : precisionCorpora.filter((corpus) => !corpus.optIn);
+    : precisionCorpora.filter((corpus) => values.all || !corpus.optIn);
   if (!selected.length) throw new Error("No precision corpora selected.");
-  for (const label of [...(labels.positives ?? []), ...(labels.controls ?? [])]) {
-    if (!precisionCorpora.some((corpus) => corpus.name === label.corpus))
-      throw new Error(`${labelsFile} names unknown corpus ${label.corpus}`);
-  }
+  for (const labels of labelsList)
+    for (const label of [...(labels.positives ?? []), ...(labels.controls ?? [])]) {
+      if (!precisionCorpora.some((corpus) => corpus.name === label.corpus))
+        throw new Error(`Labels of ${labels.code} name unknown corpus ${label.corpus}`);
+    }
 
   const doctor = resolve(values.doctor);
   const cli = join(doctor, "dist/cli.mjs");
   if (!existsSync(cli)) throw new Error(`No built CLI at ${cli}. Run pnpm build first.`);
   // An explicit config keeps each corpus's own doctor.config.json out of the run, and naming the
   // Rule runs it even when no preset includes it. A workspace Rule also needs its analysis.
-  const configFile = join(labDir, "precision", `${code}.config.json`);
+  const name = values.all ? "all" : values.code;
+  const configFile = join(labDir, "precision", `${name}${preset ? `.${preset}` : ""}.config.json`);
   mkdirSync(dirname(configFile), { recursive: true });
-  writeFileSync(
+  writeFileSync(configFile, `${JSON.stringify(precisionConfig(labelsList, preset), null, 2)}\n`);
+  const rules = precisionRules(labelsList, preset);
+  const args = [
+    "--no-cache",
+    "--config",
     configFile,
-    `${JSON.stringify(
-      {
-        extends: "strict",
-        ...(labels.analysis && { analyses: [labels.analysis] }),
-        rules: { [labels.rule]: "warn" },
-      },
-      null,
-      2,
-    )}\n`,
-  );
-  const args = ["--no-cache", "--config", configFile, "--rules", labels.rule];
+    ...(rules.length ? ["--rules", rules.join(",")] : []),
+  ];
+  const doctorShort = git(doctor, ["rev-parse", "--short", "HEAD"]).trim();
   console.log(
-    `${code} (${labels.rule}) on Doctor ${git(doctor, ["rev-parse", "--short", "HEAD"]).trim()}`,
+    values.all
+      ? `${labelsList.length} labeled codes${preset ? `, preset ${preset}` : ""} on Doctor ${doctorShort}`
+      : `${values.code} (${labelsList[0].rule})${preset ? `, preset ${preset}` : ""} on Doctor ${doctorShort}`,
   );
   console.log(`Invocation: node dist/cli.mjs <corpus> --format json ${args.join(" ")}\n`);
   const omitted = precisionCorpora.filter((corpus) => corpus.optIn && !selected.includes(corpus));
@@ -374,18 +403,31 @@ async function precision() {
   for (const corpus of selected) if (!prepared.get(corpus.name)) prepareCorpus(corpus);
   const doctorCommit = git(doctor, ["rev-parse", "HEAD"]).trim();
   const build = doctorBuild(dirname(cli));
+  const codes = new Set(labelsList.map((labels) => labels.code));
   const findings = [];
   const incomplete = [];
+  const crashed = [];
   console.log("\n| Corpus | Pin | Prepared | Files | Findings | Coverage |");
   console.log("|---|---|---|---:|---:|---|");
   for (const corpus of selected) {
     const state = prepared.get(corpus.name);
-    const root = state ? preparedRoot(corpus) : corpusRoot(corpus);
-    const sample = runDoctor(cli, doctor, root, args);
+    const root = projectRoot(corpus, state ? preparedRoot(corpus) : cloneRoot(corpus));
+    let sample;
+    try {
+      sample = runDoctor(cli, doctor, root, args);
+    } catch (error) {
+      if (!values.all) throw error;
+      crashed.push(corpus.name);
+      console.log(
+        `| ${corpus.name} | ${corpus.sha.slice(0, 8)} | - | - | - | FAILED: ${String(error.message).split("\n")[0]} |`,
+      );
+      continue;
+    }
     const own = sample.report.diagnostics
-      .filter((diagnostic) => diagnostic.code === code)
+      .filter((diagnostic) => codes.has(diagnostic.code))
       .map((diagnostic) => ({
         corpus: corpus.name,
+        code: diagnostic.code,
         file: diagnostic.location?.path,
         line: diagnostic.location?.line,
         message: diagnostic.message.split(/(?<=\.)\s/)[0],
@@ -416,36 +458,86 @@ async function precision() {
     }
   }
 
-  const checked = checkLabels(
-    {
-      positives: labels.positives?.filter((label) => selected.some((c) => c.name === label.corpus)),
-      controls: labels.controls?.filter((label) => selected.some((c) => c.name === label.corpus)),
-    },
-    findings,
-  );
+  const inScope = (label) => selected.some((corpus) => corpus.name === label.corpus);
+  const results = labelsList.map((labels) => {
+    const own = findings.filter((finding) => finding.code === labels.code);
+    const checked = checkLabels(
+      { positives: labels.positives?.filter(inScope), controls: labels.controls?.filter(inScope) },
+      own,
+    );
+    return { labels, findings: own, checked };
+  });
   const where = (label) => `${label.corpus} ${label.file}${label.line ? `:${label.line}` : ""}`;
   const note = (label) => (label.note ? `: ${label.note}` : "");
-  console.log(
-    `\nPositives reported: ${checked.positives.filter((entry) => entry.reported).length}/${checked.positives.length}`,
-  );
-  for (const { label, reported } of checked.positives)
-    console.log(`  ${reported ? "ok     " : "MISSED "} ${where(label)}${note(label)}`);
-  console.log(
-    `Controls reported: ${checked.controls.filter((entry) => entry.reported.length).length}/${checked.controls.length}`,
-  );
-  for (const { label, reported } of checked.controls)
-    console.log(`  ${reported.length ? "REPORTED" : "ok      "} ${where(label)}${note(label)}`);
-
-  const shown = sampleFindings(findings, `${values.seed}:${code}`);
-  console.log(
-    `\n${shown.length === findings.length ? `All ${findings.length} findings` : `Seeded sample (${values.seed}) of ${shown.length} of ${findings.length} findings`}:`,
-  );
-  for (const finding of shown) console.log(`  ${where(finding)}  ${finding.message}`);
-  if (!checked.ok) {
-    console.log(`\nFAIL: ${code} missed a positive or reported a control.`);
+  if (values.all) {
+    console.log(`\n${precisionTable(results)}`);
+    for (const { labels, checked } of results) {
+      for (const { label } of checked.positives.filter((entry) => !entry.reported))
+        console.log(`  ${labels.code} MISSED ${where(label)}${note(label)}`);
+      for (const { label } of checked.controls.filter((entry) => entry.reported.length))
+        console.log(`  ${labels.code} REPORTED ${where(label)}${note(label)}`);
+    }
+  } else {
+    const [{ checked, findings: own }] = results;
+    console.log(
+      `\nPositives reported: ${checked.positives.filter((entry) => entry.reported).length}/${checked.positives.length}`,
+    );
+    for (const { label, reported } of checked.positives)
+      console.log(`  ${reported ? "ok     " : "MISSED "} ${where(label)}${note(label)}`);
+    console.log(
+      `Controls reported: ${checked.controls.filter((entry) => entry.reported.length).length}/${checked.controls.length}`,
+    );
+    for (const { label, reported } of checked.controls)
+      console.log(`  ${reported.length ? "REPORTED" : "ok      "} ${where(label)}${note(label)}`);
+    const shown = sampleFindings(own, `${values.seed}:${values.code}`);
+    console.log(
+      `\n${shown.length === own.length ? `All ${own.length} findings` : `Seeded sample (${values.seed}) of ${shown.length} of ${own.length} findings`}:`,
+    );
+    for (const finding of shown) console.log(`  ${where(finding)}  ${finding.message}`);
+  }
+  const failed = results.filter((result) => !result.checked.ok);
+  if (failed.length || crashed.length) {
+    console.log(
+      values.all
+        ? `\nFAIL: ${failed.map((result) => result.labels.code).join(", ") || "no code"} missed a positive or reported a control${crashed.length ? `; Doctor failed on ${crashed.join(", ")}` : ""}.`
+        : `\nFAIL: ${values.code} missed a positive or reported a control.`,
+    );
     process.exitCode = 1;
-  } else if (incomplete.length) console.log(`\nPASS: ${code} (labels only; coverage incomplete)`);
-  else console.log(`\nPASS: ${code}`);
+  } else {
+    const label = values.all ? `${labelsList.length} codes` : values.code;
+    console.log(
+      incomplete.length
+        ? `\nPASS: ${label} (labels only; coverage incomplete)`
+        : `\nPASS: ${label}`,
+    );
+  }
+}
+
+function loadLabels(code) {
+  const file = join(labelsDir, `${code}.json`);
+  if (!existsSync(file))
+    throw new Error(`No labels at ${relative(process.cwd(), file)}. See perf/README.md.`);
+  const labels = JSON.parse(readFileSync(file, "utf8"));
+  if (labels.audit)
+    validateAudit(labels.audit, `${relative(process.cwd(), file)} audit`, (name) =>
+      precisionCorpora.some((corpus) => corpus.name === name),
+    );
+  return labels;
+}
+
+// Prints the per-code false rate of the labeled clusters, from every labels file.
+function audit() {
+  const rows = auditRows(
+    readdirSync(labelsDir)
+      .filter((file) => file.endsWith(".json"))
+      .sort()
+      .map((file) => loadLabels(file.slice(0, -".json".length))),
+  );
+  if (!rows.length) {
+    console.log("No labels file has an audit block.");
+    return;
+  }
+  console.log(auditTable(rows));
 }
 
 // Every finding of every code on the selected corpora, for labeling. Each corpus runs under a config
@@ -486,10 +578,11 @@ async function inventory() {
     try {
       const state = readPrepared(corpus);
       if (!state) prepareCorpus(corpus);
-      const root = state ? preparedRoot(corpus) : corpusRoot(corpus);
+      const clone = state ? preparedRoot(corpus) : cloneRoot(corpus);
+      const root = projectRoot(corpus, clone);
       if (state) {
-        const head = existsSync(join(root, ".git"))
-          ? git(root, ["rev-parse", "HEAD"]).trim()
+        const head = existsSync(join(clone, ".git"))
+          ? git(clone, ["rev-parse", "HEAD"]).trim()
           : "missing";
         if (head !== corpus.sha)
           throw new Error(

@@ -120,6 +120,54 @@ Unknown or empty corpus selectors fail instead of silently narrowing the gate. I
 incomplete, the label verdict only reflects the available evidence: a label pass still exits 0,
 but zero observed findings do not establish that the corpus is clean.
 
+### Check every label at once
+
+`pnpm perf precision --all [--preset auto|strict] [--corpus a,b]` reads every `perf/labels/*.json`
+and runs Doctor once per corpus with all labeled Rules, then checks every label against that run. It
+defaults to all precision corpora, opt-in and campaign ones included, prints one row per code
+(positives reported, controls reported, findings, `ok` or `FAIL`) and lists each missed positive and
+reported control after it. It exits 1 on any missed positive, reported control, or corpus where
+Doctor failed. `--code` and `--all` exclude each other; `--code` without `--preset` behaves as
+described above.
+
+Without `--preset`, the config is the one `--code` writes: `extends: "strict"` with every labeled
+Rule set to `warn`, and `--rules` naming them. A control stays reported there even after its code
+moves to `strict`. With `--preset auto`, the config is `extends: "auto"` and nothing else, with no
+forced Rule and no `--rules`, so a code that leaves the default preset stops firing and its
+positives show as `MISSED`. A label that names an `analysis` adds it to the config either way,
+because workspace analyses are opt-in. `--preset` also works with `--code`.
+
+### Audit a code's false rate
+
+A labels file may carry an `audit` block: the result of reading a code's findings on a campaign run.
+
+```json
+{
+  "audit": {
+    "doctor": "349f58c",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "props destructured with a default",
+        "corpus": "elk",
+        "findings": 12,
+        "read": 12,
+        "correct": 9,
+        "debatable": 2,
+        "false": 1
+      }
+    ]
+  }
+}
+```
+
+`doctor` is the Doctor commit SHA the findings come from, `preset` the preset they were reported
+under, and each cluster groups findings of one shape in one corpus. `findings` is how many the
+cluster holds, `read` how many you read, and `correct + debatable + false` must equal `read`. The
+lab validates the block whenever it loads labels, and `pnpm perf audit` prints one row per code
+with an audit: findings, read, correct, debatable, false, and `false %` (false over read, `-` when
+nothing was read).
+
 ### Inventory
 
 `pnpm perf inventory [--corpus a,b] [--preset auto|strict] [--label name]` lists every finding of every
@@ -134,6 +182,14 @@ It writes `.perf-lab/inventory/<label>.json` (default label `<preset>-<short sha
 commit, per corpus pin, files, coverage, gaps and error, and every finding with its corpus, code,
 rule, severity, confidence, file, line, and message. It prints a table of code, rule, findings, and
 corpora with hits, then the corpus table.
+
+### Corpus root
+
+A corpus entry may set `root`, a folder relative to the clone, when the app sits in a subfolder
+(`activist` uses `frontend`, `agency-os` uses `nuxt`). `inventory`, `precision` and `install` run
+Doctor, the install and `nuxt prepare` there, and `install` reads the lockfile and finds Nuxt apps
+inside it. Labels name files relative to that root, as Doctor reports them. Without `root`, the
+clone is the project.
 
 ### Prepare corpora
 
