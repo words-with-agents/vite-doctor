@@ -403,7 +403,7 @@ const themeVariable = /^var\(\s*--[\w-]+\s*\)$/i;
 const interpolation = "\ufffc";
 
 /**
- * Whether the value reported for `property` reads runtime data. The Rule reports the value node of
+ * Whether the value reported for `property` reads runtime data or belongs to an `<svg>` drawing. The Rule reports the value node of
  * an object entry, or the whole CSS string, whose declaration for `property` holds the expression.
  */
 function isExemptInlineStyle(
@@ -412,6 +412,7 @@ function isExemptInlineStyle(
   property: string,
 ): boolean {
   if (!node) return false;
+  if (insideSvg(node)) return true;
   const budget = { remaining: 128 };
   const value = resolveStyleBinding(source, node, budget);
   if (!value) return node.parent?.type === "Property";
@@ -447,6 +448,14 @@ function isExemptInlineStyle(
   } catch {
     return false;
   }
+}
+
+// What an `<svg>` draws is part of the drawing, such as a polygon's `fill` or a gradient sheet's
+// `position`, so no class or theme value stands in for it.
+function insideSvg(node: LintNode): boolean {
+  for (let ancestor = node.parent; ancestor; ancestor = ancestor.parent)
+    if (ancestor.type === "VElement" && ancestor.name === "svg") return true;
+  return false;
 }
 
 function resolveStyleBinding(
