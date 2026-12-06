@@ -179,6 +179,66 @@ const aliasConfigs: Record<string, string>[] = [
   },
 ];
 
+test.each([
+  ["import './style.css'", "src/style.css", "p { color: red }"],
+  ["import './data.json'", "src/data.json", "{}"],
+  ["import './template.txt?raw'", "src/template.txt", "Hello"],
+  ["const client = { mock() {} }; client.mock()", "src/unused.ts", "export {}"],
+])("does not open every export for unrelated code: %s", async (source, asset, content) => {
+  const diagnostics = await builtInReports(
+    {
+      "src/lib.ts": lib,
+      "src/a.ts": caller("a"),
+      "src/unrelated.ts": source,
+      [asset]: content,
+    },
+    { extends: ["vite-doctor/typescript/strict"], rules: deadId },
+  );
+  expect(diagnostics.filter((item) => item.ruleId === deadId)).toHaveLength(1);
+});
+
+test.each([
+  [
+    "publish-time exports",
+    {
+      "package.json": JSON.stringify({
+        name: "lib",
+        exports: "./src/dev.ts",
+        publishConfig: { exports: "./dist/lib.js" },
+      }),
+      "src/dev.ts": "export const dev = true",
+    },
+  ],
+  [
+    "browser remapping",
+    {
+      "package.json": JSON.stringify({
+        name: "app",
+        private: true,
+        browser: { vitest: "./src/lib.ts" },
+      }),
+      ...installedVitest,
+      "src/barrel.ts": "export { clone } from 'vitest'",
+      "src/hidden.ts": "import { clone } from './barrel'; clone(1)",
+    },
+  ],
+] satisfies Array<[string, Record<string, string>]>)(
+  "keeps exported callers open for %s",
+  async (_label, files) => {
+    const diagnostics = await builtInReports(
+      {
+        "src/lib.ts": `${lib}\nfunction local(value = 0) { return value }\nlocal(1)`,
+        "src/a.ts": caller("a"),
+        ...files,
+      },
+      { extends: ["vite-doctor/typescript/strict"], rules: deadId },
+    );
+    expect(
+      diagnostics.filter((item) => item.ruleId === deadId).map((item) => item.range?.line),
+    ).toEqual([5]);
+  },
+);
+
 test.each(aliasConfigs)(
   "keeps an installed package name open when config may alias it to a local caller",
   async (configFiles) => {

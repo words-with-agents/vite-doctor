@@ -2,6 +2,7 @@ import { afterAll, expect, test } from "vite-plus/test";
 import { createProjectFixture } from "../../../src/core/testkit.js";
 import {
   noCallerProvenGuard,
+  noDeadParameterDefault,
   noProbeOnOwnedValue,
   noRealmProbeOnJson,
   traceExportedCallers,
@@ -21,6 +22,37 @@ const published = createProjectFixture({
 afterAll(() => Promise.all([project.dispose(), published.dispose()]));
 
 type Rule = typeof noProbeOnOwnedValue;
+
+test("an exported namespace binding does not prove a factory result after a qualified write", async () => {
+  const source = `export {};
+namespace Local {
+  export let current: { name: string } | undefined = { name: 'ready' };
+  function make() { return current; }
+  function read(value: unknown) { return Reflect.get(Object(value), 'name'); }
+  function guarded(value: ReturnType<typeof make>) {
+    if (value === undefined) return 'missing';
+    return value.name;
+  }
+  function defaulted(value = { name: 'fallback' }) { return value.name; }
+  Local.current = undefined;
+  console.log(read(make()), guarded(make()), defaulted(make()));
+}`;
+  for (const rule of [noDeadParameterDefault, noCallerProvenGuard, noProbeOnOwnedValue])
+    expect(await lines(rule, source)).toEqual([]);
+});
+
+test("qualifies direct indexing when the caller proves the object but not its key", async () => {
+  const source = `function read(value: unknown, key: string) {
+    return Reflect.get(Object(value), key);
+  }
+  export const run = (key: string) => read({ name: 'plugin' }, key);`;
+  const result = await project.run({
+    rule: noProbeOnOwnedValue,
+    files: { "src/index.ts": source },
+  });
+  expect(result.diagnostics).toHaveLength(1);
+  expect(result.diagnostics[0].suggestion).toContain("only if the key's type can index");
+});
 
 async function lines(rule: Rule, source: string) {
   const result = await project.run({ rule, files: { "src/index.ts": source } });
@@ -300,6 +332,29 @@ test("reports a tag probe on a field when every caller passes a JSON.parse resul
   const source = parseRow(`parseRow(JSON.parse(text))`, `parseRow(JSON.parse("{}"))`);
   expect(await lines(noRealmProbeOnJson, source)).toEqual([3]);
 });
+
+test("the implicit arguments object can mutate a decoded field in a strict module", async () => {
+  const source = `export {};
+function read(row: { name: unknown }) {
+  const mutate = () => { arguments[0].name = new String('alice'); };
+  mutate();
+  return Object.prototype.toString.call(row.name) === '[object String]';
+}
+read(JSON.parse('{"name":"bob"}'));`;
+  expect(await lines(noRealmProbeOnJson, source)).toEqual([]);
+});
+
+test.each(["Array", "Object"])(
+  "does not introduce a shadowed Array for the %s tag",
+  async (tag) => {
+    const source = `export {};
+function read(row: unknown, Array: { isArray(value: unknown): boolean }) {
+  return Object.prototype.toString.call(row) === '[object ${tag}]';
+}
+read([], { isArray: () => false });`;
+    expect(await lines(noRealmProbeOnJson, source)).toEqual([]);
+  },
+);
 
 test("reports a tag probe on the value itself for a literal or a JSON.parse result", async () => {
   const source = `function isObject(value: unknown) { return Object.prototype.toString.apply(value) === "[object Object]" }

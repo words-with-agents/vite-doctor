@@ -4,10 +4,12 @@ export { noWidenThenAssert } from "./no-widen-then-assert.js";
 export { noReduceAccumulatorCopy } from "./no-reduce-accumulator-copy.js";
 export { noCallerChosenResultType } from "./no-caller-chosen-result-type.js";
 export { noChainedTypeAssertions } from "./no-chained-type-assertions.js";
+export { maxLines } from "./max-lines.js";
 export { noComments } from "./no-comments.js";
 export { noCrossRealmBuiltinInstanceof } from "./no-cross-realm-builtin-instanceof.js";
 export { noCrossRealmPrototypeIdentity } from "./no-cross-realm-prototype-identity.js";
 export { noCrossRealmWebInstanceof } from "./no-cross-realm-web-instanceof.js";
+export { noFallbackAfterProof } from "./no-fallback-after-proof.js";
 export { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
 export { traceExportedCallers } from "./exported-callers.js";
 export { noCallerProvenGuard } from "./no-caller-proven-guard.js";
@@ -23,10 +25,12 @@ export { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-f
 import { defineRulePack } from "../../../core/index.js";
 import { noCallerChosenResultType } from "./no-caller-chosen-result-type.js";
 import { noChainedTypeAssertions } from "./no-chained-type-assertions.js";
+import { maxLines } from "./max-lines.js";
 import { noComments } from "./no-comments.js";
 import { noCrossRealmBuiltinInstanceof } from "./no-cross-realm-builtin-instanceof.js";
 import { noCrossRealmPrototypeIdentity } from "./no-cross-realm-prototype-identity.js";
 import { noCrossRealmWebInstanceof } from "./no-cross-realm-web-instanceof.js";
+import { noFallbackAfterProof } from "./no-fallback-after-proof.js";
 import { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
 import { traceExportedCallers } from "./exported-callers.js";
 import { noCallerProvenGuard } from "./no-caller-proven-guard.js";
@@ -56,6 +60,7 @@ const strictRules = [
   noCrossRealmWebInstanceof,
   noCrossRealmBuiltinInstanceof,
   noCrossRealmPrototypeIdentity,
+  noFallbackAfterProof,
   noInheritedKeyLookup,
   noObjectParameters,
   noUnknownTypeAliases,
@@ -70,7 +75,7 @@ const strictRules = [
 
 // Opt-in policy Rules: only a `rules` entry turns them on, so `--strict` stays a set of findings
 // to fix rather than a house style to adopt.
-const optInRules = [noComments, noDuplicateRecognizers];
+const optInRules = [noComments, maxLines, noDuplicateRecognizers];
 
 const typescriptRulePack = defineRulePack({
   name: "vite-doctor/typescript",

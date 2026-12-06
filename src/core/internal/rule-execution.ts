@@ -38,7 +38,12 @@ import {
   runStructuralGraphRules,
 } from "./workspace-graph.js";
 import { createGraphIndex } from "./workspace-graph-index.js";
-import { createDiagnosticFingerprint, normalizeDiagnostic, sourceTextFor } from "./diagnostics.js";
+import {
+  createDiagnosticFingerprint,
+  normalizeDiagnostic,
+  sourceTextFor,
+  type AnchoredDiagnostic,
+} from "./diagnostics.js";
 import {
   analyzesTestFiles,
   fileRuleConfig,
@@ -51,6 +56,7 @@ import {
   type RuleTiming,
   type ScanSession,
 } from "./scan-session.js";
+import { selectedAnalyses } from "./analyses.js";
 import { nativeMatch, nodeOffsets, sha256 } from "./utils.js";
 import { selectHtmlPaths } from "./source-inventory.js";
 
@@ -503,15 +509,6 @@ function summarizeGraph(graph: WorkspaceGraph): GraphSummary {
   };
 }
 
-function selectedAnalyses(session: ScanSession): Set<string> {
-  return new Set(
-    session.options.analyses
-      ?.split(",")
-      .map((item) => item.trim())
-      .filter(Boolean) ?? [],
-  );
-}
-
 const workspaceReportingContexts = new WeakMap<
   RuleContext,
   (file?: string, ruleId?: string) => boolean
@@ -570,7 +567,10 @@ function createRuleRun(
     get options() {
       return currentRuleConfig.options;
     },
-    report(diagnostic, { projectLevel, data, ...metadata }: RuleReportMetadata = {}) {
+    report(
+      diagnostic,
+      { projectLevel, data, fingerprintAnchor, ...metadata }: RuleReportMetadata = {},
+    ) {
       const atProjectRoot = projectLevel && phase === "workspace";
       const input = normalizeDiagnostic({
         ...metadata,
@@ -608,19 +608,18 @@ function createRuleRun(
           ? session.registry.rules.find((item) => item.meta.id === input.ruleId)?.meta.severity
           : undefined) ??
         rule.meta.severity;
-      const next = {
+      const next: AnchoredDiagnostic = {
         ...input,
+        ...(fingerprintAnchor === undefined ? {} : { fingerprintAnchor }),
         severity,
         confidence: input.confidence ?? rule.meta.confidence,
         analysisPhase: input.analysisPhase ?? phase,
-        fingerprint:
-          input.fingerprint ??
-          createDiagnosticFingerprint(
-            session.root,
-            input,
-            input.file === file.path ? file.text : sourceTextFor(session, input.file),
-          ),
       };
+      next.fingerprint ??= createDiagnosticFingerprint(
+        session.root,
+        next,
+        input.file === file.path ? file.text : sourceTextFor(session, input.file),
+      );
       (sink ?? session.diagnostics).push(next);
     },
     fs: frame.fs,

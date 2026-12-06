@@ -1,4 +1,4 @@
-import { memberName, type Node, type NodeOf } from "../../../core/ast.js";
+import { isFunctionNode, memberName, walk, type Node, type NodeOf } from "../../../core/ast.js";
 import { parameterIdentifier } from "./caller-sets.js";
 import { bindingWritten, expression, type LocalEvidence } from "./local-evidence.js";
 import type { FunctionNode } from "./shared.js";
@@ -96,6 +96,18 @@ export function tagProbeSubject(
   if (method !== "apply" || call.arguments.length !== 2) return undefined;
   const array = expression(call.arguments[1], true);
   return array.type === "ArrayExpression" && array.elements.length === 0 ? subject : undefined;
+}
+
+/** Whether the function or one of its lexical arrow scopes might read its implicit arguments. */
+export function readsOwnArguments(fn: FunctionNode): boolean {
+  if (fn.type === "ArrowFunctionExpression") return false;
+  let found = false;
+  walk(fn, (node) => {
+    if (found || (node !== fn && isFunctionNode(node) && node.type !== "ArrowFunctionExpression"))
+      return false;
+    if (node.type === "Identifier" && node.name === "arguments") found = true;
+  });
+  return found;
 }
 
 /**

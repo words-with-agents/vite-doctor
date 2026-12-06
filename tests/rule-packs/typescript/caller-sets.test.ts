@@ -57,6 +57,51 @@ export const value = configure("a", flags, [], -1, function () { return 2 })
   expect(await lines(noDeadParameterDefault, source)).toEqual([1, 1, 1, 1, 1]);
 });
 
+test("keeps defaults when the argument is a mutable namespace export", async () => {
+  const source = `export namespace API {
+  export let value: number | undefined = 1
+  function read(value = 0) { return value }
+  export function run() { return read(value) }
+}
+API.value = undefined
+API.run()
+`;
+  expect(await lines(noDeadParameterDefault, source)).toEqual([]);
+});
+
+test.each(["let", "const"])(
+  "keeps defaults for directly exported CommonJS %s arguments",
+  async (kind) => {
+    const result = await strict.run({
+      rule: noDeadParameterDefault,
+      files: {
+        "src/state.cts": `export ${kind} value: number | undefined = 1
+function read(value = 0) { return value }
+export function run() { return read(value) }`,
+        "src/consumer.cjs": `const state = require("./state.cjs")
+state.value = undefined
+state.run()`,
+      },
+    });
+    expect(result.diagnostics).toEqual([]);
+  },
+);
+
+test("keeps defaults when another script can change the argument", async () => {
+  const result = await strict.run({
+    rule: noDeadParameterDefault,
+    files: {
+      "src/index.ts": `let value: number | undefined = 1
+function run() {
+  function read(value = 0) { return value }
+  return read(value)
+}`,
+      "src/consumer.ts": "value = undefined; run()",
+    },
+  });
+  expect(result.diagnostics).toEqual([]);
+});
+
 test("keeps cached default reports after an unrelated function body changes", async () => {
   const root = mkdtempSync(join(tmpdir(), "doctor-caller-cache-"));
   try {

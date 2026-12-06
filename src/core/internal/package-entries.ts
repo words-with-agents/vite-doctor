@@ -4,22 +4,41 @@ import { isRecord } from "./utils.js";
 
 const SCRIPT_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
 
-/** Whether package manifests identify a possible entry, rule it out, or leave it unknown. */
+/** Whether a package manifest publishes a source file, does not, or none could be read. */
 export type PackageEntryStatus = "entry" | "internal" | "unknown";
 
 export function isPackageEntry(fs: RuleFileSystem, projectRoot: string, file: string): boolean {
+  return packageEntryCoverage(fs, projectRoot, file).entry === "entry";
+}
+
+/**
+ * Whether `file` is a source file that its nearest package manifest publishes: a target of
+ * `exports`, `main`, `module`, `types` or `bin`, mapped from build output to source.
+ */
+export function packageEntryCoverage(
+  fs: RuleFileSystem,
+  projectRoot: string,
+  file: string,
+): { entry: PackageEntryStatus; deepImportsPossible: boolean } {
   let dir = dirname(file);
   const root = resolve(projectRoot);
-  while (dir === root || dir.startsWith(`${root}/`)) {
+  while (dir.startsWith(root)) {
     const manifestPath = join(dir, "package.json");
     if (fs.stat(manifestPath)?.isFile()) {
       const manifest = fs.readJson(manifestPath);
-      return isRecord(manifest) && publishes(dir, manifest, file);
+      if (!isRecord(manifest)) break;
+      return {
+        entry: publishes(dir, manifest, file) ? "entry" : "internal",
+        deepImportsPossible:
+          typeof manifest.name === "string" &&
+          manifest.private !== true &&
+          manifest.exports == null,
+      };
     }
     if (dir === root) break;
     dir = dirname(dir);
   }
-  return false;
+  return { entry: "unknown", deepImportsPossible: false };
 }
 
 /**
@@ -41,6 +60,10 @@ export function packageEntryStatus(
       if (!isRecord(manifest)) unknown = true;
       else {
         const targets = packageEntryTargets(manifest, true);
+        if (isRecord(manifest.publishConfig)) {
+          targets.push(...packageEntryTargets(manifest.publishConfig, true));
+          if (typeof manifest.publishConfig.directory === "string") unknown = true;
+        }
         for (const { target, pattern } of targets) {
           if (target === null) continue;
           const decoded = decodeEntryTarget(target);
@@ -53,13 +76,7 @@ export function packageEntryStatus(
             return "entry";
           if (!decoded || !isDirectSourceTarget(fs, dir, decoded, pattern)) unknown = true;
         }
-        if (
-          manifest.private === true ||
-          manifest.exports != null ||
-          (dir === root && typeof manifest.name !== "string")
-        )
-          internal = true;
-        else if (typeof manifest.name === "string") unknown = true;
+        internal = true;
       }
     }
     if (dir === root) break;
@@ -81,7 +98,7 @@ function isDirectSourceTarget(fs: RuleFileSystem, dir: string, target: string, p
     !pattern &&
     path.startsWith(`${dir}/`) &&
     !/^(?:dist|lib|build|out|esm|cjs|es)\//.test(relative(dir, path)) &&
-    /\.(?:[cm]?ts|tsx)$/.test(path) &&
+    (/\.(?:[cm]?ts|tsx)$/.test(path) || /^src\/.*\.[cm]?jsx?$/.test(relative(dir, path))) &&
     !/\.d\.[cm]?ts$/.test(path) &&
     fs.stat(path)?.isFile() === true
   );

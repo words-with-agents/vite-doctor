@@ -29,6 +29,12 @@ export interface DynamicImportFact {
   range?: SourceRange;
 }
 
+/** A type-only reference to another module: `name` is absent when it reaches every export. */
+export interface TypeReferenceFact {
+  source: string;
+  name?: string;
+}
+
 interface CallFact {
   name: string;
   range?: SourceRange;
@@ -58,6 +64,7 @@ export interface FileFacts {
   exports: ExportFact[];
   reExports: ReExportFact[];
   dynamicImports: DynamicImportFact[];
+  typeReferences: TypeReferenceFact[];
   calls: CallFact[];
   templateRefs: TemplateFact[];
   macros: MacroFact[];
@@ -402,11 +409,13 @@ export interface ImportCycle {
 export type ExportUsageOpenReason =
   /** A package manifest publishes the file, so code outside the run can import it. */
   | "public-entry"
+  /** A publishable package has no exports map to block deep imports. */
+  | "public-subpath"
   /** No manifest could be read for the file, so Doctor cannot tell whether it is published. */
   | "unknown-package"
   /** `import()` with a string literal loads the file, and Doctor does not follow what it binds. */
   | "dynamic-import"
-  /** A file Doctor cannot read, a computed loader, or a path in a test could import the file. */
+  /** An importer could be omitted, unreadable, computed, or use an unresolved re-export. */
   | "unseen-importer"
   /** An importer passes the binding on as a value, reassigns it, or leaks its namespace. */
   | "used-as-value"
@@ -416,7 +425,7 @@ export type ExportUsageOpenReason =
   | "auto-import-registry-missing"
   /** The file sits in a directory Nuxt or Nitro scans, and templates can use its exports. */
   | "auto-import-directory"
-  /** A module registers the file by a path string, such as `addImports` or `addImportsDir`. */
+  /** The binding is registered for auto-import, or its file is named by a registration hook. */
   | "auto-import-path";
 
 /** A file that imports or re-exports an export. */

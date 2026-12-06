@@ -1,11 +1,10 @@
 import { createRequire, isBuiltin } from "node:module";
-import { dirname, isAbsolute, resolve } from "pathe";
+import { dirname, isAbsolute, join, relative, resolve } from "pathe";
 import {
-  calleeName,
   importedName,
+  memberName,
   moduleExportName,
   parentOf,
-  patternNames,
   scopeNode,
   setParent,
   staticString,
@@ -20,24 +19,66 @@ import type {
   ExportUsageIndex,
   ExportUsageOpenReason,
   ImportGraph,
-  NuxtProjectInfo,
   RuleFileSystem,
+  NuxtProjectInfo,
 } from "../primitives.js";
+import { projectOwnedAutoImports } from "./auto-import-edges.js";
+import { appAliases } from "./nuxt-import-paths.js";
 import { loadTypeScript } from "./lazy-parsers.js";
-import { packageEntryStatus } from "./package-entries.js";
-import type { ScanSession } from "./scan-session.js";
-import { parseScriptResult } from "./script.js";
-import { analyzeScript, scopeDialect, type ScriptScope } from "./script-scope.js";
 import { VITE_CONFIG_FILES } from "./vite-config-file.js";
+import { isRecord } from "./utils.js";
+import { packageEntryCoverage, packageEntryStatus } from "./package-entries.js";
+import type { ScanSession } from "./scan-session.js";
+import { analyzeScript, scopeDialect, type ScriptScope } from "./script-scope.js";
+import { createGraphIndex } from "./workspace-graph-index.js";
+import { projectNuxtInventories } from "./workspace-nuxt.js";
+import {
+  importCandidates,
+  isLocalSpecifier,
+  isNodeBuiltin,
+  packageNameFromSpecifier,
+} from "./workspace-dependencies.js";
 
 type Call = NodeOf<"CallExpression">;
 type Identifier = NodeOf<"Identifier">;
 
 const SCRIPT_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
-const POSSIBLE_LOADER = /\b(?:meta|require|mock|doMock|importActual|importOriginal)\b|\\u/;
-const POSSIBLE_IMPORT =
-  /\b(?:import|require|mock|doMock|importActual|importOriginal)\b|\bfrom\s*["'`]/;
-const LOAD_CALLS = new Set(["require", "mock", "doMock", "importActual", "importOriginal"]);
+const POSSIBLE_LOADER =
+  /\b(?:import|export|meta|require|mock|unmock|doMock|doUnmock|importActual|importMock|importOriginal|requireActual|requireMock|createMockFromModule|setMock|deepUnmock|dontMock)\b|\\u/;
+const ASSET =
+  /\.(?:css|scss|sass|less|styl|stylus|json|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|wasm)$/i;
+
+function nonCodeImport(specifier: string): boolean {
+  if (!/^(?:\.\.?\/|\/)/.test(specifier)) return false;
+  const [path, query] = specifier.split("?", 2);
+  return query === "raw" || query === "url" || (!query && ASSET.test(path));
+}
+// Doctor leaves test files out of the graph, so a test that names a module counts as an importer it
+// cannot read: `import`, `vi.mock` and `require` all take a module specifier.
+const TEST_FILES = [
+  "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+  "**/{test,tests,__tests__,test-utils}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+];
+const VITEST_MODULE_METHODS = new Set([
+  "mock",
+  "unmock",
+  "doMock",
+  "doUnmock",
+  "importActual",
+  "importMock",
+]);
+const JEST_MODULE_METHODS = new Set([
+  "mock",
+  "unmock",
+  "doMock",
+  "doUnmock",
+  "dontMock",
+  "deepUnmock",
+  "setMock",
+  "requireActual",
+  "requireMock",
+  "createMockFromModule",
+]);
 const REGISTERS_IMPORTS =
   /\baddImports(?:Dir|Sources)?\b|["'`]imports:(?:extend|dirs|sources)["'`]/;
 const STRING_LITERAL = /["'`]([^"'`\n$]+)["'`]/g;
@@ -61,84 +102,190 @@ interface Slot {
   name: string;
 }
 
+function visitTestImports(
+  file: string,
+  text: string,
+  readSpecifier: (specifier: string) => void,
+  markOpen: () => void,
+  tracked = false,
+) {
+  const parsed = analyzeScript(text, scopeDialect(file));
+  if (!parsed) return markOpen();
+  const readSource = (node: Node | null | undefined) => {
+    const source = staticString(node);
+    if (source !== undefined) readSpecifier(source);
+    else markOpen();
+  };
+  walk(parsed.ast, (node) => {
+    if (node.type === "ImportDeclaration" || node.type === "ExportAllDeclaration") {
+      const kind = node.type === "ImportDeclaration" ? node.importKind : node.exportKind;
+      if (!tracked && kind !== "type") readSpecifier(node.source.value);
+    } else if (node.type === "ExportNamedDeclaration" && node.source) {
+      if (!tracked && node.exportKind !== "type") readSpecifier(node.source.value);
+    } else if (node.type === "ImportExpression") {
+      if (!tracked) readSource(node.source);
+    } else if (node.type === "TSExternalModuleReference") {
+      readSource(node.expression);
+    } else if (node.type === "CallExpression") {
+      const { callee, arguments: args } = node;
+      if (callee.type === "Identifier" && callee.name === "require") {
+        readSource(args[0]);
+      } else if (callee.type === "MemberExpression") {
+        const method = memberName(callee);
+        const receiver = callee.object;
+        if (method === "require" && receiver.type === "Identifier" && receiver.name === "module") {
+          readSource(args[0]);
+        } else if (
+          (method === "glob" || method === "globEager") &&
+          receiver.type === "MetaProperty" &&
+          receiver.meta.name === "import" &&
+          receiver.property.name === "meta"
+        ) {
+          markOpen();
+        } else if (method !== undefined && receiver.type === "Identifier") {
+          const methods =
+            receiver.name === "vi" || receiver.name === "vitest"
+              ? VITEST_MODULE_METHODS
+              : receiver.name === "jest"
+                ? JEST_MODULE_METHODS
+                : undefined;
+          if (methods?.has(method) && args[0]?.type !== "ImportExpression") readSource(args[0]);
+        }
+      }
+    }
+  });
+}
+
 function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex {
   const fs = session.ruleInputs.frame().fs;
+  const openPackages = new Set<string>();
   const registered = { paths: [] as string[], segments: new Set<string>() };
+  const packageRoots = new Map<string, string>();
   const parsed = new Map<string, ParsedImporter | null>();
+  const testImported = new Set<string>();
   const fileReasons = new Map<string, ExportUsageOpenReason[]>();
+  const entries = new Map<string, ExportUsage["entry"]>();
   const usages = new Map<string, ExportUsage>();
+  const facts = new Map(session.facts.map((fact) => [fact.path, fact]));
+  const selections = projectNuxtInventories(session.project).flatMap(
+    (nuxt) => nuxt.moduleSources ?? [],
+  );
+  const restrictedSelection =
+    session.config.include !== undefined ||
+    !!session.config.exclude?.length ||
+    selections.some((source) => source.include?.length || source.exclude?.length);
+  const { registryByProject, registeredSlots } = autoImportBindings(session);
 
-  const external = externalImportLookup(session.root, fs);
-  const tracked = new Set(graph.files);
-  let hasUnseenImporter =
-    session.facts.some((fact) => fact.dynamicImports.some((item) => item.source === null)) ||
-    graph.edges.some(
-      (edge) =>
-        !edge.typeOnly &&
-        edge.kind !== "auto-import" &&
-        !(edge.to && /^\.\.?\//.test(edge.specifier)) &&
-        !external(edge.from, edge.specifier),
-    );
-  const mayLoadLocal = (file: string, source: string, tracked: boolean) => {
-    const ast = SCRIPT_FILE.test(file)
-      ? parseScriptResult(file, source, undefined, { astType: "ts" })
-      : undefined;
-    if (!ast?.ast || ast.errors.length) return true;
-    let unseen = false;
-    const check = (specifier: string | undefined) => {
-      if (!specifier || !external(file, specifier)) unseen = true;
-    };
-    walk(ast.ast, (node) => {
-      if (unseen) return;
-      if (!tracked && node.type === "ImportDeclaration") {
-        if (node.importKind !== "type") check(node.source.value);
-      } else if (
-        !tracked &&
-        (node.type === "ExportNamedDeclaration" || node.type === "ExportAllDeclaration")
-      ) {
-        if (node.source && node.exportKind !== "type") check(node.source.value);
-      } else if (!tracked && node.type === "ImportExpression") {
-        check(staticString(node.source));
-      } else if (node.type === "TSExternalModuleReference") {
-        check(staticString(node.expression));
-      } else if (node.type === "CallExpression") {
-        const name = calleeName(node);
-        if (
-          (name === "glob" || name === "globEager") &&
-          node.callee.type === "MemberExpression" &&
-          node.callee.object.type === "MetaProperty"
-        )
-          unseen = true;
-        if (name && LOAD_CALLS.has(name)) check(staticString(node.arguments[0]));
-      }
-    });
-    return unseen;
+  const packageRoot = (file: string): string => {
+    const start = dirname(file);
+    const known = packageRoots.get(start);
+    if (known !== undefined) return known;
+    const root = resolve(session.root);
+    let dir = start;
+    while (dir.startsWith(root) && !fs.stat(join(dir, "package.json"))?.isFile()) {
+      const parent = dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+    packageRoots.set(start, dir);
+    return dir;
   };
-  for (const file of graph.files) {
-    const text = session.handlesByPath.get(file)?.text;
-    if (!text) continue;
-    if (REGISTERS_IMPORTS.test(text)) registerPaths(registered, file, text);
-    if (!hasUnseenImporter && POSSIBLE_LOADER.test(text) && mayLoadLocal(file, text, true))
+
+  const { external, runtimeKnown } = externalImportLookup(resolve(session.root), fs);
+  const tracked = new Set(graph.files);
+  let hasUnseenImporter = graph.edges.some(
+    (edge) =>
+      !edge.typeOnly &&
+      edge.kind !== "auto-import" &&
+      !(edge.to && /^\.\.?\//.test(edge.specifier) && runtimeKnown(edge.from, edge.specifier)) &&
+      !(nonCodeImport(edge.specifier) && runtimeKnown(edge.from, edge.specifier)) &&
+      !external(edge.from, edge.specifier),
+  );
+  for (const fact of session.facts)
+    if (fact.dynamicImports.some((item) => item.source === null))
+      openPackages.add(packageRoot(fact.path));
+  const testFiles = new Set(
+    TEST_FILES.flatMap((pattern) => fs.glob(pattern, { exclude: ["**/node_modules/**"] })),
+  );
+  const testFilePaths = new Set([...testFiles].map((file) => relative(session.root, file)));
+  const graphIndex = createGraphIndex(session, fs);
+  const factsById = new Map(session.facts.map((fact) => [fact.fileId, fact.path]));
+  // A specifier that names a project file marks that file as imported; one that resolves to
+  // nothing Doctor can see and is no dependency could be any file, so it opens the test's package.
+  const readTestSpecifier = (file: string, specifier: string) => {
+    if (!runtimeKnown(file, specifier)) {
       hasUnseenImporter = true;
+      return;
+    }
+    const target = graphIndex.resolveImport({ path: file }, specifier);
+    if (target !== undefined) {
+      testImported.add(factsById.get(target)!);
+      return;
+    }
+    if (isLocalSpecifier(specifier)) {
+      const base = relative(session.root, resolve(dirname(file), specifier));
+      if (specifier.startsWith(".") && importCandidates(base).some((c) => testFilePaths.has(c)))
+        return;
+    } else {
+      const name = packageNameFromSpecifier(specifier);
+      if (isNodeBuiltin(name)) return;
+    }
+    if (runtimeKnown(file, specifier) && nonCodeImport(specifier)) return;
+    if (!external(file, specifier)) hasUnseenImporter = true;
+  };
+  for (const file of new Set([...graph.files, ...testFiles])) {
+    const text = session.handlesByPath.get(file)?.text ?? fs.readText(file);
+    if (text && REGISTERS_IMPORTS.test(text)) registerPaths(registered, file, text);
+    if (testFiles.has(file)) {
+      const markOpen = () => openPackages.add(packageRoot(file));
+      if (text === undefined) markOpen();
+      else if (text)
+        visitTestImports(file, text, (source) => readTestSpecifier(file, source), markOpen);
+      continue;
+    }
+    if (!SCRIPT_FILE.test(file) || !text || !POSSIBLE_LOADER.test(text)) continue;
+    visitTestImports(
+      file,
+      text,
+      (source) => {
+        if (!external(file, source)) hasUnseenImporter = true;
+      },
+      () => {
+        hasUnseenImporter = true;
+      },
+      true,
+    );
   }
   if (!hasUnseenImporter) {
-    hasUnseenImporter = fs
-      .glob("**/*.{vue,html,ts,tsx,mts,cts,js,jsx,mjs,cjs}", {
-        exclude: ["**/node_modules/**", "**/dist/**", "**/coverage/**"],
-      })
-      .some((file) => {
-        if (tracked.has(file) || /\.d\.[cm]?ts$/.test(file)) return false;
-        const source = fs.readText(file);
-        if (source === undefined) return true;
-        if (file.endsWith(".html"))
-          return [...source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)].some(
-            ([, script]) => POSSIBLE_IMPORT.test(script),
-          );
-        return (
-          (POSSIBLE_IMPORT.test(source) || POSSIBLE_LOADER.test(source)) &&
-          mayLoadLocal(file, source, false)
+    for (const file of fs.glob("**/*.{vue,html,ts,tsx,mts,cts,js,jsx,mjs,cjs}", {
+      exclude: ["**/node_modules/**", "**/dist/**", "**/coverage/**"],
+    })) {
+      if (tracked.has(file) || testFiles.has(file) || /\.d\.[cm]?ts$/.test(file)) continue;
+      const source = fs.readText(file);
+      if (
+        source !== undefined &&
+        !POSSIBLE_LOADER.test(source) &&
+        !/<script\b[^>]*\bsrc\s*=/i.test(source)
+      )
+        continue;
+      if (source === undefined || !SCRIPT_FILE.test(file)) hasUnseenImporter = true;
+      else
+        visitTestImports(
+          file,
+          source,
+          (specifier) => {
+            if (
+              !(runtimeKnown(file, specifier) && nonCodeImport(specifier)) &&
+              !external(file, specifier)
+            )
+              hasUnseenImporter = true;
+          },
+          () => {
+            hasUnseenImporter = true;
+          },
         );
-      });
+      if (hasUnseenImporter) break;
+    }
   }
 
   const parse = (file: string): ParsedImporter | undefined => {
@@ -163,18 +310,137 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
     let reasons = fileReasons.get(file);
     if (reasons) return reasons;
     reasons = [];
+    const coverage = packageEntryCoverage(fs, session.root, file);
     const status = packageEntryStatus(fs, session.root, file);
-    if (status === "entry") reasons.push("public-entry");
-    else if (status === "unknown") reasons.push("unknown-package");
-    if (hasUnseenImporter) reasons.push("unseen-importer");
+    entries.set(file, status === "entry" ? status : coverage.entry);
+    if (coverage.entry === "entry" || status === "entry") reasons.push("public-entry");
+    else {
+      if (coverage.deepImportsPossible) reasons.push("public-subpath");
+      if (status === "unknown") reasons.push("unknown-package");
+    }
+    if (
+      restrictedSelection ||
+      openPackages.has(packageRoot(file)) ||
+      testImported.has(file) ||
+      hasUnseenImporter
+    )
+      reasons.push("unseen-importer");
     reasons.push(...autoImportReasons(session, file, registered));
     fileReasons.set(file, reasons);
     return reasons;
   };
 
+  const bindings = new Map<string, ResolvedBinding>();
+  const rootBindings = new Map<string, ResolvedBinding>();
+  function resolveBinding(slot: Slot): ResolvedBinding {
+    const key = slotKey(slot);
+    const known = rootBindings.get(key);
+    if (known !== undefined) return known;
+    const walk = { active: new Set<string>(), cutoffs: 0 };
+    const result = resolveExport(slot.file, slot.name, walk);
+    if (walk.cutoffs > 0) rootBindings.set(key, result);
+    return result;
+  }
+
+  function resolveExport(
+    file: string,
+    name: string,
+    walk: { active: Set<string>; cutoffs: number },
+  ): ResolvedBinding {
+    const key = slotKey({ file, name });
+    if (walk.active.has(key)) {
+      walk.cutoffs++;
+      return null;
+    }
+    const known = bindings.get(key);
+    if (known !== undefined) return known;
+    const cutoffsBefore = walk.cutoffs;
+    walk.active.add(key);
+    try {
+      const result = readExport(file, name, walk);
+      if (walk.cutoffs === cutoffsBefore) bindings.set(key, result);
+      return result;
+    } finally {
+      walk.active.delete(key);
+    }
+  }
+
+  function readExport(
+    file: string,
+    name: string,
+    walk: { active: Set<string>; cutoffs: number },
+  ): ResolvedBinding {
+    const fact = facts.get(file);
+    const script = parse(file);
+    if (!fact || !script) return false;
+    const targetOf = (source: string) =>
+      graph
+        .importsOf(file)
+        .find(
+          (edge) =>
+            edge.specifier === source &&
+            !edge.typeOnly &&
+            (edge.kind === "re-export" || edge.kind === "import"),
+        )?.to;
+    const follow = (source: string, imported: string) => {
+      const target = targetOf(source);
+      return target ? resolveExport(target, imported, walk) : false;
+    };
+    const namespaceOf = (source: string) => {
+      const target = targetOf(source);
+      return target ? JSON.stringify([target]) : false;
+    };
+    const statements = script.scope.ast.body;
+    for (const statement of statements)
+      if (
+        statement.type === "ExportAllDeclaration" &&
+        statement.exportKind !== "type" &&
+        statement.exported &&
+        moduleExportName(statement.exported) === name
+      )
+        return namespaceOf(statement.source.value);
+    const explicit = fact.exports.find(
+      (item) =>
+        item.name === name &&
+        item.kind === "value" &&
+        (item.name !== "*" || item.localName !== undefined),
+    );
+    if (explicit) {
+      const local = explicit.localName ?? name;
+      if (explicit.source) return follow(explicit.source, local);
+      if (explicit.localName !== undefined)
+        for (const statement of statements) {
+          if (statement.type !== "ImportDeclaration" || statement.importKind === "type") continue;
+          const imported = statement.specifiers.find((specifier) => specifier.local.name === local);
+          if (imported?.type === "ImportNamespaceSpecifier")
+            return namespaceOf(statement.source.value);
+          if (imported?.type === "ImportDefaultSpecifier")
+            return follow(statement.source.value, "default");
+          if (imported?.type === "ImportSpecifier" && imported.importKind !== "type")
+            return follow(statement.source.value, importedName(imported));
+        }
+      return slotKey({ file, name: local });
+    }
+    if (name === "default") return null;
+    let found: string | null = null;
+    for (const statement of statements) {
+      if (
+        statement.type !== "ExportAllDeclaration" ||
+        statement.exportKind === "type" ||
+        statement.exported
+      )
+        continue;
+      const candidate = follow(statement.source.value, name);
+      if (candidate === false || (candidate !== null && found !== null && found !== candidate))
+        return false;
+      if (candidate !== null) found = candidate;
+    }
+    return found;
+  }
+
   return {
     of(file, name) {
-      const key = JSON.stringify([file, name]);
+      const key = slotKey({ file, name });
       let usage = usages.get(key);
       if (!usage) usages.set(key, (usage = collectUsage({ file, name })));
       return usage;
@@ -188,9 +454,9 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
     const open = new Set<ExportUsageOpenReason>();
     const seen = new Set<string>();
     const pending: Slot[] = [start];
-    seen.add(JSON.stringify([start.file, start.name]));
+    seen.add(slotKey(start));
     const visit = (slot: Slot) => {
-      const key = JSON.stringify([slot.file, slot.name]);
+      const key = slotKey(slot);
       if (seen.has(key)) return;
       seen.add(key);
       reExports.push(slot);
@@ -198,10 +464,23 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
     };
     for (let slot = pending.shift(); slot; slot = pending.shift()) {
       for (const reason of reasonsOfFile(slot.file)) open.add(reason);
+      if (registeredSlots.has(slotKey(slot))) open.add("auto-import-path");
       const specifiersByImporter = new Map<string, Set<string>>();
       for (const edge of graph.importersOf(slot.file)) {
         if (edge.typeOnly) continue;
         if (edge.kind === "auto-import") {
+          const nuxt = session.handlesByPath.get(edge.from)?.project.nuxt;
+          const registry = nuxt && registryByProject.get(nuxt);
+          const binding =
+            registry &&
+            edge.autoImportBundle &&
+            registry[edge.autoImportBundle]?.get(edge.specifier);
+          if (
+            !binding ||
+            binding.file !== facts.get(slot.file)?.fileId ||
+            binding.sourceName !== slot.name
+          )
+            continue;
           importers.push({ file: edge.from, kind: edge.kind, range: edge.range });
           open.add("auto-import-path");
           continue;
@@ -228,6 +507,13 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
           slot,
           calls,
           (name) => visit({ file: importer, name }),
+          () => {
+            const exported = resolveBinding({ file: importer, name: slot.name });
+            if (exported === false) return exported;
+            if (exported === null) return null;
+            const source = resolveBinding(slot);
+            return source === false ? false : source === exported ? exported : null;
+          },
           (node) => session.helpers.rangeFromOffsets(importer, text, node.start, node.end),
         );
         for (const reason of found.open) open.add(reason);
@@ -237,7 +523,7 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
     return {
       file: start.file,
       name: start.name,
-      entry: entryOf(reasonsOfFile(start.file)),
+      entry: entries.get(start.file) ?? "unknown",
       importers,
       calls,
       reExports,
@@ -246,9 +532,51 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
   }
 }
 
-function entryOf(reasons: readonly ExportUsageOpenReason[]): ExportUsage["entry"] {
-  if (reasons.includes("public-entry")) return "entry";
-  return reasons.includes("unknown-package") ? "unknown" : "internal";
+type ResolvedBinding = string | null | false;
+
+function slotKey(slot: Slot): string {
+  return JSON.stringify([slot.file, slot.name]);
+}
+
+function autoImportBindings(session: ScanSession) {
+  const projects = projectNuxtInventories(session.project);
+  type BundleRegistries = Partial<
+    Record<"nuxt" | "nitro", ReturnType<typeof projectOwnedAutoImports>["owned"]>
+  >;
+  const registryByProject = new Map<NuxtProjectInfo, BundleRegistries>();
+  const registeredSlots = new Set<string>();
+  if (projects.length) {
+    const facts = new Map(session.facts.map((fact) => [fact.fileId, fact]));
+    const index = createGraphIndex(session, session.ruleInputs.frame().fs);
+    for (const project of projects) {
+      const bundles = {
+        nuxt: project.runtimeAutoImportEntries,
+        nitro:
+          project.nitroAutoImports?.enabled !== false
+            ? project.nitroAutoImports?.entries
+            : undefined,
+      };
+      const registries: BundleRegistries = {};
+      for (const bundle of ["nuxt", "nitro"] as const) {
+        const entries = bundles[bundle];
+        if (!entries) continue;
+        const aliases = bundle === "nuxt" ? appAliases(project) : [];
+        const { owned } = projectOwnedAutoImports(
+          entries,
+          aliases,
+          (path) => index.resolveFile(path),
+          facts,
+        );
+        registries[bundle] = owned;
+        for (const binding of owned.values()) {
+          const fact = facts.get(binding.file);
+          if (fact) registeredSlots.add(slotKey({ file: fact.path, name: binding.sourceName }));
+        }
+      }
+      registryByProject.set(project, registries);
+    }
+  }
+  return { registryByProject, registeredSlots };
 }
 
 function externalImportLookup(root: string, fs: RuleFileSystem) {
@@ -262,7 +590,12 @@ function externalImportLookup(root: string, fs: RuleFileSystem) {
     const cached = directoryAliases.get(directory);
     if (cached !== undefined) return cached;
     let aliases: string[] | null = [];
-    if (configFiles.some((name) => fs.exists(resolve(directory, name)))) aliases = null;
+    const manifest = fs.readJson(join(directory, "package.json"));
+    if (
+      configFiles.some((name) => fs.exists(resolve(directory, name))) ||
+      (isRecord(manifest) && isRecord(manifest.browser))
+    )
+      aliases = null;
     else {
       for (const path of fs.glob("{tsconfig,jsconfig}*.json", { cwd: directory })) {
         const ts = loadTypeScript();
@@ -297,9 +630,7 @@ function externalImportLookup(root: string, fs: RuleFileSystem) {
     return aliases;
   };
 
-  return (file: string, specifier: string) => {
-    const builtin = specifier.startsWith("node:") && isBuiltin(specifier);
-    if (!builtin && !/^(?:@[\w.-]+\/)?[\w][\w.-]*(?:\/[\w.-]+)*$/.test(specifier)) return false;
+  const runtimeKnown = (file: string, specifier: string) => {
     let directory = dirname(file);
     while (directory === root || directory.startsWith(`${root}/`)) {
       const aliases = aliasesIn(directory);
@@ -321,7 +652,12 @@ function externalImportLookup(root: string, fs: RuleFileSystem) {
       if (directory === root) break;
       directory = dirname(directory);
     }
-    if (builtin) return true;
+    return true;
+  };
+  const external = (file: string, specifier: string) => {
+    if (!runtimeKnown(file, specifier)) return false;
+    if (specifier.startsWith("node:") && isBuiltin(specifier)) return true;
+    if (!/^(?:@[\w.-]+\/)?[\w][\w.-]*(?:\/[\w.-]+)*$/.test(specifier)) return false;
     try {
       const target = createRequire(file).resolve(specifier);
       const real = isAbsolute(target) ? fs.realpath(target) : undefined;
@@ -330,6 +666,7 @@ function externalImportLookup(root: string, fs: RuleFileSystem) {
       return false;
     }
   };
+  return { external, runtimeKnown };
 }
 
 function lastSegment(specifier: string): string {
@@ -410,6 +747,7 @@ function scanImporter(
   slot: Slot,
   calls: ExportCall[],
   forward: (name: string) => void,
+  resolveStar: () => ResolvedBinding,
   rangeOf: (node: Node) => ExportImporter["range"],
 ): ImporterScan {
   const { ast } = file.scope;
@@ -490,22 +828,9 @@ function scanImporter(
       if (statement.exportKind === "type" || !specifiers.has(statement.source.value)) continue;
       if (statement.exported) open.push("unseen-importer");
       else if (slot.name !== "default") {
-        const shadow = explicitExport(ast.body, slot.name);
-        if (shadow === "value") continue;
-        if (
-          shadow === "uncertain" ||
-          ast.body.some(
-            (other) =>
-              other !== statement &&
-              other.type === "ExportAllDeclaration" &&
-              !other.exported &&
-              other.exportKind !== "type" &&
-              other.source.value !== statement.source.value,
-          )
-        ) {
-          open.push("unseen-importer");
-          continue;
-        }
+        const binding = resolveStar();
+        if (binding === false) open.push("unseen-importer");
+        if (!binding) continue;
         scan.kind = "re-export";
         scan.range ??= rangeOf(statement);
         forward(slot.name);
@@ -513,40 +838,6 @@ function scanImporter(
     }
   }
   return scan;
-}
-
-function explicitExport(body: ParsedImporter["scope"]["ast"]["body"], name: string) {
-  for (const statement of body) {
-    if (
-      statement.type === "ExportAllDeclaration" &&
-      statement.exportKind !== "type" &&
-      statement.exported &&
-      moduleExportName(statement.exported) === name
-    )
-      return "value";
-    if (statement.type !== "ExportNamedDeclaration" || statement.exportKind === "type") continue;
-    if (
-      statement.specifiers.some(
-        (specifier) =>
-          specifier.exportKind !== "type" && moduleExportName(specifier.exported) === name,
-      )
-    )
-      return "uncertain";
-    const declaration = statement.declaration;
-    if (!declaration || ("declare" in declaration && declaration.declare)) continue;
-    if (declaration.type === "VariableDeclaration") {
-      if (declaration.declarations.some((item) => patternNames(item.id).includes(name)))
-        return "value";
-    } else if (
-      (declaration.type === "FunctionDeclaration" ||
-        declaration.type === "ClassDeclaration" ||
-        declaration.type === "TSEnumDeclaration" ||
-        declaration.type === "TSModuleDeclaration") &&
-      declaration.id?.type === "Identifier" &&
-      declaration.id.name === name
-    )
-      return "value";
-  }
 }
 
 /** The call whose callee is `node`, looking through `!`. */

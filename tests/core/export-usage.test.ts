@@ -12,9 +12,10 @@ import { runViteDoctor } from "../../src/doctor.ts";
 
 interface RunOptions {
   framework?: "vue" | "nuxt";
-  /** Nuxt manifest `autoImports`, as `[name, file, as?]`. */
-  registry?: Array<[name: string, file: string, as?: string]>;
+  /** Nuxt manifest `autoImports`, as `[name, file, alias?]`. */
+  registry?: Array<[string, string, string?]>;
   importsDirs?: string[];
+  exclude?: string[];
 }
 
 const pkg = (extra: Record<string, unknown> = {}) =>
@@ -92,6 +93,7 @@ async function usageOf(
       framework: options.framework ?? "vue",
       analyses: "graph",
       rules: "test/export-usage",
+      config: { exclude: options.exclude },
       cache: false,
       extensions: [
         defineDoctorExtension({
@@ -195,7 +197,7 @@ test.each([
   );
   expect(usage.calls).toEqual([]);
   expect(usage.reExports).toEqual([]);
-  expect(usage.open).toEqual(kind === "explicit declaration" ? [] : ["unseen-importer"]);
+  expect(usage.open).toEqual(kind === "ambiguous stars" ? ["unseen-importer"] : []);
 });
 
 test("lists the importers and calls of one binding, not of its siblings", async () => {
@@ -274,6 +276,109 @@ test("reports the package entry status of the export's file", async () => {
   expect(top).toMatchObject({ entry: "entry", open: ["public-entry"] });
 });
 
+test("does not trace a star export shadowed by an explicit value", async () => {
+  const [original, shadow] = await usageOf(
+    {
+      "src/lib.ts": target,
+      "src/barrel.ts": "export * from './lib'\nexport function fn() {}\n",
+      "src/use.ts": "import { fn } from './barrel'\nfn()\n",
+    },
+    [
+      ["src/lib.ts", "fn"],
+      ["src/barrel.ts", "fn"],
+    ],
+  );
+  expect(original).toMatchObject({ calls: [], reExports: [], open: [] });
+  expect(shadow.calls).toEqual(["src/use.ts:0"]);
+});
+
+test("keeps competing star exports open without attributing calls", async () => {
+  const usages = await usageOf(
+    {
+      "src/lib.ts": target,
+      "src/other.ts": target,
+      "src/barrel.ts": "export * from './lib'\nexport * from './other'\n",
+      "src/use.ts": "import { fn } from './barrel'\nfn()\n",
+    },
+    [
+      ["src/lib.ts", "fn"],
+      ["src/other.ts", "fn"],
+    ],
+  );
+  for (const usage of usages)
+    expect(usage).toMatchObject({ calls: [], reExports: [], open: ["unseen-importer"] });
+});
+
+test("traces a diamond of stars reaching the same binding once", async () => {
+  const [usage] = await usageOf(
+    {
+      "src/lib.ts": target,
+      "src/left.ts": "export * from './lib'\n",
+      "src/right.ts": "import { fn as alias } from './lib'\nexport { alias as fn }\n",
+      "src/barrel.ts": "export * from './left'\nexport * from './right'\n",
+      "src/use.ts": "import { fn } from './barrel'\nfn()\n",
+    },
+    [["src/lib.ts", "fn"]],
+  );
+  expect(usage.calls).toEqual(["src/use.ts:0"]);
+  expect(usage.open).toEqual([]);
+});
+
+test("traces nested star diamonds without expanding every path", async () => {
+  const files: Record<string, string> = { "src/lib.ts": target };
+  let source = "lib";
+  for (let level = 0; level < 21; level++) {
+    const left = `left-${level}`;
+    const right = `right-${level}`;
+    const barrel = `barrel-${level}`;
+    files[`src/${left}.ts`] = files[`src/${right}.ts`] = `export * from './${source}'\n`;
+    files[`src/${barrel}.ts`] = `export * from './${left}'\nexport * from './${right}'\n`;
+    source = barrel;
+  }
+  files["src/use.ts"] = `import { fn } from './${source}'\nfn()\n`;
+
+  const [usage] = await usageOf(files, [["src/lib.ts", "fn"]]);
+  expect(usage.calls).toEqual(["src/use.ts:0"]);
+  expect(usage.reExports).toHaveLength(63);
+  expect(usage.open).toEqual([]);
+});
+
+test("does not reuse a cycle cutoff as a missing star export", async () => {
+  const [usage] = await usageOf(
+    {
+      "src/lib.ts": target,
+      "src/a.ts": "export * from './b'\nexport * from './lib'\n",
+      "src/b.ts": "export * from './a'\n",
+      "src/use.ts": "import { fn } from './b'\nfn()\n",
+    },
+    [["src/lib.ts", "fn"]],
+  );
+  expect(usage.calls).toEqual(["src/use.ts:0"]);
+  expect(usage.reExports).toEqual(["src/a.ts#fn", "src/b.ts#fn"]);
+  expect(usage.open).toEqual([]);
+});
+
+test("keeps published deep imports open without changing declared entry status", async () => {
+  const [usage] = await usageOf(
+    {
+      "package.json": pkg({ private: false, main: "./src/index.js", files: ["src"] }),
+      "src/index.js": "export const entry = true\n",
+      "src/lib.js": "export function fn() {}\n",
+    },
+    [["src/lib.js", "fn"]],
+  );
+  expect(usage).toMatchObject({ entry: "internal", open: ["public-subpath"] });
+});
+
+test("keeps the set open when source selection excludes a caller", async () => {
+  const [usage] = await usageOf(
+    { "src/lib.ts": target, "src/use.ts": "import { fn } from './lib'\nfn()\n" },
+    [["src/lib.ts", "fn"]],
+    { exclude: ["src/use.ts"] },
+  );
+  expect(usage).toMatchObject({ calls: [], open: ["unseen-importer"] });
+});
+
 test("keeps the set open for a dynamic import", async () => {
   const [usage] = await usageOf(
     {
@@ -292,6 +397,9 @@ test("keeps the set open for an importer that Doctor cannot read", async () => {
     "vue file": { "src/ui.vue": "<script setup>\nimport { fn } from './lib'\nfn()\n</script>\n" },
     "computed loader": {
       "src/loader.ts": "export const load = (name: string) => import(`./${name}`)\n",
+    },
+    "computed loader starting with a string": {
+      "src/loader.ts": "export const load = (name: string) => import('./' + name)\n",
     },
     "test path": { "tests/lib.test.ts": "vi.mock('../src/lib')\n" },
   };
@@ -339,6 +447,35 @@ test("ignores type-only imports and a sibling binding's escape", async () => {
 
 const composable = "export function useThing(a?: string) { return a }\n";
 const nuxtPackage = { framework: "nuxt" } as const;
+
+test("matches an aliased auto-import edge and keeps template-only registrations open", async () => {
+  const [script, template, sibling] = await usageOf(
+    {
+      "app/lib/thing.ts": composable,
+      "app/lib/other.ts": "export function useOther() {}\nexport function sibling() {}\n",
+      "app/pages/index.ts": "export default () => useAlias()\n",
+      "app/pages/other.vue": "<template>{{ useTemplate() }}</template>\n",
+    },
+    [
+      ["app/lib/thing.ts", "useThing"],
+      ["app/lib/other.ts", "useOther"],
+      ["app/lib/other.ts", "sibling"],
+    ],
+    {
+      ...nuxtPackage,
+      registry: [
+        ["useThing", "app/lib/thing.ts", "useAlias"],
+        ["useOther", "app/lib/other.ts", "useTemplate"],
+      ],
+    },
+  );
+  expect(script).toMatchObject({
+    importers: ["app/pages/index.ts auto-import"],
+    open: ["auto-import-path"],
+  });
+  expect(template).toMatchObject({ importers: [], open: ["auto-import-path"] });
+  expect(sibling.open).toEqual([]);
+});
 
 test("keeps every export of a Nuxt project open without an auto-import registry", async () => {
   const [usage] = await usageOf(

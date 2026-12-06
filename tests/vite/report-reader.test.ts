@@ -96,7 +96,10 @@ test("CodeBuild-hosted GitHub Actions annotates the run on stderr", async () => 
       join(app, "package.json"),
       JSON.stringify({ name: "app", type: "module", dependencies: { vue: "^3.5.0" } }),
     );
-    writeFileSync(join(app, "App.vue"), "<template>\n  <button>Save</button>\n</template>\n");
+    writeFileSync(
+      join(app, "App.vue"),
+      "<template>\n  <form>\n    <button>Save</button>\n  </form>\n</template>\n",
+    );
     const ciEnv = { CODEBUILD_BUILD_ARN: "codebuild-test", GITHUB_WORKSPACE: app };
     stubReaderEnv({ ...ciEnv, GITHUB_ACTIONS: "true" });
     const run = await capture(() =>
@@ -108,7 +111,7 @@ test("CodeBuild-hosted GitHub Actions annotates the run on stderr", async () => 
     expect(report).not.toMatch(/^::/m);
     expect(annotations).toContainEqual(
       expect.stringMatching(
-        /^::warning title=VUE0022,file=App\.vue,line=2,col=3,endLine=2,endColumn=\d+::.+%0Ahttps:\/\/\S+\/VUE0022\n$/,
+        /^::warning title=VUE0022,file=App\.vue,line=3,col=5,endLine=3,endColumn=\d+::.+%0Ahttps:\/\/\S+\/VUE0022\n$/,
       ),
     );
 

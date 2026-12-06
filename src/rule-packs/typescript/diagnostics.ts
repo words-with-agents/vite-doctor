@@ -20,12 +20,15 @@ export const typescriptDiagnosticEntries = [
   { code: "TS0015", ruleId: "typescript/boundaries/no-inherited-key-lookup" },
   { code: "TS0016", ruleId: "typescript/boundaries/no-cross-realm-builtin-instanceof" },
   { code: "TS0017", ruleId: "typescript/strict/no-comments" },
+  // Unlisted codes from TS0018 to TS0033 belong to rules in open pull requests.
   { code: "TS0025", ruleId: "typescript/evidence/no-dead-parameter-default" },
   { code: "TS0026", ruleId: "typescript/evidence/no-unpassed-parameter" },
   { code: "TS0027", ruleId: "typescript/evidence/no-caller-proven-guard" },
   { code: "TS0028", ruleId: "typescript/evidence/no-probe-on-owned-value" },
   { code: "TS0029", ruleId: "typescript/evidence/no-realm-probe-on-json" },
   { code: "TS0030", ruleId: "typescript/evidence/no-duplicate-recognizers" },
+  { code: "TS0034", ruleId: "typescript/evidence/no-fallback-after-proof" },
+  { code: "TS0035", ruleId: "typescript/strict/max-lines" },
 ] as const;
 
 const typescriptDiagnosticRegistry = defineDoctorDiagnostics(typescriptDiagnosticEntries);

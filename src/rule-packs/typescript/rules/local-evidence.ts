@@ -95,6 +95,7 @@ export function createLocalEvidence(
   for (const write of state.writes) markWrite(state, write);
   return {
     binding: (node: MaybeNode) => binding(state, node),
+    bindingAt: (name: string, node: Node) => bindingAt(state, name, node),
     propertyWritten: (objectName: string, propertyName: string) =>
       propertyWritten(state, objectName, propertyName),
     references: (declaration: MaybeNode) => references(state, declaration),
@@ -332,8 +333,12 @@ function propertyWritten(state: EvidenceState, objectName: string, propertyName:
 function binding(state: EvidenceState, input: MaybeNode): Binding | null {
   const node = expression(input);
   if (node?.type !== "Identifier") return null;
+  return bindingAt(state, node.name, node);
+}
+
+function bindingAt(state: EvidenceState, name: string, node: Node): Binding | null {
   for (let scope = state.scopes.get(node); scope; scope = scope.parent) {
-    const found = scope.bindings.get(node.name);
+    const found = scope.bindings.get(name);
     if (found)
       return found.length === 1 ? found[0] : { ...found[0], kind: "ambiguous", written: true };
   }

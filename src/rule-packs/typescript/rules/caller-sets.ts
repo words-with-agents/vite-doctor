@@ -92,7 +92,7 @@ function createCallerSets(
   type Analysis = { name: string; escapes?: OpenReason; calls: Call[]; exported: boolean };
   const analyses = new WeakMap<FunctionNode, Analysis>();
   const reachable = new Set<FunctionNode>();
-  const localFacts = createFacts(evidence);
+  const localFacts = createFacts(evidence, () => scan().module);
   const foreignFacts = new WeakMap<Call, (value: Node) => ValueFacts>();
   const importerFacts = new Map<NodeOf<"Program">, (value: Node) => ValueFacts>();
   let scanned: { jsxNames: Set<string>; declaredNames: Set<string>; module: boolean } | undefined;
@@ -234,7 +234,10 @@ function createCallerSets(
   function factsIn(importer: NodeOf<"Program">): (value: Node) => ValueFacts {
     let facts = importerFacts.get(importer);
     if (!facts) {
-      facts = createFacts(createLocalEvidence(importer, { unwrapWriteAssertions: true }));
+      facts = createFacts(
+        createLocalEvidence(importer, { unwrapWriteAssertions: true }),
+        () => importer.sourceType === "module",
+      );
       importerFacts.set(importer, facts);
     }
     return facts;
@@ -300,7 +303,10 @@ function createCallerSets(
 }
 
 /** What Doctor can prove about a value in the program `evidence` was created from. */
-function createFacts(evidence: LocalEvidence): (value: Node) => ValueFacts {
+function createFacts(
+  evidence: LocalEvidence,
+  isModule: () => boolean,
+): (value: Node) => ValueFacts {
   function facts(value: Node, seen = new Set<Node>()): ValueFacts {
     const node = expression(value, true);
     switch (node.type) {
@@ -393,15 +399,16 @@ function createFacts(evidence: LocalEvidence): (value: Node) => ValueFacts {
     // `const` and `let` throw before their initializer runs, so a read never sees `undefined`
     // there. `var` is hoisted and does.
     if ((target.kind !== "const" && target.kind !== "let") || !target.init) return UNKNOWN;
+    if (canHaveUntrackedWrites(target.node, target.kind)) return UNKNOWN;
     if (target.init.end > reference.start) return UNKNOWN;
     return { ...facts(target.init, seen), truthy: false };
   }
 
-  return (value) => {
+  function withOrigin(value: Node): ValueFacts {
     const result = facts(value);
     const inlineOrigin = originOf(expression(value, true));
     return inlineOrigin ? { ...result, inlineOrigin } : result;
-  };
+  }
 
   function originOf(node: Node): ValueFacts["inlineOrigin"] {
     if (
@@ -432,6 +439,17 @@ function createFacts(evidence: LocalEvidence): (value: Node) => ValueFacts {
       ? "decoded"
       : undefined;
   }
+  function canHaveUntrackedWrites(identifier: Node, kind: "const" | "let"): boolean {
+    const declarator = evidence.parent(identifier);
+    const declaration = declarator && evidence.parent(declarator);
+    const container = declaration && evidence.parent(declaration);
+    return (
+      container?.type === "ExportNamedDeclaration" ||
+      (kind === "let" && container?.type === "Program" && !isModule())
+    );
+  }
+
+  return withOrigin;
 }
 
 function both(left: ValueFacts, right: ValueFacts): ValueFacts {

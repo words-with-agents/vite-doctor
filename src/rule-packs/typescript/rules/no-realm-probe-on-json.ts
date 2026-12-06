@@ -7,7 +7,12 @@ import {
   type CallerSetCheck,
 } from "./caller-sets.js";
 import { expression } from "./local-evidence.js";
-import { isReadOnlySubject, parameterSubject, tagProbeSubject } from "./parameter-subject.js";
+import {
+  isReadOnlySubject,
+  parameterSubject,
+  readsOwnArguments,
+  tagProbeSubject,
+} from "./parameter-subject.js";
 import { isTypeScriptSource, report } from "./shared.js";
 
 const ruleId = "typescript/evidence/no-realm-probe-on-json";
@@ -29,7 +34,7 @@ export const realmProbeOnJsonCheck: CallerSetCheck = {
   prefilter: "toString",
   wanted: (fn) => fn.params.some((parameter) => parameterIdentifier(parameter)),
   visit(fn, set, sets, evidence, _text, emit) {
-    if (!fn.body) return;
+    if (!fn.body || readsOwnArguments(fn)) return;
     walk(fn.body, (node) => {
       if (
         node.type !== "BinaryExpression" ||
@@ -45,6 +50,11 @@ export const realmProbeOnJsonCheck: CallerSetCheck = {
       const predicate =
         tag.type === "Literal" && typeof tag.value === "string" && predicates.get(tag.value);
       if (!predicate || probe.type !== "CallExpression") return;
+      if (
+        (tag.value === "[object Array]" || tag.value === "[object Object]") &&
+        (evidence.bindingAt("Array", node) || evidence.propertyWritten("Array", "isArray"))
+      )
+        return;
       const probed = tagProbeSubject(probe, evidence);
       const subject = probed && parameterSubject(probed, fn, evidence);
       if (!probed || !subject) return;

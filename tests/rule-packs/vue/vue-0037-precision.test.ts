@@ -135,3 +135,105 @@ defineProps<{ to?: string }>()
     ]);
   },
 );
+
+test("vite-hub/vitehub packages/docs/runtime/app/components/DocsCodePre.vue:8", async () => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noUnusedProps,
+    files: {
+      "packages/docs/runtime/app/components/DocsCodePre.vue": `<script setup lang="ts">
+const props = defineProps<{
+  code?: string
+  language?: string | null
+  highlights?: number[]
+  class?: string | null
+}>()
+const code = () => props.code ?? ""
+</script>
+
+<template>
+  <div>
+    <pre :class="[language && \`language-\${language}\`, $props.class]"><slot /></pre>
+  </div>
+</template>`,
+    },
+  });
+  expect(diagnostics.map(({ why }) => why)).toEqual([expect.stringContaining('prop "highlights"')]);
+});
+
+test.each([
+  ["an array of objects", "{ id: string }[]"],
+  ["a generic array of objects", "Array<{ id: string }>"],
+  ["an array of arrays", "string[][]"],
+  ["a mixed shorthand array union", "number[] | { id: string }[]"],
+  ["a mixed generic array union", "Array<number> | ReadonlyArray<{ id: string }>"],
+  ["a record", "Record<string, number>"],
+])(
+  "keeps an unread prop typed as %s, which renders [object Object] off the root",
+  async (_, type) => {
+    const { diagnostics } = await runRuleFixture({
+      rule: noUnusedProps,
+      files: {
+        "src/Card.vue": `<script setup lang="ts">
+defineProps<{ label: string; items?: ${type} }>()
+</script>
+<template><div>{{ label }}</div></template>`,
+      },
+    });
+    expect(diagnostics).toEqual([]);
+  },
+);
+
+test.each([
+  ["number[]", "number[]"],
+  ["ReadonlyArray<string>", "ReadonlyArray<string>"],
+  ["a union of literals", '("a" | "b")[]'],
+  ["a nullable union of primitive arrays", "number[] | ReadonlyArray<string> | null"],
+])(
+  "reports an unread prop typed as %s: it leaves a readable attribute, not [object Object]",
+  async (_, type) => {
+    const { diagnostics } = await runRuleFixture({
+      rule: noUnusedProps,
+      files: {
+        "src/Card.vue": `<script setup lang="ts">
+defineProps<{ label: string; items?: ${type} }>()
+</script>
+<template><div>{{ label }}</div></template>`,
+      },
+    });
+    expect(diagnostics.map(({ why }) => why)).toEqual([expect.stringContaining('prop "items"')]);
+  },
+);
+
+test.each([
+  ["<List />", "number[]"],
+  ['<div v-if="visible" /><List v-else />', "ReadonlyArray<number>"],
+])(
+  "keeps an unread primitive-array prop when %s can forward it to a component",
+  async (root, type) => {
+    const { diagnostics } = await runRuleFixture({
+      rule: noUnusedProps,
+      files: {
+        "src/Card.vue": `<script setup lang="ts">
+defineProps<{ items?: ${type} }>()
+const visible = true
+</script>
+<template>${root}</template>`,
+      },
+    });
+    expect(diagnostics).toEqual([]);
+  },
+);
+
+test("keeps an unread Array prop when a local alias makes it an object", async () => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noUnusedProps,
+    files: {
+      "src/Card.vue": `<script setup lang="ts">
+type Array<T> = { value: T }
+defineProps<{ items?: Array<number> }>()
+</script>
+<template><div /></template>`,
+    },
+  });
+  expect(diagnostics).toEqual([]);
+});

@@ -57,7 +57,7 @@ export const probeOnOwnedValueCheck: CallerSetCheck = {
       if (!built) return;
       const replacement =
         probe.method === "get"
-          ? `Read the property directly with \`${target.name}[key]\`.`
+          ? `Use \`${target.name}[key]\` only if the key's type can index the narrowed target. Keep the reflective read for a dynamic lookup unless you can establish an appropriate key type without an assertion.`
           : `Check for property presence with \`key in ${target.name}\`.`;
       emit(
         node,
@@ -76,7 +76,7 @@ export const noProbeOnOwnedValue = createRule({
       "Report `Reflect.get(Object(value), key)` and `Reflect.has(value, key)` on a parameter that every call Doctor can list passes as an object this project constructs.",
     why: "`Reflect.get(Object(value), key)` is written for a value that may be null, a primitive or an object from elsewhere. When every caller passes an object, array or function literal, or a `new` expression, or the result of a function that always returns one, the value can only be an object and `value[key]` reads the same property. The probe then reads as if the input were untrusted, and an agent may keep it or copy it. Doctor takes the proof from where the value is built in the calling file, never from a declared type: a parameter typed `unknown` with a caller that passes anything else, an exported function with an importer Doctor cannot list, a function read as a value or called with a spread, and values from `JSON.parse`, `await`, request bodies, `import()`, a Proxy trap or a getter all keep the probe.",
     recommendedReplacement:
-      "Use `value[key]` for `Reflect.get` and `key in value` for `Reflect.has`. Narrow the parameter's type to what the callers pass. Keep the probe when a caller outside the project could pass any value.",
+      "Narrow the parameter's type to what the callers pass. Use `value[key]` only if the key can index that type without an assertion; otherwise keep the reflective read. Use `key in value` for `Reflect.has` when the key is a valid property key. Keep the probe when a caller outside the project could pass any value.",
     examples: [
       {
         title: "Every call passes an object literal",

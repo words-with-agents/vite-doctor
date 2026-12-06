@@ -13,12 +13,7 @@ import { evidenceSourceFlags, evidenceSourceInputs } from "./core/internal/evide
 import { githubAnnotations } from "./core/internal/github-annotations.js";
 import type { prepareViteDoctorEvidenceSources } from "./doctor.js";
 import { DOCTOR_PROCESS_ENV } from "./doctor-process/protocol.js";
-import {
-  createCliConfigError,
-  declarativeConfig,
-  isLoadedConfigValidationError,
-  loadCliConfig,
-} from "./cli-config.js";
+import { attributeCliConfigError, declarativeConfig, loadCliConfig } from "./cli-config.js";
 import {
   applyHostExtensions,
   formatFlag,
@@ -135,7 +130,19 @@ export function addDoctorRunCommand(
     .option("--strict", "Select the strict preset of every activated Rule Pack (--extends strict).")
     .option("--since <ref>", "Report diagnostics on lines changed since a Git ref.")
     .option("--baseline <file>", "Diagnostic baseline file.")
+    .option(
+      "--baseline-per-package",
+      "Resolve the relative --baseline name inside each workspace package, one file per package.",
+    )
     .option("--update-baseline", "Write current Diagnostic fingerprints to the baseline file.")
+    .option(
+      "--prune-baseline",
+      "Remove baseline entries this complete run no longer reports; adds nothing.",
+    )
+    .option(
+      "--allow-raise <codes>",
+      "Comma-separated Diagnostic Codes --update-baseline may add to an existing baseline.",
+    )
     .option("--format <format>", "Output: text, json, sarif, or agent.")
     .option(
       "--max-chars <count>",
@@ -185,12 +192,8 @@ export function addDoctorRunCommand(
       if (declarative?.file === resolve(root, "doctor.config.json")) {
         runOptions.declarativeConfigFile = declarative.file;
       }
-      const attributeConfigError = (error: unknown) => {
-        if (configFile && isLoadedConfigValidationError(error, runOptions)) {
-          return createCliConfigError(configFile, error);
-        }
-        return error;
-      };
+      const attributeConfigError = (error: unknown) =>
+        attributeCliConfigError(error, runOptions, configFile);
       let preparation:
         | { prepared: Awaited<ReturnType<typeof prepareViteDoctorEvidenceSources>> }
         | { error: unknown }
@@ -237,8 +240,10 @@ async function watchDoctorCommand(
   options: DoctorRunOptions,
   initialRun: () => Promise<number>,
 ): Promise<number> {
-  if (options.fix || options.unsafeFix || options.updateBaseline) {
-    throw new Error("--watch cannot be combined with --fix, --unsafe-fix, or --update-baseline.");
+  if (options.fix || options.unsafeFix || options.updateBaseline || options.pruneBaseline) {
+    throw new Error(
+      "--watch cannot be combined with --fix, --unsafe-fix, --update-baseline, or --prune-baseline.",
+    );
   }
   const [{ watchDoctorRuns }, { viteDoctorCacheStatus }] = await Promise.all([
     import("./doctor-process/watch.js"),

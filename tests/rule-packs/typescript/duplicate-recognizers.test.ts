@@ -8,8 +8,14 @@ const project = createProjectFixture({
 });
 afterAll(() => project.dispose());
 
-async function reports(files: Record<string, string>) {
-  const result = await project.run({ rule: noDuplicateRecognizers, files });
+async function reports(files: Record<string, string>, disabled?: string) {
+  const result = await project.run({
+    rule: noDuplicateRecognizers,
+    files,
+    config: disabled
+      ? { overrides: [{ files: [disabled], rules: { [noDuplicateRecognizers.meta.id]: "off" } }] }
+      : undefined,
+  });
   return result.diagnostics.map((item) => ({
     at: `${item.file.replace(/^.*\/src\//, "")}:${item.range?.line}`,
     message: item.message,
@@ -25,7 +31,7 @@ test("reports both recognizers of a class when no file imports either more", asy
     "src/b.ts": `export function isWebResponse(value: unknown) { return ${tag("Response")} }\n`,
   });
   expect(found.map((item) => item.at).sort()).toEqual(["a.ts:1", "b.ts:1"]);
-  expect(found[0].suggestion).toContain("Pick one");
+  expect(found[0].suggestion).toContain("Agree on the intended acceptance behavior");
 });
 
 test("points the extras at the recognizer most files import", async () => {
@@ -45,6 +51,29 @@ test("recognizes the Symbol.toStringTag form and joined tests of one class", asy
     "src/b.ts": `export const isBlobLike = (value: unknown) => value instanceof Blob || ${tag("Blob")}\n`,
   });
   expect(found).toHaveLength(2);
+});
+
+test("keeps recognizers in evidence when an override disables only reporting", async () => {
+  const found = await reports(
+    {
+      "src/a.ts": "export const a = (value: unknown) => value instanceof Response",
+      "src/b.ts": "export const b = (value: unknown) => value instanceof Response",
+    },
+    "src/b.ts",
+  );
+  expect(found.map((item) => item.at)).toEqual(["a.ts:1"]);
+  expect(found[0].message).toContain("src/b.ts");
+});
+
+test("importer count does not make a boxed-string test interchangeable with a tag test", async () => {
+  const found = await reports({
+    "src/shared.ts": "export const boxed = (value: unknown) => value instanceof String",
+    "src/use.ts": "import { boxed } from './shared'; export const check = boxed",
+    "src/local.ts": `export const local = (value: unknown) => ${tag("String")}`,
+  });
+  expect(found.map((item) => item.at)).toEqual(["local.ts:1"]);
+  expect(found[0].suggestion).toContain("keep them separate if their contracts differ");
+  expect(found[0].suggestion).not.toContain("delete");
 });
 
 test.each([

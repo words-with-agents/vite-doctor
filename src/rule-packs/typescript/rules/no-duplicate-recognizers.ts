@@ -234,9 +234,9 @@ export const noDuplicateRecognizers = createRule({
     title: "Keep one recognizer for each class",
     description:
       "Report a function whose body only checks that its argument is an instance or tagged value of a class when another function of the project already recognizes the same class.",
-    why: "Two functions that answer 'is this a Response?' are two chances to answer differently. Doctor groups single-parameter tests built from `instanceof` with an unshadowed global constructor, `Object.prototype.toString.call(value) === '[object X]'` or `value[Symbol.toStringTag] === 'X'`. Tests of one class can be joined by `||` or combined with a null or `typeof` check on the parameter. Local and imported constructors are not matched by spelling alone. When one recognizer has more importing files than any other, the rest are reported with its export name and path; otherwise the advice is to pick one. Plain-object and array guards are left to divergent-guard checks. The Rule is opt-in because the right recognizer is a policy of the project.",
+    why: "Two functions that answer 'is this a Response?' may accept different inputs. Doctor groups single-parameter tests built from `instanceof` with an unshadowed global constructor, `Object.prototype.toString.call(value) === '[object X]'` or `value[Symbol.toStringTag] === 'X'`. Tests of one class can be joined by `||` or combined with a null or `typeof` check on the parameter. Local and imported constructors are not matched by spelling alone. When one recognizer has more importing files than any other, the rest are reported with its export name and path, but usage does not establish equivalence. Plain-object and array guards are left to divergent-guard checks. The Rule is opt-in because the intended acceptance behavior is a project decision.",
     recommendedReplacement:
-      "Import the recognizer the project already exports, or pick one, export it from a shared module, and delete the others.",
+      "Compare which inputs the recognizers accept. Agree on the intended behavior before sharing an implementation, and keep separate recognizers if they serve different contracts.",
     examples: [
       {
         title: "Two helpers that recognize a Response",
@@ -263,7 +263,7 @@ export const noDuplicateRecognizers = createRule({
       async onWorkspaceEnd() {
         const recognizers: Recognizer[] = [];
         for (const path of await ctx.inventory.sourcePaths()) {
-          if (!SCRIPT_FILE.test(path) || !canReportFromWorkspace(ctx, path, ruleId)) continue;
+          if (!SCRIPT_FILE.test(path)) continue;
           const text = ctx.fs.readText(path);
           if (text) recognizers.push(...recognizersOf(path, text));
         }
@@ -290,6 +290,7 @@ export const noDuplicateRecognizers = createRule({
           const keep = top > 0 && leaders.length === 1 ? leaders[0] : undefined;
           const others = group.filter((recognizer) => recognizer !== keep?.recognizer);
           for (const recognizer of others) {
+            if (!canReportFromWorkspace(ctx, recognizer.file, ruleId)) continue;
             const where = (item: Recognizer) =>
               `\`${item.name}\` in ${relative(ctx.project.root, item.file)}`;
             const peers = group.filter((item) => item !== recognizer);
@@ -299,9 +300,7 @@ export const noDuplicateRecognizers = createRule({
             ctx.report(
               diagnostic({
                 why: `\`${recognizer.name}\` recognizes \`${name}\`, and so ${keep ? `does ${where(keep.recognizer)}, which ${top === 1 ? "one other file imports" : `${top} other files import`}` : `${peers.length === 1 ? "does" : "do"} ${peers.map(where).join(", ")}, and no one of them is imported by more files than the rest`}.`,
-                fix: keep
-                  ? `Import ${keptExport} and delete \`${recognizer.name}\`.`
-                  : `Pick one recognizer for \`${name}\`, export it from a shared module, import it where the others are, and delete them.`,
+                fix: `Compare the inputs accepted by these recognizers${keptExport ? `, including ${keptExport}` : ""}. Agree on the intended acceptance behavior before consolidating; keep them separate if their contracts differ.`,
               }),
               {
                 ruleId,

@@ -544,7 +544,14 @@ describe("presets", () => {
     expect(typescriptRulePack.presets.strict).toEqual(
       typescriptRulePack.rules
         .map((rule) => rule.meta.id)
-        .filter((id) => id !== ruleId && id !== "typescript/evidence/no-duplicate-recognizers"),
+        .filter(
+          (id) =>
+            ![
+              ruleId,
+              "typescript/strict/max-lines",
+              "typescript/evidence/no-duplicate-recognizers",
+            ].includes(id),
+        ),
     );
   });
 
