@@ -246,22 +246,57 @@ describe("pinia/stores/unique-store-id", () => {
       "import type { useStore as Shared } from '../../../packages/stores/cart'",
       0,
     ],
-  ] as const)("uses local load evidence for a %s", async (_label, dependencies, source, count) => {
-    const store =
-      "import { defineStore } from 'pinia'\nexport const useStore = defineStore('cart', () => ({}))\n";
-    const result = await duplicates({
-      "pnpm-workspace.yaml": "packages:\n  - apps/*\n  - packages/*\n",
-      "packages/stores/package.json": JSON.stringify({ name: "@acme/stores", version: "1.0.0" }),
-      "packages/stores/cart.ts": store,
-      "apps/web/package.json": JSON.stringify({
-        name: "web",
-        dependencies: { ...pinia, ...dependencies },
-      }),
-      "apps/web/src/cart.ts": store,
-      "apps/web/src/main.ts": source,
-    });
-    expect(result.diagnostics).toHaveLength(count);
-  });
+    [
+      "type-only inline import",
+      {},
+      "import { type Cart } from '../../../packages/stores/cart'\nexport type LocalCart = Cart",
+      0,
+    ],
+    [
+      "type-only inline re-export",
+      {},
+      "export { type Cart } from '../../../packages/stores/cart'",
+      0,
+    ],
+    [
+      "mixed import",
+      {},
+      "import { type Cart, useStore } from '../../../packages/stores/cart'\nexport const load = (): Cart => useStore()",
+      2,
+    ],
+    [
+      "mixed re-export",
+      {},
+      "export { type Cart, useStore } from '../../../packages/stores/cart'",
+      2,
+    ],
+    ["side-effect import", {}, "import '../../../packages/stores/cart'", 2],
+    [
+      "build config import",
+      {},
+      "import { buildConfig } from '../../packages/stores/cart'\nexport default buildConfig",
+      0,
+      "apps/web/vite.config.ts",
+    ],
+  ] as const)(
+    "uses local load evidence for a %s",
+    async (_label, dependencies, source, count, importer?: string) => {
+      const store =
+        "import { defineStore } from 'pinia'\nexport const useStore = defineStore('cart', () => ({}))\n";
+      const result = await duplicates({
+        "pnpm-workspace.yaml": "packages:\n  - apps/*\n  - packages/*\n",
+        "packages/stores/package.json": JSON.stringify({ name: "@acme/stores", version: "1.0.0" }),
+        "packages/stores/cart.ts": `${store}export type Cart = object\nexport const buildConfig = {}\n`,
+        "apps/web/package.json": JSON.stringify({
+          name: "web",
+          dependencies: { ...pinia, ...dependencies },
+        }),
+        "apps/web/src/cart.ts": store,
+        [importer ?? "apps/web/src/main.ts"]: source,
+      });
+      expect(result.diagnostics).toHaveLength(count);
+    },
+  );
 
   test("follows a linked dependency transitively without the workspace protocol", async () => {
     const store =

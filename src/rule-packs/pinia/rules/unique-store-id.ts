@@ -18,6 +18,8 @@ interface LocatedStoreDefinition extends StoreDefinition {
   loaders: ReadonlySet<string>;
 }
 
+const TOOL_CONFIG = /(?:^|\/)(?:vite|vitest|nuxt)\.config\.[cm]?[jt]s$/;
+
 export const uniqueStoreId = createRule({
   meta: {
     id: "pinia/stores/unique-store-id",
@@ -196,7 +198,9 @@ async function workspaceLoaders(
     return owner;
   };
   for (const edge of (await ctx.inventory.importGraph()).edges) {
-    if (!edge.typeOnly && edge.to) addDependency(ownerOf(edge.from), ownerOf(edge.to));
+    if (!edge.typeOnly && edge.to && !TOOL_CONFIG.test(edge.from)) {
+      addDependency(ownerOf(edge.from), ownerOf(edge.to));
+    }
   }
 
   return new Map(
