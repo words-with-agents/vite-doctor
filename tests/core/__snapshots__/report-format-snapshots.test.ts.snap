@@ -340,9 +340,9 @@ exports[`json and sarif reports keep their exact output 1`] = `
     }
   ],
   "suppressedDiagnostics": [],
-  "score": 0,
+  "score": 57,
   "categoryScores": {
-    "tools": 0
+    "tools": 57
   },
   "timings": {
     "parse": 1,
@@ -846,9 +846,9 @@ exports[`json and sarif reports keep their exact output 2`] = `
     "files": 2,
     "skipped": 1
   },
-  "score": 0,
+  "score": 57,
   "categoryScores": {
-    "tools": 0
+    "tools": 57
   },
   "timings": {
     "parse": 1,
