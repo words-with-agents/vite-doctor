@@ -274,3 +274,43 @@ test("skips values no token scale can express and keeps colors and plain lengths
     "text-[0.625rem]",
   ]);
 });
+
+test("allows an arbitrary value the design doc prescribes, and only that one", async () => {
+  const designDoc = `---
+colors:
+  void: "#0D102C"
+---
+
+# Design System
+
+| Name | Hex | Tailwind token | Class |
+|---|---|---|---|
+| Void | \`#0D102C\` | *(no token, use an arbitrary value)* | \`bg-[#0D102C]\` |
+
+- **Glow**: write the arbitrary value \`shadow-[0_0_8px_#fff]\` on lamps. Never put \`h-[3px]\` here.
+- Never use the arbitrary value \`w-[13px]\`.
+
+\`\`\`html
+<p class="text-[#123456]">An arbitrary value in an example</p>
+\`\`\`
+
+## Don'ts
+
+- An arbitrary value such as \`p-[7px]\` drifts.
+`;
+  const result = await findings({
+    "DESIGN.md": designDoc,
+    "src/styles.css": v4Theme,
+    "src/Card.vue": `<template>
+  <div class="bg-[#0D102C]/40 hover:bg-[#0d102c] shadow-[0_0_8px_#fff] text-[#0D102C]" />
+  <div class="h-[3px] w-[13px] text-[#123456] p-[7px]" />
+</template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "text-[#0D102C]",
+    "h-[3px]",
+    "w-[13px]",
+    "text-[#123456]",
+    "p-[7px]",
+  ]);
+});

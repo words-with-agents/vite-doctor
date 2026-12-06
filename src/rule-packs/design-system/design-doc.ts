@@ -11,6 +11,8 @@ import { namedColorHex, parseRgb, type Rgb } from "./rules/paint.js";
  */
 export interface DesignDoc {
   colors: Rgb[];
+  /** Arbitrary-value classes the prose tells you to write, as `utility-[value]` in lowercase. */
+  arbitraryClasses: string[];
 }
 
 /** The design doc of the file's workspace package, or else of the project root. */
@@ -38,6 +40,7 @@ function readDesignDoc(ctx: RuleContext, dir: string): DesignDoc | undefined {
   if (isRecord(meta))
     for (const entry of Object.values(meta)) if (isRecord(entry)) values.push(entry.canonical);
   return {
+    arbitraryClasses: prescribedArbitraryClasses(markdown),
     colors: values
       .map((value) => {
         if (typeof value !== "string") return undefined;
@@ -60,6 +63,33 @@ function colorLeaves(tokens: unknown): unknown[] {
     }
   }
   return values;
+}
+
+const arbitraryClass = /^-?[a-z][\w-]*-\[[^\]\s]+\]$/i;
+const prohibition = /\b(?:don'?t|do not|never|avoid|instead of|wrong|forbidden)\b/i;
+
+/**
+ * A code span such as `bg-[#0D102C]` in a sentence or table row that calls it an arbitrary value
+ * to use, outside fenced code and a Don'ts section. A sentence that forbids it does not count.
+ */
+function prescribedArbitraryClasses(markdown: string): string[] {
+  const found: string[] = [];
+  let fence = false;
+  let avoided = false;
+  for (const line of markdown.split(/\r?\n/)) {
+    if (/^\s*(?:```|~~~)/.test(line)) fence = !fence;
+    if (fence) continue;
+    const heading = /^#{1,6}\s+(.*)$/.exec(line)?.[1];
+    if (heading !== undefined) avoided = /\b(?:don'?ts?|avoid|anti-?patterns?)\b/i.test(heading);
+    if (avoided) continue;
+    const parts = line.trimStart().startsWith("|") ? [line] : line.split(/(?<=[.!?])\s+/);
+    for (const part of parts) {
+      if (!/\barbitrary\b/i.test(part) || prohibition.test(part)) continue;
+      for (const [, span] of part.matchAll(/`([^`]+)`/g))
+        if (arbitraryClass.test(span)) found.push(span.toLowerCase());
+    }
+  }
+  return found;
 }
 
 function frontmatter(markdown: string): Record<string, unknown> | undefined {
