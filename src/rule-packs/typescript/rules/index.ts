@@ -4,6 +4,7 @@ export { noWidenThenAssert } from "./no-widen-then-assert.js";
 export { noReduceAccumulatorCopy } from "./no-reduce-accumulator-copy.js";
 export { noCallerChosenResultType } from "./no-caller-chosen-result-type.js";
 export { noChainedTypeAssertions } from "./no-chained-type-assertions.js";
+export { maxLines } from "./max-lines.js";
 export { noComments } from "./no-comments.js";
 export { noCrossRealmBuiltinInstanceof } from "./no-cross-realm-builtin-instanceof.js";
 export { noCrossRealmPrototypeIdentity } from "./no-cross-realm-prototype-identity.js";
@@ -21,6 +22,7 @@ export { safetyWitnessRunsFirst } from "./safety-witness-runs-first.js";
 import { defineRulePack } from "../../../core/index.js";
 import { noCallerChosenResultType } from "./no-caller-chosen-result-type.js";
 import { noChainedTypeAssertions } from "./no-chained-type-assertions.js";
+import { maxLines } from "./max-lines.js";
 import { noComments } from "./no-comments.js";
 import { noCrossRealmBuiltinInstanceof } from "./no-cross-realm-builtin-instanceof.js";
 import { noCrossRealmPrototypeIdentity } from "./no-cross-realm-prototype-identity.js";
@@ -63,7 +65,7 @@ const strictRules = [
 
 // Opt-in policy Rules: only a `rules` entry turns them on, so `--strict` stays a set of findings
 // to fix rather than a house style to adopt.
-const optInRules = [noComments, noRepeatedSafetyReason];
+const optInRules = [noComments, maxLines, noRepeatedSafetyReason];
 
 const typescriptRulePack = defineRulePack({
   name: "vite-doctor/typescript",

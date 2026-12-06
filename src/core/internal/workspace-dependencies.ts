@@ -1,7 +1,7 @@
 // Package manifests, specifiers and package entry points behind the workspace dead-code rules.
 import { isAbsolute } from "node:path";
 import { isBuiltin } from "node:module";
-import { dirname, relative, resolve } from "pathe";
+import { basename, dirname, relative, resolve } from "pathe";
 import type { RuleFileSystem } from "../primitives.js";
 import type { ScanSession } from "./scan-session.js";
 import { isRecord } from "./utils.js";
@@ -338,4 +338,193 @@ export function importCandidates(base: string): string[] {
     "/index.vue",
   ];
   return [clean, ...sourceCandidates, ...exts.map((ext) => `${clean}${ext}`)];
+}
+
+export interface UnusedDevDependency {
+  manifest: string;
+  name: string;
+}
+
+const DEPENDENCY_FIELDS = [
+  "dependencies",
+  "devDependencies",
+  "peerDependencies",
+  "optionalDependencies",
+  "peerDependenciesMeta",
+  "overrides",
+  "resolutions",
+  "dependenciesMeta",
+] as const;
+const SKIPPED_DIRECTORIES = new Set([
+  "node_modules",
+  ".git",
+  ".nuxt",
+  ".next",
+  ".output",
+  "dist",
+  "coverage",
+  ".vite-doctor",
+  ".turbo",
+  ".cache",
+]);
+const CONSUMER_FILE =
+  /\.(?:[cm]?[jt]sx?|vue|svelte|astro|html|json[c5]?|ya?ml|toml|sh|bash|css|scss)$/;
+const LOCKFILE = /(?:^|\/)(?:pnpm-lock\.yaml|package-lock\.json|yarn\.lock|bun\.lockb?)$/;
+const NAME_TOKEN = /@?[\w~][\w.~-]*(?:\/[\w.~-]+)*/g;
+const LOADED_BY_NAME =
+  /(?:^|\/)(?:eslint-(?:plugin|config)|prettier-plugin|babel-(?:plugin|preset)|stylelint-)|^@types\//;
+
+/**
+ * devDependencies that no file of the project mentions: not as a specifier, in a script, a
+ * workflow, or a config file. Only judge manifests with all required dependencies installed: their
+ * binaries and peers count as consumers, alongside installed optional peers and known toolchains.
+ */
+export function readUnusedDevDependencies(root: string, fs: RuleFileSystem): UnusedDevDependency[] {
+  const manifests = new Map<string, Record<string, unknown>>();
+  const declared = new Set<string>();
+  for (const file of findPackageJsonFiles(root, fs)) {
+    const json = fs.readJson(file);
+    if (!isRecord(json)) continue;
+    manifests.set(dirname(file), json);
+    for (const key of ["dependencies", "devDependencies", "optionalDependencies"]) {
+      for (const name of objectKeys(json[key])) declared.add(name);
+    }
+  }
+  let usesNitro = ["nuxt", "nitro", "nitropack"].some((name) => declared.has(name));
+  const consumed = new Set<string>();
+  const visit = (dir: string) => {
+    for (const entry of fs.readDir(dir) ?? []) {
+      const file = resolve(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!SKIPPED_DIRECTORIES.has(entry.name)) visit(file);
+        continue;
+      }
+      const dotfile = entry.name.startsWith(".") && !entry.name.includes(".", 1);
+      if (!entry.isFile() || (!CONSUMER_FILE.test(entry.name) && !dotfile) || LOCKFILE.test(file))
+        continue;
+      if (/^(?:nuxt|nitro)\.config\.[cm]?[jt]s$/.test(entry.name)) usesNitro = true;
+      const text =
+        entry.name === "package.json" ? manifestConsumerText(fs, file) : fs.readText(file);
+      if (!text) continue;
+      for (const [token] of text.matchAll(NAME_TOKEN)) addNameTokens(consumed, token);
+    }
+  };
+  if (fs.stat(root)?.isDirectory()) visit(resolve(root));
+  if (usesNitro)
+    for (const name of ["wrangler", "miniflare", "@cloudflare/workers-types"]) consumed.add(name);
+  if (declared.has("@nuxthub/core"))
+    for (const name of ["drizzle-kit", "chokidar"]) consumed.add(name);
+
+  const unused: UnusedDevDependency[] = [];
+  for (const [dir, json] of manifests) {
+    const installed = new Map<string, InstalledPackage>();
+    const optional = new Set(objectKeys(json.optionalDependencies));
+    const required = new Set([
+      ...objectKeys(json.dependencies).filter((name) => !optional.has(name)),
+      ...objectKeys(json.devDependencies),
+    ]);
+    for (const name of new Set([...required, ...optional])) {
+      const dependency = readInstalledPackage(fs, dir, root, name);
+      if (dependency) installed.set(name, dependency);
+    }
+    if (![...required].every((name) => installed.has(name))) continue;
+    let peers: Set<string> | undefined;
+    for (const name of objectKeys(json.devDependencies)) {
+      if (
+        LOADED_BY_NAME.test(name) ||
+        isIgnoredDependencyForUnusedReport(name) ||
+        consumed.has(name) ||
+        binNames(installed.get(name)!.manifest, name).some((bin) => consumed.has(bin))
+      )
+        continue;
+      peers ??= installedPeerNames(fs, installed.values());
+      if (peers.has(name)) continue;
+      unused.push({ manifest: resolve(dir, "package.json"), name });
+    }
+  }
+  return unused;
+}
+
+/** A manifest names consumers outside its dependency fields, such as scripts and tool config. */
+function manifestConsumerText(fs: RuleFileSystem, file: string): string | undefined {
+  const json = fs.readJson(file);
+  if (!isRecord(json)) return undefined;
+  const rest = { ...json };
+  for (const field of DEPENDENCY_FIELDS) delete rest[field];
+  return JSON.stringify(rest);
+}
+
+function addNameTokens(names: Set<string>, token: string): void {
+  names.add(token);
+  const parts = token.split("/");
+  for (const [index, part] of parts.entries()) {
+    names.add(part);
+    if (part.startsWith("@") && parts[index + 1]) names.add(`${part}/${parts[index + 1]}`);
+  }
+}
+
+interface InstalledPackage {
+  directory: string;
+  manifest: Record<string, unknown>;
+}
+
+function readInstalledPackage(
+  fs: RuleFileSystem,
+  dir: string,
+  root: string,
+  name: string,
+): InstalledPackage | undefined {
+  for (const base of new Set([dir, resolve(root)])) {
+    const directory = resolve(base, "node_modules", name);
+    const manifest = fs.readJson(resolve(directory, "package.json"));
+    if (isRecord(manifest)) return { directory, manifest };
+  }
+  return undefined;
+}
+
+/**
+ * Peers declared anywhere in the installed closure of the manifest's dependencies: a package such
+ * as c12 reaches the project's `chokidar` as a peer without the manifest naming c12.
+ */
+function installedPeerNames(fs: RuleFileSystem, direct: Iterable<InstalledPackage>): Set<string> {
+  const peers = new Set<string>();
+  const seen = new Set<string>();
+  const queue: string[] = [];
+  const enqueue = (packageDir: string) => {
+    const real = fs.realpath(packageDir) ?? packageDir;
+    if (!seen.has(real)) {
+      seen.add(real);
+      queue.push(real);
+    }
+  };
+  for (const dependency of direct) enqueue(dependency.directory);
+  for (let index = 0; index < queue.length; index++) {
+    const packageDir = queue[index];
+    const json = fs.readJson(resolve(packageDir, "package.json"));
+    if (!isRecord(json)) continue;
+    const declaredPeers = objectKeys(json.peerDependencies);
+    for (const name of declaredPeers) peers.add(name);
+    const edges = new Set([
+      ...objectKeys(json.dependencies),
+      ...objectKeys(json.optionalDependencies),
+      ...declaredPeers,
+    ]);
+    for (const name of edges)
+      for (let current = packageDir; ; current = dirname(current)) {
+        const modules =
+          basename(current) === "node_modules" ? current : resolve(current, "node_modules");
+        const found = resolve(modules, name);
+        if (fs.exists(resolve(found, "package.json"))) {
+          enqueue(found);
+          break;
+        }
+        if (dirname(current) === current) break;
+      }
+  }
+  return peers;
+}
+
+function binNames(json: Record<string, unknown>, name: string): string[] {
+  if (typeof json.bin === "string") return [name.split("/").at(-1)!];
+  return isRecord(json.bin) ? Object.keys(json.bin) : [];
 }

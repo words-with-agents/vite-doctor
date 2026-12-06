@@ -12,6 +12,7 @@ export {
   noDuplicateAttrInheritance,
   noExternalSharedStateMutation,
   noIndexKeyOnStatefulList,
+  maxBlockLines,
   noInvalidRootNesting,
   noMultiRootFallthrough,
   noMutatingProps,
