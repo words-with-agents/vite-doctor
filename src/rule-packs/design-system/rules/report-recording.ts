@@ -400,6 +400,9 @@ function stringValue(node: LintNode | undefined): string | undefined {
 }
 
 const themeVariable = /^var\(\s*--[\w-]+\s*\)$/i;
+// `top: calc(var(--sticky-fold) + 1rem)` and `calc(100% * (3 / 24))` are arithmetic over a theme
+// variable or over the element's own box, which no class holds.
+const layoutMath = /^(?:(?:calc|min|max|clamp)\(.*\bvar\(\s*--.*|calc\([\d.%\s()*/+-]*)\)$/i;
 const interpolation = "\ufffc";
 
 /**
@@ -435,7 +438,8 @@ function isExemptInlineStyle(
           .join("")
       : value.value;
   if (typeof text !== "string") return false;
-  const exempt = (text: string) => text.includes(interpolation) || themeVariable.test(text.trim());
+  const exempt = (text: string) =>
+    text.includes(interpolation) || themeVariable.test(text.trim()) || layoutMath.test(text.trim());
   if (node.parent?.type === "Property") return exempt(text);
   if (!text.includes(":")) return exempt(text);
   try {
