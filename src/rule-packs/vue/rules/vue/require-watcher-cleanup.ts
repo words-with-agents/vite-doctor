@@ -19,13 +19,14 @@ export const requireWatcherCleanup = createRule({
     return {
       Program() {
         for (const resource of resources) {
+          const verb = resource.apiName.startsWith("new ") ? "creates" : "calls";
           report(
             ctx,
             resource,
             "vue/watch/require-side-effect-cleanup",
             "warn",
             "watchers",
-            "This watcher creates a side effect without registering cleanup.",
+            `This watcher ${verb} ${resource.apiName} on every run without registering cleanup.`,
             "Register cleanup for this resource with onWatcherCleanup() or the watcher onCleanup argument.",
           );
         }
