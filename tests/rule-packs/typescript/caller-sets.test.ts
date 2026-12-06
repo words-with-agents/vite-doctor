@@ -69,6 +69,24 @@ API.run()
   expect(await lines(noDeadParameterDefault, source)).toEqual([]);
 });
 
+test.each(["let", "const"])(
+  "keeps defaults for directly exported CommonJS %s arguments",
+  async (kind) => {
+    const result = await strict.run({
+      rule: noDeadParameterDefault,
+      files: {
+        "src/state.cts": `export ${kind} value: number | undefined = 1
+function read(value = 0) { return value }
+export function run() { return read(value) }`,
+        "src/consumer.cjs": `const state = require("./state.cjs")
+state.value = undefined
+state.run()`,
+      },
+    });
+    expect(result.diagnostics).toEqual([]);
+  },
+);
+
 test("keeps defaults when another script can change the argument", async () => {
   const result = await strict.run({
     rule: noDeadParameterDefault,
