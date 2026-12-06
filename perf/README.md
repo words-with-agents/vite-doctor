@@ -126,8 +126,9 @@ but zero observed findings do not establish that the corpus is clean.
 code, for labeling. It defaults to the campaign corpora and the `auto` preset (what a user gets with
 no config), and runs `node dist/cli.mjs <corpus> --format json --no-cache --config
 .perf-lab/inventory/<label>.config.json`, so a corpus's own config stays out. It reads the prepared
-copy when there is one, else the bare clone. A corpus that crashes or times out (15 minutes) is
-recorded with its error and the run continues; the exit code is then 1.
+copy when there is one, else the bare clone. A corpus whose setup or scan fails (including a
+mismatched prepared checkout or a 15-minute timeout) is recorded with its error and no coverage.
+The run continues with the remaining corpora, then exits 1.
 
 It writes `.perf-lab/inventory/<label>.json` (default label `<preset>-<short sha>`) with the Doctor
 commit, per corpus pin, files, coverage, gaps and error, and every finding with its corpus, code,

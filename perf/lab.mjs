@@ -481,12 +481,22 @@ async function inventory() {
   const findings = [];
   const results = [];
   for (const corpus of selected) {
-    const state = readPrepared(corpus);
-    const entry = { name: corpus.name, sha: corpus.sha, prepared: Boolean(state) };
+    const entry = { name: corpus.name, sha: corpus.sha, prepared: false };
     results.push(entry);
     try {
+      const state = readPrepared(corpus);
       if (!state) prepareCorpus(corpus);
       const root = state ? preparedRoot(corpus) : corpusRoot(corpus);
+      if (state) {
+        const head = existsSync(join(root, ".git"))
+          ? git(root, ["rev-parse", "HEAD"]).trim()
+          : "missing";
+        if (head !== corpus.sha)
+          throw new Error(
+            `Prepared checkout HEAD is ${head}; expected ${corpus.sha}. Rerun perf install.`,
+          );
+        entry.prepared = true;
+      }
       const sample = runDoctor(
         cli,
         doctor,
@@ -497,15 +507,15 @@ async function inventory() {
       );
       const provenance = state ? manifestProvenance(root, state, doctorCommit, build) : [];
       const partial = precisionIncomplete(sample.report, sample.exitCode, provenance);
+      const own = sample.report.diagnostics.map((diagnostic) =>
+        inventoryFinding(corpus.name, diagnostic),
+      );
       Object.assign(entry, {
         files: sample.files,
         coverage: partial ? "incomplete" : "complete",
         gaps: [...(sample.report.evidenceGaps ?? []).map((gap) => gap.message), ...provenance],
+        findings: own.length,
       });
-      const own = sample.report.diagnostics.map((diagnostic) =>
-        inventoryFinding(corpus.name, diagnostic),
-      );
-      entry.findings = own.length;
       findings.push(...own);
     } catch (error) {
       entry.error = error instanceof Error ? error.message.slice(0, 500) : String(error);
@@ -616,30 +626,45 @@ function runDoctor(cli, doctor, root, args, extraEnv = {}, timeout) {
     },
   );
   const wallMs = Math.round(performance.now() - started);
-  const usage = existsSync(probeOut) ? JSON.parse(readFileSync(probeOut, "utf8")) : {};
-  rmSync(probeOut, { force: true });
-  let report;
   try {
-    report = JSON.parse(child.stdout);
-  } catch {
-    throw new Error(
-      `Doctor did not print a JSON report for ${root} (exit ${child.status}).\n${child.stderr.slice(0, 2000)}`,
-    );
+    if (child.error?.code === "ETIMEDOUT")
+      throw new Error(`Doctor timed out after ${timeout} ms for ${root}.`);
+    if (child.error) throw child.error;
+    if (child.signal) throw new Error(`Doctor was terminated by ${child.signal} for ${root}.`);
+
+    let report;
+    try {
+      report = JSON.parse(child.stdout);
+    } catch {
+      throw new Error(
+        `Doctor did not print a JSON report for ${root} (exit ${child.status}).\n${child.stderr.slice(0, 2000)}`,
+      );
+    }
+    if (report?.status === "failed")
+      throw new Error(report.error?.message || `Doctor failed for ${root} (exit ${child.status}).`);
+    if (![0, 1, 3].includes(child.status) || !Array.isArray(report?.diagnostics))
+      throw new Error(
+        `Doctor did not produce a findings report for ${root} (exit ${child.status}).`,
+      );
+
+    const usage = existsSync(probeOut) ? JSON.parse(readFileSync(probeOut, "utf8")) : {};
+    const diagnostics = normalizeDiagnostics(report, root);
+    return {
+      wallMs,
+      ...usage,
+      exitCode: child.status,
+      files: report.scope?.files,
+      diagnostics: diagnostics.length,
+      digest: createHash("sha256").update(JSON.stringify(diagnostics)).digest("hex").slice(0, 16),
+      normalized: diagnostics,
+      timings: report.timings,
+      phases: report.phases,
+      ruleTimings: report.ruleTimings,
+      report,
+    };
+  } finally {
+    rmSync(probeOut, { force: true });
   }
-  const diagnostics = normalizeDiagnostics(report, root);
-  return {
-    wallMs,
-    ...usage,
-    exitCode: child.status,
-    files: report.scope?.files,
-    diagnostics: diagnostics.length,
-    digest: createHash("sha256").update(JSON.stringify(diagnostics)).digest("hex").slice(0, 16),
-    normalized: diagnostics,
-    timings: report.timings,
-    phases: report.phases,
-    ruleTimings: report.ruleTimings,
-    report,
-  };
 }
 
 function normalizeDiagnostics(report, root) {
