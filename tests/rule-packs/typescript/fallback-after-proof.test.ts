@@ -15,6 +15,13 @@ const wrap = (source: string, setup = `const node = ${callNode};`) =>
 
 const regressions = [
   [
+    "a Babel visitor parameter even in a file importing oxc",
+    `function visit(node: any) {
+      if (node?.type !== "ObjectExpression") return;
+      return node.properties?.some(use);
+    }`,
+  ],
+  [
     "an inherited tag",
     `const node = ${callNode}; if (node.type === "constructor") return node.body ?? [];`,
   ],

@@ -1,21 +1,20 @@
 {
   "code": "TS0034",
   "rule": "typescript/evidence/no-fallback-after-proof",
-  "positives": [
+  "positives": [],
+  "controls": [
     {
       "corpus": "vitehub",
       "file": "packages/workspace/src/hosts/vite/plugin.ts",
       "line": 169,
-      "note": "`node.properties?.some(...)` on a Babel node after `if (node?.type !== \"ObjectExpression\") return`; Babel always sets `properties`"
+      "note": "`node.properties?.some(...)` on a Babel visitor parameter after a tag check; the tag does not establish eager oxc provenance"
     },
     {
       "corpus": "vitehub-before",
       "file": "packages/workspace/src/hosts/vite/plugin.ts",
       "line": 169,
-      "note": "the same Babel node check before the plan pin"
-    }
-  ],
-  "controls": [
+      "note": "the same out-of-scope Babel visitor parameter before the plan pin"
+    },
     {
       "corpus": "doctor",
       "file": "src/core/internal/component-facts-script.ts",
