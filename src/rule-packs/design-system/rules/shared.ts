@@ -245,7 +245,8 @@ function isDeclaredColor(doc: DesignDoc | undefined, text: string): boolean {
   return !!rgb && !!doc?.colors.some((token) => samePaint(rgb, token));
 }
 
-const tintUtility = /^(?:inset-shadow|text-shadow|shadow|border(?:-[xytrblse])?|outline)-\[(.+)\]$/;
+const tintUtility =
+  /^(?:inset-shadow|text-shadow|shadow|border(?:-(?:[xytrblse]|bs|be))?|outline)-\[(.+)\]$/;
 
 // `shadow-[0_4px_12px_rgba(31,35,72,0.2)]` is the same declared tint as the box-shadow in a style block.
 function isDeclaredTintUtility(doc: DesignDoc | undefined, className: string): boolean {
