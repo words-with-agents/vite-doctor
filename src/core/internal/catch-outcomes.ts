@@ -119,7 +119,8 @@ export interface SwallowedCatch {
   operations: Node[];
   /** What the function hands back instead of the failure, as written. */
   result: string;
-  nullish: boolean;
+  /** Set when the catch returns `null` or `undefined`, which frameworks often treat as "no value". */
+  nullish: "null" | "undefined" | undefined;
 }
 
 /** Skip finalizers with an explicit transfer rather than prove the catch return survives them. */
@@ -138,16 +139,18 @@ function finalizerMayOverride(finalizer: Node): boolean {
   return transfers.length > 0;
 }
 
-function returnsNullish(handler: Catch): boolean {
+function nullishResult(handler: Catch): SwallowedCatch["nullish"] {
   const [statement] = handler.body.body;
-  if (statement.type !== "ReturnStatement") return false;
+  if (statement.type !== "ReturnStatement") return undefined;
   const value = unwrapExpression(statement.argument, TYPE_AND_PARENS);
-  return (
-    !value ||
-    (value.type === "Literal" && value.value === null) ||
+  if (!value) return "undefined";
+  if (value.type === "Literal" && value.value === null) return "null";
+  if (
     (value.type === "Identifier" && value.name === "undefined") ||
     (value.type === "UnaryExpression" && value.operator === "void")
-  );
+  )
+    return "undefined";
+  return undefined;
 }
 
 /**
@@ -184,7 +187,7 @@ export function swallowedCatches(ctx: RuleContext, fn: FunctionNode): SwallowedC
         handler: node.handler,
         operations,
         result,
-        nullish: returnsNullish(node.handler),
+        nullish: nullishResult(node.handler),
       });
   });
   return found;

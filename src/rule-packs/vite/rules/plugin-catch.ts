@@ -17,8 +17,8 @@ export const noSwallowedHookError = createRule({
     id: RULE_ID,
     title: "Do not swallow a failure in a load or transform hook",
     description:
-      "Report a try/catch in a Vite plugin's `load` or `transform` hook whose catch only returns a constant while the try runs a call that can fail.",
-    why: "A nullish `load` result defers loading, while a nullish `transform` result leaves that hook's input unchanged. Returning a constant after a failed read or parse hides that failure from Vite, whether or not a later hook can handle the module.",
+      "Report a try/catch in a Vite plugin's `load` or `transform` hook whose catch only returns a non-nullish constant while the try runs a call that can fail.",
+    why: "A hook that returns a constant after a failed read or parse hands Vite that value as the module's code or transform result, and nothing reports the failure. A nullish result is Vite's documented \"not mine\" answer, so the Rule leaves it alone.",
     recommendedReplacement:
       "Call `this.error(error)` in the catch so the build fails with the module id, or `this.warn(error)` when continuing is acceptable. Remove the catch to let the failure propagate.",
     examples: [
@@ -33,7 +33,7 @@ export const noSwallowedHookError = createRule({
       try {
         return \`export default \${JSON.stringify(await readFile(id, "utf8"))}\`
       } catch {
-        return null
+        return "export default ''"
       }
     },
   }
@@ -75,17 +75,13 @@ export const noSwallowedHookError = createRule({
           const fn = hookFunction(handlerOf(property.value), program);
           if (!fn) continue;
           for (const { handler, operations, result, nullish } of swallowedCatches(ctx, fn)) {
+            if (nullish) continue;
             const names = operations
               .slice(0, 3)
               .map((operation) => `\`${operationLabel(ctx, operation)}\``);
-            const outcome = !nullish
-              ? "Vite receives this value as the hook result rather than the error"
-              : hook === "load"
-                ? "A nullish load result defers loading"
-                : "A nullish transform result leaves this hook's input unchanged";
             ctx.report(
               diagnostics.VITE0036({
-                why: `This ${hook} hook catches a failure of ${names.join(", ")} and returns \`${result}\`. ${outcome}, and nothing reports the failure.`,
+                why: `This ${hook} hook catches a failure of ${names.join(", ")} and returns \`${result}\`. Vite receives this value as the hook result rather than the error, and nothing reports the failure.`,
                 fix: "Call this.error(error) in the catch so the build fails with the module id, or this.warn(error) when continuing is acceptable.",
               }),
               {

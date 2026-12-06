@@ -23,13 +23,13 @@ export function inlineSvg(): Plugin {
 }
 `;
 
-const fallback = `try { return await read() } catch { return null }`;
+const fallback = `try { return await read() } catch { return "export default {}" }`;
 
 describe("framework catch completion", () => {
   test.each([
     `try {
-      try { return await read() } catch (error) { console.warn(error); return [] }
-    } catch { return null }`,
+      try { return await read() } catch (error) { lastError = error; return [] }
+    } catch { return "export default {}" }`,
     `${fallback} finally { throw new Error("Unavailable") }`,
     `try { ${fallback} } finally { return replacement }`,
   ])("ignores a fallback that does not reach the framework: %s", async (body) => {
@@ -60,20 +60,36 @@ describe("VITE0036", () => {
     expect(await run([noSwallowedHookError], "vite", { "vite.config.ts": source })).toEqual([]);
   });
 
-  test.each([
-    ["load", "defers loading"],
-    ["transform", "leaves this hook's input unchanged"],
-  ])("describes a nullish %s without promising a build outcome", async (hook, outcome) => {
-    const { diagnostics } = await runProjectFixture({
-      framework: "vite",
-      rules: [noSwallowedHookError],
-      files: {
-        "vite.config.ts": `export default { plugins: [{ name: "virtual", async ["${hook}"]() { ${fallback} } }] }`,
-      },
-    });
-    expect(diagnostics).toHaveLength(1);
-    expect(diagnostics[0]?.why).toContain(outcome);
-  });
+  test.each(["load", "transform"])(
+    "describes the %s result without promising a build outcome",
+    async (hook) => {
+      const { diagnostics } = await runProjectFixture({
+        framework: "vite",
+        rules: [noSwallowedHookError],
+        files: {
+          "vite.config.ts": `export default { plugins: [{ name: "virtual", async ["${hook}"]() { ${fallback} } }] }`,
+        },
+      });
+      expect(diagnostics).toHaveLength(1);
+      expect(diagnostics[0]?.why).toContain("Vite receives this value as the hook result");
+      expect(diagnostics[0]?.why).not.toContain("build");
+    },
+  );
+
+  test.each(["return null", "return undefined", "return", "return void 0", "return (null)"])(
+    "leaves a nullish %s, which is the documented not-mine answer",
+    async (nothing) => {
+      for (const hook of ["load", "transform"])
+        expect(
+          await run([noSwallowedHookError], "vite", {
+            "plugins/svg.ts": plugin(
+              `async ${hook}(id) { try { return await readFile(id, "utf8") } catch { ${nothing} } },`,
+            ),
+          }),
+        ).toEqual([]);
+    },
+  );
+
   test("is strict only", () => {
     expect(viteRulePack.presets?.strict).toContain(noSwallowedHookError.meta.id);
     expect(viteRulePack.presets?.recommended).not.toContain(noSwallowedHookError.meta.id);
@@ -86,7 +102,7 @@ describe("VITE0036", () => {
       try {
         return await readFile(id, "utf8")
       } catch {
-        return null
+        return "export default {}"
       }
     },`),
       }),
@@ -101,7 +117,7 @@ describe("VITE0036", () => {
         try {
           return JSON.parse(await readFile(code, "utf8"))
         } catch {
-          return undefined
+          return "export {}"
         }
       },
     },`),
@@ -190,7 +206,7 @@ describe("NITRO0037", () => {
   test.each([
     ["api/posts.get.ts", "return []", "returns a response body instead of propagating"],
     ["api/posts.get.ts", "return null", "returns a nullish value instead of propagating"],
-    ["middleware/posts.ts", "return", "can let the request continue"],
+    ["middleware/posts.ts", "return null", "returns a nullish value instead of propagating"],
   ])(
     "describes the fallback in %s without promising an HTTP status",
     async (file, fallback, outcome) => {
@@ -209,6 +225,30 @@ describe("NITRO0037", () => {
       expect(diagnostics[0]?.why).not.toContain("200");
     },
   );
+
+  test.each(["return", "return undefined", "return void 0"])(
+    "lets optional middleware continue the request with `%s`",
+    async (nothing) => {
+      expect(
+        await run([noSwallowedHandlerError], "nuxt", {
+          "server/middleware/posts.ts": `export default defineEventHandler(async () => {
+        try { await read() } catch { ${nothing} }
+      })`,
+        }),
+      ).toEqual([]);
+    },
+  );
+
+  test("still reports a bare return from a route handler", async () => {
+    expect(
+      await run([noSwallowedHandlerError], "nuxt", {
+        "server/api/posts.get.ts": `export default defineEventHandler(async () => {
+        try { await read() } catch { return }
+      })`,
+      }),
+    ).toEqual([["NITRO0037", 2]]);
+  });
+
   test("is strict only", () => {
     expect(nitroRulePack.presets.strict).toContain(noSwallowedHandlerError.meta.id);
     expect(nitroRulePack.presets.recommended).not.toContain(noSwallowedHandlerError.meta.id);

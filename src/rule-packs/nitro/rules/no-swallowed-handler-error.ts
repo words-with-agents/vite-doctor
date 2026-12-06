@@ -13,7 +13,7 @@ export const noSwallowedHandlerError = createRule({
     title: "Do not answer a failed request with a constant",
     description:
       "Report a try/catch in a Nitro event handler whose catch only returns a constant while the try runs a call that can fail.",
-    why: "A constant fallback hides the original failure from Nitro's error handling. A response body can look like real data, while returning nothing from middleware can let the request continue without reporting the failure.",
+    why: "A constant fallback hides the original failure from Nitro's error handling. A response body can look like real data. Middleware that returns nothing is left alone, because that is how optional middleware lets the request continue.",
     recommendedReplacement:
       "Let the error propagate, or throw `createError({ statusCode, message })` so h3 sends an error response with the right status.",
     examples: [
@@ -52,14 +52,13 @@ export const noSwallowedHandlerError = createRule({
         if (!scope) return;
         for (const fn of nitroHandlerFunctions(scope)) {
           for (const { handler, operations, result, nullish } of swallowedCatches(ctx, fn)) {
+            if (middleware && nullish === "undefined") continue;
             const names = operations
               .slice(0, 3)
               .map((operation) => `\`${operationLabel(ctx, operation)}\``);
             const outcome = !nullish
               ? "The handler returns a response body instead of propagating the error."
-              : middleware
-                ? "A nullish middleware return can let the request continue without propagating the error."
-                : "The handler returns a nullish value instead of propagating the error.";
+              : "The handler returns a nullish value instead of propagating the error.";
             report(
               ctx,
               handler,
