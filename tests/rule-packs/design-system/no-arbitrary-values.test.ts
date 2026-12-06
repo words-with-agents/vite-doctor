@@ -541,3 +541,23 @@ test.each([
   });
   expect(result.map(({ className }) => className)).toEqual(expected);
 });
+
+test("skips CSS-wide keywords, system colors, and viewport-like units, and keeps plain lengths", async () => {
+  const result = await findings({
+    "src/styles.css": v4Theme,
+    "src/Card.vue": [
+      "<template>",
+      '  <div class="rounded-[inherit] leading-[inherit] h-[unset]! bg-[Canvas] text-[CanvasText] bg-[currentColor]" />',
+      '  <div class="text-[5vmin] w-[16vmax] max-h-[3lh] min-h-[2rlh] w-[10cqw] h-[20vi]" />',
+      '  <div class="rounded-[7px] h-[13px] max-h-[3em] bg-[Highlighted]" />',
+      "</template>",
+      "",
+    ].join("\n"),
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "rounded-[7px]",
+    "h-[13px]",
+    "max-h-[3em]",
+    "bg-[Highlighted]",
+  ]);
+});

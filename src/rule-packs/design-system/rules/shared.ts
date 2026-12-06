@@ -207,6 +207,7 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     report?.defaultArbitraryPolicy &&
     (isCustomArbitraryUtility(className, version?.major) ||
       isThemeVariableUtility(className) ||
+      isKeywordValue(className) ||
       (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
       isPrescribed(run.designDoc, className) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
@@ -480,7 +481,18 @@ const unscaledUtilities = new Set([
   "delay",
   "content",
 ]);
-const relativeValue = /\b(?:calc|env|min|max|clamp|var)\(|%|\d(?:[dsl]?v(?:w|h)|ch)(?![a-z])/i;
+const relativeValue =
+  /\b(?:calc|env|min|max|clamp|var)\(|%|\d(?:[dsl]?v(?:w|h|i|b|min|max)|r?lh|cq(?:w|h|i|b|min|max)|ch)(?![a-z])/i;
+
+// CSS-wide keywords and system colors name no value a theme could hold: `rounded-[inherit]` says
+// "use the parent's", and `bg-[Canvas]` is whatever the browser's color scheme paints.
+const keywordValue =
+  /^(?:inherit|initial|unset|revert(?:-layer)?|currentcolor|canvas(?:text)?|(?:link|visited|active|gray)text|button(?:face|text|border)|field(?:text)?|highlight(?:text)?|selecteditem(?:text)?|mark(?:text)?|accentcolor(?:text)?)$/i;
+
+function isKeywordValue(token: string): boolean {
+  const value = /^-?[a-z][\w-]*?-\[([^\]]*)\]!?$/.exec(baseUtility(token))?.[1];
+  return value !== undefined && keywordValue.test(value);
+}
 
 function isUnscaledUtility(token: string): boolean {
   const match = /^-?([a-z][\w-]*?)-\[([^\]]*)\]!?$/.exec(baseUtility(token));

@@ -145,6 +145,36 @@
       "file": "app/pages/templates/index.vue",
       "line": 136,
       "note": "w-[calc(50%-0.25rem)]: percentage arithmetic for a two-column row"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/components/podcast/PodcastItem.vue",
+      "line": 13,
+      "note": "rounded-[inherit]: a CSS-wide keyword, no token holds \"use the parent's\""
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/components/graphql/FieldDocumentation.vue",
+      "line": 4,
+      "note": "leading-[inherit]: a CSS-wide keyword"
+    },
+    {
+      "corpus": "sink",
+      "file": "app/components/ui/native-select/NativeSelectOptGroup.vue",
+      "line": 9,
+      "note": "bg-[Canvas] and text-[CanvasText]: system colors the browser's color scheme paints"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/remote/components/RemoteFooter.vue",
+      "line": 4,
+      "note": "text-[5vmin]: a viewport-relative unit no spacing or type scale holds"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/components/ui/album-artist/ExpandableContentBlock.vue",
+      "line": 3,
+      "note": "max-h-[3lh]: a line-height-relative clamp"
     }
   ],
   "audit": {
@@ -500,7 +530,8 @@
         "read": 2,
         "correct": 0,
         "debatable": 0,
-        "false": 10
+        "false": 10,
+        "after": 0
       },
       {
         "shape": "keyword-inherit",
@@ -509,7 +540,8 @@
         "read": 4,
         "correct": 0,
         "debatable": 0,
-        "false": 5
+        "false": 5,
+        "after": 0
       },
       {
         "shape": "keyword-inherit",
@@ -518,7 +550,8 @@
         "read": 2,
         "correct": 0,
         "debatable": 0,
-        "false": 5
+        "false": 5,
+        "after": 0
       },
       {
         "shape": "keyword-inherit",
@@ -527,7 +560,8 @@
         "read": 2,
         "correct": 0,
         "debatable": 0,
-        "false": 2
+        "false": 2,
+        "after": 0
       },
       {
         "shape": "keyword-inherit",
@@ -536,7 +570,8 @@
         "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 2
+        "false": 2,
+        "after": 0
       },
       {
         "shape": "length-off-scale-or-unknown",
@@ -1076,7 +1111,8 @@
         "read": 10,
         "correct": 0,
         "debatable": 0,
-        "false": 11
+        "false": 11,
+        "after": 0
       }
     ]
   }
