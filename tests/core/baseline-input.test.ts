@@ -47,24 +47,27 @@ afterEach(() => {
 
 const unsupported = [
   ["unsupported version", '{"version":4,"diagnostics":[]}'],
+  ["another baseline version", '{"version":2,"diagnostics":[]}'],
   ["string version", '{"version":"2","diagnostics":[]}'],
   ["unsupported report version", '{"version":"0.0.12","reportVersion":5,"diagnostics":[]}'],
   ["string report version", '{"version":"0.0.12","reportVersion":"4","diagnostics":[]}'],
   ["no version and other keys", '{"tool":"other","diagnostics":[{"fingerprint":"x"}]}'],
 ];
 
-test.each(unsupported)(
-  "refuses a baseline with %s, and an update overwrites it",
-  (_name, contents) => {
-    const { baseline, input } = fixture(contents);
-    expect(() => applyDiagnosticPolicy(input)).toThrow(
-      expect.objectContaining({ code: "DOC0025" }),
+test.each(unsupported)("refuses to read or overwrite a baseline with %s", (_name, contents) => {
+  const { baseline, input } = fixture(contents);
+  for (const updateBaseline of [false, true]) {
+    expect(() =>
+      applyDiagnosticPolicy({ ...input, options: { ...input.options, updateBaseline } }),
+    ).toThrow(
+      expect.objectContaining({
+        code: "DOC0025",
+        message: expect.stringContaining("Move the file aside"),
+      }),
     );
     expect(readFileSync(baseline, "utf8")).toBe(contents);
-    applyDiagnosticPolicy({ ...input, options: { ...input.options, updateBaseline: true } });
-    expect(JSON.parse(readFileSync(baseline, "utf8"))).toMatchObject({ version: 3 });
-  },
-);
+  }
+});
 
 const entries = (entry: string) =>
   `{"version":3,"fingerprintScheme":${FINGERPRINT_SCHEME},"diagnostics":[${entry}]}`;
@@ -212,29 +215,11 @@ test.each(["json", "agent", "sarif"])(
 
 const otherShapes: Array<[string, (fingerprint: string) => unknown]> = [
   [
-    "another baseline version",
-    (fingerprint) => ({
-      version: 2,
-      fingerprintScheme: FINGERPRINT_SCHEME,
-      diagnostics: [{ fingerprint }],
-    }),
-  ],
-  ["a baseline without a version", (fingerprint) => ({ diagnostics: [{ fingerprint }] })],
-  [
     "a baseline from another fingerprint scheme",
     (fingerprint) => ({
       version: 3,
       fingerprintScheme: FINGERPRINT_SCHEME - 1,
       doctorVersion: "0.0.12",
-      diagnostics: [{ fingerprint }],
-    }),
-  ],
-  [
-    "another JSON report version",
-    (fingerprint) => ({
-      version: "0.0.12",
-      reportVersion: 3,
-      fingerprintScheme: FINGERPRINT_SCHEME,
       diagnostics: [{ fingerprint }],
     }),
   ],
@@ -272,10 +257,9 @@ test.each(otherShapes)("updating %s rewrites it as the current one", (_name, con
   expect(applyDiagnosticPolicy(input).diagnostics).toEqual([]);
 });
 
-test("--fix --update-baseline rewrites a baseline of another version", async () => {
-  const { root, baseline } = fixture(
-    JSON.stringify({ version: 2, diagnostics: [{ fingerprint: "other-fingerprint" }] }),
-  );
+test("--fix --update-baseline refuses to overwrite an unsupported file", async () => {
+  const contents = '{"tool":"other","diagnostics":[]}';
+  const { root, baseline } = fixture(contents);
   vi.spyOn(process.stdout, "write").mockImplementation(() => true);
   const code = await main([
     root,
@@ -289,11 +273,8 @@ test("--fix --update-baseline rewrites a baseline of another version", async () 
     "--format",
     "json",
   ]);
-  expect(code).not.toBe(2);
-  expect(JSON.parse(readFileSync(baseline, "utf8"))).toMatchObject({
-    version: 3,
-    fingerprintScheme: FINGERPRINT_SCHEME,
-  });
+  expect(code).toBe(2);
+  expect(readFileSync(baseline, "utf8")).toBe(contents);
 });
 
 test("callers cannot skip the baseline write of an update run", async () => {

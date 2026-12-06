@@ -57,10 +57,12 @@ export const doctorInternalDiagnostics = defineDiagnostics({
     DOC0020: {
       why: (params: { ruleId: string; reason?: string }) =>
         `Invalid config for rule "${params.ruleId}"${params.reason ? `: ${params.reason}` : "."}`,
-      fix: (params: { ruleId: string; doctorRuleIds?: string }) =>
+      fix: (params: { ruleId: string; doctorRuleIds?: string; unknownRule?: boolean }) =>
         params.doctorRuleIds
           ? `Remove "${params.ruleId}" from the config. Doctor Rule IDs that config can set are ${params.doctorRuleIds}, and they take "off" or a severity string.`
-          : 'Use "off", a severity string, or a [severity, options] tuple.',
+          : params.unknownRule
+            ? `Remove "${params.ruleId}" or register a Rule with that ID.`
+            : 'Use "off", a severity string, or a [severity, options] tuple.',
     },
     DOC0021: {
       why: (params: { ruleId: string; code?: string }) =>

@@ -2437,7 +2437,7 @@ test("CLI can record and refresh a baseline while retaining new-only findings", 
   );
 });
 
-test("CLI refuses a version 2 baseline, and --update-baseline overwrites it", async () => {
+test("CLI does not read or overwrite an unsupported baseline", async () => {
   await withFixture(
     {
       "package.json": JSON.stringify({ dependencies: { vite: "^8.0.0" } }),
@@ -2464,15 +2464,10 @@ test("CLI refuses a version 2 baseline, and --update-baseline overwrites it", as
       expect(readOnly.output).toContain("DOC0025");
       expect(readFileSync(path, "utf8")).toBe(unsupported);
 
-      const rewritten = await runCli([...args, "--new-only", "--update-baseline"], root);
-      expect(rewritten.code).toBe(1);
-      expect(JSON.parse(rewritten.output).diagnostics).toMatchObject([
-        { code: "VITE0009", fingerprint },
-      ]);
-      expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({
-        version: 3,
-        diagnostics: [{ code: "VITE0009", fingerprint }],
-      });
+      const update = await runCli([...args, "--new-only", "--update-baseline"], root);
+      expect(update.code).toBe(2);
+      expect(update.output).toContain("DOC0025");
+      expect(readFileSync(path, "utf8")).toBe(unsupported);
     },
   );
 });

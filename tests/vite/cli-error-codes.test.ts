@@ -43,6 +43,35 @@ async function failedReport(root: string, args: string[]) {
   return JSON.parse(output);
 }
 
+test.each(["example/missing-rule", "vite/env/*,example/*"])(
+  "rejects an unmatched --rules selector in %s",
+  async (selector) => {
+    expect(await report(fixture(), "json", ["--rules", selector])).toMatchObject({
+      error: { kind: "invocation", message: expect.stringContaining("Unknown Rule selector") },
+    });
+  },
+);
+
+test.each([
+  { rules: { "example/missing-rule": "error" } },
+  { overrides: [{ files: ["**/*.ts"], rules: { "example/missing-rule": ["warn", {}] } }] },
+])("rejects enabled config for an unknown Rule: %j", async (config) => {
+  expect(await report(fixture(JSON.stringify(config)), "json")).toMatchObject({
+    error: { kind: "config", code: "DOC0020", message: expect.stringContaining("Unknown Rule") },
+  });
+});
+
+test("accepts a registered Rule that is inactive for the current framework", async () => {
+  vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+  const rule = "nuxt/config/no-ignored-compatibility-config";
+  const root = fixture(
+    JSON.stringify({ rules: { [rule]: "error", "example/missing-rule": "off" } }),
+  );
+  expect(await main([".", "--framework", "vite", "--rules", rule, "--format", "json"], root)).toBe(
+    0,
+  );
+});
+
 for (const format of ["json", "agent", "sarif"]) {
   test(`${format} retains a Diagnostic Code for an invalid invocation`, async () => {
     const output = await report(fixture(), format, ["--extends", "missing/recommended"]);

@@ -336,22 +336,14 @@ test("colliding relative baseline destinations are rejected before writes", asyn
 test("regeneration commands keep the baseline flags of the run", async () => {
   const { root, run } = workspace(["packages/a/src/bad1.ts"]);
   const baseline = join(root, "absolute.json");
-  const unsupported = JSON.stringify({ version: 2, fingerprintScheme: 0, diagnostics: [] });
-  writeFileSync(join(root, "baseline.json"), unsupported);
+  const otherScheme = JSON.stringify({ version: 3, fingerprintScheme: 0, diagnostics: [] });
+  writeFileSync(join(root, "baseline.json"), otherScheme);
   await expect(run({ newOnly: true })).rejects.toThrow(
     "--baseline baseline.json --baseline-per-package --update-baseline",
   );
 
-  writeFileSync(baseline, unsupported);
+  writeFileSync(baseline, otherScheme);
   const one = { baseline, baselinePerPackage: false };
-  await expect(run({ ...one, newOnly: true })).rejects.toThrow(
-    `--baseline ${baseline} --update-baseline`,
-  );
-
-  writeFileSync(
-    baseline,
-    JSON.stringify({ version: 3, fingerprintScheme: 0, diagnostics: [{ fingerprint: "stale" }] }),
-  );
   for (const flags of [{ newOnly: true }, { pruneBaseline: true }]) {
     await expect(run({ ...one, ...flags })).rejects.toMatchObject({
       code: "DOC0025",
@@ -360,25 +352,26 @@ test("regeneration commands keep the baseline flags of the run", async () => {
   }
 });
 
-test("a package baseline of another version blocks all pruning until an approved update overwrites it", async () => {
+test("an unsupported baseline in a clean package blocks all baseline writes", async () => {
   const resolved = "packages/a/src/bad1.ts";
   const live = "packages/b/src/bad2.ts";
-  const { put, read, remove, run, entries } = workspace([resolved, live]);
+  const { put, read, remove, run } = workspace([resolved, live]);
   const a = "packages/a/baseline.json";
   const b = "packages/b/baseline.json";
   await run({ updateBaseline: true });
   const before = read(a);
   const { fingerprintScheme, diagnostics } = JSON.parse(read(b));
-  put(b, JSON.stringify({ version: 2, fingerprintScheme, diagnostics }));
+  const unsupported = JSON.stringify({ version: 2, fingerprintScheme, diagnostics });
+  put(b, unsupported);
   remove(resolved);
+  remove(live);
 
-  await expect(run({ pruneBaseline: true })).rejects.toMatchObject({ code: "DOC0025" });
-  expect(read(a)).toBe(before);
-
-  await expect(run({ updateBaseline: true })).rejects.toThrow(/packages\/b.*would add 1 entry/);
-  const updated = await run({ updateBaseline: true, newOnly: true, allowRaise: ["DOC9999"] });
-  expect(updated.diagnostics).toMatchObject([{ file: expect.stringContaining(live) }]);
-  expect(entries(a)).toEqual([]);
-  expect(entries(b)).toEqual([live]);
-  expect(JSON.parse(read(b)).version).toBe(3);
+  for (const flags of [
+    { pruneBaseline: true },
+    { updateBaseline: true, allowRaise: ["DOC9999"] },
+  ]) {
+    await expect(run(flags)).rejects.toMatchObject({ code: "DOC0025" });
+    expect(read(a)).toBe(before);
+    expect(read(b)).toBe(unsupported);
+  }
 });

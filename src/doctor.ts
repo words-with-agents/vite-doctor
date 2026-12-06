@@ -17,6 +17,7 @@ import {
   resolveExtensionRegistrations,
   resolveProjectDoctorConfig,
 } from "./core/internal/scan-session.js";
+import { loadInactiveRuleIds } from "./core/internal/scan-rule-config.js";
 import { registerBuiltinFileRules } from "./core/internal/file-rule-shards.js";
 import { readJson } from "./core/internal/utils.js";
 import {
@@ -52,7 +53,7 @@ export async function viteDoctorRulePacks(options: DoctorRunOptions = {}) {
 export async function prepareViteDoctorEvidenceSources(options: DoctorRunOptions) {
   const runOptions = await viteDoctorRunOptions(options);
   const extensions = await resolveExtensionRegistrations(
-    runOptions.extensions ?? [],
+    runOptions.extensions,
     runOptions.config?.extensions ?? [],
   );
   return {
@@ -135,16 +136,26 @@ export async function runPreparedViteDoctor(options: DoctorRunOptions) {
   return { ...result, version: viteDoctorVersion };
 }
 
-export async function viteDoctorRunOptions(options: DoctorRunOptions): Promise<DoctorRunOptions> {
+export async function viteDoctorRunOptions(options: DoctorRunOptions) {
   const extensions = await viteDoctorExtensions(options);
   return {
     ...options,
+    [loadInactiveRuleIds]: allFrameworkRuleIds,
     extensions: [
       ...extensions,
       ...(options.extensions ?? []),
       ...(await hostDoctorExtensions(options)),
     ],
   };
+}
+
+async function allFrameworkRuleIds(): Promise<ReadonlySet<string>> {
+  const { nuxtDoctorExtensions } = await import("./rule-packs/nuxt/rules/index.js");
+  return new Set(
+    nuxtDoctorExtensions().flatMap(
+      ({ rulePacks }) => rulePacks?.flatMap(({ rules }) => rules.map(({ meta }) => meta.id)) ?? [],
+    ),
+  );
 }
 
 export async function hostDoctorExtensions(

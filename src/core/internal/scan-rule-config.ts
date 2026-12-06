@@ -15,6 +15,7 @@ import { isRecord, nativeMatch } from "./utils.js";
 import { packageFrameworks } from "./workspace-packages.js";
 import { doctorInternalDiagnostics } from "../internal-diagnostic-handles.js";
 import { reportedDoctorRuleIds } from "../diagnostic-registry.js";
+import { workspaceDiagnosticMetadata } from "../diagnostic-metadata.js";
 import {
   activatingWorkspacePackages,
   evaluateRuleApplicability,
@@ -22,6 +23,51 @@ import {
   projectWorkspacePackages,
 } from "./applicability.js";
 import type { ResolvedRuleConfig, ResolvedRuleOverride, RuleRegistry } from "./scan-session.js";
+
+const workspaceRuleIds: ReadonlySet<string> = new Set(
+  workspaceDiagnosticMetadata.map(({ ruleId }) => ruleId),
+);
+
+export const loadInactiveRuleIds = Symbol("loadInactiveRuleIds");
+
+export function ruleSelectors(rules: DoctorRunOptions["rules"]): string[] {
+  return (
+    rules
+      ?.split(",")
+      .map((item) => item.trim())
+      .filter(Boolean) ?? []
+  );
+}
+
+export async function selectableRuleIds(
+  registeredRules: ReadonlyMap<string, DoctorRule>,
+  wanted: readonly string[],
+  config: DoctorConfig,
+  loadInactive?: () => Promise<ReadonlySet<string>>,
+): Promise<Set<string>> {
+  const known = new Set([...registeredRules.keys(), ...workspaceRuleIds]);
+  if (!loadInactive) return known;
+  const configured = [
+    config.rules,
+    ...(Array.isArray(config.overrides)
+      ? config.overrides.flatMap((override) => (isRecord(override) ? [override.rules] : []))
+      : []),
+  ];
+  if (
+    wanted.some((selector) => ![...known].some((id) => nativeMatch(id, selector))) ||
+    configured.some((rules) =>
+      Object.entries(rules ?? {}).some(
+        ([id, value]) =>
+          (isSeverity(value) || (Array.isArray(value) && isSeverity(value[0]))) &&
+          !known.has(id) &&
+          !reportedDoctorRuleIds.has(id),
+      ),
+    )
+  ) {
+    for (const id of await loadInactive()) known.add(id);
+  }
+  return known;
+}
 
 interface RuleSelection {
   rules: DoctorRule[];
@@ -42,11 +88,17 @@ export function selectRules(
   config: DoctorConfig,
   project: ProjectInfo,
   activations: ReadonlyMap<RulePack, string[]>,
+  wanted: readonly string[],
+  known: ReadonlySet<string>,
 ): RuleSelection {
-  const wanted = options.rules
-    ?.split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
+  if (wanted.length) {
+    const selectable = [...known];
+    for (const selector of wanted)
+      if (!selectable.some((ruleId) => nativeMatch(ruleId, selector)))
+        throw new Error(
+          `Unknown Rule selector "${selector}": --rules must match a registered Rule.`,
+        );
+  }
   const workspaceRoots = projectWorkspacePackages(project).map((item) => item.root);
   const explicitFramework = options.framework !== undefined && options.framework !== "auto";
   const resolveSelection = (extendsSelection: DoctorRunOptions["extends"]) =>
@@ -109,7 +161,7 @@ export function selectRules(
     )
     .filter((rule) => !rule.meta.requires?.vue || frameworks.has("vue") || frameworks.has("nuxt"))
     .filter(
-      (rule) => !wanted?.length || wanted.some((pattern) => nativeMatch(rule.meta.id, pattern)),
+      (rule) => !wanted.length || wanted.some((pattern) => nativeMatch(rule.meta.id, pattern)),
     );
   const viewRoots = workspaceViewRoots(project);
   if (!viewRoots.length) {
@@ -315,33 +367,32 @@ function rulePackKey(pack: RulePack): string {
 
 export function resolveRuleConfigs(
   registeredRules: ReadonlyMap<string, DoctorRule>,
+  known: ReadonlySet<string>,
   rules: Record<string, DoctorRuleConfig> = {},
 ): Map<string, ResolvedRuleConfig> {
   const resolved = new Map<string, ResolvedRuleConfig>();
   for (const [ruleId, value] of Object.entries(rules)) {
-    if (
-      ruleId.startsWith("doctor/") &&
-      (reportedDoctorRuleIds.has(ruleId) || !registeredRules.has(ruleId))
-    )
+    const rule = registeredRules.get(ruleId);
+    if (ruleId.startsWith("doctor/") && (reportedDoctorRuleIds.has(ruleId) || !known.has(ruleId)))
       assertConfigurableDoctorRule(ruleId, value);
     if (value === "off") {
       resolved.set(ruleId, { enabled: false });
       continue;
     }
-    if (isSeverity(value)) {
-      registeredRules.get(ruleId)?.validateOptions?.(undefined);
-      resolved.set(ruleId, { enabled: true, severity: value });
-      continue;
-    }
-    if (Array.isArray(value)) {
-      const [severity, options] = value;
-      if (!isSeverity(severity))
+    const [severity, options] = Array.isArray(value) ? value : [value];
+    if (!isSeverity(severity)) {
+      if (Array.isArray(value))
         throw doctorInternalDiagnostics.DOC0019({ ruleId, severity: String(severity) });
-      registeredRules.get(ruleId)?.validateOptions?.(options);
-      resolved.set(ruleId, { enabled: true, severity, options });
-      continue;
+      throw doctorInternalDiagnostics.DOC0020({ ruleId });
     }
-    throw doctorInternalDiagnostics.DOC0020({ ruleId });
+    if (!known.has(ruleId) && !reportedDoctorRuleIds.has(ruleId))
+      throw doctorInternalDiagnostics.DOC0020({
+        ruleId,
+        reason: "Unknown Rule.",
+        unknownRule: true,
+      });
+    rule?.validateOptions?.(options);
+    resolved.set(ruleId, { enabled: true, severity, options });
   }
   return resolved;
 }
@@ -368,6 +419,7 @@ export function resolveRuleOverrides(
   config: DoctorConfig,
   registry: RuleRegistry,
   registeredRules: ReadonlyMap<string, DoctorRule>,
+  known: ReadonlySet<string>,
 ): ResolvedRuleOverride[] {
   if (!config.overrides?.length) return [];
   return config.overrides.map((override, index) => {
@@ -392,7 +444,7 @@ export function resolveRuleOverrides(
       );
     if (rules !== undefined && !isRecord(rules))
       throw invalid("`rules` must be an object keyed by Rule ID.");
-    const resolved = resolveRuleConfigs(registeredRules, rules);
+    const resolved = resolveRuleConfigs(registeredRules, known, rules);
     for (const [ruleId, ruleConfig] of resolved) {
       const execution = registeredRules.get(ruleId)?.meta.execution;
       if (ruleConfig.options !== undefined && execution && execution !== "file")

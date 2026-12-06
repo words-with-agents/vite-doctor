@@ -52,10 +52,13 @@ import { doctorInternalDiagnostics } from "../internal-diagnostic-handles.js";
 import { projectWorkspacePackages } from "./applicability.js";
 import {
   collectRuleReplacements,
+  loadInactiveRuleIds,
   resolvedConfig,
   resolveRuleConfigs,
   resolveRuleOverrides,
   resolveRulePackActivations,
+  ruleSelectors,
+  selectableRuleIds,
   selectRules,
   workspacePackageActivations,
 } from "./scan-rule-config.js";
@@ -151,7 +154,9 @@ export interface ResolvedRuleOverride {
   selects: ReadonlySet<string>;
 }
 
-export async function createScanSession(options: DoctorRunOptions): Promise<ScanSession> {
+export async function createScanSession(
+  options: DoctorRunOptions & { [loadInactiveRuleIds]?: () => Promise<ReadonlySet<string>> },
+): Promise<ScanSession> {
   const root = resolve(options.root ?? options.project?.root ?? process.cwd());
   const timings: Record<string, number> = {};
   const phases: Record<string, number> = {};
@@ -199,9 +204,16 @@ export async function createScanSession(options: DoctorRunOptions): Promise<Scan
     options.evidenceSourceCliFlags,
   );
   const registeredRules = new Map(registry.rules.map((rule) => [rule.meta.id, rule]));
-  const ruleConfigs = resolveRuleConfigs(registeredRules, config.rules);
+  const wanted = ruleSelectors(options.rules);
+  const known = await selectableRuleIds(
+    registeredRules,
+    wanted,
+    config,
+    options[loadInactiveRuleIds],
+  );
+  const ruleConfigs = resolveRuleConfigs(registeredRules, known, config.rules);
   const activations = resolveRulePackActivations(registry.packs, project);
-  const ruleOverrides = resolveRuleOverrides(config, registry, registeredRules);
+  const ruleOverrides = resolveRuleOverrides(config, registry, registeredRules, known);
   const selection = selectRules(
     registry,
     ruleConfigs,
@@ -210,6 +222,8 @@ export async function createScanSession(options: DoctorRunOptions): Promise<Scan
     config,
     project,
     activations,
+    wanted,
+    known,
   );
   markSession(sessionBase, "project", started);
 
