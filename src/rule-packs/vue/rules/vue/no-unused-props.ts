@@ -32,7 +32,9 @@ export const noUnusedProps = withCompleteReferences(
     templateReferences: true,
     keepMessage: (message, ctx) => {
       const name = /^'([^']+)'/.exec(message.message)?.[1];
-      return !name || !propsKeptOffRoot(ctx).has(name);
+      return (
+        !name || (!propsKeptOffRoot(ctx).has(name) && !boundContracts.get(ctx.file)?.has(name))
+      );
     },
     meta: {
       id: RULE_ID,
@@ -42,7 +44,8 @@ export const noUnusedProps = withCompleteReferences(
       confidence: "heuristic-high",
       fixable: false,
       docsUrl: "https://eslint.vuejs.org/rules/no-unused-properties.html",
-      requires: { sfc: true, vue: true },
+      cacheScope: "none",
+      requires: { sfc: true, vue: true, crossFile: true },
     },
   }),
 );
@@ -55,7 +58,7 @@ export const noUnusedProps = withCompleteReferences(
 function withCompleteReferences(rule: DoctorRule): DoctorRule {
   return createRule({
     meta: rule.meta,
-    create(ctx) {
+    async create(ctx) {
       if (rendersMarkdown(ctx.file.relativePath)) return;
       // Boundary: the SFC handle types its descriptor `unknown`; it is the compiler-sfc descriptor.
       const template = (ctx.file.sfc?.descriptor as SFCDescriptor | undefined)?.template;
@@ -63,9 +66,35 @@ function withCompleteReferences(rule: DoctorRule): DoctorRule {
       const propsNames = propsObjectNames(ctx);
       if (propsNames === null) return;
       if (templateUsesWholeProps(template?.content ?? "", propsNames)) return;
+      boundContracts.set(ctx.file, await boundContractKeys(ctx));
       return rule.create(ctx);
     },
   });
+}
+
+const boundContracts = new WeakMap<object, Set<string>>();
+
+/**
+ * Keys of the object literals a parent v-binds into `<component :is>` when the render may be this
+ * component. A parent that passes one props object to whichever step it renders makes every step
+ * declare the keys it ignores, or they fall through as attributes. A render resolved to this
+ * component counts whole. An unresolved one counts when this component declares two or more of
+ * its keys, since one shared name such as `state` can be a coincidence.
+ */
+async function boundContractKeys(ctx: RuleContext): Promise<Set<string>> {
+  const graph = await ctx.inventory.componentUsage();
+  const self = graph.components.get(ctx.file.path);
+  const keys = new Set<string>();
+  if (!self) return keys;
+  const declared = new Set(declaredProps(mergedProgram(ctx), true).keys());
+  for (const node of graph.components.values()) {
+    for (const render of node.dynamicRenders ?? [])
+      if (render.target === self.file) for (const key of render.boundKeys ?? []) keys.add(key);
+    for (const contract of node.unresolvedDynamicBoundKeys ?? [])
+      if (contract.filter((key) => declared.has(key)).length >= 2)
+        for (const key of contract) keys.add(key);
+  }
+  return keys;
 }
 
 function mergedProgram(ctx: RuleContext): Program | undefined {

@@ -1,3 +1,6 @@
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "vite-plus/test";
 import { runRuleFixture } from "../../../src/core/testkit.ts";
 import { noUnusedProps } from "../../../src/rule-packs/vue/rules/vue/no-unused-props.ts";
@@ -237,3 +240,85 @@ defineProps<{ items?: Array<number> }>()
   });
   expect(diagnostics).toEqual([]);
 });
+
+test("accepts props a dynamic component's v-bind contract passes to every step", async () => {
+  const step = (props: string, body: string) => `<script setup lang="ts">
+defineProps<{ ${props} }>()
+</script>
+<template><p>${body}</p><p>step</p></template>`;
+  const { diagnostics } = await runRuleFixture({
+    rule: noUnusedProps,
+    files: {
+      "src/components/Wizard.vue": `<script setup lang="ts">
+defineProps<{ steps: Array<{ name: string; main: object }>; state: object }>()
+</script>
+<template>
+  <component
+    v-for="{ name, main } in steps"
+    :key="name"
+    :is="main"
+    v-bind="{ errorMsg: undefined, 'can-skip': true, state, stepName: name }"
+  />
+</template>`,
+      "src/steps.ts": `import AmountStep from '@/components/AmountStep.vue'
+import ConfirmStep from '@/components/ConfirmStep.vue'
+import OptionsStep from '@/components/OptionsStep.vue'
+import Icon from './components/Icon.vue'
+export const icon = Icon
+export const steps = [{ name: 'amount', main: AmountStep }, { name: 'confirm', main: ConfirmStep }, { name: 'options', main: OptionsStep }]`,
+      "src/components/AmountStep.vue": step(
+        "errorMsg?: string; canSkip?: boolean; amount?: number; staleLabel?: string",
+        "{{ errorMsg }} {{ amount }}",
+      ),
+      "src/components/ConfirmStep.vue": step(
+        "canSkip?: boolean; stepName?: string",
+        "{{ stepName }}",
+      ),
+      "src/components/OptionsStep.vue": `<script>
+export default { props: { errorMsg: String, canSkip: Boolean } }
+</script>
+<template><p>{{ errorMsg }}</p><p>step</p></template>`,
+      "src/components/Summary.vue": `<script setup lang="ts">
+import Badge from './Badge.vue'
+</script>
+<template><component :is="Badge" v-bind="{ tone: 'info', size: 'sm' }" /></template>`,
+      "src/components/Badge.vue": step("tone?: string; size?: string", "{{ tone }}"),
+      "src/components/Icon.vue": step("name?: string; size?: string", "{{ name }}"),
+      "src/components/Card.vue": step("canSkip?: boolean; title?: string", "{{ title }}"),
+      "src/components/Page.vue": `<script setup lang="ts">
+import Card from './Card.vue'
+</script>
+<template><Card title="x" /></template>`,
+    },
+  });
+  expect(diagnostics.map(({ file, why }) => [file.split("/").pop(), why])).toEqual([
+    ["AmountStep.vue", expect.stringContaining('prop "staleLabel"')],
+    ["Card.vue", expect.stringContaining('prop "canSkip"')],
+    ["Icon.vue", expect.stringContaining('prop "size"')],
+  ]);
+});
+
+const cli = fileURLToPath(new URL("../../../dist/cli.mjs", import.meta.url));
+const boundContract = fileURLToPath(
+  new URL("../../fixtures/apps/vue-bound-contract-props", import.meta.url),
+);
+
+test.skipIf(!existsSync(cli))(
+  "vue-bound-contract-props fixture app reports only the leftover prop under the Strict Preset",
+  () => {
+    const run = spawnSync(
+      process.execPath,
+      [cli, boundContract, "--format", "json", "--no-cache", "--strict"],
+      { encoding: "utf8", env: { ...process.env, VITE_DOCTOR_SERVER: "0" } },
+    );
+    const report = JSON.parse(run.stdout) as {
+      diagnostics: Array<{ code: string; message: string; location: { path: string } }>;
+    };
+    expect(
+      report.diagnostics
+        .filter((d) => d.code === "VUE0037")
+        .map((d) => [d.location.path, d.message.match(/"(\w+)"/)?.[1]]),
+    ).toEqual([["src/components/AmountStep.vue", "staleLabel"]]);
+  },
+  60_000,
+);

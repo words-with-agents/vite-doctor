@@ -233,6 +233,7 @@ function linkDynamicRenders(
         target,
         ...slot,
         ...(entry?.mode && { nuxtMode: entry.mode }),
+        ...(render.boundKeys && { boundKeys: render.boundKeys }),
       });
       if (callee !== node && !callee.indirectImporters.includes(fact.path))
         callee.indirectImporters.push(fact.path);
@@ -243,6 +244,8 @@ function linkDynamicRenders(
         pascalCase(render.name).replace(/^Lazy(?=[A-Z])/, ""),
       );
     }
+    if (!callee && render.name === undefined && render.boundKeys)
+      (node.unresolvedDynamicBoundKeys ??= []).push(render.boundKeys);
   }
   return ssrDynamicBindings;
 }

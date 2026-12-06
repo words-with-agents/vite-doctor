@@ -153,7 +153,8 @@ function componentFacts(value: unknown): boolean {
       (render) =>
         componentWrappers(render.wrappers) &&
         optionalString(render.binding) &&
-        optionalString(render.name),
+        optionalString(render.name) &&
+        (render.boundKeys === undefined || isStringArray(render.boundKeys)),
     ) &&
     (value.localComponents === undefined || isStringArray(value.localComponents)) &&
     typeof value.localComponentLookupKnown === "boolean" &&
