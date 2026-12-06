@@ -299,6 +299,40 @@ test(
   timeout,
 );
 
+test(
+  "does not use captured Nitro entries after .nuxtignore changes",
+  async () => {
+    const ignore = join(root, ".nuxtignore");
+    const original = readFileSync(ignore, "utf8");
+    const path = "server/api/cart.get.ts";
+    try {
+      writeFileSync(ignore, `${original}\n${path}\n`);
+      const summary = await inventory("--format", "json");
+      expect(summary.status).toBe(0);
+      const stale = JSON.parse(summary.stdout);
+      expect(stale.project.nuxt.manifest).toBe("current");
+      expect(stale.project.nuxt.entrances).not.toHaveProperty("serverRoutes");
+      expect(stale.project.nuxt.entrances).not.toHaveProperty("serverMiddleware");
+      expect(stale.gaps).toContainEqual(
+        expect.objectContaining({ message: expect.stringContaining("server routes") }),
+      );
+
+      for (const file of [path, "server/plugins/auditor.ts", "server/utils/logStartup.ts"]) {
+        const run = await inventory(file, "--format", "json");
+        expect(run.status).toBe(0);
+        const report = JSON.parse(run.stdout);
+        expect(report.file.runtimes).toEqual([]);
+        expect(report.gaps).toContainEqual(
+          expect.objectContaining({ message: expect.stringContaining("Nitro handlers") }),
+        );
+      }
+    } finally {
+      writeFileSync(ignore, original);
+    }
+  },
+  timeout,
+);
+
 test("accepts a project file whose first path segment starts with two dots", async () => {
   const dir = join(root, "..notes");
   mkdirSync(dir);

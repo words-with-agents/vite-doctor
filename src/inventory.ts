@@ -140,6 +140,7 @@ export async function createInventoryReport(
       ...(registrations.pages === undefined ? ["pages"] : []),
       ...(registrations.layouts === undefined ? ["layouts"] : []),
       ...(!registrations.mainCurrent ? ["app root"] : []),
+      ...(registrations.handlers === undefined ? ["Nitro handlers"] : []),
     ];
     if (unknown.length) report.gaps.push(registrationGap(unknown, [path]));
   }
@@ -192,6 +193,7 @@ function registrationGap(labels: string[], files: string[] = []): InventoryRepor
 
 function nuxtRegistrations(nuxt: NuxtProjectInfo | undefined) {
   const manifest = nuxt?.manifest?.isCurrent ? nuxt.manifest : undefined;
+  const nitroCurrent = Boolean(manifest?.appRegistrationIgnore);
   return {
     pages:
       manifest?.resolvedAppCurrent?.pages && manifest.resolvedApp?.pagesResolved
@@ -205,7 +207,10 @@ function nuxtRegistrations(nuxt: NuxtProjectInfo | undefined) {
     components: manifest?.resolvedComponents,
     plugins: manifest?.resolvedPlugins,
     middleware: manifest?.resolvedMiddleware,
-    handlers: manifest?.resolvedServerHandlers?.filter((handler) => !handler.synthetic),
+    nitroCurrent,
+    handlers: nitroCurrent
+      ? manifest?.resolvedServerHandlers?.filter((handler) => !handler.synthetic)
+      : undefined,
   };
 }
 
@@ -323,6 +328,7 @@ function fileRuntimes(
     plugins,
     middleware,
     handlers,
+    nitroCurrent,
     components: registered,
   } = nuxtRegistrations(nuxt);
   const proven = new Map<string, Set<InventoryRuntime>>();
@@ -344,11 +350,13 @@ function fileRuntimes(
     )
     .map((fact) => fact.path);
   const appEntries = [app, ...Object.values(layouts ?? {}), ...(middleware ?? [])];
-  const nitroEntries = [
-    ...(handlers ?? []).map(({ file }) => file),
-    ...(nuxt.nitroAutoImports?.plugins ?? []),
-    ...(nuxt.nitroAutoImports?.taskHandlers ?? []),
-  ];
+  const nitroEntries = nitroCurrent
+    ? [
+        ...(handlers ?? []).map(({ file }) => file),
+        ...(nuxt.nitroAutoImports?.plugins ?? []),
+        ...(nuxt.nitroAutoImports?.taskHandlers ?? []),
+      ]
+    : [];
   const registeredComponents = new Set(registered?.map(({ file }) => resolve(session.root, file)));
   const collect = (
     runtime: InventoryRuntime,
