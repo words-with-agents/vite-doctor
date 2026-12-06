@@ -165,6 +165,24 @@ describe("VUE0057", () => {
     expect(fixture.recorded()).toHaveLength(2);
   });
 
+  test("a tie between live styles does not prevent pruning a lower-scoring deleted style", async () => {
+    const file = "src/Live.vue";
+    const removed = "src/Drop.vue";
+    const template = "<template><div /></template>\n";
+    const fixture = project({
+      [file]: template + style(12, "shared") + style(12, "shared"),
+      [removed]: template + style(12, "shared"),
+    });
+    await fixture.run({ baseline: "baseline.json", updateBaseline: true });
+    expect(fixture.recorded()).toHaveLength(3);
+    fixture.remove(removed);
+    fixture.put(file, template + style(13, "shared") + style(13, "shared"));
+
+    const pruned = await fixture.run({ baseline: "baseline.json", pruneBaseline: true });
+    expect(pruned.summary.baseline).toMatchObject({ resolved: 1 });
+    expect(fixture.recorded()).toHaveLength(2);
+  });
+
   test("similar template markup cannot transfer a different script's ceiling", async () => {
     const original = component({ template: 60, setup: 16 });
     const fixture = project({ "src/A.vue": original }, { template: 100, script: 10 });

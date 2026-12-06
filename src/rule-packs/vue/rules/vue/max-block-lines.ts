@@ -1,6 +1,6 @@
 import type { SFCBlock, SFCDescriptor } from "@vue/compiler-sfc";
 import { invalidRuleOptions } from "../../../../core/internal-diagnostic-handles.js";
-import { blockBudget } from "../../../../core/internal/size-budget.js";
+import { measuredBudget } from "../../../../core/internal/size-budget.js";
 import { diagnostics } from "../../diagnostics.js";
 import { createRule } from "./shared.js";
 
@@ -72,7 +72,7 @@ export const maxBlockLines = createRule({
         {
           range: ctx.range(block.loc.start.offset, block.loc.end.offset + 1),
           fingerprintAnchor: anchor,
-          data: { budget: blockBudget(lines, subject, block.content, group) },
+          data: { budget: measuredBudget(lines, subject, block.content, group) },
         },
       );
     }

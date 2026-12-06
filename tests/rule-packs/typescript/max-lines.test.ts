@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
 import { afterEach, describe, expect, test } from "vite-plus/test";
 import type { DoctorRunOptions } from "../../../src/core/config.js";
+import { createJsonReport } from "../../../src/core/reports.js";
 import { runViteDoctor } from "../../../src/doctor.js";
 
 const ruleId = "typescript/strict/max-lines";
@@ -134,16 +135,26 @@ describe("TS0035 ceilings in a baseline", () => {
     expect(fixture.recorded()[0]?.ceiling).toBe(18);
   });
 
-  test("a renamed file keeps its ceiling", async () => {
-    const fixture = project({ "src/long.ts": lines(15) });
-    await fixture.run({ ...fixture.baseline, updateBaseline: true });
-    fixture.remove("src/long.ts");
-    fixture.put("src/moved/long-renamed.ts", lines(15));
-    expect(await fixture.reports({ ...fixture.baseline, newOnly: true })).toEqual([]);
+  test.each(["baseline", "report"])(
+    "a renamed file keeps its ceiling from a %s",
+    async (format) => {
+      const fixture = project({ "src/long.ts": lines(15) });
+      if (format === "report") {
+        writeFileSync(
+          join(fixture.root, fixture.baseline.baseline),
+          createJsonReport(await fixture.run()),
+        );
+      } else {
+        await fixture.run({ ...fixture.baseline, updateBaseline: true });
+      }
+      fixture.remove("src/long.ts");
+      fixture.put("src/moved/long-renamed.ts", lines(15));
+      expect(await fixture.reports({ ...fixture.baseline, newOnly: true })).toEqual([]);
 
-    fixture.put("src/moved/long-renamed.ts", lines(16));
-    expect(await fixture.reports({ ...fixture.baseline, newOnly: true })).toHaveLength(1);
-  });
+      fixture.put("src/moved/long-renamed.ts", lines(16));
+      expect(await fixture.reports({ ...fixture.baseline, newOnly: true })).toHaveLength(1);
+    },
+  );
 
   test("an unrelated new file does not inherit the ceiling of a deleted one", async () => {
     const fixture = project({ "src/long.ts": lines(15) });

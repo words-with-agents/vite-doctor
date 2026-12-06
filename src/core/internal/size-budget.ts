@@ -59,7 +59,7 @@ function contentSketch(text: string): string {
     .join("");
 }
 
-export function blockBudget(measured: number, subject: string, text: string, group?: string) {
+export function measuredBudget(measured: number, subject: string, text: string, group?: string) {
   return {
     measured,
     subject,
@@ -274,8 +274,15 @@ export class BudgetLedger {
       const other = bestByEntry.get(match.from);
       if (!tied && other?.match === match && !other.tied) this.contentMatches.set(match.key, match);
     }
-    for (const { key, from } of candidates)
-      if (bestByFinding.get(key)?.tied || bestByEntry.get(from)?.tied) this.ambiguous.add(from);
+    for (const { key, from, score } of candidates) {
+      const finding = bestByFinding.get(key);
+      const entry = bestByEntry.get(from);
+      if (
+        score === finding?.match.score &&
+        (finding.tied || (score === entry?.match.score && entry.tied))
+      )
+        this.ambiguous.add(from);
+    }
   }
 }
 

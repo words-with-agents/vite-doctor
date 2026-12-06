@@ -1,6 +1,6 @@
 import { createRule } from "../../../core/index.js";
 import { invalidRuleOptions } from "../../../core/internal-diagnostic-handles.js";
-import { lineCount } from "../../../core/internal/size-budget.js";
+import { lineCount, measuredBudget } from "../../../core/internal/size-budget.js";
 import { diagnostics } from "../diagnostics.js";
 
 const ruleId = "typescript/strict/max-lines";
@@ -42,7 +42,7 @@ export const maxLines = createRule({
       {
         range: ctx.range(0, ctx.file.text.length),
         fingerprintAnchor: "file",
-        data: { budget: { measured: lines, subject: "file" } },
+        data: { budget: measuredBudget(lines, "file", ctx.file.text) },
       },
     );
   },
