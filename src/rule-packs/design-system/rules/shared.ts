@@ -20,9 +20,10 @@ import { projectClassEvidence } from "./class-evidence.js";
 import { ownerUses } from "./inventory.js";
 import { readScale, tailwindVersion } from "./scale.js";
 import { isUiKitFile } from "../contracts.js";
+import { designDoc } from "../design-doc.js";
 import { isNuxtUiColorClass, isNuxtUiStyle, nuxtUiColors, nuxtUiColorUtility } from "./nuxt-ui.js";
 import { packageLayers, type PackageLayers } from "./layers.js";
-import { hasLiteralColor, parseRgb, samePaint } from "./paint.js";
+import { hasLiteralColor, parseRgb, type Rgb, samePaint } from "./paint.js";
 import { recordedReports, type RecordedReport } from "./report-recording.js";
 import { addEvidenceGap, lintRange, lintShadcnRule, loadShadcnLint } from "./shadcn-lint.js";
 import { styleBlockColors, type StyleColor } from "./style-blocks.js";
@@ -66,6 +67,7 @@ interface FileRun {
   masks: SourceSpan[];
   layers: PackageLayers | undefined;
   semanticColors: ReadonlySet<string>;
+  designColors: readonly Rgb[];
   version: ReturnType<typeof tailwindVersion>;
 }
 
@@ -116,7 +118,8 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
           ? linted.map((message) => rescaled(ctx, run.version, message, run.templates))
           : linted;
       const messages = read.filter((message) => keepsFinding(run, message));
-      for (const color of styleColors) reportStyleColor(run, color, styleColors);
+      for (const color of styleColors)
+        if (!isDeclaredTint(run, color)) reportStyleColor(run, color, styleColors);
       for (const message of messages) reportFinding(run, message);
     },
   });
@@ -150,6 +153,7 @@ async function fileRun(
     semanticColors: rawColors
       ? new Set([...(lint.colorTokensFor(ctx.file.path) ?? []), ...(layers?.colors ?? [])])
       : new Set<string>(),
+    designColors: (rawColors && designDoc(ctx)?.colors) || [],
     version: options.rule === "no-arbitrary-values" ? tailwindVersion(ctx) : undefined,
   };
 }
@@ -180,6 +184,16 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   return (
     !run.nuxtUi || !nuxtUiTokenRules.has(options.rule) || !isNuxtUiColorClass(className, run.nuxtUi)
   );
+}
+
+// Shadows and borders tint with a token's color at an opacity no color utility names; when the design
+// doc declares that color, the literal is the token, not a color off the design system.
+const tintProperty =
+  /^(?:(?:-webkit-)?box-shadow|text-shadow|border(?:-[a-z-]+)?|outline(?:-color)?)$/i;
+
+function isDeclaredTint(run: FileRun, color: StyleColor): boolean {
+  const rgb = tintProperty.test(color.property) ? parseRgb(color.text) : undefined;
+  return !!rgb && run.designColors.some((token) => samePaint(rgb, token));
 }
 
 function reportStyleColor(run: FileRun, color: StyleColor, styleColors: readonly StyleColor[]) {

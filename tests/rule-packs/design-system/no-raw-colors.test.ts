@@ -645,3 +645,55 @@ test("keeps a raw Tailwind palette class inside artwork", async () => {
   });
   expect(result.diagnostics).toHaveLength(1);
 });
+
+const designDoc = `---
+name: Plaza
+colors:
+  ink: "#1F2348"
+  accent: "{colors.ink}"
+---
+
+# Design System: Plaza
+`;
+
+test.each([
+  ["frontmatter", { "DESIGN.md": designDoc }, "rgba(31, 35, 72, 0.07)"],
+  [
+    "a DESIGN.json canonical color",
+    {
+      "DESIGN.md": "# Design System\n",
+      "DESIGN.json": JSON.stringify({
+        extensions: { colorMeta: { ink: { canonical: "oklch(54.6% 0.14 234)" } } },
+      }),
+    },
+    "oklch(54.6% 0.14 234 / 0.2)",
+  ],
+])(
+  "accepts a design doc color in shadows and borders at any opacity (%s)",
+  async (_, doc, tint) => {
+    const result = await runProjectFixture({
+      framework: "vue",
+      dependencies: tailwind,
+      rules: [noRawColors],
+      files: {
+        ...doc,
+        "src/styles.css": theme,
+        "src/App.vue": `<template><div class="card" /></template>
+<style scoped>
+.card {
+  box-shadow: 0 2px 8px ${tint}, 0 0 1px rgba(255, 0, 0, 0.5);
+  border: 1px solid ${tint};
+  outline-color: ${tint};
+  background: ${tint};
+}
+</style>`,
+      },
+    });
+    expect(
+      result.diagnostics.map((item) => item.why.match(/color (.+?) in "(.+?)"/)?.slice(1)),
+    ).toEqual([
+      ["rgba(255, 0, 0, 0.5)", "box-shadow"],
+      [tint, "background"],
+    ]);
+  },
+);
