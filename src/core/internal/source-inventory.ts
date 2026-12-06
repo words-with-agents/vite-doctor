@@ -17,6 +17,11 @@ import {
   takeProjectFileWalk,
   type WalkSelectionMemo,
 } from "./project-files.js";
+import {
+  addNestedProjectGaps,
+  clearNestedProjectGaps,
+  nestedProjectMatcher,
+} from "./nested-projects.js";
 import { errorCode } from "./utils.js";
 import { projectNuxtInventories } from "./workspace-nuxt.js";
 
@@ -81,6 +86,8 @@ export interface SourceInventorySelection {
 export interface SourceInventoryRequest {
   /** Also select authored test code, for Rules that declare `meta.includeTestFiles`. */
   testFiles?: boolean;
+  /** Record skipped roots on the project for the primary selection, not for individual Rule queries. */
+  recordNestedProjects?: boolean;
   memo?: SourceInventoryMemo;
 }
 
@@ -101,6 +108,7 @@ export async function selectSourceInventory(
   project: ProjectInfo,
   request: SourceInventoryRequest = {},
 ): Promise<SourceInventorySelection> {
+  if (request.recordNestedProjects) clearNestedProjectGaps(project);
   const affected = options.affectedFiles
     ? new Set(options.affectedFiles.map((file) => resolve(root, file)))
     : undefined;
@@ -182,7 +190,7 @@ async function selectAllFiles(
   root: string,
   config: DoctorConfig,
   project: ProjectInfo,
-  { memo, testFiles = false }: SourceInventoryRequest,
+  { memo, testFiles = false, recordNestedProjects = false }: SourceInventoryRequest,
   htmlOnly = false,
 ): Promise<ScanFileEntry[]> {
   const authored = (file: string) => {
@@ -193,8 +201,19 @@ async function selectAllFiles(
     return result;
   };
   const files = new Map<string, ScanFileEntry>();
-  const nested = (project.nestedProjects ?? []).map((path) => `${path}/**`);
-  const exclude = [...DEFAULT_EXCLUDE, ...nested, ...(config.exclude ?? [])];
+  const finalize = () => {
+    const nestedOwner = nestedProjectMatcher(root, project);
+    const skipped = new Set<string>();
+    const selected = [...files.values()].filter((file) => {
+      const owner = nestedOwner(file.path);
+      if (!owner) return true;
+      skipped.add(owner);
+      return false;
+    });
+    if (recordNestedProjects) addNestedProjectGaps(project, skipped);
+    return selected;
+  };
+  const exclude = [...DEFAULT_EXCLUDE, ...(config.exclude ?? [])];
   const include = config.include ?? (htmlOnly ? ["**/*.html"] : defaultIncludeForProject(project));
   const ignoredPaths = listGitIgnoredPaths(root);
   const walk = takeProjectFileWalk(project, root) ?? new ProjectFileWalk(root);
@@ -204,13 +223,13 @@ async function selectAllFiles(
     if ((!htmlOnly || file.endsWith(".html")) && !ignored(relative(root, file)) && authored(file))
       files.set(file, createAppFileEntry(root, file));
   }
-  if (htmlOnly) return [...files.values()];
+  if (htmlOnly) return finalize();
   const moduleSources = projectNuxtInventories(project).flatMap((nuxt) => nuxt.moduleSources ?? []);
   if (testFiles) {
     // Without the test-file excludes the same walk selects a superset; the extra files are test
     // code, still subject to the user's excludes and `.gitignore`. Module sources keep their own
     // selection, which never includes tests.
-    const withTests = [...NON_TEST_EXCLUDE, ...nested, ...(config.exclude ?? [])];
+    const withTests = [...NON_TEST_EXCLUDE, ...(config.exclude ?? [])];
     const inModuleSource = (file: string) =>
       moduleSources.some((source) => {
         // pathe reads `C:` as a drive on every platform, so containment uses the native rules.
@@ -238,11 +257,12 @@ async function selectAllFiles(
     }
   }
 
-  return [...files.values()].sort((a, b) => a.displayPath.localeCompare(b.displayPath));
+  return finalize().sort((a, b) => a.displayPath.localeCompare(b.displayPath));
 }
 
 export async function selectHtmlPaths(root: string, config: DoctorConfig, project: ProjectInfo) {
-  return (await selectAllFiles(root, config, project, {}, true)).map((file) => file.path);
+  const files = await selectAllFiles(root, config, project, { recordNestedProjects: true }, true);
+  return files.map((file) => file.path);
 }
 
 function gitIgnoreMatcher(paths: string[] | undefined): (path: string) => boolean {

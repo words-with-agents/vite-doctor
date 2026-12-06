@@ -430,8 +430,8 @@ export interface ProjectInfo {
   packageName?: string;
   workspacePackages?: WorkspacePackage[];
   /**
-   * Directories, relative to the root, that hold their own `package.json` without being a
-   * workspace package of this run. They are other projects, so the run does not scan them.
+   * Root-relative independent projects that the run skipped when selecting source files.
+   * Declared workspace packages beneath these directories remain in scope.
    */
   nestedProjects?: string[];
   /**

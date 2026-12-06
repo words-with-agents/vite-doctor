@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import { glob } from "node:fs/promises";
-import { matchesGlob } from "node:path";
-import { dirname, isAbsolute, join, relative, resolve } from "pathe";
+import { isAbsolute, join, relative, resolve } from "pathe";
 import type {
   AutoImportEntry,
   DoctorFramework,
@@ -24,7 +23,6 @@ import {
 import { createNuxtProjectInventory, normalizeNuxtModuleSources } from "./nuxt-inventory.js";
 import { detectNuxtModuleDefinitions } from "./nuxt-module-inventory.js";
 import { ProjectFileWalk, rememberProjectFileWalk } from "./project-files.js";
-import { DEFAULT_EXCLUDE } from "./source-inventory.js";
 import { loadTypeScript } from "./lazy-parsers.js";
 import { pascalCase } from "./component-facts.js";
 import { isRecord, readJson, readFileSyncIfExists } from "./utils.js";
@@ -144,7 +142,6 @@ export async function detectProject(
     : undefined;
   const walk = new ProjectFileWalk(root);
   const languages = await detectProjectSource(walk, Boolean(tsconfigPath));
-  const nestedProjects = detectNestedProjects(walk, workspacePackages);
   const project: ProjectInfo = {
     root: resolve(root),
     framework,
@@ -155,7 +152,6 @@ export async function detectProject(
     isMonorepo,
     packageName: packageJson?.name,
     workspacePackages,
-    ...(nestedProjects.length ? { nestedProjects } : {}),
     ...(workspaceNuxt.length ? { workspaceNuxt } : {}),
     ...(Object.keys(workspaceRuntimeGraphs).length ? { workspaceRuntimeGraphs } : {}),
     tsconfigPath,
@@ -170,11 +166,6 @@ export async function detectProject(
   const unappliedConfigs = workspaceNuxt.filter((item) => item.nuxt.doctorConfig);
   const evidenceGaps: NonNullable<ProjectInfo["evidenceGaps"]> = [
     ...(owner ? missingNuxtManifestGaps(root, owner.root, owner.nuxt, workspacePackages) : []),
-    ...nestedProjects.map((path) => ({
-      source: "vite-doctor/nested-project",
-      message: `${path} has its own package.json and is not a workspace package of this project, so this Doctor Run did not scan it with this project's Rule Packs. Run Doctor from ${path} to scan it with its own.`,
-      files: [`${path}/package.json`],
-    })),
     ...unappliedConfigs.map((item) => ({
       source: "vite-doctor/workspace-nuxt",
       message: `Doctor options from the vite-doctor/nuxt module in ${item.root} only apply when Doctor runs from that package. Run Doctor from ${item.root} to apply them.`,
@@ -184,46 +175,6 @@ export async function detectProject(
   if (evidenceGaps.length) project.evidenceGaps = evidenceGaps;
   rememberProjectFileWalk(project, walk);
   return project;
-}
-
-const LOCKFILES = new Set([
-  "pnpm-lock.yaml",
-  "package-lock.json",
-  "yarn.lock",
-  "bun.lock",
-  "bun.lockb",
-]);
-const BUILD_CONFIG = /^(vite|nuxt|rollup|webpack)\.config\.[cm]?[jt]s$/;
-
-/**
- * Directories that are projects of their own: a `package.json` next to a lockfile or a bundler or
- * framework config, not declared as a workspace package. Their dependencies, framework and Rule
- * Packs are their own, so scanning them as part of this project reports against the wrong stack.
- * A bare `package.json` is metadata of this project and stays in scope. Directories the default
- * excludes already skip stay silent.
- */
-function detectNestedProjects(
-  walk: ProjectFileWalk,
-  workspacePackages: readonly WorkspacePackage[],
-): string[] {
-  const declared = new Set(workspacePackages.map((item) => item.root));
-  const entries = walk.complete().filter((entry) => entry.kind === "file");
-  const ownBuild = new Set(
-    entries
-      .filter((entry) => LOCKFILES.has(entry.name) || BUILD_CONFIG.test(entry.name))
-      .map((entry) => dirname(entry.path)),
-  );
-  return entries
-    .filter((entry) => entry.name === "package.json")
-    .map((entry) => dirname(entry.path))
-    .filter(
-      (path) =>
-        path !== "." &&
-        ownBuild.has(path) &&
-        !declared.has(path) &&
-        !DEFAULT_EXCLUDE.some((pattern) => matchesGlob(`${path}/package.json`, pattern)),
-    )
-    .sort();
 }
 
 /** Nuxt Project Inventory and runtime graph of the Nuxt app at workspace package `packageRoot`. */
