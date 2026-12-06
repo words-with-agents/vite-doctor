@@ -160,6 +160,8 @@ export const ruleNavigationTitles: Record<string, string> = {
   "package/no-duplicate-singleton": "Duplicate singletons",
   "package/no-condition-after-default": "Default condition",
   "package/no-shadowed-doctor-script": "Doctor script",
+  "package/no-stale-agent-docs": "Stale agent docs",
+  "package/agent-areas": "Agent areas",
 
   "mcp/tools/require-annotation-title": "Annotation titles",
   "mcp/tools/require-safety-hint": "Safety hints",
@@ -206,6 +208,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "typescript/evidence/no-widen-then-assert": "Widen then assert",
   "typescript/performance/no-array-filter-map": "filter().map()",
   "typescript/performance/no-reduce-accumulator-copy": "Reducer copies",
+  "typescript/strict/max-lines": "File length",
   "typescript/strict/no-comments": "Comments",
   "typescript/strict/require-safety-comment-for-type-assertion": "Assertion notes",
 
@@ -252,6 +255,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "vue/component/no-prop-relay": "Prop relays",
 
   "vue/component/max-props": "Prop surface size",
+  "vue/size/max-block-lines": "Block length",
 
   "vue/attrs/no-duplicate-attr-inheritance": "Duplicate $attrs",
   "vue/attrs/no-multi-root-fallthrough": "Multi-root attrs",

@@ -194,6 +194,26 @@ export function svgPaintsOf(
   return evidence;
 }
 
+// A themable icon paints one or two colors. Among the 19 Nimiq Pay files with raw paint attributes,
+// every icon paints at most two literal colors and the multi-color illustrations paint three or more.
+const artworkColors = 3;
+const logoFile = /(?:^|[-_.])[Ll]ogo(?=$|[-_.A-Z])|[a-z\d]Logo(?![a-z])/;
+
+/**
+ * Whether the `<svg>` is brand or illustration artwork, whose colors are part of the drawing rather
+ * than a theme: it paints several literal colors, or lives in a logo component.
+ */
+export function isSvgArtwork(evidence: SvgPaintEvidence, relativePath: string): boolean {
+  if (logoFile.test(relativePath.slice(relativePath.lastIndexOf("/") + 1))) return true;
+  const colors = new Set<string>();
+  for (const { value } of evidence.paints) {
+    const rgb = parseRgb(value);
+    if (rgb) colors.add(rgb.slice(0, 3).map(Math.round).join());
+    else if (value.toLowerCase() !== "currentcolor") colors.add(value.toLowerCase());
+  }
+  return colors.size >= artworkColors;
+}
+
 export interface SourceSpan {
   start: number;
   end: number;

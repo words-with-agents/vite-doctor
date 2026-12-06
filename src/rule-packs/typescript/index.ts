@@ -1,5 +1,6 @@
 export {
   default as typescriptRulePack,
+  maxLines,
   noAnyTypeAliases,
   noArrayFilterMap,
   noKnownValueWidening,

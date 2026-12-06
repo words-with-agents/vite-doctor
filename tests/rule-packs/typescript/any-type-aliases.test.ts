@@ -48,6 +48,42 @@ export const parse = (input: string): Payload => JSON.parse(input)
     expect(diagnostic?.suggestion).toContain("`unknown`");
   });
 
+  test("keeps Vue setup generics and aliases in the setup scope", async () => {
+    expect(
+      await run({
+        "src/App.vue": `<script lang="ts">
+export type Item = any
+export type ModuleItem = Item
+export type ModuleOnly = any
+export type ModulePayload = SetupOnly
+</script>
+<script setup lang="ts" generic="Key extends Record&lt;string, number&gt;, Item extends keyof Key">
+type Payload = Item
+type SetupOnly = ModuleOnly
+type Local = any
+type LocalPayload = Local
+</script>`,
+      }),
+    ).toEqual([2, 3, 4, 9, 10, 11].map((line) => ["TS0022", "src/App.vue", line]));
+  });
+
+  test("looks up implicit exports before outer aliases in merged ambient namespaces", async () => {
+    expect(
+      await run({
+        "src/types.ts": `type Item = any
+declare namespace Wire {
+  type Item = string
+  type Loose = any
+}
+declare namespace Wire {
+  type Payload = Item
+  type Message = Loose
+}
+type Qualified = Wire.Loose`,
+      }),
+    ).toEqual([1, 4, 8, 10].map((line) => ["TS0022", "src/types.ts", line]));
+  });
+
   test.each([
     ["a plain alias", `type Payload = any`, 1],
     ["a parenthesized alias", `type Payload = (any)`, 1],

@@ -9,7 +9,7 @@ export const noAnyTypeAliases = createRule({
     id: ruleId,
     title: "Do not give any a domain name",
     description:
-      "Report a type alias that resolves to `any`, once at its definition and never at its uses.",
+      "Report a type alias that resolves to `any` within the same file, once at its definition and never at its uses.",
     why: "Naming `any` makes it look like a domain type. Every use of the alias turns off type checking for that value, and a reader cannot tell from the use site that nothing is checked, nor search for `any` to find it.",
     recommendedReplacement:
       "Give the alias its real type, or write `unknown` at the boundary and parse the value into one.",
@@ -32,7 +32,7 @@ export const noAnyTypeAliases = createRule({
   create(ctx) {
     return {
       Program(node) {
-        const resolver = createTypeAliasResolver(node);
+        const resolver = createTypeAliasResolver(node, ctx);
         for (const declaration of resolver.aliases) {
           if (!resolver.resolvesToKeyword(declaration.typeAnnotation, "TSAnyKeyword")) continue;
           report(

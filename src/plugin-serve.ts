@@ -5,11 +5,13 @@ import { basename, dirname, relative, resolve } from "pathe";
 import type { ViteDevServer } from "vite";
 import type { DoctorConfig, DoctorExtensionInput } from "./core/index.js";
 import type { HostImportResolver } from "./core/internal/host-imports.js";
+import { isNestedProjectMarker } from "./core/internal/nested-projects.js";
 import type { ViteDoctorSurfaceOptions } from "./plugin.js";
 import {
   diffStates,
   formatDelta,
   mergeAffectedRun,
+  needsNestedGapRecheck,
   stateFromRun,
   type DiagnosticState,
 } from "./plugin-delta.js";
@@ -194,14 +196,19 @@ export class ServeDoctorRun {
     const stale = () => run.stale;
     this.active = run;
     let outcome: SurfaceRunOutcome | undefined;
+    let resultBatch = batch;
     try {
       const reportInput = await withHostPresentation(input);
-      if (run.stale) return;
-      if (canRunInWorker(reportInput, extensions)) {
-        outcome = await this.runInWorker(reportInput, run, resolveImport);
-      } else {
+      const runDoctor = async (input: SurfaceReportInput) => {
+        if (stale()) return;
+        if (canRunInWorker(input, extensions)) return this.runInWorker(input, run, resolveImport);
         const { runSurfaceDoctor } = await import("./plugin-run.js");
-        if (!stale()) outcome = await runSurfaceDoctor(reportInput, extensions, resolveImport);
+        if (!stale()) return runSurfaceDoctor(input, extensions, resolveImport);
+      };
+      outcome = await runDoctor(reportInput);
+      if (outcome && batch.affected && this.state && needsNestedGapRecheck(this.state, outcome)) {
+        outcome = await runDoctor({ ...reportInput, options: base.options });
+        resultBatch = { ...batch, affected: undefined };
       }
     } catch (error) {
       if (!run.stale && !this.closed) {
@@ -210,11 +217,12 @@ export class ServeDoctorRun {
           error: error instanceof Error ? error : undefined,
         });
       }
+      return;
     } finally {
       if (this.active === run) this.active = undefined;
       done.resolve();
     }
-    if (outcome && !run.stale && !this.closed) this.record(base.options.root, batch, outcome);
+    if (outcome && !run.stale && !this.closed) this.record(base.options.root, resultBatch, outcome);
   }
 
   private record(root: string, batch: RunBatch, outcome: SurfaceRunOutcome) {
@@ -309,8 +317,8 @@ const SOURCE_FILE = /\.(?:vue|[cm]?[jt]sx?|mdc?)$/;
 const IGNORED_DIRECTORIES = new Set(["node_modules", ".git"]);
 
 /**
- * A saved source file reruns Doctor for itself. A package manifest feeds Project Inventory and
- * manifest Rules, so it reruns the whole project. Other files are not Doctor Run input.
+ * A saved source file reruns Doctor for itself, except HTML, whose Rule queries can run from
+ * other files. Package manifests and nested project markers can change the scope of the whole run.
  */
 function hotUpdateKind(
   root: string,
@@ -328,7 +336,9 @@ function hotUpdateKind(
   // Doctor writes its cache during a run, which must not schedule another run.
   if (isStrictlyInside(file, resolve(root, config?.cache?.dir ?? ".vite-doctor/cache")))
     return undefined;
-  if (basename(file) === "package.json") return "inventory";
+  const name = basename(file);
+  if (name === "package.json" || isNestedProjectMarker(name) || name.endsWith(".html"))
+    return "inventory";
   return SOURCE_FILE.test(file) ? "source" : undefined;
 }
 

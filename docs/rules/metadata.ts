@@ -61,7 +61,7 @@ export const ruleDocumentationMetadata = {
       {
         title: "Replace an inline color with a theme class",
         language: "tsx",
-        invalid: '<div style={{ color: "var(--color-primary)" }}>Account settings</div>',
+        invalid: '<div style={{ color: "#3b82f6" }}>Account settings</div>',
         valid: '<div className="text-primary">Account settings</div>',
       },
     ],
@@ -2903,6 +2903,23 @@ export const ruleDocumentationMetadata = {
           '<script setup lang="ts">\ndefineProps<{\n  title: string\n  subtitle?: string\n  icon?: string\n  iconColor?: string\n  badge?: string\n  badgeColor?: string\n  actionLabel?: string\n  actionIcon?: string\n  actionTo?: string\n  actionVariant?: string\n  footerText?: string\n  footerLink?: string\n  dense?: boolean\n}>()\n</script>',
         valid:
           '<script setup lang="ts">\ndefineProps<{\n  title: string\n  dense?: boolean\n}>()\n</script>\n\n<template>\n  <section>\n    <header>{{ title }} <slot name="badge" /></header>\n    <slot />\n    <footer><slot name="actions" /></footer>\n  </section>\n</template>',
+      },
+    ],
+  },
+  "vue/size/max-block-lines": {
+    description:
+      "Reports a template, script, script setup or style block with more lines than the maxLines option allows: 500 by default, as one number or as one number for each of template, script and style. Lines are counted between the block's tags. Opt-in: no Preset turns it on, so only a rules entry runs it. With a baseline and --new-only, a block already over its limit passes until it grows, and --update-baseline records its current length as the ceiling.",
+    why: "A component with one very long block mixes concerns that change for different reasons, and an agent has to read the whole block to edit part of it. A budget per block stops the growth without a rewrite: the baseline records each oversized block at its current length.",
+    recommendedReplacement:
+      "Move the part that changes on its own into a child component for a template, or into a composable for a script. Do not raise the limit or the baseline ceiling to fit the change.",
+    examples: [
+      {
+        title: "Move a long template section into a child component",
+        language: "vue",
+        invalid:
+          "<template>\n  <!-- 600 lines: header, filters, table and dialogs -->\n</template>",
+        valid:
+          '<template>\n  <ReportHeader />\n  <ReportFilters v-model="filters" />\n  <ReportTable :rows="rows" />\n</template>',
       },
     ],
   },

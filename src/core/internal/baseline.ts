@@ -8,6 +8,7 @@ import { errorCode, isRecord, shellArgument } from "./utils.js";
 import { owningWorkspacePackage } from "./workspace-packages.js";
 import { viteDoctorVersion } from "../../version.js";
 import { FINGERPRINT_SCHEME } from "../diagnostic-constants.js";
+import { readRecordedBudget, recordBudget, type RecordedBudget } from "./size-budget.js";
 
 const BASELINE_VERSION = 3;
 
@@ -17,6 +18,8 @@ export interface BaselineEntry {
   ruleId?: string;
   /** As recorded, usually relative to the project root. */
   file?: string;
+  /** The ceiling of a size-budget finding: it passes while it measures no more. */
+  budget?: RecordedBudget;
 }
 
 export interface Baseline {
@@ -135,6 +138,7 @@ export function readBaseline(
           : typeof reportPath === "string"
             ? reportPath
             : undefined,
+      budget: readRecordedBudget(object),
     });
   }
   if (!current && !update) {
@@ -208,6 +212,7 @@ export function writeBaseline(
       ruleId: diagnostic.ruleId,
       file: relative(root, diagnostic.file),
       fingerprint: diagnostic.fingerprint ?? "",
+      budget: recordBudget(diagnostic),
     })),
     hooks,
   );
@@ -229,7 +234,13 @@ function writeBaselineEntries(
       doctorVersion: viteDoctorVersion,
       projectRoot: isAbsolute(relativeRoot) ? undefined : relativeRoot,
       diagnostics: entries
-        .map(({ code, ruleId, file, fingerprint }) => ({ code, ruleId, file, fingerprint }))
+        .map(({ code, ruleId, file, fingerprint, budget }) => ({
+          code,
+          ruleId,
+          file,
+          fingerprint,
+          budget,
+        }))
         .sort((a, b) =>
           `${a.ruleId}:${a.file}:${a.fingerprint}`.localeCompare(
             `${b.ruleId}:${b.file}:${b.fingerprint}`,

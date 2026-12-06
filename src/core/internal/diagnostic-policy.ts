@@ -11,6 +11,7 @@ import {
   writeBaseline,
   type Baseline,
 } from "./baseline.js";
+import { BudgetLedger } from "./size-budget.js";
 import { lineColumnAt } from "./line-index.js";
 import { loadVueCompilerSfc } from "./lazy-parsers.js";
 import { walkAstFacts } from "./facts.js";
@@ -30,6 +31,7 @@ export interface DiagnosticPolicyInput {
   config: DoctorConfig;
   options: DoctorRunOptions;
   diagnostics: Diagnostic[];
+  budgetDiagnostics?: readonly Diagnostic[];
   /** Workspace package roots relative to `root`; each keeps its own baseline file under `baselinePerPackage`. */
   packageRoots?: readonly string[];
   /** Whether the run covered every package, so an update may also empty a package's file. */
@@ -46,6 +48,8 @@ export interface DiagnosticPolicyResult {
   /** The baseline files as they were before this run: those `options.baseline` names that exist. */
   recorded: Baseline[];
   isRecorded: (diagnostic: Diagnostic) => boolean;
+  /** Fingerprints of recorded size budgets matched by content, not by position. */
+  matchedBudgets: ReadonlySet<string>;
 }
 
 export interface InlineSuppression {
@@ -153,7 +157,14 @@ export function applyDiagnosticPolicy(
     fingerprints.set(baseline.projectRoot, known);
   }
   const fingerprintAt = input.fingerprintAt ?? ((diagnostic: Diagnostic) => diagnostic.fingerprint);
+  const budgets = new BudgetLedger(
+    recorded,
+    input.budgetDiagnostics ?? input.diagnostics,
+    fingerprintAt,
+  );
   const isRecorded = (diagnostic: Diagnostic) => {
+    const withinBudget = budgets.allows(diagnostic);
+    if (withinBudget !== undefined) return withinBudget;
     for (const [projectRoot, known] of fingerprints)
       if (known.has(fingerprintAt(diagnostic, projectRoot) ?? "")) return true;
     return false;
@@ -206,6 +217,7 @@ export function applyDiagnosticPolicy(
     suppressedDiagnostics: suppressed,
     recorded,
     isRecorded,
+    matchedBudgets: budgets.claimed(),
     currentBaselines: filtering.filter((baseline) => baseline.current),
   };
 }

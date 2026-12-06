@@ -80,6 +80,23 @@ const cases = [
       ),
     },
   },
+  {
+    code: "DOC0043",
+    analysis: "dead-code",
+    files: {
+      "package.json": JSON.stringify({ private: true }),
+      "src/main.ts": "import { used } from './lib.ts'\nconsole.log(used)",
+      "src/lib.ts": "export const used = 1\nexport const unused = 2",
+    },
+  },
+  {
+    code: "DOC0044",
+    analysis: "dead-code",
+    files: {
+      "package.json": JSON.stringify({ devDependencies: { "unused-tool": "1.0.0" } }),
+      "node_modules/unused-tool/package.json": JSON.stringify({ name: "unused-tool" }),
+    },
+  },
 ] satisfies { code: string; analysis: string; files: Record<string, string> }[];
 
 test.each(cases)(
