@@ -222,6 +222,30 @@ test("counts scripts, config, tests, binaries and peer dependencies as consumers
   ).toEqual([]);
 });
 
+test("counts a peer that a transitive dependency declares", async () => {
+  expect(
+    await findings(
+      {
+        "package.json": pkg({
+          devDependencies: { "peer-of-inner": "1.0.0", orphan: "1.0.0" },
+          dependencies: { host: "1.0.0" },
+        }),
+        ...installed("peer-of-inner", "orphan"),
+        "node_modules/host/package.json": JSON.stringify({
+          name: "host",
+          dependencies: { inner: "1.0.0" },
+        }),
+        "node_modules/inner/package.json": JSON.stringify({
+          name: "inner",
+          peerDependencies: { "peer-of-inner": "*" },
+        }),
+        "src/main.ts": "import 'host'\n",
+      },
+      DEV_RULE,
+    ),
+  ).toEqual(['package.json: devDependency "orphan" is not used by any file of the project.']);
+});
+
 test("counts a mention in another package or at the root, and judges each manifest by its own installs", async () => {
   const files = {
     "package.json": pkg({ devDependencies: { "root-tool": "1.0.0" } }),

@@ -17,7 +17,7 @@
     {
       "corpus": "calories",
       "file": "package.json",
-      "note": "drizzle-kit, miniflare, chokidar and @cloudflare/workers-types are named by no file, but Nuxt, NuxtHub and Nitro tooling load them; the project is not installed, so Doctor cannot read their peers and stays silent"
+      "note": "drizzle-kit, miniflare, chokidar and @cloudflare/workers-types are named by no file, but Nuxt, NuxtHub and Nitro tooling load them; chokidar is a peer of c12, a transitive dependency of Nuxt, so only the installed closure shows it is consumed"
     },
     {
       "corpus": "glosslint",

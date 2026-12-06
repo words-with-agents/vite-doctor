@@ -1,7 +1,7 @@
 // Package manifests, specifiers and package entry points behind the workspace dead-code rules.
 import { isAbsolute } from "node:path";
 import { isBuiltin } from "node:module";
-import { dirname, relative, resolve } from "pathe";
+import { basename, dirname, relative, resolve } from "pathe";
 import type { RuleFileSystem } from "../primitives.js";
 import type { ScanSession } from "./scan-session.js";
 import { isRecord } from "./utils.js";
@@ -428,18 +428,17 @@ export function readUnusedDevDependencies(root: string, fs: RuleFileSystem): Unu
       if (manifest) installed.set(name, manifest);
     }
     if (![...required].every((name) => installed.has(name))) continue;
-    const peers = new Set(
-      [...installed.values()].flatMap((manifest) => objectKeys(manifest.peerDependencies)),
-    );
+    let peers: Set<string> | undefined;
     for (const name of objectKeys(json.devDependencies)) {
       if (
         LOADED_BY_NAME.test(name) ||
         isIgnoredDependencyForUnusedReport(name) ||
-        peers.has(name) ||
         consumed.has(name) ||
         binNames(installed.get(name)!, name).some((bin) => consumed.has(bin))
       )
         continue;
+      peers ??= installedPeerNames(fs, dir, root, [...required, ...optional]);
+      if (peers.has(name)) continue;
       unused.push({ manifest: resolve(dir, "package.json"), name });
     }
   }
@@ -475,6 +474,48 @@ function readInstalledPackage(
     if (isRecord(json)) return json;
   }
   return undefined;
+}
+
+/**
+ * Peers declared anywhere in the installed closure of the manifest's dependencies: a package such
+ * as c12 reaches the project's `chokidar` as a peer without the manifest naming c12.
+ */
+function installedPeerNames(
+  fs: RuleFileSystem,
+  dir: string,
+  root: string,
+  direct: string[],
+): Set<string> {
+  const peers = new Set<string>();
+  const seen = new Set<string>();
+  const queue: string[] = [];
+  const enqueue = (packageDir: string) => {
+    const real = fs.realpath(packageDir) ?? packageDir;
+    if (!seen.has(real)) {
+      seen.add(real);
+      queue.push(real);
+    }
+  };
+  for (const name of direct)
+    for (const base of new Set([dir, resolve(root)])) enqueue(resolve(base, "node_modules", name));
+  for (let index = 0; index < queue.length; index++) {
+    const packageDir = queue[index];
+    const json = fs.readJson(resolve(packageDir, "package.json"));
+    if (!isRecord(json)) continue;
+    for (const name of objectKeys(json.peerDependencies)) peers.add(name);
+    for (const name of [...objectKeys(json.dependencies), ...objectKeys(json.optionalDependencies)])
+      for (let current = packageDir; ; current = dirname(current)) {
+        const modules =
+          basename(current) === "node_modules" ? current : resolve(current, "node_modules");
+        const found = resolve(modules, name);
+        if (fs.exists(resolve(found, "package.json"))) {
+          enqueue(found);
+          break;
+        }
+        if (dirname(current) === current) break;
+      }
+  }
+  return peers;
 }
 
 function binNames(json: Record<string, unknown>, name: string): string[] {
