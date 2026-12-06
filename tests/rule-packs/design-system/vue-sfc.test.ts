@@ -994,6 +994,41 @@ test("DS0004 skips theme-variable and runtime inline styles and keeps constant o
   ]);
 });
 
+test("DS0004 skips a computed style binding whose keys are all geometry", async () => {
+  const source = [
+    "<script setup>",
+    "import { computed } from 'vue'",
+    "const props = defineProps(['x', 'y', 'tint'])",
+    "const placed = computed(() => ({ left: `${props.x}px`, top: `${props.y}px` }))",
+    "const sized = computed(() => {",
+    "  const width = Math.min(props.x, 320)",
+    "  return { width: `${width}px`, minHeight: '4rem', gridTemplateColumns: 'auto 1fr' }",
+    "})",
+    "const tinted = computed(() => ({ color: props.tint }))",
+    "const mixed = computed(() => ({ left: `${props.x}px`, color: props.tint }))",
+    "const branched = computed(() => {",
+    "  if (props.x) return { color: props.tint }",
+    "  return { left: '0px' }",
+    "})",
+    "</script>",
+    "<template>",
+    '  <i :style="placed" />',
+    '  <i :style="sized" />',
+    '  <i :style="tinted" />',
+    '  <i :style="mixed" />',
+    '  <i :style="branched" />',
+    "</template>",
+    "",
+  ].join("\n");
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    files: { "src/styles.css": theme, "src/Story.vue": source },
+  });
+  expect(result.diagnostics.map(({ range }) => range?.line)).toEqual([19, 20, 21]);
+});
+
 test("DS0004 keeps inline values backed by constants", async () => {
   const result = await runProjectFixture({
     framework: "vue",

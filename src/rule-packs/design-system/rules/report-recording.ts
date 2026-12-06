@@ -100,10 +100,14 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                           : undefined,
                       exemptInlineStyle:
                         deniesProperty !== undefined &&
-                        typeof data.property === "string" &&
-                        !data.property.startsWith("--") &&
-                        !deniesProperty(data.component, data.property) &&
-                        isExemptInlineStyle(source, descriptor.node, data.property),
+                        (typeof data.property === "string"
+                          ? !data.property.startsWith("--") &&
+                            !deniesProperty(data.component, data.property) &&
+                            isExemptInlineStyle(source, descriptor.node, data.property)
+                          : descriptor.messageId === "dynamicStyle" &&
+                            isGeometryBinding(source, descriptor.node, (key) =>
+                              deniesProperty(data.component, key),
+                            )),
                       classList:
                         name === "no-raw-colors" && descriptor.messageId?.startsWith("paletteClass")
                           ? stringValue(descriptor.node)
@@ -447,6 +451,76 @@ function isExemptInlineStyle(
   } catch {
     return false;
   }
+}
+
+// Where an element sits and how large it is comes from measurement or state, so no theme value
+// stands in for the key, whatever the value says.
+const geometryProperties = new Set([
+  "left",
+  "top",
+  "right",
+  "bottom",
+  "inset",
+  "width",
+  "height",
+  "min-width",
+  "max-width",
+  "min-height",
+  "max-height",
+  "transform",
+  "translate",
+  "scale",
+  "rotate",
+  "transform-origin",
+  "grid-column",
+  "grid-row",
+  "grid-area",
+  "grid-template-columns",
+  "grid-template-rows",
+  "animation-delay",
+  "animation-duration",
+  "transition-delay",
+  "transition-duration",
+]);
+
+/**
+ * Whether a `:style` identifier names a `computed()` that returns one object literal whose keys
+ * are all geometry, such as `computed(() => ({ left: `${x.value}px`, top: `${y.value}px` }))`.
+ */
+function isGeometryBinding(
+  source: ScopeSource,
+  node: LintNode | undefined,
+  denied: (property: string) => boolean,
+): boolean {
+  if (node?.type !== "Identifier") return false;
+  const call = resolveStyleBinding(source, node, { remaining: 128 });
+  if (call?.type !== "CallExpression" || call.callee.type !== "Identifier") return false;
+  const getter = call.callee.name === "computed" ? call.arguments[0] : undefined;
+  if (getter?.type !== "ArrowFunctionExpression" && getter?.type !== "FunctionExpression")
+    return false;
+  const body = getter.body;
+  if (!body) return false;
+  let returned: LintNode | null | undefined = body;
+  if (body.type === "BlockStatement") {
+    const statements = (body as NodeOf<"BlockStatement">).body;
+    const last = statements.at(-1);
+    if (last?.type !== "ReturnStatement") return false;
+    if (statements.slice(0, -1).some((statement) => statement.type !== "VariableDeclaration"))
+      return false;
+    returned = last.argument;
+  }
+  const object = returned && unwrapExpression(returned as Node, TYPE_AND_PARENS);
+  if (object?.type !== "ObjectExpression") return false;
+  const keys = object.properties.map((property) =>
+    property.type === "Property" ? propertyName(property, TYPE_AND_PARENS) : undefined,
+  );
+  return (
+    keys.length > 0 &&
+    keys.every((key) => {
+      const property = key?.replace(/[A-Z]/g, (char) => `-${char.toLowerCase()}`);
+      return property !== undefined && geometryProperties.has(property) && !denied(property);
+    })
+  );
 }
 
 function resolveStyleBinding(
