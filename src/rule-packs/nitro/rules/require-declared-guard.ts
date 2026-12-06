@@ -59,7 +59,7 @@ import {
 import { createRule } from "./shared.js";
 
 const RULE_ID = "nitro/security/require-declared-guard";
-const REQUEST_URL_MODULES = new Set(["h3", "#imports"]);
+const REQUEST_URL_MODULES = new Set(["h3"]);
 const BODY_READERS = new Set([
   "readBody",
   "readValidatedBody",
@@ -821,7 +821,7 @@ function excludesRoute(
   return !route.startsWith(pathPrefix) && !(fixed !== route && pathPrefix.startsWith(fixed));
 }
 
-/** `event.path`, `event.node.req.url`, `getRequestURL(event).pathname`, or a const bound to one. */
+/** A request path read directly or through H3; an auto-import can select a project utility. */
 function isRequestPath(scope: ScriptScope, handler: FunctionNode, value: Node): boolean {
   const node = unwrapExpression(value, TYPE_PARENS_CHAIN);
   if (node.type === "Identifier") {
@@ -856,6 +856,7 @@ function isRequestPath(scope: ScriptScope, handler: FunctionNode, value: Node): 
       if (object.type !== "CallExpression") return false;
       const callee = unwrapExpression(object.callee, TYPE_PARENS_CHAIN);
       return (
+        !!resolvedVariable(scope, callee) &&
         resolvesToImport(scope, callee, "getRequestURL", REQUEST_URL_MODULES) &&
         isEvent(object.arguments.at(0))
       );

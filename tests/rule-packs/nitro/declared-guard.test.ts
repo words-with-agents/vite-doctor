@@ -447,7 +447,7 @@ test.each([
   ],
   [
     "a path const that excludes the route",
-    'const path = getRequestURL(event).pathname\n  if (path.startsWith("/api/billing")) await requireAdmin(event)',
+    'const path = event.path\n  if (path.startsWith("/api/billing")) await requireAdmin(event)',
     "NITRO0038",
   ],
   [
@@ -480,18 +480,38 @@ test.each([
 });
 
 test.each([
-  ['import { getRequestURL as requestURL } from "h3"', "NITRO0038"],
-  ['const requestURL = () => ({ pathname: "/api/billing" })', "NITRO0039"],
-])("middleware path recognition respects the request URL binding: %s", async (binding, code) => {
-  const diagnostics = await guardDiagnostics({
-    "server/middleware/admin.ts": `${binding}\nexport default defineEventHandler(async (event) => {
-  if (requestURL(event).pathname.startsWith("/api/billing")) await requireAdmin(event)
+  ['import { getRequestURL as requestURL } from "h3"', "requestURL", "NITRO0038", "proven"],
+  [
+    'import { getRequestURL as requestURL } from "#imports"',
+    "requestURL",
+    "NITRO0039",
+    "heuristic-medium",
+  ],
+  ["// Nitro auto-import", "getRequestURL", "NITRO0039", "heuristic-medium"],
+  [
+    'const requestURL = () => ({ pathname: "/api/billing" })',
+    "requestURL",
+    "NITRO0039",
+    "heuristic-medium",
+  ],
+])(
+  "middleware path recognition respects the request URL binding: %s",
+  async (binding, callee, code, confidence) => {
+    const diagnostics = await guardDiagnostics({
+      "server/utils/getRequestURL.ts":
+        'export const getRequestURL = () => ({ pathname: "/api/billing" })',
+      "server/middleware/admin.ts": `${binding}\nexport default defineEventHandler(async (event) => {
+  const path = ${callee}(event).pathname
+  if (path.startsWith("/api/billing")) await requireAdmin(event)
 })`,
-    "server/api/admin/users.post.ts":
-      "export default defineEventHandler(async (event) => readBody(event))",
-  });
-  expect(diagnostics.map(({ code }) => code)).toEqual([code]);
-});
+      "server/api/admin/users.post.ts":
+        "export default defineEventHandler(async (event) => readBody(event))",
+    });
+    expect(diagnostics.map(({ code, confidence }) => [code, confidence])).toEqual([
+      [code, confidence],
+    ]);
+  },
+);
 
 test("middleware that config registers stays partial until Doctor can read the registration", async () => {
   const diagnostics = await guardDiagnostics({
