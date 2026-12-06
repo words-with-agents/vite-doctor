@@ -12,7 +12,6 @@ import type {
   ParamPattern,
 } from "oxc-parser";
 import type { Node } from "../../../../../core/ast.js";
-import { memberPath } from "../../shared.js";
 import { visitReturnValues } from "../control-flow.js";
 import {
   type DefineEntry,
@@ -45,6 +44,7 @@ import {
   entriesTypeWrapped,
   isGetter,
 } from "./values.js";
+import { memberPath } from "../../../../../core/ast.js";
 
 /** The configs a define value can come from, with the conditions each one needs. */
 export function entriesReadConfig(state: EntriesState, input: MaybeNode): ConfigAlternative[] {

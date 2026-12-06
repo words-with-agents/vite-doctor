@@ -25,3 +25,20 @@ export function writeStdout(chunk: string | Uint8Array): void {
   if (reportWrite) reportWrite(chunk);
   else process.stdout.write(chunk);
 }
+
+/** Runs `run` and returns what it wrote through `writeStdout` instead of printing it. */
+export async function captureStdout(
+  run: () => Promise<number>,
+): Promise<{ exitCode: number; stdout: string }> {
+  const previous = reportWrite;
+  const chunks: Buffer[] = [];
+  reportWrite = (chunk: string | Uint8Array) => {
+    chunks.push(Buffer.from(chunk));
+    return true;
+  };
+  try {
+    return { exitCode: await run(), stdout: Buffer.concat(chunks).toString("utf8") };
+  } finally {
+    reportWrite = previous;
+  }
+}

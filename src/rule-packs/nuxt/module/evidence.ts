@@ -75,7 +75,7 @@ type NitroRollupConfig = {
 
 // The part of the `nitro:init` instance Doctor reads. `unimport` is only on Nitro 2.
 export type NitroInstanceView = {
-  meta?: { majorVersion?: number };
+  meta?: { majorVersion?: number; version?: string };
   options: NitroOptions;
   scannedHandlers: Array<Partial<NitroHandler>>;
   hooks: {
@@ -98,6 +98,7 @@ export type ComponentDirs = Array<ComponentsOptions["dirs"][number] | null | und
 export type NuxtDoctorEvidence = {
   perfManifestNonce?: string;
   nitroOptions?: NitroOptions;
+  nitroMajorVersion?: number;
   routeRulePageMtimes?: NuxtDoctorManifest["routeRulePageMtimes"];
   routeRulePageInventory?: NuxtDoctorManifest["routeRulePageInventory"];
   appRegistration?: NuxtDoctorManifest["appRegistration"];

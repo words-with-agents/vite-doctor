@@ -14,8 +14,8 @@ import {
   propertyKeyOrIndex,
   type Node,
   type NodeOf,
+  memberPath,
 } from "../../../../../core/ast.js";
-import { memberPath } from "../../shared.js";
 import { visitReturnValues } from "../control-flow.js";
 import {
   type DefineEntry,

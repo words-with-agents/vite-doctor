@@ -646,6 +646,107 @@ test("keeps a raw Tailwind palette class inside artwork", async () => {
   expect(result.diagnostics).toHaveLength(1);
 });
 
+const designDoc = `---
+name: Plaza
+colors:
+  ink: "#1F2348"
+  accent: "{colors.ink}"
+---
+
+# Design System: Plaza
+`;
+
+test.each([
+  ["frontmatter", { "DESIGN.md": designDoc }, "rgba(31, 35, 72, 0.07)"],
+  [
+    "a DESIGN.json canonical color",
+    {
+      "DESIGN.md": "# Design System\n",
+      "DESIGN.json": JSON.stringify({
+        extensions: { colorMeta: { ink: { canonical: "oklch(54.6% 0.14 234)" } } },
+      }),
+    },
+    "oklch(54.6% 0.14 234 / 0.2)",
+  ],
+])(
+  "accepts a design doc color in shadows and borders at any opacity (%s)",
+  async (_, doc, tint) => {
+    const result = await runProjectFixture({
+      framework: "vue",
+      dependencies: tailwind,
+      rules: [noRawColors],
+      files: {
+        ...doc,
+        "src/styles.css": theme,
+        "src/App.vue": `<template><div class="card" /></template>
+<style scoped>
+.card {
+  box-shadow: 0 2px 8px ${tint}, 0 0 1px rgba(255, 0, 0, 0.5);
+  border: 1px solid ${tint};
+  outline-color: ${tint};
+  background: ${tint};
+}
+</style>`,
+      },
+    });
+    expect(
+      result.diagnostics.map((item) => item.why.match(/color (.+?) in "(.+?)"/)?.slice(1)),
+    ).toEqual([
+      ["rgba(255, 0, 0, 0.5)", "box-shadow"],
+      [tint, "background"],
+    ]);
+  },
+);
+
+test.each([
+  ["grouped colors", '  light:\n    surface: "#FAFDF7"', "rgb(250 253 247 / 10%)"],
+  ["named tokens", "  accent: ReBeccAPurple", "rgb(102 51 153 / 10%)"],
+  ["turns", '  accent: "#00FFFF"', "hsl(0.5turn 100% 50% / 10%)"],
+  ["gradians", '  accent: "hsl(200grad 100% 50%)"', "#00ffff1a"],
+  ["radians", '  accent: "oklch(60% 0.1 180deg)"', "oklch(60% 0.1 3.141592653589793rad / 10%)"],
+])("matches design doc tints declared with %s", async (_, colors, tint) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "DESIGN.md": `---\ncolors:\n${colors}\n---\n`,
+      "src/App.vue": `<template><div class="card" /></template>
+<style scoped>.card { border: 1px solid ${tint}; background: ${tint}; }</style>`,
+    },
+  });
+  expect(result.diagnostics.map(({ why }) => why.match(/ in "([^"]+)"/)?.[1])).toEqual([
+    "background",
+  ]);
+  expect(result.diagnostics[0]?.suggestion).not.toContain('"border"');
+});
+
+test("still reports the literal inputs to a static color mix", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "DESIGN.md": designDoc.replace('  accent: "{colors.ink}"', '  white: "#FFFFFF"'),
+      "src/App.vue": `<template><div class="card" /></template>
+<style scoped>
+.card {
+  border: 1px solid color-mix(in srgb, color-mix(in srgb, #1F2348, #FFFFFF), #FFFFFF);
+  outline: 1px solid rgb(31 35 72 / 10%);
+  box-shadow: 0 0 2px color-mix(in srgb, var(--color-ink), #FFFFFF);
+}
+</style>`,
+    },
+  });
+  expect(
+    result.diagnostics.map(({ why }) => why.match(/color (.+?) in "(.+?)"/)?.slice(1)),
+  ).toEqual([
+    ["#1F2348", "border"],
+    ["#FFFFFF", "border"],
+    ["#FFFFFF", "border"],
+  ]);
+});
+
 const daisyPlugin =
   '@plugin "daisyui" { themes: mylight --default; prefix: "d-"; --color-accent: #123456; }';
 const daisyTheme = [

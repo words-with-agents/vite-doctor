@@ -16,7 +16,7 @@ export interface ShadcnLint {
   parser: Linter.Parser;
   plugin: ShadcnPlugin;
   colorTokensFor(file: string): Set<string> | null;
-  /** The stylesheet @shadcn/lint reads a file's theme from, or null when it found none. */
+  /** The stylesheet that holds the file's Tailwind theme. */
   themeFileFor(file: string): string | null;
   /** Each upstream Rule's `meta.messages`, keyed by Rule name. */
   templates: Record<string, Record<string, string>>;

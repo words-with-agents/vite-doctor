@@ -7,6 +7,7 @@ export interface StyleColor {
   end: number;
   text: string;
   property: string;
+  nested: boolean;
   /** Opacity from 0 to 1 when the literal sets one, such as `rgba(0, 0, 0, 0.3)` or `#0000004d`. */
   alpha?: number;
   /** Identifies the rule the declaration belongs to, so colors of one rule can be matched. */
@@ -115,6 +116,7 @@ export async function styleBlockColors(
           end: block.loc.start.offset + start + literal.end,
           text,
           property: decl.prop,
+          nested: literal.nested,
           rule: ruleIds.get(decl.parent) ?? ruleIds.set(decl.parent, ruleIds.size).size - 1,
           alpha,
         });
@@ -233,9 +235,10 @@ function valueOffset(decl: Declaration): number | undefined {
 }
 
 /** Color literals in one declaration value, with offsets into the value. */
-function colorLiterals(value: string, source: string): Array<{ start: number; end: number }> {
-  const found: Array<{ start: number; end: number }> = [];
+function colorLiterals(value: string, source: string) {
+  const found: Array<{ start: number; end: number; nested: boolean }> = [];
   let index = 0;
+  let enclosingEnd = 0;
   while (index < value.length) {
     const char = value[index];
     if (char === '"' || char === "'") {
@@ -251,7 +254,7 @@ function colorLiterals(value: string, source: string): Array<{ start: number; en
       const hex = /^#([\da-f]+)(?![\w-])/i.exec(value.slice(index));
       const before = value[index - 1];
       if (hex && [3, 4, 6, 8].includes(hex[1].length) && !(before && /[\w-]/.test(before)))
-        found.push({ start: index, end: index + hex[0].length });
+        found.push({ start: index, end: index + hex[0].length, nested: index < enclosingEnd });
       index += hex ? hex[0].length : 1;
       continue;
     }
@@ -267,7 +270,7 @@ function colorLiterals(value: string, source: string): Array<{ start: number; en
       const args = source.slice(open + 1, close - 1).replace(/\/\*[\s\S]*?\*\//g, " ");
       if (colorFunctions.has(lower)) {
         if (!dynamicArgument.test(args) && !relativeColor.test(args))
-          found.push({ start: index, end: close });
+          found.push({ start: index, end: close, nested: index < enclosingEnd });
         index = close;
         continue;
       }
@@ -276,6 +279,7 @@ function colorLiterals(value: string, source: string): Array<{ start: number; en
         index = close;
         continue;
       }
+      enclosingEnd = Math.max(enclosingEnd, close);
       index = open + 1;
       continue;
     }
