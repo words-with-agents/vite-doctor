@@ -23,10 +23,11 @@ export const objectOutputSchema = createRule({
       {
         title: "Wrap a list in an object",
         language: "ts",
+        filename: "server/mcp/tools/list_orders.ts",
         invalid:
-          "defineTool({\n  name: 'list_orders',\n  outputSchema: z.array(Order),\n  handler: async () => {\n    const orders = await listOrders()\n    return { content: [{ type: 'text', text: JSON.stringify(orders) }], structuredContent: orders }\n  },\n})",
+          "import { defineTool } from 'h3-mcp'\nimport { z } from 'zod'\n\ndefineTool({\n  name: 'list_orders',\n  outputSchema: z.array(Order),\n  handler: async () => {\n    const orders = await listOrders()\n    return { content: [{ type: 'text', text: JSON.stringify(orders) }], structuredContent: orders }\n  },\n})",
         valid:
-          "defineTool({\n  name: 'list_orders',\n  outputSchema: z.object({ orders: z.array(Order) }),\n  handler: async () => {\n    const orders = await listOrders()\n    return { content: [{ type: 'text', text: JSON.stringify(orders) }], structuredContent: { orders } }\n  },\n})",
+          "import { defineTool } from 'h3-mcp'\nimport { z } from 'zod'\n\ndefineTool({\n  name: 'list_orders',\n  outputSchema: z.object({ orders: z.array(Order) }),\n  handler: async () => {\n    const orders = await listOrders()\n    return { content: [{ type: 'text', text: JSON.stringify(orders) }], structuredContent: { orders } }\n  },\n})",
       },
     ],
     category: "tools",

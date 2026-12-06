@@ -32,18 +32,21 @@ export const noHttpErrorMasking = createRule({
       {
         title: "Preserve intentional H3 errors",
         language: "ts",
+        filename: "server/api/account.ts",
         invalid:
-          "try { throw createError({ statusCode: 401 }) } catch { throw createError({ statusCode: 500 }) }",
+          "export default defineEventHandler(async (event) => {\n  try {\n    if (!getHeader(event, 'authorization')) throw createError({ statusCode: 401 })\n    return await loadAccount(event)\n  } catch {\n    throw createError({ statusCode: 500 })\n  }\n})",
         valid:
-          "try { throw createError({ statusCode: 401 }) } catch (error) { if (isError(error)) throw error; throw createError({ statusCode: 500 }) }",
+          "export default defineEventHandler(async (event) => {\n  try {\n    if (!getHeader(event, 'authorization')) throw createError({ statusCode: 401 })\n    return await loadAccount(event)\n  } catch (error) {\n    if (isError(error)) throw error\n    throw createError({ statusCode: 500 })\n  }\n})",
       },
       {
         title: "Preserve intentional H3 v2 errors",
         language: "ts",
+        dependencies: { h3: "2.0.8" },
+        filename: "server/api/account.ts",
         invalid:
-          "try { throw new HTTPError({ status: 401 }) } catch { throw new HTTPError({ status: 500 }) }",
+          "import { defineHandler, getRequestHeader, HTTPError } from 'h3'\n\nexport default defineHandler(async (event) => {\n  try {\n    if (!getRequestHeader(event, 'authorization')) throw new HTTPError({ status: 401 })\n    return await loadAccount(event)\n  } catch {\n    throw new HTTPError({ status: 500 })\n  }\n})",
         valid:
-          "try { throw new HTTPError({ status: 401 }) } catch (error) { if (HTTPError.isError(error)) throw error; throw new HTTPError({ status: 500 }) }",
+          "import { defineHandler, getRequestHeader, HTTPError } from 'h3'\n\nexport default defineHandler(async (event) => {\n  try {\n    if (!getRequestHeader(event, 'authorization')) throw new HTTPError({ status: 401 })\n    return await loadAccount(event)\n  } catch (error) {\n    if (HTTPError.isError(error)) throw error\n    throw new HTTPError({ status: 500 })\n  }\n})",
       },
     ],
     title: "Preserve intentional HTTP errors in h3 handlers",

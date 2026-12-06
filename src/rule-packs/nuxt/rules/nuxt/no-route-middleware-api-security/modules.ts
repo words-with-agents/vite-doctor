@@ -10,6 +10,7 @@ import {
   type NodeOf,
 } from "../../../../../core/ast.js";
 import { parseScriptSync } from "../../../../../core/internal/script.js";
+import { declaredGuardNames } from "../../../../../core/internal/declared-guards.js";
 import {
   analyzeScriptProgram,
   type ScopeReference,
@@ -133,9 +134,10 @@ export function guardResolver(ctx: RuleContext): GuardResolver {
       options && typeof options === "object" && "guards" in options ? options.guards : undefined;
     resolver = {
       ctx,
-      configured: new Set(
-        Array.isArray(guards) ? guards.filter((name) => typeof name === "string") : [],
-      ),
+      configured: new Set([
+        ...(Array.isArray(guards) ? guards.filter((name) => typeof name === "string") : []),
+        ...declaredGuardNames(ctx.project),
+      ]),
       verdicts: new Map(),
       modules: new Map(),
     };

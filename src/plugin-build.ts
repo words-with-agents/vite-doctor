@@ -4,6 +4,7 @@ import type { ViteDoctorSurfaceOptions } from "./plugin.js";
 import type { HostImportResolver } from "./core/internal/host-imports.js";
 import {
   buildImportResolver,
+  trackWorkerQueries,
   type BuildContext,
   type BuildImports,
 } from "./plugin-build-imports.js";
@@ -135,6 +136,15 @@ export async function configResolved(state: PluginState, resolved: HookConfig, p
   state.stubResolutions = new WeakMap();
   state.buildImports = new WeakMap();
   const { plugins } = resolved;
+  if (
+    resolved.command === "build" &&
+    options.enabled !== false &&
+    shouldRun(options.run ?? "build", "build") &&
+    plugins &&
+    !resolved.isWorker
+  ) {
+    trackWorkerQueries(plugins);
+  }
   if (
     resolved.command !== "build" ||
     options.maxWarnings === undefined ||
