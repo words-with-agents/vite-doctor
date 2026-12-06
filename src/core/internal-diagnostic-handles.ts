@@ -92,7 +92,7 @@ export const doctorInternalDiagnostics = defineDiagnostics({
     DOC0025: {
       why: (params: { file: string; reason: string }) =>
         `Invalid Doctor baseline "${params.file}": ${params.reason}`,
-      fix: "Restore a readable baseline containing fingerprint strings or a version 2 diagnostics array, or regenerate it with --update-baseline, before retrying the Doctor Run.",
+      fix: "Regenerate the baseline with a full Doctor Run: vite-doctor . --baseline <file> --update-baseline. If that run fails the same way, the file is damaged: fix it or delete it, run the update again, and commit the result.",
     },
     DOC0026: {
       why: (params: { kind: string; name: string }) =>
@@ -127,6 +127,12 @@ export const doctorInternalDiagnostics = defineDiagnostics({
         params.field === "analyses"
           ? 'List analyses by name, such as { "analyses": ["dead-code"] }.'
           : 'Give each override a non-empty `files` array of globs and optional `rules` and `extends`, such as { "files": ["playground/**"], "rules": { "vue/props/no-unused-props": "off" } }.',
+    },
+    DOC0042: {
+      why: (params: { pack: string; key: string; keys: string }) =>
+        `Rule pack "${params.pack}" sets activation.${params.key}, which Doctor does not read. Use only ${params.keys}, or set activation: false and select a Preset explicitly.`,
+      fix: (params: { keys: string }) =>
+        `Use only the activation keys Doctor reads: ${params.keys}. Or set activation: false and select a Preset explicitly.`,
     },
     DOC0034: {
       why: (params: UnknownRuleHook) =>
