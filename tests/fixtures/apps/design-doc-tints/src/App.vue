@@ -1,5 +1,6 @@
 <template>
   <div class="sheet">Harbor</div>
+  <div class="bg-[#0D102C]/40 text-[#0D102C]" />
 </template>
 
 <style scoped>

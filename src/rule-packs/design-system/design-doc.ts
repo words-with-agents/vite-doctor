@@ -1,3 +1,4 @@
+import { fromMarkdown } from "mdast-util-from-markdown";
 import { join } from "pathe";
 import { parseDocument } from "yaml";
 import type { RuleContext } from "../../core/index.js";
@@ -11,6 +12,8 @@ import { namedColorHex, parseRgb, type Rgb } from "./rules/paint.js";
  */
 export interface DesignDoc {
   colors: Rgb[];
+  /** Arbitrary-value classes the prose tells you to write, keyed by utility and value. */
+  arbitraryClasses: string[];
 }
 
 /** The design doc of the file's workspace package, or else of the project root. */
@@ -38,6 +41,7 @@ function readDesignDoc(ctx: RuleContext, dir: string): DesignDoc | undefined {
   if (isRecord(meta))
     for (const entry of Object.values(meta)) if (isRecord(entry)) values.push(entry.canonical);
   return {
+    arbitraryClasses: prescribedArbitraryClasses(markdown.replace(yamlFrontmatter, "")),
     colors: values
       .map((value) => {
         if (typeof value !== "string") return undefined;
@@ -62,8 +66,83 @@ function colorLeaves(tokens: unknown): unknown[] {
   return values;
 }
 
+const arbitraryClass = /^-?[a-z][\w-]*-\[[^\]\s]+\]$/;
+const prohibition = /\b(?:don['’]?t|do not|never|avoid|instead of|wrong|forbidden)\b/i;
+const avoidHeading = /\b(?:don['’]?ts?|avoid|anti-?patterns?)\b/i;
+const tableDelimiter = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+
+/** The key a prescribed class matches by: hex digits fold case, custom property names keep it. */
+export function arbitraryClassKey(className: string): string {
+  const token =
+    /\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\burl\((?:\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^)"'\\])*\)|(?<=[[,(\s_]|^-?[a-z][\w-]*-\[color:)#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?=[\]),\s_])/gi;
+  return className.replace(token, (part) => (part.startsWith("#") ? part.toLowerCase() : part));
+}
+
+type MarkdownBlock = ReturnType<typeof fromMarkdown>["children"][number];
+type InlineNode = { type: string; value?: string; children?: InlineNode[] };
+
+function inlineProse(nodes: InlineNode[], code: string[]): string {
+  return nodes
+    .map((node) => {
+      if (node.type === "inlineCode") return `\uFFFC${code.push(node.value ?? "") - 1}\uFFFC`;
+      if (node.type === "text") return node.value ?? "";
+      return node.children ? inlineProse(node.children, code) : " ";
+    })
+    .join("");
+}
+
+/**
+ * A code span such as `bg-[#0D102C]` in a sentence or table row that calls it an arbitrary value
+ * to use, outside fenced code and outside a Don'ts section and its subsections. A sentence that
+ * forbids it does not count.
+ */
+function prescribedArbitraryClasses(markdown: string): string[] {
+  const found: string[] = [];
+  const read = (nodes: InlineNode[], row = false) => {
+    const code: string[] = [];
+    const prose = inlineProse(nodes, code).replace(/\s+/g, " ");
+    for (const unit of row ? [prose] : prose.split(/(?<!\be\.g\.|\bi\.e\.)(?<=[.!?])\s+/i)) {
+      if (!/\barbitrary\b/i.test(unit) || prohibition.test(unit)) continue;
+      for (const [, index] of unit.matchAll(/\uFFFC(\d+)\uFFFC/g)) {
+        const span = code[Number(index)];
+        if (span && arbitraryClass.test(span)) found.push(arbitraryClassKey(span));
+      }
+    }
+  };
+  const visit = (blocks: MarkdownBlock[]) => {
+    let avoidedLevel = 0;
+    for (const block of blocks) {
+      if (block.type === "heading") {
+        if (avoidedLevel && block.depth <= avoidedLevel) avoidedLevel = 0;
+        if (!avoidedLevel && avoidHeading.test(inlineProse(block.children, [])))
+          avoidedLevel = block.depth;
+      } else if (avoidedLevel) continue;
+      else if (block.type === "blockquote") visit(block.children);
+      else if (block.type === "list") {
+        for (const item of block.children) visit(item.children);
+      } else if (block.type === "paragraph") {
+        const lines = markdown
+          .slice(block.position?.start.offset, block.position?.end.offset)
+          .split(/\r?\n/);
+        const header = lines.at(0);
+        const delimiter = lines.at(1);
+        if (header?.includes("|") && delimiter?.includes("|") && tableDelimiter.test(delimiter)) {
+          for (const line of [header, ...lines.slice(2)]) {
+            const row = fromMarkdown(line).children.at(0);
+            if (row?.type === "paragraph") read(row.children, true);
+          }
+        } else read(block.children);
+      }
+    }
+  };
+  visit(fromMarkdown(markdown).children);
+  return found;
+}
+
+const yamlFrontmatter = /^﻿?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+
 function frontmatter(markdown: string): Record<string, unknown> | undefined {
-  const yaml = /^﻿?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(markdown)?.[1];
+  const yaml = yamlFrontmatter.exec(markdown)?.[1];
   if (yaml === undefined) return undefined;
   const document = parseDocument(yaml);
   if (document.errors.length) return undefined;

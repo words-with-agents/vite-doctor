@@ -4,6 +4,7 @@ import {
   TYPE_AND_PARENS,
   unwrapExpression,
   type Node,
+  memberPath,
 } from "../../../../core/ast.js";
 import { parseScriptScope } from "../../../../core/internal/script-scope.js";
 import { createRule } from "../../../../core/index.js";
@@ -15,7 +16,6 @@ import {
   readProjectSources,
   readViteConfigFacts,
   hasTypeDeclaration,
-  memberPath,
 } from "../shared.js";
 import { wholeEnvDefineLeaks } from "../loadenv-define.js";
 import { readAliasInitializers } from "./aliases/index.js";
