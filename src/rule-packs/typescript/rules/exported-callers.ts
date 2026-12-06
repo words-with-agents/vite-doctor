@@ -61,7 +61,9 @@ export const traceExportedCallers = createRule({
         const active = new Map(
           paths.map((path) => [
             path,
-            checks.filter((check) => canReportFromWorkspace(ctx, path, check.ruleId)),
+            canReportFromWorkspace(ctx, path)
+              ? checks.filter((check) => canReportFromWorkspace(ctx, path, check.ruleId))
+              : [],
           ]),
         );
         if (![...active.values()].some((list) => list.length > 0)) return;

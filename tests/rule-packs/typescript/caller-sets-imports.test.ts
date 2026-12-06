@@ -61,6 +61,93 @@ async function builtInReports(files: Record<string, string>, options: DoctorRunO
 }
 
 const deadId = noDeadParameterDefault.meta.id;
+const traceId = traceExportedCallers.meta.id;
+
+test.each([undefined, deadId])(
+  "honors the workspace pass opt-out with filter %s",
+  async (rules) => {
+    const diagnostics = await builtInReports(
+      {
+        "src/lib.ts": `${lib}\nfunction local(value = 0) { return value }\nlocal(1)`,
+        "src/a.ts": caller("a"),
+      },
+      {
+        extends: ["vite-doctor/typescript/strict"],
+        rules,
+        config: { rules: { [traceId]: "off" } },
+      },
+    );
+    expect(
+      diagnostics.filter((item) => item.ruleId === deadId).map((item) => item.range?.line),
+    ).toEqual([5]);
+  },
+);
+
+const installedVitest = {
+  "node_modules/vitest/package.json": JSON.stringify({ name: "vitest", main: "index.js" }),
+  "node_modules/vitest/index.js": "exports.test = () => {}; exports.expect = () => {}",
+};
+
+test("an out-of-graph test importing only Vitest does not open exported callers", async () => {
+  const diagnostics = await builtInReports(
+    {
+      ...installedVitest,
+      "src/lib.ts": lib,
+      "src/a.ts": caller("a"),
+      "tests/smoke.test.ts": `import { test, expect } from 'vitest'; test('smoke', () => expect(1))`,
+    },
+    { extends: ["vite-doctor/typescript/strict"], rules: deadId },
+  );
+  expect(diagnostics.filter((item) => item.ruleId === deadId).map((item) => item.code)).toEqual([
+    "TS0025",
+  ]);
+});
+
+const aliasConfigs: Record<string, string>[] = [
+  {
+    "tsconfig.json": JSON.stringify({ extends: "./config/aliases.json" }),
+    "config/aliases.json": JSON.stringify({
+      compilerOptions: { paths: { vitest: ["../src/lib.ts"] } },
+    }),
+  },
+  {
+    "vitest.config.ts": `export default { resolve: { alias: { vitest: '/src/lib.ts' } } }`,
+  },
+];
+
+test.each(aliasConfigs)(
+  "keeps an installed package name open when config may alias it to a local caller",
+  async (configFiles) => {
+    const diagnostics = await builtInReports(
+      {
+        ...installedVitest,
+        ...configFiles,
+        "src/lib.ts": lib,
+        "src/a.ts": caller("a"),
+        "tests/lib.test.ts": caller("ignored", "clone(1)", "vitest"),
+      },
+      { extends: ["vite-doctor/typescript/strict"], rules: deadId },
+    );
+    expect(diagnostics.filter((item) => item.ruleId === deadId)).toEqual([]);
+  },
+);
+
+test("honors a file override turning off the workspace pass", async () => {
+  const diagnostics = await builtInReports(
+    {
+      "src/lib.ts": `${lib}\nfunction local(value = 0) { return value }\nlocal(1)`,
+      "src/a.ts": caller("a"),
+    },
+    {
+      extends: ["vite-doctor/typescript/strict"],
+      rules: deadId,
+      config: { overrides: [{ files: ["src/lib.ts"], rules: { [traceId]: "off" } }] },
+    },
+  );
+  expect(
+    diagnostics.filter((item) => item.ruleId === deadId).map((item) => item.range?.line),
+  ).toEqual([5]);
+});
 
 test.each([
   { extends: ["vite-doctor/typescript/strict"], rules: deadId },

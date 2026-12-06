@@ -1,11 +1,14 @@
-import { basename, dirname, extname, resolve } from "pathe";
+import { createRequire, isBuiltin } from "node:module";
+import { basename, dirname, extname, isAbsolute, resolve } from "pathe";
 import {
+  calleeName,
   importedName,
   moduleExportName,
   parentOf,
   patternNames,
   scopeNode,
   setParent,
+  staticString,
   walk,
   type Node,
   type NodeOf,
@@ -18,19 +21,25 @@ import type {
   ExportUsageOpenReason,
   ImportGraph,
   NuxtProjectInfo,
+  RuleFileSystem,
 } from "../primitives.js";
+import { loadTypeScript } from "./lazy-parsers.js";
 import { packageEntryStatus } from "./package-entries.js";
 import type { ScanSession } from "./scan-session.js";
+import { parseScriptResult } from "./script.js";
 import { analyzeScript, scopeDialect, type ScriptScope } from "./script-scope.js";
+import { VITE_CONFIG_FILES } from "./vite-config-file.js";
 
 type Call = NodeOf<"CallExpression">;
 type Identifier = NodeOf<"Identifier">;
 
 const SCRIPT_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
+const IMPORT_GLOB = /\bimport\s*\.\s*meta\s*\.\s*glob\b/;
 const LOADER = /\bimport\s*\.\s*meta\s*\.\s*glob\b|\brequire\s*\(/;
 const LITERAL_REQUIRE = /\brequire\s*\(\s*(["'])([^"'`]+)\1\s*\)/g;
 const POSSIBLE_IMPORT =
   /\b(?:import|require|mock|doMock|importActual|importOriginal)\b|\bfrom\s*["'`]/;
+const LOAD_CALLS = new Set(["require", "mock", "doMock", "importActual", "importOriginal"]);
 const REGISTERS_IMPORTS =
   /\baddImports(?:Dir|Sources)?\b|["'`]imports:(?:extend|dirs|sources)["'`]/;
 const STRING_LITERAL = /["'`]([^"'`\n$]+)["'`]/g;
@@ -81,6 +90,7 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
   }
   if (!hasUnseenImporter) {
     const tracked = new Set(graph.files);
+    const external = externalImportLookup(session.root, fs);
     hasUnseenImporter = fs
       .glob("**/*.{vue,html,ts,tsx,mts,cts,js,jsx,mjs,cjs}", {
         exclude: ["**/node_modules/**", "**/dist/**", "**/coverage/**"],
@@ -93,7 +103,39 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
           return [...source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)].some(
             ([, script]) => POSSIBLE_IMPORT.test(script),
           );
-        return POSSIBLE_IMPORT.test(source);
+        if (!POSSIBLE_IMPORT.test(source)) return false;
+        if (!SCRIPT_FILE.test(file) || IMPORT_GLOB.test(source)) return true;
+        const { ast, errors } = parseScriptResult(file, source, undefined, { astType: "ts" });
+        if (!ast || errors.length) return true;
+        let unseen = false;
+        const check = (specifier: string | undefined) => {
+          if (!specifier || !external(file, specifier)) unseen = true;
+        };
+        walk(ast, (node) => {
+          if (unseen) return;
+          if (node.type === "ImportDeclaration") {
+            if (node.importKind !== "type") check(node.source.value);
+          } else if (
+            node.type === "ExportNamedDeclaration" ||
+            node.type === "ExportAllDeclaration"
+          ) {
+            if (node.source && node.exportKind !== "type") check(node.source.value);
+          } else if (node.type === "ImportExpression") {
+            check(staticString(node.source));
+          } else if (node.type === "TSExternalModuleReference") {
+            check(staticString(node.expression));
+          } else if (node.type === "CallExpression") {
+            const name = calleeName(node);
+            if (
+              name === "glob" &&
+              node.callee.type === "MemberExpression" &&
+              node.callee.object.type === "MetaProperty"
+            )
+              unseen = true;
+            if (name && LOAD_CALLS.has(name)) check(staticString(node.arguments[0]));
+          }
+        });
+        return unseen;
       });
   }
 
@@ -212,6 +254,87 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
 function entryOf(reasons: readonly ExportUsageOpenReason[]): ExportUsage["entry"] {
   if (reasons.includes("public-entry")) return "entry";
   return reasons.includes("unknown-package") ? "unknown" : "internal";
+}
+
+function externalImportLookup(root: string, fs: RuleFileSystem) {
+  const configFiles = [
+    ...VITE_CONFIG_FILES,
+    ...VITE_CONFIG_FILES.map((name) => name.replace(/^vite/, "vitest")),
+    ...VITE_CONFIG_FILES.map((name) => name.replace(/^vite/, "nuxt")),
+  ];
+  const directoryAliases = new Map<string, readonly string[] | null>();
+  const aliasesIn = (directory: string): readonly string[] | null => {
+    const cached = directoryAliases.get(directory);
+    if (cached !== undefined) return cached;
+    let aliases: string[] | null = [];
+    if (configFiles.some((name) => fs.exists(resolve(directory, name)))) aliases = null;
+    else {
+      for (const path of fs.glob("{tsconfig,jsconfig}*.json", { cwd: directory })) {
+        const ts = loadTypeScript();
+        const config = ts.readConfigFile(path, (file) => fs.readText(file));
+        if (config.error) {
+          aliases = null;
+          break;
+        }
+        const parsed = ts.parseJsonConfigFileContent(
+          config.config,
+          {
+            useCaseSensitiveFileNames: true,
+            readDirectory: () => [],
+            fileExists: (file) => fs.stat(file)?.isFile() ?? false,
+            readFile: (file) => fs.readText(file),
+          },
+          directory,
+          undefined,
+          path,
+        );
+        if (
+          parsed.options.baseUrl ||
+          parsed.errors.some((item) => item.code !== 18002 && item.code !== 18003)
+        ) {
+          aliases = null;
+          break;
+        }
+        aliases.push(...Object.keys(parsed.options.paths ?? {}));
+      }
+    }
+    directoryAliases.set(directory, aliases);
+    return aliases;
+  };
+
+  return (file: string, specifier: string) => {
+    const builtin = specifier.startsWith("node:") && isBuiltin(specifier);
+    if (!builtin && !/^(?:@[\w.-]+\/)?[\w][\w.-]*(?:\/[\w.-]+)*$/.test(specifier)) return false;
+    let directory = dirname(file);
+    while (directory === root || directory.startsWith(`${root}/`)) {
+      const aliases = aliasesIn(directory);
+      if (
+        !aliases ||
+        aliases.some((alias) => {
+          const star = alias.indexOf("*");
+          if (star === -1) return alias === specifier;
+          const prefix = alias.slice(0, star);
+          const suffix = alias.slice(star + 1);
+          return (
+            specifier.length >= prefix.length + suffix.length &&
+            specifier.startsWith(prefix) &&
+            specifier.endsWith(suffix)
+          );
+        })
+      )
+        return false;
+      if (directory === root) break;
+      directory = dirname(directory);
+    }
+    if (builtin) return true;
+    try {
+      const target = createRequire(file).resolve(specifier);
+      const real = isAbsolute(target) ? fs.realpath(target) : undefined;
+      return real !== undefined && real.split("/").includes("node_modules");
+    } catch {
+      return false;
+    }
+  };
 }
 
 function lastSegment(specifier: string): string {
