@@ -81,10 +81,11 @@ export const outputSchemaNeedsStructuredContent = createRule({
       {
         title: "Return the structured result",
         language: "ts",
+        filename: "server/mcp/tools/get_order.ts",
         invalid:
-          "defineTool({\n  name: 'get_order',\n  outputSchema: { type: 'object', properties: { id: { type: 'string' } } },\n  handler: async () => ({ content: [{ type: 'text', text: 'ord_1' }] }),\n})",
+          "import { defineTool } from 'h3-mcp'\n\ndefineTool({\n  name: 'get_order',\n  outputSchema: { type: 'object', properties: { id: { type: 'string' } } },\n  handler: async () => ({ content: [{ type: 'text', text: 'ord_1' }] }),\n})",
         valid:
-          "defineTool({\n  name: 'get_order',\n  outputSchema: { type: 'object', properties: { id: { type: 'string' } } },\n  handler: async () => ({\n    content: [{ type: 'text', text: 'ord_1' }],\n    structuredContent: { id: 'ord_1' },\n  }),\n})",
+          "import { defineTool } from 'h3-mcp'\n\ndefineTool({\n  name: 'get_order',\n  outputSchema: { type: 'object', properties: { id: { type: 'string' } } },\n  handler: async () => ({\n    content: [{ type: 'text', text: 'ord_1' }],\n    structuredContent: { id: 'ord_1' },\n  }),\n})",
       },
     ],
     category: "tools",

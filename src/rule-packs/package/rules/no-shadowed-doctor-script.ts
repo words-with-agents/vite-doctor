@@ -24,6 +24,8 @@ export const noShadowedDoctorScript = createRule({
       {
         title: "Give the script a name no package manager owns",
         language: "json",
+        filename: "package.json",
+        files: { "pnpm-lock.yaml": "lockfileVersion: '9.0'\n" },
         invalid: '{ "scripts": { "doctor": "vite-doctor ." } }',
         valid: '{ "scripts": { "check:doctor": "vite-doctor ." } }',
       },

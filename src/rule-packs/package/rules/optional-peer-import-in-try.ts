@@ -40,6 +40,11 @@ export const optionalPeerImportInTry = createRule({
       {
         title: "Keep the import() of an optional peer inside the try",
         language: "js",
+        filename: "index.js",
+        files: {
+          "package.json":
+            '{ "name": "example-library", "main": "index.js", "peerDependencies": { "forge": "*" }, "peerDependenciesMeta": { "forge": { "optional": true } } }',
+        },
         invalid: 'export const loadForge = () => importOptional(() => import("forge"), "forge");',
         valid:
           'export async function loadForge() {\n  try {\n    return await import("forge");\n  } catch (error) {\n    throw new Error("Install forge to use this integration", { cause: error });\n  }\n}',
