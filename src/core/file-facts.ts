@@ -347,7 +347,7 @@ export interface ComponentNode {
   hasUnresolvedDynamicRender?: true;
   /** Object-bind keys of dynamic renders that reach this SFC. */
   boundContractKeys?: Set<string>;
-  /** Object-bind keys of a dynamic render that may reach this SFC through a slot whose type Doctor could not link. */
+  /** Object-bind keys of a dynamic render whose registry entry Doctor cannot tie to the rendered list. */
   unlinkedContractKeys?: Set<string>;
   unresolvedDynamicNames?: string[];
   /** A reference can render this SFC on the server outside the tracked static and dynamic usages. */

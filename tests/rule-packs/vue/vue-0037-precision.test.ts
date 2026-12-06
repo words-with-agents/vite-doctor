@@ -346,9 +346,13 @@ export type StepInit = () => Promise<Step>`,
   "src/components/Flow.vue": `<script setup lang="ts">
 import type { Ref } from 'vue'
 import type { Step } from '../flows/types'
-const props = defineProps<{ load: () => Promise<Step[]> }>()
+import { amountStep, pinStep, summaryStep } from '../flows/steps'
 const history: Ref<Step[]> = ref([])
-props.load().then((steps) => { history.value = steps })
+async function load() {
+  history.value = [await amountStep(), await summaryStep()]
+  history.value.push(await pinStep())
+}
+void load()
 </script>
 <template>
   <component
@@ -402,6 +406,69 @@ test("follows registries typed by the type a dynamic component's loop renders", 
   ).toEqual([
     ["AmountStep.vue", expect.stringContaining('prop "staleLabel"'), "heuristic-high"],
     ["PanelBody.vue", expect.stringContaining('prop "canSkip"'), "heuristic-high"],
+  ]);
+});
+
+test.each(["main-view", "["])("follows registry entries with static key %j", async (key) => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noUnusedProps,
+    files: {
+      "src/Flow.vue": `<script setup lang="ts">
+import { ref } from 'vue'
+import { active, type Step } from './steps'
+const history = ref<Step[]>([])
+history.value.push(active)
+</script>
+<template><component v-for="step in history" :is="step['${key}']" v-bind="{ canSkip: true }" /></template>`,
+      "src/steps.ts": `import Main from './Main.vue'
+export type Step = { '${key}': typeof Main }
+export const active: Step = { ['${key}']: Main }`,
+      "src/Main.vue": `<script setup>defineProps(['canSkip'])</script><template><p /></template>`,
+    },
+  });
+  expect(diagnostics).toEqual([]);
+});
+
+test("only keeps props for registry entries and forwarded VNodes that reach the render", async () => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noUnusedProps,
+    files: {
+      "src/Flow.vue": `<script setup lang="ts">
+import { ref } from 'vue'
+import { active, preview, type Step } from './steps'
+import Preview from './Preview.vue'
+import Debug from './Debug.vue'
+const history = ref<Step[]>([])
+const step = await active()
+history.value.push(step)
+{
+  const history = ref<Step[]>([])
+  history.value.push(preview)
+}
+</script>
+<template>
+  <component v-for="entry in history" :is="entry.main" v-bind="{ canSkip: true }" />
+  <Preview /><Debug />
+</template>`,
+      "src/steps.ts": `import { h, markRaw, type Component } from 'vue'
+import Main from './Main.vue'
+import Debug from './Debug.vue'
+import Preview from './Preview.vue'
+export type Step = { main: Component }
+export const preview: Step = { main: Preview }
+export async function active(): Promise<Step> { return { main: markRaw(props => {
+  const debug = () => h(Debug, props)
+  h(Debug, props)
+  return h(Main, props)
+}) } }`,
+      "src/Main.vue": `<script setup>defineProps(['canSkip'])</script><template><p /></template>`,
+      "src/Preview.vue": `<script setup>defineProps(['canSkip'])</script><template><p /></template>`,
+      "src/Debug.vue": `<script setup>defineProps(['canSkip'])</script><template><p /></template>`,
+    },
+  });
+  expect(diagnostics.map(({ file, confidence }) => [file.split("/").pop(), confidence])).toEqual([
+    ["Debug.vue", "heuristic-high"],
+    ["Preview.vue", "heuristic-medium"],
   ]);
 });
 
