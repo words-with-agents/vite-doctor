@@ -118,8 +118,8 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
           ? linted.map((message) => rescaled(ctx, run.version, message, run.templates))
           : linted;
       const messages = read.filter((message) => keepsFinding(run, message));
-      for (const color of styleColors)
-        if (!isDeclaredTint(run, color)) reportStyleColor(run, color, styleColors);
+      const reportableColors = styleColors.filter((color) => !isDeclaredTint(run, color));
+      for (const color of reportableColors) reportStyleColor(run, color, reportableColors);
       for (const message of messages) reportFinding(run, message);
     },
   });
@@ -192,7 +192,8 @@ const tintProperty =
   /^(?:(?:-webkit-)?box-shadow|text-shadow|border(?:-[a-z-]+)?|outline(?:-color)?)$/i;
 
 function isDeclaredTint(run: FileRun, color: StyleColor): boolean {
-  const rgb = tintProperty.test(color.property) ? parseRgb(color.text) : undefined;
+  if (!run.designColors.length || color.nested || !tintProperty.test(color.property)) return false;
+  const rgb = parseRgb(color.text);
   return !!rgb && run.designColors.some((token) => samePaint(rgb, token));
 }
 
