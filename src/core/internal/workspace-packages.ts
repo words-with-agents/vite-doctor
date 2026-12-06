@@ -1,12 +1,16 @@
 import { existsSync, globSync, readFileSync } from "node:fs";
 import { glob } from "node:fs/promises";
 import { matchesGlob } from "node:path";
+import { Visitor } from "oxc-parser";
 import { basename, dirname, join, relative, resolve } from "pathe";
-import { globSync as globFiles } from "tinyglobby";
+import { escapePath, globSync as globFiles } from "tinyglobby";
 import { parse } from "yaml";
+import { memberName } from "../ast.js";
 import type { DoctorFramework, WorkspacePackage } from "../primitives.js";
+import { isInsideOrSame } from "../project-paths.js";
 import { detectPackageModule } from "./nuxt-module-inventory.js";
 import { declaredRuntimes } from "./runtime-packages.js";
+import { analyzeScript, scopeDialect } from "./script-scope.js";
 import { isRecord, isStringRecord } from "./utils.js";
 
 const FRAMEWORK_PRECEDENCE: DoctorFramework[] = ["nuxt", "nitro", "vue", "vite"];
@@ -67,20 +71,27 @@ export async function detectWorkspacePackages(root: string): Promise<WorkspacePa
  */
 function withoutClientApps(root: string, packages: WorkspacePackage[]): WorkspacePackage[] {
   for (const item of packages) {
-    if (item.ssr && mountsClientApp(root, item.root, packages)) delete item.ssr;
     if (item.framework === "nuxt") continue;
-    const renderer = manifestRenderer(readManifest(join(root, item.root, "package.json")));
-    if (!renderer) continue;
-    if (!mountsClientApp(root, item.root, packages)) {
-      item.serverRender = { reason: renderer.reason };
+    const manifest = readManifest(join(root, item.root, "package.json"));
+    const renderer = manifestRenderReason(manifest, false);
+    if (!item.ssr && !renderer && !shipsVue(manifest) && item.framework !== "nitro") continue;
+    const { mounts, rendererModule } = appSources(root, item.root, packages);
+    if (rendererModule) {
+      const reason = `its source renders Vue with ${rendererModule}`;
+      item.serverRender = { reason };
+      item.ssr ??= reason;
       continue;
     }
-    if (!SITE_RENDERERS.test(renderer.name)) continue;
-    const directories = siteDirectories(root, item.root, packages);
-    if (directories.length)
+    if (!mounts) {
+      if (renderer) item.serverRender = { reason: renderer };
+      continue;
+    }
+    delete item.ssr;
+    const sites = siteDirectories(root, item.root, packages, manifest);
+    if (sites.length)
       item.serverRender = {
-        reason: `it sits in a ${renderer.name} site, which renders on the server`,
-        directories,
+        reason: `it sits in a ${[...new Set(sites.map(({ tool }) => tool))].join(" or ")} site, which renders on the server`,
+        directories: [...new Set(sites.map(({ directory }) => directory))].sort(),
       };
   }
   return packages;
@@ -172,47 +183,40 @@ function describePackage(
 const SSR_RENDERERS =
   /^(vitepress|vuepress|@vuepress\/.*|@vue\/server-renderer|vite-ssg|vite-plugin-ssr|vike|nuxt)$/;
 const SSR_SCRIPTS = /\b(vitepress|vuepress|vite-ssg|vike|vite\s+build\s+--ssr)\b/;
-const SITE_RENDERERS = /^(vitepress|vuepress|@vuepress\/.*)$/;
+const SITE_TOOLS = ["vitepress", "vuepress"] as const;
 
 /**
  * Why a package's own manifest says its Vue components render on a server: an SSR renderer or
  * framework among its dependencies or scripts, a `./nuxt` export, or a `nuxt` peer. A Nuxt app
  * server-renders its components by default, so a library built for Nuxt is server-rendered too.
  */
-function manifestSsrEvidence(
-  manifest: {
-    dependencies?: Record<string, string>;
-    devDependencies?: Record<string, string>;
-    optionalDependencies?: Record<string, string>;
-    peerDependencies?: Record<string, string>;
-    scripts?: Record<string, string>;
-    exports?: unknown;
-  } | null,
-): string | undefined {
+function manifestSsrEvidence(manifest: PackageManifest | null): string | undefined {
   if (!manifest) return undefined;
   const exports = manifest.exports;
   if (isRecord(exports) && "./nuxt" in exports)
     return "its package.json exports ./nuxt, and Nuxt server-renders components by default";
   if (manifest.peerDependencies?.nuxt)
     return "it declares a nuxt peer dependency, and Nuxt server-renders components by default";
-  return manifestRenderer(manifest)?.reason;
+  return manifestRenderReason(manifest, true);
 }
 
-/** The SSR renderer or framework among a package's own dependencies or scripts. */
-function manifestRenderer(
-  manifest: Pick<
-    PackageManifest,
-    "dependencies" | "devDependencies" | "optionalDependencies" | "scripts"
-  > | null,
-): { name: string; reason: string } | undefined {
-  for (const key of ["dependencies", "optionalDependencies", "devDependencies"] as const) {
-    const name = Object.keys(manifest?.[key] ?? {}).find((item) => SSR_RENDERERS.test(item));
-    if (name) return { name, reason: `it depends on ${name}` };
-  }
+function rendererDependencies(manifest: PackageManifest | null): string[] {
+  return (["dependencies", "optionalDependencies", "devDependencies"] as const).flatMap((key) =>
+    Object.keys(manifest?.[key] ?? {}).filter((name) => SSR_RENDERERS.test(name)),
+  );
+}
+
+/** A Nuxt dependency by itself is library evidence; Nuxt apps have their own inventory. */
+function manifestRenderReason(
+  manifest: PackageManifest | null,
+  includeNuxt: boolean,
+): string | undefined {
+  const name = rendererDependencies(manifest).find((item) => includeNuxt || item !== "nuxt");
+  if (name) return `it depends on ${name}`;
   const script = Object.values(manifest?.scripts ?? {})
     .map((item) => SSR_SCRIPTS.exec(item)?.[1])
     .find(Boolean);
-  return script ? { name: script, reason: `a package script runs ${script}` } : undefined;
+  return script ? `a package script runs ${script}` : undefined;
 }
 
 function shipsVue(manifest: PackageManifest | null): boolean {
@@ -221,7 +225,16 @@ function shipsVue(manifest: PackageManifest | null): boolean {
   ).some((key) => Boolean(manifest?.[key]?.vue));
 }
 
-const CLIENT_APP_SOURCES = "**/*.{ts,mts,js,mjs,tsx,jsx}";
+const APP_SOURCES = "**/*.{ts,mts,cts,js,mjs,cjs,tsx,jsx}";
+const VUE_RENDER_MODULES = new Set(["vue/server-renderer", "@vue/server-renderer"]);
+const VUE_RENDER_CALLS = new Set([
+  "renderToString",
+  "renderToWebStream",
+  "renderToNodeStream",
+  "renderToSimpleStream",
+  "pipeToWebWritable",
+  "pipeToNodeWritable",
+]);
 const NON_APP_DIRECTORIES = new Set([
   "node_modules",
   "dist",
@@ -244,25 +257,38 @@ function mountsClientApp(
   packageRoot: string,
   packages: readonly WorkspacePackage[],
 ): boolean {
-  let cache = clientApps.get(packages);
-  if (!cache) clientApps.set(packages, (cache = new Map()));
-  let mounts = cache.get(packageRoot);
-  if (mounts === undefined)
-    cache.set(packageRoot, (mounts = scanClientApp(root, packageRoot, packages)));
-  return mounts;
+  const { mounts, rendererModule } = appSources(root, packageRoot, packages);
+  return mounts && !rendererModule;
 }
 
-const clientApps = new WeakMap<readonly WorkspacePackage[], Map<string, boolean>>();
+interface AppSources {
+  mounts: boolean;
+  rendererModule?: string;
+}
 
-function scanClientApp(
+const appSourceCache = new WeakMap<readonly WorkspacePackage[], Map<string, AppSources>>();
+
+function appSources(
   root: string,
   packageRoot: string,
   packages: readonly WorkspacePackage[],
-): boolean {
+): AppSources {
+  let cache = appSourceCache.get(packages);
+  if (!cache) appSourceCache.set(packages, (cache = new Map()));
+  let sources = cache.get(packageRoot);
+  if (!sources) cache.set(packageRoot, (sources = scanAppSources(root, packageRoot, packages)));
+  return sources;
+}
+
+function scanAppSources(
+  root: string,
+  packageRoot: string,
+  packages: readonly WorkspacePackage[],
+): AppSources {
   const directory = join(root, packageRoot);
   const nested = nestedPackageDirectories(root, packageRoot, packages);
   let mounts = false;
-  for (const file of globSync(CLIENT_APP_SOURCES, {
+  for (const file of globSync(APP_SOURCES, {
     cwd: directory,
     exclude: (entry) =>
       NON_APP_DIRECTORIES.has(basename(String(entry))) ||
@@ -275,13 +301,43 @@ function scanClientApp(
     } catch {
       continue;
     }
-    if (!/createApp|createSSRApp|renderTo/.test(text)) continue;
-    const code = text.replace(/\/\*[\s\S]*?\*\/|(^|[^:\\])\/\/.*$/gm, "$1");
-    if (/\b(createSSRApp|renderToString|renderToWebStream|renderToNodeStream)\s*\(/.test(code))
-      return false;
-    mounts ||= /\bcreateApp\s*\(/.test(code) && /\.mount\s*\(/.test(code);
+    if (text.includes("vue/server-renderer")) {
+      const rendererModule = vueRenderCall(file, text);
+      if (rendererModule) return { mounts, rendererModule };
+    }
+    if (!mounts && text.includes("createApp")) {
+      const code = text.replace(/\/\*[\s\S]*?\*\/|(^|[^:\\])\/\/.*$/gm, "$1");
+      mounts = /\bcreateApp\s*\(/.test(code) && /\.mount\s*\(/.test(code);
+    }
   }
-  return mounts;
+  return { mounts };
+}
+
+function vueRenderCall(file: string, text: string): string | undefined {
+  const scope = analyzeScript(text, scopeDialect(file));
+  if (!scope) return undefined;
+  let rendererModule: string | undefined;
+  new Visitor({
+    CallExpression({ callee }) {
+      const target = callee.type === "MemberExpression" ? callee.object : callee;
+      if (target.type !== "Identifier") return;
+      const binding = scope.references.get(target)?.resolved?.defs[0];
+      if (binding?.type !== "ImportBinding" || binding.parent.type !== "ImportDeclaration") return;
+      const source = binding.parent.source.value;
+      if (!VUE_RENDER_MODULES.has(source)) return;
+      const imported = binding.node.type === "ImportSpecifier" ? binding.node.imported : undefined;
+      const name =
+        callee.type === "Identifier" && imported
+          ? imported.type === "Identifier"
+            ? imported.name
+            : imported.value
+          : binding.node.type === "ImportNamespaceSpecifier"
+            ? memberName(callee)
+            : undefined;
+      if (typeof name === "string" && VUE_RENDER_CALLS.has(name)) rendererModule = source;
+    },
+  }).visit(scope.ast);
+  return rendererModule;
 }
 
 /** Workspace packages nested in this one, such as every package under the workspace root. */
@@ -302,26 +358,53 @@ function nestedPackageDirectories(
 }
 
 /**
- * Root-relative directories of the VitePress and VuePress sites in a workspace package: the parent
- * of each `.vitepress` or `.vuepress` config directory outside nested workspace packages.
+ * Root-relative site directories identified by their config or a literal build target.
  */
 function siteDirectories(
   root: string,
   packageRoot: string,
   packages: readonly WorkspacePackage[],
-): string[] {
+  manifest: PackageManifest | null,
+): { tool: (typeof SITE_TOOLS)[number]; directory: string }[] {
   const directory = join(root, packageRoot);
+  const dependencies = rendererDependencies(manifest);
+  const scripts = Object.values(manifest?.scripts ?? {});
   const nested = [...nestedPackageDirectories(root, packageRoot, packages)];
-  const configs = globFiles(["**/.vitepress/config.*", "**/.vuepress/config.*"], {
-    cwd: directory,
-    dot: true,
-    ignore: ["**/node_modules/**", ...nested.map((item) => `${relative(directory, item)}/**`)],
+  return SITE_TOOLS.flatMap((tool) => {
+    const command = new RegExp(
+      `(?:^|[;&|])\\s*(?:pnpm (?:exec )?|npx |yarn )?${tool}\\s+build\\s+` +
+        `(?:"([^"$\\x60]+)"|'([^']+)'|([^\\s;&|$\\x60<>]+))`,
+      "g",
+    );
+    const targets = scripts.flatMap((script) =>
+      [...script.matchAll(command)].flatMap((match) => {
+        const target = match.slice(1).find(Boolean);
+        if (!target || target.startsWith("-")) return [];
+        const absolute = resolve(directory, target);
+        return isInsideOrSame(absolute, directory) &&
+          !nested.some((item) => isInsideOrSame(absolute, item))
+          ? [absolute]
+          : [];
+      }),
+    );
+    const declared = dependencies.some(
+      (name) => name === tool || (tool === "vuepress" && name.startsWith("@vuepress/")),
+    );
+    const configs =
+      declared || targets.length
+        ? globFiles(`**/.${tool}/config.*`, {
+            cwd: directory,
+            dot: true,
+            ignore: [
+              "**/node_modules/**",
+              ...nested.map((item) => `${escapePath(relative(directory, item))}/**`),
+            ],
+          })
+        : [];
+    return [...targets, ...configs.map((config) => dirname(dirname(join(directory, config))))].map(
+      (site) => ({ tool, directory: relative(root, site) || "." }),
+    );
   });
-  return [
-    ...new Set(
-      configs.map((config) => relative(root, dirname(dirname(join(directory, config)))) || "."),
-    ),
-  ];
 }
 
 /**

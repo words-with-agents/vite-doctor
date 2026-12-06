@@ -795,7 +795,7 @@ test("a VitePress docs folder beside a browser app renders on the server only in
     "package.json": JSON.stringify({
       name: "spa",
       dependencies: { vue: "^3.5.0" },
-      devDependencies: { vitepress: "^1.6.0" },
+      devDependencies: { "@vue/server-renderer": "^3.5.0", vitepress: "^1.6.0" },
     }),
     "src/main.ts": clientEntry,
     "src/App.vue": browserSetup,
@@ -838,4 +838,91 @@ test("a Nitro mock server beside a browser app leaves the app client-rendered", 
     "vue/ssr/no-browser-api-in-setup:apps/site/src/App.vue",
     "vue/ssr/use-id-for-stable-ids:apps/site/src/App.vue",
   ]);
+});
+
+test("a Nitro app can render Vue without a direct renderer dependency", async () => {
+  const root = fixture({
+    "package.json": JSON.stringify({ workspaces: ["apps/*"] }),
+    "apps/web/package.json": JSON.stringify({ dependencies: { vue: "^3.5.0" } }),
+    "apps/web/src/main.ts": clientEntry,
+    "apps/web/src/App.vue": browserSetup,
+    "apps/mock/package.json": JSON.stringify({ dependencies: { nitropack: "^2.0.0" } }),
+    "apps/mock/routes/test.spec.ts": `import { renderToString } from "vue/server-renderer";
+export const html = renderToString({});`,
+    "apps/mock/routes/index.ts": `export const renderToString = (value: string) => value;
+export const html = renderToString("mock");`,
+    "apps/mock/App.vue": browserSetup,
+    "apps/site/package.json": JSON.stringify({
+      dependencies: { vue: "^3.5.0", nitropack: "^2.0.0" },
+    }),
+    "apps/site/routes/index.ts": `import { createSSRApp } from "vue";
+import { renderToString as render } from "vue/server-renderer";
+import App from "../App.vue";
+export default defineEventHandler(() => render(createSSRApp(App)));`,
+    "apps/site/App.vue": browserSetup,
+  });
+
+  expect((await detectProject(root)).ssr).toBe(true);
+  expect(await setupFindings(root)).toEqual([
+    "vue/ssr/no-browser-api-in-setup:apps/site/App.vue",
+    "vue/ssr/use-id-for-stable-ids:apps/site/App.vue",
+  ]);
+});
+
+test("a docs build script identifies a configless VitePress site beside an SPA", async () => {
+  const root = fixture({
+    "package.json": JSON.stringify({
+      dependencies: { vue: "^3.5.0" },
+      scripts: { "docs:build": 'vitepress build "docs site"' },
+    }),
+    "src/main.ts": clientEntry,
+    "src/App.vue": browserSetup,
+    "docs site/Banner.vue": browserSetup,
+  });
+
+  expect(await setupFindings(root)).toEqual([
+    "vue/ssr/no-browser-api-in-setup:docs site/Banner.vue",
+    "vue/ssr/use-id-for-stable-ids:docs site/Banner.vue",
+  ]);
+});
+
+test("a workspace bracket path does not hide a sibling docs site", async () => {
+  const root = fixture({
+    "package.json": JSON.stringify({
+      workspaces: ["packages/*"],
+      dependencies: { vue: "^3.5.0" },
+      devDependencies: { vitepress: "^1.6.0" },
+    }),
+    "src/main.ts": clientEntry,
+    "src/App.vue": browserSetup,
+    "packages/site[1]/package.json": "{}",
+    "packages/site[1]/.vitepress/config.ts": "export default {}\n",
+    "packages/site1/.vitepress/config.ts": "export default {}\n",
+    "packages/site1/Banner.vue": browserSetup,
+  });
+
+  expect((await detectProject(root)).workspacePackages?.[0].serverRender?.directories).toEqual([
+    "packages/site1",
+  ]);
+  expect(await setupFindings(root)).toEqual([
+    "vue/ssr/no-browser-api-in-setup:packages/site1/Banner.vue",
+    "vue/ssr/use-id-for-stable-ids:packages/site1/Banner.vue",
+  ]);
+});
+
+test("a library's test-only Nuxt dependency is not direct rendering evidence", async () => {
+  const root = fixture({
+    "package.json": JSON.stringify({ workspaces: ["packages/*"] }),
+    "packages/ui/package.json": JSON.stringify({
+      exports: { "./nuxt": "./dist/nuxt.js" },
+      peerDependencies: { vue: "^3.5.0" },
+      devDependencies: { vue: "^3.5.0", nuxt: "^4.0.0" },
+    }),
+    "packages/ui/src/Banner.vue": browserSetup,
+  });
+
+  const project = await detectProject(root);
+  expect(project.workspacePackages?.[1].ssr).toContain("exports ./nuxt");
+  expect(project.ssr).toBe(false);
+  expect(await setupFindings(root)).toEqual([]);
 });
