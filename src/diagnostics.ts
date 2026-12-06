@@ -41,7 +41,6 @@ export const viteDiagnosticEntries = [
   { code: "VITE0032", ruleId: "vite/plugin/no-unreachable-hook" },
 
   { code: "VITE0033", ruleId: "vite/build/no-node-builtin-in-client-chunk" },
-  { code: "VITE0034", ruleId: "vite/define/no-dead-define-guard" },
   { code: "VITE0035", ruleId: "vite/plugin/no-dead-resolved-config-guard" },
 ] as const;
 

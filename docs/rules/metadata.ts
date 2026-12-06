@@ -2425,23 +2425,6 @@ export const ruleDocumentationMetadata = {
       },
     ],
   },
-  "vite/define/no-dead-define-guard": {
-    description:
-      "Reports a try/catch whose try block only reads a Vite define constant, in a file the config that declares the constant transforms.",
-    why: "Vite replaces a define constant with its value before the code runs. Reading a primitive literal cannot throw. Doctor follows local runtime imports from external module scripts in the app's index.html and skips public assets, tests, published packages, and modules also imported from outside that graph. It skips configs with plugins or settings that can change the entry graph or replacement, and it does not evaluate calls such as JSON.stringify. It also checks that the rest of the statement cannot throw, so a property assignment or destructuring initializer does not qualify.",
-    recommendedReplacement:
-      "Read the constant directly and remove the catch, preserving any finally block. Keep the guard if the file also runs outside this Vite application.",
-    examples: [
-      {
-        title: "Read the define constant directly",
-        language: "ts",
-        invalid:
-          "// index.html loads /src/base.ts as a module\n// vite.config.ts\nexport default { define: { __APP_BASE_URL__: '\"/app/\"' } }\n\n// src/base.ts\nexport function appBaseURL(): string {\n  try {\n    return __APP_BASE_URL__\n  } catch {\n    return '/'\n  }\n}",
-        valid:
-          "// src/base.ts\nexport function appBaseURL(): string {\n  return __APP_BASE_URL__\n}",
-      },
-    ],
-  },
   "vite/define/no-loadenv-all-in-define": {
     description:
       "Reports Vite define entries that receive the whole result of loadEnv with an empty prefix, or the whole process.env.",
@@ -2843,7 +2826,7 @@ export const ruleDocumentationMetadata = {
   },
   "vite/worker/no-node-api-in-worker": {
     description:
-      "Flags node API in worker in Vite worker code before it leaks into runtime behavior.",
+      "Flags Node APIs in browser worker entry files. For imports and re-exports with only inline type specifiers, Doctor needs evidence that Vite processed the import as a worker during the build.",
     why: "Vite configuration runs in both dev and build pipelines. Narrow, explicit settings reduce surprises across SSR, workers, and local file access.",
     recommendedReplacement:
       "Remove node API in worker, or move it to the Vite runtime/API that owns that behavior.",

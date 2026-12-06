@@ -213,29 +213,34 @@ test("unloadable host extension entries stop the run with a coded diagnostic", a
   ).rejects.toMatchObject({ name: "DOC0029" });
 });
 
-test("the final Nuxt manifest write keeps entries registered before Nuxt removes its hooks", async () => {
-  const root = nuxtProject();
-  const hooks = new Map<string, Array<(payload: any) => unknown>>();
-  const nuxt = {
-    _version: "4.5.1",
-    options: { rootDir: root, srcDir: "app", buildDir: ".nuxt", modules: [] },
-    hook(name: string, callback: (payload: any) => unknown) {
-      hooks.set(name, [...(hooks.get(name) ?? []), callback]);
-    },
-    async callHook(name: string, payload?: unknown) {
-      for (const hook of hooks.get(name) ?? []) await hook(payload);
-    },
-  };
-  nuxt.hook("doctor:extendExtensions", (entries: string[]) => entries.push(extensionEntry));
-  await nuxtDoctorModule({}, nuxt as any);
-  await nuxt.callHook("modules:done");
-  const close = hooks.get("close") ?? [];
-  hooks.clear();
-  for (const hook of close) await hook(nuxt);
+test.each([undefined, "lab-run-nonce"])(
+  "the final Nuxt manifest preserves evidence after hooks are removed (nonce: %s)",
+  async (nonce) => {
+    const root = nuxtProject();
+    const hooks = new Map<string, Array<(payload: any) => unknown>>();
+    const nuxt = {
+      _version: "4.5.1",
+      options: { rootDir: root, srcDir: "app", buildDir: ".nuxt", modules: [] },
+      hook(name: string, callback: (payload: any) => unknown) {
+        hooks.set(name, [...(hooks.get(name) ?? []), callback]);
+      },
+      async callHook(name: string, payload?: unknown) {
+        for (const hook of hooks.get(name) ?? []) await hook(payload);
+      },
+    };
+    nuxt.hook("doctor:extendExtensions", (entries: string[]) => entries.push(extensionEntry));
+    const options = { rules: {}, __perfManifestNonce: nonce };
+    await nuxtDoctorModule(options, nuxt as any);
+    await nuxt.callHook("modules:done");
+    const close = hooks.get("close") ?? [];
+    hooks.clear();
+    for (const hook of close) await hook(nuxt);
 
-  const manifest = JSON.parse(readFileSync(join(root, ".nuxt/doctor.manifest.json"), "utf8"));
-  expect(manifest.extensions).toEqual([extensionEntry]);
-});
+    const manifest = JSON.parse(readFileSync(join(root, ".nuxt/doctor.manifest.json"), "utf8"));
+    expect(manifest.extensions).toEqual([extensionEntry]);
+    expect(manifest.perfManifestNonce).toBe(nonce);
+  },
+);
 
 test("routes passed to prerender:routes reach the manifest", async () => {
   const root = nuxtProject();
