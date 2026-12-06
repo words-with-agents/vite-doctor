@@ -29,6 +29,7 @@ import { canMatchPrefilter } from "./rule-prefilter.js";
 import { workspaceNuxtRoots, workspaceProjectView, workspaceViewRoot } from "./workspace-nuxt.js";
 import { nuxtInventoryOwner, owningWorkspacePackage } from "./workspace-packages.js";
 import { collectAutoImportEdges } from "./auto-import-edges.js";
+import { exportUsageInventory } from "./export-usage.js";
 import {
   buildWorkspaceGraph,
   importGraphInventory,
@@ -650,6 +651,14 @@ function createRuleRun(
           );
         readsInventory = true;
         return importGraphInventory(session);
+      },
+      async exportUsage() {
+        if (phase === "file" && (!rule.meta.requires?.crossFile || rule.meta.cacheScope !== "none"))
+          throw new Error(
+            `Rule ${rule.meta.id} must use workspace execution or declare uncached cross-file execution to read export usage.`,
+          );
+        readsInventory = true;
+        return exportUsageInventory(session, await importGraphInventory(session));
       },
     },
     helpers: session.helpers,

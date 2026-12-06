@@ -3,6 +3,7 @@ import { walk, type Node, type NodeOf } from "../../../core/ast.js";
 import {
   eachClosedFunction,
   parameterIdentifier,
+  type CallerSetCheck,
   type CallerSets,
   type ClosedCallerSet,
 } from "./caller-sets.js";
@@ -137,13 +138,32 @@ function callsTo(set: ClosedCallerSet): string {
     : `all ${set.calls.length} calls to \`${set.name}\``;
 }
 
+export const callerProvenGuardCheck: CallerSetCheck = {
+  ruleId,
+  wanted: (fn) => fn.params.some((parameter) => parameterIdentifier(parameter)),
+  visit(fn, set, sets, evidence, _text, emit) {
+    inspect(fn, set, sets, evidence, (node, parameters, kind) => {
+      const names = parameters.map((name) => `\`${name}\``).join(" and ");
+      emit(
+        node,
+        kind === "guard"
+          ? `This check on ${names} never fires: the values on entry from ${callsTo(set)} do not match.`
+          : `This fallback for ${names} never runs: its value on entry from ${callsTo(set)} is neither undefined nor null.`,
+        kind === "guard"
+          ? "Delete the check. Narrow the parameter types if needed, without breaking existing calls. Keep defaults that supply omitted arguments."
+          : `Delete the \`??\` fallback and use ${names} directly. Narrow its type if needed to keep the body type-safe, without breaking existing calls. Keep defaults that supply omitted arguments.`,
+      );
+    });
+  },
+};
+
 export const noCallerProvenGuard = createRule({
   meta: {
     id: ruleId,
     title: "Remove a guard that every caller makes unnecessary",
     description:
       "Report a `??` fallback or an early-return check when the parameter values on entry make it unreachable for every call Doctor can list.",
-    why: "A check on a parameter reads as a real input case. If the check never matches, a reader or an agent may keep it alive or write a test for a case that cannot happen. The function must not be exported or read as a value, must have no spread call, and must have a call that can run. Doctor skips reassigned or ambiguous parameters. It uses local syntax, not declared types, to prove arguments and defaults. An omitted argument can count if its default proves the check cannot match; an explicit `undefined` is not used as proof.",
+    why: "A check on a parameter reads as a real input case. If the check never matches, a reader or an agent may keep it alive or write a test for a case that cannot happen. The function must not be read as a value, must have no spread call, and must have a call that can run. An export counts only when Doctor lists every importer. Doctor skips reassigned or ambiguous parameters. It uses local syntax, not declared types, to prove arguments and defaults. An omitted argument can count if its default proves the check cannot match; an explicit `undefined` is not used as proof.",
     recommendedReplacement:
       "Remove the guard or fallback. Narrow the declared parameter type if needed to keep the body type-safe, without breaking existing calls. Keep defaults that supply omitted arguments.",
     examples: [
@@ -168,25 +188,8 @@ export const noCallerProvenGuard = createRule({
     if (!isTypeScriptSource(ctx)) return;
     return {
       Program(program) {
-        eachClosedFunction(
-          ctx,
-          program,
-          (fn) => fn.params.some((parameter) => parameterIdentifier(parameter)),
-          (fn, set, sets, evidence) =>
-            inspect(fn, set, sets, evidence, (node, parameters, kind) => {
-              const names = parameters.map((name) => `\`${name}\``).join(" and ");
-              report(
-                ctx,
-                node,
-                ruleId,
-                kind === "guard"
-                  ? `This check on ${names} never fires: the values on entry from ${callsTo(set)} do not match.`
-                  : `This fallback for ${names} never runs: its value on entry from ${callsTo(set)} is neither undefined nor null.`,
-                kind === "guard"
-                  ? "Delete the check. Narrow the parameter types if needed, without breaking existing calls. Keep defaults that supply omitted arguments."
-                  : `Delete the \`??\` fallback and use ${names} directly. Narrow its type if needed to keep the body type-safe, without breaking existing calls. Keep defaults that supply omitted arguments.`,
-              );
-            }),
+        eachClosedFunction(ctx, program, callerProvenGuardCheck, (node, why, fix) =>
+          report(ctx, node, ruleId, why, fix),
         );
       },
     };
