@@ -144,6 +144,23 @@ test("a partial run leaves the files of packages it did not report alone", async
   expect(read("packages/b/baseline.json")).toBe(untouched);
 });
 
+test.each([false, true])(
+  "an empty scoped update respects baselinePerPackage=%s",
+  async (baselinePerPackage) => {
+    const file = "packages/a/src/bad1.ts";
+    const { run, remove, entries } = workspace([file]);
+    const options = { baselinePerPackage, updateBaseline: true };
+    const baseline = baselinePerPackage ? "packages/a/baseline.json" : "baseline.json";
+    await run(options);
+    expect(entries(baseline)).toEqual([file]);
+    remove(file);
+
+    await run({ ...options, rules: fileRule.meta.id });
+
+    expect(entries(baseline)).toEqual(baselinePerPackage ? [file] : []);
+  },
+);
+
 test("a complete run empties the file of a package whose findings are gone", async () => {
   const { remove, run, entries } = workspace(["packages/a/src/bad1.ts", "packages/b/src/bad2.ts"]);
   await run({ updateBaseline: true });

@@ -2,6 +2,7 @@ import { statSync } from "node:fs";
 import { consola } from "consola";
 import type { DoctorReportFormat, DoctorRunOptions } from "./core/index.js";
 import { selectDoctorPresentation } from "./core/internal/agent-runtime.js";
+import { assertBaselineOptions } from "./core/internal/baseline.js";
 import { CliConfigError } from "./cli-config.js";
 import { errorCode, stringOrUndefined } from "./core/internal/utils.js";
 import { writeStdout } from "./cli-stdout.js";
@@ -163,6 +164,7 @@ export function validateReportBudget(
 }
 
 export function validateCliRunOptions(options: DoctorRunOptions): void {
+  assertBaselineOptions(options);
   if (options.updateBaseline && !options.baseline)
     throw new Error("--update-baseline requires --baseline <file>.");
   if (options.allowRaise) {

@@ -176,13 +176,13 @@ export function applyDiagnosticPolicy(
       const owner = baselineOwner(root, [...files.keys()], diagnostic.file);
       byOwner.set(owner, [...(byOwner.get(owner) ?? []), diagnostic]);
     }
-    // A partial run knows nothing about a package it did not report, so it leaves that file alone.
-    // A complete one empties a file whose findings are all gone, and a lone file exists even empty.
-    const writes = [...files].filter(
-      ([owner]) =>
-        byOwner.has(owner) ||
-        (input.completeRun !== false && (read.get(owner) || files.size === 1)),
-    );
+    const writes = options.baselinePerPackage
+      ? [...files].filter(
+          ([owner]) =>
+            byOwner.has(owner) ||
+            (input.completeRun !== false && (read.get(owner) || files.size === 1)),
+        )
+      : files;
     const known = recorded.length
       ? new Set(
           [...byOwner.values()]
