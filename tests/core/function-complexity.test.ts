@@ -246,6 +246,28 @@ describe("token clones", () => {
       });
       expect(shifted.diagnostics.filter(({ code }) => code === "DOC0009")).toHaveLength(0);
 
+      const withNeighbor = {
+        ...project,
+        files: {
+          ...cloneFiles,
+          "src/two.ts": `${cloneFiles["src/two.ts"]}\nexport const unrelated = 1;`,
+        },
+      };
+      const neighborReport = await runProjectFixture({ ...withNeighbor, run });
+      const cloneShape = ({ message, range, related }: (typeof written.diagnostics)[number]) => ({
+        message,
+        range,
+        related: related?.map(({ message, range }) => ({ message, range })),
+      });
+      expect(
+        neighborReport.diagnostics.filter(({ code }) => code === "DOC0009").map(cloneShape),
+      ).toEqual(written.diagnostics.filter(({ code }) => code === "DOC0009").map(cloneShape));
+      const neighborNewOnly = await runProjectFixture({
+        ...withNeighbor,
+        run: { ...run, newOnly: true },
+      });
+      expect(neighborNewOnly.diagnostics.filter(({ code }) => code === "DOC0009")).toHaveLength(0);
+
       for (const replacement of [
         copy("replacement"),
         copy("two", block.replace("items[0]", "items[100]")),

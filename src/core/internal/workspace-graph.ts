@@ -1,4 +1,5 @@
 import { relative, resolve } from "pathe";
+import { patternNames, propertyName, walk, type Node } from "../ast.js";
 import type {
   Diagnostic,
   ExportFact,
@@ -7,12 +8,13 @@ import type {
   ImportGraph,
   ImportGraphEdge,
   RuleFileSystem,
+  SourceFileHandle,
   WorkspaceGraph,
 } from "../primitives.js";
 import { fileRuleConfig, type ScanSession } from "./scan-session.js";
 import { nativeMatch, sha256 } from "./utils.js";
 import { pushDiagnostic, scopedReportLocations } from "./diagnostics.js";
-import { sourceFacts } from "./facts.js";
+import { loadSourceFile, sourceFacts } from "./facts.js";
 import { functionComplexities } from "./function-complexity.js";
 import { complexityRuleId, readComplexityOptions } from "./workspace-rule-options.js";
 import {
@@ -480,16 +482,14 @@ interface CloneRun {
   hashes: string[];
 }
 
-export function runDuplicationRules(session: ScanSession) {
+export async function runDuplicationRules(session: ScanSession) {
   if (!selectedAnalyses(session).has("dupes")) return;
-  const texts = new Map<string, string>();
-  const tokensByFile = new Map<string, CloneToken[]>();
+  const sources = new Map<string, CloneSource>();
   const byHash = new Map<string, Map<string, WindowAt[]>>();
   for (const file of session.handles) {
     if (!file.facts) continue;
-    texts.set(file.path, file.text);
     const tokens = cloneTokens(file.text);
-    tokensByFile.set(file.path, tokens);
+    sources.set(file.path, { file, tokens });
     for (const [index, window] of tokenWindows(tokens).entries()) {
       const files = byHash.get(window.hash) ?? new Map<string, WindowAt[]>();
       const positions = files.get(file.path) ?? [];
@@ -537,17 +537,16 @@ export function runDuplicationRules(session: ScanSession) {
       hashes: [first.hash],
     });
   }
-  for (const run of [...runs.values()].flat()) reportCloneRun(session, run, texts, tokensByFile);
+  for (const run of [...runs.values()].flat()) await reportCloneRun(session, run, sources);
 }
 
-function reportCloneRun(
+async function reportCloneRun(
   session: ScanSession,
   run: CloneRun,
-  texts: ReadonlyMap<string, string>,
-  tokensByFile: ReadonlyMap<string, CloneToken[]>,
+  sources: ReadonlyMap<string, CloneSource>,
 ) {
   const lines = (file: string, first: WindowAt, last: WindowAt) => {
-    const text = texts.get(file) ?? "";
+    const text = sources.get(file)!.file.text;
     return {
       range: session.helpers.rangeFromOffsets(file, text, first.start, last.end),
       endLine: session.helpers.rangeFromOffsets(file, text, last.end).line,
@@ -555,12 +554,19 @@ function reportCloneRun(
   };
   const primary = lines(run.primary, run.first, run.last);
   const ruleId = "workspace/duplication/exact-clone";
-  const sites = [[run.primary, { first: run.first, last: run.last }] as const, ...run.others]
-    .map(([file, { first, last }]) => [
-      relative(session.root, file),
-      cloneSiteAnchor(tokensByFile.get(file)!, first, last),
-    ])
-    .sort(([left], [right]) => left.localeCompare(right));
+  const sites: Array<[string, string]> = [];
+  for (const [file, { first, last }] of [
+    [run.primary, { first: run.first, last: run.last }] as const,
+    ...run.others,
+  ]) {
+    const source = sources.get(file)!;
+    if (!source.declarations) {
+      await loadSourceFile(source.file);
+      source.declarations = cloneDeclarations(source.file.scriptAst);
+    }
+    sites.push([relative(session.root, file), cloneSiteAnchor(source, first, last)]);
+  }
+  sites.sort(([left], [right]) => left.localeCompare(right));
   const tokens = tokenWindowSize + (run.hashes.length - 1) * tokenWindowStride;
   reportWorkspaceDiagnostic(session, {
     ruleId,
@@ -643,6 +649,19 @@ interface CloneToken {
   end: number;
 }
 
+interface CloneSource {
+  file: SourceFileHandle;
+  tokens: CloneToken[];
+  declarations?: CloneDeclaration[];
+}
+
+interface CloneDeclaration {
+  start: number;
+  end: number;
+  type: Node["type"];
+  names: string[];
+}
+
 function cloneTokens(text: string): CloneToken[] {
   return [...text.matchAll(/[A-Za-z_$][\w$]*|\d+|=>|===|!==|==|!=|[{}()[\].,;:+\-*/%<>]/g)].map(
     (match) => ({
@@ -654,17 +673,49 @@ function cloneTokens(text: string): CloneToken[] {
   );
 }
 
-function cloneSiteAnchor(tokens: readonly CloneToken[], first: WindowAt, last: WindowAt): string {
+function cloneSiteAnchor(source: CloneSource, first: WindowAt, last: WindowAt): string {
   const start = first.index * tokenWindowStride;
   const end = last.index * tokenWindowStride + tokenWindowSize;
-  const values = (from: number, to: number) => tokens.slice(from, to).map((token) => token.value);
   return sha256(
     JSON.stringify([
-      values(Math.max(0, start - tokenWindowStride), start),
-      values(start, end),
-      values(end, end + tokenWindowStride),
+      source.tokens.slice(start, end).map((token) => token.value),
+      (source.declarations ?? [])
+        .filter((node) => node.start < last.end && first.start < node.end)
+        .map(({ type, names }) => [type, names]),
     ]),
   );
+}
+
+function cloneDeclarations(root: Node | null | undefined): CloneDeclaration[] {
+  const declarations: CloneDeclaration[] = [];
+  if (root) {
+    walk(root, (node) => {
+      const names = cloneDeclarationNames(node);
+      if (names.length)
+        declarations.push({ start: node.start, end: node.end, type: node.type, names });
+    });
+  }
+  return declarations;
+}
+
+function cloneDeclarationNames(node: Node): string[] {
+  switch (node.type) {
+    case "FunctionDeclaration":
+    case "FunctionExpression":
+    case "ClassDeclaration":
+    case "ClassExpression":
+      return node.id ? [node.id.name] : [];
+    case "VariableDeclarator":
+      return patternNames(node.id);
+    case "MethodDefinition":
+    case "PropertyDefinition":
+    case "Property": {
+      const name = propertyName(node);
+      return name === undefined ? [] : [name];
+    }
+    default:
+      return [];
+  }
 }
 
 function tokenWindows(
