@@ -2,7 +2,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, relative } from "pathe";
+import ts from "typescript";
 import { createUnimport } from "unimport";
+import { transformWithOxc } from "vite";
 import { expect, test } from "vite-plus/test";
 import { captureNitroAutoImportScan } from "../../../src/core/internal/nitro-auto-import-scan.js";
 import { runViteDoctor } from "../../../src/doctor.js";
@@ -155,37 +157,45 @@ test("type-only references do not make a declaration useful", async () => {
     { chokepoints: [db] },
     {
       "server/utils/db.ts": 'import type { Client } from "fake-db";',
-      "src/types.ts": 'export { type Config } from "fake-db";',
+      "src/types.ts": 'export type { Config } from "fake-db";',
     },
   );
   expect(diagnostics.map(({ code }) => code)).toEqual(["PKG0015"]);
 });
 
-test("counts retained inline type syntax as module access, not as forwarded bindings", async () => {
-  const diagnostics = await check(
-    { chokepoints: [db] },
-    {
-      "tsconfig.json": '{"files":[],"references":[{"path":"./tsconfig.app.json"}]}',
-      "tsconfig.app.json": '{"extends":"./tsconfig.base.json","include":["src/**/*"]}',
-      "tsconfig.base.json": '{"compilerOptions":{"verbatimModuleSyntax":true}}',
-      "server/utils/db.ts": "export {};",
-      "src/declaration-types.ts":
-        'import type { Client } from "fake-db";\nexport type { Client } from "fake-db";',
-      "src/import.ts": 'import { type Client } from "fake-db";',
-      "src/page.vue": '<script setup lang="ts">import { type Client } from "fake-db";</script>',
-      "src/export.ts": 'export { type Client } from "fake-db";',
-      "src/consumer.ts": 'import { Client } from "./export";',
-      "nested/tsconfig.json": '{"compilerOptions":{"verbatimModuleSyntax":false}}',
-      "nested/import.ts": 'import { type Client } from "fake-db";',
-      "outside/import.ts": 'import { type Client } from "fake-db";',
-    },
-  );
-  expect(diagnostics.map(({ code, file }) => [code, file])).toEqual([
-    ["PKG0014", "src/export.ts"],
-    ["PKG0014", "src/import.ts"],
-    ["PKG0014", "src/page.vue"],
-  ]);
-});
+test.each(["import", "export"])(
+  "does not infer runtime access from an inline type %s",
+  async (kind) => {
+    const source = `${kind} { type Client } from "fake-db";`;
+    const oxc = await transformWithOxc(source, "src/inline.ts", {
+      tsconfig: { compilerOptions: { verbatimModuleSyntax: true } },
+    });
+    if (kind === "import") expect(oxc.code).toContain('import "fake-db"');
+    else expect(oxc.code).not.toContain("fake-db");
+    const tsc = ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.ESNext, verbatimModuleSyntax: true },
+    });
+    expect(tsc.outputText).toContain(`${kind} {} from "fake-db"`);
+
+    const diagnostics = await check(
+      { chokepoints: [db] },
+      {
+        "tsconfig.json": '{"compilerOptions":{"verbatimModuleSyntax":true}}',
+        "server/utils/db.ts": "export {};",
+        "src/inline.ts": source,
+      },
+    );
+    expect(diagnostics).toEqual([]);
+
+    const explicit = await check(
+      { chokepoints: [db] },
+      { "server/utils/db.ts": "export {};", "src/empty.ts": tsc.outputText },
+    );
+    expect(explicit.map(({ code, file, confidence }) => [code, file, confidence])).toEqual([
+      ["PKG0014", "src/empty.ts", "proven"],
+    ]);
+  },
+);
 
 test("reports the same Vue re-export bypass on cold and warm runs", async () => {
   await withPackage(

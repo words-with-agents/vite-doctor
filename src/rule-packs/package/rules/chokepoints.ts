@@ -1,4 +1,4 @@
-import { dirname, isAbsolute, join, relative, resolve } from "pathe";
+import { relative, resolve } from "pathe";
 import picomatch from "picomatch";
 import { moduleExportName } from "../../../core/ast.js";
 import {
@@ -11,9 +11,7 @@ import {
   type SourceRange,
 } from "../../../core/index.js";
 import { invalidRuleOptions } from "../../../core/internal-diagnostic-handles.js";
-import { loadTypeScript } from "../../../core/internal/lazy-parsers.js";
 import { parseScriptResult } from "../../../core/internal/script.js";
-import { parseTypeConfig, typeFiles } from "../../../core/internal/typescript-config.js";
 import { isRecord } from "../../../core/internal/utils.js";
 import { diagnostics } from "../diagnostics.js";
 
@@ -100,20 +98,13 @@ export const chokepoints = createRule({
       async onWorkspaceEnd() {
         if (declared.length === 0) return;
         const graph = await ctx.inventory.importGraph();
-        const preservesInlineTypeAccess = verbatimModuleSyntax(ctx);
-        for (const point of declared)
-          await checkChokepoint(ctx, graph, point, preservesInlineTypeAccess);
+        for (const point of declared) await checkChokepoint(ctx, graph, point);
       },
     };
   },
 });
 
-async function checkChokepoint(
-  ctx: RuleContext,
-  graph: ImportGraph,
-  point: Chokepoint,
-  preservesInlineTypeAccess: (file: string) => boolean,
-) {
+async function checkChokepoint(ctx: RuleContext, graph: ImportGraph, point: Chokepoint) {
   const root = ctx.project.root;
   const path = (file: string) => relative(root, file);
   const isProtectedPath = picomatch(point.protects, { dot: true });
@@ -131,12 +122,8 @@ async function checkChokepoint(
       .filter((file) => ctx.fs.stat(file)?.isFile()),
   );
   const allowed = (file: string) => throughFiles.has(file) || protectedFiles.has(file);
-  const reached = graph.edges.filter(
-    (edge) =>
-      !edge.typeOnly &&
-      reaches(edge) &&
-      (!edge.inlineTypeOnly || preservesInlineTypeAccess(edge.from)),
-  );
+  const possibleAccesses = graph.edges.filter((edge) => !edge.typeOnly && reaches(edge));
+  const reached = possibleAccesses.filter((edge) => !edge.inlineTypeOnly);
   // A usage resolved by an import already has an import edge in `reached`.
   const renders: Array<ComponentUsageEdge & { target: string }> = [];
   if ([...protectedFiles].some((file) => file.endsWith(".vue"))) {
@@ -147,7 +134,7 @@ async function checkChokepoint(
   }
   const problems: string[] = [];
   if (throughFiles.size === 0) problems.push(`\`through\` "${point.through}" matches no file`);
-  if (!graph.restrictedSourceSelection && reached.length === 0 && renders.length === 0)
+  if (!graph.restrictedSourceSelection && possibleAccesses.length === 0 && renders.length === 0)
     problems.push(
       protectedFiles.size > 0
         ? `no file imports or renders the protected "${point.protects}" at runtime`
@@ -181,7 +168,7 @@ async function checkChokepoint(
       how: `${EDGE_VERB[edge.kind]} '${edge.specifier}'`,
       confidence: edge.kind === "auto-import" ? "manifest-backed" : "proven",
     });
-    if (!edge.inlineTypeOnly && edge.kind !== "auto-import" && edge.kind !== "dynamic-import") {
+    if (edge.kind !== "auto-import" && edge.kind !== "dynamic-import") {
       const specifiers = leakSites.get(edge.from) ?? new Set();
       leakSites.set(edge.from, specifiers.add(edge.specifier));
     }
@@ -241,60 +228,6 @@ async function checkChokepoint(
       },
     );
   }
-}
-
-function verbatimModuleSyntax(ctx: RuleContext): (file: string) => boolean {
-  const root = ctx.project.root;
-  const fs = typeFiles(ctx.fs);
-  const nearest = new Map<string, string | undefined>();
-  const configs = new Map<
-    string,
-    { files: Set<string>; verbatim: boolean; references: string[] } | undefined
-  >();
-  const nearestConfig = (directory: string): string | undefined => {
-    if (nearest.has(directory)) return nearest.get(directory);
-    const candidate = join(directory, "tsconfig.json");
-    const path = ctx.fs.stat(candidate)?.isFile()
-      ? candidate
-      : directory === root
-        ? undefined
-        : nearestConfig(dirname(directory));
-    nearest.set(directory, path);
-    return path;
-  };
-  const readConfig = (path: string) => {
-    if (!configs.has(path)) {
-      const ts = loadTypeScript();
-      const parsed = parseTypeConfig(ts, path, fs);
-      configs.set(
-        path,
-        parsed
-          ? {
-              files: new Set(parsed.fileNames.map((file) => resolve(file))),
-              verbatim: parsed.options.verbatimModuleSyntax === true,
-              references: parsed.projectReferences?.map(ts.resolveProjectReferencePath) ?? [],
-            }
-          : undefined,
-      );
-    }
-    return configs.get(path);
-  };
-  const forFile = (file: string, path: string, seen: Set<string>): boolean | undefined => {
-    if (seen.has(path)) return undefined;
-    seen.add(path);
-    const config = readConfig(path);
-    if (config?.files.has(file)) return config.verbatim;
-    for (const reference of config?.references ?? []) {
-      const verbatim = forFile(file, reference, seen);
-      if (verbatim !== undefined) return verbatim;
-    }
-  };
-  return (file) => {
-    const fromRoot = relative(root, file);
-    if (isAbsolute(fromRoot) || fromRoot === ".." || fromRoot.startsWith("../")) return false;
-    const path = nearestConfig(dirname(file));
-    return path !== undefined && forFile(file, path, new Set()) === true;
-  };
 }
 
 /** Names `file` exports that it imports or re-exports from one of `specifiers`. */
