@@ -49,6 +49,14 @@ export function createTypeAliasResolver(program: Node, ctx?: Pick<RuleContext, "
       resolvesToKeyword(state, node, keyword),
     rootBinding: (node: Node, name: string, namespace: boolean) =>
       rootBinding(state, node, name, namespace),
+    /** The type a non-generic local alias names, or null. */
+    aliasTarget: (node: TSType): TSType | null => {
+      if (node.type !== "TSTypeReference" || node.typeArguments) return null;
+      const target = binding(state, node);
+      return target?.type === "TSTypeAliasDeclaration" && !target.typeParameters
+        ? target.typeAnnotation
+        : null;
+    },
   };
 }
 

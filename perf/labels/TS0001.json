@@ -111,6 +111,66 @@
       "file": "supabase/functions/_backend/plugin_runtime/utils/alert_webhook.ts",
       "line": 194,
       "note": "an error as Record<string, unknown> to copy its keys; the final type claims nothing about the value"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-ant-design-vue/src/slots/index.ts",
+      "line": 14,
+      "note": "name is declared as Slots, a union of string literals, so the chain to string claims what the declaration already says"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-antdv-next/src/slots/index.ts",
+      "line": 14,
+      "note": "name is declared as Slots, a union of string literals, so the chain to string claims what the declaration already says"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-arco-design-vue/src/slots/index.ts",
+      "line": 14,
+      "note": "name is declared as Slots, a union of string literals, so the chain to string claims what the declaration already says"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-element-plus/src/slots/index.ts",
+      "line": 14,
+      "note": "name is declared as Slots, a union of string literals, so the chain to string claims what the declaration already says"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-naive-ui/src/slots/index.ts",
+      "line": 14,
+      "note": "name is declared as Slots, a union of string literals, so the chain to string claims what the declaration already says"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-tdesign/src/slots/index.ts",
+      "line": 14,
+      "note": "name is declared as Slots, a union of string literals, so the chain to string claims what the declaration already says"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-vexip-ui/src/slots/index.ts",
+      "line": 14,
+      "note": "name is declared as Slots, a union of string literals, so the chain to string claims what the declaration already says"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core/src/slots/index.ts",
+      "line": 14,
+      "note": "name is declared as Slots, a union of string literals, so the chain to string claims what the declaration already says"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/example/src/slots/index.ts",
+      "line": 14,
+      "note": "name is declared as Slots, a union of string literals, so the chain to string claims what the declaration already says"
+    },
+    {
+      "corpus": "sink",
+      "file": "app/components/dashboard/links/QRCode.vue",
+      "line": 52,
+      "note": "qrCodeEl comes from useTemplateRef<HTMLElement> and the chain sits inside if (qrCodeEl.value), so it already is an HTMLElement"
     }
   ],
   "audit": {
@@ -471,20 +531,20 @@
       {
         "shape": "chain between a type and its own supertype",
         "corpus": "sink",
-        "findings": 1,
-        "read": 1,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 1
+        "false": 0
       },
       {
         "shape": "chain between a type and its own supertype",
         "corpus": "fantastic-admin",
-        "findings": 9,
-        "read": 9,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 9
+        "false": 0
       },
       {
         "shape": "build tooling, script, demo or playground",

@@ -33,4 +33,32 @@ const status = error as unknown as { status?: number }
 `),
     ).toEqual([1, 2, 3, 4]);
   });
+
+  test("accepts a chain whose operand is already declared as the final type", async () => {
+    expect(
+      await reportedLines(`type Slot = "header-start" | "header-end"
+function load(name: Slot, user: User, count: 1 | 2) {
+  const path = pascalCase(name as unknown as string)
+  const same = user as unknown as User
+  const total = count as unknown as number
+}
+const el = useTemplateRef<HTMLElement>("el")
+if (el.value) mount(el.value as unknown as HTMLElement)
+`),
+    ).toEqual([]);
+  });
+
+  test("still reports a chain the operand's declared type does not fit", async () => {
+    expect(
+      await reportedLines(`type Slot = "header-start" | 3
+function load(name: Slot, user: User, id: string | null) {
+  const path = pascalCase(name as unknown as string)
+  const admin = user as unknown as Admin
+  const key = id as unknown as string
+}
+const el = useTemplateRef<HTMLElement>("el")
+mount(el.value as unknown as HTMLElement)
+`),
+    ).toEqual([3, 4, 5, 8]);
+  });
 });

@@ -3,6 +3,8 @@ import { hasSafetyComment } from "./safety-comment.js";
 import { isConstAssertion, isOutermostTypeAssertion, isTypeAssertion, report } from "./shared.js";
 import { PARENS, unwrapExpression, type Node, type NodeOf } from "../../../core/ast.js";
 import type { TSType } from "oxc-parser";
+import { createLocalEvidence, expression, type LocalEvidence } from "./local-evidence.js";
+import { createTypeAliasResolver } from "./type-aliases.js";
 
 const ruleId = "typescript/evidence/no-chained-type-assertions";
 
@@ -39,6 +41,14 @@ export const noChainedTypeAssertions = createRule({
     aiGeneratedCodeRisk: "high",
   },
   create(ctx) {
+    let program: Node;
+    let evidence: LocalEvidence | undefined;
+    let aliases: ReturnType<typeof createTypeAliasResolver> | undefined;
+    const declared = (): Declared => ({
+      ctx,
+      evidence: (evidence ??= createLocalEvidence(program)),
+      aliases: (aliases ??= createTypeAliasResolver(program, ctx)),
+    });
     const visit = (node: NodeOf<"TSAsExpression" | "TSTypeAssertion">) => {
       if (!isOutermostTypeAssertion(node)) return;
       let current: Node | null | undefined = node;
@@ -53,6 +63,7 @@ export const noChainedTypeAssertions = createRule({
         count < 2 ||
         !hasNonConst ||
         claimsNothing(node.typeAnnotation) ||
+        alreadyFits(declared(), node, current) ||
         hasSafetyComment(ctx, node)
       )
         return;
@@ -64,7 +75,15 @@ export const noChainedTypeAssertions = createRule({
         "Keep the original type, narrow it with a guard, parse the value at its boundary, or state the invariant in a SAFETY comment before the statement.",
       );
     };
-    return { TSAsExpression: visit, TSTypeAssertion: visit };
+    return {
+      Program(node) {
+        program = node;
+        evidence = undefined;
+        aliases = undefined;
+      },
+      TSAsExpression: visit,
+      TSTypeAssertion: visit,
+    };
   },
 });
 
@@ -102,4 +121,110 @@ function claimsNothing(type: TSType): boolean {
     default:
       return false;
   }
+}
+
+type Declared = {
+  ctx: { file: { text: string } };
+  evidence: LocalEvidence;
+  aliases: ReturnType<typeof createTypeAliasResolver>;
+};
+
+const refFactories = new Set(["ref", "shallowRef", "useTemplateRef"]);
+
+// The operand's declared type already fits the final type, so the compiler would accept a single
+// assertion or none: the chain skips no check. A template or Vue ref's `.value` adds `null` until a
+// truthiness guard on the same expression removes it.
+function alreadyFits(
+  declared: Declared,
+  chain: NodeOf<"TSAsExpression" | "TSTypeAssertion">,
+  operand: Node,
+): boolean {
+  const value = expression(operand);
+  const target = chain.typeAnnotation;
+  const annotation = declared.evidence.binding(value)?.annotation;
+  if (annotation) return fits(declared, annotation, target);
+  if (value.type !== "MemberExpression" || value.computed || value.property.name !== "value")
+    return false;
+  const init = expression(declared.evidence.binding(value.object)?.init);
+  if (
+    init?.type !== "CallExpression" ||
+    init.callee.type !== "Identifier" ||
+    !refFactories.has(init.callee.name) ||
+    init.typeArguments?.params.length !== 1
+  )
+    return false;
+  return (
+    fits(declared, init.typeArguments.params[0], target) &&
+    truthyWhere(declared, chain, textOf(declared, value))
+  );
+}
+
+function fits(declared: Declared, type: TSType, target: TSType): boolean {
+  return leaves(declared, type).every((leaf) => leafFits(declared, leaf, target));
+}
+
+function leaves(declared: Declared, type: TSType, depth = 0): TSType[] {
+  if (depth > 16) return [type];
+  if (type.type === "TSParenthesizedType") return leaves(declared, type.typeAnnotation, depth + 1);
+  if (type.type === "TSUnionType")
+    return type.types.flatMap((part) => leaves(declared, part, depth + 1));
+  const target = declared.aliases.aliasTarget(type);
+  return target ? leaves(declared, target, depth + 1) : [type];
+}
+
+function leafFits(declared: Declared, leaf: TSType, target: TSType): boolean {
+  if (textOf(declared, leaf) === textOf(declared, target)) return true;
+  const literal = leaf.type === "TSLiteralType" ? leaf.literal : undefined;
+  switch (target.type) {
+    case "TSStringKeyword":
+      return (
+        leaf.type === "TSStringKeyword" ||
+        leaf.type === "TSTemplateLiteralType" ||
+        (literal?.type === "Literal" && typeof literal.value === "string")
+      );
+    case "TSNumberKeyword":
+      return (
+        leaf.type === "TSNumberKeyword" ||
+        (literal?.type === "Literal" && typeof literal.value === "number")
+      );
+    case "TSBooleanKeyword":
+      return (
+        leaf.type === "TSBooleanKeyword" ||
+        (literal?.type === "Literal" && typeof literal.value === "boolean")
+      );
+    default:
+      return false;
+  }
+}
+
+// Whether the chain only runs once `subject` is truthy: it sits in the consequent of an `if`, a
+// conditional or the right side of `&&` whose test, or one of its `&&` terms, is `subject`.
+function truthyWhere(declared: Declared, chain: Node, subject: string): boolean {
+  const tested = (test: Node): boolean => {
+    const node = expression(test);
+    if (node.type === "LogicalExpression" && node.operator === "&&")
+      return tested(node.left) || tested(node.right);
+    return textOf(declared, node) === subject;
+  };
+  for (let child = chain, parent = declared.evidence.parent(chain); parent;) {
+    if (
+      (parent.type === "IfStatement" && parent.consequent === child && tested(parent.test)) ||
+      (parent.type === "ConditionalExpression" &&
+        parent.consequent === child &&
+        tested(parent.test)) ||
+      (parent.type === "LogicalExpression" &&
+        parent.operator === "&&" &&
+        parent.right === child &&
+        tested(parent.left))
+    )
+      return true;
+    if (/Function/.test(parent.type)) return false;
+    child = parent;
+    parent = declared.evidence.parent(parent);
+  }
+  return false;
+}
+
+function textOf(declared: Declared, node: Node): string {
+  return declared.ctx.file.text.slice(node.start, node.end).replace(/\s+/g, " ");
 }
