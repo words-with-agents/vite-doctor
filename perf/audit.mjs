@@ -58,9 +58,7 @@ export function auditRows(labelsList) {
       }
       return {
         ...row,
-        falsePercent: readFindings
-          ? Math.round((falseFindings / readFindings) * 1000) / 10
-          : undefined,
+        falsePercent: readFindings ? (falseFindings * 100) / readFindings : undefined,
         unread: audit.clusters.filter((cluster) => !cluster.read),
       };
     })

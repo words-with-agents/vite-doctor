@@ -94,13 +94,30 @@ describe("audit rows", () => {
         },
       },
     ]);
-    expect(row).toMatchObject({ findings: 113, read: 20, false: 1, falsePercent: 9.1 });
+    expect(row).toMatchObject({ findings: 113, read: 20, false: 1 });
+    expect(row.falsePercent).toBeCloseTo((10 / 110) * 100, 8);
   });
 
   it("flags codes over the false rate and leaves unread codes out", () => {
     const rows = auditRows(labelsList);
     expect(overMaxFalse(rows, 2).map((row) => row.code)).toEqual(["VUE0037"]);
     expect(overMaxFalse(rows, 12.5)).toEqual([]);
+  });
+
+  it("fails a rate above the limit even when the table rounds it down to the limit", () => {
+    const rows = [49, 50].flatMap((read) =>
+      auditRows([
+        {
+          code: `TS00${read}`,
+          audit: {
+            ...audit,
+            clusters: [{ ...cluster, findings: read, read, correct: read - 1, debatable: 0 }],
+          },
+        },
+      ]),
+    );
+    expect(auditTable(rows)).toContain("| TS0049 | 49 | 49 | 48 | 0 | 1 | 2.0% |");
+    expect(overMaxFalse(rows, 2).map((row) => row.code)).toEqual(["TS0049"]);
   });
 
   it("prints one table row per code, with a dash when nothing was read, then the unread clusters", () => {
@@ -171,6 +188,13 @@ describe("labels in preset", () => {
     expect(labelsInPreset(labels, packs, "strict")).toEqual({
       checked: labels.slice(0, 4),
       skipped: [labels[4]],
+    });
+  });
+
+  it("can exclude unshipped Rules from the preset gate without changing precision's default", () => {
+    expect(labelsInPreset(labels, packs, "auto", { includeWorkspaceAnalyses: false })).toEqual({
+      checked: [labels[0], labels[2]],
+      skipped: [labels[1], labels[3], labels[4]],
     });
   });
 });

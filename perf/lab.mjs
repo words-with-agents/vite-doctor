@@ -592,9 +592,9 @@ async function audit() {
   if (!existsSync(join(doctor, "dist/cli.mjs")))
     throw new Error(`No built Doctor at ${doctor}. Run pnpm build first.`);
   const inPreset = new Set(
-    labelsInPreset(loaded, await doctorRulePacks(doctor), preset).checked.map(
-      (labels) => labels.code,
-    ),
+    labelsInPreset(loaded, await doctorRulePacks(doctor), preset, {
+      includeWorkspaceAnalyses: false,
+    }).checked.map((labels) => labels.code),
   );
   const over = overMaxFalse(
     rows.filter((row) => inPreset.has(row.code)),
@@ -604,9 +604,11 @@ async function audit() {
     console.log(`\nPASS: no code in preset ${preset} is over ${maxFalse}% false.`);
     return;
   }
-  console.log(
-    `\nFAIL: over ${maxFalse}% false in preset ${preset}: ${over.map((row) => `${row.code} ${row.falsePercent}%`).join(", ")}.`,
-  );
+  const summary = over.map((row) => {
+    const rounded = Number(row.falsePercent.toFixed(1));
+    return `${row.code} ${rounded > maxFalse ? rounded : row.falsePercent}%`;
+  });
+  console.log(`\nFAIL: over ${maxFalse}% false in preset ${preset}: ${summary.join(", ")}.`);
   process.exitCode = 1;
 }
 
