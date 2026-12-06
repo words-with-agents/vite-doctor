@@ -274,3 +274,124 @@ test("skips values no token scale can express and keeps colors and plain lengths
     "text-[0.625rem]",
   ]);
 });
+
+test("allows an arbitrary value the design doc prescribes, and only that one", async () => {
+  const designDoc = `---
+colors:
+  void: "#0D102C"
+---
+
+# Design System
+
+| Name | Hex | Tailwind token | Class |
+|---|---|---|---|
+| Void | \`#0D102C\` | *(no token, use an arbitrary value)* | \`bg-[#0D102C]\` |
+
+- **Glow**: write the arbitrary value \`shadow-[0_0_8px_#fff]\` on lamps. Never put \`h-[3px]\` here.
+- Never use the arbitrary value \`w-[13px]\`.
+
+\`\`\`html
+<p class="text-[#123456]">An arbitrary value in an example</p>
+\`\`\`
+
+## Don'ts
+
+- An arbitrary value such as \`p-[7px]\` drifts.
+`;
+  const result = await findings({
+    "DESIGN.md": designDoc,
+    "src/styles.css": v4Theme,
+    "src/Card.vue": `<template>
+  <div class="bg-[#0D102C]/40 hover:bg-[#0d102c] shadow-[0_0_8px_#fff] text-[#0D102C]" />
+  <div class="h-[3px] w-[13px] text-[#123456] p-[7px]" />
+</template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "text-[#0D102C]",
+    "h-[3px]",
+    "w-[13px]",
+    "text-[#123456]",
+    "p-[7px]",
+  ]);
+});
+
+test("reads a prescription by Markdown block and section, and matches its exact value", async () => {
+  const designDoc = `# Design System
+
+Surfaces use the arbitrary value
+\`bg-[var(--Brand,#0D102C)]\` until the token lands.
+
+Name | Class
+--- | ---
+Gap | e.g. \`gap-[5px]\`, an arbitrary value
+
+~~~md
+\`\`\`
+Use the arbitrary value \`m-[9px]\`.
+~~~
+
+Don’t use the arbitrary value \`m-[6px]\`.
+
+> ~~~md
+> Use the arbitrary value \`m-[8px]\`.
+> ~~~
+
+Use the arbitrary value <!-- \`m-[11px]\` --> \`m-[10px]\`.
+
+Avoid
+-----
+
+### Sizing
+
+The arbitrary value \`h-[11px]\` is a bad example.
+
+## Don'ts
+
+### Spacing
+
+- An arbitrary value such as \`p-[7px]\` drifts.
+
+## Layout
+
+Use the arbitrary value \`top-[3px]\` for badges.
+`;
+  const result = await findings({
+    "DESIGN.md": designDoc,
+    "src/styles.css": v4Theme,
+    "src/Card.vue": `<template>
+  <div class="bg-[var(--Brand,#0d102c)]/[var(--alpha)] bg-[var(--Brand,#0D102C)]/(--alpha) gap-[5px] m-[10px] top-[3px]" />
+  <div class="bg-[var(--brand,#0D102C)] m-[9px] m-[6px] m-[8px] m-[11px] h-[11px] p-[7px]" />
+</template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "bg-[var(--brand,#0D102C)]",
+    "m-[9px]",
+    "m-[6px]",
+    "m-[8px]",
+    "m-[11px]",
+    "h-[11px]",
+    "p-[7px]",
+  ]);
+});
+
+test.each(["bg", "text"])(
+  "matches hex case in prescribed %s colors with a type hint",
+  async (utility) => {
+    const result = await findings({
+      "DESIGN.md": `Use the arbitrary value \`${utility}-[color:#0D102C]\`.`,
+      "src/Card.vue": `<template><div class="${utility}-[color:#0d102c] ${utility}-[color:#0d102d] ${utility}-[#0d102c]" /></template>`,
+    });
+    expect(result.map(({ className }) => className)).toEqual([
+      `${utility}-[color:#0d102d]`,
+      `${utility}-[#0d102c]`,
+    ]);
+  },
+);
+
+test("keeps URL fragments case-sensitive in arbitrary values", async () => {
+  const result = await findings({
+    "DESIGN.md": "Use the arbitrary value `fill-[url(#ABC)]` for the icon.",
+    "src/Card.vue": '<template><svg class="fill-[url(#ABC)] fill-[url(#abc)]" /></template>',
+  });
+  expect(result.map(({ className }) => className)).toEqual(["fill-[url(#abc)]"]);
+});
