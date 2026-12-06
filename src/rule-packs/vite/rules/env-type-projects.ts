@@ -48,11 +48,13 @@ function readTypeProject(ctx: RuleContext, config: string): TypeProject | null {
 }
 
 function loadTypeProject(ctx: RuleContext, config: string): TypeProject | null {
-  const parsed = readViteTypeConfig(ctx, config);
-  if (!parsed) return null;
+  if (!ctx.fs.stat(config)?.isFile()) return null;
   const ts = loadTypeScript();
   const directory = dirname(config);
-  const { readFile, fileExists, directoryExists, realpath, entries } = typeFiles(ctx);
+  const reads = typeFiles(ctx);
+  const { readFile, fileExists, directoryExists, realpath, entries } = reads;
+  const parsed = parseTypeConfig(ts, config, reads);
+  if (!parsed) return null;
   const options = { ...parsed.options, noEmit: true, noLib: true, allowNonTsExtensions: true };
   const vueFiles = new Map<string, string>();
   const scriptSources = new Map<string, string>();
@@ -170,17 +172,6 @@ function typeFiles(ctx: RuleContext) {
     realpath: (file: string) => ctx.fs.realpath(file) ?? file,
     entries: (dir: string) => directoryEntries(ctx, dir),
   };
-}
-
-export function readViteTypeConfig(ctx: RuleContext, config: string): ts.ParsedCommandLine | null {
-  const key = `vite:parsed-type-config:${config}`;
-  const cached = ctx.cache.get<ts.ParsedCommandLine | null>(key);
-  if (cached !== undefined) return cached;
-  const parsed = ctx.fs.stat(config)?.isFile()
-    ? parseTypeConfig(loadTypeScript(), config, typeFiles(ctx))
-    : null;
-  ctx.cache.set(key, parsed);
-  return parsed;
 }
 
 function parseTypeConfig(

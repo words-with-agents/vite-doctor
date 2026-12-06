@@ -1,7 +1,6 @@
 import { dirname, isAbsolute, relative, resolve } from "pathe";
-import { subset, validRange } from "semver";
 import { createRule, type RuleContext } from "../../../core/index.js";
-import { loadTypeScript } from "../../../core/internal/lazy-parsers.js";
+import { hostImportResolvers } from "../../../core/internal/host-imports.js";
 import {
   analyzeScript,
   analyzeVueScriptBlocks,
@@ -11,7 +10,6 @@ import { parseSfcFile } from "../../../core/internal/sfc.js";
 import { isRecord } from "../../../core/internal/utils.js";
 import { VITE_CONFIG_FILES } from "../../../core/internal/vite-config-file.js";
 import { owningWorkspacePackage } from "../../../core/internal/workspace-packages.js";
-import { readViteTypeConfig } from "./env-type-projects.js";
 import { resolveConst, staticConfig } from "./static-config.js";
 import {
   globalReferenceStarts,
@@ -107,7 +105,8 @@ export const noNodeApiInWorker = createRule({
     severity: "error",
     confidence: "heuristic-medium",
     docsUrl: "https://vite.dev/guide/features.html#web-workers",
-    requires: { script: true },
+    requires: { script: true, crossFile: true },
+    cacheScope: "none",
   },
   async create(ctx) {
     if (isServerSidePath(ctx.file.relativePath)) return;
@@ -283,11 +282,24 @@ function isExplicitWorkerEntry(path: string): boolean {
   return /\.worker\.[cm]?[jt]sx?$/.test(path) || /(?:^|\/)workers?\/.+\.[cm]?[jt]sx?$/.test(path);
 }
 
-async function browserWorkerEntries(ctx: RuleContext) {
+function browserWorkerEntries(ctx: RuleContext) {
   const cacheKey = "vite:browser-worker-entries";
-  const cached = ctx.cache.get<Set<string>>(cacheKey);
+  const cached = ctx.cache.get<Promise<Set<string>>>(cacheKey);
   if (cached) return cached;
+  const entries = collectBrowserWorkerEntries(ctx);
+  ctx.cache.set(cacheKey, entries);
+  return entries;
+}
+
+async function collectBrowserWorkerEntries(ctx: RuleContext) {
+  const vite = ctx.project.runtimeEvidence?.vite;
+  const inventory = ctx.project.inventory?.vite;
+  const resolveTransformedImport =
+    isRecord(vite) && isRecord(inventory) && inventory.command === "build"
+      ? hostImportResolvers.get(vite)
+      : undefined;
   const entries = new Set<string>();
+  const pending: Array<Promise<void>> = [];
   for (const { file, text } of await readProjectSources(ctx)) {
     if (isServerSidePath(file) || !/worker/i.test(text)) continue;
     const scope = file.endsWith(".vue")
@@ -306,13 +318,23 @@ async function browserWorkerEntries(ctx: RuleContext) {
         const source = runtimeModuleSource(node);
         if (!source) return;
         const [path, query] = splitQuery(source);
-        if (!/(?:^|&)(?:worker|sharedworker)(?:&|$)/.test(query)) return;
-        if (isInlineTypeOnly(node) && !preservesInlineTypeEdges(ctx, file)) return;
-        entries.add(resolve(dirname(file), path));
+        if (!workerQuery.test(query)) return;
+        if (!isInlineTypeOnly(node)) {
+          entries.add(resolve(dirname(file), path));
+          return;
+        }
+        if (!resolveTransformedImport) return;
+        pending.push(
+          resolveTransformedImport(source, file).then((id) => {
+            if (!id) return;
+            const [target, query] = splitQuery(id);
+            if (isAbsolute(target) && workerQuery.test(query)) entries.add(target);
+          }),
+        );
       }
     });
   }
-  ctx.cache.set(cacheKey, entries);
+  await Promise.all(pending);
   return entries;
 }
 
@@ -341,51 +363,7 @@ function isInlineTypeOnly(node: Node): boolean {
   );
 }
 
-function preservesInlineTypeEdges(ctx: RuleContext, file: string): boolean {
-  const root = resolve(ctx.project.root);
-  const packages = ctx.project.workspacePackages ?? [];
-  const owner = owningWorkspacePackage(packages, relative(root, file));
-  const ownerRoot = resolve(root, owner);
-  const key = `vite:worker-esbuild:${ownerRoot}`;
-  let usesEsbuild = ctx.cache.get<boolean>(key);
-  if (usesEsbuild === undefined) {
-    const installed = findInstalledVite(ctx, ownerRoot, root);
-    const declared = packages.find((item) => item.root === owner)?.packages.vite;
-    const version = installed ?? declared;
-    usesEsbuild = Boolean(version && validRange(version) && subset(version, ">=5 <8"));
-    ctx.cache.set(key, usesEsbuild);
-  }
-  if (!usesEsbuild) return false;
-
-  const typescript = loadTypeScript();
-  const seen = new Set<string>();
-  function resolveConfig(configPath: string, referenced: boolean): boolean | undefined {
-    if (seen.has(configPath)) return;
-    seen.add(configPath);
-    const parsed = readViteTypeConfig(ctx, configPath);
-    if (!parsed) return;
-    for (const reference of parsed.projectReferences ?? []) {
-      const option = resolveConfig(typescript.resolveProjectReferencePath(reference), true);
-      if (option !== undefined) return option;
-    }
-    if (!referenced || parsed.fileNames.includes(file)) {
-      return parsed.options.verbatimModuleSyntax === true;
-    }
-  }
-  for (let directory = dirname(file); ; directory = dirname(directory)) {
-    const config = resolve(directory, "tsconfig.json");
-    if (ctx.fs.stat(config)?.isFile()) return resolveConfig(config, false) === true;
-    if (directory === root || directory === dirname(directory)) return false;
-  }
-}
-
-function findInstalledVite(ctx: RuleContext, owner: string, root: string): string | undefined {
-  for (let directory = owner; ; directory = dirname(directory)) {
-    const manifest = ctx.fs.readJson(resolve(directory, "node_modules/vite/package.json"));
-    if (isRecord(manifest) && typeof manifest.version === "string") return manifest.version;
-    if (directory === root || directory === dirname(directory)) return;
-  }
-}
+const workerQuery = /(?:^|&)(?:worker|sharedworker)(?:&|$)/;
 
 function splitQuery(source: string): [path: string, query: string] {
   const index = source.indexOf("?");

@@ -1,5 +1,10 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { build } from "vite";
 import { describe, expect, test } from "vite-plus/test";
 import { runProjectFixture } from "../../src/core/testkit.ts";
+import { doctor } from "../../src/plugin.ts";
 import { noNodeApiInWorker } from "../../src/rule-packs/vite/rules/worker.ts";
 
 const nodeImport = "import { createRequire } from 'node:module'; console.log(createRequire)";
@@ -75,40 +80,17 @@ describe("worker entry discovery", () => {
     "export type { default as Task } from './task.ts?worker'",
     "export { type Task } from './task.ts?worker'",
     "export type * from './task.ts?sharedworker'",
-  ])("ignores a type-only worker import or re-export: %s", async (source) => {
+  ])("does not infer a runtime edge from a type-only statement: %s", async (source) => {
     const result = await run({ "src/main.ts": source, "src/task.ts": nodeImport });
     expect(result.diagnostics).toEqual([]);
   });
 
-  test.each([
-    ["import { type Task } from './task.ts?worker'", ["VITE0020"]],
-    ["export { type Task } from './task.ts?sharedworker'", ["VITE0020"]],
-    ["import type Task from './task.ts?worker'", []],
-    ["export type { Task } from './task.ts?worker'", []],
-  ])(
-    "follows only the edges that Vite 7 preserves with verbatim syntax: %s",
-    async (source, codes) => {
+  test.each(["^7.0.0", "^8.0.0"])(
+    "does not infer transformed worker edges from Vite %s and tsconfig alone",
+    async (vite) => {
       const result = await run(
         {
           "tsconfig.json": '{"compilerOptions":{"verbatimModuleSyntax":true}}',
-          "src/main.ts": source,
-          "src/task.ts": nodeImport,
-        },
-        "^7.0.0",
-      );
-      expect(result.diagnostics.map(({ code }) => code)).toEqual(codes);
-    },
-  );
-
-  test.each([
-    ["^7.0.0", false],
-    ["^8.0.0", true],
-  ])(
-    "ignores erased inline types on Vite %s (verbatim: %s)",
-    async (vite, verbatimModuleSyntax) => {
-      const result = await run(
-        {
-          "tsconfig.json": JSON.stringify({ compilerOptions: { verbatimModuleSyntax } }),
           "src/main.ts": "import { type Task } from './task.ts?worker'",
           "src/task.ts": nodeImport,
         },
@@ -118,21 +100,39 @@ describe("worker entry discovery", () => {
     },
   );
 
-  test("uses the referenced tsconfig that includes the importer", async () => {
-    const result = await run(
-      {
-        "tsconfig.json": '{"files":[],"references":[{"path":"./tsconfig.app.json"}]}',
-        "tsconfig.app.json": '{"extends":"./tsconfig.base.json","include":["src"]}',
-        "tsconfig.base.json": '{"compilerOptions":{"verbatimModuleSyntax":true}}',
-        "src/main.ts": "import { type Task } from './task.ts?worker'",
-        "src/task.ts": nodeImport,
-        "other/main.ts": "import { type Task } from './task.ts?worker'",
-        "other/task.ts": nodeImport,
-      },
-      "^7.0.0",
-    );
-    expect(result.diagnostics.map(({ code, file }) => [code, file])).toEqual([
-      ["VITE0020", expect.stringMatching(/[/\\]src[/\\]task\.ts$/)],
-    ]);
+  test.each([
+    ["import { type Task } from './task.ts?worker'", true, true],
+    ["import { type Task } from './task.ts?worker'", false, false],
+    ["import type Task from './task.ts?worker'", true, false],
+  ])("follows Vite's transformed edge for %s (verbatim: %s)", async (source, verbatim, hit) => {
+    const root = await mkdtemp(join(tmpdir(), "doctor-worker-edges-"));
+    try {
+      const files = {
+        "package.json": '{"type":"module","devDependencies":{"vite":"^8.0.0"}}',
+        "index.html": '<script type="module" src="/main.ts"></script>',
+        "tsconfig.json": JSON.stringify({ compilerOptions: { verbatimModuleSyntax: verbatim } }),
+        "main.ts": source,
+        "task.ts": nodeImport,
+      };
+      await Promise.all(
+        Object.entries(files).map(([file, text]) => writeFile(join(root, file), text)),
+      );
+      const output = build({
+        root,
+        configFile: false,
+        logLevel: "silent",
+        build: { write: false },
+        plugins: [
+          doctor({ rules: noNodeApiInWorker.meta.id, extends: ["vite/strict"], format: "text" }),
+        ],
+      });
+      if (hit) {
+        await expect(output).rejects.toThrow(/VITE0020.*task\.ts/);
+      } else {
+        await output;
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
