@@ -341,7 +341,7 @@ function memberRootBinding(state: EvidenceState, input: MaybeNode): Binding | nu
 }
 
 function markWrite(state: EvidenceState, input: MaybeNode) {
-  const node = expression(input);
+  const node = expression(input, true);
   if (!node) return;
   state.writtenTargets.add(node);
   if (node.type === "Identifier") {
