@@ -5,6 +5,7 @@ import { runViteDoctor } from "../../../src/doctor.js";
 
 const RULE = "package/no-stale-agent-docs";
 const scripts = { build: "tsdown", "test:core": "vitest run tests/core" };
+const escapedQuoteCommand = String.raw`echo "x\"; npm run phantom; y"`;
 
 async function stale(files: Record<string, string>, manifest: object = { scripts }) {
   const diagnostics = await diagnose(manifest, files, { extends: ["package/strict"] });
@@ -46,6 +47,38 @@ test("reports a markdown link target and a backticked script that does not exist
   ).toEqual(['"docs/guide.md"', 'script "lint"', 'script "gone"']);
 });
 
+test("reports required references despite nearby example or creation wording", async () => {
+  const result = await stale({
+    "AGENTS.md": [
+      "Run `pnpm run lint` before submitting a new PR.",
+      "For example, `docs/optional.md` can be a draft. Read `docs/policy.md` first.",
+      "To create a release, follow [the checklist](docs/checklist.md).",
+      "Read `docs/rules.md` before adding examples.",
+      "To prepare a new release:\n\n- Run `pnpm run publish`.",
+    ].join("\n\n"),
+    "docs/exists.md": "",
+  });
+  expect(result.map((diagnostic) => diagnostic.message)).toEqual([
+    expect.stringContaining('script "lint"'),
+    expect.stringContaining('"docs/policy.md"'),
+    expect.stringContaining('"docs/checklist.md"'),
+    expect.stringContaining('"docs/rules.md"'),
+    expect.stringContaining('script "publish"'),
+  ]);
+});
+
+test("reports required scripts that resemble optional commands or npm built-ins", async () => {
+  const result = await stale({
+    "AGENTS.md":
+      "`pnpm run env`, `npm run lint --if-present=false` and `pnpm run format --if-present`.",
+  });
+  expect(result.map((diagnostic) => diagnostic.message)).toEqual([
+    expect.stringContaining('script "env"'),
+    expect.stringContaining('script "lint"'),
+    expect.stringContaining('script "format"'),
+  ]);
+});
+
 test("reports a path once however often it is mentioned, and strips line suffixes", async () => {
   const result = await stale({
     "AGENTS.md": "`docs/gone.md:12` and `docs/gone.md#L3-L9` and [x](docs/gone.md#top).\n",
@@ -80,8 +113,14 @@ test.each([
   ["a link inside a code span", "`[guide](docs/gone.md)`"],
   ["an optional script", "`npm run lint --if-present` and `pnpm --if-present run lint`"],
   ["a built-in npm script", "`npm run env`"],
-  ["a command named inside a quoted argument", "`pnpm run test -- --grep 'x; npm run example; y'`"],
+  [
+    "a command named inside a quoted argument",
+    "`pnpm run test:core -- --grep 'x; npm run example; y'`",
+  ],
+  ["a command named after an escaped quote", `\`${escapedQuoteCommand}\``],
   ["an example path", "For example, `docs/my-guide.md` or `docs/gone.md` in a new area."],
+  ["an explicitly hypothetical command", "For example, run `pnpm run lint`."],
+  ["a path to create", "Create a new file at [the guide path](docs/guide.md)."],
   ["a placeholder file name", "`docs/example-guide.md` and `docs/foo.md`"],
   ["an example list", "Such as:\n\n- `docs/gone.md`\n- `src/gone.ts`"],
   ["a bare file name", "`gone.md` and `docs.md`"],
@@ -218,6 +257,24 @@ test("PKG0013 stays silent for an area whose files, doc and check script exist",
   expect(await areas([core], files)).toEqual([]);
   expect(await areas([{ ...core, check: "pnpm run test:core" }], files)).toEqual([]);
   expect(await areas([{ ...core, check: "vitest run tests/core" }], files)).toEqual([]);
+});
+
+test.each([
+  "npm run lint --if-present",
+  "pnpm --if-present run lint",
+  "pnpm run --if-present lint",
+  "npm run env",
+  "echo 'x; npm run example; y'",
+  escapedQuoteCommand,
+])("PKG0013 stays silent for a check that requires no script: %s", async (check) => {
+  expect(await areas([{ ...core, check }], files)).toEqual([]);
+});
+
+test("PKG0013 checks pnpm's env script against the manifest", async () => {
+  const result = await areas([{ ...core, check: "pnpm run env" }], files);
+  expect(result.map((diagnostic) => diagnostic.message)).toEqual([
+    expect.stringContaining('no package.json defines its check script "env"'),
+  ]);
 });
 
 test("PKG0013 reports a missing doc, a missing check script and paths that match nothing", async () => {

@@ -51,17 +51,18 @@ const GENERATED = new Set([
   ".perf-lab",
 ]);
 
-// An example or a file the reader is asked to create is not a claim that the path exists.
-const HYPOTHETICAL_CONTEXT =
-  /\be\.g\.|\bi\.e\.|\b(?:for (?:example|instance)|such as|examples?|samples?|hypothetical|placeholder|imagine|suppose|creates?|scaffold(?:s|ed)?|generates?|new)\b/i;
+const EXAMPLE_LIST = /^(?:for (?:example|instance)|such as|e\.g\.|examples?|samples?)\s*:$/i;
+const EXAMPLE_INTRO =
+  /^(?:(?:for (?:example|instance)|such as|e\.g\.)[\s,:]|(?:examples?|samples?)\s*:)/i;
+const CREATE_PATH =
+  /^(?:please\s+)?(?:create|scaffold|generate)\s+(?:(?:a\s+)?(?:new\s+)?(?:file|directory|folder)\s+(?:(?:at|named|called)\s+)?)?$/i;
 const PLACEHOLDER_SEGMENT =
   /^(?:foo|bar|baz|qux|example|sample|demo|my|your|new|name|something|xxx|filename)(?:[-_.]|$)/i;
-// npm runs `env` without a manifest script.
-const BUILT_IN_SCRIPTS = new Set(["env"]);
 const PATH_CHARACTERS = /^[\w.@+/-]+$/;
 const SCRIPT_NAME = /^[\w:.-]+$/;
 const VALUE_FLAGS = new Set(["--filter", "-F", "--workspace", "-w"]);
 const CHANGES_DIRECTORY = new Set(["--dir", "-C", "--prefix", "--cwd"]);
+const IF_PRESENT = /^--(?:no-)?if-present(?:=|$)/;
 
 /** `AGENTS.md` and `CLAUDE.md` of the repository root and of each package in the run. */
 export function agentDocs(ctx: RuleContext): AgentDoc[] {
@@ -117,7 +118,15 @@ function shellCommands(line: string): string[][] {
     if (word !== undefined) commands.at(-1)!.push(word);
     word = undefined;
   };
-  for (const char of line) {
+  for (let index = 0; index < line.length; index++) {
+    const char = line[index];
+    const next = line.at(index + 1);
+    if (char === "\\" && (!quote || (quote === '"' && /["\\$`\n]/.test(next ?? "")))) {
+      if (next === undefined) return [];
+      if (next !== "\n") word = (word ?? "") + next;
+      index++;
+      continue;
+    }
     if (quote) {
       if (char === quote) quote = undefined;
       else word += char;
@@ -133,6 +142,7 @@ function shellCommands(line: string): string[][] {
       word = (word ?? "") + char;
     }
   }
+  if (quote) return [];
   endWord();
   return commands;
 }
@@ -146,16 +156,23 @@ export function runScripts(command: string): string[] {
     const end = words.indexOf("--");
     const tokens = end === -1 ? words : words.slice(0, end);
     if (tokens.some((token) => CHANGES_DIRECTORY.has(token.split("=")[0]))) continue;
-    if (tokens.some((token) => token.split("=")[0] === "--if-present")) continue;
+    const isOptional = (scriptIndex: number) => {
+      const options = manager === "npm" ? tokens : tokens.slice(0, scriptIndex);
+      const flag = options.findLast((token) => IF_PRESENT.test(token));
+      return flag === "--if-present" || flag === "--if-present=true";
+    };
     for (let index = 0; index < tokens.length; index++) {
       const token = tokens[index];
       if (token === "run" || token === "run-script") {
-        const name = tokens.at(index + 1);
+        let scriptIndex = index + 1;
+        while (scriptIndex < tokens.length && IF_PRESENT.test(tokens[scriptIndex])) scriptIndex++;
+        const name = tokens.at(scriptIndex);
         if (
           name !== undefined &&
           SCRIPT_NAME.test(name) &&
           !name.startsWith("-") &&
-          !BUILT_IN_SCRIPTS.has(name)
+          !isOptional(scriptIndex) &&
+          !(manager === "npm" && name === "env")
         )
           names.push(name);
         break;
@@ -165,7 +182,13 @@ export function runScripts(command: string): string[] {
         continue;
       }
       // pnpm runs an unknown command as an executable, so only a namespaced name is surely a script.
-      if (manager === "pnpm" && token.includes(":") && SCRIPT_NAME.test(token)) names.push(token);
+      if (
+        manager === "pnpm" &&
+        token.includes(":") &&
+        SCRIPT_NAME.test(token) &&
+        !isOptional(index)
+      )
+        names.push(token);
       break;
     }
   }
@@ -181,34 +204,36 @@ interface MarkdownNode {
 }
 
 /**
- * Inline code and link targets that Markdown itself parses, so fenced blocks of any shape, code
- * spans and examples are not read. A reference that is a URL, glob, placeholder, alias, generated
+ * Inline code and link targets that Markdown itself parses, so fenced blocks of any shape and
+ * links inside code spans are not read. A reference that is a URL, glob, placeholder, alias, generated
  * directory or example is not returned.
  */
 export function docReferences(text: string): DocReference[] {
   const references: DocReference[] = [];
-  const textOf = (node: MarkdownNode) =>
-    text.slice(node.position?.start.offset, node.position?.end.offset);
-  // `lead` is the paragraph that introduces a list, `block` the paragraph, heading or row around.
-  const visit = (node: MarkdownNode, lead: string, block: string) => {
-    const context = `${lead}\n${block}`;
+  const visit = (node: MarkdownNode, exampleList = false, blockStart?: number) => {
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;
-    if (start !== undefined && end !== undefined) {
+    if (["paragraph", "heading", "tableRow"].includes(node.type)) blockStart = start;
+    if (!exampleList && start !== undefined && end !== undefined) {
+      const prefix = blockStart === undefined ? "" : text.slice(blockStart, start);
+      const introduction = prefix
+        .split(/(?<!\be\.g)[.!?;]\s+/i)
+        .at(-1)!
+        .trimStart();
       const source = text.slice(start, end);
       if (node.type === "inlineCode" && node.value !== undefined) {
         const written = node.value.trim();
         const at = source.indexOf(written);
         const from = start + (at === -1 ? 0 : at);
         const to = at === -1 ? end : from + written.length;
-        collect(references, context, { written, start: from, end: to });
+        collect(references, introduction, { written, start: from, end: to });
       } else if (
         (node.type === "link" || node.type === "image" || node.type === "definition") &&
         node.url
       ) {
         const at = source.indexOf(node.url, source.search(/\]\(|\]:/));
         if (at !== -1)
-          collect(references, context, {
+          collect(references, introduction, {
             written: node.url,
             start: start + at,
             end: start + at + node.url.length,
@@ -219,32 +244,36 @@ export function docReferences(text: string): DocReference[] {
     const kids = node.children ?? [];
     let previous: MarkdownNode | undefined;
     for (const child of kids) {
-      visit(
-        child,
+      const followsExampleLabel =
         child.type === "list" && previous?.type === "paragraph"
-          ? `${lead}\n${textOf(previous)}`
-          : lead,
-        ["paragraph", "heading", "tableRow"].includes(child.type) ? textOf(child) : block,
-      );
+          ? EXAMPLE_LIST.test(
+              text.slice(previous.position?.start.offset, previous.position?.end.offset).trim(),
+            )
+          : false;
+      visit(child, exampleList || followsExampleLabel, blockStart);
       previous = child;
     }
   };
-  visit(fromMarkdown(text), "", "");
+  visit(fromMarkdown(text));
   return references;
 }
 
 function collect(
   references: DocReference[],
-  context: string,
+  introduction: string,
   found: { written: string; start: number; end: number; link?: true },
 ) {
-  if (HYPOTHETICAL_CONTEXT.test(context)) return;
+  if (EXAMPLE_INTRO.test(introduction)) return;
   const { written, start, end, link } = found;
   if (!link)
     for (const name of runScripts(written))
       references.push({ kind: "script", target: name, written, start, end });
   const path = cleanPath(written, !link);
-  if (path && !path.split("/").some((segment) => PLACEHOLDER_SEGMENT.test(segment)))
+  if (
+    path &&
+    !CREATE_PATH.test(introduction) &&
+    !path.split("/").some((segment) => PLACEHOLDER_SEGMENT.test(segment))
+  )
     references.push({ kind: "path", target: path, written, start, end, ...(link && { link }) });
 }
 
