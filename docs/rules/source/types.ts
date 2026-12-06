@@ -12,7 +12,8 @@ export type RuleFramework =
   | "design-system"
   | "package"
   | "pinia"
-  | "mcp";
+  | "mcp"
+  | "vitest";
 
 export interface RuleExample {
   title: string;

@@ -342,12 +342,20 @@ async function precision() {
   const cli = join(doctor, "dist/cli.mjs");
   if (!existsSync(cli)) throw new Error(`No built CLI at ${cli}. Run pnpm build first.`);
   // An explicit config keeps each corpus's own doctor.config.json out of the run, and naming the
-  // Rule runs it even when no preset includes it.
+  // Rule runs it even when no preset includes it. A workspace Rule also needs its analysis.
   const configFile = join(labDir, "precision", `${code}.config.json`);
   mkdirSync(dirname(configFile), { recursive: true });
   writeFileSync(
     configFile,
-    `${JSON.stringify({ extends: "strict", rules: { [labels.rule]: "warn" } }, null, 2)}\n`,
+    `${JSON.stringify(
+      {
+        extends: "strict",
+        ...(labels.analysis && { analyses: [labels.analysis] }),
+        rules: { [labels.rule]: "warn" },
+      },
+      null,
+      2,
+    )}\n`,
   );
   const args = ["--no-cache", "--config", configFile, "--rules", labels.rule];
   console.log(

@@ -1,3 +1,4 @@
+import { matchesGlob } from "node:path";
 import { dirname, relative, resolve } from "pathe";
 import { valid } from "semver";
 import { parse } from "yaml";
@@ -235,4 +236,150 @@ export function singletonMatcher(options: unknown): (name: string) => boolean {
 /** Context may include siblings, but diagnostics stay inside the requested run. */
 export function inRunScope(item: WorkspaceManifest): boolean {
   return item.root !== ".." && !item.root.startsWith("../");
+}
+
+export type PackageManagerName = "pnpm" | "npm" | "yarn" | "bun";
+
+const LOCKFILES: ReadonlyArray<readonly [file: string, manager: PackageManagerName]> = [
+  ["pnpm-lock.yaml", "pnpm"],
+  ["package-lock.json", "npm"],
+  ["npm-shrinkwrap.json", "npm"],
+  ["yarn.lock", "yarn"],
+  ["bun.lock", "bun"],
+  ["bun.lockb", "bun"],
+];
+
+const MANAGERS = new Set<string>(["pnpm", "npm", "yarn", "bun"]);
+
+interface WorkspaceDeclaration {
+  packageManager: unknown;
+  hasPnpmMarker: boolean;
+  pnpmPatterns: string[];
+  npmPatterns: string[];
+  npmExclusions: string[];
+}
+
+function owningWorkspace(ctx: RuleContext, packageRoot: string) {
+  let canUsePnpm = !ctx.fs.exists(resolve(packageRoot, "pnpm-workspace.yaml"));
+  for (let root = dirname(packageRoot); root !== packageRoot; root = dirname(root)) {
+    const workspace = workspaceDeclaration(ctx, root);
+    const member = relative(root, packageRoot);
+    const pnpmMember =
+      canUsePnpm &&
+      workspace.pnpmPatterns.some(
+        (pattern) => !pattern.startsWith("!") && matchesGlob(member, pattern),
+      ) &&
+      !workspace.pnpmPatterns.some(
+        (pattern) => pattern.startsWith("!") && matchesGlob(member, pattern.slice(1)),
+      );
+    const npmMember =
+      !member.split("/").includes("node_modules") &&
+      workspace.npmPatterns.some((pattern) => matchesGlob(member, pattern)) &&
+      !workspace.npmExclusions.some((pattern) => matchesGlob(member, pattern));
+    const appliesTo = (manager: string) =>
+      manager === "pnpm" ? pnpmMember : manager === "npm" ? npmMember : pnpmMember || npmMember;
+    const declaration = workspace.packageManager;
+    const manager = typeof declaration === "string" ? declaration.split("@", 1)[0] : "";
+    if (appliesTo(manager)) {
+      return { root, packageManager: declaration, appliesTo };
+    }
+    if (workspace.hasPnpmMarker) canUsePnpm = false;
+    if (dirname(root) === root) break;
+  }
+}
+
+function workspaceDeclaration(ctx: RuleContext, root: string): WorkspaceDeclaration {
+  const key = `package:workspace-declaration:${root}`;
+  const cached = ctx.cache.get<WorkspaceDeclaration>(key);
+  if (cached) return cached;
+  const manifest = readWorkspaceRecord(ctx.fs.readText(resolve(root, "package.json")), JSON.parse);
+  const pnpmFile = resolve(root, "pnpm-workspace.yaml");
+  const pnpm = readWorkspaceRecord(ctx.fs.readText(pnpmFile), parse);
+  const npm = manifest?.workspaces;
+  const pnpmPatterns = workspacePatterns(pnpm?.packages).map((pattern) =>
+    pattern.replace(/^(!?)\.\//, "$1").replace(/\/+$/, ""),
+  );
+  const npmPatterns: string[] = [];
+  let npmExclusions: string[] = [];
+  for (const raw of workspacePatterns(isRecord(npm) ? npm.packages : npm)) {
+    const negations = raw.match(/^!+/)?.[0].length ?? 0;
+    const pattern = raw
+      .slice(negations)
+      .replace(/^\.?\/+/, "")
+      .replace(/\/+$/, "");
+    if (negations % 2 === 1) {
+      npmExclusions.push(pattern);
+    } else {
+      npmExclusions = npmExclusions.filter((excluded) => !matchesGlob(pattern, excluded));
+      npmPatterns.push(pattern.replace(/\\/g, "/"));
+    }
+  }
+  const workspace = {
+    packageManager: manifest?.packageManager,
+    hasPnpmMarker: ctx.fs.exists(pnpmFile),
+    pnpmPatterns,
+    npmPatterns,
+    npmExclusions,
+  };
+  ctx.cache.set(key, workspace);
+  return workspace;
+}
+
+function workspacePatterns(value: unknown): string[] {
+  return Array.isArray(value) &&
+    value.every((pattern): pattern is string => typeof pattern === "string")
+    ? value.filter(Boolean)
+    : [];
+}
+
+function readWorkspaceRecord(text: string | undefined, parseText: (text: string) => unknown) {
+  if (text === undefined) return undefined;
+  try {
+    const value = parseText(text);
+    return isRecord(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The package manager a project declares: the `packageManager` field of the package or the
+ * workspace root, else the one manager whose lockfile sits in either directory. `undefined` when
+ * nothing is declared or the lockfiles disagree, so callers stay silent instead of guessing.
+ */
+export function declaredPackageManager(
+  ctx: RuleContext,
+  item: WorkspaceManifest,
+): { name: PackageManagerName; version?: string; source: string } | undefined {
+  const packageRoot = dirname(item.file);
+  const workspace =
+    item.manifest.packageManager === undefined ? owningWorkspace(ctx, packageRoot) : undefined;
+  const declaration =
+    item.manifest.packageManager === undefined
+      ? workspace?.packageManager
+      : item.manifest.packageManager;
+  if (declaration !== undefined) {
+    if (typeof declaration !== "string") return undefined;
+    const separator = declaration.indexOf("@");
+    const name = separator < 0 ? declaration : declaration.slice(0, separator);
+    if (!MANAGERS.has(name)) return undefined;
+    return {
+      name: name as PackageManagerName,
+      version: separator < 0 ? undefined : declaration.slice(separator + 1),
+      source: `packageManager "${declaration}"`,
+    };
+  }
+  const root = workspace?.root ?? packageRoot;
+  const found = new Map<PackageManagerName, string>();
+  for (const directory of new Set([packageRoot, root]))
+    for (const [file, manager] of LOCKFILES)
+      if (
+        (directory === packageRoot || workspace?.appliesTo(manager)) &&
+        ctx.fs.exists(resolve(directory, file)) &&
+        !found.has(manager)
+      )
+        found.set(manager, relative(root, resolve(directory, file)));
+  if (found.size !== 1) return undefined;
+  const [[name, file]] = found;
+  return { name, source: file };
 }

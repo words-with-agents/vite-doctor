@@ -22,8 +22,8 @@ export const doctorInternalDiagnostics = defineDiagnostics({
     },
     DOC0015: {
       why: (params: { pack: string }) =>
-        `Rule pack "${params.pack}" must define a non-empty recommended preset.`,
-      fix: "Add at least one rule ID to the rule pack recommended preset.",
+        `Rule pack "${params.pack}" must define a recommended preset.`,
+      fix: "Add `presets: { recommended: [...] }` to the rule pack. A pack whose Rules are all opt-in lists none.",
     },
     DOC0016: {
       why: (params: { entry: string; override?: boolean } & Partial<PresetSuggestion>) =>

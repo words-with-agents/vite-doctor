@@ -23,6 +23,7 @@ const frameworks: Framework[] = [
   "h3",
   "pinia",
   "mcp",
+  "vitest",
   "package",
 ];
 const docsRoutes = [

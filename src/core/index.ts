@@ -23,6 +23,7 @@ import {
   createResult,
   reportRuntimeInventoryUnknown,
 } from "./internal/diagnostics.js";
+import { assertBaselineOptions, assertPrunableRun } from "./internal/baseline.js";
 import { applyRequestedFixes } from "./internal/fix-application.js";
 import { reportRuntimeFrameworkDiagnostics } from "./internal/runtime-diagnostics.js";
 
@@ -40,9 +41,12 @@ export { detectProject } from "./internal/project.js";
 export { FRAMEWORK_DIAGNOSTICS_EVIDENCE } from "./internal/runtime-diagnostics.js";
 
 export async function runDoctor(options: DoctorRunOptions = {}): Promise<DoctorRunResult> {
+  assertBaselineOptions(options);
+  assertPrunableRun(options);
   const requestedFixes = Boolean(options.fix || options.unsafeFix || options.structuralReview);
-  const initial = await executeDoctorRun(options, requestedFixes && options.updateBaseline);
-  if (!requestedFixes || (!initial.fixes?.edits && !options.updateBaseline)) return initial;
+  const writesBaseline = Boolean(options.updateBaseline || options.pruneBaseline);
+  const initial = await executeDoctorRun(options, requestedFixes && writesBaseline);
+  if (!requestedFixes || (!initial.fixes?.edits && !writesBaseline)) return initial;
 
   const verified = await executeDoctorRun({
     ...options,
@@ -53,8 +57,7 @@ export async function runDoctor(options: DoctorRunOptions = {}): Promise<DoctorR
   return { ...verified, fixes: initial.fixes };
 }
 
-// `deferBaselineWrite` is for the first pass of a run that fixes and updates the baseline: that
-// pass reads the baseline as an update does, and only the verification pass writes it.
+// The first fix pass reads the baseline; only the verification pass updates or prunes it.
 async function executeDoctorRun(
   input: DoctorRunOptions,
   deferBaselineWrite = false,
@@ -107,6 +110,7 @@ async function executeDoctorRun(
         : { mode: "all", files: analyzed.length },
   );
   result.fixes = fixes;
+  if (session.baselineSummary) result.summary.baseline = session.baselineSummary;
   result.extends = options.extends ?? session.config.extends;
   result.workspacePackages = session.workspaceActivations;
   result.rulePacks = session.rulePacks;
