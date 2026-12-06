@@ -1,7 +1,9 @@
+import { parseSync } from "oxc-parser";
 import { join } from "pathe";
 import { parse as parseCss } from "postcss";
 import { minVersion, satisfies, subset, validRange } from "semver";
 import type { RuleContext } from "../../../core/index.js";
+import { propertyKey, walk } from "../../../core/ast.js";
 import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
 import { ownerRoot } from "./inventory.js";
 
@@ -242,9 +244,7 @@ export function isHairline(ctx: RuleContext, className: string, themeFile: strin
   const unitless = utility === "stroke";
   return (
     !(themeFile && stylesheetDeclaresStep(ctx, themeFile, scales, width, unitless)) &&
-    !projectConfigs(ctx).some((file) =>
-      configDeclaresStep(ctx.fs.readText(file) ?? "", scales, width, unitless),
-    )
+    !projectConfigs(ctx).some((file) => configDeclaresStep(ctx, file, scales, width, unitless))
   );
 }
 
@@ -284,21 +284,45 @@ function themeDeclarations(ctx: RuleContext, file: string): Map<string, string> 
 }
 
 function configDeclaresStep(
-  source: string,
+  ctx: RuleContext,
+  file: string,
   scales: string[],
   width: number,
   unitless: boolean,
 ): boolean {
-  const keys = scales.map((scale) =>
-    scale.replace(/-(\w)/g, (_, char: string) => char.toUpperCase()),
-  );
-  for (const match of source.matchAll(new RegExp(`\\b(?:${keys.join("|")})\\s*:\\s*\\{`, "g"))) {
-    const block = source.slice(match.index, source.indexOf("}", match.index));
-    for (const entry of block.matchAll(/:\s*("[^"]+"|'[^']+'|\d*\.?\d+)\s*(?=,|$)/g)) {
-      if (matchesWidth(entry[1].replace(/^["']|["']$/g, ""), width, unitless)) return true;
+  const steps = configSteps(ctx, file);
+  return scales.some((scale) => {
+    const key = scale.replace(/-(\w)/g, (_, char: string) => char.toUpperCase());
+    return steps.get(key)?.some((value) => matchesWidth(value, width, unitless));
+  });
+}
+
+function configSteps(ctx: RuleContext, file: string): Map<string, string[]> {
+  const key = `design-system:hairline-config:${file}`;
+  const cached = ctx.cache.get<Map<string, string[]>>(key);
+  if (cached) return cached;
+  const steps = new Map<string, string[]>();
+  const source = ctx.fs.readText(file);
+  if (source) {
+    const { program, errors } = parseSync(file, source, { sourceType: "unambiguous" });
+    if (!errors.length) {
+      walk(program, (node) => {
+        if (node.type !== "Property" || node.value.type !== "ObjectExpression") return;
+        const name = propertyKey(node.key, node.computed);
+        if (!name) return;
+        for (const entry of node.value.properties) {
+          if (entry.type !== "Property" || entry.value.type !== "Literal") continue;
+          const value = entry.value.value;
+          if (typeof value !== "string" && typeof value !== "number") continue;
+          const values = steps.get(name) ?? [];
+          values.push(String(value));
+          steps.set(name, values);
+        }
+      });
     }
   }
-  return false;
+  ctx.cache.set(key, steps);
+  return steps;
 }
 
 function matchesWidth(text: string, width: number, unitless: boolean): boolean {

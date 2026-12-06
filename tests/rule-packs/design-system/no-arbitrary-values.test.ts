@@ -316,6 +316,22 @@ test.each([
     },
   ],
   [
+    "a v3 config with a trailing line comment",
+    "^3.4.0",
+    {
+      "tailwind.config.js":
+        "export default { theme: { extend: { borderWidth: { hair: '1.5px' // Fine border for cards.\n } } } };\n",
+    },
+  ],
+  [
+    "a v3 config with a trailing block comment",
+    "^3.4.0",
+    {
+      "tailwind.config.ts":
+        "export default { theme: { extend: { borderWidth: { hair: '1.5px' /* { Fine border } */, } } } };\n",
+    },
+  ],
+  [
     "a v4 theme",
     "^4.0.0",
     { "src/styles.css": `${v4Theme}@theme { --border-width-hair: 1.50px; }\n` },
@@ -326,6 +342,20 @@ test.each([
     { tailwindcss },
   );
   expect(result.map(({ className }) => className)).toEqual(["border-[1.5px]"]);
+});
+
+test("does not treat comments or partial config values as v3 steps", async () => {
+  const result = await findings(
+    {
+      "tailwind.config.js": `export default { theme: { extend: { borderWidth: {
+        // disabled: '1.5px',
+        different: '1.5px' /* not the full value */ + '0',
+      } } } };`,
+      "src/Card.vue": '<template><div class="border-[1.5px]" /></template>',
+    },
+    { tailwindcss: "^3.4.0" },
+  );
+  expect(result).toEqual([]);
 });
 
 test.each([
