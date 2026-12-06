@@ -23,6 +23,7 @@ export const typescriptDiagnosticEntries = [
   { code: "TS0031", ruleId: "typescript/strict/no-wide-constant-catch" },
   { code: "TS0032", ruleId: "typescript/evidence/no-try-that-cannot-throw" },
   { code: "TS0033", ruleId: "typescript/strict/require-catch-reason" },
+  { code: "TS0034", ruleId: "typescript/evidence/no-fallback-after-proof" },
 ] as const;
 
 const typescriptDiagnosticRegistry = defineDoctorDiagnostics(typescriptDiagnosticEntries);
