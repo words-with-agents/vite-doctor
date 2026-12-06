@@ -2,10 +2,12 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, relative } from "pathe";
+import { build } from "vite";
 import { expect, test } from "vite-plus/test";
 import { hostImportResolvers } from "../../../src/core/internal/host-imports.js";
 import { detectProject } from "../../../src/core/internal/project.js";
 import { runViteDoctor } from "../../../src/doctor.js";
+import { doctor } from "../../../src/plugin.js";
 import { withPackage } from "./fixture.js";
 
 const RULE = "package/boundaries";
@@ -156,6 +158,47 @@ test("uses the Vite host's resolved alias instead of a conventional guess", asyn
     expect(denied).toHaveLength(1);
     expect(denied[0]?.message).toContain("from src/shared/ui/f.ts");
   });
+});
+
+test.each([
+  ['import { format } from "@/ui/f"; console.log(format(1));', true],
+  ['import("@/ui/f").then(({ format }) => console.log(format(1)));', true],
+  ['import type { Format } from "@/ui/f"; export const format: Format = String;', false],
+] as const)("checks Vite build alias evidence for %s", async (entry, runtime) => {
+  await withPackage(
+    {},
+    {
+      ...aliasFiles,
+      "src/domain/cart.ts": entry,
+      "src/shared/ui/f.ts":
+        aliasFiles["src/shared/ui/f.ts"] + "export type Format = typeof format;",
+    },
+    async (root) => {
+      const run = (allow: string[]) => {
+        return build({
+          root,
+          configFile: false,
+          logLevel: "silent",
+          resolve: { alias: { "@": join(root, "src/shared") } },
+          plugins: [
+            doctor({
+              cache: false,
+              config: {
+                rules: { [RULE]: ["error", { areas: aliasAreas, allow: { domain: allow } }] },
+              },
+            }),
+          ],
+          build: { write: false, rollupOptions: { input: join(root, "src/domain/cart.ts") } },
+        });
+      };
+      if (runtime) {
+        await expect(run(["ui"])).rejects.toThrow(/PKG0016.*from src\/shared\/ui\/f\.ts/);
+        await expect(run(["shared"])).resolves.toBeDefined();
+      } else {
+        await expect(run([])).resolves.toBeDefined();
+      }
+    },
+  );
 });
 
 test.each([
