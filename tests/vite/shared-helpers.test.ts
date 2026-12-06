@@ -1,6 +1,7 @@
 import { parseSync } from "oxc-parser";
 import { describe, expect, test } from "vite-plus/test";
-import { bindsName, memberPath } from "../../src/rule-packs/vite/rules/shared.ts";
+import { memberPath } from "../../src/core/ast.ts";
+import { bindsName } from "../../src/rule-packs/vite/rules/shared.ts";
 
 // The value of `const value = <source>;`, parsed with parentheses kept.
 function expression(source: string) {

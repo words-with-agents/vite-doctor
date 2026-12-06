@@ -25,6 +25,7 @@ const frameworks = new Set<NonNullable<DoctorRunOptions["framework"]>>([
 const severities = new Set<NonNullable<DoctorRunOptions["severity"]>>(["error", "warn", "info"]);
 
 export interface CliSurfaceOptions {
+  affectedFiles?: string[];
   /** Trust host code as the Nuxt Doctor Command does. */
   hostExtensions?: boolean;
 }

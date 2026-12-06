@@ -62,6 +62,21 @@ const today = formatDate(new Date())
     ]);
   });
 
+  test("reads a standalone app tsconfig for imports in that project", async () => {
+    const result = await run({
+      ...utils,
+      "tsconfig.app.json": JSON.stringify({
+        include: ["src"],
+        compilerOptions: { paths: { "@feature/*": ["./src/*"] } },
+      }),
+      "src/main.ts": "import { toCurrency } from '@feature/utils'\nconsole.log(toCurrency(1))",
+    });
+
+    expect(result.diagnostics.map((item) => item.diagnostic.fix)).toEqual([
+      expect.stringContaining("import { toCurrency } from '@feature/utils/currency'"),
+    ]);
+  });
+
   test("reports a renderer reached from a client entry even when SSR also loads it", async () => {
     const result = await run({
       ...utils,

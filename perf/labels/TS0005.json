@@ -1,0 +1,392 @@
+{
+  "code": "TS0005",
+  "rule": "typescript/boundaries/no-unvalidated-deserialization",
+  "positives": [
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/components/collections/ImportExport.vue",
+      "line": 637,
+      "note": "the JSON string that a backend call returned is parsed and asserted to HoppCollection[] with no shape check before the collections are used"
+    },
+    {
+      "corpus": "v3-admin-vite",
+      "file": "src/common/utils/local-storage.ts",
+      "line": 61,
+      "note": "a localStorage entry that any script on the origin can write is parsed and asserted to TagView[], so a stale or hand-edited value flows into the tags store"
+    },
+    {
+      "corpus": "capgo",
+      "file": "cli/src/build/onboarding/android/oauth-google.ts",
+      "line": 190,
+      "note": "the body of Google's token endpoint is parsed and asserted to RawTokenResponse, a third-party shape that can change"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "capgo",
+      "file": "cli/src/promptPreferences.ts",
+      "line": 23,
+      "note": "JSON.parse result is claimed as unknown, the honest type, and validated afterwards"
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/components/share/Request.vue",
+      "line": 164,
+      "note": "JSON.parse result is claimed as Record<string, unknown>, an honest JSON object claim"
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/helpers/import-export/export/runnerResults.ts",
+      "line": 365,
+      "note": "annotated clone of a value this function holds: JSON.parse(JSON.stringify(report)) is a deep copy, not deserialization"
+    }
+  ],
+  "audit": {
+    "doctor": "02b903179d",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "script or build tooling reading a local or trusted file",
+        "corpus": "nuxt-com",
+        "findings": 2,
+        "read": 2,
+        "correct": 0,
+        "debatable": 2,
+        "false": 0
+      },
+      {
+        "shape": "script or build tooling reading a local or trusted file",
+        "corpus": "nuxt-devtools",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "script or build tooling reading a local or trusted file",
+        "corpus": "vue-vben-admin",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "script or build tooling reading a local or trusted file",
+        "corpus": "capgo",
+        "findings": 66,
+        "read": 9,
+        "correct": 0,
+        "debatable": 66,
+        "false": 0
+      },
+      {
+        "shape": "script or build tooling reading a local or trusted file",
+        "corpus": "fantastic-admin",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "script or build tooling reading a local or trusted file",
+        "corpus": "vitest",
+        "findings": 2,
+        "read": 2,
+        "correct": 0,
+        "debatable": 2,
+        "false": 0
+      },
+      {
+        "shape": "network or storage value typed as a domain type",
+        "corpus": "elk",
+        "findings": 1,
+        "read": 1,
+        "correct": 1,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "network or storage value typed as a domain type",
+        "corpus": "nuxt-com",
+        "findings": 1,
+        "read": 1,
+        "correct": 1,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "network or storage value typed as a domain type",
+        "corpus": "slidev",
+        "findings": 1,
+        "read": 1,
+        "correct": 1,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "network or storage value typed as a domain type",
+        "corpus": "hoppscotch",
+        "findings": 23,
+        "read": 4,
+        "correct": 23,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "network or storage value typed as a domain type",
+        "corpus": "capgo",
+        "findings": 29,
+        "read": 5,
+        "correct": 29,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "network or storage value typed as a domain type",
+        "corpus": "v3-admin-vite",
+        "findings": 4,
+        "read": 3,
+        "correct": 4,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "optional-field probe of an error or status body",
+        "corpus": "slidev",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "optional-field probe of an error or status body",
+        "corpus": "nuxt-devtools",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "optional-field probe of an error or status body",
+        "corpus": "capgo",
+        "findings": 55,
+        "read": 10,
+        "correct": 0,
+        "debatable": 55,
+        "false": 0
+      },
+      {
+        "shape": "response from the project's own API typed by a shared interface",
+        "corpus": "capgo",
+        "findings": 39,
+        "read": 10,
+        "correct": 0,
+        "debatable": 39,
+        "false": 0
+      },
+      {
+        "shape": "state or cache the same program wrote",
+        "corpus": "slidev",
+        "findings": 3,
+        "read": 3,
+        "correct": 0,
+        "debatable": 3,
+        "false": 0
+      },
+      {
+        "shape": "state or cache the same program wrote",
+        "corpus": "capgo",
+        "findings": 12,
+        "read": 6,
+        "correct": 0,
+        "debatable": 12,
+        "false": 0
+      },
+      {
+        "shape": "state or cache the same program wrote",
+        "corpus": "kun-galgame",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "state or cache the same program wrote",
+        "corpus": "vitest",
+        "findings": 4,
+        "read": 3,
+        "correct": 0,
+        "debatable": 4,
+        "false": 0
+      },
+      {
+        "shape": "generic T helper",
+        "corpus": "nuxt-com",
+        "findings": 2,
+        "read": 2,
+        "correct": 0,
+        "debatable": 2,
+        "false": 0
+      },
+      {
+        "shape": "generic T helper",
+        "corpus": "nuxt-devtools",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "generic T helper",
+        "corpus": "vue-vben-admin",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "generic T helper",
+        "corpus": "soybean-admin",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "generic T helper",
+        "corpus": "hoppscotch",
+        "findings": 3,
+        "read": 3,
+        "correct": 0,
+        "debatable": 3,
+        "false": 0
+      },
+      {
+        "shape": "generic T helper",
+        "corpus": "koel",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "generic T helper",
+        "corpus": "capgo",
+        "findings": 8,
+        "read": 5,
+        "correct": 0,
+        "debatable": 8,
+        "false": 0
+      },
+      {
+        "shape": "read of the project's own package.json or config",
+        "corpus": "slidev",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "read of the project's own package.json or config",
+        "corpus": "capgo",
+        "findings": 12,
+        "read": 9,
+        "correct": 0,
+        "debatable": 12,
+        "false": 0
+      },
+      {
+        "shape": "weak claim checked field by field before use",
+        "corpus": "capgo",
+        "findings": 12,
+        "read": 12,
+        "correct": 0,
+        "debatable": 0,
+        "false": 12
+      },
+      {
+        "shape": "weak claim checked field by field before use",
+        "corpus": "sink",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 0,
+        "false": 1
+      },
+      {
+        "shape": "parse of a string this code serialized",
+        "corpus": "capgo",
+        "findings": 3,
+        "read": 3,
+        "correct": 0,
+        "debatable": 0,
+        "false": 3
+      },
+      {
+        "shape": "payload authenticated by the program's own signature",
+        "corpus": "nuxt-com",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "payload authenticated by the program's own signature",
+        "corpus": "capgo",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "parse of a quoted string literal token",
+        "corpus": "slidev",
+        "findings": 2,
+        "read": 2,
+        "correct": 0,
+        "debatable": 0,
+        "false": 2
+      },
+      {
+        "shape": "demo or playground code",
+        "corpus": "vue-vben-admin",
+        "findings": 2,
+        "read": 2,
+        "correct": 0,
+        "debatable": 2,
+        "false": 0
+      },
+      {
+        "shape": "JWT decode of the program's own session token",
+        "corpus": "capgo",
+        "findings": 2,
+        "read": 2,
+        "correct": 0,
+        "debatable": 2,
+        "false": 0
+      },
+      {
+        "shape": "all-optional dictionary type consumed by a validating API",
+        "corpus": "capgo",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      }
+    ]
+  }
+}
