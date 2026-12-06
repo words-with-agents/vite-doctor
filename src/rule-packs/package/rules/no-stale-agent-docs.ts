@@ -19,6 +19,8 @@ export const noStaleAgentDocs = createRule({
       {
         title: "Point at the file that exists",
         language: "md",
+        filename: "AGENTS.md",
+        files: { "docs/adr/cli.md": "# CLI\n" },
         invalid: "Read `docs/architecture.md` before changing the CLI.",
         valid: "Read `docs/adr/cli.md` before changing the CLI.",
       },
