@@ -113,7 +113,7 @@ export async function runRuleExamples(
       ran++;
       const result = await runProjectFixture({
         rules: [rule],
-        framework: options.framework ?? "nuxt",
+        framework: example.framework ?? options.framework ?? "nuxt",
         dependencies: { ...options.dependencies, ...example.dependencies },
         files: { ...example.files, [filename]: source },
         config:
