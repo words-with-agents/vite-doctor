@@ -35,7 +35,7 @@ export const noRemovedRouterApi = createRule({
     title: "Replace router APIs H3 v2 removed",
     description:
       "Flags router.add(), router.resolve(), app.stack, lazy handlers registered with { lazy: true }, and array route paths, which H3 v2 removed.",
-    why: "H3 v2 merged the router into the app. The removed members are undefined at runtime, so a call throws when the route module loads and the server fails to start.",
+    why: "H3 v2 merged the router into the app and dropped these forms. router.add() and app.resolve() are undefined, so calling them throws when the module loads. app.stack reads as undefined. app.use() with an array of paths answers matching requests with 500, and the lazy option is ignored, so the loader function runs as middleware on every request.",
     recommendedReplacement:
       "Register routes with app.on(method, path, handler) or app.get(path, handler), register each path separately, and wrap lazy handlers with defineLazyEventHandler().",
     category: "migration",
