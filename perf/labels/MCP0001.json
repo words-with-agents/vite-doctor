@@ -1,0 +1,66 @@
+{
+  "code": "MCP0001",
+  "rule": "mcp/tools/require-annotation-title",
+  "positives": [
+    {
+      "corpus": "capgo",
+      "file": "cli/src/mcp/server.ts",
+      "line": 262,
+      "note": "registered tool has neither annotations.title nor a top-level title"
+    },
+    {
+      "corpus": "nuxt-ui-docs",
+      "file": "server/mcp/tools/get-page.ts",
+      "note": "the tool has a top-level title but no annotations.title"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "sink",
+      "file": "server/services/mcp/tools.ts",
+      "note": "registerTool with a title derived from the tool name"
+    }
+  ],
+  "audit": {
+    "doctor": "93002f70c",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "tool has no title",
+        "corpus": "capgo",
+        "findings": 40,
+        "read": 40,
+        "correct": 40,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "missing annotations.title despite an explicit or filename-derived top-level title",
+        "corpus": "nuxt-com",
+        "findings": 26,
+        "read": 26,
+        "correct": 26,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "missing annotations.title despite an explicit or filename-derived top-level title",
+        "corpus": "nuxt-ui-docs",
+        "findings": 2,
+        "read": 2,
+        "correct": 2,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "missing annotations.title despite an explicit or filename-derived top-level title",
+        "corpus": "slidev",
+        "findings": 8,
+        "read": 8,
+        "correct": 8,
+        "debatable": 0,
+        "false": 0
+      }
+    ]
+  }
+}
