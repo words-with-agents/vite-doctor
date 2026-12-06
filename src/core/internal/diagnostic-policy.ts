@@ -122,7 +122,6 @@ export function applyDiagnosticPolicy(
   const suppressed: Diagnostic[] = [];
   const inline = new InlineSuppressionIndex();
   const baseline = readBaseline(input.root, input.options.baseline, input.options.updateBaseline);
-  const fingerprints = baseline?.current ? baseline.fingerprints : new Set<string>();
   const eligible = input.diagnostics.filter((diagnostic) => {
     const suppression = findSuppression(input.root, input.config, diagnostic, inline);
     if (!suppression) return true;
@@ -139,7 +138,7 @@ export function applyDiagnosticPolicy(
 
   const nextDiagnostics = input.options.newOnly
     ? selected.filter((diagnostic) => {
-        if (!fingerprints.has(diagnostic.fingerprint ?? "")) return true;
+        if (!baseline?.fingerprints.has(diagnostic.fingerprint ?? "")) return true;
         suppressed.push({ ...diagnostic, suppressed: true, suppressionReason: "baseline" });
         return false;
       })

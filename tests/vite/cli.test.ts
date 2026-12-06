@@ -2411,6 +2411,47 @@ test("CLI can record and refresh a baseline while retaining new-only findings", 
   );
 });
 
+test("CLI keeps known findings suppressed while migrating a v2 baseline with --new-only", async () => {
+  await withFixture(
+    {
+      "package.json": JSON.stringify({ dependencies: { vite: "^8.0.0" } }),
+      "src/known.ts": "export const secret = import.meta.env.VITE_SECRET_TOKEN",
+    },
+    async (root) => {
+      const baseline = "baseline.json";
+      const path = join(root, baseline);
+      const args = [".", "--baseline", baseline, "--format", "json", "--no-cache"];
+      const original = await runCli([...args, "--update-baseline"], root);
+      expect(original.code).toBe(1);
+      const { diagnostics } = JSON.parse(original.output);
+      expect(diagnostics).toMatchObject([{ code: "VITE0009" }]);
+      const { fingerprint } = diagnostics[0];
+      const legacy = JSON.stringify({
+        version: 2,
+        fingerprintScheme: FINGERPRINT_SCHEME,
+        diagnostics: [{ fingerprint }],
+      });
+      writeFileSync(path, legacy);
+
+      const readOnly = await runCli([...args, "--new-only"], root);
+      expect(readOnly.code).toBe(2);
+      expect(readOnly.output).toContain("DOC0025");
+      expect(readFileSync(path, "utf8")).toBe(legacy);
+
+      const migrated = await runCli([...args, "--new-only", "--update-baseline"], root);
+      expect(migrated.code).toBe(0);
+      expect(JSON.parse(migrated.output)).toMatchObject({
+        diagnostics: [],
+        suppressedDiagnostics: [{ code: "VITE0009", fingerprint }],
+      });
+      expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({
+        version: 3,
+        diagnostics: [{ code: "VITE0009", fingerprint }],
+      });
+    },
+  );
+});
+
 test("CLI can retry a baseline update with a reported H3 Diagnostic Code", async () => {
   await withFixture(
     {

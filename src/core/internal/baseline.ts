@@ -18,7 +18,6 @@ export interface BaselineEntry {
 
 interface Baseline {
   file: string;
-  current: boolean;
   fingerprints: Set<string>;
   entries: BaselineEntry[];
 }
@@ -90,7 +89,6 @@ export function readBaseline(
   }
   return {
     file,
-    current,
     fingerprints: new Set(recorded.keys()),
     entries: [...recorded.values()],
   };
