@@ -55,10 +55,11 @@ export function isPluginObject(
   node: Node | undefined,
   origin: PluginSource,
   program: Program,
+  requireConfigPosition = false,
 ): boolean {
   if (node?.type !== "ObjectExpression") return false;
   if (!node.properties.some(isPluginHookProperty)) return false;
-  if (origin === "path") return true;
+  if (origin === "path") return !requireConfigPosition || isPluginPosition(node, program, true);
   // A plugin-typed position is enough evidence even when a hook comes from another module.
   if (isPluginPosition(node, program)) return true;
   return (
@@ -95,7 +96,7 @@ function passesValue(parent: Node, current: Node): boolean {
   );
 }
 
-function isPluginPosition(node: Node, program: Program): boolean {
+function isPluginPosition(node: Node, program: Program, configFile = false): boolean {
   let current = node;
   for (let parent = parentOf(current); parent; parent = parentOf(current)) {
     if (
@@ -112,10 +113,12 @@ function isPluginPosition(node: Node, program: Program): boolean {
       return parent.body === current && isVitePluginType(parent.returnType, program);
     if (parent.type === "Property") {
       if (current.type !== "ArrayExpression" || parent.value !== current) return false;
-      if (keyName(parent) !== "plugins") return false;
+      if ((configFile ? propertyName(parent, TYPE_AND_PARENS) : keyName(parent)) !== "plugins")
+        return false;
       const configObject = parentOf(parent);
       return (
-        configObject?.type === "ObjectExpression" && isViteConfigPosition(configObject, program)
+        configObject?.type === "ObjectExpression" &&
+        isViteConfigPosition(configObject, program, configFile)
       );
     }
     if (
@@ -129,9 +132,10 @@ function isPluginPosition(node: Node, program: Program): boolean {
   return false;
 }
 
-function isViteConfigPosition(node: Node, program: Program): boolean {
+function isViteConfigPosition(node: Node, program: Program, configFile: boolean): boolean {
   let current = node;
   for (let parent = parentOf(current); parent; parent = parentOf(current)) {
+    if (configFile && parent.type === "ExportDefaultDeclaration") return true;
     if (
       parent.type === "TSAsExpression" ||
       parent.type === "TSSatisfiesExpression" ||
@@ -144,7 +148,7 @@ function isViteConfigPosition(node: Node, program: Program): boolean {
       return isViteConfigType(returnTypeAround(parent), program);
     if (parent.type === "ArrowFunctionExpression")
       return parent.body === current && isViteConfigType(parent.returnType, program);
-    if (parent.type === "CallExpression") {
+    if (parent.type === "CallExpression" && parent.arguments[0] === current) {
       const callee = parent.callee;
       if (
         callee.type === "Identifier" &&

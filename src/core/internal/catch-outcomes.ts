@@ -119,6 +119,35 @@ export interface SwallowedCatch {
   operations: Node[];
   /** What the function hands back instead of the failure, as written. */
   result: string;
+  nullish: boolean;
+}
+
+/** Skip finalizers with an explicit transfer rather than prove the catch return survives them. */
+function finalizerMayOverride(finalizer: Node): boolean {
+  const transfers: Node[] = [];
+  walk(finalizer, (current) => {
+    if (transfers.length || isFunctionNode(current)) return false;
+    if (
+      current.type === "ReturnStatement" ||
+      current.type === "ThrowStatement" ||
+      current.type === "BreakStatement" ||
+      current.type === "ContinueStatement"
+    )
+      transfers.push(current);
+  });
+  return transfers.length > 0;
+}
+
+function returnsNullish(handler: Catch): boolean {
+  const [statement] = handler.body.body;
+  if (statement.type !== "ReturnStatement") return false;
+  const value = unwrapExpression(statement.argument, TYPE_AND_PARENS);
+  return (
+    !value ||
+    (value.type === "Literal" && value.value === null) ||
+    (value.type === "Identifier" && value.name === "undefined") ||
+    (value.type === "UnaryExpression" && value.operator === "void")
+  );
 }
 
 /**
@@ -128,13 +157,35 @@ export interface SwallowedCatch {
 export function swallowedCatches(ctx: RuleContext, fn: FunctionNode): SwallowedCatch[] {
   const found: SwallowedCatch[] = [];
   if (!fn.body) return found;
-  walk(fn.body, (node) => {
+  const overridingFinalizers = new WeakSet<Node>();
+  const overridden = new WeakSet<Node>();
+  walk(fn.body, (node, parent) => {
     if (isFunctionNode(node)) return false;
+    if (
+      parent &&
+      (overridden.has(parent) ||
+        (parent.type === "TryStatement" &&
+          parent.finalizer !== node &&
+          overridingFinalizers.has(parent)))
+    ) {
+      overridden.add(node);
+      return;
+    }
+    if (node.type === "TryStatement" && node.finalizer && finalizerMayOverride(node.finalizer)) {
+      overridingFinalizers.add(node);
+      return;
+    }
     if (node.type !== "TryStatement" || !node.handler) return;
     const result = constantCatchResult(ctx, node.handler);
+    if (result === undefined) return;
     const operations = throwingOperations(node.block);
-    if (result !== undefined && operations.length)
-      found.push({ handler: node.handler, operations, result });
+    if (operations.length)
+      found.push({
+        handler: node.handler,
+        operations,
+        result,
+        nullish: returnsNullish(node.handler),
+      });
   });
   return found;
 }

@@ -1,5 +1,8 @@
+import { scopeNode, TYPE_PARENS_CHAIN, unwrapExpression, type Node } from "../../../../core/ast.js";
+import type { RuleContext } from "../../../../core/index.js";
 import { operationLabel, swallowedCatches } from "../../../../core/internal/catch-outcomes.js";
-import { fileMayCallAsyncData, getAsyncDataCall } from "./async-data.js";
+import { fileMayCallAsyncData, getAsyncDataHandler } from "./async-data.js";
+import { importReferences } from "./async-data/imports.js";
 import { createRule, report } from "./shared.js";
 
 const RULE_ID = "nuxt/fetch/no-swallowed-async-data-error";
@@ -38,9 +41,10 @@ export const noSwallowedAsyncDataError = createRule({
     if (!fileMayCallAsyncData(ctx)) return;
     return {
       CallExpression(node) {
-        const call = getAsyncDataCall(ctx, node);
-        if (!call?.handler) return;
-        for (const { handler, operations, result } of swallowedCatches(ctx, call.handler)) {
+        const name = asyncDataBinding(ctx, node.callee);
+        const callback = name && getAsyncDataHandler(name, node);
+        if (!callback) return;
+        for (const { handler, operations, result } of swallowedCatches(ctx, callback)) {
           const names = operations
             .slice(0, 3)
             .map((operation) => `\`${operationLabel(ctx, operation)}\``);
@@ -50,7 +54,7 @@ export const noSwallowedAsyncDataError = createRule({
             RULE_ID,
             "warn",
             "fetching",
-            `This ${call.name}() handler catches a failure of ${names.join(", ")} and returns \`${result}\`, so \`error\` stays empty and \`status\` is \`success\` with data that did not load.`,
+            `This ${name}() handler catches a failure of ${names.join(", ")} and returns \`${result}\` instead of rejecting, so Nuxt does not receive this failure as an async-data error.`,
             "Remove the catch so the handler rejects and `error` is set, or throw createError({ statusCode, message }) after handling what you can.",
           );
         }
@@ -58,3 +62,45 @@ export const noSwallowedAsyncDataError = createRule({
     };
   },
 });
+
+const ASYNC_DATA_NAMES = new Set(["useAsyncData", "useLazyAsyncData"]);
+const NUXT_ASYNC_DATA_SOURCE =
+  /^(?:#imports|(?:#app|nuxt\/(?:dist\/)?app)(?:\/composables(?:\/asyncData(?:\.js)?)?)?)$/;
+
+function asyncDataBinding(ctx: RuleContext, callee: Node): string | undefined {
+  const references = importReferences(ctx);
+  const seen = new Set<number>();
+  let identifier: Node | undefined = unwrapExpression(callee, TYPE_PARENS_CHAIN);
+  while (identifier?.type === "Identifier" && !seen.has(identifier.start)) {
+    seen.add(identifier.start);
+    const reference = references.get(identifier.start);
+    if (!reference) return;
+    if (!reference.resolved) {
+      if (ctx.project.nuxt?.autoImportEnabled !== false && ASYNC_DATA_NAMES.has(identifier.name))
+        return identifier.name;
+      return;
+    }
+    const [definition] = reference.resolved.defs;
+    if (reference.resolved.defs.length !== 1) return;
+    if (definition.type === "ImportBinding") {
+      const { node, parent } = definition;
+      if (
+        node.type !== "ImportSpecifier" ||
+        node.importKind === "type" ||
+        parent.type !== "ImportDeclaration" ||
+        parent.importKind === "type" ||
+        !NUXT_ASYNC_DATA_SOURCE.test(parent.source.value)
+      )
+        return;
+      const name = node.imported.type === "Identifier" ? node.imported.name : node.imported.value;
+      return ASYNC_DATA_NAMES.has(name) ? name : undefined;
+    }
+    if (
+      definition.type !== "Variable" ||
+      definition.parent.kind !== "const" ||
+      definition.node.id.type !== "Identifier"
+    )
+      return;
+    identifier = unwrapExpression(scopeNode(definition.node.init), TYPE_PARENS_CHAIN);
+  }
+}

@@ -1,5 +1,6 @@
 import { operationLabel, swallowedCatches } from "../../../core/internal/catch-outcomes.js";
 import { fileTextScope } from "../../../core/internal/script-scope.js";
+import { isNitroMiddlewareFile } from "./nitro-config.js";
 import { nitroHandlerFunctions } from "./nitro-handlers.js";
 import { isServerRuntimeFile } from "./no-runtime-config-in-response.js";
 import { createRule, report } from "./shared.js";
@@ -12,7 +13,7 @@ export const noSwallowedHandlerError = createRule({
     title: "Do not answer a failed request with a constant",
     description:
       "Report a try/catch in a Nitro event handler whose catch only returns a constant while the try runs a call that can fail.",
-    why: "A handler's return value is the response body with status 200. A catch that returns `[]`, `null` or `{ ok: false }` tells the client the request worked, so its retry and error handling never run, and the server log has no trace of the failure.",
+    why: "A constant fallback hides the original failure from Nitro's error handling. A response body can look like real data, while returning nothing from middleware can let the request continue without reporting the failure.",
     recommendedReplacement:
       "Let the error propagate, or throw `createError({ statusCode, message })` so h3 sends an error response with the right status.",
     examples: [
@@ -44,22 +45,28 @@ export const noSwallowedHandlerError = createRule({
   },
   create(ctx) {
     if (!isServerRuntimeFile(ctx)) return;
+    const middleware = isNitroMiddlewareFile(ctx, ctx.file.path);
     return {
       Program() {
         const scope = fileTextScope(ctx);
         if (!scope) return;
         for (const fn of nitroHandlerFunctions(scope)) {
-          for (const { handler, operations, result } of swallowedCatches(ctx, fn)) {
+          for (const { handler, operations, result, nullish } of swallowedCatches(ctx, fn)) {
             const names = operations
               .slice(0, 3)
               .map((operation) => `\`${operationLabel(ctx, operation)}\``);
+            const outcome = !nullish
+              ? "The handler returns a response body instead of propagating the error."
+              : middleware
+                ? "A nullish middleware return can let the request continue without propagating the error."
+                : "The handler returns a nullish value instead of propagating the error.";
             report(
               ctx,
               handler,
               RULE_ID,
               "warn",
               "handler",
-              `This catch hides a failure of ${names.join(", ")} and the handler returns \`${result}\`, so the client gets a 200 response with that value instead of an error.`,
+              `This catch hides a failure of ${names.join(", ")} by returning \`${result}\`. ${outcome}`,
               "Let the error propagate, or throw createError({ statusCode, message }) so h3 sends an error response.",
             );
           }

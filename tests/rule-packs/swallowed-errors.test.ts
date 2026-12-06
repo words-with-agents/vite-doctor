@@ -23,7 +23,57 @@ export function inlineSvg(): Plugin {
 }
 `;
 
+const fallback = `try { return await read() } catch { return null }`;
+
+describe("framework catch completion", () => {
+  test.each([
+    `try {
+      try { return await read() } catch (error) { console.warn(error); return [] }
+    } catch { return null }`,
+    `${fallback} finally { throw new Error("Unavailable") }`,
+    `try { ${fallback} } finally { return replacement }`,
+  ])("ignores a fallback that does not reach the framework: %s", async (body) => {
+    expect(
+      await run([noSwallowedHookError], "vite", {
+        "plugins/svg.ts": plugin(`async load() { ${body} }`),
+      }),
+    ).toEqual([]);
+    expect(
+      await run([noSwallowedHandlerError], "nuxt", {
+        "server/api/posts.get.ts": `export default defineEventHandler(async () => { ${body} })`,
+      }),
+    ).toEqual([]);
+    expect(
+      await run([noSwallowedAsyncDataError], "nuxt", {
+        "app/pages/posts.vue": `<script setup>useAsyncData("posts", async () => { ${body} })</script><template><div /></template>`,
+      }),
+    ).toEqual([]);
+  });
+});
+
 describe("VITE0036", () => {
+  test.each([
+    `const helper = { async load() { ${fallback} } }; export default defineConfig({})`,
+    `const load = "cleanup"; ${plugin(`async [load]() { ${fallback} }`)}`,
+    `const handler = "cleanup"; ${plugin(`load: { async [handler]() { ${fallback} } }`)}`,
+  ])("ignores callbacks without plugin hook evidence: %s", async (source) => {
+    expect(await run([noSwallowedHookError], "vite", { "vite.config.ts": source })).toEqual([]);
+  });
+
+  test.each([
+    ["load", "defers loading"],
+    ["transform", "leaves this hook's input unchanged"],
+  ])("describes a nullish %s without promising a build outcome", async (hook, outcome) => {
+    const { diagnostics } = await runProjectFixture({
+      framework: "vite",
+      rules: [noSwallowedHookError],
+      files: {
+        "vite.config.ts": `export default { plugins: [{ name: "virtual", async ["${hook}"]() { ${fallback} } }] }`,
+      },
+    });
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]?.why).toContain(outcome);
+  });
   test("is strict only", () => {
     expect(viteRulePack.presets?.strict).toContain(noSwallowedHookError.meta.id);
     expect(viteRulePack.presets?.recommended).not.toContain(noSwallowedHookError.meta.id);
@@ -137,6 +187,28 @@ describe("VITE0036", () => {
 });
 
 describe("NITRO0037", () => {
+  test.each([
+    ["api/posts.get.ts", "return []", "returns a response body instead of propagating"],
+    ["api/posts.get.ts", "return null", "returns a nullish value instead of propagating"],
+    ["middleware/posts.ts", "return", "can let the request continue"],
+  ])(
+    "describes the fallback in %s without promising an HTTP status",
+    async (file, fallback, outcome) => {
+      const { diagnostics } = await runProjectFixture({
+        framework: "nuxt",
+        rules: [noSwallowedHandlerError],
+        files: {
+          [`server/${file}`]: `export default defineEventHandler(async (event) => {
+        setResponseStatus(event, 502)
+        try { return await read() } catch { ${fallback} }
+      })`,
+        },
+      });
+      expect(diagnostics).toHaveLength(1);
+      expect(diagnostics[0]?.why).toContain(outcome);
+      expect(diagnostics[0]?.why).not.toContain("200");
+    },
+  );
   test("is strict only", () => {
     expect(nitroRulePack.presets.strict).toContain(noSwallowedHandlerError.meta.id);
     expect(nitroRulePack.presets.recommended).not.toContain(noSwallowedHandlerError.meta.id);
@@ -200,6 +272,27 @@ export default defineEventHandler(() => load())`,
 describe("NUXT0112", () => {
   const page = (script: string) =>
     `<script setup lang="ts">\n${script}\n</script>\n<template><div /></template>`;
+
+  test.each([
+    `function useAsyncData(_key, _handler) {}; useAsyncData("posts", async () => { ${fallback} })`,
+    `import { useAsyncData } from "#imports"; function run(useAsyncData) { useAsyncData("posts", async () => { ${fallback} }) }`,
+  ])("ignores a shadowing async-data binding: %s", async (script) => {
+    expect(
+      await run([noSwallowedAsyncDataError], "nuxt", { "app/pages/posts.vue": page(script) }),
+    ).toEqual([]);
+  });
+
+  test.each([
+    `import { useAsyncData } from "#imports"; useAsyncData`,
+    `import { useLazyAsyncData as run } from "#app"; run`,
+    `const run = useAsyncData; run`,
+  ])("recognizes genuine composable bindings: %s", async (callee) => {
+    expect(
+      await run([noSwallowedAsyncDataError], "nuxt", {
+        "app/pages/posts.vue": page(`${callee}("posts", async () => { ${fallback} })`),
+      }),
+    ).toEqual([["NUXT0112", 2]]);
+  });
 
   test("reports a useAsyncData handler that answers a failed fetch with an empty list", async () => {
     expect(
