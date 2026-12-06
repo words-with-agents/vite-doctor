@@ -5,7 +5,7 @@ export function baseUtility(token: string): string {
 }
 
 const colorPrefix =
-  /^(ring-offset|border-[xytrblse]|inset-ring|inset-shadow|bg|text|border|ring|shadow|divide|outline|decoration|accent|caret|fill|stroke|from|via|to|placeholder)-(.+)$/;
+  /^(ring-offset|border-[xytrblse]|inset-ring|inset-shadow|text-shadow|drop-shadow|bg|text|border|ring|shadow|divide|outline|decoration|accent|caret|fill|stroke|from|via|to|placeholder)-(.+)$/;
 
 export function colorUtility(base: string, tokens: ReadonlySet<string>) {
   const match = colorPrefix.exec(base);
@@ -24,7 +24,7 @@ export function colorUtility(base: string, tokens: ReadonlySet<string>) {
 export function plainUtility(className: string): string {
   return baseUtility(className)
     .replace(/^!|!$/g, "")
-    .replace(/\/[\w.%[\]]+$/, "");
+    .replace(/\/(?:[\w.%]+|\[[^[\]]*\]|\([^()]*\))$/, "");
 }
 
 export function splitVariants(token: string): string[] {

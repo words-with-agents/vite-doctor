@@ -1,43 +1,54 @@
-import { dirname, resolve } from "pathe";
+import { dirname, extname, resolve } from "pathe";
 import { parse as parseCss } from "postcss";
-import type { ProjectInfo, RuleContext } from "../../../core/index.js";
+import type { RuleContext } from "../../../core/index.js";
 
-const byProject = new WeakMap<ProjectInfo, Map<string, ReadonlySet<string>>>();
+const daisyColors =
+  /^(?:base-(?:100|200|300|content)|(?:primary|secondary|accent|neutral|info|success|warning|error)(?:-content)?)$/;
 
 /**
- * The colors a theme stylesheet declares inside `@plugin` blocks, such as daisyUI's
- * `@plugin "daisyui/theme" { --color-primary: ... }`. Tailwind v4 passes the block to the plugin,
- * which registers each `--color-*` as a theme color, while @shadcn/lint reads `@theme` only.
+ * daisyUI's main plugin registers a fixed set of color utilities. Its custom theme
+ * plugin supplies CSS values for those colors, outside the @theme blocks shadcn reads.
  */
 export function pluginThemeColors(ctx: RuleContext, themeFile: string): ReadonlySet<string> {
-  let cached = byProject.get(ctx.project);
-  if (!cached) byProject.set(ctx.project, (cached = new Map()));
-  const known = cached.get(themeFile);
+  const key = `design-system:daisy-theme-colors:${themeFile}`;
+  const known = ctx.cache.get<ReadonlySet<string>>(key);
   if (known) return known;
   const colors = new Set<string>();
   const visited = new Set<string>();
-  const visit = (file: string) => {
-    if (visited.has(file)) return;
-    visited.add(file);
+  const daisy = { registered: false };
+  const visit = (file: string): boolean => {
+    if (visited.has(file)) return true;
     const text = ctx.fs.readText(file);
-    if (text === undefined) return;
+    if (text === undefined) return false;
+    visited.add(file);
     let css;
     try {
       css = parseCss(text);
     } catch {
-      return;
+      return true;
     }
     css.walkAtRules("plugin", (rule) => {
-      rule.walkDecls(/^--color-[\w-]+$/, (decl) => {
-        colors.add(decl.prop.slice(8));
+      const plugin = /^(?:"([^"]+)"|'([^']+)')$/.exec(rule.params.trim());
+      const name = plugin?.[1] ?? plugin?.[2];
+      if (name === "daisyui" || name === "daisyui/index.js") daisy.registered = true;
+      if (name !== "daisyui/theme") return;
+      rule.each((node) => {
+        if (node.type !== "decl" || !node.prop.startsWith("--color-")) return;
+        const color = node.prop.slice("--color-".length);
+        if (daisyColors.test(color)) colors.add(color);
       });
     });
     css.walkAtRules("import", (rule) => {
-      const entry = /^(?:url\(\s*)?["']?(\.{1,2}\/[^"')\s]+)/.exec(rule.params)?.[1];
-      if (entry) visit(resolve(dirname(file), entry));
+      const specifier = /^(?:url\(\s*)?(?:"([^"]+)"|'([^']+)'|([^"'()\s]+))/.exec(rule.params);
+      const entry = specifier?.[1] ?? specifier?.[2] ?? specifier?.[3];
+      if (!entry || !/^\.{1,2}\//.test(entry)) return;
+      const imported = resolve(dirname(file), entry);
+      if (!visit(imported) && !extname(imported)) visit(`${imported}.css`);
     });
+    return true;
   };
   visit(themeFile);
-  cached.set(themeFile, colors);
+  if (!daisy.registered) colors.clear();
+  ctx.cache.set(key, colors);
   return colors;
 }
