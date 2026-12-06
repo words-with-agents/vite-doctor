@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vite-plus/test";
+import { auditRows, auditTable, validateAudit } from "../../perf/audit.mjs";
+import { precisionConfig, precisionRules, precisionTable } from "../../perf/precision.mjs";
+
+const cluster = {
+  shape: "defineProps destructure with a default",
+  corpus: "elk",
+  findings: 10,
+  read: 8,
+  correct: 5,
+  debatable: 2,
+  false: 1,
+};
+const audit = { doctor: "349f58c", preset: "auto" as const, clusters: [cluster] };
+
+describe("audit validation", () => {
+  it("accepts a consistent block", () => {
+    expect(() => validateAudit(audit, "VUE0036 audit")).not.toThrow();
+  });
+
+  it.each([
+    ["a missing sha", { ...audit, doctor: "main" }, "doctor must be"],
+    ["an unknown preset", { ...audit, preset: "loose" }, "preset must be"],
+    ["no clusters", { ...audit, clusters: [] }, "non-empty"],
+    ["an empty shape", { ...audit, clusters: [{ ...cluster, shape: " " }] }, "shape"],
+    ["a fractional count", { ...audit, clusters: [{ ...cluster, false: 0.5 }] }, "false must be"],
+    [
+      "reading more than found",
+      { ...audit, clusters: [{ ...cluster, read: 11 }] },
+      "read 11 of 10",
+    ],
+    ["verdicts that miss read", { ...audit, clusters: [{ ...cluster, correct: 4 }] }, "add up"],
+    ["an unknown corpus", { ...audit, clusters: [{ ...cluster, corpus: "elkk" }] }, "elkk"],
+  ])("rejects %s", (_name, value, message) => {
+    expect(() => validateAudit(value, "VUE0036 audit", (name) => name === "elk")).toThrow(message);
+  });
+});
+
+describe("audit rows", () => {
+  const labelsList = [
+    {
+      code: "VUE0037",
+      audit: { ...audit, clusters: [cluster, { ...cluster, corpus: "vitesse" }] },
+    },
+    { code: "VUE0036" },
+    {
+      code: "TS0015",
+      audit: {
+        ...audit,
+        clusters: [{ ...cluster, findings: 3, read: 0, correct: 0, debatable: 0, false: 0 }],
+      },
+    },
+  ];
+
+  it("sums clusters per code, skips codes without an audit, and rates false over read", () => {
+    expect(auditRows(labelsList)).toEqual([
+      {
+        code: "TS0015",
+        findings: 3,
+        read: 0,
+        correct: 0,
+        debatable: 0,
+        false: 0,
+        falsePercent: undefined,
+      },
+      {
+        code: "VUE0037",
+        findings: 20,
+        read: 16,
+        correct: 10,
+        debatable: 4,
+        false: 2,
+        falsePercent: 12.5,
+      },
+    ]);
+  });
+
+  it("prints one table row per code, with a dash when nothing was read", () => {
+    const table = auditTable(auditRows(labelsList));
+    expect(table).toContain("| VUE0037 | 20 | 16 | 10 | 4 | 2 | 12.5% |");
+    expect(table).toContain("| TS0015 | 3 | 0 | 0 | 0 | 0 | - |");
+  });
+});
+
+describe("precision config", () => {
+  const labelsList = [
+    { rule: "vue/a" },
+    { rule: "workspace/b", analysis: "dead-code" },
+    { rule: "vue/a" },
+  ];
+
+  it("forces every labeled Rule on strict without a preset", () => {
+    expect(precisionConfig(labelsList, undefined)).toEqual({
+      extends: "strict",
+      analyses: ["dead-code"],
+      rules: { "vue/a": "warn", "workspace/b": "warn" },
+    });
+    expect(precisionRules(labelsList, undefined)).toEqual(["vue/a", "workspace/b"]);
+  });
+
+  it("only extends the preset, so a code the preset dropped stops firing", () => {
+    expect(precisionConfig([{ rule: "vue/a" }], "auto")).toEqual({ extends: "auto" });
+    expect(precisionRules(labelsList, "auto")).toEqual([]);
+  });
+});
+
+describe("precision table", () => {
+  it("prints one row per code with its verdict", () => {
+    const ok = { positives: [{ reported: true }], controls: [{ reported: [] }], ok: true };
+    const bad = { positives: [], controls: [{ reported: [{}] }], ok: false };
+    const table = precisionTable([
+      { labels: { code: "VUE0036", rule: "vue/a" }, findings: [{}], checked: ok, unchecked: [] },
+      { labels: { code: "VUE0037", rule: "vue/b" }, findings: [], checked: bad, unchecked: [] },
+    ] as never);
+    expect(table).toContain("| VUE0036 | vue/a | 1/1 | 0/1 | 0 | 1 | ok |");
+    expect(table).toContain("| VUE0037 | vue/b | 0/0 | 1/1 | 0 | 0 | FAIL |");
+  });
+});

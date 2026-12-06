@@ -1,0 +1,3 @@
+{
+  "guards": [{ "routes": "/api/admin/**", "guard": "requireAdmin" }]
+}
