@@ -523,6 +523,7 @@ function serializableDoctorConfig(config: DoctorConfig = {}): DoctorConfig | und
   if (config.extends !== undefined) payload.extends = config.extends;
   if (config.include !== undefined) payload.include = config.include;
   if (config.exclude !== undefined) payload.exclude = config.exclude;
+  if (config.analyses !== undefined) payload.analyses = config.analyses;
   if (config.rules !== undefined) payload.rules = config.rules;
   if (config.overrides !== undefined) payload.overrides = config.overrides;
   if (config.suppressions !== undefined) payload.suppressions = config.suppressions;
