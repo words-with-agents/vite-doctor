@@ -417,15 +417,15 @@ export function readUnusedDevDependencies(root: string, fs: RuleFileSystem): Unu
 
   const unused: UnusedDevDependency[] = [];
   for (const [dir, json] of manifests) {
-    const installed = new Map<string, Record<string, unknown>>();
+    const installed = new Map<string, InstalledPackage>();
     const optional = new Set(objectKeys(json.optionalDependencies));
     const required = new Set([
       ...objectKeys(json.dependencies).filter((name) => !optional.has(name)),
       ...objectKeys(json.devDependencies),
     ]);
     for (const name of new Set([...required, ...optional])) {
-      const manifest = readInstalledPackage(fs, dir, root, name);
-      if (manifest) installed.set(name, manifest);
+      const dependency = readInstalledPackage(fs, dir, root, name);
+      if (dependency) installed.set(name, dependency);
     }
     if (![...required].every((name) => installed.has(name))) continue;
     let peers: Set<string> | undefined;
@@ -434,10 +434,10 @@ export function readUnusedDevDependencies(root: string, fs: RuleFileSystem): Unu
         LOADED_BY_NAME.test(name) ||
         isIgnoredDependencyForUnusedReport(name) ||
         consumed.has(name) ||
-        binNames(installed.get(name)!, name).some((bin) => consumed.has(bin))
+        binNames(installed.get(name)!.manifest, name).some((bin) => consumed.has(bin))
       )
         continue;
-      peers ??= installedPeerNames(fs, dir, root, [...required, ...optional]);
+      peers ??= installedPeerNames(fs, installed.values());
       if (peers.has(name)) continue;
       unused.push({ manifest: resolve(dir, "package.json"), name });
     }
@@ -463,15 +463,21 @@ function addNameTokens(names: Set<string>, token: string): void {
   }
 }
 
+interface InstalledPackage {
+  directory: string;
+  manifest: Record<string, unknown>;
+}
+
 function readInstalledPackage(
   fs: RuleFileSystem,
   dir: string,
   root: string,
   name: string,
-): Record<string, unknown> | undefined {
+): InstalledPackage | undefined {
   for (const base of new Set([dir, resolve(root)])) {
-    const json = fs.readJson(resolve(base, "node_modules", name, "package.json"));
-    if (isRecord(json)) return json;
+    const directory = resolve(base, "node_modules", name);
+    const manifest = fs.readJson(resolve(directory, "package.json"));
+    if (isRecord(manifest)) return { directory, manifest };
   }
   return undefined;
 }
@@ -480,12 +486,7 @@ function readInstalledPackage(
  * Peers declared anywhere in the installed closure of the manifest's dependencies: a package such
  * as c12 reaches the project's `chokidar` as a peer without the manifest naming c12.
  */
-function installedPeerNames(
-  fs: RuleFileSystem,
-  dir: string,
-  root: string,
-  direct: string[],
-): Set<string> {
+function installedPeerNames(fs: RuleFileSystem, direct: Iterable<InstalledPackage>): Set<string> {
   const peers = new Set<string>();
   const seen = new Set<string>();
   const queue: string[] = [];
@@ -496,14 +497,19 @@ function installedPeerNames(
       queue.push(real);
     }
   };
-  for (const name of direct)
-    for (const base of new Set([dir, resolve(root)])) enqueue(resolve(base, "node_modules", name));
+  for (const dependency of direct) enqueue(dependency.directory);
   for (let index = 0; index < queue.length; index++) {
     const packageDir = queue[index];
     const json = fs.readJson(resolve(packageDir, "package.json"));
     if (!isRecord(json)) continue;
-    for (const name of objectKeys(json.peerDependencies)) peers.add(name);
-    for (const name of [...objectKeys(json.dependencies), ...objectKeys(json.optionalDependencies)])
+    const declaredPeers = objectKeys(json.peerDependencies);
+    for (const name of declaredPeers) peers.add(name);
+    const edges = new Set([
+      ...objectKeys(json.dependencies),
+      ...objectKeys(json.optionalDependencies),
+      ...declaredPeers,
+    ]);
+    for (const name of edges)
       for (let current = packageDir; ; current = dirname(current)) {
         const modules =
           basename(current) === "node_modules" ? current : resolve(current, "node_modules");

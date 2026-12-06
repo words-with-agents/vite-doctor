@@ -192,6 +192,45 @@ test("keeps an export a test imports through an alias or an unresolved path", as
   ]);
 });
 
+test.each([
+  "import { spare } from /* fixture */ '../src/lib'",
+  "export { spare } from /* fixture */ '../src/lib'",
+  "const lib = require(/* fixture */ '../src/lib')",
+  "vi.mock(/* fixture */ '../src/lib')",
+  "vi.mock(import(/* fixture */ '../src/lib'))",
+  "jest.requireActual(/* fixture */ '../src/lib')",
+  "type Model = import(/* fixture */ '../src/lib').Model",
+])("keeps exports referenced by test syntax: %s", async (testSource) => {
+  expect(
+    await findings(
+      {
+        "src/main.ts": "import './lib'\n",
+        "src/lib.ts": "export const spare = 1\nexport class Model {}\n",
+        "tests/lib.test.ts": testSource,
+      },
+      EXPORT_RULE,
+    ),
+  ).toEqual([]);
+});
+
+test.each([
+  "vi.stubGlobal('fetch', vi.fn())",
+  "// import 'unknown-alias'",
+  "const fixture = \"require('unknown-alias')\"",
+])("does not treat unrelated test syntax as a module reference: %s", async (testSource) => {
+  expect(
+    await findings(
+      {
+        "package.json": pkg({ devDependencies: { vitest: "4.0.0" } }),
+        "src/main.ts": "import './lib'\n",
+        "src/lib.ts": "export const spare = 1\n",
+        "tests/lib.test.ts": `import { vi } from 'vitest'\n${testSource}\n`,
+      },
+      EXPORT_RULE,
+    ),
+  ).toEqual(['src/lib.ts: Export "spare" is not imported or called by any file of the run.']);
+});
+
 test("reads the cached File Facts on a second run", async () => {
   const root = await mkdtemp(join(tmpdir(), "doctor-unused-bindings-cache-"));
   try {
@@ -285,28 +324,55 @@ test("counts scripts, config, tests, binaries and peer dependencies as consumers
   ).toEqual([]);
 });
 
-test("counts a peer that a transitive dependency declares", async () => {
+test.each(["dependencies", "peerDependencies"])(
+  "counts a peer reached through an installed package's %s",
+  async (edge) => {
+    expect(
+      await findings(
+        {
+          "package.json": pkg({
+            devDependencies: { "peer-of-inner": "1.0.0", orphan: "1.0.0" },
+            dependencies: { host: "1.0.0" },
+          }),
+          ...installed("peer-of-inner", "orphan"),
+          "node_modules/host/package.json": JSON.stringify({
+            name: "host",
+            [edge]: { inner: "1.0.0" },
+          }),
+          "node_modules/inner/package.json": JSON.stringify({
+            name: "inner",
+            peerDependencies: { "peer-of-inner": "*", host: "*", missing: "*" },
+            peerDependenciesMeta: { missing: { optional: true } },
+          }),
+          "src/main.ts": "import 'host'\n",
+        },
+        DEV_RULE,
+      ),
+    ).toEqual(['package.json: devDependency "orphan" is not used by any file of the project.']);
+  },
+);
+
+test("ignores peers declared only by a shadowed root install", async () => {
   expect(
     await findings(
       {
-        "package.json": pkg({
-          devDependencies: { "peer-of-inner": "1.0.0", orphan: "1.0.0" },
-          dependencies: { host: "1.0.0" },
+        "packages/a/package.json": pkg({
+          dependencies: { host: "2.0.0" },
+          devDependencies: { orphan: "1.0.0" },
         }),
-        ...installed("peer-of-inner", "orphan"),
+        "packages/a/src/main.ts": "import 'host'\n",
+        "packages/a/node_modules/host/package.json": JSON.stringify({ name: "host" }),
+        "packages/a/node_modules/orphan/package.json": JSON.stringify({ name: "orphan" }),
         "node_modules/host/package.json": JSON.stringify({
           name: "host",
-          dependencies: { inner: "1.0.0" },
+          peerDependencies: { orphan: "*" },
         }),
-        "node_modules/inner/package.json": JSON.stringify({
-          name: "inner",
-          peerDependencies: { "peer-of-inner": "*" },
-        }),
-        "src/main.ts": "import 'host'\n",
       },
       DEV_RULE,
     ),
-  ).toEqual(['package.json: devDependency "orphan" is not used by any file of the project.']);
+  ).toEqual([
+    'packages/a/package.json: devDependency "orphan" is not used by any file of the project.',
+  ]);
 });
 
 test("counts a mention in another package or at the root, and judges each manifest by its own installs", async () => {

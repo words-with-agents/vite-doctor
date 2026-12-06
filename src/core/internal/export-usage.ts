@@ -1,6 +1,7 @@
 import { basename, dirname, extname, join, relative, resolve } from "pathe";
 import {
   importedName,
+  memberName,
   moduleExportName,
   parentOf,
   scopeNode,
@@ -45,8 +46,26 @@ const TEST_FILES = [
   "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
   "**/{test,tests,__tests__,test-utils}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
 ];
-const TEST_SPECIFIER =
-  /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*|\b(?:vi|jest)\.\w+\s*\(\s*)["'`]([^"'`\n$]+)["'`]/g;
+const VITEST_MODULE_METHODS = new Set([
+  "mock",
+  "unmock",
+  "doMock",
+  "doUnmock",
+  "importActual",
+  "importMock",
+]);
+const JEST_MODULE_METHODS = new Set([
+  "mock",
+  "unmock",
+  "doMock",
+  "doUnmock",
+  "dontMock",
+  "deepUnmock",
+  "setMock",
+  "requireActual",
+  "requireMock",
+  "createMockFromModule",
+]);
 const REGISTERS_IMPORTS =
   /\baddImports(?:Dir|Sources)?\b|["'`]imports:(?:extend|dirs|sources)["'`]/;
 const STRING_LITERAL = /["'`]([^"'`\n$]+)["'`]/g;
@@ -68,6 +87,56 @@ interface ParsedImporter {
 interface Slot {
   file: string;
   name: string;
+}
+
+function visitTestImports(
+  file: string,
+  text: string,
+  readSpecifier: (specifier: string) => void,
+  markOpen: () => void,
+) {
+  const parsed = analyzeScript(text, scopeDialect(file));
+  if (!parsed) return markOpen();
+  const readSource = (node: Node | null | undefined) => {
+    const source = staticString(node);
+    if (source !== undefined) readSpecifier(source);
+    else markOpen();
+  };
+  walk(parsed.ast, (node) => {
+    if (node.type === "ImportDeclaration" || node.type === "ExportAllDeclaration") {
+      readSpecifier(node.source.value);
+    } else if (node.type === "ExportNamedDeclaration" && node.source) {
+      readSpecifier(node.source.value);
+    } else if (node.type === "ImportExpression" || node.type === "TSImportType") {
+      readSource(node.source);
+    } else if (node.type === "TSExternalModuleReference") {
+      readSource(node.expression);
+    } else if (node.type === "CallExpression") {
+      const { callee, arguments: args } = node;
+      if (callee.type === "Identifier" && callee.name === "require") {
+        readSource(args[0]);
+      } else if (callee.type === "MemberExpression") {
+        const method = memberName(callee);
+        const receiver = callee.object;
+        if (
+          (method === "glob" || method === "globEager") &&
+          receiver.type === "MetaProperty" &&
+          receiver.meta.name === "import" &&
+          receiver.property.name === "meta"
+        ) {
+          markOpen();
+        } else if (method !== undefined && receiver.type === "Identifier") {
+          const methods =
+            receiver.name === "vi" || receiver.name === "vitest"
+              ? VITEST_MODULE_METHODS
+              : receiver.name === "jest"
+                ? JEST_MODULE_METHODS
+                : undefined;
+          if (methods?.has(method) && args[0]?.type !== "ImportExpression") readSource(args[0]);
+        }
+      }
+    }
+  });
 }
 
 function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex {
@@ -140,23 +209,15 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
   for (const file of new Set([...graph.files, ...testFiles])) {
     if (!SCRIPT_FILE.test(file)) continue;
     const text = session.handlesByPath.get(file)?.text ?? fs.readText(file);
-    if (!text) continue;
+    if (text && REGISTERS_IMPORTS.test(text)) registerPaths(registered, file, text);
     if (testFiles.has(file)) {
-      for (const match of text.matchAll(TEST_SPECIFIER)) readTestSpecifier(file, match[1]);
-      if (!facts.has(file) && /\bimport\s*\(/.test(text)) {
-        const scope = analyzeScript(text, scopeDialect(file));
-        if (!scope) openPackages.add(packageRoot(file));
-        else
-          walk(scope.ast, (node) => {
-            if (node.type !== "ImportExpression") return;
-            const source = staticString(node.source);
-            if (source !== undefined) unresolvedSegments.add(lastSegment(source));
-            else openPackages.add(packageRoot(file));
-          });
-      }
+      const markOpen = () => openPackages.add(packageRoot(file));
+      if (text === undefined) markOpen();
+      else if (text)
+        visitTestImports(file, text, (source) => readTestSpecifier(file, source), markOpen);
+      continue;
     }
-    if (REGISTERS_IMPORTS.test(text)) registerPaths(registered, file, text);
-    if (!LOADER.test(text)) continue;
+    if (!text || !LOADER.test(text)) continue;
     // A literal `require("./x")` names its target; anything else could load any file in the package.
     for (const literal of text.matchAll(LITERAL_REQUIRE))
       unresolvedSegments.add(lastSegment(literal[2]));
