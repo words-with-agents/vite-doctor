@@ -217,6 +217,7 @@ export async function createScanSession(options: DoctorRunOptions): Promise<Scan
   const cache = new DoctorCache(root, cacheDirectory(root, config), options.cache !== false);
   const sourceInventory = await selectSourceInventory(root, config, options, project, {
     memo: cache,
+    recordNestedProjects: true,
     testFiles: runsFileRules(options) && selection.rules.some(analyzesTestFiles),
   });
   if (sourceInventory.git?.status === "unavailable") {

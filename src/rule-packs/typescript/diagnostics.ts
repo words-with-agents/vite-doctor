@@ -20,7 +20,8 @@ export const typescriptDiagnosticEntries = [
   { code: "TS0015", ruleId: "typescript/boundaries/no-inherited-key-lookup" },
   { code: "TS0016", ruleId: "typescript/boundaries/no-cross-realm-builtin-instanceof" },
   { code: "TS0017", ruleId: "typescript/strict/no-comments" },
-  // Unlisted codes from TS0018 to TS0033 belong to rules in open pull requests.
+  // The gaps before TS0034 belong to rules in open pull requests.
+  { code: "TS0022", ruleId: "typescript/evidence/no-any-type-aliases" },
   { code: "TS0025", ruleId: "typescript/evidence/no-dead-parameter-default" },
   { code: "TS0026", ruleId: "typescript/evidence/no-unpassed-parameter" },
   { code: "TS0034", ruleId: "typescript/evidence/no-fallback-after-proof" },
