@@ -140,6 +140,8 @@ export interface BudgetLedgerBaseline {
 export class BudgetLedger {
   private readonly ceilings = new Map<string, number>();
   private readonly contentMatches = new Map<string, { ceiling: number; from: string }>();
+  private readonly keyed = new Set<string>();
+  private readonly ambiguous = new Set<string>();
 
   constructor(
     baselines: readonly BudgetLedgerBaseline[],
@@ -151,7 +153,8 @@ export class BudgetLedger {
       const budget = budgetOf(diagnostic);
       if (!budget) continue;
       if (budget.group !== undefined) {
-        unmatched.push(diagnostic);
+        if (!this.keyBlock(baselines, diagnostic, budget, fingerprintAt))
+          unmatched.push(diagnostic);
         continue;
       }
       let found = false;
@@ -179,9 +182,49 @@ export class BudgetLedger {
     return ceiling !== undefined && budget.measured <= ceiling;
   }
 
-  /** Fingerprints of entries matched by content, so they are not resolved. */
+  /**
+   * Fingerprints of entries that still stand for a finding, so they are not resolved: those
+   * matched by content, and those whose candidates tie, which cannot be told apart but are not gone.
+   */
   claimed(): Set<string> {
-    return new Set([...this.contentMatches.values()].map(({ from }) => from));
+    return new Set([
+      ...[...this.contentMatches.values()].map(({ from }) => from),
+      ...this.keyed,
+      ...this.ambiguous,
+    ]);
+  }
+
+  /**
+   * A block of a group takes the ceiling of the entry with its own fingerprint (group and
+   * occurrence) when the recorded content is exactly its content. Identical blocks are told apart
+   * by occurrence, and a reordered or edited block does not borrow another block's ceiling.
+   */
+  private keyBlock(
+    baselines: readonly BudgetLedgerBaseline[],
+    diagnostic: Diagnostic,
+    budget: SizeBudget,
+    fingerprintAt: (diagnostic: Diagnostic, projectRoot: string) => string | undefined,
+  ): boolean {
+    let found = false;
+    for (const { projectRoot, entries } of baselines) {
+      const fingerprint = fingerprintAt(diagnostic, projectRoot);
+      const entry = entries.find((candidate) => candidate.fingerprint === fingerprint);
+      const recorded = entry?.budget;
+      if (
+        !entry ||
+        !recorded?.sketch ||
+        recorded.sketch !== budget.sketch ||
+        recorded.group !== budget.group
+      )
+        continue;
+      found = true;
+      this.keyed.add(entry.fingerprint);
+      this.ceilings.set(
+        diagnostic.fingerprint ?? "",
+        Math.max(this.ceilings.get(diagnostic.fingerprint ?? "") ?? 0, recorded.ceiling),
+      );
+    }
+    return found;
   }
 
   private matchContent(
@@ -198,6 +241,7 @@ export class BudgetLedger {
         for (const entry of entries) {
           const recorded = entry.budget;
           if (
+            this.keyed.has(entry.fingerprint) ||
             entry.ruleId !== diagnostic.ruleId ||
             !recorded?.sketch ||
             !entry.file ||
@@ -230,6 +274,8 @@ export class BudgetLedger {
       const other = bestByEntry.get(match.from);
       if (!tied && other?.match === match && !other.tied) this.contentMatches.set(match.key, match);
     }
+    for (const { key, from } of candidates)
+      if (bestByFinding.get(key)?.tied || bestByEntry.get(from)?.tied) this.ambiguous.add(from);
   }
 }
 

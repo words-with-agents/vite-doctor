@@ -123,13 +123,46 @@ describe("VUE0057", () => {
     ]);
   });
 
-  test("does not assign a ceiling when a style's match is ambiguous", async () => {
+  test("an added copy of a recorded style has no ceiling of its own", async () => {
     const file = "src/A.vue";
     const original = "<template><div /></template>\n" + style(12, "shared");
     const fixture = project({ [file]: original });
     await fixture.run({ baseline: "baseline.json", updateBaseline: true });
     fixture.put(file, original + style(12, "shared"));
-    expect(await fixture.reports({ baseline: "baseline.json", newOnly: true })).toHaveLength(2);
+    expect(await fixture.reports({ baseline: "baseline.json", newOnly: true })).toHaveLength(1);
+  });
+
+  test("identical styles keep their own ceilings through a prune", async () => {
+    const file = "src/A.vue";
+    const twins = "<template><div /></template>\n" + style(12, "shared") + style(12, "shared");
+    const fixture = project({ [file]: twins }, 10);
+    await fixture.run({ baseline: "baseline.json", updateBaseline: true });
+    expect(fixture.recorded()).toEqual(
+      expect.arrayContaining([
+        ["VUE0057", "style 1", 12],
+        ["VUE0057", "style 2", 12],
+      ]),
+    );
+    const newOnly = { baseline: "baseline.json", newOnly: true };
+    expect(await fixture.reports(newOnly)).toEqual([]);
+
+    const pruned = await fixture.run({ baseline: "baseline.json", pruneBaseline: true });
+    expect(pruned.summary.baseline).toMatchObject({ resolved: 0 });
+    expect(fixture.recorded()).toHaveLength(2);
+    expect(await fixture.reports(newOnly)).toEqual([]);
+  });
+
+  test("a prune keeps the ceilings of identical styles that grew together", async () => {
+    const file = "src/A.vue";
+    const template = "<template><div /></template>\n";
+    const fixture = project({ [file]: template + style(12, "shared") + style(12, "shared") }, 10);
+    await fixture.run({ baseline: "baseline.json", updateBaseline: true });
+    fixture.put(file, template + style(13, "shared") + style(13, "shared"));
+    const newOnly = { baseline: "baseline.json", newOnly: true };
+    expect(await fixture.reports(newOnly)).toHaveLength(2);
+
+    await fixture.run({ baseline: "baseline.json", pruneBaseline: true });
+    expect(fixture.recorded()).toHaveLength(2);
   });
 
   test("similar template markup cannot transfer a different script's ceiling", async () => {
