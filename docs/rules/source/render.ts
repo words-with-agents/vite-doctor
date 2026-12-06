@@ -15,6 +15,8 @@ const optInSetup: Record<string, string> = {
     'This opt-in rule is in no preset, `strict` included, and does nothing until you configure the area map. Turn it on with `"rules": { "package/agent-areas": ["warn", { "areas": [{ "name": "core", "paths": ["src/core/**"], "doc": "docs/core.md", "check": "test:core" }] }] }` in `doctor.config.json`. See the [Package guide](/package#agent-docs) for the fields.',
   "package/chokepoints":
     'This opt-in rule is in no preset, `strict` included, and does nothing until you declare a chokepoint. Turn it on with `"rules": { "package/chokepoints": ["error", { "chokepoints": [{ "protects": "drizzle-orm", "through": "server/utils/db.ts" }] }] }` in `doctor.config.json`. See the [Package guide](/package#chokepoints) for the fields.',
+  "package/boundaries":
+    'This opt-in rule is in no preset, `strict` included, and does nothing until you declare areas. Turn it on with `"rules": { "package/boundaries": ["error", { "areas": { "domain": "src/domain/**", "ui": "src/ui/**" }, "allow": { "ui": ["domain"] } }] }` in `doctor.config.json`. See the [Package guide](/package#boundaries) for the fields.',
 };
 
 export function renderDiagnosticPage(diagnostic: DiagnosticDocument) {

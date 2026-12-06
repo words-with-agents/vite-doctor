@@ -87,6 +87,9 @@ _Avoid_: Gateway, wrapper rule
 **Design Doc**:
 A project's `DESIGN.md`, in the DESIGN.md format Google Stitch exports, with its optional `DESIGN.json` sidecar. Doctor reads the tokens it declares into **Project Inventory** for design-system Rules.
 _Avoid_: Style guide, design spec
+**Boundary**:
+A direction a project allows between two of its areas, declared in the `package/boundaries` Rule options: `areas` names groups of files by glob, and `allow` lists which areas each may import. Every other import between two areas crosses a boundary.
+_Avoid_: Layer (a Nuxt layer is a different thing), module boundary
 
 **Component Contract**:
 What a component promises the design system, declared statically so Rules can enforce it at call sites. A project component declares it in `<script setup>` as `defineOptions({ doctor: { replaces: "button" } })`; a component the project does not own gets the same object in a design-system Rule's `contracts` option. It holds `replaces`, the raw HTML elements call sites should render the component instead of, and `limits`, how many matching usages one **View** may render.
@@ -177,6 +180,7 @@ _Avoid_: Agent surface
 - A component declares at most one **Component Contract**; Doctor reads it statically from the SFC into **Project Inventory**, and only literal values count.
 - Design-system **Rules** enforce **Component Contracts** at call sites; a contract Doctor cannot read is itself a **Diagnostic**.
 - A **Chokepoint** is checked over **Project Inventory**: the import graph, auto-imports and component usage; a **Chokepoint** that matches nothing is itself a **Diagnostic**.
+- **Boundaries** are checked over **Project Inventory**: the import graph, auto-imports and component usage; an area that matches no file is itself a **Diagnostic**.
 - A **Component Contract** can limit how many of its usages one **View** renders; Doctor builds **Views** only for Nuxt routes it can read statically.
 - A **Doctor** can be exposed through **CLI Surfaces** and **Plugin Surfaces**.
 - A **Plugin Surface** can contribute **Project Inventory** and **Runtime Evidence**.

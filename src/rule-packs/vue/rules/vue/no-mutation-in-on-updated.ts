@@ -32,6 +32,17 @@ export const noMutationInOnUpdated = createRule({
   meta: {
     id: "vue/lifecycle/no-mutation-in-onupdated",
     title: "Do not mutate state in onUpdated",
+    examples: [
+      {
+        title: "Move the write out of onUpdated",
+        language: "vue",
+        filename: "app/components/Counter.vue",
+        invalid:
+          '<script setup lang="ts">\nconst renders = ref(0)\n\nonUpdated(() => {\n  renders.value++\n})\n</script>',
+        valid:
+          '<script setup lang="ts">\nlet renders = 0\n\nonUpdated(() => {\n  renders++\n})\n</script>',
+      },
+    ],
     category: "lifecycle",
     severity: "error",
     confidence: "heuristic-high",
