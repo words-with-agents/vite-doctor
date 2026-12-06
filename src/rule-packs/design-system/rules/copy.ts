@@ -254,7 +254,12 @@ export function designSystemCopy(
     data: Record<string, unknown>;
     baselineRestylePolicy?: "default" | "configured";
   },
-  facts: { darkMode?: "pair" | "dark-only"; attributeFix?: string; unreadLayers?: string[] } = {},
+  facts: {
+    darkMode?: "pair" | "dark-only";
+    designDrift?: { name: string; declared: string; rendered: string };
+    attributeFix?: string;
+    unreadLayers?: string[];
+  } = {},
 ): { why: string; fix: string } {
   const id = message.messageId;
   const parsed = findingData(message, templates);
@@ -270,6 +275,15 @@ export function designSystemCopy(
     copy = {
       ...copy,
       consequence: facts.darkMode === "pair" ? darkModePairConsequence : darkOnlyConsequence,
+    };
+  const drift = facts.designDrift;
+  if (rule === "no-raw-colors" && drift && id?.startsWith("paletteClass"))
+    copy = {
+      problem: (d) =>
+        `"${d.className}" renders ${drift.rendered}, but DESIGN.md declares ${drift.name} as ${drift.declared}.`,
+      consequence: "The page shows a different color than the design doc documents for that name.",
+      fix: () =>
+        `Declare --color-${drift.name}: ${drift.declared} in the theme stylesheet so every ${drift.name} class renders the documented color, or correct ${drift.name} in DESIGN.md if ${drift.rendered} is intended.`,
     };
   const { attributeFix } = facts;
   if (rule === "no-raw-colors" && attributeFix && id?.startsWith("rawColorAttribute"))

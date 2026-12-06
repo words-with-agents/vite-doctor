@@ -1,3 +1,6 @@
+import colors from "tailwindcss/colors";
+import { isRecord } from "../../../core/internal/utils.js";
+
 /** An sRGB color with 0–255 channels and a 0–1 alpha. */
 export type Rgb = [r: number, g: number, b: number, alpha: number];
 
@@ -188,4 +191,20 @@ function fromOklab(L: number, a: number, b: number): [number, number, number] {
 /** Whether two colors paint the same, ignoring alpha and allowing only conversion error. */
 export function samePaint(a: Rgb, b: Rgb): boolean {
   return [0, 1, 2].every((index) => Math.abs(a[index] - b[index]) <= 0.0001);
+}
+
+/** The color Tailwind v4's default palette renders for a name such as `slate-600` or `white`. */
+export function tailwindPaletteColor(name: string): Rgb | undefined {
+  const [hue, shade] = name.split("-");
+  const entry: unknown = colors[hue as keyof typeof colors];
+  const value = !name.includes("-") ? entry : isRecord(entry) ? entry[shade] : undefined;
+  return typeof value === "string" ? parseRgb(value) : undefined;
+}
+
+export function hexColor(rgb: Rgb): string {
+  const channel = (value: number) =>
+    Math.round(Math.max(0, Math.min(255, value)))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${channel(rgb[0])}${channel(rgb[1])}${channel(rgb[2])}`;
 }
