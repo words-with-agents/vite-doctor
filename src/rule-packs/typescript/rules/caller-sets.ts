@@ -1,6 +1,11 @@
 import { isFunctionNode, walk, type Node, type NodeOf } from "../../../core/ast.js";
 import type { ExportUsage, RuleContext } from "../../../core/index.js";
-import { createLocalEvidence, expression, type LocalEvidence } from "./local-evidence.js";
+import {
+  createLocalEvidence,
+  expression,
+  type Binding,
+  type LocalEvidence,
+} from "./local-evidence.js";
 import type { FunctionNode } from "./shared.js";
 
 type Call = NodeOf<"CallExpression">;
@@ -25,16 +30,21 @@ type CallerSet =
   | { closed: true; name: string; calls: readonly Call[]; exported: boolean }
   | { closed: false; reason: OpenReason };
 
-/** What Doctor can prove about a value without running the program. */
+/**
+ * What Doctor can prove about a value without running the program. `owned` comes from where the
+ * value is built, never from a declared type: an object, array or function this project constructs.
+ */
 interface ValueFacts {
   notUndefined: boolean;
   notNull: boolean;
   truthy: boolean;
+  owned: boolean;
 }
 
-const UNKNOWN: ValueFacts = { notUndefined: false, notNull: false, truthy: false };
-const DEFINED: ValueFacts = { notUndefined: true, notNull: true, truthy: false };
-const TRUTHY: ValueFacts = { notUndefined: true, notNull: true, truthy: true };
+const UNKNOWN: ValueFacts = { notUndefined: false, notNull: false, truthy: false, owned: false };
+const DEFINED: ValueFacts = { ...UNKNOWN, notUndefined: true, notNull: true };
+const TRUTHY: ValueFacts = { ...DEFINED, truthy: true };
+const OWNED: ValueFacts = { ...TRUTHY, owned: true };
 
 /** The uses of the export `name` of the file the callers are listed for. */
 type ExportedUsage = (name: string) => ExportUsage;
@@ -297,7 +307,9 @@ function createFacts(evidence: LocalEvidence): (value: Node) => ValueFacts {
       case "FunctionExpression":
       case "ClassExpression":
       case "NewExpression":
-        return TRUTHY;
+        return OWNED;
+      case "CallExpression":
+        return callFacts(node, seen);
       case "BinaryExpression":
         return DEFINED;
       case "UnaryExpression":
@@ -305,15 +317,58 @@ function createFacts(evidence: LocalEvidence): (value: Node) => ValueFacts {
       case "ConditionalExpression":
         return both(facts(node.consequent, seen), facts(node.alternate, seen));
       case "LogicalExpression": {
-        // `a ?? b` and `a || b` are `b` whenever `a` is nullish or falsy, and a defined value otherwise.
-        if (node.operator !== "&&") return { ...facts(node.right, seen), truthy: false };
-        return { ...both(facts(node.left, seen), facts(node.right, seen)), truthy: false };
+        const left = facts(node.left, seen);
+        const right = facts(node.right, seen);
+        // `a ?? b` and `a || b` are `b` whenever `a` is nullish or falsy, and `a` otherwise.
+        if (node.operator !== "&&")
+          return { ...right, owned: both(left, right).owned, truthy: false };
+        // `a && b` is `a` itself when `a` is falsy, so only the value kinds of `b` could hold.
+        return { ...both(left, right), owned: false, truthy: false };
       }
       case "Identifier":
         return identifierFacts(node, seen);
       default:
         return UNKNOWN;
     }
+  }
+
+  /** A call to a function of this file that returns an owned object on every path. */
+  function callFacts(call: Call, seen: Set<Node>): ValueFacts {
+    const callee = expression(call.callee, true);
+    if (call.optional || call.arguments.some((argument) => argument.type === "SpreadElement"))
+      return UNKNOWN;
+    const target = callee.type === "Identifier" ? evidence.binding(callee) : null;
+    if (!target || seen.has(target.node)) return UNKNOWN;
+    const fn = localFunction(target);
+    if (!fn || fn.async || fn.generator || !fn.body) return UNKNOWN;
+    seen = new Set(seen).add(target.node);
+    const results: Node[] = [];
+    if (fn.body.type !== "BlockStatement") results.push(fn.body);
+    else {
+      const last = fn.body.body.at(-1);
+      if (last?.type !== "ReturnStatement" && last?.type !== "ThrowStatement") return UNKNOWN;
+      walk(fn.body, (node) => {
+        if (node !== fn.body && isFunctionNode(node)) return false;
+        if (node.type === "ReturnStatement") results.push(node.argument ?? node);
+      });
+    }
+    const owned = results.length > 0 && results.every((node) => facts(node, seen).owned);
+    return owned ? OWNED : UNKNOWN;
+  }
+
+  /** The function a never reassigned binding declares: `function f() {}` or `const f = () => {}`. */
+  function localFunction(target: Binding) {
+    if (target.written || target.kind === "ambiguous") return undefined;
+    if (target.kind === "other") {
+      const declaration = evidence.parent(target.node);
+      return declaration?.type === "FunctionDeclaration" && declaration.id === target.node
+        ? declaration
+        : undefined;
+    }
+    const init = target.kind === "const" ? expression(target.init, true) : undefined;
+    return init?.type === "ArrowFunctionExpression" || init?.type === "FunctionExpression"
+      ? init
+      : undefined;
   }
 
   function identifierFacts(reference: Identifier, seen: Set<Node>): ValueFacts {
@@ -341,10 +396,18 @@ function both(left: ValueFacts, right: ValueFacts): ValueFacts {
     notUndefined: left.notUndefined && right.notUndefined,
     notNull: left.notNull && right.notNull,
     truthy: left.truthy && right.truthy,
+    owned: left.owned && right.owned,
   };
 }
 
 export type ClosedCallerSet = Extract<CallerSet, { closed: true }>;
+
+/** How a message names the calls of a closed set: "the one call to `f`" or "all 3 calls to `f`". */
+export function callsTo(set: ClosedCallerSet): string {
+  return set.calls.length === 1
+    ? `the one call to \`${set.name}\``
+    : `all ${set.calls.length} calls to \`${set.name}\``;
+}
 
 /** One finding of a Rule about the callers of a function: where, why, and the fix. */
 export type CallerSetReport = (node: Node, why: string, fix: string) => void;
@@ -352,6 +415,8 @@ export type CallerSetReport = (node: Node, why: string, fix: string) => void;
 /** A Rule that reads the calls of the functions it `wanted`, whose callers Doctor can list. */
 export interface CallerSetCheck {
   ruleId: string;
+  /** Text a file must contain for the check to run, so most files skip it before parsing. */
+  prefilter?: string;
   wanted(fn: FunctionNode): boolean;
   visit(
     fn: FunctionNode,
@@ -402,7 +467,7 @@ export function eachClosedFunction(
   check: CallerSetCheck,
   report: CallerSetReport,
 ): void {
-  if (ctx.file.isVueSfc) return;
+  if (ctx.file.isVueSfc || (check.prefilter && !ctx.file.text.includes(check.prefilter))) return;
   closedFunctions(
     program,
     (fn) => check.wanted(fn),

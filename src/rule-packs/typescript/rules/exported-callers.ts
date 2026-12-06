@@ -5,6 +5,7 @@ import { canReportFromWorkspace } from "../../../core/internal/rule-execution.js
 import { analyzeScript, scopeDialect } from "../../../core/internal/script-scope.js";
 import { closedFunctions, type CallerSetCheck } from "./caller-sets.js";
 import { callerProvenGuardCheck } from "./no-caller-proven-guard.js";
+import { probeOnOwnedValueCheck } from "./no-probe-on-owned-value.js";
 import { deadParameterDefaultCheck, unpassedParameterCheck } from "./no-dead-parameter-default.js";
 import { diagnosticCodesByRuleId, diagnostics } from "../diagnostics.js";
 
@@ -13,6 +14,7 @@ const checks: readonly CallerSetCheck[] = [
   deadParameterDefaultCheck,
   unpassedParameterCheck,
   callerProvenGuardCheck,
+  probeOnOwnedValueCheck,
 ];
 
 /**
@@ -27,7 +29,7 @@ export const traceExportedCallers = createRule({
     title: "Follow the callers of exported functions",
     description:
       "Run the caller-proof Rules on an exported function when Doctor can list every file that imports it.",
-    why: "A file Rule sees one file, so it must treat an export as callable from anywhere. Doctor lists the importers of an export from the whole run, following barrels and renames. When the file is no package entry, no importer passes the binding on as a value or spreads its arguments, and no dynamic import, test, Vue component, unresolved import, or Nuxt auto-import could add a caller, the export has the same closed caller set as a function nothing exports. Findings carry the id of the Rule they belong to (TS0025, TS0026, TS0027), and an importer's arguments are proven from that importer's own syntax, never from a declared type.",
+    why: "A file Rule sees one file, so it must treat an export as callable from anywhere. Doctor lists the importers of an export from the whole run, following barrels and renames. When the file is no package entry, no importer passes the binding on as a value or spreads its arguments, and no dynamic import, test, Vue component, unresolved import, or Nuxt auto-import could add a caller, the export has the same closed caller set as a function nothing exports. Findings carry the id of the Rule they belong to (TS0025 to TS0028), and an importer's arguments are proven from that importer's own syntax, never from a declared type.",
     recommendedReplacement:
       "Act on the finding of the Rule it names. An agent should keep a function exported when a caller outside the repository could import it, even if Doctor reports none.",
     examples: [
@@ -89,6 +91,8 @@ export const traceExportedCallers = createRule({
         for (const [path, wanted] of active) {
           const text = wanted.length > 0 ? ctx.fs.readText(path) : undefined;
           if (!text?.includes("export")) continue;
+          const here = wanted.filter((check) => !check.prefilter || text.includes(check.prefilter));
+          if (here.length === 0) continue;
           const program = analyzeScript(text, scopeDialect(path))?.ast;
           if (!program) continue;
           walk(program, (node, parent) => {
@@ -96,10 +100,10 @@ export const traceExportedCallers = createRule({
           });
           closedFunctions(
             program,
-            (fn) => wanted.some((check) => check.wanted(fn)),
+            (fn) => here.some((check) => check.wanted(fn)),
             (fn, set, sets, evidence) => {
               if (!set.exported) return;
-              for (const check of wanted) {
+              for (const check of here) {
                 if (!check.wanted(fn)) continue;
                 check.visit(fn, set, sets, evidence, text, (node, why, fix) =>
                   reportFor(check.ruleId, path, text, node, why, fix),

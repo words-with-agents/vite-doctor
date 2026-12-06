@@ -14,6 +14,7 @@ export {
   noCallerProvenGuard,
   noDeadParameterDefault,
   noObjectParameters,
+  noProbeOnOwnedValue,
   noUnpassedParameter,
   noUnknownTypeAliases,
   noUnvalidatedDeserialization,

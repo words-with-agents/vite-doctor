@@ -13,6 +13,7 @@ export { traceExportedCallers } from "./exported-callers.js";
 export { noCallerProvenGuard } from "./no-caller-proven-guard.js";
 export { noDeadParameterDefault, noUnpassedParameter } from "./no-dead-parameter-default.js";
 export { noObjectParameters } from "./no-object-parameters.js";
+export { noProbeOnOwnedValue } from "./no-probe-on-owned-value.js";
 export { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 export { noUnvalidatedDeserialization } from "./no-unvalidated-deserialization.js";
 export { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
@@ -29,6 +30,7 @@ import { traceExportedCallers } from "./exported-callers.js";
 import { noCallerProvenGuard } from "./no-caller-proven-guard.js";
 import { noDeadParameterDefault, noUnpassedParameter } from "./no-dead-parameter-default.js";
 import { noObjectParameters } from "./no-object-parameters.js";
+import { noProbeOnOwnedValue } from "./no-probe-on-owned-value.js";
 import { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 import { noUnvalidatedDeserialization } from "./no-unvalidated-deserialization.js";
 import { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
@@ -56,6 +58,7 @@ const strictRules = [
   noDeadParameterDefault,
   noUnpassedParameter,
   noCallerProvenGuard,
+  noProbeOnOwnedValue,
   traceExportedCallers,
   requireSafetyCommentForTypeAssertion,
 ];
