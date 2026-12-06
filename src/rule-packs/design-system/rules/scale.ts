@@ -3,7 +3,7 @@ import { join } from "pathe";
 import { parse as parseCss } from "postcss";
 import { minVersion, satisfies, subset, validRange } from "semver";
 import type { RuleContext } from "../../../core/index.js";
-import { propertyKey, walk } from "../../../core/ast.js";
+import { propertyKey, TYPE_AND_PARENS, unwrapExpression, walk } from "../../../core/ast.js";
 import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
 import { ownerRoot } from "./inventory.js";
 
@@ -307,12 +307,16 @@ function configSteps(ctx: RuleContext, file: string): Map<string, string[]> {
     const { program, errors } = parseSync(file, source, { sourceType: "unambiguous" });
     if (!errors.length) {
       walk(program, (node) => {
-        if (node.type !== "Property" || node.value.type !== "ObjectExpression") return;
+        if (node.type !== "Property") return;
+        const scale = unwrapExpression(node.value, TYPE_AND_PARENS);
+        if (scale.type !== "ObjectExpression") return;
         const name = propertyKey(node.key, node.computed);
         if (!name) return;
-        for (const entry of node.value.properties) {
-          if (entry.type !== "Property" || entry.value.type !== "Literal") continue;
-          const value = entry.value.value;
+        for (const entry of scale.properties) {
+          if (entry.type !== "Property") continue;
+          const literal = unwrapExpression(entry.value, TYPE_AND_PARENS);
+          if (literal.type !== "Literal") continue;
+          const value = literal.value;
           if (typeof value !== "string" && typeof value !== "number") continue;
           const values = steps.get(name) ?? [];
           values.push(String(value));

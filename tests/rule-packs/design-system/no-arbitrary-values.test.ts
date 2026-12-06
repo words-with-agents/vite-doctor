@@ -344,12 +344,31 @@ test.each([
   expect(result.map(({ className }) => className)).toEqual(["border-[1.5px]"]);
 });
 
+test("reads v3 scale objects and entries through TypeScript assertions", async () => {
+  const result = await findings(
+    {
+      "tailwind.config.ts": `export default { theme: { extend: {
+        borderWidth: ({ hair: '1.5px' } as const),
+        height: { hair: ('1.5px' as const) satisfies string },
+        strokeWidth: { hair: <number>1.5 },
+      } } };`,
+      "src/Card.vue": '<template><div class="border-[1.5px] h-[1.5px] stroke-[1.5]" /></template>',
+    },
+    { tailwindcss: "^3.4.0" },
+  );
+  expect(result.map(({ className }) => className)).toEqual([
+    "border-[1.5px]",
+    "h-[1.5px]",
+    "stroke-[1.5]",
+  ]);
+});
+
 test("does not treat comments or partial config values as v3 steps", async () => {
   const result = await findings(
     {
-      "tailwind.config.js": `export default { theme: { extend: { borderWidth: {
+      "tailwind.config.ts": `export default { theme: { extend: { borderWidth: {
         // disabled: '1.5px',
-        different: '1.5px' /* not the full value */ + '0',
+        different: ('1.5px' /* not the full value */ + '0') as string,
       } } } };`,
       "src/Card.vue": '<template><div class="border-[1.5px]" /></template>',
     },
