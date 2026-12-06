@@ -131,6 +131,6 @@ test.each([
 ])("reports instability in the actual key: %s", async (body) => {
   const diagnostics = await run(`export function useUser() { ${body} }`);
   expect(diagnostics.map(({ message }) => message)).toEqual([
-    "This async data key is dynamic and may not resolve to the same payload entry across builds or prerenders.",
+    "This async data key uses a time or random value, so the client computes a different key during hydration, misses the server payload, and fetches again.",
   ]);
 });

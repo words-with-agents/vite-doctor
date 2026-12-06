@@ -409,12 +409,12 @@ console.log(logo)`,
     });
 
     expect(result.diagnostics.map(({ ruleId, why }) => `${ruleId}: ${why}`).sort()).toEqual([
-      'vite/env/no-broad-env-prefix: Vite envPrefix "APP_" is broad enough to expose unrelated variables.',
-      "vite/env/no-client-secret-pattern: import.meta.env.APP_SECRET looks like a secret and may be exposed to the browser.",
+      'vite/env/no-broad-env-prefix: envPrefix "APP_" matches any variable that starts with it, including server-only names such as APP_SECRET, and Vite exposes all of them to client code.',
+      "vite/env/no-client-secret-pattern: import.meta.env.APP_SECRET has a secret-looking name. If APP_SECRET matches envPrefix, Vite inlines its value into the client bundle.",
       'vite/env/no-empty-env-prefix: Vite throws while resolving a config whose envPrefix contains "", so vite dev and vite build stop before loading any env variable.',
-      'vite/server/no-broad-fs-allow: Vite server.fs.allow entry "/" is broader than a project path.',
-      'vite/server/no-broad-fs-allow: Vite server.fs.allow entry "/Users/maxi" is broader than a project path.',
-      "vite/server/no-disabled-fs-strict: Vite dev server filesystem strict mode is disabled.",
+      'vite/server/no-broad-fs-allow: server.fs.allow entry "/" lets the Vite dev server serve every file under it, which reaches outside this project.',
+      'vite/server/no-broad-fs-allow: server.fs.allow entry "/Users/maxi" lets the Vite dev server serve every file under it, which reaches outside this project.',
+      "vite/server/no-disabled-fs-strict: server.fs.strict is false, so the Vite dev server serves any file its user can read through /@fs/ URLs, to every client that can reach the server.",
     ]);
   });
 
