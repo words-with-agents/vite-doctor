@@ -19,8 +19,12 @@ export const maxLines = createRule({
       {
         title: "Move a group of functions into their own module",
         language: "ts",
-        invalid: "// routes.ts: 4,575 lines, with parsing, auth and rendering in one file",
-        valid: "// routes.ts: 900 lines of routing\n// route-auth.ts: 700 lines of auth helpers",
+        filename: "src/routes.ts",
+        options: { maxLines: 6 },
+        invalid:
+          "export const parse = (url: string) => new URL(url)\nexport const route = (url: string) => parse(url).pathname\nexport const isAuthed = (token?: string) => Boolean(token)\nexport const redirect = (path: string) => `/login?next=${path}`\nexport const render = (path: string) => `<main>${path}</main>`\nexport const handle = (url: string) => render(route(url))\nexport const notFound = () => render('/404')",
+        valid:
+          "import { isAuthed, redirect } from './route-auth'\n\nexport const parse = (url: string) => new URL(url)\nexport const route = (url: string) => parse(url).pathname\nexport const guard = (token?: string) => (isAuthed(token) ? undefined : redirect('/'))",
       },
     ],
     category: "strict",

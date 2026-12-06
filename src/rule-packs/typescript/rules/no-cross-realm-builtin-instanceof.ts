@@ -18,6 +18,11 @@ export const noCrossRealmBuiltinInstanceof = createRule({
       {
         title: "Brand-check errors from a sandbox",
         language: "ts",
+        filename: "src/index.ts",
+        files: {
+          "tsconfig.json": "{}",
+          "package.json": '{ "name": "library", "type": "module", "exports": "./dist/index.mjs" }',
+        },
         invalid:
           "export function toSandboxError(error: unknown): Error {\n  if (error instanceof Error) return error\n  return new Error(String(error))\n}",
         valid:

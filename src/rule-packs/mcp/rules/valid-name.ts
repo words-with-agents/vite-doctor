@@ -16,8 +16,11 @@ export const validName = createRule({
       {
         title: "Use a plain tool name",
         language: "ts",
-        invalid: "defineTool({ name: 'list order suggestions', handler })",
-        valid: "defineTool({ name: 'list_order_suggestions', handler })",
+        filename: "server/mcp/tools/list_order_suggestions.ts",
+        invalid:
+          "import { defineTool } from 'h3-mcp'\n\ndefineTool({ name: 'list order suggestions', handler })",
+        valid:
+          "import { defineTool } from 'h3-mcp'\n\ndefineTool({ name: 'list_order_suggestions', handler })",
       },
     ],
     category: "tools",

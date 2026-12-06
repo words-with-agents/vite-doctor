@@ -487,6 +487,16 @@ export interface RuleContext {
 interface RuleExample {
   title?: string;
   language?: string;
+  /** Project path the snippet is written to when `runRuleExamples` runs it. Defaults to a name for `language`. */
+  filename?: string;
+  /** Framework the snippet's project runs, for a Rule that reads one `runRuleExamples` does not default to, such as Vue SSR Rules that skip Nuxt. */
+  framework?: "vue" | "nuxt" | "vite" | "nitro";
+  /** Dependencies the snippet's project declares, which also set the runtime versions Rules read, such as `h3`. */
+  dependencies?: Record<string, string>;
+  /** Other project files `runRuleExamples` writes next to the snippet, such as an installed package or a sibling module. */
+  files?: Record<string, string>;
+  /** Rule options `runRuleExamples` runs the snippet with, for a Rule that does nothing until configured. */
+  options?: unknown;
   invalid?: string;
   valid?: string;
 }

@@ -48,6 +48,20 @@ export const preferUseWindowSize = createRule({
   meta: {
     id: "vueuse/prefer-usewindow-size",
     title: "Use useWindowSize for reactive viewport size",
+    examples: [
+      {
+        title: "Track the window size reactively",
+        language: "vue",
+        filename: "app/components/Layout.vue",
+        dependencies: {
+          "@vueuse/core": "^14.0.0",
+        },
+        invalid:
+          '<script setup lang="ts">\nconst width = window.innerWidth\nconst wide = width > 1024\n</script>',
+        valid:
+          "<script setup lang=\"ts\">\nimport { useWindowSize } from '@vueuse/core'\n\nconst { width } = useWindowSize()\nconst wide = computed(() => width.value > 1024)\n</script>",
+      },
+    ],
     category: "hydration",
     severity: "info",
     confidence: "heuristic-high",
@@ -84,6 +98,20 @@ export const preferUseBreakpoints = createRule({
   meta: {
     id: "vueuse/prefer-usebreakpoints",
     title: "Use useBreakpoints for responsive state",
+    examples: [
+      {
+        title: "Read the viewport width through useBreakpoints",
+        language: "vue",
+        filename: "app/components/Nav.vue",
+        dependencies: {
+          "@vueuse/core": "^14.0.0",
+        },
+        invalid:
+          "<script setup lang=\"ts\">\nconst isMobile = window.matchMedia('(max-width: 768px)').matches\n</script>",
+        valid:
+          "<script setup lang=\"ts\">\nimport { breakpointsTailwind, useBreakpoints } from '@vueuse/core'\n\nconst breakpoints = useBreakpoints(breakpointsTailwind)\nconst isMobile = breakpoints.smaller('md')\n</script>",
+      },
+    ],
     category: "hydration",
     severity: "info",
     confidence: "heuristic-medium",
@@ -143,6 +171,20 @@ export const preferUseClipboard = createRule({
   meta: {
     id: "vueuse/prefer-useclipboard",
     title: "Use useClipboard for clipboard writes",
+    examples: [
+      {
+        title: "Copy through useClipboard",
+        language: "vue",
+        filename: "app/components/CopyLink.vue",
+        dependencies: {
+          "@vueuse/core": "^14.0.0",
+        },
+        invalid:
+          '<script setup lang="ts">\nasync function copy(url: string) {\n  await navigator.clipboard.writeText(url)\n}\n</script>',
+        valid:
+          "<script setup lang=\"ts\">\nimport { useClipboard } from '@vueuse/core'\n\nconst { copy, copied } = useClipboard()\n</script>",
+      },
+    ],
     category: "browser-api",
     severity: "info",
     confidence: "heuristic-high",
@@ -190,6 +232,20 @@ export const preferUseEventListener = createRule({
   meta: {
     id: "vueuse/prefer-useevent-listener",
     title: "Use useEventListener for DOM events",
+    examples: [
+      {
+        title: "Bind DOM events through useEventListener",
+        language: "vue",
+        filename: "app/components/Shortcuts.vue",
+        dependencies: {
+          "@vueuse/core": "^14.0.0",
+        },
+        invalid:
+          "<script setup lang=\"ts\">\nfunction onKey(event: KeyboardEvent) {\n  if (event.key === 'Escape') close()\n}\n\nwindow.addEventListener('keydown', onKey)\n</script>",
+        valid:
+          "<script setup lang=\"ts\">\nimport { useEventListener } from '@vueuse/core'\n\nfunction onKey(event: KeyboardEvent) {\n  if (event.key === 'Escape') close()\n}\n\nuseEventListener(window, 'keydown', onKey)\n</script>",
+      },
+    ],
     category: "browser-api",
     severity: "info",
     confidence: "heuristic-high",
@@ -239,6 +295,20 @@ export const preferUseObservers = createRule({
   meta: {
     id: "vueuse/prefer-use-observers",
     title: "Use VueUse observer composables",
+    examples: [
+      {
+        title: "Observe visibility through useIntersectionObserver",
+        language: "vue",
+        filename: "app/components/LazySection.vue",
+        dependencies: {
+          "@vueuse/core": "^14.0.0",
+        },
+        invalid:
+          '<script setup lang="ts">\nconst el = ref<HTMLElement>()\nconst visible = ref(false)\n\nconst observer = new IntersectionObserver(([entry]) => {\n  visible.value = entry.isIntersecting\n})\n</script>',
+        valid:
+          "<script setup lang=\"ts\">\nimport { useIntersectionObserver } from '@vueuse/core'\n\nconst el = ref<HTMLElement>()\nconst visible = ref(false)\n\nuseIntersectionObserver(el, ([entry]) => {\n  visible.value = entry.isIntersecting\n})\n</script>",
+      },
+    ],
     category: "browser-api",
     severity: "info",
     confidence: "heuristic-high",
@@ -276,6 +346,20 @@ export const preferUseTimers = createRule({
   meta: {
     id: "vueuse/prefer-use-timers",
     title: "Use VueUse timer composables",
+    examples: [
+      {
+        title: "Poll through useIntervalFn",
+        language: "vue",
+        filename: "app/components/Status.vue",
+        dependencies: {
+          "@vueuse/core": "^14.0.0",
+        },
+        invalid:
+          "<script setup lang=\"ts\">\nconst status = ref('unknown')\n\nsetInterval(async () => {\n  status.value = await $fetch('/api/status')\n}, 5000)\n</script>",
+        valid:
+          "<script setup lang=\"ts\">\nimport { useIntervalFn } from '@vueuse/core'\n\nconst status = ref('unknown')\n\nuseIntervalFn(async () => {\n  status.value = await $fetch('/api/status')\n}, 5000)\n</script>",
+      },
+    ],
     category: "lifecycle",
     severity: "info",
     confidence: "heuristic-high",
@@ -337,6 +421,20 @@ export const preferUseStorage = createRule({
   meta: {
     id: "vueuse/prefer-use-storage",
     title: "Use VueUse storage composables",
+    examples: [
+      {
+        title: "Keep the preference in useLocalStorage",
+        language: "vue",
+        filename: "app/components/ThemeToggle.vue",
+        dependencies: {
+          "@vueuse/core": "^14.0.0",
+        },
+        invalid:
+          "<script setup lang=\"ts\">\nconst theme = ref(localStorage.getItem('theme') ?? 'light')\n\nwatch(theme, (value) => localStorage.setItem('theme', value))\n</script>",
+        valid:
+          "<script setup lang=\"ts\">\nimport { useLocalStorage } from '@vueuse/core'\n\nconst theme = useLocalStorage('theme', 'light', { initOnMounted: true })\n</script>",
+      },
+    ],
     category: "browser-api",
     severity: "info",
     confidence: "heuristic-medium",
@@ -403,6 +501,20 @@ export const preferUseScrollAndElement = createRule({
   meta: {
     id: "vueuse/prefer-use-scroll-and-element",
     title: "Use VueUse scroll and element composables",
+    examples: [
+      {
+        title: "Track scroll position through useWindowScroll",
+        language: "vue",
+        filename: "app/components/BackToTop.vue",
+        dependencies: {
+          "@vueuse/core": "^14.0.0",
+        },
+        invalid:
+          '<script setup lang="ts">\nconst scrolled = computed(() => window.scrollY > 400)\n</script>',
+        valid:
+          "<script setup lang=\"ts\">\nimport { useWindowScroll } from '@vueuse/core'\n\nconst { y } = useWindowScroll()\nconst scrolled = computed(() => y.value > 400)\n</script>",
+      },
+    ],
     category: "browser-api",
     severity: "info",
     confidence: "heuristic-high",

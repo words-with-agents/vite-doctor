@@ -65,6 +65,17 @@ export const noDynamicWorkerUrl = createRule({
   meta: {
     id: "vite/worker/no-dynamic-worker-url",
     title: "Keep Vite worker URLs static",
+    examples: [
+      {
+        title: "Spell the worker path out",
+        language: "ts",
+        filename: "src/workers.ts",
+        invalid:
+          "export function startWorker(name: string) {\n  return new Worker(new URL(`./workers/${name}.ts`, import.meta.url), { type: 'module' })\n}",
+        valid:
+          "export function startWorker() {\n  return new Worker(new URL('./workers/search.ts', import.meta.url), { type: 'module' })\n}",
+      },
+    ],
     category: "workers",
     severity: "warn",
     confidence: "heuristic-high",

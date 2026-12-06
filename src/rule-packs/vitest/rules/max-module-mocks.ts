@@ -19,9 +19,15 @@ export const maxModuleMocks = createRule({
       {
         title: "Fake one dependency instead of mocking many modules",
         language: "ts",
+        filename: "tests/checkout.test.ts",
+        files: {
+          "package.json": '{ "type": "module", "devDependencies": { "vitest": "^3.0.0" } }',
+        },
+        options: { max: 2 },
         invalid:
-          "vi.mock('./auth')\nvi.mock('./billing')\nvi.mock('./email')\n// ... more mock calls than `max`",
-        valid: "const fakes = { auth, billing, email }\nrun(input, fakes)",
+          "import { vi } from 'vitest'\n\nvi.mock('./auth')\nvi.mock('./billing')\nvi.mock('./email')",
+        valid:
+          "import { vi } from 'vitest'\n\nvi.mock('./auth')\n\nconst fakes = { billing, email }\nrun(input, fakes)",
       },
     ],
     category: "mocks",

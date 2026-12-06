@@ -6,6 +6,19 @@ export const preferUseIdForStableIds = createRule({
   meta: {
     id: "vue/ssr/use-id-for-stable-ids",
     title: "Use useId for SSR-stable ids",
+    examples: [
+      {
+        title: "Take the id from useId",
+        language: "vue",
+        framework: "vue",
+        dependencies: { "@vue/server-renderer": "^3.5.0" },
+        filename: "app/components/TextField.vue",
+        invalid:
+          '<script setup lang="ts">\nconst id = `field-${Math.random()}`\n</script>\n\n<template>\n  <label :for="id">Name</label>\n  <input :id="id">\n</template>',
+        valid:
+          '<script setup lang="ts">\nconst id = useId()\n</script>\n\n<template>\n  <label :for="id">Name</label>\n  <input :id="id">\n</template>',
+      },
+    ],
     category: "ssr",
     severity: "warn",
     confidence: "heuristic-medium",

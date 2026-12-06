@@ -62,6 +62,8 @@ export const noRawStandardSchema = createRule({
       {
         title: "Pass JSON Schema for a Valibot schema",
         language: "ts",
+        filename: "server/mcp/tools/get_order.ts",
+        files: { "node_modules/valibot/package.json": '{ "name": "valibot", "version": "1.5.0" }' },
         invalid:
           "import { defineTool } from 'h3-mcp'\nimport * as v from 'valibot'\n\ndefineTool({\n  name: 'get_order',\n  inputSchema: v.object({ id: v.string() }),\n  handler: ({ id }) => getOrder(id),\n})",
         valid:
