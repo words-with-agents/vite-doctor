@@ -158,6 +158,38 @@ export default { resolve: { alias: [
   ).toEqual(["src/main.ts @app/value -> src/new/value.ts"]);
 });
 
+test("only aliases into the named workspace package count as dependency usage", async () => {
+  const { diagnostics } = await runProjectFixture({
+    dependencies: {
+      vite: dependencies.vite,
+      "@demo/ui": "workspace:*",
+      "@demo/other": "workspace:*",
+    },
+    files: {
+      "pnpm-workspace.yaml": "packages:\n  - packages/*\n",
+      "vite.config.ts": `import { resolve } from 'node:path';
+export default { resolve: { alias: {
+  '@demo/ui': resolve(__dirname, 'packages/ui/src/index.ts'),
+  '@demo/other': resolve(__dirname, 'src/value.ts'),
+  '@app': resolve(__dirname, 'src'),
+} } };`,
+      "src/main.ts": 'import "@demo/ui"; import "@demo/other"; import "@app/value";',
+      "src/value.ts": "export {};",
+      "packages/ui/package.json": JSON.stringify({ name: "@demo/ui" }),
+      "packages/ui/src/index.ts": "export {};",
+      "packages/other/package.json": JSON.stringify({ name: "@demo/other" }),
+    },
+    run: { analyses: "dead-code" },
+  });
+  expect(
+    diagnostics
+      .filter(({ code }) => code === "DOC0003" || code === "DOC0005")
+      .map(({ code, message }) => `${code} ${message}`),
+  ).toEqual([
+    'DOC0005 Dependency "@demo/other" is declared but was not imported by scanned source files.',
+  ]);
+});
+
 test.skipIf(!existsSync(cli))(
   "vite-aliases: dead-code reports only the orphan, not the aliased imports or their targets",
   () => {
