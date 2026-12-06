@@ -3,7 +3,7 @@ import type { DeclaredGuard, RuleContext } from "../../../core/index.js";
 import {
   isFunctionNode,
   memberName,
-  scopeProgram,
+  propertyKey,
   unwrapExpression,
   walk,
   TYPE_PARENS_CHAIN,
@@ -22,15 +22,21 @@ import {
 } from "../../../core/internal/script-scope.js";
 import { diagnostics } from "../diagnostics.js";
 import { DB_FACTORIES, STORAGE_FACTORIES } from "./handler-writes/apis.js";
-import { nitroHandlerFunctions, resolvedVariable } from "./nitro-handlers.js";
+import {
+  constInitializer,
+  nitroHandlerFunction,
+  nitroHandlerFunctions,
+  nitroHandlerOptions,
+  resolvedVariable,
+  walkOwnBody,
+} from "./nitro-handlers.js";
 import { readStaticConfigOptions } from "./nitro-static-config.js";
 import { routeMethodSuffix } from "./request-helpers.js";
 import {
   hasCustomScanIgnore,
-  hasUnresolvedNitroConfig,
-  isNitroScannedScript,
   nitroFileRoutePath,
   nitroRouteFile,
+  nitroScannedFile,
   nitroServerDirs,
 } from "./server-layout.js";
 import { createRule } from "./shared.js";
@@ -46,6 +52,7 @@ const BODY_READERS = new Set([
 const REQUEST_BODY_METHODS = new Set(["json", "text", "formData", "arrayBuffer", "blob", "bytes"]);
 const DATA_FACTORIES = new Set([...STORAGE_FACTORIES, ...DB_FACTORIES, "useKV"]);
 const HUB_MODULES = new Set(["hub:db", "hub:kv", "hub:blob"]);
+const MIDDLEWARE_DIR = new Set(["middleware"]);
 // Config that registers routes or moves the scan, so the scanned files are not every route.
 const ROUTE_REGISTRATIONS = new Set([
   "handlers",
@@ -64,11 +71,16 @@ interface ServerRoute {
   method?: string;
 }
 
+interface ServerMiddleware {
+  file: string;
+  registered: boolean;
+}
+
 /** Where a function first calls the guard, relative to its first body or storage read. */
 type GuardOrder =
   | { kind: "first" }
   | { kind: "late"; guard: Node; read: Read }
-  | { kind: "conditional"; guard: Node; conditions: Node[][] }
+  | { kind: "partial"; guard: Node; conditions: Node[][] }
   | { kind: "missing" };
 
 interface Read {
@@ -114,29 +126,53 @@ export const requireDeclaredGuard = createRule({
         const guards = ctx.project.guards;
         if (!guards?.length) return;
         const serverDirs = nitroServerDirs(ctx);
-        const routes = serverDirs.flatMap((dir) => scannedRoutes(ctx, dir));
-        const middleware = serverDirs.flatMap((dir) => scannedMiddleware(ctx, dir));
+        const manifest = ctx.project.nuxt?.manifest;
+        const registered = manifest?.isCurrent ? manifest.resolvedServerHandlers : undefined;
+        const routes = registered
+          ? registered.flatMap((handler) =>
+              !handler.middleware && handler.route
+                ? [
+                    {
+                      file: handler.file,
+                      route: handler.route,
+                      method: handler.method?.toUpperCase(),
+                    },
+                  ]
+                : [],
+            )
+          : serverDirs.flatMap((dir) => scannedRoutes(ctx, dir));
+        const scanUncertain = !registered && hasCustomScanIgnore(ctx);
+        const middleware = registered
+          ? registered.flatMap((handler) =>
+              handler.middleware && !handler.method && (!handler.route || handler.route === "/")
+                ? [{ file: handler.file, registered: true }]
+                : [],
+            )
+          : serverDirs.flatMap((dir) => scannedMiddleware(ctx, dir, !scanUncertain));
+        if (scanUncertain)
+          recordGap(
+            ctx,
+            "Doctor cannot verify which Nitro server middleware is registered under the custom scan settings.",
+            [],
+          );
+        const seen = new Set<string>();
         for (const route of routes) {
+          const key = JSON.stringify([route.file, route.route, route.method]);
+          if (seen.has(key)) continue;
+          seen.add(key);
           for (const guard of declaredGuardsFor(ctx.project, route.route, route.method))
             checkRoute(ctx, route, guard, middleware);
         }
         const unmatched = guards.filter(
-          (guard) =>
-            !routes.some((route) => guardCoversRoute(guard, route.route, route.method)) &&
-            !registeredRoutes(ctx).some((route) =>
-              guardCoversRoute(guard, route.route, route.method),
-            ),
+          (guard) => !routes.some((route) => guardCoversRoute(guard, route.route, route.method)),
         );
         if (!unmatched.length) return;
         if (!routeListComplete(ctx, serverDirs)) {
-          ctx.project.evidenceGaps = [
-            ...(ctx.project.evidenceGaps ?? []),
-            {
-              source: "vite-doctor/nitro-declared-guards",
-              message: `Doctor cannot list every Nitro route here, so it does not report guard declarations that match no route: ${unmatched.flatMap(guardRoutes).join(", ")}.`,
-              files: [],
-            },
-          ];
+          recordGap(
+            ctx,
+            `Doctor cannot list every Nitro route here, so it does not report guard declarations that match no route: ${unmatched.flatMap(guardRoutes).join(", ")}.`,
+            [],
+          );
           return;
         }
         for (const guard of unmatched) reportUnmatched(ctx, guard);
@@ -157,38 +193,31 @@ function scannedRoutes(ctx: RuleContext, serverDir: string): ServerRoute[] {
   );
 }
 
-function scannedMiddleware(ctx: RuleContext, serverDir: string): string[] {
+function scannedMiddleware(
+  ctx: RuleContext,
+  serverDir: string,
+  registered: boolean,
+): ServerMiddleware[] {
   const directory = join(serverDir, "middleware");
   return (ctx.fs.readDirRecursive(directory) ?? [])
-    .filter((entry) => isNitroScannedScript(ctx, `middleware/${entry}`))
     .map((entry) => resolve(directory, entry))
-    .filter((file) => ctx.fs.stat(file)?.isFile())
-    .sort();
-}
-
-/** Routes a current Nuxt manifest lists, such as module handlers that are not files in server/. */
-function registeredRoutes(ctx: RuleContext): ServerRoute[] {
-  const manifest = ctx.project.nuxt?.manifest;
-  if (!manifest?.isCurrent) return [];
-  return (manifest.resolvedServerHandlers ?? []).flatMap((handler) =>
-    !handler.middleware && handler.route
-      ? [{ file: handler.file, route: handler.route, method: handler.method?.toUpperCase() }]
-      : [],
-  );
+    .filter((file) => nitroScannedFile(ctx, file, MIDDLEWARE_DIR) && ctx.fs.stat(file)?.isFile())
+    .sort()
+    .map((file) => ({ file, registered }));
 }
 
 function routeListComplete(ctx: RuleContext, serverDirs: string[]): boolean {
+  if (ctx.project.framework === "nuxt") {
+    const manifest = ctx.project.nuxt?.manifest;
+    return Boolean(
+      manifest?.isCurrent &&
+      manifest.resolvedServerHandlers &&
+      !manifest.nitroRegistrationResolutionIncomplete,
+    );
+  }
   if (!serverDirs.length || hasCustomScanIgnore(ctx)) return false;
-  const nuxt = ctx.project.framework === "nuxt";
-  const options = readStaticConfigOptions(ctx, nuxt ? "nuxt" : "nitro");
-  if (
-    hasUnresolvedNitroConfig(ctx, options) ||
-    options.some(({ path }) => ROUTE_REGISTRATIONS.has(path.at(-1) ?? ""))
-  )
-    return false;
-  // Nuxt modules can add server handlers that only a current manifest lists.
-  return (
-    !nuxt || Boolean(ctx.project.nuxt?.manifest?.isCurrent) || !ctx.project.nuxt?.modules?.length
+  return !readStaticConfigOptions(ctx, "nitro").some(({ path }) =>
+    ROUTE_REGISTRATIONS.has(path.at(-1) ?? ""),
   );
 }
 
@@ -196,33 +225,31 @@ function checkRoute(
   ctx: RuleContext,
   route: ServerRoute,
   guard: DeclaredGuard,
-  middleware: string[],
+  middleware: ServerMiddleware[],
 ) {
   const conditionalMiddleware: string[] = [];
-  for (const file of middleware) {
+  for (const { file, registered } of middleware) {
     const coverage = middlewareCoverage(ctx, file, guard.guard, route.route);
-    if (coverage === "covers") return;
-    if (coverage === "conditional") conditionalMiddleware.push(file);
+    if (registered && coverage === "covers") return;
+    if (coverage !== "none") conditionalMiddleware.push(file);
   }
   const text = ctx.fs.readText(route.file) ?? "";
   const scope = analyzeScript(text, scopeDialect(route.file));
-  if (scope && factoryHooksCall(scope, guard.guard)) return;
+  const hook = scope ? factoryHookOrder(scope, guard.guard) : undefined;
+  if (hook?.kind === "first") return;
   const handler = scope ? nitroHandlerFunctions(scope).at(0) : undefined;
   const display = toDisplay(ctx, route.file);
   const declared = `${guard.guard}() for ${route.method ? `${route.method} ` : ""}${route.route}`;
   if (!scope || !handler) {
-    ctx.project.evidenceGaps = [
-      ...(ctx.project.evidenceGaps ?? []),
-      {
-        source: "vite-doctor/nitro-declared-guards",
-        message: `Doctor cannot follow the default export of ${display}, so it cannot prove that ${declared} runs.`,
-        files: [route.file],
-      },
-    ];
+    recordGap(
+      ctx,
+      `Doctor cannot follow the default export of ${display}, so it cannot prove that ${declared} runs.`,
+      [route.file],
+    );
     return;
   }
-  const order = guardOrder(scope, handler, guard.guard);
-  if (order.kind === "first") return;
+  const order = hook?.kind === "late" ? hook : guardOrder(scope, handler, guard.guard);
+  if (order.kind === "first" && !hook) return;
   const at = (node: Node) => ctx.helpers.rangeFromOffsets(route.file, text, node.start, node.end);
   const metadata = {
     ruleId: RULE_ID,
@@ -230,7 +257,7 @@ function checkRoute(
     category: "security",
     file: route.file,
   };
-  if (order.kind === "late") {
+  if (order.kind === "late" && !conditionalMiddleware.length && hook?.kind !== "partial") {
     const range = at(order.guard);
     ctx.report(
       diagnostics.NITRO0039({
@@ -260,15 +287,15 @@ function checkRoute(
     );
     return;
   }
-  if (order.kind === "conditional" || conditionalMiddleware.length) {
-    const range = order.kind === "conditional" ? at(order.guard) : at(handler);
-    const where =
-      order.kind === "conditional"
-        ? `This handler calls ${guard.guard}() only on some paths through it`
-        : `Only server middleware that checks the request path calls ${guard.guard}() (${conditionalMiddleware.map((file) => toDisplay(ctx, file)).join(", ")})`;
+  const partial = hook?.kind === "partial" ? hook : order.kind === "partial" ? order : undefined;
+  if (partial || conditionalMiddleware.length) {
+    const range = at(partial?.guard ?? handler);
+    const where = partial
+      ? `Doctor found a possible ${guard.guard}() call in the handler or its request hooks`
+      : `Doctor found a possible ${guard.guard}() call in server middleware (${conditionalMiddleware.map((file) => toDisplay(ctx, file)).join(", ")})`;
     ctx.report(
       diagnostics.NITRO0039({
-        why: `The project declares that ${declared} must run before the route reads the request or storage. ${where}, and Doctor cannot prove that the condition holds for every request to ${route.route}. This is partial evidence: the guard may still run.`,
+        why: `The project declares that ${declared} must run before the route reads the request or storage. ${where}, but cannot prove that it completes before reads on every request to ${route.route}. This is partial evidence: the guard may still run.`,
         fix: `Call \`await ${guard.guard}(event)\` unconditionally as the handler's first statement, or in server middleware without a path condition. If the condition covers ${route.route}, keep it and suppress this Diagnostic with the reason.`,
       }),
       {
@@ -277,14 +304,14 @@ function checkRoute(
         confidence: "heuristic-medium",
         related: conditionalMiddleware.map((file) => ({
           file,
-          message: `${guard.guard}() runs behind a condition`,
+          message: `Possible middleware call to ${guard.guard}()`,
         })),
         evidence: [
           {
             kind: "ast",
             file: route.file,
             range,
-            summary: `${guard.guard}() runs only on some paths`,
+            summary: `Could not establish that ${guard.guard}() completes before reads`,
           },
         ],
       },
@@ -322,8 +349,11 @@ function middlewareCoverage(
   const handler = scope ? nitroHandlerFunctions(scope).at(0) : undefined;
   // The file names the guard in a shape Doctor cannot follow, so it may run.
   if (!scope || !handler) return "conditional";
-  const order = guardOrder(scope, handler, guard);
-  if (order.kind === "first" || order.kind === "late") return "covers";
+  const hook = factoryHookOrder(scope, guard);
+  const body = guardOrder(scope, handler, guard);
+  const order = hook ?? body;
+  if (order.kind === "first") return "covers";
+  if (order.kind === "late") return "conditional";
   if (order.kind === "missing") return "none";
   return order.conditions.every((tests) => tests.some((test) => excludesRoute(test, route)))
     ? "none"
@@ -337,30 +367,53 @@ function middlewareCoverage(
 function guardOrder(scope: ScriptScope, fn: FunctionNode, guard: string): GuardOrder {
   const parents = new Map<Node, Node>();
   const calls: Node[] = [];
-  let read: Read | undefined;
+  const reads: Read[] = [];
   if (!fn.body) return { kind: "missing" };
-  walk(fn.body, (node, parent) => {
-    if (parent) parents.set(node, parent);
+  walkOwnBody(fn, (node, parent) => {
+    parents.set(node, parent);
     if (node.type !== "CallExpression") return;
     const callee = unwrapExpression(node.callee, TYPE_PARENS_CHAIN);
     if (callee.type === "Identifier" && callee.name === guard) calls.push(node);
     const label = readLabel(scope, callee);
-    if (label && (!read || node.start < read.node.start)) read = { node, label };
+    if (label) reads.push({ node, label });
   });
   calls.sort((first, second) => first.start - second.start);
   const statements = fn.body.type === "BlockStatement" ? fn.body.body : [fn.body];
+  const statementOf = (node: Node) =>
+    statements.find((item) => item.start <= node.start && node.end <= item.end);
   const unconditional = calls.find((call) => {
-    const statement = statements.find((item) => item.start <= call.start && call.end <= item.end);
+    const statement = statementOf(call);
     return (
       statement !== undefined &&
       runsWithStatement(call, statement, parents) &&
+      call.type === "CallExpression" &&
+      !call.optional &&
+      runsToCompletion(call, statement, parents, fn) &&
       !statements.some((item) => item.end <= statement.start && canReturn(item))
     );
   });
-  if (unconditional)
-    return read && read.node.start < unconditional.start
-      ? { kind: "late", guard: unconditional, read }
-      : { kind: "first" };
+  if (unconditional) {
+    const statement = statementOf(unconditional);
+    const priorReads = reads.filter(
+      ({ node }) =>
+        node.end <= unconditional.start ||
+        (node !== unconditional &&
+          node.start >= unconditional.start &&
+          node.end <= unconditional.end),
+    );
+    const proven = priorReads.find(({ node }) => {
+      const readStatement = statementOf(node);
+      return (
+        (readStatement &&
+          readStatement !== statement &&
+          runsWithStatement(node, readStatement, parents)) ||
+        runsWithStatement(node, unconditional, parents)
+      );
+    });
+    if (proven) return { kind: "late", guard: unconditional, read: proven };
+    if (!priorReads.length) return { kind: "first" };
+    return { kind: "partial", guard: unconditional, conditions: [[]] };
+  }
   const first = calls.at(0);
   if (!first) return { kind: "missing" };
   // The tests that must hold for each call to run, from the branches it sits in.
@@ -378,7 +431,7 @@ function guardOrder(scope: ScriptScope, fn: FunctionNode, guard: string): GuardO
         tests.push(parent.test);
     return tests;
   });
-  return { kind: "conditional", guard: first, conditions };
+  return { kind: "partial", guard: first, conditions };
 }
 
 // Only these wrappers run the call whenever their statement runs.
@@ -393,6 +446,22 @@ const STRAIGHT_LINE = new Set([
   "TSNonNullExpression",
   "TSSatisfiesExpression",
 ]);
+
+function runsToCompletion(call: Node, statement: Node, parents: Map<Node, Node>, fn: FunctionNode) {
+  if (call === fn.body) return true;
+  for (let node = call; node !== statement;) {
+    const parent = parents.get(node);
+    if (!parent || !STRAIGHT_LINE.has(parent.type)) return false;
+    if (
+      parent.type === "AwaitExpression" ||
+      parent.type === "ReturnStatement" ||
+      parent === fn.body
+    )
+      return true;
+    node = parent;
+  }
+  return false;
+}
 
 function runsWithStatement(call: Node, statement: Node, parents: Map<Node, Node>): boolean {
   for (let node = call; node !== statement;) {
@@ -470,20 +539,52 @@ function excludesRoute(condition: Node, route: string): boolean {
   );
 }
 
-/** h3's object syntax: `defineEventHandler({ onRequest: [requireAdmin], handler })`. */
-function factoryHooksCall(scope: ScriptScope, guard: string): boolean {
-  let found = false;
-  walk(scopeProgram(scope), (node) => {
-    if (found) return false;
-    if (node.type !== "Property" || node.computed) return;
-    const key = node.key.type === "Identifier" ? node.key.name : undefined;
-    if (key !== "onRequest") return;
-    walk(node.value, (inner) => {
-      if (inner.type === "Identifier" && inner.name === guard) found = true;
-    });
-    return false;
-  });
-  return found;
+/** H3 awaits each onRequest callback before it runs the handler. */
+function factoryHookOrder(
+  scope: ScriptScope,
+  guard: string,
+): Exclude<GuardOrder, { kind: "missing" }> | undefined {
+  const options = nitroHandlerOptions(scope);
+  if (!options) return undefined;
+  let hook: Node | undefined;
+  let overwritten = false;
+  for (const property of options.properties) {
+    if (property.type !== "Property" || property.computed) overwritten = true;
+    else if (propertyKey(property.key, false) === "onRequest") {
+      hook = property.value;
+      overwritten = false;
+    }
+  }
+  if (!hook) return undefined;
+  const value = unwrapExpression(constInitializer(scope, hook) ?? hook, TYPE_PARENS_CHAIN);
+  const callbacks = value.type === "ArrayExpression" ? value.elements : [value];
+  let partial: Exclude<GuardOrder, { kind: "missing" }> | undefined;
+  for (const callback of callbacks) {
+    const node = unwrapExpression(callback, TYPE_PARENS_CHAIN);
+    if (!node) continue;
+    if (overwritten || node.type === "SpreadElement") {
+      const mentions: Node[] = [];
+      walk(node, (item) => {
+        if (item.type === "Identifier" && item.name === guard) mentions.push(item);
+      });
+      if (mentions.length) partial ??= { kind: "partial", guard: node, conditions: [[]] };
+      continue;
+    }
+    if (node.type === "Identifier" && node.name === guard) return { kind: "first" };
+    const fn = nitroHandlerFunction(scope, node);
+    if (!fn) continue;
+    const order = guardOrder(scope, fn, guard);
+    if (order.kind === "first" || order.kind === "late") return order;
+    if (order.kind === "partial") partial ??= order;
+  }
+  return partial;
+}
+
+function recordGap(ctx: RuleContext, message: string, files: string[]) {
+  ctx.project.evidenceGaps = [
+    ...(ctx.project.evidenceGaps ?? []),
+    { source: "vite-doctor/nitro-declared-guards", message, files },
+  ];
 }
 
 function reportUnmatched(ctx: RuleContext, guard: DeclaredGuard) {

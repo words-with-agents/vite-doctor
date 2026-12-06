@@ -4,9 +4,6 @@ import { calleeName, memberName, propertyName, type Node } from "../../../../../
 import { parseScriptSync } from "../../../../../core/internal/script.js";
 import { toPosixPath, walkScriptLocal } from "../shared.js";
 import { autoRegisteredNuxtLayers } from "../../../../../core/internal/nuxt-config.js";
-import { declaredGuardsFor } from "../../../../../core/internal/declared-guards.js";
-import { routeMethodSuffix } from "../../../../nitro/rules/request-helpers.js";
-import { nitroFileRoutePath, nitroRouteFile } from "../../../../nitro/rules/server-layout.js";
 import { isAuthProviderHandler } from "./auth-provider.js";
 import { hasGuardOrPublicMarker } from "./routes.js";
 import { CALLER_HEADER, CALLER_READER, isCredentialRead } from "./identity.js";
@@ -143,7 +140,6 @@ export function unguardedSensitiveHandlers(
             ) ||
               isSensitive(handler.file, handler.route ?? "", handler.method, handler.route)) &&
             !isAuthProviderHandler(ctx, handler.file, handler.route) &&
-            !hasDeclaredGuard(ctx, handler) &&
             !middleware.some((guard) => middlewareCoversHandler(guard, handler)) &&
             !hasGuardOrPublicMarker(ctx, handler.file, { route: true }),
         )
@@ -206,21 +202,6 @@ function readsCaller(ctx: RuleContext, file: string): boolean {
     }
   });
   return found;
-}
-
-// nitro/security/require-declared-guard proves these routes run their guard.
-function hasDeclaredGuard(
-  ctx: RuleContext,
-  handler: { file: string; route?: string; method?: string },
-): boolean {
-  if (!ctx.project.guards?.length) return false;
-  const routeFile = handler.route === undefined ? nitroRouteFile(ctx, handler.file) : null;
-  const route = handler.route ?? (routeFile ? nitroFileRoutePath(ctx, routeFile) : undefined);
-  const method =
-    handler.method?.toUpperCase() ?? (routeFile ? routeMethodSuffix(routeFile.path) : undefined);
-  return (
-    route !== undefined && declaredGuardsFor(ctx.project, route, method ?? undefined).length > 0
-  );
 }
 
 function middlewareCoversHandler(

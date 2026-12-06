@@ -17,6 +17,8 @@ test.skipIf(!existsSync(cli))(
       encoding: "utf8",
       env: { ...process.env, VITE_DOCTOR_SERVER: "0" },
     });
+    if (run.error) throw run.error;
+    expect(run.stdout, run.stderr).not.toBe("");
     const report = JSON.parse(run.stdout) as {
       diagnostics: Array<{
         code: string;
@@ -115,7 +117,7 @@ test("the h3 guard rule recognizes a declared guard", async () => {
   expect(result.diagnostics.map(({ code }) => code)).toEqual(["H30021"]);
 });
 
-test("NUXT0037 leaves routes with a declared guard to the Nitro rule", async () => {
+test("a declaration alone does not silence NUXT0037, even without the Nitro rule", async () => {
   const files = {
     "app/middleware/auth.ts":
       "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
@@ -129,5 +131,115 @@ test("NUXT0037 leaves routes with a declared guard to the Nitro rule", async () 
       config: guards ? { guards } : undefined,
     }).then((result) => result.diagnostics.map(({ code }) => code));
   expect(await run()).toEqual(["NUXT0037"]);
-  expect(await run([{ routes: "/api/admin/**", guard: "requireAdmin" }])).toEqual([]);
+  expect(await run([{ routes: "/api/admin/**", guard: "requireAdmin" }])).toEqual(["NUXT0037"]);
+});
+
+test.each([false, true])(
+  "checks module-registered handlers and only credits registered middleware: %s",
+  async (middlewareRegistered) => {
+    const result = await runProjectFixture({
+      framework: "nuxt",
+      files: {
+        "app/middleware/auth.ts":
+          "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+        "modules/runtime/admin.ts": "export default defineEventHandler(() => [])",
+        "server/middleware/admin.ts":
+          "export default defineEventHandler(async event => { await requireAdmin(event) })",
+        ".nuxt/doctor.manifest.json": JSON.stringify({
+          generatedAt: "2100-01-01T00:00:00.000Z",
+          resolvedServerHandlers: [
+            { file: "modules/runtime/admin.ts", route: "/api/admin/users", method: "post" },
+            ...(middlewareRegistered
+              ? [{ file: "server/middleware/admin.ts", middleware: true }]
+              : []),
+          ],
+        }),
+      },
+      rules: [requireDeclaredGuard, noRouteMiddlewareApiSecurity],
+      config: { guards: [{ routes: "/api/admin/**", guard: "requireAdmin", methods: ["POST"] }] },
+    });
+    expect(
+      result.diagnostics.filter(({ code }) => code.startsWith("NITRO")).map(({ code }) => code),
+    ).toEqual(middlewareRegistered ? [] : ["NITRO0038"]);
+    if (!middlewareRegistered)
+      expect(result.diagnostics.some(({ code }) => code === "NUXT0037")).toBe(true);
+  },
+);
+
+test("custom ignores prevent filesystem middleware from proving guard coverage", async () => {
+  expect(
+    await nitroRun({
+      "nitro.config.ts":
+        "export default defineNitroConfig({ srcDir: 'server', ignore: ['middleware/admin.ts'] })",
+      "server/middleware/admin.ts":
+        "export default defineEventHandler(async (event) => { await requireAdmin(event) })",
+      "server/api/admin/users.post.ts": "export default defineEventHandler(() => [])",
+    }),
+  ).toEqual(["NITRO0039"]);
+});
+
+test("Nitro 3 middleware rejected by the filename scanner cannot prove coverage", async () => {
+  const result = await runProjectFixture({
+    framework: "nitro",
+    dependencies: { nitro: "3.0.0" },
+    files: {
+      "nitro.config.ts": "export default defineNitroConfig({ serverDir: true })",
+      "server/middleware/admin.post.ts":
+        "export default defineHandler(async event => { await requireAdmin(event) })",
+      "server/api/admin/users.post.ts": "export default defineHandler(() => [])",
+    },
+    rules: [requireDeclaredGuard],
+    config: { guards: [{ routes: "/api/admin/**", guard: "requireAdmin" }] },
+  });
+  expect(result.diagnostics.map(({ code }) => code)).toEqual(["NITRO0038"]);
+});
+
+test.each([
+  [
+    "discarded promise",
+    "export default defineEventHandler(event => { requireAdmin(event); return readBody(event) })",
+    ["NITRO0039"],
+  ],
+  [
+    "optional call",
+    "export default defineEventHandler(async event => { await requireAdmin?.(event); return readBody(event) })",
+    ["NITRO0039"],
+  ],
+  [
+    "reference in a hook",
+    "export default defineEventHandler({ onRequest: [() => { requireAdmin }], handler: event => readBody(event) })",
+    ["NITRO0038"],
+  ],
+  [
+    "unrelated hook",
+    "const other = { onRequest: [requireAdmin] }; export default defineEventHandler(event => readBody(event))",
+    ["NITRO0038"],
+  ],
+  [
+    "direct hook",
+    "export default defineEventHandler({ onRequest: [requireAdmin], handler: event => readBody(event) })",
+    [],
+  ],
+  [
+    "returned hook guard",
+    "const handle = defineEventHandler({ onRequest: event => requireAdmin(event), handler: event => readBody(event) }); export { handle as default }",
+    [],
+  ],
+  [
+    "deferred read",
+    "export default defineEventHandler(async event => { const load = () => readBody(event); await requireAdmin(event); return load() })",
+    [],
+  ],
+  [
+    "conditional read",
+    "export default defineEventHandler(async event => { if (getQuery(event).load) await readBody(event); await requireAdmin(event) })",
+    ["NITRO0039"],
+  ],
+  [
+    "read in guard arguments",
+    "export default defineEventHandler(async event => { await requireAdmin(event, await readBody(event)) })",
+    ["NITRO0039"],
+  ],
+])("checks execution order: %s", async (_name, text, codes) => {
+  expect(await nitroRun({ "server/api/admin/users.post.ts": text })).toEqual(codes);
 });
