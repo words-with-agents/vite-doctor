@@ -454,7 +454,7 @@ function verifyServeRunWorker() {
   );
   writeFileSync(
     join(project, "src/App.vue"),
-    '<script setup lang="ts">\nconst count: number = 0;\n</script>\n<template><button>{{ count }}</button></template>\n',
+    '<script setup lang="ts">\nconst count: number = 0;\n</script>\n<template><form><button>{{ count }}</button></form></template>\n',
   );
   writeFileSync(
     join(project, "src/cart.ts"),

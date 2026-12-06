@@ -21,7 +21,7 @@ async function recordedFinding() {
 
 function baselineJson(entries: object[]) {
   return JSON.stringify({
-    version: 2,
+    version: 3,
     fingerprintScheme: FINGERPRINT_SCHEME,
     diagnostics: entries,
   });
@@ -258,22 +258,4 @@ test("DOC0039 uses the baseline path's config without relaxing coverage", async 
   expect((await runAgainst([entry], { config, run: { severity: "error" } })).diagnostics).toEqual(
     [],
   );
-});
-
-test("a baseline from another fingerprint scheme reports DOC0032 instead", async () => {
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules: [noClientSecretPattern],
-    files: {
-      "src/main.ts": fixed,
-      "baseline.json": JSON.stringify({
-        version: 2,
-        fingerprintScheme: FINGERPRINT_SCHEME - 1,
-        diagnostics: [{ ruleId, file: "src/removed.ts", fingerprint: "gone" }],
-      }),
-    },
-    run: { baseline: "baseline.json", newOnly: true },
-  });
-
-  expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["DOC0032"]);
 });

@@ -31,7 +31,7 @@ function fixture(files: Record<string, string>) {
   return root;
 }
 
-const button = "<template><button>Save</button></template>\n";
+const button = "<template><form><button>Save</button></form></template>\n";
 const buttonRule = "vue/template/html-button-has-type";
 const vueApp = JSON.stringify({ name: "app", dependencies: { vue: "^3.5.0" } });
 

@@ -78,6 +78,7 @@ export interface SourceInventoryMemo extends WalkSelectionMemo {
 
 export interface SourceInventorySelection {
   files: ScanFileEntry[];
+  hasGitIgnoredSources?: boolean;
   /** Empty unless the run asked for test files. */
   testFiles: ScanFileEntry[];
   git?: GitChangeInventory;
@@ -142,7 +143,7 @@ async function selectGitOrAllFiles(
   options: DoctorRunOptions,
   project: ProjectInfo,
   request: SourceInventoryRequest,
-): Promise<{ files: ScanFileEntry[]; git?: GitChangeInventory }> {
+): Promise<Omit<SourceInventorySelection, "testFiles">> {
   if (options.changed || options.since) {
     // Every changed file counts, not only source files: manifest Rules report into package.json
     // and read pnpm-lock.yaml, and a full run reports there too.
@@ -155,9 +156,10 @@ async function selectGitOrAllFiles(
         change.path ? [[resolve(root, change.path), change] as const] : [],
       ),
     );
-    const files = await selectAllFiles(root, config, project, request);
+    const selection = await selectAllFiles(root, config, project, request);
     return {
-      files: files.map((file) => {
+      ...selection,
+      files: selection.files.map((file) => {
         const change = changed.get(file.path);
         return change
           ? {
@@ -170,7 +172,7 @@ async function selectGitOrAllFiles(
     };
   }
 
-  return { files: await selectAllFiles(root, config, project, request) };
+  return selectAllFiles(root, config, project, request);
 }
 
 export async function selectScanFiles(
@@ -192,7 +194,7 @@ async function selectAllFiles(
   project: ProjectInfo,
   { memo, testFiles = false, recordNestedProjects = false }: SourceInventoryRequest,
   htmlOnly = false,
-): Promise<ScanFileEntry[]> {
+): Promise<Pick<SourceInventorySelection, "files" | "hasGitIgnoredSources">> {
   const authored = (file: string) => {
     const remembered = memo?.authored(file);
     if (remembered !== undefined) return remembered;
@@ -219,11 +221,24 @@ async function selectAllFiles(
   const walk = takeProjectFileWalk(project, root) ?? new ProjectFileWalk(root);
   const selected = await selectProjectFiles(walk, include, exclude, memo);
   const ignored = gitIgnoreMatcher(await ignoredPaths);
+  let hasGitIgnoredSources = false;
+  const recordIgnoredSource = (file: string) => {
+    if (hasGitIgnoredSources || htmlOnly) return;
+    try {
+      hasGitIgnoredSources = authored(file);
+    } catch {
+      hasGitIgnoredSources = true;
+    }
+  };
   for (const file of selected) {
-    if ((!htmlOnly || file.endsWith(".html")) && !ignored(relative(root, file)) && authored(file))
-      files.set(file, createAppFileEntry(root, file));
+    if (htmlOnly && !file.endsWith(".html")) continue;
+    if (ignored(relative(root, file))) {
+      recordIgnoredSource(file);
+      continue;
+    }
+    if (authored(file)) files.set(file, createAppFileEntry(root, file));
   }
-  if (htmlOnly) return finalize();
+  if (htmlOnly) return { files: finalize() };
   const moduleSources = projectNuxtInventories(project).flatMap((nuxt) => nuxt.moduleSources ?? []);
   if (testFiles) {
     // Without the test-file excludes the same walk selects a superset; the extra files are test
@@ -237,7 +252,11 @@ async function selectAllFiles(
         return !isNativeAbsolute(path) && path !== ".." && !path.startsWith(`..${sep}`);
       });
     for (const file of await selectProjectFiles(walk, include, withTests, memo)) {
-      if (files.has(file) || ignored(relative(root, file)) || inModuleSource(file)) continue;
+      if (files.has(file) || inModuleSource(file)) continue;
+      if (ignored(relative(root, file))) {
+        recordIgnoredSource(file);
+        continue;
+      }
       if (authored(file)) files.set(file, { ...createAppFileEntry(root, file), testFile: true });
     }
   }
@@ -257,11 +276,20 @@ async function selectAllFiles(
     }
   }
 
-  return finalize().sort((a, b) => a.displayPath.localeCompare(b.displayPath));
+  return {
+    files: finalize().sort((a, b) => a.displayPath.localeCompare(b.displayPath)),
+    hasGitIgnoredSources,
+  };
 }
 
 export async function selectHtmlPaths(root: string, config: DoctorConfig, project: ProjectInfo) {
-  const files = await selectAllFiles(root, config, project, { recordNestedProjects: true }, true);
+  const { files } = await selectAllFiles(
+    root,
+    config,
+    project,
+    { recordNestedProjects: true },
+    true,
+  );
   return files.map((file) => file.path);
 }
 

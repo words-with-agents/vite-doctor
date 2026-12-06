@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Vite Doctor: three Vite family directions</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@300;400;500&family=Geist+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+      }
+      body {
+        font-family: system-ui, sans-serif;
+        background: #888;
+      }
+      .label {
+        font:
+          600 13px/1 system-ui,
+          sans-serif;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #fff;
+        background: #000;
+        padding: 14px 32px;
+      }
+      .label span {
+        font-weight: 400;
+        text-transform: none;
+        letter-spacing: 0;
+        opacity: 0.7;
+        margin-left: 12px;
+      }
+
+      /* Shared Vite family frame: page colour, thin grid lines at the content edges, one accent */
+      .dir {
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--body);
+        position: relative;
+        overflow: hidden;
+      }
+      .dir::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: var(--glow);
+        pointer-events: none;
+      }
+      .frame {
+        position: relative;
+        max-width: 1200px;
+        margin: 0 auto;
+        border-left: 1px solid var(--grid);
+        border-right: 1px solid var(--grid);
+      }
+      .nav {
+        padding: 20px 32px;
+        display: flex;
+        align-items: center;
+        gap: 32px;
+        border-bottom: 1px solid var(--grid);
+      }
+      .logo {
+        font-family: var(--display);
+        font-size: 19px;
+        font-weight: var(--logo-weight);
+        letter-spacing: var(--logo-track);
+        color: var(--text);
+        margin-right: auto;
+      }
+      .logo b {
+        font-weight: inherit;
+        color: var(--logo-accent);
+      }
+      .nav a {
+        color: var(--muted);
+        text-decoration: none;
+        font-size: 14px;
+      }
+      .btn {
+        font-family: var(--body);
+        font-size: 14px;
+        font-weight: 500;
+        padding: 9px 18px;
+        border-radius: var(--btn-radius);
+        border: var(--btn-border);
+        background: var(--accent);
+        color: var(--on-accent);
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .hero {
+        padding: 72px 32px 56px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+        gap: 56px;
+        align-items: center;
+      }
+      h1 {
+        font-family: var(--display);
+        font-weight: var(--display-weight);
+        font-size: var(--h1-size);
+        line-height: var(--h1-lh);
+        letter-spacing: var(--display-track);
+      }
+      h1 em {
+        font-style: normal;
+        color: var(--em-color);
+      }
+      .sub {
+        margin-top: 24px;
+        font-size: 17px;
+        line-height: 1.6;
+        color: var(--muted);
+        max-width: 34em;
+      }
+      .widget {
+        margin-top: 32px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: var(--surface);
+        max-width: 520px;
+        overflow: hidden;
+      }
+      .tabs {
+        display: flex;
+        border-bottom: 1px solid var(--line);
+      }
+      .tabs span {
+        font-size: 13px;
+        padding: 9px 14px;
+        color: var(--muted);
+      }
+      .tabs span.on {
+        color: var(--text);
+        box-shadow: inset 0 -2px 0 var(--accent-line);
+      }
+      .widget-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 10px 10px 14px;
+      }
+      .widget-row code {
+        flex: 1;
+        font-family: var(--mono);
+        font-size: 14px;
+        color: var(--text);
+        overflow-wrap: anywhere;
+      }
+      .next {
+        margin-top: 12px;
+        font-size: 13.5px;
+        color: var(--muted);
+        max-width: 520px;
+      }
+      .ctas2 {
+        margin-top: 20px;
+      }
+      .ctas2 a {
+        display: inline-block;
+        color: var(--text);
+        font-size: 14px;
+        text-decoration: none;
+        border: 1px solid var(--line);
+        border-radius: var(--btn-radius);
+        padding: 8px 18px;
+      }
+      .term {
+        position: relative;
+        background: var(--term-bg);
+        color: var(--term-text);
+        border-radius: var(--radius);
+        font-family: var(--mono);
+        font-size: 12.5px;
+        line-height: 1.65;
+        padding: 18px 20px;
+        border: 1px solid var(--term-line);
+        box-shadow: var(--term-shadow);
+      }
+      .term .dim {
+        color: var(--term-dim);
+      }
+      .term .warn {
+        color: var(--term-warn);
+        background: var(--warn-bg);
+        padding: 0 5px;
+        border-radius: 3px;
+        font-weight: 500;
+      }
+      .term .add {
+        color: var(--term-add);
+      }
+      .term .del {
+        color: var(--term-del);
+      }
+      .term pre {
+        font: inherit;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      @media (max-width: 900px) {
+        .frame {
+          margin: 0 16px;
+        }
+        .nav a {
+          display: none;
+        }
+        .hero {
+          grid-template-columns: minmax(0, 1fr);
+          padding: 48px 20px;
+          gap: 40px;
+        }
+        h1 {
+          font-size: 40px;
+        }
+      }
+      .standin {
+        position: absolute;
+        top: -11px;
+        right: 14px;
+        font: 500 11px/1 var(--body);
+        background: var(--bg);
+        color: var(--muted);
+        border: 1px dashed var(--muted);
+        padding: 5px 8px;
+        border-radius: 99px;
+      }
+      .diff {
+        margin-top: 14px;
+        padding-top: 14px;
+        border-top: 1px solid var(--term-line);
+      }
+      .trust {
+        padding: 18px 32px 22px;
+        font-size: 13.5px;
+        color: var(--muted);
+        border-top: 1px solid var(--grid);
+      }
+
+      /* 1. Spark: Vite's dark page, but the blue from the Vite logo instead of Vite's purple */
+      .spark {
+        --bg: #14141c;
+        --surface: #1b1b25;
+        --text: #f0f0f4;
+        --muted: #a3a3b2;
+        --line: #2c2c38;
+        --grid: #24242c;
+        --glow: radial-gradient(600px 380px at 78% 48%, rgba(71, 191, 255, 0.16), transparent 70%);
+        --accent: #47bfff;
+        --on-accent: #08060d;
+        --accent-line: #47bfff;
+        --btn-border: 0;
+        --btn-radius: 99px;
+        --display: "Inter", sans-serif;
+        --display-weight: 300;
+        --display-track: -0.035em;
+        --body: "Inter", sans-serif;
+        --mono: "JetBrains Mono", monospace;
+        --h1-size: 60px;
+        --h1-lh: 1.06;
+        --em-color: #47bfff;
+        --logo-weight: 500;
+        --logo-track: -0.02em;
+        --logo-accent: #47bfff;
+        --radius: 10px;
+        --term-bg: #101017;
+        --term-text: #e4e4ec;
+        --term-dim: #7c7c8c;
+        --term-line: #2c2c38;
+        --term-shadow:
+          0 0 0 1px rgba(71, 191, 255, 0.08), 0 30px 80px -30px rgba(71, 191, 255, 0.35);
+        --term-warn: #08060d;
+        --warn-bg: #47bfff;
+        --term-add: #47bfff;
+        --term-del: #7c7c8c;
+      }
+      /* 2. Clinic: VoidZero's light page and rust, the only light product page in the family */
+      .clinic {
+        --bg: #fcfcfc;
+        --surface: #ffffff;
+        --text: #08060d;
+        --muted: #55535c;
+        --line: #dcdce2;
+        --grid: #e6e6ec;
+        --glow: none;
+        --accent: #08060d;
+        --on-accent: #fcfcfc;
+        --accent-line: #9c3c24;
+        --btn-border: 0;
+        --btn-radius: 99px;
+        --display: "Inter", sans-serif;
+        --display-weight: 400;
+        --display-track: -0.04em;
+        --body: "Inter", sans-serif;
+        --mono: "JetBrains Mono", monospace;
+        --h1-size: 60px;
+        --h1-lh: 1.05;
+        --em-color: #9c3c24;
+        --logo-weight: 600;
+        --logo-track: -0.02em;
+        --logo-accent: #9c3c24;
+        --radius: 8px;
+        --term-bg: #f0f0f4;
+        --term-text: #08060d;
+        --term-dim: #77757e;
+        --term-line: #dcdce2;
+        --term-shadow: none;
+        --term-warn: #fcfcfc;
+        --warn-bg: #9c3c24;
+        --term-add: #9c3c24;
+        --term-del: #77757e;
+      }
+      .clinic .ctas2 a {
+        border-color: #08060d;
+      }
+      /* 3. Readout: the family's dark page set in mono, the report becomes the type */
+      .readout {
+        --bg: #14141c;
+        --surface: #1b1b25;
+        --text: #ede6ff;
+        --muted: #a39fb4;
+        --line: #2e2c3a;
+        --grid: #24242c;
+        --glow: radial-gradient(520px 320px at 20% 0%, rgba(126, 20, 255, 0.18), transparent 70%);
+        --accent: #ede6ff;
+        --on-accent: #14141c;
+        --accent-line: #ede6ff;
+        --btn-border: 0;
+        --btn-radius: 4px;
+        --display: "JetBrains Mono", monospace;
+        --display-weight: 400;
+        --display-track: -0.04em;
+        --body: "Inter", sans-serif;
+        --mono: "JetBrains Mono", monospace;
+        --h1-size: 46px;
+        --h1-lh: 1.15;
+        --em-color: #ffffff;
+        --logo-weight: 500;
+        --logo-track: -0.03em;
+        --logo-accent: #a39fb4;
+        --radius: 4px;
+        --term-bg: #0e0e14;
+        --term-text: #ede6ff;
+        --term-dim: #78748a;
+        --term-line: #2e2c3a;
+        --term-shadow: none;
+        --term-warn: #fcfcfc;
+        --warn-bg: #9c3c24;
+        --term-add: #ede6ff;
+        --term-del: #78748a;
+      }
+      .readout h1 em {
+        text-decoration: underline;
+        text-decoration-color: #9c3c24;
+        text-decoration-thickness: 3px;
+        text-underline-offset: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- DIRECTION TEMPLATE: the three blocks below differ only in their class -->
+    <template id="hero">
+      <div class="frame">
+        <nav class="nav">
+          <span class="logo">Vite <b>Doctor</b></span>
+          <a href="#">How it works</a><a href="#">Pricing</a><a href="#">FAQ</a>
+          <button class="btn">Copy prompt</button>
+        </nav>
+        <div class="hero">
+          <div>
+            <h1>Stop telling your agent which API <em>your stack</em> uses.</h1>
+            <p class="sub">
+              Paste one prompt into Claude Code, Cursor or Codex and leave it working. Your agent
+              runs Vite Doctor on your Vite, Vue or Nuxt repo, looks up remediation and docs to
+              update the code, and reruns.
+            </p>
+            <div class="widget">
+              <div class="tabs"><span class="on">Copy prompt</span><span>Terminal</span></div>
+              <div class="widget-row">
+                <code>npx vite-doctor .</code><button class="btn">Copy prompt</button>
+              </div>
+            </div>
+            <p class="next">
+              Free and MIT. The Terminal command doesn't edit source; the copied prompt asks your
+              agent to make changes.
+            </p>
+            <p class="ctas2"><a href="#">Get started</a></p>
+          </div>
+          <div class="term">
+            <span class="standin">stand-in</span>
+            <pre><span class="dim">$ npx vite-doctor . --rules nuxt/fetch/no-raw-fetch-in-setup</span>
+
+Detected: Nuxt 4.4.5 + Vue 3.5.34
+<span class="dim">Summary  0 blockers, 0 errors, 1 warnings, 0 info</span>
+
+<span class="warn">NUXT0026</span>  Use Nuxt data fetching primitives for SSR render data
+  This fetch runs in setup for SSR-rendered data. Use useFetch()
+  or useAsyncData() to avoid duplicate fetching and hydration issues.
+  <span class="dim">├▶ fix: Replace with await useFetch(...) or await useAsyncData(key, ...)</span>
+  <span class="dim">╰▶ see: vite-doctor.onmax.me/diagnostics/NUXT0026</span>
+<div class="diff"><span class="del">- const dropData = await $fetch('/api/genart/list', { query: { alias } })</span>
+<span class="add">+ const { data, error } = await useAsyncData(`drop:${key}`, () =></span>
+<span class="add">+   $fetch('/api/genart/list', { query: { alias: slug } }))</span></div></pre>
+          </div>
+        </div>
+        <p class="trust">19,000 npm downloads a week, Nov 23 to 29, 2026.</p>
+      </div>
+    </template>
+
+    <div class="label">
+      1 · Spark
+      <span
+        >Vite's dark page and grid lines, with the blue from the Vite logo instead of Vite's purple.
+        Closest to the family.</span
+      >
+    </div>
+    <section class="dir spark"></section>
+    <div class="label">
+      2 · Clinic
+      <span
+        >VoidZero's light page, black ink and rust. Same family type and grid, but the only light
+        product page next to dark Vite, Vitest and Oxc.</span
+      >
+    </div>
+    <section class="dir clinic"></section>
+    <div class="label">
+      3 · Readout
+      <span
+        >The family's dark page set in mono: the headline reads like the report. Pale lavender from
+        the Vite logo, rust only for findings.</span
+      >
+    </div>
+    <section class="dir readout"></section>
+
+    <script>
+      const t = document.getElementById("hero");
+      document
+        .querySelectorAll("section.dir")
+        .forEach((s) => s.appendChild(t.content.cloneNode(true)));
+    </script>
+  </body>
+</html>

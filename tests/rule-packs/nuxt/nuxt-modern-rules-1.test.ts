@@ -553,11 +553,14 @@ test("native buttons require explicit type", async () => {
     framework: "vue",
     files: {
       "app.vue": `<template>
-  <button @click="save">Save</button>
-  <button type="button">Cancel</button>
-  <button type="submit">Submit</button>
-  <button :type="kind">Dynamic</button>
-  <UButton>UI</UButton>
+  <button @click="outside">Outside a form</button>
+  <form>
+    <button @click="save">Save</button>
+    <button type="button">Cancel</button>
+    <button type="submit">Submit</button>
+    <button :type="kind">Dynamic</button>
+    <UButton>UI</UButton>
+  </form>
 </template>`,
     },
   });

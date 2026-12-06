@@ -7,7 +7,7 @@ import { parseScript } from "../../../core/internal/script.js";
 import { owningWorkspacePackage } from "../../../core/internal/workspace-packages.js";
 import { diagnostics } from "../../../diagnostics.js";
 import { htmlModuleScripts, importSites } from "./html-module-scripts.js";
-import { isRecord } from "../../../core/internal/utils.js";
+import { isPackageEntry } from "../../../core/internal/package-entries.js";
 import {
   importedName,
   isNodeOf,
@@ -74,7 +74,7 @@ export const noBarrelFiles = createRule({
         const barrel = resolveSpecifier(ctx, ctx.file.path, specifier);
         if (!barrel || barrel === ctx.file.path) return;
         const info = moduleInfo(ctx, barrel);
-        if (!info?.barrelModules || isPackageEntry(ctx, barrel)) return;
+        if (!info?.barrelModules || isPackageEntry(ctx.fs, ctx.project.root, barrel)) return;
 
         const imports: Array<{ local: string; origin: Origin }> = [];
         for (const item of node.specifiers) {
@@ -497,124 +497,6 @@ function configHost(ctx: RuleContext): ts.ParseConfigHost {
     fileExists: (path) => ctx.fs.stat(path)?.isFile() ?? false,
     readFile: (path) => ctx.fs.readText(path),
   };
-}
-
-function isPackageEntry(ctx: RuleContext, file: string): boolean {
-  let dir = dirname(file);
-  const root = resolve(ctx.project.root);
-  while (dir.startsWith(root)) {
-    const manifestPath = join(dir, "package.json");
-    if (ctx.fs.stat(manifestPath)?.isFile()) {
-      const manifest = ctx.fs.readJson(manifestPath);
-      if (!isRecord(manifest)) return false;
-      const entries = packageEntryTargets(manifest);
-      return entries.some((entry) => {
-        if (!entry.target) return false;
-        for (const candidate of entrySourceCandidates(dir, entry.target)) {
-          const match = matchesEntry(candidate, file, entry.pattern);
-          if (!match.matched) continue;
-          if (entry.key) {
-            const concreteKey = entry.key.replaceAll("*", match.subpath);
-            const selected = entries
-              .flatMap((item) =>
-                item.key && matchesSubpath(item.key, concreteKey) ? [item.key] : [],
-              )
-              .sort(compareExportKeys)
-              .at(0);
-            if (selected !== entry.key) continue;
-          }
-          return true;
-        }
-        return false;
-      });
-    }
-    if (dir === root) break;
-    dir = dirname(dir);
-  }
-  return false;
-}
-
-function packageEntryTargets(
-  manifest: Record<string, unknown>,
-): Array<{ key: string | null; target: string | null; pattern: boolean }> {
-  const targets: Array<{ key: string | null; target: string | null; pattern: boolean }> = [];
-  const collect = (value: unknown, key: string | null, pattern: boolean) => {
-    if (typeof value === "string" || value === null)
-      targets.push({ key, target: typeof value === "string" ? value : null, pattern });
-    else if (Array.isArray(value)) {
-      for (const item of value) {
-        const before = targets.length;
-        collect(item, key, pattern);
-        if (targets.slice(before).some((entry) => entry.target !== null)) break;
-      }
-    } else if (value && typeof value === "object") {
-      for (const [condition, target] of Object.entries(value)) {
-        collect(target, key, pattern);
-        if (condition === "default") break;
-      }
-    }
-  };
-  const exports = manifest.exports;
-  if (exports != null) {
-    if (
-      typeof exports === "object" &&
-      !Array.isArray(exports) &&
-      Object.keys(exports).some((key) => key.startsWith("."))
-    ) {
-      for (const [key, target] of Object.entries(exports)) {
-        const before = targets.length;
-        collect(target, key, key.split("*").length === 2);
-        if (targets.length === before)
-          targets.push({ key, target: null, pattern: key.split("*").length === 2 });
-      }
-    } else collect(exports, ".", false);
-  } else {
-    collect(manifest.main, null, false);
-    collect(manifest.module, null, false);
-  }
-  return targets;
-}
-
-function matchesEntry(
-  candidate: string,
-  file: string,
-  pattern: boolean,
-): { matched: boolean; subpath: string } {
-  if (!pattern || !candidate.includes("*")) return { matched: candidate === file, subpath: "" };
-  const parts = candidate.split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const [first, ...rest] = parts;
-  const expression = first + "(?<subpath>.+)" + rest.join("\\k<subpath>");
-  const match = new RegExp(`^${expression}$`).exec(file);
-  return { matched: Boolean(match), subpath: match?.groups?.subpath ?? "" };
-}
-
-function compareExportKeys(a: string, b: string): number {
-  const aStar = a.indexOf("*");
-  const bStar = b.indexOf("*");
-  if (aStar === -1) return bStar === -1 ? 0 : -1;
-  if (bStar === -1) return 1;
-  return bStar - aStar || b.length - a.length;
-}
-
-function matchesSubpath(pattern: string, subpath: string): boolean {
-  const expression = pattern
-    .split("*")
-    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-    .join(".*");
-  return new RegExp(`^${expression}$`).test(subpath);
-}
-
-function entrySourceCandidates(dir: string, target: string): string[] {
-  const path = resolve(dir, target);
-  const stem = path.replace(/\.(?:d\.)?[cm]?[jt]sx?$/, "");
-  const sourceStem = resolve(
-    dir,
-    relative(dir, stem).replace(/^(?:dist|lib|build|out|esm|cjs|es)(?=\/)/, "src"),
-  );
-  return [
-    path,
-    ...[stem, sourceStem].flatMap((base) => SCRIPT_EXTENSIONS.map((ext) => base + ext)),
-  ];
 }
 
 function isGenerated(relativePath: string, text: string): boolean {

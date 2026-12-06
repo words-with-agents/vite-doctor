@@ -1,11 +1,14 @@
 import { statSync } from "node:fs";
 import { consola } from "consola";
 import type { DoctorReportFormat, DoctorRunOptions } from "./core/index.js";
+import { DOCTOR_ANALYSES, isDoctorAnalysis, parseAnalysesFlag } from "./core/internal/analyses.js";
 import { selectDoctorPresentation } from "./core/internal/agent-runtime.js";
+import { assertBaselineOptions } from "./core/internal/baseline.js";
 import { CliConfigError } from "./cli-config.js";
 import { errorCode, stringOrUndefined } from "./core/internal/utils.js";
 import { writeStdout } from "./cli-stdout.js";
 import { viteDoctorVersion } from "./version.js";
+import { diagnosticCodePrefix } from "./core/diagnostic-constants.js";
 
 export type MetadataReportFormat = Exclude<DoctorReportFormat, "sarif">;
 
@@ -20,7 +23,6 @@ const frameworks = new Set<NonNullable<DoctorRunOptions["framework"]>>([
   "nuxt",
 ]);
 const severities = new Set<NonNullable<DoctorRunOptions["severity"]>>(["error", "warn", "info"]);
-const analyses = new Set(["dead-code", "graph", "dupes", "health"]);
 
 export interface CliSurfaceOptions {
   /** Trust host code as the Nuxt Doctor Command does. */
@@ -162,8 +164,17 @@ export function validateReportBudget(
 }
 
 export function validateCliRunOptions(options: DoctorRunOptions): void {
+  assertBaselineOptions(options);
   if (options.updateBaseline && !options.baseline)
     throw new Error("--update-baseline requires --baseline <file>.");
+  if (options.allowRaise) {
+    if (!options.updateBaseline) throw new Error("--allow-raise requires --update-baseline.");
+    const invalid = options.allowRaise.find((code) => !diagnosticCodePrefix(code));
+    if (invalid !== undefined || !options.allowRaise.length)
+      throw new Error(
+        `--allow-raise takes Diagnostic Codes such as H30006, not ${JSON.stringify(invalid ?? "")}.`,
+      );
+  }
   if (options.framework && !frameworks.has(options.framework)) {
     throw new Error(
       `Unknown framework ${JSON.stringify(options.framework)}. Expected ${[...frameworks].join(", ")}.`,
@@ -180,17 +191,14 @@ export function validateCliRunOptions(options: DoctorRunOptions): void {
   ) {
     throw new Error("--max-warnings must be a non-negative integer.");
   }
-  const requestedAnalyses = options.analyses
-    ?.split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-  if (options.analyses !== undefined && !requestedAnalyses?.length) {
+  const requestedAnalyses = parseAnalysesFlag(options.analyses);
+  if (options.analyses !== undefined && !requestedAnalyses.length) {
     throw new Error("--analyses must select at least one analysis.");
   }
-  const unknownAnalyses = requestedAnalyses?.filter((item) => !analyses.has(item));
-  if (unknownAnalyses?.length) {
+  const unknownAnalyses = requestedAnalyses.filter((item) => !isDoctorAnalysis(item));
+  if (unknownAnalyses.length) {
     throw new Error(
-      `Unknown analysis ${JSON.stringify(unknownAnalyses[0])}. Expected ${[...analyses].join(", ")}.`,
+      `Unknown analysis ${JSON.stringify(unknownAnalyses[0])}. Expected ${DOCTOR_ANALYSES.join(", ")}.`,
     );
   }
 }
