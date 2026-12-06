@@ -1,0 +1,8 @@
+{
+  "rules": {
+    "package/chokepoints": [
+      "error",
+      { "chokepoints": [{ "protects": "fake-db", "through": "server/utils/db.ts" }] }
+    ]
+  }
+}
