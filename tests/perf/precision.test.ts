@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
+import { codeTable, tallyCodes } from "../../perf/inventory.mjs";
 import { checkLabels, sampleFindings } from "../../perf/precision.mjs";
 
 const labels = {
@@ -83,5 +84,21 @@ describe("precision sample", () => {
     expect(first).toHaveLength(20);
     expect(sampleFindings([...all].reverse(), "seed")).toEqual(first);
     expect(sampleFindings(all, "other")).not.toEqual(first);
+  });
+});
+
+describe("inventory tally", () => {
+  it("counts findings and corpora per code, most findings first", () => {
+    const rows = tallyCodes([
+      { corpus: "a", code: "VUE0002", rule: "vue/b" },
+      { corpus: "a", code: "VUE0001", rule: "vue/a" },
+      { corpus: "b", code: "VUE0001", rule: "vue/a" },
+      { corpus: "b", code: "VUE0001", rule: "vue/a" },
+    ]);
+    expect(rows).toEqual([
+      { code: "VUE0001", rule: "vue/a", findings: 3, corpora: 2 },
+      { code: "VUE0002", rule: "vue/b", findings: 1, corpora: 1 },
+    ]);
+    expect(codeTable(rows)).toContain("| VUE0001 | vue/a | 3 | 2 |");
   });
 });
