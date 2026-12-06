@@ -1064,7 +1064,7 @@ test("DS0004 retains constants and unproven computed bindings", async () => {
 
 test.each([
   ["vue", "", true],
-  ["nuxt", "", false],
+  ["nuxt", "", true],
   ["nuxt", "const computed = getter => vueComputed(() => ({ ...getter(), color: 'red' }))", true],
 ] as const)(
   "DS0004 checks where computed comes from in %s (%s)",
@@ -1087,6 +1087,70 @@ test.each([
       },
     });
     expect(result.diagnostics.map(({ range }) => range?.line)).toEqual(reported ? [7] : []);
+  },
+);
+
+test.each([
+  [
+    "config override",
+    "{ imports: [{ name: 'computed', from: '~/style-helper', priority: 100 }] }",
+    undefined,
+    true,
+    ["explicit", "implicit"],
+  ],
+  [
+    "custom resolver",
+    "{ resolveId: id => id === 'vue' ? '~/style-helper' : undefined }",
+    "vue",
+    true,
+    ["explicit", "implicit"],
+  ],
+  ["runtime override", undefined, "~/style-helper", true, ["explicit", "implicit"]],
+  ["runtime Vue provider", undefined, "vue", true, []],
+  ["implicit imports disabled", undefined, "vue", false, ["implicit"]],
+] as const)(
+  "DS0004 requires a resolved Nuxt computed provider: %s",
+  async (_, imports, from, autoImportEnabled, expected) => {
+    const story = (importStatement: string, call: string) => `<script setup>
+${importStatement}
+const props = defineProps(['x'])
+const placed = ${call}(() => ({ left: \`${"${props.x}"}px\` }))
+</script>
+<template><i :style="placed" /></template>`;
+    const result = await runProjectFixture({
+      framework: "nuxt",
+      dependencies: tailwind,
+      rules: [noInlineStyles],
+      files: {
+        ...(imports && {
+          "nuxt.config.ts": `export default defineNuxtConfig({ imports: ${imports} })`,
+        }),
+        ...(from && {
+          ".nuxt/doctor.manifest.json": JSON.stringify({
+            generatedAt: new Date(Date.now() + 60_000).toISOString(),
+            autoImportEnabled,
+            autoImports: [{ name: "computed", from: "vue" }],
+            runtimeAutoImports: [{ name: "computed", from }],
+          }),
+        }),
+        "app/assets/styles.css": theme,
+        "app/style-helper.ts": "export const computed = () => ({ color: 'red' })",
+        "app/components/direct.vue": story("import { computed } from 'vue'", "computed"),
+        "app/components/explicit.vue": story(
+          "import { computed as derive } from '#imports'",
+          "derive",
+        ),
+        "app/components/implicit.vue": story("", "computed"),
+      },
+    });
+    expect(
+      result.diagnostics.map(({ file }) =>
+        file
+          .split("/")
+          .at(-1)
+          ?.replace(/\.vue$/, ""),
+      ),
+    ).toEqual(expected);
   },
 );
 

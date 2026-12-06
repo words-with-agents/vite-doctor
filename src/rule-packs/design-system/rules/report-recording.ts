@@ -497,14 +497,15 @@ function isVueComputed(
   nuxt: NuxtProjectInfo | undefined,
 ): boolean {
   const isVueAutoImport = (name: string) => {
-    const entry = nuxt?.autoImports.get(name);
+    if (!nuxt?.autoImportsAuthoritative || nuxt.autoImportHasResolver) return false;
+    const entry = nuxt.runtimeAutoImportEntries?.find((entry) => (entry.as ?? entry.name) === name);
     return (
       !!entry && !entry.type && entry.name === "computed" && vueComputedSource.test(entry.from)
     );
   };
   const variable = referencedVariable(source, callee);
   if (!variable) {
-    return !!nuxt?.autoImportEnabled && !nuxt.autoImportHasResolver && isVueAutoImport(callee.name);
+    return !!nuxt?.autoImportEnabled && isVueAutoImport(callee.name);
   }
   if (variable.defs.length !== 1) return false;
   const [binding] = variable.defs;
