@@ -17,6 +17,7 @@ async function check(
   files: Record<string, string>,
   framework: "vite" | "nuxt" = "vite",
   manifest?: (root: string) => Promise<string> | string,
+  selection?: { include?: string[]; exclude?: string[] },
 ) {
   return withPackage({ dependencies: { "fake-db": "1.0.0" } }, files, async (root) => {
     if (manifest) {
@@ -27,7 +28,10 @@ async function check(
       root,
       framework,
       cache: false,
-      config: { rules: { [RULE]: options === undefined ? "error" : ["error", options] } },
+      config: {
+        ...selection,
+        rules: { [RULE]: options === undefined ? "error" : ["error", options] },
+      },
     });
     return result.diagnostics
       .filter((diagnostic) => diagnostic.ruleId === RULE)
@@ -113,6 +117,102 @@ test("protects a project module by path, including Vue SFC script imports", asyn
   ]);
 });
 
+test.each(["src/[!a].ts", "src/../src/b.ts"])(
+  "enforces the expanded through files for %s",
+  async (through) => {
+    const diagnostics = await check(
+      { chokepoints: [{ protects: "fake-db", through }] },
+      { "src/a.ts": 'import "fake-db";', "src/b.ts": 'import "fake-db";' },
+    );
+    expect(diagnostics.map(({ code, file }) => [code, file])).toEqual([["PKG0014", "src/a.ts"]]);
+    expect(diagnostics[0]?.message).toContain("lets only src/b.ts");
+  },
+);
+
+test("uses only runtime bindings to check access and follow re-exports", async () => {
+  const diagnostics = await check(
+    { chokepoints: [db] },
+    {
+      "server/utils/db.ts": wrapper,
+      "src/types.ts":
+        'import { type Client } from "fake-db";\nexport { type Config } from "fake-db";\n',
+      "src/mixed.ts": 'export { type Client, connect } from "fake-db";',
+      "src/local.ts":
+        'import { type Client, connect } from "fake-db";\nexport { Client, connect };',
+      "src/type-consumer.ts": 'import { type Client } from "./mixed";',
+      "src/side-effect.ts": 'import "fake-db";',
+    },
+  );
+  expect(diagnostics.map(({ code, file }) => [code, file])).toEqual([
+    ["PKG0014", "src/local.ts"],
+    ["PKG0014", "src/mixed.ts"],
+    ["PKG0014", "src/side-effect.ts"],
+  ]);
+});
+
+test("type-only references do not make a declaration useful", async () => {
+  const diagnostics = await check(
+    { chokepoints: [db] },
+    {
+      "server/utils/db.ts": 'import type { Client } from "fake-db";',
+      "src/types.ts": 'export { type Config } from "fake-db";',
+    },
+  );
+  expect(diagnostics.map(({ code }) => code)).toEqual(["PKG0015"]);
+});
+
+test("follows explicit re-exports to script and Vue SFC consumers", async () => {
+  const diagnostics = await check(
+    { chokepoints: [db] },
+    {
+      "server/utils/db.ts": wrapper,
+      "src/raw.ts":
+        'import { connect } from "fake-db";\nexport default connect;\nexport { connect };',
+      "src/user.ts": 'import raw from "./raw";',
+      "src/page.vue": '<script setup lang="ts">\nimport { connect } from "./raw";\n</script>',
+    },
+  );
+  expect(diagnostics.map(({ file, line }) => [file, line])).toEqual(
+    expect.arrayContaining([
+      ["src/page.vue", 2],
+      ["src/raw.ts", 1],
+      ["src/user.ts", 1],
+    ]),
+  );
+  expect(diagnostics).toHaveLength(3);
+});
+
+test("reports a wildcard re-export without assuming which bindings it forwards", async () => {
+  const diagnostics = await check(
+    { chokepoints: [db] },
+    {
+      "server/utils/db.ts": wrapper,
+      "src/barrel.ts": 'export * from "fake-db";\nexport const local = 1;',
+      "src/user.ts": 'import { local } from "./barrel";',
+    },
+  );
+  expect(diagnostics.map(({ file, line }) => [file, line])).toEqual([["src/barrel.ts", 1]]);
+});
+
+test.each([{ include: ["src/page.ts"] }, { exclude: ["server/utils/db.ts"] }])(
+  "does not infer absence from restricted source selection %o",
+  async (selection) => {
+    const diagnostics = await check(
+      { chokepoints: [db, { ...db, through: "absent.ts" }] },
+      {
+        "server/utils/db.ts": wrapper,
+        "src/page.ts": "export const page = true;",
+      },
+      "vite",
+      undefined,
+      selection,
+    );
+    expect(diagnostics.map(({ code }) => code)).toEqual(["PKG0015"]);
+    expect(diagnostics[0]?.message).toContain('"absent.ts" matches no file');
+    expect(diagnostics[0]?.message).not.toContain("no file imports");
+  },
+);
+
 test("reports a declaration that matches nothing, so it is never vacuous", async () => {
   const diagnostics = await check(
     {
@@ -127,12 +227,12 @@ test("reports a declaration that matches nothing, so it is never vacuous", async
     [
       "PKG0015",
       "",
-      'Chokepoint for "fake-db": `through` "server/utils/gone.ts" matches no file. The declaration checks nothing until it names a module the project imports and the module that wraps it.',
+      'Chokepoint for "fake-db": `through` "server/utils/gone.ts" matches no file. The declaration checks nothing until it names a module the project uses at runtime and the module that wraps it.',
     ],
     [
       "PKG0015",
       "",
-      'Chokepoint for "never-imported": "never-imported" matches no source file and no file imports it as a package. The declaration checks nothing until it names a module the project imports and the module that wraps it.',
+      'Chokepoint for "never-imported": "never-imported" matches no source file and no file imports it as a package at runtime. The declaration checks nothing until it names a module the project uses at runtime and the module that wraps it.',
     ],
   ]);
 });
@@ -239,6 +339,7 @@ test.skipIf(!existsSync(cli))(
       encoding: "utf8",
       env: { ...process.env, VITE_DOCTOR_SERVER: "0" },
     });
+    expect(run.stdout, run.error?.message ?? run.stderr).not.toBe("");
     const report = JSON.parse(run.stdout) as {
       diagnostics: Array<{
         code: string;

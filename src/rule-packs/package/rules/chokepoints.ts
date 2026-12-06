@@ -107,7 +107,6 @@ export const chokepoints = createRule({
 async function checkChokepoint(ctx: RuleContext, graph: ImportGraph, point: Chokepoint) {
   const root = ctx.project.root;
   const path = (file: string) => relative(root, file);
-  const isThrough = picomatch(point.through, { dot: true });
   const isProtectedPath = picomatch(point.protects, { dot: true });
   const protectedFiles = new Set(graph.files.filter((file) => isProtectedPath(path(file))));
   // A declaration that matches a project file protects that file; otherwise it names a package.
@@ -116,13 +115,16 @@ async function checkChokepoint(ctx: RuleContext, graph: ImportGraph, point: Chok
       ? edge.to !== undefined && protectedFiles.has(edge.to)
       : edge.kind !== "auto-import" &&
         (edge.specifier === point.protects || edge.specifier.startsWith(`${point.protects}/`));
-  const allowed = (file: string) => isThrough(path(file)) || protectedFiles.has(file);
-
-  const throughFiles = ctx.fs
-    .glob(point.through, { cwd: root, exclude: ["**/node_modules/**"] })
-    .map((match) => resolve(root, match))
-    .filter((file) => ctx.fs.stat(file)?.isFile());
-  const reached = graph.edges.filter(reaches);
+  const throughFiles = new Set(
+    ctx.fs
+      .glob(point.through, { cwd: root, exclude: ["**/node_modules/**"] })
+      .map((match) => resolve(root, match))
+      .filter((file) => ctx.fs.stat(file)?.isFile()),
+  );
+  const allowed = (file: string) => throughFiles.has(file) || protectedFiles.has(file);
+  const reached = graph.edges.filter(
+    (edge) => !edge.typeOnly && !edge.inlineTypeOnly && reaches(edge),
+  );
   // A usage resolved by an import already has an import edge in `reached`.
   const renders: Array<ComponentUsageEdge & { target: string }> = [];
   if ([...protectedFiles].some((file) => file.endsWith(".vue"))) {
@@ -132,18 +134,18 @@ async function checkChokepoint(ctx: RuleContext, graph: ImportGraph, point: Chok
         if (caller.resolvedBy === "nuxt-components") renders.push({ ...caller, target: file });
   }
   const problems: string[] = [];
-  if (throughFiles.length === 0) problems.push(`\`through\` "${point.through}" matches no file`);
-  if (reached.length === 0 && renders.length === 0)
+  if (throughFiles.size === 0) problems.push(`\`through\` "${point.through}" matches no file`);
+  if (!graph.restrictedSourceSelection && reached.length === 0 && renders.length === 0)
     problems.push(
       protectedFiles.size > 0
-        ? `no file imports the protected "${point.protects}"`
-        : `"${point.protects}" matches no source file and no file imports it as a package`,
+        ? `no file imports or renders the protected "${point.protects}" at runtime`
+        : `"${point.protects}" matches no source file and no file imports it as a package at runtime`,
     );
   if (problems.length > 0) {
     const summary = `Chokepoint for "${point.protects}": ${problems.join("; ")}.`;
     ctx.report(
       diagnostics.PKG0015({
-        why: `${summary} The declaration checks nothing until it names a module the project imports and the module that wraps it.`,
+        why: `${summary} The declaration checks nothing until it names a module the project uses at runtime and the module that wraps it.`,
         fix: `Update the "${point.protects}" entry in the ${RULE_ID} options, or remove it.`,
       }),
       {
@@ -154,13 +156,13 @@ async function checkChokepoint(ctx: RuleContext, graph: ImportGraph, point: Chok
         instanceKey: `${point.protects} ${point.through}`,
       },
     );
-    if (throughFiles.length === 0) return;
+    if (throughFiles.size === 0) return;
   }
 
   const bypasses: Bypass[] = [];
   const leakSites = new Map<string, Set<string>>();
   for (const edge of reached) {
-    if (edge.typeOnly || allowed(edge.from)) continue;
+    if (allowed(edge.from)) continue;
     bypasses.push({
       file: edge.from,
       range: edge.range,
@@ -205,7 +207,11 @@ async function checkChokepoint(ctx: RuleContext, graph: ImportGraph, point: Chok
     });
   }
 
-  const route = throughFiles.map(path).join(", ");
+  const route = [...throughFiles].map(path).join(", ");
+  const related = [...throughFiles].map((file) => ({
+    file,
+    message: `the chokepoint for "${point.protects}"`,
+  }));
   for (const bypass of bypasses) {
     const summary = `${path(bypass.file)} ${bypass.how}, but the ${RULE_ID} config lets only ${route} import "${point.protects}".`;
     ctx.report(
@@ -217,10 +223,7 @@ async function checkChokepoint(ctx: RuleContext, graph: ImportGraph, point: Chok
         file: bypass.file,
         range: bypass.range,
         confidence: bypass.confidence,
-        related: throughFiles.map((file) => ({
-          file,
-          message: `the chokepoint for "${point.protects}"`,
-        })),
+        related,
         evidence: [{ kind: "graph", file: bypass.file, range: bypass.range, summary }],
         instanceKey: point.protects,
       },
@@ -236,15 +239,28 @@ function reExportedNames(ctx: RuleContext, file: string, specifiers: ReadonlySet
   const { ast } = parseScriptResult(file, text);
   const imported = new Set<string>();
   for (const node of ast?.body ?? [])
-    if (node.type === "ImportDeclaration" && specifiers.has(node.source.value))
-      for (const specifier of node.specifiers) imported.add(specifier.local.name);
-  const names: string[] = [];
+    if (
+      node.type === "ImportDeclaration" &&
+      node.importKind !== "type" &&
+      specifiers.has(node.source.value)
+    )
+      for (const specifier of node.specifiers)
+        if (specifier.type !== "ImportSpecifier" || specifier.importKind !== "type")
+          imported.add(specifier.local.name);
+  const names = new Set<string>();
   for (const node of ast?.body ?? []) {
+    if (node.type === "ExportDefaultDeclaration" && node.declaration.type === "Identifier") {
+      if (imported.has(node.declaration.name)) names.add("default");
+      continue;
+    }
     if (node.type !== "ExportNamedDeclaration" || node.exportKind === "type") continue;
     const fromProtected = node.source ? specifiers.has(node.source.value) : false;
     for (const specifier of node.specifiers)
-      if (fromProtected || (!node.source && imported.has(moduleExportName(specifier.local))))
-        names.push(moduleExportName(specifier.exported));
+      if (
+        specifier.exportKind !== "type" &&
+        (fromProtected || (!node.source && imported.has(moduleExportName(specifier.local))))
+      )
+        names.add(moduleExportName(specifier.exported));
   }
   return names;
 }

@@ -153,13 +153,6 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
   const entries = new Map<string, ExportUsage["entry"]>();
   const usages = new Map<string, ExportUsage>();
   const facts = new Map(session.facts.map((fact) => [fact.path, fact]));
-  const selections = projectNuxtInventories(session.project).flatMap(
-    (nuxt) => nuxt.moduleSources ?? [],
-  );
-  const restrictedSelection =
-    session.config.include !== undefined ||
-    !!session.config.exclude?.length ||
-    selections.some((source) => source.include?.length || source.exclude?.length);
   const { registryByProject, registeredSlots } = autoImportBindings(session);
 
   const packageRoot = (file: string): string => {
@@ -255,7 +248,7 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
     else if (coverage.entry === "unknown") reasons.push("unknown-package");
     const name = basename(file, extname(file));
     if (
-      restrictedSelection ||
+      graph.restrictedSourceSelection ||
       openPackages.has(packageRoot(file)) ||
       testImported.has(file) ||
       unresolvedSegments.has(name) ||
@@ -433,6 +426,27 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
       for (const [importer, specifiers] of specifiersByImporter) {
         const file = parse(importer);
         if (!file) {
+          const handle = session.handlesByPath.get(importer);
+          if (handle?.isVueSfc) {
+            const declaration = handle.scriptAst?.body.find(
+              (statement) =>
+                statement.type === "ImportDeclaration" &&
+                statement.importKind !== "type" &&
+                specifiers.has(statement.source.value) &&
+                statement.specifiers.some((binding) => importsSlot(binding, slot.name)),
+            );
+            if (declaration)
+              importers.push({
+                file: importer,
+                kind: "import",
+                range: session.helpers.rangeFromOffsets(
+                  importer,
+                  handle.text,
+                  declaration.start,
+                  declaration.end,
+                ),
+              });
+          }
           open.add("unseen-importer");
           continue;
         }
@@ -467,6 +481,12 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
       open: [...open],
     };
   }
+}
+
+function importsSlot(binding: NodeOf<"ImportDeclaration">["specifiers"][number], name: string) {
+  if (binding.type === "ImportNamespaceSpecifier") return true;
+  if (binding.type === "ImportSpecifier" && binding.importKind === "type") return false;
+  return importedName(binding) === name;
 }
 
 type ResolvedBinding = string | null | false;
@@ -651,16 +671,12 @@ function scanImporter(
     if (statement.type === "ImportDeclaration") {
       if (statement.importKind === "type" || !specifiers.has(statement.source.value)) continue;
       for (const specifier of statement.specifiers) {
-        if (specifier.type === "ImportSpecifier" && specifier.importKind === "type") continue;
-        const named =
-          specifier.type === "ImportDefaultSpecifier"
-            ? "default"
-            : specifier.type === "ImportSpecifier"
-              ? importedName(specifier)
-              : undefined;
-        if (named !== undefined && named !== slot.name) continue;
+        if (!importsSlot(specifier, slot.name)) continue;
         scan.range ??= rangeOf(statement);
-        bind(specifier.local, named === undefined ? slot.name : undefined);
+        bind(
+          specifier.local,
+          specifier.type === "ImportNamespaceSpecifier" ? slot.name : undefined,
+        );
       }
     } else if (statement.type === "ExportNamedDeclaration") {
       if (statement.exportKind === "type" || !statement.source) continue;

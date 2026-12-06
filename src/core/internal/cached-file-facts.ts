@@ -21,7 +21,10 @@ export function isCachedFileFacts(value: unknown): value is FileFacts {
     facts(
       value.imports,
       (item) =>
-        typeof item.source === "string" && isStringArray(item.specifiers) && factKind(item.kind),
+        typeof item.source === "string" &&
+        isStringArray(item.specifiers) &&
+        factKind(item.kind) &&
+        (item.inlineTypeOnly === undefined || item.inlineTypeOnly === true),
     ) &&
     facts(
       value.exports,
@@ -33,7 +36,10 @@ export function isCachedFileFacts(value: unknown): value is FileFacts {
     ) &&
     facts(
       value.reExports,
-      (item) => typeof item.source === "string" && typeof item.typeOnly === "boolean",
+      (item) =>
+        typeof item.source === "string" &&
+        typeof item.typeOnly === "boolean" &&
+        (item.inlineTypeOnly === undefined || item.inlineTypeOnly === true),
     ) &&
     facts(
       value.dynamicImports,

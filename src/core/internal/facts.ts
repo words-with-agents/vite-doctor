@@ -430,6 +430,11 @@ function createFileFacts(
         reExports.push({
           source: node.source.value,
           typeOnly: node.exportKind === "type",
+          ...(node.type === "ExportNamedDeclaration" &&
+            node.specifiers.length > 0 &&
+            node.specifiers.every((specifier) => specifier.exportKind === "type") && {
+              inlineTypeOnly: true,
+            }),
           range: range(),
         });
       }
@@ -439,6 +444,11 @@ function createFileFacts(
           source: node.source.value,
           specifiers: node.specifiers.map((specifier) => specifier.local.name),
           kind: node.importKind === "type" ? "type" : "value",
+          ...(node.specifiers.length > 0 &&
+            node.specifiers.every(
+              (specifier) =>
+                specifier.type === "ImportSpecifier" && specifier.importKind === "type",
+            ) && { inlineTypeOnly: true }),
           range: range(),
         });
       } else if (node.type === "ExportNamedDeclaration") {
