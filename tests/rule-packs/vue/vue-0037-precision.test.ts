@@ -308,6 +308,36 @@ import Card from './Card.vue'
   ]);
 });
 
+test.each([
+  { setup: "const { steps } = defineProps(['steps'])", source: "steps", reported: false },
+  { setup: "const { steps: items } = defineProps(['steps'])", source: "items", reported: false },
+  {
+    setup: "defineProps(['steps', 'items']); const items = []",
+    source: "items",
+    reported: true,
+  },
+])("traces caller lists only for prop bindings: $setup", async ({ setup, source, reported }) => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noUnusedProps,
+    files: {
+      "src/App.vue": `<script setup>
+import Wizard from './Wizard.vue'
+import { steps } from './steps'
+</script>
+<template><Wizard :steps="steps"${reported ? ' :items="steps"' : ""} /></template>`,
+      "src/steps.ts": `import Step from './Step.vue'
+export const steps = [Step]`,
+      "src/Wizard.vue": `<script setup>${setup}</script>
+<template><component v-for="step in ${source}" :is="step" v-bind="{ canSkip: true }" /></template>`,
+      "src/Step.vue": `<script setup>defineProps(['canSkip'])</script><template><p /></template>`,
+    },
+  });
+  const stepDiagnostics = diagnostics.filter(({ file }) => file.endsWith("/Step.vue"));
+  expect(stepDiagnostics.map(({ why }) => why)).toEqual(
+    reported ? [expect.stringContaining('prop "canSkip"')] : [],
+  );
+});
+
 test("keeps a single kebab-case prop for a local loop, but not for an unresolved loop", async () => {
   const { diagnostics } = await runRuleFixture({
     rule: noUnusedProps,

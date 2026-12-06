@@ -10,6 +10,7 @@ import {
 } from "../ast.js";
 import type { ComponentNode, ComponentUsageEdge, FileFacts, ScriptProgram } from "../primitives.js";
 import { bindingExpression, objectMayBind } from "./component-facts-bindings.js";
+import { callsIdentifier } from "./component-facts-props.js";
 import { camelize } from "./component-facts.js";
 import { loadSourceFile } from "./facts.js";
 import type { ScanSession } from "./scan-session.js";
@@ -20,6 +21,7 @@ type ScriptBindings = {
   imports: Map<string, ScriptImport>;
   constants: Map<string, Node>;
   exports: Map<string, string>;
+  destructuredProps: Map<string, string>;
 };
 
 export async function linkLoopContracts(
@@ -47,7 +49,7 @@ export async function linkLoopContracts(
           ({ start }) => start >= setup.loc.start.offset && start < setup.loc.end.offset,
         )
       : program.body;
-    const bindings = readBindings(body);
+    const bindings = readBindings(body, setup != null);
     scripts.set(file.path, bindings);
     return bindings;
   }
@@ -89,14 +91,17 @@ export async function linkLoopContracts(
       const file = facts.get(node.file);
       if (!file) continue;
       const targets = await listTargets(file, loop.list, loop.member);
-      if (
-        !node.facts.setupBindings.includes(loop.list) &&
-        !node.facts.imports.some(({ local }) => local === loop.list) &&
-        node.facts.props?.some(({ name }) => camelize(name) === loop.list)
-      ) {
+      const destructuredProp = (await script(file))?.destructuredProps.get(loop.list);
+      const prop =
+        destructuredProp ??
+        (!node.facts.setupBindings.includes(loop.list) &&
+        !node.facts.imports.some(({ local }) => local === loop.list)
+          ? loop.list
+          : undefined);
+      if (prop !== undefined && node.facts.props?.some(({ name }) => camelize(name) === prop)) {
         for (const edge of node.callers) {
           const caller = facts.get(edge.from);
-          const binding = callerListBinding(edge, loop.list);
+          const binding = callerListBinding(edge, prop);
           if (caller && binding) targets.push(...(await listTargets(caller, binding, loop.member)));
         }
       }
@@ -108,10 +113,11 @@ export async function linkLoopContracts(
   }
 }
 
-function readBindings(body: ScriptProgram["body"]): ScriptBindings {
+function readBindings(body: ScriptProgram["body"], setup: boolean): ScriptBindings {
   const imports = new Map<string, ScriptImport>();
   const constants = new Map<string, Node>();
   const exports = new Map<string, string>();
+  const destructuredProps = new Map<string, string>();
   for (const statement of body) {
     if (statement.type === "ImportDeclaration" && statement.importKind !== "type") {
       for (const specifier of statement.specifiers) {
@@ -141,15 +147,30 @@ function readBindings(body: ScriptProgram["body"]): ScriptBindings {
     }
     const declaration =
       statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
-    if (declaration?.type !== "VariableDeclaration" || declaration.kind !== "const") continue;
+    if (declaration?.type !== "VariableDeclaration") continue;
     for (const { id, init } of declaration.declarations) {
       const value = unwrapExpression(init, TYPE_AND_PARENS);
-      if (id.type !== "Identifier" || !value) continue;
+      if (
+        setup &&
+        id.type === "ObjectPattern" &&
+        value?.type === "CallExpression" &&
+        callsIdentifier(value, "defineProps")
+      ) {
+        for (const property of id.properties) {
+          if (property.type !== "Property") continue;
+          const name = propertyName(property);
+          const local =
+            property.value.type === "AssignmentPattern" ? property.value.left : property.value;
+          if (name !== undefined && local.type === "Identifier")
+            destructuredProps.set(local.name, camelize(name));
+        }
+      }
+      if (declaration.kind !== "const" || id.type !== "Identifier" || !value) continue;
       constants.set(id.name, value);
       if (statement.type === "ExportNamedDeclaration") exports.set(id.name, id.name);
     }
   }
-  return { imports, constants, exports };
+  return { imports, constants, exports, destructuredProps };
 }
 
 function readMember(item: Node | null | undefined, member: string) {
