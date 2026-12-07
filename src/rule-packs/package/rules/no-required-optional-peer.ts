@@ -21,6 +21,11 @@ export const noRequiredOptionalPeer = createRule({
       {
         title: "Load an optional peer only when its integration is requested",
         language: "js",
+        filename: "index.js",
+        files: {
+          "package.json":
+            '{ "name": "example-library", "main": "index.js", "peerDependencies": { "optional-peer": "*" }, "peerDependenciesMeta": { "optional-peer": { "optional": true } } }',
+        },
         invalid:
           'import peer from "optional-peer";\nexport const core = () => "ready";\nexport const integration = () => peer();',
         valid:

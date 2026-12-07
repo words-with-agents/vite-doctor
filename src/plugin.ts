@@ -114,7 +114,8 @@ export function doctor(options: ViteDoctorSurfaceOptions = {}): Plugin {
     }) {
       const key = hookEnvironment(this) ?? state.config;
       const imports = key && state.buildImports.get(key);
-      if (imports && resolvedSources) imports.set(id, new Map(Object.entries(resolvedSources)));
+      if (imports && resolvedSources)
+        imports.shared.set(id, new Map(Object.entries(resolvedSources)));
     },
     resolveId: {
       order: "pre",

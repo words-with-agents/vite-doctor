@@ -6,7 +6,10 @@ import type { SourceFileHandle, SourceRange } from "./primitives.js";
 export interface ImportFact {
   source: string;
   specifiers: string[];
+  /** Vue script runtime import names; null represents a namespace import. */
+  runtimeImportedNames?: Array<string | null>;
   kind: "value" | "type" | "mixed";
+  inlineTypeOnly?: true;
   range?: SourceRange;
 }
 
@@ -21,6 +24,7 @@ export interface ExportFact {
 export interface ReExportFact {
   source: string;
   typeOnly: boolean;
+  inlineTypeOnly?: true;
   range?: SourceRange;
 }
 
@@ -215,6 +219,9 @@ export interface ComponentFacts {
     wrappers: ComponentUsageFact["wrappers"];
     binding?: string;
     name?: string;
+    /** Camelized keys of the object literals `v-bind="{ ... }"` passes to whatever renders. */
+    boundKeys?: string[];
+    loop?: { list: string; member?: string };
   }>;
   /** Script lookup calls whose result is only used as a dynamic template component. */
   templateOnlyDynamicLookups?: Array<{ binding: string; offset: number }>;
@@ -331,10 +338,17 @@ export interface ComponentNode {
   callers: ComponentUsageEdge[];
   /** Resolved dynamic renders, separate from static usages and their prop contracts. */
   dynamicRenders?: Array<
-    Pick<ComponentUsageEdge, "clientOnlySlot" | "unknownSsrSlot" | "nuxtMode"> & { target: string }
+    Pick<ComponentUsageEdge, "clientOnlySlot" | "unknownSsrSlot" | "nuxtMode"> & {
+      target: string;
+      boundKeys?: string[];
+    }
   >;
   /** A dynamic component outside a recognized client-only default slot may render other SFCs. */
   hasUnresolvedDynamicRender?: true;
+  /** Object-bind keys of dynamic renders that reach this SFC. */
+  boundContractKeys?: Set<string>;
+  /** Object-bind keys of a dynamic render whose registry entry Doctor cannot tie to the rendered list. */
+  unlinkedContractKeys?: Set<string>;
   unresolvedDynamicNames?: string[];
   /** A reference can render this SFC on the server outside the tracked static and dynamic usages. */
   hasUntrackedImporter?: true;
@@ -350,6 +364,7 @@ export interface ComponentNode {
 export interface ComponentUsageGraph {
   /** Every Vue SFC in the Doctor Run with component facts, keyed by absolute path. */
   components: ReadonlyMap<string, ComponentNode>;
+  nuxtImports?: Array<{ from: string; to: string; name: string; range: SourceRange }>;
   /**
    * Usages Doctor cannot resolve to an SFC in the run: globally registered or auto-imported
    * components without a known registry entry, package components, and namespaced tags.
@@ -366,6 +381,8 @@ export interface ImportGraphEdge {
   from: string;
   /** The imported file, when the specifier resolves to a source file in the Doctor Run. */
   to?: string;
+  /** Alias target backed by the current Nuxt manifest, not by a conventional directory guess. */
+  manifestAliasTarget?: string;
   /**
    * The specifier as written, such as `./b` or `~/utils/format`. For an `auto-import` edge, the
    * auto-imported identifier, such as `useCart`.
@@ -384,6 +401,8 @@ export interface ImportGraphEdge {
   requiresVerbatimModuleSyntax?: boolean;
   /** Whether TypeScript erases the dependency: `import type` or `export type ... from`. */
   typeOnly: boolean;
+  /** All specifiers are marked `type` inline. TS can retain an empty import or re-export. */
+  inlineTypeOnly?: true;
   /**
    * The import or re-export declaration, the `import()` call, or the file's first
    * unshadowed reference to the auto-imported identifier (or its imported name in `#imports`).
@@ -473,6 +492,8 @@ export interface ExportUsageIndex {
 export interface ImportGraph {
   /** Every source file in the Doctor Run with File Facts, as absolute paths. */
   files: readonly string[];
+  /** Whether configured source filters can leave imports out of the graph. */
+  restrictedSourceSelection: boolean;
   /**
    * Every import, re-export, literal dynamic import, and project-owned Nuxt auto-import. Each
    * file's written edges come in source order, followed by its auto-import edges.

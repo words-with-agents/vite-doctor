@@ -123,12 +123,14 @@ export const doctorInternalDiagnostics = defineDiagnostics({
       fix: "Make the entry module's default export a Doctor Extension, rebuild the package that registers it, and regenerate host inventory (for Nuxt, run nuxt prepare) before retrying the Doctor Run.",
     },
     DOC0035: {
-      why: (params: { index?: number; reason: string; field?: "analyses" }) =>
+      why: (params: { index?: number; reason: string; field?: "analyses" | "guards" }) =>
         `Invalid Doctor config at ${params.field ?? "overrides"}${params.index === undefined ? "" : `[${params.index}]`}: ${params.reason}`,
-      fix: (params: { field?: "analyses" }) =>
+      fix: (params: { field?: "analyses" | "guards" }) =>
         params.field === "analyses"
           ? 'List analyses by name, such as { "analyses": ["dead-code"] }.'
-          : 'Give each override a non-empty `files` array of globs and optional `rules` and `extends`, such as { "files": ["playground/**"], "rules": { "vue/props/no-unused-props": "off" } }.',
+          : params.field === "guards"
+            ? 'Give each guard a route glob and the guard function\'s name, such as { "guards": [{ "routes": "/api/admin/**", "guard": "requireAdmin" }] }, with optional "methods" such as ["POST"].'
+            : 'Give each override a non-empty `files` array of globs and optional `rules` and `extends`, such as { "files": ["playground/**"], "rules": { "vue/props/no-unused-props": "off" } }.',
     },
     DOC0042: {
       why: (params: { pack: string; key: string; keys: string }) =>

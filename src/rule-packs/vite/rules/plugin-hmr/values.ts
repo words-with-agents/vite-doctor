@@ -1,6 +1,5 @@
 import type { ObjectProperty } from "oxc-parser";
-import { isNodeOf, type Node, type NodeOf } from "../../../../core/ast.js";
-import { memberPath } from "../shared.js";
+import { isNodeOf, type Node, type NodeOf, memberPath } from "../../../../core/ast.js";
 import { unwrapResourceExpression } from "./scope.js";
 import type { Environment, InterpreterState, Value } from "./state.js";
 import { identifier, unknownElements, withObject } from "./synthetic.js";

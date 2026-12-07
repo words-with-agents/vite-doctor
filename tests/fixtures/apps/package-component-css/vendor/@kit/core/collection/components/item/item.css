@@ -1,0 +1,3 @@
+:host(.kit-activatable:hover) .item-native {
+  opacity: 0.5;
+}

@@ -49,6 +49,37 @@ export function createTypeAliasResolver(program: Node, ctx?: Pick<RuleContext, "
       resolvesToKeyword(state, node, keyword),
     rootBinding: (node: Node, name: string, namespace: boolean) =>
       rootBinding(state, node, name, namespace),
+    sameSimpleReference: (left: TSType, right: TSType): boolean => {
+      if (
+        left.type !== "TSTypeReference" ||
+        right.type !== "TSTypeReference" ||
+        left.typeArguments ||
+        right.typeArguments ||
+        left.typeName.type !== "Identifier" ||
+        right.typeName.type !== "Identifier" ||
+        left.typeName.name !== right.typeName.name
+      )
+        return false;
+      const leftScope = state.scopes.get(left);
+      const rightScope = state.scopes.get(right);
+      if (!leftScope || !rightScope) return false;
+      const leftBindings = simpleBindings(leftScope, left.typeName.name);
+      const rightBindings = simpleBindings(rightScope, right.typeName.name);
+      return (
+        (!leftBindings && !rightBindings) ||
+        (leftBindings?.length === 1 &&
+          rightBindings?.length === 1 &&
+          leftBindings[0] === rightBindings[0])
+      );
+    },
+    /** The type a non-generic local alias names, or null. */
+    aliasTarget: (node: TSType): TSType | null => {
+      if (node.type !== "TSTypeReference" || node.typeArguments) return null;
+      const target = binding(state, node);
+      return target?.type === "TSTypeAliasDeclaration" && !target.typeParameters
+        ? target.typeAnnotation
+        : null;
+    },
   };
 }
 
@@ -224,14 +255,19 @@ function binding(state: ResolverState, node: NodeOf<"TSTypeReference">): Declara
       ?.filter((declaration) => declaration.type !== "TSModuleDeclaration");
     return found?.length === 1 ? found[0] : null;
   }
-  for (let scope = state.scopes.get(node); scope; scope = scope.parent) {
+  const found = simpleBindings(state.scopes.get(node), name.name);
+  return found?.length === 1 ? found[0] : null;
+}
+
+function simpleBindings(start: Scope | undefined, name: string): Declaration[] | undefined {
+  for (let scope = start; scope; scope = scope.parent) {
     // Namespaces occupy the namespace/value spaces, not the bare type space.
     const found = scope.bindings
-      .get(name.name)
+      .get(name)
       ?.filter((declaration) => declaration.type !== "TSModuleDeclaration");
-    if (found?.length) return found.length === 1 ? found[0] : null;
+    if (found?.length) return found;
   }
-  return null;
+  return undefined;
 }
 
 function resolvesToKeyword(

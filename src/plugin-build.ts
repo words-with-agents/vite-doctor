@@ -170,7 +170,11 @@ export async function buildStart(state: PluginState, context: HookContext<"build
   if (!watch && (target ? state.checkedTargets.has(target) : state.ran)) return;
   const outcome = await runBuild(state, resolved, target ? [target] : undefined);
   if (outcome.needsHostImportResolution && typeof context.getModuleInfo === "function") {
-    state.buildImports.set(target ?? resolved, new Map());
+    state.buildImports.set(target ?? resolved, {
+      static: new Map(),
+      dynamic: new Map(),
+      shared: new Map(),
+    });
   } else {
     reportBuild(state, resolved, outcome, (message) => context.error(message), watch?.warnings);
   }

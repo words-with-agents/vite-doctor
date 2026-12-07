@@ -63,3 +63,82 @@ export function sampleFindings(findings, seed, limit = sampleSize) {
     .map((entry) => entry.finding)
     .sort((a, b) => key(a).localeCompare(key(b)));
 }
+
+/**
+ * The config one Doctor run uses for these labels. Without a preset, every labeled Rule is forced to
+ * `warn` on top of `strict`, so an opt-in Rule runs and a control stays reported after its code moves
+ * to `strict`. With a preset, the config only extends it: a code the preset dropped stops firing.
+ * A workspace analysis is opt-in whichever way, so a label naming one adds it.
+ * @param {{ rule: string, analysis?: string }[]} labelsList
+ * @param {"auto" | "strict" | undefined} preset
+ */
+export function precisionConfig(labelsList, preset) {
+  const analyses = [...new Set(labelsList.flatMap((labels) => labels.analysis ?? []))].sort();
+  return {
+    extends: preset ?? "strict",
+    ...(analyses.length && { analyses }),
+    ...(!preset && {
+      rules: Object.fromEntries(labelsList.map((labels) => [labels.rule, "warn"])),
+    }),
+  };
+}
+
+/**
+ * The `--rules` selectors of that run: every labeled Rule, or none, so a preset run reports whatever
+ * the preset enables.
+ * @param {{ rule: string }[]} labelsList
+ * @param {"auto" | "strict" | undefined} preset
+ */
+export function precisionRules(labelsList, preset) {
+  return preset ? [] : [...new Set(labelsList.map((labels) => labels.rule))];
+}
+
+/**
+ * One row per code: reported labels, unchecked labels, findings, and verdict.
+ * @param {{ labels: { code: string, rule: string }, findings: unknown[], checked: ReturnType<typeof checkLabels>, unchecked: unknown[] }[]} results
+ */
+export function precisionTable(results) {
+  return [
+    "| Code | Rule | Positives reported | Controls reported | Unchecked labels | Findings | Result |",
+    "|---|---|---:|---:|---:|---:|---|",
+    ...results.map(({ labels, findings, checked, unchecked }) => {
+      const hit = checked.positives.filter((entry) => entry.reported).length;
+      const reported = checked.controls.filter((entry) => entry.reported.length).length;
+      const verdict = !checked.ok ? "FAIL" : unchecked.length ? "unchecked" : "ok";
+      return `| ${labels.code} | ${labels.rule} | ${hit}/${checked.positives.length} | ${reported}/${checked.controls.length} | ${unchecked.length} | ${findings.length} | ${verdict} |`;
+    }),
+  ].join("\n");
+}
+
+/**
+ * Splits labels by whether a preset turns their Rule on, read from the Rule Packs a Doctor build
+ * ships. Global presets cannot activate explicit-only packs, and `strict` falls back to a pack's
+ * recommended list. A Rule no pack ships (a workspace analysis) runs whenever its analysis is named,
+ * so precision includes its labels by default. Audit checks only the build's enabled Rules.
+ * @template {{ rule: string }} L
+ * @param {L[]} labelsList
+ * @param {{ rules: { meta: { id: string } }[], presets: Record<string, string[] | undefined>, activation?: unknown }[]} packs
+ * @param {"auto" | "strict"} preset
+ * @param {{ includeWorkspaceAnalyses?: boolean }} [options]
+ */
+export function labelsInPreset(
+  labelsList,
+  packs,
+  preset,
+  { includeWorkspaceAnalyses = true } = {},
+) {
+  const shipped = new Set(packs.flatMap((pack) => pack.rules.map((rule) => rule.meta.id)));
+  const enabled = new Set(
+    packs
+      .filter((pack) => pack.activation !== false)
+      .flatMap((pack) =>
+        preset === "strict"
+          ? (pack.presets.strict ?? pack.presets.recommended ?? [])
+          : (pack.presets.recommended ?? []),
+      ),
+  );
+  const checked = labelsList.filter(
+    (labels) => enabled.has(labels.rule) || (includeWorkspaceAnalyses && !shipped.has(labels.rule)),
+  );
+  return { checked, skipped: labelsList.filter((labels) => !checked.includes(labels)) };
+}

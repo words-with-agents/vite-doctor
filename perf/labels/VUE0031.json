@@ -1,0 +1,50 @@
+{
+  "code": "VUE0031",
+  "rule": "vue/props/no-required-prop-with-default",
+  "positives": [
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/components/collections/Collection.vue",
+      "line": 385,
+      "note": "Vue applies the default when the prop is omitted but still warns that the required prop is missing"
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/components/collections/documentation/CollectionPreview.vue",
+      "line": 67,
+      "note": "Vue applies the default when the prop is omitted but still warns that the required prop is missing"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "capgo",
+      "file": "src/components/PageLoader.vue",
+      "note": "withDefaults on optional props"
+    },
+    {
+      "corpus": "nuxt-ui-docs",
+      "file": "app/components/content/StarsBg.vue",
+      "note": "withDefaults on optional props"
+    },
+    {
+      "corpus": "sink",
+      "file": "app/components/ResponsiveModal.vue",
+      "note": "withDefaults on optional props"
+    }
+  ],
+  "audit": {
+    "doctor": "93002f70c",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "required prop with a default",
+        "corpus": "hoppscotch",
+        "findings": 54,
+        "read": 54,
+        "correct": 54,
+        "debatable": 0,
+        "false": 0
+      }
+    ]
+  }
+}

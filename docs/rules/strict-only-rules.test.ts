@@ -13,7 +13,9 @@ import {
 } from "./source.js";
 
 test("Vitest run and verify instructions show opt-in config before the CLI filter", async () => {
-  const rules = getRuleDocuments().filter((rule) => rule.framework === "vitest");
+  const rules = getRuleDocuments().filter(
+    (rule) => rule.framework === "vitest" && rule.id.startsWith("vitest/mocks/"),
+  );
   expect(rules).toHaveLength(2);
   for (const rule of rules) {
     const diagnostic = getDiagnosticDocuments().find((item) => item.ruleId === rule.id)!;
@@ -29,6 +31,14 @@ test("Vitest run and verify instructions show opt-in config before the CLI filte
       expect(setup).toContain("doctor.config.json");
       expect(setup).toContain("does not enable");
     }
+  }
+});
+
+test("Vitest test rules run through the Strict Preset", async () => {
+  for (const rule of getRuleDocuments().filter((item) => item.id.startsWith("vitest/tests/"))) {
+    expect(await rulesCollectionSource.getItem(rule.key), rule.id).toContain(
+      `pnpm vite-doctor . --extends auto,vitest/strict --rules ${rule.id}`,
+    );
   }
 });
 

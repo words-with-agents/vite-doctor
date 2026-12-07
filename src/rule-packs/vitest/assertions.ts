@@ -1,0 +1,161 @@
+import {
+  TYPE_PARENS_CHAIN,
+  memberName,
+  propertyKey,
+  scopeNode,
+  unwrapExpression,
+  walk,
+  type FunctionNode,
+  type Node,
+} from "../../core/ast.js";
+import { binding, importedBinding, resolveFunction, vitestApi } from "./bindings.js";
+import type { testAnalysis } from "./test-calls.js";
+
+type TestAnalysis = NonNullable<ReturnType<typeof testAnalysis>>;
+
+const ASSERTION_ROOTS = new Set(["expect", "expectTypeOf", "assertType", "assert", "should"]);
+// An imported helper called with its result discarded or named like a check can assert for the test.
+const CHECK_NAME = /assert|expect|check|verify|ensure|should|validate|must|snapshot/i;
+const NODE_ASSERT_SOURCE = /^(?:node:)?assert(?:\/strict)?$/;
+const NODE_ASSERT_METHODS = new Set([
+  "ok",
+  "fail",
+  "equal",
+  "notEqual",
+  "deepEqual",
+  "notDeepEqual",
+  "deepStrictEqual",
+  "notDeepStrictEqual",
+  "strictEqual",
+  "notStrictEqual",
+  "partialDeepStrictEqual",
+  "match",
+  "doesNotMatch",
+  "throws",
+  "rejects",
+  "doesNotThrow",
+  "doesNotReject",
+  "ifError",
+]);
+
+function isAssertionName(name: string): boolean {
+  return ASSERTION_ROOTS.has(name) || /^assert[A-Z_]/.test(name);
+}
+
+function contextAssertion({ scope, contexts, parents }: TestAnalysis, node: Node): boolean {
+  const member = node.type === "MemberExpression";
+  if (member && memberName(node) !== "expect") return false;
+  const identifier = member ? unwrapExpression(node.object, TYPE_PARENS_CHAIN) : node;
+  if (identifier.type !== "Identifier") return false;
+  const variable = binding(scope, identifier);
+  if (variable?.defs.length !== 1 || variable.references.some((ref) => ref.isWrite())) return false;
+  const [def] = variable.defs;
+  if (def.type !== "Parameter") return false;
+  const name = scopeNode(def.name);
+  if (member) return contexts.has(name);
+  const parent = parents.get(name);
+  const property = parent?.type === "AssignmentPattern" ? parents.get(parent) : parent;
+  if (property?.type !== "Property" || propertyKey(property.key, property.computed) !== "expect")
+    return false;
+  const pattern = parents.get(property);
+  return pattern !== undefined && contexts.has(pattern);
+}
+
+export function isVitestExpect(
+  analysis: TestAnalysis,
+  callee: Node,
+  allowGlobal: boolean,
+): boolean {
+  const node = unwrapExpression(callee, TYPE_PARENS_CHAIN);
+  return (
+    vitestApi(analysis.scope, node, allowGlobal) === "expect" || contextAssertion(analysis, node)
+  );
+}
+
+function isAssertionCall(analysis: TestAnalysis, callee: Node): boolean {
+  let node = unwrapExpression(callee, TYPE_PARENS_CHAIN);
+  if (isExternalAssertCall(analysis, node)) return true;
+  for (;;) {
+    const api = vitestApi(analysis.scope, node);
+    if ((api && isAssertionName(api)) || contextAssertion(analysis, node)) return true;
+    if (node.type !== "MemberExpression") return false;
+    node = unwrapExpression(node.object, TYPE_PARENS_CHAIN);
+  }
+}
+
+function isExternalAssertCall({ scope }: TestAnalysis, callee: Node): boolean {
+  const members: string[] = [];
+  let root = callee;
+  while (root.type === "MemberExpression") {
+    const name = memberName(root);
+    if (!name) return false;
+    members.unshift(name);
+    root = unwrapExpression(root.object, TYPE_PARENS_CHAIN);
+  }
+  const imported = importedBinding(scope, root);
+  if (!imported) return false;
+  if (NODE_ASSERT_SOURCE.test(imported.source)) {
+    if (!imported.namespace) members.unshift(imported.name);
+    if (members.length === 0) return false;
+    if (members[0] === "default") members.shift();
+    if (members[0] === "strict") members.shift();
+    return members.length === 0 || (members.length === 1 && NODE_ASSERT_METHODS.has(members[0]));
+  }
+  if (imported.source !== "chai") return false;
+  const chaiAssert = imported.namespace ? members.shift() === "assert" : imported.name === "assert";
+  return chaiAssert && members.length <= 1;
+}
+
+/**
+ * Whether `body` can make an assertion: it calls `expect`, `assert*` or `expectTypeOf`, calls a
+ * same-file function that does (one level), or calls an imported function Doctor cannot read and
+ * that may assert. Nested callbacks count, so `await vi.waitFor(() => expect(x))` is an assertion.
+ */
+export function mayAssert(body: Node, analysis: TestAnalysis, followLocal = true): boolean {
+  let found = false;
+  walk(body, (node, parent) => {
+    if (found) return false;
+    if (node.type !== "CallExpression") return;
+    if (isAssertionCall(analysis, node.callee)) {
+      found = true;
+      return;
+    }
+    const callee = unwrapExpression(node.callee, TYPE_PARENS_CHAIN);
+    if (callee.type !== "Identifier") return;
+    const local = resolveFunction(analysis.scope, callee);
+    if (local) {
+      if (followLocal && local.body && mayAssert(local.body, analysis, false)) found = true;
+      return;
+    }
+    if (!importedBinding(analysis.scope, callee)) return;
+    const discarded = parent?.type === "ExpressionStatement" || parent?.type === "AwaitExpression";
+    if (discarded || CHECK_NAME.test(callee.name)) found = true;
+  });
+  return found;
+}
+
+/** A body that is one awaited call relies on "does not throw". */
+export function isSingleAwaitedCall(fn: FunctionNode): boolean {
+  const { body } = fn;
+  if (!body) return false;
+  const statement =
+    body.type === "BlockStatement"
+      ? body.body.length === 1
+        ? body.body[0]
+        : undefined
+      : undefined;
+  const expression =
+    body.type === "BlockStatement"
+      ? statement?.type === "ExpressionStatement"
+        ? statement.expression
+        : undefined
+      : body;
+  return (
+    expression?.type === "AwaitExpression" &&
+    unwrapExpression(expression.argument, TYPE_PARENS_CHAIN).type === "CallExpression"
+  );
+}
+
+export function hasDoneCallback(fn: FunctionNode): boolean {
+  return fn.params.some((param) => param.type === "Identifier" && param.name === "done");
+}
