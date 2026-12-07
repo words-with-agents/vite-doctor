@@ -30,6 +30,7 @@ export type RecordedReport = {
   exemptInlineStyle: boolean;
   /** The whole class string a raw palette class was found in. */
   classList?: string;
+  classArray?: string;
   svgPaints?: SvgPaintEvidence;
   styleCall?: StyleCall;
 };
@@ -111,6 +112,10 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                       !Object.hasOwn(data, "property")
                         ? "dynamicStyle"
                         : undefined);
+                    const recordsClasses =
+                      name === "no-raw-colors" &&
+                      typeof data.className === "string" &&
+                      (!descriptor.messageId || descriptor.messageId.startsWith("paletteClass"));
                     const report: RecordedReport = {
                       data,
                       messageKind,
@@ -130,12 +135,8 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                         !deniesProperty(data.component, data.property) &&
                         (receivesSvgStyle(styleElement) ||
                           isExemptInlineStyle(source, descriptor.node, data.property)),
-                      classList:
-                        name === "no-raw-colors" &&
-                        typeof data.className === "string" &&
-                        (!descriptor.messageId || descriptor.messageId.startsWith("paletteClass"))
-                          ? stringValue(descriptor.node)
-                          : undefined,
+                      classList: recordsClasses ? stringValue(descriptor.node) : undefined,
+                      classArray: recordsClasses ? vueClassArray(descriptor.node) : undefined,
                       svgPaints:
                         name === "no-raw-colors" && typeof data.attribute === "string"
                           ? // Boundary: a JavaScript Rule's context holds a JavaScript SourceCode.
@@ -425,6 +426,32 @@ function stringValue(node: LintNode | undefined): string | undefined {
     default:
       return undefined;
   }
+}
+
+function vueClassArray(node: LintNode | undefined): string | undefined {
+  const array = node?.parent;
+  if (
+    (node?.type !== "Literal" &&
+      !(node?.type === "TemplateLiteral" && node.expressions.length === 0)) ||
+    array?.type !== "ArrayExpression" ||
+    array.parent?.type !== "VExpressionContainer"
+  )
+    return undefined;
+  const directive = array.parent.parent;
+  if (
+    directive.type !== "VAttribute" ||
+    directive.key.name.name !== "bind" ||
+    directive.key.argument?.type !== "VIdentifier" ||
+    directive.key.argument.name !== "class"
+  )
+    return undefined;
+  return array.elements
+    .map((entry) =>
+      entry?.type === "Literal" || (entry?.type === "TemplateLiteral" && !entry.expressions.length)
+        ? stringValue(entry)
+        : undefined,
+    )
+    .join(" ");
 }
 
 const themeVariable = /^var\(\s*--[\w-]+\s*\)$/i;

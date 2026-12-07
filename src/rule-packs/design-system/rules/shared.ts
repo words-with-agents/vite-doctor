@@ -25,7 +25,13 @@ import { ownerUses } from "./inventory.js";
 import { isHairline, readScale, tailwindVersion } from "./scale.js";
 import { isUiKitFile, pascalCase } from "../contracts.js";
 import { arbitraryClassKey, designDoc, type DesignDoc } from "../design-doc.js";
-import { isNuxtUiColorClass, isNuxtUiStyle, nuxtUiColors, nuxtUiColorUtility } from "./nuxt-ui.js";
+import {
+  isNuxtUiColorClass,
+  isNuxtUiStyle,
+  nuxtUiColors,
+  nuxtUiColorUtility,
+  usesNuxtUiGrayAlias,
+} from "./nuxt-ui.js";
 import { packageLayers, type PackageLayers } from "./layers.js";
 import {
   hasLiteralColor,
@@ -103,6 +109,8 @@ interface FileRun {
   designTokens: DesignDoc["named"] | undefined;
   version: ReturnType<typeof tailwindVersion>;
   themeFile: string | null;
+  /** Nuxt UI 2 points `gray-*` at the configured `ui.gray` palette. */
+  grayAlias: boolean;
 }
 
 export function createDesignSystemRule(options: DesignSystemRuleOptions): DoctorRule {
@@ -212,6 +220,7 @@ async function fileRun(
       rawColors && doc?.named.size && tailwindVersion(ctx)?.major === 4 ? doc.named : undefined,
     version: arbitrary ? tailwindVersion(ctx) : undefined,
     themeFile,
+    grayAlias: rawColors && usesNuxtUiGrayAlias(ctx),
   };
 }
 
@@ -235,6 +244,11 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     report?.defaultRawColorPolicy &&
     !documentedColor &&
     isOnFixedSurface(report, run.semanticColors, run.nuxtUi)
+  )
+    return false;
+  if (
+    isGrayAlias(run, message, className) &&
+    darkModeOf(report, run.semanticColors, run.nuxtUi, report?.classArray)
   )
     return false;
   if (message.messageId?.startsWith("paletteClass") && isRainbowStop(report)) return false;
@@ -307,6 +321,16 @@ function isDeclaredTintUtility(doc: DesignDoc | undefined, className: string): b
   );
 }
 
+/** A `gray-*` palette class in a Nuxt UI 2 package, where `gray` follows the theme's `ui.gray`. */
+function isGrayAlias(run: FileRun, message: Linter.LintMessage, className: unknown): boolean {
+  return (
+    run.grayAlias &&
+    !!message.messageId?.startsWith("paletteClass") &&
+    typeof className === "string" &&
+    !!paletteColorClass.exec(plainUtility(className))?.[2].startsWith("gray-")
+  );
+}
+
 /** The DESIGN.md color a palette class names, such as `slate-600` for `dark:bg-slate-600/50`. */
 function designToken(run: FileRun, className: string) {
   if (!run.designDoc || !run.designTokens || !run.themeFile || run.layers?.unread.length)
@@ -370,9 +394,11 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
     options.rule === "no-raw-colors" && typeof className === "string"
       ? designToken(run, className)
       : undefined;
+  const grayAlias = isGrayAlias(run, message, className);
   const editable =
     !partial &&
     !designDrift &&
+    !grayAlias &&
     suggested &&
     preservesSource(ctx, suggested.fix.range[0] + bomOffset, suggested.fix.range[1] + bomOffset);
   const darkMode = darkModeOf(report, run.semanticColors, run.nuxtUi);
@@ -380,6 +406,7 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
     unreadLayers: partial,
     darkMode,
     designDrift,
+    grayAlias,
     attributeFix:
       options.rule === "no-raw-colors" && message.messageId?.startsWith("rawColorAttribute")
         ? attributeFix(
@@ -642,12 +669,13 @@ function darkModeOf(
   report: RecordedReport | undefined,
   semanticColors: ReadonlySet<string>,
   nuxtUi: ReturnType<typeof nuxtUiColors>,
+  classList = report?.classList,
 ): "pair" | "dark-only" | undefined {
   const className = report?.data.className;
-  if (!report?.classList || typeof className !== "string") return undefined;
+  if (!classList || typeof className !== "string") return undefined;
   const flagged = classColor(className, semanticColors, nuxtUi);
   if (!flagged) return undefined;
-  if (isPaired(report.classList, flagged, semanticColors, nuxtUi)) return "pair";
+  if (isPaired(classList, flagged, semanticColors, nuxtUi)) return "pair";
   return flagged.dark ? "dark-only" : undefined;
 }
 
