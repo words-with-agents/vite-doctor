@@ -242,6 +242,13 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     return false;
   if (
     report?.defaultRawColorPolicy &&
+    message.messageId?.startsWith("paletteClass") &&
+    !documentedColor &&
+    playsDocumentedRole(run.designDoc, className)
+  )
+    return false;
+  if (
+    report?.defaultRawColorPolicy &&
     !documentedColor &&
     isOnFixedSurface(report, run.semanticColors, run.nuxtUi)
   )
@@ -252,6 +259,8 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   )
     return false;
   if (message.messageId?.startsWith("paletteClass") && isRainbowStop(report)) return false;
+  if (message.messageId?.startsWith("paletteClass") && paintsNoBorder(report, className))
+    return false;
   if (run.tailwindConfig) {
     const read = configClass(run.tailwindConfig, className, message.messageId === "unknownVariant");
     if (typeof read === "object") addEvidenceGap(ctx, read.gap);
@@ -326,6 +335,83 @@ function isDeclaredTintUtility(doc: DesignDoc | undefined, className: string): b
   return (
     colors.length > 0 && colors.every((color) => !color.nested && isDeclaredColor(doc, color.text))
   );
+}
+
+const focusRingUtility = /^(?:ring|ring-offset|outline|border|inset-ring)$/;
+
+/** A palette class in the family DESIGN.md calls neutral, or in its focus ring hue under a focus variant. */
+function playsDocumentedRole(doc: DesignDoc | undefined, className: string): boolean {
+  const match = paletteColorClass.exec(plainUtility(className));
+  const family = /^([a-z]+)-\d+$/.exec(match?.[2] ?? "")?.[1];
+  if (!doc || !match || !family) return false;
+  if (doc.neutralFamilies.has(family)) return true;
+  return (
+    doc.focusHues.has(family) &&
+    focusRingUtility.test(match[1]) &&
+    splitVariants(className)
+      .slice(0, -1)
+      .some((variant) => /^(?:group-|peer-)?focus(?:-visible|-within)?$/.test(variant))
+  );
+}
+
+const borderColorUtility = /^border(?:-[xytrblse]|-b[se])?$/;
+const otherBoxBorderWidth = /^border(?:-[xytrblse]|-b[se])?(?:-\d+)?$/;
+const staysOnHost =
+  /^(?:dark|hover|focus|focus-visible|focus-within|active|disabled|sm|md|lg|xl|2xl)$/;
+const reachesOtherBox =
+  /^(?:\*{1,2}|after|before|file|placeholder|marker|selection|first-line|first-letter|backdrop)$/;
+const borderlessUtilities = new Set([
+  "absolute",
+  "block",
+  "contents",
+  "fixed",
+  "flex",
+  "grid",
+  "grow",
+  "group",
+  "hidden",
+  "inline",
+  "invisible",
+  "italic",
+  "peer",
+  "relative",
+  "resize",
+  "shrink",
+  "static",
+  "sticky",
+  "table",
+  "transform",
+  "transition",
+  "truncate",
+  "underline",
+  "uppercase",
+  "visible",
+]);
+
+function isPaletteBorderColor(token: string): boolean {
+  const match = paletteColorClass.exec(plainUtility(token));
+  return !!match && borderColorUtility.test(match[1]) && !match[2].startsWith("[");
+}
+
+function paintsNoBorder(report: RecordedReport | undefined, className: string): boolean {
+  if (!report?.elementClasses || !isPaletteBorderColor(className)) return false;
+  if (
+    !splitVariants(className)
+      .slice(0, -1)
+      .every((variant) => staysOnHost.test(variant))
+  )
+    return false;
+  return report.elementClasses.every((token) => {
+    const variants = splitVariants(token);
+    const base = variants.pop()!.replace(/^!|!$/g, "");
+    if (!variants.every((variant) => staysOnHost.test(variant) || reachesOtherBox.test(variant)))
+      return false;
+    return (
+      borderlessUtilities.has(base) ||
+      isPaletteBorderColor(token) ||
+      (otherBoxBorderWidth.test(base) && variants.some((variant) => reachesOtherBox.test(variant)))
+    );
+  });
 }
 
 /** A `gray-*` palette class in a Nuxt UI 2 package, where `gray` follows the theme's `ui.gray`. */
