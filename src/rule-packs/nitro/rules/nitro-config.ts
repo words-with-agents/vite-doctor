@@ -233,10 +233,12 @@ function hasConfiguredHandler(
         if (!kind) return true;
         const middleware = findProperty(entry, "middleware");
         const value = staticStringOrBoolean(middleware);
+        const route = staticStringOrBoolean(findProperty(entry, "route"));
         return kind === "middleware"
           ? value === true
           : (middleware === undefined || value === false) &&
-              typeof staticStringOrBoolean(findProperty(entry, "route")) === "string";
+              typeof route === "string" &&
+              route !== "";
       })
     );
   });

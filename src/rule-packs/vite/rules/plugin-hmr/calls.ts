@@ -1,5 +1,4 @@
-import { isNodeOf, type Node, type NodeOf } from "../../../../core/ast.js";
-import { memberPath } from "../shared.js";
+import { isNodeOf, type Node, type NodeOf, memberPath } from "../../../../core/ast.js";
 import { recordThrow } from "./branches.js";
 import { visitArrayCall } from "./collections.js";
 import { bindResource, inspect, inspectEvaluatedCall } from "./evaluate.js";

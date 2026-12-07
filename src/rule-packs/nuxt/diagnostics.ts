@@ -108,6 +108,7 @@ export const nuxtDiagnosticEntries = [
   { code: "NUXT0108", ruleId: "nuxt/structure/no-app-code-in-server" },
   { code: "NUXT0109", ruleId: "nuxt/structure/no-app-types-in-server" },
   { code: "NUXT0112", ruleId: "nuxt/fetch/no-swallowed-async-data-error" },
+  { code: "NUXT0113", ruleId: "nuxt/layers/no-upward-import" },
 ] as const;
 
 const nuxtDiagnosticRegistry = defineDoctorDiagnostics(nuxtDiagnosticEntries);

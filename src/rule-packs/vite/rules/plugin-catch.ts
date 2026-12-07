@@ -25,7 +25,10 @@ export const noSwallowedHookError = createRule({
       {
         title: "Report the failure through the plugin context",
         language: "ts",
-        invalid: `export function inlineSvg(): Plugin {
+        invalid: `import { readFile } from "node:fs/promises"
+import type { Plugin } from "vite"
+
+export function inlineSvg(): Plugin {
   return {
     name: "inline-svg",
     async load(id) {
@@ -38,7 +41,10 @@ export const noSwallowedHookError = createRule({
     },
   }
 }`,
-        valid: `export function inlineSvg(): Plugin {
+        valid: `import { readFile } from "node:fs/promises"
+import type { Plugin } from "vite"
+
+export function inlineSvg(): Plugin {
   return {
     name: "inline-svg",
     async load(id) {

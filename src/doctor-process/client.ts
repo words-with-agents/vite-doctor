@@ -24,6 +24,7 @@ import {
   type OutputChunk,
 } from "./protocol.js";
 import { sha256 } from "../core/internal/utils.js";
+import type { CapturedRun } from "./engine.js";
 
 export { doctorProcessRoot };
 
@@ -35,6 +36,7 @@ export interface DoctorProcessLaunch {
 }
 
 export interface DoctorProcessClientOptions {
+  affectedFiles?: string[];
   /** The Doctor process entry. Without one, as in source checkouts, Doctor runs directly. */
   entry?: URL;
   /** Starts a Doctor process; resolves `exited` if it stops before serving. */
@@ -61,6 +63,18 @@ export async function runThroughDoctorProcess(
   cwd: string,
   options: DoctorProcessClientOptions = {},
 ): Promise<number | undefined> {
+  const result = await requestThroughDoctorProcess(args, cwd, options);
+  if (!result) return undefined;
+  writeOutput(result.output);
+  return result.exitCode;
+}
+
+/** Like `runThroughDoctorProcess`, but returns the output instead of writing it. */
+export async function requestThroughDoctorProcess(
+  args: string[],
+  cwd: string,
+  options: DoctorProcessClientOptions = {},
+): Promise<CapturedRun | undefined> {
   const { entry } = options;
   const start =
     options.start ??
@@ -86,16 +100,14 @@ export async function runThroughDoctorProcess(
         root,
         cwd,
         args,
+        affectedFiles: options.affectedFiles,
         env: stringEnvironment(process.env),
       });
     } catch {
       removeDoctorProcessState(paths, state.token);
       continue;
     }
-    if (response.kind === "output") {
-      writeOutput(response.output);
-      return response.exitCode;
-    }
+    if (response.kind === "output") return response;
     if (response.kind !== "mismatch") return undefined;
     await retire(state, paths);
   }

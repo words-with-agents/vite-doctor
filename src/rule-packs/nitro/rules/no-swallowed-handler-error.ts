@@ -20,6 +20,7 @@ export const noSwallowedHandlerError = createRule({
       {
         title: "Answer a failure with an error status",
         language: "ts",
+        filename: "server/api/posts.get.ts",
         invalid: `export default defineEventHandler(async () => {
   try {
     return await listPosts()

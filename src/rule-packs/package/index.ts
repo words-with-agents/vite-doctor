@@ -1,5 +1,7 @@
 import { defineRulePack } from "../../core/index.js";
 import { agentAreas } from "./rules/agent-areas.js";
+import { chokepoints } from "./rules/chokepoints.js";
+import { boundaries } from "./rules/boundaries.js";
 import { noConditionAfterDefault } from "./rules/no-condition-after-default.js";
 import { noDuplicateSingleton } from "./rules/no-duplicate-singleton.js";
 import { noPhantomDependencies } from "./rules/no-phantom-dependencies.js";
@@ -11,6 +13,8 @@ import { noUnforwardedPeer } from "./rules/no-unforwarded-peer.js";
 import { optionalPeerImportInTry } from "./rules/optional-peer-import-in-try.js";
 
 export { agentAreas } from "./rules/agent-areas.js";
+export { chokepoints } from "./rules/chokepoints.js";
+export { boundaries } from "./rules/boundaries.js";
 export { noConditionAfterDefault } from "./rules/no-condition-after-default.js";
 export { noDuplicateSingleton } from "./rules/no-duplicate-singleton.js";
 export { noPhantomDependencies } from "./rules/no-phantom-dependencies.js";
@@ -35,7 +39,7 @@ const recommendedRules = [
 const strictRules = [...recommendedRules, noStaleAgentDocs];
 
 // Opt-in policy Rules: only a `rules` entry turns them on.
-const optInRules = [agentAreas];
+const optInRules = [agentAreas, chokepoints, boundaries];
 
 export const packageRulePack = defineRulePack({
   name: "vite-doctor/package",

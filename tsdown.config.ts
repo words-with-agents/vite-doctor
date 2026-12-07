@@ -43,5 +43,7 @@ export default defineConfig({
       "vite-doctor": "src/bin.ts",
     },
   },
+  // Design-system Rules compare classes against Tailwind's default palette.
+  deps: { onlyBundle: ["tailwindcss"] },
   format: ["esm"],
 });

@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from "vite-plus/test";
 import {
   designSystemRules,
   noArbitraryValues,
+  noDynamicInlineStyles,
   noInlineStyles,
   noRawColors,
 } from "../../../src/rule-packs/design-system/index.ts";
@@ -994,6 +995,63 @@ test("DS0004 skips theme-variable and runtime inline styles and keeps constant o
   ]);
 });
 
+test("DS0004 skips arithmetic over a theme variable or the element's own box", async () => {
+  const source = [
+    "<template>",
+    '  <i style="top: calc(var(--sticky-fold) + 1rem)" />',
+    "  <i :style=\"{ width: 'calc(100% * (3 / 24))' }\" />",
+    "  <i :style=\"{ top: 'min(var(--a), 2rem)' }\" />",
+    '  <i style="width: calc(100% - 13px)" />',
+    '  <i style="margin: calc(2rem + 13px)" />',
+    '  <i style="top: calc(\n    var(--sticky-fold) + 1rem\n  )" />',
+    "  <i :style=\"{ margin: 'calc(2rem /* var(--unused) */ + 13px)' }\" />",
+    "</template>",
+    "",
+  ].join("\n");
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    files: { "src/styles.css": theme, "src/Story.vue": source },
+  });
+  expect(
+    result.diagnostics.map((d) => [d.range!.line, d.why.split(" ").slice(0, 4).join(" ")]),
+  ).toEqual([
+    [5, "Inline style sets width."],
+    [6, "Inline style sets margin."],
+    [10, "Inline style sets margin."],
+  ]);
+});
+
+test("DS0004 skips inline styles on svg elements and keeps them on the HTML around them", async () => {
+  const source = [
+    "<script setup>",
+    "const paint = { fill: '#f00' }",
+    "const shared = { fill: '#00f' }",
+    "</script>",
+    "<template>",
+    '  <svg viewBox="0 0 10 10"><polygon style="fill:#CA2C31" /><g><path :style="{ stroke: \'#fff\' }" /></g><path :style="paint" /><path :style="shared" /></svg>',
+    '  <svg><foreignObject><div style="color: #f00" /></foreignObject></svg>',
+    '  <b style="fill:#CA2C31" />',
+    '  <i :style="shared" />',
+    "</template>",
+    "",
+  ].join("\n");
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    files: { "src/styles.css": theme, "src/Logo.vue": source },
+  });
+  expect(
+    result.diagnostics.map((d) => [d.range!.line, d.why.split(" ").slice(0, 4).join(" ")]),
+  ).toEqual([
+    [3, "Inline style sets fill."],
+    [7, "Inline style sets color."],
+    [8, "Inline style sets fill."],
+  ]);
+});
+
 test("DS0004 keeps inline values backed by constants", async () => {
   const result = await runProjectFixture({
     framework: "vue",
@@ -1194,7 +1252,7 @@ test("directus/docs app/components/DocsSearchPalette.vue:759 binds the scroll ma
     runProjectFixture({
       framework: "nuxt",
       dependencies,
-      rules: [noInlineStyles],
+      rules: [noDynamicInlineStyles],
       files: {
         ".nuxt/doctor.manifest.json": scrollShadowManifest(
           "/project/node_modules/.pnpm/@nuxt+ui@4.13.1/node_modules/@nuxt/ui/dist/runtime/composables/useScrollShadow.js",
@@ -1218,9 +1276,11 @@ function scrollShadowManifest(from: string, autoImportEnabled = true) {
   });
 }
 
-test("DS0004 retains styles from template locals that shadow Nuxt UI bindings", async () => {
-  const file = "app/components/Panel.vue";
-  const source = `<script setup lang="ts">
+test.each([undefined, { settings: { note: "See DESIGN.md." } }])(
+  "DS0010 retains styles from template locals that shadow Nuxt UI bindings (%j)",
+  async (options) => {
+    const file = "app/components/Panel.vue";
+    const source = `<script setup lang="ts">
 import { useScrollShadow } from '@nuxt/ui/composables'
 const { style } = useScrollShadow()
 const item = useScrollShadow()
@@ -1232,21 +1292,23 @@ const styles = getStyles()
   <div v-for="style in styles" :style="style" />
   <List v-slot="{ item }"><div :style="item.style" /></List>
 </template>`;
-  const result = await runProjectFixture({
-    framework: "nuxt",
-    dependencies: { ...tailwind, "@nuxt/ui": "^4.13.1" },
-    rules: [noInlineStyles],
-    files: { "app/assets/main.css": nuxtUiCss, [file]: source },
-  });
-  expect(result.diagnostics.map(({ range }) => range!.line)).toEqual([10, 11]);
-});
+    const result = await runProjectFixture({
+      framework: "nuxt",
+      dependencies: { ...tailwind, "@nuxt/ui": "^4.13.1" },
+      rules: [noDynamicInlineStyles],
+      config: options && { rules: { [noDynamicInlineStyles.meta.id]: ["warn", options] } },
+      files: { "app/assets/main.css": nuxtUiCss, [file]: source },
+    });
+    expect(result.diagnostics.map(({ range }) => range!.line)).toEqual([10, 11]);
+  },
+);
 
 test.each([
   ["project winner", "./app/composables/useScrollShadow.ts", true, [2, 3]],
   ["missing registry", undefined, true, [2, 3]],
   ["package winner", "@nuxt/ui/dist/runtime/composables/useScrollShadow", true, []],
   ["implicit imports disabled", "@nuxt/ui/dist/runtime/composables/useScrollShadow", false, [2]],
-] as const)("DS0004 uses the Nuxt import registry: %s", async (_, from, enabled, expected) => {
+] as const)("DS0010 uses the Nuxt import registry: %s", async (_, from, enabled, expected) => {
   const sfc = (importStatement: string, call: string) => `<script setup lang="ts">
 ${importStatement}
 const { style } = ${call}()
@@ -1255,7 +1317,7 @@ const { style } = ${call}()
   const result = await runProjectFixture({
     framework: "nuxt",
     dependencies: { ...tailwind, "@nuxt/ui": "^4.13.1" },
-    rules: [noInlineStyles],
+    rules: [noDynamicInlineStyles],
     files: {
       ...(from && { ".nuxt/doctor.manifest.json": scrollShadowManifest(from, enabled) }),
       "app/assets/main.css": nuxtUiCss,

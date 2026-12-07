@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
 import { describe, expect, test } from "vite-plus/test";
@@ -187,20 +187,197 @@ describe("pinia/stores/unique-store-id", () => {
     expect(result.diagnostics).toEqual([]);
   });
 
-  test("compares possible collisions across workspace packages", async () => {
+  test("compares ids only within the workspace packages that load both stores", async () => {
+    const store = (id: string) =>
+      `import { defineStore } from 'pinia'\nexport const useStore = defineStore('${id}', () => ({}))\n`;
+    const manifest = (name: string, dependencies: Record<string, string> = {}) =>
+      JSON.stringify({ name, dependencies: { ...pinia, ...dependencies } });
     const result = await duplicates({
-      "apps/web/package.json": "{}",
-      "apps/web/stores/user.ts":
-        "import { defineStore } from 'pinia'\nexport const useUserStore = defineStore('user', () => ({}))\n",
-      "apps/admin/package.json": "{}",
-      "apps/admin/stores/user.ts":
-        "import { defineStore } from 'pinia'\nexport const useUserStore = defineStore('user', () => ({}))\n",
-      "apps/admin/stores/session.ts":
-        "import { defineStore } from 'pinia'\nexport const useSessionStore = defineStore('user', () => ({}))\n",
+      "pnpm-workspace.yaml": "packages:\n  - apps/*\n  - packages/*\n",
+      "packages/stores/package.json": manifest("@acme/stores"),
+      "packages/stores/src/cart.ts": store("cart"),
+      "apps/web/package.json": manifest("web", { "@acme/stores": "workspace:*" }),
+      "apps/web/src/stores/user.ts": store("user"),
+      "apps/web/src/stores/cart.ts": store("cart"),
+      "apps/admin/package.json": manifest("admin"),
+      "apps/admin/src/stores/user.ts": store("user"),
+      "apps/admin/src/stores/session.ts": store("user"),
+      "apps/admin/src/stores/cart.ts": store("cart"),
     });
-    expect(
-      result.diagnostics.map((diagnostic) => diagnostic.file.split("/apps/")[1]).sort(),
-    ).toEqual(["admin/stores/session.ts", "admin/stores/user.ts", "web/stores/user.ts"]);
+    const relative = (file: string) => file.slice(file.search(/\/(apps|packages)\//) + 1);
+    expect(result.diagnostics.map((item) => relative(item.file)).sort()).toEqual([
+      "apps/admin/src/stores/session.ts",
+      "apps/admin/src/stores/user.ts",
+      "apps/web/src/stores/cart.ts",
+      "packages/stores/src/cart.ts",
+    ]);
+    const shared = result.diagnostics.find((item) =>
+      item.file.endsWith("packages/stores/src/cart.ts"),
+    );
+    expect(shared?.diagnostic.sources).toEqual([
+      "packages/stores/src/cart.ts:2:37",
+      "apps/web/src/stores/cart.ts:2:37",
+    ]);
+    expect(shared?.why).toContain("Workspace package apps/web can load both.");
+  });
+
+  test.each([
+    [
+      "relative import",
+      {},
+      "import { useStore as useShared } from '../../../packages/stores/cart'",
+      2,
+    ],
+    [
+      "workspace alias",
+      { "shared-stores": "workspace:@acme/stores@*" },
+      "import { useStore as useShared } from 'shared-stores'",
+      2,
+    ],
+    [
+      "registry dependency",
+      { "@acme/stores": "2.0.0" },
+      "import { useStore as useShared } from '@acme/stores'",
+      0,
+    ],
+    [
+      "type-only import",
+      {},
+      "import type { useStore as Shared } from '../../../packages/stores/cart'",
+      0,
+    ],
+    [
+      "type-only inline import",
+      {},
+      "import { type Cart } from '../../../packages/stores/cart'\nexport type LocalCart = Cart",
+      0,
+    ],
+    [
+      "type-only inline re-export",
+      {},
+      "export { type Cart } from '../../../packages/stores/cart'",
+      0,
+    ],
+    [
+      "mixed import",
+      {},
+      "import { type Cart, useStore } from '../../../packages/stores/cart'\nexport const load = (): Cart => useStore()",
+      2,
+    ],
+    [
+      "mixed re-export",
+      {},
+      "export { type Cart, useStore } from '../../../packages/stores/cart'",
+      2,
+    ],
+    ["side-effect import", {}, "import '../../../packages/stores/cart'", 2],
+    [
+      "build config import",
+      {},
+      "import { buildConfig } from '../../packages/stores/cart'\nexport default buildConfig",
+      0,
+      "apps/web/vite.config.ts",
+    ],
+  ] as const)(
+    "uses local load evidence for a %s",
+    async (_label, dependencies, source, count, importer?: string) => {
+      const store =
+        "import { defineStore } from 'pinia'\nexport const useStore = defineStore('cart', () => ({}))\n";
+      const result = await duplicates({
+        "pnpm-workspace.yaml": "packages:\n  - apps/*\n  - packages/*\n",
+        "packages/stores/package.json": JSON.stringify({ name: "@acme/stores", version: "1.0.0" }),
+        "packages/stores/cart.ts": `${store}export type Cart = object\nexport const buildConfig = {}\n`,
+        "apps/web/package.json": JSON.stringify({
+          name: "web",
+          dependencies: { ...pinia, ...dependencies },
+        }),
+        "apps/web/src/cart.ts": store,
+        [importer ?? "apps/web/src/main.ts"]: source,
+      });
+      expect(result.diagnostics).toHaveLength(count);
+    },
+  );
+
+  test("resolves each app's own @ alias before pairing its stores", async () => {
+    const store = (id: string) =>
+      `import { defineStore } from 'pinia'\nexport const useStore = defineStore('${id}', () => ({}))\n`;
+    const viteConfig = [
+      "import { fileURLToPath } from 'node:url'",
+      "import { defineConfig } from 'vite'",
+      "export default defineConfig({ resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } } })",
+    ].join("\n");
+    const app = (name: string) => ({
+      [`apps/${name}/package.json`]: JSON.stringify({ name, dependencies: pinia }),
+      [`apps/${name}/vite.config.ts`]: viteConfig,
+      [`apps/${name}/src/settings.ts`]: "export default {}",
+      [`apps/${name}/src/main.ts`]: "import settings from '@/settings'\nexport { settings }",
+      [`apps/${name}/src/store/modules/app/settings.ts`]: store("appSettings"),
+    });
+    const result = await duplicates({
+      "pnpm-workspace.yaml": "packages:\n  - apps/*\n",
+      ...app("admin"),
+      ...app("web"),
+      "apps/web/src/store/modules/app/preferences.ts": store("appSettings"),
+    });
+    expect(result.diagnostics.map((item) => item.file.replace(/^.*\/apps\//, "")).sort()).toEqual([
+      "web/src/store/modules/app/preferences.ts",
+      "web/src/store/modules/app/settings.ts",
+    ]);
+  });
+
+  test("follows a linked dependency transitively without the workspace protocol", async () => {
+    const store =
+      "import { defineStore } from 'pinia'\nexport const useStore = defineStore('cart', () => ({}))\n";
+    await withProject(
+      pinia,
+      {
+        "pnpm-workspace.yaml": "packages:\n  - apps/*\n  - packages/*\n",
+        "packages/stores/package.json": JSON.stringify({ name: "@acme/stores", version: "1.0.0" }),
+        "packages/stores/cart.ts": store,
+        "packages/ui/package.json": JSON.stringify({
+          name: "@acme/ui",
+          dependencies: { "@acme/stores": "^1.0.0" },
+        }),
+        "apps/web/package.json": JSON.stringify({
+          dependencies: { ...pinia, "@acme/ui": "workspace:*" },
+        }),
+        "apps/web/cart.ts": store,
+      },
+      async (root) => {
+        const scope = join(root, "packages/ui/node_modules/@acme");
+        mkdirSync(scope, { recursive: true });
+        symlinkSync(join(root, "packages/stores"), join(scope, "stores"), "junction");
+        const result = await runViteDoctor({
+          root,
+          framework: "vue",
+          cache: false,
+          rules: uniqueStoreId.meta.id,
+        });
+        expect(result.diagnostics.filter(({ code }) => code === "PINIA0001")).toHaveLength(2);
+      },
+    );
+  });
+
+  test("does not name one loader when the related stores have separate loaders", async () => {
+    const store =
+      "import { defineStore } from 'pinia'\nexport const useStore = defineStore('cart', () => ({}))\n";
+    const manifest = JSON.stringify({ dependencies: { ...pinia, "@acme/stores": "workspace:*" } });
+    const result = await duplicates({
+      "pnpm-workspace.yaml": "packages:\n  - apps/*\n  - packages/*\n",
+      "packages/stores/package.json": JSON.stringify({ name: "@acme/stores" }),
+      "packages/stores/cart.ts": store,
+      "apps/web/package.json": manifest,
+      "apps/web/cart.ts": store,
+      "apps/admin/package.json": manifest,
+      "apps/admin/cart.ts": store,
+    });
+    expect(result.diagnostics).toHaveLength(3);
+    const shared = result.diagnostics.find((item) => item.file.endsWith("packages/stores/cart.ts"));
+    expect(shared?.related?.map((item) => item.file)).toEqual([
+      expect.stringMatching(/apps\/admin\/cart\.ts$/),
+      expect.stringMatching(/apps\/web\/cart\.ts$/),
+    ]);
+    expect(shared?.why).not.toContain("Workspace package");
   });
 });
 

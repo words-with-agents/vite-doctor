@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 2,
+  "title": "Design System: Harbor",
+  "extensions": {
+    "colorMeta": {
+      "ink": { "role": "primary", "canonical": "oklch(24.6% 0.05 273)" },
+      "tide": { "role": "primary", "canonical": "oklch(54.6% 0.14 234)" }
+    }
+  }
+}

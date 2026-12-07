@@ -1,0 +1,9 @@
+{
+  "name": "doctor-fixture-chokepoint",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "fake-db": "1.0.0",
+    "nuxt": "^4.4.6"
+  }
+}

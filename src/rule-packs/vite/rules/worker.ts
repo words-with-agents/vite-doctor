@@ -10,16 +10,15 @@ import { parseSfcFile } from "../../../core/internal/sfc.js";
 import { isRecord } from "../../../core/internal/utils.js";
 import { VITE_CONFIG_FILES } from "../../../core/internal/vite-config-file.js";
 import { owningWorkspacePackage } from "../../../core/internal/workspace-packages.js";
-import { resolveConst, staticConfig } from "./static-config.js";
+import { resolveConst, staticConfig } from "../../../core/internal/static-config.js";
 import {
   globalReferenceStarts,
   isFixturePath,
   isIdentifierNamed,
   isServerSidePath,
-  memberPath,
   readProjectSources,
 } from "./shared.js";
-import { staticString, TYPE_AND_PARENS, walk, type Node } from "../../../core/ast.js";
+import { staticString, TYPE_AND_PARENS, walk, type Node, memberPath } from "../../../core/ast.js";
 import { diagnostics } from "../../../diagnostics.js";
 import { isNodeBuiltin } from "../../../core/internal/workspace-dependencies.js";
 
@@ -65,6 +64,17 @@ export const noDynamicWorkerUrl = createRule({
   meta: {
     id: "vite/worker/no-dynamic-worker-url",
     title: "Keep Vite worker URLs static",
+    examples: [
+      {
+        title: "Spell the worker path out",
+        language: "ts",
+        filename: "src/workers.ts",
+        invalid:
+          "export function startWorker(name: string) {\n  return new Worker(new URL(`./workers/${name}.ts`, import.meta.url), { type: 'module' })\n}",
+        valid:
+          "export function startWorker() {\n  return new Worker(new URL('./workers/search.ts', import.meta.url), { type: 'module' })\n}",
+      },
+    ],
     category: "workers",
     severity: "warn",
     confidence: "heuristic-high",

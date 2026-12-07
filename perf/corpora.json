@@ -246,7 +246,8 @@
     "sha": "83eeda1bf4a171461f799c67216908f50d8adf11",
     "precision": true,
     "optIn": true,
-    "campaign": true
+    "campaign": true,
+    "root": "frontend"
   },
   {
     "name": "v3-admin-vite",
@@ -300,7 +301,8 @@
     "sha": "9201dd07dd61b4e79a58c42865af2db94a8e45f2",
     "precision": true,
     "optIn": true,
-    "campaign": true
+    "campaign": true,
+    "root": "nuxt"
   },
   {
     "name": "fantastic-admin",

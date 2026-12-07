@@ -1,6 +1,6 @@
 import { createRule } from "../../../core/index.js";
 import { diagnostics } from "../../../diagnostics.js";
-import { bindsName, isFunction, isViteConfigFile, memberPath } from "./shared.js";
+import { bindsName, isFunction, isViteConfigFile } from "./shared.js";
 import {
   isNode,
   parentOf,
@@ -11,6 +11,7 @@ import {
   TYPE_AND_PARENS,
   type FunctionNode,
   type Node,
+  memberPath,
 } from "../../../core/ast.js";
 
 const nodeSideImports = new Set(["vite", "vite-plus", "vitest/config"]);

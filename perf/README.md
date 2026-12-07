@@ -38,7 +38,7 @@ Options:
 - `--corpus-path name=/abs/path[:path/to/changed-file.ts]` measures a local project; when used
   without `--corpus`, local projects are selected instead of the pinned corpora.
 - `--runs 3` sets samples per scenario. Results report the median.
-- `--scenarios nocache,cold,warm,changed,profile,startup` limits scenarios.
+- `--scenarios nocache,cold,warm,changed,profile,startup,hook-cold,hook-warm` limits scenarios. `hook-cold` and `hook-warm` time one `vite-doctor hook` PostToolUse event for the corpus `changeFile`, without and with a running Doctor process.
 - `PERF_LAB_DIR` moves corpora and results out of the repository, for sharing between worktrees.
 
 ## Precision gate
@@ -66,7 +66,8 @@ anything; [Prepare corpora](#prepare-corpora) does that on request:
 | `calories`       | [vite-hub/calories](https://github.com/vite-hub/calories)                         | `a7db4e47` |
 | `strata`         | [vite-hub/strata](https://github.com/vite-hub/strata)                             | `ad980b1c` |
 
-The campaign corpora below are public Vue, Nuxt, and Vite apps, all opt-in (`"optIn": true`, `"campaign": true`), so the default gate skips them. Select them with `--corpus <name>`.
+The campaign corpora below are public Vue, Nuxt, and Vite apps. They are included by default with
+`precision --all` but opt-in with `precision --code`. Select them with `--corpus <name>`.
 
 | Corpus              | Project                                                                       | SHA        |
 | ------------------- | ----------------------------------------------------------------------------- | ---------- |
@@ -120,6 +121,65 @@ Unknown or empty corpus selectors fail instead of silently narrowing the gate. I
 incomplete, the label verdict only reflects the available evidence: a label pass still exits 0,
 but zero observed findings do not establish that the corpus is clean.
 
+### Check every label at once
+
+`pnpm perf precision --all [--preset auto|strict] [--corpus a,b]` reads every `perf/labels/*.json`
+and runs Doctor once per corpus with all labeled Rules, then checks every label against that run. It
+defaults to the standard and public campaign precision corpora. The credential-only `strata` corpus
+still requires explicit selection with `--corpus strata`. The gate prints one row per code and
+lists each missed positive, reported control, and unchecked label. Labels from a failed Doctor Run
+do not count toward the reported ratios. A code is `FAIL` if a checked label fails, `unchecked` if
+any labels remain unchecked and none failed, or `ok` otherwise. The gate exits 1 on any missed
+positive, reported control, or corpus where Doctor failed. `--code` and `--all` exclude each other;
+`--code` without `--preset` behaves as described above.
+
+Without `--preset`, the config is the one `--code` writes: `extends: "strict"` with every labeled
+Rule set to `warn`, and `--rules` naming them. A control stays reported there even after its code
+moves to `strict`. With `--preset auto`, the config is `extends: "auto"` and nothing else, with no
+forced Rule and no `--rules`. A code whose Rule the preset leaves off, read from the Rule Packs the
+Doctor build exports, is listed as skipped and not checked. This includes Rules in explicit-only
+packs, which neither global preset activates. A code that moves to `strict` drops out of the `auto`
+gate instead of failing it with `MISSED` positives. A label that names an
+`analysis` adds it to the config either way, because workspace analyses are opt-in, and is always
+checked. `--preset` also works with `--code`; a skipped code prints `SKIP` and exits 0.
+
+### Audit a code's false rate
+
+A labels file may carry an `audit` block: the result of reading a code's findings on a campaign run.
+
+```json
+{
+  "audit": {
+    "doctor": "349f58c",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "props destructured with a default",
+        "corpus": "elk",
+        "findings": 12,
+        "read": 12,
+        "correct": 9,
+        "debatable": 2,
+        "false": 1
+      }
+    ]
+  }
+}
+```
+
+`doctor` is the Doctor commit SHA the findings come from, `preset` the preset they were reported
+under, and each cluster groups findings of one shape in one corpus. `findings` is how many the
+cluster holds, `read` how many you read, and `correct + debatable + false` must equal `read`. The
+lab validates the block whenever it loads labels, and `pnpm perf audit [--preset auto|strict]
+[--max-false <pct>]` prints one row per code with an audit: findings, read, correct, debatable,
+false, and `false %`, then lists the clusters with `read: 0` as unread. `false %` weights each read
+cluster's false share (false over read) by the cluster's findings, so a large cluster read through a
+small sample counts for its size; unread clusters add nothing to it, and it is `-` when nothing was
+read. The command exits 1 when the unrounded rate for a Rule enabled by the preset (default `auto`)
+is over `--max-false` percent (default 2). Codes not enabled or not shipped by the selected Doctor
+build still appear in the table. The command reads the presets from the built Doctor, so run
+`pnpm build` first.
+
 ### Inventory
 
 `pnpm perf inventory [--corpus a,b] [--preset auto|strict] [--label name]` lists every finding of every
@@ -134,6 +194,14 @@ It writes `.perf-lab/inventory/<label>.json` (default label `<preset>-<short sha
 commit, per corpus pin, files, coverage, gaps and error, and every finding with its corpus, code,
 rule, severity, confidence, file, line, and message. It prints a table of code, rule, findings, and
 corpora with hits, then the corpus table.
+
+### Corpus root
+
+A corpus entry may set `root`, a folder relative to the clone, when the app sits in a subfolder
+(`activist` uses `frontend`, `agency-os` uses `nuxt`). `inventory`, `precision` and `install` run
+Doctor, the install and `nuxt prepare` there, and `install` reads the lockfile and finds Nuxt apps
+inside it. Labels name files relative to that root, as Doctor reports them. Without `root`, the
+clone is the project.
 
 ### Prepare corpora
 

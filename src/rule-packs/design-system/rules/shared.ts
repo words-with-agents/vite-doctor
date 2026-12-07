@@ -18,15 +18,30 @@ import {
 } from "./copy.js";
 import { projectClassEvidence } from "./class-evidence.js";
 import { ownerUses } from "./inventory.js";
-import { readScale, tailwindVersion } from "./scale.js";
+import { isHairline, readScale, tailwindVersion } from "./scale.js";
 import { isUiKitFile } from "../contracts.js";
+import { arbitraryClassKey, designDoc, type DesignDoc } from "../design-doc.js";
 import { isNuxtUiColorClass, isNuxtUiStyle, nuxtUiColors, nuxtUiColorUtility } from "./nuxt-ui.js";
 import { packageLayers, type PackageLayers } from "./layers.js";
-import { hasLiteralColor, parseRgb, samePaint } from "./paint.js";
+import {
+  hasLiteralColor,
+  hexColor,
+  literalColors,
+  namedColorHex,
+  parseRgb,
+  samePaint,
+} from "./paint.js";
+import { projectPaletteColor } from "./palette-theme.js";
+import { pluginThemeColors } from "./plugin-theme.js";
 import { recordedReports, type RecordedReport } from "./report-recording.js";
 import { addEvidenceGap, lintRange, lintShadcnRule, loadShadcnLint } from "./shadcn-lint.js";
 import { styleBlockColors, type StyleColor } from "./style-blocks.js";
-import { baseUtility, colorUtility, splitVariants } from "./tailwind.js";
+import {
+  configClass,
+  tailwindConfigClasses,
+  type TailwindConfigClasses,
+} from "./tailwind-config.js";
+import { baseUtility, colorUtility, plainUtility, splitVariants } from "./tailwind.js";
 import {
   attributeFix,
   isSvgArtwork,
@@ -36,7 +51,7 @@ import {
 } from "./svg-paint.js";
 
 // Upstream ESLint rule names keep the `shadcn/` plugin key, so `eslint-disable shadcn/...` comments still apply.
-const ruleName = (id: string) => `shadcn/${id.slice("design-system/".length)}`;
+const ruleName = (rule: string) => `shadcn/${rule}`;
 
 // Nuxt UI tokens are real classes, so only Rules about unknown or undeclared tokens accept them.
 const nuxtUiTokenRules = new Set(["no-raw-colors", "no-unknown-classes"]);
@@ -49,6 +64,9 @@ interface DesignSystemRuleOptions {
   docsUrl: string;
   severity?: "error" | "warn" | "info";
   confidence: Confidence;
+  /** Keeps only the upstream messages this Rule owns when it shares an upstream Rule with another. */
+  ownsMessage?: (messageId: string | undefined) => boolean;
+  examples?: DoctorRule["meta"]["examples"];
   /** Also reports color literals in Vue SFC `<style>` blocks. */
   styleBlocks?: boolean;
 }
@@ -62,11 +80,18 @@ interface FileRun {
   bomOffset: number;
   nuxtUi: ReturnType<typeof nuxtUiColors>;
   classEvidence: ReadonlySet<string> | null | undefined;
+  tailwindConfig: TailwindConfigClasses | undefined;
   /** A mask's colors set its luminance, which is never painted. */
   masks: SourceSpan[];
   layers: PackageLayers | undefined;
+  /** Colors the theme stylesheet declares in `@plugin` blocks, which @shadcn/lint does not read. */
+  pluginColors: ReadonlySet<string>;
   semanticColors: ReadonlySet<string>;
+  designDoc: DesignDoc | undefined;
+  /** DESIGN.md color names for v4 palette findings. */
+  designTokens: DesignDoc["named"] | undefined;
   version: ReturnType<typeof tailwindVersion>;
+  themeFile: string | null;
 }
 
 export function createDesignSystemRule(options: DesignSystemRuleOptions): DoctorRule {
@@ -80,6 +105,7 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
       confidence: options.confidence,
       fixable: "suggestion",
       docsUrl: options.docsUrl,
+      examples: options.examples,
       sourceKinds: ["app", "layer"],
       execution: "file",
       cost: "medium",
@@ -101,7 +127,11 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
         );
       const styleColors = styles?.colors ?? [];
       // Linting in create() instead of node visitors avoids a full Doctor AST walk per file.
-      const linted = await lintShadcnRule(ctx, ruleName(options.id));
+      const linted = (await lintShadcnRule(ctx, ruleName(options.rule))).filter(
+        (message) =>
+          options.ownsMessage?.(message.messageId ?? recordedReports.get(message)?.messageKind) ??
+          true,
+      );
       if (!linted.length && !styleColors.length) return;
       const run = await fileRun(ctx, options, nuxtUi, linted.length > 0);
       if (run.classEvidence === null) {
@@ -116,7 +146,8 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
           ? linted.map((message) => rescaled(ctx, run.version, message, run.templates))
           : linted;
       const messages = read.filter((message) => keepsFinding(run, message));
-      for (const color of styleColors) reportStyleColor(run, color, styleColors);
+      const reportableColors = styleColors.filter((color) => !isDeclaredTint(run, color));
+      for (const color of reportableColors) reportStyleColor(run, color, reportableColors);
       for (const message of messages) reportFinding(run, message);
     },
   });
@@ -128,15 +159,22 @@ async function fileRun(
   nuxtUi: ReturnType<typeof nuxtUiColors>,
   linted: boolean,
 ): Promise<FileRun> {
-  const classEvidence =
-    options.rule === "no-unknown-classes" && linted ? await projectClassEvidence(ctx) : undefined;
+  const unknownClasses = options.rule === "no-unknown-classes" && linted;
+  const classEvidence = unknownClasses ? await projectClassEvidence(ctx) : undefined;
+  const tailwindConfig =
+    unknownClasses && tailwindVersion(ctx)?.major === 3
+      ? await tailwindConfigClasses(ctx)
+      : undefined;
   const code = codeForRuleId(diagnosticCodesByRuleId, options.id);
   const diagnostic = diagnosticForCode(diagnostics, code);
   if (!code || !diagnostic) throw doctorInternalDiagnostics.DOC0013({ ruleId: options.id });
   const lint = await loadShadcnLint();
   const rawColors = options.rule === "no-raw-colors";
+  const arbitrary = options.rule === "no-arbitrary-values";
   const masks = rawColors ? svgMasks(ctx) : [];
   const layers = rawColors ? packageLayers(ctx) : undefined;
+  const doc = rawColors || arbitrary ? designDoc(ctx) : undefined;
+  const themeFile = rawColors || arbitrary ? lint.themeFileFor(ctx.file.path) : null;
   return {
     ctx,
     options,
@@ -145,12 +183,18 @@ async function fileRun(
     bomOffset: ctx.file.text.startsWith("\uFEFF") ? 1 : 0,
     nuxtUi,
     classEvidence,
+    tailwindConfig,
     masks,
     layers,
+    pluginColors: rawColors && themeFile ? pluginThemeColors(ctx, themeFile) : new Set(),
     semanticColors: rawColors
       ? new Set([...(lint.colorTokensFor(ctx.file.path) ?? []), ...(layers?.colors ?? [])])
       : new Set<string>(),
-    version: options.rule === "no-arbitrary-values" ? tailwindVersion(ctx) : undefined,
+    designDoc: doc,
+    designTokens:
+      rawColors && doc?.named.size && tailwindVersion(ctx)?.major === 4 ? doc.named : undefined,
+    version: arbitrary ? tailwindVersion(ctx) : undefined,
+    themeFile,
   };
 }
 
@@ -167,19 +211,89 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   const className = (report?.data ?? findingData(message, run.templates)?.data)?.className;
   if (typeof className !== "string" || !className) return true;
   if (run.classEvidence?.has(className)) return false;
+  if (message.messageId?.startsWith("paletteClass") && designToken(run, className)?.matches)
+    return false;
+  if (run.tailwindConfig) {
+    const read = configClass(run.tailwindConfig, className, message.messageId === "unknownVariant");
+    if (typeof read === "object") addEvidenceGap(ctx, read.gap);
+    if (read) return false;
+  }
   if (layers && undeclaredIds.has(message.messageId ?? "") && layers.declares(className))
+    return false;
+  if (
+    run.pluginColors.size &&
+    undeclaredIds.has(message.messageId ?? "") &&
+    colorUtility(plainUtility(className), run.pluginColors)
+  )
     return false;
   if (
     report?.defaultArbitraryPolicy &&
     (isCustomArbitraryUtility(className, version?.major) ||
       isThemeVariableUtility(className) ||
-      (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)))
+      (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
+      isKnownUnthemedProperty(className) ||
+      isPrescribed(run.designDoc, className) ||
+      (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
+        isDeclaredTintUtility(run.designDoc, className)) ||
+      (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
+        isHairline(ctx, className, run.themeFile)))
   )
     return false;
   // Nuxt UI generates its color tokens at build time, where @shadcn/lint cannot read them.
   return (
     !run.nuxtUi || !nuxtUiTokenRules.has(options.rule) || !isNuxtUiColorClass(className, run.nuxtUi)
   );
+}
+
+// Shadows and borders tint with a token's color at an opacity no color utility names; when the design
+// doc declares that color, the literal is the token, not a color off the design system.
+const tintProperty =
+  /^(?:(?:-webkit-)?box-shadow|text-shadow|border(?:-[a-z-]+)?|outline(?:-color)?)$/i;
+
+// `bg-[#0d102c]/40` is the prescribed `bg-[#0d102c]` with an opacity, under any variant.
+function isPrescribed(doc: DesignDoc | undefined, className: string): boolean {
+  const base = baseUtility(className)
+    .replace(/^!|!$/g, "")
+    .replace(/(\])\/(?:[\w.%]+|\[[^\]]*\]|\([^)]*\))$/, "$1");
+  return !!doc?.arbitraryClasses.includes(arbitraryClassKey(base));
+}
+
+function isDeclaredTint(run: FileRun, color: StyleColor): boolean {
+  return (
+    !color.nested && tintProperty.test(color.property) && isDeclaredColor(run.designDoc, color.text)
+  );
+}
+
+function isDeclaredColor(doc: DesignDoc | undefined, text: string): boolean {
+  const rgb = parseRgb(namedColorHex(text) ?? text);
+  return !!rgb && !!doc?.colors.some((token) => samePaint(rgb, token));
+}
+
+const tintUtility =
+  /^(?:inset-shadow|text-shadow|shadow|border(?:-(?:[xytrblse]|bs|be))?|outline)-\[(.+)\]$/;
+
+// `shadow-[0_4px_12px_rgba(31,35,72,0.2)]` is the same declared tint as the box-shadow in a style block.
+function isDeclaredTintUtility(doc: DesignDoc | undefined, className: string): boolean {
+  const value = tintUtility.exec(plainUtility(className))?.[1];
+  const colors = value ? literalColors(value) : [];
+  return (
+    colors.length > 0 && colors.every((color) => !color.nested && isDeclaredColor(doc, color.text))
+  );
+}
+
+/** The DESIGN.md color a palette class names, such as `slate-600` for `dark:bg-slate-600/50`. */
+function designToken(run: FileRun, className: string) {
+  if (!run.designTokens || !run.themeFile || run.layers?.unread.length) return undefined;
+  const utility = plainUtility(className);
+  const name = paletteColorClass.exec(utility)?.[2];
+  const token = name && run.designTokens.get(name);
+  if (!token) return undefined;
+  const color = projectPaletteColor(run.ctx, run.themeFile, utility, name);
+  if (!color) return undefined;
+  const matches =
+    Math.abs(color.rgb[3] - token.rgb[3]) <= 0.0001 &&
+    [0, 1, 2].every((index) => Math.abs(color.rgb[index] - token.rgb[index]) <= color.tolerance);
+  return { name, declared: token.text, baseColor: color.text ?? hexColor(color.rgb), matches };
 }
 
 function reportStyleColor(run: FileRun, color: StyleColor, styleColors: readonly StyleColor[]) {
@@ -215,13 +329,21 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
     suggestsZeroLineHeight(report?.data.className, report?.data.suggestion)
       ? undefined
       : message.suggestions?.[0];
+  const className = report?.data.className;
+  // The fix for a drifted DESIGN.md color is declaring it, not swapping in another token.
+  const designDrift =
+    options.rule === "no-raw-colors" && typeof className === "string"
+      ? designToken(run, className)
+      : undefined;
   const editable =
     !partial &&
+    !designDrift &&
     suggested &&
     preservesSource(ctx, suggested.fix.range[0] + bomOffset, suggested.fix.range[1] + bomOffset);
   const copy = designSystemCopy(options.rule, message, templates, options.docsUrl, report, {
     unreadLayers: partial,
     darkMode: darkModeOf(report, run.semanticColors, run.nuxtUi),
+    designDrift,
     attributeFix:
       options.rule === "no-raw-colors" && message.messageId?.startsWith("rawColorAttribute")
         ? attributeFix(
@@ -408,6 +530,24 @@ function isThemeVariableUtility(token: string): boolean {
   const base = baseUtility(token);
   const withoutVariables = base.replace(/\[(?:[\w-]+:)?var\(--[\w-]+\)\]/g, "");
   return withoutVariables !== base && !/[[\]]/.test(withoutVariables);
+}
+
+const knownUnthemedProperties = new Set([
+  "clip-path",
+  "contain-intrinsic-size",
+  "content-visibility",
+  "mask-type",
+  "overflow-wrap",
+  "scrollbar-width",
+  "transform-box",
+  "view-transition-name",
+]);
+
+function isKnownUnthemedProperty(token: string): boolean {
+  const property = /^!?\[(--[\w-]+|[a-z][a-z-]*):/.exec(baseUtility(token))?.[1];
+  return (
+    property !== undefined && (property.startsWith("--") || knownUnthemedProperties.has(property))
+  );
 }
 
 // No token scale holds these: they have no theme namespace, or their value is relative to the

@@ -287,15 +287,16 @@ describe("NITRO0037", () => {
   });
 
   test.each([
-    ["server/api/posts.get.ts", false, [["NITRO0037", 2]]],
-    ["server/utils/posts.ts", true, [["NITRO0037", 2]]],
-    ["server/utils/posts.ts", false, []],
+    ["server/api/posts.get.ts", undefined, [["NITRO0037", 2]]],
+    ["server/utils/posts.ts", "/", [["NITRO0037", 2]]],
+    ["server/utils/posts.ts", "", []],
+    ["server/utils/posts.ts", undefined, []],
   ])("checks route evidence for %s (configured route: %s)", async (file, route, expected) => {
     expect(
       await run([noSwallowedHandlerError], "nuxt", {
         "nuxt.config.ts": `export default defineNuxtConfig({ nitro: { handlers: [
           { handler: './${file}', middleware: true },
-          ${route ? `{ handler: './${file}', route: '/posts' },` : ""}
+          ${route !== undefined ? `{ handler: './${file}', route: ${JSON.stringify(route)} },` : ""}
         ] } })`,
         [file]: `export default defineEventHandler(async () => {
           try { await read() } catch { return }

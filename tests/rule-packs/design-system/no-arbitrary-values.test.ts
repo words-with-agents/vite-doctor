@@ -255,7 +255,7 @@ test("skips values no token scale can express and keeps colors and plain lengths
     "w-[calc(var(--layout_white)_*_1px)] shadow-[0_0_1vh_var(--shadow_white,var(--theme_black))]",
     "shadow-[0_0_1vh_var(--shadow_white,var(--theme_black,white))]",
     "shadow-[0_0_1vh_#ff0000] shadow-[0_0_1vh_white] shadow-[0_4px_12px_var(--shadow-color,rgba(0,0,0,0.2))] shadow-[0_0_1vh_var(--shadow-color,rebeccapurple)]",
-    "bg-[#DADADA] h-[74px] border-[1.5px] shadow-[0_4px_12px_rgba(31,35,72,0.2)] text-[0.625rem]",
+    "bg-[#DADADA] h-[74px] border-[3px] shadow-[0_4px_12px_rgba(31,35,72,0.2)] text-[0.625rem]",
   ].join(" ");
   const result = await findings({
     "src/styles.css": v4Theme,
@@ -269,8 +269,325 @@ test("skips values no token scale can express and keeps colors and plain lengths
     "shadow-[0_0_1vh_var(--shadow-color,rebeccapurple)]",
     "bg-[#DADADA]",
     "h-[74px]",
-    "border-[1.5px]",
+    "border-[3px]",
     "shadow-[0_4px_12px_rgba(31,35,72,0.2)]",
     "text-[0.625rem]",
+  ]);
+});
+
+test("allows shadow and border tints of a design doc color, at any opacity", async () => {
+  const result = await findings({
+    "DESIGN.md": '---\ncolors:\n  ink: "#1F2348"\n  paper: "#FFFFFF"\n---\n',
+    "src/styles.css": v4Theme,
+    "src/Card.vue": `<template>
+  <div class="shadow-[0_4px_12px_rgba(31,35,72,0.2)] hover:shadow-[0_0_0_100vh_white] border-[rgb(31_35_72/10%)] border-bs-[#1f2348] outline-[2px_solid_#1f2348]" />
+  <div class="shadow-[0_4px_12px_rgba(31,35,72,0.2),0_1px_2px_rgba(0,0,0,0.1)] shadow-[0_0_8px_color-mix(in_srgb,#1F2348_40%,white)] bg-[rgba(31,35,72,0.2)] shadow-[0_2px_4px_var(--ink,#1f2348)] border-[3px]" />
+</template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "shadow-[0_4px_12px_rgba(31,35,72,0.2),0_1px_2px_rgba(0,0,0,0.1)]",
+    "shadow-[0_0_8px_color-mix(in_srgb,#1F2348_40%,white)]",
+    "bg-[rgba(31,35,72,0.2)]",
+    "shadow-[0_2px_4px_var(--ink,#1f2348)]",
+    "border-[3px]",
+  ]);
+});
+
+test("allows an arbitrary value the design doc prescribes, and only that one", async () => {
+  const designDoc = `---
+colors:
+  void: "#0D102C"
+---
+
+# Design System
+
+| Name | Hex | Tailwind token | Class |
+|---|---|---|---|
+| Void | \`#0D102C\` | *(no token, use an arbitrary value)* | \`bg-[#0D102C]\` |
+
+- **Glow**: write the arbitrary value \`shadow-[0_0_8px_#fff]\` on lamps. Never put \`h-[3px]\` here.
+- Never use the arbitrary value \`w-[13px]\`.
+
+\`\`\`html
+<p class="text-[#123456]">An arbitrary value in an example</p>
+\`\`\`
+
+## Don'ts
+
+- An arbitrary value such as \`p-[7px]\` drifts.
+`;
+  const result = await findings({
+    "DESIGN.md": designDoc,
+    "src/styles.css": v4Theme,
+    "src/Card.vue": `<template>
+  <div class="bg-[#0D102C]/40 hover:bg-[#0d102c] shadow-[0_0_8px_#fff] text-[#0D102C]" />
+  <div class="h-[3px] w-[13px] text-[#123456] p-[7px]" />
+</template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "text-[#0D102C]",
+    "h-[3px]",
+    "w-[13px]",
+    "text-[#123456]",
+    "p-[7px]",
+  ]);
+});
+
+test("reads a prescription by Markdown block and section, and matches its exact value", async () => {
+  const designDoc = `# Design System
+
+Surfaces use the arbitrary value
+\`bg-[var(--Brand,#0D102C)]\` until the token lands.
+
+Name | Class
+--- | ---
+Gap | e.g. \`gap-[5px]\`, an arbitrary value
+
+~~~md
+\`\`\`
+Use the arbitrary value \`m-[9px]\`.
+~~~
+
+Don’t use the arbitrary value \`m-[6px]\`.
+
+> ~~~md
+> Use the arbitrary value \`m-[8px]\`.
+> ~~~
+
+Use the arbitrary value <!-- \`m-[11px]\` --> \`m-[10px]\`.
+
+Avoid
+-----
+
+### Sizing
+
+The arbitrary value \`h-[11px]\` is a bad example.
+
+## Don'ts
+
+### Spacing
+
+- An arbitrary value such as \`p-[7px]\` drifts.
+
+## Layout
+
+Use the arbitrary value \`top-[3px]\` for badges.
+`;
+  const result = await findings({
+    "DESIGN.md": designDoc,
+    "src/styles.css": v4Theme,
+    "src/Card.vue": `<template>
+  <div class="bg-[var(--Brand,#0d102c)]/[var(--alpha)] bg-[var(--Brand,#0D102C)]/(--alpha) gap-[5px] m-[10px] top-[3px]" />
+  <div class="bg-[var(--brand,#0D102C)] m-[9px] m-[6px] m-[8px] m-[11px] h-[11px] p-[7px]" />
+</template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "bg-[var(--brand,#0D102C)]",
+    "m-[9px]",
+    "m-[6px]",
+    "m-[8px]",
+    "m-[11px]",
+    "h-[11px]",
+    "p-[7px]",
+  ]);
+});
+
+test.each(["bg", "text"])(
+  "matches hex case in prescribed %s colors with a type hint",
+  async (utility) => {
+    const result = await findings({
+      "DESIGN.md": `Use the arbitrary value \`${utility}-[color:#0D102C]\`.`,
+      "src/Card.vue": `<template><div class="${utility}-[color:#0d102c] ${utility}-[color:#0d102d] ${utility}-[#0d102c]" /></template>`,
+    });
+    expect(result.map(({ className }) => className)).toEqual([
+      `${utility}-[color:#0d102d]`,
+      `${utility}-[#0d102c]`,
+    ]);
+  },
+);
+
+test("keeps URL fragments case-sensitive in arbitrary values", async () => {
+  const result = await findings({
+    "DESIGN.md": "Use the arbitrary value `fill-[url(#ABC)]` for the icon.",
+    "src/Card.vue": '<template><svg class="fill-[url(#ABC)] fill-[url(#abc)]" /></template>',
+  });
+  expect(result.map(({ className }) => className)).toEqual(["fill-[url(#abc)]"]);
+});
+
+const hairlines =
+  '<template><div class="border-[1.5px] hover:border-b-[0.5px] h-[1.5px] w-[1.5px] ring-[1.5px] outline-[1.5px]"><svg class="stroke-[1.5]" /></div></template>';
+
+test.each([
+  ["v3", "^3.4.0", {}],
+  ["v4", "^4.0.0", { "src/styles.css": v4Theme }],
+] as const)(
+  "allows a hairline between 0, 1px, and 2px on the %s scale",
+  async (_, tailwindcss, files) => {
+    const result = await findings(
+      {
+        ...files,
+        "tailwind.config.js":
+          "export default { plugins: [({ addComponents }) => addComponents({ '.bar': { height: '0' } })] };\n",
+        "src/Card.vue": hairlines,
+        "src/Other.vue":
+          '<template><div class="border-[3px] h-[2.5px] p-[1.5px] -mt-[1.5px] border-[1px] stroke-[1]" /></template>',
+      },
+      { tailwindcss },
+    );
+    expect(result.map(({ className }) => className)).toEqual([
+      "border-[3px]",
+      "h-[2.5px]",
+      "p-[1.5px]",
+      "-mt-[1.5px]",
+      "border-[1px]",
+      "stroke-[1]",
+    ]);
+  },
+);
+
+test.each([
+  [
+    "a v3 config",
+    "^3.4.0",
+    {
+      "tailwind.config.js":
+        "export default { theme: { extend: { borderWidth: { hair: '1.5px' } } } };\n",
+    },
+  ],
+  [
+    "a v3 config with a trailing line comment",
+    "^3.4.0",
+    {
+      "tailwind.config.js":
+        "export default { theme: { extend: { borderWidth: { hair: '1.5px' // Fine border for cards.\n } } } };\n",
+    },
+  ],
+  [
+    "a v3 config with a trailing block comment",
+    "^3.4.0",
+    {
+      "tailwind.config.ts":
+        "export default { theme: { extend: { borderWidth: { hair: '1.5px' /* { Fine border } */, } } } };\n",
+    },
+  ],
+  [
+    "a v4 theme",
+    "^4.0.0",
+    { "src/styles.css": `${v4Theme}@theme { --border-width-hair: 1.50px; }\n` },
+  ],
+] as const)("reports a hairline that %s declares as a step", async (_, tailwindcss, files) => {
+  const result = await findings(
+    { ...files, "src/Card.vue": '<template><div class="border-[1.5px]" /></template>' },
+    { tailwindcss },
+  );
+  expect(result.map(({ className }) => className)).toEqual(["border-[1.5px]"]);
+});
+
+test("reads v3 scale objects and entries through TypeScript assertions", async () => {
+  const result = await findings(
+    {
+      "tailwind.config.ts": `export default { theme: { extend: {
+        borderWidth: ({ hair: '1.5px' } as const),
+        height: { hair: ('1.5px' as const) satisfies string },
+        strokeWidth: { hair: <number>1.5 },
+      } } };`,
+      "src/Card.vue": '<template><div class="border-[1.5px] h-[1.5px] stroke-[1.5]" /></template>',
+    },
+    { tailwindcss: "^3.4.0" },
+  );
+  expect(result.map(({ className }) => className)).toEqual([
+    "border-[1.5px]",
+    "h-[1.5px]",
+    "stroke-[1.5]",
+  ]);
+});
+
+test("does not treat comments or partial config values as v3 steps", async () => {
+  const result = await findings(
+    {
+      "tailwind.config.ts": `export default { theme: { extend: { borderWidth: {
+        // disabled: '1.5px',
+        different: ('1.5px' /* not the full value */ + '0') as string,
+      } } } };`,
+      "src/Card.vue": '<template><div class="border-[1.5px]" /></template>',
+    },
+    { tailwindcss: "^3.4.0" },
+  );
+  expect(result).toEqual([]);
+});
+
+test.each([
+  [
+    "a v3 config",
+    "^3.4.0",
+    {
+      "tailwind.config.js":
+        "export default { theme: { extend: { spacing: { hair: '0.09375rem' }, borderWidth: { hair: '1.5%' } } } };\n",
+    },
+  ],
+  [
+    "a v4 theme",
+    "^4.0.0",
+    {
+      "src/styles.css": `${v4Theme}:root { --border-width-hair: 1.5px; }
+        /* @theme { --stroke-width-hair: 1.5px; } */
+        @theme { --spacing-hair: 1.5px; --border-width-invalid: 1.5; }`,
+    },
+  ],
+] as const)(
+  "reports a hairline only on the scale where %s declares it",
+  async (_, tailwindcss, files) => {
+    const result = await findings(
+      {
+        ...files,
+        "src/Card.vue":
+          '<template><div class="h-[1.5px] border-[1.5px] stroke-[1.5]" /></template>',
+      },
+      { tailwindcss },
+    );
+    expect(result.map(({ className }) => className)).toEqual(["h-[1.5px]"]);
+  },
+);
+
+test.each([
+  ["a plain custom property", ":root", []],
+  ["a theme variable", "@theme", ["h-[1.5px]"]],
+] as const)("uses a spacing base declared as %s only in @theme", async (_, selector, expected) => {
+  const result = await findings({
+    "src/styles.css": `${v4Theme}${selector} { --spacing: 2px; }`,
+    "src/Card.vue": '<template><div class="h-[1.5px] border-[1.5px]" /></template>',
+  });
+  expect(result.map(({ className }) => className)).toEqual(expected);
+});
+
+test("skips arbitrary properties no theme namespace holds and keeps themed ones", async () => {
+  const result = await findings({
+    "src/styles.css": `${v4Theme}
+@theme {
+  --spacing-panel: 13px;
+  --animate-pulse: pulse 2s infinite;
+  --ease-snappy: cubic-bezier(.2,0,0,1);
+}
+`,
+    "src/Card.vue": [
+      "<template>",
+      '  <div class="[mask-type:luminance] [content-visibility:auto] sm:[--modal-panel-cap:90vh] [view-transition-name:chat-prompt]" />',
+      '  <div class="[contain-intrinsic-size:auto_10rem] [overflow-wrap:anywhere] [clip-path:inset(0_50%_0_0)] [scrollbar-width:none]" />',
+      '  <div class="[transform-box:fill-box]" />',
+      '  <div class="[margin-top:13px] hover:[border-radius:7px] [color:#ff0000] [box-shadow:0_4px_12px_rgba(0,0,0,0.2)]" />',
+      '  <div class="[flex-basis:13px] [text-indent:13px] [animation:pulse_2s_infinite] [transition-timing-function:cubic-bezier(.2,0,0,1)]" />',
+      "</template>",
+      "",
+    ].join("\n"),
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "[margin-top:13px]",
+    "hover:[border-radius:7px]",
+    "[color:#ff0000]",
+    "[box-shadow:0_4px_12px_rgba(0,0,0,0.2)]",
+    "[flex-basis:13px]",
+    "[text-indent:13px]",
+    "[animation:pulse_2s_infinite]",
+    "[transition-timing-function:cubic-bezier(.2,0,0,1)]",
   ]);
 });
