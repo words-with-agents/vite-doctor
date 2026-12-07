@@ -160,6 +160,77 @@ describe.skipIf(!existsSync(cli))("PKG0018", { timeout: 60_000 }, () => {
     expect(run(regrown, "--changed")).toEqual([]);
   });
 
+  test("reads whole files: a multi-line import counts, a comment or string does not", () => {
+    const multiline = project((root) => {
+      for (const [names, files] of [
+        [["a"], "refactor: a"],
+        [["b", "c"], "refactor: b and c"],
+      ] as const) {
+        for (const name of names) {
+          const path = join(root, "src", `${name}.ts`);
+          writeFileSync(
+            path,
+            `import {\n  debounce,\n} from "lodash";\n\nexport const ${name} = debounce(() => 1, 10);\n`,
+          );
+        }
+        commit(root, `${files} (multi-line)`);
+      }
+      for (const name of ["a", "b", "c"]) {
+        const path = join(root, "src", `${name}.ts`);
+        writeFileSync(
+          path,
+          readFileSync(path, "utf8").replace('} from "lodash"', '} from "lodash-es"'),
+        );
+        commit(root, `refactor: ${name} to lodash-es`);
+      }
+    });
+    writeFileSync(join(multiline, "src/e.ts"), lodash("e"));
+    expect(run(multiline, "--changed")).toHaveLength(1);
+
+    const comments = project((root) => {
+      for (const name of ["a", "b", "c"]) {
+        const path = join(root, "src", `${name}.ts`);
+        writeFileSync(path, `// import { debounce } from "lodash";\nexport const ${name} = 1;\n`);
+        commit(root, `docs: mention lodash in ${name}`);
+        writeFileSync(
+          path,
+          `// import { debounce } from "lodash-es";\nexport const ${name} = 1;\n`,
+        );
+        commit(root, `docs: mention lodash-es in ${name}`);
+      }
+    });
+    writeFileSync(join(comments, "src/e.ts"), lodash("e"));
+    expect(run(comments, "--changed")).toEqual([]);
+
+    const mentioned = project();
+    writeFileSync(join(mentioned, "src/e.ts"), 'export const expected = "lodash";\n');
+    commit(mentioned, "feat: name the package in e");
+    writeFileSync(join(mentioned, "src/e.ts"), `${lodash("e")}export const expected = "lodash";\n`);
+    expect(run(mentioned, "--changed")).toHaveLength(1);
+  });
+
+  test("a second import in a file that already imported the module is not a new importer", () => {
+    const root = project((dir) => {
+      defaultHistory(dir);
+      writeFileSync(
+        join(dir, "src/d.ts"),
+        `${lodash("d")}import { merge } from "lodash";\nexport const m = merge;\n`,
+      );
+      commit(dir, "feat: d uses merge too");
+    });
+    writeFileSync(join(root, "src/e.ts"), lodash("e"));
+    expect(run(root, "--changed")).toHaveLength(1);
+  });
+
+  test("stays silent on a name the swaps never moved", () => {
+    const root = project();
+    writeFileSync(
+      join(root, "src/e.ts"),
+      'import { merge } from "lodash";\nexport const e = merge({}, {});\n',
+    );
+    expect(run(root, "--changed")).toEqual([]);
+  });
+
   test("stays silent in a shallow clone", () => {
     const origin = project();
     const clone = mkdtempSync(join(tmpdir(), "doctor-migration-clone-"));

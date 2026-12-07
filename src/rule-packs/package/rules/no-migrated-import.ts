@@ -78,7 +78,7 @@ export const noMigratedImport = createRule({
         if (!history?.migrations.length) return;
         const root = ctx.project.root;
         const graph = await ctx.inventory.importGraph();
-        const newImporters = new Map<string, Set<string>>();
+        const newImporters = new Map<string, Map<string, Set<string>>>();
         const reported = new Set<string>();
         for (const edge of graph.edges) {
           if (edge.kind !== "import" || edge.typeOnly || edge.inlineTypeOnly || !edge.range)
@@ -91,7 +91,10 @@ export const noMigratedImport = createRule({
             newImporters.set(migration.from, importers);
           }
           const key = `${edge.from}\0${migration.from}`;
-          if (!importers.has(edge.from) || reported.has(key)) continue;
+          const names = importers.get(edge.from);
+          // A name the swaps never moved may not exist in the new module, so its advice would break the import.
+          if (!names || reported.has(key) || [...names].some((name) => !migration.names.has(name)))
+            continue;
           if (!resolvesFrom(ctx, edge.from, packageName(migration.from))) continue;
           if (mayReexport(ctx, edge.from, migration.to, migration.from)) continue;
           reported.add(key);
