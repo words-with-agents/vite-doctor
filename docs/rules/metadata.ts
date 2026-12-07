@@ -115,7 +115,7 @@ export const ruleDocumentationMetadata = {
   "design-system/prefer-project-component": {
     description:
       "Finds raw elements such as <button> where the project has a component that replaces them.",
-    why: 'A raw element skips the component the project built or installed for it, so it can look and behave differently from every other instance: focus rings, sizes, disabled and loading states, and form field wiring drift. The Rule learns which component replaces which element from Component Contracts, the Nuxt UI component table, or a project SFC named after the element and available through a local import or registration. The Rule skips statically invisible elements, native placeholders styled in local CSS when Nuxt UI is the replacement, and ambiguous replacements. It replaces nuxt-ui/prefer-u-button (NUXT0013) and nuxt-ui/prefer-u-form-controls (NUXT0014). Choose one config setting for the combined Rule: "off" disables both checks. Update suppression IDs and narrow their scope where needed. Regenerate the baseline instead of editing Rule IDs, since the fingerprints have changed.',
+    why: 'A raw element skips the component the project built or installed for it, so it can look and behave differently from every other instance: focus rings, sizes, disabled and loading states, and form field wiring drift. The Rule learns which component replaces which element from Component Contracts, the Nuxt UI component table, or a project SFC named after the element and available through a local import or registration. The Rule skips statically invisible elements, native placeholders styled in local CSS when Nuxt UI is the replacement, and ambiguous replacements. One config setting covers buttons and form controls: "off" disables both checks.',
     recommendedReplacement:
       "Render the replacing component, keep its attributes, v-model, listeners, and content, and move styling classes to the component's props. For Nuxt UI text inputs and textareas, use ui.base for classes that style the native element.",
     examples: [
@@ -1877,7 +1877,7 @@ export const ruleDocumentationMetadata = {
   },
   "nuxt/routing/no-router-navigation-in-setup": {
     description: "Finds router.push() and router.replace() calls that run during component setup.",
-    why: "Setup also runs on the server, where router.push() does not send a redirect the way navigateTo() does. Doctor skips calls inside recognized client lifecycle hooks and event handlers, deferred VueUse watcher callbacks, and VueUse timer callbacks that cannot run immediately. A custom on*() name alone does not establish when its callback runs.",
+    why: "Setup also runs on the server, where router.push() does not send a redirect the way navigateTo() does. Doctor skips calls inside recognized client lifecycle hooks and event handlers, hook callbacks on a verified Nuxt app, and verified VueUse callbacks that cannot run immediately. If a VueUse-named callback looks deferred but Doctor cannot resolve the function to VueUse, it reports with low confidence. A custom on*() name alone does not establish when its callback runs.",
     recommendedReplacement:
       "Navigate from a client event or lifecycle hook, from route middleware, or with navigateTo() in universal code.",
     examples: [
