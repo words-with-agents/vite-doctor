@@ -18,6 +18,8 @@ const project = createProjectFixture({
     "components/Measured.vue": `<script setup lang="ts">\nconst root = ref<HTMLElement>()\nconst size = useElementSize(root)\n</script>\n<template><div ref="root">{{ size }}</div></template>`,
     "components/RelativeTime.vue": `<script lang="ts">\nconst now = ref(Date.now())\n</script>\n<script setup lang="ts">\ndefineProps<{ value: string }>()\n</script>\n<template><UTooltip><time>{{ value }} {{ now }}</time></UTooltip></template>`,
     "components/Model.vue": `<script setup lang="ts">\nconst value = defineModel<string>()\n</script>\n<template><span>{{ value }}</span></template>`,
+    "components/NamedModel.vue": `<script setup lang="ts">\nconst value = defineModel<string>('draftValue')\n</script>\n<template><span>{{ value }}</span></template>`,
+    "components/StatefulModel.vue": `<script setup lang="ts">\nconst value = defineModel<string>()\nconst open = ref(false)\n</script>\n<template><span>{{ value }} {{ open }}</span></template>`,
     "components/Field.vue": `<script setup lang="ts">\ndefineProps<{ label: string }>()\n</script>\n<template><label>{{ label }} <input></label></template>`,
     "components/Disclosure.vue": `<template><details><summary><slot name="title" /></summary><slot /></details></template>`,
     "components/Wrapper.vue": `<script setup lang="ts">\nimport Field from './Field.vue'\n</script>\n<template><div><Field label="x" /></div></template>`,
@@ -120,6 +122,11 @@ test.each([
   ["a component model", '<ModelInput v-for="(_, i) in items" :key="i" v-model="values[i]" />'],
   ["an unread component", '<NTextInput v-for="(_, i) in items" :key="i" v-model="values[i]" />'],
   ["a nested path", '<input v-for="(_, i) in items" :key="i" v-model="form.values[i]">'],
+  ["a length-based range", '<input v-for="(_, i) in values.length" :key="i" v-model="values[i]">'],
+  [
+    "a length-based range over a nested path",
+    `<input v-for="(_, i) in form.values['length']" :key="i" v-model="form.values[i]">`,
+  ],
   [
     "a template child",
     '<template v-for="(part, idx) in items" :key="idx"><ModelInput v-if="part" v-model="inputs[idx]" /></template>',
@@ -127,6 +134,34 @@ test.each([
 ])("stays silent when the v-model value is stored by index: %s", async (_name, template) => {
   const result = await diagnose(template);
   expect(result.diagnostics).toEqual([]);
+});
+
+test("distinguishes a positional defineModel from unbound models on the same component", async () => {
+  const result = await diagnose(
+    `<Model v-for="(_, i) in items" :key="i" v-model="values[i]" />
+     <template v-for="(_, i) in items" :key="i"><Model v-model="values[i]" /></template>
+     <Model v-for="(_, i) in items" :key="i" v-model:other="values[i]" />
+     <Model v-for="(_, i) in items" :key="i" v-model:[name]="values[i]" />
+     <Model v-for="(_, i) in items" :key="i" />`,
+    `import Model from './components/Model.vue'\nconst items = ref([])\nconst values = ref([])\nconst name = ref('other')`,
+  );
+  expect(result.diagnostics).toHaveLength(3);
+  expect(result.diagnostics.every((diagnostic) => diagnostic.why.includes("defineModel()"))).toBe(
+    true,
+  );
+});
+
+test("exempts the matching named model but still reports independent state", async () => {
+  const result = await diagnose(
+    `<NamedModel v-for="(_, i) in items" :key="i" v-model:draft-value="values[i]" />
+     <NamedModel v-for="(_, i) in items" :key="i" v-model="values[i]" />
+     <StatefulModel v-for="(_, i) in items" :key="i" v-model="values[i]" />`,
+    `import NamedModel from './components/NamedModel.vue'\nimport StatefulModel from './components/StatefulModel.vue'\nconst items = ref([])\nconst values = ref([])`,
+  );
+  expect(result.diagnostics.map(({ why }) => why)).toEqual([
+    expect.stringContaining("NamedModel.vue keeps local state in defineModel()"),
+    expect.stringContaining("StatefulModel.vue keeps local state in ref()"),
+  ]);
 });
 
 test.each([
