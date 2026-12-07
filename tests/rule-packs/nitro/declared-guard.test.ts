@@ -620,16 +620,46 @@ test.each([
     "NITRO0038",
     "proven",
   ],
+  [
+    "a helper exposed through a re-export",
+    "export { authenticate } from '../auth'",
+    "NITRO0039",
+    "heuristic-medium",
+    "import { authenticate } from '../utils/session'; export default defineEventHandler(event => authenticate(event))",
+  ],
+  [
+    "a server auto-import renamed by the middleware",
+    "export function authenticate(event) { requireAdmin(event) }",
+    "NITRO0039",
+    "heuristic-medium",
+    "import { authenticate as auth } from '#imports'; export default defineEventHandler(event => auth(event))",
+  ],
+  [
+    "a renamed server auto-import that never reaches it",
+    "export function authenticate(event) { return event.context.user }",
+    "NITRO0038",
+    "proven",
+    "import { authenticate as auth } from '#imports'; export default defineEventHandler(event => auth(event))",
+  ],
+  [
+    "a helper from an onRequest hook",
+    "export function authenticate(event) { requireAdmin(event) }",
+    "NITRO0039",
+    "heuristic-medium",
+    "export default defineEventHandler({ onRequest: [authenticate], handler: () => {} })",
+  ],
 ])(
   "middleware that never names the guard but calls %s",
-  async (_name, helper, code, confidence) => {
+  async (_name, helper, code, confidence, middleware?) => {
     const result = await runProjectFixture({
       framework: "nitro",
       dependencies: { nitropack: "2.12.0" },
       files: {
         "nitro.config.ts": "export default defineNitroConfig({ srcDir: 'server' })",
         "server/utils/session.ts": helper,
+        "server/auth.ts": "export function authenticate(event) { requireAdmin(event) }",
         "server/middleware/auth.ts":
+          middleware ??
           "export default defineEventHandler(async (event) => { await authenticate(event) })",
         "server/api/admin/users.post.ts":
           "export default defineEventHandler(async (event) => readBody(event))",
@@ -659,7 +689,18 @@ test.each([
     "export function requireAdmin(event) { return check(event) }",
     ["NITRO0039"],
   ],
-])("an unawaited call to %s", async (_name, definition, codes) => {
+  [
+    "an explicitly imported async guard with a synchronous auto-import of the same name",
+    "export function requireAdmin(event) {}",
+    ["NITRO0039"],
+    "import { requireAdmin } from '../../utils/explicit';",
+  ],
+  [
+    "an async auto-import with a nested synchronous function of the same name",
+    "export async function requireAdmin(event) {} function other() { function requireAdmin() {} }",
+    ["NITRO0039"],
+  ],
+])("an unawaited call to %s", async (_name, definition, codes, imports = "") => {
   const result = await runProjectFixture({
     framework: "nuxt",
     dependencies: { nuxt: "4.0.0" },
@@ -677,8 +718,9 @@ test.each([
         ],
       }),
       "server/utils/auth.ts": definition,
-      "server/api/admin/users.post.ts":
-        "export default defineEventHandler(async (event) => { requireAdmin(event); return readBody(event) })",
+      "server/utils/explicit.ts": "export async function requireAdmin(event) {}",
+      "server/api/admin/users.post.ts": `${imports}
+        export default defineEventHandler(async (event) => { requireAdmin(event); return readBody(event) })`,
     },
     rules: [requireDeclaredGuard],
     config: { guards: [{ routes: "/api/admin/**", guard: "requireAdmin" }] },
