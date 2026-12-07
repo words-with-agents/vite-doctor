@@ -23,6 +23,7 @@ import {
   captureValue,
   componentOption,
   type ConditionEvidence,
+  exported,
   type FunctionOwned,
   functionBinding,
   identity,
@@ -121,14 +122,20 @@ function replaces(written: string | undefined, captured: string): boolean {
 
 export function transfers(state: ResourceState, resource: Resource): boolean {
   if (!isFunctionOwned(resource)) return false;
+  const acquiring = owner(state, resource.node, false);
+  if (!isFunctionNode(acquiring)) return false;
   if (
     resource.handle &&
-    !discardedCallbackReturn(state, resource.owner) &&
+    acquiring === resource.owner &&
+    !discardedCallbackReturn(state, acquiring) &&
     executes(
       state,
-      resource.owner.body,
+      acquiring.body,
       (node) =>
-        node.type === "ReturnStatement" && identity(state, node.argument) === resource.handle,
+        node.type === "ReturnStatement" &&
+        owner(state, node, false) === acquiring &&
+        node.start >= resource.node.end &&
+        identity(state, node.argument) === resource.handle,
       resource,
       mayExit,
       resource.node,
@@ -136,9 +143,39 @@ export function transfers(state: ResourceState, resource: Resource): boolean {
   )
     return true;
 
-  let fn: Node = resource.owner;
-  for (; isFunctionNode(fn); fn = owner(state, fn, false)) {
-    if (!functionBinding(state, fn)) continue;
+  let entries: Node[] | undefined = [resource.node];
+  for (let candidate: Node = acquiring; isFunctionNode(candidate);) {
+    const fn = candidate;
+    candidate = owner(state, fn, false);
+    const composable = isComposable(state, fn);
+    const discarded = discardedCallbackReturn(state, fn);
+    if (
+      functionBinding(state, fn) &&
+      !discarded &&
+      (entries
+        ? (composable || candidate.type === "Program") &&
+          entries.every((entry) => returnsDisposerFrom(fn, entry))
+        : composable && returnsDisposerFrom(fn))
+    )
+      return true;
+
+    if (!isFunctionNode(candidate)) break;
+    const uses = acquisitionSites(state, fn, candidate);
+    if (!uses?.sites.length || !entries) {
+      if (discarded || insideWatcher(state, resource.node)) break;
+      entries = undefined;
+      continue;
+    }
+    if (
+      (uses.repeatable || entries.length > 1 || uses.sites.length > 1) &&
+      !releasesBeforeReuse(state, { ...resource, owner: acquiring })
+    )
+      break;
+    entries = uses.sites;
+  }
+  return false;
+
+  function returnsDisposerFrom(fn: FunctionNode, entry?: Node): boolean {
     const returnsDisposer = (value: Node | null | undefined) => {
       const functions: (Node | null | undefined)[] =
         value?.type === "ObjectExpression"
@@ -154,21 +191,44 @@ export function transfers(state: ResourceState, resource: Resource): boolean {
         );
       });
     };
-    const returns =
-      fn.body?.type === "BlockStatement"
-        ? executes(
-            state,
-            fn.body,
-            (node) => node.type === "ReturnStatement" && returnsDisposer(node.argument),
-            resource,
-            mayExit,
-            resource.node,
-          )
-        : returnsDisposer(fn.body);
-    if (isComposable(state, fn)) return returns;
-    if (returns && !isFunctionNode(owner(state, fn, false))) return true;
+    return fn.body?.type === "BlockStatement"
+      ? executes(
+          state,
+          fn.body,
+          (node) =>
+            node.type === "ReturnStatement" &&
+            owner(state, node, false) === fn &&
+            (!entry || node.start >= entry.end) &&
+            returnsDisposer(node.argument),
+          resource,
+          mayExit,
+          entry,
+        )
+      : returnsDisposer(fn.body);
   }
-  return false;
+}
+
+function acquisitionSites(state: ResourceState, fn: FunctionNode, caller: FunctionNode) {
+  const binding = functionBinding(state, fn);
+  if (!binding || exported(state, fn)) return undefined;
+  const sites: Node[] = [];
+  let repeatable = false;
+  const watchers = state.watcherCalls.get(fn);
+  for (const reference of binding.references) {
+    if (reference.init) continue;
+    const identifier = scopeNode(reference.identifier);
+    const call = parentNode(state, identifier);
+    if (call?.type !== "CallExpression" || owner(state, call, false) !== caller) return undefined;
+    if (call.callee !== identifier) {
+      const callbackArgument = call.arguments.at(vueApi(state, call.callee) === "watch" ? 1 : 0);
+      if (callbackArgument !== identifier || !watchers?.includes(call)) return undefined;
+      repeatable = true;
+    } else if (callback(state, identifier) !== fn) {
+      return undefined;
+    }
+    sites.push(call);
+  }
+  return { sites, repeatable };
 }
 
 export function discardedCallbackReturn(state: ResourceState, functionNode: FunctionNode): boolean {

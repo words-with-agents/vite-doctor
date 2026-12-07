@@ -798,6 +798,55 @@ test("cleanup reports a restarted interval when the returned function never clea
 
 test.each([
   [
+    "watch discards the acquiring function's return",
+    `import { watch } from 'vue'
+function start() {
+  const timer = setInterval(() => {}, 1000)
+  return () => clearInterval(timer)
+}
+watch(source, start)`,
+  ],
+  [
+    "the disposer is returned only from a mount callback",
+    `import { onMounted } from 'vue'
+export function useTimer() {
+  const timer = setInterval(() => {}, 1000)
+  onMounted(() => { return () => clearInterval(timer) })
+}`,
+  ],
+  [
+    "a throw follows the call to a hoisted acquiring helper",
+    `import { watch } from 'vue'
+export function init(state) {
+  let timer
+  apply()
+  if (state.failed) throw new Error('failed to start')
+  const stopWatching = watch(() => state.selected, apply)
+  return () => { clearInterval(timer); stopWatching() }
+  function apply() {
+    clearInterval(timer)
+    timer = setInterval(() => {}, 1000)
+  }
+}`,
+  ],
+  [
+    "a watcher replaces the interval without clearing the previous one",
+    disposerInit(`return () => { clearInterval(timer); stopWatching() }`).replace(
+      "clearInterval(timer)\n",
+      "",
+    ),
+  ],
+])("cleanup reports a leaked interval when %s", async (_name, source) => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: { "src/visualizer.ts": source },
+  });
+  expect(result.diagnostics.map((item) => item.code)).toEqual(["VUE0004"]);
+});
+
+test.each([
+  [
     "a stop() helper that nothing calls",
     `let t
 function stop() { clearInterval(t) }
