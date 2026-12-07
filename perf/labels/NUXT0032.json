@@ -9,7 +9,20 @@
       "note": "Math.random() picked while rendering the template"
     }
   ],
-  "controls": [],
+  "controls": [
+    {
+      "corpus": "nuxt-ui-dashboard",
+      "file": "app/components/home/HomeSales.vue",
+      "line": 23,
+      "note": "new Date() inside a useAsyncData handler; the payload is reused on hydrate"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "layers/portal/pages/portal/projects/[id].vue",
+      "line": 8,
+      "note": "Math.random() as the useAsyncData key; NUXT0028 owns it"
+    }
+  ],
   "audit": {
     "doctor": "0ddb65ffec4",
     "preset": "auto",

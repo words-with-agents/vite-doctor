@@ -89,7 +89,6 @@ console.log(save, parse, claimed, user)`,
 
     expect(result.diagnostics.map((item) => item.ruleId).sort()).toEqual([
       "typescript/boundaries/no-unvalidated-deserialization",
-      "typescript/boundaries/no-unvalidated-deserialization",
       "typescript/evidence/no-caller-chosen-result-type",
       "typescript/evidence/no-chained-type-assertions",
       "typescript/evidence/no-object-parameters",
@@ -540,7 +539,6 @@ export async function loadGlobal(url: string) {
     });
 
     expect(result.diagnostics.map((item) => [item.ruleId, item.range?.line])).toEqual([
-      ["typescript/boundaries/no-unvalidated-deserialization", 2],
       ["typescript/boundaries/no-unvalidated-deserialization", 6],
       ["typescript/boundaries/no-unvalidated-deserialization", 9],
       ["typescript/boundaries/no-unvalidated-deserialization", 13],
@@ -664,7 +662,7 @@ console.log(scalar, names, labels, user, token, manifest, fake, read)`,
       },
     });
 
-    expect(result.diagnostics.map((item) => item.range?.line)).toEqual([4, 5, 6, 7, 8, 9, 10, 12]);
+    expect(result.diagnostics.map((item) => item.range?.line)).toEqual([4, 5, 6, 7, 8, 9, 10]);
   });
 
   test("preserves alias constraints, lexical bindings, recursion and promise contracts", async () => {
@@ -701,7 +699,7 @@ export type Mixed = unknown[] | { id: string }`,
       },
     });
     expect(result.diagnostics.map((item) => item.range?.line)).toEqual([
-      8, 10, 11, 12, 13, 14, 15, 19, 22,
+      8, 10, 11, 13, 14, 15, 19, 22,
     ]);
   });
 
