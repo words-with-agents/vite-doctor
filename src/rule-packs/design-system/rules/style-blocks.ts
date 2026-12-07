@@ -1,5 +1,5 @@
 import type { AtRule, Declaration, Node, Root, Rule } from "postcss";
-import { alphaOf, distinctHues, hueOf, parseRgb, rainbowHues } from "./paint.js";
+import { alphaOf, hasRainbowHues, hueOf, parseRgb } from "./paint.js";
 
 export interface StyleColor {
   /** SFC offsets of the color literal. */
@@ -70,6 +70,7 @@ const maskProperty = /^(?:-webkit-)?mask(?:-|$)/i;
 const dynamicArgument = /var\(|v-bind\(|env\(|attr\(|[$@]|#\{|\bcurrentcolor\b/i;
 // A relative color, such as `rgb(from currentColor r g b / 50%)`, follows its origin color.
 const relativeColor = /^\s*from\s+/i;
+const gradientFunction = /^(?:-webkit-|-moz-|-o-)?(?:repeating-)?(?:linear|radial|conic)-gradient$/;
 
 /**
  * Hardcoded color literals in an SFC's `<style>` blocks: hex colors and color functions with
@@ -108,7 +109,6 @@ export async function styleBlockColors(
       if (start === undefined) return;
       const value = decl.raws.value?.raw ?? decl.value;
       const literals = colorLiterals(value, css.slice(start, start + value.length));
-      if (isRainbowGradient(value, literals)) return;
       for (const literal of literals) {
         const text = block.content.slice(start + literal.start, start + literal.end);
         const alpha = alphaOf(text);
@@ -126,17 +126,6 @@ export async function styleBlockColors(
     });
   }
   return { colors, unparsed };
-}
-
-// A multi-hue gradient is artwork, like a multi-color SVG: no theme token can express a rainbow.
-function isRainbowGradient(value: string, literals: ReturnType<typeof colorLiterals>): boolean {
-  if (!/gradient\(/i.test(value)) return false;
-  const hues = literals.flatMap(({ start, end }) => {
-    const rgb = parseRgb(value.slice(start, end));
-    const hue = rgb && hueOf(rgb);
-    return hue === undefined ? [] : [hue];
-  });
-  return distinctHues(hues) >= rainbowHues;
 }
 
 function loadPostcss(): Promise<Parse> {
@@ -249,10 +238,18 @@ function valueOffset(decl: Declaration): number | undefined {
 
 /** Color literals in one declaration value, with offsets into the value. */
 function colorLiterals(value: string, source: string) {
-  const found: Array<{ start: number; end: number; nested: boolean }> = [];
+  type Literal = { start: number; end: number; nested: boolean };
+  const found: Literal[] = [];
+  const functions: Array<{ end: number; stops?: Literal[] }> = [];
+  const gradients: Literal[][] = [];
+  function record(start: number, end: number) {
+    const literal = { start, end, nested: functions.length > 0 };
+    found.push(literal);
+    functions.at(-1)?.stops?.push(literal);
+  }
   let index = 0;
-  let enclosingEnd = 0;
   while (index < value.length) {
+    while (functions.length && index >= functions[functions.length - 1].end) functions.pop();
     const char = value[index];
     if (char === '"' || char === "'") {
       index = skipString(value, index);
@@ -267,7 +264,7 @@ function colorLiterals(value: string, source: string) {
       const hex = /^#([\da-f]+)(?![\w-])/i.exec(value.slice(index));
       const before = value[index - 1];
       if (hex && [3, 4, 6, 8].includes(hex[1].length) && !(before && /[\w-]/.test(before)))
-        found.push({ start: index, end: index + hex[0].length, nested: index < enclosingEnd });
+        record(index, index + hex[0].length);
       index += hex ? hex[0].length : 1;
       continue;
     }
@@ -282,8 +279,7 @@ function colorLiterals(value: string, source: string) {
       }
       const args = source.slice(open + 1, close - 1).replace(/\/\*[\s\S]*?\*\//g, " ");
       if (colorFunctions.has(lower)) {
-        if (!dynamicArgument.test(args) && !relativeColor.test(args))
-          found.push({ start: index, end: close, nested: index < enclosingEnd });
+        if (!dynamicArgument.test(args) && !relativeColor.test(args)) record(index, close);
         index = close;
         continue;
       }
@@ -292,13 +288,24 @@ function colorLiterals(value: string, source: string) {
         index = close;
         continue;
       }
-      enclosingEnd = Math.max(enclosingEnd, close);
+      const stops = gradientFunction.test(lower) ? [] : undefined;
+      if (stops) gradients.push(stops);
+      functions.push({ end: close, stops });
       index = open + 1;
       continue;
     }
     index++;
   }
-  return found;
+  const artwork = new Set<Literal>();
+  for (const stops of gradients) {
+    const hues = stops.flatMap(({ start, end }) => {
+      const rgb = parseRgb(source.slice(start, end).replace(/\/\*[\s\S]*?\*\//g, " "));
+      const hue = rgb && rgb[3] > 0 ? hueOf(rgb) : undefined;
+      return hue === undefined ? [] : [hue];
+    });
+    if (hasRainbowHues(hues)) for (const stop of stops) artwork.add(stop);
+  }
+  return artwork.size ? found.filter((literal) => !artwork.has(literal)) : found;
 }
 
 function skipString(value: string, start: number): number {

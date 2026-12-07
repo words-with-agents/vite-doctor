@@ -24,13 +24,12 @@ import { arbitraryClassKey, designDoc, type DesignDoc } from "../design-doc.js";
 import { isNuxtUiColorClass, isNuxtUiStyle, nuxtUiColors, nuxtUiColorUtility } from "./nuxt-ui.js";
 import { packageLayers, type PackageLayers } from "./layers.js";
 import {
-  distinctHues,
   hasLiteralColor,
+  hasRainbowHues,
   hexColor,
   literalColors,
   namedColorHex,
   parseRgb,
-  rainbowHues,
   samePaint,
 } from "./paint.js";
 import { projectPaletteColor } from "./palette-theme.js";
@@ -484,27 +483,34 @@ const paletteHues = new Map(
     rose: 350,
   }),
 );
-const gradientStop = /^(?:from|via|to)-([a-z]+)-\d+(?:\/[\w.%[\]]+)?$/;
+const gradientStop = /^(from|via|to)-(.+)$/;
+const paletteStop = /^([a-z]+)-\d+(?:\/(\d+(?:\.\d+)?|\[[+-]?(?:\d*\.)?\d+%?\]))?$/;
 
 /** `from-pink-500 via-yellow-400 to-cyan-500`: a stop of a gradient through three or more hues. */
 function isRainbowStop(report: RecordedReport | undefined): boolean {
   const className = report?.data.className;
   if (!report?.classList || typeof className !== "string") return false;
-  const stop = (token: string) => {
-    const variants = splitVariants(token);
-    const hue = paletteHues.get(
-      gradientStop.exec(variants.pop()!.replace(/^!|!$/g, ""))?.[1] ?? "",
-    );
-    return hue === undefined ? undefined : { hue, variants: variants.join(":") };
-  };
-  const flagged = stop(className);
-  if (!flagged) return false;
-  const hues = report.classList
-    .split(/\s+/)
-    .map(stop)
-    .filter((other) => other?.variants === flagged.variants)
-    .map((other) => other!.hue);
-  return distinctHues(hues) >= rainbowHues;
+  const variants = splitVariants(className).slice(0, -1).join(":");
+  if (!gradientStop.test(plainUtility(className))) return false;
+  const stops = new Map<string, number>();
+  for (const token of new Set(report.classList.split(/\s+/))) {
+    const parts = splitVariants(token);
+    const match = gradientStop.exec(parts.pop()!.replace(/^!|!$/g, ""));
+    if (!match || parts.join(":") !== variants) continue;
+    const [, role, value] = match;
+    if (/^\d+(?:\.\d+)?%$/.test(value) || /^\[(?:length|percentage):.+\]$/.test(value)) continue;
+    const palette = paletteStop.exec(value);
+    const hue = palette && paletteHues.get(palette[1]);
+    const opacity = palette?.[2];
+    if (
+      hue == null ||
+      stops.has(role) ||
+      (opacity && Number.parseFloat(opacity.replace(/^\[/, "")) <= 0)
+    )
+      return false;
+    stops.set(role, hue);
+  }
+  return hasRainbowHues([...stops.values()]);
 }
 
 /** A `border` width next to `dark:border-zinc-700` sets no color, so it is not a pair. */
