@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, realpathSync } from "node:fs";
 import { matchesGlob } from "node:path";
-import { relative, resolve } from "pathe";
+import { isAbsolute, relative, resolve } from "pathe";
 import type { DoctorConfig, DoctorRunOptions } from "../config.js";
 import {
   defineRulePack,
@@ -52,6 +51,7 @@ import { sha256 } from "./utils.js";
 import { owningWorkspacePackage } from "./workspace-packages.js";
 import { doctorInternalDiagnostics } from "../internal-diagnostic-handles.js";
 import { projectWorkspacePackages } from "./applicability.js";
+import { projectRootPaths } from "./root-paths.js";
 import {
   collectRuleReplacements,
   loadInactiveRuleIds,
@@ -157,11 +157,17 @@ export interface ResolvedRuleOverride {
 }
 
 export async function createScanSession(
-  options: DoctorRunOptions & { [loadInactiveRuleIds]?: () => Promise<ReadonlySet<string>> },
+  input: DoctorRunOptions & { [loadInactiveRuleIds]?: () => Promise<ReadonlySet<string>> },
 ): Promise<ScanSession> {
-  const given = resolve(options.root ?? options.project?.root ?? process.cwd());
   // Nuxt manifests, Vite module ids and the shell's working directory all name real paths.
-  const root = existsSync(given) ? realpathSync(given) : given;
+  const { root, resolvePath } = projectRootPaths(
+    input.root ?? input.project?.root ?? process.cwd(),
+  );
+  const options = {
+    ...input,
+    affectedFiles: input.affectedFiles?.map(resolvePath),
+    declarativeConfigFile: input.declarativeConfigFile && resolvePath(input.declarativeConfigFile),
+  };
   const timings: Record<string, number> = {};
   const phases: Record<string, number> = {};
 
@@ -175,11 +181,15 @@ export async function createScanSession(
   started = performance.now();
   // Runs reassign `inventory` and `evidenceGaps` on the project, so a shared inventory is copied first.
   const project = options.project
-    ? { ...options.project }
+    ? { ...options.project, root }
     : await detectProject(root, options.framework ?? "auto", options.runtimeTarget);
   validateConfigAnalyses(project.nuxt?.doctorConfig?.analyses, project.nuxt?.manifestPath);
   validateConfigGuards(project.nuxt?.doctorConfig?.guards, project.nuxt?.manifestPath);
   config = resolveProjectDoctorConfig(project, options.config);
+  const configuredCache = config.cache?.dir;
+  if (configuredCache && isAbsolute(configuredCache)) {
+    config = { ...config, cache: { ...config.cache, dir: resolvePath(configuredCache) } };
+  }
   sessionBase.config = config;
   if (config.guards) project.guards = config.guards;
   const fromConfig = config.extensions === options.config?.extensions;

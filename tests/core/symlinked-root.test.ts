@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
 import { expect, test } from "vite-plus/test";
+import { detectProject } from "../../src/core/index.ts";
 import { runViteDoctor } from "../../src/doctor.ts";
 
 // Nuxt writes the manifest with real paths, so a root reached through a symlink has to match them.
@@ -33,12 +34,13 @@ test("a root reached through a symlink reports what its real path reports", asyn
       mkdirSync(dirname(join(real, file)), { recursive: true });
       writeFileSync(join(real, file), text);
     }
-    symlinkSync(real, link, "dir");
-    const run = async (root: string) => {
+    symlinkSync(real, link, "junction");
+    const run = async (root: string, affectedFiles?: string[]) => {
       const result = await runViteDoctor({
         root,
         framework: "nuxt",
         rules: "design-system/no-inline-styles",
+        affectedFiles,
       });
       return {
         root: result.root,
@@ -49,6 +51,42 @@ test("a root reached through a symlink reports what its real path reports", asyn
     const expected = { root: real, files: [page] };
     expect(await run(real)).toEqual(expected);
     expect(await run(link)).toEqual(expected);
+    expect(await run(link, [join(link, "app/pages/index.vue")])).toEqual(expected);
+    const project = await detectProject(link, "nuxt");
+    expect(project.root).toBe(real);
+    expect(project.nuxt?.appDir).toBe(join(real, "app"));
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("an absolute cache and config path can use the root alias", async () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "vite-doctor-aliased-config-")));
+  const root = join(base, "real");
+  const link = join(base, "link");
+  const cacheDir = join(link, ".reports");
+  try {
+    mkdirSync(root);
+    writeFileSync(join(root, "package.json"), "{}");
+    writeFileSync(join(root, "doctor.config.json"), "{}");
+    symlinkSync(root, link, "junction");
+    await expect(
+      runViteDoctor({ root: link, config: { cache: { dir: cacheDir } } }),
+    ).resolves.toMatchObject({ root });
+    const result = await runViteDoctor({
+      root: link,
+      config: {},
+      declarativeConfigFile: join(link, "doctor.config.json"),
+    });
+    expect(result.diagnostics.find(({ code }) => code === "DOC0038")?.file).toBe(
+      join(root, "doctor.config.json"),
+    );
+
+    mkdirSync(join(base, "outside"));
+    symlinkSync(join(base, "outside"), join(root, "outside"), "junction");
+    await expect(
+      runViteDoctor({ root: link, config: { cache: { dir: join(link, "outside/cache") } } }),
+    ).rejects.toThrow("Doctor cache directory must be inside the project root.");
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
