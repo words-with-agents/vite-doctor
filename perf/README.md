@@ -193,8 +193,10 @@ JSON object per line:
 
 `pnpm perf verdicts todo --inventory <file> [--corpus a,b] [--code X,Y]` prints every finding of the
 inventory without a matching verdict as JSONL: the inventory fields, `evidence`, `doctor`, the source line with one line
-around it (`source`), and each grouped site's line. It reads the source from the copy the inventory
-scanned, so pass the same `PERF_LAB_DIR`. Read each finding in its corpus, then add `verdict`,
+around it (`source`), and each grouped site's line. It reads tracked source at the inventory's
+commit, not from the current working tree. Pass the same `PERF_LAB_DIR`; if the saved commit is
+unavailable, restore that corpus pin or run a new inventory. Generated files absent from that
+commit have no snippets. Read each finding in its corpus, then add `verdict`,
 `cluster`, `reason` and `reader` to its line and record the lines:
 
 ```sh

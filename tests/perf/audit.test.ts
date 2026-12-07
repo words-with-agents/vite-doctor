@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   closeSync,
   copyFileSync,
@@ -235,9 +235,35 @@ describe("audit from verdicts", () => {
 
 describe("audit and verdicts CLI", () => {
   let lab: string;
+  let checkout: string;
+  let pin: string;
+  const git = (...args: string[]) =>
+    execFileSync("git", args, {
+      cwd: checkout,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+  const commitSource = (source: string) => {
+    writeFileSync(join(checkout, "app", "a.vue"), source);
+    git("add", "app/a.vue");
+    git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "--quiet",
+      "-m",
+      "Source",
+    );
+    return git("rev-parse", "HEAD");
+  };
   const run = (args: string[], input?: string) => {
+    const stdin = join(lab, "stdin.txt");
+    if (input !== undefined) writeFileSync(stdin, input);
     const output = join(lab, "stdout.txt");
     const fd = openSync(output, "w");
+    const inputFd = input === undefined ? undefined : openSync(stdin, "r");
     try {
       const { status, stderr } = spawnSync(
         process.execPath,
@@ -245,12 +271,12 @@ describe("audit and verdicts CLI", () => {
         {
           encoding: "utf8",
           env: { ...process.env, PERF_LAB_DIR: lab },
-          input,
-          stdio: [input === undefined ? "ignore" : "pipe", fd, "pipe"],
+          stdio: [inputFd ?? "ignore", fd, "pipe"],
         },
       );
       return { status, stderr, stdout: readFileSync(output, "utf8") };
     } finally {
+      if (inputFd !== undefined) closeSync(inputFd);
       closeSync(fd);
     }
   };
@@ -278,8 +304,10 @@ describe("audit and verdicts CLI", () => {
       join(lab, "node_modules"),
       "junction",
     );
-    mkdirSync(join(lab, "corpora", "elk", "app"), { recursive: true });
-    writeFileSync(join(lab, "corpora", "elk", "app", "a.vue"), "1\n2\n3\n4\n5\n6\n");
+    checkout = join(lab, "corpora", "elk");
+    mkdirSync(join(checkout, "app"), { recursive: true });
+    git("init", "--quiet");
+    pin = commitSource("1\n2\n3\n4\n5\n6\n");
     inventory = join(lab, "inventory.json");
     writeFileSync(
       inventory,
@@ -287,7 +315,7 @@ describe("audit and verdicts CLI", () => {
         label: "test",
         doctor: "1234567",
         preset: "auto",
-        corpora: [corpus],
+        corpora: [{ ...corpus, sha: pin }],
         findings,
       }),
     );
@@ -310,7 +338,7 @@ describe("audit and verdicts CLI", () => {
       file: "app/a.vue",
       line: 4,
       doctor: "1234567",
-      evidence: findingEvidence(findings[0], sha),
+      evidence: findingEvidence(findings[0], pin),
       source: [
         { line: 3, text: "3" },
         { line: 4, text: "4" },
@@ -333,7 +361,7 @@ describe("audit and verdicts CLI", () => {
     ).toEqual(
       findings.map((key) => ({
         ...key,
-        evidence: findingEvidence(key, sha),
+        evidence: findingEvidence(key, pin),
         verdict: "correct",
         cluster: "c",
         reason: "r",
@@ -355,18 +383,42 @@ describe("audit and verdicts CLI", () => {
     const reread = run(["verdicts", "todo", "--inventory", inventory]);
     expect(JSON.parse(reread.stdout)).toMatchObject({
       ...changed,
-      evidence: findingEvidence(changed, sha),
+      evidence: findingEvidence(changed, pin),
     });
   });
 
+  it("shows source from the saved inventory pin after the lab checkout is repinned", () => {
+    expect(commitSource("1\n2\n3\nnew source\n5\n6\n")).not.toBe(pin);
+    const { status, stderr, stdout } = run(["verdicts", "todo", "--inventory", inventory]);
+    expect(status, stderr).toBe(0);
+    expect(JSON.parse(stdout.trim().split("\n")[0])).toMatchObject({
+      evidence: findingEvidence(findings[0], pin),
+      source: [
+        { line: 3, text: "3" },
+        { line: 4, text: "4" },
+        { line: 5, text: "5" },
+      ],
+    });
+  });
+
+  it("refuses to emit a todo entry when the inventory pin is unavailable", () => {
+    const original = JSON.parse(readFileSync(inventory, "utf8"));
+    writeFileSync(inventory, JSON.stringify({ ...original, corpora: [corpus] }));
+    const { status, stderr, stdout } = run(["verdicts", "todo", "--inventory", inventory]);
+    expect(status).toBe(1);
+    expect(stderr).toContain(`elk: inventory pin ${sha} is not available`);
+    expect(stdout).toBe("");
+  });
+
   it("fails over the false rate and lists stale verdicts on request", () => {
+    const record = { ...verdict, evidence: findingEvidence(verdict, pin) };
     mkdirSync(join(lab, "perf", "verdicts", "elk"), { recursive: true });
     writeFileSync(
       join(lab, "perf", "verdicts", "elk", "VUE0036.jsonl"),
       [
-        { ...verdict, file: "app/a.vue", line: 4, column: 7, verdict: "false" },
-        { ...verdict, file: "app/a.vue", line: 5, column: 1, message: "n" },
-        { ...verdict, file: "app/gone.vue" },
+        { ...record, verdict: "false" },
+        { ...record, line: 5, column: 1, message: "n" },
+        { ...record, file: "app/gone.vue" },
       ]
         .map((line) => JSON.stringify(line))
         .join("\n"),
@@ -375,7 +427,7 @@ describe("audit and verdicts CLI", () => {
     expect(status).toBe(1);
     expect(stdout).toContain("FAIL: Over 2% false: VUE0036 50%.");
     expect(stdout).toContain("1 stale verdicts have no matching finding and evidence");
-    expect(stdout).toContain(JSON.stringify({ ...verdict, file: "app/gone.vue" }));
+    expect(stdout).toContain(JSON.stringify({ ...record, file: "app/gone.vue" }));
   });
 
   it("qualifies a pass and lists evidence gaps even with no observed findings", () => {

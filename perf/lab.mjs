@@ -785,26 +785,48 @@ function verdictsTodo() {
   const corpora = wanted(values.corpus);
   const codes = wanted(values.code);
   const { unread } = joinVerdicts(inventory, loadVerdicts());
-  const sources = new Map();
-  const corporaByName = new Map(
-    inventory.corpora.map((entry) => {
-      const corpus = precisionCorpora.find((candidate) => candidate.name === entry.name);
-      const clone = entry.prepared ? join(preparedDir, entry.name) : join(corporaDir, entry.name);
-      return [entry.name, { root: corpus ? projectRoot(corpus, clone) : clone, sha: entry.sha }];
-    }),
-  );
+  const corporaByName = new Map(inventory.corpora.map((entry) => [entry.name, entry]));
+  const readers = new Map();
   for (const finding of unread) {
     if (corpora && !corpora.includes(finding.corpus)) continue;
     if (codes && !codes.includes(finding.code)) continue;
-    const { root, sha } = corporaByName.get(finding.corpus);
-    const readSource = (path) => {
-      const full = join(root, path);
-      if (!sources.has(full))
-        sources.set(full, existsSync(full) ? readFileSync(full, "utf8") : undefined);
-      return sources.get(full);
-    };
-    console.log(JSON.stringify(todoEntry(finding, inventory.doctor, readSource, sha)));
+    const entry = corporaByName.get(finding.corpus);
+    if (!readers.has(entry.name)) readers.set(entry.name, inventorySourceReader(entry));
+    const readSource = readers.get(entry.name);
+    console.log(JSON.stringify(todoEntry(finding, inventory.doctor, readSource, entry.sha)));
   }
+}
+
+function inventorySourceReader({ name, prepared, sha }) {
+  const corpus = precisionCorpora.find((candidate) => candidate.name === name);
+  const clone = join(prepared ? preparedDir : corporaDir, name);
+  const readGit = (args) => {
+    const result = spawnSync("git", ["--no-replace-objects", ...args], {
+      cwd: clone,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    if (result.error) throw result.error;
+    return result.status === 0 ? result.stdout : undefined;
+  };
+  if (
+    typeof sha !== "string" ||
+    !/^[0-9a-f]{40}$/.test(sha) ||
+    !existsSync(join(clone, ".git")) ||
+    readGit(["rev-parse", "--verify", "--quiet", `${sha}^{commit}`])?.trim() !== sha
+  ) {
+    throw new Error(
+      `${name}: inventory pin ${sha ?? "(missing)"} is not available in ${clone}. Restore that corpus pin or run a new inventory.`,
+    );
+  }
+  const sources = new Map();
+  return (file) => {
+    if (!sources.has(file)) {
+      const path = corpus?.root ? `${corpus.root}/${file}` : file;
+      sources.set(file, readGit(["cat-file", "blob", `${sha}:${path}`]));
+    }
+    return sources.get(file);
+  };
 }
 
 function verdictsAdd(file) {
