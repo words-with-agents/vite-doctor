@@ -22,7 +22,13 @@ import {
 import { projectClassEvidence } from "./class-evidence.js";
 import { projectAppliesDarkClass } from "./dark-class.js";
 import { ownerUses } from "./inventory.js";
-import { isHairline, readScale, tailwindVersion } from "./scale.js";
+import {
+  isUnscaledWidth,
+  isUnthemedStrokeWidth,
+  readScale,
+  tailwindVersion,
+  v4WidthTheme,
+} from "./scale.js";
 import { isUiKitFile, pascalCase } from "../contracts.js";
 import { arbitraryClassKey, designDoc, type DesignDoc } from "../design-doc.js";
 import {
@@ -111,6 +117,7 @@ interface FileRun {
   designTokens: DesignDoc["named"] | undefined;
   version: ReturnType<typeof tailwindVersion>;
   themeFile: string | null;
+  widthTheme: Awaited<ReturnType<typeof v4WidthTheme>> | undefined;
   /** Nuxt UI 2 points `gray-*` at the configured `ui.gray` palette. */
   grayAlias: boolean;
 }
@@ -204,6 +211,7 @@ async function fileRun(
   const layers = rawColors ? packageLayers(ctx) : undefined;
   const doc = rawColors || arbitrary ? designDoc(ctx) : undefined;
   const themeFile = rawColors || arbitrary ? lint.themeFileFor(ctx.file.path) : null;
+  const version = arbitrary ? tailwindVersion(ctx) : undefined;
   return {
     ctx,
     options,
@@ -222,8 +230,9 @@ async function fileRun(
     designDoc: doc,
     designTokens:
       rawColors && doc?.named.size && tailwindVersion(ctx)?.major === 4 ? doc.named : undefined,
-    version: arbitrary ? tailwindVersion(ctx) : undefined,
+    version,
     themeFile,
+    widthTheme: themeFile && version?.major === 4 ? await v4WidthTheme(ctx, themeFile) : undefined,
     grayAlias: rawColors && usesNuxtUiGrayAlias(ctx),
   };
 }
@@ -306,11 +315,21 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
       isKnownUnthemedProperty(className) ||
       isPrescribed(run.designDoc, className) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
-        isDeclaredTintUtility(run.designDoc, className)) ||
-      (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
-        isHairline(ctx, className, run.themeFile)))
+        isDeclaredTintUtility(run.designDoc, className)))
   )
     return false;
+  if (report?.defaultArbitraryPolicy) {
+    const width =
+      isUnthemedStrokeWidth(ctx, className, run.themeFile, version, run.widthTheme) ||
+      (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
+        isUnscaledWidth(ctx, className, run.themeFile, version, run.widthTheme));
+    if (width === "unknown")
+      addEvidenceGap(
+        ctx,
+        "Doctor could not read the active Tailwind theme without executing project code, so it did not check widths that may have a matching theme step.",
+      );
+    if (width) return false;
+  }
   // Nuxt UI generates its color tokens at build time, where @shadcn/lint cannot read them.
   return (
     !run.nuxtUi || !nuxtUiTokenRules.has(options.rule) || !isNuxtUiColorClass(className, run.nuxtUi)
@@ -891,18 +910,31 @@ function isCustomArbitraryUtility(token: string, tailwindMajor: number | undefin
   return /^.+_.+$/.test(tracks) && !/^(?:subgrid|none)_/i.test(tracks) && !/[()[\]\\]/.test(tracks);
 }
 
+// `w-[--reka-popper-width]` is Tailwind 3's shorthand for a `var()`, and `oklch(var(--content1))` reads
+// the lightness, chroma and hue triple a theme variable holds.
+const variableReference =
+  /\[(?:[\w-]+:)?(?:var\(--[\w-]+\)|--[\w-]+|(?:oklch|oklab|lch|lab)\(\s*var\(--[\w-]+\)\s*\))\]/g;
+
 // `text-[var(--ui-text-muted)]` reads a theme variable, so nothing in it sits off the scale or palette.
 function isThemeVariableUtility(token: string): boolean {
   const base = baseUtility(token);
-  const withoutVariables = base.replace(/\[(?:[\w-]+:)?var\(--[\w-]+\)\]/g, "");
+  const withoutVariables = base.replace(variableReference, "");
   return withoutVariables !== base && !/[[\]]/.test(withoutVariables);
 }
 
 const knownUnthemedProperties = new Set([
+  "animation-delay",
+  "animation-duration",
+  "animation-iteration-count",
+  "background-size",
   "clip-path",
   "contain-intrinsic-size",
   "content-visibility",
+  "grid-area",
+  "mask",
+  "mask-clip",
   "mask-type",
+  "overflow-anchor",
   "overflow-wrap",
   "scrollbar-width",
   "transform-box",
@@ -939,7 +971,9 @@ const keywordValue =
 
 function isKeywordValue(token: string): boolean {
   const parts = arbitraryUtility(token);
-  return !!parts && !parts.negative && keywordValue.test(parts.value);
+  if (parts) return !parts.negative && keywordValue.test(parts.value);
+  const value = /^!?\[[a-z][a-z-]*:([^\]]+)\]!?$/.exec(baseUtility(token))?.[1];
+  return !!value && keywordValue.test(value);
 }
 
 function isUnscaledUtility(token: string): boolean {
