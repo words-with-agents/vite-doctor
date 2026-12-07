@@ -5,8 +5,8 @@ import { projectWorkspacePackages } from "../../../core/internal/applicability.j
 import { loadVueCompilerSfc } from "../../../core/internal/lazy-parsers.js";
 import { readExportedNuxtOption } from "../../../core/internal/nuxt-config.js";
 import {
-  analyzeScriptProgram,
   analyzeScript,
+  analyzeScriptProgram,
   scopeDialect,
   type ScriptScope,
 } from "../../../core/internal/script-scope.js";
@@ -166,7 +166,11 @@ function hasDarkClassSetter(ctx: RuleContext, cwd: string, owner: string): boole
 }
 
 function setsDarkClass(file: string, text: string): boolean {
-  const { program, errors } = parseScriptSync(file, text);
+  const { program, errors } = parseScriptSync(file, text, {
+    astType: "ts",
+    range: true,
+    preserveParens: false,
+  });
   if (errors.length) return false;
   const globals = new Set<unknown>(
     analyzeScriptProgram(

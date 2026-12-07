@@ -309,7 +309,8 @@ function isDeclaredTintUtility(doc: DesignDoc | undefined, className: string): b
 
 /** The DESIGN.md color a palette class names, such as `slate-600` for `dark:bg-slate-600/50`. */
 function designToken(run: FileRun, className: string) {
-  if (!run.designTokens || !run.themeFile || run.layers?.unread.length) return undefined;
+  if (!run.designDoc || !run.designTokens || !run.themeFile || run.layers?.unread.length)
+    return undefined;
   const utility = plainUtility(className);
   const name = paletteColorClass.exec(utility)?.[2];
   const token = name && run.designTokens.get(name);
@@ -319,14 +320,21 @@ function designToken(run: FileRun, className: string) {
   const matches =
     Math.abs(color.rgb[3] - token.rgb[3]) <= 0.0001 &&
     [0, 1, 2].every((index) => Math.abs(color.rgb[index] - token.rgb[index]) <= color.tolerance);
-  return { name, declared: token.text, baseColor: color.text ?? hexColor(color.rgb), matches };
+  return {
+    name,
+    declarationPath: run.designDoc.path,
+    declared: token.text,
+    baseColor: color.text ?? hexColor(color.rgb),
+    matches,
+  };
 }
 
 function reportStyleColor(run: FileRun, color: StyleColor, styleColors: readonly StyleColor[]) {
   const { ctx } = run;
+  const problem = `The <style> block hardcodes the color ${color.text} in "${color.property}".`;
   ctx.report(
     run.diagnostic({
-      why: `The <style> block hardcodes the color ${color.text} in "${color.property}". ${fixedColorConsequence}`,
+      why: `${problem} ${fixedColorConsequence}`,
       fix: styleColorFix(color, styleColors),
     }),
     {
@@ -338,6 +346,7 @@ function reportStyleColor(run: FileRun, color: StyleColor, styleColors: readonly
       // A theme can also switch through selectors or variants this scan does not know.
       confidence: "heuristic-medium",
       fix: null,
+      siteGroup: { key: `${ctx.file.path}\0style`, label: problem },
       tags: ["design-system", "vue-style-block"],
     },
   );
@@ -366,9 +375,10 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
     !designDrift &&
     suggested &&
     preservesSource(ctx, suggested.fix.range[0] + bomOffset, suggested.fix.range[1] + bomOffset);
+  const darkMode = darkModeOf(report, run.semanticColors, run.nuxtUi);
   const copy = designSystemCopy(options.rule, message, templates, options.docsUrl, report, {
     unreadLayers: partial,
-    darkMode: darkModeOf(report, run.semanticColors, run.nuxtUi),
+    darkMode,
     designDrift,
     attributeFix:
       options.rule === "no-raw-colors" && message.messageId?.startsWith("rawColorAttribute")
@@ -381,7 +391,18 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
           )
         : undefined,
   });
-  ctx.report(run.diagnostic(copy), {
+  // A drifted DESIGN.md color is one cause however many classes use it; any other kind is reported
+  // once per file.
+  const siteGroup =
+    options.rule !== "no-raw-colors"
+      ? undefined
+      : {
+          key: designDrift
+            ? `design-drift\0${run.themeFile}\0${designDrift.declarationPath}\0${designDrift.name}`
+            : [ctx.file.path, message.messageId, darkMode, partial?.join()].join("\0"),
+          label: copy.problem,
+        };
+  ctx.report(run.diagnostic({ why: copy.why, fix: copy.fix }), {
     ruleId: options.id,
     severity: ctx.severity,
     category: "ui",
@@ -403,6 +424,7 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
           ],
         }
       : null,
+    siteGroup,
     tags: ["design-system", "@shadcn/lint"],
   });
 }

@@ -23,7 +23,7 @@ import {
   unwrapExpression,
   TYPE_WRAPPERS,
 } from "../../../../../core/ast.js";
-import { resolveSourceImport, resolvesTo } from "./module-links.js";
+import { importedNames, resolveSourceImport, resolvesTo } from "./module-links.js";
 import {
   callerNuxt,
   MAX_DEPTH,
@@ -38,6 +38,9 @@ import {
 } from "./sources.js";
 import { isReference, localEvidence, pluginProperty, topLevelDeclarations } from "./syntax.js";
 import { COMPONENT, walkTemplate } from "./template-uses.js";
+import { parentPage, serverSkipsElement } from "./client-only-context.js";
+
+const NUXT_PAGE_TAGS = new Set(["NuxtPage", "nuxt-page"]);
 
 export function componentOnlyRendersOnClient(
   ctx: RuleContext,
@@ -48,6 +51,8 @@ export function componentOnlyRendersOnClient(
   function visit(component: Source, depth: number): boolean {
     if (isClientOnlyPath(component.file) || clientOnlyPage(component.file, component.program))
       return true;
+    const parent = parentPage(ctx, component.file);
+    if (parent) return depth < MAX_DEPTH && outletRendersOnClient(parent, depth);
     if (
       depth > MAX_DEPTH ||
       seen.has(component.file) ||
@@ -91,67 +96,100 @@ export function componentOnlyRendersOnClient(
           component.file,
           new Set(registrations.values()),
         );
-        walkTemplate(consumer.template?.children ?? [], false, (node, skipped) => {
-          if (node.type !== TemplateNodeType.ELEMENT || node.tagType !== COMPONENT) return;
-          if (node.tag === "component" || node.tag === "Component") {
-            const target = node.props.find((prop) =>
-              prop.type === TemplateNodeType.ATTRIBUTE
-                ? prop.name === "is"
-                : prop.name === "bind" && prop.arg?.isStatic && prop.arg.content === "is",
-            );
-            const bound = target?.type === TemplateNodeType.DIRECTIVE ? target.exp : undefined;
-            const value = bound && parseTemplateExpression(bound);
-            const name =
-              target?.type === TemplateNodeType.ATTRIBUTE
-                ? (target.value?.content ?? null)
-                : value?.type === "Literal" && typeof value.value === "string"
-                  ? value.value
-                  : null;
-            if (name === null) {
-              if (
-                bound &&
-                (registeredTags.size ||
-                  bound.content
-                    .split(/[^\w-]/)
-                    .some(
-                      (token) =>
-                        nuxtComponentNames(ctx, component.file).has(normalizeTag(token)) ||
-                        renders(token),
-                    ))
-              )
-                serverUse ||= !skipped;
-              return;
-            }
-            const tag = normalizeTag(name);
-            if (!registeredTags.has(tag)) {
-              if (!registrations.has(tag) && nuxtComponentNames(ctx, component.file).has(tag))
-                serverUse ||= !skipped;
-              return;
-            }
-          } else {
-            const tag = normalizeTag(node.tag);
-            const setupBinding = tagCandidates(node.tag).some((name) => setupBindings.has(name));
-            if (registrations.has(tag) && !setupBinding) {
-              if (!registeredTags.has(tag)) return;
-            } else {
-              const rendered = match(node.tag);
-              if (!rendered) return;
-              // A possible render can rule out the proof but never complete it.
-              if (rendered === "possible") {
-                serverUse ||= !skipped;
+        found ||= serverUse;
+        walkTemplate(
+          consumer.template?.children ?? [],
+          false,
+          (node, skipped) => {
+            if (node.type !== TemplateNodeType.ELEMENT || node.tagType !== COMPONENT) return;
+            if (node.tag === "component" || node.tag === "Component") {
+              const target = node.props.find((prop) =>
+                prop.type === TemplateNodeType.ATTRIBUTE
+                  ? prop.name === "is"
+                  : prop.name === "bind" && prop.arg?.isStatic && prop.arg.content === "is",
+              );
+              const bound = target?.type === TemplateNodeType.DIRECTIVE ? target.exp : undefined;
+              const value = bound && parseTemplateExpression(bound);
+              const name =
+                target?.type === TemplateNodeType.ATTRIBUTE
+                  ? (target.value?.content ?? null)
+                  : value?.type === "Literal" && typeof value.value === "string"
+                    ? value.value
+                    : null;
+              if (name === null) {
+                if (
+                  bound &&
+                  (registeredTags.size ||
+                    bound.content
+                      .split(/[^\w-]/)
+                      .some(
+                        (token) =>
+                          nuxtComponentNames(ctx, component.file).has(normalizeTag(token)) ||
+                          renders(token),
+                      ))
+                )
+                  serverUse ||= !skipped;
                 return;
               }
+              const tag = normalizeTag(name);
+              if (!registeredTags.has(tag)) {
+                if (!registrations.has(tag) && nuxtComponentNames(ctx, component.file).has(tag))
+                  serverUse ||= !skipped;
+                return;
+              }
+            } else {
+              const tag = normalizeTag(node.tag);
+              const setupBinding = tagCandidates(node.tag).some((name) => setupBindings.has(name));
+              if (registrations.has(tag) && !setupBinding) {
+                if (!registeredTags.has(tag)) return;
+              } else {
+                const rendered = match(node.tag);
+                if (!rendered) return;
+                // A possible render can rule out the proof but never complete it.
+                if (rendered === "possible") {
+                  serverUse ||= !skipped;
+                  return;
+                }
+              }
             }
-          }
-          found = true;
-          serverUse ||= !skipped;
-        });
+            found = true;
+            serverUse ||= !skipped;
+          },
+          (element, locals) => serverSkipsElement(ctx, consumer, element, locals),
+        );
         if (serverUse && !visit(consumer, depth + 1)) return false;
       }
       return found;
     } finally {
       seen.delete(component.file);
     }
+  }
+  /** A nested page renders through its parent's `<NuxtPage>`, which SSR may skip. */
+  function outletRendersOnClient(file: string, depth: number): boolean {
+    const page = readSource(ctx, file);
+    if (!page?.template) return false;
+    const aliases = new Set(
+      importedNames(page.program, "NuxtPage", (path) => path === "#components"),
+    );
+    const registrations = optionsComponentRegistrations(page, callerNuxt(ctx, page.file));
+    const setup = componentSetupBindings(page);
+    const isOutlet = (tag: string) => {
+      const local = tagCandidates(tag).find((name) => setup.has(name));
+      if (local) return aliases.has(local);
+      const registration = registrations.get(normalizeTag(tag));
+      return registration ? aliases.has(registration.name) : NUXT_PAGE_TAGS.has(tag);
+    };
+    const outlets: boolean[] = [];
+    walkTemplate(
+      page.template.children,
+      false,
+      (node, skipped) => {
+        if (node.type !== TemplateNodeType.ELEMENT || !isOutlet(node.tag)) return;
+        outlets.push(skipped);
+      },
+      (element, locals) => serverSkipsElement(ctx, page, element, locals),
+    );
+    return outlets.length > 0 && (outlets.every(Boolean) || visit(page, depth + 1));
   }
   const source = readSource(ctx, file);
   return source !== null && visit(source, 0);

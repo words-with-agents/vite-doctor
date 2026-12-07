@@ -882,3 +882,100 @@ export const read = () => window["sessionStorage"].getItem("tab")
     result.diagnostics.map((diagnostic) => `${diagnostic.range?.line}:${diagnostic.message}`),
   ).toEqual([expect.stringMatching(/^3:/)]);
 });
+
+const hydrationFlag = {
+  "app/composables/vue.ts": `import { ref } from 'vue'
+export const isHydrated = ref(false)`,
+  "app/plugins/hydration.client.ts": `export default defineNuxtPlugin((nuxtApp) => {
+  nuxtApp.hooks.hookOnce('app:suspense:resolve', () => { isHydrated.value = true })
+})`,
+};
+const explore = component(
+  `const last = useLocalStorage('explore', '')`,
+  "<a :href='last'>Explore</a>",
+);
+
+test("elk: skips storage only rendered behind a client-set hydration flag or a client-only outlet", async () => {
+  expect(
+    await lines({
+      ...hydrationFlag,
+      "app/components/nav/NavBottom.vue": component(
+        `import { NavButtonExplore } from '#components'
+const buttons = [{ component: NavButtonExplore }]`,
+        `<component :is="button.component" v-for="button in buttons" />`,
+      ),
+      "app/components/nav/button/Explore.vue": explore,
+      "app/layouts/default.vue": `<template><NavBottom v-if="isHydrated" /><slot /></template>`,
+      "app/pages/explore.vue": `<template><NuxtPage v-if="isHydrated" /></template>`,
+      "app/pages/explore/tags.vue": explore,
+      "app/pages/settings.vue": `<template><ClientOnly><NuxtPage /></ClientOnly></template>`,
+      "app/pages/settings/index.vue": explore,
+    }),
+  ).toEqual([]);
+});
+
+test("elk: reports storage when SSR can render it past the hydration flag", async () => {
+  expect(
+    await lines({
+      ...hydrationFlag,
+      "app/composables/reset.ts": `export function reset() { isHydrated.value = true }`,
+      "app/pages/explore.vue": `<template><NuxtPage v-if="isHydrated" /></template>`,
+      "app/pages/explore/tags.vue": explore,
+      "app/pages/settings.vue": `<template><ClientOnly><NuxtPage /></ClientOnly><NuxtPage /></template>`,
+      "app/pages/settings/index.vue": explore,
+    }),
+  ).toEqual(["tags.vue:2", "index.vue:2"]);
+});
+
+test.each([
+  `<template><template v-for="isHydrated in [true]"><NuxtPage v-if="isHydrated" /></template></template>`,
+  component(
+    `import { NuxtPage as NestedOutlet } from '#components'`,
+    `<ClientOnly><NuxtPage /><template #fallback><NestedOutlet /></template></ClientOnly>`,
+  ),
+])("reports storage when the parent has an SSR-reachable outlet (%#)", async (parent) => {
+  expect(
+    await lines({
+      ...hydrationFlag,
+      "app/pages/explore.vue": parent,
+      "app/pages/explore/tags.vue": explore,
+    }),
+  ).toEqual(["tags.vue:2"]);
+});
+
+test("reports storage when prepared parentage is stale and routing is customized", async () => {
+  const file = "app/pages/tags.vue";
+  const parentFile = "app/pages/explore.vue";
+  const result = await runRuleFixture({
+    rule: requireInitOnMountedStorage,
+    framework: "nuxt",
+    dependencies: vueUseNuxt,
+    files: {
+      "nuxt.config.ts": "export default defineNuxtConfig({ hooks: { 'pages:extend': () => {} } })",
+      [file]: component(
+        `import { useLocalStorage } from '@vueuse/core'
+const last = useLocalStorage('explore', '')`,
+        "<a :href='last'>Explore</a>",
+      ),
+      [parentFile]: `<template><ClientOnly><NuxtPage /></ClientOnly></template>`,
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: "2100-01-01T00:00:00.000Z",
+        pages: [{ path: "tags", fullPath: "/explore/tags", file, parentFile }],
+        resolvedApp: {
+          pagesResolved: true,
+          inputs: {
+            pages: {
+              directories: [],
+              files: [],
+              ignore: { roots: [], patterns: [] },
+              signature: "stale",
+            },
+          },
+        },
+      }),
+    },
+  });
+  expect(result.project.nuxt?.manifest?.isCurrent).toBe(true);
+  expect(result.project.nuxt?.manifest?.resolvedAppCurrent?.pages).toBe(false);
+  expect(result.diagnostics).toHaveLength(1);
+});

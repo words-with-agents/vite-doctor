@@ -126,7 +126,6 @@ const rules = [
   noAutoImportCollision,
   noRawFetchInSetup,
   asyncDataNoMutationMethods,
-  noManualActionUseFetch,
   asyncDataHandlerPure,
   previewModeGlobalRefresh,
   noGlobalRefreshWithoutJustification,
@@ -180,7 +179,6 @@ const rules = [
   preferUseHeadSafeForUntrustedValues,
   noServerUtilsInApp,
   noAppCodeInServer,
-  noUpwardLayerImport,
   noComposableInUtils,
   moduleRequireMeta,
   moduleResolveRuntimePaths,
@@ -194,6 +192,7 @@ const rules = [
 ];
 
 const strictOnlyRules = [
+  noManualActionUseFetch,
   noExplicitAutoImport,
   noServerTypesInApp,
   noAppTypesInServer,
@@ -201,6 +200,7 @@ const strictOnlyRules = [
   exportNameMatchesFile,
   noModuleScopeRequestState,
   requireClientOnlyFallback,
+  noUpwardLayerImport,
 ];
 
 const nuxtRulePack = defineRulePack({

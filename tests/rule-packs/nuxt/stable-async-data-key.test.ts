@@ -1,6 +1,7 @@
 import { expect, test } from "vite-plus/test";
 import { runRuleFixture } from "../../../src/core/testkit.ts";
 import { requireStableAsyncDataKey } from "../../../src/rule-packs/nuxt/rules/nuxt/require-stable-async-data-key.ts";
+import { runNuxtAppRuleFixture } from "../../rule-fixtures.ts";
 
 async function run(source: string) {
   const result = await runRuleFixture({
@@ -17,6 +18,19 @@ test.each(["['key' as const]", "key"])("finds an unstable %s before a numeric ke
   );
   expect(diagnostics.map(({ code }) => code)).toEqual(["NUXT0028"]);
 });
+
+test.each(["'sales-' + Math.random()", "() => 'sales-' + Math.random()"])(
+  "reports an unstable lazy async data key: %s",
+  async (key) => {
+    const result = await runNuxtAppRuleFixture(
+      requireStableAsyncDataKey,
+      `<script setup lang="ts">
+const { data } = await useLazyAsyncData(${key}, async () => ({ total: 3 }))
+</script><template>{{ data?.total }}</template>`,
+    );
+    expect(result.diagnostics.map(({ code }) => code)).toEqual(["NUXT0028"]);
+  },
+);
 
 // wolfstar-project/wolfstar.rocks app/composables/useCommandPermissions.ts:26
 test("accepts a useFetch URL getter with an explicit key option", async () => {
