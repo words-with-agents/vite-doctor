@@ -307,7 +307,7 @@ export function designSystemCopy(
         `"${d.className}" repeats ${declared.declared}, the color ${declared.file} declares as ${declared.name}.`,
       consequence: fixedColorConsequence,
       fix: () =>
-        `Use the theme's ${declared.name} color in place of the literal, keeping any opacity, and declare --color-${declared.name}: ${declared.declared} in the theme stylesheet if it has none.`,
+        `Declare --color-${declared.name}: ${declared.declared} in the theme stylesheet if the token is missing. Replace the literal only if the theme's ${declared.name} utility matches the literal's color and opacity.`,
     };
   const { attributeFix } = facts;
   if (rule === "no-raw-colors" && attributeFix && id?.startsWith("rawColorAttribute"))

@@ -440,7 +440,7 @@ function paintsNoBorder(report: RecordedReport | undefined, className: string): 
 function declaredColorToken(run: FileRun, messageId: string | undefined, className: unknown) {
   if (!messageId?.startsWith("arbitraryColor") || typeof className !== "string") return undefined;
   const value = arbitraryUtility(className)?.value;
-  const rgb = value ? parseRgb(value) : undefined;
+  const rgb = value ? parseRgb(value.replace(/(?<!\\)_/g, " ")) : undefined;
   const token =
     rgb && [...(run.designDoc?.named ?? [])].find(([, { rgb: named }]) => samePaint(rgb, named));
   if (!token || !run.designDoc) return undefined;
