@@ -12,20 +12,30 @@
       "corpus": "nuxt-ui-chat",
       "file": "app/app.vue",
       "note": "wraps the app in UApp"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "layers/portal/components/FileCard.vue",
+      "note": "useToast on @nuxt/ui ^2, which has no UApp"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "layers/portal/composables/useStripe.ts",
+      "note": "useToast on @nuxt/ui ^2, which has no UApp"
     }
   ],
   "audit": {
-    "doctor": "0ddb65ffec4",
+    "doctor": "31f179f8b",
     "preset": "auto",
     "clusters": [
       {
         "shape": "useToast on @nuxt/ui ^2",
         "corpus": "agency-os",
-        "findings": 2,
-        "read": 2,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 2
+        "false": 0
       }
     ]
   }
