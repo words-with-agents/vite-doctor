@@ -5,6 +5,10 @@ import type { RuleContext } from "../../../core/index.js";
 import { parseRgb, tailwindPaletteColor } from "./paint.js";
 import { plainUtility } from "./tailwind.js";
 
+// daisyUI adds its own theme colors and component classes; a `--color-*` its theme block sets is
+// read below like any other non-root declaration.
+const paletteNeutralPlugins = new Set(["daisyui", "daisyui/index.js", "daisyui/theme"]);
+
 interface PaletteTheme {
   overrides: Map<string, string | null>;
   customUtilities: Set<string>;
@@ -35,7 +39,7 @@ export function projectPaletteColor(
   const override = theme.overrides.get(property);
   if (override === undefined) return { rgb: stock, tolerance: 4 };
   const rgb = override && parseRgb(override);
-  return rgb ? { rgb, tolerance: 0.0001 } : undefined;
+  return rgb ? { rgb, tolerance: 0.0001, text: override } : undefined;
 }
 
 function readPaletteTheme(ctx: RuleContext, themeFile: string): PaletteTheme | null {
@@ -52,13 +56,18 @@ function readPaletteTheme(ctx: RuleContext, themeFile: string): PaletteTheme | n
     try {
       const css = parseCss(text);
       css.walkAtRules((rule) => {
-        if (rule.name === "config" || rule.name === "plugin") evidence.complete = false;
+        if (rule.name === "config") evidence.complete = false;
+        if (rule.name === "plugin" && !paletteNeutralPlugins.has(unquote(rule.params)))
+          evidence.complete = false;
         if (rule.name === "utility") customUtilities.add(rule.params);
         if (rule.name === "property" && rule.params.startsWith("--color-")) {
           overrides.set(rule.params, null);
         }
         if (rule.name !== "import") return;
-        const match = /^(?:"([^"]+)"|'([^']+)')(?:\s+layer\([\w.-]+\))?$/.exec(rule.params);
+        const match =
+          /^(?:"([^"]+)"|'([^']+)')(?:\s+(?:layer\([\w.-]+\)|source\((?:none|"[^"]*"|'[^']*')\)))*$/.exec(
+            rule.params,
+          );
         const entry = match?.[1] ?? match?.[2];
         if (!entry || rule.parent?.type !== "root") {
           evidence.complete = false;
@@ -104,4 +113,8 @@ function readPaletteTheme(ctx: RuleContext, themeFile: string): PaletteTheme | n
   return visit(themeFile) && evidence.complete && evidence.palette && evidence.utilities
     ? { overrides, customUtilities }
     : null;
+}
+
+function unquote(params: string) {
+  return params.trim().replace(/^(["'])(.*)\1$/, "$2");
 }

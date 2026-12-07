@@ -906,6 +906,11 @@ test.each([
   ["#0f172b", "@theme { --color-*: initial; }", /uses the raw Tailwind palette/],
   ["#0f172b", ".dark { --color-slate-900: #1e293b; }", /uses the raw Tailwind palette/],
   ["#0f172b", ":root { --color-slate-900: var(--app-slate); }", /uses the raw Tailwind palette/],
+  [
+    "#1e293b80",
+    ":root { --color-slate-900: rgb(30 41 59 / 50%); }",
+    /base color rgb\(30 41 59 \/ 50%\), but/,
+  ],
 ])("uses project evidence for %s with %s", async (documented, css, expected) => {
   const result = await runProjectFixture({
     framework: "vue",
@@ -936,5 +941,47 @@ test("compares base-token alpha independently of the class opacity modifier", as
   });
   expect(result.diagnostics.map(({ why }) => why)).toEqual([
     expect.stringMatching(/base color #[\da-f]{6}, but DESIGN.md declares slate-600 as #47556980/),
+  ]);
+});
+
+test.each([
+  ['@plugin "daisyui/index.js" { themes: light --default; }', []],
+  ['@plugin "@acme/palette";', ['"bg-slate-600" uses the raw Tailwind palette']],
+])("reads a source(none) entry with %s", async (plugin, expected) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "DESIGN.md": '---\ncolors:\n  slate-600: "#475569"\n---\n',
+      "src/styles.css": `@import 'tailwindcss' source(none);
+@source '../';
+@source inline('text-blue-500');
+${plugin}
+@plugin "daisyui/theme" { name: "light"; default: true; --color-primary: #515271; }
+`,
+      "src/App.vue": '<template><div class="bg-slate-600" /></template>',
+    },
+  });
+  expect(result.diagnostics.map(({ why }) => why.slice(0, expected[0]?.length))).toEqual(expected);
+});
+
+test("a line suppression on one drifted use leaves the other uses reported", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "DESIGN.md": '---\ncolors:\n  slate-900: "#1e293b"\n---\n',
+      "src/styles.css": theme,
+      "src/App.vue": `<template>
+  <!-- doctor-disable-next-line design-system/no-raw-colors -- intentional -->
+  <div class="bg-slate-900" />
+  <p class="text-slate-900" />
+</template>`,
+    },
+  });
+  expect(result.diagnostics.map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual([
+    "text-slate-900",
   ]);
 });

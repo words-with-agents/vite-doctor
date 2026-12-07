@@ -260,7 +260,7 @@ function designToken(run: FileRun, className: string) {
   const matches =
     Math.abs(color.rgb[3] - token.rgb[3]) <= 0.0001 &&
     [0, 1, 2].every((index) => Math.abs(color.rgb[index] - token.rgb[index]) <= color.tolerance);
-  return { name, declared: token.text, baseColor: hexColor(color.rgb), matches };
+  return { name, declared: token.text, baseColor: color.text ?? hexColor(color.rgb), matches };
 }
 
 function reportStyleColor(run: FileRun, color: StyleColor, styleColors: readonly StyleColor[]) {
