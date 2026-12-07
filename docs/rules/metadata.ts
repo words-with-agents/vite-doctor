@@ -3814,12 +3814,12 @@ export const ruleDocumentationMetadata = {
       "Release the previous resource at the start of each run, or register cleanup with onWatcherCleanup().",
     examples: [
       {
-        title: "Release the previous listener before a rerun",
+        title: "Register cleanup for the run that acquires the resource",
         language: "vue",
         invalid:
-          "<script setup lang=\"ts\">\nwatch(open, (isOpen) => {\n  if (isOpen) window.addEventListener('resize', reposition)\n})\nonUnmounted(() => window.removeEventListener('resize', reposition))\n</script>",
+          '<script setup lang="ts">\nlet timer: number | undefined\n\nwatch(source, async () => {\n  clearInterval(timer)\n  await ready()\n  timer = setInterval(tick, 1000)\n})\n\nonUnmounted(() => clearInterval(timer))\n</script>',
         valid:
-          "<script setup lang=\"ts\">\nwatch(open, (isOpen, _, onCleanup) => {\n  if (!isOpen) return\n  window.addEventListener('resize', reposition)\n  onCleanup(() => window.removeEventListener('resize', reposition))\n})\n</script>",
+          '<script setup lang="ts">\nwatch(source, (_value, _old, onCleanup) => {\n  const timer = setInterval(tick, 1000)\n  onCleanup(() => clearInterval(timer))\n})\n</script>',
       },
     ],
   },

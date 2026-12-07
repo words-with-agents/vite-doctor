@@ -71,6 +71,17 @@ export const verifyWatcherCleanup = createRule({
   meta: {
     id: "vue/watch/verify-side-effect-cleanup",
     title: "Verify watcher cleanup covers every acquisition",
+    examples: [
+      {
+        title: "Register cleanup for the run that acquires the resource",
+        language: "vue",
+        filename: "app/components/Clock.vue",
+        invalid:
+          '<script setup lang="ts">\nlet timer: number | undefined\n\nwatch(source, async () => {\n  clearInterval(timer)\n  await ready()\n  timer = setInterval(tick, 1000)\n})\n\nonUnmounted(() => clearInterval(timer))\n</script>',
+        valid:
+          '<script setup lang="ts">\nwatch(source, (_value, _old, onCleanup) => {\n  const timer = setInterval(tick, 1000)\n  onCleanup(() => clearInterval(timer))\n})\n</script>',
+      },
+    ],
     category: "watchers",
     severity: "warn",
     confidence: "heuristic-medium",
