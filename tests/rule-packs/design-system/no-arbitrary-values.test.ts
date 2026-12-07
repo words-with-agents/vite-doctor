@@ -759,3 +759,50 @@ test("skips literal preview colors without a theme color token to suggest", asyn
   });
   expect(result.map(({ className }) => className)).toEqual(["w-[100px]", "text-[19px]"]);
 });
+
+test("names the design doc token an arbitrary color repeats, and keeps the finding", async () => {
+  const result = await findings({
+    "DESIGN.md": '---\ncolors:\n  azure: "#119eff"\n  warning: "#ff7211"\n---\n',
+    "src/styles.css": v4Theme,
+    "src/Card.vue":
+      '<template><p class="text-[rgb(255,114,17)] bg-[#119EFF] hover:bg-[#123456]" /></template>',
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "text-[rgb(255,114,17)]",
+    "bg-[#119EFF]",
+    "hover:bg-[#123456]",
+  ]);
+  const [warning, azure, other] = result;
+  expect(warning.why).toContain("DESIGN.md declares as warning");
+  expect(warning.fix).toContain("--color-warning: #ff7211");
+  expect(azure.why).toContain("DESIGN.md declares as azure");
+  expect(azure.edit).toBeNull();
+  expect(other.why).not.toContain("DESIGN.md");
+});
+
+test.each(["bg-[rgb(255_114_17)]", "bg-[rgb(255_114_17_/_50%)]"])(
+  "names the design doc color in %s without dropping opacity",
+  async (className) => {
+    const [result] = await findings({
+      "DESIGN.md": '---\ncolors:\n  warning: "#ff7211"\n---\n',
+      "src/styles.css": v4Theme,
+      "src/Card.vue": `<template><p class="${className}" /></template>`,
+    });
+    expect(result.why).toContain("DESIGN.md declares as warning");
+    expect(result.fix).toContain("matches the literal's color and opacity");
+    expect(result.edit).toBeNull();
+  },
+);
+
+test("conditions replacement on the theme color even when the design doc token exists in CSS", async () => {
+  const [result] = await findings({
+    "DESIGN.md": '---\ncolors:\n  warning: "#ff7211"\n---\n',
+    "src/styles.css": `${v4Theme}@theme { --color-warning: #00ff00; }`,
+    "src/Card.vue": '<template><p class="bg-[#ff7211]" /></template>',
+  });
+  expect(result.why).toContain("DESIGN.md declares as warning");
+  expect(result.fix).toContain(
+    "Replace the literal only if the theme's warning utility matches the literal's color and opacity",
+  );
+  expect(result.edit).toBeNull();
+});

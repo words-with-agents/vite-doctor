@@ -64,6 +64,12 @@
       "file": "src/components/DialogV2.vue",
       "line": 195,
       "note": "keydown listener added once in onMounted and removed in onUnmounted behind a check of its own handler"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-ant-design-vue/src/App.vue",
+      "line": 43,
+      "note": "resize listener in the root component, which lives as long as the page"
     }
   ]
 }
