@@ -118,7 +118,9 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
       const styleColors = styles?.colors ?? [];
       // Linting in create() instead of node visitors avoids a full Doctor AST walk per file.
       const linted = (await lintShadcnRule(ctx, ruleName(options.rule))).filter(
-        (message) => options.ownsMessage?.(message.messageId) ?? true,
+        (message) =>
+          options.ownsMessage?.(message.messageId ?? recordedReports.get(message)?.messageKind) ??
+          true,
       );
       if (!linted.length && !styleColors.length) return;
       const run = await fileRun(ctx, options, nuxtUi, linted.length > 0);

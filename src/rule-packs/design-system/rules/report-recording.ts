@@ -21,6 +21,8 @@ export type ShadcnPlugin = NonNullable<Linter.Config["plugins"]>[string];
 // note replaces the text the data could be read back from, so it is recorded at report time.
 export type RecordedReport = {
   data: Record<string, unknown>;
+  /** Finding identity, including dynamic styles whose wording upstream customized. */
+  messageKind?: string;
   arbitraryValueKind?: "arbitraryValue" | "arbitraryValueWithScale" | "arbitraryValueNearScale";
   defaultArbitraryPolicy: boolean;
   baselineRestylePolicy?: "default" | "configured";
@@ -99,8 +101,16 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                   if (reports && start) {
                     const key = reportKey(ruleId, start.line, start.column + 1);
                     const data = descriptor.data ?? {};
+                    const messageKind =
+                      descriptor.messageId ??
+                      (name === "no-inline-styles" &&
+                      typeof data.component === "string" &&
+                      !Object.hasOwn(data, "property")
+                        ? "dynamicStyle"
+                        : undefined);
                     const report: RecordedReport = {
                       data,
+                      messageKind,
                       arbitraryValueKind:
                         name === "no-arbitrary-values" ? arbitraryValueKind(data) : undefined,
                       defaultArbitraryPolicy,
@@ -129,7 +139,7 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                             )
                           : undefined,
                       styleCall:
-                        name === "no-inline-styles" && descriptor.messageId === "dynamicStyle"
+                        name === "no-inline-styles" && messageKind === "dynamicStyle"
                           ? styleCallOf(source, descriptor.node)
                           : undefined,
                     };

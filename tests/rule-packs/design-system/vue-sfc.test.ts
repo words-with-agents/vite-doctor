@@ -1248,9 +1248,11 @@ function scrollShadowManifest(from: string, autoImportEnabled = true) {
   });
 }
 
-test("DS0010 retains styles from template locals that shadow Nuxt UI bindings", async () => {
-  const file = "app/components/Panel.vue";
-  const source = `<script setup lang="ts">
+test.each([undefined, { settings: { note: "See DESIGN.md." } }])(
+  "DS0010 retains styles from template locals that shadow Nuxt UI bindings (%j)",
+  async (options) => {
+    const file = "app/components/Panel.vue";
+    const source = `<script setup lang="ts">
 import { useScrollShadow } from '@nuxt/ui/composables'
 const { style } = useScrollShadow()
 const item = useScrollShadow()
@@ -1262,14 +1264,16 @@ const styles = getStyles()
   <div v-for="style in styles" :style="style" />
   <List v-slot="{ item }"><div :style="item.style" /></List>
 </template>`;
-  const result = await runProjectFixture({
-    framework: "nuxt",
-    dependencies: { ...tailwind, "@nuxt/ui": "^4.13.1" },
-    rules: [noDynamicInlineStyles],
-    files: { "app/assets/main.css": nuxtUiCss, [file]: source },
-  });
-  expect(result.diagnostics.map(({ range }) => range!.line)).toEqual([10, 11]);
-});
+    const result = await runProjectFixture({
+      framework: "nuxt",
+      dependencies: { ...tailwind, "@nuxt/ui": "^4.13.1" },
+      rules: [noDynamicInlineStyles],
+      config: options && { rules: { [noDynamicInlineStyles.meta.id]: ["warn", options] } },
+      files: { "app/assets/main.css": nuxtUiCss, [file]: source },
+    });
+    expect(result.diagnostics.map(({ range }) => range!.line)).toEqual([10, 11]);
+  },
+);
 
 test.each([
   ["project winner", "./app/composables/useScrollShadow.ts", true, [2, 3]],
