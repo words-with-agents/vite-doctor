@@ -1,0 +1,95 @@
+{
+  "code": "NITRO0040",
+  "rule": "nitro/security/require-declared-guard",
+  "positives": [
+    {
+      "corpus": "atidone",
+      "file": "",
+      "note": "Declaration /api/todo/** (singular) matches no route; the routes are under /api/todos"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "",
+      "note": "Declaration /api/admin/users/** matches no route; admin routes are templates, nuxters and mcp-install"
+    },
+    {
+      "corpus": "sink",
+      "file": "",
+      "note": "Declaration /api/links/** (plural) matches no route; the routes are under /api/link"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "atidone",
+      "file": "server/api/todos/index.get.ts",
+      "note": "Covered by the matching /api/todos/** declaration"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "server/api/admin/mcp-install.get.ts",
+      "note": "Covered by the matching /api/admin/** declaration"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "layers/nuxi/server/api/chats/index.get.ts",
+      "note": "Covered by /api/chats/**, a route that lives in a layer"
+    },
+    {
+      "corpus": "sink",
+      "file": "server/api/link/edit.put.ts",
+      "note": "Covered by the matching /api/link/edit declaration"
+    }
+  ],
+  "declarations": {
+    "atidone": {
+      "guards": [
+        {
+          "routes": "/api/todos/**",
+          "guard": "requireUserSession"
+        },
+        {
+          "routes": "/api/todo/**",
+          "guard": "requireUserSession"
+        }
+      ]
+    },
+    "nuxt-com": {
+      "guards": [
+        {
+          "routes": "/api/admin/**",
+          "guard": "requireAdminUserSession"
+        },
+        {
+          "routes": "/api/internal/**",
+          "guard": "requireInternalRequest"
+        },
+        {
+          "routes": ["/api/chats/**", "/api/account", "/api/me/**", "/api/agent/feedback"],
+          "guard": "requireUserSession"
+        },
+        {
+          "routes": "/api/admin/users/**",
+          "guard": "requireAdminUserSession"
+        }
+      ]
+    },
+    "sink": {
+      "guards": [
+        {
+          "routes": [
+            "/api/link/edit",
+            "/api/link/delete",
+            "/api/link/import",
+            "/api/link/owner",
+            "/api/link/upsert"
+          ],
+          "guard": "assertLinkWritesAllowed"
+        },
+        {
+          "routes": "/api/links/**",
+          "guard": "assertLinkWritesAllowed"
+        }
+      ]
+    }
+  }
+}

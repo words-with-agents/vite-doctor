@@ -1,6 +1,8 @@
 import type { RuleContext, TemplateRootNode } from "../../../../core/index.js";
+import { tagCandidates } from "../../../../core/internal/component-facts.js";
 import { perFile } from "../../../../core/internal/script-scope.js";
 import {
+  parseTemplateExpression,
   type TemplateExpressionVisitor,
   walkTemplateExpressions,
 } from "../../../../core/internal/template.js";
@@ -31,6 +33,8 @@ export function matchesPrefix(prefix: PropertyPath, path: PropertyPath): boolean
 interface TemplateNames {
   /** Read while the template renders, outside `v-for` and slot locals. */
   reads: Set<string>;
+  nonForwardedReads: Set<string>;
+  componentBindings: Set<string>;
   handlerReads: Set<string>;
   /** Paths assigned anywhere in the template; an empty path replaces the binding. */
   writes: Map<string, TemplateWrite[]>;
@@ -43,6 +47,16 @@ interface TemplateNames {
  */
 export function renderTemplateReads(ctx: RuleContext): Set<string> {
   return templateNames(ctx).reads;
+}
+
+export function templateComponentBindings(ctx: RuleContext): Set<string> {
+  return templateNames(ctx).componentBindings;
+}
+
+/** Whether the template uses the binding for more than passing it unchanged as a component prop. */
+export function hasNonForwardedTemplateUse(ctx: RuleContext, name: string): boolean {
+  const { nonForwardedReads, componentBindings, writes } = templateNames(ctx);
+  return nonForwardedReads.has(name) || componentBindings.has(name) || writes.has(name);
 }
 
 export function templateHandlerReads(ctx: RuleContext): Set<string> {
@@ -68,33 +82,59 @@ function templateNames(ctx: RuleContext): TemplateNames {
 
 export function collectTemplateNames(root: TemplateRootNode | null | undefined): TemplateNames {
   const reads = new Set<string>();
+  const nonForwardedReads = new Set<string>();
+  const componentBindings = new Set<string>();
+  const forwardedProps = new WeakSet<Node>();
   const handlerReads = new Set<string>();
   const writes = new Map<string, TemplateWrite[]>();
   const useEvents = new Map<string, Set<string | undefined>>();
-  walkTemplateExpressions(root, (ast, locals, mode, event, statementBody) => {
-    const eventExpression = mode === "handler" && !statementBody ? unwrapTs(ast) : undefined;
-    const eventBody = statementBody ?? eventExpression;
-    for (const { id, mode: access, inBindingDefault } of templateExpressionReferences(ast)) {
-      if (locals.has(id.name)) continue;
-      let events = useEvents.get(id.name);
-      if (!events) useEvents.set(id.name, (events = new Set()));
-      events.add(
-        event !== undefined && (id === eventExpression || isDirectHandlerCall(id, eventBody))
-          ? event
-          : undefined,
-      );
-      if (access !== "w" && !(mode === "parameter" && inBindingDefault))
-        (mode === "handler" ? handlerReads : reads).add(id.name);
-      const write =
-        templateWrite(id, mode === "model" ? unwrapTs(ast) : undefined) ??
-        (access !== "r" ? { path: [] } : undefined);
-      if (!write) continue;
-      let bindingWrites = writes.get(id.name);
-      if (!bindingWrites) writes.set(id.name, (bindingWrites = []));
-      bindingWrites.push(write);
-    }
-  });
-  return { reads, handlerReads, writes, useEvents };
+  walkTemplateExpressions(
+    root,
+    (ast, locals, mode, event, statementBody) => {
+      const eventExpression = mode === "handler" && !statementBody ? unwrapTs(ast) : undefined;
+      const eventBody = statementBody ?? eventExpression;
+      for (const { id, mode: access, inBindingDefault } of templateExpressionReferences(ast)) {
+        if (locals.has(id.name)) continue;
+        let events = useEvents.get(id.name);
+        if (!events) useEvents.set(id.name, (events = new Set()));
+        events.add(
+          event !== undefined && (id === eventExpression || isDirectHandlerCall(id, eventBody))
+            ? event
+            : undefined,
+        );
+        if (access !== "w" && !(mode === "parameter" && inBindingDefault)) {
+          (mode === "handler" ? handlerReads : reads).add(id.name);
+          if (mode !== "handler" && !forwardedProps.has(id)) nonForwardedReads.add(id.name);
+        }
+        const write =
+          templateWrite(id, mode === "model" ? unwrapTs(ast) : undefined) ??
+          (access !== "r" ? { path: [] } : undefined);
+        if (!write) continue;
+        let bindingWrites = writes.get(id.name);
+        if (!bindingWrites) writes.set(id.name, (bindingWrites = []));
+        bindingWrites.push(write);
+      }
+    },
+    parseTemplateExpression,
+    (element) => {
+      if (element.tagType !== 1) return;
+      const [tag] = element.tag.split(".");
+      for (const name of tagCandidates(tag)) componentBindings.add(name);
+      for (const prop of element.props) {
+        if (
+          prop.type !== 7 ||
+          prop.name !== "bind" ||
+          !prop.arg?.isStatic ||
+          !prop.exp ||
+          /^(?:is|key|ref|on(?:-|[A-Z]))/.test(prop.arg.content)
+        )
+          continue;
+        const value = parseTemplateExpression(prop.exp);
+        if (value?.type === "Identifier") forwardedProps.add(value);
+      }
+    },
+  );
+  return { reads, nonForwardedReads, componentBindings, handlerReads, writes, useEvents };
 }
 
 export function visitTemplateExpressions(ctx: RuleContext, visit: TemplateExpressionVisitor) {

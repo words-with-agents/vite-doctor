@@ -273,6 +273,37 @@ test("smart scan applies Vite rules and skips Nuxt-only rules in Vite projects",
   });
 });
 
+test("v-html bindings are reported by the strict preset or explicit rule config", async () => {
+  await withFixture(
+    {
+      "package.json": JSON.stringify({ dependencies: { vue: "^3.5.0" } }),
+      "src/App.vue": `<template><div v-html="html" /></template>
+<script setup lang="ts">
+import { useRoute } from "vue-router";
+const html = String(useRoute().query.html ?? "");
+</script>
+`,
+    },
+    async (root) => {
+      const rule = "vue/security/restrict-v-html";
+      const auto = await runCli(["."], root);
+      expect(auto.output).not.toContain("vue/security/restrict-v-html");
+      const recommended = await runCli([".", "--extends", "vue/recommended"], root);
+      expect(recommended.output).not.toContain(rule);
+      const strict = await runCli([".", "--extends", "auto,vue/strict"], root);
+      expect(strict.output).toContain("vue/security/restrict-v-html");
+
+      writeFileSync(
+        join(root, "doctor.config.json"),
+        JSON.stringify({ rules: { [rule]: "error" } }),
+      );
+      const configured = await runCli(["."], root);
+      expect(configured.code).toBe(1);
+      expect(configured.output).toContain(rule);
+    },
+  );
+});
+
 test("constant computed values are reported by the strict preset only", async () => {
   await withFixture(
     {
@@ -305,7 +336,10 @@ const html = String(useRoute().query.html ?? "");
 `,
     },
     async (root) => {
-      const result = await runCli([".", "--rules", "vue/security/restrict-v-html"], root);
+      const result = await runCli(
+        [".", "--extends", "auto,vue/strict", "--rules", "vue/security/restrict-v-html"],
+        root,
+      );
       expect(result.code).toBe(1);
       expect(result.output).toContain("Detected: Vue");
       expect(result.output).toContain("vue/security/restrict-v-html");
@@ -434,7 +468,15 @@ const html = String(useRoute().query.html ?? "");
     },
     async (root) => {
       const result = await runCli(
-        [".", "--framework", "vue", "--rules", "vue/security/restrict-v-html"],
+        [
+          ".",
+          "--framework",
+          "vue",
+          "--extends",
+          "auto,vue/strict",
+          "--rules",
+          "vue/security/restrict-v-html",
+        ],
         root,
       );
       expect(result.code).toBe(1);

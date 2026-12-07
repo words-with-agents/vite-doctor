@@ -30,7 +30,7 @@ type Scope = {
   parent?: Scope;
   owner: Node;
   bindings: Map<string, Binding[]>;
-  types: Set<string>;
+  types: Map<string, "declaration" | "parameter">;
 };
 
 /** What createLocalEvidence learns about one program: its scopes, parents and writes. */
@@ -79,7 +79,7 @@ export function createLocalEvidence(program: Node, { unwrapArrayAssertions = tru
     writes: [],
     identifiers: [],
     namespaces: new WeakMap(),
-    root: { owner: program, bindings: new Map(), types: new Set() },
+    root: { owner: program, bindings: new Map(), types: new Map() },
     writtenTargets: new Set(),
     bindingWrites: new Map(),
     memberWrites: new Set(),
@@ -101,6 +101,7 @@ export function createLocalEvidence(program: Node, { unwrapArrayAssertions = tru
     },
     broadType: (node: MaybeNode) => broadType(state, node),
     globalType: (node: MaybeNode, name: string) => globalType(state, node, name),
+    typeParameter: (node: NodeOf<"TSTypeReference">) => typeBinding(state, node) === "parameter",
     isArray: (node: MaybeNode, seen?: Set<Binding>) => isArray(state, node, seen),
     known: (node: MaybeNode, owner?: Node, seen?: Set<Binding>) => known(state, node, owner, seen),
     owner: (node: Node) => state.scopes.get(node)?.owner,
@@ -164,14 +165,14 @@ function collectNamespace(state: EvidenceState, node: Namespace, outer: Scope, e
   if (!members) state.namespaces.set(owner, (members = new Map()));
   let shared = members.get(node.id.name);
   if (!shared) {
-    shared = { parent: owner, owner: outer.owner, bindings: new Map(), types: new Set() };
+    shared = { parent: owner, owner: outer.owner, bindings: new Map(), types: new Map() };
     members.set(node.id.name, shared);
   }
   const local: Scope = {
     parent: shared,
     owner: outer.owner,
     bindings: new Map(),
-    types: new Set(),
+    types: new Map(),
   };
   state.scopes.set(node, outer);
   state.scopes.set(node.body, local);
@@ -201,14 +202,14 @@ function collect(state: EvidenceState, node: MaybeNode, outer: Scope, exports?: 
       node.type === "TSImportEqualsDeclaration") &&
     node.id?.name
   )
-    (exports ?? outer).types.add(node.id.name);
+    (exports ?? outer).types.set(node.id.name, "declaration");
   if (node.type === "TSImportEqualsDeclaration" && node.importKind === "type") return;
   if (node.type === "ImportDeclaration" && node.importKind === "type") {
-    for (const specifier of node.specifiers) outer.types.add(specifier.local.name);
+    for (const specifier of node.specifiers) outer.types.set(specifier.local.name, "declaration");
     return;
   }
   if (node.type === "ImportSpecifier" && node.importKind === "type") {
-    outer.types.add(node.local.name);
+    outer.types.set(node.local.name, "declaration");
     return;
   }
   if (
@@ -223,7 +224,7 @@ function collect(state: EvidenceState, node: MaybeNode, outer: Scope, exports?: 
     node.type === "ImportDefaultSpecifier" ||
     node.type === "ImportNamespaceSpecifier"
   ) {
-    outer.types.add(node.local.name);
+    outer.types.set(node.local.name, "declaration");
     bind(node.local, outer, { kind: "other" });
   }
   const isFunction =
@@ -245,16 +246,17 @@ function collect(state: EvidenceState, node: MaybeNode, outer: Scope, exports?: 
       "TSModuleBlock",
     ].includes(node.type) ||
     parameters.length;
-  const scope = scoped
+  const scope: Scope = scoped
     ? {
         parent: outer,
         owner: isFunction ? node : outer.owner,
-        bindings: new Map<string, Binding[]>(),
-        types: new Set<string>(),
+        bindings: new Map(),
+        types: new Map(),
       }
     : outer;
-  for (const parameter of parameters) scope.types.add(parameter.name.name);
-  if (node.type === "ClassExpression" && node.id?.name) scope.types.add(node.id.name);
+  for (const parameter of parameters) scope.types.set(parameter.name.name, "parameter");
+  if (node.type === "ClassExpression" && node.id?.name)
+    scope.types.set(node.id.name, "declaration");
   if (isFunction) {
     if (node.type === "FunctionExpression") bind(node.id, scope, { kind: "other" });
     for (const parameter of node.params)
@@ -375,15 +377,21 @@ function references(state: EvidenceState, declaration: MaybeNode): NodeOf<"Ident
 }
 
 function globalType(state: EvidenceState, node: MaybeNode, name: string): boolean {
-  if (
-    node?.type !== "TSTypeReference" ||
-    node.typeName.type !== "Identifier" ||
-    node.typeName.name !== name
-  )
-    return false;
-  for (let scope = state.scopes.get(node); scope; scope = scope.parent)
-    if (scope.types.has(name)) return false;
-  return true;
+  return (
+    node?.type === "TSTypeReference" &&
+    node.typeName.type === "Identifier" &&
+    node.typeName.name === name &&
+    typeBinding(state, node) === undefined
+  );
+}
+
+function typeBinding(state: EvidenceState, node: NodeOf<"TSTypeReference">) {
+  if (node.typeName.type !== "Identifier") return;
+  const name = node.typeName.name;
+  for (let scope = state.scopes.get(node); scope; scope = scope.parent) {
+    const binding = scope.types.get(name);
+    if (binding) return binding;
+  }
 }
 
 function broadType(state: EvidenceState, node: MaybeNode): boolean {

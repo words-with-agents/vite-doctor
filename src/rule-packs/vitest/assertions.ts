@@ -8,7 +8,13 @@ import {
   type FunctionNode,
   type Node,
 } from "../../core/ast.js";
-import { binding, importedBinding, resolveFunction, vitestApi } from "./bindings.js";
+import {
+  binding,
+  constDeclaration,
+  importedBinding,
+  resolveFunction,
+  vitestApi,
+} from "./bindings.js";
 import type { testAnalysis } from "./test-calls.js";
 
 type TestAnalysis = NonNullable<ReturnType<typeof testAnalysis>>;
@@ -74,13 +80,45 @@ export function isVitestExpect(
 
 function isAssertionCall(analysis: TestAnalysis, callee: Node): boolean {
   let node = unwrapExpression(callee, TYPE_PARENS_CHAIN);
-  if (isExternalAssertCall(analysis, node)) return true;
+  if (isExternalAssertCall(analysis, node) || isSuperTestAssertion(analysis, node)) return true;
   for (;;) {
     const api = vitestApi(analysis.scope, node);
     if ((api && isAssertionName(api)) || contextAssertion(analysis, node)) return true;
     if (node.type !== "MemberExpression") return false;
     node = unwrapExpression(node.object, TYPE_PARENS_CHAIN);
   }
+}
+
+function isSuperTestAssertion({ scope }: TestAnalysis, callee: Node): boolean {
+  if (callee.type !== "MemberExpression" || memberName(callee) !== "expect") return false;
+  let receiver: Node | null | undefined = unwrapExpression(callee.object, TYPE_PARENS_CHAIN);
+  const seen = new Set<Node>();
+  while (receiver) {
+    if (receiver.type === "Identifier") {
+      const declaration = constDeclaration(scope, receiver);
+      if (!declaration || seen.has(declaration)) return false;
+      seen.add(declaration);
+      receiver = unwrapExpression(declaration.init, TYPE_PARENS_CHAIN);
+    } else if (receiver.type === "CallExpression") {
+      const called: Node = unwrapExpression(receiver.callee, TYPE_PARENS_CHAIN);
+      const imported = importedBinding(scope, called);
+      if (imported?.source === "supertest" && !imported.namespace)
+        return imported.name === "default" || imported.name === "agent";
+      if (called.type !== "MemberExpression") return false;
+      const object: Node = unwrapExpression(called.object, TYPE_PARENS_CHAIN);
+      const factory = importedBinding(scope, object);
+      if (factory?.source === "supertest") {
+        const method = memberName(called);
+        return factory.namespace
+          ? method === "agent" || method === "default"
+          : factory.name === "default" && method === "agent";
+      }
+      receiver = object;
+    } else {
+      return false;
+    }
+  }
+  return false;
 }
 
 function isExternalAssertCall({ scope }: TestAnalysis, callee: Node): boolean {
@@ -106,12 +144,43 @@ function isExternalAssertCall({ scope }: TestAnalysis, callee: Node): boolean {
   return chaiAssert && members.length <= 1;
 }
 
+function calleeRoot(callee: Node): Node {
+  let root = callee;
+  while (root.type === "MemberExpression") root = unwrapExpression(root.object, TYPE_PARENS_CHAIN);
+  return root;
+}
+
+/**
+ * A name taken out of what a call returned, as in `const { valid } = tester()` or
+ * `const nuxt = tester()`. Doctor cannot read the function behind it, and a discarded call to one is
+ * a check helper in the usual harnesses (rule testers, test utilities). A method of a plain call
+ * result counts only when awaited, so `const list = make(); list.push(1)` still reports.
+ */
+function fromCallResult({ scope }: TestAnalysis, callee: Node, parent: Node | undefined): boolean {
+  const root = calleeRoot(callee);
+  if (root.type !== "Identifier") return false;
+  const def = binding(scope, root)?.defs[0];
+  if (def?.type !== "Variable") return false;
+  const declarator = scopeNode(def.node);
+  if (declarator.type !== "VariableDeclarator") return false;
+  const init = unwrapExpression(declarator.init, TYPE_PARENS_CHAIN);
+  const call =
+    init?.type === "AwaitExpression" ? unwrapExpression(init.argument, TYPE_PARENS_CHAIN) : init;
+  if (call?.type !== "CallExpression") return false;
+  return declarator.id.type !== "Identifier" || parent?.type === "AwaitExpression";
+}
+
 /**
  * Whether `body` can make an assertion: it calls `expect`, `assert*` or `expectTypeOf`, calls a
  * same-file function that does (one level), or calls an imported function Doctor cannot read and
  * that may assert. Nested callbacks count, so `await vi.waitFor(() => expect(x))` is an assertion.
  */
-export function mayAssert(body: Node, analysis: TestAnalysis, followLocal = true): boolean {
+export function mayAssert(
+  body: Node,
+  analysis: TestAnalysis,
+  context: "test" | "hook",
+  followLocal = true,
+): boolean {
   let found = false;
   walk(body, (node, parent) => {
     if (found) return false;
@@ -121,28 +190,35 @@ export function mayAssert(body: Node, analysis: TestAnalysis, followLocal = true
       return;
     }
     const callee = unwrapExpression(node.callee, TYPE_PARENS_CHAIN);
+    const discarded = parent?.type === "ExpressionStatement" || parent?.type === "AwaitExpression";
+    if (context === "test" && discarded && fromCallResult(analysis, callee, parent)) {
+      found = true;
+      return;
+    }
     if (callee.type !== "Identifier") return;
     const local = resolveFunction(analysis.scope, callee);
     if (local) {
-      if (followLocal && local.body && mayAssert(local.body, analysis, false)) found = true;
+      if (followLocal && local.body && mayAssert(local.body, analysis, context, false))
+        found = true;
       return;
     }
     if (!importedBinding(analysis.scope, callee)) return;
-    const discarded = parent?.type === "ExpressionStatement" || parent?.type === "AwaitExpression";
     if (discarded || CHECK_NAME.test(callee.name)) found = true;
   });
   return found;
 }
 
-/** A body that is one awaited call relies on "does not throw". */
+/**
+ * A body that is one awaited call relies on "does not throw". Declarations before it only set up
+ * its arguments.
+ */
 export function isSingleAwaitedCall(fn: FunctionNode): boolean {
   const { body } = fn;
   if (!body) return false;
   const statement =
-    body.type === "BlockStatement"
-      ? body.body.length === 1
-        ? body.body[0]
-        : undefined
+    body.type === "BlockStatement" &&
+    body.body.slice(0, -1).every((item) => item.type === "VariableDeclaration")
+      ? body.body.at(-1)
       : undefined;
   const expression =
     body.type === "BlockStatement"

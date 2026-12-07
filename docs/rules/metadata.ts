@@ -156,6 +156,21 @@ export const diagnosticDocumentationMetadata: Record<string, DiagnosticDocumenta
 };
 
 export const ruleDocumentationMetadata = {
+  "package/no-migrated-import": {
+    description:
+      "In `--changed` and `--since` runs, report a new import of a package that recent commits replaced with another one in at least three files.",
+    why: "When a project swaps one package for another file by file, the commits that did it are the migration plan, and nobody wrote it down. A new import of the old package in a changed file adds to the work still to do, and an agent that copies a neighbouring import has no way to know the neighbours are being rewritten. Git history is the only place the direction is recorded.",
+    recommendedReplacement:
+      "Import the same names from the module the project moved to, as the commits named in the report did.",
+    examples: [
+      {
+        title: "Import from the package the project moved to",
+        language: "ts",
+        invalid: 'import { debounce } from "lodash"\n\nexport const save = debounce(write, 200)',
+        valid: 'import { debounce } from "lodash-es"\n\nexport const save = debounce(write, 200)',
+      },
+    ],
+  },
   "design-system/no-restyle": {
     why: "Appearance classes at a component call site can override the variants and sizes owned by the design system. The Rule checks recognized components against the configured class policy.",
     recommendedReplacement:
@@ -1449,7 +1464,7 @@ export const ruleDocumentationMetadata = {
   },
   "nuxt/fetch/require-stable-asyncdata-key": {
     description:
-      "Finds async-data keys built from Date.now(), Math.random(), crypto.randomUUID(), or new Date(), and keyless useAsyncData() or function-URL useFetch() calls inside reusable composables.",
+      "Finds async-data keys built from Date.now(), Math.random(), crypto.randomUUID(), or new Date(), and keyless useAsyncData(), useLazyAsyncData(), or function-URL useFetch() calls inside reusable composables.",
     why: "The server stores the fetched data in the payload under the key. If the key contains a random or time value, the browser computes a different key during hydration, finds nothing in the payload, and fetches again. Inside a shared composable, a generated key is based on the composable's source location, so every caller shares one entry even when they request different data.",
     recommendedReplacement:
       "Build the key from the values that identify the data, such as `order-${id}`.",
