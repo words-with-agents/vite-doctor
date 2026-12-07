@@ -1,0 +1,36 @@
+{
+  "rule": "mcp/tools/no-indented-json-output",
+  "positives": [
+    {
+      "corpus": "capgo",
+      "file": "cli/src/mcp/server.ts",
+      "line": 288,
+      "note": "tool output is indented JSON, costing tokens for the model"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "server/mcp/tools/admin/agent-usage-stats.ts",
+      "line": 52,
+      "note": "tool output is indented JSON, costing tokens for the model"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "server/mcp/tools/admin/feedback-stats.ts",
+      "line": 92,
+      "note": "tool output is indented JSON, costing tokens for the model"
+    },
+    {
+      "corpus": "nuxt-ui-docs",
+      "file": "server/mcp/tools/get-page.ts",
+      "line": 51,
+      "note": "tool output is indented JSON, costing tokens for the model"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "sink",
+      "file": "server/services/mcp/tools.ts",
+      "note": "compact JSON.stringify in the tool result"
+    }
+  ]
+}

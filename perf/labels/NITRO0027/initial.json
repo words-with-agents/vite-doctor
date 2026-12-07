@@ -1,0 +1,12 @@
+{
+  "rule": "nitro/h3/prefer-nitro-h3",
+  "positives": [
+    {
+      "corpus": "nuxt-devtools",
+      "file": "playgrounds/tab-timeline/server/api/data.ts",
+      "line": 1,
+      "note": "bare h3 import in a Nitro 3 server file, manifest-backed"
+    }
+  ],
+  "controls": []
+}

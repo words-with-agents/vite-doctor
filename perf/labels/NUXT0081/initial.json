@@ -1,0 +1,5 @@
+{
+  "rule": "nuxt/module/require-meta",
+  "positives": [],
+  "controls": []
+}

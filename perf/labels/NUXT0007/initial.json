@@ -1,0 +1,5 @@
+{
+  "rule": "nuxt-image/prefer-nuxtpicture-for-formats",
+  "positives": [],
+  "controls": []
+}

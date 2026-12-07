@@ -1,0 +1,34 @@
+{
+  "rule": "pinia/state/no-store-destructure",
+  "positives": [
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/components/comment/community/Composer.vue",
+      "line": 22,
+      "note": "destructures store state so the local stops following the store"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/components/comment/community/Like.vue",
+      "line": 9,
+      "note": "destructures store state so the local stops following the store"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/composables/useCompanyFollowState.ts",
+      "note": "storeToRefs on the same store"
+    },
+    {
+      "corpus": "shadcn-vue-admin",
+      "file": "src/components/app-sidebar/index.vue",
+      "note": "storeToRefs on a store"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/layouts/default.vue",
+      "note": "storeToRefs on a store"
+    }
+  ]
+}

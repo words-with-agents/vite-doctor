@@ -1,0 +1,41 @@
+{
+  "rule": "mcp/tools/require-safety-hint",
+  "positives": [
+    {
+      "corpus": "capgo",
+      "file": "cli/src/mcp/server.ts",
+      "line": 262,
+      "note": "tool declares no safety hint so a client cannot gate it"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "server/mcp/tools/admin/start-template-checks.ts",
+      "note": "upserts check records but explicitly sets both readOnlyHint and destructiveHint to false"
+    },
+    {
+      "corpus": "nuxt-ui-docs",
+      "file": "server/mcp/tools/get-page.ts",
+      "line": 4,
+      "note": "tool declares no safety hint so a client cannot gate it"
+    },
+    {
+      "corpus": "nuxt-ui-docs",
+      "file": "server/mcp/tools/list-pages.ts",
+      "line": 3,
+      "note": "tool declares no safety hint so a client cannot gate it"
+    },
+    {
+      "corpus": "slidev",
+      "file": "packages/slidev/node/mcp/server.ts",
+      "line": 156,
+      "note": "tool declares no safety hint so a client cannot gate it"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "sink",
+      "file": "server/services/mcp/tools.ts",
+      "note": "registerTool with annotations"
+    }
+  ]
+}

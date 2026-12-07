@@ -1,7 +1,0 @@
-{
-  "code": "PKG0018",
-  "rule": "package/no-migrated-import",
-  "note": "Unmeasured by the precision gate: it needs full Git history and a --changed run, and the pinned corpora are shallow clones. Measured by hand on 16 local clones with full history (last 300 commits each): two migrations qualified, both real. comark: `comark/vue` to `@comark/vue`, 8 files in 5acbec7 and 4f5b556 (the package split); `@comark/vue/plugins/emoji` to `@comark/nuxt/plugins/emoji`, 3 files in a0d699f and feedcd7. The other 14 clones had none and stay silent.",
-  "positives": [],
-  "controls": []
-}

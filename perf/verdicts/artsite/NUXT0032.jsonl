@@ -1,0 +1,1 @@
+{"corpus":"artsite","code":"NUXT0032","file":"app/pages/errors.vue","line":193,"column":21,"message":"Time-dependent values rendered during SSR can differ by the time the client hydrates.","verdict":"debatable","cluster":"year in a page","reason":"read before round 10 in a fully read debatable cluster","reader":"audit-before-r10","doctor":"0ddb65ffec4"}

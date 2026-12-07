@@ -1,0 +1,1 @@
+{"corpus":"sink","code":"NITRO0012","file":"server/api/mcp.ts","line":27,"column":7,"message":"This file-routed Nitro handler checks POST manually.","verdict":"correct","cluster":"manual method check","reason":"read before round 10 in a fully read correct cluster","reader":"audit-before-r10","doctor":"0ddb65ffec4"}
