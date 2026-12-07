@@ -61,7 +61,12 @@ function conditionValue(
     return value === undefined ? undefined : !value;
   }
   const key = identity(state, node);
-  if (key !== undefined && (key === resource?.handle || key === resource?.event?.target))
+  if (
+    key !== undefined &&
+    (key === resource?.handle ||
+      key === resource?.event?.target ||
+      key === resource?.event?.listener)
+  )
     return true;
   if (resource?.handle && node?.type === "BinaryExpression") {
     const sides = [node.left, node.right];

@@ -635,3 +635,41 @@ onBeforeUnmount(() => {
     },
   ]);
 });
+
+const escapeHandlerComponent = (teardown: string) => `<script setup lang="ts">
+import { onMounted, onUnmounted } from 'vue'
+let escapeHandler: ((event: KeyboardEvent) => void) | null = null
+onMounted(() => {
+  escapeHandler = (event: KeyboardEvent) => {}
+  addEventListener('keydown', escapeHandler)
+})
+onUnmounted(() => {
+  ${teardown}
+})
+</script>`;
+
+test("cleanup credits a listener removed behind a check of its own handler (capgo DialogV2.vue:195)", async () => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: {
+      "src/Dialog.vue": escapeHandlerComponent(
+        "if (escapeHandler) {\n    removeEventListener('keydown', escapeHandler)\n    escapeHandler = null\n  }",
+      ),
+    },
+  });
+  expect(result.diagnostics).toHaveLength(0);
+});
+
+test("cleanup still reports a listener removed behind an unrelated check", async () => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: {
+      "src/Dialog.vue": escapeHandlerComponent(
+        "if (isOpen.value) {\n    removeEventListener('keydown', escapeHandler)\n  }",
+      ),
+    },
+  });
+  expect(result.diagnostics).toHaveLength(1);
+});

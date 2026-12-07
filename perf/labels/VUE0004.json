@@ -59,6 +59,12 @@
       "file": "src/utils/beforeUnloadWarning.ts",
       "line": 8,
       "note": "beforeunload listener removed by the disposer the function returns"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/DialogV2.vue",
+      "line": 195,
+      "note": "keydown listener added once in onMounted and removed in onUnmounted behind a check of its own handler"
     }
   ],
   "audit": {
