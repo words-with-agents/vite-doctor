@@ -273,6 +273,26 @@ test("smart scan applies Vite rules and skips Nuxt-only rules in Vite projects",
   });
 });
 
+test("constant computed values are reported by the strict preset only", async () => {
+  await withFixture(
+    {
+      "package.json": JSON.stringify({ dependencies: { vue: "^3.5.0" } }),
+      "src/App.vue": `<template><h1>{{ heading }}</h1></template>
+<script setup lang="ts">
+import { computed } from "vue";
+const heading = computed(() => "Events");
+</script>
+`,
+    },
+    async (root) => {
+      const auto = await runCli(["."], root);
+      expect(auto.output).not.toContain("vue/reactivity/no-constant-computed");
+      const strict = await runCli([".", "--extends", "auto,vue/strict"], root);
+      expect(strict.output).toContain("vue/reactivity/no-constant-computed");
+    },
+  );
+});
+
 test("smart scan activates Vue rules from Vue project signals", async () => {
   await withFixture(
     {
