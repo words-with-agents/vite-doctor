@@ -27,18 +27,20 @@ import {
   preparedStatus,
   stepTimeout,
 } from "./prepare.mjs";
-import { codeTable, inventoryFindings, tallyCodes } from "./inventory.mjs";
+import { codeTable, findingSites, inventoryFinding, tallyCodes } from "./inventory.mjs";
 import {
-  auditRows,
   auditTable,
-  inventoryMismatches,
+  joinVerdicts,
+  mergeVerdicts,
   overMaxFalse,
-  unreadClusters,
-  validateAudit,
-} from "./audit.mjs";
+  parseVerdict,
+  parseVerdictFile,
+  todoEntry,
+} from "./verdicts.mjs";
 import {
   checkLabels,
   labelsInPreset,
+  mergeLabels,
   precisionConfig,
   precisionRules,
   precisionTable,
@@ -51,6 +53,7 @@ const repoRoot = resolve(here, "..");
 const labDir = resolve(process.env.PERF_LAB_DIR ?? join(repoRoot, ".perf-lab"));
 const corporaDir = join(labDir, "corpora");
 const labelsDir = join(here, "labels");
+const verdictsDir = join(here, "verdicts");
 const resultsDir = join(labDir, "results");
 const preparedDir = join(labDir, "prepared");
 const preparedRoot = (corpus) => join(preparedDir, corpus.name);
@@ -88,6 +91,8 @@ const { values, positionals } = parseArgs({
     code: { type: "string" },
     preset: { type: "string" },
     "max-false": { type: "string", default: "2" },
+    "allow-unread": { type: "boolean", default: false },
+    stale: { type: "boolean", default: false },
     inventory: { type: "string" },
     seed: { type: "string", default: "precision" },
     timeout: { type: "string" },
@@ -105,6 +110,7 @@ const commands = {
   precision: locked(precision),
   inventory: locked(inventory),
   audit,
+  verdicts,
 };
 const installHelp = `install [--corpus a,b] [--timeout minutes] [--doctor path]
     Installs corpora and runs nuxt prepare so precision sees complete evidence. Run it through
@@ -114,7 +120,7 @@ const installHelp = `install [--corpus a,b] [--timeout minutes] [--doctor path]
     Install scripts are disabled. This command is never part of precision, run or CI.`;
 if (!commands[command] || values.help) {
   console.error(
-    `Usage: node perf/lab.mjs <prepare|install|run|compare|trace|report|precision|inventory|audit> [options]\nSee perf/README.md.\n\n${installHelp}`,
+    `Usage: node perf/lab.mjs <prepare|install|run|compare|trace|report|precision|inventory|audit|verdicts> [options]\nSee perf/README.md.\n\n${installHelp}`,
   );
   process.exit(commands[command] && values.help ? 0 : 1);
 }
@@ -439,10 +445,11 @@ async function precision() {
   if (!values.all && !values.code)
     throw new Error("Expected --code <CODE> or --all. See perf/README.md.");
   const loaded = values.all
-    ? readdirSync(labelsDir)
-        .filter((file) => file.endsWith(".json"))
+    ? readdirSync(labelsDir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name)
         .sort()
-        .map((file) => loadLabels(file.slice(0, -".json".length)))
+        .map(loadLabels)
     : [loadLabels(values.code)];
   const wanted = values.corpus?.split(",").map((name) => name.trim());
   const unknown = wanted?.filter(
@@ -546,7 +553,7 @@ async function precision() {
     }
     const own = sample.report.diagnostics
       .filter((diagnostic) => codes.has(diagnostic.code))
-      .flatMap((diagnostic) => inventoryFindings(corpus.name, diagnostic))
+      .flatMap((diagnostic) => findingSites(inventoryFinding(corpus.name, diagnostic)))
       .map(({ code, file, line, message }) => ({
         corpus: corpus.name,
         code,
@@ -667,103 +674,157 @@ async function doctorRulePacks(doctor) {
 }
 
 function loadLabels(code) {
-  const file = join(labelsDir, `${code}.json`);
-  if (!existsSync(file))
-    throw new Error(`No labels at ${relative(process.cwd(), file)}. See perf/README.md.`);
-  const labels = JSON.parse(readFileSync(file, "utf8"));
-  if (Object.hasOwn(labels, "audit"))
-    validateAudit(labels.audit, `${relative(process.cwd(), file)} audit`, (name) =>
-      precisionCorpora.some((corpus) => corpus.name === name),
-    );
-  return labels;
+  const dir = join(labelsDir, code);
+  if (!existsSync(dir))
+    throw new Error(`No labels at ${relative(process.cwd(), dir)}. See perf/README.md.`);
+  const files = readdirSync(dir)
+    .filter((file) => file.endsWith(".json"))
+    .sort()
+    .map((file) => ({
+      shape: file.slice(0, -".json".length),
+      labels: JSON.parse(readFileSync(join(dir, file), "utf8")),
+    }));
+  return mergeLabels(code, files);
 }
 
-// Prints the per-code false rate of the labeled clusters, from every labels file, and fails when a
-// code the preset runs is over `--max-false` percent. With `--inventory`, it also fails when the
-// audit counts differ from the run or the rows record unread findings.
+function readInventory() {
+  if (!values.inventory) throw new Error("Expected --inventory <file>. See perf/README.md.");
+  return JSON.parse(readFileSync(resolve(values.inventory), "utf8"));
+}
+
+// Every verdict line under perf/verdicts/<corpus>/<CODE>.jsonl.
+function loadVerdicts() {
+  if (!existsSync(verdictsDir)) return [];
+  return readdirSync(verdictsDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .flatMap(({ name: corpus }) => {
+      if (!precisionCorpora.some((entry) => entry.name === corpus))
+        throw new Error(`perf/verdicts/${corpus} is not a precision corpus.`);
+      return readdirSync(join(verdictsDir, corpus))
+        .filter((file) => file.endsWith(".jsonl"))
+        .flatMap((file) =>
+          parseVerdictFile(readFileSync(join(verdictsDir, corpus, file), "utf8"), {
+            corpus,
+            code: file.slice(0, -".jsonl".length),
+            where: `perf/verdicts/${corpus}/${file}`,
+          }),
+        );
+    });
+}
+
+// The false rate of every code an inventory reports, joined from the verdicts read on its findings.
+// It fails when a code is over `--max-false` percent of its read findings, when a code has findings
+// nobody read (unless `--allow-unread`), or when a corpus failed in the inventory.
 async function audit() {
-  if (values.inventory === "") throw new Error("--inventory requires a non-empty path.");
-  const inventory =
-    values.inventory === undefined
-      ? undefined
-      : JSON.parse(readFileSync(resolve(values.inventory), "utf8"));
-  const preset = values.preset ?? inventory?.preset ?? "auto";
-  if (!["auto", "strict"].includes(preset))
-    throw new Error(`Unknown preset ${preset}: use auto or strict.`);
-  if (values.inventory !== undefined && inventory?.preset !== preset)
-    throw new Error(`The inventory ran preset ${inventory?.preset}, not ${preset}.`);
+  const inventory = readInventory();
   const maxFalse = Number(values["max-false"]);
   if (!Number.isFinite(maxFalse) || maxFalse < 0)
     throw new Error(`--max-false must be a percentage, got ${values["max-false"]}.`);
-  const loaded = readdirSync(labelsDir)
-    .filter((file) => file.endsWith(".json"))
-    .sort()
-    .map((file) => loadLabels(file.slice(0, -".json".length)));
-  const rows = auditRows(loaded);
-  if (!rows.length && !inventory) {
-    console.log("No labels file has an audit block.");
-    return;
-  }
+  const verdicts = loadVerdicts();
+  const { rows, stale } = joinVerdicts(inventory, verdicts);
+  const name = `inventory ${inventory.label} (Doctor ${inventory.doctor.slice(0, 7)}, preset ${inventory.preset})`;
+  console.log(`${verdicts.length} verdicts joined with the ${name}\n`);
   console.log(auditTable(rows));
-  const doctor = resolve(values.doctor);
-  if (!existsSync(join(doctor, "dist/cli.mjs")))
-    throw new Error(`No built Doctor at ${doctor}. Run pnpm build first.`);
-  const inPreset = new Set(
-    labelsInPreset(loaded, await doctorRulePacks(doctor), preset, {
-      includeWorkspaceAnalyses: false,
-    }).checked.map((labels) => labels.code),
-  );
+  const failed = inventory.corpora.filter((entry) => entry.error);
+  if (failed.length)
+    console.log(
+      `\nCorpora the ${name} could not run, so their findings are not counted:\n${failed.map((entry) => `- ${entry.name}: ${entry.error.split("\n")[0]}`).join("\n")}`,
+    );
+  if (stale.length) {
+    console.log(
+      `\n${stale.length} verdicts name findings the inventory no longer reports and count for nothing.${values.stale ? " Their lines:" : " List them with --stale."}`,
+    );
+    if (values.stale) for (const verdict of stale) console.log(JSON.stringify(verdict));
+  }
   const failures = [];
-  const over = overMaxFalse(
-    rows.filter((row) => inPreset.has(row.code)),
-    maxFalse,
-  );
+  const over = overMaxFalse(rows, maxFalse);
   if (over.length) {
     const summary = over.map((row) => {
       const rounded = Number(row.falsePercent.toFixed(1));
       return `${row.code} ${rounded > maxFalse ? rounded : row.falsePercent}%`;
     });
-    failures.push(`over ${maxFalse}% false in preset ${preset}: ${summary.join(", ")}.`);
-  } else console.log(`\nPASS: no code in preset ${preset} is over ${maxFalse}% false.`);
-  if (inventory) {
-    for (const labels of loaded) {
-      if (labels.rule.startsWith("doctor/")) inPreset.add(labels.code);
-    }
-    // A code the inventory reports is in its preset, labeled or not.
-    for (const finding of inventory.findings) inPreset.add(finding.code);
-    const name = `inventory ${inventory.label} (Doctor ${inventory.doctor.slice(0, 7)})`;
-    const failed = inventory.corpora.filter((entry) => entry.error);
-    const mismatches = inventoryMismatches(loaded, inventory).filter((entry) =>
-      inPreset.has(entry.code),
-    );
-    const unread = unreadClusters(loaded, inPreset);
-    if (failed.length)
-      console.log(
-        `\nCorpora the ${name} could not run, so their rows are not compared:\n${failed.map((entry) => `- ${entry.name}: ${entry.error.split("\n")[0]}`).join("\n")}`,
-      );
-    if (mismatches.length)
-      console.log(
-        `\nAudit counts that differ from the ${name}:\n${mismatches.map((entry) => `- ${entry.code} ${entry.corpus}: inventory ${entry.inventory}, audit ${entry.audit}`).join("\n")}`,
-      );
-    if (unread.length)
-      console.log(
-        `\nAudit clusters with unread findings in preset ${preset}:\n${unread.map((cluster) => `- ${cluster.code} ${cluster.shape} (${cluster.corpus}): ${cluster.findings - cluster.read} of ${cluster.findings} unread`).join("\n")}`,
-      );
-    if (failed.length) failures.push(`${failed.length} corpora failed in the ${name}.`);
-    if (mismatches.length)
-      failures.push(`${mismatches.length} code × corpus counts differ from the ${name}.`);
-    if (unread.length)
-      failures.push(
-        `Audit clusters record ${unread.reduce((sum, cluster) => sum + cluster.findings - cluster.read, 0)} unread findings across ${new Set(unread.map((cluster) => cluster.code)).size} codes.`,
-      );
-    if (!failures.length)
-      console.log(
-        `PASS: Audit counts match the ${name} and in-scope audit clusters record no unread findings. This does not verify that individual inventory findings were read.`,
-      );
+    failures.push(`Over ${maxFalse}% false: ${summary.join(", ")}.`);
   }
-  if (!failures.length) return;
+  const unread = rows.filter((row) => row.unread);
+  if (unread.length && !values["allow-unread"])
+    failures.push(
+      `${unread.reduce((sum, row) => sum + row.unread, 0)} findings in ${unread.length} codes have no verdict; list them with perf verdicts todo.`,
+    );
+  if (failed.length) failures.push(`${failed.length} corpora failed in the ${name}.`);
+  if (!failures.length) {
+    console.log(
+      `\nPASS: every code is at most ${maxFalse}% false over its read findings${unread.length ? ", with unread findings allowed" : " and every finding has a verdict"}.`,
+    );
+    return;
+  }
   console.log(`\nFAIL: ${failures.join(" ")}`);
   process.exitCode = 1;
+}
+
+// `todo` prints the inventory's findings that have no verdict as JSONL, with source lines, for a
+// reader. `add` records verdict lines read from a file or stdin.
+async function verdicts() {
+  const [action, file] = positionals;
+  if (action === "todo") return verdictsTodo();
+  if (action === "add") return verdictsAdd(file);
+  throw new Error("Expected perf verdicts todo or perf verdicts add. See perf/README.md.");
+}
+
+function verdictsTodo() {
+  const inventory = readInventory();
+  const wanted = (value) => value?.split(",").map((entry) => entry.trim());
+  const corpora = wanted(values.corpus);
+  const codes = wanted(values.code);
+  const { unread } = joinVerdicts(inventory, loadVerdicts());
+  const sources = new Map();
+  const roots = new Map(
+    inventory.corpora.map((entry) => {
+      const corpus = precisionCorpora.find((candidate) => candidate.name === entry.name);
+      const clone = entry.prepared ? join(preparedDir, entry.name) : join(corporaDir, entry.name);
+      return [entry.name, corpus ? projectRoot(corpus, clone) : clone];
+    }),
+  );
+  for (const finding of unread) {
+    if (corpora && !corpora.includes(finding.corpus)) continue;
+    if (codes && !codes.includes(finding.code)) continue;
+    const readSource = (path) => {
+      const full = join(roots.get(finding.corpus), path);
+      if (!sources.has(full))
+        sources.set(full, existsSync(full) ? readFileSync(full, "utf8") : undefined);
+      return sources.get(full);
+    };
+    console.log(JSON.stringify(todoEntry(finding, inventory.doctor, readSource)));
+  }
+}
+
+function verdictsAdd(file) {
+  const text = readFileSync(file ?? 0, "utf8");
+  const added = text
+    .split("\n")
+    .map((line, index) => ({ line, at: `${file ?? "stdin"}:${index + 1}` }))
+    .filter(({ line }) => line.trim())
+    .map(({ line, at }) => {
+      const verdict = parseVerdict(JSON.parse(line), at);
+      if (!precisionCorpora.some((corpus) => corpus.name === verdict.corpus))
+        throw new Error(`${at}: ${verdict.corpus} is not a precision corpus`);
+      return verdict;
+    });
+  const byFile = Map.groupBy(added, (verdict) => join(verdict.corpus, `${verdict.code}.jsonl`));
+  let replaced = 0;
+  for (const [path, list] of byFile) {
+    const target = join(verdictsDir, path);
+    const [{ corpus, code }] = list;
+    const existing = existsSync(target)
+      ? parseVerdictFile(readFileSync(target, "utf8"), { corpus, code, where: path })
+      : [];
+    const merged = mergeVerdicts(existing, list);
+    replaced += merged.replaced;
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, merged.text);
+  }
+  console.log(
+    `Recorded ${added.length} verdicts in ${byFile.size} files${replaced ? `, replacing ${replaced}` : ""}.`,
+  );
 }
 
 // Every finding of every code on the selected corpora, for labeling. Each corpus runs under a config
@@ -833,8 +894,8 @@ async function inventory() {
       );
       const provenance = state ? manifestProvenance(root, state, doctorCommit, build) : [];
       const partial = precisionIncomplete(sample.report, sample.exitCode, provenance);
-      const own = sample.report.diagnostics.flatMap((diagnostic) =>
-        inventoryFindings(corpus.name, diagnostic),
+      const own = sample.report.diagnostics.map((diagnostic) =>
+        inventoryFinding(corpus.name, diagnostic),
       );
       Object.assign(entry, {
         files: sample.files,

@@ -1,0 +1,28 @@
+{
+  "rule": "vue/watch/no-async-watcheffect-after-await-read",
+  "positives": [
+    {
+      "corpus": "capgo",
+      "file": "src/pages/settings/organization/Plans.vue",
+      "line": 680,
+      "note": "reads reactive source after an await so the effect stops tracking it"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "elk",
+      "file": "app/components/publish/PublishWidget.vue",
+      "note": "watchEffect(async) that Doctor stays quiet on"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/components/ui/AlbumArtOverlay.vue",
+      "note": "watchEffect(async) that Doctor stays quiet on"
+    },
+    {
+      "corpus": "nuxt-devtools",
+      "file": "packages/devtools/client/components/StorageDetails.vue",
+      "note": "watchEffect(async) that Doctor stays quiet on"
+    }
+  ]
+}

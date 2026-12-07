@@ -121,9 +121,9 @@ It prints, per code:
 a gate over an empty set proves nothing, so the code is "unmeasured", not passing. `--all` lists such
 a code as `unmeasured` in its table and still exits 0, so one code without labels doesn't block the
 others. A Rule that stays silent until the project declares something (guards, chokepoints,
-boundaries) takes `"declarations": { "<corpus>": { "guards": [...], "options": {...} } }` in its labels
+boundaries) takes `"declarations": { "<corpus>": { "guards": [...], "options": {...} } }` in a shape
 file; the lab adds them to the config of that corpus only, since a corpus's own config stays out.
-In a combined run, codes that declare options for the same Rule and corpus must agree on those
+Shape files of one code join their guards and must agree on options. In a combined run, codes that declare options for the same Rule and corpus must agree on those
 options; conflicting declarations fail with both code names.
 
 Unknown or empty corpus selectors fail instead of silently narrowing the gate. If coverage is
@@ -132,7 +132,7 @@ but zero observed findings do not establish that the corpus is clean.
 
 ### Check every label at once
 
-`pnpm perf precision --all [--preset auto|strict] [--corpus a,b]` reads every `perf/labels/*.json`
+`pnpm perf precision --all [--preset auto|strict] [--corpus a,b]` reads every code under `perf/labels`
 and runs Doctor once per corpus with all labeled Rules, then checks every label against that run. It
 defaults to the standard and public campaign precision corpora. The credential-only `strata` corpus
 still requires explicit selection with `--corpus strata`. The gate prints one row per code and
@@ -152,56 +152,79 @@ gate instead of failing it with `MISSED` positives. A label that names an
 `analysis` adds it to the config either way, because workspace analyses are opt-in, and is always
 checked. `--preset` also works with `--code`; a skipped code prints `SKIP` and exits 0.
 
-### Audit a code's false rate
+### Verdicts
 
-A labels file may carry an `audit` block: the result of reading a code's findings on a campaign run.
+A verdict records one read of one finding. Verdicts live in `perf/verdicts/<corpus>/<CODE>.jsonl`, one
+JSON object per line:
 
 ```json
 {
-  "audit": {
-    "doctor": "349f58c",
-    "preset": "auto",
-    "clusters": [
-      {
-        "shape": "props destructured with a default",
-        "corpus": "elk",
-        "findings": 12,
-        "read": 12,
-        "correct": 9,
-        "debatable": 2,
-        "false": 1
-      }
-    ]
-  }
+  "corpus": "elk",
+  "code": "VUE0036",
+  "file": "app/components/A.vue",
+  "line": 12,
+  "column": 7,
+  "message": "`size` is destructured from defineProps with a default ...",
+  "verdict": "debatable",
+  "cluster": "props destructured with a default",
+  "reason": "true, but the project documents this pattern",
+  "reader": "r11-elk",
+  "doctor": "349f58c"
 }
 ```
 
-`doctor` is the Doctor commit SHA the findings come from, `preset` the preset they were reported
-under, and each cluster groups findings of one shape in one corpus. `findings` is how many the
-cluster holds, `read` how many you read, and `correct + debatable + false` must equal `read`. The
-lab validates the block whenever it loads labels, and `pnpm perf audit [--preset auto|strict]
-[--max-false <pct>]` prints one row per code with an audit: findings, read, correct, debatable,
-false, and `false %`, then lists the clusters with `read: 0` as unread. `false %` weights each read
-cluster's false share (false over read) by the cluster's findings, so a large cluster read through a
-small sample counts for its size; unread clusters add nothing to it, and it is `-` when nothing was
-read. The command exits 1 when the unrounded rate for a Rule enabled by the preset (default `auto`)
-is over `--max-false` percent (default 2). Codes not enabled or not shipped by the selected Doctor
-build still appear in the table. The command reads the presets from the built Doctor, so run
-`pnpm build` first.
+- `corpus`, `code`, `file`, `line`, `column` and `message` are the finding's key, copied from the
+  inventory: its primary position and what it says. Corpora are pinned, so the key only changes
+  when Doctor changes where a finding points or what it says, and a verdict judges what it says, so
+  a reworded finding needs a new read. The message also tells apart design-system findings that
+  share one class attribute's position. The fingerprint stays out of the key, so a fingerprint
+  scheme change doesn't discard reads.
+- A finding is a diagnostic, not a site: a grouped diagnostic (DS0002 groups sites per file and kind)
+  gets one verdict on its primary position, judged across its sites.
+- `verdict` is `correct` (true, and a maintainer would change the code), `debatable` (true, but a
+  project convention makes the change unwanted) or `false` (a stated fact, the severity or the
+  confidence is wrong, or the project documents the value).
+- `cluster` names the shape the finding shares with others, `reason` says why in one sentence,
+  `reader` names who read it, and `doctor` is the Doctor commit of the inventory the finding came from.
 
-`pnpm perf audit --inventory .perf-lab/inventory/<label>.json` also checks the rows against a run.
-It fails when the inventory's finding count for a code and corpus differs from the sum of the audit
-clusters there, when an in-scope audit cluster records `read < findings`, or when a corpus failed in
-the inventory. Counts are compared for successful corpora and cover preset rules, core Doctor
-diagnostics, and any code the inventory actually reports. Missing audit rows and missing inventory
-findings both count as zero. The preset defaults to the inventory's, and `--max-false` still applies.
-A pass confirms count agreement and complete read totals in the audit rows, not that anyone read
-the individual findings in the supplied inventory. Different findings can have the same count.
+`pnpm perf verdicts todo --inventory <file> [--corpus a,b] [--code X,Y]` prints every finding of the
+inventory without a verdict as JSONL: the inventory fields, `doctor`, the source line with one line
+around it (`source`), and each grouped site's line. It reads the source from the copy the inventory
+scanned, so pass the same `PERF_LAB_DIR`. Read each finding in its corpus, then add `verdict`,
+`cluster`, `reason` and `reader` to its line and record the lines:
+
+```sh
+pnpm perf verdicts todo --inventory .perf-lab/inventory/auto-abc1234.json --corpus elk > todo.jsonl
+# read, then write read.jsonl: each todo line plus verdict, cluster, reason and reader
+pnpm perf verdicts add read.jsonl        # or pipe the lines on stdin
+```
+
+`add` validates every line before writing any, keeps only the verdict fields, replaces an earlier
+verdict for the same finding, and keeps each file sorted by position. Never write a verdict from the
+message alone, and never give a finding the verdict of a cluster you sampled: a finding nobody read
+stays unread.
+
+### Audit a code's false rate
+
+`pnpm perf audit --inventory .perf-lab/inventory/<label>.json [--max-false <pct>] [--allow-unread]
+[--stale]` joins the verdicts with an inventory and prints one row per code the inventory reports:
+findings, read, unread, correct, debatable, false, and `false %`, which is false over read findings.
+Every count comes from the join; nothing is typed by hand.
+
+- A finding without a verdict is unread. The command exits 1 when any code has unread findings,
+  unless `--allow-unread`.
+- It exits 1 when a code is over `--max-false` percent false (default 2), compared unrounded. Every
+  code the inventory reports ran under the inventory's preset, so every code is gated.
+- It exits 1 when a corpus failed in the inventory; that corpus's findings and verdicts are left
+  out.
+- A verdict whose finding the inventory no longer reports is stale and counts for nothing. The
+  command prints how many; `--stale` prints their lines. A stale verdict usually means a fix removed the
+  finding or the Rule moved its range.
 
 ### Inventory
 
 `pnpm perf inventory [--corpus a,b] [--preset auto|strict] [--label name]` lists every finding of every
-code, for labeling. It defaults to the campaign corpora and the `auto` preset (what a user gets with
+code, for reading. It defaults to the campaign corpora and the `auto` preset (what a user gets with
 no config), and runs `node dist/cli.mjs <corpus> --format json --no-cache --config
 .perf-lab/inventory/<label>.config.json`, so a corpus's own config stays out. It reads the prepared
 copy when there is one, else the bare clone. A corpus whose setup or scan fails (including a
@@ -210,7 +233,8 @@ The run continues with the remaining corpora, then exits 1.
 
 It writes `.perf-lab/inventory/<label>.json` (default label `<preset>-<short sha>`) with the Doctor
 commit, per corpus pin, files, coverage, gaps and error, and every finding with its corpus, code,
-rule, severity, confidence, file, line, and message. It prints a table of code, rule, findings, and
+rule, severity, confidence, file, line, column, and message. A finding is one diagnostic: a grouped
+diagnostic keeps its primary location and lists its other sites in `sites`. It prints a table of code, rule, findings, and
 corpora with hits, then the corpus table.
 
 ### Corpus root
@@ -290,11 +314,12 @@ sandbox, and disabling install scripts does not restrict what Nuxt config code c
 
 ### Add labels for a new code
 
-Write `perf/labels/<CODE>.json` in the same PR as the Rule:
+Labels live in `perf/labels/<CODE>/<shape>.json`, one file per shape, so a PR that fixes or labels a
+new shape adds a file instead of editing a shared one. `precision` reads every file of the code.
+Write the first one in the same PR as the Rule:
 
 ```json
 {
-  "code": "VUE0036",
   "rule": "vue/component/max-props",
   "positives": [
     {
@@ -310,8 +335,10 @@ Write `perf/labels/<CODE>.json` in the same PR as the Rule:
 }
 ```
 
-- `rule` is the Rule id from the Rule Pack's `diagnostics.ts`.
-- `analysis` is optional. A code from a workspace analysis (`dead-code`, `graph`, `dupes`,
+- `rule` is the Rule id from the Rule Pack's `diagnostics.ts`; every shape file of a code names the
+  same one. Name the file after the shape it covers, such as `gradient-stops.json`. Labels from
+  before the split sit in `initial.json`.
+- `analysis` is optional and must agree across a code's shape files. A code from a workspace analysis (`dead-code`, `graph`, `dupes`,
   `health`) names it here, and the lab runs only that analysis through the config's `analyses`.
 - A positive needs `corpus`, `file` and `line`, where `line` is the line of the finding's range. The
   lab reports a positive as missed unless a finding of the code sits on that file and line. For
@@ -328,8 +355,8 @@ Write `perf/labels/<CODE>.json` in the same PR as the Rule:
 - One reported control, or one finding you read and judge wrong, means fix the Rule or demote the
   code before merge. Paste the command's output in the PR body.
 
-Labels hold lines, so they only stay true because the corpora are pinned. Moving a pin means
-relabeling.
+Labels and verdicts hold lines, so they only stay true because the corpora are pinned. Moving a pin
+means relabeling and re-reading.
 
 ## Scenarios
 

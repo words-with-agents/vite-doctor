@@ -1,0 +1,38 @@
+{
+  "rule": "typescript/evidence/no-fallback-after-proof",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "vitehub",
+      "file": "packages/workspace/src/hosts/vite/plugin.ts",
+      "line": 169,
+      "note": "`node.properties?.some(...)` on a Babel visitor parameter after a tag check; the tag does not establish eager oxc provenance"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/workspace/src/hosts/vite/plugin.ts",
+      "line": 169,
+      "note": "the same out-of-scope Babel visitor parameter before the plan pin"
+    },
+    {
+      "corpus": "doctor",
+      "file": "src/core/internal/component-facts-script.ts",
+      "note": "`call.arguments.at(0) ?? scan.setupOptions` after `call.type === \"CallExpression\"`: the fallback covers an empty argument list, not a missing field. Line 54 also reads `program?.body ?? []` where the program may be null"
+    },
+    {
+      "corpus": "doctor",
+      "file": "src/rule-packs/nitro/rules/nitro-static-config.ts",
+      "note": "`options?.properties ?? []` where `unwrapConfig` may return nothing, and no `type` check pins the node"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/console/src/mcp-client.ts",
+      "note": "`input.arguments ?? {}` on an MCP request whose `arguments` is declared optional: not an ESTree node"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "playground/console/mcp-client-fixture.ts",
+      "note": "`request.arguments?.month` on an MCP call request, not an ESTree node"
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+{"corpus":"kun-galgame","code":"NUXT0029","file":"apps/web/app/plugins/domainChecker.ts","line":4,"column":8,"message":"window is browser-only and this file can run during SSR.","verdict":"correct","cluster":"labeled positive","reason":"window read at the top of a universal plugin","reader":"positive-label-before-r10","doctor":"31f179f8b"}

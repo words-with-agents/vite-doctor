@@ -1,0 +1,5 @@
+{
+  "rule": "nuxt/no-manual-action-usefetch",
+  "positives": [],
+  "controls": []
+}

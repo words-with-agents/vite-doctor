@@ -1,0 +1,24 @@
+{
+  "rule": "nuxt/shared/no-vue-or-nitro-context-in-shared",
+  "positives": [
+    {
+      "corpus": "sink",
+      "file": "shared/schemas/link.ts",
+      "line": 11,
+      "note": "useRuntimeConfig() at module scope in shared/: debatable, stays reported at warn"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "sink",
+      "file": "shared/utils/export-file.ts",
+      "note": "no composable call"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/shared/ts-shim.d.ts",
+      "line": 2,
+      "note": "declare module '*.vue' in a declaration file imports no runtime"
+    }
+  ]
+}

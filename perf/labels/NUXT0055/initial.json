@@ -1,0 +1,5 @@
+{
+  "rule": "nuxt/security/no-unsafe-usehead-script",
+  "positives": [],
+  "controls": []
+}

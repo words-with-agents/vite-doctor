@@ -1,0 +1,64 @@
+{
+  "rule": "nuxt/hydration/no-browser-global-in-universal-code",
+  "positives": [
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/plugins/domainChecker.ts",
+      "line": 4,
+      "note": "window read at the top of a universal plugin"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "elk",
+      "file": "app/plugins/0.setup-users.ts",
+      "note": "browser reads behind import.meta.client"
+    },
+    {
+      "corpus": "artsite",
+      "file": "app/error.vue",
+      "note": "browser reads behind import.meta.client"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/router.options.ts",
+      "note": "browser reads behind import.meta.client"
+    },
+    {
+      "corpus": "activist",
+      "file": "app/components/feed/Feed.vue",
+      "line": 42,
+      "note": "the app sets ssr: false in nuxt.config.ts:31; its $development override leaves ssr alone"
+    },
+    {
+      "corpus": "activist",
+      "file": "app/components/media/map/MediaMap.vue",
+      "line": 39,
+      "note": "the app sets ssr: false in nuxt.config.ts:31; its $development override leaves ssr alone"
+    },
+    {
+      "corpus": "activist",
+      "file": "app/plugins/sanitize.ts",
+      "line": 18,
+      "note": "the app sets ssr: false in nuxt.config.ts:31; its $development override leaves ssr alone"
+    },
+    {
+      "corpus": "nuxt-devtools",
+      "file": "packages/devtools/client/components/ModuleItemBase.vue",
+      "line": 29,
+      "note": "the devtools client is a separate Nuxt app with ssr: false in client/nuxt.config.ts:78"
+    },
+    {
+      "corpus": "nuxt-devtools",
+      "file": "packages/devtools/client/plugins/global.ts",
+      "line": 28,
+      "note": "the devtools client is a separate Nuxt app with ssr: false in client/nuxt.config.ts:78"
+    },
+    {
+      "corpus": "nuxt-devtools",
+      "file": "packages/devtools/client/composables/dev-auth.ts",
+      "line": 15,
+      "note": "the devtools client is a separate Nuxt app with ssr: false in client/nuxt.config.ts:78"
+    }
+  ]
+}
