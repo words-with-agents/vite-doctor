@@ -329,3 +329,29 @@ test("reports plugin and utility reads in the owning Nitro workspace package", a
     "process.env.MAIL_SENDER is read directly in Nitro server code.",
   ]);
 });
+
+test("allows variables the hosting platform injects and still reports application settings", async () => {
+  const result = await runRuleFixture({
+    framework: "nitro",
+    rule: noProcessEnvInServer,
+    files: {
+      "server/api/platform.get.ts": `export default defineEventHandler(() => [
+  process.env.VERCEL,
+  process.env.VERCEL_GIT_COMMIT_SHA,
+  process.env.VERCEL_PROJECT_PRODUCTION_URL,
+  process.env.VERCEL_AUTOMATION_BYPASS_SECRET,
+  process.env.NETLIFY,
+  process.env.CF_PAGES,
+  process.env.CF_PAGES_BRANCH,
+  process.env.CRON_SECRET,
+])`,
+      "server/api/app.get.ts": `export default defineEventHandler(() => [process.env.VERCELISH_TOKEN, process.env.VERCEL_BYPASS_TOKEN, process.env.NETLIFY_AUTH_TOKEN])`,
+    },
+  });
+
+  expect(result.diagnostics.map((diagnostic) => diagnostic.why)).toEqual([
+    "process.env.VERCELISH_TOKEN is read directly in Nitro server code.",
+    "process.env.VERCEL_BYPASS_TOKEN is read directly in Nitro server code.",
+    "process.env.NETLIFY_AUTH_TOKEN is read directly in Nitro server code.",
+  ]);
+});
