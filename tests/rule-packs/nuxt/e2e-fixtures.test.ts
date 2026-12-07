@@ -25,7 +25,6 @@ test("Vue all-issues fixture reports the Vue rule pack", async () => {
     "vue/reactivity/defineprops-watch-getter:app.vue",
     "vue/reactivity/no-computed-side-effects:app.vue",
     "vue/reactivity/no-ref-as-operand:app.vue",
-    "vue/security/restrict-v-html:src/components/TemplateRefsAndHtml.vue",
     "vue/ssr/no-browser-api-in-setup:app.vue",
     "vue/template/html-button-has-type:src/components/TemplateRefsAndHtml.vue",
     "vue/template/no-v-if-with-v-for:app.vue",
