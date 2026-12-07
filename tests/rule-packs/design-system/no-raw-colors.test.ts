@@ -1158,6 +1158,106 @@ test.each([
   ]);
 });
 
+test("a gradient through three or more hues is artwork, while a two-hue or gray gradient still reports", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/App.vue": `<template>
+  <div class="bg-gradient-to-r from-pink-500 via-yellow-400 to-cyan-500" />
+  <div class="bg-gradient-to-r from-emerald-300 via-cyan-400 to-blue-600" />
+</template>
+<style>
+.rainbow { background: conic-gradient(from 0deg, #f06, #f90, #ff0, #3c0, #09f, #93f, #f06); }
+.duo { background-image: linear-gradient(90deg, #c62be8, #671ce4); }
+.gray { background: linear-gradient(#111, #333, #555); }
+</style>`,
+    },
+  });
+  expect(
+    sites(result.diagnostics).map(({ why }) =>
+      why
+        .match(/^"([^"]+)"|color (#\w+)/)
+        ?.slice(1)
+        .join(""),
+    ),
+  ).toEqual([
+    "from-emerald-300",
+    "via-cyan-400",
+    "to-blue-600",
+    "#c62be8",
+    "#671ce4",
+    "#111",
+    "#333",
+    "#555",
+  ]);
+});
+
+test.each([
+  ["linear-gradient(#f00, #00f), #0f0", ["#f00", "#00f", "#0f0"]],
+  ["linear-gradient(#f00, #00f, #0f0), #fff", ["#fff"]],
+  ["linear-gradient(#f00, #00f, #0f0), radial-gradient(#abc, #def)", ["#abc", "#def"]],
+  ["linear-gradient(#f00, #0f00, #00f)", ["#f00", "#00f"]],
+  ["linear-gradient(#f00, rgb(0 255 0 / 0%), #00f)", ["#f00", "#00f"]],
+  ["linear-gradient(#f00, color-mix(in srgb, #00f, #0f0))", ["#f00", "#00f", "#0f0"]],
+  ["linear-gradient(hsl(25 100% 50%), #f00, hsl(45 100% 50%), #0ff)", []],
+  ["linear-gradient(#f00, hsl(25 100% 50%), hsl(45 100% 50%), #0ff)", []],
+  ["linear-gradient(#f00, hsl(340 100% 50%), #0ff)", ["#f00", "hsl(340 100% 50%)", "#0ff"]],
+] as const)("reports only non-artwork paint in %s", async (background, expected) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    rules: [noRawColors],
+    files: { "src/App.vue": `<style>.sample { background: ${background}; }</style>` },
+  });
+  expect(
+    sites(result.diagnostics).map(({ why }) => why.match(/color (.*?) in "background"/)?.[1]),
+  ).toEqual(expected);
+});
+
+test.each([
+  [
+    "from-pink-500 from-yellow-400 to-cyan-500",
+    ["from-pink-500", "from-yellow-400", "to-cyan-500"],
+  ],
+  [
+    "from-pink-500 via-yellow-400/0 to-cyan-500",
+    ["from-pink-500", "via-yellow-400/0", "to-cyan-500"],
+  ],
+  [
+    "from-pink-500 via-yellow-400/[0%] to-cyan-500",
+    ["from-pink-500", "via-yellow-400/[0%]", "to-cyan-500"],
+  ],
+  [
+    "from-pink-500 from-[#fff] via-yellow-400 to-cyan-500",
+    ["from-pink-500", "via-yellow-400", "to-cyan-500"],
+  ],
+  ["from-pink-500 from-10% via-yellow-400/50 to-cyan-500", []],
+  ["from-pink-500 from-20% via-yellow-400 to-cyan-500", []],
+  ["from-pink-500 from-[20%] via-yellow-400 to-cyan-500", []],
+  ["from-pink-500 via-yellow-400 via-[40px] to-cyan-500", []],
+  ["from-pink-500 via-yellow-400 to-cyan-500 to-[calc(100%-1rem)]", []],
+  ["from-pink-500 via-yellow-400 to-cyan-500 to-[length:var(--end)]", []],
+  [
+    "from-pink-500 from-[var(--stop)] via-yellow-400 to-cyan-500",
+    ["from-pink-500", "via-yellow-400", "to-cyan-500"],
+  ],
+] as const)("requires one visible class per gradient stop in %s", async (stops, expected) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/App.vue": `<template><div class="bg-linear-to-r ${stops}" /></template>`,
+    },
+  });
+  expect(sites(result.diagnostics).map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual(
+    expected,
+  );
+});
+
 test("colorUtility matches drop-shadow only against its own tokens", () => {
   expect(colorUtility("drop-shadow-regal", new Set(["shadow-regal"]))).toBeUndefined();
   expect(colorUtility("drop-shadow-regal", new Set(["regal"]))).toEqual({

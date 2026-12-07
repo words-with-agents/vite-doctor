@@ -39,6 +39,12 @@
       "note": "text-gray-400 dark:text-gray-500 while the app styles neutrals through --color-default-* (styles/code-theme.css)"
     },
     {
+      "corpus": "koel",
+      "file": "resources/assets/js/components/meta/AboutKoelModal.vue",
+      "line": 105,
+      "note": "a two-hue purple gradient stays a hardcoded color the theme never reaches"
+    },
+    {
       "corpus": "capgo",
       "file": "src/components/dashboard/BuilderPresentationModal.vue",
       "line": 614,
@@ -129,6 +135,17 @@
       "file": "src/components/auth/AuthPageShell.vue",
       "line": 97,
       "note": "text-slate-500 dark:text-slate-300: DESIGN.md declares slate-500 #64748b and slate-300 #cbd5e1"
+    },
+    {
+      "corpus": "artsite",
+      "file": "app/components/home/Name.vue",
+      "note": "a 17-stop rainbow linear-gradient clipped to the name text: artwork no theme token expresses"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/components/layout/main-wrapper/side-sheet/AiButton.vue",
+      "line": 53,
+      "note": "a seven-stop conic rainbow that spins on hover: artwork, like a multi-color SVG"
     },
     {
       "corpus": "nuxt-com",
