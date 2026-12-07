@@ -35,10 +35,10 @@ export const requireToggleInsideTransition = createRule({
     id: RULE_ID,
     title: "Toggle the child of <Transition>",
     description:
-      "Reports a <Transition> whose native child never toggles or repeats with v-for instead of using <TransitionGroup>, unless the transition may inherit root attributes.",
-    why: "<Transition> animates only when its child enters or leaves: a v-if/v-else branch switching, v-show changing, or a :key changing. A plain element that stays mounted never triggers enter or leave, so the enter/leave classes and CSS never apply. Without appear, the first render does not animate either.",
+      "Reports a <Transition> with a native child that has no v-if, v-else-if, v-else, v-show or bound :key. It skips dynamic default slots, transitions that may inherit attributes at the component root, and transitions with appear or forwarded v-show. A v-bind spread, a dynamic binding name, or a custom directive on the transition or its child may enable animation, so these are skipped too. Components, <slot>, elements with is, and <TransitionGroup> are not checked.",
+    why: "<Transition> animates when its child enters or leaves: a v-if/v-else branch switches, v-show changes, or a :key change replaces the element. A static child never triggers those animations, and without appear it does not animate on mount. If a v-for produces multiple children, <Transition> warns and renders only the first item.",
     recommendedReplacement:
-      "Add v-if or v-show to the child, bind a :key that changes, add appear to animate on first render, or remove the <Transition>. For lists, use <TransitionGroup> with a stable, unique :key per item.",
+      "Add v-if or v-show to the child so it enters and leaves, bind a :key that changes when the content should animate, add appear to animate on first render, or remove the <Transition> when no animation is wanted. To animate a v-for list, use <TransitionGroup> and bind a stable, unique :key per item.",
     examples: [
       {
         title: "Toggle the transitioned element",
@@ -47,6 +47,14 @@ export const requireToggleInsideTransition = createRule({
           '<template>\n  <main>\n    <Transition name="fade">\n      <div class="toast">{{ message }}</div>\n    </Transition>\n  </main>\n</template>',
         valid:
           '<template>\n  <main>\n    <Transition name="fade">\n      <div v-if="message" class="toast">{{ message }}</div>\n    </Transition>\n  </main>\n</template>',
+      },
+      {
+        title: "Animate on first render with appear",
+        language: "vue",
+        invalid:
+          '<template>\n  <main>\n    <Transition name="slide">\n      <header class="hero" />\n    </Transition>\n  </main>\n</template>',
+        valid:
+          '<template>\n  <main>\n    <Transition name="slide" appear>\n      <header class="hero" />\n    </Transition>\n  </main>\n</template>',
       },
     ],
     category: "template",

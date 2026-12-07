@@ -16,7 +16,8 @@ export const noRestyle = createDesignSystemRule({
 export const noRawColors = createDesignSystemRule({
   id: "design-system/no-raw-colors",
   title: "Use design-system color tokens",
-  description: "Prefer theme colors over raw color values.",
+  description:
+    "Reports Tailwind palette classes (`bg-pink-500`), color classes the theme does not declare, literal colors in SVG `fill`/`stroke` attributes, and color literals in Vue `<style>` blocks.",
   rule: "no-raw-colors",
   confidence: "heuristic-medium",
   docsUrl: "https://github.com/shadcn-ui/lint/blob/main/docs/rules/no-raw-colors.md",

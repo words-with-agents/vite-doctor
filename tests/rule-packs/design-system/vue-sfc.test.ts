@@ -180,7 +180,7 @@ test("Nuxt UI projects accept the custom colors their config adds", async () => 
 
 test("Nuxt UI projects still report raw palette classes, arbitrary colors, and unknown tokens", async () => {
   const source =
-    '<template>\n  <div class="text-red-500 bg-[#123456] text-elevated" />\n</template>\n';
+    '<template>\n  <div class="text-red-500 text-elevated" />\n  <div class="bg-[#123456]" />\n</template>\n';
   const files = { "src/assets/main.css": nuxtUiCss, "src/components/Raw.vue": source };
   const result = await runProjectFixture({
     framework: "vue",
