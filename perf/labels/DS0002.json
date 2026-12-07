@@ -61,6 +61,12 @@
       "file": "src/components/AppNotFoundModal.vue",
       "line": 19,
       "note": "text-red-500 with no background in its class list and no dark variant"
+    },
+    {
+      "corpus": "shadcn-vue-admin",
+      "file": "src/components/inspira-ui/marquee/review-card.vue",
+      "line": 14,
+      "note": "raw palette class with a dark: pair in a vendored inspira-ui component; the UI kit check covers <style> blocks, not classes"
     }
   ],
   "controls": [
@@ -258,6 +264,15 @@
       {
         "shape": "palette class shadow-zinc-700, same as tailwind.config.ts",
         "corpus": "activist",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "palette class with a dark: pair in a vendored inspira-ui component",
+        "corpus": "shadcn-vue-admin",
         "findings": 1,
         "read": 1,
         "correct": 0,
