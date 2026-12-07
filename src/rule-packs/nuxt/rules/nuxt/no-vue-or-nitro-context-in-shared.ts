@@ -44,6 +44,7 @@ const POLYFILLED = new Set(
 const NODE_BUILTINS = new Set(builtinModules.filter((name) => !POLYFILLED.has(name)));
 
 type Problem = {
+  severity?: "warn" | "error";
   source: Node;
   message: string;
   suggestion: string;
@@ -70,7 +71,7 @@ export const noVueOrNitroContextInShared = createRule({
   },
   async create(ctx) {
     const importer = boundaryFile(ctx);
-    if (importer?.side !== "shared") return;
+    if (importer?.side !== "shared" || /\.d\.[cm]?ts$/.test(ctx.file.path)) return;
     const script = ctx.file.scriptAst;
     const hasNodeDependency =
       scriptNodesOfType(script, "MemberExpression").some(isProcessEnvMember) ||
@@ -84,8 +85,8 @@ export const noVueOrNitroContextInShared = createRule({
       hasNodeDependency && graph && (await hasBrowserImporter(ctx, graph, importer));
     const nodeProblems: Problem[] = [];
     const appImports: { source: Expression; specifier: string }[] = [];
-    const emit = ({ source, message, suggestion }: Problem) =>
-      report(ctx, source, RULE_ID, "error", "architecture", message, suggestion);
+    const emit = ({ source, message, suggestion, severity = "error" }: Problem) =>
+      report(ctx, source, RULE_ID, severity, "architecture", message, suggestion);
 
     const visitImport = (node: ImportNode) => {
       const source = importSource(node);
@@ -154,6 +155,7 @@ export const noVueOrNitroContextInShared = createRule({
       const name = ctx.helpers.getCalleeName(node);
       if (!name || !NUXT_AUTO_IMPORTS.has(name)) return;
       emit({
+        severity: name === "useRuntimeConfig" ? "warn" : "error",
         source: node,
         message: "shared/ code should not call Nuxt app composables or Nitro context helpers.",
         suggestion:

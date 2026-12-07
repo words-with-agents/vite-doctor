@@ -51,6 +51,34 @@ test.each([
   ]);
 });
 
+test("kun-galgame apps/web/shared/ts-shim.d.ts: a declaration file imports no runtime", async () => {
+  expect(
+    await run({
+      "shared/ts-shim.d.ts": `declare module '*.vue' {
+  import Vue from 'vue'
+  export default Vue
+}`,
+    }),
+  ).toEqual([]);
+});
+
+test("sink shared/schemas/link.ts: useRuntimeConfig in shared code warns instead of failing", async () => {
+  const result = await runProjectFixture({
+    framework: "nuxt",
+    files: {
+      "shared/schemas/link.ts": "export const max = Number(useRuntimeConfig().public.maxUrlLength)",
+      "shared/schemas/route.ts": "export const path = useRoute().path",
+    },
+    rules: [noVueOrNitroContextInShared],
+  });
+  expect(
+    result.diagnostics.map(({ file, severity }) => [file.split("/").at(-1), severity]).sort(),
+  ).toEqual([
+    ["link.ts", "warn"],
+    ["route.ts", "error"],
+  ]);
+});
+
 test("reports layer shared directories", async () => {
   expect(
     await run({ "layers/billing/shared/utils/tax.ts": `import { computed } from 'vue'` }),
