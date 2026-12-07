@@ -667,18 +667,17 @@ function createRuleRun(
         readsInventory = true;
         await importGraphInventory(session);
         const paths = new Map(session.facts.map((fact) => [fact.fileId, fact.path]));
+        const consumerPaths = new Map<ReadonlySet<number>, ReadonlySet<string>>();
         return (sessionAutoImportBundles(session)?.providers ?? []).flatMap(
           ({ file, consumers, ...provider }) => {
             const path = paths.get(file);
-            return path
-              ? [
-                  {
-                    ...provider,
-                    file: path,
-                    consumers: new Set([...consumers].flatMap((id) => paths.get(id) ?? [])),
-                  },
-                ]
-              : [];
+            if (path === undefined) return [];
+            let resolved = consumerPaths.get(consumers);
+            if (!resolved) {
+              resolved = new Set([...consumers].flatMap((id) => paths.get(id) ?? []));
+              consumerPaths.set(consumers, resolved);
+            }
+            return [{ ...provider, file: path, consumers: resolved }];
           },
         );
       },

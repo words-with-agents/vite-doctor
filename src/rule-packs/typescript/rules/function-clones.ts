@@ -1,5 +1,5 @@
 import { isBuiltin } from "node:module";
-import { isNode, isNodeOf, type Node, type NodeOf } from "../../../core/ast.js";
+import { isFunctionNode, isNode, isNodeOf, type Node, type NodeOf } from "../../../core/ast.js";
 import type { ImportGraphEdge } from "../../../core/file-facts.js";
 import {
   analyzeScript,
@@ -46,6 +46,7 @@ export function readFunctionCandidates(
   text: string,
   imports: readonly ImportGraphEdge[],
   script?: { text: string; dialect: ScopeDialect },
+  includeAnonymousDefaults = false,
 ): FunctionCandidate[] {
   if (!script && (!sourceFile.test(file) || declarationFile.test(file))) return [];
   const scope = script
@@ -67,23 +68,32 @@ export function readFunctionCandidates(
   const candidates: FunctionCandidate[] = [];
   for (const [index, declaration] of declarations.entries()) {
     if (!declaration) continue;
-    for (const { fn, id, body } of declaredFunctions(declaration)) {
-      if (overloaded.has(id.name)) continue;
+    const statement = scope.ast.body[index];
+    const isDefault = statement.type === "ExportDefaultDeclaration";
+    const anonymousDefault =
+      includeAnonymousDefaults &&
+      isDefault &&
+      isFunctionNode(declaration) &&
+      (declaration.type === "ArrowFunctionExpression" || !declaration.id);
+    const functions = anonymousDefault
+      ? [{ fn: declaration, id: undefined, body: declaration.body }]
+      : declaredFunctions(declaration);
+    for (const { fn, id, body } of functions) {
+      if (!body || (id && overloaded.has(id.name))) continue;
       const tokens = tokenCount(text.slice(body.start, body.end));
       if (tokens < minimumCloneTokens) continue;
-      const statement = scope.ast.body[index];
-      const exportNames = new Set(exportedNames.get(id.name));
-      if (statement.type === "ExportNamedDeclaration" && statement.exportKind !== "type")
+      const exportNames = new Set(id ? exportedNames.get(id.name) : undefined);
+      if (id && statement.type === "ExportNamedDeclaration" && statement.exportKind !== "type")
         exportNames.add(id.name);
-      if (statement.type === "ExportDefaultDeclaration") exportNames.add("default");
+      if (isDefault) exportNames.add("default");
       candidates.push({
         file,
         relativePath,
-        name: id.name,
+        name: id?.name ?? "default",
         start: fn.start,
         end: fn.end,
-        nameStart: id.start,
-        nameEnd: id.end,
+        nameStart: id?.start ?? statement.start,
+        nameEnd: id?.end ?? statement.start + "export default".length,
         hoisted: fn.type === "FunctionDeclaration",
         exportNames: [...exportNames],
         tokens,
@@ -161,7 +171,7 @@ function digestFunction(
   scope: ScriptScope,
   file: string,
   fn: Node,
-  id: Node,
+  id: Node | undefined,
   imports: readonly ImportGraphEdge[],
 ): string {
   const locals = new Map<unknown, string>();
@@ -247,7 +257,7 @@ const moduleGlobals = new Set(["require", "module", "exports", "__dirname", "__f
 function bindingOf(
   reference: ScopeReference,
   file: string,
-  self: Node,
+  self: Node | undefined,
   imports: readonly ImportGraphEdge[],
 ): string {
   const variable = reference.resolved;
@@ -260,7 +270,7 @@ function bindingOf(
       return JSON.stringify(["module", file, name]);
     return `global:${name}`;
   }
-  if (variable.identifiers.includes(self as never)) return "self";
+  if (self && variable.identifiers.includes(self as never)) return "self";
   if (variable.defs[0].type === "ImportBinding") return importBinding(variable, file, imports);
   return JSON.stringify(["module", file, variable.name]);
 }

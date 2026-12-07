@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isFunctionNode, patternNames, walk } from "../../../../core/ast.js";
 import type { AutoImportProvider, RuleContext } from "../../../../core/index.js";
 import {
   analyzeScript,
@@ -6,6 +7,10 @@ import {
   type ScopeDialect,
 } from "../../../../core/internal/script-scope.js";
 import { createVueScriptForParsing, parseSfcFile } from "../../../../core/internal/sfc.js";
+import {
+  templateExpressionReferences,
+  walkTemplateExpressions,
+} from "../../../../core/internal/template.js";
 import {
   readFunctionCandidates,
   type FunctionCandidate,
@@ -43,7 +48,7 @@ export const noRestatedAutoImport = createRule({
       "Report a local function whose normalized body equals a project function that Nuxt already auto-imports into the same file's runtime.",
     why: "Nuxt auto-imports the exports of composables/, utils/, shared/utils/, server/utils/ and layers, so a local function with the same body does the job of a function that is already in scope. The copy shadows or duplicates the auto-import, and it keeps the old behavior when someone fixes the shared one. Doctor reads the generated auto-import list, compares the normalized body, parameter types and the bindings the body reads, and only matches inside one runtime: a server/utils function is never reported against an app file.",
     recommendedReplacement:
-      "Delete the local function and call the auto-imported one. When other files import the copy, point them at the auto-imported function too.",
+      "Delete the local function and call the auto-imported one. When other files import the copy, update their imports to use the original export.",
     examples: [
       {
         title: "Call the auto-imported function",
@@ -79,7 +84,7 @@ export const label = (cents: number) => money(cents, 'EUR')`,
         if (!providers.length) return;
         const graph = await ctx.inventory.importGraph();
         const root = ctx.project.root;
-        const readCandidates = async (file: string) => {
+        const readCandidates = async (file: string, includeAnonymousDefaults = false) => {
           const text = ctx.fs.readText(file);
           if (text === undefined) return [];
           return readFunctionCandidates(
@@ -88,13 +93,14 @@ export const label = (cents: number) => money(cents, 'EUR')`,
             text,
             graph.importsOf(file),
             await vueScript(file, text),
+            includeAnonymousDefaults,
           );
         };
 
         const owners = new Map<string, Array<{ owner: FunctionCandidate } & AutoImportProvider>>();
         const providerFiles = new Set(providers.map(({ file }) => file));
         for (const file of providerFiles) {
-          const candidates = await readCandidates(file);
+          const candidates = await readCandidates(file, true);
           for (const provider of providers) {
             if (provider.file !== file) continue;
             const owner = candidates.find((candidate) =>
@@ -127,14 +133,12 @@ export const label = (cents: number) => money(cents, 'EUR')`,
   },
 });
 
-async function vueScript(
-  file: string,
-  text: string,
-): Promise<{ text: string; dialect: ScopeDialect } | undefined> {
+async function vueScript(file: string, text: string) {
   if (!file.endsWith(".vue")) return;
-  const { descriptor } = await parseSfcFile(file, text);
-  const script = createVueScriptForParsing(descriptor, text);
-  return { text: script.text, dialect: script.lang.endsWith("x") ? "tsx" : "ts" };
+  const sfc = await parseSfcFile(file, text);
+  const script = createVueScriptForParsing(sfc.descriptor, text);
+  const dialect: ScopeDialect = script.lang.endsWith("x") ? "tsx" : "ts";
+  return { text: script.text, dialect, sfc };
 }
 
 /** Shared files get both registries; Doctor stays silent there because it cannot tell which one the copy reads. */
@@ -153,16 +157,46 @@ async function blocksAutoImport(copy: FunctionCandidate, name: string): Promise<
   const scope = script
     ? analyzeScript(script.text, script.dialect)
     : analyzeScript(copy.text, scopeDialect(copy.file, true));
-  return !!scope?.scopeManager.scopes.some((item) =>
-    item.set
-      .get(name)
-      ?.defs.some(
-        (def) =>
-          def.type === "ImportBinding" ||
-          item.type !== "module" ||
-          def.name.range[0] !== copy.nameStart,
-      ),
-  );
+  if (
+    !scope ||
+    scope.scopeManager.scopes.some((item) =>
+      item.set
+        .get(name)
+        ?.defs.some(
+          (def) =>
+            def.type === "ImportBinding" ||
+            item.type !== "module" ||
+            def.name.range[0] !== copy.nameStart,
+        ),
+    )
+  )
+    return true;
+
+  if (!script || copy.name === name) return false;
+  const { template } = script.sfc.descriptor;
+  if (!template) return false;
+  const ast = script.sfc.getTemplateAst();
+  if (!ast || template.src || script.sfc.errors.length) return true;
+  let blocked = false;
+  walkTemplateExpressions(ast, (expression, locals) => {
+    if (blocked || locals.has(copy.name)) return;
+    if (!templateExpressionReferences(expression).some(({ id }) => id.name === copy.name)) return;
+    if (locals.has(name)) blocked = true;
+    walk(expression, (node) => {
+      if (blocked) return false;
+      const bindings = isFunctionNode(node)
+        ? [...node.params, ...(node.type !== "ArrowFunctionExpression" ? [node.id] : [])]
+        : node.type === "VariableDeclarator"
+          ? [node.id]
+          : node.type === "CatchClause"
+            ? [node.param]
+            : node.type === "ClassDeclaration" || node.type === "ClassExpression"
+              ? [node.id]
+              : [];
+      if (bindings.some((binding) => patternNames(binding).includes(name))) blocked = true;
+    });
+  });
+  return blocked;
 }
 
 function report(
@@ -185,7 +219,7 @@ function report(
       ? ""
       : ` and call \`${match.name}\` where this file calls \`${copy.name}\``;
   const importers = copy.exportNames.length
-    ? ` Files that import this copy should call \`${match.name}\` instead, which Nuxt auto-imports.`
+    ? ` In files that import this copy, import \`${match.sourceName}\` from ${keep.file} instead, keeping the existing local name.`
     : "";
   ctx.report(
     diagnostics.NUXT0114({

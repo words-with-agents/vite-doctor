@@ -109,7 +109,11 @@ test(
         keep: data?.keep,
         delete: data?.delete,
       }))
-      .sort((left, right) => left.file.localeCompare(right.file));
+      .sort(
+        (left, right) =>
+          left.file.localeCompare(right.file) ||
+          (left.keep?.name ?? "").localeCompare(right.keep?.name ?? ""),
+      );
 
     expect(diagnostics.every(({ confidence }) => confidence === "manifest-backed")).toBe(true);
     expect(found).toEqual([
@@ -120,8 +124,18 @@ test(
       },
       {
         file: "app/components/SlugLabel.vue",
+        keep: { file: "app/utils/anonymousLabel.ts", name: "anonymousLabel", bundle: "nuxt" },
+        delete: { file: "app/components/SlugLabel.vue", name: "anonymousCopy" },
+      },
+      {
+        file: "app/components/SlugLabel.vue",
         keep: { file: "app/utils/namedSlug.ts", name: "namedSlug", bundle: "nuxt" },
         delete: { file: "app/components/SlugLabel.vue", name: "slugOf" },
+      },
+      {
+        file: "app/components/SlugLabel.vue",
+        keep: { file: "app/utils/renamedLabel.ts", name: "renamedLabel", bundle: "nuxt" },
+        delete: { file: "app/components/SlugLabel.vue", name: "renamedCopy" },
       },
       {
         file: "app/utils/meter.ts",
@@ -154,6 +168,7 @@ test(
     expect(files).not.toContain("app/components/ServerSlug.vue");
     expect(files).not.toContain("app/components/ExplicitPrice.vue");
     expect(files).not.toContain("app/components/ShadowedPrice.vue");
+    expect(files).not.toContain("app/components/TemplateShadowedPrice.vue");
     expect(files).not.toContain("app/utils/excluded.ts");
     expect(diagnostics.some(({ message }) => message.includes("`half`"))).toBe(false);
   },

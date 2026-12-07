@@ -153,15 +153,16 @@ async function collect(
       ...state.gaps.values(),
     ];
   completedBundles.set(session, {
-    providers: [...state.registries].flatMap(([key, registry]) =>
-      [...registry.owned].map(([name, { file, sourceName }]) => ({
+    providers: [...state.registries].flatMap(([key, registry]) => {
+      const consumers = state.consumers.get(key) ?? new Set<number>();
+      return [...registry.owned].map(([name, { file, sourceName }]) => ({
         name,
         sourceName,
         file,
         bundle: key.endsWith(":nitro") ? ("nitro" as const) : ("nuxt" as const),
-        consumers: state.consumers.get(key) ?? new Set<number>(),
-      })),
-    ),
+        consumers,
+      }));
+    }),
   });
   const order = new Map(session.facts.map((fact, position) => [fact.fileId, position]));
   // Every edge starts at a file of `session.facts`.
