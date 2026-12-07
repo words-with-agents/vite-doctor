@@ -1,4 +1,4 @@
-import { join, relative, resolve } from "pathe";
+import { dirname, join, relative, resolve } from "pathe";
 import type { DeclaredGuard, RuleContext } from "../../../core/index.js";
 import {
   isFunctionNode,
@@ -6,6 +6,7 @@ import {
   moduleExportName,
   propertyKey,
   scopeNode,
+  scopeProgram,
   unwrapExpression,
   walk,
   TYPE_PARENS_CHAIN,
@@ -320,7 +321,8 @@ function checkRoute(
   }
   const text = ctx.fs.readText(route.file) ?? "";
   const scope = analyzeScript(text, scopeDialect(route.file));
-  const hooks = scope ? factoryHookOrder(scope, guard.guard) : undefined;
+  const sync = guardIsSynchronous(ctx, guard.guard);
+  const hooks = scope ? factoryHookOrder(scope, guard.guard, sync) : undefined;
   const hook = hooks?.order;
   if (hook?.kind === "first") return;
   const handler = scope ? nitroHandlerFunctions(scope).at(0) : undefined;
@@ -337,7 +339,7 @@ function checkRoute(
   const order =
     hook?.kind === "late"
       ? hook
-      : guardOrder(functionEvidence(scope, handler, guard.guard), hooks?.read);
+      : guardOrder(functionEvidence(scope, handler, guard.guard, sync), hooks?.read);
   if (order.kind === "first" && !hook) return;
   const at = (node: Node) => ctx.helpers.rangeFromOffsets(route.file, text, node.start, node.end);
   const metadata = {
@@ -495,13 +497,22 @@ function middlewareCoverage(
   pathsComparable: boolean,
 ): Coverage {
   const text = ctx.fs.readText(file) ?? "";
-  if (!text.includes(guard)) return "none";
+  const names = text.includes(guard);
   const scope = analyzeScript(text, scopeDialect(file));
   const handler = scope ? nitroHandlerFunctions(scope).at(0) : undefined;
+  if (!names)
+    return scope &&
+      handler &&
+      callsProjectFunction(scope, handler) &&
+      reachesGuard(ctx, file, guard)
+      ? "conditional"
+      : "none";
   // The file names the guard in a shape Doctor cannot follow, so it may run.
   if (!scope || !handler) return "conditional";
-  const hooks = factoryHookOrder(scope, guard);
-  const order = hooks?.order ?? guardOrder(functionEvidence(scope, handler, guard), hooks?.read);
+  const sync = guardIsSynchronous(ctx, guard);
+  const hooks = factoryHookOrder(scope, guard, sync);
+  const order =
+    hooks?.order ?? guardOrder(functionEvidence(scope, handler, guard, sync), hooks?.read);
   if (order.kind === "first") return "covers";
   if (order.kind === "late") return "conditional";
   if (order.kind === "missing") return "none";
@@ -510,6 +521,128 @@ function middlewareCoverage(
   )
     ? "none"
     : "conditional";
+}
+
+/** Whether the middleware calls a project function, which may call the guard under another name. */
+function callsProjectFunction(scope: ScriptScope, handler: FunctionNode): boolean {
+  let found = false;
+  walkOwnBody(handler, (node) => {
+    if (node.type !== "CallExpression" || found) return;
+    const callee = unwrapExpression(node.callee, TYPE_PARENS_CHAIN);
+    found = !readLabel(scope, callee) && projectFunction(scope, callee, handler) !== undefined;
+  });
+  return found;
+}
+
+const EXPORTED_NAME = /export\s+(?:async\s+)?(?:function\*?|const|let|class)\s+([A-Za-z_$][\w$]*)/g;
+const AUTO_IMPORT_OPTIONS = new Set(["modules", "imports", "scanDirs", "plugins"]);
+const SOURCE_EXTENSIONS = ["", ".ts", ".mts", ".js", ".mjs", "/index.ts", "/index.js"];
+const RUNTIME_SPECIFIER = /^#(?:imports|internal|nitro|app)(?:\/|$)/;
+
+/**
+ * The file each auto-imported server function comes from: what Nitro resolved, or for a plain
+ * Nitro project the exports of its `utils` folders. Undefined when Doctor cannot tell.
+ */
+function autoImportedFiles(ctx: RuleContext): Map<string, string> | undefined {
+  const nitro = ctx.project.nuxt?.nitroAutoImports;
+  if (nitro?.authoritative && nitro.entries)
+    return new Map(
+      nitro.entries.flatMap((entry) =>
+        entry.type
+          ? []
+          : [[entry.as ?? entry.name, resolve(ctx.project.root, entry.from)] as const],
+      ),
+    );
+  if (
+    ctx.project.framework !== "nitro" ||
+    readStaticConfigOptions(ctx, "nitro").some(({ path }) =>
+      path.some((part) => AUTO_IMPORT_OPTIONS.has(part)),
+    )
+  )
+    return undefined;
+  const exported = new Map<string, string>();
+  for (const dir of nitroServerDirs(ctx))
+    for (const entry of ctx.fs.readDirRecursive(join(dir, "utils")) ?? []) {
+      const file = resolve(dir, "utils", entry);
+      for (const [, name] of ctx.fs.readText(file)?.matchAll(EXPORTED_NAME) ?? [])
+        if (name) exported.set(name, file);
+    }
+  return exported;
+}
+
+/**
+ * Whether a function the middleware calls, or one that function calls, mentions the guard. Doctor
+ * reads names, not call graphs, so one mention along the way counts, and so does a function it
+ * cannot find. Functions come from the middleware's imports, its own file, and server auto-imports.
+ */
+function reachesGuard(ctx: RuleContext, start: string, guard: string): boolean {
+  const exported = autoImportedFiles(ctx);
+  if (!exported) return true;
+  const seen = new Set<string>();
+  const queue: Array<{ file: string; name?: string }> = [{ file: start }];
+  for (let item = queue.pop(); item; item = queue.pop()) {
+    const key = `${item.file}\0${item.name ?? ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const text = ctx.fs.readText(item.file);
+    const scope = text ? analyzeScript(text, scopeDialect(item.file)) : null;
+    if (!text || !scope) return true;
+    const declarations = topLevelFunctions(scope);
+    const range = item.name ? declarations.get(item.name) : undefined;
+    const body = range ? text.slice(range.start, range.end) : text;
+    if (item.name && body.includes(guard)) return true;
+    const imports = importedFunctions(ctx, scope, item.file);
+    if (!imports) return true;
+    for (const [token] of body.matchAll(/[A-Za-z_$][\w$]*/g)) {
+      if (declarations.has(token) && token !== item.name)
+        queue.push({ file: item.file, name: token });
+      else if (imports.has(token)) queue.push(imports.get(token)!);
+      else if (exported.has(token)) queue.push({ file: exported.get(token)!, name: token });
+    }
+  }
+  return false;
+}
+
+function topLevelFunctions(scope: ScriptScope): Map<string, { start: number; end: number }> {
+  const found = new Map<string, { start: number; end: number }>();
+  for (const statement of scopeProgram(scope).body) {
+    const declaration =
+      statement.type === "ExportNamedDeclaration" && statement.declaration
+        ? statement.declaration
+        : statement;
+    if (declaration.type === "FunctionDeclaration" && declaration.id)
+      found.set(declaration.id.name, declaration);
+    else if (declaration.type === "VariableDeclaration")
+      for (const item of declaration.declarations)
+        if (item.id.type === "Identifier") found.set(item.id.name, item);
+  }
+  return found;
+}
+
+/** The file and exported name behind each local import, undefined when one cannot be resolved. */
+function importedFunctions(
+  ctx: RuleContext,
+  scope: ScriptScope,
+  from: string,
+): Map<string, { file: string; name?: string }> | undefined {
+  const imports = new Map<string, { file: string; name?: string }>();
+  for (const statement of scopeProgram(scope).body) {
+    if (statement.type !== "ImportDeclaration" || statement.importKind === "type") continue;
+    const specifier = String(statement.source.value);
+    if (RUNTIME_SPECIFIER.test(specifier) || !/^(?:\.|#|~|@\/|@@\/)/.test(specifier)) continue;
+    const base = resolve(dirname(from), specifier);
+    const file = specifier.startsWith(".")
+      ? SOURCE_EXTENSIONS.map((extension) => base + extension).find((path) =>
+          ctx.fs.stat(path)?.isFile(),
+        )
+      : undefined;
+    if (!file) return undefined;
+    for (const item of statement.specifiers) {
+      const name = item.type === "ImportSpecifier" ? moduleExportName(item.imported) : undefined;
+      imports.set(item.local.name, { file, name });
+    }
+  }
+  return imports;
 }
 
 /** Whether `callee` is the guard: by name, through a renamed import, or as a method of that name. */
@@ -573,7 +706,7 @@ function projectFunction(scope: ScriptScope, callee: Node, fn?: FunctionNode): s
   return definition.type === "Parameter" || local ? undefined : name;
 }
 
-function functionEvidence(scope: ScriptScope, fn: FunctionNode, guard: string) {
+function functionEvidence(scope: ScriptScope, fn: FunctionNode, guard: string, sync = false) {
   const parents = new Map<Node, Node>();
   const calls: Node[] = [];
   const reads: Read[] = [];
@@ -606,7 +739,7 @@ function functionEvidence(scope: ScriptScope, fn: FunctionNode, guard: string) {
     )
       return statement;
   };
-  return { calls, reads, helpers, parents, statementOf, guaranteedStatement, fn };
+  return { calls, reads, helpers, parents, statementOf, guaranteedStatement, fn, sync };
 }
 
 /**
@@ -622,6 +755,7 @@ function guardOrder(
     statementOf,
     guaranteedStatement,
     fn,
+    sync,
   }: ReturnType<typeof functionEvidence>,
   earlierRead?: ReadEvidence,
 ): GuardOrder {
@@ -644,7 +778,7 @@ function guardOrder(
   };
   const unconditional = calls.find((call) => {
     const statement = guaranteedStatement(call);
-    return statement && runsToCompletion(call, statement, parents, fn);
+    return statement && runsToCompletion(call, statement, parents, fn, sync);
   });
   if (unconditional) {
     if (earlierRead && earlierRead !== "possible")
@@ -712,8 +846,17 @@ const STRAIGHT_LINE = new Set([
   "TSSatisfiesExpression",
 ]);
 
-function runsToCompletion(call: Node, statement: Node, parents: Map<Node, Node>, fn: FunctionNode) {
+function runsToCompletion(
+  call: Node,
+  statement: Node,
+  parents: Map<Node, Node>,
+  fn: FunctionNode,
+  sync: boolean,
+) {
   if (call === fn.body) return true;
+  // A synchronous guard has finished or thrown when its call statement ends.
+  if (sync && parents.get(call) === statement && statement.type === "ExpressionStatement")
+    return true;
   for (let node = call; node !== statement;) {
     const parent = parents.get(node);
     if (!parent || !STRAIGHT_LINE.has(parent.type)) return false;
@@ -870,6 +1013,7 @@ function isRequestPath(scope: ScriptScope, handler: FunctionNode, value: Node): 
 function factoryHookOrder(
   scope: ScriptScope,
   guard: string,
+  sync = false,
 ): { order?: GuardOrder; read?: ReadEvidence } | undefined {
   const options = nitroHandlerOptions(scope);
   if (!options) return undefined;
@@ -917,7 +1061,7 @@ function factoryHookOrder(
         ? { kind: "partial", guard: node, conditions: [[]] }
         : completedGuard(node, read);
     else if (fn) {
-      const evidence = functionEvidence(scope, fn, guard);
+      const evidence = functionEvidence(scope, fn, guard, sync);
       order = guardOrder(evidence, read);
       if (evidence.reads.length)
         callbackRead =
@@ -936,6 +1080,48 @@ function factoryHookOrder(
     if (!read || read === "possible") read = callbackRead ?? read;
   }
   return { order: partial, read };
+}
+
+/**
+ * Whether the project's definition of the guard is a plain function that returns nothing, so an
+ * unawaited call has completed. Only a definition Nitro's auto-imports resolve to one file counts.
+ */
+function guardIsSynchronous(ctx: RuleContext, guard: string): boolean {
+  const nitro = ctx.project.nuxt?.nitroAutoImports;
+  if (!nitro?.authoritative || !nitro.entries) return false;
+  const entries = nitro.entries.filter(
+    (entry) => !entry.type && (entry.as ?? entry.name) === guard,
+  );
+  const entry = entries.at(0);
+  if (entries.length !== 1 || !entry) return false;
+  const file = resolve(ctx.project.root, entry.from);
+  const text = ctx.fs.readText(file);
+  const scope = text ? analyzeScript(text, scopeDialect(file)) : null;
+  if (!scope) return false;
+  let sync = false;
+  walk(scopeProgram(scope), (node) => {
+    const fn =
+      node.type === "FunctionDeclaration" && node.id?.name === entry.name
+        ? node
+        : node.type === "VariableDeclarator" &&
+            node.id.type === "Identifier" &&
+            node.id.name === entry.name &&
+            isFunctionNode(node.init)
+          ? node.init
+          : undefined;
+    if (!fn) return;
+    sync = !fn.async && fn.body?.type === "BlockStatement" && !returnsValue(fn.body);
+  });
+  return sync;
+}
+
+function returnsValue(body: Node): boolean {
+  let found = false;
+  walk(body, (node) => {
+    if (found || isFunctionNode(node)) return false;
+    if (node.type === "ReturnStatement" && node.argument) found = true;
+  });
+  return found;
 }
 
 function recordGap(ctx: RuleContext, message: string, files: string[]) {
