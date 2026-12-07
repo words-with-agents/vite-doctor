@@ -1,6 +1,6 @@
 import type { SFCDescriptor } from "@vue/compiler-sfc";
 import { basename, dirname, isAbsolute, relative, resolve } from "pathe";
-import { createRule, type RuleContext } from "../../../core/index.js";
+import { createRule, type RuleContext, type RuleFileSystem } from "../../../core/index.js";
 import { autoRegisteredNuxtLayers } from "../../../core/internal/nuxt-config.js";
 import {
   analyzeScript,
@@ -9,7 +9,7 @@ import {
   scriptScope,
   type ScriptScope,
 } from "../../../core/internal/script-scope.js";
-import { isRecord } from "../../../core/internal/utils.js";
+import { escapeRegExp, isRecord } from "../../../core/internal/utils.js";
 import { VITE_CONFIG_FILES } from "../../../core/internal/vite-config-file.js";
 import { diagnostics } from "../../../diagnostics.js";
 import {
@@ -92,6 +92,7 @@ export const noClientSecretPattern = createRule({
       MemberExpression(node) {
         const name = importMetaEnvKey(node);
         if (!name || !looksLikeSecretName(name)) return;
+        if (declaresOnlyCodes(ctx.fs, name)) return;
         if (
           exposure &&
           !exposure.hasObjectDefine &&
@@ -116,6 +117,30 @@ export const noClientSecretPattern = createRule({
     };
   },
 });
+
+const CODE_LIST_RE = /^(?:\d+(?:\s*[,;|]\s*\d+)*|true|false)$/i;
+
+/**
+ * Whether every `.env*` file at the project root that declares `name` gives it a number list or
+ * a boolean, such as `VITE_SERVICE_EXPIRED_TOKEN_CODES=9999,9998`: a name that sounds like a
+ * secret holding a value that cannot be one. A name no file declares stays reported.
+ */
+function declaresOnlyCodes(fs: RuleFileSystem, name: string): boolean {
+  const declaration = new RegExp(`^\\s*(?:export\\s+)?${escapeRegExp(name)}\\s*=(.*)$`, "m");
+  const values: string[] = [];
+  for (const { name: file } of fs.readDir(".") ?? []) {
+    if (!/^\.env(?:\..+)?$/.test(file)) continue;
+    const line = declaration.exec(fs.readText(file) ?? "")?.[1];
+    if (line === undefined) continue;
+    values.push(
+      line
+        .replace(/\s+#.*$/, "")
+        .trim()
+        .replace(/^(["'])(.*)\1$/, "$2"),
+    );
+  }
+  return values.length > 0 && values.every((value) => CODE_LIST_RE.test(value));
+}
 
 interface EnvExposureEvidence {
   root: string;

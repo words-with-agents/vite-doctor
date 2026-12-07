@@ -17,6 +17,11 @@
       "corpus": "soybean-admin",
       "file": "src/utils/storage.ts",
       "note": "VITE_ variable that is a prefix"
+    },
+    {
+      "corpus": "soybean-admin",
+      "file": "src/service/request/index.ts",
+      "note": "VITE_SERVICE_EXPIRED_TOKEN_CODES=9999,9998,3333 is a list of response codes"
     }
   ],
   "audit": {
@@ -30,7 +35,8 @@
         "read": 2,
         "correct": 0,
         "debatable": 2,
-        "false": 0
+        "false": 0,
+        "after": 2
       },
       {
         "shape": "variable named TOKEN that holds a non-secret list of codes",
@@ -39,7 +45,8 @@
         "read": 2,
         "correct": 0,
         "debatable": 0,
-        "false": 2
+        "false": 2,
+        "after": 0
       }
     ]
   }

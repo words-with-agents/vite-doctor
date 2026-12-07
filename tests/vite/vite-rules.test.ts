@@ -463,6 +463,31 @@ console.log(logo)`,
     ]);
   });
 
+  test("soybean-admin src/service/request/index.ts:88,120 does not treat a list of response codes as a secret", async () => {
+    const result = await runProjectFixture({
+      framework: "vite",
+      rules: [noClientSecretPattern],
+      files: {
+        ".env":
+          "VITE_SERVICE_EXPIRED_TOKEN_CODES=9999,9998,3333 # response codes\nVITE_LOGOUT_TOKEN='1001'\nVITE_AUTH_TOKEN=\nVITE_SESSION_TOKEN=\n",
+        ".env.prod": "VITE_AUTH_TOKEN=sk_live_1234567890abcdef\nVITE_LOGOUT_TOKEN=1001;1002\n",
+        "src/main.ts": `console.log(
+  import.meta.env.VITE_SERVICE_EXPIRED_TOKEN_CODES,
+  import.meta.env.VITE_LOGOUT_TOKEN,
+  import.meta.env.VITE_AUTH_TOKEN,
+  import.meta.env.VITE_SESSION_TOKEN,
+  import.meta.env.VITE_UNDECLARED_TOKEN,
+)`,
+      },
+    });
+
+    expect(result.diagnostics.map(({ why }) => /env\.(\w+)/.exec(why)?.[1]).sort()).toEqual([
+      "VITE_AUTH_TOKEN",
+      "VITE_SESSION_TOKEN",
+      "VITE_UNDECLARED_TOKEN",
+    ]);
+  });
+
   test("does not report API keys that ship to the browser by design as secrets", async () => {
     const result = await runProjectFixture({
       framework: "vite",
