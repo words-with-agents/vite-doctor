@@ -83,6 +83,21 @@ const fixtureSegments = new Set(["test", "tests", "fixtures", "__fixtures__", "n
 const nuxtConfig = /^nuxt\.config\.(?:ts|js|mjs|mts|cjs|cts)$/;
 
 /**
+ * The lab layer one Nuxt app extends. Each app gets its own: the manifest records the layer config's
+ * mtime, so rewriting a shared config for the next app would mark every earlier manifest stale.
+ * @param {string} labDir
+ * @param {string} corpus
+ * @param {string} appDir the app's directory relative to the corpus root, "." for the root
+ */
+export function labLayerDir(labDir, corpus, appDir) {
+  return join(
+    labDir,
+    "doctor-layer",
+    [corpus, ...appDir.split("/").filter((part) => part !== ".")].join("--"),
+  );
+}
+
+/**
  * The package manager a corpus pins, from its lockfile, and the frozen, script-free install for it.
  * A corpus without a lockfile has nothing to freeze, so it is not installed.
  * @param {string[]} files tracked files of the corpus, relative to its root

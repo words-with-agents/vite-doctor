@@ -6,6 +6,7 @@ import {
   describePrepared,
   doctorBuild,
   installPlan,
+  labLayerDir,
   manifestPath,
   manifestProvenance,
   manifestSnapshot,
@@ -15,6 +16,21 @@ import {
   stepTimeout,
 } from "../../perf/prepare.mjs";
 import type { PreparedState } from "../../perf/prepare.mjs";
+
+describe("lab layer", () => {
+  it("gives every Nuxt app its own layer, so preparing one never rewrites another's", () => {
+    const dirs = [
+      labLayerDir("/lab", "nuxt-com", "."),
+      labLayerDir("/lab", "nuxt-com", "layers/nuxi"),
+      labLayerDir("/lab", "docus", "."),
+    ];
+    expect(dirs).toEqual([
+      "/lab/doctor-layer/nuxt-com",
+      "/lab/doctor-layer/nuxt-com--layers--nuxi",
+      "/lab/doctor-layer/docus",
+    ]);
+  });
+});
 
 describe("corpus install plan", () => {
   it("freezes the lockfile and skips scripts for each package manager", () => {
