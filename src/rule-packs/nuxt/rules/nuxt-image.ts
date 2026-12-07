@@ -1,4 +1,6 @@
+import { join } from "pathe";
 import { subset, validRange } from "semver";
+import { literalValueOf } from "../../../core/ast.js";
 import {
   createRule,
   defineRulePack,
@@ -7,10 +9,12 @@ import {
   type TemplateElementNode,
 } from "../../../core/index.js";
 import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
+import { readExportedNuxtOption } from "../../../core/internal/nuxt-config.js";
 import { TemplateNodeType } from "../../../core/rule-authoring.js";
 import { ownerRoot } from "../../design-system/rules/inventory.js";
 import { diagnostics } from "../diagnostics.js";
 import { isBundledImageSource } from "./bundled-image-source.js";
+import { readNuxtConfigFile } from "./nuxt/app-source-directory.js";
 import { isUnoptimizedRemoteImage } from "./remote-image-source.js";
 
 const nuxtImageTags = new Set([
@@ -198,6 +202,7 @@ function isNuxtOgImageTemplate(ctx: RuleContext): boolean {
 
   const project = ctx.project;
   const root = ownerRoot(ctx);
+  if (isOgImageDisabled(ctx, root)) return false;
   const owner = projectWorkspacePackages(project).find((item) => item.root === root);
   const nuxt =
     project.workspaceNuxt?.find((item) => item.root === root)?.nuxt ??
@@ -217,6 +222,17 @@ function isNuxtOgImageTemplate(ctx: RuleContext): boolean {
   }
   if (version) return isWithin(version, "^5.0.0");
   return Boolean(seoVersion && isWithin(seoVersion, "^3.0.0"));
+}
+
+function isOgImageDisabled(ctx: RuleContext, root: string): boolean {
+  const key = `nuxt-image:og-image-disabled:${root}`;
+  const cached = ctx.cache.get<boolean>(key);
+  if (cached !== undefined) return cached;
+  const config = readNuxtConfigFile(ctx, join(ctx.project.root, root));
+  const enabled = config && readExportedNuxtOption(config.file, config.text, "ogImage", "enabled");
+  const disabled = literalValueOf(enabled) === false;
+  ctx.cache.set(key, disabled);
+  return disabled;
 }
 
 function isWithin(version: string, range: string): boolean {

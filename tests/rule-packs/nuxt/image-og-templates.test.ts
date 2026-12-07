@@ -120,3 +120,26 @@ test("@nuxtjs/seo 3 installs OG Image 5, which registers unsuffixed templates", 
     ["NUXT0009", "Template.vue"],
   ]);
 });
+
+test("an owning Nuxt app can disable OG Image under @nuxtjs/seo 3", async () => {
+  const { diagnostics } = await runProjectFixture({
+    framework: "nuxt",
+    dependencies: { "@nuxtjs/seo": "^3.0.1" },
+    rules,
+    files: {
+      "pnpm-workspace.yaml": 'packages: ["packages/*"]',
+      "app/components/OgImage/Root.vue": image,
+      "packages/site/package.json": JSON.stringify({
+        name: "site",
+        dependencies: { nuxt: "^4.0.0", "@nuxtjs/seo": "^3.0.1" },
+      }),
+      "packages/site/nuxt.config.ts":
+        'export default defineNuxtConfig({ modules: ["@nuxtjs/seo"], ogImage: { enabled: false } })',
+      "packages/site/app/components/OgImage/Template.vue": image,
+    },
+  });
+  expect(diagnostics.map(({ code, file }) => [code, file.split("/").pop()])).toEqual([
+    ["NUXT0006", "Template.vue"],
+    ["NUXT0009", "Template.vue"],
+  ]);
+});
