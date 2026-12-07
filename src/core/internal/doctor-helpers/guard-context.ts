@@ -34,7 +34,6 @@ import {
   getFunctionLikeName,
   isClientOnlyComponentOption,
   isOnlyCalledFromClientOnlyContext,
-  isTemplateEventHandlerReference,
   propertyKeyName,
   boundFunctionName,
 } from "./client-context.js";
@@ -103,11 +102,11 @@ export function isClientOnlyExecutionContext(
     const propertyName = propertyKeyName(parentOf(functionAncestor));
     if (propertyName && /^on[A-Z]/.test(propertyName) && !FETCH_INTERCEPTORS.has(propertyName))
       return true;
-    const name = getFunctionLikeName(functionAncestor) ?? boundFunctionName(functionAncestor);
+    const name =
+      getFunctionLikeName(functionAncestor) ?? boundFunctionName(functionAncestor, context.nuxt);
     return (
       !!name &&
-      (isTemplateEventHandlerReference(source, name) ||
-        isReturnedComposableFunction(functionAncestor) ||
+      (isReturnedComposableFunction(functionAncestor) ||
         isOnlyCalledFromClientOnlyContext(
           name,
           functionAncestor,

@@ -49,13 +49,20 @@ export const FETCH_INTERCEPTORS = new Set([
   "onResponse",
   "onResponseError",
 ]);
-/** Wrappers that only call the function when their own result is called. */
-export const RATE_LIMITER_CALLEES: ReadonlySet<string> = new Set([
-  "debounce",
-  "throttle",
-  "useDebounceFn",
-  "useThrottleFn",
+const RATE_LIMITER_ORIGINS = new Map([
+  ["debounce", /^lodash(?:-es)?$/],
+  ["throttle", /^lodash(?:-es)?$/],
+  ["useDebounceFn", /^@vueuse\/(?:core|shared)$/],
+  ["useThrottleFn", /^@vueuse\/(?:core|shared)$/],
 ]);
+export const RATE_LIMITER_CALLEES: ReadonlySet<string> = new Set(RATE_LIMITER_ORIGINS.keys());
+
+export function isRateLimiterCall(call: CallExpression, nuxt?: NuxtProjectInfo): boolean {
+  for (const [api, origins] of RATE_LIMITER_ORIGINS) {
+    if (isFrameworkApiReference(call.callee, api, origins, nuxt)) return true;
+  }
+  return false;
+}
 
 export const TIMER_CALLBACK_CALLEES = new Set([
   "setTimeout",

@@ -8,7 +8,7 @@ async function reportedLines(file: string, code: string) {
     framework: "nuxt",
     files: { [file]: code },
   });
-  return diagnostics.map((item) => item.range?.line).sort();
+  return diagnostics.map((item) => item.range?.line ?? 0).sort((left, right) => left - right);
 }
 
 const throttledScroll = (extra: string) => `import { useThrottleFn } from '@vueuse/core'
@@ -33,6 +33,13 @@ test("a throttled callback the composable body runs is still reported", async ()
   expect(
     await reportedLines("app/composables/useScroll.ts", throttledScroll("updateProgress()")),
   ).toEqual([6, 6]);
+});
+
+test("an aliased VueUse rate limiter still defers its callback", async () => {
+  const code = throttledScroll("")
+    .replace("import { useThrottleFn }", "import { useThrottleFn as limit }")
+    .replace("= useThrottleFn(", "= limit(");
+  expect(await reportedLines("app/composables/useScroll.ts", code)).toEqual([]);
 });
 
 const quoteListener = (
@@ -85,4 +92,70 @@ test("elk composables/mask.ts:13 skips a default value only a returned function 
 
 test("a default value the composable calls during setup is still reported", async () => {
   expect(await reportedLines("app/composables/mask.ts", mask("getContainer()"))).toEqual([2]);
+});
+
+const templateListener = (usage: string) => `<script setup>
+const { getContainer = () => document.body } = {}
+${usage}
+</script>
+<template><button @click="getContainer" /></template>`;
+
+test("a template listener does not hide a setup call", async () => {
+  expect(await reportedLines("app/pages/index.vue", templateListener("getContainer()"))).toEqual([
+    2,
+  ]);
+});
+
+test("a template listener can be the only use of a default callback", async () => {
+  expect(await reportedLines("app/pages/index.vue", templateListener(""))).toEqual([]);
+});
+
+test("a template listener can share a default callback with mounted code", async () => {
+  expect(
+    await reportedLines("app/pages/index.vue", templateListener("onMounted(getContainer)")),
+  ).toEqual([]);
+});
+
+test("a local wrapper named like a rate limiter can execute eagerly", async () => {
+  expect(
+    await reportedLines(
+      "app/pages/index.vue",
+      `<script setup lang="ts">
+import { useThrottleFn } from '@vueuse/core'
+function setupListener() {
+  function useThrottleFn(fn: () => void) { fn(); return fn }
+  const update = useThrottleFn(() => { console.log(window.innerWidth) })
+  onMounted(update)
+}
+setupListener()
+</script>`,
+    ),
+  ).toEqual([5]);
+});
+
+test("removing a listener still evaluates a setup call that creates it", async () => {
+  expect(
+    await reportedLines(
+      "app/composables/useListener.ts",
+      `export function useListener(target: EventTarget) {
+  function makeHandler() {
+    console.log(window.innerWidth)
+    return () => {}
+  }
+  target.removeEventListener('click', makeHandler())
+}`,
+    ),
+  ).toEqual([3]);
+});
+
+test("a parenthesized default callback can be mounted-only", async () => {
+  expect(
+    await reportedLines(
+      "app/composables/useMask.ts",
+      `export function useMask(options = {}) {
+  const { getContainer = (() => document.body) } = options
+  onMounted(() => getContainer())
+}`,
+    ),
+  ).toEqual([]);
 });

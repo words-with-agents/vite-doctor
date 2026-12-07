@@ -18,11 +18,18 @@ import {
   unwrapExpression,
   walk,
   literalKeyValue,
+  memberName,
 } from "../../ast.js";
-import { getCalleeName, getNodeName, isTypeOnlyContext, type MaybeNode } from "./scope.js";
+import {
+  getCalleeName,
+  getNodeName,
+  hasLocalBinding,
+  isTypeOnlyContext,
+  type MaybeNode,
+} from "./scope.js";
 import {
   isFrameworkApiReference,
-  RATE_LIMITER_CALLEES,
+  isRateLimiterCall,
   TIMER_CALLBACK_CALLEES,
 } from "./framework-calls.js";
 import {
@@ -111,9 +118,10 @@ export function isOnlyCalledFromClientOnlyContext(
   const chain = new Set(seen).add(name);
   const isMethod =
     componentOptionPath(declaration, context.source, context.nuxt)?.[0] === "methods";
+  const hasTemplate = isMethod || context.vueSfc === true || context.source.includes("<template");
   // A template expression that renders it runs during SSR, and a method named in a string, such as
   // a `watch` handler, runs wherever Vue looks it up.
-  if ((isMethod || context.vueSfc) && isTemplateRenderReference(context.source, name)) return false;
+  if (hasTemplate && isTemplateRenderReference(context.source, name)) return false;
   if (
     isMethod &&
     hasNode(
@@ -134,7 +142,8 @@ export function isOnlyCalledFromClientOnlyContext(
   const externalCalls = calls.filter(
     (call) => call.start < declaration.start || call.start > declaration.end,
   );
-  if (!externalCalls.length) return false;
+  if (!externalCalls.length)
+    return hasTemplate && isTemplateEventHandlerReference(context.source, name);
   return externalCalls.every((call) => {
     if (call.type === "Identifier" && isDeferredCallback(call, context)) return true;
     if (isRemovedListener(call)) return true;
@@ -216,35 +225,37 @@ export function getFunctionLikeName(functionNode: MaybeNode): string | null {
  * `const check = useThrottleFn(() => ...)`, and `getContainer` for a default value such as
  * `{ getContainer = () => document.body } = options`.
  */
-export function boundFunctionName(functionNode: MaybeNode): string | null {
-  const parent = parentOf(functionNode);
+export function boundFunctionName(functionNode: Node, nuxt?: NuxtProjectInfo): string | null {
+  let value = functionNode;
+  let parent = parentOf(value);
+  while (parent?.type === "ParenthesizedExpression") {
+    value = parent;
+    parent = parentOf(value);
+  }
   if (parent?.type === "AssignmentPattern")
-    return parent.right === functionNode && parent.left.type === "Identifier"
-      ? parent.left.name
-      : null;
-  if (parent?.type !== "CallExpression" || parent.arguments[0] !== functionNode) return null;
-  const callee = getCalleeName(parent);
+    return parent.right === value && parent.left.type === "Identifier" ? parent.left.name : null;
+  if (parent?.type !== "CallExpression" || parent.arguments[0] !== value) return null;
   const declarator = parentOf(parent);
   const declaration = parentOf(declarator);
-  return callee &&
-    RATE_LIMITER_CALLEES.has(callee) &&
-    declarator?.type === "VariableDeclarator" &&
+  return declarator?.type === "VariableDeclarator" &&
     declarator.init === parent &&
     declarator.id.type === "Identifier" &&
     declaration?.type === "VariableDeclaration" &&
-    declaration.kind === "const"
+    declaration.kind === "const" &&
+    isRateLimiterCall(parent, nuxt)
     ? declarator.id.name
     : null;
 }
 
 /** `removeEventListener(type, listener)` never calls the listener. */
 function isRemovedListener(reference: Node): boolean {
+  if (reference.type !== "Identifier" && reference.type !== "MemberExpression") return false;
   const call = parentOf(reference);
-  return (
-    call?.type === "CallExpression" &&
-    call.arguments[1] === reference &&
-    /(?:^|\.)removeEventListener$/.test(getCalleeName(call) ?? "")
-  );
+  if (call?.type !== "CallExpression" || call.arguments[1] !== reference) return false;
+  const callee = unwrapExpression(call.callee, TYPE_AND_PARENS);
+  return callee.type === "Identifier"
+    ? callee.name === "removeEventListener" && !hasLocalBinding(callee)
+    : memberName(callee) === "removeEventListener";
 }
 
 /** The key of a property spelled as an identifier or literal, such as `load` or `'load'`. */
@@ -265,12 +276,9 @@ function isThisMemberReference(node: Node, name: string): boolean {
   return getNodeName(key) === name;
 }
 
-export function isTemplateEventHandlerReference(source: string, name: string): boolean {
+function isTemplateEventHandlerReference(source: string, name: string): boolean {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  if (!new RegExp(`(?:@|v-on:)[\\w:-]+\\s*=\\s*["'][^"']*\\b${escaped}\\b`).test(source))
-    return false;
-  // A render expression that also uses it runs during SSR, whatever the event handlers do.
-  return !isTemplateRenderReference(source, name);
+  return new RegExp(`(?:@|v-on:)[\\w:-]+\\s*=\\s*["'][^"']*\\b${escaped}\\b`).test(source);
 }
 
 function isTemplateRenderReference(source: string, name: string): boolean {
