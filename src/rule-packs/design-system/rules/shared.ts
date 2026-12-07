@@ -43,7 +43,7 @@ import {
 } from "./svg-paint.js";
 
 // Upstream ESLint rule names keep the `shadcn/` plugin key, so `eslint-disable shadcn/...` comments still apply.
-const ruleName = (id: string) => `shadcn/${id.slice("design-system/".length)}`;
+const ruleName = (rule: string) => `shadcn/${rule}`;
 
 // Nuxt UI tokens are real classes, so only Rules about unknown or undeclared tokens accept them.
 const nuxtUiTokenRules = new Set(["no-raw-colors", "no-unknown-classes"]);
@@ -56,6 +56,9 @@ interface DesignSystemRuleOptions {
   docsUrl: string;
   severity?: "error" | "warn" | "info";
   confidence: Confidence;
+  /** Keeps only the upstream messages this Rule owns when it shares an upstream Rule with another. */
+  ownsMessage?: (messageId: string | undefined) => boolean;
+  examples?: DoctorRule["meta"]["examples"];
   /** Also reports color literals in Vue SFC `<style>` blocks. */
   styleBlocks?: boolean;
 }
@@ -92,6 +95,7 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
       confidence: options.confidence,
       fixable: "suggestion",
       docsUrl: options.docsUrl,
+      examples: options.examples,
       sourceKinds: ["app", "layer"],
       execution: "file",
       cost: "medium",
@@ -113,7 +117,9 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
         );
       const styleColors = styles?.colors ?? [];
       // Linting in create() instead of node visitors avoids a full Doctor AST walk per file.
-      const linted = await lintShadcnRule(ctx, ruleName(options.id));
+      const linted = (await lintShadcnRule(ctx, ruleName(options.rule))).filter(
+        (message) => options.ownsMessage?.(message.messageId) ?? true,
+      );
       if (!linted.length && !styleColors.length) return;
       const run = await fileRun(ctx, options, nuxtUi, linted.length > 0);
       if (run.classEvidence === null) {

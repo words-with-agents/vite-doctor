@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from "vite-plus/test";
 import {
   designSystemRules,
   noArbitraryValues,
+  noDynamicInlineStyles,
   noInlineStyles,
   noRawColors,
 } from "../../../src/rule-packs/design-system/index.ts";
@@ -1223,7 +1224,7 @@ test("directus/docs app/components/DocsSearchPalette.vue:759 binds the scroll ma
     runProjectFixture({
       framework: "nuxt",
       dependencies,
-      rules: [noInlineStyles],
+      rules: [noDynamicInlineStyles],
       files: {
         ".nuxt/doctor.manifest.json": scrollShadowManifest(
           "/project/node_modules/.pnpm/@nuxt+ui@4.13.1/node_modules/@nuxt/ui/dist/runtime/composables/useScrollShadow.js",
@@ -1247,7 +1248,7 @@ function scrollShadowManifest(from: string, autoImportEnabled = true) {
   });
 }
 
-test("DS0004 retains styles from template locals that shadow Nuxt UI bindings", async () => {
+test("DS0010 retains styles from template locals that shadow Nuxt UI bindings", async () => {
   const file = "app/components/Panel.vue";
   const source = `<script setup lang="ts">
 import { useScrollShadow } from '@nuxt/ui/composables'
@@ -1264,7 +1265,7 @@ const styles = getStyles()
   const result = await runProjectFixture({
     framework: "nuxt",
     dependencies: { ...tailwind, "@nuxt/ui": "^4.13.1" },
-    rules: [noInlineStyles],
+    rules: [noDynamicInlineStyles],
     files: { "app/assets/main.css": nuxtUiCss, [file]: source },
   });
   expect(result.diagnostics.map(({ range }) => range!.line)).toEqual([10, 11]);
@@ -1275,7 +1276,7 @@ test.each([
   ["missing registry", undefined, true, [2, 3]],
   ["package winner", "@nuxt/ui/dist/runtime/composables/useScrollShadow", true, []],
   ["implicit imports disabled", "@nuxt/ui/dist/runtime/composables/useScrollShadow", false, [2]],
-] as const)("DS0004 uses the Nuxt import registry: %s", async (_, from, enabled, expected) => {
+] as const)("DS0010 uses the Nuxt import registry: %s", async (_, from, enabled, expected) => {
   const sfc = (importStatement: string, call: string) => `<script setup lang="ts">
 ${importStatement}
 const { style } = ${call}()
@@ -1284,7 +1285,7 @@ const { style } = ${call}()
   const result = await runProjectFixture({
     framework: "nuxt",
     dependencies: { ...tailwind, "@nuxt/ui": "^4.13.1" },
-    rules: [noInlineStyles],
+    rules: [noDynamicInlineStyles],
     files: {
       ...(from && { ".nuxt/doctor.manifest.json": scrollShadowManifest(from, enabled) }),
       "app/assets/main.css": nuxtUiCss,

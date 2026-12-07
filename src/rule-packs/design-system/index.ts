@@ -1,6 +1,7 @@
 import { defineRulePack } from "../../core/index.js";
 import {
   noArbitraryValues,
+  noDynamicInlineStyles,
   noInlineStyles,
   noRawColors,
   designSystemRules,
@@ -13,6 +14,7 @@ export {
   designSystemRules,
   limitPerView,
   noArbitraryValues,
+  noDynamicInlineStyles,
   noInlineStyles,
   noRawColors,
   noRestyle,
