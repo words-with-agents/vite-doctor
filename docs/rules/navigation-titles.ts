@@ -166,6 +166,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "package/agent-areas": "Agent areas",
   "package/chokepoints": "Chokepoints",
   "package/boundaries": "Boundaries",
+  "package/no-migrated-import": "Migrated imports",
 
   "mcp/tools/require-annotation-title": "Annotation titles",
   "mcp/tools/require-safety-hint": "Safety hints",

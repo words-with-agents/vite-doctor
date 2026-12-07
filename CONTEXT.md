@@ -80,6 +80,9 @@ _Avoid_: Project metadata, scan data
 A route glob, the guard function that must run for it, and optionally the HTTP methods, declared under `guards` in Doctor config. Doctor copies the list into **Project Inventory** so every Rule reads the same declaration; Nitro Rules prove the guard runs before the route reads data.
 _Avoid_: Auth rule, guard option
 
+**Import Migration**:
+A package the project replaced with another in at least three files over at least two commits, read from Git history in `--changed` and `--since` runs. Rules read it from **Project Inventory**; it is never cached, and a new import of the old package is a **Diagnostic**.
+
 **Chokepoint**:
 The one module a project lets import a package or another module directly, declared in the `package/chokepoints` Rule options as `{ protects, through }`. Every other import of the protected module is a bypass.
 _Avoid_: Gateway, wrapper rule
