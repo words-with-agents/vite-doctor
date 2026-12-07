@@ -127,6 +127,7 @@ export const rulesWithoutExamples: readonly string[] = [
   "nuxt/state/no-diverging-usestate-init",
   "nuxt/state/no-nonserializable-usestate",
   "nuxt/state/prefer-explicit-usestate-key-in-exported-composables",
+  "nuxt/layers/no-upward-import",
   "nuxt/structure/no-app-code-in-server",
   "nuxt/structure/no-app-types-in-server",
   "nuxt/structure/no-composable-in-utils",

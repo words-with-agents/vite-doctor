@@ -37,6 +37,12 @@
       "file": "apps/web/app/pages/admin/overview.vue",
       "line": 139,
       "note": "text-gray-400 dark:text-gray-500 while the app styles neutrals through --color-default-* (styles/code-theme.css)"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/BuilderPresentationModal.vue",
+      "line": 614,
+      "note": "inline Android logo fill=\"#3ddc84\" inside a modal: not a component root, still reported"
     }
   ],
   "controls": [
@@ -93,6 +99,24 @@
       "file": "src/components/auth/AuthPageShell.vue",
       "line": 97,
       "note": "text-slate-500 dark:text-slate-300: DESIGN.md declares slate-500 #64748b and slate-300 #cbd5e1"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/global/Netlify.vue",
+      "line": 4,
+      "note": "Netlify wordmark component: the single root <svg> paints the mark #05BDBA and the lettering currentColor"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/global/Amplify.vue",
+      "line": 16,
+      "note": "Amplify logo component: brand gradient stops next to currentColor lettering in a single root <svg>"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/global/Amplify.vue",
+      "line": 17,
+      "note": "Amplify logo component: second brand gradient stop"
     }
   ],
   "audit": {
@@ -264,11 +288,11 @@
       {
         "shape": "SVG fill attribute",
         "corpus": "nuxt-com",
-        "findings": 11,
-        "read": 10,
+        "findings": 10,
+        "read": 9,
         "correct": 0,
         "debatable": 0,
-        "false": 10
+        "false": 9
       },
       {
         "shape": "undeclared from-/to-default (fixed by #775)",
@@ -298,13 +322,13 @@
         "false": 0
       },
       {
-        "shape": "SVG stop-color attribute",
+        "shape": "SVG stop-color attribute (wordmark component, fixed by this change)",
         "corpus": "nuxt-com",
-        "findings": 2,
-        "read": 2,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 2
+        "false": 0
       },
       {
         "shape": "<style> hex color with .dark override",
