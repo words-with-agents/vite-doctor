@@ -1,7 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "pathe";
+import { importedName } from "../ast.js";
 import type { AvailableGitChangeInventory } from "./git-change-ranges.js";
 import { runGit } from "./git-change-ranges.js";
+import { parseScriptResult } from "./script.js";
+import { parseSfcFile, parseVueScriptsResult } from "./sfc.js";
 
 const WINDOW_COMMITS = 300;
 const MIN_FILES = 3;
@@ -19,9 +22,7 @@ const SOURCE_PATHSPECS = [
 ];
 const TEST_PATH = /(?:^|\/)(?:tests?|__tests__|e2e|cypress)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const BARE_SPECIFIER = /^(?:@[a-z0-9~][\w.~-]*\/)?[a-z0-9~][\w.~-]*(?:\/|$)|^node:/i;
-const QUOTED_SPECIFIER = /\b(?:from|import)\s*["']([^"'\n]+)["']/g;
-const IMPORT_STATEMENT =
-  /\bimport\s+(type\s+)?(?:([\w$]+)\s*,?\s*)?(?:\*\s+as\s+([\w$]+)|\{([^}]*)\})?\s*from\s*["']([^"'\n]+)["']/g;
+const QUOTED_SPECIFIER = /(["'])([^"'\n]+)\1/g;
 
 /** One module the project replaced with another, read from the commits that did it. */
 interface ImportMigration {
@@ -31,18 +32,19 @@ interface ImportMigration {
   files: string[];
   /** Short SHAs of the commits that swapped, newest first. */
   commits: string[];
-  /** The names the swaps moved: imported names, and local names for default and namespace imports. */
+  /** The binding keys the swaps moved, including the import kind. */
   names: ReadonlySet<string>;
 }
 
 export interface ImportMigrations {
   migrations: ImportMigration[];
-  /** Changed files that import `specifier` now and did not at the run's base, with the names they take from it. */
+  /** Changed files that import `specifier` now and did not at the run's base, with their binding keys. */
   newImporters(specifier: string): Promise<Map<string, Set<string>>>;
 }
 
 interface FileChange {
   file: string;
+  created: boolean;
   added: string;
   removed: string;
 }
@@ -99,15 +101,18 @@ function parseLog(output: string): Commit[] {
     const lines = section.split("\n");
     const files: FileChange[] = [];
     let previous: string | undefined;
+    let created = false;
     let current: FileChange | undefined;
     for (const line of lines.slice(1)) {
       if (line.startsWith("diff --git ")) {
         current = undefined;
         previous = undefined;
-      } else if (line.startsWith("--- a/")) previous = line.slice(6);
+        created = false;
+      } else if (line === "--- /dev/null") created = true;
+      else if (line.startsWith("--- a/")) previous = line.slice(6);
       else if (line.startsWith("+++ b/") || (line === "+++ /dev/null" && previous)) {
         const file = line === "+++ /dev/null" ? previous! : line.slice(6);
-        current = { file, added: "", removed: "" };
+        current = { file, created, added: "", removed: "" };
         if (!TEST_PATH.test(file)) files.push(current);
       } else if (current && line.startsWith("+")) current.added += `${line.slice(1)}\n`;
       else if (current && line.startsWith("-")) current.removed += `${line.slice(1)}\n`;
@@ -117,33 +122,44 @@ function parseLog(output: string): Commit[] {
   return commits;
 }
 
-function withoutComments(text: string): string {
-  return text.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/^[ \t]*\/\/.*$/gm, "");
-}
-
-/** The bare specifiers a patch fragment quotes after `from` or `import`. */
+/** Quoted candidates only; import evidence comes from parsing the whole file. */
 function quotedSpecifiers(fragment: string): Set<string> {
   const found = new Set<string>();
-  for (const [, specifier] of fragment.matchAll(QUOTED_SPECIFIER))
+  for (const [, , specifier] of fragment.matchAll(QUOTED_SPECIFIER)) {
     if (BARE_SPECIFIER.test(specifier)) found.add(specifier);
+  }
   return found;
 }
 
-/** The names each module is imported for in a whole file; type-only imports do not count. */
-function importedNames(text: string): Map<string, Set<string>> {
+/** The value bindings each module supplies, or undefined if the file could not be read reliably. */
+async function importedNames(
+  file: string,
+  text: string,
+): Promise<Map<string, Set<string>> | undefined> {
   const imports = new Map<string, Set<string>>();
-  for (const [, typeOnly, defaultName, namespace, named, specifier] of withoutComments(
-    text,
-  ).matchAll(IMPORT_STATEMENT)) {
-    if (typeOnly || !BARE_SPECIFIER.test(specifier)) continue;
-    const names = imports.get(specifier) ?? new Set<string>();
-    if (defaultName) names.add(defaultName);
-    if (namespace) names.add(namespace);
-    for (const entry of named ? named.split(",") : []) {
-      const match = /^\s*(?!type\s)([\w$]+)(?:\s+as\s+[\w$]+)?\s*$/.exec(entry);
-      if (match) names.add(match[1]);
+  if (!text.trim()) return imports;
+  let parsed: ReturnType<typeof parseScriptResult>;
+  if (file.endsWith(".vue")) {
+    const sfc = await parseSfcFile(file, text).catch(() => undefined);
+    if (!sfc || sfc.errors.length) return undefined;
+    parsed = parseVueScriptsResult(file, sfc.descriptor, text);
+  } else parsed = parseScriptResult(file, text);
+  if (parsed.incomplete) return undefined;
+  for (const statement of parsed.ast?.body ?? []) {
+    if (statement.type !== "ImportDeclaration" || statement.importKind === "type") continue;
+    const source = statement.source.value;
+    if (!BARE_SPECIFIER.test(source)) continue;
+    const names = imports.get(source) ?? new Set<string>();
+    for (const binding of statement.specifiers) {
+      if (binding.type === "ImportSpecifier") {
+        if (binding.importKind !== "type") names.add(`named:${importedName(binding)}`);
+      } else if (binding.type === "ImportDefaultSpecifier") {
+        names.add(`default:${binding.local.name}`);
+      } else {
+        names.add(`namespace:${binding.local.name}`);
+      }
     }
-    if (names.size) imports.set(specifier, names);
+    if (names.size || !statement.specifiers.length) imports.set(source, names);
   }
   return imports;
 }
@@ -152,9 +168,9 @@ async function importsAt(
   root: string,
   revision: string,
   file: string,
-): Promise<Map<string, Set<string>>> {
+): Promise<Map<string, Set<string>> | undefined> {
   const shown = await runGit(root, ["show", `${revision}:./${file}`]);
-  return importedNames(shown.ok ? shown.stdout : "");
+  return shown.ok ? importedNames(file, shown.stdout) : undefined;
 }
 
 /**
@@ -175,6 +191,7 @@ async function findMigrations(root: string, commits: Commit[]): Promise<ImportMi
         importsAt(root, `${sha}^`, file),
         importsAt(root, sha, file),
       ]);
+      if (!before || !after) continue;
       for (const [a, aNames] of before)
         for (const [b, bNames] of after) {
           const names = [...aNames].filter((name) => bNames.has(name) && !before.get(b)?.has(name));
@@ -210,13 +227,13 @@ async function gainedImporterSince(
   specifier: string,
 ): Promise<boolean> {
   for (const { sha, files } of commits)
-    for (const { file, added } of files) {
+    for (const { file, added, created } of files) {
       if (!quotedSpecifiers(added).has(specifier)) continue;
       const [before, after] = await Promise.all([
-        importsAt(root, `${sha}^`, file),
+        created ? new Map<string, Set<string>>() : importsAt(root, `${sha}^`, file),
         importsAt(root, sha, file),
       ]);
-      if (after.has(specifier) && !before.has(specifier)) return true;
+      if (!after || (after.has(specifier) && !before?.has(specifier))) return true;
     }
   return false;
 }
@@ -231,14 +248,15 @@ async function newImporters(
   for (const change of changes.files) {
     if (!change.path || change.kind === "deleted" || TEST_PATH.test(change.path)) continue;
     const file = resolve(root, change.path);
-    const text = await readFile(file, "utf8").catch(() => "");
-    const names = importedNames(text).get(specifier);
-    if (!names) continue;
+    const text = await readFile(file, "utf8").catch(() => undefined);
+    if (text === undefined) continue;
+    const names = (await importedNames(file, text))?.get(specifier);
+    if (!names?.size) continue;
     const created = change.kind === "added" || change.kind === "untracked";
     const previous = created
       ? undefined
       : await importsAt(root, base, change.previousPath ?? change.path);
-    if (!previous?.has(specifier)) importers.set(file, names);
+    if (created || (previous && !previous.has(specifier))) importers.set(file, names);
   }
   return importers;
 }

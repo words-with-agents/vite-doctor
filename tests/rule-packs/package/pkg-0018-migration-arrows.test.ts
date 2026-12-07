@@ -107,8 +107,13 @@ describe.skipIf(!existsSync(cli))("PKG0018", { timeout: 60_000 }, () => {
   });
 
   test("stays silent on an edit to a file that already imported the module", () => {
-    const root = project();
+    const root = project((dir) => {
+      writeFileSync(join(dir, "src/e.ts"), 'import "lodash";\n');
+      commit(dir, "feat: import lodash for side effects");
+      defaultHistory(dir);
+    });
     writeFileSync(join(root, "src/d.ts"), `${lodash("d")}export const more = 1;\n`);
+    writeFileSync(join(root, "src/e.ts"), lodash("e"));
     expect(run(root, "--changed")).toEqual([]);
   });
 
@@ -170,17 +175,14 @@ describe.skipIf(!existsSync(cli))("PKG0018", { timeout: 60_000 }, () => {
           const path = join(root, "src", `${name}.ts`);
           writeFileSync(
             path,
-            `import {\n  debounce,\n} from "lodash";\n\nexport const ${name} = debounce(() => 1, 10);\n`,
+            `import {\n  debounce,\n} from\n  "lodash";\n\nexport const ${name} = debounce(() => 1, 10);\n`,
           );
         }
         commit(root, `${files} (multi-line)`);
       }
       for (const name of ["a", "b", "c"]) {
         const path = join(root, "src", `${name}.ts`);
-        writeFileSync(
-          path,
-          readFileSync(path, "utf8").replace('} from "lodash"', '} from "lodash-es"'),
-        );
+        writeFileSync(path, readFileSync(path, "utf8").replace('"lodash"', '"lodash-es"'));
         commit(root, `refactor: ${name} to lodash-es`);
       }
     });
@@ -190,12 +192,12 @@ describe.skipIf(!existsSync(cli))("PKG0018", { timeout: 60_000 }, () => {
     const comments = project((root) => {
       for (const name of ["a", "b", "c"]) {
         const path = join(root, "src", `${name}.ts`);
-        writeFileSync(path, `// import { debounce } from "lodash";\nexport const ${name} = 1;\n`);
-        commit(root, `docs: mention lodash in ${name}`);
         writeFileSync(
           path,
-          `// import { debounce } from "lodash-es";\nexport const ${name} = 1;\n`,
+          `export const ${name} = \`import { debounce } from "lodash";\`; // import { debounce } from "lodash";\n`,
         );
+        commit(root, `docs: mention lodash in ${name}`);
+        writeFileSync(path, readFileSync(path, "utf8").replaceAll('"lodash"', '"lodash-es"'));
         commit(root, `docs: mention lodash-es in ${name}`);
       }
     });
@@ -203,9 +205,10 @@ describe.skipIf(!existsSync(cli))("PKG0018", { timeout: 60_000 }, () => {
     expect(run(comments, "--changed")).toEqual([]);
 
     const mentioned = project();
-    writeFileSync(join(mentioned, "src/e.ts"), 'export const expected = "lodash";\n');
+    const example = 'export const expected = `import { debounce } from "lodash";`;\n';
+    writeFileSync(join(mentioned, "src/e.ts"), example);
     commit(mentioned, "feat: name the package in e");
-    writeFileSync(join(mentioned, "src/e.ts"), `${lodash("e")}export const expected = "lodash";\n`);
+    writeFileSync(join(mentioned, "src/e.ts"), `${lodash("e")}${example}`);
     expect(run(mentioned, "--changed")).toHaveLength(1);
   });
 
@@ -265,6 +268,16 @@ describe.skipIf(!existsSync(cli))("PKG0018", { timeout: 60_000 }, () => {
     writeFileSync(
       join(root, "src/e.ts"),
       'import { merge } from "lodash";\nexport const e = merge({}, {});\n',
+    );
+    expect(run(root, "--changed")).toEqual([]);
+  });
+
+  test("does not infer default or namespace support from a matching named export", () => {
+    const root = project();
+    writeFileSync(join(root, "src/e.ts"), 'import debounce from "lodash";\nexport { debounce };\n');
+    writeFileSync(
+      join(root, "src/f.ts"),
+      'import * as debounce from "lodash";\nexport { debounce };\n',
     );
     expect(run(root, "--changed")).toEqual([]);
   });
