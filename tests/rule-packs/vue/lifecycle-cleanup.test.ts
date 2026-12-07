@@ -867,3 +867,218 @@ test.each([
     expect(result.diagnostics.map((item) => item.code)).toEqual(["VUE0004"]);
   },
 );
+
+const disposerInit = (tail: string) => `import { watch } from 'vue'
+export async function init(state) {
+  await load()
+  if (start() !== 0) {
+    throw new Error('failed to start')
+  }
+  let timer
+  const apply = () => {
+    clearInterval(timer)
+    timer = setInterval(() => {}, 1000)
+  }
+  apply()
+  const stopWatching = watch(() => state.selected, apply)
+  ${tail}
+}`;
+
+test.each([
+  ["opposite if branches", "if (fast) start(100); else start(1000)", []],
+  ["a conditional expression", "fast ? start(100) : start(1000)", []],
+  ["sequential calls", "start(100); start(1000)", ["VUE0004"]],
+  ["sequential calls with caller cleanup", "start(100); clearInterval(timer); start(1000)", []],
+  [
+    "a break skipping cleanup in a do loop",
+    "start(100); do { if (fast) break; clearInterval(timer) } while (false); start(1000)",
+    ["VUE0004"],
+  ],
+  [
+    "a labeled break skipping caller cleanup",
+    "start(100); cleanup: { if (fast) break cleanup; clearInterval(timer) } start(1000)",
+    ["VUE0004"],
+  ],
+  [
+    "a break skipping cleanup in a do loop condition",
+    "start(100); do { if (fast) break } while ((clearInterval(timer), false)); start(1000)",
+    ["VUE0004"],
+  ],
+  [
+    "a continue skipping cleanup before a do loop exits",
+    "start(100); do { if (fast) continue; clearInterval(timer) } while (false); start(1000)",
+    ["VUE0004"],
+  ],
+  [
+    "a break that does not skip caller cleanup",
+    "start(100); cleanup: { do { if (fast) break } while (false); clearInterval(timer) } start(1000)",
+    [],
+  ],
+  [
+    "a continue that skips cleanup only when it also skips the call",
+    "for (const delay of speeds) { if (fast) continue; clearInterval(timer); start(delay) }",
+    [],
+  ],
+  [
+    "a loop with caller cleanup",
+    "for (const delay of speeds) { clearInterval(timer); start(delay) }",
+    [],
+  ],
+  ["a loop without caller cleanup", "for (const delay of speeds) { start(delay) }", ["VUE0004"]],
+  [
+    "conditional caller cleanup",
+    "for (const delay of speeds) { if (fast) clearInterval(timer); start(delay) }",
+    ["VUE0004"],
+  ],
+  [
+    "cleanup before the loop only",
+    "clearInterval(timer); for (const delay of speeds) { start(delay) }",
+    ["VUE0004"],
+  ],
+  [
+    "cleanup before only the first of two calls in a loop",
+    "for (const delay of speeds) { clearInterval(timer); start(delay); start(1000) }",
+    ["VUE0004"],
+  ],
+  [
+    "cleanup before each of two calls in a loop",
+    "for (const delay of speeds) { clearInterval(timer); start(delay); clearInterval(timer); start(1000) }",
+    [],
+  ],
+  [
+    "cleanup outside the innermost loop",
+    "for (const delays of speeds) { clearInterval(timer); for (const delay of delays) start(delay) }",
+    ["VUE0004"],
+  ],
+  [
+    "opposite branches in a loop",
+    "for (const fast of speeds) { if (fast) start(100); else start(1000) }",
+    ["VUE0004"],
+  ],
+])("cleanup checks the returned disposer for %s", async (_name, calls, expectedCodes) => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: {
+      "src/polling.ts": `export function usePolling(fast, speeds) {
+        let timer
+        function start(delay) { timer = setInterval(() => {}, delay) }
+        ${calls}
+        return () => clearInterval(timer)
+      }`,
+    },
+  });
+  expect(result.diagnostics.map(({ code }) => code)).toEqual(expectedCodes);
+});
+
+test("cleanup credits a disposer that a named function returns to its caller", async () => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: {
+      "src/visualizer.ts": disposerInit(`return () => { clearInterval(timer); stopWatching() }`),
+    },
+  });
+  expect(result.diagnostics).toHaveLength(0);
+});
+
+test("cleanup reports a restarted interval when the returned function never clears it", async () => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: { "src/visualizer.ts": disposerInit(`return () => { stopWatching() }`) },
+  });
+  expect(result.diagnostics.map((item) => item.code)).toEqual(["VUE0004"]);
+});
+
+test.each([
+  [
+    "watch discards the acquiring function's return",
+    `import { watch } from 'vue'
+function start() {
+  const timer = setInterval(() => {}, 1000)
+  return () => clearInterval(timer)
+}
+watch(source, start)`,
+  ],
+  [
+    "the disposer is returned only from a mount callback",
+    `import { onMounted } from 'vue'
+export function useTimer() {
+  const timer = setInterval(() => {}, 1000)
+  onMounted(() => { return () => clearInterval(timer) })
+}`,
+  ],
+  [
+    "a throw follows the call to a hoisted acquiring helper",
+    `import { watch } from 'vue'
+export function init(state) {
+  let timer
+  apply()
+  if (state.failed) throw new Error('failed to start')
+  const stopWatching = watch(() => state.selected, apply)
+  return () => { clearInterval(timer); stopWatching() }
+  function apply() {
+    clearInterval(timer)
+    timer = setInterval(() => {}, 1000)
+  }
+}`,
+  ],
+  [
+    "a watcher replaces the interval without clearing the previous one",
+    disposerInit(`return () => { clearInterval(timer); stopWatching() }`).replace(
+      "clearInterval(timer)\n",
+      "",
+    ),
+  ],
+])("cleanup reports a leaked interval when %s", async (_name, source) => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: { "src/visualizer.ts": source },
+  });
+  expect(result.diagnostics.map((item) => item.code)).toEqual(["VUE0004"]);
+});
+
+test.each([
+  [
+    "a stop() helper that nothing calls",
+    `let t
+function stop() { clearInterval(t) }
+t = setInterval(() => {}, 1000)`,
+  ],
+  [
+    "a stored remover that nothing calls",
+    `const handler = () => {}
+window.addEventListener('resize', handler)
+const off = () => window.removeEventListener('resize', handler)`,
+  ],
+])("cleanup reports %s", async (_name, body) => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: { "src/Chart.vue": `<script setup>\n${body}\n</script>` },
+  });
+  expect(result.diagnostics.map((item) => item.code)).toEqual(["VUE0004"]);
+});
+
+test.each([
+  `let t
+function stop() { if (t) clearInterval(t); t = undefined }
+function start() { stop(); t = setInterval(() => {}, 1000) }
+onMounted(start)
+onBeforeUnmount(stop)`,
+  `const handler = () => {}
+window.addEventListener('resize', handler)
+const off = () => window.removeEventListener('resize', handler)
+onBeforeUnmount(() => off())`,
+])("cleanup credits a stop helper or stored remover called on unmount: %s", async (body) => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: {
+      "src/Chart.vue": `<script setup>\nimport { onBeforeUnmount, onMounted } from 'vue'\n${body}\n</script>`,
+    },
+  });
+  expect(result.diagnostics).toHaveLength(0);
+});
