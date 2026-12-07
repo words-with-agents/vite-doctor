@@ -499,9 +499,11 @@ test("reads component options", () => {
         "localComponentLookupKnown": false,
       },
       "extendsOption": {
+        "inheritAttrs": true,
         "localComponentLookupKnown": false,
       },
       "mixins": {
+        "inheritAttrs": true,
         "localComponentLookupKnown": false,
       },
       "nonNull": {
@@ -2219,7 +2221,6 @@ test("tracks slot hosts, scope and wrappers", () => {
           "builtInHosts": [],
           "hasSlotContent": false,
           "host": {
-            "singleVNode": true,
             "slot": "default",
             "usage": 0,
           },
@@ -2256,7 +2257,6 @@ test("tracks slot hosts, scope and wrappers", () => {
           "builtInHosts": [],
           "hasSlotContent": false,
           "host": {
-            "singleVNode": true,
             "slot": "default",
             "usage": 0,
           },
@@ -2348,7 +2348,6 @@ test("tracks slot hosts, scope and wrappers", () => {
           "builtInHosts": [],
           "hasSlotContent": false,
           "host": {
-            "singleVNode": true,
             "slot": "default",
             "usage": 0,
           },
@@ -2467,7 +2466,6 @@ test("tracks slot hosts, scope and wrappers", () => {
           "builtInHosts": [],
           "hasSlotContent": true,
           "host": {
-            "singleVNode": true,
             "slot": "default",
             "usage": 0,
           },
@@ -2492,7 +2490,6 @@ test("tracks slot hosts, scope and wrappers", () => {
           "builtInHosts": [],
           "hasSlotContent": false,
           "host": {
-            "singleVNode": true,
             "slot": "default",
             "usage": 1,
           },
@@ -2534,7 +2531,6 @@ test("tracks slot hosts, scope and wrappers", () => {
           "builtInHosts": [],
           "hasSlotContent": false,
           "host": {
-            "singleVNode": true,
             "slot": "other",
             "usage": 0,
           },
@@ -2571,7 +2567,6 @@ test("tracks slot hosts, scope and wrappers", () => {
           "builtInHosts": [],
           "hasSlotContent": false,
           "host": {
-            "singleVNode": true,
             "slot": "default",
             "usage": 0,
           },
@@ -2640,7 +2635,6 @@ test("tracks slot hosts, scope and wrappers", () => {
           "builtInHosts": [],
           "hasSlotContent": false,
           "host": {
-            "singleVNode": true,
             "slot": "default",
             "usage": 0,
           },

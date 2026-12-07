@@ -148,11 +148,7 @@ function componentFacts(value: unknown): boolean {
     ) &&
     facts(
       value.slotOutlets,
-      (item) =>
-        (item.name === null || typeof item.name === "string") &&
-        (item.unguardedInRoot === undefined || item.unguardedInRoot === true) &&
-        (item.builtInHostsForwardSlot === undefined || item.builtInHostsForwardSlot === true) &&
-        placement(item),
+      (item) => (item.name === null || typeof item.name === "string") && placement(item),
     ) &&
     isStringArray(value.bindingReferences) &&
     (value.doctorOption === undefined ||
@@ -201,7 +197,6 @@ function placement(item: Record<string, unknown>): boolean {
     (item.host === undefined ||
       (isRecord(item.host) &&
         integer(item.host.usage) &&
-        (item.host.singleVNode === undefined || item.host.singleVNode === true) &&
         (item.host.slot === null || typeof item.host.slot === "string")))
   );
 }

@@ -3,7 +3,7 @@ import type { AST } from "vue-eslint-parser";
 import { isNode, isNodeOf, type NodeOf } from "../../../core/ast.js";
 import type { RuleContext } from "../../../core/index.js";
 import { TemplateNodeType, walkTemplate } from "../../../core/internal/template.js";
-import { parseRgb, samePaint } from "./paint.js";
+import { namedColorHex, parseRgb, samePaint, type Rgb } from "./paint.js";
 import type { LintNode } from "./shadcn-lint.js";
 
 const svgPaint = /^(?:fill|stroke|color|stop-?color|flood-?color|lighting-?color)$/i;
@@ -69,6 +69,8 @@ export interface SvgPaintEvidence {
   paints: SvgPaint[];
   values: Set<string>;
   unknown: boolean;
+  /** Unknown for a reason other than a `class` that sets no paint, such as `class="h-6 w-auto"`. */
+  opaque: boolean;
   wordmark: boolean;
 }
 const svgPaintCache = new WeakMap<object, SvgPaintEvidence>();
@@ -145,6 +147,7 @@ export function svgPaintsOf(
     paints: [],
     values: new Set(),
     unknown: false,
+    opaque: false,
     wordmark: false,
   };
   const wordmarkCandidate = isWideComponentRoot(svg);
@@ -165,26 +168,30 @@ export function svgPaintsOf(
     if (child.type === "VElement" || child.type === "JSXElement") {
       let pathData: string | undefined;
       if (!element || (!fillableSvgTag.test(element) && !svgContainerTag.test(element)))
-        evidence.unknown = true;
+        evidence.unknown = evidence.opaque = true;
       const attrs: SvgAttribute[] =
         child.type === "VElement" ? child.startTag.attributes : child.openingElement.attributes;
       for (const attr of attrs) {
         const name = attributeName(attr);
         if (typeof name !== "string") {
           if (name === undefined) {
-            evidence.unknown = true;
+            evidence.unknown = evidence.opaque = true;
             wordmark.localColor = true;
           }
           continue;
         }
-        if (/^(?:style|class|classname)$/i.test(name)) evidence.unknown = true;
+        if (/^(?:style|class|classname)$/i.test(name)) {
+          evidence.unknown = true;
+          if (/^style$/i.test(name) || !paintlessClass(attributeValue(attr)))
+            evidence.opaque = true;
+        }
         if (/^(?:color|style)$/i.test(name)) wordmark.localColor = true;
         if (wordmarkCandidate && drawn && element === "path" && name === "d")
           pathData = attributeValue(attr);
         if (!svgPaint.test(name)) continue;
         const value = attributeValue(attr)?.trim();
         if (!value || /^(?:url\(|var\(|initial$|unset$|revert)/i.test(value)) {
-          evidence.unknown = true;
+          evidence.unknown = evidence.opaque = true;
           if (name.toLowerCase() === "fill") fill = "";
           continue;
         }
@@ -203,7 +210,7 @@ export function svgPaintsOf(
       return;
     }
     if (child.type === "JSXExpressionContainer" || child.type === "VExpressionContainer")
-      evidence.unknown = true;
+      evidence.unknown = evidence.opaque = true;
     // The parser's keys can leave out node types it does not produce.
     const keys = Object.hasOwn(visitorKeys, child.type) ? visitorKeys[child.type] : [];
     for (const key of keys) {
@@ -216,6 +223,12 @@ export function svgPaintsOf(
   evidence.wordmark = wordmarkCandidate && !wordmark.localColor && wordmark.letteringContours >= 4;
   svgPaintCache.set(svg, evidence);
   return evidence;
+}
+
+const paintClass = /(?:^|[\s:!])-?(?:fill|stroke|text|bg|color|accent|from|via|to|\[)/;
+
+function paintlessClass(value: string | undefined): boolean {
+  return value !== undefined && !paintClass.test(value);
 }
 
 function isWideComponentRoot(svg: LintNode): boolean {
@@ -264,10 +277,24 @@ function hasQrCodePaints(paints: SvgPaint[]): boolean {
   return black && white;
 }
 
+/** A brand color on black or white, such as the Nuxt wordmark's #00DC82 and white or YouTube's #f00 and #fff. */
+function isTwoColorBrandMark(evidence: SvgPaintEvidence): boolean {
+  const painted = new Set(evidence.paints.map(({ value }) => value.toLowerCase()));
+  if (evidence.opaque || evidence.values.size !== 2 || painted.size !== 2) return false;
+  const colors = [...painted].map((value) => parseRgb(namedColorHex(value) ?? value));
+  if (colors.some((rgb) => !rgb || rgb[3] !== 1)) return false;
+  const [brand, ground] = colors.toSorted((a, b) => spread(b!) - spread(a!));
+  return spread(brand!) > 40 && spread(ground!) <= 5 && ground!.slice(0, 3).every(isBlackOrWhite);
+}
+
+const spread = (rgb: Rgb) => Math.max(...rgb.slice(0, 3)) - Math.min(...rgb.slice(0, 3));
+const isBlackOrWhite = (channel: number) => channel <= 5 || channel >= 250;
+
 /**
  * Whether the `<svg>` is brand or illustration artwork, whose colors are part of the drawing rather
- * than a theme: it paints several literal colors, lives in a logo component, uses fixed black and
- * white fills in a QR code path, or has evidence of a standalone wordmark.
+ * than a theme: it paints several literal colors, a brand color on black or white, lives in a logo
+ * component, uses fixed black and white fills in a QR code path, or has evidence of a standalone
+ * wordmark.
  */
 export function isSvgArtwork(evidence: SvgPaintEvidence, relativePath: string): boolean {
   if (logoFile.test(relativePath.slice(relativePath.lastIndexOf("/") + 1))) return true;
@@ -280,7 +307,7 @@ export function isSvgArtwork(evidence: SvgPaintEvidence, relativePath: string): 
       colors.add(rgb.slice(0, 3).map(Math.round).join());
     } else if (value.toLowerCase() !== "currentcolor") colors.add(value.toLowerCase());
   }
-  return colors.size >= artworkColors;
+  return colors.size >= artworkColors || isTwoColorBrandMark(evidence);
 }
 
 export interface SourceSpan {

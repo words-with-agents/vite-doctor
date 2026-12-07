@@ -982,6 +982,40 @@ test("keeps border colors when arbitrary or logical utilities may paint the host
   ]);
 });
 
+test("skips an SVG that paints only a brand color and white or black, and keeps other two-color icons", async () => {
+  const svg = (file: string, body: string, attributes = "") => [
+    `src/components/${file}.vue`,
+    `<template>\n  <svg viewBox="0 0 68 48" fill="none"${attributes}>${body}</svg>\n</template>\n`,
+  ];
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: Object.fromEntries([
+      ["src/styles.css", theme],
+      svg("PlayButton", '<path fill="#f00" /><path fill="#fff" />'),
+      svg("Wordmark", '<path fill="#00DC82" /><path fill="white" /><path fill="white" />'),
+      svg("Plain", '<path fill="#000" /><path fill="#fff" />'),
+      svg("TwoBrands", '<path fill="#f00" /><path stroke="#00f" />'),
+      svg("Tinted", '<path fill="#f00" /><path fill="currentColor" />'),
+      svg("Styled", '<path fill="#f00" /><path fill="#fff" class="bg-card" />'),
+      svg("Blue", '<path fill="#00f" /><path fill="#0000ff80" />'),
+      svg("Sized", '<path fill="#f00" /><path fill="#fff" />', ' class="h-6 w-auto"'),
+      svg("Recolored", '<path fill="#f00" /><path fill="#fff" />', ' class="fill-red-500"'),
+    ]),
+  });
+  expect(new Set(sites(result.diagnostics).map((d) => d.file.split("/").pop()))).toEqual(
+    new Set([
+      "Plain.vue",
+      "TwoBrands.vue",
+      "Tinted.vue",
+      "Styled.vue",
+      "Blue.vue",
+      "Recolored.vue",
+    ]),
+  );
+});
+
 test("skips black and white QR fills without exempting other SVGs in QR components", async () => {
   const qr = '<svg viewBox="0 0 1 1"><rect fill="#FFFFFF" /><rect fill="#000000" /></svg>';
   const close = '<svg><path stroke="#ef4444" /></svg>';

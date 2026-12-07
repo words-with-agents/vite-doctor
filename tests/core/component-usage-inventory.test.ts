@@ -334,12 +334,7 @@ withDefaults(defineProps<{ tone?: string; size?: string }>(), { tone: "primary",
     })),
   ).toEqual([
     { tag: "Card", conditional: false, host: undefined, builtInHosts: [] },
-    {
-      tag: "Badge",
-      conditional: false,
-      host: { usage: 0, slot: "header", singleVNode: true },
-      builtInHosts: [],
-    },
+    { tag: "Badge", conditional: false, host: { usage: 0, slot: "header" }, builtInHosts: [] },
     { tag: "Card", conditional: false, host: undefined, builtInHosts: [] },
     { tag: "Badge", conditional: false, host: { usage: 2, slot: null }, builtInHosts: [] },
     {

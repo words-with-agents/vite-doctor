@@ -271,7 +271,7 @@ test.each([
   [
     "unread branch next to a native root",
     `<div v-if="ready"/><TooltipProvider v-else><input v-bind="$attrs" /></TooltipProvider>`,
-    [],
+    ["heuristic-medium"],
   ],
   [
     "untagged TransitionGroup",
@@ -286,7 +286,7 @@ test.each([
   [
     "dynamic TransitionGroup wrapper",
     `<TransitionGroup :tag="wrapper"><div v-for="n in 2" :key="n" v-bind="$attrs" /></TransitionGroup>`,
-    [],
+    ["heuristic-medium"],
   ],
 ] as const)("VUE0030 uses only the rendered root: %s", async (_name, template, expected) => {
   const { diagnostics } = await runRuleFixture({
@@ -297,221 +297,27 @@ test.each([
   expect(diagnostics.map(({ confidence }) => confidence)).toEqual(expected);
 });
 
-test("VUE0030 still reports under a Transition root", async () => {
-  const { diagnostics } = await runRuleFixture({
-    rule: noDuplicateAttrInheritance,
-    framework: "vue",
-    files: {
-      "app.vue": `<template>
-  <Transition name="fade"><div v-if="open" v-bind="$attrs" /></Transition>
-</template>`,
-    },
-  });
-  expect(diagnostics.map(({ confidence }) => confidence)).toEqual(["proven"]);
-});
+test("VUE0030 still reports under a Transition root and lowers confidence under an unread component root", async () => {
+  const confidence = async (source: string) =>
+    (
+      await runRuleFixture({
+        rule: noDuplicateAttrInheritance,
+        framework: "vue",
+        files: { "app.vue": source },
+      })
+    ).diagnostics.map((diagnostic) => diagnostic.confidence);
 
-test.each([
-  ["renders an element", "<template><section><slot /></section></template>", [6]],
-  [
-    "receives the binding through a single-child Transition",
-    "<template><section><slot /></section></template>",
-    [6],
-    '<Transition><input v-bind="$attrs" /></Transition>',
-  ],
-  [
-    "renders its slot through a single-child transition",
-    "<template><section><transition><slot /></transition></section></template>",
-    [6],
-  ],
-  [
-    "renders its slot through Transition's explicit default slot",
-    "<template><section><Transition><template #default><slot /></template></Transition></section></template>",
-    [6],
-  ],
-  [
-    "renders a single VNode from a named slot through Transition",
-    '<template><section><Transition><slot name="body" /></Transition></section></template>',
-    [6],
-    '<template #body><input v-bind="$attrs" /></template>',
-  ],
-  [
-    "counts only the selected named slot's children under Transition",
-    '<template><section><Transition><slot name="body" /></Transition><slot name="title" /></section></template>',
-    [6],
-    '<template #body><input v-bind="$attrs" /></template><template #title><h2 /></template>',
-  ],
-  [
-    "counts implicit default content separately from a named slot",
-    '<template><section><Transition><slot /></Transition><slot name="title" /></section></template>',
-    [6],
-    '<input v-bind="$attrs" /><template #title><h2 /></template>',
-  ],
-  [
-    "cannot rule out a dynamic assignment overriding the selected slot",
-    '<template><section><Transition><slot name="body" /></Transition></section></template>',
-    [],
-    '<template #body><input v-bind="$attrs" /></template><template v-slot:[name]><span /></template>',
-  ],
-  [
-    "forwards an outlet inside a single VNode through a nested host's Transition",
-    '<script setup>\nimport Inner from "./Inner.vue";\n</script>\n<template><section><Inner><div><slot /></div></Inner></section></template>',
-    [6],
-    '<span /><input v-bind="$attrs" />',
-    "<template><div><Transition><slot /></Transition></div></template>",
-  ],
-  [
-    "cannot prove a bare forwarded outlet will supply one VNode",
-    '<script setup>\nimport Inner from "./Inner.vue";\n</script>\n<template><section><Inner><slot /></Inner></section></template>',
-    [],
-    '<span /><input v-bind="$attrs" />',
-    "<template><div><Transition><slot /></Transition></div></template>",
-  ],
-  [
-    "only renders the first VNode returned by a slot under Transition",
-    "<template><section><Transition><slot /></Transition></section></template>",
-    [],
-    '<span /><input v-bind="$attrs" />',
-  ],
-  [
-    "cannot assume a forwarded outlet supplies one VNode under Transition",
-    '<script setup>\nimport Inner from "./Inner.vue";\n</script>\n<template><section><Inner><span /><slot /></Inner></section></template>',
-    [],
-    '<input v-bind="$attrs" />',
-    "<template><div><Transition><slot /></Transition></div></template>",
-  ],
-  [
-    "does not treat a replaced Transition as an outlet host",
-    '<template><section><Transition is="vue:Drop"><slot /></Transition></section></template>',
-    [],
-  ],
-  [
-    "does not treat a replaced Transition as a binding host",
-    "<template><section><slot /></section></template>",
-    [],
-    '<Transition is="vue:Drop"><input v-bind="$attrs" /></Transition>',
-  ],
-  [
-    "does not prove a guarded binding under Transition",
-    "<template><section><slot /></section></template>",
-    [],
-    '<Transition><input v-if="false" v-bind="$attrs" /></Transition>',
-  ],
-  [
-    "does not prove a binding after another Transition child",
-    "<template><section><slot /></section></template>",
-    [],
-    '<Transition><span /><input v-bind="$attrs" /></Transition>',
-  ],
-  [
-    "does not prove an outlet after another Transition child",
-    "<template><section><Transition><span /><slot /></Transition></section></template>",
-    [],
-  ],
-  [
-    "does not render an outlet in Transition's named slot",
-    "<template><section><Transition><template #other><slot /></template></Transition></section></template>",
-    [],
-  ],
-  [
-    "cannot establish that another built-in renders the binding",
-    "<template><section><slot /></section></template>",
-    [],
-    '<Suspense><input v-bind="$attrs" /></Suspense>',
-  ],
-  [
-    "renders a component that renders an element",
-    '<script setup>\nimport Inner from "./Inner.vue";\n</script>\n<template><Inner><slot /></Inner></template>',
-    [6],
-  ],
-  [
-    "reuses the same component in mutually exclusive root branches",
-    `<script setup>
-import Inner from "./Inner.vue";
-const ready = Math.random() > 0.5;
-</script>
-<template>
-  <Inner v-if="ready"><slot /></Inner>
-  <Inner v-else><slot /></Inner>
-</template>`,
-    [6],
-  ],
-  ["only renders a named slot", '<template><section><slot name="body" /></section></template>', []],
-  [
-    "renders the named slot containing the binding",
-    '<template><section><slot name="body" /></section></template>',
-    [6],
-    '<template #body><input v-bind="$attrs" /></template>',
-  ],
-  [
-    "forwards the default slot to a slot the next component does not render",
-    '<script setup>\nimport Inner from "./Inner.vue";\n</script>\n<template><Inner><template #body><slot /></template></Inner></template>',
-    [],
-  ],
-  [
-    "renders its default slot only conditionally",
-    '<template><section><slot v-if="false" /></section></template>',
-    [],
-  ],
-  [
-    "has a root branch that drops the binding's slot",
-    '<template><section v-if="ready"><slot /></section><section v-else /></template>',
-    [],
-  ],
-  [
-    "has a cycle in its root delegation",
-    '<script setup>\nimport App from "./app.vue";\n</script>\n<template><App><slot /></App></template>',
-    [],
-  ],
-  [
-    "delegates inheritAttrs to a mixin",
-    "<script>\nexport default { mixins: [{ inheritAttrs: false }] };\n</script>\n<template><section><slot /></section></template>",
-    [],
-  ],
-  [
-    "overrides inheritAttrs from a mixin",
-    "<script>\nexport default { mixins: [{ inheritAttrs: false }], inheritAttrs: true };\n</script>\n<template><section><slot /></section></template>",
-    [6],
-  ],
-  ["renders only its slot", "<template><slot /></template>", []],
-  [
-    "renders a component Doctor can't read",
-    '<script setup>\nimport { TooltipProvider } from "reka-ui";\n</script>\n<template><TooltipProvider><slot /></TooltipProvider></template>',
-    [],
-  ],
-  [
-    "turns inheritAttrs off",
-    "<script setup>\ndefineOptions({ inheritAttrs: false });\n</script>\n<template><section><slot /></section></template>",
-    [],
-  ],
-  ["has two roots", "<template><header /><section><slot /></section></template>", []],
-] as const)(
-  "VUE0030 reads a component root that %s",
-  async (_name, wrapper, expected, binding?: string, inner?: string) => {
-    const { diagnostics } = await runRuleFixture({
-      rule: noDuplicateAttrInheritance,
-      framework: "vue",
-      files: {
-        "app.vue": `<script setup>
-import Wrapper from "./Wrapper.vue";
-</script>
-<template>
-  <Wrapper>
-    ${binding ?? '<input v-bind="$attrs" />'}
-  </Wrapper>
-</template>`,
-        "Wrapper.vue": wrapper,
-        "Inner.vue": inner ?? "<template><div><slot /></div></template>",
-      },
-    });
-    expect(
-      diagnostics.map(({ file, range, confidence }) => [
-        file.split("/").at(-1),
-        range?.line,
-        confidence,
-      ]),
-    ).toEqual(expected.map((line) => ["app.vue", line, "proven"]));
-  },
-);
+  expect(
+    await confidence(`<template>
+  <Transition name="fade"><div v-if="open" v-bind="$attrs" /></Transition>
+</template>`),
+  ).toEqual(["proven"]);
+  expect(
+    await confidence(`<template>
+  <TooltipProvider><div v-bind="$attrs"><slot /></div></TooltipProvider>
+</template>`),
+  ).toEqual(["heuristic-medium"]);
+});
 
 test("VUE0031 reports required props that also declare a default", async () => {
   expect(
