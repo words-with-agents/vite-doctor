@@ -129,6 +129,48 @@ function fromShortCircuit(raw: string) {
   expect(result.diagnostics).toEqual([]);
 });
 
+test("allows a receiver short circuit when its falsy value is not consumed", async () => {
+  const result = await runProjectFixture({
+    rules: [noUnvalidatedDeserialization],
+    files: {
+      "src/read.ts": `function readData(raw: string, enabled: boolean): boolean {
+  const data = JSON.parse(raw) as { name?: string }
+  if (enabled && (data && typeof data.name === 'string')) return true
+  data && typeof data.name === 'string';
+  return enabled ? ((data && typeof data.name === 'string'), false) : !!(data && typeof data.name === 'string')
+}
+function withFallback(raw: string): boolean {
+  const data = JSON.parse(raw) as { name?: string }
+  return (data && typeof data.name === 'string') || false
+}`,
+    },
+  });
+  expect(result.diagnostics).toEqual([]);
+});
+
+test.each([
+  "return data && typeof data.name === 'string'",
+  "return enabled && (data && typeof data.name === 'string')",
+  "return enabled || (data && typeof data.name === 'string')",
+  "return (data && typeof data.name === 'string') ?? false",
+  "return enabled ? (data && typeof data.name === 'string') : false",
+  "return (enabled, data && typeof data.name === 'string')",
+  "const result = data && typeof data.name === 'string'; return result",
+  "return consume(data && typeof data.name === 'string')",
+])("reports an optional claim when a short circuit can forward it: %s", async (use) => {
+  const result = await runProjectFixture({
+    rules: [noUnvalidatedDeserialization],
+    files: {
+      "src/read.ts": `declare function consume(value: boolean): boolean
+function readData(raw: string, enabled: boolean): boolean {
+  const data = JSON.parse(raw) as { name?: string }
+  ${use}
+}`,
+    },
+  });
+  expect(result.diagnostics.map(({ code, range }) => [code, range?.line])).toEqual([["TS0005", 3]]);
+});
+
 test.each([
   [
     "disjunction",

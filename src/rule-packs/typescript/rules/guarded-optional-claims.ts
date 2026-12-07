@@ -48,7 +48,7 @@ export function isGuardedOptionalClaim(
       const field = memberName(parent);
       if (field === undefined || !fields.has(field)) return false;
       reads.set(parent, field);
-    } else if (!isReceiverProbe(receiver, parent)) {
+    } else if (!isReceiverProbe(evidence, receiver, parent)) {
       return false;
     }
   }
@@ -160,15 +160,49 @@ function nullComparison(test: Node, receiver: (node: Node) => boolean): boolean 
   return undefined;
 }
 
-function isReceiverProbe(value: Node, parent: Node | undefined): boolean {
+function isReceiverProbe(evidence: LocalEvidence, value: Node, parent: Node | undefined): boolean {
   if (!parent) return false;
   return (
     (parent.type === "UnaryExpression" && ["!", "typeof"].includes(parent.operator)) ||
     ((parent.type === "IfStatement" || parent.type === "ConditionalExpression") &&
       parent.test === value) ||
-    (parent.type === "LogicalExpression" && parent.operator === "&&" && parent.left === value) ||
+    (parent.type === "LogicalExpression" &&
+      parent.operator === "&&" &&
+      parent.left === value &&
+      discardsFalsyResult(evidence, parent)) ||
     nullComparison(parent, (node) => node === unwrapExpression(value, PARENS)) !== undefined
   );
+}
+
+function discardsFalsyResult(evidence: LocalEvidence, expression: Node): boolean {
+  for (;;) {
+    const [value, parent] = outerProbe(evidence, expression);
+    if (!parent) return false;
+    switch (parent.type) {
+      case "UnaryExpression":
+        return parent.operator === "!" || parent.operator === "void";
+      case "ExpressionStatement":
+        return true;
+      case "IfStatement":
+      case "WhileStatement":
+      case "DoWhileStatement":
+        return parent.test === value;
+      case "ForStatement":
+        return parent.test === value || parent.init === value || parent.update === value;
+      case "ConditionalExpression":
+        if (parent.test === value) return true;
+        break;
+      case "LogicalExpression":
+        if (parent.operator === "||" && parent.left === value) return true;
+        break;
+      case "SequenceExpression":
+        if (parent.expressions.at(-1) !== value) return true;
+        break;
+      default:
+        return false;
+    }
+    expression = parent;
+  }
 }
 
 function hasGuard(
