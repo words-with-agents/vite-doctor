@@ -1,0 +1,6 @@
+{
+  "code": "NITRO0039",
+  "rule": "nitro/security/require-declared-guard",
+  "positives": [],
+  "controls": []
+}

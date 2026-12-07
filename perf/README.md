@@ -117,6 +117,13 @@ It prints, per code:
 - every finding when there are fewer than 20, otherwise a seeded sample of 20 (`--seed` changes it,
   `--corpus a,b` limits the corpora).
 
+`--code` fails when the code has no labeled positive or no labeled control in the selected corpora:
+a gate over an empty set proves nothing, so the code is "unmeasured", not passing. `--all` lists such
+a code as `unmeasured` in its table and still exits 0, so one code without labels doesn't block the
+others. A Rule that stays silent until the project declares something (guards, chokepoints,
+boundaries) takes `"declarations": { "<corpus>": { "guards": [...], "options": {...} } }` in its labels
+file; the lab adds them to the config of that corpus only, since a corpus's own config stays out.
+
 Unknown or empty corpus selectors fail instead of silently narrowing the gate. If coverage is
 incomplete, the label verdict only reflects the available evidence: a label pass still exits 0,
 but zero observed findings do not establish that the corpus is clean.

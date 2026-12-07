@@ -85,6 +85,45 @@ test('e', () => { run() })
     ).toEqual([]);
   });
 
+  test("stays quiet for type tests, awaited setup calls and helpers destructured from a call", async () => {
+    expect(
+      await codes("", {
+        "src/types.test-d.ts": "import { test } from 'vitest'\ntest('a', () => { run() })\n",
+      }),
+    ).toEqual([]);
+    expect(
+      await codes(`
+test('setup then one awaited call', async () => {
+  const input = build()
+  await run(input)
+})
+describe('rules', () => {
+  const { valid, invalid } = tester('term')
+  test('a', async () => { await valid('x'); invalid('y') })
+  const nuxt = tester('nuxt')
+  test('b', async () => { await nuxt.valid('x') })
+  test('c', async () => { await gate; done2() })
+  test('d', async () => { const list = make(); list.push(1) })
+  test('e', async () => { const x = 1; await Promise.resolve(x); log(x) })
+})
+`),
+    ).toEqual(["VITEST0003", "VITEST0003"]);
+  });
+
+  test("stays quiet for type tests, throws, outer state writes and nested tests", async () => {
+    expect(
+      await codes(`
+const seen = []
+test('a', () => { // @ts-expect-error wrong
+  run(1) })
+test('b', () => { if (bad()) throw new Error('x') })
+test('c', () => { seen.push(1) })
+test('d', () => { expect(() => { test('inner', () => { run() }) }).toThrow() })
+test('e', () => { const local = []; local.push(1) })
+`),
+    ).toEqual(["VITEST0003"]);
+  });
+
   test("ignores test and it that Vitest does not own", async () => {
     expect(
       await codes("", {

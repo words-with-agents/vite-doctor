@@ -20,10 +20,24 @@ export function checkLabels(
   ok: boolean;
 };
 export function sampleFindings(findings: Finding[], seed: string, limit?: number): Finding[];
+export interface Declaration {
+  guards?: unknown[];
+  options?: unknown;
+}
 export function precisionConfig(
-  labelsList: { rule: string; analysis?: string }[],
+  labelsList: { rule: string; analysis?: string; declarations?: Record<string, Declaration> }[],
   preset: "auto" | "strict" | undefined,
-): { extends: string; analyses?: string[]; rules?: Record<string, string> };
+  corpus?: string,
+): {
+  extends: string;
+  analyses?: string[];
+  guards?: unknown[];
+  rules?: Record<string, string | [string, unknown]>;
+};
+export function unmeasuredReason(counts: {
+  positives: unknown[];
+  controls: unknown[];
+}): string | undefined;
 export function precisionRules(
   labelsList: { rule: string }[],
   preset: "auto" | "strict" | undefined,

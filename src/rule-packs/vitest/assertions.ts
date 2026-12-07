@@ -106,13 +106,53 @@ function isExternalAssertCall({ scope }: TestAnalysis, callee: Node): boolean {
   return chaiAssert && members.length <= 1;
 }
 
+function calleeRoot(callee: Node): Node {
+  let root = callee;
+  while (root.type === "MemberExpression") root = unwrapExpression(root.object, TYPE_PARENS_CHAIN);
+  return root;
+}
+
+/**
+ * A name taken out of what a call returned, as in `const { valid } = tester()` or
+ * `const nuxt = tester()`. Doctor cannot read the function behind it, and a discarded call to one is
+ * a check helper in the usual harnesses (rule testers, test utilities). A method of a plain call
+ * result counts only when awaited, so `const list = make(); list.push(1)` still reports.
+ */
+function fromCallResult({ scope }: TestAnalysis, callee: Node, parent: Node | undefined): boolean {
+  const root = calleeRoot(callee);
+  if (root.type !== "Identifier") return false;
+  const def = binding(scope, root)?.defs[0];
+  if (def?.type !== "Variable") return false;
+  const declarator = scopeNode(def.node);
+  if (declarator.type !== "VariableDeclarator") return false;
+  const init = unwrapExpression(declarator.init, TYPE_PARENS_CHAIN);
+  const call =
+    init?.type === "AwaitExpression" ? unwrapExpression(init.argument, TYPE_PARENS_CHAIN) : init;
+  if (call?.type !== "CallExpression") return false;
+  return declarator.id.type !== "Identifier" || parent?.type === "AwaitExpression";
+}
+
+/** An `await` of something that is not a call waits on a promise another test resolves. */
+function awaitsSynchronization(body: Node): boolean {
+  let found = false;
+  walk(body, (node) => {
+    if (found) return false;
+    if (
+      node.type === "AwaitExpression" &&
+      unwrapExpression(node.argument, TYPE_PARENS_CHAIN).type !== "CallExpression"
+    )
+      found = true;
+  });
+  return found;
+}
+
 /**
  * Whether `body` can make an assertion: it calls `expect`, `assert*` or `expectTypeOf`, calls a
  * same-file function that does (one level), or calls an imported function Doctor cannot read and
  * that may assert. Nested callbacks count, so `await vi.waitFor(() => expect(x))` is an assertion.
  */
 export function mayAssert(body: Node, analysis: TestAnalysis, followLocal = true): boolean {
-  let found = false;
+  let found = awaitsSynchronization(body);
   walk(body, (node, parent) => {
     if (found) return false;
     if (node.type !== "CallExpression") return;
@@ -121,6 +161,11 @@ export function mayAssert(body: Node, analysis: TestAnalysis, followLocal = true
       return;
     }
     const callee = unwrapExpression(node.callee, TYPE_PARENS_CHAIN);
+    const discarded = parent?.type === "ExpressionStatement" || parent?.type === "AwaitExpression";
+    if (discarded && fromCallResult(analysis, callee, parent)) {
+      found = true;
+      return;
+    }
     if (callee.type !== "Identifier") return;
     const local = resolveFunction(analysis.scope, callee);
     if (local) {
@@ -128,21 +173,22 @@ export function mayAssert(body: Node, analysis: TestAnalysis, followLocal = true
       return;
     }
     if (!importedBinding(analysis.scope, callee)) return;
-    const discarded = parent?.type === "ExpressionStatement" || parent?.type === "AwaitExpression";
     if (discarded || CHECK_NAME.test(callee.name)) found = true;
   });
   return found;
 }
 
-/** A body that is one awaited call relies on "does not throw". */
+/**
+ * A body that is one awaited call relies on "does not throw". Declarations before it only set up
+ * its arguments.
+ */
 export function isSingleAwaitedCall(fn: FunctionNode): boolean {
   const { body } = fn;
   if (!body) return false;
   const statement =
-    body.type === "BlockStatement"
-      ? body.body.length === 1
-        ? body.body[0]
-        : undefined
+    body.type === "BlockStatement" &&
+    body.body.slice(0, -1).every((item) => item.type === "VariableDeclaration")
+      ? body.body.at(-1)
       : undefined;
   const expression =
     body.type === "BlockStatement"

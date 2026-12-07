@@ -1,10 +1,19 @@
 import { createRule } from "../../../core/index.js";
+import {
+  unwrapExpression,
+  walk,
+  TYPE_PARENS_CHAIN,
+  type FunctionNode,
+  type Node,
+} from "../../../core/ast.js";
 import { hasDoneCallback, isSingleAwaitedCall, mayAssert } from "../assertions.js";
-import { resolveFunction, vitestApi } from "../bindings.js";
+import { binding, resolveFunction, vitestApi } from "../bindings.js";
 import { testAnalysis } from "../test-calls.js";
 import { report } from "./shared.js";
 
 const ruleId = "vitest/tests/no-assertionless-test";
+// Vitest typecheck files: the compiler is the assertion, through `@ts-expect-error` and type-level calls.
+const TYPE_TEST_FILE = /\.(?:test|spec)-d\.[cm]?[jt]sx?$/;
 
 export const noAssertionlessTest = createRule({
   meta: {
@@ -36,12 +45,14 @@ export const noAssertionlessTest = createRule({
   create(ctx) {
     return {
       Program() {
+        if (TYPE_TEST_FILE.test(ctx.file.path)) return;
         const analysis = testAnalysis(ctx);
         if (!analysis?.cases.length || fileAssertsInHooks(analysis)) return;
         for (const { call, fn, disabled } of analysis.cases) {
           if (disabled || !fn.body) continue;
           if (hasDoneCallback(fn) || isSingleAwaitedCall(fn) || mayAssert(fn.body, analysis))
             continue;
+          if (assertsElsewhere(ctx.file.text, fn, analysis)) continue;
           report(
             ctx,
             call,
@@ -66,4 +77,42 @@ function fileAssertsInHooks(analysis: NonNullable<ReturnType<typeof testAnalysis
     const hook = resolveFunction(scope, statement.expression.arguments[0]);
     return !!hook?.body && mayAssert(hook.body, analysis);
   });
+}
+
+/**
+ * A body whose check Doctor does not see: a type test (compiler errors are the assertion), a throw
+ * (a failing condition), a write to state declared outside the test (read by a later test or hook),
+ * or a call nested in another test (not a test of its own).
+ */
+function assertsElsewhere(
+  text: string,
+  fn: FunctionNode,
+  analysis: NonNullable<ReturnType<typeof testAnalysis>>,
+): boolean {
+  const [from, to] = fn.range ?? [0, 0];
+  const source = text.slice(from, to);
+  if (/@ts-expect-error|\bsatisfies\b|\bexpectType\b/.test(source)) return true;
+  for (
+    let node: Node | undefined = analysis.parents.get(fn);
+    node;
+    node = analysis.parents.get(node)
+  )
+    if (analysis.cases.some((item) => item.fn === node)) return true;
+  let found = false;
+  const outside = (target: Node) => {
+    let root = unwrapExpression(target, TYPE_PARENS_CHAIN);
+    while (root.type === "MemberExpression")
+      root = unwrapExpression(root.object, TYPE_PARENS_CHAIN);
+    const def = root.type === "Identifier" ? binding(analysis.scope, root)?.defs[0] : undefined;
+    return def?.type === "Variable" && (def.name.range[0] < from || def.name.range[0] > to);
+  };
+  walk(fn.body!, (node) => {
+    if (found) return false;
+    if (node.type === "ThrowStatement") found = true;
+    else if (node.type === "AssignmentExpression") found = outside(node.left);
+    else if (node.type === "UpdateExpression") found = outside(node.argument);
+    else if (node.type === "CallExpression" && node.callee.type === "MemberExpression")
+      found = outside(node.callee.object);
+  });
+  return found;
 }

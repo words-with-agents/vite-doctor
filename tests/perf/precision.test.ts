@@ -14,7 +14,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import corpora from "../../perf/corpora.json" with { type: "json" };
 import { codeTable, tallyCodes } from "../../perf/inventory.mjs";
-import { checkLabels, sampleFindings } from "../../perf/precision.mjs";
+import {
+  checkLabels,
+  precisionConfig,
+  precisionTable,
+  sampleFindings,
+  unmeasuredReason,
+} from "../../perf/precision.mjs";
 
 const labels = {
   positives: [{ corpus: "vitehub", file: "a.vue", line: 3 }],
@@ -228,5 +234,52 @@ describe("inventory tally", () => {
       { code: "VUE0002", rule: "vue/b", findings: 1, corpora: 1 },
     ]);
     expect(codeTable(rows)).toContain("| VUE0001 | vue/a | 3 | 2 |");
+  });
+});
+
+describe("unmeasured codes", () => {
+  it("names what the labels lack", () => {
+    expect(unmeasuredReason({ positives: [], controls: [] })).toBe("no positives or controls");
+    expect(unmeasuredReason({ positives: [], controls: [1] })).toBe("no positives");
+    expect(unmeasuredReason({ positives: [1], controls: [] })).toBe("no controls");
+    expect(unmeasuredReason({ positives: [1], controls: [1] })).toBeUndefined();
+  });
+
+  it("shows a code with empty labels as unmeasured, not ok", () => {
+    const row = (positives: unknown[], controls: unknown[]) =>
+      precisionTable([
+        {
+          labels: { code: "X0001", rule: "x/y" },
+          findings: [],
+          checked: { positives, controls, ok: true } as never,
+          unchecked: [],
+        },
+      ]);
+    expect(row([], [])).toContain("| unmeasured |");
+    expect(row([{ reported: true }], [{ reported: [] }])).toContain("| ok |");
+  });
+});
+
+describe("declarations in precision config", () => {
+  const labels: Parameters<typeof precisionConfig>[0] = [
+    {
+      rule: "package/chokepoints",
+      declarations: { doctor: { options: { chokepoints: [{ protects: "a", through: "b.ts" }] } } },
+    },
+    {
+      rule: "nitro/security/require-declared-guard",
+      declarations: { vitehub: { guards: [{ routes: "/api/**", guard: "requireUser" }] } },
+    },
+  ];
+
+  it("adds a corpus's guards and rule options only for that corpus", () => {
+    expect(precisionConfig(labels, undefined, "doctor").rules).toEqual({
+      "package/chokepoints": ["warn", { chokepoints: [{ protects: "a", through: "b.ts" }] }],
+      "nitro/security/require-declared-guard": "warn",
+    });
+    expect(precisionConfig(labels, undefined, "vitehub")).toMatchObject({
+      guards: [{ routes: "/api/**", guard: "requireUser" }],
+    });
+    expect(precisionConfig(labels, undefined)).not.toHaveProperty("guards");
   });
 });
