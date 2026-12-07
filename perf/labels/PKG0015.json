@@ -1,1 +1,127 @@
-{ "code": "PKG0015", "rule": "package/chokepoints", "positives": [], "controls": [] }
+{
+  "code": "PKG0015",
+  "rule": "package/chokepoints",
+  "declarations": {
+    "doctor": {
+      "options": {
+        "chokepoints": [
+          {
+            "protects": "nostics",
+            "through": "src/core/{diagnostics,internal-diagnostic-handles}.ts"
+          },
+          {
+            "protects": "cac",
+            "through": "src/cli-main.ts"
+          },
+          {
+            "protects": "oxc-walker",
+            "through": "src/core/ast.ts"
+          }
+        ]
+      }
+    },
+    "vitehub": {
+      "options": {
+        "chokepoints": [
+          {
+            "protects": "@libsql/client",
+            "through": "packages/database/src/**"
+          },
+          {
+            "protects": "better-sqlite3",
+            "through": "packages/database/src/**"
+          }
+        ]
+      }
+    },
+    "loadsheet": {
+      "options": {
+        "chokepoints": [
+          {
+            "protects": "readerly",
+            "through": "packages/loadsheet/src/common.ts"
+          },
+          {
+            "protects": "fleethosts",
+            "through": "packages/loadsheet/src/{main,fleet}.ts"
+          },
+          {
+            "protects": "simple-git",
+            "through": "packages/loadsheet/src/github.ts"
+          }
+        ]
+      }
+    },
+    "calories": {
+      "options": {
+        "chokepoints": [
+          {
+            "protects": "drizzle-orm",
+            "through": "server/databases/**"
+          },
+          {
+            "protects": "ai",
+            "through": "server/agents/**"
+          }
+        ]
+      }
+    },
+    "glosslint": {
+      "options": {
+        "chokepoints": [
+          {
+            "protects": "@x18n/core",
+            "through": "src/x18n/**"
+          }
+        ]
+      }
+    },
+    "agency-os": {
+      "options": {
+        "chokepoints": [
+          {
+            "protects": "@directus/sdk",
+            "through": "{modules/directus,server/utils}/**"
+          }
+        ]
+      }
+    }
+  },
+  "positives": [
+    {
+      "corpus": "doctor",
+      "file": "",
+      "messagePrefix": "Chokepoint for \"oxc-walker\":",
+      "note": "oxc-walker is not a dependency any more and nothing imports it"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "",
+      "messagePrefix": "Chokepoint for \"better-sqlite3\":",
+      "note": "better-sqlite3 is imported by no runtime file"
+    },
+    {
+      "corpus": "loadsheet",
+      "file": "",
+      "messagePrefix": "Chokepoint for \"simple-git\":",
+      "note": "simple-git is named in the lint config and imported by no file"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "calories",
+      "file": "",
+      "note": "drizzle-orm and ai are imported through their wrappers"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "",
+      "note": "@directus/sdk is imported only through the Directus module and server util"
+    },
+    {
+      "corpus": "glosslint",
+      "file": "",
+      "note": "@x18n/core is imported and src/x18n exists"
+    }
+  ]
+}

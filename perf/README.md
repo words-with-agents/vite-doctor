@@ -64,6 +64,7 @@ anything; [Prepare corpora](#prepare-corpora) does that on request:
 | `loadsheet`      | [words-with-agents/loadsheet](https://github.com/words-with-agents/loadsheet)     | `56346571` |
 | `glosslint`      | [words-with-agents/glosslint](https://github.com/words-with-agents/glosslint)     | `177156bd` |
 | `calories`       | [vite-hub/calories](https://github.com/vite-hub/calories)                         | `a7db4e47` |
+| `vitest`         | [vitest-dev/vitest](https://github.com/vitest-dev/vitest)                         | `fa853023` |
 | `strata`         | [vite-hub/strata](https://github.com/vite-hub/strata)                             | `ad980b1c` |
 
 The campaign corpora below are public Vue, Nuxt, and Vite apps. They are included by default with
@@ -98,7 +99,6 @@ The campaign corpora below are public Vue, Nuxt, and Vite apps. They are include
 | `agency-os`         | [directus-labs/agency-os](https://github.com/directus-labs/agency-os)         | `9201dd07` |
 | `fantastic-admin`   | [fantastic-admin/basic](https://github.com/fantastic-admin/basic)             | `d5632daf` |
 | `vueuse`            | [vueuse/vueuse](https://github.com/vueuse/vueuse)                             | `6680e578` |
-| `vitest`            | [vitest-dev/vitest](https://github.com/vitest-dev/vitest)                     | `fa853023` |
 
 The default gate skips opt-in corpora. `strata` requires Git credentials with access to
 `vite-hub/strata`; run `pnpm perf precision --code <CODE> --corpus strata` to check it separately.
@@ -116,6 +116,15 @@ It prints, per code:
 - each labeled positive as `ok` or `MISSED`, and each labeled control as `ok` or `REPORTED`;
 - every finding when there are fewer than 20, otherwise a seeded sample of 20 (`--seed` changes it,
   `--corpus a,b` limits the corpora).
+
+`--code` fails when the code has no labeled positive or no labeled control in the selected corpora:
+a gate over an empty set proves nothing, so the code is "unmeasured", not passing. `--all` lists such
+a code as `unmeasured` in its table and still exits 0, so one code without labels doesn't block the
+others. A Rule that stays silent until the project declares something (guards, chokepoints,
+boundaries) takes `"declarations": { "<corpus>": { "guards": [...], "options": {...} } }` in its labels
+file; the lab adds them to the config of that corpus only, since a corpus's own config stays out.
+In a combined run, codes that declare options for the same Rule and corpus must agree on those
+options; conflicting declarations fail with both code names.
 
 Unknown or empty corpus selectors fail instead of silently narrowing the gate. If coverage is
 incomplete, the label verdict only reflects the available evidence: a label pass still exits 0,
@@ -305,7 +314,9 @@ Write `perf/labels/<CODE>.json` in the same PR as the Rule:
 - `analysis` is optional. A code from a workspace analysis (`dead-code`, `graph`, `dupes`,
   `health`) names it here, and the lab runs only that analysis through the config's `analyses`.
 - A positive needs `corpus`, `file` and `line`, where `line` is the line of the finding's range. The
-  lab reports a positive as missed unless a finding of the code sits on that file and line.
+  lab reports a positive as missed unless a finding of the code sits on that file and line. For
+  project-level positives, use `file: ""` without `line`, and set `messagePrefix` to the opening
+  text that identifies the expected declaration.
 - A control needs `corpus` and `file`. Add `line` to guard one spot; leave it out to say the whole
   file must stay clean. A control is code that looks like the bug but is correct: the near misses
   you built the Rule's guards for.
