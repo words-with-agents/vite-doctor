@@ -37,6 +37,18 @@
       "file": "apps/web/app/pages/admin/overview.vue",
       "line": 139,
       "note": "text-gray-400 dark:text-gray-500 while the app styles neutrals through --color-default-* (styles/code-theme.css)"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/DropdownOrganization.vue",
+      "line": 560,
+      "note": "bg-slate-800 is still a fixed surface off the theme; only text-slate-200 on it goes quiet"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/AppNotFoundModal.vue",
+      "line": 19,
+      "note": "text-red-500 with no background in its class list and no dark variant"
     }
   ],
   "controls": [
@@ -75,6 +87,24 @@
       "file": "app/pages/settings/security.vue",
       "line": 63,
       "note": "to-default reads Nuxt UI's background color theme (fixed by #775)"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/ChannelSelfAssignMockup.vue",
+      "line": 464,
+      "note": "text-slate-600 on bg-white in the same class list: neither color follows the theme, so their contrast never changes"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/OnboardingExploreBanner.vue",
+      "line": 44,
+      "note": "text-slate-950 on bg-white in the same class list: a fixed pair whose contrast never changes"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/PreviewDownloadPrompt.vue",
+      "line": 79,
+      "note": "text-slate-900 on the bg-white card in the same class list: a fixed pair whose contrast never changes"
     }
   ],
   "audit": {
@@ -147,7 +177,7 @@
       {
         "shape": "palette class, fixed, slate named in DESIGN.md without an exact palette match",
         "corpus": "capgo",
-        "findings": 170,
+        "findings": 152,
         "read": 7,
         "correct": 0,
         "debatable": 7,
@@ -156,7 +186,7 @@
       {
         "shape": "palette class, fixed, other",
         "corpus": "capgo",
-        "findings": 698,
+        "findings": 682,
         "read": 10,
         "correct": 1,
         "debatable": 7,
@@ -165,7 +195,7 @@
       {
         "shape": "palette class far from theme, fixed",
         "corpus": "capgo",
-        "findings": 15,
+        "findings": 10,
         "read": 7,
         "correct": 0,
         "debatable": 5,
@@ -210,7 +240,7 @@
       {
         "shape": "palette class, fixed",
         "corpus": "hoppscotch",
-        "findings": 221,
+        "findings": 216,
         "read": 10,
         "correct": 0,
         "debatable": 9,
@@ -354,9 +384,9 @@
       {
         "shape": "palette class, fixed",
         "corpus": "koel",
-        "findings": 5,
-        "read": 5,
-        "correct": 5,
+        "findings": 3,
+        "read": 3,
+        "correct": 3,
         "debatable": 0,
         "false": 0
       },

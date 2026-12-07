@@ -868,3 +868,33 @@ test.each([
   });
   expect(result.diagnostics.map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual(["text-secondary"]);
 });
+
+test("text on a fixed background in the same class list keeps its contrast, so only the background is reported", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/App.vue": `<template>
+  <div class="bg-slate-800 text-slate-200 hover:text-white" />
+  <div class="bg-slate-900 dark:bg-slate-100 text-gray-50" />
+  <div class="bg-gray-950/50 text-gray-100" />
+  <div class="hover:bg-gray-900 text-gray-300 border-gray-700 bg-gray-900" />
+  <div class="text-blue-500" />
+</template>`,
+    },
+  });
+  expect(result.diagnostics.map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual([
+    "bg-slate-800",
+    "bg-slate-900",
+    "dark:bg-slate-100",
+    "text-gray-50",
+    "bg-gray-950/50",
+    "text-gray-100",
+    "hover:bg-gray-900",
+    "border-gray-700",
+    "bg-gray-900",
+    "text-blue-500",
+  ]);
+});
