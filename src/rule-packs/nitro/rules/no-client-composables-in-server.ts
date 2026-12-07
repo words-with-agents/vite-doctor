@@ -13,13 +13,29 @@ const clientComposables = new Set([
   "useSeoMeta",
 ]);
 
+const composableFix: Record<string, string> = {
+  useRoute: "Use getRouterParam(event, name), getQuery(event), or getRequestURL(event).",
+  useRouter: "Use getRouterParam(event, name), getQuery(event), or getRequestURL(event).",
+  useFetch:
+    "Call $fetch(url) directly and await it; on Nitro 2 use event.$fetch(url) to forward the request's headers to an internal route.",
+  useAsyncData:
+    "Call $fetch(url) directly and await it; on Nitro 2 use event.$fetch(url) to forward the request's headers to an internal route.",
+  useState: "Keep per-request values in local variables or on event.context.",
+  useHead:
+    "Head tags are set while rendering the app. Remove the call from the server handler and set them in the page or component.",
+  useSeoMeta:
+    "Head tags are set while rendering the app. Remove the call from the server handler and set them in the page or component.",
+};
+
 export const noClientComposablesInServer = createRule({
   meta: {
     id: "nitro/server/no-client-composables",
     title: "Do not use app composables in Nitro server files",
-    description: "Nuxt app composables are not available from Nitro server files.",
-    why: "Server handlers run with Nitro request context, not Vue setup context. App composables like useRoute(), useFetch(), and useHead() depend on the Nuxt app runtime.",
-    recommendedReplacement: "Use event-aware Nitro utilities in server handlers.",
+    description:
+      "Reports useRoute, useRouter, useState, useFetch, useAsyncData, useHead, and useSeoMeta calls in Nitro server files, when the name is unresolved or imported from #app or nuxt/app.",
+    why: "These composables read the Nuxt app instance and the current Vue component. Nitro server code has neither, and #app is not auto-imported there, so the call fails when the handler runs.",
+    recommendedReplacement:
+      "Replace useRoute/useRouter with getRouterParam(event, name), getQuery(event), or getRequestURL(event). Replace useFetch/useAsyncData with $fetch(url) (or event.$fetch(url) on Nitro 2). Keep per-request state in local variables or event.context instead of useState, and set useHead/useSeoMeta tags in app pages or components.",
     category: "server",
     severity: "error",
     confidence: "heuristic-high",
@@ -46,7 +62,7 @@ export const noClientComposablesInServer = createRule({
           "error",
           "server",
           `${name}() is a Nuxt app composable and is not available in Nitro server files.`,
-          "Use event-aware Nitro utilities in server handlers.",
+          composableFix[name] ?? "Use event-aware Nitro utilities in server handlers.",
         );
       },
     };

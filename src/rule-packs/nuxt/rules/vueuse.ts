@@ -5,6 +5,7 @@ import { fileScriptScope, type ScopeReference } from "../../../core/internal/scr
 import { owningWorkspacePackage } from "../../../core/internal/workspace-packages.js";
 import { diagnostics } from "../diagnostics.js";
 import { requireInitOnMountedStorage } from "./vueuse-storage.js";
+import { vueuseRecommendedRuleIds } from "./vueuse-presets.js";
 import { isNonReference } from "./nuxt/nuxt-config-ast.js";
 import { isVueUseRuntimeFile } from "./vueuse-runtime.js";
 import {
@@ -80,8 +81,8 @@ export const preferUseWindowSize = createRule({
         ctx,
         node,
         diagnostics.NUXT0072({
-          why: "Raw window size reads are not reactive and are browser-only.",
-          fix: "Use VueUse useWindowSize() when @vueuse/core is installed.",
+          why: "window does not exist during server rendering, so the read throws there, and the value does not update when the window is resized.",
+          fix: "Use const { width, height } = useWindowSize(). On the server the refs hold initialWidth and initialHeight (Infinity by default); pass those options when the first render depends on the size.",
         }),
         {
           ruleId: "vueuse/prefer-usewindow-size",
@@ -583,7 +584,7 @@ export const vueUseRulePack = defineRulePack({
   activation: { nuxt: ">=4", packages: ["@vueuse/core", "@vueuse/nuxt"] },
   rules,
   presets: {
-    recommended: [requireInitOnMountedStorage.meta.id, preferUseClipboard.meta.id],
+    recommended: vueuseRecommendedRuleIds,
     strict: rules.map((rule) => rule.meta.id),
   },
 });
