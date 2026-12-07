@@ -1527,3 +1527,9 @@ test.each(["changed", "since"])(
     );
   },
 );
+
+test("NUXT0037 is part of the strict preset only", () => {
+  const nuxtPack = nuxtRulePacks().find((pack) => pack.name === "vite-doctor/nuxt");
+  expect(nuxtPack?.presets.recommended).not.toContain(noRouteMiddlewareApiSecurity.meta.id);
+  expect(nuxtPack?.presets.strict).toContain(noRouteMiddlewareApiSecurity.meta.id);
+});
