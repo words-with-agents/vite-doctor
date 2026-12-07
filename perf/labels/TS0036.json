@@ -10,16 +10,17 @@
     },
     {
       "corpus": "vitehub-before",
-      "file": "packages/connections/src/requests.ts",
-      "line": 6,
-      "note": "DEFAULT_METHODS repeats the ConnectionReadMethod union from connections/src/types.ts"
-    },
-    {
-      "corpus": "vitehub-before",
       "file": "docs/app/data/support-matrix.ts",
       "line": 408,
       "note": "supportLevels repeats the SupportLevel union it is typed against"
     }
   ],
-  "controls": []
+  "controls": [
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/connections/src/requests.ts",
+      "line": 6,
+      "note": "DEFAULT_METHODS matches the ConnectionReadMethod members but imports only ConnectionRequestPolicy, not the matching declaration"
+    }
+  ]
 }
