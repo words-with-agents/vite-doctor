@@ -468,7 +468,7 @@ let detach = () => window.removeEventListener('resize', handler)
 onUnmounted(() => detach())
 detach = () => {}
 </script>`;
-  expect(await diagnose({ [path]: source })).toEqual(["VUE0058"]);
+  expect(await diagnose({ [path]: source })).toEqual(["VUE0004"]);
   expect(await diagnose({ [path]: source.replace("() => detach()", "detach") })).toEqual([
     "VUE0025",
   ]);

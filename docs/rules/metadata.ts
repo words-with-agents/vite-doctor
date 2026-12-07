@@ -3164,8 +3164,8 @@ export const ruleDocumentationMetadata = {
   },
   "vue/lifecycle/verify-cleanup": {
     description:
-      "Flags browser resources whose teardown releases the handle but not provably every acquisition.",
-    why: "Teardown releases the handle, yet an acquisition made after teardown, or one a restart replaces before releasing it, would leak. Doctor cannot prove either path, and most of these components do release what they hold, so the Rule runs in the strict preset only.",
+      "Flags browser resources whose teardown may release the handle but does not provably cover every acquisition.",
+    why: "Teardown may release the handle, but Doctor cannot prove that cleanup covers every path, a delayed acquisition, or a handle that a restart replaces. Because cleanup may already be sufficient, the Rule runs in the strict preset only.",
     recommendedReplacement:
       "Release the previous handle before acquiring a new one, and keep acquisition from running after teardown.",
     examples: [

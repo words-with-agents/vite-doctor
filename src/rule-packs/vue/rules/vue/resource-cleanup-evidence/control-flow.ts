@@ -317,6 +317,50 @@ export function executes(
   return children(node).some(run);
 }
 
+export function mayExecute(
+  state: ResourceState,
+  node: Node | null | undefined,
+  predicate: (node: Node) => boolean,
+): boolean {
+  if (!node || isFunctionNode(node)) return false;
+  if (predicate(node)) return true;
+  const visit = (child: Node | null | undefined) => mayExecute(state, child, predicate);
+  if (node.type === "BlockStatement" || node.type === "Program") {
+    for (const statement of node.body) {
+      if (visit(statement)) return true;
+      if (
+        alwaysExits(state, statement) ||
+        statement.type === "BreakStatement" ||
+        statement.type === "ContinueStatement"
+      )
+        break;
+    }
+    return false;
+  }
+  if (node.type === "IfStatement" || node.type === "ConditionalExpression") {
+    const value = conditionValue(state, node.test);
+    return (
+      visit(node.test) ||
+      (value !== false && visit(node.consequent)) ||
+      (value !== true && visit(node.alternate))
+    );
+  }
+  if (node.type === "LogicalExpression") {
+    const value = conditionValue(state, node.left);
+    return (
+      visit(node.left) ||
+      ((node.operator === "&&" ? value !== false : node.operator !== "||" || value !== true) &&
+        visit(node.right))
+    );
+  }
+  if (node.type === "WhileStatement" || node.type === "ForStatement") {
+    if (node.type === "ForStatement" && visit(node.init)) return true;
+    if (visit(node.test)) return true;
+    if (conditionValue(state, node.test) === false) return false;
+  }
+  return children(node).some(visit);
+}
+
 export function runsSynchronously(
   state: ResourceState,
   node: Node,
