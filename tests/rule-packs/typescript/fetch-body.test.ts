@@ -87,3 +87,54 @@ fetch(SPONSORS_URL).then(response => response.json()).then(data => data.json() a
   });
   expect(result.diagnostics.map(({ code, range }) => [code, range?.line])).toEqual([["TS0005", 8]]);
 });
+
+test("skips an all-optional claim whose fields are all guarded before use (sink server/services/link-store/pagination.ts:37, capgo cloudflare_workers/terminal/lib/teardown.ts:41)", async () => {
+  const result = await runProjectFixture({
+    rules: [noUnvalidatedDeserialization],
+    files: {
+      "server/pagination.ts": `function decodeCursor(cursor: string, sort: string) {
+  const decoded = JSON.parse(atob(cursor)) as Partial<{ sort: string, slug: string, createdAt: number }>
+  if (decoded.sort !== sort || typeof decoded.slug !== 'string')
+    throw new Error('Cursor does not match filters')
+  if (typeof decoded.createdAt !== 'number')
+    throw new TypeError('Cursor is missing creation time')
+  return { slug: decoded.slug, createdAt: decoded.createdAt }
+}`,
+      "workers/teardown.ts": `function parsePending(raw: string) {
+  const parsed = JSON.parse(raw) as { reason?: string, attempts?: number, next?: number }
+  if (typeof parsed.reason === 'string') {
+    const attempts = typeof parsed.attempts === 'number' && parsed.attempts > 0 ? parsed.attempts : 1
+    return { reason: parsed.reason, attempts, next: Array.isArray(parsed.next) ? parsed.next : undefined }
+  }
+  if ('next' in parsed && parsed.next) return parsed.next
+  return null
+}`,
+    },
+  });
+  expect(result.diagnostics).toEqual([]);
+});
+
+test("keeps an all-optional claim whose fields are read without a guard", async () => {
+  const result = await runProjectFixture({
+    rules: [noUnvalidatedDeserialization],
+    files: {
+      "src/unguarded.ts": `function unguarded(raw: string) {
+  const data = JSON.parse(raw) as { error?: string, total?: number }
+  return data.total ?? 1
+}
+function oneGuarded(raw: string) {
+  const data = JSON.parse(raw) as Partial<{ a: string, b: string }>
+  if (typeof data.a === 'string') return data.a + data.b
+  return ''
+}
+function passedOn(raw: string) {
+  const data = JSON.parse(raw) as { a?: string }
+  if (typeof data.a === 'string') consume(data)
+}
+function returned(raw: string): { a?: string } {
+  return JSON.parse(raw) as { a?: string }
+}`,
+    },
+  });
+  expect(result.diagnostics.map(({ range }) => range?.line)).toEqual([2, 6, 11, 15]);
+});
