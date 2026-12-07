@@ -581,8 +581,7 @@
         "read": 2,
         "correct": 0,
         "debatable": 0,
-        "false": 2,
-        "after": 0
+        "false": 2
       },
       {
         "shape": "keyword-inherit",
