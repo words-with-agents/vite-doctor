@@ -95,6 +95,7 @@ test.each([
 
 test.each([
   "{ ssr: false, $env: { staging: { ssr: true } } }",
+  "{ ssr: false, $development: { devtools: { enabled: true } }, $staging: { ssr: true } }",
   "{ ssr: false, $development: devConfig }",
 ])("hydration rules stay enabled when an environment may set SSR: %s", async (config) => {
   expect(
@@ -545,22 +546,53 @@ const form = reactive({ window: 'weekly', document: '' })
   expect(result.diagnostics.filter(({ code }) => code === "NUXT0031")).toEqual([]);
 });
 
-test("a nested Nuxt app with its own ssr: false does not render on the server", async () => {
+async function browserGlobalFiles(files: Record<string, string>) {
   const result = await runProjectFixture({
     framework: "nuxt",
     rules: [noBrowserGlobalInUniversalCode],
-    files: {
-      "nuxt.config.ts": "export default defineNuxtConfig({ extends: ['./base'] })",
-      "app/utils/ground.ts": "export const saved = localStorage.getItem('ground')",
-      "base/nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
-      "base/app/utils/layer.ts": "export const saved = localStorage.getItem('layer')",
+    files,
+  });
+  return result.diagnostics
+    .map((diagnostic) => diagnostic.file.replace(/^.*?\/(?=app\/|base\/|client\/)/, ""))
+    .sort();
+}
+
+test.each(["['./base']", "[['./base', {}]]", "['./base/nuxt.config.ts']", "layers"])(
+  "layer membership must be ruled out before treating a nested config as an SPA: %s",
+  async (layers) => {
+    expect(
+      await browserGlobalFiles({
+        "nuxt.config.ts": `const layers = ['./base']; export default defineNuxtConfig({ ssr: true, extends: ${layers} })`,
+        "app/utils/ground.ts": "export const saved = localStorage.getItem('ground')",
+        "base/nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
+        "base/app/utils/layer.ts": "export const saved = localStorage.getItem('layer')",
+      }),
+    ).toEqual(["app/utils/ground.ts", "base/app/utils/layer.ts"]);
+  },
+);
+
+test("a nested SPA does not suppress diagnostics in a deeper SSR app", async () => {
+  expect(
+    await browserGlobalFiles({
+      "nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",
       "client/nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
       "client/app/utils/client.ts": "export const saved = localStorage.getItem('client')",
-    },
-  });
+      "client/demo/nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",
+      "client/demo/app/utils/browser.ts": "export const width = window.innerWidth",
+    }),
+  ).toEqual(["client/demo/app/utils/browser.ts"]);
+});
+
+test("an SSR entry can load modules from a nested SPA", async () => {
   expect(
-    result.diagnostics
-      .map((diagnostic) => diagnostic.file.replace(/^.*?\/(?=app\/|base\/|client\/)/, ""))
-      .sort(),
-  ).toEqual(["app/utils/ground.ts", "base/app/utils/layer.ts"]);
+    await browserGlobalFiles({
+      "nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",
+      "app/plugins/universal.ts": "import '../../client/app/utils/bridge'",
+      "client/nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
+      "client/app/plugins/client.ts": "import '../utils/client'",
+      "client/app/utils/client.ts": "export const width = window.innerWidth",
+      "client/app/utils/bridge.ts": "export { width } from './browser'",
+      "client/app/utils/browser.ts": "export const width = window.innerWidth",
+    }),
+  ).toEqual(["client/app/utils/browser.ts"]);
 });

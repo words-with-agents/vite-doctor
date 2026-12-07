@@ -139,12 +139,18 @@ export function isNuxtRuntimeFile(ctx: RuleContext) {
  * pages Doctor maps to routes use route rules.
  */
 export function rendersOnServer(ctx: RuleContext, file = ctx.file.path) {
-  const nuxt = ctx.project.nuxt;
   return (
-    !nuxt?.ssrDisabled &&
-    !nuxt?.clientOnlyAppRoots?.some((dir) => isInside(file, dir)) &&
+    !ctx.project.nuxt?.ssrDisabled &&
+    !belongsToNestedClientOnlyApp(ctx, file) &&
     !pageNeverRendersOnServer(ctx.project, file)
   );
+}
+
+export function belongsToNestedClientOnlyApp(ctx: RuleContext, file = ctx.file.path) {
+  const roots = ctx.project.nuxt?.clientOnlyAppRoots;
+  if (!roots?.length) return false;
+  const owner = owningNuxtAppSource(ctx, file);
+  return owner !== undefined && roots.includes(owner.root);
 }
 
 export function isNuxtSsrEntryPath(ctx: RuleContext, file: string) {

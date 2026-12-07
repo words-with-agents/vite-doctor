@@ -9,8 +9,13 @@ import {
 } from "./shared.js";
 import type { RuleContext } from "../../../../core/index.js";
 import { createNuxtRuntimeEvidence } from "./evidence.js";
-import { rendersOnlyInClientOnlyPages, requiresNuxtSsrProof } from "./browser-global-callers.js";
+import {
+  rendersOnlyInClientOnlyPages,
+  requiresNuxtSsrProof,
+  ssrImportPath,
+} from "./browser-global-callers.js";
 import { hasClientPluginRegistrations } from "./client-only-files.js";
+import { belongsToNestedClientOnlyApp, isNuxtRuntimeFile } from "./file-classification.js";
 import { blockRange, inRange, moduleScriptRange } from "./module-scope-state.js";
 import { parentOf, type Node } from "../../../../core/ast.js";
 
@@ -47,11 +52,14 @@ export const noBrowserGlobalInUniversalCode = createRule({
     requires: { script: true, nuxt: true, crossFile: true },
   },
   async create(ctx) {
-    if (!rendersOnServer(ctx)) return;
+    const renders = rendersOnServer(ctx);
+    if (!renders && (!belongsToNestedClientOnlyApp(ctx) || !isNuxtRuntimeFile(ctx))) return;
+    const needsGraph = !renders || requiresNuxtSsrProof(ctx) || hasClientPluginRegistrations(ctx);
+    const graph = needsGraph ? await ctx.inventory.importGraph() : undefined;
+    const externalImports = renders ? undefined : ssrImportPath(ctx, ctx.file.path, graph);
+    if (!renders && !externalImports) return;
     const setup = blockRange(ctx, "scriptSetup");
     const clientOnlySetup = setup && (await rendersOnlyInClientOnlyPages(ctx)) ? setup : null;
-    const needsGraph = requiresNuxtSsrProof(ctx) || hasClientPluginRegistrations(ctx);
-    const graph = needsGraph ? await ctx.inventory.importGraph() : undefined;
     const evidence = createNuxtRuntimeEvidence(ctx, graph);
     return {
       Identifier(node) {
@@ -66,7 +74,7 @@ export const noBrowserGlobalInUniversalCode = createRule({
             range: site.range,
             message: `SSR call to ${site.callee}()`,
           })),
-          ...(imports ?? []).map((edge) => ({
+          ...(imports ?? externalImports ?? []).map((edge) => ({
             file: edge.from,
             range: edge.range,
             message: `SSR dependency on ${edge.specifier}`,

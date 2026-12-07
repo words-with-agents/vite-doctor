@@ -2,7 +2,14 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "pathe";
 import type { Expression, ObjectExpression } from "oxc-parser";
-import { defaultExportOf, type Node, unwrapExpression, type WrapperSet } from "../ast.js";
+import {
+  defaultExportOf,
+  type Node,
+  propertyName,
+  staticString,
+  unwrapExpression,
+  type WrapperSet,
+} from "../ast.js";
 import { parseScriptResult } from "./script.js";
 import { RuleInputs } from "./rule-inputs.js";
 import type { RuleFileSystem } from "../primitives.js";
@@ -138,7 +145,7 @@ export function readNuxtConfigHydrationSsr(
     strict &&
     (options.properties.some((property) => property.type === "Property" && property.computed) ||
       objectProperty(options, "extends").state !== "absent" ||
-      NUXT_ENVIRONMENT_OVERRIDES.some((key) => environmentMaySetSsr(options, key)))
+      environmentMaySetOption(options, ["ssr"]))
   )
     return null;
   const ssr = objectProperty(options, "ssr");
@@ -200,17 +207,62 @@ export function readNuxtConfigImportResolver(
 
 const NUXT_ENVIRONMENT_OVERRIDES = ["$development", "$production", "$test", "$env"];
 
-function environmentMaySetSsr(options: ObjectExpression, key: string): boolean {
-  const override = objectProperty(options, key);
-  if (override.state !== "resolved") return override.state === "unknown";
-  const value = unwrapExpression(override.value, CONFIG_WRAPPERS);
-  if (value.type !== "ObjectExpression") return true;
-  if (key !== "$env") return objectProperty(value, "ssr").state !== "absent";
-  return value.properties.some((environment) => {
-    if (environment.type === "SpreadElement") return true;
-    const config = unwrapExpression(environment.value, CONFIG_WRAPPERS);
-    return config.type !== "ObjectExpression" || objectProperty(config, "ssr").state !== "absent";
+function environmentMaySetOption(options: ObjectExpression, keys: readonly string[]): boolean {
+  const maySetOption = (value: Expression) => {
+    const config = unwrapExpression(value, CONFIG_WRAPPERS);
+    return (
+      config.type !== "ObjectExpression" ||
+      keys.some((key) => objectProperty(config, key).state !== "absent")
+    );
+  };
+  return options.properties.some((property) => {
+    if (property.type === "SpreadElement") return true;
+    const key = propertyName(property, CONFIG_WRAPPERS);
+    if (key === undefined) return property.computed;
+    if (!key.startsWith("$")) return false;
+    if (key !== "$env") return maySetOption(property.value);
+    const environments = unwrapExpression(property.value, CONFIG_WRAPPERS);
+    return (
+      environments.type !== "ObjectExpression" ||
+      environments.properties.some(
+        (environment) => environment.type === "SpreadElement" || maySetOption(environment.value),
+      )
+    );
   });
+}
+
+/** Local layer candidates, or `null` when the config may extend an unknown layer. */
+export function readNuxtConfigLayerSources(
+  root: string,
+  configs: NuxtConfigCache,
+): string[] | null {
+  const config = readNuxtConfig(root, configs);
+  if (!config) return [];
+  const options = exportedConfig(config);
+  const keys = ["extends", "_extends", "theme"];
+  if (!options || environmentMaySetOption(options, keys)) return null;
+  const sources: string[] = [];
+  for (const key of keys) {
+    const property = objectProperty(options, key);
+    if (property.state === "absent") continue;
+    if (property.state === "unknown") return null;
+    const value = unwrapExpression(property.value, CONFIG_WRAPPERS);
+    const entries = value.type === "ArrayExpression" ? value.elements : [value];
+    for (const entry of entries) {
+      if (!entry || entry.type === "SpreadElement") return null;
+      const item = unwrapExpression(entry, CONFIG_WRAPPERS);
+      let source: Node | null | undefined = item;
+      if (item.type === "ArrayExpression") source = item.elements[0];
+      if (item.type === "ObjectExpression") {
+        const property = objectProperty(item, "source");
+        source = property.state === "resolved" ? property.value : undefined;
+      }
+      const reference = staticString(source, CONFIG_WRAPPERS);
+      if (reference === undefined) return null;
+      sources.push(reference);
+    }
+  }
+  return sources;
 }
 
 export function nuxtConfigMayRegisterAutoImport(
