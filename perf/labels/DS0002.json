@@ -100,16 +100,16 @@
     "preset": "auto",
     "clusters": [
       {
-        "shape": "palette class, dark: pair, slate named in DESIGN.md without an exact palette match (e.g. slate-600: #475569 vs Tailwind 4.3.3 oklch(44.6% 0.043 257.281))",
+        "shape": "palette class, dark: pair, slate name and value in DESIGN.md (fixed by #797)",
         "corpus": "capgo",
-        "findings": 2303,
-        "read": 7,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
-        "debatable": 7,
+        "debatable": 0,
         "false": 0
       },
       {
-        "shape": "palette class, dark: pair, slate-900/800 (DESIGN.md name, different value)",
+        "shape": "palette class, dark: pair, slate-900/800 (DESIGN.md name, different value); reworded to the drift by #797",
         "corpus": "capgo",
         "findings": 859,
         "read": 3,
@@ -163,12 +163,12 @@
         "false": 0
       },
       {
-        "shape": "palette class, fixed, slate named in DESIGN.md without an exact palette match",
+        "shape": "palette class, fixed, slate name and value in DESIGN.md (fixed by #797)",
         "corpus": "capgo",
-        "findings": 170,
-        "read": 7,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
-        "debatable": 7,
+        "debatable": 0,
         "false": 0
       },
       {
@@ -192,7 +192,7 @@
       {
         "shape": "palette class, dark-only",
         "corpus": "capgo",
-        "findings": 74,
+        "findings": 73,
         "read": 8,
         "correct": 1,
         "debatable": 7,
