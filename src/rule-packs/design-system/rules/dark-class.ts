@@ -6,9 +6,11 @@ import { loadVueCompilerSfc } from "../../../core/internal/lazy-parsers.js";
 import { readExportedNuxtOption } from "../../../core/internal/nuxt-config.js";
 import {
   analyzeScript,
+  analyzeScriptProgram,
   scopeDialect,
   type ScriptScope,
 } from "../../../core/internal/script-scope.js";
+import { parseScriptSync } from "../../../core/internal/script.js";
 import {
   importBinding,
   objectProperties,
@@ -164,13 +166,20 @@ function hasDarkClassSetter(ctx: RuleContext, cwd: string, owner: string): boole
 }
 
 function setsDarkClass(file: string, text: string): boolean {
-  const scope = analyzeScript(text, scopeDialect(file));
-  if (!scope) return false;
+  const { program, errors } = parseScriptSync(file, text, {
+    astType: "ts",
+    range: true,
+    preserveParens: false,
+  });
+  if (errors.length) return false;
   const globals = new Set<unknown>(
-    scope.scopeManager.globalScope?.through.map(({ identifier }) => identifier),
+    analyzeScriptProgram(
+      program,
+      program.sourceType === "module" ? "module" : "script",
+    ).globalScope?.through.map(({ identifier }) => identifier),
   );
   let found = false;
-  walkScriptLocal(scope.ast, (node: ScriptAstNode) => {
+  walkScriptLocal(program, (node: ScriptAstNode) => {
     if (found || node.type !== "CallExpression" || node.callee.type !== "MemberExpression") return;
     const { object, property, computed } = node.callee;
     if (computed || property.type !== "Identifier") return;
