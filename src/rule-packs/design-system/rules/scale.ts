@@ -1,5 +1,5 @@
-import { parseSync } from "oxc-parser";
-import { dirname, extname, join, resolve } from "pathe";
+import { parseSync, type Expression } from "oxc-parser";
+import { dirname, join, resolve } from "pathe";
 import { parse as parseCss } from "postcss";
 import { minVersion, satisfies, subset, validRange } from "semver";
 import type { RuleContext } from "../../../core/index.js";
@@ -261,6 +261,156 @@ const widthScales: Partial<Record<string, string[]>> = {
   "max-h": ["max-height", "spacing"],
 };
 
+type WidthTheme = ReadonlyMap<string, string> | null;
+
+export function v4WidthTheme(ctx: RuleContext, file: string): Promise<WidthTheme> {
+  const key = `design-system:width-theme:${file}`;
+  let pending = ctx.cache.get<Promise<WidthTheme>>(key);
+  if (!pending) {
+    pending = compileWidthTheme(ctx, file);
+    ctx.cache.set(key, pending);
+  }
+  return pending;
+}
+
+async function compileWidthTheme(ctx: RuleContext, file: string): Promise<WidthTheme> {
+  const css = ctx.fs.readText(file);
+  if (css === undefined) return null;
+  const { __unstable__loadDesignSystem } = await import("tailwindcss");
+  try {
+    const design = await __unstable__loadDesignSystem(css, {
+      base: dirname(file),
+      async loadStylesheet(id, base) {
+        // The stock theme has no named steps or spacing increments matching these width exemptions.
+        if (/^tailwindcss(?:\/(?:index|theme|preflight|utilities)(?:\.css)?)?$/.test(id))
+          return { path: id, base, content: "" };
+        const path = resolve(base, id);
+        if (!/^\.{1,2}\//.test(id)) throw new Error("Unresolved stylesheet");
+        const stylesheet = ctx.fs.stat(path)?.isFile() ? path : `${path}.css`;
+        const content = ctx.fs.readText(stylesheet);
+        if (content === undefined) throw new Error("Unresolved stylesheet");
+        return { path: stylesheet, base: dirname(stylesheet), content };
+      },
+      async loadModule(id, base, kind) {
+        if (kind !== "config") throw new Error("Executable Tailwind plugin");
+        const path = resolveWidthConfig(ctx, id, base);
+        const source = ctx.fs.readText(path);
+        const theme = source === undefined ? undefined : literalWidthConfig(path, source);
+        if (!theme) throw new Error("Unreadable Tailwind config");
+        return { path, base: dirname(path), module: { theme } };
+      },
+    });
+    return new Map([...design.theme.entries()].map(([key, { value }]) => [key, value]));
+  } catch {
+    return null;
+  }
+}
+
+function resolveWidthConfig(ctx: RuleContext, id: string, base: string): string {
+  if (!/^\.{1,2}\//.test(id)) throw new Error("Unresolved Tailwind config");
+  const path = resolve(base, id);
+  for (const stem of [path, join(path, "index")]) {
+    for (const extension of ["", ".js", ".json", ".node", ".ts"]) {
+      const candidate = `${stem}${extension}`;
+      if (ctx.fs.stat(candidate)?.isFile()) return candidate;
+    }
+    if (ctx.fs.stat(join(path, "package.json"))?.isFile()) break;
+  }
+  throw new Error("Unresolved Tailwind config");
+}
+
+const widthConfigKeys = new Set(
+  Object.values(widthScales).flatMap((scales) =>
+    (scales ?? []).map((scale) => scale.replace(/-(\w)/g, (_, char: string) => char.toUpperCase())),
+  ),
+);
+
+function literalWidthConfig(file: string, source: string) {
+  const { program, errors } = parseSync(file, source, { sourceType: "unambiguous" });
+  if (errors.length || program.body.length !== 1) return undefined;
+  const [statement] = program.body;
+  let exported: Expression;
+  if (
+    statement.type === "ExportDefaultDeclaration" &&
+    statement.declaration.type !== "FunctionDeclaration" &&
+    statement.declaration.type !== "ClassDeclaration" &&
+    statement.declaration.type !== "TSInterfaceDeclaration"
+  ) {
+    exported = statement.declaration;
+  } else if (
+    statement.type === "ExpressionStatement" &&
+    statement.expression.type === "AssignmentExpression"
+  ) {
+    const { left, operator, right } = statement.expression;
+    if (
+      operator !== "=" ||
+      left.type !== "MemberExpression" ||
+      left.computed ||
+      left.object.type !== "Identifier" ||
+      left.object.name !== "module" ||
+      left.property.type !== "Identifier" ||
+      left.property.name !== "exports"
+    )
+      return undefined;
+    exported = right;
+  } else return undefined;
+  const options = literalProperties(exported);
+  if (!options) return undefined;
+  for (const key of ["presets", "plugins"]) {
+    const option = options.get(key);
+    if (option && !(option.type === "ArrayExpression" && !option.elements.length)) return undefined;
+  }
+  const theme = options.get("theme");
+  if (!theme) return {};
+  const properties = literalProperties(theme);
+  if (!properties) return undefined;
+  const scales = literalWidthScales(properties);
+  const extend = properties.get("extend");
+  const extra = extend && literalProperties(extend);
+  const extendedScales = extra && literalWidthScales(extra);
+  return scales && (!extend || extendedScales) ? { ...scales, extend: extendedScales } : undefined;
+}
+
+function literalWidthScales(properties: Map<string, Expression>) {
+  const scales: Record<string, Record<string, string | number>> = {};
+  for (const [name, expression] of properties) {
+    if (!widthConfigKeys.has(name)) continue;
+    const entries = literalProperties(expression);
+    if (!entries) return undefined;
+    const steps: [string, string | number][] = [];
+    for (const [step, entry] of entries) {
+      if (
+        entry.type !== "Literal" ||
+        (typeof entry.value !== "string" && typeof entry.value !== "number")
+      )
+        return undefined;
+      steps.push([step, entry.value]);
+    }
+    scales[name] = Object.fromEntries(steps);
+  }
+  return scales;
+}
+
+function literalProperties(expression: Expression): Map<string, Expression> | undefined {
+  const object = unwrapExpression(expression, TYPE_AND_PARENS);
+  if (object.type !== "ObjectExpression") return undefined;
+  const entries = new Map<string, Expression>();
+  for (const property of object.properties) {
+    if (
+      property.type !== "Property" ||
+      property.kind !== "init" ||
+      property.method ||
+      property.computed
+    )
+      return undefined;
+    const key = propertyKey(property.key, false);
+    if (key === undefined || ["__proto__", "constructor", "prototype"].includes(key))
+      return undefined;
+    entries.set(key, unwrapExpression(property.value, TYPE_AND_PARENS));
+  }
+  return entries;
+}
+
 /**
  * Hairlines fall between default scale steps. Tailwind v4 also has numeric border and stroke
  * utilities that don't require a theme token. Neither exemption applies to declared steps.
@@ -270,7 +420,8 @@ export function isUnscaledWidth(
   className: string,
   themeFile: string | null,
   version: TailwindVersion | undefined,
-): boolean {
+  widthTheme: WidthTheme | undefined,
+): boolean | "unknown" {
   const parts = arbitraryUtility(className);
   if (!parts || parts.negative || parts.modifier) return false;
   const v4 = version?.major === 4;
@@ -295,10 +446,8 @@ export function isUnscaledWidth(
   const hairline = width > 0 && width < 2 && !Number.isInteger(width);
   const wholeWidth =
     v4 && Number.isInteger(width) && (utility === "border" || (utility === "stroke" && !value[2]));
-  return (
-    (hairline || wholeWidth) &&
-    !declaresWidthStep(ctx, themeFile, scales, width, utility === "stroke", version)
-  );
+  if (!hairline && !wholeWidth) return false;
+  return lacksWidthStep(ctx, themeFile, scales, width, utility === "stroke", version, widthTheme);
 }
 
 export function isUnthemedStrokeWidth(
@@ -306,79 +455,42 @@ export function isUnthemedStrokeWidth(
   className: string,
   themeFile: string | null,
   version: TailwindVersion | undefined,
-): boolean {
+  widthTheme: WidthTheme | undefined,
+): boolean | "unknown" {
   const value = /^!?\[stroke-width:([^\]]+)\]!?$/.exec(baseUtility(className))?.[1];
   if (value === undefined) return false;
   const width = pixels(value, true);
   return (
     width === undefined ||
-    !declaresWidthStep(ctx, themeFile, widthScales.stroke!, width, true, version)
+    lacksWidthStep(ctx, themeFile, widthScales.stroke!, width, true, version, widthTheme)
   );
 }
 
-function declaresWidthStep(
+function lacksWidthStep(
   ctx: RuleContext,
   themeFile: string | null,
   scales: string[],
   width: number,
   unitless: boolean,
   version: TailwindVersion | undefined,
-): boolean {
-  if (themeFile !== null && stylesheetDeclaresStep(ctx, themeFile, scales, width, unitless)) {
-    return true;
+  widthTheme: WidthTheme | undefined,
+): boolean | "unknown" {
+  if (version?.major === 4) {
+    if (widthTheme === null) return "unknown";
+    return !widthTheme || !themeDeclaresStep(widthTheme, scales, width, unitless);
   }
-  const configs = version?.major === 4 ? stylesheetConfigs(ctx, themeFile) : projectConfigs(ctx);
-  return configs.some((file) => configDeclaresStep(ctx, file, scales, width, unitless));
+  return (
+    !(themeFile && themeDeclaresStep(themeDeclarations(ctx, themeFile), scales, width, unitless)) &&
+    !projectConfigs(ctx).some((file) => configDeclaresStep(ctx, file, scales, width, unitless))
+  );
 }
 
-function stylesheetConfigs(ctx: RuleContext, themeFile: string | null): readonly string[] {
-  if (themeFile === null) return [];
-  const key = `design-system:width-theme-configs:${themeFile}`;
-  const cached = ctx.cache.get<readonly string[]>(key);
-  if (cached) return cached;
-  const configs = new Set<string>();
-  const visited = new Set<string>();
-  const visit = (file: string): boolean => {
-    if (visited.has(file)) return true;
-    const text = ctx.fs.readText(file);
-    if (text === undefined) return false;
-    visited.add(file);
-    let css;
-    try {
-      css = parseCss(text);
-    } catch {
-      return true;
-    }
-    const relative = /^\.{1,2}\//;
-    css.walkAtRules("config", (rule) => {
-      if (rule.parent?.type !== "root") return;
-      const match = /^(?:"([^"]+)"|'([^']+)')$/.exec(rule.params);
-      const entry = match?.[1] ?? match?.[2];
-      if (entry && relative.test(entry)) configs.add(resolve(dirname(file), entry));
-    });
-    css.walkAtRules("import", (rule) => {
-      const match = /^(?:"([^"]+)"|'([^']+)')/.exec(rule.params);
-      const entry = match?.[1] ?? match?.[2];
-      if (!entry || !relative.test(entry)) return;
-      const imported = resolve(dirname(file), entry);
-      if (!visit(imported) && !extname(imported)) visit(`${imported}.css`);
-    });
-    return true;
-  };
-  visit(themeFile);
-  const files = [...configs];
-  ctx.cache.set(key, files);
-  return files;
-}
-
-function stylesheetDeclaresStep(
-  ctx: RuleContext,
-  file: string,
+function themeDeclaresStep(
+  declarations: ReadonlyMap<string, string>,
   scales: string[],
   width: number,
   unitless: boolean,
 ): boolean {
-  const declarations = themeDeclarations(ctx, file);
   const named = new RegExp(`^--(?:${scales.join("|")})-[\\w-]+$`);
   for (const [name, value] of declarations) {
     if (named.test(name) && matchesWidth(value, width, unitless)) return true;

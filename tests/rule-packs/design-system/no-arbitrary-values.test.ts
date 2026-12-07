@@ -817,6 +817,27 @@ test.each<[string, Record<string, string>, string[]]>([
     ["border-[3px]", "stroke-[2]", "[stroke-width:2]"],
   ],
   [
+    "an extensionless directive",
+    { "src/styles.css": `${v4Theme}@config '../tailwind.config';` },
+    ["border-[3px]", "stroke-[2]", "[stroke-width:2]"],
+  ],
+  [
+    "an extensionless TypeScript config",
+    {
+      "src/styles.css": `${v4Theme}@config './theme.config';`,
+      "src/theme.config.ts": "export default { theme: { strokeWidth: { icon: 2 } } } as const;",
+    },
+    ["stroke-[2]", "[stroke-width:2]"],
+  ],
+  [
+    "an import Tailwind leaves untouched",
+    {
+      "src/styles.css": `${v4Theme}@import './theme/config.css'layer(foo);`,
+      "src/theme/config.css": `@config '../../tailwind.config.js';`,
+    },
+    [],
+  ],
+  [
     "a directive in an imported stylesheet",
     {
       "src/styles.css": `${v4Theme}@import './theme/config.css';`,
@@ -834,6 +855,29 @@ test.each<[string, Record<string, string>, string[]]>([
     "src/Card.vue": '<template><svg class="border-[3px] stroke-[2] [stroke-width:2]" /></template>',
   });
   expect(result.map(({ className }) => className)).toEqual(expected);
+});
+
+test.each([
+  ["missing", {}],
+  ["executable", { "src/theme.config.js": "throw new Error('Do not execute the config');" }],
+] as const)("records partial width evidence for a %s config", async (_, config) => {
+  const { diagnostics, project } = await runProjectFixture({
+    framework: "vue",
+    dependencies: { tailwindcss: "^4.0.0" },
+    rules: [noArbitraryValues],
+    files: {
+      ...config,
+      "src/styles.css": `${v4Theme}@config './theme.config.js';`,
+      "src/Card.vue":
+        '<template><svg class="border-[3px] stroke-[2] [stroke-width:2] text-[11px]" /></template>',
+    },
+  });
+  expect(diagnostics.map(({ why }) => /^"([^"]+)"/.exec(why)?.[1])).toEqual(["text-[11px]"]);
+  expect(project.evidenceGaps).toContainEqual({
+    source: "vite-doctor/design-system",
+    message: expect.stringContaining("could not read the active Tailwind theme"),
+    files: ["src/Card.vue"],
+  });
 });
 
 test("skips variable references and arbitrary properties no theme holds, and keeps themed ones", async () => {

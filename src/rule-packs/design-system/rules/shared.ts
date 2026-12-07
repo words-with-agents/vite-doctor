@@ -22,7 +22,13 @@ import {
 import { projectClassEvidence } from "./class-evidence.js";
 import { projectAppliesDarkClass } from "./dark-class.js";
 import { ownerUses } from "./inventory.js";
-import { isUnscaledWidth, isUnthemedStrokeWidth, readScale, tailwindVersion } from "./scale.js";
+import {
+  isUnscaledWidth,
+  isUnthemedStrokeWidth,
+  readScale,
+  tailwindVersion,
+  v4WidthTheme,
+} from "./scale.js";
 import { isUiKitFile, pascalCase } from "../contracts.js";
 import { arbitraryClassKey, designDoc, type DesignDoc } from "../design-doc.js";
 import {
@@ -111,6 +117,7 @@ interface FileRun {
   designTokens: DesignDoc["named"] | undefined;
   version: ReturnType<typeof tailwindVersion>;
   themeFile: string | null;
+  widthTheme: Awaited<ReturnType<typeof v4WidthTheme>> | undefined;
   /** Nuxt UI 2 points `gray-*` at the configured `ui.gray` palette. */
   grayAlias: boolean;
 }
@@ -204,6 +211,7 @@ async function fileRun(
   const layers = rawColors ? packageLayers(ctx) : undefined;
   const doc = rawColors || arbitrary ? designDoc(ctx) : undefined;
   const themeFile = rawColors || arbitrary ? lint.themeFileFor(ctx.file.path) : null;
+  const version = arbitrary ? tailwindVersion(ctx) : undefined;
   return {
     ctx,
     options,
@@ -222,8 +230,9 @@ async function fileRun(
     designDoc: doc,
     designTokens:
       rawColors && doc?.named.size && tailwindVersion(ctx)?.major === 4 ? doc.named : undefined,
-    version: arbitrary ? tailwindVersion(ctx) : undefined,
+    version,
     themeFile,
+    widthTheme: themeFile && version?.major === 4 ? await v4WidthTheme(ctx, themeFile) : undefined,
     grayAlias: rawColors && usesNuxtUiGrayAlias(ctx),
   };
 }
@@ -304,14 +313,23 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
       (report.arbitraryValueKind !== "arbitraryValueWithScale" && isKeywordValue(className)) ||
       (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
       isKnownUnthemedProperty(className) ||
-      isUnthemedStrokeWidth(ctx, className, run.themeFile, version) ||
       isPrescribed(run.designDoc, className) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
-        isDeclaredTintUtility(run.designDoc, className)) ||
-      (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
-        isUnscaledWidth(ctx, className, run.themeFile, version)))
+        isDeclaredTintUtility(run.designDoc, className)))
   )
     return false;
+  if (report?.defaultArbitraryPolicy) {
+    const width =
+      isUnthemedStrokeWidth(ctx, className, run.themeFile, version, run.widthTheme) ||
+      (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
+        isUnscaledWidth(ctx, className, run.themeFile, version, run.widthTheme));
+    if (width === "unknown")
+      addEvidenceGap(
+        ctx,
+        "Doctor could not read the active Tailwind theme without executing project code, so it did not check widths that may have a matching theme step.",
+      );
+    if (width) return false;
+  }
   // Nuxt UI generates its color tokens at build time, where @shadcn/lint cannot read them.
   return (
     !run.nuxtUi || !nuxtUiTokenRules.has(options.rule) || !isNuxtUiColorClass(className, run.nuxtUi)
