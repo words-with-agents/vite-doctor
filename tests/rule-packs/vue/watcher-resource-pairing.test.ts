@@ -307,6 +307,25 @@ test("called teardown registration can release a saved handle after it is overwr
 });
 
 test.each([
+  `let timer; function useTimer() { watch(source, () => { timer = setInterval(tick, 1000) }) }; useTimer(); onUnmounted(() => clearInterval(timer))`,
+  `let timer; const scope = effectScope(); scope.run(() => { watch(source, () => { timer = setInterval(tick, 1000) }); onScopeDispose(() => clearInterval(timer)) })`,
+  `let timer; effectScope().run(() => { function useTimer() { watch(source, () => { timer = setInterval(tick, 1000) }) }; useTimer(); onScopeDispose(() => clearInterval(timer)) })`,
+])("credits teardown in the watcher's live scope: %s", async (source) => {
+  expect(await codes(source)).toEqual(["VUE0059"]);
+});
+
+test.each([
+  `let timer; function useTimer() { watch(source, () => { timer = setInterval(tick, 1000) }) }; onMounted(async () => { await ready(); useTimer() }); onUnmounted(() => clearInterval(timer))`,
+  `let timer; watch(source, () => { timer = setInterval(tick, 1000) }); function useTeardown() { onUnmounted(() => clearInterval(timer)) }; if (false) useTeardown()`,
+  `let timer; function useTimer() { watch(source, () => { timer = setInterval(tick, 1000) }) }; useTimer(); effectScope(true).run(() => useTimer()); onScopeDispose(() => clearInterval(timer))`,
+  `let timer; effectScope().run(() => watch(source, () => { timer = setInterval(tick, 1000) })); effectScope().run(() => onScopeDispose(() => clearInterval(timer)))`,
+  `let timer; effectScope().run(async () => { watch(source, () => { timer = setInterval(tick, 1000) }); await ready(); onScopeDispose(() => clearInterval(timer)) })`,
+  `let timer; const scope = { run: (fn) => queueMicrotask(fn) }; scope.run(() => { watch(source, () => { timer = setInterval(tick, 1000) }); onScopeDispose(() => clearInterval(timer)) })`,
+])("does not credit teardown without a shared live scope: %s", async (source) => {
+  expect(await codes(source)).toEqual(["VUE0021"]);
+});
+
+test.each([
   `watch(source, () => { setInterval(() => {}, 1000) })`,
   `let handler = () => {}; watch(show, (open) => { if (open) window.addEventListener('keydown', handler); else window.removeEventListener('keydown', handler) })`,
 ])(

@@ -34,7 +34,7 @@ import {
   within,
 } from "./control-flow.js";
 import { discardedCallbackReturn, disposes } from "./cleanup.js";
-import { activeVueScope } from "./vue-owner.js";
+import { watcherTeardownScope } from "./vue-owner.js";
 import { insideWatcher, isCleanupRegistration } from "./watchers.js";
 
 /**
@@ -69,17 +69,14 @@ function watcherTeardownCallbacks(state: ResourceState, resource: Resource): Fun
     return [];
   const calls = state.watcherCalls.get(resource.owner) ?? [];
   if (!calls.length) return [];
-  const scopes = calls.map((call) => activeVueScope(state, call));
+  const evidence = { node: resource.node };
+  const scopes = calls.map((call) => watcherTeardownScope(state, call, evidence));
   const options = calls.map((call) => componentOption(state, owner(state, call, false))?.options);
   return teardownCallbacks(
     state,
     (registration) => {
-      if (
-        insideWatcher(state, registration) ||
-        !mayReachInScope(state, registration, { node: resource.node })
-      )
-        return false;
-      const scope = activeVueScope(state, registration);
+      if (insideWatcher(state, registration)) return false;
+      const scope = watcherTeardownScope(state, registration, evidence);
       return !!scope && scopes.every((candidate) => candidate === scope);
     },
     (fn) => {

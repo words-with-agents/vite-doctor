@@ -1,5 +1,6 @@
 import {
   isFunctionNode,
+  memberName,
   type Node,
   type NodeOf,
   scopeNode,
@@ -7,11 +8,14 @@ import {
 } from "../../../../../core/ast.js";
 import { renderTemplateReads, templateHandlerReads } from "../template-reads.js";
 import { disposes, lifecycleCleanup } from "./cleanup.js";
-import { executes, mayExit, runsSynchronously, within } from "./control-flow.js";
+import { executes, mayExit, mayReachInScope, runsSynchronously, within } from "./control-flow.js";
 import {
+  bindingOf,
   bodyOf,
   callback,
   componentOption,
+  type ConditionEvidence,
+  exported,
   functionBinding,
   isComponentSetup,
   isFunctionOwned,
@@ -119,26 +123,82 @@ export function entryInScope(
   return only ? entryInScope(state, only, scope, seen) : undefined;
 }
 
-export function activeVueScope(
+export function activeVueScope(state: ResourceState, node: Node): Node | undefined {
+  return resolveVueScope(state, node);
+}
+
+export function watcherTeardownScope(
+  state: ResourceState,
+  node: CallNode,
+  evidence: ConditionEvidence,
+): Node | undefined {
+  const api = vueApi(state, node.callee);
+  return resolveVueScope(state, node, {
+    evidence,
+    componentHook: api === "onBeforeUnmount" || api === "onUnmounted",
+  });
+}
+
+function resolveVueScope(
   state: ResourceState,
   node: Node,
+  teardown?: { evidence: ConditionEvidence; componentHook: boolean },
   seen = new Set<Node>(),
 ): Node | undefined {
   const fn = owner(state, node, false);
-  if (!runsSynchronously(state, node)) return undefined;
+  if (
+    !runsSynchronously(state, node, teardown?.evidence) ||
+    (teardown && !mayReachInScope(state, node, teardown.evidence))
+  )
+    return undefined;
   if (state.setupPrograms.has(fn)) return fn;
   if (!isFunctionNode(fn) || seen.has(fn) || state.watchers.has(fn)) return undefined;
-  if (isComposable(state, fn) || isComponentSetup(state, fn)) return fn;
+  if (isComponentSetup(state, fn) || (!teardown && isComposable(state, fn))) return fn;
   const call = parentNode(state, fn);
+  if (teardown) {
+    if (fn.type !== "ArrowFunctionExpression" && fn.generator) return undefined;
+    const run = effectScopeRun(state, call, fn);
+    if (run)
+      return !teardown.componentHook && mayReachInScope(state, run, teardown.evidence)
+        ? fn
+        : undefined;
+  }
   if (isScopeHook(state, call, fn)) {
     if (vueApi(state, call.callee) === "defineNuxtPlugin") return fn;
-    return activeVueScope(state, call, seen);
+    return resolveVueScope(state, call, teardown && { ...teardown, componentHook: true }, seen);
   }
   seen.add(fn);
   const calls = callSites(state, fn);
-  if (!calls?.length) return undefined;
-  const scopes = calls.map((site) => activeVueScope(state, site, new Set(seen)));
+  if (!calls?.length)
+    return teardown && calls && isComposable(state, fn) && exported(state, fn) ? fn : undefined;
+  const scopes = calls.map((site) => resolveVueScope(state, site, teardown, new Set(seen)));
   return scopes.every((scope) => scope === scopes[0]) ? scopes[0] : undefined;
+}
+
+function effectScopeRun(
+  state: ResourceState,
+  call: Node | undefined,
+  fn: Node,
+): CallNode | undefined {
+  if (call?.type !== "CallExpression" || call.arguments[0] !== fn) return undefined;
+  const callee = unwrapExpression(call.callee, RESOURCE_WRAPPERS);
+  if (callee.type !== "MemberExpression" || memberName(callee) !== "run") return undefined;
+  let receiver: Node | undefined = unwrapExpression(callee.object, RESOURCE_WRAPPERS);
+  if (receiver.type === "Identifier") {
+    const binding = bindingOf(state, receiver);
+    const definition = binding?.defs[0];
+    if (
+      binding?.defs.length !== 1 ||
+      definition?.type !== "Variable" ||
+      definition.node.id.type !== "Identifier" ||
+      binding.references.some((reference) => reference.isWrite() && !reference.init)
+    )
+      return undefined;
+    receiver = unwrapExpression(scopeNode(definition.node.init), RESOURCE_WRAPPERS);
+  }
+  return receiver?.type === "CallExpression" && vueApi(state, receiver.callee) === "effectScope"
+    ? call
+    : undefined;
 }
 
 export function acquiresBeforeTeardown(
