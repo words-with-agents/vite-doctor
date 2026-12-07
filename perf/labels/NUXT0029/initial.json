@@ -59,6 +59,18 @@
       "file": "packages/devtools/client/composables/dev-auth.ts",
       "line": 15,
       "note": "the devtools client is a separate Nuxt app with ssr: false in client/nuxt.config.ts:78"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/composables/topic/useQuoteContent.ts",
+      "line": 42,
+      "note": "scrollToFloor() runs only from onClick, which the composable hands to addEventListener; the other reference is removeEventListener"
+    },
+    {
+      "corpus": "elk",
+      "file": "app/composables/mask.ts",
+      "line": 13,
+      "note": "the getContainer default runs only from show(), which useMask returns for callers to run later"
     }
   ]
 }

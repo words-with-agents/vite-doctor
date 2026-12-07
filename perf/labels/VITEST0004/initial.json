@@ -1,5 +1,34 @@
 {
   "rule": "vitest/tests/no-self-fulfilling-expect",
-  "positives": [],
-  "controls": []
+  "positives": [
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-js-sandbox/src/__tests__/pm-namespace/sendRequest.spec.ts",
+      "line": 679,
+      "note": "placeholder expect(true).toBe(true) that points to other tests"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "test/unit/index.spec.ts",
+      "line": 5,
+      "note": "a test named tautologies asserting true is true"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "vitest",
+      "file": "test/unit/test/jest-expect.test.ts",
+      "note": "tests the matchers; the project ships them"
+    },
+    {
+      "corpus": "vitest",
+      "file": "test/unit/test/basic.test.ts",
+      "note": "literal truthiness checks of the matcher"
+    },
+    {
+      "corpus": "vitest",
+      "file": "test/unit/test/skip.test.ts",
+      "note": "literal expect(1).toBe(2) fixtures that fail on purpose"
+    }
+  ]
 }
