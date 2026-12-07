@@ -3162,6 +3162,23 @@ export const ruleDocumentationMetadata = {
       },
     ],
   },
+  "vue/lifecycle/verify-cleanup": {
+    description:
+      "Flags browser resources whose teardown may release the handle but does not provably cover every acquisition.",
+    why: "Teardown may release the handle, but Doctor cannot prove that cleanup covers every path, a delayed acquisition, or a handle that a restart replaces. Because cleanup may already be sufficient, the Rule runs in the strict preset only.",
+    recommendedReplacement:
+      "Release the previous handle before acquiring a new one, and keep acquisition from running after teardown.",
+    examples: [
+      {
+        title: "Release the handle on every teardown",
+        language: "vue",
+        invalid:
+          '<script setup lang="ts">\nconst timer = setInterval(tick, 1000)\nonScopeDispose(() => {\n  if (isActive()) clearInterval(timer)\n})\n</script>',
+        valid:
+          '<script setup lang="ts">\nconst timer = setInterval(tick, 1000)\nonScopeDispose(() => clearInterval(timer))\n</script>',
+      },
+    ],
+  },
   "vue/lifecycle/prefer-use-event-listener": {
     description:
       "Finds listeners that VueUse can manage through the same component, composable, or watcher cleanup that currently removes them. Runs only when the project depends on @vueuse/core or @vueuse/nuxt.",
