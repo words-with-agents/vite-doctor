@@ -63,27 +63,27 @@
     }
   ],
   "audit": {
-    "doctor": "0ddb65ffec4",
+    "doctor": "31f179f8b",
     "preset": "auto",
     "clusters": [
       {
         "shape": "browser global in an ssr:false app",
         "corpus": "activist",
         "findings": 18,
-        "read": 6,
+        "read": 18,
         "correct": 0,
         "debatable": 0,
-        "false": 6,
+        "false": 18,
         "after": 0
       },
       {
         "shape": "browser global in an ssr:false client app",
         "corpus": "nuxt-devtools",
         "findings": 13,
-        "read": 5,
+        "read": 13,
         "correct": 0,
         "debatable": 0,
-        "false": 5,
+        "false": 13,
         "after": 0
       },
       {
@@ -125,11 +125,20 @@
       {
         "shape": "window guard in a universal plugin",
         "corpus": "kun-galgame",
-        "findings": 17,
-        "read": 3,
+        "findings": 4,
+        "read": 4,
         "correct": 1,
-        "debatable": 2,
+        "debatable": 3,
         "false": 0
+      },
+      {
+        "shape": "browser global in event handlers, throttled callbacks, mounted hooks and .client-only utils",
+        "corpus": "kun-galgame",
+        "findings": 13,
+        "read": 13,
+        "correct": 0,
+        "debatable": 0,
+        "false": 13
       }
     ]
   }
