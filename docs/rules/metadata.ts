@@ -2171,7 +2171,7 @@ export const ruleDocumentationMetadata = {
   "nuxt/shared/no-vue-or-nitro-context-in-shared": {
     description:
       "Finds shared/ code that depends on Vue or Nitro context, uses Node APIs, or reads process.env. Doctor follows app imports to check for framework dependencies and allows type-only imports.",
-    why: "Nuxt makes shared/ code available to the app and the server. Node APIs and runtime process.env reads report as errors when Doctor finds an import path from a browser-capable Nuxt app entry. When no such path appears in the Doctor Run, the rule warns once about the server dependency.",
+    why: "Nuxt makes shared/ code available to the app and the server. Node APIs and runtime process.env reads report as errors when Doctor finds an import path from a browser-capable Nuxt app entry. When no such path appears in the Doctor Run, the rule warns once about the server dependency. Calls to useRuntimeConfig() warn unless Doctor finds an unconditional call to the Nuxt auto-import during module evaluation through a static import path from app.vue, before the client app exists.",
     recommendedReplacement:
       "Keep shared/ code pure: pass context and configuration in as parameters. Move Vue composables to app/composables/, Nitro and Node code to server/utils/, and read configuration with useRuntimeConfig() on the side that needs it.",
     examples: [

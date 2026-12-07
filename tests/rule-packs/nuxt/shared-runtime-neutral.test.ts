@@ -72,11 +72,56 @@ test("sink shared/schemas/link.ts: useRuntimeConfig in shared code warns instead
     rules: [noVueOrNitroContextInShared],
   });
   expect(
-    result.diagnostics.map(({ file, severity }) => [file.split("/").at(-1), severity]).sort(),
-  ).toEqual([
-    ["link.ts", "warn"],
-    ["route.ts", "error"],
-  ]);
+    Object.fromEntries(
+      result.diagnostics.map(({ file, severity }) => [file.split("/").pop()!, severity]),
+    ),
+  ).toEqual({ "link.ts": "warn", "route.ts": "error" });
+});
+
+test.each([
+  ["direct static import", "import { label } from '#shared/label'", "error"],
+  ["static re-export", "import { label } from '#shared/barrel'", "error"],
+  ["type-only import", "import type { label } from '#shared/label'", "warn"],
+  ["dynamic import", "const label = () => import('#shared/label')", "warn"],
+])("checks module evaluation through a %s from the app entry", async (_, appScript, severity) => {
+  const result = await runProjectFixture({
+    framework: "nuxt",
+    files: {
+      "app/app.vue": `<script setup lang="ts">
+${appScript}
+</script>
+<template><p>{{ label }}</p></template>`,
+      "shared/barrel.ts": "export { label } from './label'",
+      "shared/label.ts": "export const label = useRuntimeConfig().public.label",
+    },
+    rules: [noVueOrNitroContextInShared],
+  });
+  expect(result.diagnostics.map((diagnostic) => diagnostic.severity)).toEqual([severity]);
+});
+
+test.each([
+  ["deferred call", "export const label = () => useRuntimeConfig().public.label"],
+  [
+    "server-only branch",
+    "export const label = import.meta.server && useRuntimeConfig().public.label",
+  ],
+  [
+    "local binding",
+    "const useRuntimeConfig = () => 'label'; export const label = useRuntimeConfig()",
+  ],
+])("keeps a %s at warn even in a static app dependency", async (_, source) => {
+  const result = await runProjectFixture({
+    framework: "nuxt",
+    files: {
+      "app/app.vue": `<script setup lang="ts">
+import { label } from '#shared/label'
+</script>
+<template><p>{{ label }}</p></template>`,
+      "shared/label.ts": source,
+    },
+    rules: [noVueOrNitroContextInShared],
+  });
+  expect(result.diagnostics.map(({ severity }) => severity)).toEqual(["warn"]);
 });
 
 test("reports layer shared directories", async () => {
