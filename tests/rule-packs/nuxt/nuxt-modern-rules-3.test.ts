@@ -333,7 +333,13 @@ test("vite-doctor exits 1 for Nuxt errors and 0 for warnings unless max warnings
     {},
     async (root) => {
       expect(
-        await main([root, "--rules", "nuxt/hydration/no-browser-global-in-universal-code"]),
+        await main([
+          root,
+          "--extends",
+          "auto,nuxt/strict",
+          "--rules",
+          "nuxt/hydration/no-browser-global-in-universal-code",
+        ]),
       ).toBe(1);
       expect(
         await main([root, "--rules", "nuxt/hydration/prefer-usecookie-for-initial-client-state"]),
