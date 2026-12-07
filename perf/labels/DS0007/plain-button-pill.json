@@ -1,0 +1,29 @@
+{
+  "rule": "design-system/prefer-project-component",
+  "positives": [
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/templates/TemplatesPreview.vue",
+      "line": 240,
+      "note": "a soft error pill with an icon and a label, which UButton color=error variant=soft size=xs renders"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/tools/PromptCard.vue",
+      "line": 66,
+      "note": "a plain text toggle that UButton variant=link size=xs renders"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/home/HomeBirthdayBadge.vue",
+      "note": "a raw button with its own layout; main stays quiet"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/content/TryNuxi.vue",
+      "note": "a whole-card clickable button with its own layout, not a button UButton can replace"
+    }
+  ]
+}
