@@ -20,6 +20,7 @@ export interface AuditRow {
   debatable: number;
   false: number;
   falsePercent: number | undefined;
+  unread: Cluster[];
 }
 export function validateAudit(
   audit: unknown,
@@ -27,4 +28,5 @@ export function validateAudit(
   knownCorpus?: (corpus: string) => boolean,
 ): void;
 export function auditRows(labelsList: { code: string; audit?: Audit }[]): AuditRow[];
+export function overMaxFalse(rows: AuditRow[], maxFalse: number): AuditRow[];
 export function auditTable(rows: AuditRow[]): string;
