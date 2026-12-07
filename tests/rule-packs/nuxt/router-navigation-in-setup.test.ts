@@ -321,9 +321,10 @@ export const useDashboardLinksStore = defineStore('dashboard-links', () => {
 const synchronousHook = "() => ({ on(cb: () => void) { cb() } })";
 
 const sinkTypeBarrel = {
-  "app/types/index.ts": "export * from './links'\nexport * from './shared'",
+  "app/types/index.ts": "export * from './links'\nexport * from '#shared/types/links'",
   "app/types/links.ts": "export interface Link { slug: string }\nexport type LinkId = string",
-  "app/types/shared.ts": "export * from './links'",
+  "shared/types/links.ts": "export * from './link-id'",
+  "shared/types/link-id.ts": "export type SharedLinkId = string",
 };
 
 const bareImportOverrides: Record<string, string>[] = [
@@ -350,6 +351,13 @@ const bareImportOverrides: Record<string, string>[] = [
   },
   { "app/types/index.ts": "export * as createEventHook from '../runtime/hooks'" },
   { "app/types/index.ts": "export * from '@unknown/hooks'" },
+  { "app/types/index.ts": "export * from '#shared/types/missing'" },
+  { "shared/types/links/index.ts": "export type Ambiguous = string" },
+  { "shared/types/link-id.ts": `export const createEventHook = ${synchronousHook}` },
+  {
+    "nuxt.config.ts": "export default defineNuxtConfig({ alias: { '#shared': './runtime' } })",
+    "runtime/types/links.ts": `export const createEventHook = ${synchronousHook}`,
+  },
 ];
 
 test.each(bareImportOverrides)(
@@ -371,6 +379,18 @@ test("ignores a barrel that cannot supply the queried auto-imports", async () =>
       "app/composables/links.ts": sinkStore,
       "app/types/index.ts": "export * from '../runtime/helpers'",
       "app/runtime/helpers.ts": "export const unrelated = 1",
+    }),
+  ).toEqual([]);
+});
+
+test("resolves #shared from the configured shared directory, not srcDir", async () => {
+  expect(
+    await reportedLines(sinkRegistration, {
+      "nuxt.config.ts":
+        "export default defineNuxtConfig({ srcDir: 'app', dir: { shared: 'common' } })",
+      "app/composables/links.ts": sinkStore,
+      "app/types/index.ts": "export * from '#shared/types/links'",
+      "common/types/links.ts": "export type SharedLinkId = string",
     }),
   ).toEqual([]);
 });

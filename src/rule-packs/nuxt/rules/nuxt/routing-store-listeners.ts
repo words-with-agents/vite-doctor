@@ -41,6 +41,7 @@ type SourceModule = {
   starSources: string[];
   defaultAliasKey?: string;
 };
+type BareModuleScan = { modules: SourceModule[]; sharedAliasDir?: string };
 
 export function storeListener(
   ctx: RuleContext,
@@ -161,23 +162,23 @@ function autoImportedStore(ctx: RuleContext, name: string, implicit: boolean) {
   }
   if (nuxt.autoImportHasConfiguredResolver || /@(?:unimport|imports)-disable\b/.test(ctx.file.text))
     return;
-  const modules = bareAutoImportModules(ctx);
-  if (!modules || hasUnverifiedExport(ctx, modules, name)) return;
-  const matches = modules.filter((module) => module.exports.has(name));
+  const scan = bareAutoImportModules(ctx);
+  if (!scan || hasUnverifiedExport(ctx, scan, name)) return;
+  const matches = scan.modules.filter((module) => module.exports.has(name));
   const setup = matches[0]?.exports.get(name);
   if (matches.length === 1 && setup) return { ...matches[0], setup };
 }
 
 function bareAutoImportModules(ctx: RuleContext) {
   const key = "nuxt:routing:bare-store-modules";
-  const cached = ctx.cache.get<SourceModule[] | null>(key);
+  const cached = ctx.cache.get<BareModuleScan | null>(key);
   if (cached !== undefined) return cached ?? undefined;
-  const modules = scanBareModules(ctx);
-  ctx.cache.set(key, modules ?? null);
-  return modules;
+  const scan = scanBareModules(ctx);
+  ctx.cache.set(key, scan ?? null);
+  return scan;
 }
 
-function scanBareModules(ctx: RuleContext) {
+function scanBareModules(ctx: RuleContext): BareModuleScan | undefined {
   const sources = nuxtAppSources(ctx);
   if (sources.length !== 1) return;
   const [app] = sources;
@@ -195,21 +196,25 @@ function scanBareModules(ctx: RuleContext) {
       modules.push(module);
     }
   }
-  return modules;
+  return { modules, sharedAliasDir: scan.appSharedAliasDir };
 }
 
 function aliasKey(name: string) {
   return name.replace(/[-_.]/g, "").toLowerCase();
 }
 
-function hasUnverifiedExport(ctx: RuleContext, modules: SourceModule[], name: string) {
+function hasUnverifiedExport(
+  ctx: RuleContext,
+  { modules, sharedAliasDir }: BareModuleScan,
+  name: string,
+) {
   const key = aliasKey(name);
   if (modules.some((module) => module.defaultAliasKey === key)) return true;
   const pending = modules.filter((module) => module.starSources.length > 0);
   const visited = new Set<string>();
   for (const module of pending) {
     for (const source of module.starSources) {
-      const path = resolveStarSource(ctx, module.path, source);
+      const path = resolveStarSource(ctx, module.path, source, sharedAliasDir);
       if (!path) return true;
       if (visited.has(path)) continue;
       visited.add(path);
@@ -221,10 +226,20 @@ function hasUnverifiedExport(ctx: RuleContext, modules: SourceModule[], name: st
   return false;
 }
 
-function resolveStarSource(ctx: RuleContext, importer: string, source: string) {
-  if (!source.startsWith("./") && !source.startsWith("../")) return;
-  const path = resolve(dirname(importer), source);
-  if (!isStrictlyInside(path, ctx.project.root)) return;
+function resolveStarSource(
+  ctx: RuleContext,
+  importer: string,
+  source: string,
+  sharedAliasDir: string | undefined,
+) {
+  const sharedPrefix = "#shared/";
+  const path =
+    source.startsWith("./") || source.startsWith("../")
+      ? resolve(dirname(importer), source)
+      : sharedAliasDir && source.startsWith(sharedPrefix)
+        ? resolve(sharedAliasDir, source.slice(sharedPrefix.length))
+        : undefined;
+  if (!path || !isStrictlyInside(path, ctx.project.root)) return;
   const candidates = [
     path,
     ...STAR_EXPORT_EXTENSIONS.flatMap((ext) => [`${path}.${ext}`, `${path}/index.${ext}`]),
@@ -472,11 +487,11 @@ function knownImport(
   if (ctx.project.nuxt?.autoImportsAuthoritative)
     return entry?.name === name && !entry.type && sources.test(entry.from);
   if (ctx.project.nuxt?.autoImportHasConfiguredResolver) return false;
-  const modules = bareAutoImportModules(ctx);
+  const scan = bareAutoImportModules(ctx);
   return (
     imported.name === name &&
-    modules !== undefined &&
-    !modules.some((module) => module.exports.has(name)) &&
-    !hasUnverifiedExport(ctx, modules, name)
+    scan !== undefined &&
+    !scan.modules.some((module) => module.exports.has(name)) &&
+    !hasUnverifiedExport(ctx, scan, name)
   );
 }

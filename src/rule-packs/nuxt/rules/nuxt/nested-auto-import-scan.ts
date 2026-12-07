@@ -28,14 +28,14 @@ export function sourceAutoImportScan(ctx: RuleContext, root: string, sources: Nu
       const config = configAt(ctx, source.root);
       const imports = property(config, "imports");
       const shared = literal(property(property(config, "dir"), "shared"));
+      const sharedDir = resolve(source.root, String(shared || "shared"));
       return {
         ...source,
         config,
         imports,
         scans: literal(property(imports, "scan")) !== false,
-        sharedDirs: ["utils", "types"].map((dir) =>
-          resolve(source.root, String(shared || "shared"), dir),
-        ),
+        sharedDir,
+        sharedDirs: ["utils", "types"].map((dir) => join(sharedDir, dir)),
       };
     })
     .sort((left, right) => right.root.length - left.root.length);
@@ -133,6 +133,8 @@ export function sourceAutoImportScan(ctx: RuleContext, root: string, sources: Nu
   return {
     appKnown,
     appRegistryKnown,
+    appSharedAliasDir:
+      appRegistryKnown && hasBuiltinSharedAlias(config) ? configs[0]?.sharedDir : undefined,
     appIncludeGlobs: positive,
     nitroKnown,
     appScanEnabled: scan,
@@ -166,6 +168,20 @@ export function sourceAutoImportScan(ctx: RuleContext, root: string, sources: Nu
       );
     },
   };
+}
+
+function hasBuiltinSharedAlias(config: Setting) {
+  if (property(config, "rootDir")) return false;
+  const aliases = property(config, "alias");
+  return (
+    !aliases ||
+    (aliases.type === "ObjectExpression" &&
+      aliases.properties.every((entry) => {
+        if (entry.type !== "Property" || entry.computed) return false;
+        const key = propertyName(entry)?.replace(/\/$/, "");
+        return key !== undefined && key !== "#shared" && !key.startsWith("#shared/");
+      }))
+  );
 }
 
 function regexPatterns(node: Node | undefined): RegexPattern[] {
