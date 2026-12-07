@@ -73,6 +73,8 @@ const LATER_WATCH_CALLEES = new Set([
   "watchDeep",
   "whenever",
 ]);
+const REGISTRATION_NAME = /^on[A-Z]/;
+const COMPOSABLE_NAME = /^use[A-Z]/;
 const TIMER_CALLEES = new Set(["useIntervalFn", "useTimeoutFn"]);
 const VUEUSE_IMPORT_SOURCES =
   /^(?:.*\/node_modules\/)?@vueuse\/(?:core|shared)(?:\/dist\/index\.[cm]?[jt]s)?$/;
@@ -105,6 +107,24 @@ function isNuxtAppReceiver(ctx: RuleContext, input: Node): boolean {
   );
 }
 
+function isComposableResult(ctx: RuleContext, input: Node): boolean {
+  const receiver = unwrapExpression(input, TYPE_AND_PARENS);
+  if (receiver.type !== "Identifier") return false;
+  const binding = routingReferences(ctx).get(receiver.start)?.resolved;
+  const definition = binding?.defs.at(0);
+  if (binding?.defs.length !== 1 || definition?.type !== "Variable") return false;
+  const declaration = scopeNode(definition.node);
+  const init =
+    declaration.type === "VariableDeclarator" && declaration.init
+      ? unwrapExpression(declaration.init, TYPE_AND_PARENS)
+      : undefined;
+  return (
+    init?.type === "CallExpression" &&
+    init.callee.type === "Identifier" &&
+    COMPOSABLE_NAME.test(init.callee.name)
+  );
+}
+
 function laterCallback(
   ctx: RuleContext,
   node: Node,
@@ -123,6 +143,13 @@ function laterCallback(
         callee.type === "MemberExpression" &&
         memberName(callee) === "hook" &&
         isNuxtAppReceiver(ctx, callee.object)
+      )
+        return "registered";
+      if (
+        args.some((arg) => arg === child) &&
+        callee.type === "MemberExpression" &&
+        REGISTRATION_NAME.test(memberName(callee) ?? "") &&
+        isComposableResult(ctx, callee.object)
       )
         return "registered";
       if (args[0] === child || args[1] === child) {

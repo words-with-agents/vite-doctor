@@ -114,6 +114,14 @@ const { pause, resume } = useIntervalFn(() => {
     `const router = useRouter()
 onMounted(() => router.replace('/login'))`,
   ],
+  [
+    "a store registration callback (sink app/pages/dashboard/link.vue:82)",
+    `const router = useRouter()
+const linksStore = useDashboardLinksStore()
+linksStore.onLinkUpdate((slug: string) => {
+  void router.replace({ query: { slug } })
+})`,
+  ],
 ])("does not report navigation inside %s", async (_name, script) => {
   expect(await reportedLines(script)).toEqual([]);
 });
@@ -220,15 +228,6 @@ watchEffect((nuxtApp) => nuxtApp.hook('ready', () => router.replace('/login')))`
     [3],
   ],
   [
-    "a store event registration (sink app/pages/dashboard/link.vue:82)",
-    `const router = useRouter()
-const store = useLinksStore()
-store.onLinkUpdate(({ link }) => {
-  void router.replace(link.slug)
-})`,
-    [5],
-  ],
-  [
     "onServerPrefetch",
     `const router = useRouter()
 onServerPrefetch(() => { router.replace('/login') })`,
@@ -284,4 +283,12 @@ watchDebounced(query, (q) => { router.replace({ query: { q } }) }, { debounce: 2
   expect(result.diagnostics).toHaveLength(1);
   expect(result.diagnostics[0]).toMatchObject({ confidence: "heuristic-low" });
   expect(result.diagnostics[0]?.message).toContain("could not confirm that watchDebounced");
+});
+
+test("reports navigation passed to a call that is not a registration", async () => {
+  expect(
+    await reportedLines(`const router = useRouter()
+const run = (cb: () => void) => cb()
+run(() => router.replace('/login'))`),
+  ).toEqual([4]);
 });
