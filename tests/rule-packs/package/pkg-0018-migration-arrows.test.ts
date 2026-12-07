@@ -222,6 +222,44 @@ describe.skipIf(!existsSync(cli))("PKG0018", { timeout: 60_000 }, () => {
     expect(run(root, "--changed")).toHaveLength(1);
   });
 
+  test("finds a swap into a module the file already imported, and node: built-ins", () => {
+    const existing = project((root) => {
+      for (const name of ["a", "b", "c"]) {
+        const path = join(root, "src", `${name}.ts`);
+        writeFileSync(path, `import { merge } from "lodash-es";\n${readFileSync(path, "utf8")}`);
+      }
+      commit(root, "feat: use merge");
+      swap(root, ["a", "b"]);
+      commit(root, "refactor: a and b to lodash-es");
+      swap(root, ["c"]);
+      commit(root, "refactor: c to lodash-es");
+    });
+    writeFileSync(join(existing, "src/e.ts"), lodash("e"));
+    expect(run(existing, "--changed")).toHaveLength(1);
+
+    const builtin = project((root) => {
+      for (const name of ["a", "b", "c"]) {
+        writeFileSync(
+          join(root, "src", `${name}.ts`),
+          `import { join } from "node:path";\nexport const ${name} = join("x");\n`,
+        );
+      }
+      commit(root, "feat: use node:path");
+      for (const names of [["a"], ["b", "c"]]) {
+        for (const name of names) {
+          const path = join(root, "src", `${name}.ts`);
+          writeFileSync(path, readFileSync(path, "utf8").replace("node:path", "node:path/posix"));
+        }
+        commit(root, `refactor: ${names.join(" and ")} to node:path/posix`);
+      }
+    });
+    writeFileSync(
+      join(builtin, "src/e.ts"),
+      'import { join } from "node:path";\nexport const e = join("y");\n',
+    );
+    expect(run(builtin, "--changed")).toHaveLength(1);
+  });
+
   test("stays silent on a name the swaps never moved", () => {
     const root = project();
     writeFileSync(

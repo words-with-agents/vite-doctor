@@ -18,7 +18,7 @@ const SOURCE_PATHSPECS = [
   "*.vue",
 ];
 const TEST_PATH = /(?:^|\/)(?:tests?|__tests__|e2e|cypress)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
-const BARE_SPECIFIER = /^(?:@[a-z0-9~][\w.~-]*\/)?[a-z0-9~][\w.~-]*(?:\/|$)/i;
+const BARE_SPECIFIER = /^(?:@[a-z0-9~][\w.~-]*\/)?[a-z0-9~][\w.~-]*(?:\/|$)|^node:/i;
 const QUOTED_SPECIFIER = /\b(?:from|import)\s*["']([^"'\n]+)["']/g;
 const IMPORT_STATEMENT =
   /\bimport\s+(type\s+)?(?:([\w$]+)\s*,?\s*)?(?:\*\s+as\s+([\w$]+)|\{([^}]*)\})?\s*from\s*["']([^"'\n]+)["']/g;
@@ -177,9 +177,8 @@ async function findMigrations(root: string, commits: Commit[]): Promise<ImportMi
       ]);
       for (const [a, aNames] of before)
         for (const [b, bNames] of after) {
-          const names = [...aNames].filter((name) => bNames.has(name));
+          const names = [...aNames].filter((name) => bNames.has(name) && !before.get(b)?.has(name));
           if (a === b || !names.length || !from.has(a) || !to.has(b) || after.has(a)) continue;
-          if (before.has(b)) continue;
           const key = `${a}\0${b}`;
           swaps.set(key, [...(swaps.get(key) ?? []), { index, file, names }]);
         }
