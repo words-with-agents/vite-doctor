@@ -145,6 +145,30 @@
       "file": "app/pages/templates/index.vue",
       "line": 136,
       "note": "w-[calc(50%-0.25rem)]: percentage arithmetic for a two-column row"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/header/HeaderToggle.vue",
+      "line": 19,
+      "note": "[transform-box:fill-box]: transform-box has no theme namespace to move the value into"
+    },
+    {
+      "corpus": "nuxt-ui-chat",
+      "file": "app/pages/chat/[id].vue",
+      "line": 293,
+      "note": "[view-transition-name:chat-prompt]: an identifier, not a themeable value"
+    },
+    {
+      "corpus": "nuxt-ui-portfolio",
+      "file": "app/components/landing/Hero.vue",
+      "line": 161,
+      "note": "[--duration:40s]: a custom property definition the marquee reads, not a theme token"
+    },
+    {
+      "corpus": "sink",
+      "file": "app/components/dashboard/realtime/globe/Globe.vue",
+      "line": 263,
+      "note": "[content-visibility:auto] and [contain-intrinsic-size:auto_none_auto_360px]: rendering hints with no theme namespace"
     }
   ],
   "audit": {
@@ -158,7 +182,7 @@
         "read": 2,
         "correct": 0,
         "debatable": 0,
-        "false": 12
+        "false": 2
       },
       {
         "shape": "arbitrary-property-no-token",
@@ -167,7 +191,7 @@
         "read": 3,
         "correct": 0,
         "debatable": 0,
-        "false": 10
+        "false": 3
       },
       {
         "shape": "arbitrary-property-no-token",
@@ -176,7 +200,7 @@
         "read": 4,
         "correct": 0,
         "debatable": 0,
-        "false": 10
+        "false": 4
       },
       {
         "shape": "arbitrary-property-no-token",
@@ -185,7 +209,7 @@
         "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 4
+        "false": 0
       },
       {
         "shape": "arbitrary-property-no-token",
@@ -194,7 +218,7 @@
         "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 2
+        "false": 0
       },
       {
         "shape": "arbitrary-property-no-token",
@@ -203,7 +227,7 @@
         "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 2
+        "false": 0
       },
       {
         "shape": "arbitrary-property-no-token",
@@ -212,7 +236,7 @@
         "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 1
+        "false": 0
       },
       {
         "shape": "arbitrary-property-no-token",
@@ -221,7 +245,7 @@
         "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 1
+        "false": 0
       },
       {
         "shape": "arbitrary-property-no-token",
@@ -238,7 +262,7 @@
         "findings": 35,
         "read": 15,
         "correct": 0,
-        "debatable": 35,
+        "debatable": 15,
         "false": 0
       },
       {
@@ -246,7 +270,7 @@
         "corpus": "capgo",
         "findings": 37,
         "read": 13,
-        "correct": 37,
+        "correct": 13,
         "debatable": 0,
         "false": 0
       },
@@ -255,7 +279,7 @@
         "corpus": "shadcn-vue-admin",
         "findings": 11,
         "read": 2,
-        "correct": 11,
+        "correct": 2,
         "debatable": 0,
         "false": 0
       },
@@ -273,7 +297,7 @@
         "corpus": "sink",
         "findings": 3,
         "read": 1,
-        "correct": 3,
+        "correct": 1,
         "debatable": 0,
         "false": 0
       },
@@ -301,7 +325,7 @@
         "findings": 6,
         "read": 3,
         "correct": 0,
-        "debatable": 6,
+        "debatable": 3,
         "false": 0
       },
       {
@@ -310,7 +334,7 @@
         "findings": 3,
         "read": 0,
         "correct": 0,
-        "debatable": 3,
+        "debatable": 0,
         "false": 0
       },
       {
@@ -346,7 +370,7 @@
         "findings": 2,
         "read": 0,
         "correct": 0,
-        "debatable": 2,
+        "debatable": 0,
         "false": 0
       },
       {
@@ -355,7 +379,7 @@
         "findings": 7,
         "read": 5,
         "correct": 0,
-        "debatable": 7,
+        "debatable": 5,
         "false": 0
       },
       {
@@ -382,7 +406,7 @@
         "findings": 18,
         "read": 4,
         "correct": 0,
-        "debatable": 18,
+        "debatable": 4,
         "false": 0
       },
       {
@@ -391,7 +415,7 @@
         "findings": 8,
         "read": 2,
         "correct": 0,
-        "debatable": 8,
+        "debatable": 2,
         "false": 0
       },
       {
@@ -400,7 +424,7 @@
         "findings": 2,
         "read": 1,
         "correct": 0,
-        "debatable": 2,
+        "debatable": 1,
         "false": 0
       },
       {
@@ -409,7 +433,7 @@
         "findings": 2,
         "read": 1,
         "correct": 0,
-        "debatable": 2,
+        "debatable": 1,
         "false": 0
       },
       {
@@ -436,7 +460,7 @@
         "findings": 7,
         "read": 4,
         "correct": 0,
-        "debatable": 7,
+        "debatable": 4,
         "false": 0
       },
       {
@@ -445,7 +469,7 @@
         "findings": 6,
         "read": 5,
         "correct": 0,
-        "debatable": 6,
+        "debatable": 5,
         "false": 0
       },
       {
@@ -463,7 +487,7 @@
         "findings": 7,
         "read": 5,
         "correct": 0,
-        "debatable": 7,
+        "debatable": 5,
         "false": 0
       },
       {
@@ -500,7 +524,7 @@
         "read": 2,
         "correct": 0,
         "debatable": 0,
-        "false": 10
+        "false": 2
       },
       {
         "shape": "keyword-inherit",
@@ -509,7 +533,7 @@
         "read": 4,
         "correct": 0,
         "debatable": 0,
-        "false": 5
+        "false": 4
       },
       {
         "shape": "keyword-inherit",
@@ -518,7 +542,7 @@
         "read": 2,
         "correct": 0,
         "debatable": 0,
-        "false": 5
+        "false": 2
       },
       {
         "shape": "keyword-inherit",
@@ -536,14 +560,14 @@
         "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 2
+        "false": 0
       },
       {
         "shape": "length-off-scale-or-unknown",
         "corpus": "hoppscotch",
         "findings": 120,
         "read": 1,
-        "correct": 120,
+        "correct": 1,
         "debatable": 0,
         "false": 0
       },
@@ -552,7 +576,7 @@
         "corpus": "koel",
         "findings": 120,
         "read": 1,
-        "correct": 120,
+        "correct": 1,
         "debatable": 0,
         "false": 0
       },
@@ -561,7 +585,7 @@
         "corpus": "capgo",
         "findings": 48,
         "read": 1,
-        "correct": 48,
+        "correct": 1,
         "debatable": 0,
         "false": 0
       },
@@ -570,7 +594,7 @@
         "corpus": "kun-galgame",
         "findings": 27,
         "read": 1,
-        "correct": 27,
+        "correct": 1,
         "debatable": 0,
         "false": 0
       },
@@ -578,9 +602,9 @@
         "shape": "length-off-scale-or-unknown",
         "corpus": "shadcn-vue-admin",
         "findings": 15,
-        "read": 1,
-        "correct": 2,
-        "debatable": 13,
+        "read": 0,
+        "correct": 0,
+        "debatable": 0,
         "false": 0
       },
       {
@@ -589,7 +613,7 @@
         "findings": 4,
         "read": 1,
         "correct": 0,
-        "debatable": 4,
+        "debatable": 1,
         "false": 0
       },
       {
@@ -614,9 +638,9 @@
         "shape": "length-with-named-step",
         "corpus": "shadcn-vue-admin",
         "findings": 39,
-        "read": 1,
-        "correct": 26,
-        "debatable": 13,
+        "read": 0,
+        "correct": 0,
+        "debatable": 0,
         "false": 0
       },
       {
@@ -624,7 +648,7 @@
         "corpus": "capgo",
         "findings": 33,
         "read": 1,
-        "correct": 33,
+        "correct": 1,
         "debatable": 0,
         "false": 0
       },
@@ -633,7 +657,7 @@
         "corpus": "nuxt-com",
         "findings": 25,
         "read": 2,
-        "correct": 25,
+        "correct": 2,
         "debatable": 0,
         "false": 0
       },
@@ -641,9 +665,9 @@
         "shape": "length-with-named-step",
         "corpus": "sink",
         "findings": 13,
-        "read": 2,
-        "correct": 12,
-        "debatable": 1,
+        "read": 1,
+        "correct": 1,
+        "debatable": 0,
         "false": 0
       },
       {
@@ -651,7 +675,7 @@
         "corpus": "nuxt-ui-landing",
         "findings": 2,
         "read": 1,
-        "correct": 2,
+        "correct": 1,
         "debatable": 0,
         "false": 0
       },
@@ -689,14 +713,14 @@
         "read": 10,
         "correct": 0,
         "debatable": 0,
-        "false": 25
+        "false": 10
       },
       {
         "shape": "other",
         "corpus": "nuxt-com",
         "findings": 7,
         "read": 2,
-        "correct": 7,
+        "correct": 2,
         "debatable": 0,
         "false": 0
       },
@@ -705,7 +729,7 @@
         "corpus": "capgo",
         "findings": 7,
         "read": 2,
-        "correct": 7,
+        "correct": 2,
         "debatable": 0,
         "false": 0
       },
@@ -713,9 +737,9 @@
         "shape": "other",
         "corpus": "shadcn-vue-admin",
         "findings": 5,
-        "read": 3,
-        "correct": 2,
-        "debatable": 3,
+        "read": 0,
+        "correct": 0,
+        "debatable": 0,
         "false": 0
       },
       {
@@ -723,7 +747,7 @@
         "corpus": "koel",
         "findings": 3,
         "read": 1,
-        "correct": 3,
+        "correct": 1,
         "debatable": 0,
         "false": 0
       },
@@ -733,7 +757,7 @@
         "findings": 2,
         "read": 1,
         "correct": 0,
-        "debatable": 2,
+        "debatable": 1,
         "false": 0
       },
       {
@@ -741,7 +765,7 @@
         "corpus": "hoppscotch",
         "findings": 1,
         "read": 0,
-        "correct": 1,
+        "correct": 0,
         "debatable": 0,
         "false": 0
       },
@@ -759,7 +783,7 @@
         "corpus": "artsite",
         "findings": 1,
         "read": 0,
-        "correct": 1,
+        "correct": 0,
         "debatable": 0,
         "false": 0
       },
@@ -767,9 +791,9 @@
         "shape": "ring-border-width",
         "corpus": "shadcn-vue-admin",
         "findings": 17,
-        "read": 4,
-        "correct": 1,
-        "debatable": 16,
+        "read": 0,
+        "correct": 0,
+        "debatable": 0,
         "false": 0
       },
       {
@@ -777,7 +801,7 @@
         "corpus": "capgo",
         "findings": 8,
         "read": 4,
-        "correct": 8,
+        "correct": 4,
         "debatable": 0,
         "false": 0
       },
@@ -805,7 +829,7 @@
         "findings": 4,
         "read": 3,
         "correct": 0,
-        "debatable": 4,
+        "debatable": 3,
         "false": 0
       },
       {
@@ -858,7 +882,7 @@
         "corpus": "capgo",
         "findings": 14,
         "read": 1,
-        "correct": 14,
+        "correct": 1,
         "debatable": 0,
         "false": 0
       },
@@ -867,7 +891,7 @@
         "corpus": "koel",
         "findings": 9,
         "read": 4,
-        "correct": 9,
+        "correct": 4,
         "debatable": 0,
         "false": 0
       },
@@ -875,9 +899,9 @@
         "shape": "spacing-1to3px",
         "corpus": "shadcn-vue-admin",
         "findings": 4,
-        "read": 2,
-        "correct": 1,
-        "debatable": 3,
+        "read": 0,
+        "correct": 0,
+        "debatable": 0,
         "false": 0
       },
       {
@@ -939,7 +963,7 @@
         "corpus": "capgo",
         "findings": 132,
         "read": 2,
-        "correct": 132,
+        "correct": 2,
         "debatable": 0,
         "false": 0
       },
@@ -948,7 +972,7 @@
         "corpus": "koel",
         "findings": 41,
         "read": 2,
-        "correct": 41,
+        "correct": 2,
         "debatable": 0,
         "false": 0
       },
@@ -957,7 +981,7 @@
         "corpus": "kun-galgame",
         "findings": 25,
         "read": 2,
-        "correct": 25,
+        "correct": 2,
         "debatable": 0,
         "false": 0
       },
@@ -966,7 +990,7 @@
         "corpus": "nuxt-com",
         "findings": 22,
         "read": 1,
-        "correct": 22,
+        "correct": 1,
         "debatable": 0,
         "false": 0
       },
@@ -975,7 +999,7 @@
         "corpus": "hoppscotch",
         "findings": 11,
         "read": 1,
-        "correct": 11,
+        "correct": 1,
         "debatable": 0,
         "false": 0
       },
@@ -984,7 +1008,7 @@
         "corpus": "artsite",
         "findings": 8,
         "read": 1,
-        "correct": 8,
+        "correct": 1,
         "debatable": 0,
         "false": 0
       },
@@ -992,9 +1016,9 @@
         "shape": "text-size",
         "corpus": "sink",
         "findings": 4,
-        "read": 1,
-        "correct": 2,
-        "debatable": 2,
+        "read": 0,
+        "correct": 0,
+        "debatable": 0,
         "false": 0
       },
       {
@@ -1003,14 +1027,14 @@
         "findings": 2,
         "read": 0,
         "correct": 0,
-        "debatable": 2,
+        "debatable": 0,
         "false": 0
       },
       {
         "shape": "text-size",
         "corpus": "nuxt-ui-landing",
         "findings": 1,
-        "read": 0,
+        "read": 1,
         "correct": 1,
         "debatable": 0,
         "false": 0
@@ -1021,7 +1045,7 @@
         "findings": 14,
         "read": 8,
         "correct": 0,
-        "debatable": 14,
+        "debatable": 8,
         "false": 0
       },
       {
@@ -1047,7 +1071,7 @@
         "corpus": "capgo",
         "findings": 28,
         "read": 8,
-        "correct": 28,
+        "correct": 8,
         "debatable": 0,
         "false": 0
       },
@@ -1056,7 +1080,7 @@
         "corpus": "nuxt-com",
         "findings": 2,
         "read": 1,
-        "correct": 2,
+        "correct": 1,
         "debatable": 0,
         "false": 0
       },
@@ -1076,7 +1100,7 @@
         "read": 10,
         "correct": 0,
         "debatable": 0,
-        "false": 11
+        "false": 10
       }
     ]
   }
