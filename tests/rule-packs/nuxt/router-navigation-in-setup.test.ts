@@ -195,6 +195,40 @@ onReady(() => router.replace('/login'))`,
     [3],
   ],
   [
+    "a synchronous member callback",
+    `const store = { onReady(callback: () => void) { callback() } }
+store.onReady(() => router.replace('/login'))`,
+    [3],
+  ],
+  [
+    "a subscription with an initial emission",
+    `import { BehaviorSubject } from 'rxjs'
+new BehaviorSubject(false).subscribe(() => router.replace('/login'))`,
+    [3],
+  ],
+  [
+    "a hook from a shadowed useNuxtApp",
+    `function useNuxtApp() { return { hook(name: string, callback: () => void) { callback() } } }
+const nuxtApp = useNuxtApp()
+nuxtApp.hook('ready', () => router.replace('/login'))`,
+    [4],
+  ],
+  [
+    "a hook on a shadowed Nuxt app binding",
+    `const nuxtApp = useNuxtApp()
+watchEffect((nuxtApp) => nuxtApp.hook('ready', () => router.replace('/login')))`,
+    [3],
+  ],
+  [
+    "a store event registration (sink app/pages/dashboard/link.vue:82)",
+    `const router = useRouter()
+const store = useLinksStore()
+store.onLinkUpdate(({ link }) => {
+  void router.replace(link.slug)
+})`,
+    [5],
+  ],
+  [
     "onServerPrefetch",
     `const router = useRouter()
 onServerPrefetch(() => { router.replace('/login') })`,
@@ -203,4 +237,51 @@ onServerPrefetch(() => { router.replace('/login') })`,
   ["top-level setup code", `const router = useRouter()\nawait router.replace({ query: {} })`, [3]],
 ])("reports navigation inside %s", async (_name, script, lines) => {
   expect(await reportedLines(script)).toEqual(lines);
+});
+
+test.each([
+  [
+    "a Nuxt app hook with an explicit aliased import",
+    `import { useNuxtApp as getApp } from '#app'
+getApp().hook('app:mounted', () => router.replace('/login'))`,
+  ],
+  [
+    "an unresolved inner watcher inside a verified outer VueUse watcher",
+    `import { watchDebounced as later } from '@vueuse/core'
+function watchDebounced(source: unknown, callback: () => void) { callback() }
+later(query, () => watchDebounced(query, () => router.replace('/login')))`,
+  ],
+  [
+    "a Nuxt hook after an await (nuxt-devtools StorageDetails.vue:34)",
+    `const router = useRouter()
+const nuxtApp = useNuxtApp()
+nuxtApp.hook('storage:key:update', async (key: string) => {
+  await refresh()
+  return router.replace({ query: { storage: key } })
+})`,
+  ],
+])("does not report navigation inside %s", async (_name, script) => {
+  expect(await reportedLines(script)).toEqual([]);
+});
+
+test("lowers confidence when a VueUse-named watcher cannot be resolved (nuxt-com app/pages/updates.vue:47)", async () => {
+  const result = await runRuleFixture({
+    framework: "nuxt",
+    rule: noRouterNavigationInSetup,
+    files: {
+      "nuxt.config.ts": "export default defineNuxtConfig({ modules: ['@vueuse/nuxt'] })",
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: new Date(Date.now() + 60_000).toISOString(),
+        autoImportEnabled: true,
+        autoImportHasResolver: true,
+      }),
+      "app/components/Search.vue": `<script setup lang="ts">
+const router = useRouter()
+watchDebounced(query, (q) => { router.replace({ query: { q } }) }, { debounce: 250 })
+</script>`,
+    },
+  });
+  expect(result.diagnostics).toHaveLength(1);
+  expect(result.diagnostics[0]).toMatchObject({ confidence: "heuristic-low" });
+  expect(result.diagnostics[0]?.message).toContain("could not confirm that watchDebounced");
 });
