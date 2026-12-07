@@ -220,9 +220,10 @@ Per corpus, in a copy under `.perf-lab/prepared/<name>` (the bare clone and `run
 1. Installs with the package manager its lockfile names, frozen and with scripts off (`pnpm install
    --frozen-lockfile --ignore-scripts`, `npm ci --ignore-scripts`, and the Yarn and Bun
    equivalents). A corpus without a lockfile is skipped. An exact pnpm or Yarn version in
-   `packageManager` or `devEngines.packageManager` runs through `corepack <pm>@<version>`; Bun runs
-   through `pnpm dlx bun@<version>` when it is not installed. A pnpm corpus without its own
-   `pnpm-workspace.yaml` installs with `--ignore-workspace`, so pnpm doesn't adopt Doctor's
+   `packageManager` or `devEngines.packageManager` runs through `corepack <pm>@<version>`. If
+   Corepack isn't on `PATH`, the lab fetches it with `npm exec`. Bun runs through
+   `pnpm dlx bun@<version>` when the local binary is missing or doesn't match the pin. A pnpm corpus
+   without its own `pnpm-workspace.yaml` installs with `--ignore-workspace`, so pnpm doesn't adopt Doctor's
    workspace above the lab. A corpus entry's `prepareCommands` (argv arrays, run in order from the
    corpus root) follow the install, for apps that load a sibling package's `dist` or sit in a
    project with its own lockfile (`nuxt-devtools` stubs its packages and installs
@@ -245,9 +246,10 @@ Per corpus, in a copy under `.perf-lab/prepared/<name>` (the bare clone and `run
    positive and convert to a whole number of milliseconds.
 
 A corpus is prepared only when its status is `ok`: the install, its `prepareCommands` and every
-`nuxt prepare` passed. `precision` and `inventory` read any other corpus bare, and say why. Each
-corpus takes its own lock, so one install job per corpus runs in parallel; don't run `inventory` or
-`precision` on a corpus while it installs.
+`nuxt prepare` passed. `precision` and `inventory` read any other corpus bare, and say why. Rerun
+`install` if the record predates the corpus `status` field. Each corpus takes its own lock, so one
+install job per corpus runs in parallel; don't run `inventory` or `precision` on a corpus while it
+installs.
 
 Known limits: the install does not build workspace packages, so a Nuxt app that loads a sibling
 package's `dist` fails `nuxt prepare` (vitehub's apps, glosslint's `examples/nuxt`), and a pin whose

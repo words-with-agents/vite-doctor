@@ -100,29 +100,35 @@ export function labLayerDir(labDir, corpus, appDir) {
  * The package manager a corpus pins, from its lockfile, and the frozen, script-free install for it.
  * A corpus without a lockfile has nothing to freeze, so it is not installed. A version pinned in
  * `packageManager` or `devEngines.packageManager` runs through corepack, which otherwise picks its
- * own default and pnpm refuses to switch; bun, which corepack can't run, comes from `pnpm dlx`
- * when it is not installed.
+ * own default and pnpm refuses to switch. npm can bootstrap Corepack if it isn't on PATH.
+ * Bun comes from `pnpm dlx` if the local binary is missing or doesn't match the pin.
  * @param {string[]} files tracked files of the corpus, relative to its root
  * @param {any} manifest the corpus root's package.json
- * @param {{ bun?: boolean }} available whether bun is on PATH
+ * @param {{ bunVersion?: string, corepack?: boolean }} available local launcher availability
  * @returns {{ name: string, command: string[], env?: Record<string, string> } | undefined}
  */
-export function installPlan(files, manifest = {}, { bun = true } = {}) {
+export function installPlan(files, manifest = {}, { bunVersion, corepack = true } = {}) {
   const has = (file) => files.includes(file);
   const pinned = pinnedPackageManager(manifest);
   const plan = (name, args) => {
     const version = pinned?.name === name ? pinned.version : undefined;
-    if (name === "bun" && !bun)
+    if (name === "bun" && (!bunVersion || (version && bunVersion !== version)))
       return {
         name,
         command: ["pnpm", "dlx", `bun@${version ?? "latest"}`, ...args],
         env: { COREPACK_ENABLE_PROJECT_SPEC: "0" },
       };
-    const command =
+    const launcher =
       version && (name === "pnpm" || name === "yarn")
-        ? ["corepack", `${name}@${version}`, ...args]
-        : [name, ...args];
-    return { name, command };
+        ? [
+            ...(corepack
+              ? []
+              : ["npm", "exec", "--yes", "--ignore-scripts", "--package=corepack", "--"]),
+            "corepack",
+            `${name}@${version}`,
+          ]
+        : [name];
+    return { name, command: [...launcher, ...args] };
   };
   // Without a workspace file of its own, pnpm adopts the nearest one above, such as Doctor's own
   // when the lab sits in this checkout, and installs that workspace instead of the corpus.

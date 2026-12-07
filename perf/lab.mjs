@@ -230,12 +230,9 @@ function readPreparedState(corpus) {
   const file = preparedStateFile(corpus);
   if (!existsSync(file) || !existsSync(preparedRoot(corpus))) return undefined;
   const state = JSON.parse(readFileSync(file, "utf8"));
-  return state.sha === corpus.sha ? state : undefined;
-}
-
-function readPrepared(corpus) {
-  const state = readPreparedState(corpus);
-  return state && preparedStatus(state).status === "ok" ? state : undefined;
+  return state?.sha === corpus.sha && (state.status === "ok" || state.status === "failed")
+    ? state
+    : undefined;
 }
 
 // Installs a corpus's dependencies and runs `nuxt prepare` in its apps, so Doctor sees resolved
@@ -256,16 +253,20 @@ async function install() {
     throw new Error(`No built Doctor at ${distEntry}. Run pnpm build first.`);
   const commit = git(doctor, ["rev-parse", "HEAD"]).trim();
   const build = doctorBuild(dirname(distEntry));
-  const bun = spawnSync("bun", ["--version"]).status === 0;
+  const version = (command) => {
+    const result = spawnSync(command, ["--version"], { encoding: "utf8", timeout: 5000 });
+    return result.status === 0 ? result.stdout.trim() : undefined;
+  };
+  const available = { bunVersion: version("bun"), corepack: Boolean(version("corepack")) };
   mkdirSync(preparedDir, { recursive: true });
   // Each corpus locks alone, so one job per corpus installs in parallel.
   for (const corpus of selected)
     await withLock(`install-${corpus.name}.lock`, () =>
-      installCorpus(corpus, { distEntry, commit, build, bun }),
+      installCorpus(corpus, { distEntry, commit, build, available }),
     );
 }
 
-function installCorpus(corpus, { distEntry, commit, build, bun }) {
+function installCorpus(corpus, { distEntry, commit, build, available }) {
   const timeoutMs = stepTimeout(values.timeout ?? corpus.installTimeout ?? 10);
   const clone = preparedRoot(corpus);
   rmSync(preparedStateFile(corpus), { force: true });
@@ -284,7 +285,7 @@ function installCorpus(corpus, { distEntry, commit, build, bun }) {
   const pkg = existsSync(join(root, "package.json"))
     ? JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
     : {};
-  const plan = installPlan(files, pkg, { bun });
+  const plan = installPlan(files, pkg, available);
   if (plan) {
     console.log(`${corpus.name}: ${plan.command.join(" ")}`);
     const step = runStep(plan.command, root, timeoutMs, plan.env);
@@ -489,18 +490,24 @@ async function precision() {
     console.log(`Opt-in corpora not checked: ${omitted.map((corpus) => corpus.name).join(", ")}`);
 
   // A corpus prepared by `perf install` is read where it was installed; the others stay bare.
-  const prepared = new Map(selected.map((corpus) => [corpus.name, readPrepared(corpus)]));
-  for (const corpus of selected) if (!prepared.get(corpus.name)) prepareCorpus(corpus);
+  const preparation = new Map(selected.map((corpus) => [corpus.name, readPreparedState(corpus)]));
+  for (const corpus of selected)
+    if (preparation.get(corpus.name)?.status !== "ok") prepareCorpus(corpus);
   const doctorCommit = git(doctor, ["rev-parse", "HEAD"]).trim();
   const build = doctorBuild(dirname(cli));
   const codes = new Set(labelsList.map((labels) => labels.code));
   const findings = [];
   const incomplete = [];
+  const preparationFailures = [];
   const crashed = new Set();
   console.log("\n| Corpus | Pin | Prepared | Files | Findings | Coverage |");
   console.log("|---|---|---|---:|---:|---|");
   for (const corpus of selected) {
-    const state = prepared.get(corpus.name);
+    const recorded = preparation.get(corpus.name);
+    const state = recorded?.status === "ok" ? recorded : undefined;
+    const { summary, notes } = describePrepared(recorded);
+    if (recorded?.status === "failed")
+      preparationFailures.push(...notes.map((note) => `  ${corpus.name}: ${note}`));
     const root = projectRoot(corpus, state ? preparedRoot(corpus) : cloneRoot(corpus));
     let sample;
     try {
@@ -525,18 +532,19 @@ async function precision() {
     findings.push(...own);
     const provenance = state ? manifestProvenance(root, state, doctorCommit, build) : [];
     const partial = precisionIncomplete(sample.report, sample.exitCode, provenance);
-    const { summary, notes } = describePrepared(state ?? readPreparedState(corpus));
     if (partial)
       incomplete.push({
         name: corpus.name,
         gaps: sample.report.evidenceGaps ?? [],
-        notes,
+        notes: recorded?.status === "failed" ? [] : notes,
         provenance,
       });
     console.log(
       `| ${corpus.name} | ${corpus.sha.slice(0, 8)} | ${summary} | ${sample.files} | ${own.length} | ${partial ? "incomplete" : "complete"} |`,
     );
   }
+  if (preparationFailures.length)
+    console.log(`\nPreparation failures:\n${preparationFailures.join("\n")}`);
   if (incomplete.length) {
     console.log("\nIncomplete coverage: counts and label results reflect available evidence only.");
     for (const { name, gaps, notes, provenance } of incomplete) {
@@ -722,8 +730,8 @@ async function inventory() {
     results.push(entry);
     try {
       const recorded = readPreparedState(corpus);
-      if (recorded) entry.install = preparedStatus(recorded);
-      const state = readPrepared(corpus);
+      if (recorded) entry.install = { status: recorded.status, reason: recorded.reason };
+      const state = recorded?.status === "ok" ? recorded : undefined;
       if (!state) prepareCorpus(corpus);
       const clone = state ? preparedRoot(corpus) : cloneRoot(corpus);
       const root = projectRoot(corpus, clone);

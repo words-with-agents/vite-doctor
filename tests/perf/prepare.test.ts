@@ -74,14 +74,39 @@ describe("corpus install plan", () => {
     ).toBe("pnpm");
   });
 
-  it("runs bun through pnpm dlx when bun is not installed", () => {
-    expect(installPlan(["bun.lock"], { packageManager: "bun@1.4.4" }, { bun: false })).toEqual({
+  it.each([undefined, "1.3.0"])("downloads the Bun pin instead of local %s", (bunVersion) => {
+    expect(installPlan(["bun.lock"], { packageManager: "bun@1.4.4" }, { bunVersion })).toEqual({
       name: "bun",
       command: ["pnpm", "dlx", "bun@1.4.4", "install", "--frozen-lockfile", "--ignore-scripts"],
       env: { COREPACK_ENABLE_PROJECT_SPEC: "0" },
     });
-    expect(installPlan(["bun.lock"], {}, { bun: false })?.command[2]).toBe("bun@latest");
-    expect(installPlan(["bun.lock"], {}, { bun: true })?.command[0]).toBe("bun");
+  });
+
+  it("reuses local Bun only for a matching pin or an unpinned corpus", () => {
+    const available = { bunVersion: "1.4.4" };
+    expect(installPlan(["bun.lock"], { packageManager: "bun@1.4.4" }, available)?.command[0]).toBe(
+      "bun",
+    );
+    expect(installPlan(["bun.lock"], {}, available)?.command[0]).toBe("bun");
+    expect(installPlan(["bun.lock"])?.command[2]).toBe("bun@latest");
+  });
+
+  it.each([
+    ["pnpm-lock.yaml", "pnpm@11.1.2"],
+    ["yarn.lock", "yarn@4.19.0"],
+  ])("bootstraps Corepack for %s when it is not installed", (lockfile, packageManager) => {
+    expect(
+      installPlan([lockfile], { packageManager }, { corepack: false })?.command.slice(0, 8),
+    ).toEqual([
+      "npm",
+      "exec",
+      "--yes",
+      "--ignore-scripts",
+      "--package=corepack",
+      "--",
+      "corepack",
+      packageManager,
+    ]);
   });
 });
 

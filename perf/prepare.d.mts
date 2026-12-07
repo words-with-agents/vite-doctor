@@ -26,7 +26,7 @@ export function labLayerDir(labDir: string, corpus: string, appDir: string): str
 export function installPlan(
   files: string[],
   manifest?: unknown,
-  available?: { bun?: boolean },
+  available?: { bunVersion?: string; corepack?: boolean },
 ): { name: string; command: string[]; env?: Record<string, string> } | undefined;
 export function preparedStatus(
   state: PreparedState,
