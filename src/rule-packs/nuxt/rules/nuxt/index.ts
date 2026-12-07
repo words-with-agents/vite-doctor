@@ -180,7 +180,6 @@ const rules = [
   noServerUtilsInApp,
   noAppCodeInServer,
   noComposableInUtils,
-  moduleRequireMeta,
   moduleResolveRuntimePaths,
   moduleExplicitRuntimeImports,
   parentPageRequiresNuxtPage,
@@ -192,6 +191,7 @@ const rules = [
 ];
 
 const strictOnlyRules = [
+  moduleRequireMeta,
   noManualActionUseFetch,
   noExplicitAutoImport,
   noServerTypesInApp,
