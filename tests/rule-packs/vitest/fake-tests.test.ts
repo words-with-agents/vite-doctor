@@ -134,9 +134,30 @@ afterEach(async () => { const cleanup = Promise.resolve(); await cleanup })
 test('empty', () => {})
 test('number literal', async () => { await 0 })
 test('scalar binding', async () => { const value = 0; await value })
+test('scalar alias', async () => { const value = 0; const alias = value; await alias })
+test('mutable scalar', async () => { let value = 0; await value })
 test('synchronization', async () => { const gate = Promise.resolve(); await gate })
+test('synchronization alias', async () => { const gate = Promise.resolve(); const alias = gate; await alias })
 `),
-    ).toEqual(Array(3).fill("VITEST0003"));
+    ).toEqual(Array(5).fill("VITEST0003"));
+  });
+
+  test.each([
+    { body: "const cleanup = startCleanup(); await cleanup.finish()", expected: ["VITEST0003"] },
+    { body: "const { finish } = startCleanup(); await finish()", expected: ["VITEST0003"] },
+    {
+      body: "const cleanup = startCleanup(); await cleanup.finish(); expect(leaks()).toBe(0)",
+      expected: [],
+    },
+  ])("requires assertion evidence in teardown: $body", async ({ body, expected }) => {
+    expect(
+      await codes(`
+import { afterEach } from 'vitest'
+async function teardown() { ${body} }
+afterEach(async () => { await teardown() })
+test('empty', () => {})
+`),
+    ).toEqual(expected);
   });
 
   test("reports reads, strings, caught throws and uncalled callbacks", async () => {

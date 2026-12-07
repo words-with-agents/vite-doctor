@@ -2,6 +2,7 @@ import { createRule, type RuleContext } from "../../../core/index.js";
 import {
   isFunctionNode,
   memberName,
+  scopeNode,
   unwrapExpression,
   walk,
   TYPE_PARENS_CHAIN,
@@ -9,7 +10,7 @@ import {
   type Node,
 } from "../../../core/ast.js";
 import { hasDoneCallback, isSingleAwaitedCall, mayAssert } from "../assertions.js";
-import { binding, constDeclaration, resolveFunction, vitestApi } from "../bindings.js";
+import { binding, resolveFunction, vitestApi } from "../bindings.js";
 import { testAnalysis } from "../test-calls.js";
 import { report } from "./shared.js";
 
@@ -68,7 +69,11 @@ export const noAssertionlessTest = createRule({
         if (!analysis?.cases.length || fileAssertsInHooks(analysis)) return;
         for (const { call, fn, disabled } of analysis.cases) {
           if (disabled || !fn.body) continue;
-          if (hasDoneCallback(fn) || isSingleAwaitedCall(fn) || mayAssert(fn.body, analysis))
+          if (
+            hasDoneCallback(fn) ||
+            isSingleAwaitedCall(fn) ||
+            mayAssert(fn.body, analysis, "test")
+          )
             continue;
           if (assertsElsewhere(ctx, fn.body, fn, analysis)) continue;
           report(
@@ -93,7 +98,7 @@ function fileAssertsInHooks(analysis: TestAnalysis): boolean {
     const api = vitestApi(scope, statement.expression.callee);
     if (api !== "afterEach" && api !== "afterAll") return false;
     const hook = resolveFunction(scope, statement.expression.arguments[0]);
-    return !!hook?.body && mayAssert(hook.body, analysis);
+    return !!hook?.body && mayAssert(hook.body, analysis, "hook");
   });
 }
 
@@ -158,16 +163,24 @@ function escapesCatch(node: Node, body: Node, { parents }: TestAnalysis): boolea
 }
 
 function awaitsSynchronization(argument: Node, { scope }: TestAnalysis): boolean {
-  const awaited = unwrapExpression(argument, TYPE_PARENS_CHAIN);
-  if (awaited.type === "MemberExpression" || awaited.type === "NewExpression") return true;
-  if (awaited.type !== "Identifier" || /^(undefined|NaN|Infinity)$/.test(awaited.name))
-    return false;
-  const init = unwrapExpression(constDeclaration(scope, awaited)?.init, TYPE_PARENS_CHAIN);
+  let awaited: Node | null = unwrapExpression(argument, TYPE_PARENS_CHAIN);
+  const seen = new Set<Node>();
+  while (awaited?.type === "Identifier") {
+    const variable = binding(scope, awaited);
+    if (!variable) return !/^(undefined|NaN|Infinity)$/.test(awaited.name);
+    const def = variable.defs.length === 1 ? variable.defs[0] : undefined;
+    if (def?.type !== "Variable" || variable.references.some((ref) => ref.isWrite() && !ref.init))
+      return true;
+    const declarator = scopeNode(def.node);
+    if (declarator.type !== "VariableDeclarator" || declarator.id.type !== "Identifier")
+      return true;
+    if (seen.has(declarator)) return true;
+    seen.add(declarator);
+    awaited = unwrapExpression(declarator.init, TYPE_PARENS_CHAIN);
+  }
   return (
-    !init ||
-    init.type === "CallExpression" ||
-    init.type === "NewExpression" ||
-    init.type === "Identifier" ||
-    init.type === "MemberExpression"
+    awaited?.type === "MemberExpression" ||
+    awaited?.type === "NewExpression" ||
+    (seen.size > 0 && awaited?.type === "CallExpression")
   );
 }

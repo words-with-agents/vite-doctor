@@ -137,7 +137,12 @@ function fromCallResult({ scope }: TestAnalysis, callee: Node, parent: Node | un
  * same-file function that does (one level), or calls an imported function Doctor cannot read and
  * that may assert. Nested callbacks count, so `await vi.waitFor(() => expect(x))` is an assertion.
  */
-export function mayAssert(body: Node, analysis: TestAnalysis, followLocal = true): boolean {
+export function mayAssert(
+  body: Node,
+  analysis: TestAnalysis,
+  context: "test" | "hook",
+  followLocal = true,
+): boolean {
   let found = false;
   walk(body, (node, parent) => {
     if (found) return false;
@@ -148,14 +153,15 @@ export function mayAssert(body: Node, analysis: TestAnalysis, followLocal = true
     }
     const callee = unwrapExpression(node.callee, TYPE_PARENS_CHAIN);
     const discarded = parent?.type === "ExpressionStatement" || parent?.type === "AwaitExpression";
-    if (discarded && fromCallResult(analysis, callee, parent)) {
+    if (context === "test" && discarded && fromCallResult(analysis, callee, parent)) {
       found = true;
       return;
     }
     if (callee.type !== "Identifier") return;
     const local = resolveFunction(analysis.scope, callee);
     if (local) {
-      if (followLocal && local.body && mayAssert(local.body, analysis, false)) found = true;
+      if (followLocal && local.body && mayAssert(local.body, analysis, context, false))
+        found = true;
       return;
     }
     if (!importedBinding(analysis.scope, callee)) return;
