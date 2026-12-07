@@ -280,11 +280,15 @@ test.each([
 test.each([
   "link: [{ rel: 'canonical', href: computed(() => `https://sink.cool${route.path}`) }]",
   "link: [{ rel: 'canonical', href: 'https://sink.cool' + route.path }]",
+  "link: [{ rel: 'canonical', href: `https://sink.cool/${section}` }]",
+  "link: [{ rel: 'canonical', href: 'https://sink.cool/' + section }]",
+  "link: [{ rel: 'canonical', href: `https://sink.cool${route.path}/${section}` }]",
 ])("sink app/app.vue: keeps a canonical on a fixed origin quiet: %s", async (field) => {
   const result = await runNuxtAppRuleFixture(
     rule,
     `<script setup lang="ts">
       const route = useRoute()
+      const section = route.path.split('/')[1]
       useHead(() => ({ ${field} }))
     </script>`,
   );
@@ -295,11 +299,15 @@ test.each([
   "link: [{ rel: 'canonical', href: `${route.query.origin}${route.path}` }]",
   "link: [{ rel: 'canonical', href: `https://sink.cool${route.query.next}` }]",
   "link: [{ rel: 'canonical', href: `https://${route.path}` }]",
+  "link: [{ rel: 'canonical', href: `https://docs-${section}.example.com/` }]",
+  "link: [{ rel: 'canonical', href: 'https://docs-' + section + '.example.com/' }]",
+  "link: [{ rel: 'canonical', href: `https://sink.cool${section}${route.path}` }]",
 ])("reports a canonical whose origin or query part is untrusted: %s", async (field) => {
   const result = await runNuxtAppRuleFixture(
     rule,
     `<script setup lang="ts">
       const route = useRoute()
+      const section = route.path.split('/')[1]
       useHead(() => ({ ${field} }))
     </script>`,
   );

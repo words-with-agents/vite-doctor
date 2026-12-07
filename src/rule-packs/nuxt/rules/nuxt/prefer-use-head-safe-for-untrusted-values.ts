@@ -12,6 +12,7 @@ import { calleeImportName } from "./module-scope-state.js";
 import { createRule, nearestFunctionOrProgram, report } from "./shared.js";
 import {
   isFunctionNode,
+  parentOf,
   patternNames,
   propertyName,
   unwrapExpression,
@@ -444,6 +445,27 @@ interface UntrustedOptions {
   parameters?: boolean;
 }
 
+function isDirectRoutePath(ctx: RuleContext, input: Node | undefined): boolean {
+  const member = unwrapExpression(input, TYPE_AND_PARENS);
+  if (member?.type !== "MemberExpression" || staticMemberName(member) !== "path") return false;
+  let route = unwrapExpression(member.object, TYPE_AND_PARENS);
+  if (route.type === "Identifier") {
+    const binding = resolveLexicalBinding(route);
+    if (binding?.type !== "VariableDeclarator" || binding.id.type !== "Identifier") return false;
+    const declaration = parentOf(binding);
+    if (declaration?.type !== "VariableDeclaration" || declaration.kind !== "const") return false;
+    route = unwrapExpression(binding.init, TYPE_AND_PARENS) ?? route;
+  }
+  return route.type === "CallExpression" && frameworkName(ctx, route) === "useRoute";
+}
+
+function fixesOrigin(ctx: RuleContext, prefix: string, next: Node | undefined): boolean {
+  const authority = /^https?:\/\/[^/?#\\\s]+/i.exec(prefix)?.[0];
+  if (!authority || !URL.canParse(authority)) return false;
+  const delimiter = prefix.at(authority.length);
+  return delimiter === undefined ? isDirectRoutePath(ctx, next) : "/?#\\".includes(delimiter);
+}
+
 function hasUntrustedValue(
   ctx: RuleContext,
   input: Node | null | undefined,
@@ -456,8 +478,8 @@ function hasUntrustedValue(
     if (!node) return false;
     const trace = (value: Node | null | undefined) =>
       someValue(ctx, value, [], visit, depth + 1, bindings);
-    const fixesOrigin = (prefix: string | null | undefined) =>
-      !!options.url && /^https?:\/\/[^/?#\s]+/.test(prefix ?? "");
+    const hasFixedOrigin = (prefix: string | null | undefined, next: Node | undefined) =>
+      !!options.url && !!prefix && fixesOrigin(ctx, prefix, next);
     const traceBelowOrigin = (value: Node | null | undefined) =>
       hasUntrustedValue(ctx, value, [], { ...options, url: false }, depth + 1, bindings);
     switch (node.type) {
@@ -506,13 +528,17 @@ function hasUntrustedValue(
         return node.arguments.some(trace);
       case "TemplateLiteral":
         return node.expressions.some(
-          fixesOrigin(node.quasis[0]?.value.cooked) ? traceBelowOrigin : trace,
+          hasFixedOrigin(node.quasis[0]?.value.cooked, node.expressions[0])
+            ? traceBelowOrigin
+            : trace,
         );
       case "BinaryExpression":
         return (
           node.operator === "+" &&
           (trace(node.left) ||
-            (fixesOrigin(staticRequestString(node.left)) ? traceBelowOrigin : trace)(node.right))
+            (hasFixedOrigin(staticRequestString(node.left), node.right) ? traceBelowOrigin : trace)(
+              node.right,
+            ))
         );
       default:
         return false;
