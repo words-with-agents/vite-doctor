@@ -284,6 +284,11 @@ test.each([
     ['prop "title"'],
   ],
   [
+    "a conditional wrapper around a nested conditional",
+    `<script setup lang="ts">\ndefineProps<{ items: { id: string }[] }>()\n</script>\n<template><template v-if="ready"><div v-if="open" /></template></template>`,
+    ['prop "items"'],
+  ],
+  [
     "an attribute of another element",
     `<script setup lang="ts">\ndefineProps<{ label: string; alt?: string }>()\n</script>\n<template><div>{{ label }}</div></template>`,
     ['prop "alt"'],

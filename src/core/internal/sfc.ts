@@ -105,7 +105,10 @@ export function compileDottedTemplateReads(sfc: SfcHandle | undefined, fs: RuleF
 }
 
 /** Use Vue's import retention check without compiling the author's script or resolving its types. */
-export function templateUsedImports(sfc: SfcHandle | undefined, names: readonly string[]) {
+export function templateUsedImports(
+  sfc: Pick<SfcHandle, "file" | "descriptor"> | undefined,
+  names: readonly string[],
+) {
   const used = new Set<string>();
   if (!sfc || !names.length) return used;
   // Boundary: `SfcHandle.descriptor` is `unknown`; `parseSfcFile` builds it with compiler-sfc.

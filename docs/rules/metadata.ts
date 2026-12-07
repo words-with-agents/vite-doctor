@@ -1464,7 +1464,7 @@ export const ruleDocumentationMetadata = {
   },
   "nuxt/fetch/require-stable-asyncdata-key": {
     description:
-      "Finds async-data keys built from Date.now(), Math.random(), crypto.randomUUID(), or new Date(), and keyless useAsyncData() or function-URL useFetch() calls inside reusable composables.",
+      "Finds async-data keys built from Date.now(), Math.random(), crypto.randomUUID(), or new Date(), and keyless useAsyncData(), useLazyAsyncData(), or function-URL useFetch() calls inside reusable composables.",
     why: "The server stores the fetched data in the payload under the key. If the key contains a random or time value, the browser computes a different key during hydration, finds nothing in the payload, and fetches again. Inside a shared composable, a generated key is based on the composable's source location, so every caller shares one entry even when they request different data.",
     recommendedReplacement:
       "Build the key from the values that identify the data, such as `order-${id}`.",
@@ -2171,7 +2171,7 @@ export const ruleDocumentationMetadata = {
   "nuxt/shared/no-vue-or-nitro-context-in-shared": {
     description:
       "Finds shared/ code that depends on Vue or Nitro context, uses Node APIs, or reads process.env. Doctor follows app imports to check for framework dependencies and allows type-only imports.",
-    why: "Nuxt makes shared/ code available to the app and the server. Node APIs and runtime process.env reads report as errors when Doctor finds an import path from a browser-capable Nuxt app entry. When no such path appears in the Doctor Run, the rule warns once about the server dependency.",
+    why: "Nuxt makes shared/ code available to the app and the server. Node APIs and runtime process.env reads report as errors when Doctor finds an import path from a browser-capable Nuxt app entry. When no such path appears in the Doctor Run, the rule warns once about the server dependency. Calls to useRuntimeConfig() warn unless Doctor finds an unconditional module-scope call to the Nuxt auto-import on a static runtime path from app.vue. A TypeScript import without a runtime reference does not establish that path because the compiler can remove it.",
     recommendedReplacement:
       "Keep shared/ code pure: pass context and configuration in as parameters. Move Vue composables to app/composables/, Nitro and Node code to server/utils/, and read configuration with useRuntimeConfig() on the side that needs it.",
     examples: [
