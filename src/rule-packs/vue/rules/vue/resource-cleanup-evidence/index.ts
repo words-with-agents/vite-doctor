@@ -75,9 +75,15 @@ export function uncleanedLifecycleResources(
     });
 }
 
-export async function uncleanedWatcherResources(
-  ctx: RuleContext,
-): Promise<Array<{ start: number; end: number; kind: ResourceKind; apiName: string }>> {
+export async function uncleanedWatcherResources(ctx: RuleContext): Promise<
+  Array<{
+    start: number;
+    end: number;
+    kind: ResourceKind;
+    apiName: string;
+    cleanup: "none" | "unverified";
+  }>
+> {
   if (!scriptMayName(ctx, WATCHER_NAMES) || !fileMayAcquireResource(ctx)) return [];
   const evidence = resourceEvidence(ctx, await isNuxtClientComponent(ctx));
   return evidence.watcherResources
@@ -85,12 +91,19 @@ export async function uncleanedWatcherResources(
       (resource) =>
         (!resource.event || resource.event.browser) && !evidence.cleansWatcher(resource),
     )
-    .map((resource) => ({
-      start: resource.node.start,
-      end: resource.node.end,
-      kind: resource.kind,
-      apiName: resourceApiName(resource),
-    }));
+    .flatMap((resource) => {
+      const path = evidence.watcherReleasePath(resource);
+      if (path === "self") return [];
+      return [
+        {
+          start: resource.node.start,
+          end: resource.node.end,
+          kind: resource.kind,
+          apiName: resourceApiName(resource),
+          cleanup: path ? ("unverified" as const) : ("none" as const),
+        },
+      ];
+    });
 }
 
 function resourceApiName(resource: Resource): string {
@@ -307,6 +320,7 @@ function createResourceEvidence(ctx: RuleContext, clientComponent: boolean) {
     },
     cleansWatcher: (resource: Resource) => cleansWatcher(state, resource),
     releasePath: (resource: Resource) => releasePath(state, resource),
+    watcherReleasePath: (resource: Resource) => releasePath(state, resource, "watcher"),
     transfers: (resource: Resource) => transfers(state, resource),
     hasVueOwner: (resource: Resource) => hasVueOwner(state, resource),
     canUseEventListener: (resource: Resource) => canUseEventListener(state, resource),
