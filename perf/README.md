@@ -180,6 +180,15 @@ is over `--max-false` percent (default 2). Codes not enabled or not shipped by t
 build still appear in the table. The command reads the presets from the built Doctor, so run
 `pnpm build` first.
 
+`pnpm perf audit --inventory .perf-lab/inventory/<label>.json` also checks the rows against a run.
+It fails when the inventory's finding count for a code and corpus differs from the sum of the audit
+clusters there, when an in-scope audit cluster records `read < findings`, or when a corpus failed in
+the inventory. Counts are compared for successful corpora and cover preset rules, core Doctor
+diagnostics, and any code the inventory actually reports. Missing audit rows and missing inventory
+findings both count as zero. The preset defaults to the inventory's, and `--max-false` still applies.
+A pass confirms count agreement and complete read totals in the audit rows, not that anyone read
+the individual findings in the supplied inventory. Different findings can have the same count.
+
 ### Inventory
 
 `pnpm perf inventory [--corpus a,b] [--preset auto|strict] [--label name]` lists every finding of every
@@ -241,7 +250,7 @@ returns 404). Both are recorded, not retried.
 `precision` uses a prepared copy when its pin matches, and prints a `Prepared` column. Prepared Nuxt
 manifests count as complete evidence only when the lab verified a fresh write by its Doctor
 registration and the build and manifest still match. An unverified manifest (including one from a
-corpus's own registration or an older Doctor without the marker) gives a labels-only verdict even if
+corpus's own registration or a manifest without the marker) gives a labels-only verdict even if
 the CLI reports complete coverage. Rerun `install` after rebuilding Doctor to refresh lab manifests.
 
 **Trust boundary.** This runs third-party package managers and Nuxt config code from the pinned

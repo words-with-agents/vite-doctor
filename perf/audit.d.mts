@@ -30,3 +30,20 @@ export function validateAudit(
 export function auditRows(labelsList: { code: string; audit?: Audit }[]): AuditRow[];
 export function overMaxFalse(rows: AuditRow[], maxFalse: number): AuditRow[];
 export function auditTable(rows: AuditRow[]): string;
+export interface InventoryMismatch {
+  code: string;
+  corpus: string;
+  inventory: number;
+  audit: number;
+}
+export function inventoryMismatches(
+  labelsList: { code: string; audit?: Audit }[],
+  inventory: {
+    corpora: { name: string; error?: string }[];
+    findings: { corpus: string; code: string }[];
+  },
+): InventoryMismatch[];
+export function unreadClusters(
+  labelsList: { code: string; audit?: Audit }[],
+  codes: Set<string>,
+): (Cluster & { code: string })[];

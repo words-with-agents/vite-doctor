@@ -1,9 +1,31 @@
-import { describe, expect, it } from "vite-plus/test";
+import { spawnSync } from "node:child_process";
+import {
+  closeSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import {
   noChainedTypeAssertions,
   typescriptRulePack,
 } from "../../src/rule-packs/typescript/index.ts";
-import { auditRows, auditTable, overMaxFalse, validateAudit } from "../../perf/audit.mjs";
+import {
+  auditRows,
+  auditTable,
+  inventoryMismatches,
+  overMaxFalse,
+  unreadClusters,
+  validateAudit,
+} from "../../perf/audit.mjs";
 import {
   labelsInPreset,
   precisionConfig,
@@ -131,6 +153,170 @@ describe("audit rows", () => {
     expect(table).toContain(
       "Unread clusters:\n- TS0015 defineProps destructure with a default (elk): 3 unread",
     );
+  });
+});
+
+describe("audit against an inventory", () => {
+  const labels = [
+    {
+      code: "VUE0036",
+      audit: {
+        ...audit,
+        clusters: [
+          { ...cluster, corpus: "elk", findings: 6, read: 6, correct: 6, debatable: 0, false: 0 },
+          { ...cluster, corpus: "elk", findings: 4, read: 0, correct: 0, debatable: 0, false: 0 },
+          { ...cluster, corpus: "koel", findings: 2, read: 2, correct: 2, debatable: 0, false: 0 },
+          { ...cluster, corpus: "sink", findings: 3, read: 3, correct: 3, debatable: 0, false: 0 },
+        ],
+      },
+    },
+    { code: "VUE0037" },
+  ];
+  const finding = (code: string, corpus: string, n: number) =>
+    Array.from({ length: n }, () => ({ code, corpus }));
+  const inventory = {
+    corpora: [
+      { name: "elk" },
+      { name: "koel" },
+      { name: "vitest" },
+      { name: "sink", error: "boom" },
+    ],
+    findings: [
+      ...finding("VUE0036", "elk", 10),
+      ...finding("VUE0036", "koel", 3),
+      ...finding("VUE0037", "vitest", 1),
+      ...finding("VUE0036", "sink", 1),
+    ],
+  };
+
+  it("compares each code × corpus count, sums clusters, and skips corpora the run lost", () => {
+    expect(inventoryMismatches(labels, inventory)).toEqual([
+      { code: "VUE0036", corpus: "koel", inventory: 3, audit: 2 },
+      { code: "VUE0037", corpus: "vitest", inventory: 1, audit: 0 },
+    ]);
+  });
+
+  it("counts audit rows the run no longer reports", () => {
+    expect(inventoryMismatches(labels, { ...inventory, findings: [] })).toEqual([
+      { code: "VUE0036", corpus: "elk", inventory: 0, audit: 10 },
+      { code: "VUE0036", corpus: "koel", inventory: 0, audit: 2 },
+    ]);
+  });
+
+  it("lists clusters with unread findings for the selected codes only", () => {
+    expect(
+      unreadClusters(labels, new Set(["VUE0036"])).map((entry) => [entry.code, entry.corpus]),
+    ).toEqual([["VUE0036", "elk"]]);
+    expect(unreadClusters(labels, new Set(["VUE0037"]))).toEqual([]);
+  });
+});
+
+describe("audit inventory CLI", () => {
+  let lab: string;
+  const writeLabel = (code: string, rule: string) =>
+    writeFileSync(
+      join(lab, "perf", "labels", `${code}.json`),
+      JSON.stringify({
+        code,
+        rule,
+        audit: {
+          ...audit,
+          clusters: [{ ...cluster, findings: 2, read: 2, correct: 2, debatable: 0, false: 0 }],
+        },
+      }),
+    );
+  const run = (...args: string[]) => {
+    const output = join(lab, "stdout.txt");
+    const fd = openSync(output, "w");
+    try {
+      const { status, stderr } = spawnSync(
+        process.execPath,
+        [join(lab, "perf", "lab.mjs"), "audit", ...args],
+        {
+          encoding: "utf8",
+          env: { ...process.env, PERF_LAB_DIR: lab },
+          stdio: ["ignore", fd, "pipe"],
+        },
+      );
+      return { status, stderr, stdout: readFileSync(output, "utf8") };
+    } finally {
+      closeSync(fd);
+    }
+  };
+  const inventory = (findings: { code: string; corpus: string; file: string }[]) => {
+    const file = join(lab, "inventory.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        label: "test",
+        doctor: "1234567",
+        preset: "auto",
+        corpora: [{ name: "elk" }],
+        findings,
+      }),
+    );
+    return file;
+  };
+
+  beforeEach(() => {
+    lab = mkdtempSync(join(tmpdir(), "doctor-audit-"));
+    mkdirSync(join(lab, "perf", "labels"), { recursive: true });
+    for (const file of [
+      "audit.mjs",
+      "corpora.json",
+      "inventory.mjs",
+      "lab.mjs",
+      "precision.mjs",
+      "prepare.mjs",
+    ]) {
+      copyFileSync(new URL(`../../perf/${file}`, import.meta.url), join(lab, "perf", file));
+    }
+    symlinkSync(
+      fileURLToPath(new URL("../../node_modules", import.meta.url)),
+      join(lab, "node_modules"),
+      "junction",
+    );
+    mkdirSync(join(lab, "dist"));
+    writeFileSync(join(lab, "dist", "cli.mjs"), "");
+    writeFileSync(
+      join(lab, "package.json"),
+      JSON.stringify({ exports: { "./rule-packs/typescript": "./dist/typescript.mjs" } }),
+    );
+    writeFileSync(
+      join(lab, "dist", "typescript.mjs"),
+      `export const pack = ${JSON.stringify({
+        name: "typescript",
+        rules: [noChainedTypeAssertions].map((rule) => ({ meta: { id: rule.meta.id } })),
+        presets: { recommended: [], strict: [noChainedTypeAssertions.meta.id] },
+      })};`,
+    );
+    writeLabel("TS0001", noChainedTypeAssertions.meta.id);
+    writeLabel("DOC0022", "doctor/inventory/unresolved-runtime");
+  });
+  afterEach(() => rmSync(lab, { recursive: true, force: true }));
+
+  it("fails on a zero-hit core diagnostic but ignores the strict-only rule's rows", () => {
+    const { status, stderr, stdout } = run("--inventory", inventory([]));
+    expect(status, stderr).toBe(1);
+    expect(stdout).toContain("DOC0022 elk: inventory 0, audit 2");
+    expect(stdout).not.toContain("TS0001 elk: inventory 0, audit 2");
+  });
+
+  it("passes equal counts without claiming the inventory's findings were read", () => {
+    const { status, stderr, stdout } = run(
+      "--inventory",
+      inventory(["new-a.ts", "new-b.ts"].map((file) => ({ code: "DOC0022", corpus: "elk", file }))),
+    );
+    expect(status, stderr).toBe(0);
+    expect(stdout).toContain("Audit counts match");
+    expect(stdout).toContain("This does not verify that individual inventory findings were read.");
+    expect(stdout).not.toContain("every finding in it was read");
+  });
+
+  it("rejects an empty inventory path rather than omitting the gate", () => {
+    const { status, stderr } = run("--inventory", "");
+    expect(status).toBe(1);
+    expect(stderr).toContain("--inventory requires a non-empty path");
   });
 });
 

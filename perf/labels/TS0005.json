@@ -53,6 +53,18 @@
       "note": "the cache keys parsed here were all built by cacheKey(), which returns JSON.stringify([...]), and cache.set is only called with that key"
     },
     {
+      "corpus": "slidev",
+      "file": "packages/slidev/node/vite/importGuard.ts",
+      "line": 190,
+      "note": "JSON.parse(trimmed) runs in the branch that checked trimmed starts with a double quote, so the result can only be a string"
+    },
+    {
+      "corpus": "slidev",
+      "file": "packages/slidev/node/vite/importGuard.ts",
+      "line": 191,
+      "note": "the parsed text is a template that opens with a double quote, so the result can only be a string"
+    },
+    {
       "corpus": "nuxt-com",
       "file": "modules/l10n-negotiation.ts",
       "line": 59,

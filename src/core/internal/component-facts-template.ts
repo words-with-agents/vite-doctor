@@ -314,8 +314,9 @@ function readDynamicRender(
 ): DynamicTarget {
   const prop = isExplicitDynamic(element) ? findIsProp(element) : undefined;
   if (!prop) return { prop, literal: false, tracked: undefined };
+  const offset = element.loc.start.offset;
   if (prop.type === TemplateNodeType.ATTRIBUTE) {
-    if (prop.value) walk.facts.dynamicRenders.push({ wrappers, name: prop.value.content });
+    if (prop.value) walk.facts.dynamicRenders.push({ offset, wrappers, name: prop.value.content });
     return { prop, literal: false, tracked: undefined };
   }
   const target = prop.exp && parseTemplateExpression(prop.exp);
@@ -326,6 +327,7 @@ function readDynamicRender(
   const boundKeys = objectBindKeys(element);
   const loop = boundKeys.length ? renderLoop(target, place.loopTargets) : undefined;
   walk.facts.dynamicRenders.push({
+    offset,
     wrappers,
     binding,
     name,

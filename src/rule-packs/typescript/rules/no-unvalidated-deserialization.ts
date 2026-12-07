@@ -7,6 +7,7 @@ import {
   type TypeScope,
 } from "./json-type-claims.js";
 import { isGuardedOptionalClaim } from "./guarded-optional-claims.js";
+import { startsWithDoubleQuote } from "./quoted-json-text.js";
 import { createLocalEvidence, expression } from "./local-evidence.js";
 import { deserializerObjectName, globalObjectNames, memberPropertyName } from "./json-globals.js";
 import { isStringifiedValue } from "./stringified-values.js";
@@ -107,6 +108,12 @@ function visitClaims(ctx: RuleContext, owns: (source: UntrustedSource) => boolea
     if (!source || !owns(source)) return;
     if (fn?.async || (source.kind === "fetch-json" && source.promised))
       claim = promiseValueType(evidence, claim) ?? claim;
+    if (
+      source.kind === "json" &&
+      claim.type === "TSStringKeyword" &&
+      parsesQuotedText(evidence, value)
+    )
+      return;
     if ((fn && isAnyType(claim)) || isHonestClaim(ctx, types, source, claim)) return;
     if (source.kind !== "storage" && isGuardedOptionalClaim(evidence, claim, at)) return;
     reportBoundary(ctx, at, source, claim);
@@ -141,6 +148,13 @@ function visitClaims(ctx: RuleContext, owns: (source: UntrustedSource) => boolea
       if (node.init && claim && !isAnyType(claim)) checkClaim(node.init, claim);
     },
   };
+}
+
+function parsesQuotedText(evidence: LocalEvidence, value: Node): boolean {
+  const call = unwrapExpression(value, TYPE_PARENS_CHAIN_AWAIT);
+  if (call.type !== "CallExpression" || call.arguments.length !== 1) return false;
+  const [text] = call.arguments;
+  return text.type !== "SpreadElement" && startsWithDoubleQuote(evidence, text);
 }
 
 type UntrustedSource =

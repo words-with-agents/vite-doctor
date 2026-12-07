@@ -4,9 +4,11 @@ export const noEventRuntimeConfigInServer = createRule({
   meta: {
     id: "nitro/runtime/no-event-runtime-config-in-server",
     title: "Remove the event argument from Nitro 3 runtime config",
-    description: "Nitro 3 reads runtime config without a request event argument.",
-    why: "Nitro 3 replaced the event-aware Nitro 2 signature with zero-argument useRuntimeConfig().",
-    recommendedReplacement: "Use useRuntimeConfig() in Nitro 3 server code.",
+    description:
+      "Nitro 3 only. Reports useRuntimeConfig() called with an argument in Nitro server files.",
+    why: "Nitro 3's useRuntimeConfig() takes no parameters. An argument left over from Nitro 2 is ignored at runtime and is a type error. On Nitro 2 the event is required instead; see nitro/runtime/require-event-runtime-config-in-server.",
+    recommendedReplacement:
+      "Remove the argument: useRuntimeConfig(). If the handler's event parameter is then unused, remove it too.",
     category: "runtime-config",
     severity: "warn",
     confidence: "heuristic-high",
@@ -30,8 +32,8 @@ export const noEventRuntimeConfigInServer = createRule({
           "nitro/runtime/no-event-runtime-config-in-server",
           "warn",
           "runtime-config",
-          "Nitro 3 useRuntimeConfig() no longer accepts the request event.",
-          "Remove the event argument and call useRuntimeConfig().",
+          "Nitro 3's useRuntimeConfig() takes no parameters; this argument is ignored.",
+          "Remove the argument and call useRuntimeConfig().",
         );
       },
     };

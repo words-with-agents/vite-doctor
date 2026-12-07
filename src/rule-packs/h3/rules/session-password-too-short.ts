@@ -31,7 +31,7 @@ export const sessionPasswordTooShort = createRule({
       "Flags a literal password shorter than 32 characters in session calls that can seal a session.",
     why: 'When H3 seals a session, iron-webcrypto rejects short passwords with "Password string too short". Reading an existing session does not necessarily seal it.',
     recommendedReplacement:
-      "Read a secret of at least 32 characters from runtime configuration or an environment variable instead of a literal.",
+      "Read a secret of at least 32 characters from runtime configuration or an environment variable instead of a literal. Doctor checks literals only; make sure the configured secret is itself at least 32 characters.",
     category: "security",
     severity: "error",
     confidence: "heuristic-high",

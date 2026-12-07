@@ -50,7 +50,7 @@ export const noPropRelay = createRule({
             : "";
           ctx.report(
             diagnostics.VUE0038({
-              why: `${name} declares ${relay.declared} props, passes ${relay.props.length} of them (${relay.props.join(", ")}) straight to <${relay.childName}>${forwarded}, and adds no markup, logic, or defaults of its own. Each render creates an extra component instance, and ${name} repeats ${relay.childName}'s props and events, so every change to that contract has to be made twice.`,
+              why: `${name} declares ${relay.declared} props, passes ${relay.props.length} of them (${relay.props.join(", ")}) straight to <${relay.childName}>${forwarded}, and adds no markup, logic, or defaults of its own. The wrapper adds a component instance, every prop change re-renders the wrapper before it reaches the child, and ${name} repeats ${relay.childName}'s props and events, so every change to that contract has to be made twice.`,
               fix: `Render <${relay.childName}> directly where ${name} is used and delete the wrapper, or merge ${name} into ${relay.childName} if it is the only caller. Pass content through slots instead of props where callers own it. If the props only travel through to reach a deeper descendant, move that state to the component that owns the interaction, and use provide/inject only for state several descendants share.`,
             }),
             {

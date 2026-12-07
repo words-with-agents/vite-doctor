@@ -5,7 +5,7 @@ import { join } from "pathe";
 import { expect, test } from "vite-plus/test";
 import { defineDoctorExtension, defineRulePack, runDoctor } from "../../src/core/index.ts";
 import { runProjectFixture } from "../../src/core/testkit.ts";
-import { noClientSecretPattern } from "../../src/rules.ts";
+import { noClientSecretPattern, noUntypedEnv } from "../../src/rules.ts";
 
 const ruleId = noClientSecretPattern.meta.id;
 const stale = { ruleId, file: "src/main.ts", reason: "The secret was moved server-side." };
@@ -53,13 +53,13 @@ test("a config suppression matched below the severity threshold is not reported"
 });
 
 test.each([
-  ["a Rule outside the selection", { rules: "vite/env/no-untyped-env" }],
+  ["a Rule outside the selection", { rules: noUntypedEnv.meta.id }],
   ["a Rule-scoped selection", { rules: ruleId }],
   ["analyses-only runs", { analyses: "dead-code" }],
 ])("a config suppression is not reported for %s", async (_, run) => {
   const result = await runProjectFixture({
     framework: "vite",
-    rules: [noClientSecretPattern],
+    rules: [noClientSecretPattern, noUntypedEnv],
     files: { "src/main.ts": "console.log(1)\n" },
     config: { suppressions: [stale] },
     run,
