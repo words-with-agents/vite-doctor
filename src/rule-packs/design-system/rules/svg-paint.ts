@@ -247,14 +247,17 @@ function isWideComponentRoot(svg: LintNode): boolean {
 // every icon paints at most two literal colors and the multi-color illustrations paint three or more.
 const artworkColors = 3;
 const logoFile = /(?:^|[-_.])[Ll]ogo(?=$|[-_.A-Z])|[a-z\d]Logo(?![a-z])/;
+// A QR code scans only as dark modules on a light quiet zone, so no theme may recolor it.
+const qrCodeFile = /(?:^|[-_./])[Qq][Rr][-_]?[Cc]ode(?=$|[-_./A-Z])|[a-z\d]QR[-_]?Code(?![a-z])/;
 
 /**
  * Whether the `<svg>` is brand or illustration artwork, whose colors are part of the drawing rather
- * than a theme: it paints several literal colors, lives in a logo component, or has evidence of a
- * standalone wordmark.
+ * than a theme: it paints several literal colors, lives in a logo or QR code component, or has
+ * evidence of a standalone wordmark.
  */
 export function isSvgArtwork(evidence: SvgPaintEvidence, relativePath: string): boolean {
   if (logoFile.test(relativePath.slice(relativePath.lastIndexOf("/") + 1))) return true;
+  if (qrCodeFile.test(relativePath)) return true;
   const colors = new Set<string>();
   for (const { value } of evidence.paints) {
     const rgb = parseRgb(value);

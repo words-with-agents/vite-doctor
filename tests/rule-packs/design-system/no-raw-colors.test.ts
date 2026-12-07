@@ -883,6 +883,32 @@ test("skips SVG artwork and keeps themable icons", async () => {
   ]);
 });
 
+test("activist modal/qr-code/ModalQRCodeImage.vue skips the black and white of a QR code", async () => {
+  const qr = (path: string) => [
+    path,
+    '<template><svg viewBox="0 0 1 1"><rect fill="#FFFFFF" /><rect fill="#000000" /></svg></template>',
+  ];
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: Object.fromEntries([
+      ["src/styles.css", theme],
+      qr("src/components/modal/qr-code/ModalQRCodeImage.vue"),
+      qr("src/components/QrCode.vue"),
+      qr("src/components/ProfileQRCode.vue"),
+      qr("src/components/Qrcodes.vue"),
+      qr("src/components/Square.vue"),
+    ]),
+  });
+  expect(sites(result.diagnostics).map((d) => d.file.split("/").pop())).toEqual([
+    "Qrcodes.vue",
+    "Qrcodes.vue",
+    "Square.vue",
+    "Square.vue",
+  ]);
+});
+
 test("skips a wordmark component whose lettering follows the text color", async () => {
   const lettering =
     '<path fill="currentColor" d="M30 2h3v10h-3z M38 2h3v10h-3z M46 2h3v10h-3z M54 2h3v10h-3z" />';

@@ -159,6 +159,11 @@
       "file": "app/components/templates/TemplatesPreviewIsland.vue",
       "line": 115,
       "note": ".island drop-shadow with a .dark .island override; Nuxt UI's color mode sets .dark"
+    },
+    {
+      "corpus": "activist",
+      "file": "app/components/modal/qr-code/ModalQRCodeImage.vue",
+      "note": "QR code black and white fills"
     }
   ],
   "audit": {
@@ -217,7 +222,8 @@
         "read": 6,
         "correct": 0,
         "debatable": 0,
-        "false": 6
+        "false": 6,
+        "after": 0
       },
       {
         "shape": "<style> rgba(0,0,0,.1) drag highlight",
