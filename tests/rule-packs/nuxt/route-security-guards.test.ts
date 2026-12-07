@@ -1155,3 +1155,39 @@ export default defineHandler(async (event) => {
     ).toEqual(["server/api/admin/index.get.ts"]);
   });
 });
+
+describe("OAuth login handlers", () => {
+  test.each([
+    [
+      "auto-imported",
+      "export default defineOAuthGitHubEventHandler({ async onSuccess(event, { user }) { await setUserSession(event, { user }); return sendRedirect(event, '/todos') } })",
+    ],
+    [
+      "imported from #imports",
+      "import { defineOAuthGoogleEventHandler } from '#imports'; export default defineOAuthGoogleEventHandler({ onSuccess() {} })",
+    ],
+  ])(
+    "does not report a %s provider endpoint (atidone server/api/auth/github.get.ts)",
+    async (_, body) => {
+      expect(await reported({ "server/api/auth/github.get.ts": body })).toEqual([]);
+    },
+  );
+
+  test("still reports a local function that only looks like an OAuth handler", async () => {
+    expect(
+      await reported({
+        "server/api/auth/github.get.ts":
+          "function defineOAuthGitHubEventHandler(options) { return defineEventHandler(() => options) }; export default defineOAuthGitHubEventHandler({})",
+      }),
+    ).toEqual(["server/api/auth/github.get.ts"]);
+  });
+
+  test("still reports an unguarded auth route that is not an OAuth handler", async () => {
+    expect(
+      await reported({
+        "server/api/auth/sessions.get.ts":
+          "export default defineEventHandler(() => listAllSessions())",
+      }),
+    ).toEqual(["server/api/auth/sessions.get.ts"]);
+  });
+});

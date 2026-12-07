@@ -10,7 +10,35 @@ import {
 } from "../../../../../core/ast.js";
 import { parseScriptSync } from "../../../../../core/internal/script.js";
 import { toPosixPath } from "../shared.js";
-import { bindsName, isCurrentRequest, readProjectFile, resolveProjectModule } from "./modules.js";
+import {
+  bindsName,
+  isCurrentRequest,
+  readProjectFile,
+  resolveProjectModule,
+  scriptReferences,
+  serverImportName,
+} from "./modules.js";
+
+// nuxt-auth-utils' `defineOAuth<Provider>EventHandler(...)` is the login and callback endpoint of an
+// OAuth flow, so it has to be reachable without a session.
+export function isOAuthLoginHandler(ctx: RuleContext, file: string): boolean {
+  const parsed = parseScriptSync(file, readProjectFile(ctx.fs, file), {
+    astType: "ts",
+    range: true,
+  });
+  if (parsed.errors.length) return false;
+  const factory = defaultExportOf(parsed.program);
+  return (
+    factory?.type === "CallExpression" &&
+    /^defineOAuth\w+EventHandler$/.test(
+      serverImportName(scriptReferences(parsed.program), factory.callee, [
+        "#imports",
+        "#auth-utils",
+        "nuxt-auth-utils",
+      ]) ?? "",
+    )
+  );
+}
 
 export function isAuthProviderHandler(ctx: RuleContext, file: string, route?: string): boolean {
   if (
