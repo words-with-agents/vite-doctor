@@ -69,10 +69,7 @@ export interface SvgPaintEvidence {
   paints: SvgPaint[];
   values: Set<string>;
   unknown: boolean;
-  /** The `<svg>` is the whole template of its Vue component, as in a logo component. */
-  componentRoot: boolean;
-  /** Some shape paints `currentColor`, so it follows the surrounding text color. */
-  currentColor: boolean;
+  wordmark: boolean;
 }
 const svgPaintCache = new WeakMap<object, SvgPaintEvidence>();
 const fillableSvgTag = /^(?:circle|ellipse|path|polygon|polyline|rect|text|textpath|tspan)$/i;
@@ -148,19 +145,25 @@ export function svgPaintsOf(
     paints: [],
     values: new Set(),
     unknown: false,
-    componentRoot: isComponentRoot(svg),
-    currentColor: false,
+    wordmark: false,
   };
+  const wordmarkCandidate = isWideComponentRoot(svg);
+  const wordmark = { localColor: false, letteringContours: 0 };
   const addPaint = (value: string) => {
-    if (value.toLowerCase() === "currentcolor") evidence.currentColor = true;
     if (!noPaint.test(value) && parseRgb(value)?.[3] !== 0) evidence.values.add(value);
   };
-  const visit = (child: LintNode | null | undefined, inheritedFill: string): void => {
+  const visit = (
+    child: LintNode | null | undefined,
+    inheritedFill: string,
+    drawn: boolean,
+  ): void => {
     if (!child) return;
     const element = tagName(child);
     if (element === "mask") return;
+    drawn &&= element !== "defs" && element !== "clippath";
     let fill = inheritedFill;
     if (child.type === "VElement" || child.type === "JSXElement") {
+      let pathData: string | undefined;
       if (!element || (!fillableSvgTag.test(element) && !svgContainerTag.test(element)))
         evidence.unknown = true;
       const attrs: SvgAttribute[] =
@@ -168,14 +171,21 @@ export function svgPaintsOf(
       for (const attr of attrs) {
         const name = attributeName(attr);
         if (typeof name !== "string") {
-          if (name === undefined) evidence.unknown = true;
+          if (name === undefined) {
+            evidence.unknown = true;
+            wordmark.localColor = true;
+          }
           continue;
         }
         if (/^(?:style|class|classname)$/i.test(name)) evidence.unknown = true;
+        if (/^(?:color|style)$/i.test(name)) wordmark.localColor = true;
+        if (wordmarkCandidate && drawn && element === "path" && name === "d")
+          pathData = attributeValue(attr);
         if (!svgPaint.test(name)) continue;
         const value = attributeValue(attr)?.trim();
         if (!value || /^(?:url\(|var\(|initial$|unset$|revert)/i.test(value)) {
           evidence.unknown = true;
+          if (name.toLowerCase() === "fill") fill = "";
           continue;
         }
         if (value.toLowerCase() === "inherit") continue;
@@ -186,8 +196,10 @@ export function svgPaintsOf(
           evidence.paints.push({ start, end, value });
         }
       }
-      if (element && fillableSvgTag.test(element)) addPaint(fill);
-      for (const nested of child.children) visit(nested, fill);
+      if (fill && element && fillableSvgTag.test(element)) addPaint(fill);
+      if (pathData && fill.toLowerCase() === "currentcolor")
+        wordmark.letteringContours += (pathData.match(/[Mm]\s*[+\-.\d]/g) ?? []).length;
+      for (const nested of child.children) visit(nested, fill, drawn);
       return;
     }
     if (child.type === "JSXExpressionContainer" || child.type === "VExpressionContainer")
@@ -197,24 +209,38 @@ export function svgPaintsOf(
     for (const key of keys) {
       const children: unknown = Reflect.get(child, key);
       for (const nested of Array.isArray(children) ? children : [children])
-        visit(isLintNode(nested) ? nested : undefined, fill);
+        visit(isLintNode(nested) ? nested : undefined, fill, drawn);
     }
   };
-  visit(svg, "black");
+  visit(svg, "black", true);
+  evidence.wordmark = wordmarkCandidate && !wordmark.localColor && wordmark.letteringContours >= 4;
   svgPaintCache.set(svg, evidence);
   return evidence;
 }
 
-function isComponentRoot(svg: LintNode): boolean {
+function isWideComponentRoot(svg: LintNode): boolean {
+  if (svg.type !== "VElement") return false;
   const template = svg.parent;
-  return (
-    template?.type === "VElement" &&
+  const isComponentRoot =
+    template.type === "VElement" &&
     template.name === "template" &&
     template.parent.type === "VDocumentFragment" &&
     template.children.every(
       (child) => child === svg || (child.type === "VText" && !child.value.trim()),
-    )
+    );
+  if (!isComponentRoot) return false;
+  const viewBox = svg.startTag.attributes.find(
+    (attr) => attributeName(attr)?.toLowerCase() === "viewbox",
   );
+  const bounds =
+    viewBox &&
+    attributeValue(viewBox)
+      ?.trim()
+      .split(/[\s,]+/)
+      .map(Number);
+  if (bounds?.length !== 4 || !bounds.every(Number.isFinite)) return false;
+  const [, , width, height] = bounds;
+  return height > 0 && width >= 2 * height;
 }
 
 // A themable icon paints one or two colors. Among the 19 Nimiq Pay files with raw paint attributes,
@@ -224,18 +250,18 @@ const logoFile = /(?:^|[-_.])[Ll]ogo(?=$|[-_.A-Z])|[a-z\d]Logo(?![a-z])/;
 
 /**
  * Whether the `<svg>` is brand or illustration artwork, whose colors are part of the drawing rather
- * than a theme: it paints several literal colors, lives in a logo component, or is a component's
- * whole template and paints literal colors next to `currentColor`.
+ * than a theme: it paints several literal colors, lives in a logo component, or has evidence of a
+ * standalone wordmark.
  */
 export function isSvgArtwork(evidence: SvgPaintEvidence, relativePath: string): boolean {
   if (logoFile.test(relativePath.slice(relativePath.lastIndexOf("/") + 1))) return true;
-  // A wordmark component: the lettering follows the text color, the brand mark keeps its colors.
-  if (evidence.componentRoot && evidence.currentColor && evidence.paints.length) return true;
   const colors = new Set<string>();
   for (const { value } of evidence.paints) {
     const rgb = parseRgb(value);
-    if (rgb) colors.add(rgb.slice(0, 3).map(Math.round).join());
-    else if (value.toLowerCase() !== "currentcolor") colors.add(value.toLowerCase());
+    if (rgb) {
+      if (evidence.wordmark) return true;
+      colors.add(rgb.slice(0, 3).map(Math.round).join());
+    } else if (value.toLowerCase() !== "currentcolor") colors.add(value.toLowerCase());
   }
   return colors.size >= artworkColors;
 }
