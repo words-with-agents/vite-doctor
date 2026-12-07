@@ -546,13 +546,18 @@ const form = reactive({ window: 'weekly', document: '' })
   expect(result.diagnostics.filter(({ code }) => code === "NUXT0031")).toEqual([]);
 });
 
+async function browserGlobalDiagnostics(files: Record<string, string>) {
+  return (
+    await runProjectFixture({
+      framework: "nuxt",
+      rules: [noBrowserGlobalInUniversalCode],
+      files,
+    })
+  ).diagnostics;
+}
+
 async function browserGlobalFiles(files: Record<string, string>) {
-  const result = await runProjectFixture({
-    framework: "nuxt",
-    rules: [noBrowserGlobalInUniversalCode],
-    files,
-  });
-  return result.diagnostics
+  return (await browserGlobalDiagnostics(files))
     .map((diagnostic) => diagnostic.file.replace(/^.*?\/(?=app\/|base\/|client\/)/, ""))
     .sort();
 }
@@ -616,21 +621,52 @@ const language = navigator.language
   ).toEqual(["client/app/components/Browser.vue"]);
 });
 
-test("an SSR entry rendering a nested SPA component runs its setup", async () => {
+test("an SSR import runs local module initializers but not unused functions or setup", async () => {
+  const diagnostics = await browserGlobalDiagnostics({
+    "nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",
+    "app/plugins/universal.ts": "import '../../client/app/components/Browser.vue'",
+    "client/nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
+    "client/app/components/Browser.vue": `<script>
+const width = (() => window.innerWidth)()
+function language() { return navigator.language }
+const initialize = () => language()
+const locale = initialize()
+const unused = () => document.title
+class Deferred { value = (() => localStorage.length)() }
+function clientOnly() { return history.state }
+if (import.meta.client) clientOnly()
+</script>
+<script setup>
+const screenWidth = screen.width
+</script>
+<template><p>{{ width }} {{ locale }} {{ screenWidth }}</p></template>`,
+  });
+  expect(diagnostics.map(({ message }) => message.split(" ")[0]).sort()).toEqual([
+    "navigator",
+    "window",
+  ]);
+});
+
+test.each([
+  ["<Browser />", ["client/app/components/Browser.vue"]],
+  ['<component :is="Browser" />', ["client/app/components/Browser.vue"]],
+  ['<ClientOnly><component :is="Browser" /></ClientOnly>', []],
+  ["<div />", []],
+])("nested SPA setup follows SSR render evidence for %s", async (template, expected) => {
   expect(
     await browserGlobalFiles({
       "nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",
       "app/app.vue": `<script setup>
 import Browser from '../client/app/components/Browser.vue'
 </script>
-<template><Browser /></template>`,
+<template>${template}</template>`,
       "client/nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
       "client/app/components/Browser.vue": `<script setup>
 const width = window.innerWidth
 </script>
 <template><p>{{ width }}</p></template>`,
     }),
-  ).toEqual(["client/app/components/Browser.vue"]);
+  ).toEqual(expected);
 });
 
 test.each([

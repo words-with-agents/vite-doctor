@@ -21,27 +21,100 @@ import {
   isNuxtSsrEntryPath,
 } from "./file-classification.js";
 import { blockRange, inRange, moduleScriptRange } from "./module-scope-state.js";
-import { parentOf, type Node } from "../../../../core/ast.js";
+import {
+  isFunctionNode,
+  parentOf,
+  walk,
+  type FunctionNode,
+  type Node,
+} from "../../../../core/ast.js";
+import { expression } from "../../../typescript/rules/local-evidence.js";
+import { localEvidence } from "./browser-global-callers/syntax.js";
 
-function isModuleScopeRead(ctx: RuleContext, node: Node) {
-  if (nearestFunctionOrProgram(node)?.type !== "Program" || !inRange(node, moduleScriptRange(ctx)))
-    return false;
-  for (
-    let child = node, parent = parentOf(node);
-    parent;
-    child = parent, parent = parentOf(parent)
-  ) {
+function evaluationScope(node: Node) {
+  const scope = nearestFunctionOrProgram(node);
+  for (let child = node, parent = parentOf(node); parent && child !== scope;) {
     if (
       (parent.type === "PropertyDefinition" || parent.type === "AccessorProperty") &&
       !parent.static &&
       parent.value === child
     )
-      return false;
+      return null;
+    child = parent;
+    parent = parentOf(parent);
   }
-  return true;
+  return scope;
+}
+
+function moduleEvaluation(ctx: RuleContext) {
+  const script = moduleScriptRange(ctx);
+  const program = ctx.file.scriptAst;
+  let calls: Map<FunctionNode, Node[]> | undefined;
+  return (node: Node) => {
+    if (!program || !inRange(node, script)) return false;
+    const pending = new Set([node]);
+    for (const site of pending) {
+      const scope = evaluationScope(site);
+      if (!scope) continue;
+      if (scope.type === "Program") return true;
+      if (scope.generator) continue;
+      if (!calls) {
+        const index = new Map<FunctionNode, Node[]>();
+        walk(program, (call) => {
+          if (
+            (call.type !== "CallExpression" && call.type !== "NewExpression") ||
+            !inRange(call, script)
+          )
+            return;
+          let callee: Node = expression(call.callee, true);
+          if (callee.type === "Identifier") {
+            const binding = localEvidence(program).binding(callee);
+            if (!binding || binding.written) return;
+            const target =
+              binding.kind === "const" ? expression(binding.init, true) : parentOf(binding.node);
+            if (!isFunctionNode(target)) return;
+            callee = target;
+          }
+          if (!isFunctionNode(callee) || !inRange(callee, script)) return;
+          if (
+            ctx.helpers.isClientOnlyExecutionContext(call, ctx.file.text, {
+              nuxt: ctx.project.nuxt,
+              vueSfc: ctx.file.isVueSfc,
+            })
+          )
+            return;
+          const sites = index.get(callee) ?? [];
+          sites.push(call);
+          index.set(callee, sites);
+        });
+        calls = index;
+      }
+      for (const call of calls.get(scope) ?? []) pending.add(call);
+    }
+    return false;
+  };
+}
+
+const dynamicCallersByGraph = new WeakMap<ComponentUsageGraph, Map<string, Set<string>>>();
+
+function dynamicSsrCallers(graph: ComponentUsageGraph) {
+  const cached = dynamicCallersByGraph.get(graph);
+  if (cached) return cached;
+  const callers = new Map<string, Set<string>>();
+  for (const component of graph.components.values()) {
+    for (const edge of component.dynamicRenders ?? []) {
+      if (edge.clientOnlySlot || edge.unknownSsrSlot || edge.nuxtMode === "client") continue;
+      const from = callers.get(edge.target) ?? new Set<string>();
+      from.add(component.file);
+      callers.set(edge.target, from);
+    }
+  }
+  dynamicCallersByGraph.set(graph, callers);
+  return callers;
 }
 
 function hasSsrRenderPath(ctx: RuleContext, graph: ComponentUsageGraph) {
+  const dynamicCallers = dynamicSsrCallers(graph);
   const pending = new Set([resolve(ctx.project.root, ctx.file.path)]);
   for (const component of pending) {
     if (isClientOnlyPath(component)) continue;
@@ -50,6 +123,7 @@ function hasSsrRenderPath(ctx: RuleContext, graph: ComponentUsageGraph) {
       if (!usage.clientOnlySlot && !usage.unknownSsrSlot && usage.nuxtMode !== "client")
         pending.add(usage.from);
     }
+    for (const caller of dynamicCallers.get(component) ?? []) pending.add(caller);
   }
   return false;
 }
@@ -80,12 +154,15 @@ export const noBrowserGlobalInUniversalCode = createRule({
     const setup = blockRange(ctx, "scriptSetup");
     const clientOnlySetup = setup && (await rendersOnlyInClientOnlyPages(ctx)) ? setup : null;
     const evidence = createNuxtRuntimeEvidence(ctx, graph);
+    const runsInModule = moduleEvaluation(ctx);
     return {
       Identifier(node) {
         if (!BROWSER_GLOBALS.has(node.name)) return;
         if (inRange(node, clientOnlySetup)) return;
-        const moduleScope = isModuleScopeRead(ctx, node);
-        if (!renders && ctx.file.isVueSfc && !rendersComponent && !moduleScope) return;
+        const moduleScope =
+          evaluationScope(node)?.type === "Program" && inRange(node, moduleScriptRange(ctx));
+        const needsModuleProof = !renders && ctx.file.isVueSfc && !rendersComponent;
+        if (needsModuleProof && !runsInModule(node)) return;
         const proof = evidence.universalBrowserGlobalEvidence(node);
         if (!proof) return;
         const { caller, imports } = proof;
@@ -97,7 +174,7 @@ export const noBrowserGlobalInUniversalCode = createRule({
           })),
           ...(
             imports ??
-            (ctx.file.isVueSfc && !moduleScope ? undefined : externalImports) ??
+            (!ctx.file.isVueSfc || moduleScope || needsModuleProof ? externalImports : undefined) ??
             []
           ).map((edge) => ({
             file: edge.from,
