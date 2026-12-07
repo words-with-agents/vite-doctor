@@ -214,6 +214,111 @@ defineProps<{ label: string }>()
     expect(await lines(noDuplicateAttrInheritance, source)).toEqual([]);
 });
 
+test("VUE0030 stays silent when the root is a fragment or a Teleport", async () => {
+  for (const source of [
+    `<template>
+  <template v-if="ready">
+    <Row v-for="row in rows" :key="row.id" v-bind="$attrs" />
+  </template>
+</template>`,
+    `<template>
+  <Row v-for="row in rows" :key="row.id"><input v-bind="$attrs"></Row>
+</template>`,
+    `<template>
+  <slot><input v-bind="$attrs"></slot>
+</template>`,
+    `<template>
+  <Teleport to="body"><input v-bind="$attrs"></Teleport>
+</template>`,
+  ])
+    expect(await lines(noDuplicateAttrInheritance, source)).toEqual([]);
+});
+
+test("VUE0030 reports through a single-child template wrapper but not a multi-child one", async () => {
+  const wrapped = (children: string) => `<template>
+  <template v-if="ready">${children}</template>
+</template>`;
+
+  expect(
+    await lines(noDuplicateAttrInheritance, wrapped(`<label><input v-bind="$attrs"></label>`)),
+  ).toEqual([2]);
+  expect(
+    await lines(noDuplicateAttrInheritance, wrapped(`<label><input v-bind="$attrs"></label><p />`)),
+  ).toEqual([]);
+});
+
+test.each([
+  [
+    "nested conditional",
+    `<template v-if="ready"><div v-if="open"><input v-bind="$attrs" /></div></template>`,
+    [],
+  ],
+  [
+    "comment inside a conditional wrapper",
+    `<template v-if="ready"><!-- comment --><div><input v-bind="$attrs" /></div></template>`,
+    [],
+  ],
+  [
+    "Teleport branch",
+    `<div v-if="ready"/><Teleport v-else to="body"><input v-bind="$attrs" /></Teleport>`,
+    [],
+  ],
+  [
+    "native branch next to a slot",
+    `<div v-if="ready"><input v-bind="$attrs" /></div><slot v-else />`,
+    ["proven"],
+  ],
+  [
+    "unread branch next to a native root",
+    `<div v-if="ready"/><TooltipProvider v-else><input v-bind="$attrs" /></TooltipProvider>`,
+    ["heuristic-medium"],
+  ],
+  [
+    "untagged TransitionGroup",
+    `<TransitionGroup><div v-for="n in 2" :key="n" v-bind="$attrs" /></TransitionGroup>`,
+    [],
+  ],
+  [
+    "tagged TransitionGroup",
+    `<transition-group tag="ul"><li v-for="n in 2" :key="n" v-bind="$attrs" /></transition-group>`,
+    ["proven"],
+  ],
+  [
+    "dynamic TransitionGroup wrapper",
+    `<TransitionGroup :tag="wrapper"><div v-for="n in 2" :key="n" v-bind="$attrs" /></TransitionGroup>`,
+    ["heuristic-medium"],
+  ],
+] as const)("VUE0030 uses only the rendered root: %s", async (_name, template, expected) => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noDuplicateAttrInheritance,
+    framework: "vue",
+    files: { "app.vue": `<template>${template}</template>` },
+  });
+  expect(diagnostics.map(({ confidence }) => confidence)).toEqual(expected);
+});
+
+test("VUE0030 still reports under a Transition root and lowers confidence under an unread component root", async () => {
+  const confidence = async (source: string) =>
+    (
+      await runRuleFixture({
+        rule: noDuplicateAttrInheritance,
+        framework: "vue",
+        files: { "app.vue": source },
+      })
+    ).diagnostics.map((diagnostic) => diagnostic.confidence);
+
+  expect(
+    await confidence(`<template>
+  <Transition name="fade"><div v-if="open" v-bind="$attrs" /></Transition>
+</template>`),
+  ).toEqual(["proven"]);
+  expect(
+    await confidence(`<template>
+  <TooltipProvider><div v-bind="$attrs"><slot /></div></TooltipProvider>
+</template>`),
+  ).toEqual(["heuristic-medium"]);
+});
+
 test("VUE0031 reports required props that also declare a default", async () => {
   expect(
     await lines(

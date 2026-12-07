@@ -7,11 +7,17 @@ import {
   type RuleContext,
   type RuleReportMetadata,
   type TemplateAstNode,
+  type TemplateChildNode,
+  type TemplateElementNode,
 } from "../../../../core/index.js";
 import { doctorInternalDiagnostics } from "../../../../core/internal-diagnostic-handles.js";
 import { optionalImport } from "../../../../core/internal/sfc.js";
 import { diagnosticCodesByRuleId, diagnostics } from "../../diagnostics.js";
-import { walkScriptLocal as walkEveryKey } from "../../../../core/rule-authoring.js";
+import {
+  findTemplateDirective,
+  TemplateNodeType,
+  walkScriptLocal as walkEveryKey,
+} from "../../../../core/rule-authoring.js";
 import {
   isFunctionNode,
   parentOf,
@@ -157,6 +163,83 @@ export function isNuxtVueRuntimePath(path: string) {
   )
     return false;
   return /^(app\/)?(components|composables|layouts|middleware|pages|plugins|utils)\//.test(path);
+}
+
+const NON_INHERITING_ROOT_TAGS = new Set(["Teleport", "teleport", "Suspense", "suspense"]);
+const FORWARDING_ROOT_TAGS = new Set(["Transition", "transition", "KeepAlive", "keep-alive"]);
+
+/** The rendered elements that can receive fallthrough attrs, at most one per root branch. */
+export function fallthroughRoots(children: TemplateChildNode[]) {
+  const roots: { element: TemplateElementNode; confidence: "proven" | "heuristic-medium" }[] = [];
+  let hasRoot = false;
+  let expectsNextBranch = false;
+  let hasLeadingComment = false;
+  for (const child of children) {
+    if (child.type === TemplateNodeType.COMMENT) {
+      hasLeadingComment = true;
+      continue;
+    }
+    if (child.type === TemplateNodeType.TEXT && !child.content.trim()) continue;
+    if (child.type !== TemplateNodeType.ELEMENT) return [];
+    const elseIf = findTemplateDirective(child, "else-if");
+    const chained = Boolean(elseIf || findTemplateDirective(child, "else"));
+    if (chained ? !expectsNextBranch : hasRoot) return [];
+    hasRoot = true;
+    expectsNextBranch = Boolean(elseIf || findTemplateDirective(child, "if"));
+    const element = renderedElement(child, chained, chained && hasLeadingComment);
+    hasLeadingComment = false;
+    if (!element) continue;
+    const confidence = fallthroughConfidence(element);
+    if (confidence) roots.push({ element, confidence });
+  }
+  return roots;
+}
+
+function renderedElement(
+  element: TemplateElementNode,
+  chained: boolean,
+  hasLeadingComment: boolean,
+): TemplateElementNode | undefined {
+  if (findTemplateDirective(element, "for")) return undefined;
+  if (element.tagType === 0 || element.tagType === 1) return element;
+  if (
+    element.tagType !== 3 ||
+    hasLeadingComment ||
+    (!chained && !findTemplateDirective(element, "if"))
+  )
+    return undefined;
+  const content = element.children.filter(
+    (child) => !(child.type === TemplateNodeType.TEXT && !child.content.trim()),
+  );
+  const [only] = content;
+  if (
+    content.length !== 1 ||
+    only.type !== TemplateNodeType.ELEMENT ||
+    (only.tagType !== 0 && only.tagType !== 1) ||
+    findTemplateDirective(only, "if") ||
+    findTemplateDirective(only, "for")
+  )
+    return undefined;
+  return only;
+}
+
+function fallthroughConfidence(element: TemplateElementNode) {
+  if (element.tagType === 0 || FORWARDING_ROOT_TAGS.has(element.tag)) return "proven";
+  if (NON_INHERITING_ROOT_TAGS.has(element.tag)) return undefined;
+  if (element.tag !== "TransitionGroup" && element.tag !== "transition-group")
+    return "heuristic-medium";
+  const hasDynamicTag = element.props.some(
+    (prop) =>
+      prop.type === TemplateNodeType.DIRECTIVE &&
+      prop.name === "bind" &&
+      (!prop.arg?.isStatic || prop.arg.content === "tag"),
+  );
+  if (hasDynamicTag) return "heuristic-medium";
+  const hasStaticTag = element.props.some(
+    (prop) =>
+      prop.type === TemplateNodeType.ATTRIBUTE && prop.name === "tag" && prop.value?.content,
+  );
+  return hasStaticTag ? "proven" : undefined;
 }
 
 export function createEslintVueRule(options: {
