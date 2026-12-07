@@ -33,8 +33,8 @@ export const preferSeoComposables = createRule({
           "nuxt/seo/prefer-seo-composables",
           "warn",
           "seo",
-          "SEO metadata is safer and better typed through Nuxt SEO composables.",
-          "Use useSeoMeta() for SEO metadata and useHeadSafe() for untrusted values.",
+          "This useHead() call writes description, Open Graph, or Twitter tags by hand; useSeoMeta() types each field and emits the right name or property attribute.",
+          "Move these tags to useSeoMeta() and keep the rest in useHead().",
         );
       },
     };

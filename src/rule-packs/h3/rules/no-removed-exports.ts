@@ -17,10 +17,10 @@ export const noRemovedExports = createRule({
     id: ruleId,
     title: "Replace exports removed in H3 v2",
     description:
-      "Flags imports and h3 namespace reads of the values and types H3 v2 removed, such as send(), sendError(), MIMES, and the App type.",
+      "Flags imports, re-exports, and h3 namespace reads of the 19 values and 38 types H3 1.15 exported and H3 v2 removed, such as send(), sendError(), MIMES, and the App type.",
     why: "H3 v2 no longer exports these names. Importing a removed value fails when the module loads, and importing a removed type fails the typecheck.",
     recommendedReplacement:
-      "Use the replacement the H3 migration guide names, such as returning the value instead of send() or throwing an HTTPError instead of sendError().",
+      "Use the replacement the H3 migration guide names, which each diagnostic repeats: return the value instead of send(), throw an HTTPError instead of sendError(), and type the app as H3 instead of App.",
     category: "migration",
     severity: "error",
     confidence: "proven",

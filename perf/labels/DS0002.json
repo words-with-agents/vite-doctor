@@ -43,6 +43,24 @@
       "file": "src/components/dashboard/BuilderPresentationModal.vue",
       "line": 614,
       "note": "inline Android logo fill=\"#3ddc84\" inside a modal: not a component root, still reported"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/TrialBanner.vue",
+      "line": 266,
+      "note": ".eye #ffffff with a .dark .eye override, but capgo keeps Tailwind's media dark variant and does not apply .dark"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/DropdownOrganization.vue",
+      "line": 560,
+      "note": "bg-slate-800 is still a fixed surface off the theme; only text-slate-200 on it goes quiet"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/AppNotFoundModal.vue",
+      "line": 19,
+      "note": "text-red-500 with no background in its class list and no dark variant"
     }
   ],
   "controls": [
@@ -117,186 +135,75 @@
       "file": "app/components/global/Amplify.vue",
       "line": 17,
       "note": "Amplify logo component: second brand gradient stop"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/ChannelSelfAssignMockup.vue",
+      "line": 464,
+      "note": "text-slate-600 on bg-white in the same class list: neither color follows the theme, so their contrast never changes"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/og/Mark.vue",
+      "line": 7,
+      "note": "fill=\"#00DC82\" in og/Mark.vue, which only the OG image templates (OgImage/Module.takumi.vue, through og/Card.vue) render"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/pages/deploy/index.vue",
+      "line": 92,
+      "note": ".gradient light stops with a .dark .gradient override; Nuxt UI's color mode sets .dark"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/templates/TemplatesPreviewIsland.vue",
+      "line": 115,
+      "note": ".island drop-shadow with a .dark .island override; Nuxt UI's color mode sets .dark"
     }
   ],
   "audit": {
-    "doctor": "02b903179de319fe087be546b2a33aa986f675eb",
+    "doctor": "31f179f8b",
     "preset": "auto",
     "clusters": [
       {
-        "shape": "palette class, dark: pair, slate name and value in DESIGN.md (fixed by #797)",
-        "corpus": "capgo",
-        "findings": 0,
-        "read": 0,
+        "shape": "palette class gray-*, dark: pair, gray aliased by Nuxt UI ui.gray",
+        "corpus": "agency-os",
+        "findings": 178,
+        "read": 12,
         "correct": 0,
         "debatable": 0,
-        "false": 0
+        "false": 12
       },
       {
-        "shape": "palette class, dark: pair, slate-900/800 (DESIGN.md name, different value); reworded to the drift by #797",
-        "corpus": "capgo",
-        "findings": 859,
-        "read": 3,
-        "correct": 0,
-        "debatable": 3,
-        "false": 0
-      },
-      {
-        "shape": "palette class, dark: pair, slate-200/400/950",
-        "corpus": "capgo",
-        "findings": 1570,
-        "read": 10,
-        "correct": 0,
-        "debatable": 10,
-        "false": 0
-      },
-      {
-        "shape": "palette class, dark: pair, gray/neutral",
-        "corpus": "capgo",
-        "findings": 1185,
-        "read": 10,
-        "correct": 10,
-        "debatable": 0,
-        "false": 0
-      },
-      {
-        "shape": "palette class, dark: pair, blue/sky",
-        "corpus": "capgo",
-        "findings": 555,
-        "read": 10,
-        "correct": 0,
-        "debatable": 10,
-        "false": 0
-      },
-      {
-        "shape": "palette class, dark: pair, status and accent hues",
-        "corpus": "capgo",
-        "findings": 935,
-        "read": 10,
-        "correct": 10,
-        "debatable": 0,
-        "false": 0
-      },
-      {
-        "shape": "palette class far from theme, dark: pair",
-        "corpus": "capgo",
-        "findings": 231,
-        "read": 6,
-        "correct": 6,
-        "debatable": 0,
-        "false": 0
-      },
-      {
-        "shape": "palette class, fixed, slate name and value in DESIGN.md (fixed by #797)",
-        "corpus": "capgo",
-        "findings": 0,
-        "read": 0,
+        "shape": "palette class gray-*, fixed, gray aliased by Nuxt UI ui.gray",
+        "corpus": "agency-os",
+        "findings": 86,
+        "read": 12,
         "correct": 0,
         "debatable": 0,
-        "false": 0
+        "false": 12
       },
       {
-        "shape": "palette class, fixed, other",
-        "corpus": "capgo",
-        "findings": 698,
+        "shape": "palette class gray-*, dark-only, gray aliased by Nuxt UI ui.gray",
+        "corpus": "agency-os",
+        "findings": 40,
         "read": 10,
-        "correct": 1,
-        "debatable": 7,
-        "false": 2
-      },
-      {
-        "shape": "palette class far from theme, fixed",
-        "corpus": "capgo",
-        "findings": 15,
-        "read": 7,
-        "correct": 0,
-        "debatable": 5,
-        "false": 2
-      },
-      {
-        "shape": "palette class, dark-only",
-        "corpus": "capgo",
-        "findings": 73,
-        "read": 8,
-        "correct": 1,
-        "debatable": 7,
-        "false": 0
-      },
-      {
-        "shape": "undeclared theme color (daisyUI, fixed by #779)",
-        "corpus": "capgo",
-        "findings": 75,
-        "read": 8,
         "correct": 0,
         "debatable": 0,
-        "false": 8
+        "false": 10
       },
       {
-        "shape": "<style> hex/rgb color",
-        "corpus": "capgo",
-        "findings": 296,
-        "read": 10,
+        "shape": "palette class status and badge hues (VAlert, Category), fixed or dark: pair",
+        "corpus": "agency-os",
+        "findings": 42,
+        "read": 18,
         "correct": 0,
-        "debatable": 10,
-        "false": 0
-      },
-      {
-        "shape": "SVG fill/stroke/stop-color attribute",
-        "corpus": "capgo",
-        "findings": 7,
-        "read": 7,
-        "correct": 0,
-        "debatable": 3,
-        "false": 4
-      },
-      {
-        "shape": "palette class, fixed",
-        "corpus": "hoppscotch",
-        "findings": 221,
-        "read": 10,
-        "correct": 0,
-        "debatable": 9,
+        "debatable": 17,
         "false": 1
       },
       {
-        "shape": "palette class, dark: pair",
-        "corpus": "hoppscotch",
-        "findings": 2,
-        "read": 2,
-        "correct": 0,
-        "debatable": 2,
-        "false": 0
-      },
-      {
-        "shape": "<style> hex color",
-        "corpus": "hoppscotch",
-        "findings": 2,
-        "read": 2,
-        "correct": 2,
-        "debatable": 0,
-        "false": 0
-      },
-      {
-        "shape": "palette class far from theme, fixed",
-        "corpus": "nuxt-com",
-        "findings": 12,
-        "read": 10,
-        "correct": 0,
-        "debatable": 10,
-        "false": 0
-      },
-      {
-        "shape": "SVG fill attribute",
-        "corpus": "nuxt-com",
-        "findings": 10,
-        "read": 9,
-        "correct": 0,
-        "debatable": 0,
-        "false": 9
-      },
-      {
-        "shape": "undeclared from-/to-default (fixed by #775)",
-        "corpus": "nuxt-com",
+        "shape": "<style> color override of v-calendar .vc-light/.vc-dark themes",
+        "corpus": "activist",
         "findings": 8,
         "read": 8,
         "correct": 0,
@@ -304,8 +211,26 @@
         "false": 8
       },
       {
-        "shape": "palette class, dark: pair",
-        "corpus": "nuxt-com",
+        "shape": "SVG fill attribute, QR code black and white",
+        "corpus": "activist",
+        "findings": 6,
+        "read": 6,
+        "correct": 0,
+        "debatable": 0,
+        "false": 6
+      },
+      {
+        "shape": "<style> rgba(0,0,0,.1) drag highlight",
+        "corpus": "activist",
+        "findings": 6,
+        "read": 6,
+        "correct": 0,
+        "debatable": 6,
+        "false": 0
+      },
+      {
+        "shape": "palette class gray/neutral beside semantic tokens",
+        "corpus": "activist",
         "findings": 4,
         "read": 4,
         "correct": 4,
@@ -313,143 +238,8 @@
         "false": 0
       },
       {
-        "shape": "palette class far from theme, dark: pair",
-        "corpus": "nuxt-com",
-        "findings": 3,
-        "read": 3,
-        "correct": 1,
-        "debatable": 2,
-        "false": 0
-      },
-      {
-        "shape": "SVG stop-color attribute (wordmark component, fixed by this change)",
-        "corpus": "nuxt-com",
-        "findings": 0,
-        "read": 0,
-        "correct": 0,
-        "debatable": 0,
-        "false": 0
-      },
-      {
-        "shape": "<style> hex color with .dark override",
-        "corpus": "nuxt-com",
-        "findings": 2,
-        "read": 2,
-        "correct": 0,
-        "debatable": 0,
-        "false": 2
-      },
-      {
-        "shape": "<style> rgb color",
-        "corpus": "nuxt-com",
-        "findings": 1,
-        "read": 1,
-        "correct": 0,
-        "debatable": 1,
-        "false": 0
-      },
-      {
-        "shape": "undeclared to-default (fixed by #775)",
-        "corpus": "nuxt-ui-dashboard",
-        "findings": 1,
-        "read": 1,
-        "correct": 0,
-        "debatable": 0,
-        "false": 1
-      },
-      {
-        "shape": "palette class, fixed",
-        "corpus": "shadcn-vue-admin",
-        "findings": 19,
-        "read": 5,
-        "correct": 1,
-        "debatable": 1,
-        "false": 3
-      },
-      {
-        "shape": "palette class, dark: pair",
-        "corpus": "shadcn-vue-admin",
-        "findings": 13,
-        "read": 9,
-        "correct": 2,
-        "debatable": 7,
-        "false": 0
-      },
-      {
-        "shape": "palette class far from theme",
-        "corpus": "shadcn-vue-admin",
-        "findings": 7,
-        "read": 7,
-        "correct": 0,
-        "debatable": 7,
-        "false": 0
-      },
-      {
-        "shape": "<style> hex/rgb color",
-        "corpus": "koel",
-        "findings": 21,
-        "read": 10,
-        "correct": 0,
-        "debatable": 9,
-        "false": 1
-      },
-      {
-        "shape": "palette class, fixed",
-        "corpus": "koel",
-        "findings": 5,
-        "read": 5,
-        "correct": 5,
-        "debatable": 0,
-        "false": 0
-      },
-      {
-        "shape": "SVG stop-color attribute",
-        "corpus": "koel",
-        "findings": 2,
-        "read": 2,
-        "correct": 0,
-        "debatable": 2,
-        "false": 0
-      },
-      {
-        "shape": "<style> hex color (rainbow gradient)",
-        "corpus": "artsite",
-        "findings": 17,
-        "read": 10,
-        "correct": 0,
-        "debatable": 0,
-        "false": 10
-      },
-      {
-        "shape": "palette class far from theme, fixed",
-        "corpus": "artsite",
-        "findings": 1,
-        "read": 1,
-        "correct": 0,
-        "debatable": 1,
-        "false": 0
-      },
-      {
-        "shape": "palette class, dark: pair",
-        "corpus": "kun-galgame",
-        "findings": 10,
-        "read": 10,
-        "correct": 10,
-        "debatable": 0,
-        "false": 0
-      },
-      {
-        "shape": "<style> rgb color",
-        "corpus": "kun-galgame",
-        "findings": 2,
-        "read": 2,
-        "correct": 0,
-        "debatable": 2,
-        "false": 0
-      },
-      {
-        "shape": "palette class, fixed",
-        "corpus": "kun-galgame",
+        "shape": "<style> hex color, scoped text",
+        "corpus": "activist",
         "findings": 1,
         "read": 1,
         "correct": 1,
@@ -457,30 +247,21 @@
         "false": 0
       },
       {
-        "shape": "palette class, dark: pair",
-        "corpus": "atidone",
-        "findings": 4,
-        "read": 4,
-        "correct": 4,
-        "debatable": 0,
+        "shape": "<style> color on a third-party control or placeholder",
+        "corpus": "activist",
+        "findings": 2,
+        "read": 2,
+        "correct": 0,
+        "debatable": 2,
         "false": 0
       },
       {
-        "shape": "palette class, fixed",
-        "corpus": "atidone",
-        "findings": 2,
-        "read": 2,
-        "correct": 2,
-        "debatable": 0,
-        "false": 0
-      },
-      {
-        "shape": "undeclared theme color",
-        "corpus": "sink",
-        "findings": 2,
-        "read": 2,
-        "correct": 2,
-        "debatable": 0,
+        "shape": "palette class shadow-zinc-700, same as tailwind.config.ts",
+        "corpus": "activist",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
         "false": 0
       }
     ]

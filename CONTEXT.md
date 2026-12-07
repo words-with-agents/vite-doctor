@@ -29,7 +29,7 @@ The required default preset in every rule pack.
 _Avoid_: Default group
 
 **Strict Preset**:
-An optional preset that enables every rule in a rule pack except opt-in policy rules, including noisy, migration-oriented, or opinionated rules. An opt-in policy rule, such as a ban on comments, runs only when Surface Configuration names it in `rules`.
+An optional preset that enables noisy, migration-oriented, and opinionated rules alongside the Recommended Preset. Every rule in the pack runs except opt-in rules, such as a ban on comments, which run only when Surface Configuration names them in `rules`.
 _Avoid_: Full group
 
 **Surface Configuration**:
@@ -79,6 +79,9 @@ _Avoid_: Project metadata, scan data
 **Declared Guard**:
 A route glob, the guard function that must run for it, and optionally the HTTP methods, declared under `guards` in Doctor config. Doctor copies the list into **Project Inventory** so every Rule reads the same declaration; Nitro Rules prove the guard runs before the route reads data.
 _Avoid_: Auth rule, guard option
+
+**Import Migration**:
+A package the project replaced with another in at least three files over at least two commits, read from Git history in `--changed` and `--since` runs. Rules read it from **Project Inventory**; it is never cached, and a new import of the old package is a **Diagnostic**.
 
 **Chokepoint**:
 The one module a project lets import a package or another module directly, declared in the `package/chokepoints` Rule options as `{ protects, through }`. Every other import of the protected module is a bypass.

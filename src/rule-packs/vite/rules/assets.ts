@@ -29,8 +29,8 @@ export const noPublicSrcImport = createRule({
         if (!isPublicImport(ctx, source)) return;
         ctx.report(
           diagnostics.VITE0002({
-            why: `Public media and font assets should be referenced by URL, not imported: ${source}`,
-            fix: "Move bundled assets into source, or reference public assets from /. Static JSON data imports are allowed.",
+            why: `"${source}" is inside the public directory. Vite already copies public files to the output root as-is instead of bundling them from JavaScript imports.`,
+            fix: "Reference it by URL from the site root, or move the file into src/ if it should be bundled. JSON, ?raw, and ?inline imports are allowed.",
           }),
           {
             ruleId: "vite/assets/no-public-src-import",
@@ -148,7 +148,7 @@ export const noDynamicNewUrl = createRule({
         if (!isAssetUrlContext(node)) return;
         ctx.report(
           diagnostics.VITE0001({
-            why: "Vite cannot reliably include assets from a dynamic new URL() path.",
+            why: "Vite only emits assets for new URL() when the first argument is a string literal or a template that starts with a relative path. This path is neither, so the build does not copy the file and the URL can 404 in production.",
             fix: "Use a static path, a relative template such as ./images/${name}.png, or import.meta.glob for dynamic asset sets.",
           }),
           {

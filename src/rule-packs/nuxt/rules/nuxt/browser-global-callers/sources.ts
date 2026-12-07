@@ -29,6 +29,8 @@ export interface Source {
   template: TemplateRootNode | null;
   isModule: boolean;
   setupRange?: readonly [number, number];
+  scriptSetupOnly?: true;
+  templateBlock?: { content: string; loc: { start: { offset: number } } };
 }
 
 /** Where a function runs or escapes: a call, an argument, a template render call, or a binding. */
@@ -232,6 +234,8 @@ function parsedSfc(file: string, text: string): Source | null {
     ),
     template,
     isModule: false,
+    ...(descriptor.scriptSetup && !descriptor.script && { scriptSetupOnly: true }),
+    ...(descriptor.template && { templateBlock: descriptor.template }),
     setupRange: descriptor.scriptSetup
       ? [descriptor.scriptSetup.loc.start.offset, descriptor.scriptSetup.loc.end.offset]
       : undefined,

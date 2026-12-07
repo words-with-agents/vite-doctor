@@ -7,7 +7,7 @@ export const preferValidatedQuery = createValidatedInputRule({
     "Consider reading and validating query input through the H3 utility when it preserves behavior.",
   requiresAsyncContext: true,
   rawUtilities: ["getQuery"],
-  why: "getValidatedQuery combines query parsing and validation in a promise. H3 can await a handler, while a synchronous utility would change its return contract.",
+  why: "getValidatedQuery(event, validate) returns a promise, so it only fits a handler or async function that can await it. Doctor does not report synchronous helpers.",
   severity: "info",
   confidence: "heuristic-medium",
   validatedUtility: "getValidatedQuery",

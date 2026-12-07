@@ -29,19 +29,34 @@ export function codeTable(rows) {
 }
 
 /**
- * The fields of a report diagnostic that a labeler reads.
+ * The fields of a report diagnostic that a labeler reads, one entry per site. A grouped finding
+ * lists its other sites in `related`, and labels and audits count sites, so counts stay
+ * comparable across runs that group differently.
  * @param {string} corpus
  * @param {any} diagnostic
  */
-export function inventoryFinding(corpus, diagnostic) {
-  return {
+export function inventoryFindings(corpus, diagnostic) {
+  const finding = {
     corpus,
     code: diagnostic.code,
     rule: diagnostic.rule,
     severity: diagnostic.severity,
     confidence: diagnostic.confidence,
-    file: diagnostic.location?.path,
-    line: diagnostic.location?.line,
-    message: diagnostic.message,
   };
+  return [
+    {
+      ...finding,
+      file: diagnostic.location?.path,
+      line: diagnostic.location?.line,
+      message: diagnostic.message,
+    },
+    ...(diagnostic.related ?? [])
+      .filter((site) => site.groupedSite === true)
+      .map((site) => ({
+        ...finding,
+        file: site.path,
+        line: site.range?.line,
+        message: site.message,
+      })),
+  ];
 }

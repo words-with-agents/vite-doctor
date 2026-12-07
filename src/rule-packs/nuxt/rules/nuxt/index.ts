@@ -122,7 +122,6 @@ import { noRequestStateInCachedPage } from "./no-request-state-in-cached-page.js
 import { defineRulePack } from "../../../../core/index.js";
 
 const rules = [
-  noExplicitAutoImport,
   preferAliasOverRelativeParent,
   noConflictingUseFetchImport,
   noAutoImportCollision,
@@ -182,7 +181,6 @@ const rules = [
   preferUseHeadSafeForUntrustedValues,
   noServerUtilsInApp,
   noAppCodeInServer,
-  noUpwardLayerImport,
   noComposableInUtils,
   moduleRequireMeta,
   moduleResolveRuntimePaths,
@@ -196,12 +194,14 @@ const rules = [
 ];
 
 const strictOnlyRules = [
+  noExplicitAutoImport,
   noServerTypesInApp,
   noAppTypesInServer,
   noStatelessComposable,
   exportNameMatchesFile,
   noModuleScopeRequestState,
   requireClientOnlyFallback,
+  noUpwardLayerImport,
   noSwallowedAsyncDataError,
 ];
 

@@ -1,11 +1,5 @@
 import { isAbsolute, resolve } from "pathe";
-import type {
-  BuildEnvironment,
-  DevEnvironment,
-  Environment,
-  ResolvedConfig,
-  ViteDevServer,
-} from "vite";
+import type { BuildEnvironment, Environment, ResolvedConfig } from "vite";
 import type { DoctorConfig, DoctorExtensionInput, DoctorPluginApi } from "./core/index.js";
 import { selectDoctorPresentation } from "./core/internal/agent-runtime.js";
 import type { ViteDoctorSurfaceOptions } from "./plugin.js";
@@ -20,8 +14,8 @@ type HookEnvironmentOptions = Pick<BuildTarget["config"], "consumer" | "define">
 };
 
 /**
- * The Vite config as the hooks may receive it. Vite before 6 resolves no `environments`, and a host
- * that calls the hooks itself may pass little more than `root`, `command`, and `logger`.
+ * The Vite config as the hooks may receive it. A host that calls the hooks itself may pass little
+ * more than `root`, `command`, and `logger`.
  */
 export type HookConfig = Pick<ResolvedConfig, "root" | "command" | "logger"> &
   Partial<Omit<ResolvedConfig, "resolve" | "build" | "environments">> & {
@@ -30,16 +24,9 @@ export type HookConfig = Pick<ResolvedConfig, "root" | "command" | "logger"> &
     environments?: Record<string, HookEnvironmentOptions>;
   };
 
-/** The hook context's environment, which Vite before 6 does not set. */
+/** The hook context's environment, which a host that calls the hooks itself may not set. */
 export function hookEnvironment(context: { environment?: Environment }): Environment | undefined {
   return context.environment;
-}
-
-/** The dev server's environments, which Vite before 6 does not have. */
-export function devEnvironments(server: {
-  environments?: ViteDevServer["environments"];
-}): DevEnvironment[] {
-  return Object.values(server.environments ?? {});
 }
 
 function environmentOptions(config: HookConfig, name: string): HookEnvironmentOptions | undefined {

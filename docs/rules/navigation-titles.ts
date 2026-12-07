@@ -168,6 +168,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "package/agent-areas": "Agent areas",
   "package/chokepoints": "Chokepoints",
   "package/boundaries": "Boundaries",
+  "package/no-migrated-import": "Migrated imports",
 
   "mcp/tools/require-annotation-title": "Annotation titles",
   "mcp/tools/require-safety-hint": "Safety hints",
@@ -207,6 +208,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "typescript/boundaries/no-cross-realm-builtin-instanceof": "Built-in instanceof",
   "typescript/boundaries/no-inherited-key-lookup": "Inherited keys",
   "typescript/boundaries/no-unvalidated-deserialization": "Deserialized values",
+  "typescript/boundaries/no-unvalidated-file-deserialization": "Deserialized files",
   "typescript/evidence/no-caller-chosen-result-type": "Caller-chosen types",
   "typescript/evidence/no-chained-type-assertions": "Chained assertions",
   "typescript/evidence/no-fallback-after-proof": "Fallback after proof",

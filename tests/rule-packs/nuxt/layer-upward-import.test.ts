@@ -2,6 +2,7 @@ import { readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { expect, test } from "vite-plus/test";
 import { join, relative } from "pathe";
 import { defineDoctorExtension, defineRulePack, runDoctor } from "../../../src/core/index.ts";
+import nuxtRulePack from "../../../src/rule-packs/nuxt/rules/nuxt/index.ts";
 import { noUpwardLayerImport } from "../../../src/rule-packs/nuxt/rules/nuxt/no-upward-layer-import.ts";
 import { withFixture, writeFileManifest } from "./nuxt-modern-rules-fixture.ts";
 
@@ -183,4 +184,26 @@ test("falls back to relative-only imports after restoring local layer aliases wi
   expect(found.map(({ confidence, text }) => ({ confidence, text }))).toEqual([
     { confidence: "heuristic-high", text: "'../../../../app/utils/brand'" },
   ]);
+});
+
+test.each([
+  "import type { Tool } from '../../../top/app/utils/top'",
+  "export type { Tool } from '../../../top/app/utils/top'",
+])("stays silent on the type-only %s", async (source) => {
+  const found = await run({ "layers/base/app/utils/own.ts": `${source}\n` }, true);
+  expect(found).toEqual([]);
+});
+
+test.each([
+  "import { tool, type Tool } from '../../../top/app/utils/top'",
+  "import { type Tool } from '../../../top/app/utils/top'",
+])("still reports %s, which can survive type stripping", async (source) => {
+  const found = await run({ "layers/base/app/utils/own.ts": `${source}\n` }, true);
+  expect(found).toHaveLength(1);
+});
+
+test("layer upward imports run in the Strict Preset only", () => {
+  const id = noUpwardLayerImport.meta.id;
+  expect(nuxtRulePack.presets.recommended).not.toContain(id);
+  expect(nuxtRulePack.presets.strict).toContain(id);
 });

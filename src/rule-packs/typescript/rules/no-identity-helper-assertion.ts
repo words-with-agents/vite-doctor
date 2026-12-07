@@ -18,7 +18,7 @@ export const noIdentityHelperAssertion = createRule({
     id: ruleId,
     title: "Do not launder an assertion through an identity helper",
     description:
-      "Report a type assertion on a call to a proven identity helper that returns `unknown` or `any`. Imported helpers require a target confirmed by the Vite host.",
+      "Report a type assertion on the result of a helper that returns its argument unchanged as `unknown` or `any`. Helpers declared in the same file are always checked. Helpers imported from another file are checked only when Doctor runs through the Vite plugin, which resolves the import; the standalone CLI skips them.",
     why: "A helper that returns its argument as `unknown` erases the argument's type, so any `as` on the result compiles. The call looks like a boundary check, but it validates nothing: the assertion is as unsupported as `value as unknown as T`, written so that no reviewer or rule sees the double cast.",
     recommendedReplacement:
       "Parse or narrow the value with a guard or schema, or give the value its real type so no assertion is needed.",
