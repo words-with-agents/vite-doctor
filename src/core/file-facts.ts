@@ -216,6 +216,7 @@ export interface ComponentFacts {
   /** A Nuxt inline route rule might disable SSR. */
   inlineRouteRulesMayDisableSsr: boolean;
   dynamicRenders: Array<{
+    offset: number;
     wrappers: ComponentUsageFact["wrappers"];
     binding?: string;
     name?: string;
@@ -340,6 +341,7 @@ export interface ComponentNode {
   dynamicRenders?: Array<
     Pick<ComponentUsageEdge, "clientOnlySlot" | "unknownSsrSlot" | "nuxtMode"> & {
       target: string;
+      offset: number;
       boundKeys?: string[];
     }
   >;
