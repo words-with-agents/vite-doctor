@@ -24,6 +24,7 @@ import {
   componentOption,
   type ConditionEvidence,
   type FunctionOwned,
+  functionBinding,
   identity,
   isFunctionOwned,
   listenerTarget,
@@ -120,9 +121,9 @@ function replaces(written: string | undefined, captured: string): boolean {
 
 export function transfers(state: ResourceState, resource: Resource): boolean {
   if (!isFunctionOwned(resource)) return false;
-  if (discardedCallbackReturn(state, resource.owner)) return false;
   if (
     resource.handle &&
+    !discardedCallbackReturn(state, resource.owner) &&
     executes(
       state,
       resource.owner.body,
@@ -137,7 +138,7 @@ export function transfers(state: ResourceState, resource: Resource): boolean {
 
   let fn: Node = resource.owner;
   for (; isFunctionNode(fn); fn = owner(state, fn, false)) {
-    if (!isComposable(state, fn)) continue;
+    if (!functionBinding(state, fn)) continue;
     const returnsDisposer = (value: Node | null | undefined) => {
       const functions: (Node | null | undefined)[] =
         value?.type === "ObjectExpression"
@@ -153,14 +154,19 @@ export function transfers(state: ResourceState, resource: Resource): boolean {
         );
       });
     };
-    return fn.body?.type === "BlockStatement"
-      ? executes(
-          state,
-          fn.body,
-          (node) => node.type === "ReturnStatement" && returnsDisposer(node.argument),
-          resource,
-        )
-      : returnsDisposer(fn.body);
+    const returns =
+      fn.body?.type === "BlockStatement"
+        ? executes(
+            state,
+            fn.body,
+            (node) => node.type === "ReturnStatement" && returnsDisposer(node.argument),
+            resource,
+            mayExit,
+            resource.node,
+          )
+        : returnsDisposer(fn.body);
+    if (isComposable(state, fn)) return returns;
+    if (returns && !isFunctionNode(owner(state, fn, false))) return true;
   }
   return false;
 }

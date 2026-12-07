@@ -49,6 +49,12 @@
       "note": "drag listeners that the dragend and drop listeners remove"
     },
     {
+      "corpus": "koel",
+      "file": "resources/assets/js/visualizers/projectm/index.ts",
+      "line": 100,
+      "note": "preset interval restarted by a watcher and cleared by the disposer init returns"
+    },
+    {
       "corpus": "vue-vben-admin",
       "file": "packages/@core/ui-kit/popup-ui/src/modal/use-modal-draggable.ts",
       "line": 94,

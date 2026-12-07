@@ -759,3 +759,82 @@ onMounted(() => {
   });
   expect(result.diagnostics.map(({ code }) => code)).toEqual(["VUE0058"]);
 });
+
+const disposerInit = (tail: string) => `import { watch } from 'vue'
+export async function init(state) {
+  await load()
+  if (start() !== 0) {
+    throw new Error('failed to start')
+  }
+  let timer
+  const apply = () => {
+    clearInterval(timer)
+    timer = setInterval(() => {}, 1000)
+  }
+  apply()
+  const stopWatching = watch(() => state.selected, apply)
+  ${tail}
+}`;
+
+test("cleanup credits a disposer that a named function returns to its caller", async () => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: {
+      "src/visualizer.ts": disposerInit(`return () => { clearInterval(timer); stopWatching() }`),
+    },
+  });
+  expect(result.diagnostics).toHaveLength(0);
+});
+
+test("cleanup reports a restarted interval when the returned function never clears it", async () => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: { "src/visualizer.ts": disposerInit(`return () => { stopWatching() }`) },
+  });
+  expect(result.diagnostics.map((item) => item.code)).toEqual(["VUE0004"]);
+});
+
+test.each([
+  [
+    "a stop() helper that nothing calls",
+    `let t
+function stop() { clearInterval(t) }
+t = setInterval(() => {}, 1000)`,
+  ],
+  [
+    "a stored remover that nothing calls",
+    `const handler = () => {}
+window.addEventListener('resize', handler)
+const off = () => window.removeEventListener('resize', handler)`,
+  ],
+])("cleanup reports %s", async (_name, body) => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: { "src/Chart.vue": `<script setup>\n${body}\n</script>` },
+  });
+  expect(result.diagnostics.map((item) => item.code)).toEqual(["VUE0004"]);
+});
+
+test.each([
+  `let t
+function stop() { if (t) clearInterval(t); t = undefined }
+function start() { stop(); t = setInterval(() => {}, 1000) }
+onMounted(start)
+onBeforeUnmount(stop)`,
+  `const handler = () => {}
+window.addEventListener('resize', handler)
+const off = () => window.removeEventListener('resize', handler)
+onBeforeUnmount(() => off())`,
+])("cleanup credits a stop helper or stored remover called on unmount: %s", async (body) => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: {
+      "src/Chart.vue": `<script setup>\nimport { onBeforeUnmount, onMounted } from 'vue'\n${body}\n</script>`,
+    },
+  });
+  expect(result.diagnostics).toHaveLength(0);
+});
