@@ -110,9 +110,10 @@ export function sourceAutoImportScan(ctx: RuleContext, root: string, sources: Nu
   const appDisabled = stableConfig && literal(property(imports, "autoImport")) === false;
   const effectiveNitroImports = property(property(config, "nitro"), "imports", unknownSetting);
   const nitroAutoImport = property(effectiveNitroImports, "autoImport", unknownSetting);
+  const nitroRegistryDisabled = stableConfig && literal(effectiveNitroImports) === false;
   const nitroDisabled =
     stableConfig &&
-    (literal(effectiveNitroImports) === false ||
+    (nitroRegistryDisabled ||
       literal(nitroAutoImport) === false ||
       (appDisabled &&
         (!nitroAutoImport ||
@@ -128,6 +129,7 @@ export function sourceAutoImportScan(ctx: RuleContext, root: string, sources: Nu
       include: regexPatterns(property(property(imports, "transform"), "include")),
       exclude: regexPatterns(property(property(imports, "transform"), "exclude")),
     },
+    nitroRegistryDisabled,
     nitroDisabled,
     nitroTransform: {
       include: nitroInclude?.length

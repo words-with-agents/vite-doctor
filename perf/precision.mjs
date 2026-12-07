@@ -5,12 +5,13 @@ export const sampleSize = 20;
 
 /**
  * @typedef {{ corpus: string, file: string, line?: number, message?: string }} Finding
- * @typedef {{ corpus: string, file: string, line?: number, note?: string }} Label
+ * @typedef {{ corpus: string, file: string, line?: number, messagePrefix?: string, note?: string }} Label
  */
 
 /**
  * A label matches a finding in the same corpus and file. A label without a line matches any line of
- * that file, which is how a control says "nothing in this file".
+ * that file, which is how a control says "nothing in this file". A message prefix can distinguish
+ * findings that share a location, including project diagnostics with no source location.
  * @param {Label} label
  * @param {Finding} finding
  */
@@ -18,7 +19,8 @@ function matches(label, finding) {
   return (
     label.corpus === finding.corpus &&
     label.file === finding.file &&
-    (label.line === undefined || label.line === finding.line)
+    (label.line === undefined || label.line === finding.line) &&
+    (label.messagePrefix === undefined || finding.message?.startsWith(label.messagePrefix) === true)
   );
 }
 

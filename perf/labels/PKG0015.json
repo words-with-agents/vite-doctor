@@ -91,16 +91,19 @@
     {
       "corpus": "doctor",
       "file": "",
+      "messagePrefix": "Chokepoint for \"oxc-walker\":",
       "note": "oxc-walker is not a dependency any more and nothing imports it"
     },
     {
       "corpus": "vitehub",
       "file": "",
+      "messagePrefix": "Chokepoint for \"better-sqlite3\":",
       "note": "better-sqlite3 is imported by no runtime file"
     },
     {
       "corpus": "loadsheet",
       "file": "",
+      "messagePrefix": "Chokepoint for \"simple-git\":",
       "note": "simple-git is named in the lint config and imported by no file"
     }
   ],

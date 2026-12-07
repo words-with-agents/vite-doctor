@@ -8,6 +8,7 @@ export interface Label {
   corpus: string;
   file: string;
   line?: number;
+  messagePrefix?: string;
   note?: string;
 }
 export const sampleSize: number;

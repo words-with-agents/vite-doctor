@@ -344,16 +344,19 @@
     {
       "corpus": "doctor",
       "file": "",
+      "messagePrefix": "Area \"rules\" (",
       "note": "src/rules/** matches no file"
     },
     {
       "corpus": "vitehub",
       "file": "",
+      "messagePrefix": "Area \"apps\" (",
       "note": "apps/** matches no file"
     },
     {
       "corpus": "loadsheet",
       "file": "",
+      "messagePrefix": "Area \"ui-kit\" (",
       "note": "packages/ui-kit/** matches no file"
     }
   ],

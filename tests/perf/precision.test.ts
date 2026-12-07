@@ -13,6 +13,8 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import corpora from "../../perf/corpora.json" with { type: "json" };
+import chokepointLabels from "../../perf/labels/PKG0015.json" with { type: "json" };
+import boundaryLabels from "../../perf/labels/PKG0017.json" with { type: "json" };
 import vitestLabels from "../../perf/labels/VITEST0003.json" with { type: "json" };
 import { codeTable, tallyCodes } from "../../perf/inventory.mjs";
 import {
@@ -99,7 +101,7 @@ describe("combined precision gate", () => {
       import childProcess from 'node:child_process';
       import { appendFileSync, existsSync } from 'node:fs';
       import { syncBuiltinESMExports } from 'node:module';
-      import { basename, join } from 'node:path';
+      import { basename, dirname, join } from 'node:path';
       console.log = (line) => appendFileSync(join(process.env.PERF_LAB_DIR, 'stdout.txt'), line + '\\n');
       childProcess.execFileSync = (command, args, { cwd }) => {
         if (command !== 'git') throw new Error('Expected Git');
@@ -108,6 +110,7 @@ describe("combined precision gate", () => {
         return '';
       };
       childProcess.spawnSync = (_command, _args, { cwd, env }) => {
+        appendFileSync(join(env.PERF_LAB_DIR, 'scans.txt'), basename(dirname(cwd)) + '/' + basename(cwd) + '\\n');
         const failed = existsSync(join(env.PERF_LAB_DIR, 'fail-' + basename(cwd)));
         const report = failed
           ? { status: 'failed', error: { message: 'invalid config' } }
@@ -153,6 +156,36 @@ describe("combined precision gate", () => {
     expect(status).toBe(1);
     expect(stderr).toMatch(/Conflicting declarations for vitehub.*PKG0014 and PKG0015/);
     expect(stdout).not.toContain("| Corpus |");
+  });
+
+  it("scans legacy and failed preparation records bare and prints the failure despite complete coverage", () => {
+    writeLabels("TEST0001", {});
+    for (const name of ["vitehub", "vitesse"]) {
+      const root = join(lab, "prepared", name);
+      mkdirSync(root, { recursive: true });
+      writeFileSync(
+        `${root}.json`,
+        JSON.stringify({
+          sha: corpora.find((corpus) => corpus.name === name)?.sha,
+          ...(name === "vitesse"
+            ? { status: "failed", reason: "install failed: registry unavailable" }
+            : {}),
+          install:
+            name === "vitesse"
+              ? { status: "failed", reason: "registry unavailable" }
+              : { status: "ok" },
+          nuxtApps: [],
+        }),
+      );
+    }
+    const { status, stderr, stdout } = run("precision", "--all", "--corpus", "vitehub,vitesse");
+    expect(status, stderr).toBe(0);
+    expect(readFileSync(join(lab, "scans.txt"), "utf8").trim().split("\n").sort()).toEqual([
+      "corpora/vitehub",
+      "corpora/vitesse",
+    ]);
+    expect(stdout).toMatch(/\| vitesse \|.*read bare: install failed.*\| complete \|/);
+    expect(stdout).toContain("vitesse: install failed: registry unavailable");
   });
 
   it("keeps successful label results when another corpus fails", () => {
@@ -225,6 +258,28 @@ describe("precision labels", () => {
       { corpus: "vitehub", file: "a.vue", line: 4 },
     ]);
     expect(result.positives[0].reported).toBe(false);
+  });
+
+  it.each([
+    {
+      labels: chokepointLabels,
+      expected: 'Chokepoint for "oxc-walker": no runtime imports.',
+      unrelated: 'Chokepoint for "cac": no runtime imports.',
+    },
+    {
+      labels: boundaryLabels,
+      expected: 'Area "rules" ("src/rules/**") matches no file.',
+      unrelated: 'Area "stale" ("src/stale/**") matches no file.',
+    },
+  ])("matches $labels.code positives to the named project declaration", (testCase) => {
+    const positives = testCase.labels.positives.filter((label) => label.corpus === "doctor");
+    const site = { corpus: "doctor", file: "" };
+    const finding = { ...site, message: testCase.unrelated };
+    expect(positives).toHaveLength(1);
+    expect(checkLabels({ positives }, [finding]).ok).toBe(false);
+    expect(checkLabels({ positives }, [site]).ok).toBe(false);
+    expect(checkLabels({ positives }, [{ ...site, message: testCase.expected }]).ok).toBe(true);
+    expect(checkLabels({ controls: [site] }, [finding]).ok).toBe(false);
   });
 });
 
