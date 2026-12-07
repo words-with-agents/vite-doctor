@@ -236,6 +236,8 @@ test.each([
   ["bg-slate-800 dark:hover:bg-primary", "hover:text-gray-100"],
   ["bg-slate-800 dark:bg-transparent", "text-gray-100"],
   ["bg-slate-800 dark:[background:transparent]", "text-gray-100"],
+  ["bg-slate-800 bg-cover bg-[url(/surface.svg)]", "text-gray-100"],
+  ["bg-white hover:bg-white/90", "text-slate-950"],
   ["bg-slate-800 bg-white", "text-gray-100"],
   ["bg-[#0008]", "text-gray-100"],
   ["bg-[rgb(0_0_0/0.5)]", "text-gray-100"],
@@ -1114,3 +1116,21 @@ test("text on a fixed background in the same class list keeps its contrast, so o
     "text-blue-500",
   ]);
 });
+
+test.each(["bg-cover", "dark:bg-center", "hover:bg-no-repeat!"])(
+  "keeps the fixed-surface exemption with the background layout utility %s",
+  async (layout) => {
+    const result = await runProjectFixture({
+      framework: "vue",
+      dependencies: tailwind,
+      rules: [noRawColors],
+      files: {
+        "src/styles.css": theme,
+        "src/App.vue": `<template><div class="bg-slate-800 ${layout} text-gray-100" /></template>`,
+      },
+    });
+    expect(result.diagnostics.map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual([
+      "bg-slate-800",
+    ]);
+  },
+);

@@ -531,6 +531,14 @@ function isPaired(
 
 // Text drawn inside the element; borders, rings and shadows also meet the page around it.
 const foregroundUtility = /^(?:text|placeholder|decoration|caret|fill|stroke|divide)$/;
+const backgroundLayoutUtility =
+  /^bg-(?:auto|cover|contain|(?:top|bottom)(?:-(?:left|right))?|(?:left|right)(?:-(?:top|bottom))?|center|repeat(?:-[xy]|-round|-space)?|no-repeat)$/;
+
+function maySetBackgroundPaint(token: string, semanticColors: ReadonlySet<string>): boolean {
+  const utility = baseUtility(token).replace(/^!|!$/g, "");
+  if (backgroundLayoutUtility.test(utility) && !semanticColors.has(utility.slice(3))) return false;
+  return /^(?:bg(?:-|$)|\[background(?:-[\w-]+)?:)/i.test(plainUtility(token));
+}
 
 function isOnFixedSurface(
   report: RecordedReport,
@@ -545,9 +553,7 @@ function isOnFixedSurface(
   if (!foregroundUtility.test(flagged.utility)) return false;
   if (isPaired(classList, flagged, semanticColors, nuxtUi)) return false;
   const backgrounds = new Set(
-    classList
-      .split(/\s+/)
-      .filter((token) => /^(?:bg(?:-|$)|\[background(?:-[\w-]+)?:)/i.test(plainUtility(token))),
+    classList.split(/\s+/).filter((token) => maySetBackgroundPaint(token, semanticColors)),
   );
   if (backgrounds.size !== 1) return false;
   const [background] = backgrounds;

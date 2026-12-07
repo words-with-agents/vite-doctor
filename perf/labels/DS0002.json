@@ -135,18 +135,6 @@
       "file": "src/components/dashboard/ChannelSelfAssignMockup.vue",
       "line": 464,
       "note": "text-slate-600 on bg-white in the same class list: neither color follows the theme, so their contrast never changes"
-    },
-    {
-      "corpus": "capgo",
-      "file": "src/components/dashboard/OnboardingExploreBanner.vue",
-      "line": 44,
-      "note": "text-slate-950 on bg-white in the same class list: a fixed pair whose contrast never changes"
-    },
-    {
-      "corpus": "capgo",
-      "file": "src/components/PreviewDownloadPrompt.vue",
-      "line": 79,
-      "note": "text-slate-900 on the bg-white card in the same class list: a fixed pair whose contrast never changes"
     }
   ],
   "audit": {
