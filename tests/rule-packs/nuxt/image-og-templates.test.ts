@@ -89,3 +89,80 @@ test("only the workspace package that registers OG Image can exempt its template
     ["NUXT0009", "Preview.satori.vue"],
   ]);
 });
+
+test("@nuxtjs/seo 3 installs OG Image 5, which registers unsuffixed templates", async () => {
+  const files = {
+    "app/components/OgImage/Template.vue": image,
+    "app/components/Card.vue": image,
+  };
+  const names = (diagnostics: { code: string; file: string }[]) =>
+    diagnostics.map(({ code, file }) => [code, file.split("/").pop()]);
+  const seo3 = await runProjectFixture({
+    framework: "nuxt",
+    dependencies: { "@nuxtjs/seo": "^3.0.1" },
+    rules,
+    files,
+  });
+  expect(names(seo3.diagnostics)).toEqual([
+    ["NUXT0006", "Card.vue"],
+    ["NUXT0009", "Card.vue"],
+  ]);
+  const seo4 = await runProjectFixture({
+    framework: "nuxt",
+    dependencies: { "@nuxtjs/seo": "^4.0.0" },
+    rules,
+    files,
+  });
+  expect(names(seo4.diagnostics)).toEqual([
+    ["NUXT0006", "Card.vue"],
+    ["NUXT0006", "Template.vue"],
+    ["NUXT0009", "Card.vue"],
+    ["NUXT0009", "Template.vue"],
+  ]);
+});
+
+test("an owning Nuxt app can disable OG Image under @nuxtjs/seo 3", async () => {
+  const { diagnostics } = await runProjectFixture({
+    framework: "nuxt",
+    dependencies: { "@nuxtjs/seo": "^3.0.1" },
+    rules,
+    files: {
+      "pnpm-workspace.yaml": 'packages: ["packages/*"]',
+      "app/components/OgImage/Root.vue": image,
+      "packages/site/package.json": JSON.stringify({
+        name: "site",
+        dependencies: { nuxt: "^4.0.0", "@nuxtjs/seo": "^3.0.1" },
+      }),
+      "packages/site/nuxt.config.ts":
+        'export default defineNuxtConfig({ modules: ["@nuxtjs/seo"], ogImage: { enabled: false } })',
+      "packages/site/app/components/OgImage/Template.vue": image,
+    },
+  });
+  expect(diagnostics.map(({ code, file }) => [code, file.split("/").pop()])).toEqual([
+    ["NUXT0006", "Template.vue"],
+    ["NUXT0009", "Template.vue"],
+  ]);
+});
+
+test.each([
+  { inline: "{ enabled: true }", topLevel: false, reports: false },
+  { inline: "{ enabled: false }", topLevel: true, reports: true },
+  { inline: "{}", topLevel: false, reports: true },
+])(
+  "OG Image inline options $inline take priority over enabled: $topLevel",
+  async ({ inline, topLevel, reports }) => {
+    const { diagnostics } = await runProjectFixture({
+      framework: "nuxt",
+      dependencies: { "nuxt-og-image": "^5.1.12" },
+      rules,
+      files: {
+        "nuxt.config.ts": `export default defineNuxtConfig({
+        modules: [['unrelated-module', { enabled: true }], ['nuxt-og-image', ${inline}]],
+        ogImage: { enabled: ${topLevel} },
+      })`,
+        "app/components/OgImage/Template.vue": image,
+      },
+    });
+    expect(diagnostics.map(({ code }) => code)).toEqual(reports ? ["NUXT0006", "NUXT0009"] : []);
+  },
+);
