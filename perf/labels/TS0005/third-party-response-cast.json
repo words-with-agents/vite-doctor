@@ -1,0 +1,18 @@
+{
+  "rule": "typescript/boundaries/no-unvalidated-deserialization",
+  "positives": [
+    {
+      "corpus": "capgo",
+      "file": "cli/src/build/onboarding/android/oauth-google.ts",
+      "line": 247,
+      "note": "the Google userinfo response is cast and its required fields are read without a check"
+    },
+    {
+      "corpus": "capgo",
+      "file": "cli/src/bundle/recommend-context.ts",
+      "line": 38,
+      "note": "the GitHub compare response is cast and commits and files are read straight away"
+    }
+  ],
+  "controls": []
+}
