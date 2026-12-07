@@ -196,6 +196,29 @@ test.each([
     true,
     `const base = enabled ? [{ src: config.public.widgetUrl }] : []; useHead({ script: [...base] })`,
   ],
+  [
+    true,
+    "const props = defineProps<{ settings: object }>(); useHead({ script: [{ innerHTML: `run(${JSON.stringify(props.settings)})` }] })",
+  ],
+  [
+    true,
+    "const props = defineProps<{ on: boolean; mode: string }>(); useHead({ script: [{ innerHTML: `run(${props.on ? props.mode : 'b'})` }] })",
+  ],
+  [true, "useHead({ script: [{ innerHTML: `run()`.replace(/\\s/g, config.public.sep) }] })"],
+  [true, "useHead({ script: [{ innerHTML: `run(${normalize(1)})`.trim() }] })"],
+  [false, `useHead({ script: [{ src: import.meta['env']['BASE_URL'] }] })`],
+  [
+    true,
+    `const props = defineProps(); useHead({ script: [{ src: import.meta[props.key].BASE_URL }] })`,
+  ],
+  [
+    true,
+    `const props = defineProps(); useHead({ script: [{ innerHTML: \`\${props.debug ? 'debug()' : ''}\`.trim() }] })`,
+  ],
+  [
+    true,
+    "const props = defineProps(); useHead({ script: [{ src: import.meta.env[props.scriptKey] }] })",
+  ],
   [true, `useHead({ script: [...widgets.map(widget => ({ src: widget.url }))] })`],
   [
     true,
@@ -346,6 +369,87 @@ test.each([
       const config = useRuntimeConfig();
       ${source}
     </script>`,
+    },
+  });
+  expect(result.diagnostics.map(({ code }) => code)).toEqual(reports ? ["NUXT0055"] : []);
+});
+
+test.each([
+  ["formats.trim()", true],
+  ["JSON.stringify(settings)", true],
+  ["JSON.stringify(changedInModule)", true],
+  ["JSON.stringify(changedInPlugin)", true],
+  ["JSON.stringify(missing)", true],
+  ["JSON.stringify({ get size() { return window.innerWidth } })", true],
+  ["banner.trim()", false],
+  [
+    "`run(${JSON.stringify(map)}); ${import.meta.dev ? 'debug()' : ''}; ${banner}`.trim().replace(spaces, ';')",
+    false,
+  ],
+])("classifies imported call inputs: %s", async (expression, reports) => {
+  const result = await nuxtProject.run({
+    rule: noUnsafeUseHeadScript,
+    files: {
+      "app/plugins/setup-head-script.server.ts": `
+        import { banner, changedInModule, changedInPlugin, formats, map, settings, spaces } from '~/constants';
+        import { missing } from '~/external';
+        changedInPlugin.width = window.innerWidth;
+        useHead({ script: [{ innerHTML: ${expression} }] });`,
+      "app/constants.ts": `
+        export const formats = { trim() { return useRuntimeConfig().public.snippet } };
+        export const settings = { width: window.innerWidth };
+        export const changedInModule = { width: 0 };
+        const alias = changedInModule;
+        alias.width = window.innerWidth;
+        export const changedInPlugin = { width: 0 };
+        export const banner = 'ready';
+        export { map, spaces } from './values';`,
+      "app/values.ts": `
+        const normal = 'normal';
+        export const map = { 0: normal, small: ['sm', -1], large: 'lg' } as const;
+        export const spaces = /\\s+/g;`,
+    },
+  });
+  expect(result.diagnostics.map(({ code }) => code)).toEqual(reports ? ["NUXT0055"] : []);
+});
+
+test.each([
+  [false, `useHead({ script: [{ innerHTML: JSON.stringify(settings) }] }); change.width = width;`],
+  [true, `change.width = width; useHead({ script: [{ innerHTML: JSON.stringify(settings) }] });`],
+  [
+    true,
+    `useHead(() => ({ script: [{ innerHTML: JSON.stringify(settings) }] })); change.width = width;`,
+  ],
+  [
+    false,
+    `const html = JSON.stringify(settings); change.width = width; useHead(() => ({ script: [{ innerHTML: html }] }));`,
+  ],
+  [
+    true,
+    `for (const item of items) { useHead({ script: [{ innerHTML: JSON.stringify(settings) }] }); change.width = item; }`,
+  ],
+  [
+    false,
+    `const local = [{ width: 0 }]; useHead({ script: [{ innerHTML: JSON.stringify(local) }] }); local[0].width = width;`,
+  ],
+  [
+    false,
+    `export default defineNuxtPlugin(() => { const local = { width: 0 }; useHead({ script: [{ innerHTML: JSON.stringify(local) }] }); local.width = width; });`,
+  ],
+  [
+    true,
+    `export default defineNuxtPlugin(() => { useHead({ script: [{ innerHTML: JSON.stringify(settings) }] }); change.width = width; });`,
+  ],
+])("classifies writes relative to serialization (%s): %s", async (reports, source) => {
+  const result = await nuxtProject.run({
+    rule: noUnsafeUseHeadScript,
+    files: {
+      "app/plugins/setup-head-script.server.ts": `
+        import { settings } from '~/constants';
+        const change = settings;
+        const { width } = useRuntimeConfig().public;
+        ${source}`,
+      "app/constants.ts": `export const settings = { width: 0 };`,
     },
   });
   expect(result.diagnostics.map(({ code }) => code)).toEqual(reports ? ["NUXT0055"] : []);
