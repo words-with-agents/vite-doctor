@@ -172,6 +172,7 @@ function resolveVueScope(
     const scope = effectScopeOfRun(state, call, fn);
     if (scope && call?.type === "CallExpression") {
       if (teardown.context !== "effect") return resolveVueScope(state, call, teardown, seen);
+      if (!hasSingleAllocation(state, scope)) return undefined;
       return resolveVueScope(state, call, { ...teardown, context: "execution" }, seen)
         ? scope
         : undefined;
@@ -188,6 +189,42 @@ function resolveVueScope(
     return teardown && calls && isComposable(state, fn) && exported(state, fn) ? fn : undefined;
   const scopes = calls.map((site) => resolveVueScope(state, site, teardown, new Set(seen)));
   return scopes.every((scope) => scope === scopes[0]) ? scopes[0] : undefined;
+}
+
+function hasSingleAllocation(state: ResourceState, allocation: CallNode): boolean {
+  const seen = new Set<Node>();
+  let entry: Node = allocation;
+  for (;;) {
+    const fn = owner(state, entry, false);
+    for (let parent = parentNode(state, entry); parent && parent !== fn;) {
+      if (
+        parent.type === "ForStatement" ||
+        parent.type === "ForInStatement" ||
+        parent.type === "ForOfStatement" ||
+        parent.type === "WhileStatement" ||
+        parent.type === "DoWhileStatement" ||
+        (parent.type === "PropertyDefinition" && !parent.static)
+      )
+        return false;
+      parent = parentNode(state, parent);
+    }
+    if (fn.type === "Program" || isComponentSetup(state, fn)) return true;
+    if (!isFunctionNode(fn) || seen.has(fn) || exported(state, fn)) return false;
+    seen.add(fn);
+    const parent = parentNode(state, fn);
+    if (parent?.type === "CallExpression" && effectScopeOfRun(state, parent, fn)) {
+      entry = parent;
+      continue;
+    }
+    if (isScopeHook(state, parent, fn)) {
+      entry = parent;
+      continue;
+    }
+    const calls = callSites(state, fn);
+    const only = calls?.length === 1 ? calls.at(0) : undefined;
+    if (!only) return false;
+    entry = only;
+  }
 }
 
 function effectScopeOfRun(
