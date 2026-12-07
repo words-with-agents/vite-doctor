@@ -49,21 +49,32 @@ export function namedColorHex(value: string): string | undefined {
 }
 
 export function hasLiteralColor(arbitraryValue: string): boolean {
+  return literalColors(arbitraryValue).length > 0;
+}
+
+/** Color literals in a Tailwind arbitrary value; `nested` marks one inside another function. */
+export function literalColors(arbitraryValue: string): Array<{ text: string; nested: boolean }> {
   const value = arbitraryValue
     .replace(/(?<![a-z\d-])var\(\s*--(?:[\w\p{L}\p{N}-]|\\.)+(?=\s*[,)])/giu, "var(")
     .replace(/(?<!\\)_/g, " ");
   const tokens =
     /\burl\((?:\\.|[^\\)])*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|#[\da-z]+|[-\w]+\(?/gi;
-  for (const [raw] of value.matchAll(tokens)) {
+  const found: Array<{ text: string; nested: boolean }> = [];
+  for (const { 0: raw, index } of value.matchAll(tokens)) {
     const token = raw.toLowerCase();
-    if (
-      colorKeywords.has(token) ||
-      /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/.test(token) ||
-      /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\($/.test(token)
-    )
-      return true;
+    const before = value.slice(0, index);
+    const nested = before.split("(").length > before.split(")").length;
+    if (colorKeywords.has(token) || /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/.test(token))
+      found.push({ text: raw, nested });
+    else if (/^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\($/.test(token)) {
+      let depth = 0;
+      let end = index;
+      while (end < value.length && (value[end] !== ")" || --depth > 0))
+        if (value[end++] === "(") depth++;
+      found.push({ text: value.slice(index, end + 1), nested });
+    }
   }
-  return false;
+  return found;
 }
 
 export function parseRgb(text: string): Rgb | undefined {

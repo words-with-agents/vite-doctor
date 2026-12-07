@@ -275,6 +275,24 @@ test("skips values no token scale can express and keeps colors and plain lengths
   ]);
 });
 
+test("allows shadow and border tints of a design doc color, at any opacity", async () => {
+  const result = await findings({
+    "DESIGN.md": '---\ncolors:\n  ink: "#1F2348"\n  paper: "#FFFFFF"\n---\n',
+    "src/styles.css": v4Theme,
+    "src/Card.vue": `<template>
+  <div class="shadow-[0_4px_12px_rgba(31,35,72,0.2)] hover:shadow-[0_0_0_100vh_white] border-[rgb(31_35_72/10%)] border-bs-[#1f2348] outline-[2px_solid_#1f2348]" />
+  <div class="shadow-[0_4px_12px_rgba(31,35,72,0.2),0_1px_2px_rgba(0,0,0,0.1)] shadow-[0_0_8px_color-mix(in_srgb,#1F2348_40%,white)] bg-[rgba(31,35,72,0.2)] shadow-[0_2px_4px_var(--ink,#1f2348)] border-[3px]" />
+</template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "shadow-[0_4px_12px_rgba(31,35,72,0.2),0_1px_2px_rgba(0,0,0,0.1)]",
+    "shadow-[0_0_8px_color-mix(in_srgb,#1F2348_40%,white)]",
+    "bg-[rgba(31,35,72,0.2)]",
+    "shadow-[0_2px_4px_var(--ink,#1f2348)]",
+    "border-[3px]",
+  ]);
+});
+
 test("allows an arbitrary value the design doc prescribes, and only that one", async () => {
   const designDoc = `---
 colors:
