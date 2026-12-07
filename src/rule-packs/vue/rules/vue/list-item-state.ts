@@ -84,6 +84,8 @@ export function statefulReason(
     return { reason: "transition", tag: element.tag };
   const stateOf = (node: TemplateElementNode) => {
     const state = ownStatefulReason(ctx, node);
+    if (state?.reason === "model" && isPositionalModel(ctx, node, itemAlias, indexAlias))
+      return null;
     return state?.reason === "control" &&
       hasCharacterSlots &&
       (node === element || !findTemplateDirective(node, "for")) &&
@@ -100,6 +102,26 @@ export function statefulReason(
     return null;
   }
   return stateOf(element);
+}
+
+/** `v-model="values[index]"`: the value lives in storage addressed by the position the key names. */
+function isPositionalModel(
+  ctx: RuleContext,
+  node: TemplateElementNode,
+  itemAlias: string | null,
+  indexAlias: string,
+): boolean {
+  const model = findTemplateDirective(node, "model")?.exp;
+  const expression = model && ctx.helpers.parseTemplateExpression(model);
+  if (!expression) return false;
+  const subscripts: Node[] = [];
+  walkNodes(expression, (part) => {
+    if (part.type === "MemberExpression" && part.computed) subscripts.push(part.property);
+  });
+  return (
+    subscripts.some((property) => property.type === "Identifier" && property.name === indexAlias) &&
+    !(itemAlias && templateExpressionReferences(expression).some(({ id }) => id.name === itemAlias))
+  );
 }
 
 function isPositionalInput(

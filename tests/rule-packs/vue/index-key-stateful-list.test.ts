@@ -115,6 +115,33 @@ test.each([
   expect(result.diagnostics).toEqual([]);
 });
 
+test.each([
+  ["a component model", '<Row v-for="(_, i) in items" :key="i" v-model="values[i]" />'],
+  ["a nested path", '<input v-for="(_, i) in items" :key="i" v-model="form.values[i]">'],
+  [
+    "a template child",
+    '<template v-for="(part, idx) in items" :key="idx"><Row v-if="part" v-model="inputs[idx]" /></template>',
+  ],
+])("stays silent when the v-model value is stored by index: %s", async (_name, template) => {
+  const result = await diagnose(template);
+  expect(result.diagnostics).toEqual([]);
+});
+
+test.each([
+  ["a model on the item", '<Row v-for="(item, i) in items" :key="i" v-model="item.values[i]" />'],
+  ["a model with no index", '<Row v-for="(item, i) in items" :key="i" v-model="draft" />'],
+  [
+    "an index in an unrelated subscript",
+    '<Row v-for="(item, i) in items" :key="i" v-model="draft[other]" />',
+  ],
+])("still reports when the v-model value is not stored by the key: %s", async (_name, template) => {
+  const result = await diagnose(
+    template,
+    "const items = ref([])\nconst draft = ref({})\nconst other = 'a'",
+  );
+  expect(result.diagnostics.map((diagnostic) => diagnostic.ruleId)).toEqual([RULE_ID]);
+});
+
 test("skips top-level const array literals that never change", async () => {
   const result = await diagnose(
     '<Tab v-for="(tab, i) in tabs" :key="i" :label="tab" />',
