@@ -351,3 +351,23 @@ test("still reads options written after a spread", async () => {
   });
   expect(result.diagnostics.map((d) => d.ruleId)).toEqual([requireUAppRoot.meta.id]);
 });
+
+test.each([
+  ["^2.18.2", []],
+  ["^3.0.0", ["nuxt-ui/require-uapp-root"]],
+  ["latest", ["nuxt-ui/require-uapp-root"]],
+])(
+  "Nuxt UI %s needs a UApp provider only from version 3 (agency-os FileCard.vue:8)",
+  async (version, ruleIds) => {
+    const result = await runRuleFixture({
+      rule: requireUAppRoot,
+      framework: "nuxt",
+      dependencies: { "@nuxt/ui": version },
+      files: {
+        "app/app.vue": "<template><NuxtPage /></template>",
+        "app/pages/index.vue": "<script setup>const toast = useToast()</script>",
+      },
+    });
+    expect(result.diagnostics.map((d) => d.ruleId)).toEqual(ruleIds);
+  },
+);

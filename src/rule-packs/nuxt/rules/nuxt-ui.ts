@@ -1,5 +1,6 @@
 import { parseSync, type Expression, type ObjectExpression, type Program } from "oxc-parser";
 import { dirname, isAbsolute, join, resolve } from "pathe";
+import { minVersion, validRange } from "semver";
 import {
   createRule,
   defineRulePack,
@@ -8,10 +9,12 @@ import {
   type RuleFileSystem,
   type TemplateRootNode,
 } from "../../../core/index.js";
+import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
 import { loadVueCompilerSfc } from "../../../core/internal/lazy-parsers.js";
 import { splitByCase } from "../../../core/internal/split-by-case.js";
 import { TemplateNodeType, walkTemplate } from "../../../core/rule-authoring.js";
 import { propertyIdentifier, propertyName, staticString, type Node } from "../../../core/ast.js";
+import { ownerRoot } from "../../design-system/rules/inventory.js";
 import { diagnostics } from "../diagnostics.js";
 
 export const requireUAppRoot = createRule({
@@ -28,7 +31,7 @@ export const requireUAppRoot = createRule({
   },
   create(ctx) {
     const usesAppService = /\b(useToast|useOverlay)\s*\(/.test(ctx.file.text);
-    if (!usesAppService || isPackageModuleRuntimeFile(ctx)) return;
+    if (!usesAppService || isPackageModuleRuntimeFile(ctx) || predatesUApp(ctx)) return;
     const layers = shellLayers(ctx);
     const { pascalTag, matches } = appProviderTags(ctx.fs, layers);
     if (projectHasUAppRoot(ctx, layers, matches) || hasUAppProvider(ctx.file.templateAst, matches))
@@ -61,6 +64,17 @@ export const requireUAppRoot = createRule({
     };
   },
 });
+
+/** UApp arrived with Nuxt UI 3; useToast and useOverlay work without a provider before that. */
+function predatesUApp(ctx: RuleContext): boolean {
+  const root = ownerRoot(ctx);
+  const declared = projectWorkspacePackages(ctx.project).find((item) => item.root === root)
+    ?.packages["@nuxt/ui"];
+  const version =
+    ctx.project.nuxt?.modules?.find((module) => module.name === "@nuxt/ui")?.version ?? declared;
+  const range = version && validRange(version);
+  return Boolean(range && minVersion(range)!.major < 3);
+}
 
 const rules: DoctorRule[] = [requireUAppRoot];
 
