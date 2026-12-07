@@ -1,5 +1,13 @@
+import { join } from "pathe";
 import { subset, validRange } from "semver";
-import { staticString } from "../../../core/ast.js";
+import {
+  literalValueOf,
+  propertyName,
+  staticString,
+  TYPE_AND_PARENS,
+  unwrapExpression,
+  type Node,
+} from "../../../core/ast.js";
 import {
   createRule,
   defineRulePack,
@@ -8,10 +16,12 @@ import {
   type TemplateElementNode,
 } from "../../../core/index.js";
 import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
+import { readExportedNuxtOption } from "../../../core/internal/nuxt-config.js";
 import { TemplateNodeType } from "../../../core/rule-authoring.js";
-import { ownerRoot, ownerUses } from "../../design-system/rules/inventory.js";
+import { ownerRoot } from "../../design-system/rules/inventory.js";
 import { diagnostics } from "../diagnostics.js";
 import { isBundledImageSource } from "./bundled-image-source.js";
+import { readNuxtConfigFile } from "./nuxt/app-source-directory.js";
 import { isUnoptimizedRemoteImage } from "./remote-image-source.js";
 
 const nuxtImageTags = new Set([
@@ -87,14 +97,13 @@ export const preferNuxtImg = createRule({
     requires: { template: true, nuxt: true },
   },
   create(ctx) {
-    if (isNuxtOgImageTemplate(ctx) || isOgImageComponent(ctx)) return {};
+    if (isNuxtOgImageTemplate(ctx)) return {};
     return {
       template: {
         element(node) {
           if (node.tag !== "img") return;
           const src = ctx.helpers.getStaticVueAttributeValue(node, "src");
           if (src && isBundledImageSource(ctx, src)) return;
-          if (endsWithSvg(ctx, node)) return;
           if (isUnoptimizedRemoteImage(ctx, node)) return;
           ctx.helpers.report(
             ctx,
@@ -188,33 +197,6 @@ export const requireImageAlt = createRule({
   },
 });
 
-function isOgImageComponent(ctx: RuleContext): boolean {
-  return (
-    /(?:^|\/)components\/og\//.test(ctx.file.relativePath) &&
-    ownerUses(ctx, ["nuxt-og-image", "@nuxtjs/seo"])
-  );
-}
-
-function endsWithSvg(ctx: RuleContext, node: TemplateElementNode): boolean {
-  const svg = /\.svg(?:[?#]|$)/i;
-  const src = ctx.helpers.getStaticVueAttributeValue(node, "src");
-  if (src !== null) return svg.test(src);
-  const bound = node.props.find(
-    (prop) =>
-      prop.type === TemplateNodeType.DIRECTIVE &&
-      prop.name === "bind" &&
-      prop.arg?.isStatic &&
-      prop.arg.content === "src",
-  );
-  const exp = bound?.type === TemplateNodeType.DIRECTIVE && bound.exp;
-  const expression = exp ? ctx.helpers.parseTemplateExpression(exp) : null;
-  const tail =
-    expression?.type === "TemplateLiteral"
-      ? expression.quasis.at(-1)?.value.cooked
-      : staticString(expression);
-  return svg.test(tail ?? "");
-}
-
 function isNuxtOgImageTemplate(ctx: RuleContext): boolean {
   const path = ctx.file.relativePath;
   if (
@@ -227,12 +209,16 @@ function isNuxtOgImageTemplate(ctx: RuleContext): boolean {
 
   const project = ctx.project;
   const root = ownerRoot(ctx);
+  if (isOgImageDisabled(ctx, root)) return false;
   const owner = projectWorkspacePackages(project).find((item) => item.root === root);
   const nuxt =
     project.workspaceNuxt?.find((item) => item.root === root)?.nuxt ??
     ((project.runtimeGraphRoot ?? ".") === root ? project.nuxt : undefined);
   const ogImage = nuxt?.modules?.find((module) => module.name === "nuxt-og-image");
   const version = owner?.packages["nuxt-og-image"] ?? ogImage?.version;
+  const seoVersion =
+    owner?.packages["@nuxtjs/seo"] ??
+    nuxt?.modules?.find((module) => module.name === "@nuxtjs/seo")?.version;
   if (/\.(?:satori|takumi)\.vue$/.test(path)) {
     return Boolean(
       ogImage ||
@@ -241,7 +227,47 @@ function isNuxtOgImageTemplate(ctx: RuleContext): boolean {
       nuxt?.modules?.some((module) => module.name === "@nuxtjs/seo"),
     );
   }
-  return Boolean(version && validRange(version) && subset(version, "^5.0.0"));
+  if (version) return isWithin(version, "^5.0.0");
+  return Boolean(seoVersion && isWithin(seoVersion, "^3.0.0"));
+}
+
+function isOgImageDisabled(ctx: RuleContext, root: string): boolean {
+  const key = `nuxt-image:og-image-disabled:${root}`;
+  const cached = ctx.cache.get<boolean>(key);
+  if (cached !== undefined) return cached;
+  const config = readNuxtConfigFile(ctx, join(ctx.project.root, root));
+  const modules = config && readExportedNuxtOption(config.file, config.text, "modules");
+  const inlineEnabled = readInlineOgImageEnabled(modules);
+  const topLevelEnabled =
+    config && readExportedNuxtOption(config.file, config.text, "ogImage", "enabled");
+  const disabled = (inlineEnabled ?? literalValueOf(topLevelEnabled)) === false;
+  ctx.cache.set(key, disabled);
+  return disabled;
+}
+
+function readInlineOgImageEnabled(modules: Node | null | undefined): boolean | undefined {
+  if (modules?.type !== "ArrayExpression") return undefined;
+  for (const element of modules.elements) {
+    const entry = unwrapExpression(element, TYPE_AND_PARENS);
+    if (staticString(entry) === "nuxt-og-image") return undefined;
+    if (entry?.type !== "ArrayExpression") continue;
+    if (staticString(entry.elements[0], TYPE_AND_PARENS) !== "nuxt-og-image") continue;
+    const options = unwrapExpression(entry.elements[1], TYPE_AND_PARENS);
+    if (options?.type !== "ObjectExpression") return undefined;
+    const property = options.properties.findLast((candidate) => {
+      const name = propertyName(candidate, TYPE_AND_PARENS);
+      return name === "enabled" || name === undefined;
+    });
+    if (property?.type !== "Property" || propertyName(property, TYPE_AND_PARENS) !== "enabled")
+      return undefined;
+    const enabled = literalValueOf(unwrapExpression(property.value, TYPE_AND_PARENS));
+    return typeof enabled === "boolean" ? enabled : undefined;
+  }
+  return undefined;
+}
+
+function isWithin(version: string, range: string): boolean {
+  return Boolean(validRange(version) && subset(version, range));
 }
 
 export const preferResponsiveDimensions = createRule({
@@ -344,17 +370,16 @@ export const preferNuxtPictureForFormats = createRule({
   },
 });
 
-const rules: DoctorRule[] = [
-  preferNuxtImg,
-  requireImageAlt,
-  preferResponsiveDimensions,
-  preferNuxtPictureForFormats,
-];
+const recommendedRules: DoctorRule[] = [preferNuxtImg, requireImageAlt, preferResponsiveDimensions];
+const rules: DoctorRule[] = [...recommendedRules, preferNuxtPictureForFormats];
 
 export const nuxtImageRulePack = defineRulePack({
   name: "vite-doctor/nuxt-image",
   version: "0.0.0",
   activation: { nuxt: ">=4", packages: ["@nuxt/image"], modules: ["@nuxt/image"] },
   rules,
-  presets: { recommended: rules.map((rule) => rule.meta.id) },
+  presets: {
+    recommended: recommendedRules.map((rule) => rule.meta.id),
+    strict: rules.map((rule) => rule.meta.id),
+  },
 });

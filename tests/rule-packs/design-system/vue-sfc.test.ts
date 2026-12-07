@@ -3,11 +3,13 @@ import { afterEach, expect, test, vi } from "vite-plus/test";
 import {
   designSystemRules,
   noArbitraryValues,
+  noDynamicInlineStyles,
   noInlineStyles,
   noRawColors,
 } from "../../../src/rule-packs/design-system/index.ts";
-import { runProjectFixture } from "../../../src/core/testkit.ts";
+import { createProjectFixture, runProjectFixture } from "../../../src/core/testkit.ts";
 import type { Diagnostic } from "../../../src/core/index.ts";
+import type { NuxtDoctorManifest } from "../../../src/core/primitives.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -620,16 +622,197 @@ test("accepts arbitrary content values, which Tailwind has no scale for", async 
   ]);
 });
 
+const ogDependencies = { ...tailwind, "nuxt-og-image": "^6.0.0" };
+const ogConfig = `export default defineNuxtConfig({ modules: ['nuxt-og-image'] })`;
+const componentTemplate = (tag: string, path: string) =>
+  `<script setup>\nimport ${tag} from "${path}";\n</script>\n<template>\n  <${tag} />\n</template>\n`;
+const componentManifest = (
+  resolvedComponents: NuxtDoctorManifest["resolvedComponents"],
+  layers?: NuxtDoctorManifest["layers"],
+) =>
+  JSON.stringify({
+    generatedAt: new Date(Date.now() + 10_000).toISOString(),
+    appDir: "app",
+    layers,
+    appRegistrationIgnore: {
+      patterns: [],
+      layerRoots: layers?.map(({ root }) => root) ?? ["."],
+      fileHash: null,
+    },
+    appRegistration: { components: { directories: [], files: [] } },
+    resolvedComponents,
+  });
+
 test("skips OG image templates, which render to an image through Satori or Takumi", async () => {
   const source =
     '<template>\n  <div class="bg-[#00dc82]" style="color:#21201c"><svg><path fill="#00DC82" /></svg></div>\n</template>\n';
   const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: { ...tailwind, "nuxt-og-image": "^5.0.0" },
+    framework: "nuxt",
+    dependencies: ogDependencies,
     rules: designSystemRules,
-    files: { "src/styles.css": theme, "src/components/OgImage/Saas.takumi.vue": source },
+    files: {
+      "nuxt.config.ts": ogConfig,
+      "app/styles.css": theme,
+      "app/components/OgImage/Saas.takumi.vue": source,
+    },
   });
   expect(result.diagnostics).toEqual([]);
+});
+
+test("skips components that only OG image templates render, and reports them once a page does", async () => {
+  const files = {
+    "nuxt.config.ts": ogConfig,
+    ".nuxt/doctor.manifest.json": componentManifest([
+      { name: "OgImageDocs", file: "app/components/OgImage/Docs.takumi.vue", mode: "server" },
+      { name: "OgCard", file: "app/components/og/Card.vue", mode: "all" },
+    ]),
+    "app/styles.css": theme,
+    "app/components/OgImage/Docs.takumi.vue": "<template><OgCard /></template>",
+    "app/components/og/Card.vue": componentTemplate("OgMark", "./Mark.vue").replace(
+      "<OgMark />",
+      '<div class="w-[1200px]" style="color:#21201c"><OgMark /></div>',
+    ),
+    "app/components/og/Mark.vue": '<template>\n  <span class="text-[#00dc82]" />\n</template>\n',
+  };
+  const quiet = await runProjectFixture({
+    framework: "nuxt",
+    dependencies: ogDependencies,
+    rules: designSystemRules,
+    files,
+  });
+  expect(quiet.diagnostics).toEqual([]);
+
+  const page = await runProjectFixture({
+    framework: "nuxt",
+    dependencies: ogDependencies,
+    rules: designSystemRules,
+    files: {
+      ...files,
+      "app/pages/index.vue": componentTemplate("OgMark", "../components/og/Mark.vue"),
+    },
+  });
+  expect(page.diagnostics.map((d) => [d.code, d.file.split("/").pop()])).toEqual([
+    ["DS0003", "Mark.vue"],
+  ]);
+});
+
+test.each([
+  { registered: true, page: false },
+  { registered: true, page: true },
+  { registered: false, page: false },
+])(
+  "checks OG-only rendering in a Nuxt layer ($registered, $page)",
+  async ({ registered, page }) => {
+    const layer = "layers/base";
+    const template = `${layer}/app/components/OgImage/Docs.takumi.vue`;
+    const helper = `${layer}/app/components/Card.vue`;
+    const result = await runProjectFixture({
+      framework: "nuxt",
+      dependencies: ogDependencies,
+      rules: [noArbitraryValues],
+      files: {
+        "nuxt.config.ts": `export default defineNuxtConfig({ modules: ['nuxt-og-image'], extends: ['./${layer}'] })`,
+        [`${layer}/nuxt.config.ts`]: "export default defineNuxtConfig({})",
+        ".nuxt/doctor.manifest.json": componentManifest(
+          registered ? [{ name: "OgImageDocs", file: template, mode: "server" }] : [],
+          [
+            { root: ".", srcDir: "app", priority: 0 },
+            { root: layer, srcDir: "app", priority: 1 },
+          ],
+        ),
+        "app/styles.css": theme,
+        [template]: componentTemplate("Card", "../Card.vue").replace(
+          "<Card />",
+          '<div class="w-[1200px]"><Card /></div>',
+        ),
+        [helper]: '<template><div class="w-[1200px]" /></template>',
+        ...(page ? { "app/pages/index.vue": componentTemplate("Docs", `../../${template}`) } : {}),
+      },
+    });
+    expect(result.diagnostics.map(({ code, file }) => [code, file.split("/").pop()])).toEqual(
+      registered && !page
+        ? []
+        : [
+            ["DS0003", "Card.vue"],
+            ["DS0003", "Docs.takumi.vue"],
+          ],
+    );
+  },
+);
+
+test.each([
+  ["registered and rendered by a page", ogConfig, true, undefined],
+  [
+    "disabled and rendered by a page",
+    `export default defineNuxtConfig({ modules: ['nuxt-og-image'], ogImage: { enabled: false } })`,
+    true,
+    undefined,
+  ],
+  ["installed but unregistered", `export default defineNuxtConfig({})`, false, undefined],
+  ["absent from the resolved registry", ogConfig, false, componentManifest([])],
+] as const)(
+  "reports a template and its helper when OG Image is %s",
+  async (_, config, page, manifest) => {
+    const result = await runProjectFixture({
+      framework: "nuxt",
+      dependencies: ogDependencies,
+      rules: [noArbitraryValues],
+      files: {
+        "nuxt.config.ts": config,
+        ...(manifest ? { ".nuxt/doctor.manifest.json": manifest } : {}),
+        "app/styles.css": theme,
+        "app/components/OgImage/Preview.vue": componentTemplate("Card", "../Card.vue").replace(
+          "<Card />",
+          '<div class="w-[1200px]"><Card /></div>',
+        ),
+        "app/components/Card.vue": '<template><div class="w-[1200px]" /></template>',
+        ...(page
+          ? {
+              "app/pages/index.vue": componentTemplate(
+                "Preview",
+                "../components/OgImage/Preview.vue",
+              ),
+            }
+          : {}),
+      },
+    });
+    expect(result.diagnostics.map(({ code, file }) => [code, file.split("/").pop()])).toEqual([
+      ["DS0003", "Card.vue"],
+      ["DS0003", "Preview.vue"],
+    ]);
+  },
+);
+
+test("keeps design-system findings with warm File Facts and a #components import", async () => {
+  const fixture = createProjectFixture({
+    framework: "nuxt",
+    dependencies: ogDependencies,
+    files: {
+      ".vite-doctor/.keep": "",
+      ".nuxt/doctor.manifest.json": componentManifest([
+        { name: "Card", file: "app/components/Card.vue", mode: "all" },
+      ]),
+      "nuxt.config.ts": ogConfig,
+      "app/styles.css": theme,
+      "app/components/Card.vue": '<template><div class="w-[1200px]" /></template>',
+      "app/pages/index.vue":
+        '<script setup>import { Card } from "#components"</script><template><Card /></template>',
+      "app/pages/lookup.vue":
+        '<script setup>const Card = resolveComponent("Card")</script><template><Card /></template>',
+    },
+  });
+  try {
+    const cold = await fixture.run({ rule: noArbitraryValues, run: { cache: true } });
+    const warm = await fixture.run({ rule: noArbitraryValues, run: { cache: true } });
+    const uncached = await fixture.run({ rule: noArbitraryValues, run: { cache: false } });
+    expect(uncached.diagnostics.map(({ code, file }) => [code, file.split("/").pop()])).toEqual([
+      ["DS0003", "Card.vue"],
+    ]);
+    expect(cold.diagnostics).toEqual(uncached.diagnostics);
+    expect(warm.diagnostics).toEqual(uncached.diagnostics);
+  } finally {
+    await fixture.dispose();
+  }
 });
 
 function applied(source: string, diagnostic: Diagnostic | undefined): string {
@@ -1251,7 +1434,7 @@ test("directus/docs app/components/DocsSearchPalette.vue:759 binds the scroll ma
     runProjectFixture({
       framework: "nuxt",
       dependencies,
-      rules: [noInlineStyles],
+      rules: [noDynamicInlineStyles],
       files: {
         ".nuxt/doctor.manifest.json": scrollShadowManifest(
           "/project/node_modules/.pnpm/@nuxt+ui@4.13.1/node_modules/@nuxt/ui/dist/runtime/composables/useScrollShadow.js",
@@ -1275,9 +1458,11 @@ function scrollShadowManifest(from: string, autoImportEnabled = true) {
   });
 }
 
-test("DS0004 retains styles from template locals that shadow Nuxt UI bindings", async () => {
-  const file = "app/components/Panel.vue";
-  const source = `<script setup lang="ts">
+test.each([undefined, { settings: { note: "See DESIGN.md." } }])(
+  "DS0010 retains styles from template locals that shadow Nuxt UI bindings (%j)",
+  async (options) => {
+    const file = "app/components/Panel.vue";
+    const source = `<script setup lang="ts">
 import { useScrollShadow } from '@nuxt/ui/composables'
 const { style } = useScrollShadow()
 const item = useScrollShadow()
@@ -1289,21 +1474,23 @@ const styles = getStyles()
   <div v-for="style in styles" :style="style" />
   <List v-slot="{ item }"><div :style="item.style" /></List>
 </template>`;
-  const result = await runProjectFixture({
-    framework: "nuxt",
-    dependencies: { ...tailwind, "@nuxt/ui": "^4.13.1" },
-    rules: [noInlineStyles],
-    files: { "app/assets/main.css": nuxtUiCss, [file]: source },
-  });
-  expect(result.diagnostics.map(({ range }) => range!.line)).toEqual([10, 11]);
-});
+    const result = await runProjectFixture({
+      framework: "nuxt",
+      dependencies: { ...tailwind, "@nuxt/ui": "^4.13.1" },
+      rules: [noDynamicInlineStyles],
+      config: options && { rules: { [noDynamicInlineStyles.meta.id]: ["warn", options] } },
+      files: { "app/assets/main.css": nuxtUiCss, [file]: source },
+    });
+    expect(result.diagnostics.map(({ range }) => range!.line)).toEqual([10, 11]);
+  },
+);
 
 test.each([
   ["project winner", "./app/composables/useScrollShadow.ts", true, [2, 3]],
   ["missing registry", undefined, true, [2, 3]],
   ["package winner", "@nuxt/ui/dist/runtime/composables/useScrollShadow", true, []],
   ["implicit imports disabled", "@nuxt/ui/dist/runtime/composables/useScrollShadow", false, [2]],
-] as const)("DS0004 uses the Nuxt import registry: %s", async (_, from, enabled, expected) => {
+] as const)("DS0010 uses the Nuxt import registry: %s", async (_, from, enabled, expected) => {
   const sfc = (importStatement: string, call: string) => `<script setup lang="ts">
 ${importStatement}
 const { style } = ${call}()
@@ -1312,7 +1499,7 @@ const { style } = ${call}()
   const result = await runProjectFixture({
     framework: "nuxt",
     dependencies: { ...tailwind, "@nuxt/ui": "^4.13.1" },
-    rules: [noInlineStyles],
+    rules: [noDynamicInlineStyles],
     files: {
       ...(from && { ".nuxt/doctor.manifest.json": scrollShadowManifest(from, enabled) }),
       "app/assets/main.css": nuxtUiCss,

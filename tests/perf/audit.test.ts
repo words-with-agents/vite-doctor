@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
+import {
+  noChainedTypeAssertions,
+  typescriptRulePack,
+} from "../../src/rule-packs/typescript/index.ts";
 import { auditRows, auditTable, overMaxFalse, validateAudit } from "../../perf/audit.mjs";
 import {
   labelsInPreset,
@@ -153,6 +157,15 @@ describe("precision config", () => {
 });
 
 describe("labels in preset", () => {
+  it.each(["auto", "strict"] as const)("keeps TS0001 out of the %s precision gate", (preset) => {
+    const labels = [{ code: "TS0001", rule: noChainedTypeAssertions.meta.id }];
+    expect(labelsInPreset(labels, [typescriptRulePack], preset)).toEqual({
+      checked: [],
+      skipped: labels,
+    });
+    expect(precisionRules(labels, undefined)).toEqual([noChainedTypeAssertions.meta.id]);
+  });
+
   const rule = (id: string) => ({ meta: { id } });
   const packs = [
     {
