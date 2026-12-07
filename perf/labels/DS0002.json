@@ -43,6 +43,24 @@
       "file": "src/components/dashboard/BuilderPresentationModal.vue",
       "line": 614,
       "note": "inline Android logo fill=\"#3ddc84\" inside a modal: not a component root, still reported"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/TrialBanner.vue",
+      "line": 266,
+      "note": ".eye #ffffff with a .dark .eye override, but capgo keeps Tailwind's media dark variant and does not apply .dark"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/DropdownOrganization.vue",
+      "line": 560,
+      "note": "bg-slate-800 is still a fixed surface off the theme; only text-slate-200 on it goes quiet"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/AppNotFoundModal.vue",
+      "line": 19,
+      "note": "text-red-500 with no background in its class list and no dark variant"
     }
   ],
   "controls": [
@@ -117,6 +135,30 @@
       "file": "app/components/global/Amplify.vue",
       "line": 17,
       "note": "Amplify logo component: second brand gradient stop"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/ChannelSelfAssignMockup.vue",
+      "line": 464,
+      "note": "text-slate-600 on bg-white in the same class list: neither color follows the theme, so their contrast never changes"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/og/Mark.vue",
+      "line": 7,
+      "note": "fill=\"#00DC82\" in og/Mark.vue, which only the OG image templates (OgImage/Module.takumi.vue, through og/Card.vue) render"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/pages/deploy/index.vue",
+      "line": 92,
+      "note": ".gradient light stops with a .dark .gradient override; Nuxt UI's color mode sets .dark"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/templates/TemplatesPreviewIsland.vue",
+      "line": 115,
+      "note": ".island drop-shadow with a .dark .island override; Nuxt UI's color mode sets .dark"
     }
   ],
   "audit": {
@@ -288,7 +330,7 @@
       {
         "shape": "SVG fill attribute",
         "corpus": "nuxt-com",
-        "findings": 10,
+        "findings": 9,
         "read": 9,
         "correct": 0,
         "debatable": 0,
@@ -331,21 +373,21 @@
         "false": 0
       },
       {
-        "shape": "<style> hex color with .dark override",
+        "shape": "<style> hex color with .dark override (fixed by this change)",
         "corpus": "nuxt-com",
-        "findings": 2,
-        "read": 2,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 2
+        "false": 0
       },
       {
-        "shape": "<style> rgb color",
+        "shape": "<style> rgb color with .dark override (fixed by this change)",
         "corpus": "nuxt-com",
-        "findings": 1,
-        "read": 1,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
-        "debatable": 1,
+        "debatable": 0,
         "false": 0
       },
       {

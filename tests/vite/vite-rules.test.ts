@@ -534,7 +534,9 @@ describe("vite-define-primitives fixture app through the built CLI", () => {
         diagnostics: Array<{ code: string; message: string }>;
       };
       expect(report.diagnostics.filter((d) => d.code === "VITE0004").map((d) => d.message)).toEqual(
-        ['Vite define "__APP_CONFIG__" uses a non-primitive replacement value.'],
+        [
+          'Vite define "__APP_CONFIG__" is neither a literal nor a JSON.stringify(...) call. If it evaluates to a string, Vite inserts that string into the code as an expression.',
+        ],
       );
     },
     60_000,
