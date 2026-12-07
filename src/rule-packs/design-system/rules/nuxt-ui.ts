@@ -1,12 +1,18 @@
-import { dirname, isAbsolute, resolve } from "pathe";
+import { isAbsolute, resolve } from "pathe";
 import type { Node, Program } from "oxc-parser";
+import { subset, validRange } from "semver";
 import type { RuleContext } from "../../../core/index.js";
 import { parseScriptSync } from "../../../core/internal/script.js";
-import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
 import {
+  evaluateRuntimeRange,
+  projectWorkspacePackages,
+} from "../../../core/internal/applicability.js";
+import {
+  autoRegisteredNuxtLayers,
   nuxtConfigLayerSources,
   readExportedNuxtOption,
 } from "../../../core/internal/nuxt-config.js";
+import { workspaceProjectView } from "../../../core/internal/workspace-nuxt.js";
 import { isInsideOrSame } from "../../../core/project-paths.js";
 import { readNuxtConfigFile } from "../../nuxt/rules/nuxt/app-source-directory.js";
 import { ownerRoot, ownerUses } from "./inventory.js";
@@ -93,34 +99,60 @@ export function usesNuxtUiGrayAlias(ctx: RuleContext): boolean {
   const cached = ctx.cache.get<boolean>(key);
   if (cached !== undefined) return cached;
   const app = resolve(ctx.project.root, root);
-  const registered = registersNuxtUi(ctx, app, legacy);
+  const autoLayersRange = ">=3.12.0";
+  const runtime = evaluateRuntimeRange(
+    workspaceProjectView(ctx.project, root),
+    "nuxt",
+    autoLayersRange,
+  );
+  const declared = validRange("nuxt" in owner ? owner.nuxt : workspace.nuxt);
+  const autoLayers =
+    runtime.state === "active" ||
+    (runtime.state === "unknown" && declared !== null && subset(declared, autoLayersRange));
+  const registered = registersNuxtUi(ctx, app, legacy, autoLayers);
   ctx.cache.set(key, registered);
   return registered;
 }
 
-function registersNuxtUi(ctx: RuleContext, app: string, legacy: readonly string[]): boolean {
+function registersNuxtUi(
+  ctx: RuleContext,
+  app: string,
+  legacy: readonly string[],
+  autoLayers: boolean,
+): boolean {
   const project = ctx.fs.realpath(ctx.project.root) ?? ctx.project.root;
   const visited = new Set<string>();
-  const pending = [app];
+  const roots = [app];
+  const appPath = ctx.fs.realpath(app) ?? app;
+  if (!isInsideOrSame(appPath, project)) return false;
+  if (autoLayers) {
+    for (const name of autoRegisteredNuxtLayers(app, ctx.fs)) {
+      if (!name.startsWith(".")) roots.push(resolve(app, "layers", name));
+    }
+  }
+  const pending = roots.map((path) => ({ path, ancestors: new Set<string>() }));
   while (pending.length) {
-    const path = pending.pop()!;
-    const canonical = ctx.fs.realpath(path) ?? path;
-    if (!isInsideOrSame(canonical, project)) continue;
-    const config =
-      /\.[cm]?[jt]s$/.test(path) && ctx.fs.stat(path)?.isFile()
-        ? { file: path, text: ctx.fs.readText(path) }
-        : readNuxtConfigFile(ctx, path);
-    if (!config || config.text === undefined) continue;
-    const file = ctx.fs.realpath(config.file) ?? config.file;
-    if (!isInsideOrSame(file, project) || visited.has(file)) continue;
-    visited.add(file);
+    const { path, ancestors } = pending.pop()!;
+    const canonical = ctx.fs.realpath(path);
+    if (
+      !canonical ||
+      !isInsideOrSame(canonical, project) ||
+      ancestors.has(canonical) ||
+      visited.has(path)
+    )
+      continue;
+    if (!ctx.fs.stat(path)?.isDirectory()) continue;
+    visited.add(path);
+    const config = readNuxtConfigFile(ctx, path);
+    if (!config || !isInsideOrSame(ctx.fs.realpath(config.file) ?? config.file, project)) continue;
 
-    const modules = readExportedNuxtOption(file, config.text, "modules", undefined, true);
+    const modules = readExportedNuxtOption(config.file, config.text, "modules", undefined, true);
     if (hasNuxtUiModule(modules, legacy)) return true;
-    for (const source of nuxtConfigLayerSources({ file, text: config.text }) ?? []) {
+    const lineage = new Set(ancestors).add(canonical);
+    for (const source of nuxtConfigLayerSources(config) ?? []) {
       if (source.startsWith("//")) continue;
       if (isAbsolute(source) || /^\.{1,2}(?:\/|$)/.test(source)) {
-        pending.push(resolve(dirname(file), source));
+        pending.push({ path: resolve(path, source), ancestors: lineage });
       }
     }
   }
