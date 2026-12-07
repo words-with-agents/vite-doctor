@@ -1201,6 +1201,7 @@ test("reads dynamic component renders", () => {
         "dynamicRenders": [
           {
             "binding": "Foo",
+            "offset": 73,
             "wrappers": [],
           },
         ],
@@ -1208,6 +1209,7 @@ test("reads dynamic component renders", () => {
       "expression": {
         "dynamicRenders": [
           {
+            "offset": 73,
             "wrappers": [],
           },
         ],
@@ -1216,6 +1218,7 @@ test("reads dynamic component renders", () => {
         "dynamicRenders": [
           {
             "name": "bar",
+            "offset": 73,
             "wrappers": [],
           },
         ],
@@ -1224,6 +1227,7 @@ test("reads dynamic component renders", () => {
         "dynamicRenders": [
           {
             "binding": "Dyn",
+            "offset": 108,
             "wrappers": [],
           },
         ],
@@ -1238,6 +1242,7 @@ test("reads dynamic component renders", () => {
         "dynamicRenders": [
           {
             "binding": "Dyn",
+            "offset": 108,
             "wrappers": [],
           },
         ],
@@ -1248,6 +1253,7 @@ test("reads dynamic component renders", () => {
       "scoped": {
         "dynamicRenders": [
           {
+            "offset": 101,
             "wrappers": [],
           },
         ],
@@ -1256,6 +1262,7 @@ test("reads dynamic component renders", () => {
         "dynamicRenders": [
           {
             "binding": "is",
+            "offset": 73,
             "wrappers": [],
           },
         ],
@@ -1264,6 +1271,7 @@ test("reads dynamic component renders", () => {
         "dynamicRenders": [
           {
             "name": "Foo",
+            "offset": 73,
             "wrappers": [],
           },
         ],
@@ -1271,6 +1279,7 @@ test("reads dynamic component renders", () => {
       "template": {
         "dynamicRenders": [
           {
+            "offset": 73,
             "wrappers": [],
           },
         ],
@@ -1279,6 +1288,7 @@ test("reads dynamic component renders", () => {
         "dynamicRenders": [
           {
             "binding": "Foo",
+            "offset": 73,
             "wrappers": [],
           },
         ],
