@@ -3,9 +3,10 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { basename, dirname, relative, resolve } from "pathe";
 import type { ViteDevServer } from "vite";
-import type { DoctorConfig, DoctorExtensionInput } from "./core/index.js";
+import type { DoctorExtensionInput } from "./core/index.js";
 import type { HostImportResolver } from "./core/internal/host-imports.js";
 import { isNestedProjectMarker } from "./core/internal/nested-projects.js";
+import { projectRootPaths } from "./core/internal/root-paths.js";
 import type { ViteDoctorSurfaceOptions } from "./plugin.js";
 import {
   diffStates,
@@ -53,12 +54,18 @@ export class ServeDoctorRun {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private readonly onFileEvent = (file: string) => this.fileChanged(file);
   private readonly runtimeDiagnostics: RuntimeDiagnosticReports;
+  private readonly paths: ReturnType<typeof projectRootPaths>;
+  private readonly resolveFile: (file: string) => string;
 
   constructor(
     readonly server: ViteDevServer,
     private readonly options: ViteDoctorSurfaceOptions,
   ) {
-    this.runtimeDiagnostics = new RuntimeDiagnosticReports(server, (report) =>
+    const hostPaths = projectRootPaths(server.config.root);
+    const root = surfaceRoot(server.config, options);
+    this.paths = root === server.config.root ? hostPaths : projectRootPaths(root);
+    this.resolveFile = (file) => hostPaths.resolvePath(this.paths.resolvePath(resolve(file)));
+    this.runtimeDiagnostics = new RuntimeDiagnosticReports(server, this.resolveFile, (report) =>
       this.runtimeDiagnosticReported(report.location?.file),
     );
   }
@@ -71,7 +78,7 @@ export class ServeDoctorRun {
     const start = () =>
       setImmediate(() => {
         if (this.closed) return;
-        this.server.watcher.add(packageInputs(surfaceRoot(this.server.config, this.options)));
+        this.server.watcher.add(packageInputs(this.paths.root));
         for (const event of WATCHED_EVENTS) this.server.watcher.on(event, this.onFileEvent);
         this.runtimeDiagnostics.listen();
         void this.execute({ changed: [] }, true);
@@ -89,8 +96,8 @@ export class ServeDoctorRun {
   }
 
   private fileChanged(path: string) {
-    const file = resolve(path);
-    const forgot = this.runtimeDiagnostics.forget(file);
+    const file = this.resolveFile(path);
+    const forgot = this.runtimeDiagnostics.forget(resolve(path));
     const kind = this.hotUpdateKind(file);
     if (!kind) {
       if (forgot) this.schedule(undefined);
@@ -106,9 +113,10 @@ export class ServeDoctorRun {
   }
 
   private hotUpdateKind(file: string) {
+    const config = surfaceConfig(this.server.config, this.options);
     return hotUpdateKind(
-      surfaceRoot(this.server.config, this.options),
-      surfaceConfig(this.server.config, this.options),
+      this.paths.root,
+      this.paths.resolvePath(config?.cache?.dir ?? ".vite-doctor/cache"),
       file,
     );
   }
@@ -216,10 +224,10 @@ export class ServeDoctorRun {
       if (this.active === run) this.active = undefined;
       done.resolve();
     }
-    if (outcome && !run.stale && !this.closed) this.record(base.options.root, resultBatch, outcome);
+    if (outcome && !run.stale && !this.closed) this.record(resultBatch, outcome);
   }
 
-  private record(root: string, batch: RunBatch, outcome: SurfaceRunOutcome) {
+  private record(batch: RunBatch, outcome: SurfaceRunOutcome) {
     const previous = this.state;
     const next =
       previous && batch.affected
@@ -231,7 +239,7 @@ export class ServeDoctorRun {
       return;
     }
     const log = formatDelta(diffStates(previous, next), next, {
-      root,
+      root: this.paths.root,
       changed: batch.changed,
       reported: batch.reported,
       mode: this.options.mode ?? "error",
@@ -316,7 +324,7 @@ const IGNORED_DIRECTORIES = new Set(["node_modules", ".git"]);
  */
 function hotUpdateKind(
   root: string,
-  config: DoctorConfig | undefined,
+  cache: string,
   file: string,
 ): "source" | "inventory" | undefined {
   if (packageInputs(root).includes(file)) return "inventory";
@@ -328,8 +336,7 @@ function hotUpdateKind(
   )
     return undefined;
   // Doctor writes its cache during a run, which must not schedule another run.
-  if (isStrictlyInside(file, resolve(root, config?.cache?.dir ?? ".vite-doctor/cache")))
-    return undefined;
+  if (isStrictlyInside(file, cache)) return undefined;
   const name = basename(file);
   if (name === "package.json" || isNestedProjectMarker(name) || name.endsWith(".html"))
     return "inventory";

@@ -126,7 +126,10 @@ export async function captureNuxtAppSource(config: HookConfig) {
 function viteRuntimeEvidence(config: HookConfig, targets?: BuildTarget[]) {
   const prefixes = config.envPrefix ?? "VITE_";
   const namedEnvironments = Object.entries(config.environments ?? {});
-  const environments = namedEnvironments.map(([, environment]) => environment);
+  const environments = [
+    ...namedEnvironments.map(([, environment]) => environment),
+    ...(targets ?? []).map(({ config }) => config),
+  ];
   // Another plugin can clear an environment's resolved consumer; exposure evidence then stays off.
   const consumers: Array<string | undefined> = environments.map(({ consumer }) => consumer);
   const hasResolvedConsumers = consumers.every(
@@ -187,9 +190,21 @@ function viteRuntimeEvidence(config: HookConfig, targets?: BuildTarget[]) {
             .map((key) => key.slice("import.meta.env.".length)),
           hasObjectDefine:
             defineKeys.includes("import.meta.env") || defineKeys.includes("import.meta"),
+          responseCodeKeys: resolvedResponseCodeKeys(config.env),
         }
       : undefined,
   };
+}
+
+function resolvedResponseCodeKeys(env: HookConfig["env"]): string[] {
+  return Object.entries(env ?? {})
+    .filter(
+      ([key, value]) =>
+        key.endsWith("_TOKEN_CODES") &&
+        typeof value === "string" &&
+        /^[+-]?\d+(?:[ \t]*,[ \t]*[+-]?\d+)+$/.test(value.trim()),
+    )
+    .map(([key]) => key);
 }
 
 export function shouldRun(
