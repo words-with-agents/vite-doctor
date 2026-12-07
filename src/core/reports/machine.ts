@@ -75,6 +75,7 @@ function serializeDiagnostic(result: DoctorRunResult, diagnostic: Diagnostic) {
       path: relative(result.root, item.file),
       range: item.range,
       message: item.message,
+      groupedSite: item.groupedSite,
     })),
     suppression: diagnostic.suppressed
       ? { suppressed: true, reason: diagnostic.suppressionReason }
