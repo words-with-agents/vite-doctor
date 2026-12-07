@@ -1,0 +1,45 @@
+{
+  "code": "NUXT0063",
+  "rule": "nuxthub/prefer-cached-event-handler",
+  "positives": [
+    {
+      "corpus": "artsite",
+      "file": "server/api/activity.get.ts",
+      "line": 1,
+      "note": "public handler calling an external API per request"
+    },
+    {
+      "corpus": "artsite",
+      "file": "server/api/link-clicks.get.ts",
+      "line": 65,
+      "note": "public handler aggregating DB rows per request"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "artsite",
+      "file": "server/api/status-page.get.ts",
+      "note": "already cached"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "server/api/blog/reading-times.get.ts",
+      "note": "already cached"
+    }
+  ],
+  "audit": {
+    "doctor": "0ddb65ffec4",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "uncached public handler",
+        "corpus": "artsite",
+        "findings": 2,
+        "read": 2,
+        "correct": 2,
+        "debatable": 0,
+        "false": 0
+      }
+    ]
+  }
+}

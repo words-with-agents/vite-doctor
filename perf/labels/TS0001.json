@@ -219,7 +219,7 @@
         "findings": 6,
         "read": 3,
         "correct": 0,
-        "debatable": 6,
+        "debatable": 3,
         "false": 0
       },
       {
@@ -237,7 +237,7 @@
         "findings": 80,
         "read": 7,
         "correct": 0,
-        "debatable": 80,
+        "debatable": 7,
         "false": 0
       },
       {
@@ -246,7 +246,7 @@
         "findings": 5,
         "read": 3,
         "correct": 0,
-        "debatable": 5,
+        "debatable": 3,
         "false": 0
       },
       {
@@ -264,7 +264,7 @@
         "findings": 5,
         "read": 3,
         "correct": 0,
-        "debatable": 5,
+        "debatable": 3,
         "false": 0
       },
       {
@@ -273,7 +273,7 @@
         "findings": 11,
         "read": 3,
         "correct": 0,
-        "debatable": 11,
+        "debatable": 3,
         "false": 0
       },
       {
@@ -317,7 +317,7 @@
         "corpus": "slidev",
         "findings": 4,
         "read": 3,
-        "correct": 4,
+        "correct": 3,
         "debatable": 0,
         "false": 0
       },
@@ -335,7 +335,7 @@
         "corpus": "vue-vben-admin",
         "findings": 4,
         "read": 3,
-        "correct": 4,
+        "correct": 3,
         "debatable": 0,
         "false": 0
       },
@@ -344,7 +344,7 @@
         "corpus": "hoppscotch",
         "findings": 5,
         "read": 3,
-        "correct": 5,
+        "correct": 3,
         "debatable": 0,
         "false": 0
       },
@@ -362,7 +362,7 @@
         "corpus": "capgo",
         "findings": 17,
         "read": 4,
-        "correct": 17,
+        "correct": 4,
         "debatable": 0,
         "false": 0
       },
@@ -398,7 +398,7 @@
         "corpus": "vitest",
         "findings": 4,
         "read": 3,
-        "correct": 4,
+        "correct": 3,
         "debatable": 0,
         "false": 0
       },
@@ -435,7 +435,7 @@
         "findings": 4,
         "read": 3,
         "correct": 0,
-        "debatable": 4,
+        "debatable": 3,
         "false": 0
       },
       {
@@ -444,7 +444,7 @@
         "findings": 10,
         "read": 4,
         "correct": 0,
-        "debatable": 10,
+        "debatable": 4,
         "false": 0
       },
       {
@@ -453,7 +453,7 @@
         "findings": 9,
         "read": 3,
         "correct": 0,
-        "debatable": 9,
+        "debatable": 3,
         "false": 0
       },
       {
@@ -471,7 +471,7 @@
         "findings": 11,
         "read": 4,
         "correct": 0,
-        "debatable": 11,
+        "debatable": 4,
         "false": 0
       },
       {
@@ -507,7 +507,7 @@
         "findings": 5,
         "read": 3,
         "correct": 0,
-        "debatable": 5,
+        "debatable": 3,
         "false": 0
       },
       {

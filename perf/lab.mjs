@@ -26,7 +26,7 @@ import {
   stepTimeout,
 } from "./prepare.mjs";
 import { codeTable, inventoryFinding, tallyCodes } from "./inventory.mjs";
-import { auditRows, auditTable, validateAudit } from "./audit.mjs";
+import { auditRows, auditTable, overMaxFalse, validateAudit } from "./audit.mjs";
 import {
   checkLabels,
   labelsInPreset,
@@ -77,6 +77,7 @@ const { values, positionals } = parseArgs({
     all: { type: "boolean", default: false },
     code: { type: "string" },
     preset: { type: "string" },
+    "max-false": { type: "string", default: "2" },
     seed: { type: "string", default: "precision" },
     timeout: { type: "string", default: "10" },
     help: { type: "boolean", default: false },
@@ -568,19 +569,47 @@ function loadLabels(code) {
   return labels;
 }
 
-// Prints the per-code false rate of the labeled clusters, from every labels file.
-function audit() {
-  const rows = auditRows(
-    readdirSync(labelsDir)
-      .filter((file) => file.endsWith(".json"))
-      .sort()
-      .map((file) => loadLabels(file.slice(0, -".json".length))),
-  );
+// Prints the per-code false rate of the labeled clusters, from every labels file, and fails when a
+// code the preset runs is over `--max-false` percent.
+async function audit() {
+  const preset = values.preset ?? "auto";
+  if (!["auto", "strict"].includes(preset))
+    throw new Error(`Unknown preset ${preset}: use auto or strict.`);
+  const maxFalse = Number(values["max-false"]);
+  if (!Number.isFinite(maxFalse) || maxFalse < 0)
+    throw new Error(`--max-false must be a percentage, got ${values["max-false"]}.`);
+  const loaded = readdirSync(labelsDir)
+    .filter((file) => file.endsWith(".json"))
+    .sort()
+    .map((file) => loadLabels(file.slice(0, -".json".length)));
+  const rows = auditRows(loaded);
   if (!rows.length) {
     console.log("No labels file has an audit block.");
     return;
   }
   console.log(auditTable(rows));
+  const doctor = resolve(values.doctor);
+  if (!existsSync(join(doctor, "dist/cli.mjs")))
+    throw new Error(`No built Doctor at ${doctor}. Run pnpm build first.`);
+  const inPreset = new Set(
+    labelsInPreset(loaded, await doctorRulePacks(doctor), preset, {
+      includeWorkspaceAnalyses: false,
+    }).checked.map((labels) => labels.code),
+  );
+  const over = overMaxFalse(
+    rows.filter((row) => inPreset.has(row.code)),
+    maxFalse,
+  );
+  if (!over.length) {
+    console.log(`\nPASS: no code in preset ${preset} is over ${maxFalse}% false.`);
+    return;
+  }
+  const summary = over.map((row) => {
+    const rounded = Number(row.falsePercent.toFixed(1));
+    return `${row.code} ${rounded > maxFalse ? rounded : row.falsePercent}%`;
+  });
+  console.log(`\nFAIL: over ${maxFalse}% false in preset ${preset}: ${summary.join(", ")}.`);
+  process.exitCode = 1;
 }
 
 // Every finding of every code on the selected corpora, for labeling. Each corpus runs under a config

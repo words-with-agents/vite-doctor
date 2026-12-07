@@ -1,6 +1,7 @@
 <template>
   <div class="sheet">Harbor</div>
   <div class="bg-[#0D102C]/40 text-[#0D102C]" />
+  <div class="shadow-[0_4px_12px_rgba(31,35,72,0.2)] shadow-[0_4px_12px_rgba(0,0,0,0.2)]" />
 </template>
 
 <style scoped>
