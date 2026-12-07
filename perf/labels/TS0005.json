@@ -39,6 +39,18 @@
       "file": "packages/hoppscotch-common/src/helpers/import-export/export/runnerResults.ts",
       "line": 365,
       "note": "annotated clone of a value this function holds: JSON.parse(JSON.stringify(report)) is a deep copy, not deserialization"
+    },
+    {
+      "corpus": "capgo",
+      "file": "read_replicate/replicate_repair.ts",
+      "line": 168,
+      "note": "the key parsed here is a key of a Map that this function filled with JSON.stringify(row.k), so the program reads back data it wrote"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/services/channelImpact.ts",
+      "line": 224,
+      "note": "the cache keys parsed here were all built by cacheKey(), which returns JSON.stringify([...]), and cache.set is only called with that key"
     }
   ],
   "audit": {
