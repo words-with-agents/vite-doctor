@@ -82,6 +82,7 @@ export async function collectImportMigrations(
     "--no-textconv",
     "--no-renames",
     "--relative",
+    "--dst-prefix=b/",
     "--format=%x01%H",
     base,
     "--",
@@ -100,26 +101,55 @@ function parseLog(output: string): Commit[] {
   for (const section of output.split("\x01").slice(1)) {
     const lines = section.split("\n");
     const files: FileChange[] = [];
-    let previous: string | undefined;
     let created = false;
+    let inHunk = false;
     let current: FileChange | undefined;
     for (const line of lines.slice(1)) {
       if (line.startsWith("diff --git ")) {
         current = undefined;
-        previous = undefined;
         created = false;
-      } else if (line === "--- /dev/null") created = true;
-      else if (line.startsWith("--- a/")) previous = line.slice(6);
-      else if (line.startsWith("+++ b/") || (line === "+++ /dev/null" && previous)) {
-        const file = line === "+++ /dev/null" ? previous! : line.slice(6);
-        current = { file, created, added: "", removed: "" };
-        if (!TEST_PATH.test(file)) files.push(current);
-      } else if (current && line.startsWith("+")) current.added += `${line.slice(1)}\n`;
-      else if (current && line.startsWith("-")) current.removed += `${line.slice(1)}\n`;
+        inHunk = false;
+      } else if (inHunk) {
+        if (current && line.startsWith("+")) current.added += `${line.slice(1)}\n`;
+        else if (current && line.startsWith("-")) current.removed += `${line.slice(1)}\n`;
+      } else if (line.startsWith("@@ ")) inHunk = true;
+      else if (line === "--- /dev/null") created = true;
+      else if (line.startsWith("+++ ")) {
+        const path = patchPath(line.slice(4));
+        if (path.startsWith("b/") && !TEST_PATH.test(path.slice(2))) {
+          current = { file: path.slice(2), created, added: "", removed: "" };
+          files.push(current);
+        }
+      }
     }
     commits.push({ sha: lines[0].trim(), files });
   }
   return commits;
+}
+
+function patchPath(header: string): string {
+  const path = header.replace(/\t$/, "");
+  if (!path.startsWith('"')) return path;
+  const escapes: Record<string, string> = {
+    a: "\x07",
+    b: "\b",
+    f: "\f",
+    n: "\n",
+    r: "\r",
+    t: "\t",
+    v: "\v",
+  };
+  return path
+    .slice(1, -1)
+    .replace(/(?:\\[0-7]{3})+|\\([abfnrtv"\\])/g, (match, escape?: string) => {
+      if (escape !== undefined) return escapes[escape] ?? escape;
+      return Buffer.from(
+        match
+          .slice(1)
+          .split("\\")
+          .map((octal) => Number.parseInt(octal, 8)),
+      ).toString("utf8");
+    });
 }
 
 /** Quoted candidates only; import evidence comes from parsing the whole file. */

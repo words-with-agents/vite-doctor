@@ -165,6 +165,14 @@ describe.skipIf(!existsSync(cli))("PKG0018", { timeout: 60_000 }, () => {
     expect(run(regrown, "--changed")).toEqual([]);
   });
 
+  test.each(["new importer.ts", "café.ts", "new café.ts"])("counts regrowth in %s", (file) => {
+    const root = project();
+    writeFileSync(join(root, "src", file), lodash("regrown"));
+    commit(root, "feat: add a new lodash importer");
+    writeFileSync(join(root, "src/e.ts"), lodash("e"));
+    expect(run(root, "--changed")).toEqual([]);
+  });
+
   test("reads whole files: a multi-line import counts, a comment or string does not", () => {
     const multiline = project((root) => {
       for (const [names, files] of [
