@@ -23,7 +23,7 @@ import {
   unwrapExpression,
   TYPE_WRAPPERS,
 } from "../../../../../core/ast.js";
-import { resolveSourceImport, resolvesTo } from "./module-links.js";
+import { importedNames, resolveSourceImport, resolvesTo } from "./module-links.js";
 import {
   callerNuxt,
   MAX_DEPTH,
@@ -155,7 +155,7 @@ export function componentOnlyRendersOnClient(
             found = true;
             serverUse ||= !skipped;
           },
-          (element) => serverSkipsElement(ctx, consumer, element),
+          (element, locals) => serverSkipsElement(ctx, consumer, element, locals),
         );
         if (serverUse && !visit(consumer, depth + 1)) return false;
       }
@@ -168,15 +168,26 @@ export function componentOnlyRendersOnClient(
   function outletRendersOnClient(file: string, depth: number): boolean {
     const page = readSource(ctx, file);
     if (!page?.template) return false;
+    const aliases = new Set(
+      importedNames(page.program, "NuxtPage", (path) => path === "#components"),
+    );
+    const registrations = optionsComponentRegistrations(page, callerNuxt(ctx, page.file));
+    const setup = componentSetupBindings(page);
+    const isOutlet = (tag: string) => {
+      const local = tagCandidates(tag).find((name) => setup.has(name));
+      if (local) return aliases.has(local);
+      const registration = registrations.get(normalizeTag(tag));
+      return registration ? aliases.has(registration.name) : NUXT_PAGE_TAGS.has(tag);
+    };
     const outlets: boolean[] = [];
     walkTemplate(
       page.template.children,
       false,
       (node, skipped) => {
-        if (node.type !== TemplateNodeType.ELEMENT || !NUXT_PAGE_TAGS.has(node.tag)) return;
+        if (node.type !== TemplateNodeType.ELEMENT || !isOutlet(node.tag)) return;
         outlets.push(skipped);
       },
-      (element) => serverSkipsElement(ctx, page, element),
+      (element, locals) => serverSkipsElement(ctx, page, element, locals),
     );
     return outlets.length > 0 && (outlets.every(Boolean) || visit(page, depth + 1));
   }

@@ -18,7 +18,7 @@ import {
 } from "../../../../core/rule-authoring.js";
 import { CLIENT_ONLY_TAGS } from "./execution-evidence.js";
 import { serverSkipsElement } from "./browser-global-callers/client-only-context.js";
-import { fileSource } from "./browser-global-callers/sources.js";
+import { fileSource, readSource } from "./browser-global-callers/sources.js";
 import {
   createRule,
   isClientOnlyPath,
@@ -101,7 +101,7 @@ export const noHashSensitiveRouteFullpathInSsrMarkup = createRule({
     if (!isNuxtRuntimeFile(ctx) || isClientOnlyPath(ctx.file.relativePath) || !rendersOnServer(ctx))
       return;
     let script: ScriptAstNode | undefined;
-    const source = fileSource(ctx);
+    const source = fileSource(ctx) ?? readSource(ctx, ctx.file.path);
     const scopes: TemplateScope[] = [];
     const check = (
       expression: TemplateExpressionNode | undefined,
@@ -130,15 +130,15 @@ export const noHashSensitiveRouteFullpathInSsrMarkup = createRule({
       template: {
         element(node) {
           const parent = scopes.at(-1);
+          const outer = parent?.locals ?? NO_LOCALS;
           if (
             (parent &&
               (!parent.rendered || (parent.serverSlots && !parent.serverSlots.has(node)))) ||
-            (source && serverSkipsElement(ctx, source, node))
+            (source && serverSkipsElement(ctx, source, node, outer))
           ) {
-            scopes.push({ rendered: false, locals: parent?.locals ?? NO_LOCALS });
+            scopes.push({ rendered: false, locals: outer });
             return;
           }
-          const outer = parent?.locals ?? NO_LOCALS;
           const directives = node.props.filter((prop) => prop.type === TemplateNodeType.DIRECTIVE);
           const loopBindings = directives
             .filter((dir) => dir.name === "for")

@@ -926,3 +926,56 @@ test("elk: reports storage when SSR can render it past the hydration flag", asyn
     }),
   ).toEqual(["tags.vue:2", "index.vue:2"]);
 });
+
+test.each([
+  `<template><template v-for="isHydrated in [true]"><NuxtPage v-if="isHydrated" /></template></template>`,
+  component(
+    `import { NuxtPage as NestedOutlet } from '#components'`,
+    `<ClientOnly><NuxtPage /><template #fallback><NestedOutlet /></template></ClientOnly>`,
+  ),
+])("reports storage when the parent has an SSR-reachable outlet (%#)", async (parent) => {
+  expect(
+    await lines({
+      ...hydrationFlag,
+      "app/pages/explore.vue": parent,
+      "app/pages/explore/tags.vue": explore,
+    }),
+  ).toEqual(["tags.vue:2"]);
+});
+
+test("reports storage when prepared parentage is stale and routing is customized", async () => {
+  const file = "app/pages/tags.vue";
+  const parentFile = "app/pages/explore.vue";
+  const result = await runRuleFixture({
+    rule: requireInitOnMountedStorage,
+    framework: "nuxt",
+    dependencies: vueUseNuxt,
+    files: {
+      "nuxt.config.ts": "export default defineNuxtConfig({ hooks: { 'pages:extend': () => {} } })",
+      [file]: component(
+        `import { useLocalStorage } from '@vueuse/core'
+const last = useLocalStorage('explore', '')`,
+        "<a :href='last'>Explore</a>",
+      ),
+      [parentFile]: `<template><ClientOnly><NuxtPage /></ClientOnly></template>`,
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: "2100-01-01T00:00:00.000Z",
+        pages: [{ path: "tags", fullPath: "/explore/tags", file, parentFile }],
+        resolvedApp: {
+          pagesResolved: true,
+          inputs: {
+            pages: {
+              directories: [],
+              files: [],
+              ignore: { roots: [], patterns: [] },
+              signature: "stale",
+            },
+          },
+        },
+      }),
+    },
+  });
+  expect(result.project.nuxt?.manifest?.isCurrent).toBe(true);
+  expect(result.project.nuxt?.manifest?.resolvedAppCurrent?.pages).toBe(false);
+  expect(result.diagnostics).toHaveLength(1);
+});

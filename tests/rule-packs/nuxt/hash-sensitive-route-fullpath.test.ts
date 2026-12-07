@@ -256,3 +256,54 @@ const route = useRoute()
   });
   expect(result.diagnostics.map(({ range }) => range?.line)).toEqual([6]);
 });
+
+test.each([
+  [
+    "aliased script write",
+    `import { isHydrated as ready } from '../composables/vue'
+export default defineNuxtPlugin(() => { ready.value = true })`,
+    `<div v-if="isHydrated">{{ $route.fullPath }}</div>`,
+    1,
+  ],
+  [
+    "compound template write",
+    "",
+    `<div v-if="(ready ||= true)" /><div v-if="ready">{{ $route.fullPath }}</div>`,
+    1,
+  ],
+  [
+    "loop shadowing",
+    "",
+    `<template v-for="isHydrated in [true]"><div v-if="isHydrated">{{ $route.fullPath }}</div></template>`,
+    1,
+  ],
+  [
+    "slot shadowing",
+    "",
+    `<Panel v-slot="{ isHydrated }"><div v-if="isHydrated">{{ $route.fullPath }}</div></Panel>`,
+    1,
+  ],
+  [
+    "same-element loop",
+    "",
+    `<div v-for="isHydrated in [true]" v-if="isHydrated">{{ $route.fullPath }}</div>`,
+    0,
+  ],
+  ["template-only auto-import", "", `<div v-if="isHydrated">{{ $route.fullPath }}</div>`, 0],
+] as const)("NUXT0045 handles %s", async (name, plugin, template, expected) => {
+  const script =
+    name === "template-only auto-import"
+      ? ""
+      : `<script setup lang="ts">import { isHydrated as ready } from '../composables/vue'</script>`;
+  const result = await runRuleFixture({
+    rule: noHashSensitiveRouteFullpathInSsrMarkup,
+    framework: "nuxt",
+    files: {
+      "app/composables/vue.ts": `import { ref } from 'vue'; export const isHydrated = ref(false)`,
+      "app/plugins/hydration.client.ts": `export default defineNuxtPlugin(() => { isHydrated.value = true })`,
+      ...(plugin && { "app/plugins/universal.ts": plugin }),
+      "app/pages/index.vue": `${script}<template>${template}</template>`,
+    },
+  });
+  expect(result.diagnostics).toHaveLength(expected);
+});
