@@ -34,8 +34,13 @@ export const requireUAppRoot = createRule({
     const usesAppService = /\b(useToast|useOverlay)\s*\(/.test(ctx.file.text);
     if (!usesAppService || isPackageModuleRuntimeFile(ctx)) return;
     const currentLayers = shellLayers(ctx);
-    const consumers = consumingAppLayers(ctx, currentLayers);
-    if (consumers.length && consumers.every((layers) => predatesUApp(ctx, layers))) return;
+    const { consumers, hasUnresolvedConsumer } = consumingAppLayers(ctx, currentLayers);
+    if (
+      !hasUnresolvedConsumer &&
+      consumers.length &&
+      consumers.every((layers) => predatesUApp(ctx, layers))
+    )
+      return;
     const layers = consumers.length === 1 ? consumers[0] : currentLayers;
     const { pascalTag, matches } = appProviderTags(ctx.fs, layers);
     if (projectHasUAppRoot(ctx, layers, matches) || hasUAppProvider(ctx.file.templateAst, matches))
@@ -189,7 +194,8 @@ type ShellLayer = { root: string; dirs: string[]; config?: LayerConfig } | "unre
 /** Statically readable layer options; `null` marks a value Doctor cannot evaluate. */
 interface LayerConfig {
   srcDir: string | undefined | null;
-  extends: string[] | null;
+  extends: Array<string | undefined>;
+  environmentExtendsUnknown?: boolean;
   moduleResolutionUnknown?: boolean;
   uiPrefix?: string | null;
   inlineUi?: { prefix: string | undefined | null } | null;
@@ -237,7 +243,7 @@ function findShellFile(
   return undefined;
 }
 
-function consumingAppLayers(ctx: RuleContext, current: ShellLayer[]): ShellLayer[][] {
+function consumingAppLayers(ctx: RuleContext, current: ShellLayer[]) {
   const first = current.at(0);
   const currentRoot = first !== "unresolved" ? first?.root : undefined;
   const projects = new Map(
@@ -251,14 +257,22 @@ function consumingAppLayers(ctx: RuleContext, current: ShellLayer[]): ShellLayer
     layers
       .slice(1)
       .some((layer) => layer !== "unresolved" && ctx.file.path.startsWith(`${layer.root}/`));
-  const consumers = includesFile(current) ? [current] : [];
+  const consumers: ShellLayer[][] = [];
+  const otherApps: ShellLayer[][] = [];
+  if (includesFile(current)) consumers.push(current);
+  else otherApps.push(current);
   for (const [root, resolved] of projects) {
     if (root === currentRoot) continue;
     const layers = shellLayers(ctx, resolved, root);
     if (includesFile(layers)) consumers.push(layers);
+    else otherApps.push(layers);
   }
-  if (consumers.length) return consumers;
-  return currentRoot === resolve(ctx.project.root, ownerRoot(ctx)) ? [current] : [];
+  if (!consumers.length && currentRoot === resolve(ctx.project.root, ownerRoot(ctx)))
+    consumers.push(current);
+  const hasUnresolvedConsumer = otherApps.some((layers) =>
+    layers.some((layer) => layer === "unresolved" || layer.config?.environmentExtendsUnknown),
+  );
+  return { consumers, hasUnresolvedConsumer };
 }
 
 function shellLayers(
@@ -342,8 +356,21 @@ function extendedLayers(
   root: string,
   config: LayerConfig | null,
 ): Array<string | undefined> {
-  if (!config || !config.extends) return [undefined];
-  return config.extends.map((entry) => resolveLayer(fs, projectRoot, root, entry));
+  if (!config) return [undefined];
+  return config.extends.map((entry) =>
+    entry === undefined ? undefined : resolveLayer(fs, projectRoot, root, entry),
+  );
+}
+
+function layerSource(entry: Node | null | undefined): string | undefined {
+  if (entry?.type !== "ArrayExpression") return staticString(entry);
+  const [source, options] = entry.elements;
+  if (
+    options &&
+    (options.type !== "ObjectExpression" || configOption(options, "overrides") !== undefined)
+  )
+    return undefined;
+  return staticString(source);
 }
 
 function readLayerConfig(fs: RuleFileSystem, root: string): LayerConfig | null {
@@ -358,32 +385,36 @@ function readLayerConfig(fs: RuleFileSystem, root: string): LayerConfig | null {
     if (!config) return null;
     const srcDir = configOption(config, "srcDir");
     const extended = configOption(config, "extends");
-    const entries: Array<string | null> =
+    const entries =
       extended === undefined
         ? []
         : extended?.type === "ArrayExpression"
-          ? extended.elements.map((element) => staticString(element) ?? null)
-          : [staticString(extended) ?? null];
+          ? extended.elements.map(layerSource)
+          : [staticString(extended)];
     const env = configOption(config, "$env");
     const overrides = ["$development", "$production", "$test"].map((key) =>
       configOption(config, key),
     );
+    if (env !== undefined)
+      overrides.push(
+        ...(env?.type === "ObjectExpression"
+          ? env.properties.map((property) =>
+              property.type === "Property" && !property.computed ? property.value : null,
+            )
+          : [null]),
+      );
     const hasEnvironmentOverrides =
       env !== undefined || overrides.some((value) => value !== undefined);
     return {
       srcDir: srcDir === undefined ? undefined : (staticString(srcDir) ?? null),
-      extends: entries.every((entry): entry is string => entry !== null) ? entries : null,
+      extends: entries,
+      environmentExtendsUnknown: overrides.some(
+        (value) =>
+          value !== undefined &&
+          (value?.type !== "ObjectExpression" || configOption(value, "extends") !== undefined),
+      ),
       moduleResolutionUnknown:
-        hasCustomModulesDir(config) ||
-        overrides.some(environmentChangesModuleResolution) ||
-        (env !== undefined &&
-          (env?.type !== "ObjectExpression" ||
-            env.properties.some(
-              (property) =>
-                property.type !== "Property" ||
-                property.computed ||
-                environmentChangesModuleResolution(property.value),
-            ))),
+        hasCustomModulesDir(config) || overrides.some(environmentChangesModuleResolution),
       uiPrefix: hasEnvironmentOverrides ? null : prefixOption(configOption(config, "ui")),
       inlineUi: hasEnvironmentOverrides ? null : inlineUiOptions(configOption(config, "modules")),
     };

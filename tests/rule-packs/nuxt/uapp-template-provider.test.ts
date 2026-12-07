@@ -81,9 +81,37 @@ test.each([
   { appUi: undefined, layerUi: "2.18.2", reports: true },
   { appUi: "2.18.2", layerUi: "2.18.2", secondAppUi: "4.0.0", reports: true },
   { appUi: "2.18.2", layerUi: "2.18.2", secondAppUi: "2.18.2", reports: false },
+  {
+    appUi: "2.18.2",
+    layerUi: "2.18.2",
+    secondAppUi: "2.18.2",
+    thirdAppExtends: `[["../../layers/shared", { meta: { name: "shared" } }]]`,
+    reports: true,
+  },
+  {
+    appUi: "2.18.2",
+    layerUi: "2.18.2",
+    secondAppUi: "2.18.2",
+    thirdAppExtends: `[process.env.SHARED_LAYER]`,
+    reports: true,
+  },
+  {
+    appUi: "2.18.2",
+    layerUi: "2.18.2",
+    secondAppUi: "2.18.2",
+    thirdAppExtends: `[], $env: { staging: { extends: ["../../layers/shared"] } }`,
+    reports: true,
+  },
+  {
+    appUi: "2.18.2",
+    layerUi: "2.18.2",
+    secondAppUi: "2.18.2",
+    thirdAppExtends: `[], $production: { devtools: { enabled: false } }`,
+    reports: false,
+  },
 ])(
-  "uses the consuming apps' UI versions ($appUi, $secondAppUi), not the layer's ($layerUi)",
-  async ({ appUi, layerUi, secondAppUi, reports }) => {
+  "checks consuming apps' UI versions ($appUi, $secondAppUi; modern app extends: $thirdAppExtends)",
+  async ({ appUi, layerUi, secondAppUi, thirdAppExtends, reports }) => {
     const layerFile = "layers/shared/app/components/ToastButton.vue";
     const result = await runRuleFixture({
       rule: requireUAppRoot,
@@ -116,6 +144,19 @@ test.each([
           "apps/shop/node_modules/@nuxt/ui/package.json": JSON.stringify({
             name: "@nuxt/ui",
             version: secondAppUi,
+          }),
+        }),
+        ...(thirdAppExtends && {
+          "apps/admin/package.json": JSON.stringify({
+            dependencies: { nuxt: "^4", "@nuxt/ui": "^4" },
+          }),
+          "apps/admin/nuxt.config.ts": `export default defineNuxtConfig({
+            modules: ["@nuxt/ui"], extends: ${thirdAppExtends}
+          })`,
+          "apps/admin/app/app.vue": "<template><NuxtPage /></template>",
+          "apps/admin/node_modules/@nuxt/ui/package.json": JSON.stringify({
+            name: "@nuxt/ui",
+            version: "4.0.0",
           }),
         }),
         "layers/shared/package.json": JSON.stringify({
@@ -223,20 +264,23 @@ test.each([
   expect(result.diagnostics).toEqual([]);
 });
 
-test("reports when every extended layer is resolved and none provides UApp", async () => {
-  const result = await runRuleFixture({
-    rule: requireUAppRoot,
-    framework: "nuxt",
-    files: {
-      "nuxt.config.ts": `export default defineNuxtConfig({ extends: ["./base", "docs-theme"] })`,
-      "base/app/app.vue": "<template><NuxtPage /></template>",
-      "node_modules/docs-theme/package.json": `{ "name": "docs-theme" }`,
-      "node_modules/docs-theme/app/app.vue": "<template><NuxtPage /></template>",
-      "app/pages/index.vue": toastPage,
-    },
-  });
-  expect(result.diagnostics.map((d) => d.ruleId)).toEqual([requireUAppRoot.meta.id]);
-});
+test.each(['"./base"', '["./base", { meta: { name: "base" } }]'])(
+  "reports when every extended layer is resolved and none provides UApp (%s)",
+  async (base) => {
+    const result = await runRuleFixture({
+      rule: requireUAppRoot,
+      framework: "nuxt",
+      files: {
+        "nuxt.config.ts": `export default defineNuxtConfig({ extends: [${base}, "docs-theme"] })`,
+        "base/app/app.vue": "<template><NuxtPage /></template>",
+        "node_modules/docs-theme/package.json": `{ "name": "docs-theme" }`,
+        "node_modules/docs-theme/app/app.vue": "<template><NuxtPage /></template>",
+        "app/pages/index.vue": toastPage,
+      },
+    });
+    expect(result.diagnostics.map((d) => d.ruleId)).toEqual([requireUAppRoot.meta.id]);
+  },
+);
 
 test.each([
   [
