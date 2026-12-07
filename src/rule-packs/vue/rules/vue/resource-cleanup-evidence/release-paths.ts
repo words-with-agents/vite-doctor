@@ -522,7 +522,10 @@ function losesValue(state: ResourceState, key: string, acquired: Node, release: 
     const writeOwner = owner(state, write, false);
     const acquisition = statementInBlock(state, acquired, site.block);
     const disposal = statementInBlock(state, release, site.block);
-    const afterAcquisition = acquisition && follows(state, site.block, acquisition, site.statement);
+    const afterAcquisition =
+      acquisition &&
+      follows(state, site.block, acquisition, site.statement) &&
+      !mayExit(state, acquisition, undefined, acquired);
     const beforeDisposal = disposal && follows(state, site.block, site.statement, disposal);
     return (
       ((afterAcquisition && (beforeDisposal || writeOwner !== disposalOwner)) ||

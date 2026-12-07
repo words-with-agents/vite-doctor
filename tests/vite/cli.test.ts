@@ -385,6 +385,29 @@ onUnmounted(() => {
     "VUE0004",
   ],
   [
+    "a reset bypassed after acquiring the handle",
+    `let timer = 0
+onMounted(() => {
+  if (document.hasFocus()) {
+    timer = setInterval(tick, 1000)
+    return
+  }
+  timer = 0
+})
+onUnmounted(() => clearInterval(timer))`,
+    "VUE0058",
+  ],
+  [
+    "a reset reached after conditional acquisition",
+    `let timer = 0
+onMounted(() => {
+  if (document.hasFocus()) timer = setInterval(tick, 1000)
+  timer = 0
+})
+onUnmounted(() => clearInterval(timer))`,
+    "VUE0004",
+  ],
+  [
     "sibling composables called from setup",
     `let timer = 0
 function useStart() { onMounted(() => { timer = setInterval(tick, 1000) }) }
