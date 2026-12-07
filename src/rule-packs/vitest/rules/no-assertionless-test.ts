@@ -9,7 +9,7 @@ import {
   type FunctionNode,
   type Node,
 } from "../../../core/ast.js";
-import { hasDoneCallback, isSingleAwaitedCall, mayAssert } from "../assertions.js";
+import { escapesCatch, hasDoneCallback, isSingleAwaitedCall, mayAssert } from "../assertions.js";
 import { binding, resolveFunction, vitestApi } from "../bindings.js";
 import { testAnalysis } from "../test-calls.js";
 import { report } from "./shared.js";
@@ -40,7 +40,7 @@ export const noAssertionlessTest = createRule({
     title: "Make every test assert something",
     description:
       "Report a `test` or `it` whose body makes no assertion: no `expect`, `expect.assertions`, `assert*`, `expectTypeOf` or snapshot matcher, and no call to a same-file helper that asserts.",
-    why: "A test with no assertion passes whenever its body does not throw, so it keeps passing after the behavior it names breaks. Doctor stays silent when it cannot prove the absence: a body that is one awaited call (a deliberate does-not-throw test), a `done` callback, a call to an imported helper that may assert, and a file whose `afterEach` or `afterAll` asserts. Statically skipped tests are not tests that must assert.",
+    why: "A test with no assertion passes whenever its body does not throw, so it keeps passing after the behavior it names breaks. Doctor stays silent when it cannot prove the absence: a body that is one awaited call (a deliberate does-not-throw test), a `done` callback, an awaited `vi.waitFor` or `vi.waitUntil`, a Testing Library query or Cypress command, a promise that settles only on an event, a call to an imported helper that may assert, and a file whose `afterEach` or `afterAll` asserts. Statically skipped tests are not tests that must assert.",
     recommendedReplacement:
       "Assert the outcome the test name promises. When the point is that a call does not throw, make the test that one awaited call, or assert `expect(() => run()).not.toThrow()`.",
     examples: [
@@ -90,6 +90,14 @@ export const noAssertionlessTest = createRule({
   },
 });
 
+/** `process.stdout.write = ...` and `document.body.innerHTML = ...` change state every later test sees. */
+function writesGlobal(target: Node, analysis: TestAnalysis): boolean {
+  let root = unwrapExpression(target, TYPE_PARENS_CHAIN);
+  if (root.type !== "MemberExpression") return false;
+  while (root.type === "MemberExpression") root = unwrapExpression(root.object, TYPE_PARENS_CHAIN);
+  return root.type === "Identifier" && analysis.scope.references.get(root)?.resolved === null;
+}
+
 function fileAssertsInHooks(analysis: TestAnalysis): boolean {
   const { scope } = analysis;
   return scope.ast.body.some((statement) => {
@@ -104,7 +112,7 @@ function fileAssertsInHooks(analysis: TestAnalysis): boolean {
 
 /**
  * A body whose check Doctor does not see: a type test (compiler errors are the assertion), a throw
- * (a failing condition), a write to state declared outside the test (read by a later test or hook),
+ * (a failing condition), a write to state declared outside the test or on a global (read by a later test or hook),
  * or a call nested in another test (not a test of its own).
  */
 function assertsElsewhere(
@@ -140,7 +148,8 @@ function assertsElsewhere(
     else if (node.type === "AwaitExpression")
       found = awaitsSynchronization(node.argument, analysis);
     else if (node.type === "ThrowStatement") found = escapesCatch(node, body, analysis);
-    else if (node.type === "AssignmentExpression") found = outside(node.left);
+    else if (node.type === "AssignmentExpression")
+      found = outside(node.left) || writesGlobal(node.left, analysis);
     else if (node.type === "UpdateExpression") found = outside(node.argument);
     else if (
       node.type === "CallExpression" &&
@@ -150,16 +159,6 @@ function assertsElsewhere(
       found = outside(node.callee.object);
   });
   return found;
-}
-
-function escapesCatch(node: Node, body: Node, { parents }: TestAnalysis): boolean {
-  for (let child = node; child !== body;) {
-    const parent = parents.get(child);
-    if (!parent) break;
-    if (parent.type === "TryStatement" && parent.block === child && parent.handler) return false;
-    child = parent;
-  }
-  return true;
 }
 
 function awaitsSynchronization(argument: Node, { scope, parents }: TestAnalysis): boolean {

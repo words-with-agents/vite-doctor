@@ -158,6 +158,29 @@ test("uses the configured source directory and Nuxt ignore rules", async () => {
   ).toEqual([["NUXT0027", "wrapper.ts"]]);
 });
 
+test("nuxt-devtools playgrounds/tab-timeline keeps a createUseFetch export quiet on a Nuxt 5 nightly", async () => {
+  expect(
+    await diagnose(
+      { "composables/useApiData.ts": "export const useApiData = createUseFetch({})" },
+      "5.0.0-2611010234-c709ec8",
+      allFactoryRules,
+    ),
+  ).toEqual([]);
+});
+
+test("an unregistered createUseFetch call outside an export still reports on Nuxt 5 prereleases", async () => {
+  expect(
+    await diagnose(
+      { "composables/useApiData.ts": "const useApiData = createUseFetch({})\nuseApiData" },
+      "5.0.0-2611010234-c709ec8",
+      allFactoryRules,
+    ),
+  ).toEqual([
+    ["NUXT0022", "useApiData.ts"],
+    ["NUXT0024", "useApiData.ts"],
+  ]);
+});
+
 test("does not infer scan membership from an unreadable compiler option", async () => {
   expect(
     await diagnose(

@@ -1,5 +1,6 @@
 import { resolve } from "pathe";
 import type { RuleContext } from "../../../../../core/index.js";
+import { RATE_LIMITER_CALLEES } from "../../../../../core/internal/doctor-helpers/framework-calls.js";
 import { isClientOnlyNuxtHookCallback } from "../../../../../core/internal/doctor-helpers/nuxt-hooks.js";
 import { isDeferredVueWatcherCallback } from "../../../../../core/internal/doctor-helpers/watchers.js";
 import { isVueUseClientCallbackRegistration } from "../vueuse-callback-evidence.js";
@@ -109,7 +110,7 @@ export function valueUses(trace: Trace, source: Source, expression: Node, root: 
       return;
     }
     // The wrapper only calls the function when its own result is called.
-    if (callee && RATE_LIMITERS.has(callee) && !path.length) {
+    if (callee && RATE_LIMITER_CALLEES.has(callee) && !path.length) {
       valueUses(trace, source, parent, { name: root.name, path }, uses);
       return;
     }
@@ -219,5 +220,3 @@ export function consumerHop(trace: Trace): boolean {
   trace.hops++;
   return true;
 }
-
-const RATE_LIMITERS = new Set(["debounce", "throttle", "useDebounceFn", "useThrottleFn"]);
