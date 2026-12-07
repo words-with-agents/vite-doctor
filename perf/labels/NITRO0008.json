@@ -36,7 +36,7 @@
   "controls": [
     {
       "corpus": "kun-galgame",
-      "file": "server/middleware/content-image.ts",
+      "file": "apps/web/server/middleware/content-image.ts",
       "note": "passes the event"
     }
   ],
