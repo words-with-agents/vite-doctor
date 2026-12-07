@@ -18,7 +18,6 @@ import {
 import {
   type Value,
   type ValuePredicate,
-  type ResolveValue,
   type ValueReader,
   MISSING_VALUE,
   isConstant,
@@ -29,6 +28,10 @@ import {
   writeRelation,
 } from "./no-unsafe-use-head-script/writes.js";
 import {
+  createStaticSourceProof,
+  isImportMetaMember,
+} from "./no-unsafe-use-head-script/static-source.js";
+import {
   type HeadScriptState,
   ownProperties,
   arrayLayouts,
@@ -37,17 +40,6 @@ import {
 } from "./no-unsafe-use-head-script/state.js";
 
 const SCRIPT_SOURCE_FIELDS = new Set(["src", "innerHTML", "textContent", "children"]);
-
-const PURE_STRING_METHODS = new Set([
-  "concat",
-  "replace",
-  "replaceAll",
-  "toLowerCase",
-  "toUpperCase",
-  "trim",
-  "trimEnd",
-  "trimStart",
-]);
 
 const NON_EXECUTABLE_SCRIPT_TYPES = new Set([
   "application/importmap+json",
@@ -89,7 +81,9 @@ export const noUnsafeUseHeadScript = createRule({
   },
 });
 
-function hasDynamicScript(reader: ValueReader, head: Value): boolean {
+type ScriptReader = ValueReader & { staticSourceKind: ReturnType<typeof createStaticSourceProof> };
+
+function hasDynamicScript(reader: ScriptReader, head: Value): boolean {
   if (head.type !== "ObjectExpression") return false;
   return reader.resolve(reader.properties(head).get("script"), (list) =>
     hasDynamicScriptValue(reader, list),
@@ -118,7 +112,8 @@ function hasDynamicHeadScript(
     seen: new Set(),
   };
   collectMutations(state, cache);
-  const reader: ValueReader = {
+  const reader: ScriptReader = {
+    staticSourceKind: createStaticSourceProof(ctx, cache),
     resolve: (input, matches) => resolve(state, input, matches),
     properties: (node, scriptEntry) => ownProperties(state, node, state.at, true, scriptEntry),
     elements: (node) => [
@@ -222,7 +217,7 @@ function isNuxtReadyCallback(ctx: RuleContext, call: NodeOf<"CallExpression">): 
   return false;
 }
 
-function hasDynamicScriptValue(reader: ValueReader, node: Value): boolean {
+function hasDynamicScriptValue(reader: ScriptReader, node: Value): boolean {
   const { resolve } = reader;
   if (node.type === "ArrayExpression")
     return reader
@@ -241,14 +236,14 @@ function hasDynamicScriptValue(reader: ValueReader, node: Value): boolean {
   return node.type === "ObjectExpression" && hasDynamicScriptEntry(reader, node);
 }
 
-function hasDynamicScriptEntry(reader: ValueReader, node: Value): boolean {
+function hasDynamicScriptEntry(reader: ScriptReader, node: Value): boolean {
   const { resolve } = reader;
   if (node.type !== "ObjectExpression") {
     const value = node.type === "ChainExpression" ? node.expression : node;
     return (
       (["Identifier", "MemberExpression", "TemplateLiteral"].includes(value.type) ||
         (value.type === "BinaryExpression" && value.operator === "+")) &&
-      isRuntimeSource(resolve, value)
+      isRuntimeSource(reader, value)
     );
   }
   const properties = new Map<string, Value[]>();
@@ -283,7 +278,7 @@ function hasDynamicScriptEntry(reader: ValueReader, node: Value): boolean {
   };
   if (isDataScriptType((matches) => resolveAttribute("type", matches))) return false;
   for (const name of SCRIPT_SOURCE_FIELDS) {
-    if (resolveAttribute(name, (value) => isRuntimeSource(resolve, value))) return true;
+    if (resolveAttribute(name, (value) => isRuntimeSource(reader, value))) return true;
   }
   return false;
 }
@@ -300,15 +295,8 @@ function isDataScriptType(someType: (matches: ValuePredicate) => boolean): boole
   return dataTypes > 0 && !hasOtherType;
 }
 
-function isImportMetaMember(node: NodeOf<"MemberExpression">): boolean {
-  let object: Node = node;
-  while (object.type === "MemberExpression")
-    object = unwrapExpression(object.object, TYPE_AND_PARENS);
-  return object.type === "MetaProperty";
-}
-
-function isRuntimeSource(resolve: ResolveValue, node: Value): boolean {
-  const inspect = (value: Value) => resolve(value, (part) => isRuntimeSource(resolve, part));
+function isRuntimeSource(reader: ScriptReader, node: Value): boolean {
+  const inspect = (value: Value) => reader.resolve(value, (part) => isRuntimeSource(reader, part));
   switch (node.type) {
     case "MissingValue":
     case "FalsyValue":
@@ -323,31 +311,10 @@ function isRuntimeSource(resolve: ResolveValue, node: Value): boolean {
       return node.expressions.some(inspect);
     case "BinaryExpression":
       return inspect(node.left) || inspect(node.right);
-    case "ConditionalExpression":
-      return inspect(node.consequent) || inspect(node.alternate);
     case "MemberExpression":
       return !isImportMetaMember(node);
-    case "CallExpression": {
-      const callee = unwrapExpression(node.callee, TYPE_AND_PARENS);
-      if (callee.type !== "MemberExpression") return true;
-      const method = staticMemberName(callee);
-      const object = unwrapExpression(callee.object, TYPE_AND_PARENS);
-      const stringifiesJson =
-        method === "stringify" &&
-        object.type === "Identifier" &&
-        object.name === "JSON" &&
-        !resolveLexicalBinding(object);
-      if (!stringifiesJson && !(method && PURE_STRING_METHODS.has(method))) return true;
-      return (
-        (!stringifiesJson && inspect(object)) ||
-        node.arguments.some(
-          (argument) =>
-            argument.type === "SpreadElement" ||
-            (argument.type === "Identifier" && !resolveLexicalBinding(argument)) ||
-            inspect(argument),
-        )
-      );
-    }
+    case "CallExpression":
+      return reader.staticSourceKind(node) !== "string";
     default:
       return true;
   }
