@@ -106,14 +106,14 @@ function visitClaims(ctx: RuleContext, owns: (source: UntrustedSource) => boolea
     if (!claim) return;
     const source = untrustedSource(ctx, evidence, files, value);
     if (!source || !owns(source)) return;
+    if (fn?.async || (source.kind === "fetch-json" && source.promised))
+      claim = promiseValueType(evidence, claim) ?? claim;
     if (
       source.kind === "json" &&
       claim.type === "TSStringKeyword" &&
       parsesQuotedText(evidence, value)
     )
       return;
-    if (fn?.async || (source.kind === "fetch-json" && source.promised))
-      claim = promiseValueType(evidence, claim) ?? claim;
     if ((fn && isAnyType(claim)) || isHonestClaim(ctx, types, source, claim)) return;
     if (source.kind !== "storage" && isGuardedOptionalClaim(evidence, claim, at)) return;
     reportBoundary(ctx, at, source, claim);
@@ -152,7 +152,9 @@ function visitClaims(ctx: RuleContext, owns: (source: UntrustedSource) => boolea
 
 function parsesQuotedText(evidence: LocalEvidence, value: Node): boolean {
   const call = unwrapExpression(value, TYPE_PARENS_CHAIN_AWAIT);
-  return call.type === "CallExpression" && startsWithDoubleQuote(evidence, call.arguments[0]);
+  if (call.type !== "CallExpression" || call.arguments.length !== 1) return false;
+  const [text] = call.arguments;
+  return text.type !== "SpreadElement" && startsWithDoubleQuote(evidence, text);
 }
 
 type UntrustedSource =

@@ -4,7 +4,7 @@ import {
   unwrapExpression,
   type Node,
 } from "../../../core/ast.js";
-import { expression, type LocalEvidence } from "./local-evidence.js";
+import { expression, type Binding, type LocalEvidence } from "./local-evidence.js";
 
 const FIRST_CHARACTER = new Set(["charAt", "at"]);
 
@@ -27,20 +27,20 @@ export function startsWithDoubleQuote(evidence: LocalEvidence, text: Node | null
     if (
       parent.type === "IfStatement" &&
       parent.consequent === child &&
-      checksQuote(evidence, parent.test, target.node.name)
+      checksQuote(evidence, parent.test, target)
     )
       return true;
     if (
       parent.type === "LogicalExpression" &&
       parent.operator === "&&" &&
       parent.right === child &&
-      checksQuote(evidence, parent.left, target.node.name)
+      checksQuote(evidence, parent.left, target)
     )
       return true;
     if (
       parent.type === "ConditionalExpression" &&
       parent.consequent === child &&
-      checksQuote(evidence, parent.test, target.node.name)
+      checksQuote(evidence, parent.test, target)
     )
       return true;
   }
@@ -48,51 +48,44 @@ export function startsWithDoubleQuote(evidence: LocalEvidence, text: Node | null
 }
 
 /** `x[0] === '"'`, `x.startsWith('"')`, or a const `q = x[0]` compared the same way, as a conjunct of `test`. */
-function checksQuote(evidence: LocalEvidence, test: Node, name: string): boolean {
+function checksQuote(evidence: LocalEvidence, test: Node, target: Binding): boolean {
   const node = unwrapExpression(test, TYPE_PARENS_CHAIN_AWAIT);
   if (node.type === "LogicalExpression" && node.operator === "&&")
-    return checksQuote(evidence, node.left, name) || checksQuote(evidence, node.right, name);
+    return checksQuote(evidence, node.left, target) || checksQuote(evidence, node.right, target);
   if (node.type === "CallExpression")
     return (
       node.arguments.length === 1 &&
       isDoubleQuote(node.arguments[0]) &&
       memberName(node.callee) === "startsWith" &&
       node.callee.type === "MemberExpression" &&
-      isIdentifier(node.callee.object, name)
+      evidence.binding(node.callee.object) === target
     );
   if (node.type !== "BinaryExpression" || (node.operator !== "===" && node.operator !== "=="))
     return false;
   const [value, quote] = isDoubleQuote(node.right)
     ? [node.left, node.right]
     : [node.right, node.left];
-  return isDoubleQuote(quote) && isFirstCharacterOf(evidence, value, name);
+  return isDoubleQuote(quote) && isFirstCharacterOf(evidence, value, target);
 }
 
-function isFirstCharacterOf(evidence: LocalEvidence, value: Node, name: string): boolean {
-  const node = expression(value);
-  if (node.type === "Identifier") {
+function isFirstCharacterOf(evidence: LocalEvidence, value: Node, target: Binding): boolean {
+  let node = expression(value);
+  const seen = new Set<Binding>();
+  while (node.type === "Identifier") {
     const alias = evidence.binding(node);
-    return (
-      alias?.kind === "const" &&
-      !alias.written &&
-      !!alias.init &&
-      isFirstCharacterOf(evidence, alias.init, name)
-    );
+    if (alias?.kind !== "const" || alias.written || !alias.init || seen.has(alias)) return false;
+    seen.add(alias);
+    node = expression(alias.init);
   }
   if (node.type === "MemberExpression")
-    return isIdentifier(node.object, name) && isZero(node.property) && node.computed;
+    return node.computed && isZero(node.property) && evidence.binding(node.object) === target;
   return (
     node.type === "CallExpression" &&
     node.callee.type === "MemberExpression" &&
     FIRST_CHARACTER.has(memberName(node.callee) ?? "") &&
-    isIdentifier(node.callee.object, name) &&
+    evidence.binding(node.callee.object) === target &&
     isZero(node.arguments[0])
   );
-}
-
-function isIdentifier(node: Node, name: string) {
-  const value = expression(node);
-  return value.type === "Identifier" && value.name === name;
 }
 
 function isDoubleQuote(node: Node | undefined) {
