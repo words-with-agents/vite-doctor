@@ -257,7 +257,9 @@ async function install() {
     const result = spawnSync(command, ["--version"], { encoding: "utf8", timeout: 5000 });
     return result.status === 0 ? result.stdout.trim() : undefined;
   };
-  const available = { bunVersion: version("bun"), corepack: Boolean(version("corepack")) };
+  const corepackPrefix = version("corepack") ? undefined : join(labDir, "corepack-bootstrap");
+  if (corepackPrefix) mkdirSync(corepackPrefix, { recursive: true });
+  const available = { bunVersion: version("bun"), corepackPrefix };
   mkdirSync(preparedDir, { recursive: true });
   // Each corpus locks alone, so one job per corpus installs in parallel.
   for (const corpus of selected)

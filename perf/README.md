@@ -221,10 +221,11 @@ Per corpus, in a copy under `.perf-lab/prepared/<name>` (the bare clone and `run
    --frozen-lockfile --ignore-scripts`, `npm ci --ignore-scripts`, and the Yarn and Bun
    equivalents). A corpus without a lockfile is skipped. An exact pnpm or Yarn version in
    `packageManager` or `devEngines.packageManager` runs through `corepack <pm>@<version>`. If
-   Corepack isn't on `PATH`, the lab fetches it with `npm exec`. Bun runs through
-   `pnpm dlx bun@<version>` when the local binary is missing or doesn't match the pin. A pnpm corpus
-   without its own `pnpm-workspace.yaml` installs with `--ignore-workspace`, so pnpm doesn't adopt Doctor's
-   workspace above the lab. A corpus entry's `prepareCommands` (argv arrays, run in order from the
+   Corepack isn't on `PATH`, the lab fetches it with `npm exec` using a separate npm prefix so npm
+   doesn't validate the corpus's `devEngines`. The pinned install still runs from the corpus root.
+   Bun runs through `pnpm dlx bun@<version>` when the local binary is missing or doesn't match the
+   pin. A pnpm corpus without its own `pnpm-workspace.yaml` installs with `--ignore-workspace`, so
+   pnpm doesn't adopt Doctor's workspace above the lab. A corpus entry's `prepareCommands` (argv arrays, run in order from the
    corpus root) follow the install, for apps that load a sibling package's `dist` or sit in a
    project with its own lockfile (`nuxt-devtools` stubs its packages and installs
    `playgrounds-ecosystem/modules`; `vueuse` builds `@vueuse/nuxt`).

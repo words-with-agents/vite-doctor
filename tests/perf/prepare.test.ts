@@ -1,4 +1,5 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
@@ -95,11 +96,14 @@ describe("corpus install plan", () => {
     ["pnpm-lock.yaml", "pnpm@11.1.2"],
     ["yarn.lock", "yarn@4.19.0"],
   ])("bootstraps Corepack for %s when it is not installed", (lockfile, packageManager) => {
+    const corepackPrefix = join(tmpdir(), "corepack-bootstrap");
     expect(
-      installPlan([lockfile], { packageManager }, { corepack: false })?.command.slice(0, 8),
+      installPlan([lockfile], { packageManager }, { corepackPrefix })?.command.slice(0, 10),
     ).toEqual([
       "npm",
       "exec",
+      "--prefix",
+      corepackPrefix,
       "--yes",
       "--ignore-scripts",
       "--package=corepack",
@@ -107,6 +111,55 @@ describe("corpus install plan", () => {
       "corepack",
       packageManager,
     ]);
+  });
+
+  it("bootstraps Corepack without npm validating the corpus's pnpm devEngines", () => {
+    const root = mkdtempSync(join(tmpdir(), "doctor-corepack-"));
+    try {
+      const corpus = join(root, "corpus");
+      const corepackPrefix = join(root, "corepack-bootstrap");
+      const fixture = join(root, "corepack");
+      for (const dir of [corpus, corepackPrefix, fixture]) mkdirSync(dir);
+      const manifest = {
+        devEngines: { packageManager: { name: "pnpm", version: "11.1.2", onFail: "download" } },
+      };
+      writeFileSync(join(corpus, "package.json"), JSON.stringify(manifest));
+      writeFileSync(
+        join(fixture, "package.json"),
+        JSON.stringify({ name: "corepack", version: "0.0.0", bin: "cli.cjs" }),
+      );
+      writeFileSync(
+        join(fixture, "cli.cjs"),
+        `#!/usr/bin/env node
+require('node:fs').writeFileSync('invocation.json', JSON.stringify([process.cwd(), ...process.argv.slice(2)]));
+`,
+      );
+      const [npm, ...args] = installPlan(["pnpm-lock.yaml"], manifest, { corepackPrefix })!.command;
+      const run = spawnSync(
+        npm,
+        args.map((arg) => (arg === "--package=corepack" ? `--package=${fixture}` : arg)),
+        {
+          cwd: corpus,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            npm_config_cache: join(root, "cache"),
+            npm_config_offline: "true",
+          },
+        },
+      );
+      expect(run.status, run.stderr).toBe(0);
+      expect(JSON.parse(readFileSync(join(corpus, "invocation.json"), "utf8"))).toEqual([
+        realpathSync(corpus),
+        "pnpm@11.1.2",
+        "install",
+        "--frozen-lockfile",
+        "--ignore-scripts",
+        "--ignore-workspace",
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

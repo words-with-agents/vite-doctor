@@ -104,10 +104,10 @@ export function labLayerDir(labDir, corpus, appDir) {
  * Bun comes from `pnpm dlx` if the local binary is missing or doesn't match the pin.
  * @param {string[]} files tracked files of the corpus, relative to its root
  * @param {any} manifest the corpus root's package.json
- * @param {{ bunVersion?: string, corepack?: boolean }} available local launcher availability
+ * @param {{ bunVersion?: string, corepackPrefix?: string }} available Corepack's bootstrap prefix when it isn't on PATH, and the local Bun version
  * @returns {{ name: string, command: string[], env?: Record<string, string> } | undefined}
  */
-export function installPlan(files, manifest = {}, { bunVersion, corepack = true } = {}) {
+export function installPlan(files, manifest = {}, { bunVersion, corepackPrefix } = {}) {
   const has = (file) => files.includes(file);
   const pinned = pinnedPackageManager(manifest);
   const plan = (name, args) => {
@@ -121,9 +121,18 @@ export function installPlan(files, manifest = {}, { bunVersion, corepack = true 
     const launcher =
       version && (name === "pnpm" || name === "yarn")
         ? [
-            ...(corepack
-              ? []
-              : ["npm", "exec", "--yes", "--ignore-scripts", "--package=corepack", "--"]),
+            ...(corepackPrefix
+              ? [
+                  "npm",
+                  "exec",
+                  "--prefix",
+                  corepackPrefix,
+                  "--yes",
+                  "--ignore-scripts",
+                  "--package=corepack",
+                  "--",
+                ]
+              : []),
             "corepack",
             `${name}@${version}`,
           ]
