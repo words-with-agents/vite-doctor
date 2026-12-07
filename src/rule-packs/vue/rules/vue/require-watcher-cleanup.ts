@@ -1,5 +1,39 @@
+import type { RuleContext } from "../../../../core/index.js";
 import { createRule, report } from "./shared.js";
 import { uncleanedWatcherResources } from "./resource-cleanup-evidence/index.js";
+
+type Cleanup = "none" | "unverified";
+
+const MESSAGES = {
+  none: {
+    why: "This watcher creates a side effect without registering cleanup.",
+    fix: "Register cleanup for this resource with onWatcherCleanup() or the watcher onCleanup argument.",
+  },
+  unverified: {
+    why: "Teardown releases this watcher side effect, but Doctor could not verify that it releases every acquisition: one a rerun replaces before releasing it, or one made after teardown, would leak.",
+    fix: "Release the previous resource at the start of each run, or register cleanup with onWatcherCleanup() or the watcher onCleanup argument.",
+  },
+};
+
+async function reportUncleaned(ctx: RuleContext, id: string, owns: (cleanup: Cleanup) => boolean) {
+  const resources = (await uncleanedWatcherResources(ctx)).filter(({ cleanup }) => owns(cleanup));
+  if (!resources.length) return;
+  return {
+    Program() {
+      for (const resource of resources) {
+        report(
+          ctx,
+          resource,
+          id,
+          "warn",
+          "watchers",
+          MESSAGES[resource.cleanup].why,
+          MESSAGES[resource.cleanup].fix,
+        );
+      }
+    },
+  };
+}
 
 export const requireWatcherCleanup = createRule({
   meta: {
@@ -24,23 +58,31 @@ export const requireWatcherCleanup = createRule({
     cacheScope: "none",
     requires: { script: true, vue: true, crossFile: true },
   },
-  async create(ctx) {
-    const resources = await uncleanedWatcherResources(ctx);
-    if (!resources.length) return;
-    return {
-      Program() {
-        for (const resource of resources) {
-          report(
-            ctx,
-            resource,
-            "vue/watch/require-side-effect-cleanup",
-            "warn",
-            "watchers",
-            "This watcher creates a side effect without registering cleanup.",
-            "Register cleanup for this resource with onWatcherCleanup() or the watcher onCleanup argument.",
-          );
-        }
-      },
-    };
+  create(ctx) {
+    return reportUncleaned(
+      ctx,
+      "vue/watch/require-side-effect-cleanup",
+      (cleanup) => cleanup === "none",
+    );
+  },
+});
+
+export const verifyWatcherCleanup = createRule({
+  meta: {
+    id: "vue/watch/verify-side-effect-cleanup",
+    title: "Verify watcher cleanup covers every acquisition",
+    category: "watchers",
+    severity: "warn",
+    confidence: "heuristic-medium",
+    fixable: "suggestion",
+    cacheScope: "none",
+    requires: { script: true, vue: true, crossFile: true },
+  },
+  create(ctx) {
+    return reportUncleaned(
+      ctx,
+      "vue/watch/verify-side-effect-cleanup",
+      (cleanup) => cleanup === "unverified",
+    );
   },
 });

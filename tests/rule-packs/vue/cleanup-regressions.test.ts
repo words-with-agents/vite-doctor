@@ -4,13 +4,19 @@ import {
   preferUseEventListener,
   requireLifecycleCleanup,
   requireWatcherCleanup,
+  verifyWatcherCleanup,
 } from "../../../src/rule-packs/vue/rules/vue/index.js";
 
 async function diagnose(files: Record<string, string>, framework: "vue" | "nuxt" = "nuxt") {
   const result = await runProjectFixture({
     framework,
     dependencies: { "@vueuse/core": "^14.0.0" },
-    rules: [requireLifecycleCleanup, requireWatcherCleanup, preferUseEventListener],
+    rules: [
+      requireLifecycleCleanup,
+      requireWatcherCleanup,
+      verifyWatcherCleanup,
+      preferUseEventListener,
+    ],
     files,
   });
   return result.diagnostics.map(({ code }) => code).sort();
@@ -223,9 +229,9 @@ test("yeonjulee1005/dewdew_v5 app/composables/ui/useOffline.ts:14 and Ojansen/co
   return sustained
 }`;
   expect(await diagnose({ [offlinePath]: offline, [timerPath]: timer })).toEqual([
-    "VUE0021",
     "VUE0025",
     "VUE0025",
+    "VUE0059",
   ]);
   expect(
     await diagnose({
@@ -238,7 +244,7 @@ test("yeonjulee1005/dewdew_v5 app/composables/ui/useOffline.ts:14 and Ojansen/co
       [offlinePath]: offline.replace("    onUnmounted", "    if (skip) return\n    onUnmounted"),
       [timerPath]: timer.replace("if (import.meta.client) {", "if (skip) {"),
     }),
-  ).toEqual(["VUE0004", "VUE0004", "VUE0021"]);
+  ).toEqual(["VUE0004", "VUE0004", "VUE0059"]);
 });
 
 const dialogPath = "app/composables/useDialogHistory.ts";
@@ -305,7 +311,7 @@ onBeforeUnmount(() => clearInterval(timer))
   expect(await diagnose({ [path]: source })).toEqual([]);
   expect(
     await diagnose({ [path]: source.replace("  onCleanup", "  if (skip) return\n  onCleanup") }),
-  ).toEqual(["VUE0004", "VUE0021"]);
+  ).toEqual(["VUE0004", "VUE0059"]);
 });
 
 test("directus/docs app/components/HomeHeroShader.vue:306 agrees with dewdew_v5 useOffline.ts:14 and portfolio-nuxt useDialogHistory.ts:48", async () => {
@@ -486,7 +492,7 @@ ${hook}(async () => { ${body} })
 onUnmounted(() => ${remove})
 </script>`;
     expect(await diagnose({ [path]: source })).toEqual(
-      hook === "watchEffect" ? ["VUE0004", "VUE0021"] : ["VUE0004"],
+      hook === "watchEffect" ? ["VUE0004", "VUE0059"] : ["VUE0004"],
     );
     expect(await diagnose({ [path]: source.replace("await ready; ", "") })).toEqual(
       hook === "onMounted" ? ["VUE0025"] : [],
@@ -501,12 +507,12 @@ let timer
 watch(source, () => { clearInterval(timer); timer = setInterval(tick, 1000) }, { immediate: true })
 if (import.meta.client) onBeforeUnmount(() => clearInterval(timer))
 </script>`;
-  expect(await diagnose({ [path]: source })).toEqual(["VUE0004", "VUE0021"]);
+  expect(await diagnose({ [path]: source })).toEqual(["VUE0004", "VUE0059"]);
   expect(
     await diagnose({
       [path]: source.replace("if (import.meta.client) onBeforeUnmount", "onBeforeUnmount"),
     }),
-  ).toEqual(["VUE0004", "VUE0021"]);
+  ).toEqual(["VUE0004", "VUE0059"]);
   expect(
     await diagnose({
       [path]: source.replace("watch(source", "if (import.meta.client) watch(source"),
@@ -532,7 +538,7 @@ if (!import.meta['server']) {
 onBeforeUnmount(() => clearInterval(timer))
 </script>`,
     }),
-  ).toEqual(["VUE0004", "VUE0021"]);
+  ).toEqual(["VUE0004", "VUE0059"]);
 });
 
 test("Nuxt client component registration does not cover real-path imports", async () => {
@@ -551,7 +557,7 @@ onBeforeUnmount(() => clearInterval(timer))
   };
   expect(await diagnose(files)).toEqual([]);
   expect(await diagnose({ "app/app.vue": files["app/app.vue"], [path]: files[path] })).toEqual([
-    "VUE0021",
+    "VUE0059",
   ]);
   expect(
     await diagnose({
@@ -561,13 +567,13 @@ import DirectTimer from './components/Timer.client.vue'
 </script>
 <template><Timer /><DirectTimer /></template>`,
     }),
-  ).toEqual(["VUE0021"]);
+  ).toEqual(["VUE0059"]);
   const globApp = `<script setup>
 const timers = import.meta.glob('./components/*.client.vue', { eager: true, import: 'default' })
 const DirectTimer = Object.values(timers)[0]
 </script>
 <template><Timer /><component :is="DirectTimer" /></template>`;
-  expect(await diagnose({ ...files, "app/app.vue": globApp })).toEqual(["VUE0021"]);
+  expect(await diagnose({ ...files, "app/app.vue": globApp })).toEqual(["VUE0059"]);
   for (const prefix of ["~/", "@/", "~~/app/", "@@/app/", "/app/", "/app/../app/"]) {
     expect(
       await diagnose({
@@ -575,7 +581,7 @@ const DirectTimer = Object.values(timers)[0]
         "app/app.vue": globApp.replace("./components/", `${prefix}components/`),
       }),
       prefix,
-    ).toEqual(["VUE0021"]);
+    ).toEqual(["VUE0059"]);
     expect(
       await diagnose({
         ...files,
@@ -597,7 +603,7 @@ const utils = import.meta.glob('${prefix}utils/*.ts', { eager: true })
   for (const [pattern, options, expected] of [
     ["./utils/*.ts", ", caseSensitive: true", []],
     ["./utils/{format,parse}.ts", "", []],
-    ["./{utils,components}/{format.ts,Timer.client.vue}", ", caseSensitive: true", ["VUE0021"]],
+    ["./{utils,components}/{format.ts,Timer.client.vue}", ", caseSensitive: true", ["VUE0059"]],
   ] as const) {
     expect(
       await diagnose({
@@ -623,7 +629,7 @@ const utils = import.meta.glob('${prefix}utils/*.ts', { eager: true })
           .replace("import: 'default'", `import: 'default'${options}`),
       }),
       pattern,
-    ).toEqual(["VUE0021"]);
+    ).toEqual(["VUE0059"]);
   }
   expect(
     await diagnose({
@@ -645,7 +651,7 @@ if (import.meta.client) {
   if (timer) onBeforeUnmount(() => clearInterval(timer))
 }
 </script>`;
-  expect(await diagnose({ [path]: source })).toEqual(["VUE0004", "VUE0021"]);
+  expect(await diagnose({ [path]: source })).toEqual(["VUE0004", "VUE0059"]);
   expect(
     await diagnose({
       [path]: source.replace(

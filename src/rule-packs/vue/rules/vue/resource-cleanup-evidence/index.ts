@@ -77,7 +77,7 @@ export function uncleanedLifecycleResources(
 
 export async function uncleanedWatcherResources(
   ctx: RuleContext,
-): Promise<Array<{ start: number; end: number }>> {
+): Promise<Array<{ start: number; end: number; cleanup: "none" | "unverified" }>> {
   if (!scriptMayName(ctx, WATCHER_NAMES) || !fileMayAcquireResource(ctx)) return [];
   const evidence = resourceEvidence(ctx, await isNuxtClientComponent(ctx));
   return evidence.watcherResources
@@ -85,7 +85,12 @@ export async function uncleanedWatcherResources(
       (resource) =>
         (!resource.event || resource.event.browser) && !evidence.cleansWatcher(resource),
     )
-    .map((resource) => ({ start: resource.node.start, end: resource.node.end }));
+    .flatMap((resource) => {
+      const path = evidence.releasePath(resource);
+      if (path === "self") return [];
+      const cleanup = path ? "unverified" : "none";
+      return [{ start: resource.node.start, end: resource.node.end, cleanup }];
+    });
 }
 
 export function replaceableEventListeners(ctx: RuleContext): Array<{ start: number; end: number }> {

@@ -1,7 +1,10 @@
 import { createRequire } from "node:module";
 import { afterEach, expect, test, vi } from "vite-plus/test";
-import { runRuleFixture } from "../../../src/core/testkit.ts";
-import { requireWatcherCleanup } from "../../../src/rule-packs/vue/rules/vue/index.ts";
+import { runProjectFixture } from "../../../src/core/testkit.ts";
+import {
+  requireWatcherCleanup,
+  verifyWatcherCleanup,
+} from "../../../src/rule-packs/vue/rules/vue/index.ts";
 
 const require = createRequire(new URL("../../../docs/package.json", import.meta.url));
 const { effectScope, onScopeDispose, onWatcherCleanup, ref, watchEffect } = require("vue");
@@ -9,8 +12,8 @@ const { effectScope, onScopeDispose, onWatcherCleanup, ref, watchEffect } = requ
 afterEach(() => vi.useRealTimers());
 
 async function diagnose(source: string) {
-  return runRuleFixture({
-    rule: requireWatcherCleanup,
+  return runProjectFixture({
+    rules: [requireWatcherCleanup, verifyWatcherCleanup],
     framework: "vue",
     files: { "src/Component.vue": `<script setup lang="ts">${source}</script>` },
   });
@@ -38,7 +41,7 @@ test.each([
 ])("watcher cleanup must belong to the acquiring watcher and resource: %s", async (source) => {
   const result = await diagnose(source);
   expect(result.diagnostics).toHaveLength(1);
-  expect(result.diagnostics[0]?.code).toBe("VUE0021");
+  expect(["VUE0021", "VUE0059"]).toContain(result.diagnostics[0]?.code);
 });
 
 test.each([
@@ -197,7 +200,7 @@ test.each([
   async (source) => {
     const result = await diagnose(source);
     expect(result.diagnostics).toHaveLength(1);
-    expect(result.diagnostics[0]?.code).toBe("VUE0021");
+    expect(["VUE0021", "VUE0059"]).toContain(result.diagnostics[0]?.code);
   },
 );
 
@@ -259,7 +262,7 @@ test.each([
 ])("watcher still reports a handle teardown or reuse cannot reach: %s", async (source) => {
   const result = await diagnose(source);
   expect(result.diagnostics).toHaveLength(1);
-  expect(result.diagnostics[0]?.code).toBe("VUE0021");
+  expect(["VUE0021", "VUE0059"]).toContain(result.diagnostics[0]?.code);
 });
 
 test.each([
@@ -267,8 +270,8 @@ test.each([
   `watch(status, async (current, previous) => { if (current === 'connected') clearTimeout(timer); else if (previous === 'connected') { await gate(); timer = setTimeout(() => {}, 60000) } })`,
   `function update(current, previous) { if (current === 'connected') clearTimeout(timer); else if (previous === 'connected') timer = setTimeout(() => {}, 60000) }; watch(a, update); watch(b, update)`,
 ])("rejects unsafe watcher no-reuse proofs: %s", async (source) => {
-  const result = await runRuleFixture({
-    rule: requireWatcherCleanup,
+  const result = await runProjectFixture({
+    rules: [requireWatcherCleanup, verifyWatcherCleanup],
     framework: "vue",
     files: {
       "src/Component.vue": `<script setup>let timer; ${source}; onScopeDispose(() => { clearInterval(timer); clearTimeout(timer) })</script>`,
@@ -276,3 +279,25 @@ test.each([
   });
   expect(result.diagnostics.length).toBeGreaterThan(0);
 });
+
+async function codes(source: string) {
+  return (await diagnose(source)).diagnostics.map((diagnostic) => diagnostic.code);
+}
+
+test("watcher reports a teardown-released restart as unverified, not as missing cleanup", async () => {
+  expect(
+    await codes(
+      `let timer; watch(source, async () => { clearInterval(timer); await ready(); timer = setInterval(() => {}, 1000) }); onUnmounted(() => clearInterval(timer))`,
+    ),
+  ).toEqual(["VUE0059"]);
+});
+
+test.each([
+  `watch(source, () => { setInterval(() => {}, 1000) })`,
+  `let handler = () => {}; watch(show, (open) => { if (open) window.addEventListener('keydown', handler); else window.removeEventListener('keydown', handler) })`,
+])(
+  "watcher still reports an acquisition with no teardown release as missing cleanup: %s",
+  async (source) => {
+    expect(await codes(source)).toEqual(["VUE0021"]);
+  },
+);

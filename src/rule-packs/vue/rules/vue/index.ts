@@ -8,7 +8,7 @@ export { noBrowserApiInSetup } from "./no-browser-api-in-setup.js";
 export { restrictVHtml } from "./restrict-v-html.js";
 export { noSetupPropsDestructure } from "./no-setup-props-destructure.js";
 export { noAsyncWatchEffectAfterAwaitRead } from "./no-async-watch-effect-after-await-read.js";
-export { requireWatcherCleanup } from "./require-watcher-cleanup.js";
+export { requireWatcherCleanup, verifyWatcherCleanup } from "./require-watcher-cleanup.js";
 export { requirePostFlushForDomWatch } from "./require-post-flush-for-dom-watch/index.js";
 export { preferUseEventListener } from "./prefer-use-event-listener.js";
 export { noMutationInOnUpdated } from "./no-mutation-in-on-updated.js";
@@ -66,7 +66,7 @@ import { noBrowserApiInSetup } from "./no-browser-api-in-setup.js";
 import { restrictVHtml } from "./restrict-v-html.js";
 import { noSetupPropsDestructure } from "./no-setup-props-destructure.js";
 import { noAsyncWatchEffectAfterAwaitRead } from "./no-async-watch-effect-after-await-read.js";
-import { requireWatcherCleanup } from "./require-watcher-cleanup.js";
+import { requireWatcherCleanup, verifyWatcherCleanup } from "./require-watcher-cleanup.js";
 import { requirePostFlushForDomWatch } from "./require-post-flush-for-dom-watch/index.js";
 import { preferUseEventListener } from "./prefer-use-event-listener.js";
 import { noMutationInOnUpdated } from "./no-mutation-in-on-updated.js";
@@ -128,6 +128,7 @@ const rules = [
   noSetupPropsDestructure,
   noAsyncWatchEffectAfterAwaitRead,
   requireWatcherCleanup,
+  verifyWatcherCleanup,
   requirePostFlushForDomWatch,
   preferUseEventListener,
   noMutationInOnUpdated,
@@ -179,6 +180,7 @@ const rules = [
 // Recommended only holds rules whose hits identify a specific defect; style, naming,
 // library-migration, and documentation rules need an explicit opt-in through Strict.
 const strictOnlyRules = [
+  verifyWatcherCleanup,
   noConstantComputed,
   preferUseTemplateRef,
   preferTrueAttributeShorthand,

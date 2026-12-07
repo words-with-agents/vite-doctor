@@ -3806,6 +3806,23 @@ export const ruleDocumentationMetadata = {
       },
     ],
   },
+  "vue/watch/verify-side-effect-cleanup": {
+    description:
+      "Flags watcher side effects whose teardown releases the resource but not provably every acquisition.",
+    why: "Teardown releases the resource, yet a rerun that replaces it before releasing it, or an acquisition made after teardown, would leak. Doctor cannot prove either path, and most of these watchers do release what they hold, so the Rule runs in the strict preset only.",
+    recommendedReplacement:
+      "Release the previous resource at the start of each run, or register cleanup with onWatcherCleanup().",
+    examples: [
+      {
+        title: "Release the previous listener before a rerun",
+        language: "vue",
+        invalid:
+          "<script setup lang=\"ts\">\nwatch(open, (isOpen) => {\n  if (isOpen) window.addEventListener('resize', reposition)\n})\nonUnmounted(() => window.removeEventListener('resize', reposition))\n</script>",
+        valid:
+          "<script setup lang=\"ts\">\nwatch(open, (isOpen, _, onCleanup) => {\n  if (!isOpen) return\n  window.addEventListener('resize', reposition)\n  onCleanup(() => window.removeEventListener('resize', reposition))\n})\n</script>",
+      },
+    ],
+  },
   "vueuse/prefer-use-observers": {
     description:
       "Finds VueUse project code that should use the supported use observers pattern instead.",
