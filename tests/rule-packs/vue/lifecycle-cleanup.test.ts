@@ -661,6 +661,63 @@ test("cleanup credits a listener removed behind a check of its own handler (capg
   expect(result.diagnostics).toHaveLength(0);
 });
 
+const handlerDeclaration = "let handler: (() => void) | null = null";
+const handlerHooks = `onMounted(() => {
+  handler = () => {}
+  window.addEventListener('keydown', handler)
+})
+onUnmounted(() => {
+  if (handler) {
+    window.removeEventListener('keydown', handler)
+    handler = null
+  }
+})`;
+
+test.each([
+  [
+    "shared by composable calls",
+    {
+      "src/useKeyboard.ts": `import { onMounted, onUnmounted } from 'vue'
+${handlerDeclaration}
+export function useKeyboard() {
+  ${handlerHooks}
+}`,
+    },
+    ["VUE0058"],
+  ],
+  [
+    "declared in a composable call",
+    {
+      "src/useKeyboard.ts": `import { onMounted, onUnmounted } from 'vue'
+export function useKeyboard() {
+  ${handlerDeclaration}
+  ${handlerHooks}
+}`,
+    },
+    [],
+  ],
+  [
+    "shared by SFC instances",
+    {
+      "src/Dialog.vue": `<script lang="ts">
+${handlerDeclaration}
+</script>
+<script setup lang="ts">
+import { onMounted, onUnmounted } from 'vue'
+${handlerHooks}
+</script>`,
+    },
+    ["VUE0058"],
+  ],
+] as const)("cleanup checks whether the listener binding is %s", async (_, files, codes) => {
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
+    framework: "vue",
+    files,
+  });
+  expect(result.diagnostics.map(({ code }) => code)).toEqual(codes);
+});
+
 test("cleanup still reports a listener removed behind an unrelated check", async () => {
   const result = await runProjectFixture({
     rules: [requireLifecycleCleanup, verifyLifecycleCleanup],

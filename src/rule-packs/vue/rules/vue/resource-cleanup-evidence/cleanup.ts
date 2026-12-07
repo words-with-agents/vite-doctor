@@ -295,7 +295,7 @@ export function lifecycleCleanup(
     )
       return true;
     if (unwrapExpression(node.arguments.at(0), RESOURCE_WRAPPERS) !== cleanup) return false;
-    const truthyListener = listenerAtTeardown(state, resource, cleanup);
+    const truthyListener = listenerAtTeardown(state, scope, resource, cleanup);
     return (
       !!truthyListener &&
       executes(
@@ -313,6 +313,7 @@ export function lifecycleCleanup(
 
 function listenerAtTeardown(
   state: ResourceState,
+  scope: Node,
   resource: Resource,
   teardown: FunctionNode,
 ): ConditionEvidence["truthyListener"] {
@@ -321,6 +322,12 @@ function listenerAtTeardown(
   const listener = unwrapExpression(resource.node.arguments.at(1), RESOURCE_WRAPPERS);
   const binding = bindingOf(state, listener);
   if (listener?.type !== "Identifier" || binding?.defs.length !== 1) return undefined;
+  const declaration = scopeNode(binding.defs[0].node);
+  if (
+    owner(state, declaration, false) !== scope ||
+    (!isFunctionNode(scope) && !state.setupPrograms.has(scope))
+  )
+    return undefined;
   const acquisition = parentNode(state, resource.node);
   if (acquisition?.type !== "ExpressionStatement") return undefined;
   const block = parentNode(state, acquisition);
