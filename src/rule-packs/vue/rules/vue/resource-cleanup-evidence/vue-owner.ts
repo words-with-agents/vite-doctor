@@ -17,6 +17,7 @@ import {
   type ConditionEvidence,
   exported,
   functionBinding,
+  importedApi,
   isComponentSetup,
   isFunctionOwned,
   MOUNT_HOOKS,
@@ -26,10 +27,12 @@ import {
   type ResourceState,
   RESOURCE_WRAPPERS,
   vueApi,
+  VUEUSE_SOURCES,
 } from "./state.js";
 import { isCleanupRegistration, watcherCleanup } from "./watchers.js";
 
 type CallNode = NodeOf<"CallExpression">;
+type TeardownScope = "component" | "effect";
 
 export function isComposable(state: ResourceState, fn: Node): boolean {
   return /^use[A-Z0-9]/.test(functionBinding(state, fn)?.name ?? "");
@@ -127,45 +130,57 @@ export function activeVueScope(state: ResourceState, node: Node): Node | undefin
   return resolveVueScope(state, node);
 }
 
+export function teardownScopeKind(state: ResourceState, registration: CallNode): TeardownScope {
+  const api = vueApi(state, registration.callee);
+  const vueUseApi = importedApi(state, registration.callee, VUEUSE_SOURCES);
+  return api === "onBeforeUnmount" ||
+    api === "onUnmounted" ||
+    vueUseApi === "tryOnBeforeUnmount" ||
+    vueUseApi === "tryOnUnmounted"
+    ? "component"
+    : "effect";
+}
+
 export function watcherTeardownScope(
   state: ResourceState,
   node: CallNode,
   evidence: ConditionEvidence,
+  context: TeardownScope,
 ): Node | undefined {
-  const api = vueApi(state, node.callee);
-  return resolveVueScope(state, node, {
-    evidence,
-    componentHook: api === "onBeforeUnmount" || api === "onUnmounted",
-  });
+  return resolveVueScope(state, node, { evidence, context });
 }
 
 function resolveVueScope(
   state: ResourceState,
   node: Node,
-  teardown?: { evidence: ConditionEvidence; componentHook: boolean },
+  teardown?: { evidence: ConditionEvidence; context: TeardownScope | "execution" },
   seen = new Set<Node>(),
 ): Node | undefined {
   const fn = owner(state, node, false);
   if (
-    !runsSynchronously(state, node, teardown?.evidence) ||
+    (teardown?.context !== "execution" && !runsSynchronously(state, node, teardown?.evidence)) ||
     (teardown && !mayReachInScope(state, node, teardown.evidence))
   )
     return undefined;
   if (state.setupPrograms.has(fn)) return fn;
+  if (fn.type === "Program" && teardown?.context === "execution") return fn;
   if (!isFunctionNode(fn) || seen.has(fn) || state.watchers.has(fn)) return undefined;
   if (isComponentSetup(state, fn) || (!teardown && isComposable(state, fn))) return fn;
   const call = parentNode(state, fn);
   if (teardown) {
     if (fn.type !== "ArrowFunctionExpression" && fn.generator) return undefined;
-    const run = effectScopeRun(state, call, fn);
-    if (run)
-      return !teardown.componentHook && mayReachInScope(state, run, teardown.evidence)
-        ? fn
+    const scope = effectScopeOfRun(state, call, fn);
+    if (scope && call?.type === "CallExpression") {
+      if (teardown.context !== "effect") return resolveVueScope(state, call, teardown, seen);
+      return resolveVueScope(state, call, { ...teardown, context: "execution" }, seen)
+        ? scope
         : undefined;
+    }
   }
   if (isScopeHook(state, call, fn)) {
     if (vueApi(state, call.callee) === "defineNuxtPlugin") return fn;
-    return resolveVueScope(state, call, teardown && { ...teardown, componentHook: true }, seen);
+    const context = teardown?.context === "execution" ? "execution" : "component";
+    return resolveVueScope(state, call, teardown && { ...teardown, context }, seen);
   }
   seen.add(fn);
   const calls = callSites(state, fn);
@@ -175,7 +190,7 @@ function resolveVueScope(
   return scopes.every((scope) => scope === scopes[0]) ? scopes[0] : undefined;
 }
 
-function effectScopeRun(
+function effectScopeOfRun(
   state: ResourceState,
   call: Node | undefined,
   fn: Node,
@@ -197,7 +212,7 @@ function effectScopeRun(
     receiver = unwrapExpression(scopeNode(definition.node.init), RESOURCE_WRAPPERS);
   }
   return receiver?.type === "CallExpression" && vueApi(state, receiver.callee) === "effectScope"
-    ? call
+    ? receiver
     : undefined;
 }
 

@@ -34,7 +34,7 @@ import {
   within,
 } from "./control-flow.js";
 import { discardedCallbackReturn, disposes } from "./cleanup.js";
-import { watcherTeardownScope } from "./vue-owner.js";
+import { teardownScopeKind, watcherTeardownScope } from "./vue-owner.js";
 import { insideWatcher, isCleanupRegistration } from "./watchers.js";
 
 /**
@@ -70,14 +70,21 @@ function watcherTeardownCallbacks(state: ResourceState, resource: Resource): Fun
   const calls = state.watcherCalls.get(resource.owner) ?? [];
   if (!calls.length) return [];
   const evidence = { node: resource.node };
-  const scopes = calls.map((call) => watcherTeardownScope(state, call, evidence));
   const options = calls.map((call) => componentOption(state, owner(state, call, false))?.options);
+  const scopes = new Map<ReturnType<typeof teardownScopeKind>, (Node | undefined)[]>();
   return teardownCallbacks(
     state,
     (registration) => {
       if (insideWatcher(state, registration)) return false;
-      const scope = watcherTeardownScope(state, registration, evidence);
-      return !!scope && scopes.every((candidate) => candidate === scope);
+      const kind = teardownScopeKind(state, registration);
+      const scope = watcherTeardownScope(state, registration, evidence, kind);
+      if (!scope) return false;
+      let candidates = scopes.get(kind);
+      if (!candidates) {
+        candidates = calls.map((call) => watcherTeardownScope(state, call, evidence, kind));
+        scopes.set(kind, candidates);
+      }
+      return candidates.every((candidate) => candidate === scope);
     },
     (fn) => {
       const component = componentOption(state, fn);
