@@ -21,7 +21,7 @@ export const noAssertionlessTest = createRule({
     title: "Make every test assert something",
     description:
       "Report a `test` or `it` whose body makes no assertion: no `expect`, `expect.assertions`, `assert*`, `expectTypeOf` or snapshot matcher, and no call to a same-file helper that asserts.",
-    why: "A test with no assertion passes whenever its body does not throw, so it keeps passing after the behavior it names breaks. Doctor stays silent when it cannot prove the absence: a body that is one awaited call (a deliberate does-not-throw test), a `done` callback, a call to an imported helper that may assert, and a file whose `afterEach` or `afterAll` asserts. Statically skipped tests are not tests that must assert.",
+    why: "A test with no assertion passes whenever its body does not throw, so it keeps passing after the behavior it names breaks. Doctor stays silent when it cannot prove the absence: a body that is one awaited call (a deliberate does-not-throw test), a `done` callback, an awaited `vi.waitFor` or `vi.waitUntil`, a Testing Library query or Cypress command, a promise that settles only on an event, a call to an imported helper that may assert, and a file whose `afterEach` or `afterAll` asserts. Statically skipped tests are not tests that must assert.",
     recommendedReplacement:
       "Assert the outcome the test name promises. When the point is that a call does not throw, make the test that one awaited call, or assert `expect(() => run()).not.toThrow()`.",
     examples: [
@@ -67,6 +67,21 @@ export const noAssertionlessTest = createRule({
   },
 });
 
+/** `process.stdout.write = ...` and `document.body.innerHTML = ...` change state every later test sees. */
+function writesGlobal(
+  target: Node,
+  analysis: NonNullable<ReturnType<typeof testAnalysis>>,
+): boolean {
+  let root = unwrapExpression(target, TYPE_PARENS_CHAIN);
+  if (root.type !== "MemberExpression") return false;
+  while (root.type === "MemberExpression") root = unwrapExpression(root.object, TYPE_PARENS_CHAIN);
+  return root.type === "Identifier" && analysis.scope.references.get(root)?.resolved === null;
+}
+
+function isTypeLevel(node: Node): boolean {
+  return node.type === "TSTypeParameterInstantiation" || node.type === "TSClassImplements";
+}
+
 function fileAssertsInHooks(analysis: NonNullable<ReturnType<typeof testAnalysis>>): boolean {
   const { scope } = analysis;
   return scope.ast.body.some((statement) => {
@@ -81,7 +96,8 @@ function fileAssertsInHooks(analysis: NonNullable<ReturnType<typeof testAnalysis
 
 /**
  * A body whose check Doctor does not see: a type test (compiler errors are the assertion), a throw
- * (a failing condition), a write to state declared outside the test (read by a later test or hook),
+ * (a failing condition), a type-level construct (explicit call type arguments or `implements`,
+ * checked by the compiler), a write to state declared outside the test or on a global (read by a later test or hook),
  * or a call nested in another test (not a test of its own).
  */
 function assertsElsewhere(
@@ -108,8 +124,9 @@ function assertsElsewhere(
   };
   walk(fn.body!, (node) => {
     if (found) return false;
-    if (node.type === "ThrowStatement") found = true;
-    else if (node.type === "AssignmentExpression") found = outside(node.left);
+    if (node.type === "ThrowStatement" || isTypeLevel(node)) found = true;
+    else if (node.type === "AssignmentExpression")
+      found = outside(node.left) || writesGlobal(node.left, analysis);
     else if (node.type === "UpdateExpression") found = outside(node.argument);
     else if (node.type === "CallExpression" && node.callee.type === "MemberExpression")
       found = outside(node.callee.object);

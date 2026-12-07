@@ -25,6 +25,12 @@
       "file": "test/unit/test/circular.test.ts",
       "line": 18,
       "note": "a test that only sleeps"
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/newstore/__tests__/DispatchingStore.spec.js",
+      "line": 173,
+      "note": "calls an undefined done() inside a subscriber that never fires, so nothing is checked"
     }
   ],
   "controls": [
@@ -47,6 +53,42 @@
       "corpus": "vitest",
       "file": "test/unit/test/random.test.ts",
       "note": "pushes into outer state that a later hook reads"
+    },
+    {
+      "corpus": "vitest",
+      "file": "test/unit/test/wait.test.ts",
+      "note": "vi.waitFor and vi.waitUntil reject on timeout"
+    },
+    {
+      "corpus": "vitest",
+      "file": "test/unit/test/vi.spec.ts",
+      "note": "type-level tests: explicit type arguments and implements are checked by the compiler"
+    },
+    {
+      "corpus": "vitest",
+      "file": "test/unit/test/rpc.spec.ts",
+      "note": "same-file helper throws when timers leak"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/components/album/AlbumCard.spec.ts",
+      "note": "bare screen.getByText throws when the text is missing"
+    },
+    {
+      "corpus": "vuesion",
+      "file": "src/components/data-display/VueAlert/VueAlert.spec.ts",
+      "note": "getByText destructured from render() throws when missing"
+    },
+    {
+      "corpus": "slidev",
+      "file": "cypress/e2e/examples/smoke.spec.ts",
+      "note": "cy.visit fails the test on a bad response"
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/newstore/__tests__/DispatchingStore.spec.js",
+      "line": 133,
+      "note": "promise resolves only when the subscriber sees the value"
     }
   ]
 }

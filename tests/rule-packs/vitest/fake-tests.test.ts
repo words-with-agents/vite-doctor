@@ -124,6 +124,37 @@ test('e', () => { const local = []; local.push(1) })
     ).toEqual(["VITEST0003"]);
   });
 
+  test("treats waits, thrown helpers, Testing Library queries and Cypress chains as checks", async () => {
+    expect(
+      await codes(`
+function checkTimers() { if (leaked()) throw new Error('leak') }
+test('a', async () => { await vi.waitFor(() => ready()) })
+test('b', async () => { await vi.waitUntil(() => ready()) })
+test('c', () => { checkTimers(); advance() })
+test('d', () => { const { getByText } = render(C); getByText('x') })
+test('e', () => { screen.getByRole('button') })
+test('f', () => { cy.visit('/'); cy.title().should('include', 'x') })
+test('g', () => { render(C) })
+test('h', () => { screen.queryByText('x') })
+test('i', () => { advance() })
+test('j', () => new Promise((resolve) => { store.on('x', (v) => { if (v === 1) resolve() }) }))
+test('k', () => new Promise((resolve) => setTimeout(resolve, 10)))
+`),
+    ).toEqual(Array(4).fill("VITEST0003"));
+  });
+
+  test("stays quiet for type-level bodies, global writes and awaited calls after assignments", async () => {
+    expect(
+      await codes(`
+test('a', () => { vi.fn<() => string>().mockReturnValue('a') })
+test('b', () => { class Foo implements Mocked<Bar> { x = vi.fn() } })
+test('c', () => { process.stdout.write = () => true })
+test('d', async () => { document.body.innerHTML = '<b/>'; await click() })
+test('e', () => { vi.fn().mockReturnValue('a') })
+`),
+    ).toEqual(["VITEST0003"]);
+  });
+
   test("ignores test and it that Vitest does not own", async () => {
     expect(
       await codes("", {
@@ -251,6 +282,43 @@ test.runIf(false)('not run', callback)
 });
 
 describe("VITEST0004 self-fulfilling expects", () => {
+  test("stays quiet when the literal check fails every time or the project ships the matchers", async () => {
+    expect(
+      await codes(`
+test('fails', () => {
+  expect(1).toBe(2)
+  expect(true).toBe(false)
+  expect({ a: 1 }).toEqual({ a: 2 })
+  expect(0).toBeTruthy()
+  expect(null).not.toBeNull()
+  expect({}).toBe({})
+  expect(-0).toStrictEqual(0)
+  const answer = 42
+  expect(answer).toBe(41)
+})
+`),
+    ).toEqual([]);
+    expect(
+      await codes(`
+test('passes', () => {
+  expect(1).toBe(1)
+  expect({}).not.toBe({})
+  expect([1]).toEqual([1])
+  expect({ a: 1, b: 2 }).toMatchObject({ a: 1 })
+  expect(null).toBeNull()
+})
+`),
+    ).toEqual(Array(5).fill("VITEST0004"));
+    expect(
+      await codes("test('x', () => { expect(1).toBe(1) })", {
+        "package.json": JSON.stringify({
+          name: "@vitest/expect",
+          devDependencies: { vitest: "^3.0.0" },
+        }),
+      }),
+    ).toEqual([]);
+  });
+
   test("reports stable self-comparisons and literal-only assertions", async () => {
     expect(
       await codes(`

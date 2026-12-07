@@ -1,6 +1,8 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   TYPE_PARENS_CHAIN,
   memberName,
+  propertyKey,
   scopeNode,
   unwrapExpression,
   walk,
@@ -34,7 +36,7 @@ export const noSelfFulfillingExpect = createRule({
     title: "Assert on values the code under test produced",
     description:
       "Report a Vitest `expect` that compares a local binding to itself with `toBe`, or uses only literal values with a built-in value matcher.",
-    why: "`expect(x).toBe(x)` and `expect(1).toBe(1)` pass whatever the project does. Doctor reports an otherwise unused constant built from literals at lower confidence. It does not equate repeated calls or property reads, and skips matchers or arguments that may run project code.",
+    why: "`expect(x).toBe(x)` and `expect(1).toBe(1)` pass whatever the project does. Doctor reports an otherwise unused constant built from literals at lower confidence. It does not equate repeated calls or property reads, stays silent on a literal check that fails every time and in the project that ships the Vitest matchers, and skips matchers or arguments that may run project code.",
     recommendedReplacement:
       "Make the subject the result of calling the code under test, and write the expected value as a literal in the test.",
     examples: [
@@ -59,7 +61,7 @@ export const noSelfFulfillingExpect = createRule({
     return {
       Program() {
         const analysis = testAnalysis(ctx);
-        if (!analysis) return;
+        if (!analysis || implementsMatchers(ctx)) return;
         const allowGlobal = isTestFileHandle(ctx.file);
         walk(analysis.scope.ast, (call) => {
           if (call.type !== "CallExpression") return;
@@ -87,11 +89,14 @@ export const noSelfFulfillingExpect = createRule({
           }
           if (!isLiteralMatcher(call, matcher)) return;
           if (isLiteral(subject)) {
+            if (!literalCheckPasses(subject, call.arguments[0], matcher, negated)) return;
             flag(ctx, call, "the matcher only checks literal values");
           } else if (
             subject.type === "Identifier" &&
             isUntouchedLiteralConstant(subject, analysis, allowGlobal)
           ) {
+            const init = constDeclaration(analysis.scope, subject)?.init;
+            if (!literalCheckPasses(init, call.arguments[0], matcher, negated)) return;
             flag(
               ctx,
               call,
@@ -104,6 +109,19 @@ export const noSelfFulfillingExpect = createRule({
     };
   },
 });
+
+const MATCHER_PACKAGES = new Set(["vitest", "@vitest/expect"]);
+
+/** In the project that ships the matchers, a literal check tests the matcher itself. */
+function implementsMatchers(ctx: RuleContext): boolean {
+  const { packageName, workspacePackages } = ctx.project;
+  return (
+    (packageName !== undefined && MATCHER_PACKAGES.has(packageName)) ||
+    !!workspacePackages?.some(
+      (entry) => entry.name !== undefined && MATCHER_PACKAGES.has(entry.name),
+    )
+  );
+}
 
 function flag(
   ctx: RuleContext,
@@ -153,6 +171,99 @@ function readAssertion(
     matcher,
     negated,
   };
+}
+
+/**
+ * Whether the matcher passes on these literals. A literal check that fails every time is a fixture
+ * that expects the failure, not an assertion that cannot catch a bug, so only a passing one reports.
+ */
+function literalCheckPasses(
+  subject: Node | null | undefined,
+  expected: Node | undefined,
+  matcher: string,
+  negated: boolean,
+): boolean {
+  const actual = literalValue(subject);
+  const outcome = (() => {
+    if (!actual.known) return undefined;
+    const value = actual.value;
+    switch (matcher) {
+      case "toBeDefined":
+        return value !== undefined;
+      case "toBeFalsy":
+        return !value;
+      case "toBeNaN":
+        return Number.isNaN(value);
+      case "toBeNull":
+        return value === null;
+      case "toBeTruthy":
+        return !!value;
+      case "toBeUndefined":
+        return value === undefined;
+    }
+    const wanted = literalValue(expected);
+    if (!wanted.known) return undefined;
+    if (matcher === "toBe") return Object.is(value, wanted.value);
+    if (matcher === "toMatchObject") return matchesSubset(value, wanted.value);
+    return isDeepStrictEqual(value, wanted.value);
+  })();
+  return outcome === undefined || outcome !== negated;
+}
+
+function matchesSubset(actual: unknown, expected: unknown): boolean {
+  if (typeof expected !== "object" || expected === null || typeof actual !== "object" || !actual)
+    return Object.is(actual, expected);
+  if (Array.isArray(expected))
+    return (
+      Array.isArray(actual) &&
+      actual.length === expected.length &&
+      expected.every((item, index) => matchesSubset(actual[index], item))
+    );
+  return Object.entries(expected).every(([key, item]) =>
+    matchesSubset((actual as Record<string, unknown>)[key], item),
+  );
+}
+
+function literalValue(
+  expression: Node | null | undefined,
+): { known: true; value: unknown } | { known: false } {
+  const node = unwrapExpression(expression, TYPE_PARENS_CHAIN);
+  switch (node?.type) {
+    case "Literal":
+      return { known: true, value: node.value };
+    case "TemplateLiteral":
+      return node.expressions.length === 0
+        ? { known: true, value: node.quasis[0]?.value.cooked }
+        : { known: false };
+    case "UnaryExpression": {
+      const argument = literalValue(node.argument);
+      if (!argument.known) return argument;
+      const value = argument.value as never;
+      if (node.operator === "-") return { known: true, value: -value };
+      if (node.operator === "+") return { known: true, value: +value };
+      if (node.operator === "!") return { known: true, value: !value };
+      return { known: false };
+    }
+    case "ArrayExpression": {
+      const items = node.elements.map((element) => literalValue(element));
+      return items.every((item) => item.known)
+        ? { known: true, value: items.map((item) => (item as { value: unknown }).value) }
+        : { known: false };
+    }
+    case "ObjectExpression": {
+      const value: Record<string, unknown> = {};
+      for (const property of node.properties) {
+        if (property.type !== "Property") return { known: false };
+        const key = propertyKey(property.key, property.computed);
+        const item = literalValue(property.value);
+        if (key === undefined || !item.known) return { known: false };
+        value[key] = item.value;
+      }
+      return { known: true, value };
+    }
+    default:
+      return { known: false };
+  }
 }
 
 function isLiteralMatcher(call: NodeOf<"CallExpression">, matcher: string): boolean {
