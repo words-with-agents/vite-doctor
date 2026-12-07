@@ -317,6 +317,55 @@ test.each([
     '<script setup>\nimport Inner from "./Inner.vue";\n</script>\n<template><Inner><slot /></Inner></template>',
     [6],
   ],
+  [
+    "reuses the same component in mutually exclusive root branches",
+    `<script setup>
+import Inner from "./Inner.vue";
+const ready = Math.random() > 0.5;
+</script>
+<template>
+  <Inner v-if="ready"><slot /></Inner>
+  <Inner v-else><slot /></Inner>
+</template>`,
+    [6],
+  ],
+  ["only renders a named slot", '<template><section><slot name="body" /></section></template>', []],
+  [
+    "renders the named slot containing the binding",
+    '<template><section><slot name="body" /></section></template>',
+    [6],
+    '<template #body><input v-bind="$attrs" /></template>',
+  ],
+  [
+    "forwards the default slot to a slot the next component does not render",
+    '<script setup>\nimport Inner from "./Inner.vue";\n</script>\n<template><Inner><template #body><slot /></template></Inner></template>',
+    [],
+  ],
+  [
+    "renders its default slot only conditionally",
+    '<template><section><slot v-if="false" /></section></template>',
+    [],
+  ],
+  [
+    "has a root branch that drops the binding's slot",
+    '<template><section v-if="ready"><slot /></section><section v-else /></template>',
+    [],
+  ],
+  [
+    "has a cycle in its root delegation",
+    '<script setup>\nimport App from "./app.vue";\n</script>\n<template><App><slot /></App></template>',
+    [],
+  ],
+  [
+    "delegates inheritAttrs to a mixin",
+    "<script>\nexport default { mixins: [{ inheritAttrs: false }] };\n</script>\n<template><section><slot /></section></template>",
+    [],
+  ],
+  [
+    "overrides inheritAttrs from a mixin",
+    "<script>\nexport default { mixins: [{ inheritAttrs: false }], inheritAttrs: true };\n</script>\n<template><section><slot /></section></template>",
+    [6],
+  ],
   ["renders only its slot", "<template><slot /></template>", []],
   [
     "renders a component Doctor can't read",
@@ -329,31 +378,34 @@ test.each([
     [],
   ],
   ["has two roots", "<template><header /><section><slot /></section></template>", []],
-] as const)("VUE0030 reads a component root that %s", async (_name, wrapper, expected) => {
-  const { diagnostics } = await runRuleFixture({
-    rule: noDuplicateAttrInheritance,
-    framework: "vue",
-    files: {
-      "app.vue": `<script setup>
+] as const)(
+  "VUE0030 reads a component root that %s",
+  async (_name, wrapper, expected, binding?: string) => {
+    const { diagnostics } = await runRuleFixture({
+      rule: noDuplicateAttrInheritance,
+      framework: "vue",
+      files: {
+        "app.vue": `<script setup>
 import Wrapper from "./Wrapper.vue";
 </script>
 <template>
   <Wrapper>
-    <input v-bind="$attrs" />
+    ${binding ?? '<input v-bind="$attrs" />'}
   </Wrapper>
 </template>`,
-      "Wrapper.vue": wrapper,
-      "Inner.vue": "<template><div><slot /></div></template>",
-    },
-  });
-  expect(
-    diagnostics.map(({ file, range, confidence }) => [
-      file.split("/").at(-1),
-      range?.line,
-      confidence,
-    ]),
-  ).toEqual(expected.map((line) => ["app.vue", line, "proven"]));
-});
+        "Wrapper.vue": wrapper,
+        "Inner.vue": "<template><div><slot /></div></template>",
+      },
+    });
+    expect(
+      diagnostics.map(({ file, range, confidence }) => [
+        file.split("/").at(-1),
+        range?.line,
+        confidence,
+      ]),
+    ).toEqual(expected.map((line) => ["app.vue", line, "proven"]));
+  },
+);
 
 test("VUE0031 reports required props that also declare a default", async () => {
   expect(

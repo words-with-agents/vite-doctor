@@ -148,7 +148,10 @@ function componentFacts(value: unknown): boolean {
     ) &&
     facts(
       value.slotOutlets,
-      (item) => (item.name === null || typeof item.name === "string") && placement(item),
+      (item) =>
+        (item.name === null || typeof item.name === "string") &&
+        (item.unguardedInRoot === undefined || item.unguardedInRoot === true) &&
+        placement(item),
     ) &&
     isStringArray(value.bindingReferences) &&
     (value.doctorOption === undefined ||

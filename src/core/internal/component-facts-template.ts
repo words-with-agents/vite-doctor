@@ -66,6 +66,7 @@ interface WalkPlace {
   loopTargets: LoopTarget[];
   inFor: boolean;
   conditional: boolean;
+  guarded: boolean;
   parent: ComponentUsageFact["parent"];
   host?: ComponentSlotHost;
   builtInHosts: string[];
@@ -110,15 +111,21 @@ export function walkComponentTemplate(
   }
   facts.rootNodes = facts.roots.length;
   for (const child of root.children)
-    walkChild(walk, child, {
-      scope: [],
-      loopTargets: [],
-      inFor: false,
-      conditional: false,
-      parent: undefined,
-      builtInHosts: [],
-      wrappers: [],
-    });
+    walkChild(
+      walk,
+      child,
+      {
+        scope: [],
+        loopTargets: [],
+        inFor: false,
+        conditional: false,
+        guarded: false,
+        parent: undefined,
+        builtInHosts: [],
+        wrappers: [],
+      },
+      true,
+    );
 }
 
 function rootBranch(element: TemplateElementNode, rangeOf: RangeOf): ComponentRootBranch {
@@ -133,7 +140,12 @@ function locRange(rangeOf: RangeOf, node: TemplateChildNode): SourceRange {
   return rangeOf(node.loc.start.offset, node.loc.end.offset);
 }
 
-function walkChild(walk: TemplateWalk, node: TemplateChildNode, place: WalkPlace): void {
+function walkChild(
+  walk: TemplateWalk,
+  node: TemplateChildNode,
+  place: WalkPlace,
+  atRoot = false,
+): void {
   if (node.type === TemplateNodeType.TEXT) {
     if (node.content.trim()) walk.facts.ownMarkup = true;
     return;
@@ -144,13 +156,26 @@ function walkChild(walk: TemplateWalk, node: TemplateChildNode, place: WalkPlace
     return;
   }
   if (node.type !== TemplateNodeType.ELEMENT) return;
-  walkElement(walk, node, place);
+  walkElement(walk, node, place, atRoot);
 }
 
-function walkElement(walk: TemplateWalk, element: TemplateElementNode, place: WalkPlace): void {
+function walkElement(
+  walk: TemplateWalk,
+  element: TemplateElementNode,
+  place: WalkPlace,
+  atRoot: boolean,
+): void {
   const { parent, wrappers } = place;
   const own = elementPlace(element, place);
   const kind = elementKind(element);
+  const guarded =
+    place.guarded ||
+    (!atRoot &&
+      element.props.some(
+        (prop) =>
+          prop.type === TemplateNodeType.DIRECTIVE &&
+          (prop.name === "if" || prop.name === "else-if" || prop.name === "else"),
+      ));
   if (kind === "markup") walk.facts.ownMarkup = true;
   const dynamic = readDynamicRender(walk, element, own, wrappers);
   const here = {
@@ -167,6 +192,7 @@ function walkElement(walk: TemplateWalk, element: TemplateElementNode, place: Wa
     walk.facts.slotOutlets.push({
       name: slotOutletName(element),
       ...here,
+      ...(own.conditional && !guarded && { unguardedInRoot: true as const }),
       range: locRange(walk.rangeOf, element),
     });
   for (const prop of element.props) readProp(walk, { element, kind, usage, dynamic }, prop);
@@ -179,6 +205,7 @@ function walkElement(walk: TemplateWalk, element: TemplateElementNode, place: Wa
     inFor: own.inFor,
     // Fallback content of a <slot> renders only when the caller passes nothing.
     conditional: own.conditional || kind === "slot",
+    guarded: guarded || kind === "slot",
     parent:
       element.tagType === 3
         ? parent

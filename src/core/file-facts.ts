@@ -172,6 +172,8 @@ export interface ComponentSlotOutletFact {
   name: string | null;
   /** Whether the outlet or an ancestor may not render, as for `ComponentUsageFact.conditional`. */
   conditional: boolean;
+  /** The outlet is not guarded by a nested branch or by slot fallback within its root branch. */
+  unguardedInRoot?: true;
   /** Whether the outlet or an ancestor has `v-for`. */
   inFor: boolean;
   /** The nearest enclosing component usage in the same template, as for `ComponentUsageFact.host`. */

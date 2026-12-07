@@ -499,11 +499,9 @@ test("reads component options", () => {
         "localComponentLookupKnown": false,
       },
       "extendsOption": {
-        "inheritAttrs": true,
         "localComponentLookupKnown": false,
       },
       "mixins": {
-        "inheritAttrs": true,
         "localComponentLookupKnown": false,
       },
       "nonNull": {

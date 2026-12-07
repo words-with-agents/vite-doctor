@@ -1,8 +1,12 @@
 import type {
+  ComponentNode,
+  ComponentSlotHost,
   ComponentUsageGraph,
   RuleContext,
+  SourceRange,
   TemplateElementNode,
 } from "../../../../core/index.js";
+import { findTemplateDirective, TemplateNodeType } from "../../../../core/rule-authoring.js";
 import {
   createEslintVueRule,
   createRule,
@@ -12,8 +16,7 @@ import {
 
 const graphs = new WeakMap<object, ComponentUsageGraph>();
 
-function rootAtMessage(message: { line: number; column: number }, ctx: RuleContext) {
-  const offset = offsetFromLineColumn(ctx.file.text, message.line, message.column);
+function rootAtOffset(offset: number, ctx: RuleContext) {
   const contains = (loc: TemplateElementNode["loc"]) =>
     loc.start.offset <= offset && offset < loc.end.offset;
   return fallthroughRoots(ctx.file.templateAst?.children ?? []).find(
@@ -23,33 +26,137 @@ function rootAtMessage(message: { line: number; column: number }, ctx: RuleConte
 
 // A component root passes the attrs on, and a renderless one drops them, so a component root
 // counts only when Doctor reads it down to an element.
-function rootReceivesAttrs(message: { line: number; column: number }, ctx: RuleContext) {
-  const root = rootAtMessage(message, ctx);
+function duplicatesAttrs(message: { line: number; column: number }, ctx: RuleContext) {
+  const offset = offsetFromLineColumn(ctx.file.text, message.line, message.column);
+  const root = rootAtOffset(offset, ctx);
   if (!root) return false;
   if (root.confidence === "proven") return true;
   const graph = graphs.get(ctx.file);
-  return Boolean(
-    graph &&
-    rendersElementRoot(graph, usageTarget(graph, ctx.file.path, root.element.loc.start.offset)),
+  if (!graph) return false;
+  const file = ctx.file.path;
+  const target = usageTarget(graph, file, root.element.loc.start.offset);
+  const slot = slotAtOffset(root.element, offset);
+  return (
+    slot !== undefined &&
+    rendersElementRoot(graph, target, slot) &&
+    bindingRendersInSlot(graph, file, root.element, offset)
   );
 }
 
 function rendersElementRoot(
   graph: ComponentUsageGraph,
   file: string | undefined,
-  seen = new Set<string>(),
+  slot: string | undefined,
+  ancestors: ReadonlySet<string> = new Set(),
 ): boolean {
   const node = file === undefined ? undefined : graph.components.get(file);
-  if (!node || seen.has(node.file)) return false;
+  if (!node || ancestors.has(node.file)) return false;
   const { inheritAttrs, rootNodes, roots } = node.facts;
   if (inheritAttrs !== true || rootNodes !== 1) return false;
-  seen.add(node.file);
+  const next = new Set(ancestors).add(node.file);
   return roots[0].branches.every(
     ({ kind, range }) =>
-      kind === "element" ||
-      (kind === "component" &&
-        rendersElementRoot(graph, usageTarget(graph, node.file, range.start), seen)),
+      (kind === "element" ||
+        (kind === "component" &&
+          rendersElementRoot(
+            graph,
+            usageTarget(graph, node.file, range.start),
+            undefined,
+            next,
+          ))) &&
+      (slot === undefined || branchRendersSlot(graph, node, range, slot, next)),
   );
+}
+
+function branchRendersSlot(
+  graph: ComponentUsageGraph,
+  node: ComponentNode,
+  branch: SourceRange,
+  slot: string,
+  ancestors: ReadonlySet<string>,
+): boolean {
+  return node.facts.slotOutlets.some(
+    (outlet) =>
+      outlet.name === slot &&
+      outlet.range.start >= branch.start &&
+      outlet.range.end <= branch.end &&
+      (!outlet.conditional || outlet.unguardedInRoot) &&
+      !outlet.inFor &&
+      outlet.builtInHosts.length === 0 &&
+      slotHostsRender(graph, node, outlet.host, ancestors),
+  );
+}
+
+function slotHostsRender(
+  graph: ComponentUsageGraph,
+  node: ComponentNode,
+  host: ComponentSlotHost | undefined,
+  ancestors: ReadonlySet<string>,
+): boolean {
+  if (!host) return true;
+  const edge = node.renders.at(host.usage);
+  return (
+    edge !== undefined &&
+    host.slot !== null &&
+    rendersSlot(graph, edge.target, host.slot, ancestors) &&
+    slotHostsRender(graph, node, edge.usage.host, ancestors)
+  );
+}
+
+function rendersSlot(
+  graph: ComponentUsageGraph,
+  file: string | undefined,
+  slot: string,
+  ancestors: ReadonlySet<string> = new Set(),
+): boolean {
+  const node = file === undefined ? undefined : graph.components.get(file);
+  if (!node || ancestors.has(node.file)) return false;
+  const next = new Set(ancestors).add(node.file);
+  return node.facts.roots.some(({ branches }) =>
+    branches.every(({ range }) => branchRendersSlot(graph, node, range, slot, next)),
+  );
+}
+
+function childAtOffset(element: TemplateElementNode, offset: number) {
+  return element.children.find(
+    (child): child is TemplateElementNode =>
+      child.type === TemplateNodeType.ELEMENT &&
+      child.loc.start.offset <= offset &&
+      offset < child.loc.end.offset,
+  );
+}
+
+function slotAtOffset(element: TemplateElementNode, offset: number) {
+  const child = childAtOffset(element, offset);
+  const slot =
+    (child?.tagType === 3 ? findTemplateDirective(child, "slot") : undefined) ??
+    findTemplateDirective(element, "slot");
+  if (!slot?.arg) return "default";
+  return slot.arg.isStatic ? slot.arg.content : undefined;
+}
+
+function bindingRendersInSlot(
+  graph: ComponentUsageGraph,
+  file: string,
+  root: TemplateElementNode,
+  offset: number,
+): boolean {
+  let element = childAtOffset(root, offset);
+  while (element) {
+    if (element.props.some(({ loc }) => loc.start.offset <= offset && offset < loc.end.offset))
+      return true;
+    if (element.tagType === 2) return false;
+    if (element.tagType === 1) {
+      const slot = slotAtOffset(element, offset);
+      if (
+        slot === undefined ||
+        !rendersSlot(graph, usageTarget(graph, file, element.loc.start.offset), slot)
+      )
+        return false;
+    }
+    element = childAtOffset(element, offset);
+  }
+  return false;
 }
 
 function usageTarget(graph: ComponentUsageGraph, file: string, elementStart: number) {
@@ -64,7 +171,7 @@ const rule = createEslintVueRule({
   // eslint-plugin-vue skips multi-root templates by default (`checkMultiRootNodes: false`); they do
   // not inherit attrs, so binding `$attrs` there is required. Vue merges fallthrough attrs into a
   // root that already binds `$attrs` without doubling handlers, so only inner elements are defects.
-  keepMessage: rootReceivesAttrs,
+  keepMessage: duplicatesAttrs,
   meta: {
     id: "vue/attrs/no-duplicate-attr-inheritance",
     title: "Disable inheritAttrs when binding $attrs",
