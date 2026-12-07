@@ -32,20 +32,32 @@
       "corpus": "agency-os",
       "file": "layers/portal/components/FileCard.vue",
       "note": "no raw img"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/content/design-kit/DesignKitImageCard.vue",
+      "line": 13,
+      "note": "svg source, which Nuxt Image does not transform"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/og/Card.vue",
+      "line": 19,
+      "note": "helper component of a nuxt-og-image template, rendered by Takumi"
     }
   ],
   "audit": {
-    "doctor": "0ddb65ffec4",
+    "doctor": "7386c60f3",
     "preset": "auto",
     "clusters": [
       {
         "shape": "raw img",
         "corpus": "nuxt-com",
-        "findings": 6,
-        "read": 6,
+        "findings": 4,
+        "read": 4,
         "correct": 1,
         "debatable": 3,
-        "false": 2
+        "false": 0
       },
       {
         "shape": "raw img",

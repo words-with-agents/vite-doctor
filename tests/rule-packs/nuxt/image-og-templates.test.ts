@@ -89,3 +89,31 @@ test("only the workspace package that registers OG Image can exempt its template
     ["NUXT0009", "Preview.satori.vue"],
   ]);
 });
+
+test("NUXT0006 skips svg sources and helper components under components/og", async () => {
+  const { diagnostics } = await runProjectFixture({
+    framework: "nuxt",
+    dependencies: { "nuxt-og-image": "^7.2.1" },
+    rules: [preferNuxtImg],
+    files: {
+      "app/components/og/Card.vue": '<template><img :src="background" alt=""></template>',
+      "app/components/Logo.vue": '<template><img src="/logo.svg?v=2" alt="Logo"></template>',
+      "app/components/Kit.vue":
+        '<template><img :src="`/assets/kit/${path}.svg`" alt="Kit"><img :src="`/assets/${path}.png`" alt="Kit"></template>',
+      "app/components/Plain.vue": '<template><img :src="image" alt=""></template>',
+    },
+  });
+  expect(diagnostics.map(({ code, file }) => [code, file.split("/").pop()])).toEqual([
+    ["NUXT0006", "Kit.vue"],
+    ["NUXT0006", "Plain.vue"],
+  ]);
+});
+
+test("a components/og directory is only a helper when the project renders OG images", async () => {
+  const { diagnostics } = await runProjectFixture({
+    framework: "nuxt",
+    rules: [preferNuxtImg],
+    files: { "app/components/og/Card.vue": '<template><img :src="background" alt=""></template>' },
+  });
+  expect(diagnostics.map(({ code }) => code)).toEqual(["NUXT0006"]);
+});

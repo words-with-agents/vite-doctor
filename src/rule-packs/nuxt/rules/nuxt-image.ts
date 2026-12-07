@@ -1,4 +1,5 @@
 import { subset, validRange } from "semver";
+import { staticString } from "../../../core/ast.js";
 import {
   createRule,
   defineRulePack,
@@ -8,7 +9,7 @@ import {
 } from "../../../core/index.js";
 import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
 import { TemplateNodeType } from "../../../core/rule-authoring.js";
-import { ownerRoot } from "../../design-system/rules/inventory.js";
+import { ownerRoot, ownerUses } from "../../design-system/rules/inventory.js";
 import { diagnostics } from "../diagnostics.js";
 import { isBundledImageSource } from "./bundled-image-source.js";
 import { isUnoptimizedRemoteImage } from "./remote-image-source.js";
@@ -86,13 +87,14 @@ export const preferNuxtImg = createRule({
     requires: { template: true, nuxt: true },
   },
   create(ctx) {
-    if (isNuxtOgImageTemplate(ctx)) return {};
+    if (isNuxtOgImageTemplate(ctx) || isOgImageComponent(ctx)) return {};
     return {
       template: {
         element(node) {
           if (node.tag !== "img") return;
           const src = ctx.helpers.getStaticVueAttributeValue(node, "src");
           if (src && isBundledImageSource(ctx, src)) return;
+          if (endsWithSvg(ctx, node)) return;
           if (isUnoptimizedRemoteImage(ctx, node)) return;
           ctx.helpers.report(
             ctx,
@@ -185,6 +187,33 @@ export const requireImageAlt = createRule({
     };
   },
 });
+
+function isOgImageComponent(ctx: RuleContext): boolean {
+  return (
+    /(?:^|\/)components\/og\//.test(ctx.file.relativePath) &&
+    ownerUses(ctx, ["nuxt-og-image", "@nuxtjs/seo"])
+  );
+}
+
+function endsWithSvg(ctx: RuleContext, node: TemplateElementNode): boolean {
+  const svg = /\.svg(?:[?#]|$)/i;
+  const src = ctx.helpers.getStaticVueAttributeValue(node, "src");
+  if (src !== null) return svg.test(src);
+  const bound = node.props.find(
+    (prop) =>
+      prop.type === TemplateNodeType.DIRECTIVE &&
+      prop.name === "bind" &&
+      prop.arg?.isStatic &&
+      prop.arg.content === "src",
+  );
+  const exp = bound?.type === TemplateNodeType.DIRECTIVE && bound.exp;
+  const expression = exp ? ctx.helpers.parseTemplateExpression(exp) : null;
+  const tail =
+    expression?.type === "TemplateLiteral"
+      ? expression.quasis.at(-1)?.value.cooked
+      : staticString(expression);
+  return svg.test(tail ?? "");
+}
 
 function isNuxtOgImageTemplate(ctx: RuleContext): boolean {
   const path = ctx.file.relativePath;
