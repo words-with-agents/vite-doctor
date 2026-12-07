@@ -456,6 +456,10 @@ function hasUntrustedValue(
     if (!node) return false;
     const trace = (value: Node | null | undefined) =>
       someValue(ctx, value, [], visit, depth + 1, bindings);
+    const fixesOrigin = (prefix: string | null | undefined) =>
+      !!options.url && /^https?:\/\/[^/?#\s]+/.test(prefix ?? "");
+    const traceBelowOrigin = (value: Node | null | undefined) =>
+      hasUntrustedValue(ctx, value, [], { ...options, url: false }, depth + 1, bindings);
     switch (node.type) {
       case "Identifier": {
         const binding = resolveLexicalBinding(node);
@@ -501,9 +505,15 @@ function hasUntrustedValue(
       case "NewExpression":
         return node.arguments.some(trace);
       case "TemplateLiteral":
-        return node.expressions.some(trace);
+        return node.expressions.some(
+          fixesOrigin(node.quasis[0]?.value.cooked) ? traceBelowOrigin : trace,
+        );
       case "BinaryExpression":
-        return node.operator === "+" && (trace(node.left) || trace(node.right));
+        return (
+          node.operator === "+" &&
+          (trace(node.left) ||
+            (fixesOrigin(staticRequestString(node.left)) ? traceBelowOrigin : trace)(node.right))
+        );
       default:
         return false;
     }
