@@ -50,7 +50,10 @@ export async function captureNitroAutoImports(
   // Nuxt types `serverBuild` as always present, but a Nuxt without a server builder has none.
   const serverBuild = nuxt.serverBuild as Nuxt["serverBuild"] | undefined;
   const serverBuildImports = unimport ? undefined : serverBuild?.imports;
-  if (!imports || !enabled || !(unimport?.getImportMap || typeof serverBuildImports === "function"))
+  if (
+    !imports ||
+    !(unimport?.getImportMap || (enabled && typeof serverBuildImports === "function"))
+  )
     return evidence;
 
   const map: Map<string, Import> = unimport?.getImportMap
@@ -64,6 +67,7 @@ export async function captureNitroAutoImports(
     ...entry,
     from: resolveNitroAlias(entry.from, nitro.options.alias ?? {}),
   }));
+  if (!enabled) return evidence;
   const nitroPackage = resolveRuntimeGraph(root, "nuxt").packages.nitro?.packageJsonPath;
   const installed = resolveNitroScanner(nitroPackage);
   // Without Nitro's own context there is no version to compare; the scan is kept only when the
