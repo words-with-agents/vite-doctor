@@ -92,7 +92,7 @@ export async function uncleanedWatcherResources(ctx: RuleContext): Promise<
         (!resource.event || resource.event.browser) && !evidence.cleansWatcher(resource),
     )
     .flatMap((resource) => {
-      const path = evidence.releasePath(resource);
+      const path = evidence.watcherReleasePath(resource);
       if (path === "self") return [];
       return [
         {
@@ -320,6 +320,7 @@ function createResourceEvidence(ctx: RuleContext, clientComponent: boolean) {
     },
     cleansWatcher: (resource: Resource) => cleansWatcher(state, resource),
     releasePath: (resource: Resource) => releasePath(state, resource),
+    watcherReleasePath: (resource: Resource) => releasePath(state, resource, "watcher"),
     transfers: (resource: Resource) => transfers(state, resource),
     hasVueOwner: (resource: Resource) => hasVueOwner(state, resource),
     canUseEventListener: (resource: Resource) => canUseEventListener(state, resource),

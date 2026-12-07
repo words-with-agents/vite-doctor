@@ -11,7 +11,7 @@ const MESSAGES = {
   }),
   unverified: (apiName: string) => ({
     why: `Teardown releases what ${apiName} acquires in this watcher, but Doctor could not verify that it releases every acquisition: one a rerun replaces before releasing it, or one made after teardown, would leak.`,
-    fix: "Release the previous resource at the start of each run, or register cleanup with onWatcherCleanup() or the watcher onCleanup argument.",
+    fix: "For synchronous replacement with registered teardown, release the previous resource before replacing it. If acquisition follows an await, register cleanup before suspension and skip acquisition if the run has been invalidated.",
   }),
 };
 
@@ -72,7 +72,7 @@ export const verifyWatcherCleanup = createRule({
         invalid:
           '<script setup lang="ts">\nlet timer: number | undefined\n\nwatch(source, async () => {\n  clearInterval(timer)\n  await ready()\n  timer = setInterval(tick, 1000)\n})\n\nonUnmounted(() => clearInterval(timer))\n</script>',
         valid:
-          '<script setup lang="ts">\nwatch(source, (_value, _old, onCleanup) => {\n  const timer = setInterval(tick, 1000)\n  onCleanup(() => clearInterval(timer))\n})\n</script>',
+          '<script setup lang="ts">\nwatch(source, async (_value, _old, onCleanup) => {\n  let invalidated = false\n  let timer: number | undefined\n  onCleanup(() => {\n    invalidated = true\n    clearInterval(timer)\n  })\n\n  await ready()\n  if (invalidated) return\n  timer = setInterval(tick, 1000)\n})\n</script>',
       },
     ],
     category: "watchers",

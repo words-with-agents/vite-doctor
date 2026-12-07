@@ -23,6 +23,11 @@ test.each([
   `watchEffect(() => { const timer = setInterval(() => {}, 1000); dialog.close() })`,
   `watchEffect((onCleanup) => { const timer = setInterval(() => {}, 1000); onCleanup(() => clearInterval(other)) })`,
   `watchEffect(() => { const timer = setInterval(() => {}, 1000); onScopeDispose(() => clearInterval(timer)) })`,
+  `let timer; watch(source, () => { timer = setInterval(tick, 1000); onUnmounted(() => clearInterval(timer)) })`,
+  `let timer; watch(source, () => { timer = setInterval(tick, 1000) }); function register() { onUnmounted(() => clearInterval(timer)) }`,
+  `let timer; watch(source, () => { timer = setInterval(tick, 1000) }); if (false) onUnmounted(() => clearInterval(timer))`,
+  `let timer; watch(source, () => { timer = setInterval(tick, 1000) }); onUnmounted(() => { if (false) clearInterval(timer) })`,
+  `let timer; let saved = timer; watch(source, () => { timer = setInterval(tick, 1000) }); onUnmounted(() => clearInterval(saved))`,
   `watchEffect(() => { const timer = setInterval(() => {}, 1000); return () => clearInterval(timer) })`,
   `watchEffect(() => { const timer = setInterval(() => {}, 1000); function onCleanup(callback) {}; onCleanup(() => clearInterval(timer)) })`,
   `watchEffect((onCleanup) => { const timer = setInterval(() => {}, 1000); { const onCleanup = (fn) => {}; onCleanup(() => clearInterval(timer)) } })`,
@@ -41,7 +46,7 @@ test.each([
 ])("watcher cleanup must belong to the acquiring watcher and resource: %s", async (source) => {
   const result = await diagnose(source);
   expect(result.diagnostics).toHaveLength(1);
-  expect(["VUE0021", "VUE0059"]).toContain(result.diagnostics[0]?.code);
+  expect(result.diagnostics[0]?.code).toBe("VUE0021");
 });
 
 test.each([
@@ -233,6 +238,7 @@ test("watcher reports the acquisition that a later write in the same run overwri
   const source = `let timer; watch(status, () => { clearTimeout(timer); timer = setTimeout(() => {}, 1); timer = setTimeout(() => {}, 2) }); onBeforeUnmount(() => clearTimeout(timer))`;
   const result = await diagnose(source);
   expect(result.diagnostics).toHaveLength(1);
+  expect(result.diagnostics[0]?.code).toBe("VUE0021");
   const offset = '<script setup lang="ts">'.length + source.indexOf("setTimeout(() => {}, 1)");
   expect(result.diagnostics[0]?.range?.start).toBe(offset);
 });
@@ -288,6 +294,14 @@ test("watcher reports a teardown-released restart as unverified, not as missing 
   expect(
     await codes(
       `let timer; watch(source, async () => { clearInterval(timer); await ready(); timer = setInterval(() => {}, 1000) }); onUnmounted(() => clearInterval(timer))`,
+    ),
+  ).toEqual(["VUE0059"]);
+});
+
+test("called teardown registration can release a saved handle after it is overwritten", async () => {
+  expect(
+    await codes(
+      `let timer, saved; watch(source, () => { timer = setInterval(tick, 1000); saved = timer; timer = undefined }); function register() { onUnmounted(() => clearInterval(saved)) }; register()`,
     ),
   ).toEqual(["VUE0059"]);
 });
