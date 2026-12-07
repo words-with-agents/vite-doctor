@@ -982,35 +982,56 @@ test("keeps border colors when arbitrary or logical utilities may paint the host
   ]);
 });
 
-test("skips an SVG that paints only a brand color and white or black, and keeps other two-color icons", async () => {
-  const svg = (file: string, body: string, attributes = "") => [
+test("requires geometry as well as fixed fills for two-color brand marks", async () => {
+  const svg = (file: string, body: string, attributes = "", viewBox = "0 0 68 48") => [
     `src/components/${file}.vue`,
-    `<template>\n  <svg viewBox="0 0 68 48" fill="none"${attributes}>${body}</svg>\n</template>\n`,
+    `<template>\n  <div><svg viewBox="${viewBox}" fill="none"${attributes}>${body}</svg></div>\n</template>\n`,
   ];
+  const plate = '<path fill="#f00" d="M8 0h52q8 0 8 8v32q0 8-8 8H8q-8 0-8-8V8q0-8 8-8Z" />';
+  const play = '<path fill="#fff" d="M45 24 27 14v20" />';
+  const wordmark =
+    '<path fill="#00DC82" d="M0 16l8-16 8 16z" />' +
+    '<path fill="white" d="M20 0h4v16h-4z M28 0h4v16h-4z M36 0h4v16h-4z M44 0h4v16h-4z" />';
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
     rules: [noRawColors],
     files: Object.fromEntries([
       ["src/styles.css", theme],
-      svg("PlayButton", '<path fill="#f00" /><path fill="#fff" />'),
-      svg("Wordmark", '<path fill="#00DC82" /><path fill="white" /><path fill="white" />'),
+      svg("AlertIcon", '<circle fill="#dc2626" /><path fill="#fff" d="M30 8v16m0 8v2" />'),
+      svg("RedAlert", '<circle fill="#f00" /><path fill="#fff" d="M30 8v16m0 8v2" />'),
+      svg("UnusedColor", '<path fill="#f00" color="#fff" d="M45 24 27 14v20" />'),
+      svg("Opacity", plate + play.replace(" d=", ' fill-opacity="0.2" d=')),
+      svg("OpacityClass", plate + play, ' class="opacity-20"'),
+      svg("PlayButton", plate + play),
+      svg("Wordmark", wordmark, ' class="h-6 w-auto"', "0 0 64 16"),
       svg("Plain", '<path fill="#000" /><path fill="#fff" />'),
       svg("TwoBrands", '<path fill="#f00" /><path stroke="#00f" />'),
       svg("Tinted", '<path fill="#f00" /><path fill="currentColor" />'),
-      svg("Styled", '<path fill="#f00" /><path fill="#fff" class="bg-card" />'),
-      svg("Blue", '<path fill="#00f" /><path fill="#0000ff80" />'),
-      svg("Sized", '<path fill="#f00" /><path fill="#fff" />', ' class="h-6 w-auto"'),
-      svg("Recolored", '<path fill="#f00" /><path fill="#fff" />', ' class="fill-red-500"'),
+      svg("Styled", plate + play, ' style="opacity: 0.2"'),
+      svg("Alpha", plate + play.replace("#fff", "#ffffff80")),
+      [
+        "src/components/DefaultBlack.vue",
+        `<template><svg viewBox="0 0 68 48">${plate}${play}<path d="M0 0h8v8z" /></svg></template>`,
+      ],
+      svg("BoundFill", plate + play.replace('fill="#fff"', `:fill="'#fff'"`)),
+      svg("Recolored", plate + play, ' class="fill-red-500"'),
     ]),
   });
   expect(new Set(sites(result.diagnostics).map((d) => d.file.split("/").pop()))).toEqual(
     new Set([
+      "AlertIcon.vue",
+      "RedAlert.vue",
+      "UnusedColor.vue",
+      "Opacity.vue",
+      "OpacityClass.vue",
       "Plain.vue",
       "TwoBrands.vue",
       "Tinted.vue",
       "Styled.vue",
-      "Blue.vue",
+      "Alpha.vue",
+      "DefaultBlack.vue",
+      "BoundFill.vue",
       "Recolored.vue",
     ]),
   );
