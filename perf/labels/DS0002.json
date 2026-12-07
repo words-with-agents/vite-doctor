@@ -63,6 +63,12 @@
       "note": "text-red-500 with no background in its class list and no dark variant"
     },
     {
+      "corpus": "agency-os",
+      "file": "layers/proposals/components/blocks/Acceptance.vue",
+      "line": 151,
+      "note": "text-gray-900 has no dark: shade while the box switches to dark:bg-gray-800; Nuxt UI 2's gray alias follows ui.gray but not dark mode"
+    },
+    {
       "corpus": "shadcn-vue-admin",
       "file": "src/components/inspira-ui/marquee/review-card.vue",
       "line": 14,
@@ -165,6 +171,24 @@
       "file": "app/components/templates/TemplatesPreviewIsland.vue",
       "line": 115,
       "note": ".island drop-shadow with a .dark .island override; Nuxt UI's color mode sets .dark"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "components/blocks/Quote.vue",
+      "line": 26,
+      "note": "text-gray-900 dark:text-gray-100: Nuxt UI 2 aliases gray-* to the configured ui.gray palette, and the dark: pair switches it"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "components/navigation/MobileMenu.vue",
+      "line": 65,
+      "note": "bg-gray-50 dark:bg-gray-800 on Nuxt UI 2's gray alias, paired for dark mode"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "components/base/Author.vue",
+      "line": 15,
+      "note": "dark:text-gray-100 on Nuxt UI 2's gray alias: theme-bound and set for dark mode"
     },
     {
       "corpus": "activist",
