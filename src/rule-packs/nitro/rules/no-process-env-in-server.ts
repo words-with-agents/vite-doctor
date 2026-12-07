@@ -25,7 +25,7 @@ const RUNTIME_CONFIG_MODULES = new Set([
   "nitropack/runtime/config",
   "nitro/runtime-config",
 ]);
-const PLATFORM_ENV_KEYS = new Set([
+const RUNTIME_ENV_KEYS = new Set([
   "NODE_ENV",
   "VERCEL",
   "VERCEL_ENV",
@@ -36,15 +36,18 @@ const PLATFORM_ENV_KEYS = new Set([
   "VERCEL_DEPLOYMENT_ID",
   "VERCEL_PROJECT_PRODUCTION_URL",
   "VERCEL_AUTOMATION_BYPASS_SECRET",
+  "VERCEL_GIT_PROVIDER",
+  "VERCEL_GIT_REPO_SLUG",
+  "VERCEL_GIT_REPO_OWNER",
+  "VERCEL_GIT_REPO_ID",
+  "VERCEL_GIT_COMMIT_REF",
+  "VERCEL_GIT_COMMIT_SHA",
+  "VERCEL_GIT_COMMIT_MESSAGE",
+  "VERCEL_GIT_COMMIT_AUTHOR_LOGIN",
+  "VERCEL_GIT_COMMIT_AUTHOR_NAME",
+  "VERCEL_GIT_PULL_REQUEST_ID",
   "CRON_SECRET",
-  "NETLIFY",
-  "CF_PAGES",
-  "CF_PAGES_BRANCH",
-  "CF_PAGES_COMMIT_SHA",
-  "CF_PAGES_URL",
 ]);
-const isPlatformEnvKey = (key: string) =>
-  PLATFORM_ENV_KEYS.has(key) || key.startsWith("VERCEL_GIT_");
 const RULE_ID = "nitro/runtime/no-process-env-in-server";
 
 type ConfigPropertyTest = (node: Node, key: string) => boolean;
@@ -54,7 +57,7 @@ export const noProcessEnvInServer = createRule({
     id: RULE_ID,
     title: "Read Nitro application settings from runtime config",
     description:
-      "Flags direct reads of application settings from process.env in Nitro server files. Doctor skips NODE_ENV, the documented variables Vercel, Netlify and Cloudflare Pages inject (such as VERCEL, VERCEL_URL, VERCEL_GIT_*, NETLIFY, CF_PAGES_BRANCH) and the fixed-name Vercel CRON_SECRET, and reads with evidence of a separate environment contract, such as dev-only and non-workerd branches, runtime config fallbacks and aliases, helpers called by standalone package scripts, and guards that seed the same environment key.",
+      "Flags direct process.env reads in Nitro server files. Doctor skips NODE_ENV, selected Vercel system keys documented for runtime use (such as VERCEL, VERCEL_URL and VERCEL_GIT_COMMIT_SHA), and the fixed-name Vercel cron setting CRON_SECRET. Build-only metadata and request bindings are not exempt by name. Doctor also skips reads with evidence of a separate environment contract, such as dev-only and non-workerd branches, runtime config fallbacks and aliases, helpers called by standalone package scripts, and guards that seed the same environment key.",
     why: "runtimeConfig declares each setting with a default and lets the deployment override it with NITRO_<KEY> (NUXT_<KEY> in Nuxt) without a rebuild. A direct process.env read has neither, and on runtimes where environment values are only bound per request, a module-scope process.env read can be undefined.",
     recommendedReplacement:
       "Declare the setting in runtimeConfig and read it with useRuntimeConfig(event) (or useRuntimeConfig() on Nitro 3). Override it at runtime with NUXT_<KEY> (Nuxt) or NITRO_<KEY> (Nitro).",
@@ -89,7 +92,7 @@ export const noProcessEnvInServer = createRule({
           parent?.type === "MemberExpression" && parent.object === node ? parent : node;
         if (isWriteOnly(access)) return;
         const key = access === node ? undefined : memberName(access);
-        if (key && isPlatformEnvKey(key)) return;
+        if (key && RUNTIME_ENV_KEYS.has(key)) return;
         if (onlyDevOrOutsideWorkerd(access) || seedsSameEnvKey(access, key, isProcessEnv)) return;
 
         if (standalone) {
