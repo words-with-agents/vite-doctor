@@ -318,6 +318,56 @@ export const useDashboardLinksStore = defineStore('dashboard-links', () => {
   return { onLinkUpdate, notifyLinkUpdate }
 })`;
 
+const synchronousHook = "() => ({ on(cb: () => void) { cb() } })";
+
+const bareImportOverrides: Record<string, string>[] = [
+  {
+    "nuxt.config.ts": `export default defineNuxtConfig({
+      imports: { imports: [{ name: 'useSyncLinks', as: 'useDashboardLinksStore', from: '~/runtime/sync-links', priority: 100 }] },
+    })`,
+    "app/runtime/sync-links.ts": `import { defineStore } from 'pinia'
+      export const useSyncLinks = defineStore('sync-links', () => ({ onLinkUpdate(cb) { cb('now') } }))`,
+  },
+  { "app/utils/create-event-hook.ts": `export default ${synchronousHook}` },
+  {
+    "nuxt.config.ts": "export default defineNuxtConfig({ imports: { dirs: ['stores'] } })",
+    "app/stores/hooks.ts": `export const createEventHook = ${synchronousHook}`,
+  },
+];
+
+test.each(bareImportOverrides)(
+  "reports when a bare auto-import can be overridden (%#)",
+  async (files) => {
+    expect(
+      await reportedLines(sinkRegistration, { "app/composables/links.ts": sinkStore, ...files }),
+    ).toEqual([5]);
+  },
+);
+
+test.each([
+  { body: "return event.on(cb)", lines: [] },
+  {
+    body: "const stop = watch(ready, cb, { immediate: true }); return event.on(cb)",
+    lines: [4],
+  },
+])("checks the whole registration action (%#)", async ({ body, lines }) => {
+  expect(
+    await reportedLines(
+      `import { useSession } from './session'
+const store = useSession()
+store.onReady(() => router.replace('/login'))`,
+      {
+        "app/components/session.ts": `import { defineStore } from 'pinia'
+import { createEventHook } from '@vueuse/core'
+export const useSession = defineStore('session', () => {
+  const event = createEventHook()
+  return { onReady(cb) { ${body} } }
+})`,
+      },
+    ),
+  ).toEqual(lines);
+});
+
 test.each([false, true])(
   "verifies the Sink listener with a prepared manifest: %s",
   async (prepared) => {

@@ -1,10 +1,11 @@
-import { dirname, isAbsolute, resolve } from "pathe";
+import { basename, dirname, isAbsolute, relative, resolve } from "pathe";
 import type { RuleContext } from "../../../../core/index.js";
 import {
   isFunctionNode,
   memberName,
   moduleExportName,
   parentOf,
+  patternNames,
   propertyName,
   scopeNode,
   TYPE_AND_PARENS,
@@ -36,6 +37,7 @@ type SourceModule = {
   exports: Map<string, Node | undefined>;
   parents: Map<Node, Node>;
   reexportsAll: boolean;
+  defaultAliasKey?: string;
 };
 
 export function storeListener(
@@ -158,7 +160,7 @@ function autoImportedStore(ctx: RuleContext, name: string, implicit: boolean) {
   if (nuxt.autoImportHasConfiguredResolver || /@(?:unimport|imports)-disable\b/.test(ctx.file.text))
     return;
   const modules = bareAutoImportModules(ctx);
-  if (!modules || modules.some((module) => module.reexportsAll)) return;
+  if (!modules || modules.some((module) => unknownExport(module, name))) return;
   const matches = modules.filter((module) => module.exports.has(name));
   const setup = matches[0]?.exports.get(name);
   if (matches.length === 1 && setup) return { ...matches[0], setup };
@@ -166,31 +168,40 @@ function autoImportedStore(ctx: RuleContext, name: string, implicit: boolean) {
 
 function bareAutoImportModules(ctx: RuleContext) {
   const key = "nuxt:routing:bare-store-modules";
-  const cached = ctx.cache.get<SourceModule[]>(key);
-  if (cached) return cached;
+  const cached = ctx.cache.get<SourceModule[] | null>(key);
+  if (cached !== undefined) return cached ?? undefined;
+  const modules = scanBareModules(ctx);
+  ctx.cache.set(key, modules ?? null);
+  return modules;
+}
+
+function scanBareModules(ctx: RuleContext) {
   const sources = nuxtAppSources(ctx);
   if (sources.length !== 1) return;
   const [app] = sources;
   const scan = sourceAutoImportScan(ctx, app.root, sources);
-  if (!scan.appKnown || !scan.appScanEnabled || scan.appTransform.exclude.length) return;
+  if (!scan.appRegistryKnown || !scan.appScanEnabled || scan.appTransform.exclude.length) return;
   const modules: SourceModule[] = [];
   const paths = new Set<string>();
-  for (const dir of [
-    resolve(app.srcDir, "composables"),
-    resolve(app.srcDir, "utils"),
-    resolve(app.root, "shared/utils"),
-    ...(ctx.project.nuxt?.manifest?.importsDirs ?? []),
-  ]) {
-    if (!isStrictlyInside(dir, ctx.project.root)) continue;
-    for (const path of ctx.fs.glob("**/*.{ts,js,mts,mjs,cts,cjs,tsx,jsx}", { cwd: dir })) {
-      if (paths.has(path) || !scan.appScans(path)) continue;
+  for (const glob of scan.appIncludeGlobs) {
+    if (!isStrictlyInside(glob, ctx.project.root)) return;
+    for (const path of ctx.fs.glob(relative(app.root, glob), { cwd: app.root })) {
+      if (paths.has(path) || !SCRIPT_EXTENSION.test(path) || !scan.appScans(path)) continue;
       paths.add(path);
       const module = readModule(ctx, path);
-      if (module) modules.push(module);
+      if (!module) return;
+      modules.push(module);
     }
   }
-  ctx.cache.set(key, modules);
   return modules;
+}
+
+function aliasKey(name: string) {
+  return name.replace(/[-_.]/g, "").toLowerCase();
+}
+
+function unknownExport(module: SourceModule, name: string) {
+  return module.reexportsAll || module.defaultAliasKey === aliasKey(name);
 }
 
 function moduleStore(ctx: RuleContext, source: string, name: string, base: string) {
@@ -232,20 +243,24 @@ function readModule(ctx: RuleContext, path: string): SourceModule | undefined {
     if (parent) parents.set(node, parent);
   });
   const exports = new Map<string, Node | undefined>();
+  let hasDefault = false;
   for (const statement of scope.ast.body) {
+    if (statement.type === "ExportDefaultDeclaration") hasDefault = true;
     if (statement.type !== "ExportNamedDeclaration" || statement.exportKind === "type") continue;
     for (const specifier of statement.specifiers) {
-      if (specifier.exportKind !== "type")
-        exports.set(moduleExportName(specifier.exported), undefined);
+      if (specifier.exportKind === "type") continue;
+      const name = moduleExportName(specifier.exported);
+      if (name === "default") hasDefault = true;
+      exports.set(name, undefined);
     }
     const declaration = statement.declaration;
     if (declaration?.type === "VariableDeclaration") {
       for (const item of declaration.declarations) {
-        if (item.id.type === "Identifier")
-          exports.set(
-            item.id.name,
-            declaration.kind === "const" ? (item.init ?? undefined) : undefined,
-          );
+        for (const name of patternNames(item.id)) {
+          const init =
+            declaration.kind === "const" && item.id.type === "Identifier" ? item.init : undefined;
+          exports.set(name, init ?? undefined);
+        }
       }
     } else if (
       declaration?.type === "FunctionDeclaration" ||
@@ -254,6 +269,8 @@ function readModule(ctx: RuleContext, path: string): SourceModule | undefined {
       if (declaration.id) exports.set(declaration.id.name, undefined);
     }
   }
+  const stem = basename(path).replace(SCRIPT_EXTENSION, "");
+  const defaultName = stem === "index" ? basename(dirname(path)).replace(/\.[^.]*$/, "") : stem;
   const module = {
     reference: (offset: number) => references.get(offset),
     exports,
@@ -261,6 +278,7 @@ function readModule(ctx: RuleContext, path: string): SourceModule | undefined {
     reexportsAll: scope.ast.body.some(
       (node) => node.type === "ExportAllDeclaration" && node.exportKind !== "type",
     ),
+    defaultAliasKey: hasDefault ? aliasKey(defaultName) : undefined,
   };
   ctx.cache.set(key, module);
   return module;
@@ -302,7 +320,8 @@ function verifiesRegistration(ctx: RuleContext, source: StoreSource, method: str
     const callback = action.params.at(0);
     if (action.params.length !== 1 || callback?.type !== "Identifier") return false;
     const body = action.body;
-    const returned = unwrapExpression(returnedValue(action), TYPE_AND_PARENS);
+    const direct = body?.type !== "BlockStatement" || body.body.length === 1;
+    const returned = direct ? unwrapExpression(returnedValue(action), TYPE_AND_PARENS) : undefined;
     if (onCall(returned, callback)) return true;
     if (body?.type !== "BlockStatement" || body.body.length !== 3) return false;
     const [declaration, cleanup, result] = body.body;
@@ -414,6 +433,6 @@ function knownImport(
   return (
     imported.name === name &&
     modules !== undefined &&
-    !modules.some((module) => module.exports.has(name) || module.reexportsAll)
+    !modules.some((module) => module.exports.has(name) || unknownExport(module, name))
   );
 }

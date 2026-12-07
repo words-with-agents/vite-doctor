@@ -108,6 +108,17 @@ export function sourceAutoImportScan(ctx: RuleContext, root: string, sources: Nu
     staticSettings(config, ["nitro"]) &&
     !["dirs", "imports", "presets", "resolveId"].some((key) => property(nitroImports, key));
   const appDisabled = stableConfig && literal(property(imports, "autoImport")) === false;
+  const dirs = property(imports, "dirs");
+  const appRegistryKnown =
+    appKnown &&
+    ["imports", "presets", "addons", "resolveId"].every((key) => {
+      const option = property(imports, key);
+      return !option || (option.type === "ArrayExpression" && option.elements.length === 0);
+    }) &&
+    (!dirs ||
+      (dirs.type === "ArrayExpression" &&
+        dirs.elements.length === strings(dirs).length &&
+        !property(config, "alias")));
   const effectiveNitroImports = property(property(config, "nitro"), "imports", unknownSetting);
   const nitroAutoImport = property(effectiveNitroImports, "autoImport", unknownSetting);
   const nitroRegistryDisabled = stableConfig && literal(effectiveNitroImports) === false;
@@ -121,6 +132,8 @@ export function sourceAutoImportScan(ctx: RuleContext, root: string, sources: Nu
   const nitroInclude = nitroPatterns(root, property(nitroImports, "include"));
   return {
     appKnown,
+    appRegistryKnown,
+    appIncludeGlobs: positive,
     nitroKnown,
     appScanEnabled: scan,
     appDisabled,
