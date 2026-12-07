@@ -191,6 +191,7 @@ export const ruleNavigationTitles: Record<string, string> = {
 
   "design-system/no-arbitrary-values": "Arbitrary values",
   "design-system/no-inline-styles": "Inline styles",
+  "design-system/no-dynamic-inline-styles": "Dynamic styles",
   "design-system/limit-per-view": "Limits per view",
   "design-system/no-raw-colors": "Color tokens",
   "design-system/no-restyle": "Component restyling",
@@ -204,6 +205,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "typescript/boundaries/no-cross-realm-builtin-instanceof": "Built-in instanceof",
   "typescript/boundaries/no-inherited-key-lookup": "Inherited keys",
   "typescript/boundaries/no-unvalidated-deserialization": "Deserialized values",
+  "typescript/boundaries/no-unvalidated-file-deserialization": "Deserialized files",
   "typescript/evidence/no-caller-chosen-result-type": "Caller-chosen types",
   "typescript/evidence/no-chained-type-assertions": "Chained assertions",
   "typescript/evidence/no-fallback-after-proof": "Fallback after proof",

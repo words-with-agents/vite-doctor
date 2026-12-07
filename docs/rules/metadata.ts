@@ -54,7 +54,7 @@ export const ruleDocumentationMetadata = {
   },
   "design-system/no-inline-styles": {
     description: "Keep styling in the design system rather than component call sites.",
-    why: "Ordinary inline properties bypass class-based styling. The Rule checks JSX elements, unreadable style objects, hardcoded colors in custom properties, and style elements.",
+    why: "Ordinary inline properties bypass class-based styling. The Rule checks JSX elements, hardcoded colors in custom properties, and style elements.",
     recommendedReplacement:
       "Use classes for styling. Pass dynamic values through CSS custom properties when needed, and use theme variables for colors.",
     examples: [
@@ -63,6 +63,22 @@ export const ruleDocumentationMetadata = {
         language: "tsx",
         invalid: '<div style={{ color: "#3b82f6" }}>Account settings</div>',
         valid: '<div className="text-primary">Account settings</div>',
+      },
+    ],
+  },
+  "design-system/no-dynamic-inline-styles": {
+    description: "Flag style bindings whose properties Doctor cannot read.",
+    why: "A style object built at runtime is never checked against the theme, so an off-theme color or size can reach the page unnoticed. Most of these bindings carry measured geometry that no class could hold, so the Rule runs in the strict preset only.",
+    recommendedReplacement:
+      "Bind classes chosen in code, or pass the runtime value through a CSS custom property that a class reads.",
+    examples: [
+      {
+        title: "Bind classes instead of a computed style object",
+        language: "vue",
+        invalid:
+          '<script setup lang="ts">\nconst props = defineProps<{ tone: string }>()\nconst style = computed(() => ({ color: props.tone }))\n</script>\n\n<template>\n  <span :style="style">New</span>\n</template>',
+        valid:
+          "<script setup lang=\"ts\">\nconst props = defineProps<{ tone: string }>()\n</script>\n\n<template>\n  <span :class=\"props.tone === 'warn' ? 'text-warning' : 'text-primary'\">New</span>\n</template>",
       },
     ],
   },
@@ -1861,7 +1877,7 @@ export const ruleDocumentationMetadata = {
   },
   "nuxt/routing/no-router-navigation-in-setup": {
     description: "Finds router.push() and router.replace() calls that run during component setup.",
-    why: "Setup also runs on the server, where router.push() does not send a redirect the way navigateTo() does. Doctor skips calls inside recognized client lifecycle hooks and event handlers, deferred VueUse watcher callbacks, and VueUse timer callbacks that cannot run immediately. A custom on*() name alone does not establish when its callback runs.",
+    why: "Setup also runs on the server, where router.push() does not send a redirect the way navigateTo() does. Doctor skips calls inside recognized client lifecycle hooks and event handlers, hook callbacks on a verified Nuxt app, and verified VueUse callbacks that cannot run immediately. If a VueUse-named callback looks deferred but Doctor cannot resolve the function to VueUse, it reports with low confidence. A custom on*() name alone does not establish when its callback runs.",
     recommendedReplacement:
       "Navigate from a client event or lifecycle hook, from route middleware, or with navigateTo() in universal code.",
     examples: [

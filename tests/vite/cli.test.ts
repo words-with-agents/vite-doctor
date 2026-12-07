@@ -1649,6 +1649,61 @@ test("migrate accepts an explicit standalone Nitro target", async () => {
   );
 });
 
+test("migrate reports source changes when replacing a nitropack peer", async () => {
+  await withFixture(
+    {
+      ...nitroRuntimeFixture({ nitro: "2.12.0", h3: "1.15.4" }),
+      "package.json": JSON.stringify({
+        peerDependencies: { nitropack: "^2.12.0" },
+        workspaces: ["packages/*"],
+      }),
+      "nitro.config.ts": 'import { defineNitroConfig } from "nitropack/config"\n',
+      "packages/compat/package.json": JSON.stringify({
+        peerDependencies: { nitropack: "^2.12.0" },
+        devDependencies: { nitro: "3.0.0-beta.1" },
+      }),
+      "packages/compat/node_modules/nitro/package.json": JSON.stringify({
+        name: "nitro",
+        version: "3.0.0-beta.1",
+      }),
+      "packages/compat/src/index.ts":
+        'export { defineNitroConfig } from "nitropack/config"\nexport * from "nitro/rollup"\n',
+    },
+    async (root) => {
+      const result = await runCli(["migrate", ".", "--to", "nitro@3", "--format", "json"], root);
+      const report = JSON.parse(result.output);
+      const stage = report.stages[1];
+
+      expect(stage.changes).toContainEqual(
+        expect.objectContaining({
+          to: "nitro@3",
+          instruction: "Update nitropack from 2.12.0 to nitro@3.",
+        }),
+      );
+      expect(stage.diagnostics).toContainEqual(
+        expect.objectContaining({ code: "NITRO0014", file: "nitro.config.ts" }),
+      );
+      expect(stage.changes).not.toContainEqual(
+        expect.objectContaining({ file: "packages/compat/package.json", to: "nitro@3" }),
+      );
+      expect(report.stages[0].diagnostics).toContainEqual(
+        expect.objectContaining({
+          code: "NITRO0014",
+          file: "packages/compat/src/index.ts",
+          range: expect.objectContaining({ line: 2 }),
+        }),
+      );
+      expect([...report.stages[0].diagnostics, ...stage.diagnostics]).not.toContainEqual(
+        expect.objectContaining({
+          code: "NITRO0014",
+          file: "packages/compat/src/index.ts",
+          range: expect.objectContaining({ line: 1 }),
+        }),
+      );
+    },
+  );
+});
+
 test("migrate rejects Nuxt targets outside Nuxt projects", async () => {
   await withFixture(
     {
