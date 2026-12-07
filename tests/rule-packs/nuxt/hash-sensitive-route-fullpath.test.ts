@@ -233,3 +233,123 @@ const url = computed(() => route.fullPath)
     expect(result.diagnostics.map(({ range }) => range?.line)).toEqual(lines);
   },
 );
+
+test("elk app/pages/[[server]]/collections.vue:18 skips a page key behind a client-set hydration flag", async () => {
+  const result = await runRuleFixture({
+    rule: noHashSensitiveRouteFullpathInSsrMarkup,
+    framework: "nuxt",
+    files: {
+      "nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",
+      "app/composables/vue.ts": `import { ref } from 'vue'
+export const isHydrated = ref(false)`,
+      "app/plugins/hydration.client.ts": `export default defineNuxtPlugin(() => { isHydrated.value = true })`,
+      "app/composables/server.ts": `export const isReady = ref(false)
+export function ready() { isReady.value = true }`,
+      "app/pages/collections.vue": `<script setup lang="ts">
+const route = useRoute()
+</script>
+<template>
+  <NuxtPage v-if="isHydrated" :key="route.fullPath" />
+  <NuxtPage v-if="isReady" :key="route.fullPath" />
+</template>`,
+    },
+  });
+  expect(result.diagnostics.map(({ range }) => range?.line)).toEqual([6]);
+});
+
+test.each([
+  [
+    "aliased script write",
+    `import { isHydrated as ready } from '../composables/vue'
+export default defineNuxtPlugin(() => { ready.value = true })`,
+    `<div v-if="isHydrated">{{ $route.fullPath }}</div>`,
+    1,
+  ],
+  [
+    "compound template write",
+    "",
+    `<div v-if="(ready ||= true)" /><div v-if="ready">{{ $route.fullPath }}</div>`,
+    1,
+  ],
+  [
+    "loop shadowing",
+    "",
+    `<template v-for="isHydrated in [true]"><div v-if="isHydrated">{{ $route.fullPath }}</div></template>`,
+    1,
+  ],
+  [
+    "slot shadowing",
+    "",
+    `<Panel v-slot="{ isHydrated }"><div v-if="isHydrated">{{ $route.fullPath }}</div></Panel>`,
+    1,
+  ],
+  [
+    "same-element loop",
+    "",
+    `<div v-for="isHydrated in [true]" v-if="isHydrated">{{ $route.fullPath }}</div>`,
+    0,
+  ],
+  ["template-only auto-import", "", `<div v-if="isHydrated">{{ $route.fullPath }}</div>`, 0],
+] as const)("NUXT0045 handles %s", async (name, plugin, template, expected) => {
+  const script =
+    name === "template-only auto-import"
+      ? ""
+      : `<script setup lang="ts">import { isHydrated as ready } from '../composables/vue'</script>`;
+  const result = await runRuleFixture({
+    rule: noHashSensitiveRouteFullpathInSsrMarkup,
+    framework: "nuxt",
+    files: {
+      "app/composables/vue.ts": `import { ref } from 'vue'; export const isHydrated = ref(false)`,
+      "app/plugins/hydration.client.ts": `export default defineNuxtPlugin(() => { isHydrated.value = true })`,
+      ...(plugin && { "app/plugins/universal.ts": plugin }),
+      "app/pages/index.vue": `${script}<template>${template}</template>`,
+    },
+  });
+  expect(result.diagnostics).toHaveLength(expected);
+});
+
+test.each([
+  ["export { useRoute } from '#imports'", 0],
+  ["export { useRoute as isHydrated } from '#imports'", 0],
+  ["export { type isHydrated } from '#imports'", 0],
+  ["export { isHydrated as ready } from '#imports'", 1],
+  ["export { unrelated } from '../composables/vue'", 0],
+  ["export { isHydrated as ready } from '../composables/vue'", 1],
+  ["export * from '#imports'", 1],
+])("NUXT0045 tracks flag re-exports: %s", async (barrel, expected) => {
+  const result = await runRuleFixture({
+    rule: noHashSensitiveRouteFullpathInSsrMarkup,
+    framework: "nuxt",
+    files: {
+      "app/composables/vue.ts": `import { ref } from 'vue'
+export const isHydrated = ref(false)
+export const unrelated = 0`,
+      "app/plugins/hydration.client.ts": `export default defineNuxtPlugin(() => { isHydrated.value = true })`,
+      "app/utils/barrel.ts": barrel,
+      "app/pages/index.vue": `<template><div v-if="isHydrated">{{ $route.fullPath }}</div></template>`,
+    },
+  });
+  expect(result.diagnostics).toHaveLength(expected);
+});
+
+test.each([
+  ["export { isHydrated } from '#imports'", 0],
+  ["export { hydrated as ready } from '#imports'", 1],
+])("NUXT0045 tracks the registered public flag name: %s", async (barrel, expected) => {
+  const result = await runRuleFixture({
+    rule: noHashSensitiveRouteFullpathInSsrMarkup,
+    framework: "nuxt",
+    files: {
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: "2100-01-01T00:00:00.000Z",
+        autoImportEnabled: true,
+        autoImports: [{ name: "isHydrated", as: "hydrated", from: "app/composables/vue.ts" }],
+      }),
+      "app/composables/vue.ts": `import { ref } from 'vue'; export const isHydrated = ref(false)`,
+      "app/plugins/hydration.client.ts": `export default defineNuxtPlugin(() => { hydrated.value = true })`,
+      "app/utils/barrel.ts": barrel,
+      "app/pages/index.vue": `<template><div v-if="hydrated">{{ $route.fullPath }}</div></template>`,
+    },
+  });
+  expect(result.diagnostics).toHaveLength(expected);
+});
