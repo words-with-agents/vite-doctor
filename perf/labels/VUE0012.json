@@ -1,0 +1,32 @@
+{
+  "code": "VUE0012",
+  "rule": "vue/ssr/no-random-or-local-time-render",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "fantastic-admin",
+      "file": "packages/components/src/basic/icon/_examples/_image.vue",
+      "note": "Math.random() inside a click handler, not render"
+    },
+    {
+      "corpus": "nuxt-ui-docs",
+      "file": "app/components/content/StarsBg.vue",
+      "note": "Math.random() inside a generator function called after mount"
+    }
+  ],
+  "audit": {
+    "doctor": "93002f70c",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "Date.now() or Math.random() outside the render path",
+        "corpus": "vue-vben-admin",
+        "findings": 2,
+        "read": 2,
+        "correct": 0,
+        "debatable": 0,
+        "false": 2
+      }
+    ]
+  }
+}

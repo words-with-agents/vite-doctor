@@ -25,6 +25,7 @@ test.skipIf(!built)(
     expect(diagnostics("design-doc-tints")).toEqual([
       'DS0002 The <style> block hardcodes the color rgba(255, 0, 0, 0.5) in "background"',
       'DS0003 "text-[#0D102C]" hardcodes an off-token value',
+      'DS0003 "shadow-[0_4px_12px_rgba(0,0,0,0.2)]" hardcodes an off-token value',
     ]);
   },
   60_000,
