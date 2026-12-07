@@ -138,9 +138,12 @@ export function isOnlyCalledFromClientOnlyContext(
       calls.push(node);
     else if (isThisMemberReference(node, name)) calls.push(node);
   });
-  // Calls the declaration makes itself, recursion included, say nothing about its callers.
+  // Calls the declaration makes itself, or that a function already on the chain makes, say nothing
+  // about who enters the cycle.
   const externalCalls = calls.filter(
-    (call) => call.start < declaration.start || call.start > declaration.end,
+    (call) =>
+      (call.start < declaration.start || call.start > declaration.end) &&
+      !seen.has(getFunctionLikeName(getDoctorParents(call).find(isFunctionNode)) ?? ""),
   );
   if (!externalCalls.length)
     return hasTemplate && isTemplateEventHandlerReference(context.source, name);
