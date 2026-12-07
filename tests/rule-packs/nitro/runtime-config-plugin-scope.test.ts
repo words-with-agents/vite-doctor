@@ -249,3 +249,42 @@ test.each([
   });
   expect(result.diagnostics).toEqual([]);
 });
+
+const proxyHandler = `export default defineCachedEventHandler(async (event) => {
+  const config = useRuntimeConfig()
+  return $fetch(config.tmdb.apiKey)
+})`;
+
+test.each([
+  ["a vercel.json", { "vercel.json": "{}" }, "info"],
+  [
+    "a node-server preset",
+    { "nuxt.config.ts": "export default defineNuxtConfig({ nitro: { preset: 'node-server' } })" },
+    "info",
+  ],
+  [
+    "a vercel.json next to a wrangler.toml",
+    { "vercel.json": "{}", "wrangler.toml": "name = 'x'" },
+    "warn",
+  ],
+  [
+    "a cloudflare preset",
+    {
+      "nuxt.config.ts":
+        "export default defineNuxtConfig({ nitro: { preset: 'cloudflare-module' } })",
+      "vercel.json": "{}",
+    },
+    "warn",
+  ],
+  ["no deployment evidence", {}, "warn"],
+] as const)(
+  "reports useRuntimeConfig() without the event with %s as %s",
+  async (_name, files, severity) => {
+    const result = await runRuleFixture({
+      rule: requireEventRuntimeConfigInServer,
+      framework: "nuxt",
+      files: { ...files, "server/routes/tmdb/[...path].ts": proxyHandler },
+    });
+    expect(result.diagnostics.map((item) => item.severity)).toEqual([severity]);
+  },
+);

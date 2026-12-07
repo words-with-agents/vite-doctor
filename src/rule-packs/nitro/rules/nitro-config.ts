@@ -283,6 +283,21 @@ function resolveDeployPreset(ctx: RuleContext): string | undefined {
   return [...presets][0];
 }
 
+const START_ENV_PRESET = /^(?:node(?:-|$)|bun$|vercel$|netlify$)/;
+const CLOUDFLARE_CONFIGS = ["wrangler.toml", "wrangler.json", "wrangler.jsonc"];
+
+/**
+ * Whether the deployment target reads process.env once at start, so config resolved at start
+ * equals config resolved per request. A named preset decides; otherwise a vercel.json with no
+ * Cloudflare config does.
+ */
+export function nitroReadsEnvAtStart(ctx: RuleContext): boolean {
+  const preset = nitroDeployPreset(ctx);
+  if (preset) return START_ENV_PRESET.test(preset);
+  const has = (file: string) => ctx.fs.exists(resolve(ctx.project.root, file));
+  return has("vercel.json") && !CLOUDFLARE_CONFIGS.some(has);
+}
+
 function kebabPreset(name: string) {
   return name
     .replace(/([a-z\d])([A-Z])/g, "$1-$2")
