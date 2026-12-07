@@ -56,7 +56,7 @@ export const noActionBypass = createRule({
     id: RULE_ID,
     title: "Write store state through the action that already writes it",
     description:
-      "Report Pinia state that the store's own action writes, yet two or more other files write directly.",
+      "Report Pinia state that the store's own action writes, yet two or more other files write directly. One file writing directly is not reported.",
     why: "Pinia lets any component write store state, but an action that already writes a property shows that the store author meant changes to go through it. When several components write the same property directly, the changes are scattered across files and skip whatever the action enforces, such as validation, derived bookkeeping, or persistence.",
     recommendedReplacement:
       "Call the store's existing action from the components, or add an action for a change it does not cover yet, such as a reset. Keep the property in the store's state; do not copy it into components.",

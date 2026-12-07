@@ -38,20 +38,28 @@ export const preferRouteMethodSuffix = createRule({
   meta: {
     id: "nitro/request/prefer-route-method-suffix",
     title: "Use Nitro route method suffixes",
-    description:
-      "File-routed Nitro handlers should use HTTP method filename suffixes instead of manual request method gates.",
-    why: "Nitro's file router can bind handlers to HTTP methods before user code runs, which keeps unsupported methods out of the handler and makes the route contract visible in the filesystem.",
+    description: "Finds manual HTTP method dispatch in file-routed Nitro handlers.",
+    why: "Nitro can select a method-suffixed file before running the handler. A method-suffixed file makes Nitro answer the other methods with 404, where a manual guard usually answers 405. Moving an entire handler can also skip work before a guard and drop responses for other methods.",
     recommendedReplacement:
-      "Use method-suffixed route files. Preserve other method branches and fallback responses when splitting a handler.",
+      "Extract method-specific branches to suffixed files while preserving shared setup, other methods, and fallback responses. Move the whole handler only when the guard limits it to those methods and no observable work runs before it.",
     examples: [
       {
-        title: "Move method gates into the route filename",
+        title: "Keep the fallback when splitting a route",
+        language: "ts",
+        filename: "server/api/me.ts",
+        invalid:
+          "// server/api/me.ts\nexport default defineEventHandler(event => {\n  if (event.method === 'GET') return getMe(event)\n  if (event.method !== 'PATCH') throw createError({ statusCode: 405 })\n  return updateMe(event)\n})",
+        valid:
+          "// server/api/me.patch.ts (keep GET and the 405 fallback in server/api/me.ts)\nexport default defineEventHandler(event => updateMe(event))",
+      },
+      {
+        title: "Whole handler is POST-only (other methods become 404 instead of 405)",
         language: "ts",
         filename: "server/api/user.ts",
         invalid:
-          "export default defineEventHandler((event) => {\n  if (getMethod(event) !== 'POST') throw createError({ statusCode: 405 })\n  return createUser(event)\n})",
+          "// server/api/user.ts\nexport default defineEventHandler((event) => {\n  if (event.method !== 'POST') throw createError({ statusCode: 405 })\n  return createUser(event)\n})",
         valid:
-          "// server/api/user.post.ts\nexport default defineEventHandler((event) => {\n  return createUser(event)\n})",
+          "// server/api/user.post.ts\nexport default defineEventHandler((event) => createUser(event))",
       },
     ],
     category: "request",

@@ -33,8 +33,8 @@ export const noRouteObjectPageKey = createRule({
             "nuxt/routing/no-route-object-page-key",
             "warn",
             "routing",
-            "Using the route object as a NuxtPage page key can diverge from Nuxt's Suspense-backed page lifecycle.",
-            "Use a stable string key derived from route params or explicit page metadata.",
+            "This page key reads the route from the parent template or returns the route object, which can lag behind or remount the page <NuxtPage> is rendering.",
+            'Pass a function returning a string: :page-key="route => route.path".',
           );
         },
       },

@@ -27,7 +27,7 @@ export const requireSafetyCommentForTypeAssertion = createRule({
     severity: "warn",
     confidence: "proven",
     fixable: "suggestion",
-    docsUrl: "https://github.com/dmmulroy/anti-slop#require-safety-comment-for-type-assertion",
+    docsUrl: "https://vite-doctor.onmax.me/typescript",
     requires: { script: true },
     aiGeneratedCodeRisk: "high",
   },

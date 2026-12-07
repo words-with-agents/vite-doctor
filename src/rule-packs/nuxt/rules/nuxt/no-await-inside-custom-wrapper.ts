@@ -32,14 +32,15 @@ export const noAwaitInsideCustomWrapper = createRule({
         const wrapper = nearestFunctionOrProgram(node);
         if (!WRAPPER_NAME.test(functionName(wrapper) ?? "")) return;
         if (!awaitsDataComposable(ctx, node.argument, wrapper)) return;
+        const wrapperName = functionName(wrapper) ?? "this composable";
         report(
           ctx,
           node,
           "nuxt/fetch/no-await-inside-custom-wrapper",
           "error",
           "fetching",
-          "Custom wrappers around useFetch/useAsyncData should return the composable directly. Awaiting inside the wrapper can break Nuxt async context behavior.",
-          "Return the useFetch/useAsyncData promise directly from the custom wrapper.",
+          `Awaiting useFetch/useAsyncData here makes ${wrapperName}() return a plain Promise and drops the Nuxt context for code after the await.`,
+          "Return the useFetch() or useAsyncData() call without await; callers can await it in setup.",
         );
       },
     };
