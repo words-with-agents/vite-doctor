@@ -167,6 +167,11 @@ export function createEslintVueRule(options: {
   eslintOptions?: (ruleOptions: unknown, eslintId: string) => unknown;
   /** Drops eslint messages that Doctor does not treat as a defect, such as a style-only variant. */
   keepMessage?: (message: EslintMessage, ctx: RuleContext) => boolean;
+  /** Lowers the confidence of a kept message when Doctor's evidence about it is partial. */
+  messageConfidence?: (
+    message: EslintMessage,
+    ctx: RuleContext,
+  ) => RuleReportMetadata["confidence"] | undefined;
   messageOverrides?: EslintMessageClassifier;
   meta: DoctorRule["meta"];
   /** Set for rules that read template expressions, so TypeScript syntax in them is not lost. */
@@ -199,6 +204,7 @@ export function createEslintVueRule(options: {
               options.meta,
               message,
               options.messageOverrides && overrides.get(message),
+              options.messageConfidence?.(message, ctx),
             );
           }
         },
@@ -403,6 +409,7 @@ function reportEslintMessage(
   meta: DoctorRule["meta"],
   message: EslintMessage,
   overrides?: EslintMessageOverrides,
+  confidence?: RuleReportMetadata["confidence"],
 ) {
   const code = codeForRuleId(diagnosticCodesByRuleId, doctorId);
   if (!code) throw doctorInternalDiagnostics.DOC0013({ ruleId: doctorId });
@@ -418,7 +425,7 @@ function reportEslintMessage(
     {
       ruleId: doctorId,
       severity: overrides?.severity ?? meta.severity,
-      confidence: overrides?.confidence,
+      confidence: overrides?.confidence ?? confidence,
       category: meta.category,
       file: ctx.file.path,
       range: rangeFromLintMessage(ctx.file.text, message),

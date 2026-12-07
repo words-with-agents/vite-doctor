@@ -17,6 +17,7 @@ export {
   noInheritedKeyLookup,
   noDeadParameterDefault,
   noObjectParameters,
+  noRestatedUnion,
   noUnpassedParameter,
   noUnknownTypeAliases,
   noUnvalidatedDeserialization,

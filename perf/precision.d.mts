@@ -44,4 +44,5 @@ export function labelsInPreset<L extends { rule: string }>(
     activation?: unknown;
   }[],
   preset: "auto" | "strict",
+  options?: { includeWorkspaceAnalyses?: boolean },
 ): { checked: L[]; skipped: L[] };
