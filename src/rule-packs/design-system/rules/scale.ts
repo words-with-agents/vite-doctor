@@ -1,5 +1,5 @@
 import { parseSync } from "oxc-parser";
-import { join } from "pathe";
+import { dirname, extname, join, resolve } from "pathe";
 import { parse as parseCss } from "postcss";
 import { minVersion, satisfies, subset, validRange } from "semver";
 import type { RuleContext } from "../../../core/index.js";
@@ -297,7 +297,7 @@ export function isUnscaledWidth(
     v4 && Number.isInteger(width) && (utility === "border" || (utility === "stroke" && !value[2]));
   return (
     (hairline || wholeWidth) &&
-    !declaresWidthStep(ctx, themeFile, scales, width, utility === "stroke")
+    !declaresWidthStep(ctx, themeFile, scales, width, utility === "stroke", version)
   );
 }
 
@@ -305,12 +305,14 @@ export function isUnthemedStrokeWidth(
   ctx: RuleContext,
   className: string,
   themeFile: string | null,
+  version: TailwindVersion | undefined,
 ): boolean {
   const value = /^!?\[stroke-width:([^\]]+)\]!?$/.exec(baseUtility(className))?.[1];
   if (value === undefined) return false;
   const width = pixels(value, true);
   return (
-    width === undefined || !declaresWidthStep(ctx, themeFile, widthScales.stroke!, width, true)
+    width === undefined ||
+    !declaresWidthStep(ctx, themeFile, widthScales.stroke!, width, true, version)
   );
 }
 
@@ -320,11 +322,53 @@ function declaresWidthStep(
   scales: string[],
   width: number,
   unitless: boolean,
+  version: TailwindVersion | undefined,
 ): boolean {
-  return (
-    (themeFile !== null && stylesheetDeclaresStep(ctx, themeFile, scales, width, unitless)) ||
-    projectConfigs(ctx).some((file) => configDeclaresStep(ctx, file, scales, width, unitless))
-  );
+  if (themeFile !== null && stylesheetDeclaresStep(ctx, themeFile, scales, width, unitless)) {
+    return true;
+  }
+  const configs = version?.major === 4 ? stylesheetConfigs(ctx, themeFile) : projectConfigs(ctx);
+  return configs.some((file) => configDeclaresStep(ctx, file, scales, width, unitless));
+}
+
+function stylesheetConfigs(ctx: RuleContext, themeFile: string | null): readonly string[] {
+  if (themeFile === null) return [];
+  const key = `design-system:width-theme-configs:${themeFile}`;
+  const cached = ctx.cache.get<readonly string[]>(key);
+  if (cached) return cached;
+  const configs = new Set<string>();
+  const visited = new Set<string>();
+  const visit = (file: string): boolean => {
+    if (visited.has(file)) return true;
+    const text = ctx.fs.readText(file);
+    if (text === undefined) return false;
+    visited.add(file);
+    let css;
+    try {
+      css = parseCss(text);
+    } catch {
+      return true;
+    }
+    const relative = /^\.{1,2}\//;
+    css.walkAtRules("config", (rule) => {
+      if (rule.parent?.type !== "root") return;
+      const match = /^(?:"([^"]+)"|'([^']+)')$/.exec(rule.params);
+      const entry = match?.[1] ?? match?.[2];
+      if (entry && relative.test(entry)) configs.add(resolve(dirname(file), entry));
+    });
+    css.walkAtRules("import", (rule) => {
+      const match = /^(?:"([^"]+)"|'([^']+)')/.exec(rule.params);
+      const entry = match?.[1] ?? match?.[2];
+      if (!entry || !relative.test(entry)) return;
+      const imported = resolve(dirname(file), entry);
+      if (!visit(imported) && !extname(imported)) visit(`${imported}.css`);
+    });
+    return true;
+  };
+  visit(themeFile);
+  const files = [...configs];
+  ctx.cache.set(key, files);
+  return files;
 }
 
 function stylesheetDeclaresStep(

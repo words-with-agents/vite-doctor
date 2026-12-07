@@ -796,6 +796,46 @@ test("reports hardcoded widths when Tailwind v4 declares a matching step", async
   ]);
 });
 
+test.each<[string, Record<string, string>, string[]]>([
+  ["no directive", {}, []],
+  [
+    "a commented directive",
+    { "src/styles.css": `${v4Theme}/* @config '../tailwind.config.js'; */` },
+    [],
+  ],
+  [
+    "a different config",
+    {
+      "src/styles.css": `${v4Theme}@config './theme.config.js';`,
+      "src/theme.config.js": "export default {};",
+    },
+    [],
+  ],
+  [
+    "a local directive",
+    { "src/styles.css": `${v4Theme}@config '../tailwind.config.js';` },
+    ["border-[3px]", "stroke-[2]", "[stroke-width:2]"],
+  ],
+  [
+    "a directive in an imported stylesheet",
+    {
+      "src/styles.css": `${v4Theme}@import './theme/config.css';`,
+      "src/theme/config.css": `@config '../../tailwind.config.js';`,
+    },
+    ["border-[3px]", "stroke-[2]", "[stroke-width:2]"],
+  ],
+])("checks Tailwind v4 config widths with %s", async (_, stylesheets, expected) => {
+  const result = await findings({
+    "tailwind.config.js": `export default { theme: { extend: {
+      borderWidth: { card: '3px' }, strokeWidth: { icon: 2 },
+    } } };`,
+    "src/styles.css": v4Theme,
+    ...stylesheets,
+    "src/Card.vue": '<template><svg class="border-[3px] stroke-[2] [stroke-width:2]" /></template>',
+  });
+  expect(result.map(({ className }) => className)).toEqual(expected);
+});
+
 test("skips variable references and arbitrary properties no theme holds, and keeps themed ones", async () => {
   const result = await findings({
     "src/styles.css": v4Theme,
