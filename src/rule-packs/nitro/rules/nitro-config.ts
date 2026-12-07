@@ -240,18 +240,23 @@ const PRESET_ASSIGNMENT =
  * can override it. Scripts are not used as positive evidence of a deployment target.
  */
 export function nitroDeployPreset(ctx: RuleContext): string | undefined {
+  return deployPresetEvidence(ctx) ?? undefined;
+}
+
+/** Null means the deployment preset is uncertain; undefined means no preset evidence. */
+function deployPresetEvidence(ctx: RuleContext): string | null | undefined {
   const key = "nitro:deploy-preset";
-  const cached = ctx.cache.get<{ preset?: string }>(key);
+  const cached = ctx.cache.get<{ preset: string | null | undefined }>(key);
   if (cached) return cached.preset;
   const preset = resolveDeployPreset(ctx);
   ctx.cache.set(key, { preset });
   return preset;
 }
 
-function resolveDeployPreset(ctx: RuleContext): string | undefined {
+function resolveDeployPreset(ctx: RuleContext): string | null | undefined {
   const presets = new Set<string>();
   for (const source of nitroConfigSources(ctx)) {
-    if (!source.nitro || source.nuxt === null) return undefined;
+    if (!source.nitro || source.nuxt === null) return null;
     if (
       source.nuxt &&
       (hasOpaqueKeys(source.nuxt) ||
@@ -259,15 +264,15 @@ function resolveDeployPreset(ctx: RuleContext): string | undefined {
         findProperty(source.nuxt, "extends") !== undefined ||
         findProperty(source.nuxt, "hooks") !== undefined)
     )
-      return undefined;
-    if (hasOpaqueNitroContributors(source.nitro)) return undefined;
+      return null;
+    if (hasOpaqueNitroContributors(source.nitro)) return null;
     const value = findProperty(source.nitro, "preset");
     if (value === undefined) continue;
     const preset = staticStringOrBoolean(value);
-    if (typeof preset !== "string") return undefined;
+    if (typeof preset !== "string") return null;
     presets.add(kebabPreset(preset));
   }
-  if (presets.size !== 1 || scannedNitroModuleDirs(ctx).length) return undefined;
+  if (presets.size > 1 || scannedNitroModuleDirs(ctx).length) return null;
   const manifest = ctx.fs.readJson(resolve(ctx.project.root, "package.json"));
   const scripts = isRecord(manifest) ? manifest.scripts : undefined;
   for (const script of typeof scripts === "object" && scripts ? Object.values(scripts) : []) {
@@ -278,9 +283,9 @@ function resolveDeployPreset(ctx: RuleContext): string | undefined {
       (/\b(?:build|generate|prepare)\b/.test(command) &&
         /(?:^|\s)--preset(?:[=\s]|$)/.test(command))
     )
-      return undefined;
+      return null;
   }
-  return [...presets][0];
+  return presets.values().next().value;
 }
 
 const START_ENV_PRESET = /^(?:node(?:-|$)|bun$|vercel$|netlify$)/;
@@ -288,12 +293,12 @@ const CLOUDFLARE_CONFIGS = ["wrangler.toml", "wrangler.json", "wrangler.jsonc"];
 
 /**
  * Whether the deployment target reads process.env once at start, so config resolved at start
- * equals config resolved per request. A named preset decides; otherwise a vercel.json with no
- * Cloudflare config does.
+ * equals config resolved per request. Only fall back to vercel.json when no preset evidence
+ * or Cloudflare config is present.
  */
 export function nitroReadsEnvAtStart(ctx: RuleContext): boolean {
-  const preset = nitroDeployPreset(ctx);
-  if (preset) return START_ENV_PRESET.test(preset);
+  const preset = deployPresetEvidence(ctx);
+  if (preset !== undefined) return preset !== null && START_ENV_PRESET.test(preset);
   const has = (file: string) => ctx.fs.exists(resolve(ctx.project.root, file));
   return has("vercel.json") && !CLOUDFLARE_CONFIGS.some(has);
 }

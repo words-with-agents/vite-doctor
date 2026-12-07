@@ -276,9 +276,39 @@ test.each([
     },
     "warn",
   ],
+  [
+    "a vercel.json and a Cloudflare build script",
+    {
+      "vercel.json": "{}",
+      "package.json": JSON.stringify({
+        scripts: { "build:cloudflare": "NITRO_PRESET=cloudflare-module nuxt build" },
+      }),
+    },
+    "warn",
+  ],
+  [
+    "a node-server preset overridden by a Cloudflare build script",
+    {
+      "vercel.json": "{}",
+      "nuxt.config.ts": "export default defineNuxtConfig({ nitro: { preset: 'node-server' } })",
+      "package.json": JSON.stringify({
+        scripts: { "build:cloudflare": "NITRO_PRESET=cloudflare-module nuxt build" },
+      }),
+    },
+    "warn",
+  ],
+  [
+    "a vercel.json and conflicting presets",
+    {
+      "vercel.json": "{}",
+      "nuxt.config.ts": "export default defineNuxtConfig({ nitro: { preset: 'node-server' } })",
+      "nitro.config.ts": "export default defineNitroConfig({ preset: 'cloudflare-module' })",
+    },
+    "warn",
+  ],
   ["no deployment evidence", {}, "warn"],
 ] as const)(
-  "reports useRuntimeConfig() without the event with %s as %s",
+  "reports useRuntimeConfig() without the event with %s",
   async (_name, files, severity) => {
     const result = await runRuleFixture({
       rule: requireEventRuntimeConfigInServer,
