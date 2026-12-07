@@ -8,11 +8,12 @@ import type {
 } from "../../../../core/index.js";
 import {
   findTemplateDirective,
+  templateDirectiveBindings,
   templateExpressionReferences,
   walkTemplate,
   TemplateNodeType,
 } from "../../../../core/rule-authoring.js";
-import type { Node } from "../../../../core/ast.js";
+import { memberPath, type Node } from "../../../../core/ast.js";
 import {
   componentState,
   isStatefulControl,
@@ -76,16 +77,58 @@ export function statefulReason(
   ctx: RuleContext,
   element: TemplateElementNode,
   parent: TemplateParentNode | undefined,
-  itemAlias: string | null,
+  vFor: TemplateDirectiveNode,
   indexAlias: string,
   hasCharacterSlots: boolean,
 ): Stateful | null {
   if (parent?.type === TemplateNodeType.ELEMENT && TRANSITION_GROUP_TAGS.has(parent.tag))
     return { reason: "transition", tag: element.tag };
-  const stateOf = (node: TemplateElementNode) => {
-    const state = ownStatefulReason(ctx, node);
-    if (state?.reason === "model" && isPositionalModel(ctx, node, itemAlias, indexAlias))
-      return null;
+  const parsed = vFor.forParseResult;
+  const itemAlias = aliasIdentifier(parsed?.value);
+  const itemBindings = new Set(templateDirectiveBindings(vFor));
+  itemBindings.delete(indexAlias);
+  const source = parsed && ctx.helpers.parseTemplateExpression(parsed.source);
+  const sourcePaths = new Set(
+    source && templateExpressionReferences(source).map(({ id }) => id.name),
+  );
+  if (source)
+    walkNodes(source, (part) => {
+      if (part.type !== "MemberExpression") return;
+      const path = memberPath(part);
+      if (path) sourcePaths.add(path);
+    });
+  const isPositionalModel = (node: TemplateElementNode, model: TemplateDirectiveNode) => {
+    const target = model.exp && ctx.helpers.parseTemplateExpression(model.exp);
+    if (
+      target?.type !== "MemberExpression" ||
+      !target.computed ||
+      target.property.type !== "Identifier" ||
+      target.property.name !== indexAlias
+    )
+      return false;
+    const storage = memberPath(target.object);
+    if (!storage || !source || sourcePaths.has(storage)) return false;
+    const localBindings = new Set(itemBindings);
+    for (const directive of node.props) {
+      if (
+        directive.type === TemplateNodeType.DIRECTIVE &&
+        (directive.name === "slot" || (directive.name === "for" && node !== element))
+      ) {
+        for (const name of templateDirectiveBindings(directive)) localBindings.add(name);
+      }
+    }
+    return !templateExpressionReferences(target).some(({ id }) => localBindings.has(id.name));
+  };
+  const stateOf = (node: TemplateElementNode): Stateful | null => {
+    let hasPositionalModels = false;
+    for (const prop of node.props) {
+      if (prop.type !== TemplateNodeType.DIRECTIVE || prop.name !== "model") continue;
+      if (!isPositionalModel(node, prop)) return { reason: "model", tag: node.tag };
+      hasPositionalModels = true;
+    }
+    const state = hasPositionalModels
+      ? componentStatefulReason(ctx, node, true, true)
+      : ownStatefulReason(ctx, node);
     return state?.reason === "control" &&
       hasCharacterSlots &&
       (node === element || !findTemplateDirective(node, "for")) &&
@@ -102,26 +145,6 @@ export function statefulReason(
     return null;
   }
   return stateOf(element);
-}
-
-/** `v-model="values[index]"`: the value lives in storage addressed by the position the key names. */
-function isPositionalModel(
-  ctx: RuleContext,
-  node: TemplateElementNode,
-  itemAlias: string | null,
-  indexAlias: string,
-): boolean {
-  const model = findTemplateDirective(node, "model")?.exp;
-  const expression = model && ctx.helpers.parseTemplateExpression(model);
-  if (!expression) return false;
-  const subscripts: Node[] = [];
-  walkNodes(expression, (part) => {
-    if (part.type === "MemberExpression" && part.computed) subscripts.push(part.property);
-  });
-  return (
-    subscripts.some((property) => property.type === "Identifier" && property.name === indexAlias) &&
-    !(itemAlias && templateExpressionReferences(expression).some(({ id }) => id.name === itemAlias))
-  );
 }
 
 function isPositionalInput(
@@ -159,10 +182,20 @@ export function ownStatefulReason(
   const tag = element.tag;
   if (findTemplateDirective(element, "model")) return { reason: "model", tag };
   if (element.tagType === 0) return isStatefulControl(element) ? { reason: "control", tag } : null;
+  return componentStatefulReason(ctx, element, inspectSlots);
+}
+
+function componentStatefulReason(
+  ctx: RuleContext,
+  element: TemplateElementNode,
+  inspectSlots: boolean,
+  requireEvidence = false,
+): Stateful | null {
+  const tag = element.tag;
   if (element.tagType !== 1 || STATELESS_COMPONENTS.has(tag) || DYNAMIC_COMPONENT_TAGS.has(tag))
     return null;
   const file = resolveComponentFile(ctx, mergedProgram(ctx.file.sfc), ctx.file.path, tag);
-  if (!file) {
+  if (!file && !requireEvidence) {
     if (!nameSuggestsState(tag)) return null;
     return {
       reason: "component",
@@ -171,7 +204,6 @@ export function ownStatefulReason(
       evidence: `Doctor could not read <${tag}>'s source, so this rests on its name, which says it holds input or open state`,
     };
   }
-  const state = componentState(ctx, file);
   const slotStates: Stateful[] = [];
   if (inspectSlots) {
     // The walker already visits all descendants; each callback only classifies its own element.
@@ -183,7 +215,9 @@ export function ownStatefulReason(
   }
   const slotState = slotStates.at(0);
   if (slotState) return slotState;
-  if (state.kind === "stateless") return null;
+  if (!file) return null;
+  const state = componentState(ctx, file);
+  if (state.kind === "stateless" || (requireEvidence && state.kind === "unknown")) return null;
   const name = file.slice(file.lastIndexOf("/") + 1);
   const evidence =
     state.kind === "stateful"
