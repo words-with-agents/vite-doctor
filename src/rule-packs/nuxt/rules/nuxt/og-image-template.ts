@@ -1,4 +1,4 @@
-import { join, relative } from "pathe";
+import { join, relative, resolve } from "pathe";
 import { literalValueOf } from "../../../../core/ast.js";
 import type { RuleContext } from "../../../../core/index.js";
 import { readExportedNuxtOption } from "../../../../core/internal/nuxt-config.js";
@@ -8,42 +8,54 @@ const defaultTemplatePath = /^components\/(?:OgImage|OgImageTemplate|OgImageComm
 const rendererTemplateSuffix = /\.(?:satori|browser|takumi)\.vue$/;
 
 export async function isServerOnlyOgImageTemplate(ctx: RuleContext): Promise<boolean> {
-  const nuxt = ctx.project.nuxt;
-  if (!nuxt || !defaultTemplatePath.test(relative(nuxt.appDir, ctx.file.path))) return false;
-  if (nuxt.ssrDisabled || nuxt.manifest?.componentIslands === false) return false;
-
-  const components = nuxt.manifest?.resolvedComponents;
-  if (components) {
-    const registrations = components.filter(({ file }) => file === ctx.file.path);
-    if (
-      !registrations.length ||
-      registrations.some(
-        ({ name, mode }) =>
-          mode !== "server" ||
-          components.some((entry) => entry.name === name && entry.mode === "client"),
-      )
-    )
-      return false;
-  } else {
-    const root = join(ctx.project.root, workspaceViewRoot(ctx.project) ?? ".");
-    const registration = defaultTemplateRegistration(ctx, root);
-    if (
-      !registration ||
-      (registration === "renderer-only" && !rendererTemplateSuffix.test(ctx.file.path))
-    )
-      return false;
-  }
-
+  if (!hasOgImageTemplateRegistration(ctx, ctx.file.path)) return false;
   const graph = await ctx.inventory.importGraph();
   return !graph
     .importersOf(ctx.file.path)
     .some((edge) => !edge.typeOnly && edge.clientReachable !== false);
 }
 
-type DefaultRegistration = "all" | "renderer-only" | false;
+export function hasOgImageTemplateRegistration(ctx: RuleContext, file: string): boolean {
+  const nuxt = ctx.project.nuxt;
+  if (!nuxt) return false;
+  if (nuxt.ssrDisabled || nuxt.manifest?.componentIslands === false) return false;
+
+  const root = join(ctx.project.root, workspaceViewRoot(ctx.project) ?? ".");
+  const registration = defaultTemplateRegistration(ctx, root);
+  if (registration === "disabled") return false;
+  const inPrimaryApp = defaultTemplatePath.test(relative(nuxt.appDir, file));
+  const components = nuxt.manifest?.resolvedComponents;
+  if (components) {
+    if (
+      !inPrimaryApp &&
+      !nuxt.layers.some(
+        ({ root: layerRoot, srcDir }) =>
+          srcDir !== undefined &&
+          defaultTemplatePath.test(relative(resolve(root, layerRoot, srcDir), file)),
+      )
+    )
+      return false;
+    const registrations = components.filter((entry) => resolve(root, entry.file) === file);
+    return (
+      registrations.length > 0 &&
+      registrations.every(
+        ({ name, mode }) =>
+          mode === "server" &&
+          !components.some((entry) => entry.name === name && entry.mode === "client"),
+      )
+    );
+  }
+  return (
+    inPrimaryApp &&
+    (registration === "all" ||
+      (registration === "renderer-only" && rendererTemplateSuffix.test(file)))
+  );
+}
+
+type DefaultRegistration = "all" | "renderer-only" | "disabled" | false;
 
 function defaultTemplateRegistration(ctx: RuleContext, root: string): DefaultRegistration {
-  const key = `nuxt/fetch/no-raw-fetch-in-setup:og-image:${root}`;
+  const key = `nuxt:og-image-registration:${root}`;
   const cached = ctx.cache.get<DefaultRegistration>(key);
   if (cached !== undefined) return cached;
   const registered = readDefaultRegistration(ctx, root);
@@ -63,6 +75,7 @@ function readDefaultRegistration(ctx: RuleContext, root: string): DefaultRegistr
     const enabled = read("ogImage", "enabled");
     const islands = read("experimental", "componentIslands");
     const ssr = read("ssr");
+    if (literalValueOf(ogImage) === false || literalValueOf(enabled) === false) return "disabled";
     const active =
       modules?.type === "ArrayExpression" &&
       modules.elements.some(

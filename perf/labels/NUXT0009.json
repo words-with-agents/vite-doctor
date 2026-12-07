@@ -37,10 +37,22 @@
       "corpus": "nuxt-movies",
       "file": "app/components/person/Card.vue",
       "note": "has alt"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "components/OgImage/Template.vue",
+      "line": 68,
+      "note": "satori OG card; @nuxtjs/seo 3 registers unsuffixed OgImage templates"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "components/OgImage/Template.vue",
+      "line": 162,
+      "note": "satori OG card; @nuxtjs/seo 3 registers unsuffixed OgImage templates"
     }
   ],
   "audit": {
-    "doctor": "0ddb65ffec4",
+    "doctor": "7386c60f3",
     "preset": "auto",
     "clusters": [
       {
@@ -67,8 +79,8 @@
         "findings": 3,
         "read": 3,
         "correct": 0,
-        "debatable": 0,
-        "false": 3
+        "debatable": 3,
+        "false": 0
       },
       {
         "shape": "missing alt",
@@ -78,15 +90,6 @@
         "correct": 7,
         "debatable": 0,
         "false": 0
-      },
-      {
-        "shape": "og-image template img",
-        "corpus": "agency-os",
-        "findings": 2,
-        "read": 2,
-        "correct": 0,
-        "debatable": 0,
-        "false": 2
       }
     ]
   }

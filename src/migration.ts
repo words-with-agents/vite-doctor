@@ -120,9 +120,14 @@ export async function createMigrationReport(
     targetProject,
     { directH3, providerH3, explicitNitroOnly },
   );
+  const { changes, nitropackReplacementRoots } = dependencyChanges(
+    current,
+    targetProject,
+    targetSpec.requested,
+  );
   const result = await runViteDoctor({
     root,
-    runtimeTarget,
+    project: { ...targetProject, nitropackReplacementRoots },
     rules: migrationScopes.size ? [...migrationScopes.keys()].join(",") : "__doctor_no_rules__",
     cache: false,
   });
@@ -134,7 +139,6 @@ export async function createMigrationReport(
     unshimmedScopes,
   );
   const diagnostics = [...sourceDiagnostics, ...targetDiagnostics];
-  const changes = dependencyChanges(current, targetProject, targetSpec.requested);
   return {
     version: viteDoctorVersion,
     reportVersion: 1,
@@ -508,12 +512,9 @@ function targetFromRequested(
   return { source, requested, runtime };
 }
 
-function dependencyChanges(
-  project: ProjectInfo,
-  targetProject: ProjectInfo,
-  requested: string[],
-): MigrationDependencyStage["changes"] {
+function dependencyChanges(project: ProjectInfo, targetProject: ProjectInfo, requested: string[]) {
   const changes: MigrationDependencyStage["changes"] = [];
+  const nitropackReplacementRoots = new Set<string>();
   const packages = projectWorkspacePackages(project);
   for (const target of requested) {
     if (target === "h3@2") {
@@ -529,6 +530,9 @@ function dependencyChanges(
       if (next?.provenance !== "target") continue;
       if (current?.owner !== "project") continue;
       if (runtimeName === "nitro" && isInstalledNitro3(current)) continue;
+      if (runtimeName === "nitro" && current.requestedName === "nitropack") {
+        nitropackReplacementRoots.add(resolve(project.root, root));
+      }
       const file = root === "." ? undefined : `${root}/package.json`;
       changes.push({
         kind: "dependency",
@@ -585,7 +589,7 @@ function dependencyChanges(
         : compatibilityInstruction,
     });
   }
-  return changes;
+  return { changes, nitropackReplacementRoots };
 }
 
 function h3DependencyChanges(project: ProjectInfo): MigrationDependencyStage["changes"] {
