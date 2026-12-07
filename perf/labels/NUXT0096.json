@@ -1,0 +1,69 @@
+{
+  "code": "NUXT0096",
+  "rule": "nuxt/imports/prefer-alias-over-relative-parent",
+  "positives": [
+    {
+      "corpus": "nuxt-com",
+      "file": "server/utils/content/pull.ts",
+      "line": 9,
+      "note": "relative ../ import where #shared or ~~ alias exists"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "server/utils/content/plugins/index.ts",
+      "line": 17,
+      "note": "relative ../ import of shared/"
+    },
+    {
+      "corpus": "sink",
+      "file": "server/api/link/ai.get.ts",
+      "line": 2,
+      "note": "relative ../ import"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "nuxt-com",
+      "file": "server/api/templates/preview.post.ts",
+      "note": "aliases"
+    },
+    {
+      "corpus": "sink",
+      "file": "server/utils/analytics-queries.ts",
+      "note": "aliases"
+    }
+  ],
+  "audit": {
+    "doctor": "0ddb65ffec4",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "relative parent import",
+        "corpus": "nuxt-com",
+        "findings": 41,
+        "read": 5,
+        "correct": 5,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "relative parent import",
+        "corpus": "sink",
+        "findings": 28,
+        "read": 2,
+        "correct": 2,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "relative parent import",
+        "corpus": "artsite",
+        "findings": 1,
+        "read": 1,
+        "correct": 1,
+        "debatable": 0,
+        "false": 0
+      }
+    ]
+  }
+}

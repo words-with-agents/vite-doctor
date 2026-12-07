@@ -1,0 +1,32 @@
+{
+  "code": "NUXT0015",
+  "rule": "nuxt-ui/require-uapp-root",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "nuxt-ui-dashboard",
+      "file": "app/app.vue",
+      "note": "wraps the app in UApp"
+    },
+    {
+      "corpus": "nuxt-ui-chat",
+      "file": "app/app.vue",
+      "note": "wraps the app in UApp"
+    }
+  ],
+  "audit": {
+    "doctor": "0ddb65ffec4",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "useToast on @nuxt/ui ^2",
+        "corpus": "agency-os",
+        "findings": 2,
+        "read": 2,
+        "correct": 0,
+        "debatable": 0,
+        "false": 2
+      }
+    ]
+  }
+}

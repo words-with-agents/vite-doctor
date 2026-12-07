@@ -1,0 +1,30 @@
+{
+  "code": "NUXT0037",
+  "rule": "nuxt/middleware/no-route-middleware-api-security",
+  "positives": [],
+  "controls": [],
+  "audit": {
+    "doctor": "0ddb65ffec4",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "public login or feed route",
+        "corpus": "atidone",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 0,
+        "false": 1
+      },
+      {
+        "shape": "public login or feed route",
+        "corpus": "kun-galgame",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 0,
+        "false": 1
+      }
+    ]
+  }
+}

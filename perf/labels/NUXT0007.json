@@ -1,0 +1,39 @@
+{
+  "code": "NUXT0007",
+  "rule": "nuxt-image/prefer-nuxtpicture-for-formats",
+  "positives": [],
+  "controls": [],
+  "audit": {
+    "doctor": "0ddb65ffec4",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "format pinned on NuxtImg",
+        "corpus": "nuxt-com",
+        "findings": 6,
+        "read": 3,
+        "correct": 0,
+        "debatable": 3,
+        "false": 0
+      },
+      {
+        "shape": "format pinned on NuxtImg",
+        "corpus": "nuxt-movies",
+        "findings": 8,
+        "read": 3,
+        "correct": 0,
+        "debatable": 3,
+        "false": 0
+      },
+      {
+        "shape": "format pinned on NuxtImg",
+        "corpus": "vuesion",
+        "findings": 18,
+        "read": 3,
+        "correct": 0,
+        "debatable": 3,
+        "false": 0
+      }
+    ]
+  }
+}

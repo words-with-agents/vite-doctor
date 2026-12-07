@@ -16,6 +16,7 @@ export {
   noIdentityHelperAssertion,
   noInheritedKeyLookup,
   noObjectParameters,
+  noRestatedUnion,
   noUnknownTypeAliases,
   noUnvalidatedDeserialization,
   requireSafetyCommentForTypeAssertion,
