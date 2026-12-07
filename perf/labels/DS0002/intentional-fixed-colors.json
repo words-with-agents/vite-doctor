@@ -34,20 +34,8 @@
     {
       "corpus": "atidone",
       "file": "app/pages/todos.vue",
-      "line": 112,
-      "note": "Nuxt UI v4 uses neutral tokens such as text-muted and divide-default, which gray-* utilities bypass."
-    },
-    {
-      "corpus": "atidone",
-      "file": "app/pages/todos.vue",
       "line": 120,
       "note": "Nuxt UI v4 uses neutral tokens such as text-muted and divide-default, which gray-* utilities bypass."
-    },
-    {
-      "corpus": "capgo",
-      "file": "src/components/AppNotFoundModal.vue",
-      "line": 19,
-      "note": "text-red-500 with no background in its class list and no dark variant"
     },
     {
       "corpus": "kun-galgame",

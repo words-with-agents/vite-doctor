@@ -26,18 +26,6 @@
       "file": "composables/useScroll.ts",
       "line": 8,
       "note": "browser global in event handlers: read before round 10 in a fully read false cluster"
-    },
-    {
-      "corpus": "elk",
-      "file": "app/composables/mask.ts",
-      "line": 13,
-      "note": "browser global in lazily called default: document.body sits in a default getContainer that runs only from show(), which the client calls; wrapperEl is already guarded by import.meta.server."
-    },
-    {
-      "corpus": "kun-galgame",
-      "file": "apps/web/app/composables/topic/useQuoteContent.ts",
-      "line": 42,
-      "note": "browser global in event handler: scrollToFloor runs from click handlers only."
     }
   ]
 }

@@ -15,27 +15,9 @@
     },
     {
       "corpus": "fantastic-admin",
-      "file": "apps/core-ant-design-vue/src/components/AppAccountForm/reset-password.vue",
-      "line": 47,
-      "note": "the timer clears at zero but not if the component unmounts first"
-    },
-    {
-      "corpus": "fantastic-admin",
-      "file": "apps/core-antdv-next/src/components/AppAccountForm/reset-password.vue",
-      "line": 47,
-      "note": "the timer clears at zero but not if the component unmounts first"
-    },
-    {
-      "corpus": "fantastic-admin",
       "file": "apps/example/src/views/plugin_example/echarts.vue",
       "line": 20,
       "note": "Example page adds a resize listener on mount that is never removed."
-    },
-    {
-      "corpus": "hoppscotch",
-      "file": "packages/hoppscotch-common/src/components/app/spotlight/index.vue",
-      "line": 287,
-      "note": "the listener is removed when show becomes false but not if the component unmounts while shown"
     }
   ],
   "controls": []
