@@ -1,6 +1,9 @@
 import { expect, test } from "vite-plus/test";
 import { runProjectFixture } from "../../../src/core/testkit.js";
-import { noUnvalidatedDeserialization } from "../../../src/rule-packs/typescript/index.js";
+import {
+  noUnvalidatedDeserialization,
+  typescriptRulePack,
+} from "../../../src/rule-packs/typescript/index.js";
 
 test("reports a typed fetch body after catch (ventic/ventic app/utils/subtitles.ts:531, linkcraftstudio/feedlog app/composables/useWidgetEmbed.ts:94)", async () => {
   const result = await runProjectFixture({
@@ -263,4 +266,11 @@ function returned(raw: string): { a?: string } {
     },
   });
   expect(result.diagnostics.map(({ range }) => range?.line)).toEqual([2, 6, 11, 15]);
+});
+
+test("is part of the strict preset only", () => {
+  expect(typescriptRulePack.presets.recommended).not.toContain(
+    noUnvalidatedDeserialization.meta.id,
+  );
+  expect(typescriptRulePack.presets.strict).toContain(noUnvalidatedDeserialization.meta.id);
 });
