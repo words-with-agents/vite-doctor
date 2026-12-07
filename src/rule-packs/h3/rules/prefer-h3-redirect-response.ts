@@ -5,9 +5,11 @@ export const preferH3RedirectResponse = createRule({
   meta: {
     id: "h3/migration/prefer-redirect-response",
     title: "Return H3 v2 redirect responses",
-    description: "H3 v2 prefers returned redirect() responses over sendRedirect(event, ...).",
-    why: "The H3 v2 response model uses returned Web API response values while sendRedirect remains a compatibility wrapper.",
-    recommendedReplacement: "Return redirect(location, status) from the handler.",
+    description:
+      "Flags an import of sendRedirect from h3 in an H3 v2 project (or a read of it through an h3 namespace import). Doctor reports the import, once per file, not each call.",
+    why: "In H3 v2 a handler redirects by returning a response. sendRedirect(event, location) still works but is a compatibility wrapper around redirect(location) and exists only for v1 code.",
+    recommendedReplacement:
+      "Import redirect instead and return redirect(location, status) from the handler.",
     category: "migration",
     severity: "warn",
     confidence: "proven",

@@ -103,8 +103,8 @@ export const requireStableAsyncDataKey = createRule({
             "nuxt/fetch/require-stable-asyncdata-key",
             "warn",
             "fetching",
-            "This async data key is dynamic and may not resolve to the same payload entry across builds or prerenders.",
-            "Use a stable string key derived from route params or explicit inputs.",
+            "This async data key uses a time or random value, so the client computes a different key during hydration, misses the server payload, and fetches again.",
+            "Build the key from the values that identify the data, such as `order-${id}`.",
           );
           return;
         }

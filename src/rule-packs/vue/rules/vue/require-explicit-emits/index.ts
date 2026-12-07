@@ -19,18 +19,18 @@ export const requireExplicitEmits = createRule({
     id: RULE_ID,
     title: "Declare emitted events that collide with native listeners",
     description:
-      "Reports a template $emit of an event the component does not declare when it runs in a handler for the same native event, and that native event provably reaches the component's single native root element, where the parent's listener falls through.",
-    why: "Vue 3 treats a parent's v-on listener as a fallthrough attribute unless the child declares the event in defineEmits or emits. A listener such as @click then lands on the child's root element as a native listener too, so a click that also calls $emit('click', payload) runs the parent's handler twice: once with the payload and once with the native MouseEvent.",
+      "Reports a template `$emit` of an undeclared event that runs in a handler for the native event of the same name, when that native event provably reaches the component's single native root element, where a parent's listener falls through.",
+    why: "Vue 3 treats a parent's `v-on` listener as a fallthrough attribute unless the child declares the event in `defineEmits` or `emits`. A parent that listens with `@click` then has its handler bound on the child's root element as a native listener too, so `$emit('click', id)` from a click handler calls that handler twice: once with `id` and once with the `MouseEvent`. Doctor reports only when it can prove that path: the `$emit` runs in a `v-on` handler for the native event of the same name, the event name is a string literal, nothing declares it in the `defineEmits`, `emits`, `defineModel()` or `on<Event>` props Vue ends up with after merging `<script setup>` into the normal script, `inheritAttrs` stays on, and the template has a single native root. For a bubbling event, every element from the handler up to the root must be free of `.stop`, template refs, custom directives, object or dynamic listeners, and handlers that could reach the event object. A non-bubbling event such as `focus` counts only on the root itself. Components with declarations it cannot read, mixins, a shadowed `$emit`, multi-root templates and component roots are skipped.",
     recommendedReplacement:
-      "Declare the event in defineEmits (or the emits option), or emit an event with a name that is not a native DOM event.",
+      "Declare the event in `defineEmits` (or the `emits` option) so a parent's listener only receives the emitted event, or emit an event whose name is not a native DOM event when a parent should keep its native listener. Doctor skips once-only emitters (such as `@click.once`) because declaring their event would remove a parent's native callback on later clicks.",
     examples: [
       {
         title: "Declare the emitted click event",
         language: "vue",
         invalid:
-          '<template>\n  <button type="button" @click="$emit(\'click\', id)">Open</button>\n</template>',
+          '<script setup lang="ts">\ndefineProps<{ id: string }>()\n</script>\n\n<template>\n  <button type="button" @click="$emit(\'click\', id)">Open</button>\n</template>',
         valid:
-          '<script setup lang="ts">\ndefineEmits([\'click\'])\n</script>\n\n<template>\n  <button type="button" @click="$emit(\'click\', id)">Open</button>\n</template>',
+          '<script setup lang="ts">\ndefineProps<{ id: string }>()\nconst emit = defineEmits<{ click: [id: string] }>()\n</script>\n\n<template>\n  <button type="button" @click="emit(\'click\', id)">Open</button>\n</template>',
       },
     ],
     category: "attrs",
@@ -94,7 +94,7 @@ function whyFor(
     element === root
       ? `the root <${root.tag}>`
       : `<${element.tag}>, and nothing between it and the root <${root.tag}> stops the native ${event} from bubbling there`;
-  return `$emit('${emit.name}') runs in a @${event} handler on ${where}. "${emit.name}" is not declared in defineEmits or emits, so Vue treats the parent's @${event} listener as a fallthrough attribute and also binds it as a native ${event} listener on the root <${root.tag}>. Each ${event} that runs this $emit runs the parent's handler twice: once from $emit with its payload, and once from the native ${event} with the DOM event object.`;
+  return `$emit('${emit.name}') runs in a @${event} handler on ${where}. "${emit.name}" is not declared in defineEmits or emits, so Vue treats a parent's @${event} listener as a fallthrough attribute and also binds it as a native ${event} listener on the root <${root.tag}>. A parent that listens with @${event} gets its handler called twice: once by this $emit with its payload, and once by the native ${event} listener with the DOM event object.`;
 }
 
 function fixFor(

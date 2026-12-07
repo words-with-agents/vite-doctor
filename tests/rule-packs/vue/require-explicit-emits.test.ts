@@ -328,7 +328,7 @@ test("explains the double call and suggests appending to defineEmits", async () 
   const source = `<script setup lang="ts">\ndefineEmits(["close"])\n</script>\n<template>\n  <button type="button" @click="$emit('click', id)">Open</button>\n</template>`;
   const [diagnostic] = await reported(source);
   expect(diagnostic!.why).toBe(
-    `$emit('click') runs in a @click handler on the root <button>. "click" is not declared in defineEmits or emits, so Vue treats the parent's @click listener as a fallthrough attribute and also binds it as a native click listener on the root <button>. Each click that runs this $emit runs the parent's handler twice: once from $emit with its payload, and once from the native click with the DOM event object.`,
+    `$emit('click') runs in a @click handler on the root <button>. "click" is not declared in defineEmits or emits, so Vue treats a parent's @click listener as a fallthrough attribute and also binds it as a native click listener on the root <button>. A parent that listens with @click gets its handler called twice: once by this $emit with its payload, and once by the native click listener with the DOM event object.`,
   );
   expect(diagnostic!.suggestion).toBe(
     `Add it to defineEmits: \`defineEmits(["close", "click"])\`. The parent's @click then only receives the emitted event. If the parent should keep a native click listener on <button>, emit an event whose name is not a native DOM event instead.`,
