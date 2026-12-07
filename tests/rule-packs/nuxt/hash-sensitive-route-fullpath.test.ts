@@ -233,3 +233,26 @@ const url = computed(() => route.fullPath)
     expect(result.diagnostics.map(({ range }) => range?.line)).toEqual(lines);
   },
 );
+
+test("elk app/pages/[[server]]/collections.vue:18 skips a page key behind a client-set hydration flag", async () => {
+  const result = await runRuleFixture({
+    rule: noHashSensitiveRouteFullpathInSsrMarkup,
+    framework: "nuxt",
+    files: {
+      "nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",
+      "app/composables/vue.ts": `import { ref } from 'vue'
+export const isHydrated = ref(false)`,
+      "app/plugins/hydration.client.ts": `export default defineNuxtPlugin(() => { isHydrated.value = true })`,
+      "app/composables/server.ts": `export const isReady = ref(false)
+export function ready() { isReady.value = true }`,
+      "app/pages/collections.vue": `<script setup lang="ts">
+const route = useRoute()
+</script>
+<template>
+  <NuxtPage v-if="isHydrated" :key="route.fullPath" />
+  <NuxtPage v-if="isReady" :key="route.fullPath" />
+</template>`,
+    },
+  });
+  expect(result.diagnostics.map(({ range }) => range?.line)).toEqual([6]);
+});

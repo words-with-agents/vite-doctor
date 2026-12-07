@@ -882,3 +882,47 @@ export const read = () => window["sessionStorage"].getItem("tab")
     result.diagnostics.map((diagnostic) => `${diagnostic.range?.line}:${diagnostic.message}`),
   ).toEqual([expect.stringMatching(/^3:/)]);
 });
+
+const hydrationFlag = {
+  "app/composables/vue.ts": `import { ref } from 'vue'
+export const isHydrated = ref(false)`,
+  "app/plugins/hydration.client.ts": `export default defineNuxtPlugin((nuxtApp) => {
+  nuxtApp.hooks.hookOnce('app:suspense:resolve', () => { isHydrated.value = true })
+})`,
+};
+const explore = component(
+  `const last = useLocalStorage('explore', '')`,
+  "<a :href='last'>Explore</a>",
+);
+
+test("elk: skips storage only rendered behind a client-set hydration flag or a client-only outlet", async () => {
+  expect(
+    await lines({
+      ...hydrationFlag,
+      "app/components/nav/NavBottom.vue": component(
+        `import { NavButtonExplore } from '#components'
+const buttons = [{ component: NavButtonExplore }]`,
+        `<component :is="button.component" v-for="button in buttons" />`,
+      ),
+      "app/components/nav/button/Explore.vue": explore,
+      "app/layouts/default.vue": `<template><NavBottom v-if="isHydrated" /><slot /></template>`,
+      "app/pages/explore.vue": `<template><NuxtPage v-if="isHydrated" /></template>`,
+      "app/pages/explore/tags.vue": explore,
+      "app/pages/settings.vue": `<template><ClientOnly><NuxtPage /></ClientOnly></template>`,
+      "app/pages/settings/index.vue": explore,
+    }),
+  ).toEqual([]);
+});
+
+test("elk: reports storage when SSR can render it past the hydration flag", async () => {
+  expect(
+    await lines({
+      ...hydrationFlag,
+      "app/composables/reset.ts": `export function reset() { isHydrated.value = true }`,
+      "app/pages/explore.vue": `<template><NuxtPage v-if="isHydrated" /></template>`,
+      "app/pages/explore/tags.vue": explore,
+      "app/pages/settings.vue": `<template><ClientOnly><NuxtPage /></ClientOnly><NuxtPage /></template>`,
+      "app/pages/settings/index.vue": explore,
+    }),
+  ).toEqual(["tags.vue:2", "index.vue:2"]);
+});

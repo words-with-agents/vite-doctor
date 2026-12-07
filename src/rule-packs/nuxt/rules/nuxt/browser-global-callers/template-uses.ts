@@ -31,23 +31,30 @@ export const COMPONENT = 1;
 
 const SLOT = 2;
 
-/** Each element with whether SSR skips it: inside `<ClientOnly>` and outside its fallback. */
+/**
+ * Each element with whether SSR skips it: inside `<ClientOnly>` and outside its fallback, or under
+ * an element `serverSkips` proves SSR leaves out.
+ */
 export function walkTemplate(
   nodes: TemplateAstNode[],
   clientOnly: boolean,
   visit: (node: TemplateAstNode, clientOnly: boolean) => boolean | void,
+  serverSkips?: (element: TemplateElementNode) => boolean,
 ) {
   for (const node of nodes) {
-    if (visit(node, clientOnly) === false) continue;
+    const skipped =
+      clientOnly || (node.type === TemplateNodeType.ELEMENT && serverSkips?.(node) === true);
+    if (visit(node, skipped) === false) continue;
     if (node.type !== TemplateNodeType.ELEMENT) continue;
     if (CLIENT_ONLY_TAGS.has(node.tag)) {
       for (const child of node.children)
         walkTemplate(
           [child],
-          clientOnly || child.type !== TemplateNodeType.ELEMENT || !isServerFallbackSlot(child),
+          skipped || child.type !== TemplateNodeType.ELEMENT || !isServerFallbackSlot(child),
           visit,
+          serverSkips,
         );
-    } else walkTemplate(node.children, clientOnly, visit);
+    } else walkTemplate(node.children, skipped, visit, serverSkips);
   }
 }
 
