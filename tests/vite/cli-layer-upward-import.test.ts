@@ -25,7 +25,16 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 test("reports the base layer's import of app code and not its own or downward imports", () => {
   const run = spawnSync(
     process.execPath,
-    [cli, ".", "--format", "json", "--rules", "nuxt/layers/no-upward-import"],
+    [
+      cli,
+      ".",
+      "--format",
+      "json",
+      "--extends",
+      "auto,nuxt/strict",
+      "--rules",
+      "nuxt/layers/no-upward-import",
+    ],
     {
       cwd: root,
       encoding: "utf8",

@@ -63,6 +63,7 @@ export function isLikelyRenderedTimeExpression(
   ctx: RuleContext,
   node: Node,
   inactive: ReadonlySet<TemplateElementNode>,
+  payload?: { call: CallNode; callback: FunctionNode },
 ) {
   const text = ctx.file.text;
   // Event bindings do not exclude SSR calls to the same helper. Preserve source offsets for guards.
@@ -78,6 +79,19 @@ export function isLikelyRenderedTimeExpression(
     return false;
   const source = sourceForNode(node, text);
   if (!source) return false;
+  if (payload) {
+    const program = ctx.file.scriptAst;
+    if (!isNodeOf(program, "Program")) return false;
+    const parents = getScriptParents(ctx);
+    if (containingFunction(node, parents) !== payload.callback) return false;
+    return renderedSetupWrite(
+      { ctx, program, parents },
+      node,
+      payload.callback,
+      getRenderedReferences(ctx, inactive),
+      payload.call,
+    );
+  }
   const template = getServerRenderedTemplateSource(ctx, inactive);
   if (template.includes(source)) return true;
 
@@ -152,11 +166,35 @@ function renderedSetupWrite(
   source: Node,
   owner: FunctionNode,
   references: Identifier[],
+  asyncDataCall?: CallNode,
 ): boolean {
-  const { ctx, program, parents } = script;
-  const assignment = enclosingWrite(source, owner, parents);
+  const { parents } = script;
+  if (!references.length) return false;
+  const direct = enclosingWrite(source, owner, parents);
+  const writes = asyncDataCall
+    ? scriptNodesOfType(owner.body, "AssignmentExpression").filter(
+        (write) =>
+          write.operator === "=" &&
+          write.end >= source.end &&
+          containingFunction(write, parents) === owner,
+      )
+    : direct
+      ? [direct]
+      : [];
+  return writes.some((write) =>
+    timeWriteReachesTemplate(script, source, owner, references, write, asyncDataCall),
+  );
+}
+
+function timeWriteReachesTemplate(
+  { ctx, program, parents }: Script,
+  source: Node,
+  owner: FunctionNode,
+  references: Identifier[],
+  assignment: NodeOf<"AssignmentExpression">,
+  asyncDataCall?: CallNode,
+): boolean {
   if (
-    !assignment ||
     isInactivePath(assignment, owner, parents) ||
     !contributesToReturn(source, owner, parents, new Set(), assignment.right)
   )
@@ -190,14 +228,16 @@ function renderedSetupWrite(
     seen.add(fn);
     let found = false;
     for (const call of scriptNodesOfType(program, "CallExpression")) {
+      const invokesAsyncDataCallback = fn === owner && call === asyncDataCall;
       const invokes = resolveLocalValue(call.callee, parents) === fn;
       const callback = call.arguments.some(
         (argument) =>
           resolveLocalValue(argument, parents) === fn &&
           resultCallbackCall(fn, parents, argument, true) === call,
       );
-      if (!invokes && !callback) continue;
+      if (!invokesAsyncDataCallback && !invokes && !callback) continue;
       if (
+        !invokesAsyncDataCallback &&
         suspensions.some((node) =>
           writeDominatesReference(node, effect, fn, parents, invokes ? call : undefined),
         ) &&

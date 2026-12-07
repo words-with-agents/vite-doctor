@@ -31,20 +31,32 @@
       "corpus": "kun-galgame",
       "file": "apps/web/app/app.vue",
       "note": "uses route.path"
+    },
+    {
+      "corpus": "elk",
+      "file": "app/pages/[[server]]/collections.vue",
+      "line": 18,
+      "note": "NuxtPage key behind v-if=\"isHydrated\", a module ref(false) that only hydration.client.ts sets"
+    },
+    {
+      "corpus": "elk",
+      "file": "app/pages/[[server]]/collections.vue",
+      "line": 22,
+      "note": "NuxtPage key behind v-if=\"isHydrated\", a module ref(false) that only hydration.client.ts sets"
     }
   ],
   "audit": {
-    "doctor": "0ddb65ffec4",
+    "doctor": "dd90c9d75",
     "preset": "auto",
     "clusters": [
       {
         "shape": "fullPath behind isHydrated",
         "corpus": "elk",
-        "findings": 2,
-        "read": 2,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 2
+        "false": 0
       },
       {
         "shape": "fullPath in SSR markup",

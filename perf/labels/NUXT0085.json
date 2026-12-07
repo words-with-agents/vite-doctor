@@ -2,19 +2,62 @@
   "code": "NUXT0085",
   "rule": "vueuse/ssr/require-init-on-mounted-storage",
   "positives": [],
-  "controls": [],
+  "controls": [
+    {
+      "corpus": "elk",
+      "file": "app/pages/[[server]]/explore/index.vue",
+      "line": 11,
+      "note": "nested page; explore.vue renders <NuxtPage v-if=\"isHydrated\" />"
+    },
+    {
+      "corpus": "elk",
+      "file": "app/pages/[[server]]/explore/links.vue",
+      "line": 11,
+      "note": "nested page; explore.vue renders <NuxtPage v-if=\"isHydrated\" />"
+    },
+    {
+      "corpus": "elk",
+      "file": "app/pages/[[server]]/explore/tags.vue",
+      "line": 14,
+      "note": "nested page; explore.vue renders <NuxtPage v-if=\"isHydrated\" />"
+    },
+    {
+      "corpus": "elk",
+      "file": "app/components/nav/NavBottom.vue",
+      "line": 51,
+      "note": "layouts/default.vue renders <NavBottom v-if=\"isHydrated\">"
+    },
+    {
+      "corpus": "elk",
+      "file": "app/components/nav/button/Explore.vue",
+      "line": 8,
+      "note": "imported from #components only by NavBottom, which is rendered only behind v-if=\"isHydrated\" (a module ref(false) that only hydration.client.ts sets)"
+    },
+    {
+      "corpus": "elk",
+      "file": "app/components/nav/button/Notification.vue",
+      "line": 9,
+      "note": "imported from #components only by NavBottom, which is rendered only behind v-if=\"isHydrated\" (a module ref(false) that only hydration.client.ts sets)"
+    },
+    {
+      "corpus": "elk",
+      "file": "app/components/settings/SettingsBottomNav.vue",
+      "line": 34,
+      "note": "rendered by settings/interface/index.vue, a child page of settings.vue's <ClientOnly><NuxtPage /></ClientOnly>"
+    }
+  ],
   "audit": {
-    "doctor": "0ddb65ffec4",
+    "doctor": "31f179f8b",
     "preset": "auto",
     "clusters": [
       {
-        "shape": "useLocalStorage behind isHydrated or in module-scope state",
+        "shape": "useLocalStorage behind isHydrated, ClientOnly or .client-only code, or in module-scope state",
         "corpus": "elk",
         "findings": 17,
-        "read": 6,
+        "read": 17,
         "correct": 0,
         "debatable": 3,
-        "false": 3
+        "false": 14
       }
     ]
   }

@@ -1464,7 +1464,7 @@ export const ruleDocumentationMetadata = {
   },
   "nuxt/fetch/require-stable-asyncdata-key": {
     description:
-      "Finds async-data keys built from Date.now(), Math.random(), crypto.randomUUID(), or new Date(), and keyless useAsyncData() or function-URL useFetch() calls inside reusable composables.",
+      "Finds async-data keys built from Date.now(), Math.random(), crypto.randomUUID(), or new Date(), and keyless useAsyncData(), useLazyAsyncData(), or function-URL useFetch() calls inside reusable composables.",
     why: "The server stores the fetched data in the payload under the key. If the key contains a random or time value, the browser computes a different key during hydration, finds nothing in the payload, and fetches again. Inside a shared composable, a generated key is based on the composable's source location, so every caller shares one entry even when they request different data.",
     recommendedReplacement:
       "Build the key from the values that identify the data, such as `order-${id}`.",

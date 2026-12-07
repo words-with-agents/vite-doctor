@@ -13,6 +13,7 @@ import {
 } from "../../../../../core/internal/template.js";
 import {
   TemplateNodeType,
+  templateDirectiveBindings,
   templateExpressionReferences,
 } from "../../../../../core/rule-authoring.js";
 import {
@@ -30,24 +31,42 @@ const CLIENT_ONLY_TAGS = new Set(["ClientOnly", "client-only"]);
 export const COMPONENT = 1;
 
 const SLOT = 2;
+const NO_LOCALS: ReadonlySet<string> = new Set();
 
-/** Each element with whether SSR skips it: inside `<ClientOnly>` and outside its fallback. */
+/**
+ * Each element with whether SSR skips it: inside `<ClientOnly>` and outside its fallback, or under
+ * an element `serverSkips` proves SSR leaves out.
+ */
 export function walkTemplate(
   nodes: TemplateAstNode[],
   clientOnly: boolean,
   visit: (node: TemplateAstNode, clientOnly: boolean) => boolean | void,
+  serverSkips?: (element: TemplateElementNode, locals: ReadonlySet<string>) => boolean,
+  locals = NO_LOCALS,
 ) {
   for (const node of nodes) {
-    if (visit(node, clientOnly) === false) continue;
+    const skipped =
+      clientOnly ||
+      (node.type === TemplateNodeType.ELEMENT && serverSkips?.(node, locals) === true);
+    if (visit(node, skipped) === false) continue;
     if (node.type !== TemplateNodeType.ELEMENT) continue;
+    const bindings =
+      serverSkips && !skipped
+        ? node.props.flatMap((prop) =>
+            prop.type === TemplateNodeType.DIRECTIVE ? templateDirectiveBindings(prop) : [],
+          )
+        : [];
+    const childLocals = bindings.length ? new Set([...locals, ...bindings]) : locals;
     if (CLIENT_ONLY_TAGS.has(node.tag)) {
       for (const child of node.children)
         walkTemplate(
           [child],
-          clientOnly || child.type !== TemplateNodeType.ELEMENT || !isServerFallbackSlot(child),
+          skipped || child.type !== TemplateNodeType.ELEMENT || !isServerFallbackSlot(child),
           visit,
+          serverSkips,
+          childLocals,
         );
-    } else walkTemplate(node.children, clientOnly, visit);
+    } else walkTemplate(node.children, skipped, visit, serverSkips, childLocals);
   }
 }
 
