@@ -1,9 +1,19 @@
-import { resolve } from "pathe";
+import { isAbsolute, resolve } from "pathe";
 import type { Node, Program } from "oxc-parser";
+import { subset, validRange } from "semver";
 import type { RuleContext } from "../../../core/index.js";
 import { parseScriptSync } from "../../../core/internal/script.js";
-import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
-import { readExportedNuxtOption } from "../../../core/internal/nuxt-config.js";
+import {
+  evaluateRuntimeRange,
+  projectWorkspacePackages,
+} from "../../../core/internal/applicability.js";
+import {
+  autoRegisteredNuxtLayers,
+  nuxtConfigLayerSources,
+  readExportedNuxtOption,
+} from "../../../core/internal/nuxt-config.js";
+import { workspaceProjectView } from "../../../core/internal/workspace-nuxt.js";
+import { isInsideOrSame } from "../../../core/project-paths.js";
 import { readNuxtConfigFile } from "../../nuxt/rules/nuxt/app-source-directory.js";
 import { ownerRoot, ownerUses } from "./inventory.js";
 import { rangeInMajor } from "./scale.js";
@@ -85,9 +95,71 @@ export function usesNuxtUiGrayAlias(ctx: RuleContext): boolean {
   });
   if (!legacy.length) return false;
 
-  const config = readNuxtConfigFile(ctx, resolve(ctx.project.root, root));
-  if (!config) return false;
-  const modules = readExportedNuxtOption(config.file, config.text, "modules", undefined, true);
+  const key = `design-system:nuxt-ui-gray-alias:${root}`;
+  const cached = ctx.cache.get<boolean>(key);
+  if (cached !== undefined) return cached;
+  const app = resolve(ctx.project.root, root);
+  const autoLayersRange = ">=3.12.0";
+  const runtime = evaluateRuntimeRange(
+    workspaceProjectView(ctx.project, root),
+    "nuxt",
+    autoLayersRange,
+  );
+  const declared = validRange("nuxt" in owner ? owner.nuxt : workspace.nuxt);
+  const autoLayers =
+    runtime.state === "active" ||
+    (runtime.state === "unknown" && declared !== null && subset(declared, autoLayersRange));
+  const registered = registersNuxtUi(ctx, app, legacy, autoLayers);
+  ctx.cache.set(key, registered);
+  return registered;
+}
+
+function registersNuxtUi(
+  ctx: RuleContext,
+  app: string,
+  legacy: readonly string[],
+  autoLayers: boolean,
+): boolean {
+  const project = ctx.fs.realpath(ctx.project.root) ?? ctx.project.root;
+  const visited = new Set<string>();
+  const roots = [app];
+  const appPath = ctx.fs.realpath(app) ?? app;
+  if (!isInsideOrSame(appPath, project)) return false;
+  if (autoLayers) {
+    for (const name of autoRegisteredNuxtLayers(app, ctx.fs)) {
+      if (!name.startsWith(".")) roots.push(resolve(app, "layers", name));
+    }
+  }
+  const pending = roots.map((path) => ({ path, ancestors: new Set<string>() }));
+  while (pending.length) {
+    const { path, ancestors } = pending.pop()!;
+    const canonical = ctx.fs.realpath(path);
+    if (
+      !canonical ||
+      !isInsideOrSame(canonical, project) ||
+      ancestors.has(canonical) ||
+      visited.has(path)
+    )
+      continue;
+    if (!ctx.fs.stat(path)?.isDirectory()) continue;
+    visited.add(path);
+    const config = readNuxtConfigFile(ctx, path);
+    if (!config || !isInsideOrSame(ctx.fs.realpath(config.file) ?? config.file, project)) continue;
+
+    const modules = readExportedNuxtOption(config.file, config.text, "modules", undefined, true);
+    if (hasNuxtUiModule(modules, legacy)) return true;
+    const lineage = new Set(ancestors).add(canonical);
+    for (const source of nuxtConfigLayerSources(config) ?? []) {
+      if (source.startsWith("//")) continue;
+      if (isAbsolute(source) || /^\.{1,2}(?:\/|$)/.test(source)) {
+        pending.push({ path: resolve(path, source), ancestors: lineage });
+      }
+    }
+  }
+  return false;
+}
+
+function hasNuxtUiModule(modules: Node | null | undefined, legacy: readonly string[]): boolean {
   if (modules?.type !== "ArrayExpression") return false;
   return modules.elements.some((entry) => {
     if (!entry || entry.type === "SpreadElement") return false;
