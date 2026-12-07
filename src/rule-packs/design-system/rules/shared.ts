@@ -1,5 +1,6 @@
 import {
   codeForRuleId,
+  type ComponentUsageGraph,
   type Confidence,
   createRule,
   diagnosticForCode,
@@ -7,6 +8,8 @@ import {
   type RuleContext,
 } from "../../../core/index.js";
 import type { Linter } from "eslint";
+import { basename } from "pathe";
+import { hasOgImageTemplateRegistration } from "../../nuxt/rules/nuxt/og-image-template.js";
 import type { DoctorDiagnosticHandle } from "../../../core/diagnostics.js";
 import { doctorInternalDiagnostics } from "../../../core/internal-diagnostic-handles.js";
 import { diagnosticCodesByRuleId, diagnostics } from "../diagnostics.js";
@@ -19,7 +22,7 @@ import {
 import { projectClassEvidence } from "./class-evidence.js";
 import { ownerUses } from "./inventory.js";
 import { isHairline, readScale, tailwindVersion } from "./scale.js";
-import { isUiKitFile } from "../contracts.js";
+import { isUiKitFile, pascalCase } from "../contracts.js";
 import { arbitraryClassKey, designDoc, type DesignDoc } from "../design-doc.js";
 import { isNuxtUiColorClass, isNuxtUiStyle, nuxtUiColors, nuxtUiColorUtility } from "./nuxt-ui.js";
 import { packageLayers, type PackageLayers } from "./layers.js";
@@ -109,12 +112,14 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
       sourceKinds: ["app", "layer"],
       execution: "file",
       cost: "medium",
+      cacheScope: "none",
+      requires: { crossFile: true },
       determinism: "env-dependent",
     },
     async create(ctx: RuleContext) {
       const sfc = ctx.file.path.endsWith(".vue") ? ctx.file.sfc : undefined;
       if (!sfc && ctx.file.scriptAst?.type !== "Program") return;
-      if (isOgImageTemplate(ctx)) return;
+      if (await isOgImageTemplate(ctx)) return;
       const nuxtUi = nuxtUiColors(ctx);
       const styles =
         options.styleBlocks && sfc && !isUiKitFile(ctx.file.relativePath)
@@ -429,14 +434,42 @@ function preservesSource(ctx: RuleContext, start: number, end: number): boolean 
 }
 
 // Nuxt OG Image templates and Next.js image routes render to a PNG through Satori or Takumi, which
-// read inline styles only and never see the theme.
-function isOgImageTemplate(ctx: RuleContext): boolean {
+// read inline styles only and never see the theme. So do the components only they render.
+async function isOgImageTemplate(ctx: RuleContext): Promise<boolean> {
   const path = ctx.file.relativePath;
-  if (/(?:^|\/)components\/OgImage\//.test(path))
-    return ownerUses(ctx, ["nuxt-og-image", "@nuxtjs/seo"]);
   if (/(?:^|\/)app\/(?:.+\/)?(?:opengraph|twitter)-image\.[jt]sx$/.test(path))
     return ownerUses(ctx, ["next"]);
-  return false;
+  if (
+    !ctx.project.nuxt ||
+    !path.endsWith(".vue") ||
+    !ownerUses(ctx, ["nuxt-og-image", "@nuxtjs/seo"])
+  )
+    return false;
+  return renderedOnlyByOgImages(
+    ctx,
+    await ctx.inventory.componentUsage(),
+    ctx.file.path,
+    new Set(),
+  );
+}
+
+function renderedOnlyByOgImages(
+  ctx: RuleContext,
+  graph: ComponentUsageGraph,
+  file: string,
+  visiting: Set<string>,
+): boolean {
+  const node = graph.components.get(file);
+  if (!node || node.indirectImporters.length || node.hasUntrackedImporter || visiting.has(file))
+    return false;
+  const tags = new Set(node.callers.map(({ usage }) => pascalCase(usage.tag)));
+  tags.add(pascalCase(basename(file).replace(/(?:\.(?:satori|browser|takumi|server))?\.vue$/, "")));
+  if (graph.unresolved.some(({ usage }) => tags.has(pascalCase(usage.tag)))) return false;
+  if (!node.callers.length) return hasOgImageTemplateRegistration(ctx, file);
+  visiting.add(file);
+  const only = node.callers.every(({ from }) => renderedOnlyByOgImages(ctx, graph, from, visiting));
+  visiting.delete(file);
+  return only;
 }
 
 const undeclaredIds = new Set(["undeclaredToken", "undeclaredTokenTypo"]);

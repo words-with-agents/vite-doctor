@@ -121,7 +121,6 @@ import { noRequestStateInCachedPage } from "./no-request-state-in-cached-page.js
 import { defineRulePack } from "../../../../core/index.js";
 
 const rules = [
-  noExplicitAutoImport,
   preferAliasOverRelativeParent,
   noConflictingUseFetchImport,
   noAutoImportCollision,
@@ -195,6 +194,7 @@ const rules = [
 ];
 
 const strictOnlyRules = [
+  noExplicitAutoImport,
   noServerTypesInApp,
   noAppTypesInServer,
   noStatelessComposable,

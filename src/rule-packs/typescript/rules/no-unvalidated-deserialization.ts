@@ -18,6 +18,7 @@ import {
   report,
 } from "./shared.js";
 import {
+  importedName,
   parentOf,
   TYPE_PARENS_CHAIN_AWAIT,
   unwrapExpression,
@@ -26,13 +27,16 @@ import {
 } from "../../../core/ast.js";
 
 const ruleId = "typescript/boundaries/no-unvalidated-deserialization";
+const fileRuleId = "typescript/boundaries/no-unvalidated-file-deserialization";
 const fetchBodyTypeNames = ["Request", "Response"];
+const fsModules = new Set(["fs", "node:fs", "fs/promises", "node:fs/promises"]);
+const fileReadNames = new Set(["readFile", "readFileSync"]);
 
 type LocalEvidence = ReturnType<typeof createLocalEvidence>;
 
 export const noUnvalidatedDeserialization = createRule({
   meta: {
-    id: "typescript/boundaries/no-unvalidated-deserialization",
+    id: ruleId,
     title: "Validate deserialized values before typing them",
     description:
       "Reject direct type claims on values returned by JSON parsing, Fetch API bodies, and browser storage.",
@@ -55,58 +59,92 @@ export const noUnvalidatedDeserialization = createRule({
     requires: { script: true },
     aiGeneratedCodeRisk: "high",
   },
-  create(ctx) {
-    let evidence: LocalEvidence;
-    let types: TypeScope;
-    const checkClaim = (
-      value: Node,
-      claim: TSType | null | undefined,
-      at: Node = value,
-      fn?: FunctionNode,
-    ) => {
-      if (!claim) return;
-      const source = untrustedSource(ctx, evidence, value);
-      if (!source) return;
-      if (fn?.async || (source.kind === "fetch-json" && source.promised))
-        claim = promiseValueType(evidence, claim) ?? claim;
-      if ((fn && isAnyType(claim)) || isHonestClaim(ctx, types, source, claim)) return;
-      if (source.kind !== "storage" && isGuardedOptionalClaim(evidence, claim, at)) return;
-      reportBoundary(ctx, at, source, claim);
-    };
-    const visitAssertion = (node: NodeOf<"TSAsExpression" | "TSTypeAssertion">) => {
-      if (isOutermostTypeAssertion(node)) checkClaim(node.expression, node.typeAnnotation, node);
-    };
-    return {
-      Program(node) {
-        evidence = createLocalEvidence(node);
-        types = createTypeScope(ctx.file.path, node);
-      },
-      TSAsExpression: visitAssertion,
-      TSTypeAssertion: visitAssertion,
-      ReturnStatement(node) {
-        if (!node.argument || isTypeAssertion(node.argument)) return;
-        const fn = containingFunction(node);
-        checkClaim(node.argument, fn?.returnType?.typeAnnotation, node.argument, fn);
-      },
-      ArrowFunctionExpression(node) {
-        if (node.body.type === "BlockStatement" || isTypeAssertion(node.body)) return;
-        checkClaim(node.body, node.returnType?.typeAnnotation, node.body, node);
-      },
-      // The visitor type for PropertyDefinition is never: its `type` is a union.
-      PropertyDefinition(node: PropertyDefinition) {
-        const claim = node.typeAnnotation?.typeAnnotation;
-        if (node.value && claim && !isAnyType(claim)) checkClaim(node.value, claim);
-      },
-      VariableDeclarator(node) {
-        const claim = node.id.typeAnnotation?.typeAnnotation;
-        if (node.init && claim && !isAnyType(claim)) checkClaim(node.init, claim);
-      },
-    };
-  },
+  create: (ctx) => visitClaims(ctx, (source) => source.kind !== "file"),
 });
 
+export const noUnvalidatedFileDeserialization = createRule({
+  meta: {
+    id: fileRuleId,
+    title: "Validate JSON read from local files before typing it",
+    description:
+      "Reject direct type claims on JSON parsed from a file the code reads with node:fs.",
+    why: "A file on disk can be stale, hand-edited, or written by an older version of the program, and a TypeScript annotation does not check it. Most of these files are manifests, caches, or config that the program or the developer wrote, and a malformed one fails the run the developer is watching, so the Rule runs in the strict preset only.",
+    recommendedReplacement:
+      "Parse the file to unknown and validate it with the domain schema, or read only the fields you use through type guards.",
+    examples: [
+      {
+        title: "Validate a manifest read from disk",
+        language: "ts",
+        invalid:
+          'import { readFileSync } from "node:fs"\nconst manifest = JSON.parse(readFileSync("manifest.json", "utf8")) as Manifest',
+        valid:
+          'import { readFileSync } from "node:fs"\nconst manifest = ManifestSchema.parse(JSON.parse(readFileSync("manifest.json", "utf8")))',
+      },
+    ],
+    category: "boundaries",
+    severity: "warn",
+    confidence: "heuristic-high",
+    fixable: "structural-review",
+    docsUrl: "https://www.typescriptlang.org/docs/handbook/2/narrowing.html",
+    requires: { script: true },
+    aiGeneratedCodeRisk: "high",
+  },
+  create: (ctx) => visitClaims(ctx, (source) => source.kind === "file"),
+});
+
+function visitClaims(ctx: RuleContext, owns: (source: UntrustedSource) => boolean) {
+  let evidence: LocalEvidence;
+  let types: TypeScope;
+  let files: FileReaders;
+  const checkClaim = (
+    value: Node,
+    claim: TSType | null | undefined,
+    at: Node = value,
+    fn?: FunctionNode,
+  ) => {
+    if (!claim) return;
+    const source = untrustedSource(ctx, evidence, files, value);
+    if (!source || !owns(source)) return;
+    if (fn?.async || (source.kind === "fetch-json" && source.promised))
+      claim = promiseValueType(evidence, claim) ?? claim;
+    if ((fn && isAnyType(claim)) || isHonestClaim(ctx, types, source, claim)) return;
+    if (source.kind !== "storage" && isGuardedOptionalClaim(evidence, claim, at)) return;
+    reportBoundary(ctx, at, source, claim);
+  };
+  const visitAssertion = (node: NodeOf<"TSAsExpression" | "TSTypeAssertion">) => {
+    if (isOutermostTypeAssertion(node)) checkClaim(node.expression, node.typeAnnotation, node);
+  };
+  return {
+    Program(node: NodeOf<"Program">) {
+      evidence = createLocalEvidence(node);
+      types = createTypeScope(ctx.file.path, node);
+      files = fileReaders(node);
+    },
+    TSAsExpression: visitAssertion,
+    TSTypeAssertion: visitAssertion,
+    ReturnStatement(node: NodeOf<"ReturnStatement">) {
+      if (!node.argument || isTypeAssertion(node.argument)) return;
+      const fn = containingFunction(node);
+      checkClaim(node.argument, fn?.returnType?.typeAnnotation, node.argument, fn);
+    },
+    ArrowFunctionExpression(node: NodeOf<"ArrowFunctionExpression">) {
+      if (node.body.type === "BlockStatement" || isTypeAssertion(node.body)) return;
+      checkClaim(node.body, node.returnType?.typeAnnotation, node.body, node);
+    },
+    // The visitor type for PropertyDefinition is never: its `type` is a union.
+    PropertyDefinition(node: PropertyDefinition) {
+      const claim = node.typeAnnotation?.typeAnnotation;
+      if (node.value && claim && !isAnyType(claim)) checkClaim(node.value, claim);
+    },
+    VariableDeclarator(node: NodeOf<"VariableDeclarator">) {
+      const claim = node.id.typeAnnotation?.typeAnnotation;
+      if (node.init && claim && !isAnyType(claim)) checkClaim(node.init, claim);
+    },
+  };
+}
+
 type UntrustedSource =
-  | { label: string; kind: "json" | "storage" }
+  | { label: string; kind: "json" | "file" | "storage" }
   | { label: string; kind: "fetch-json"; promised: boolean };
 
 function isHonestClaim(
@@ -132,6 +170,16 @@ function reportBoundary(ctx: RuleContext, node: Node, source: UntrustedSource, c
     );
     return;
   }
+  if (source.kind === "file") {
+    report(
+      ctx,
+      node,
+      fileRuleId,
+      `\`${source.label}\` parses a file read from disk without validation, but this code types it as \`${type}\`.`,
+      `Type the result as \`unknown\` and validate it with the domain schema or a type guard before using it as \`${type}\`.`,
+    );
+    return;
+  }
   report(
     ctx,
     node,
@@ -149,6 +197,7 @@ function typeText(ctx: RuleContext, node: Node): string {
 function untrustedSource(
   ctx: RuleContext,
   evidence: LocalEvidence,
+  files: FileReaders,
   value: Node,
 ): UntrustedSource | null {
   const node = unwrapExpression(value, TYPE_PARENS_CHAIN_AWAIT);
@@ -158,14 +207,16 @@ function untrustedSource(
   const propertyName = memberPropertyName(callee);
   const promised = expression(value, true).type !== "AwaitExpression";
   if (propertyName === "catch" && !node.optional && !callee.optional) {
-    const source = untrustedSource(ctx, evidence, callee.object);
+    const source = untrustedSource(ctx, evidence, files, callee.object);
     return source?.kind === "fetch-json" && source.promised ? { ...source, promised } : null;
   }
   const objectName = deserializerObjectName(ctx, callee.object);
   if (objectName === "JSON" && propertyName === "parse") {
-    return isStringifiedValue(ctx, evidence, node.arguments[0])
-      ? null
-      : { label: "JSON.parse()", kind: "json" };
+    if (isStringifiedValue(ctx, evidence, node.arguments[0])) return null;
+    return {
+      label: "JSON.parse()",
+      kind: readsLocalFile(evidence, files, node.arguments[0]) ? "file" : "json",
+    };
   }
   if (
     objectName &&
@@ -185,6 +236,70 @@ function untrustedSource(
   const receiver = unwrapExpression(callee.object, TYPE_PARENS_CHAIN_AWAIT);
   const label = receiver.type === "Identifier" ? `${receiver.name}.json()` : "Response.json()";
   return { label, kind: "fetch-json", promised };
+}
+
+type FileReaders = { readers: Set<Node>; namespaces: Set<Node> };
+
+function fileReaders(program: NodeOf<"Program">): FileReaders {
+  const files: FileReaders = { readers: new Set(), namespaces: new Set() };
+  for (const statement of program.body) {
+    if (statement.type !== "ImportDeclaration" || !fsModules.has(statement.source.value)) continue;
+    for (const specifier of statement.specifiers) {
+      if (specifier.type !== "ImportSpecifier") files.namespaces.add(specifier.local);
+      else if (fileReadNames.has(importedName(specifier))) files.readers.add(specifier.local);
+      else if (
+        importedName(specifier) === "promises" &&
+        !statement.source.value.endsWith("/promises")
+      )
+        files.namespaces.add(specifier.local);
+    }
+  }
+  return files;
+}
+
+function readsLocalFile(
+  evidence: LocalEvidence,
+  files: FileReaders,
+  value: Node | null | undefined,
+  seen = new Set<Node>(),
+): boolean {
+  const node = unwrapExpression(value, TYPE_PARENS_CHAIN_AWAIT);
+  if (!node || seen.has(node)) return false;
+  seen.add(node);
+  if (node.type === "Identifier") {
+    const target = evidence.binding(node);
+    const declaration = target && evidence.parent(target.node);
+    return (
+      !!target &&
+      !target.written &&
+      declaration?.type === "VariableDeclarator" &&
+      declaration.id === target.node &&
+      evidence.bindingWrites(target).length === 0 &&
+      target.node.start < node.start &&
+      readsLocalFile(evidence, files, target.init, seen)
+    );
+  }
+  if (node.type !== "CallExpression" || node.optional) return false;
+  const callee = unwrapExpression(node.callee, TYPE_PARENS_CHAIN_AWAIT);
+  if (callee.type === "Identifier")
+    return callee.name === "String" && !evidence.binding(callee)
+      ? readsLocalFile(evidence, files, node.arguments[0], seen)
+      : isImport(evidence, files.readers, callee);
+  if (callee.type !== "MemberExpression") return false;
+  const name = memberPropertyName(callee);
+  if (name === "toString" || name === "trim")
+    return readsLocalFile(evidence, files, callee.object, seen);
+  if (!name || !fileReadNames.has(name)) return false;
+  const owner =
+    callee.object.type === "MemberExpression" && memberPropertyName(callee.object) === "promises"
+      ? callee.object.object
+      : callee.object;
+  return isImport(evidence, files.namespaces, owner) && !evidence.memberWritten(owner);
+}
+
+function isImport(evidence: LocalEvidence, imports: Set<Node>, node: Node): boolean {
+  const target = node.type === "Identifier" ? evidence.binding(node) : null;
+  return !!target && target.kind !== "ambiguous" && imports.has(target.node);
 }
 
 type FetchValue = "body" | "promise";
