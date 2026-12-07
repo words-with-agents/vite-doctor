@@ -28,15 +28,17 @@ import { sourceAutoImportScan } from "./nested-auto-import-scan.js";
 import { routingReferences } from "./routing-bindings.js";
 
 const SCRIPT_EXTENSION = /\.[cm]?[jt]sx?$/;
+const STAR_EXPORT_EXTENSIONS = ["mts", "cts", "ts", "tsx", "mjs", "cjs", "js", "jsx"];
 const PINIA = /^(?:.*\/node_modules\/)?pinia(?:\/dist\/pinia\.[\w.]+)?$/;
 const VUEUSE = /^(?:.*\/node_modules\/)?@vueuse\/(?:core|shared)(?:\/dist\/index\.[cm]?[jt]s)?$/;
 type ReferenceAt = (offset: number) => ScopeReference | undefined;
 type StoreSource = { setup: Node; reference: ReferenceAt; parents?: Map<Node, Node> };
 type SourceModule = {
+  path: string;
   reference: ReferenceAt;
   exports: Map<string, Node | undefined>;
   parents: Map<Node, Node>;
-  reexportsAll: boolean;
+  starSources: string[];
   defaultAliasKey?: string;
 };
 
@@ -160,7 +162,7 @@ function autoImportedStore(ctx: RuleContext, name: string, implicit: boolean) {
   if (nuxt.autoImportHasConfiguredResolver || /@(?:unimport|imports)-disable\b/.test(ctx.file.text))
     return;
   const modules = bareAutoImportModules(ctx);
-  if (!modules || modules.some((module) => unknownExport(module, name))) return;
+  if (!modules || hasUnverifiedExport(ctx, modules, name)) return;
   const matches = modules.filter((module) => module.exports.has(name));
   const setup = matches[0]?.exports.get(name);
   if (matches.length === 1 && setup) return { ...matches[0], setup };
@@ -200,8 +202,34 @@ function aliasKey(name: string) {
   return name.replace(/[-_.]/g, "").toLowerCase();
 }
 
-function unknownExport(module: SourceModule, name: string) {
-  return module.reexportsAll || module.defaultAliasKey === aliasKey(name);
+function hasUnverifiedExport(ctx: RuleContext, modules: SourceModule[], name: string) {
+  const key = aliasKey(name);
+  if (modules.some((module) => module.defaultAliasKey === key)) return true;
+  const pending = modules.filter((module) => module.starSources.length > 0);
+  const visited = new Set<string>();
+  for (const module of pending) {
+    for (const source of module.starSources) {
+      const path = resolveStarSource(ctx, module.path, source);
+      if (!path) return true;
+      if (visited.has(path)) continue;
+      visited.add(path);
+      const target = readModule(ctx, path);
+      if (!target || target.exports.has(name) || target.defaultAliasKey === key) return true;
+      if (target.starSources.length > 0) pending.push(target);
+    }
+  }
+  return false;
+}
+
+function resolveStarSource(ctx: RuleContext, importer: string, source: string) {
+  if (!source.startsWith("./") && !source.startsWith("../")) return;
+  const path = resolve(dirname(importer), source);
+  if (!isStrictlyInside(path, ctx.project.root)) return;
+  const candidates = [
+    path,
+    ...STAR_EXPORT_EXTENSIONS.flatMap((ext) => [`${path}.${ext}`, `${path}/index.${ext}`]),
+  ].filter((file) => ctx.fs.stat(file)?.isFile());
+  if (candidates.length === 1 && SCRIPT_EXTENSION.test(candidates[0])) return candidates[0];
 }
 
 function moduleStore(ctx: RuleContext, source: string, name: string, base: string) {
@@ -243,9 +271,19 @@ function readModule(ctx: RuleContext, path: string): SourceModule | undefined {
     if (parent) parents.set(node, parent);
   });
   const exports = new Map<string, Node | undefined>();
+  const starSources: string[] = [];
   let hasDefault = false;
   for (const statement of scope.ast.body) {
     if (statement.type === "ExportDefaultDeclaration") hasDefault = true;
+    if (statement.type === "ExportAllDeclaration" && statement.exportKind !== "type") {
+      if (statement.exported) {
+        const name = moduleExportName(statement.exported);
+        if (name === "default") hasDefault = true;
+        exports.set(name, undefined);
+      } else {
+        starSources.push(statement.source.value);
+      }
+    }
     if (statement.type !== "ExportNamedDeclaration" || statement.exportKind === "type") continue;
     for (const specifier of statement.specifiers) {
       if (specifier.exportKind === "type") continue;
@@ -264,20 +302,25 @@ function readModule(ctx: RuleContext, path: string): SourceModule | undefined {
       }
     } else if (
       declaration?.type === "FunctionDeclaration" ||
-      declaration?.type === "ClassDeclaration"
+      declaration?.type === "ClassDeclaration" ||
+      declaration?.type === "TSEnumDeclaration" ||
+      declaration?.type === "TSImportEqualsDeclaration"
     ) {
       if (declaration.id) exports.set(declaration.id.name, undefined);
+    } else if (declaration?.type === "TSModuleDeclaration") {
+      let id: Node = declaration.id;
+      while (id.type === "TSQualifiedName") id = id.left;
+      if (id.type === "Identifier") exports.set(id.name, undefined);
     }
   }
   const stem = basename(path).replace(SCRIPT_EXTENSION, "");
   const defaultName = stem === "index" ? basename(dirname(path)).replace(/\.[^.]*$/, "") : stem;
   const module = {
+    path,
     reference: (offset: number) => references.get(offset),
     exports,
     parents,
-    reexportsAll: scope.ast.body.some(
-      (node) => node.type === "ExportAllDeclaration" && node.exportKind !== "type",
-    ),
+    starSources,
     defaultAliasKey: hasDefault ? aliasKey(defaultName) : undefined,
   };
   ctx.cache.set(key, module);
@@ -433,6 +476,7 @@ function knownImport(
   return (
     imported.name === name &&
     modules !== undefined &&
-    !modules.some((module) => module.exports.has(name) || unknownExport(module, name))
+    !modules.some((module) => module.exports.has(name)) &&
+    !hasUnverifiedExport(ctx, modules, name)
   );
 }

@@ -320,6 +320,12 @@ export const useDashboardLinksStore = defineStore('dashboard-links', () => {
 
 const synchronousHook = "() => ({ on(cb: () => void) { cb() } })";
 
+const sinkTypeBarrel = {
+  "app/types/index.ts": "export * from './links'\nexport * from './shared'",
+  "app/types/links.ts": "export interface Link { slug: string }\nexport type LinkId = string",
+  "app/types/shared.ts": "export * from './links'",
+};
+
 const bareImportOverrides: Record<string, string>[] = [
   {
     "nuxt.config.ts": `export default defineNuxtConfig({
@@ -333,16 +339,41 @@ const bareImportOverrides: Record<string, string>[] = [
     "nuxt.config.ts": "export default defineNuxtConfig({ imports: { dirs: ['stores'] } })",
     "app/stores/hooks.ts": `export const createEventHook = ${synchronousHook}`,
   },
+  {
+    "app/types/index.ts": "export * from '../runtime/hooks'",
+    "app/runtime/hooks/index.ts": "export * from './sync'",
+    "app/runtime/hooks/sync.ts": `export const createEventHook = ${synchronousHook}`,
+  },
+  {
+    "app/types/index.ts": "export * from '../runtime/create-event-hook'",
+    "app/runtime/create-event-hook.ts": `export default ${synchronousHook}`,
+  },
+  { "app/types/index.ts": "export * as createEventHook from '../runtime/hooks'" },
+  { "app/types/index.ts": "export * from '@unknown/hooks'" },
 ];
 
 test.each(bareImportOverrides)(
   "reports when a bare auto-import can be overridden (%#)",
   async (files) => {
     expect(
-      await reportedLines(sinkRegistration, { "app/composables/links.ts": sinkStore, ...files }),
+      await reportedLines(sinkRegistration, {
+        "app/composables/links.ts": sinkStore,
+        ...sinkTypeBarrel,
+        ...files,
+      }),
     ).toEqual([5]);
   },
 );
+
+test("ignores a barrel that cannot supply the queried auto-imports", async () => {
+  expect(
+    await reportedLines(sinkRegistration, {
+      "app/composables/links.ts": sinkStore,
+      "app/types/index.ts": "export * from '../runtime/helpers'",
+      "app/runtime/helpers.ts": "export const unrelated = 1",
+    }),
+  ).toEqual([]);
+});
 
 test.each([
   { body: "return event.on(cb)", lines: [] },
@@ -387,7 +418,7 @@ test.each([false, true])(
           }),
         }
       : {};
-    const files = { ...manifest, "app/composables/links.ts": sinkStore };
+    const files = { ...manifest, ...sinkTypeBarrel, "app/composables/links.ts": sinkStore };
     expect(await reportedLines(sinkRegistration, files)).toEqual([]);
     expect(
       await reportedLines(
