@@ -54,7 +54,7 @@ function readDesignDoc(ctx: RuleContext, dir: string): DesignDoc | undefined {
   const meta = isRecord(extensions) ? extensions.colorMeta : undefined;
   if (isRecord(meta))
     for (const entry of Object.values(meta)) if (isRecord(entry)) values.push(entry.canonical);
-  const prose = markdown.replace(yamlFrontmatter, "");
+  const prose = proseUnits(markdown.replace(yamlFrontmatter, ""));
   return {
     path,
     arbitraryClasses: prescribedArbitraryClasses(prose),
@@ -123,14 +123,14 @@ interface ProseUnit {
  */
 function proseUnits(markdown: string): ProseUnit[] {
   const units: ProseUnit[] = [];
-  let section = "";
-  const read = (nodes: InlineNode[], row = false) => {
+  const read = (nodes: InlineNode[], section: string, row = false) => {
     const code: string[] = [];
     const prose = inlineProse(nodes, code).replace(/\s+/g, " ");
     for (const text of row ? [prose] : prose.split(/(?<!\be\.g\.|\bi\.e\.)(?<=[.!?])\s+/i))
       units.push({ section, text, code });
   };
-  const visit = (blocks: MarkdownBlock[]) => {
+  const visit = (blocks: MarkdownBlock[], inheritedSection = "") => {
+    let section = inheritedSection;
     let avoidedLevel = 0;
     for (const block of blocks) {
       if (block.type === "heading") {
@@ -139,9 +139,9 @@ function proseUnits(markdown: string): ProseUnit[] {
         if (!avoidedLevel && avoidHeading.test(title)) avoidedLevel = block.depth;
         section = title;
       } else if (avoidedLevel) continue;
-      else if (block.type === "blockquote") visit(block.children);
+      else if (block.type === "blockquote") visit(block.children, section);
       else if (block.type === "list") {
-        for (const item of block.children) visit(item.children);
+        for (const item of block.children) visit(item.children, section);
       } else if (block.type === "paragraph") {
         const lines = markdown
           .slice(block.position?.start.offset, block.position?.end.offset)
@@ -151,9 +151,9 @@ function proseUnits(markdown: string): ProseUnit[] {
         if (header?.includes("|") && delimiter?.includes("|") && tableDelimiter.test(delimiter)) {
           for (const line of [header, ...lines.slice(2)]) {
             const row = fromMarkdown(line).children.at(0);
-            if (row?.type === "paragraph") read(row.children, true);
+            if (row?.type === "paragraph") read(row.children, section, true);
           }
-        } else read(block.children);
+        } else read(block.children, section);
       }
     }
   };
@@ -165,9 +165,9 @@ function proseUnits(markdown: string): ProseUnit[] {
  * A code span such as `bg-[#0D102C]` in a sentence or table row that calls it an arbitrary value
  * to use. A sentence that forbids it does not count.
  */
-function prescribedArbitraryClasses(markdown: string): string[] {
+function prescribedArbitraryClasses(units: ProseUnit[]): string[] {
   const found: string[] = [];
-  for (const { text, code } of proseUnits(markdown)) {
+  for (const { text, code } of units) {
     if (!/\barbitrary\b/i.test(text) || prohibition.test(text)) continue;
     for (const [, index] of text.matchAll(/\uFFFC(\d+)\uFFFC/g)) {
       const span = code[Number(index)];
@@ -179,21 +179,58 @@ function prescribedArbitraryClasses(markdown: string): string[] {
 
 const neutralHeading = /^neutrals?\b/i;
 const neutralFamily = /\b(slate|gray|grey|zinc|stone)\b/gi;
-const focusRing = /\bfocus(?:[ -]visible)?\s+(?:rings?|outlines?)\b|^\W*focus\b/i;
+const tailwindNeutral = /\btailwind(?:['’]s)?\s+neutral\s+(?:family|palette)\b/i;
+const focusState = String.raw`focus(?:[ -](?:visible|within))?`;
+const focusLabel = new RegExp(String.raw`^\W*${focusState}(?:\s*[:–—]|\s+-\s)\s*`, "i");
+const indicator = String.raw`(?:rings?|outlines?)`;
+const huePhrase = String.raw`(?<hues>[a-z]+(?:\s*\/\s*[a-z]+)*)`;
+const assignment = String.raw`(?:\s*:\s*|\s+(?:in|is|should\s+be)\s+)`;
+const clauseTail = String.raw`(?=\s*(?:$|[.,;!?|)])|\s+(?:on|with|for|around|when)\b)`;
+const labelStart = String.raw`^(?:(?:use|draw|show|apply|provide)\s+)?(?:(?:a|an|the)\s+)?`;
+const explicitIndicator = String.raw`${focusState}\s+${indicator}`;
+const labeledIndicator = String.raw`(?:${focusState}\s+)?${indicator}`;
+const focusColors = [
+  new RegExp(String.raw`(?<![\w/-])${huePhrase}\s+${explicitIndicator}${clauseTail}`, "gi"),
+  new RegExp(String.raw`\b${explicitIndicator}${assignment}${huePhrase}${clauseTail}`, "gi"),
+];
+const labeledFocusColors = [
+  new RegExp(String.raw`${labelStart}${huePhrase}\s+${labeledIndicator}${clauseTail}`, "gi"),
+  new RegExp(
+    String.raw`${labelStart}${labeledIndicator}${assignment}${huePhrase}${clauseTail}`,
+    "gi",
+  ),
+];
 const focusHue =
-  /\b(red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)\b/gi;
+  /^(?:red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)$/i;
+
+function collectFocusHues(hues: Set<string>, text: string, patterns: RegExp[]) {
+  for (const pattern of patterns) {
+    for (const { groups } of text.matchAll(pattern)) {
+      for (const hue of groups?.hues.split(/\s*\/\s*/) ?? []) {
+        if (focusHue.test(hue)) hues.add(hue.toLowerCase());
+      }
+    }
+  }
+}
 
 /** The neutral family and the focus ring hue the prose assigns, where it does not forbid them. */
-function documentedRoles(markdown: string) {
+function documentedRoles(units: ProseUnit[]) {
   const neutralFamilies = new Set<string>();
   const focusHues = new Set<string>();
-  for (const { section, text } of proseUnits(markdown)) {
+  for (const { section, text, code } of units) {
     if (prohibition.test(text)) continue;
-    if (neutralHeading.test(section))
+    if (neutralHeading.test(section)) {
       for (const [, family] of text.matchAll(neutralFamily))
         neutralFamilies.add(family.toLowerCase().replace("grey", "gray"));
-    if (focusRing.test(text))
-      for (const [, hue] of text.matchAll(focusHue)) focusHues.add(hue.toLowerCase());
+      if (tailwindNeutral.test(text)) neutralFamilies.add("neutral");
+      for (const [, index] of text.matchAll(/\uFFFC(\d+)\uFFFC\s+(?:family|palette)\b/gi)) {
+        if (code[Number(index)] === "neutral") neutralFamilies.add("neutral");
+      }
+    }
+    if (/\bnot\b/i.test(text)) continue;
+    collectFocusHues(focusHues, text, focusColors);
+    const label = focusLabel.exec(text);
+    if (label) collectFocusHues(focusHues, text.slice(label[0].length), labeledFocusColors);
   }
   return { neutralFamilies, focusHues };
 }

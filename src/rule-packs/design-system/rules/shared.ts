@@ -241,6 +241,7 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   if (message.messageId?.startsWith("paletteClass") && documentedColor && documentedColor.matches)
     return false;
   if (
+    report?.defaultRawColorPolicy &&
     message.messageId?.startsWith("paletteClass") &&
     !documentedColor &&
     playsDocumentedRole(run.designDoc, className)
