@@ -2,6 +2,10 @@ import { parseSync, type Expression } from "oxc-parser";
 import { dirname, join, resolve } from "pathe";
 import { parse as parseCss } from "postcss";
 import { minVersion, satisfies, subset, validRange } from "semver";
+import stockIndex from "tailwindcss/index.css?raw";
+import stockPreflight from "tailwindcss/preflight.css?raw";
+import stockTheme from "tailwindcss/theme.css?raw";
+import stockUtilities from "tailwindcss/utilities.css?raw";
 import type { RuleContext } from "../../../core/index.js";
 import { propertyKey, TYPE_AND_PARENS, unwrapExpression, walk } from "../../../core/ast.js";
 import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
@@ -263,6 +267,13 @@ const widthScales: Partial<Record<string, string[]>> = {
 
 type WidthTheme = ReadonlyMap<string, string> | null;
 
+const stockStylesheets = new Map([
+  ["tailwindcss/index.css", stockIndex],
+  ["tailwindcss/preflight.css", stockPreflight],
+  ["tailwindcss/theme.css", stockTheme],
+  ["tailwindcss/utilities.css", stockUtilities],
+]);
+
 export function v4WidthTheme(ctx: RuleContext, file: string): Promise<WidthTheme> {
   const key = `design-system:width-theme:${file}`;
   let pending = ctx.cache.get<Promise<WidthTheme>>(key);
@@ -281,9 +292,10 @@ async function compileWidthTheme(ctx: RuleContext, file: string): Promise<WidthT
     const design = await __unstable__loadDesignSystem(css, {
       base: dirname(file),
       async loadStylesheet(id, base) {
-        // The stock theme has no named steps or spacing increments matching these width exemptions.
-        if (/^tailwindcss(?:\/(?:index|theme|preflight|utilities)(?:\.css)?)?$/.test(id))
-          return { path: id, base, content: "" };
+        const stockPath =
+          id === "tailwindcss" ? "tailwindcss/index.css" : id.replace(/(?:\.css)?$/, ".css");
+        const stock = stockStylesheets.get(stockPath);
+        if (stock !== undefined) return { path: stockPath, base, content: stock };
         const path = resolve(base, id);
         if (!/^\.{1,2}\//.test(id)) throw new Error("Unresolved stylesheet");
         const stylesheet = ctx.fs.stat(path)?.isFile() ? path : `${path}.css`;

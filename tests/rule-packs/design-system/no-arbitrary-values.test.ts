@@ -796,6 +796,27 @@ test("reports hardcoded widths when Tailwind v4 declares a matching step", async
   ]);
 });
 
+test.each(['@import "tailwindcss";', '@import "tailwindcss/theme.css";'])(
+  "keeps width evidence with stock utilities in @apply after %s",
+  async (stockImport) => {
+    const { diagnostics, project } = await runProjectFixture({
+      framework: "vue",
+      dependencies: { tailwindcss: "^4.0.0" },
+      rules: [noArbitraryValues],
+      files: {
+        "src/styles.css": `${stockImport}
+          @theme { --border-width-card: 3px; }
+          .card { @apply p-4 bg-red-500; }`,
+        "src/Card.vue": '<template><div class="card border-[3px] border-[4px]" /></template>',
+      },
+    });
+    expect(diagnostics.map(({ why }) => /^"([^"]+)"/.exec(why)?.[1])).toEqual(["border-[3px]"]);
+    expect(project.evidenceGaps ?? []).not.toContainEqual(
+      expect.objectContaining({ source: "vite-doctor/design-system" }),
+    );
+  },
+);
+
 test.each<[string, Record<string, string>, string[]]>([
   ["no directive", {}, []],
   [
