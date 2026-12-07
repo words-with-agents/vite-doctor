@@ -1,0 +1,21 @@
+{
+  "code": "NUXT0085",
+  "rule": "vueuse/ssr/require-init-on-mounted-storage",
+  "positives": [],
+  "controls": [],
+  "audit": {
+    "doctor": "0ddb65ffec4",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "useLocalStorage behind isHydrated or in module-scope state",
+        "corpus": "elk",
+        "findings": 17,
+        "read": 6,
+        "correct": 0,
+        "debatable": 3,
+        "false": 3
+      }
+    ]
+  }
+}

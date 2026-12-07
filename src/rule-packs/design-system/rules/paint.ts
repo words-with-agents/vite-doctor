@@ -1,3 +1,6 @@
+import colors from "tailwindcss/colors";
+import { isRecord } from "../../../core/internal/utils.js";
+
 /** An sRGB color with 0–255 channels and a 0–1 alpha. */
 export type Rgb = [r: number, g: number, b: number, alpha: number];
 
@@ -49,26 +52,37 @@ export function namedColorHex(value: string): string | undefined {
 }
 
 export function hasLiteralColor(arbitraryValue: string): boolean {
+  return literalColors(arbitraryValue).length > 0;
+}
+
+/** Color literals in a Tailwind arbitrary value; `nested` marks one inside another function. */
+export function literalColors(arbitraryValue: string): Array<{ text: string; nested: boolean }> {
   const value = arbitraryValue
     .replace(/(?<![a-z\d-])var\(\s*--(?:[\w\p{L}\p{N}-]|\\.)+(?=\s*[,)])/giu, "var(")
     .replace(/(?<!\\)_/g, " ");
   const tokens =
     /\burl\((?:\\.|[^\\)])*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|#[\da-z]+|[-\w]+\(?/gi;
-  for (const [raw] of value.matchAll(tokens)) {
+  const found: Array<{ text: string; nested: boolean }> = [];
+  for (const { 0: raw, index } of value.matchAll(tokens)) {
     const token = raw.toLowerCase();
-    if (
-      colorKeywords.has(token) ||
-      /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/.test(token) ||
-      /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\($/.test(token)
-    )
-      return true;
+    const before = value.slice(0, index);
+    const nested = before.split("(").length > before.split(")").length;
+    if (colorKeywords.has(token) || /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/.test(token))
+      found.push({ text: raw, nested });
+    else if (/^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\($/.test(token)) {
+      let depth = 0;
+      let end = index;
+      while (end < value.length && (value[end] !== ")" || --depth > 0))
+        if (value[end++] === "(") depth++;
+      found.push({ text: value.slice(index, end + 1), nested });
+    }
   }
-  return false;
+  return found;
 }
 
 export function parseRgb(text: string): Rgb | undefined {
   const value = text.trim().toLowerCase();
-  const namedColor = named[value];
+  const namedColor = Object.hasOwn(named, value) ? named[value] : undefined;
   if (namedColor) return namedColor;
   const hex = /^#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/.exec(value)?.[1];
   if (hex) {
@@ -188,4 +202,20 @@ function fromOklab(L: number, a: number, b: number): [number, number, number] {
 /** Whether two colors paint the same, ignoring alpha and allowing only conversion error. */
 export function samePaint(a: Rgb, b: Rgb): boolean {
   return [0, 1, 2].every((index) => Math.abs(a[index] - b[index]) <= 0.0001);
+}
+
+/** The color Tailwind v4's default palette renders for a name such as `slate-600` or `white`. */
+export function tailwindPaletteColor(name: string): Rgb | undefined {
+  const [hue, shade] = name.split("-");
+  const entry: unknown = colors[hue as keyof typeof colors];
+  const value = !name.includes("-") ? entry : isRecord(entry) ? entry[shade] : undefined;
+  return typeof value === "string" ? parseRgb(value) : undefined;
+}
+
+export function hexColor(rgb: Rgb): string {
+  const channel = (value: number) =>
+    Math.round(Math.max(0, Math.min(255, value)))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${channel(rgb[0])}${channel(rgb[1])}${channel(rgb[2])}${rgb[3] === 1 ? "" : channel(rgb[3] * 255)}`;
 }

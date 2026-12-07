@@ -1,0 +1,21 @@
+{
+  "code": "NUXT0081",
+  "rule": "nuxt/module/require-meta",
+  "positives": [],
+  "controls": [],
+  "audit": {
+    "doctor": "0ddb65ffec4",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "module without meta.compatibility",
+        "corpus": "nuxt-devtools",
+        "findings": 4,
+        "read": 4,
+        "correct": 0,
+        "debatable": 4,
+        "false": 0
+      }
+    ]
+  }
+}

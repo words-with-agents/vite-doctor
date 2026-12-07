@@ -73,6 +73,48 @@
       "corpus": "artsite",
       "file": "app/components/OgImage/Pergel.satori.vue",
       "note": "style=\"mix-blend-mode: overlay\" in an OG image template rendered by Satori"
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/components/collections/TeamCollections.vue",
+      "line": 7,
+      "note": "top: calc(var(--upper-primary-sticky-fold) - var(--line-height-body)): arithmetic over theme variables"
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/components/collections/MyCollections.vue",
+      "line": 7,
+      "note": "top: calc(var(--sidebar-primary-sticky-fold) ...)"
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/components/cookies/AllModal.vue",
+      "line": 25,
+      "note": "top: calc(-1 * var(--line-height-body)): arithmetic over a theme variable"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/OnboardingPublishIntentIconWebPage.vue",
+      "line": 12,
+      "note": "top: calc(100% * (3/24)): arithmetic over the element's own box"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/BuilderPresentationModal.vue",
+      "line": 646,
+      "note": "position:absolute on a zero-size <svg> that holds gradient defs"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/BuilderPresentationModal.vue",
+      "line": 695,
+      "note": "style=\"fill:#CA2C31\" on a <polygon> of an inline illustration"
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/components/app/Logo.vue",
+      "line": 24,
+      "note": "mix-blend-mode on a <path> of the logo drawing"
     }
   ],
   "audit": {
@@ -167,7 +209,8 @@
         "read": 3,
         "correct": 0,
         "debatable": 0,
-        "false": 3
+        "false": 3,
+        "after": 0
       },
       {
         "shape": "layout-math-theme-vars",
@@ -176,7 +219,8 @@
         "read": 7,
         "correct": 0,
         "debatable": 0,
-        "false": 7
+        "false": 7,
+        "after": 2
       },
       {
         "shape": "og-helper-component",
@@ -320,7 +364,8 @@
         "read": 19,
         "correct": 0,
         "debatable": 0,
-        "false": 19
+        "false": 19,
+        "after": 0
       }
     ]
   }

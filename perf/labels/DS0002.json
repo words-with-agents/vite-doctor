@@ -75,6 +75,24 @@
       "file": "app/pages/settings/security.vue",
       "line": 63,
       "note": "to-default reads Nuxt UI's background color theme (fixed by #775)"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/pages/app/[app].bundle.[bundle].vue",
+      "line": 930,
+      "note": "text-slate-600 dark:text-slate-300: DESIGN.md front matter declares slate-600 #475569 and slate-300 #cbd5e1, the values Tailwind renders"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/DataTable.vue",
+      "line": 686,
+      "note": "hover:bg-slate-50 dark:hover:bg-slate-700/50: both shades are DESIGN.md front-matter colors with Tailwind's values"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/auth/AuthPageShell.vue",
+      "line": 97,
+      "note": "text-slate-500 dark:text-slate-300: DESIGN.md declares slate-500 #64748b and slate-300 #cbd5e1"
     }
   ],
   "audit": {
@@ -82,21 +100,21 @@
     "preset": "auto",
     "clusters": [
       {
-        "shape": "palette class, dark: pair, slate named in DESIGN.md without an exact palette match (e.g. slate-600: #475569 vs Tailwind 4.3.3 oklch(44.6% 0.043 257.281))",
+        "shape": "palette class, dark: pair, slate name and value in DESIGN.md (fixed by #797)",
         "corpus": "capgo",
-        "findings": 2303,
-        "read": 7,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
-        "debatable": 2303,
+        "debatable": 0,
         "false": 0
       },
       {
-        "shape": "palette class, dark: pair, slate-900/800 (DESIGN.md name, different value)",
+        "shape": "palette class, dark: pair, slate-900/800 (DESIGN.md name, different value); reworded to the drift by #797",
         "corpus": "capgo",
         "findings": 859,
         "read": 3,
         "correct": 0,
-        "debatable": 859,
+        "debatable": 3,
         "false": 0
       },
       {
@@ -105,7 +123,7 @@
         "findings": 1570,
         "read": 10,
         "correct": 0,
-        "debatable": 1570,
+        "debatable": 10,
         "false": 0
       },
       {
@@ -113,7 +131,7 @@
         "corpus": "capgo",
         "findings": 1185,
         "read": 10,
-        "correct": 1185,
+        "correct": 10,
         "debatable": 0,
         "false": 0
       },
@@ -123,7 +141,7 @@
         "findings": 555,
         "read": 10,
         "correct": 0,
-        "debatable": 555,
+        "debatable": 10,
         "false": 0
       },
       {
@@ -131,7 +149,7 @@
         "corpus": "capgo",
         "findings": 935,
         "read": 10,
-        "correct": 935,
+        "correct": 10,
         "debatable": 0,
         "false": 0
       },
@@ -140,62 +158,62 @@
         "corpus": "capgo",
         "findings": 231,
         "read": 6,
-        "correct": 231,
+        "correct": 6,
         "debatable": 0,
         "false": 0
       },
       {
-        "shape": "palette class, fixed, slate named in DESIGN.md without an exact palette match",
+        "shape": "palette class, fixed, slate name and value in DESIGN.md (fixed by #797)",
         "corpus": "capgo",
-        "findings": 170,
-        "read": 7,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
-        "debatable": 170,
+        "debatable": 0,
         "false": 0
       },
       {
         "shape": "palette class, fixed, other",
         "corpus": "capgo",
         "findings": 698,
-        "read": 23,
-        "correct": 441,
-        "debatable": 73,
-        "false": 184
+        "read": 10,
+        "correct": 1,
+        "debatable": 7,
+        "false": 2
       },
       {
         "shape": "palette class far from theme, fixed",
         "corpus": "capgo",
         "findings": 15,
-        "read": 5,
-        "correct": 7,
-        "debatable": 8,
-        "false": 0
+        "read": 7,
+        "correct": 0,
+        "debatable": 5,
+        "false": 2
       },
       {
         "shape": "palette class, dark-only",
         "corpus": "capgo",
-        "findings": 74,
+        "findings": 73,
         "read": 8,
-        "correct": 58,
-        "debatable": 15,
-        "false": 1
+        "correct": 1,
+        "debatable": 7,
+        "false": 0
       },
       {
         "shape": "undeclared theme color (daisyUI, fixed by #779)",
         "corpus": "capgo",
         "findings": 75,
         "read": 8,
-        "correct": 3,
+        "correct": 0,
         "debatable": 0,
-        "false": 72
+        "false": 8
       },
       {
         "shape": "<style> hex/rgb color",
         "corpus": "capgo",
         "findings": 296,
-        "read": 21,
-        "correct": 77,
-        "debatable": 219,
+        "read": 10,
+        "correct": 0,
+        "debatable": 10,
         "false": 0
       },
       {
@@ -212,9 +230,9 @@
         "corpus": "hoppscotch",
         "findings": 221,
         "read": 10,
-        "correct": 44,
-        "debatable": 155,
-        "false": 22
+        "correct": 0,
+        "debatable": 9,
+        "false": 1
       },
       {
         "shape": "palette class, dark: pair",
@@ -240,7 +258,7 @@
         "findings": 12,
         "read": 10,
         "correct": 0,
-        "debatable": 12,
+        "debatable": 10,
         "false": 0
       },
       {
@@ -250,7 +268,7 @@
         "read": 10,
         "correct": 0,
         "debatable": 0,
-        "false": 11
+        "false": 10
       },
       {
         "shape": "undeclared from-/to-default (fixed by #775)",
@@ -319,18 +337,18 @@
         "shape": "palette class, fixed",
         "corpus": "shadcn-vue-admin",
         "findings": 19,
-        "read": 10,
-        "correct": 5,
-        "debatable": 5,
-        "false": 9
+        "read": 5,
+        "correct": 1,
+        "debatable": 1,
+        "false": 3
       },
       {
         "shape": "palette class, dark: pair",
         "corpus": "shadcn-vue-admin",
         "findings": 13,
-        "read": 10,
-        "correct": 3,
-        "debatable": 10,
+        "read": 9,
+        "correct": 2,
+        "debatable": 7,
         "false": 0
       },
       {
@@ -346,10 +364,10 @@
         "shape": "<style> hex/rgb color",
         "corpus": "koel",
         "findings": 21,
-        "read": 16,
-        "correct": 5,
+        "read": 10,
+        "correct": 0,
         "debatable": 9,
-        "false": 7
+        "false": 1
       },
       {
         "shape": "palette class, fixed",
@@ -376,7 +394,7 @@
         "read": 10,
         "correct": 0,
         "debatable": 0,
-        "false": 17
+        "false": 10
       },
       {
         "shape": "palette class far from theme, fixed",

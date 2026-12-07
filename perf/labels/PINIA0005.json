@@ -1,0 +1,59 @@
+{
+  "code": "PINIA0005",
+  "rule": "pinia/state/no-store-destructure",
+  "positives": [
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/components/comment/community/Composer.vue",
+      "line": 22,
+      "note": "destructures store state so the local stops following the store"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/components/comment/community/Like.vue",
+      "line": 9,
+      "note": "destructures store state so the local stops following the store"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/composables/useCompanyFollowState.ts",
+      "note": "storeToRefs on the same store"
+    },
+    {
+      "corpus": "shadcn-vue-admin",
+      "file": "src/components/app-sidebar/index.vue",
+      "note": "storeToRefs on a store"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/layouts/default.vue",
+      "note": "storeToRefs on a store"
+    }
+  ],
+  "audit": {
+    "doctor": "93002f70c",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "state destructured from a store in setup",
+        "corpus": "kun-galgame",
+        "findings": 35,
+        "read": 35,
+        "correct": 35,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "destructured value is read once during setup",
+        "corpus": "kun-galgame",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      }
+    ]
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "code": "NUXT0038",
+  "rule": "nuxt/no-global-refresh-without-justification",
+  "positives": [
+    {
+      "corpus": "agency-os",
+      "file": "modules/directus/runtime/plugins/directus.ts",
+      "line": 25,
+      "note": "refreshNuxtData() on every page:finish refreshes all data"
+    }
+  ],
+  "controls": [],
+  "audit": {
+    "doctor": "0ddb65ffec4",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "keyless refreshNuxtData",
+        "corpus": "kun-galgame",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "keyless refreshNuxtData",
+        "corpus": "agency-os",
+        "findings": 1,
+        "read": 1,
+        "correct": 1,
+        "debatable": 0,
+        "false": 0
+      }
+    ]
+  }
+}
