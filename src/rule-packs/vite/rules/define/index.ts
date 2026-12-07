@@ -64,8 +64,8 @@ export const noUnusedDefine = createRule({
             if (used) continue;
             ctx.report(
               diagnostics.VITE0007({
-                why: `Vite define constant "${entry.key}" is configured but never referenced.`,
-                fix: "Remove the stale define entry or use it from source code.",
+                why: `Vite define constant "${entry.key}" is not referenced in any project source file. Doctor does not search dependencies or index.html.`,
+                fix: "Remove the define entry, or keep it and suppress this Diagnostic if a dependency reads it.",
               }),
               {
                 ruleId: "vite/define/no-unused-define",
@@ -182,7 +182,7 @@ export const noUntypedDefine = createRule({
               continue;
             ctx.report(
               diagnostics.VITE0006({
-                why: `Vite define global "${entry.key}" is not declared in a project .d.ts file.`,
+                why: `Vite define global "${entry.key}" has no declare const in vite-env.d.ts or env.d.ts (project root or src/). Doctor does not read other declaration files.`,
                 fix: `Add declare const ${entry.key}: <type> to vite-env.d.ts or env.d.ts.`,
               }),
               {
@@ -243,7 +243,7 @@ export const noRuntimeObjectDefine = createRule({
     return {
       Program(node) {
         const { bindingKeys } = readAliasInitializers(ctx.file.text);
-        // VITE0031 owns whole-env values; stringifying them, as this fix suggests, still leaks.
+        // VITE0031 owns whole-env values; stringifying them still leaks.
         const wholeEnv = new Set(
           wholeEnvDefineLeaks(ctx).map(({ node }) => `${node.start}:${node.end}`),
         );
@@ -267,8 +267,8 @@ export const noRuntimeObjectDefine = createRule({
             continue;
           ctx.report(
             diagnostics.VITE0004({
-              why: `Vite define "${entry.key}" uses a non-primitive replacement value.`,
-              fix: "Use stringified primitive define values only for explicitly public data, or import runtime configuration explicitly.",
+              why: `Vite define "${entry.key}" is neither a literal nor a JSON.stringify(...) call. If it evaluates to a string, Vite inserts that string into the code as an expression.`,
+              fix: "Check the intended replacement. Use JSON.stringify(...) for literal data, but leave strings that intentionally name a replacement identifier unquoted in the generated code.",
             }),
             {
               ruleId: "vite/define/no-runtime-object-define",
@@ -327,8 +327,8 @@ export const noSecretDefine = createRule({
             continue;
           ctx.report(
             diagnostics.VITE0005({
-              why: `Vite define "${entry.key}" looks like a secret and will be bundled into client code.`,
-              fix: "Keep secrets on the server and expose only deliberate public values.",
+              why: `Vite define "${entry.key}" has a secret-looking name or value. Vite inlines define values into every module that references the key, so the value ships to the browser if client code uses it. Doctor did not check which modules reference it.`,
+              fix: `Remove the define entry, read the secret from process.env in server-only code, and have the client call that server endpoint. If "${entry.key}" is not a secret, rename it.`,
             }),
             {
               ruleId: "vite/define/no-secret-define",

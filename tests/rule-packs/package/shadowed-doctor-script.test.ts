@@ -26,7 +26,7 @@ test("reports a doctor script in a pnpm project at the script, with the built-in
     expect(diagnostic).toMatchObject({
       code: "PKG0010",
       file: join(root, "package.json"),
-      confidence: "manifest-backed",
+      confidence: "heuristic-medium",
     });
     expect(diagnostic!.message).toContain("`pnpm doctor` runs pnpm's built-in");
     expect(diagnostic!.message).toContain("pnpm-lock.yaml");

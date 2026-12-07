@@ -55,14 +55,15 @@ export const noUnguardedAlsEnterWith = createRule({
         if (callee.type !== "MemberExpression") return;
         const property = callee.computed ? staticString(callee.property) : callee.property.name;
         if (property !== "enterWith") return;
-        if (isInsideTry(node) || !targetsCloudflare(ctx)) return;
+        const evidence = cloudflareEvidence(ctx);
+        if (isInsideTry(node) || !evidence) return;
         report(
           ctx,
           callee.property,
           RULE_ID,
           "error",
           "runtime",
-          "AsyncLocalStorage#enterWith() is not implemented in workerd: Cloudflare Workers throw `asyncLocalStorage.enterWith() is not implemented` on this call, even with nodejs_compat.",
+          `enterWith() is not implemented in workerd and throws \`asyncLocalStorage.enterWith() is not implemented\`, even with nodejs_compat. Doctor treats this package as Cloudflare-targeted because of ${evidence}.`,
           "Run the work inside als.run(store, callback). If the call must stay, wrap it in try/catch and fall back to state that does not depend on enterWith().",
         );
       },
@@ -133,14 +134,14 @@ function sequenceOutcomes(statements: readonly Node[]): number[] {
 }
 
 // Project Inventory evidence that the code owned by this workspace package runs in workerd.
-function targetsCloudflare(ctx: RuleContext) {
-  if (CLOUDFLARE_MODULE.test(ctx.file.text)) return true;
+function cloudflareEvidence(ctx: RuleContext): string | null {
+  if (CLOUDFLARE_MODULE.test(ctx.file.text)) return "a `cloudflare:` import";
   const packages = projectWorkspacePackages(ctx.project);
   const root = owningWorkspacePackage(packages, ctx.file.relativePath.replace(/\\/g, "/"));
   const key = `nitro:cloudflare-target:${root}`;
-  let target = ctx.cache.get<boolean>(key);
+  let target = ctx.cache.get<string | null>(key);
   if (target === undefined) {
-    target = hasCloudflareEvidence(
+    target = findCloudflareEvidence(
       ctx,
       root,
       packages.find((item) => item.root === root)?.packages ?? {},
@@ -150,10 +151,16 @@ function targetsCloudflare(ctx: RuleContext) {
   return target;
 }
 
-function hasCloudflareEvidence(ctx: RuleContext, root: string, packages: Record<string, string>) {
-  if (CLOUDFLARE_PACKAGES.some((name) => name in packages)) return true;
+function findCloudflareEvidence(
+  ctx: RuleContext,
+  root: string,
+  packages: Record<string, string>,
+): string | null {
+  const pkg = CLOUDFLARE_PACKAGES.find((name) => name in packages);
+  if (pkg) return `dependency "${pkg}"`;
   const directory = join(ctx.project.root, root);
-  if (WRANGLER_CONFIGS.some((file) => ctx.fs.exists(join(directory, file)))) return true;
+  const wrangler = WRANGLER_CONFIGS.find((file) => ctx.fs.exists(join(directory, file)));
+  if (wrangler) return wrangler;
   const json = ctx.fs.readJson(join(directory, "package.json"));
   const manifest = isRecord(json) ? json : undefined;
   if (
@@ -162,15 +169,17 @@ function hasCloudflareEvidence(ctx: RuleContext, root: string, packages: Record<
       (keyword) => typeof keyword === "string" && CLOUDFLARE_KEYWORDS.has(keyword.toLowerCase()),
     )
   )
-    return true;
+    return "a Cloudflare package keyword";
   const scriptsField = manifest?.scripts;
   const scripts =
     typeof scriptsField === "object" && scriptsField !== null ? Object.values(scriptsField) : [];
   if (scripts.some((script) => typeof script === "string" && CLOUDFLARE_PRESET_ENV.test(script)))
-    return true;
-  return HOST_CONFIGS.some((file) =>
+    return "a NITRO_PRESET=cloudflare script";
+  const config = HOST_CONFIGS.find((file) =>
     CLOUDFLARE_PRESET.test(stripComments(ctx.fs.readText(join(directory, file)) ?? "")),
   );
+  if (config) return `a Cloudflare preset in ${config}`;
+  return null;
 }
 
 function stripComments(source: string) {
