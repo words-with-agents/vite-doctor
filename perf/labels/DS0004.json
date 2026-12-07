@@ -300,6 +300,15 @@
         "correct": 0,
         "debatable": 0,
         "false": 0
+      },
+      {
+        "shape": "static-style-with-utility",
+        "corpus": "activist",
+        "findings": 13,
+        "read": 13,
+        "correct": 13,
+        "debatable": 0,
+        "false": 0
       }
     ]
   }

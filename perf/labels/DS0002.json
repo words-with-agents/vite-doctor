@@ -482,6 +482,105 @@
         "correct": 2,
         "debatable": 0,
         "false": 0
+      },
+      {
+        "shape": "palette class gray-*, dark: pair, gray aliased by Nuxt UI ui.gray",
+        "corpus": "agency-os",
+        "findings": 178,
+        "read": 12,
+        "correct": 0,
+        "debatable": 0,
+        "false": 12
+      },
+      {
+        "shape": "palette class gray-*, fixed, gray aliased by Nuxt UI ui.gray",
+        "corpus": "agency-os",
+        "findings": 86,
+        "read": 12,
+        "correct": 0,
+        "debatable": 0,
+        "false": 12
+      },
+      {
+        "shape": "palette class gray-*, dark-only, gray aliased by Nuxt UI ui.gray",
+        "corpus": "agency-os",
+        "findings": 40,
+        "read": 10,
+        "correct": 0,
+        "debatable": 0,
+        "false": 10
+      },
+      {
+        "shape": "palette class status and badge hues (VAlert, Category), fixed or dark: pair",
+        "corpus": "agency-os",
+        "findings": 42,
+        "read": 18,
+        "correct": 0,
+        "debatable": 17,
+        "false": 1
+      },
+      {
+        "shape": "<style> color override of v-calendar .vc-light/.vc-dark themes",
+        "corpus": "activist",
+        "findings": 8,
+        "read": 8,
+        "correct": 0,
+        "debatable": 0,
+        "false": 8
+      },
+      {
+        "shape": "SVG fill attribute, QR code black and white",
+        "corpus": "activist",
+        "findings": 6,
+        "read": 6,
+        "correct": 0,
+        "debatable": 0,
+        "false": 6
+      },
+      {
+        "shape": "<style> rgba(0,0,0,.1) drag highlight",
+        "corpus": "activist",
+        "findings": 6,
+        "read": 6,
+        "correct": 0,
+        "debatable": 6,
+        "false": 0
+      },
+      {
+        "shape": "palette class gray/neutral beside semantic tokens",
+        "corpus": "activist",
+        "findings": 4,
+        "read": 4,
+        "correct": 4,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "<style> hex color, scoped text",
+        "corpus": "activist",
+        "findings": 1,
+        "read": 1,
+        "correct": 1,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "<style> color on a third-party control or placeholder",
+        "corpus": "activist",
+        "findings": 2,
+        "read": 2,
+        "correct": 0,
+        "debatable": 2,
+        "false": 0
+      },
+      {
+        "shape": "palette class shadow-zinc-700, same as tailwind.config.ts",
+        "corpus": "activist",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
       }
     ]
   }

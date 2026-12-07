@@ -35,7 +35,7 @@
     }
   ],
   "audit": {
-    "doctor": "0ddb65ffec4",
+    "doctor": "31f179f8b",
     "preset": "auto",
     "clusters": [
       {
@@ -51,8 +51,8 @@
         "shape": "raw img",
         "corpus": "nuxt-ui-portfolio",
         "findings": 2,
-        "read": 1,
-        "correct": 1,
+        "read": 2,
+        "correct": 2,
         "debatable": 0,
         "false": 0
       },
@@ -60,9 +60,9 @@
         "shape": "raw img",
         "corpus": "kun-galgame",
         "findings": 28,
-        "read": 6,
-        "correct": 3,
-        "debatable": 3,
+        "read": 28,
+        "correct": 12,
+        "debatable": 16,
         "false": 0
       },
       {

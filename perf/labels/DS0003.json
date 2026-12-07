@@ -1101,6 +1101,96 @@
         "correct": 0,
         "debatable": 0,
         "false": 10
+      },
+      {
+        "shape": "length-off-scale-or-unknown",
+        "corpus": "activist",
+        "findings": 46,
+        "read": 46,
+        "correct": 46,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "spacing-1to3px",
+        "corpus": "activist",
+        "findings": 11,
+        "read": 11,
+        "correct": 11,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "color-literal",
+        "corpus": "activist",
+        "findings": 2,
+        "read": 2,
+        "correct": 2,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "filter-transform-number",
+        "corpus": "activist",
+        "findings": 2,
+        "read": 2,
+        "correct": 0,
+        "debatable": 2,
+        "false": 0
+      },
+      {
+        "shape": "em-relative-size",
+        "corpus": "activist",
+        "findings": 3,
+        "read": 3,
+        "correct": 0,
+        "debatable": 3,
+        "false": 0
+      },
+      {
+        "shape": "composite-shadow",
+        "corpus": "activist",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "font-family-arbitrary",
+        "corpus": "activist",
+        "findings": 2,
+        "read": 2,
+        "correct": 0,
+        "debatable": 2,
+        "false": 0
+      },
+      {
+        "shape": "length-with-named-step",
+        "corpus": "activist",
+        "findings": 1,
+        "read": 1,
+        "correct": 1,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "length-off-scale-or-unknown",
+        "corpus": "agency-os",
+        "findings": 13,
+        "read": 13,
+        "correct": 13,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "keyword-arbitrary-with-named-utility",
+        "corpus": "agency-os",
+        "findings": 1,
+        "read": 1,
+        "correct": 1,
+        "debatable": 0,
+        "false": 0
       }
     ]
   }
