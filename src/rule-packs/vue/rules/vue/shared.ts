@@ -7,11 +7,17 @@ import {
   type RuleContext,
   type RuleReportMetadata,
   type TemplateAstNode,
+  type TemplateChildNode,
+  type TemplateElementNode,
 } from "../../../../core/index.js";
 import { doctorInternalDiagnostics } from "../../../../core/internal-diagnostic-handles.js";
 import { optionalImport } from "../../../../core/internal/sfc.js";
 import { diagnosticCodesByRuleId, diagnostics } from "../../diagnostics.js";
-import { walkScriptLocal as walkEveryKey } from "../../../../core/rule-authoring.js";
+import {
+  findTemplateDirective,
+  TemplateNodeType,
+  walkScriptLocal as walkEveryKey,
+} from "../../../../core/rule-authoring.js";
 import {
   isFunctionNode,
   parentOf,
@@ -157,6 +163,48 @@ export function isNuxtVueRuntimePath(path: string) {
   )
     return false;
   return /^(app\/)?(components|composables|layouts|middleware|pages|plugins|utils)\//.test(path);
+}
+
+const NON_INHERITING_ROOT_TAGS = new Set(["Teleport", "teleport", "Suspense", "suspense"]);
+
+/** The root tags attrs fall through to, one per `v-if` branch, or `undefined` for a fragment. */
+function singleRoot(children: TemplateChildNode[]): TemplateElementNode[] | undefined {
+  const groups: TemplateElementNode[][] = [];
+  for (const child of children) {
+    if (child.type === TemplateNodeType.COMMENT) continue;
+    if (child.type === TemplateNodeType.TEXT && !child.content.trim()) continue;
+    if (child.type !== TemplateNodeType.ELEMENT) return undefined;
+    const chained = findTemplateDirective(child, "else-if") || findTemplateDirective(child, "else");
+    const last = groups.at(-1);
+    if (chained && last) last.push(child);
+    else groups.push([child]);
+  }
+  const root = groups.at(0)?.map(renderedElement);
+  if (groups.length !== 1 || !root) return undefined;
+  return root.every((element) => element !== undefined) ? root : undefined;
+}
+
+/** The element a root branch renders: itself, or the lone child of a `<template v-if>` wrapper. */
+function renderedElement(element: TemplateElementNode): TemplateElementNode | undefined {
+  if (findTemplateDirective(element, "for")) return undefined;
+  if (element.tagType === 0 || element.tagType === 1) return element;
+  if (element.tagType !== 3) return undefined;
+  const content = element.children.filter(
+    (child) =>
+      child.type !== TemplateNodeType.COMMENT &&
+      !(child.type === TemplateNodeType.TEXT && !child.content.trim()),
+  );
+  const [only] = content;
+  return content.length === 1 && only.type === TemplateNodeType.ELEMENT
+    ? renderedElement(only)
+    : undefined;
+}
+
+/** The root elements fallthrough attrs reach, or `undefined` when the root is a fragment or teleported. */
+export function inheritingRoot(children: TemplateChildNode[]): TemplateElementNode[] | undefined {
+  return singleRoot(children)?.filter(
+    (element) => element.tagType !== 1 || !NON_INHERITING_ROOT_TAGS.has(element.tag),
+  );
 }
 
 export function createEslintVueRule(options: {
