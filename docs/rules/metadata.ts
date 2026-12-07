@@ -54,7 +54,7 @@ export const ruleDocumentationMetadata = {
   },
   "design-system/no-inline-styles": {
     description: "Keep styling in the design system rather than component call sites.",
-    why: "Ordinary inline properties bypass class-based styling. The Rule checks JSX elements, unreadable style objects, hardcoded colors in custom properties, and style elements.",
+    why: "Ordinary inline properties bypass class-based styling. The Rule checks JSX elements, hardcoded colors in custom properties, and style elements.",
     recommendedReplacement:
       "Use classes for styling. Pass dynamic values through CSS custom properties when needed, and use theme variables for colors.",
     examples: [
@@ -63,6 +63,22 @@ export const ruleDocumentationMetadata = {
         language: "tsx",
         invalid: '<div style={{ color: "#3b82f6" }}>Account settings</div>',
         valid: '<div className="text-primary">Account settings</div>',
+      },
+    ],
+  },
+  "design-system/no-dynamic-inline-styles": {
+    description: "Flag style bindings whose properties Doctor cannot read.",
+    why: "A style object built at runtime is never checked against the theme, so an off-theme color or size can reach the page unnoticed. Most of these bindings carry measured geometry that no class could hold, so the Rule runs in the strict preset only.",
+    recommendedReplacement:
+      "Bind classes chosen in code, or pass the runtime value through a CSS custom property that a class reads.",
+    examples: [
+      {
+        title: "Bind classes instead of a computed style object",
+        language: "vue",
+        invalid:
+          '<script setup lang="ts">\nconst props = defineProps<{ tone: string }>()\nconst style = computed(() => ({ color: props.tone }))\n</script>\n\n<template>\n  <span :style="style">New</span>\n</template>',
+        valid:
+          "<script setup lang=\"ts\">\nconst props = defineProps<{ tone: string }>()\n</script>\n\n<template>\n  <span :class=\"props.tone === 'warn' ? 'text-warning' : 'text-primary'\">New</span>\n</template>",
       },
     ],
   },
@@ -2259,6 +2275,23 @@ export const ruleDocumentationMetadata = {
       },
     ],
   },
+  "nuxt/layers/no-upward-import": {
+    description:
+      "Report a file in a base layer that imports a file from the app or from a layer that overrides it.",
+    why: "A Nuxt layer is meant to work on its own and let the projects that extend it override its files. A base layer that imports from the app, or from a layer with higher priority, depends on whoever extends it: the layer breaks when another project extends it, and its own typecheck fails. Doctor reads layer priority from the Nuxt manifest, resolves static imports, re-exports and literal dynamic imports through the import graph, and reports the specifier. Doctor resolves `~`, `@`, `~~` and `@@` from the importing layer the way Nuxt does, so `~/x` in a layer is an app import only when the manifest turns `experimental.localLayerAliases` off. Auto-import overrides, imports inside one layer, imports from the app down into a layer, packages and unresolved specifiers are not reported. With a current manifest, both layers must be listed in it. Without one, Doctor treats only the app as outranking the `layers/` folders, reports relative imports, and lowers the confidence.",
+    recommendedReplacement:
+      "Move the shared code into the base layer and let the app import it from there. When the app should change behavior, expose a prop, a config option or a slot, or override the base file by path.",
+    examples: [
+      {
+        title: "Keep a base layer self-contained",
+        language: "ts",
+        invalid:
+          "// layers/base/app/components/Banner.vue\nimport { brandName } from '~/utils/brand'",
+        valid:
+          "// layers/base/app/components/Banner.vue\nconst props = defineProps<{ brandName: string }>()",
+      },
+    ],
+  },
   "nuxt/structure/no-app-code-in-server": {
     description:
       "Report runtime imports in Nuxt server code that resolve to app code: ~/, @/, ~~/app/, @@/app/, relative paths, and layer or manifest aliases.",
@@ -3132,7 +3165,7 @@ export const ruleDocumentationMetadata = {
   },
   "vue/props/no-unused-props": {
     description:
-      "Reports props a component declares but never reads in its script, inline template, or style v-bind(), using eslint-plugin-vue no-unused-properties limited to props. Files that pass the whole props object to code eslint cannot follow, such as useVModel(props) or reactiveOmit(props, 'class'), and files with src or non-HTML templates are skipped. It also keeps an unread prop that stops a fallthrough attribute: when inheritAttrs is on and the template has one root, a prop named like a global attribute, a native attribute of the root element, or an attribute set on the root element or component would otherwise land on the root. The same applies to object, array, and function props, except that arrays of primitive values are treated like scalar props when every fallthrough root is a native element. It also keeps an unread prop named in a v-bind=\"{ ... }\" object on a <component :is> render that resolves to this component. For v-for, Doctor can follow components in a local or imported const array literal, including one passed through an explicit prop binding. Unresolved targets, such as imports using unsupported tsconfig paths aliases, do not exempt any props. Components in components/content/ and Prose components are skipped, since Markdown passes them every attribute an author writes. Apart from those dynamic renders it reads one file. It cannot see reads on slot VNodes in other components. Strict Preset only.",
+      "Reports props a component declares but never reads in its script, inline template, or style v-bind(), using eslint-plugin-vue no-unused-properties limited to props. Files that pass the whole props object to code eslint cannot follow, such as useVModel(props) or reactiveOmit(props, 'class'), and files with src or non-HTML templates are skipped. It also keeps an unread prop that stops a fallthrough attribute: when inheritAttrs is on and the template has one root, a prop named like a global attribute, a native attribute of the root element, or an attribute set on the root element or component would otherwise land on the root. The same applies to object, array, and function props, except that arrays of primitive values are treated like scalar props when every fallthrough root is a native element. It also keeps an unread prop named in a v-bind=\"{ ... }\" object on a <component :is> render that resolves to this component. For v-for, Doctor can follow components in a local or imported const array literal, including one passed through an explicit prop binding. For a typed list such as const history: Ref<Step[]>, Doctor follows objects checked against the element type only when it can trace them to the list initializer, an assignment, or a push or unshift. This includes typed constants and objects returned by factories typed as Step or Promise<Step>. The rendered member can be an import, defineAsyncComponent(() => import()), markRaw(), or a render function that returns h(Component, { ...props }). A matching or untyped registry entry Doctor cannot tie to the rendered list leaves the prop reported at heuristic-medium confidence; objects checked against another type do not affect the report. Unresolved targets, such as imports using unsupported tsconfig paths aliases, do not exempt any props. Components in components/content/ and Prose components are skipped, since Markdown passes them every attribute an author writes. Apart from those dynamic renders it reads one file. It cannot see reads on slot VNodes in other components. Strict Preset only.",
     why: "A declared prop with no local reads may be left over from a refactor. A component that inspects its slot VNodes can still read the value.",
     recommendedReplacement:
       "Before removing the prop, check whether a component reads it from a slot VNode or whether the declaration prevents attribute fallthrough. Keep the declaration if either applies, or restore the local read if it was lost in a refactor.",

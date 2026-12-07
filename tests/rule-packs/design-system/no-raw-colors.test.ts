@@ -632,6 +632,36 @@ test("skips SVG artwork and keeps themable icons", async () => {
   ]);
 });
 
+test("skips a wordmark component whose lettering follows the text color", async () => {
+  const lettering =
+    '<path fill="currentColor" d="M30 2h3v10h-3z M38 2h3v10h-3z M46 2h3v10h-3z M54 2h3v10h-3z" />';
+  const wordmark = `<svg viewBox="0 0 64 16"><path fill="#05BDBA" />${lettering}</svg>`;
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/components/Netlify.vue": `<template>${wordmark}</template>`,
+      "src/components/Amplify.vue": `<template><svg viewBox="0 0 64 16"><defs><linearGradient id="brand"><stop stop-color="#FF9900" /><stop stop-color="#FFC300" /></linearGradient></defs><path fill="url(#brand)" />${lettering}</svg></template>`,
+      "src/components/Cart.vue": `<template>\n  <svg viewBox="0 0 1 1"><path fill="#ff0000" /></svg>\n</template>\n`,
+      "src/components/CartWithStatus.vue": `<template><svg viewBox="0 0 64 16" fill="none"><path stroke="currentColor" /><circle fill="#dc2626" /></svg></template>`,
+      "src/components/Inbox.vue": `<template><svg viewBox="0 0 64 16"><path d="M0 0h24v16H0z" fill="currentColor" /><circle fill="#dc2626" /></svg></template>`,
+      "src/components/Alert.vue": `<template>\n  <svg color="#dc2626" fill="currentColor"><path /></svg>\n</template>\n`,
+      "src/components/Card.vue": `<template><div>${wordmark}</div></template>`,
+      "src/components/StatusLabel.vue": `<template><svg viewBox="0 0 64 16" color="#dc2626">${lettering}</svg></template>`,
+    },
+  });
+  expect(result.diagnostics.map((d) => d.file.split("/").pop())).toEqual([
+    "Alert.vue",
+    "Card.vue",
+    "Cart.vue",
+    "CartWithStatus.vue",
+    "Inbox.vue",
+    "StatusLabel.vue",
+  ]);
+});
+
 test("keeps a raw Tailwind palette class inside artwork", async () => {
   const result = await runProjectFixture({
     framework: "vue",
@@ -867,4 +897,121 @@ test.each([
     },
   });
   expect(result.diagnostics.map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual(["text-secondary"]);
+});
+
+test("accepts palette classes whose name and value DESIGN.md declares, and names the drift otherwise", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "DESIGN.md": `---
+colors:
+  slate-600: "#475569"
+  slate-900: "#1e293b"
+  white: "#ffffff"
+---
+
+Console Slate is the neutral family; slate-400 is used for captions.
+`,
+      "src/styles.css": theme,
+      "src/App.vue": `<template>
+  <p class="text-slate-600 dark:text-white bg-slate-600/50 bg-slate-600/(--alpha) bg-slate-600/[var(--alpha)] text-slate-400 bg-slate-900 text-gray-600" />
+</template>`,
+    },
+  });
+  expect(result.diagnostics.map(({ why }) => why)).toEqual([
+    expect.stringMatching(/^"text-slate-400" uses the raw Tailwind palette/),
+    '"bg-slate-900" uses base color #0f172b, but DESIGN.md declares slate-900 as #1e293b. The utility\'s color token differs from the documented token.',
+    expect.stringMatching(/^"text-gray-600" uses the raw Tailwind palette/),
+  ]);
+  expect(result.diagnostics[1].suggestion).toContain("--color-slate-900: #1e293b");
+  expect(result.diagnostics[1].fix).toBeNull();
+});
+
+test.each([
+  ["#1e293b", ":root { --color-slate-900: #1e293b; }", undefined],
+  ["#0f172b", ":root { --color-slate-900: #1e293b; }", /base color #1e293b/],
+  ["#0f172b", "@theme { --color-slate-900: initial; }", /uses the raw Tailwind palette/],
+  ["#0f172b", "@theme { --color-*: initial; }", /uses the raw Tailwind palette/],
+  ["#0f172b", ".dark { --color-slate-900: #1e293b; }", /uses the raw Tailwind palette/],
+  ["#0f172b", ":root { --color-slate-900: var(--app-slate); }", /uses the raw Tailwind palette/],
+  [
+    "#1e293b80",
+    ":root { --color-slate-900: rgb(30 41 59 / 50%); }",
+    /base color rgb\(30 41 59 \/ 50%\), but/,
+  ],
+])("uses project evidence for %s with %s", async (documented, css, expected) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "DESIGN.md": `---\ncolors:\n  slate-900: "${documented}"\n---\n`,
+      "src/styles.css": `${theme}@import "./palette.css";`,
+      "src/palette.css": css,
+      "src/App.vue": '<template><div class="bg-slate-900" /></template>',
+    },
+  });
+  expect(result.diagnostics.map(({ why }) => why)).toEqual(
+    expected ? [expect.stringMatching(expected)] : [],
+  );
+});
+
+test("compares base-token alpha independently of the class opacity modifier", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "DESIGN.md": '---\ncolors:\n  slate-600: "#47556980"\n---\n',
+      "src/styles.css": theme,
+      "src/App.vue": '<template><div class="bg-slate-600/50" /></template>',
+    },
+  });
+  expect(result.diagnostics.map(({ why }) => why)).toEqual([
+    expect.stringMatching(/base color #[\da-f]{6}, but DESIGN.md declares slate-600 as #47556980/),
+  ]);
+});
+
+test.each([
+  ['@plugin "daisyui/index.js" { themes: light --default; }', []],
+  ['@plugin "@acme/palette";', ['"bg-slate-600" uses the raw Tailwind palette']],
+])("reads a source(none) entry with %s", async (plugin, expected) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "DESIGN.md": '---\ncolors:\n  slate-600: "#475569"\n---\n',
+      "src/styles.css": `@import 'tailwindcss' source(none);
+@source '../';
+@source inline('text-blue-500');
+${plugin}
+@plugin "daisyui/theme" { name: "light"; default: true; --color-primary: #515271; }
+`,
+      "src/App.vue": '<template><div class="bg-slate-600" /></template>',
+    },
+  });
+  expect(result.diagnostics.map(({ why }) => why.slice(0, expected[0]?.length))).toEqual(expected);
+});
+
+test("a line suppression on one drifted use leaves the other uses reported", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "DESIGN.md": '---\ncolors:\n  slate-900: "#1e293b"\n---\n',
+      "src/styles.css": theme,
+      "src/App.vue": `<template>
+  <!-- doctor-disable-next-line design-system/no-raw-colors -- intentional -->
+  <div class="bg-slate-900" />
+  <p class="text-slate-900" />
+</template>`,
+    },
+  });
+  expect(result.diagnostics.map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual([
+    "text-slate-900",
+  ]);
 });

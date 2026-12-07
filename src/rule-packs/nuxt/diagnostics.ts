@@ -107,7 +107,8 @@ export const nuxtDiagnosticEntries = [
   { code: "NUXT0107", ruleId: "nuxt/routing/no-global-middleware-redirect-loop" },
   { code: "NUXT0108", ruleId: "nuxt/structure/no-app-code-in-server" },
   { code: "NUXT0109", ruleId: "nuxt/structure/no-app-types-in-server" },
-  // NUXT0110 to NUXT0113 belong to rules in open pull requests.
+  // NUXT0110 to NUXT0112 belong to rules in open pull requests.
+  { code: "NUXT0113", ruleId: "nuxt/layers/no-upward-import" },
   { code: "NUXT0114", ruleId: "nuxt/imports/no-restated-auto-import" },
 ] as const;
 

@@ -6,6 +6,8 @@ import { projectAliases } from "./project-aliases.js";
 import { sourcePath } from "./nuxt-import-paths.js";
 import type { ScanSession } from "./scan-session.js";
 import { projectNuxtInventories } from "./workspace-nuxt.js";
+import { owningWorkspacePackage } from "./workspace-packages.js";
+import { VITE_CONFIG_FILES } from "./vite-config-file.js";
 import {
   importCandidates,
   isLocalSpecifier,
@@ -78,8 +80,21 @@ export function createGraphIndex(session: ScanSession, fs: RuleFileSystem): Grap
   const aliasTargets = (from: Pick<FileFacts, "path">, specifier: string) => {
     const project = session.handlesByPath.get(from.path)?.project;
     if (!project || project.nuxt || specifier.startsWith(".") || isAbsolute(specifier)) return;
-    let aliases = aliasesByRoot.get(project.root);
-    if (!aliases) aliasesByRoot.set(project.root, (aliases = projectAliases(fs, project.root)));
+    const owner = resolve(
+      project.root,
+      owningWorkspacePackage(project.workspacePackages ?? [], relative(project.root, from.path)),
+    );
+    let aliases = aliasesByRoot.get(owner);
+    if (!aliases) {
+      const hasViteConfig = VITE_CONFIG_FILES.some((name) => fs.exists(resolve(owner, name)));
+      const hasTsconfig = fs.exists(resolve(owner, "tsconfig.json"));
+      aliases = projectAliases(
+        fs,
+        hasViteConfig ? owner : project.root,
+        hasTsconfig ? owner : project.root,
+      );
+      aliasesByRoot.set(owner, aliases);
+    }
     return aliases(from.path, specifier);
   };
 

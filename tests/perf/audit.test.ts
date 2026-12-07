@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { auditRows, auditTable, validateAudit } from "../../perf/audit.mjs";
+import { auditRows, auditTable, overMaxFalse, validateAudit } from "../../perf/audit.mjs";
 import {
   labelsInPreset,
   precisionConfig,
@@ -42,6 +42,7 @@ describe("audit validation", () => {
 });
 
 describe("audit rows", () => {
+  const unread = { ...cluster, findings: 3, read: 0, correct: 0, debatable: 0, false: 0 };
   const labelsList = [
     {
       code: "VUE0037",
@@ -50,14 +51,11 @@ describe("audit rows", () => {
     { code: "VUE0036" },
     {
       code: "TS0015",
-      audit: {
-        ...audit,
-        clusters: [{ ...cluster, findings: 3, read: 0, correct: 0, debatable: 0, false: 0 }],
-      },
+      audit: { ...audit, clusters: [unread] },
     },
   ];
 
-  it("sums clusters per code, skips codes without an audit, and rates false over read", () => {
+  it("sums clusters per code, skips codes without an audit, and lists unread clusters", () => {
     expect(auditRows(labelsList)).toEqual([
       {
         code: "TS0015",
@@ -67,6 +65,7 @@ describe("audit rows", () => {
         debatable: 0,
         false: 0,
         falsePercent: undefined,
+        unread: [unread],
       },
       {
         code: "VUE0037",
@@ -76,14 +75,58 @@ describe("audit rows", () => {
         debatable: 4,
         false: 2,
         falsePercent: 12.5,
+        unread: [],
       },
     ]);
   });
 
-  it("prints one table row per code, with a dash when nothing was read", () => {
+  it("weights each cluster's false share by its findings", () => {
+    const [row] = auditRows([
+      {
+        code: "DS0003",
+        audit: {
+          ...audit,
+          clusters: [
+            { ...cluster, findings: 100, read: 10, correct: 9, debatable: 0, false: 1 },
+            { ...cluster, findings: 10, read: 10, correct: 10, debatable: 0, false: 0 },
+            unread,
+          ],
+        },
+      },
+    ]);
+    expect(row).toMatchObject({ findings: 113, read: 20, false: 1 });
+    expect(row.falsePercent).toBeCloseTo((10 / 110) * 100, 8);
+  });
+
+  it("flags codes over the false rate and leaves unread codes out", () => {
+    const rows = auditRows(labelsList);
+    expect(overMaxFalse(rows, 2).map((row) => row.code)).toEqual(["VUE0037"]);
+    expect(overMaxFalse(rows, 12.5)).toEqual([]);
+  });
+
+  it("fails a rate above the limit even when the table rounds it down to the limit", () => {
+    const rows = [49, 50].flatMap((read) =>
+      auditRows([
+        {
+          code: `TS00${read}`,
+          audit: {
+            ...audit,
+            clusters: [{ ...cluster, findings: read, read, correct: read - 1, debatable: 0 }],
+          },
+        },
+      ]),
+    );
+    expect(auditTable(rows)).toContain("| TS0049 | 49 | 49 | 48 | 0 | 1 | 2.0% |");
+    expect(overMaxFalse(rows, 2).map((row) => row.code)).toEqual(["TS0049"]);
+  });
+
+  it("prints one table row per code, with a dash when nothing was read, then the unread clusters", () => {
     const table = auditTable(auditRows(labelsList));
     expect(table).toContain("| VUE0037 | 20 | 16 | 10 | 4 | 2 | 12.5% |");
     expect(table).toContain("| TS0015 | 3 | 0 | 0 | 0 | 0 | - |");
+    expect(table).toContain(
+      "Unread clusters:\n- TS0015 defineProps destructure with a default (elk): 3 unread",
+    );
   });
 });
 
@@ -145,6 +188,13 @@ describe("labels in preset", () => {
     expect(labelsInPreset(labels, packs, "strict")).toEqual({
       checked: labels.slice(0, 4),
       skipped: [labels[4]],
+    });
+  });
+
+  it("can exclude unshipped Rules from the preset gate without changing precision's default", () => {
+    expect(labelsInPreset(labels, packs, "auto", { includeWorkspaceAnalyses: false })).toEqual({
+      checked: [labels[0], labels[2]],
+      skipped: [labels[1], labels[3], labels[4]],
     });
   });
 });
