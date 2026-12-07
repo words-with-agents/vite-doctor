@@ -20,6 +20,7 @@ export {
   noTryThatCannotThrow,
   noUnknownTypeAliases,
   noUnvalidatedDeserialization,
+  noUnvalidatedFileDeserialization,
   noWideConstantCatch,
   requireCatchReason,
   requireSafetyCommentForTypeAssertion,

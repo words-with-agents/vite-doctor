@@ -20,6 +20,7 @@ export interface PreparedState {
   };
   nuxtApps: PreparedApp[];
 }
+export function labLayerDir(labDir: string, corpus: string, appDir: string): string;
 export function installPlan(files: string[]): { name: string; command: string[] } | undefined;
 export const manifestPath: string;
 export function stepTimeout(minutes: string): number;
