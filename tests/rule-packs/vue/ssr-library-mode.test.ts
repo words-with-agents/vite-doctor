@@ -751,6 +751,42 @@ export default defineComponent({ setup() {
   ]);
 });
 
+test("reports a clock or random value only where it can reach the server render", async () => {
+  const root = libraryWorkspace({
+    "packages/ui/src/Upload.vue": `<script setup lang="ts">
+const options = {
+  upload: async () => \`https://example.test/\${Date.now()}.png\`,
+};
+</script>
+<template><Uploader :options="options" /></template>`,
+    "packages/ui/src/Captcha.vue": `<script setup lang="ts">
+import { computed } from 'vue';
+const factor = computed(() => Math.random() + 1);
+function move(x: number) { return x * factor.value }
+</script>
+<template><Slider @move="move" /></template>`,
+    "packages/ui/src/Rendered.vue": `<script setup lang="ts">
+import { computed } from 'vue';
+const token = computed(() => Math.random());
+const unused = computed(() => Math.random());
+const viaScript = computed(() => Date.now());
+const label = computed(() => String(viaScript.value));
+</script>
+<template><p :title="label">{{ token }}</p></template>`,
+    "packages/ui/src/Initial.vue": `<script setup lang="ts">
+const stamp = { at: Date.now() };
+</script>
+<template><p>{{ stamp.at }}</p></template>`,
+  });
+  expect(
+    (await ssrDiagnostics(root)).filter((item) => item.includes("no-random-or-local-time-render")),
+  ).toEqual([
+    "vue/ssr/no-random-or-local-time-render:packages/ui/src/Initial.vue:2",
+    "vue/ssr/no-random-or-local-time-render:packages/ui/src/Rendered.vue:3",
+    "vue/ssr/no-random-or-local-time-render:packages/ui/src/Rendered.vue:5",
+  ]);
+});
+
 const browserSetup = `<script setup>
 const width = window.innerWidth
 const id = \`field-\${Math.random()}\`

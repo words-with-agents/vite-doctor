@@ -1,4 +1,7 @@
 import { isPostMountBranch } from "./first-render.js";
+import { computedReachesRender } from "./unrendered-computed.js";
+import { indexedScript, valueParent } from "./vue-api.js";
+import type { RuleContext } from "../../../../core/index.js";
 import { createRule, nearestFunctionAncestor, report } from "./shared.js";
 import { vueSsrEvidence } from "./ssr-evidence.js";
 import { createSsrValueTracer, type SsrValue } from "./ssr-values/index.js";
@@ -56,6 +59,7 @@ export const noRandomOrLocalTimeRender = createRule({
       if (isPostMountBranch(ctx, node)) return;
       const rendered = isRenderContext(node);
       if (!ctx.file.isVueSfc && !rendered) return;
+      if (!rendered && (isObjectCallback(node) || isUnrenderedComputed(ctx, node))) return;
       const label = tracer.direct(node);
       // Helpers count where their result reaches the template: render code, or SFC setup state.
       const value: SsrValue | undefined = label
@@ -94,6 +98,34 @@ function isSfcSetupValue(node: Call): boolean {
     calleeIdentifier(call) === "computed" &&
     !nearestFunctionAncestor(call)
   );
+}
+
+/** Inside a function stored in a plain object, such as `{ upload: async () => … }`, which whoever receives the object calls later. */
+function isObjectCallback(node: Node): boolean {
+  for (let fn = nearestFunctionAncestor(node); fn; fn = nearestFunctionAncestor(fn)) {
+    const property = parentOf(fn);
+    const owner = parentOf(property);
+    if (
+      property?.type === "Property" &&
+      property.value === fn &&
+      owner?.type === "ObjectExpression" &&
+      parentOf(owner)?.type === "VariableDeclarator"
+    )
+      return true;
+  }
+  return false;
+}
+
+/** A `computed()` getter whose value neither the template nor server-run script reads. */
+function isUnrenderedComputed(ctx: RuleContext, node: Node): boolean {
+  const getter = nearestFunctionAncestor(node);
+  const call = parentOf(getter);
+  if (call?.type !== "CallExpression" || calleeIdentifier(call) !== "computed") return false;
+  const script = indexedScript(ctx);
+  const indexed = script?.nodeAt("CallExpression", call.start);
+  if (!script || !indexed) return false;
+  const [parent] = valueParent(script, indexed);
+  return parent?.type === "VariableDeclarator" && !computedReachesRender(ctx, script, call, parent);
 }
 
 /** Whether `node` is evaluated while a render function builds vnodes. */
