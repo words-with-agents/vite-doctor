@@ -45,7 +45,7 @@ const completedBundles = new WeakMap<ScanSession, AutoImportBundles>();
 
 /** The project-owned bindings each registry auto-imports. */
 export interface AutoImportBundles {
-  providers: Array<{ name: string; file: number; bundle: "nuxt" | "nitro" }>;
+  providers: Array<{ name: string; sourceName: string; file: number; bundle: "nuxt" | "nitro" }>;
 }
 
 /** Auto-import edges collected for this run, or none when nothing asked for them. */
@@ -144,8 +144,9 @@ async function collect(
     ];
   completedBundles.set(session, {
     providers: [...state.registries].flatMap(([key, registry]) =>
-      [...registry.owned].map(([name, { file }]) => ({
+      [...registry.owned].map(([name, { file, sourceName }]) => ({
         name,
+        sourceName,
         file,
         bundle: key.endsWith(":nitro") ? ("nitro" as const) : ("nuxt" as const),
       })),

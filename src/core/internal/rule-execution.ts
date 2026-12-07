@@ -28,7 +28,7 @@ import { isScriptVisitorKey, runVisitors } from "./rule-runner.js";
 import { canMatchPrefilter } from "./rule-prefilter.js";
 import { workspaceNuxtRoots, workspaceProjectView, workspaceViewRoot } from "./workspace-nuxt.js";
 import { nuxtInventoryOwner, owningWorkspacePackage } from "./workspace-packages.js";
-import { collectAutoImportEdges } from "./auto-import-edges.js";
+import { collectAutoImportEdges, sessionAutoImportBundles } from "./auto-import-edges.js";
 import { exportUsageInventory } from "./export-usage.js";
 import {
   buildWorkspaceGraph,
@@ -658,6 +658,21 @@ function createRuleRun(
           );
         readsInventory = true;
         return exportUsageInventory(session, await importGraphInventory(session));
+      },
+      async autoImportProviders() {
+        if (phase === "file" && (!rule.meta.requires?.crossFile || rule.meta.cacheScope !== "none"))
+          throw new Error(
+            `Rule ${rule.meta.id} must use workspace execution or declare uncached cross-file execution to read auto-import providers.`,
+          );
+        readsInventory = true;
+        await importGraphInventory(session);
+        const paths = new Map(session.facts.map((fact) => [fact.fileId, fact.path]));
+        return (sessionAutoImportBundles(session)?.providers ?? []).flatMap(
+          ({ file, ...provider }) => {
+            const path = paths.get(file);
+            return path ? [{ ...provider, file: path }] : [];
+          },
+        );
       },
     },
     helpers: session.helpers,

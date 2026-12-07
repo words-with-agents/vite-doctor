@@ -295,8 +295,25 @@ interface RuleInventory {
   importGraph(): Promise<ImportGraph>;
   /** How each export of the run's source files is used. Available wherever `importGraph` is. */
   exportUsage(): Promise<ExportUsageIndex>;
+  /**
+   * The project-owned bindings Nuxt and Nitro auto-import, from a registry Doctor checked against
+   * the source files. Empty when the manifest is missing or stale. Available wherever `importGraph` is.
+   */
+  autoImportProviders(): Promise<readonly AutoImportProvider[]>;
   /** Authored files selected by the run. Uncached cross-file Rules may request HTML paths. */
   sourcePaths(kind?: "html"): Promise<readonly string[]>;
+}
+
+/** A project file's export that a Nuxt or Nitro registry auto-imports. */
+export interface AutoImportProvider {
+  /** The identifier files use, which is the alias when the registry renames the export. */
+  name: string;
+  /** The export's name in `file`. */
+  sourceName: string;
+  /** Absolute path of the providing file. */
+  file: string;
+  /** `nuxt` for app code, `nitro` for server code. */
+  bundle: NonNullable<ImportGraphEdge["autoImportBundle"]>;
 }
 
 export interface GraphEdge {

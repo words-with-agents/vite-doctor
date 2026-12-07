@@ -1,0 +1,154 @@
+import { spawn } from "node:child_process";
+import {
+  closeSync,
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { buildNuxt, loadNuxt } from "nuxt/kit";
+import { join } from "pathe";
+import { afterAll, beforeAll, expect, test } from "vite-plus/test";
+import nuxtDoctorModule from "../../../src/rule-packs/nuxt/module.ts";
+
+const cli = fileURLToPath(new URL("../../../dist/cli.mjs", import.meta.url));
+const fixture = fileURLToPath(
+  new URL("../../fixtures/apps/nuxt-restated-auto-import", import.meta.url),
+);
+const root = mkdtempSync(join(tmpdir(), "vite-doctor-restated-auto-import-"));
+const timeout = 180_000;
+const ruleId = "nuxt/imports/no-restated-auto-import";
+
+beforeAll(async () => {
+  if (!existsSync(cli)) throw new Error("Build Doctor first: these tests run dist/cli.mjs.");
+  cpSync(fixture, root, { recursive: true });
+  symlinkSync(
+    fileURLToPath(new URL("../../../node_modules", import.meta.url)),
+    join(root, "node_modules"),
+    "junction",
+  );
+  await prepare();
+}, timeout);
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+async function prepare() {
+  const cwd = process.cwd();
+  process.chdir(root);
+  try {
+    const nuxt = await loadNuxt({
+      cwd: root,
+      overrides: { _prepare: true, modules: [nuxtDoctorModule], telemetry: false },
+    });
+    try {
+      await buildNuxt(nuxt);
+    } finally {
+      await nuxt.close();
+    }
+  } finally {
+    process.chdir(cwd);
+  }
+}
+
+async function run() {
+  const output = mkdtempSync(join(tmpdir(), "vite-doctor-restated-output-"));
+  const stdout = join(output, "stdout");
+  const out = openSync(stdout, "w");
+  try {
+    await new Promise<number | null>((resolve, reject) => {
+      const child = spawn(
+        process.execPath,
+        [
+          cli,
+          ".",
+          "--extends",
+          "auto,nuxt/strict",
+          "--rules",
+          ruleId,
+          "--no-cache",
+          "--format",
+          "json",
+        ],
+        {
+          cwd: root,
+          stdio: ["ignore", out, "ignore"],
+          env: { ...process.env, VITE_DOCTOR_SERVER: "0", NO_COLOR: "1", AI_AGENT: "" },
+        },
+      );
+      child.once("error", reject);
+      child.once("close", resolve);
+    });
+    return JSON.parse(readFileSync(stdout, "utf8")) as {
+      diagnostics: Array<{
+        code: string;
+        confidence: string;
+        message: string;
+        remediation: string;
+        location: { path: string };
+        data?: { keep: { file: string; name: string }; delete: { file: string; name: string } };
+      }>;
+    };
+  } finally {
+    closeSync(out);
+    rmSync(output, { recursive: true, force: true });
+  }
+}
+
+test(
+  "names the auto-imported function to keep and the local copy to delete, in the copy's runtime only",
+  async () => {
+    const { diagnostics } = await run();
+    const found = diagnostics
+      .filter(({ code }) => code === "NUXT0114")
+      .map(({ location, data }) => ({
+        file: location.path,
+        keep: data?.keep,
+        delete: data?.delete,
+      }))
+      .sort((left, right) => left.file.localeCompare(right.file));
+
+    expect(diagnostics.every(({ confidence }) => confidence === "manifest-backed")).toBe(true);
+    expect(found).toEqual([
+      {
+        file: "app/components/PriceTag.vue",
+        keep: { file: "app/utils/format.ts", name: "formatPrice", bundle: "nuxt" },
+        delete: { file: "app/components/PriceTag.vue", name: "money" },
+      },
+      {
+        file: "app/utils/meter.ts",
+        keep: {
+          file: "layers/base/app/composables/clampPercent.ts",
+          name: "clampPercent",
+          bundle: "nuxt",
+        },
+        delete: { file: "app/utils/meter.ts", name: "clamp" },
+      },
+      {
+        file: "server/api/post.get.ts",
+        keep: { file: "server/utils/slugify.ts", name: "slugify", bundle: "nitro" },
+        delete: { file: "server/api/post.get.ts", name: "toSlug" },
+      },
+    ]);
+  },
+  timeout,
+);
+
+test(
+  "stays silent on the definition, small bodies, other runtimes and explicitly imported names",
+  async () => {
+    const { diagnostics } = await run();
+    const files = diagnostics
+      .filter(({ code }) => code === "NUXT0114")
+      .map(({ location }) => location.path);
+    expect(files).not.toContain("app/utils/format.ts");
+    expect(files).not.toContain("server/utils/slugify.ts");
+    expect(files).not.toContain("app/components/ServerSlug.vue");
+    expect(files).not.toContain("app/components/ExplicitPrice.vue");
+    expect(diagnostics.some(({ message }) => message.includes("`half`"))).toBe(false);
+  },
+  timeout,
+);

@@ -4,6 +4,7 @@ import type { ImportGraphEdge } from "../../../core/file-facts.js";
 import {
   analyzeScript,
   scopeDialect,
+  type ScopeDialect,
   type ScopeReference,
   type ScopeVariable,
   type ScriptScope,
@@ -35,15 +36,21 @@ const sourceFile = /\.(?:[cm]?[jt]sx?)$/;
 const declarationFile = /\.d\.[cm]?ts$/;
 const ignoredKeys = new Set(["start", "end", "range", "loc", "parent", "raw", "__doctorParent"]);
 
-/** Reads the module-level functions of one file. Files that do not parse have none. */
+/**
+ * Reads the module-level functions of one file. Files that do not parse have none. `script` is
+ * the parseable script of a file that is not a script itself, such as an SFC, with the offsets of `text`.
+ */
 export function readFunctionCandidates(
   file: string,
   root: string,
   text: string,
   imports: readonly ImportGraphEdge[],
+  script?: { text: string; dialect: ScopeDialect },
 ): FunctionCandidate[] {
-  if (!sourceFile.test(file) || declarationFile.test(file)) return [];
-  const scope = analyzeScript(text, scopeDialect(file, true));
+  if (!script && (!sourceFile.test(file) || declarationFile.test(file))) return [];
+  const scope = script
+    ? analyzeScript(script.text, script.dialect)
+    : analyzeScript(text, scopeDialect(file, true));
   if (!scope) return [];
   const relativePath = file.slice(root.length + 1);
   const exportedNames = namesExportedFromFile(scope.ast.body);
