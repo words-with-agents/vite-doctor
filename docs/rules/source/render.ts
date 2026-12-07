@@ -11,6 +11,8 @@ const noCommentsSetup =
   'This opt-in rule is in no preset, `strict` included. Turn it on with `"rules": { "typescript/strict/no-comments": "warn" }` in `doctor.config.json`. See the [TypeScript guide](/typescript#delete-comments-no-tool-reads) for what it keeps, its options, how to adopt it with `--since`, and how `--unsafe-fix` deletes comments once you have classified them.';
 
 const optInSetup: Record<string, string> = {
+  "typescript/evidence/no-chained-type-assertions":
+    'This opt-in rule is in no preset, `strict` included. Before running the command, enable it by adding `"typescript/evidence/no-chained-type-assertions": "warn"` to `rules` in `doctor.config.json`. The `--rules` flag filters enabled rules; it does not enable them. See the [TypeScript guide](/typescript#opt-in-to-checking-chained-type-assertions) for setup details.',
   "typescript/strict/no-comments": noCommentsSetup,
   "typescript/strict/max-lines":
     'This opt-in rule is in no preset, `strict` included. Turn it on with `"rules": { "typescript/strict/max-lines": ["warn", { "maxLines": 1000 }] }` in `doctor.config.json`. The `--rules` flag narrows the run; it does not enable the rule. See the [TypeScript guide](/typescript#cap-file-length) for adopting it with a baseline.',
