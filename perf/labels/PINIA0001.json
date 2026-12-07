@@ -38,18 +38,17 @@
     }
   ],
   "audit": {
-    "doctor": "93002f70c",
+    "doctor": "1069f2429",
     "preset": "auto",
     "clusters": [
       {
         "shape": "same store id defined in each of nine separate apps of a pnpm workspace",
         "corpus": "fantastic-admin",
-        "findings": 54,
-        "read": 54,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 54,
-        "after": 0
+        "false": 0
       }
     ]
   }
