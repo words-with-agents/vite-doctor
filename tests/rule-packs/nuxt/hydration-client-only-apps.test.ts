@@ -682,6 +682,34 @@ const width = window.innerWidth
   ).toEqual(expected);
 });
 
+test.each([
+  ["false", "||=", '<Browser v-if="ready" />'],
+  ["null", "??=", '<component v-if="ready" :is="Browser" />'],
+])("a component event can activate an SSR branch with %s %s", async (initial, operator, tag) => {
+  expect(
+    await browserGlobalFiles({
+      "nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",
+      "app/app.vue": `<script setup>
+import Init from './components/Init.vue'
+import Browser from '../client/app/components/Browser.vue'
+import { ref } from 'vue'
+const ready = ref(${initial})
+</script>
+<template><main><Init @initialized="ready ${operator} true" />${tag}</main></template>`,
+      "app/components/Init.vue": `<script setup>
+const emit = defineEmits(['initialized'])
+emit('initialized')
+</script>
+<template><span /></template>`,
+      "client/nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
+      "client/app/components/Browser.vue": `<script setup>
+const width = window.innerWidth
+</script>
+<template><p>{{ width }}</p></template>`,
+    }),
+  ).toEqual(["client/app/components/Browser.vue"]);
+});
+
 test("an inactive dynamic render still evaluates a statically imported module", async () => {
   const diagnostics = await browserGlobalDiagnostics({
     "nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",

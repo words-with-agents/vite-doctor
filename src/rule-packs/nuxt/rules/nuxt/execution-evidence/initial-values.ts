@@ -174,7 +174,7 @@ function initialTemplateValues(
       const escaped = escapeRegExp(name);
       if (
         new RegExp(
-          `\\bv-model(?:[^=]*)=\\s*["']${escaped}\\b|\\b${escaped}\\s*(?:\\+\\+|--|[+*/%&|^-]?=(?!=|>))|(?:\\+\\+|--)\\s*${escaped}\\b`,
+          `\\bv-model(?:[^=]*)=\\s*["']${escaped}\\b|\\b${escaped}\\s*(?:\\+\\+|--|(?:[+*/%&|^-]|&&|\\|\\||\\?\\?|\\*\\*|<<|>>>?)?=(?!=|>))|(?:\\+\\+|--)\\s*${escaped}\\b`,
         ).test(template)
       )
         continue;
