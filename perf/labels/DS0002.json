@@ -217,7 +217,7 @@
         "read": 10,
         "correct": 0,
         "debatable": 0,
-        "false": 0
+        "false": 10
       },
       {
         "shape": "palette class status and badge hues (VAlert, Category), fixed or dark: pair",
