@@ -1,0 +1,171 @@
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { join } from "pathe";
+import { afterEach, describe, expect, test } from "vite-plus/test";
+
+const cli = fileURLToPath(new URL("../../../dist/cli.mjs", import.meta.url));
+const fixture = fileURLToPath(
+  new URL("../../fixtures/apps/package-migration-arrows", import.meta.url),
+);
+const roots: string[] = [];
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+function git(root: string, ...args: string[]) {
+  const run = spawnSync(
+    "git",
+    ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args],
+    { cwd: root, encoding: "utf8" },
+  );
+  if (run.status !== 0) throw new Error(`git ${args.join(" ")}: ${run.stderr}`);
+  return run.stdout.trim();
+}
+
+function commit(root: string, message: string) {
+  git(root, "add", "-A");
+  git(root, "commit", "-m", message);
+}
+
+function swap(root: string, files: string[], from = "lodash", to = "lodash-es") {
+  for (const file of files) {
+    const path = join(root, "src", `${file}.ts`);
+    writeFileSync(path, readFileSync(path, "utf8").replace(`"${from}"`, `"${to}"`));
+  }
+}
+
+/** The fixture with a, b and c migrated in two commits; d still imports lodash. */
+function project(migrate: (root: string) => void = defaultHistory) {
+  const root = mkdtempSync(join(tmpdir(), "doctor-migration-"));
+  roots.push(root);
+  cpSync(fixture, root, { recursive: true });
+  git(root, "init", "-q", "-b", "main");
+  commit(root, "feat: start on lodash");
+  migrate(root);
+  return root;
+}
+
+function defaultHistory(root: string) {
+  swap(root, ["a", "b"]);
+  commit(root, "refactor: move a and b to lodash-es");
+  swap(root, ["c"]);
+  commit(root, "refactor: move c to lodash-es");
+}
+
+function run(root: string, ...args: string[]) {
+  const result = spawnSync(
+    process.execPath,
+    [cli, root, "--extends", "auto,package/strict", "--format", "json", "--no-cache", ...args],
+    { encoding: "utf8", env: { ...process.env, VITE_DOCTOR_SERVER: "0" } },
+  );
+  if (result.error) throw result.error;
+  const report = JSON.parse(result.stdout) as {
+    diagnostics: Array<{
+      code: string;
+      location: { path: string };
+      message: string;
+      confidence: string;
+    }>;
+  };
+  return report.diagnostics.filter((item) => item.code === "PKG0018");
+}
+
+const lodash = (name: string) =>
+  `import { debounce } from "lodash";\n\nexport const ${name} = debounce(() => "${name}", 10);\n`;
+
+describe.skipIf(!existsSync(cli))("PKG0018", { timeout: 60_000 }, () => {
+  test("reports a new import of the module the commits moved away from", () => {
+    const root = project();
+    writeFileSync(join(root, "src/e.ts"), lodash("e"));
+    const [report, ...rest] = run(root, "--changed");
+    expect(rest).toEqual([]);
+    expect(report.location.path.endsWith("src/e.ts")).toBe(true);
+    expect(report.confidence).toBe("heuristic-medium");
+    expect(report.message).toContain('"lodash"');
+    expect(report.message).toContain('"lodash-es"');
+    expect(report.message).toContain("3 files");
+    expect(report.message).toContain("2 commits");
+  });
+
+  test("works against a ref with --since", () => {
+    const root = project();
+    const base = git(root, "rev-parse", "HEAD");
+    writeFileSync(join(root, "src/e.ts"), lodash("e"));
+    commit(root, "feat: add e");
+    expect(run(root, "--since", base).map((item) => item.location.path.split("/").at(-1))).toEqual([
+      "e.ts",
+    ]);
+  });
+
+  test("stays silent in a full run", () => {
+    const root = project();
+    writeFileSync(join(root, "src/e.ts"), lodash("e"));
+    expect(run(root)).toEqual([]);
+  });
+
+  test("stays silent on an edit to a file that already imported the module", () => {
+    const root = project();
+    writeFileSync(join(root, "src/d.ts"), `${lodash("d")}export const more = 1;\n`);
+    expect(run(root, "--changed")).toEqual([]);
+  });
+
+  test("stays silent on a type-only import and in a test file", () => {
+    const root = project();
+    writeFileSync(
+      join(root, "src/e.ts"),
+      `import type { DebouncedFunc } from "lodash";\nexport type E = DebouncedFunc<() => void>;\n`,
+    );
+    writeFileSync(join(root, "src/e.test.ts"), lodash("t"));
+    expect(run(root, "--changed")).toEqual([]);
+  });
+
+  test("needs three files over two commits", () => {
+    const twoFiles = project((root) => {
+      swap(root, ["a"]);
+      commit(root, "refactor: a");
+      swap(root, ["b"]);
+      commit(root, "refactor: b");
+    });
+    writeFileSync(join(twoFiles, "src/e.ts"), lodash("e"));
+    expect(run(twoFiles, "--changed")).toEqual([]);
+
+    const oneCommit = project((root) => {
+      swap(root, ["a", "b", "c"]);
+      commit(root, "refactor: all at once");
+    });
+    writeFileSync(join(oneCommit, "src/e.ts"), lodash("e"));
+    expect(run(oneCommit, "--changed")).toEqual([]);
+  });
+
+  test("stays silent when a swap went back or a later commit added an importer", () => {
+    const reversed = project((root) => {
+      defaultHistory(root);
+      swap(root, ["d"]);
+      commit(root, "refactor: d to lodash-es");
+      swap(root, ["d"], "lodash-es", "lodash");
+      commit(root, "revert: d back to lodash");
+    });
+    writeFileSync(join(reversed, "src/e.ts"), lodash("e"));
+    expect(run(reversed, "--changed")).toEqual([]);
+
+    const regrown = project((root) => {
+      defaultHistory(root);
+      writeFileSync(join(root, "src/f.ts"), lodash("f"));
+      commit(root, "feat: add f on lodash");
+    });
+    writeFileSync(join(regrown, "src/e.ts"), lodash("e"));
+    expect(run(regrown, "--changed")).toEqual([]);
+  });
+
+  test("stays silent in a shallow clone", () => {
+    const origin = project();
+    const clone = mkdtempSync(join(tmpdir(), "doctor-migration-clone-"));
+    roots.push(clone);
+    git(clone, "clone", "-q", "--depth", "1", `file://${origin}`, ".");
+    writeFileSync(join(clone, "src/e.ts"), lodash("e"));
+    expect(run(clone, "--changed")).toEqual([]);
+  });
+});

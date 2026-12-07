@@ -17,6 +17,7 @@ import type {
   ImportGraph,
   ImportGraphEdge,
 } from "./file-facts.js";
+import type { ImportMigrations } from "./internal/import-migrations.js";
 import type {
   ScriptAstNode,
   ScriptProgram,
@@ -297,6 +298,12 @@ interface RuleInventory {
   exportUsage(): Promise<ExportUsageIndex>;
   /** Authored files selected by the run. Uncached cross-file Rules may request HTML paths. */
   sourcePaths(kind?: "html"): Promise<readonly string[]>;
+  /**
+   * Module swaps found in the last 300 commits, read only in `--changed` and `--since` runs.
+   * Undefined in a full run, and where Git history is missing or shallow. Workspace and manifest
+   * Rules only; never cached.
+   */
+  importMigrations(): Promise<ImportMigrations | undefined>;
 }
 
 export interface GraphEdge {
