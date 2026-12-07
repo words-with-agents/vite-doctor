@@ -124,17 +124,54 @@ export const renderByDefault = process.env.CONTEXT === 'production'
   ).toEqual(["app/utils/origin-trial.ts:15"]);
 });
 
-test("process.env.NODE_ENV is replaced at build time, other keys are not (kun-galgame apps/web/app/app.vue:125)", async () => {
+test("exempts the dotted build-time mode read in TypeScript and Vue scripts", async () => {
   expect(
     await reportedLines({
       "app/utils/mode.ts": `export const dev = process.env.NODE_ENV === 'development'
-export const prod = process.env['NODE_ENV'] === 'production'
 export const token = process.env.API_TOKEN
 export const all = process.env
 `,
-      "app/plugins/mode.ts": `import { dev, prod, token, all } from '~/utils/mode'
-export default defineNuxtPlugin(() => { void [dev, prod, token, all] })
+      "app/app.vue": `<script setup lang="ts">
+import { dev, token, all } from '~/utils/mode'
+void [dev, token, all, process.env.NODE_ENV, import.meta.env.MODE]
+</script>
 `,
     }),
-  ).toEqual(["app/utils/mode.ts:3", "app/utils/mode.ts:4"]);
+  ).toEqual(["app/utils/mode.ts:2", "app/utils/mode.ts:3"]);
+});
+
+test.each([
+  "void process[env].NODE_ENV",
+  "void process['env'].NODE_ENV",
+  "void process.env['NODE_ENV']",
+  "void process?.env.NODE_ENV",
+  "void process.env?.NODE_ENV",
+  "void process /* comment */ .env.NODE_ENV",
+  "process.env.NODE_ENV = 'test'",
+  "process.env.NODE_ENV ||= 'test'",
+  "process.env.NODE_ENV++",
+  "delete (process.env.NODE_ENV)",
+  "[process.env.NODE_ENV] = modes",
+  "({ mode: process.env.NODE_ENV = 'test' } = config)",
+  "for (process.env.NODE_ENV of modes) {}",
+])("reports runtime access: %s", async (statement) => {
+  expect(
+    await reportedLines({
+      "app/plugins/mode.client.ts": `export default defineNuxtPlugin(() => {
+  ${statement}
+})`,
+    }),
+  ).toEqual(["app/plugins/mode.client.ts:2"]);
+});
+
+test("does not mistake mode reads inside a write for write targets", async () => {
+  expect(
+    await reportedLines({
+      "app/plugins/mode.client.ts": `export default defineNuxtPlugin(() => {
+  state.mode = process.env.NODE_ENV
+  ;({ [process.env.NODE_ENV]: state.mode = process.env.NODE_ENV } = config)
+  delete state[process.env.NODE_ENV]
+})`,
+    }),
+  ).toEqual([]);
 });
