@@ -455,6 +455,8 @@ export interface ProjectInfo {
   nuxtModuleDefinitions?: NuxtModuleDefinition[];
   runtimeGraph?: RuntimeGraph;
   nuxtCompatibility?: NuxtCompatibilityInfo;
+  /** @internal Absolute roots of packages whose migration plan replaces nitropack. */
+  nitropackReplacementRoots?: ReadonlySet<string>;
   evidenceGaps?: Array<{ source: string; message: string; files: string[]; instanceKey?: string }>;
   /** Runtime Evidence the run read, so a clean report shows what it covered. */
   evidenceUsed?: Array<{ source: string; message: string }>;

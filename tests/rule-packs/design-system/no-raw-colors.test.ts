@@ -412,6 +412,143 @@ const translucent = [
   "",
 ].join("\n");
 
+const darkVariant = "@custom-variant dark (&:where(.dark, .dark *));\n";
+const darkToggle = `document.documentElement.classList.toggle("dark", matchMedia("(prefers-color-scheme: dark)").matches);`;
+const nuxtUiConfig = `export default defineNuxtConfig({ modules: ['@nuxt/ui'] });`;
+
+test.each([
+  { name: "an explicit class toggle", variant: darkVariant, toggle: darkToggle, pairs: true },
+  { name: "only a custom variant", variant: darkVariant },
+  {
+    name: "only a custom variant and a commented toggle",
+    variant: darkVariant,
+    toggle: `// ${darkToggle}`,
+  },
+  { name: "the default media dark variant" },
+  { name: "an installed Nuxt UI dependency", config: "export default defineNuxtConfig({});" },
+  { name: "enabled Nuxt UI color mode", config: nuxtUiConfig, pairs: true },
+  {
+    name: "disabled Nuxt UI color mode",
+    config: `export default defineNuxtConfig({ modules: ['@nuxt/ui'], ui: { colorMode: false } });`,
+  },
+  {
+    name: "Nuxt UI with a custom class suffix",
+    config: `export default defineNuxtConfig({ modules: ['@nuxt/ui'], colorMode: { classSuffix: '-mode' } });`,
+  },
+])(
+  "pairs a <style> color with its .dark override under $name",
+  async ({ variant, toggle, config, pairs }) => {
+    const result = await runProjectFixture({
+      framework: config ? "nuxt" : "vue",
+      dependencies: config ? { ...tailwind, "@nuxt/ui": "^4.0.0" } : tailwind,
+      rules: [noRawColors],
+      files: {
+        ...(config ? { "nuxt.config.ts": config } : {}),
+        "app/styles.css": theme + (variant ?? ""),
+        "app/App.vue": `<template><div class="gradient card" /></template>
+${toggle ? `<script setup>\n${toggle}\n</script>` : ""}
+<style>
+.gradient { background-image: linear-gradient(#f8fafc, transparent); }
+.dark .gradient { background-image: linear-gradient(#020420, transparent); }
+.card { color: #111; }
+.dark .card { background-color: #000; }
+.title { color: #222; }
+.dark .title .icon { color: #ddd; }
+</style>`,
+      },
+    });
+    expect(result.diagnostics.map(({ why }) => /color (#\w+)/.exec(why)?.[1])).toEqual(
+      pairs ? ["#111", "#222"] : ["#f8fafc", "#111", "#222"],
+    );
+  },
+);
+
+const viteUiConfig = (plugin: string) => `
+import { defineConfig } from 'vite';
+import nuxtUI from '@nuxt/ui/vite';
+export default defineConfig({ plugins: [${plugin}] });`;
+const installVueUi = `
+import { createApp } from 'vue';
+import ui from '@nuxt/ui/vue-plugin';
+import App from './App.vue';
+createApp(App).use(ui).mount('#app');`;
+
+test.each([
+  { name: "default color mode", plugin: "nuxtUI()", entry: installVueUi, pairs: true },
+  {
+    name: "enabled color mode",
+    plugin: "nuxtUI({ colorMode: true })",
+    entry: installVueUi.replace(
+      "createApp(App).use(ui).mount('#app');",
+      "const app = createApp(App); app.use(ui); app.mount('#app');",
+    ),
+    pairs: true,
+  },
+  { name: "disabled color mode", plugin: "nuxtUI({ colorMode: false })", entry: installVueUi },
+  {
+    name: "unknown color mode",
+    plugin: "nuxtUI({ ...options })",
+    entry: installVueUi,
+  },
+  { name: "only the runtime plugin", plugin: "", entry: installVueUi },
+  { name: "only the Vite plugin", plugin: "nuxtUI()", entry: "" },
+  { name: "only an installed dependency", plugin: "", entry: "" },
+  {
+    name: "a shadowed runtime plugin",
+    plugin: "nuxtUI()",
+    entry: installVueUi.replace(
+      "createApp(App).use(ui).mount('#app');",
+      "function mount(ui) { createApp(App).use(ui).mount('#app'); }",
+    ),
+  },
+])("pairs .dark overrides in Nuxt UI for Vue with $name", async ({ plugin, entry, pairs }) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: { ...tailwind, "@nuxt/ui": "^4.0.0" },
+    rules: [noRawColors],
+    files: {
+      "vite.config.ts": viteUiConfig(plugin),
+      "src/main.ts": entry,
+      "src/styles.css": theme,
+      "src/App.vue": `<template><div class="card" /></template>
+<style>
+.card { color: #111; }
+.dark .card { color: #eee; }
+</style>`,
+    },
+  });
+  expect(result.diagnostics.map(({ why }) => /color (#\w+)/.exec(why)?.[1])).toEqual(
+    pairs ? [] : ["#111"],
+  );
+});
+
+test.each([
+  ["module", ".dark .card", "", "", true],
+  ["scoped", ":global(.dark) .card", "", "", true],
+  ["scoped", ".dark .card", "", "", false],
+  ["", ".dark .card", " !important", "", true],
+  ["", ".dark .card", " !important", " !important", false],
+])(
+  "respects style mode and priority (%s, %s, %j, %j)",
+  async (mode, selector, basePriority, darkPriority, reports) => {
+    const result = await runProjectFixture({
+      framework: "nuxt",
+      dependencies: { ...tailwind, "@nuxt/ui": "^4.0.0" },
+      rules: [noRawColors],
+      files: {
+        "nuxt.config.ts": nuxtUiConfig,
+        "app/styles.css": theme,
+        "app/App.vue": `<template><div class="card" /></template>
+<style ${mode}>
+.card { color: #111${basePriority}; }
+${selector} { color: #eee${darkPriority}; }
+</style>`,
+      },
+    });
+    expect(result.diagnostics.some(({ why }) => why.includes("#111"))).toBe(reports);
+  },
+);
+
 test("asks for a matching theme variable in a <style> color fix and keeps opacity", async () => {
   const result = await runProjectFixture({
     framework: "vue",
