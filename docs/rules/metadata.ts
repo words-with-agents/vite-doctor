@@ -156,6 +156,21 @@ export const diagnosticDocumentationMetadata: Record<string, DiagnosticDocumenta
 };
 
 export const ruleDocumentationMetadata = {
+  "package/no-migrated-import": {
+    description:
+      "In `--changed` and `--since` runs, report a new import of a package that recent commits replaced with another one in at least three files.",
+    why: "When a project swaps one package for another file by file, the commits that did it are the migration plan, and nobody wrote it down. A new import of the old package in a changed file adds to the work still to do, and an agent that copies a neighbouring import has no way to know the neighbours are being rewritten. Git history is the only place the direction is recorded.",
+    recommendedReplacement:
+      "Import the same names from the module the project moved to, as the commits named in the report did.",
+    examples: [
+      {
+        title: "Import from the package the project moved to",
+        language: "ts",
+        invalid: 'import { debounce } from "lodash"\n\nexport const save = debounce(write, 200)',
+        valid: 'import { debounce } from "lodash-es"\n\nexport const save = debounce(write, 200)',
+      },
+    ],
+  },
   "design-system/no-restyle": {
     why: "Appearance classes at a component call site can override the variants and sizes owned by the design system. The Rule checks recognized components against the configured class policy.",
     recommendedReplacement:
