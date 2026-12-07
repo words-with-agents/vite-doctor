@@ -18,4 +18,4 @@ export function tallyCodes(
   findings: Pick<InventoryFinding, "corpus" | "code" | "rule">[],
 ): CodeRow[];
 export function codeTable(rows: CodeRow[]): string;
-export function inventoryFinding(corpus: string, diagnostic: unknown): InventoryFinding;
+export function inventoryFindings(corpus: string, diagnostic: unknown): InventoryFinding[];
