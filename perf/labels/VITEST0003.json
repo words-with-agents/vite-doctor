@@ -61,11 +61,6 @@
     },
     {
       "corpus": "vitest",
-      "file": "test/unit/test/vi.spec.ts",
-      "note": "type-level tests: explicit type arguments and implements are checked by the compiler"
-    },
-    {
-      "corpus": "vitest",
       "file": "test/unit/test/rpc.spec.ts",
       "note": "same-file helper throws when timers leak"
     },
