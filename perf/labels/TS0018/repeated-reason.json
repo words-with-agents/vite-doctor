@@ -1,5 +1,4 @@
 {
-  "code": "TS0018",
   "rule": "typescript/strict/no-repeated-safety-reason",
   "positives": [
     {

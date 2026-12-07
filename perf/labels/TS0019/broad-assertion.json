@@ -1,5 +1,4 @@
 {
-  "code": "TS0019",
   "rule": "typescript/evidence/no-never-under-safety",
   "positives": [
     {
