@@ -146,5 +146,8 @@
   "engines": {
     "node": ">=22.20.0"
   },
-  "packageManager": "pnpm@11.20.0"
+  "packageManager": "pnpm@11.20.0",
+  "inlinedDependencies": {
+    "tailwindcss": "4.3.5"
+  }
 }

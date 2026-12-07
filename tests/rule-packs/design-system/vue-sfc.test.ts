@@ -995,6 +995,34 @@ test("DS0004 skips theme-variable and runtime inline styles and keeps constant o
   ]);
 });
 
+test("DS0004 skips arithmetic over a theme variable or the element's own box", async () => {
+  const source = [
+    "<template>",
+    '  <i style="top: calc(var(--sticky-fold) + 1rem)" />',
+    "  <i :style=\"{ width: 'calc(100% * (3 / 24))' }\" />",
+    "  <i :style=\"{ top: 'min(var(--a), 2rem)' }\" />",
+    '  <i style="width: calc(100% - 13px)" />',
+    '  <i style="margin: calc(2rem + 13px)" />',
+    '  <i style="top: calc(\n    var(--sticky-fold) + 1rem\n  )" />',
+    "  <i :style=\"{ margin: 'calc(2rem /* var(--unused) */ + 13px)' }\" />",
+    "</template>",
+    "",
+  ].join("\n");
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    files: { "src/styles.css": theme, "src/Story.vue": source },
+  });
+  expect(
+    result.diagnostics.map((d) => [d.range!.line, d.why.split(" ").slice(0, 4).join(" ")]),
+  ).toEqual([
+    [5, "Inline style sets width."],
+    [6, "Inline style sets margin."],
+    [10, "Inline style sets margin."],
+  ]);
+});
+
 test("DS0004 skips inline styles on svg elements and keeps them on the HTML around them", async () => {
   const source = [
     "<script setup>",

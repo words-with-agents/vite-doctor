@@ -14,6 +14,8 @@ export interface DesignDoc {
   colors: Rgb[];
   /** Arbitrary-value classes the prose tells you to write, keyed by utility and value. */
   arbitraryClasses: string[];
+  /** Top-level color tokens by name, such as `slate-600`, with their raw and parsed values. */
+  named: ReadonlyMap<string, { text: string; rgb: Rgb }>;
 }
 
 /** The design doc of the file's workspace package, or else of the project root. */
@@ -35,6 +37,12 @@ function readDesignDoc(ctx: RuleContext, dir: string): DesignDoc | undefined {
   if (markdown === undefined) return undefined;
   const tokens = frontmatter(markdown)?.colors;
   const values = colorLeaves(tokens);
+  const named = new Map<string, { text: string; rgb: Rgb }>();
+  if (isRecord(tokens))
+    for (const [name, text] of Object.entries(tokens)) {
+      const rgb = typeof text === "string" ? colorRgb(text) : undefined;
+      if (typeof text === "string" && rgb) named.set(name, { text, rgb });
+    }
   const sidecar = ctx.fs.readJson(join(dir, "DESIGN.json"));
   const extensions = isRecord(sidecar) ? sidecar.extensions : undefined;
   const meta = isRecord(extensions) ? extensions.colorMeta : undefined;
@@ -43,12 +51,14 @@ function readDesignDoc(ctx: RuleContext, dir: string): DesignDoc | undefined {
   return {
     arbitraryClasses: prescribedArbitraryClasses(markdown.replace(yamlFrontmatter, "")),
     colors: values
-      .map((value) => {
-        if (typeof value !== "string") return undefined;
-        return parseRgb(namedColorHex(value) ?? value);
-      })
+      .map((value) => (typeof value === "string" ? colorRgb(value) : undefined))
       .filter((rgb): rgb is Rgb => rgb !== undefined),
+    named,
   };
+}
+
+function colorRgb(value: string): Rgb | undefined {
+  return parseRgb(namedColorHex(value) ?? value);
 }
 
 function colorLeaves(tokens: unknown): unknown[] {
