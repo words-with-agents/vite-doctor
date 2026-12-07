@@ -1,5 +1,5 @@
 import { parseSync, type Expression, type ObjectExpression, type Program } from "oxc-parser";
-import { dirname, isAbsolute, join, relative, resolve } from "pathe";
+import { dirname, isAbsolute, join, normalize, relative, resolve } from "pathe";
 import { minVersion, parse, subset, validRange } from "semver";
 import {
   createRule,
@@ -33,9 +33,10 @@ export const requireUAppRoot = createRule({
   create(ctx) {
     const usesAppService = /\b(useToast|useOverlay)\s*\(/.test(ctx.file.text);
     if (!usesAppService || isPackageModuleRuntimeFile(ctx)) return;
-    const appLayers = consumingAppLayers(ctx);
-    if (appLayers && predatesUApp(ctx, appLayers)) return;
-    const layers = appLayers ?? shellLayers(ctx);
+    const currentLayers = shellLayers(ctx);
+    const consumers = consumingAppLayers(ctx, currentLayers);
+    if (consumers.length && consumers.every((layers) => predatesUApp(ctx, layers))) return;
+    const layers = consumers.length === 1 ? consumers[0] : currentLayers;
     const { pascalTag, matches } = appProviderTags(ctx.fs, layers);
     if (projectHasUAppRoot(ctx, layers, matches) || hasUAppProvider(ctx.file.templateAst, matches))
       return;
@@ -236,8 +237,7 @@ function findShellFile(
   return undefined;
 }
 
-function consumingAppLayers(ctx: RuleContext): ShellLayer[] | undefined {
-  const current = shellLayers(ctx);
+function consumingAppLayers(ctx: RuleContext, current: ShellLayer[]): ShellLayer[][] {
   const first = current.at(0);
   const currentRoot = first !== "unresolved" ? first?.root : undefined;
   const projects = new Map(
@@ -257,8 +257,8 @@ function consumingAppLayers(ctx: RuleContext): ShellLayer[] | undefined {
     const layers = shellLayers(ctx, resolved, root);
     if (includesFile(layers)) consumers.push(layers);
   }
-  if (consumers.length) return consumers.length === 1 ? consumers[0] : undefined;
-  return currentRoot === resolve(ctx.project.root, ownerRoot(ctx)) ? current : undefined;
+  if (consumers.length) return consumers;
+  return currentRoot === resolve(ctx.project.root, ownerRoot(ctx)) ? [current] : [];
 }
 
 function shellLayers(
@@ -364,19 +364,52 @@ function readLayerConfig(fs: RuleFileSystem, root: string): LayerConfig | null {
         : extended?.type === "ArrayExpression"
           ? extended.elements.map((element) => staticString(element) ?? null)
           : [staticString(extended) ?? null];
-    const hasEnvironmentOverrides = ["$env", "$development", "$production", "$test"].some(
-      (key) => configOption(config, key) !== undefined,
+    const env = configOption(config, "$env");
+    const overrides = ["$development", "$production", "$test"].map((key) =>
+      configOption(config, key),
     );
+    const hasEnvironmentOverrides =
+      env !== undefined || overrides.some((value) => value !== undefined);
     return {
       srcDir: srcDir === undefined ? undefined : (staticString(srcDir) ?? null),
       extends: entries.every((entry): entry is string => entry !== null) ? entries : null,
       moduleResolutionUnknown:
-        hasEnvironmentOverrides || configOption(config, "modulesDir") !== undefined,
+        hasCustomModulesDir(config) ||
+        overrides.some(environmentChangesModuleResolution) ||
+        (env !== undefined &&
+          (env?.type !== "ObjectExpression" ||
+            env.properties.some(
+              (property) =>
+                property.type !== "Property" ||
+                property.computed ||
+                environmentChangesModuleResolution(property.value),
+            ))),
       uiPrefix: hasEnvironmentOverrides ? null : prefixOption(configOption(config, "ui")),
       inlineUi: hasEnvironmentOverrides ? null : inlineUiOptions(configOption(config, "modules")),
     };
   }
   return { srcDir: undefined, extends: [] };
+}
+
+function hasCustomModulesDir(config: ObjectExpression): boolean {
+  const dirs = configOption(config, "modulesDir");
+  if (dirs === undefined) return false;
+  return (
+    dirs?.type !== "ArrayExpression" ||
+    dirs.elements.length === 0 ||
+    dirs.elements.some((entry) => normalize(staticString(entry) ?? "") !== "node_modules")
+  );
+}
+
+function environmentChangesModuleResolution(value: Expression | null | undefined): boolean {
+  if (value === undefined) return false;
+  if (value?.type !== "ObjectExpression") return true;
+  return (
+    hasCustomModulesDir(value) ||
+    ["modules", "_modules", "extends", "rootDir", "workspaceDir", "srcDir", "alias", "dir"].some(
+      (key) => configOption(value, key) !== undefined,
+    )
+  );
 }
 
 function prefixOption(ui: Node | null | undefined): string | undefined | null {

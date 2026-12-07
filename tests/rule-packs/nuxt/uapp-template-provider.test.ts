@@ -79,15 +79,19 @@ test.each([
   { appUi: "4.0.0", layerUi: "2.18.2", reports: true },
   { appUi: "2.18.2", layerUi: "4.0.0", reports: false },
   { appUi: undefined, layerUi: "2.18.2", reports: true },
-  { appUi: "2.18.2", layerUi: "2.18.2", secondApp: true, reports: true },
+  { appUi: "2.18.2", layerUi: "2.18.2", secondAppUi: "4.0.0", reports: true },
+  { appUi: "2.18.2", layerUi: "2.18.2", secondAppUi: "2.18.2", reports: false },
 ])(
-  "uses the consuming app's UI version ($appUi), not the layer's ($layerUi)",
-  async ({ appUi, layerUi, secondApp, reports }) => {
+  "uses the consuming apps' UI versions ($appUi, $secondAppUi), not the layer's ($layerUi)",
+  async ({ appUi, layerUi, secondAppUi, reports }) => {
     const layerFile = "layers/shared/app/components/ToastButton.vue";
     const result = await runRuleFixture({
       rule: requireUAppRoot,
       framework: "nuxt",
-      dependencies: { "@nuxt/ui": appUi ? `^${appUi}` : "^2 || ^4" },
+      dependencies: {
+        nuxt: appUi === "2.18.2" ? "^3.15.4" : "^4",
+        "@nuxt/ui": appUi ? `^${appUi}` : "^2 || ^4",
+      },
       files: {
         "pnpm-workspace.yaml":
           "packages: ['apps/*', 'layers/*']\ncatalogs:\n  legacy:\n    '@nuxt/ui': ^2",
@@ -100,15 +104,18 @@ test.each([
             version: appUi,
           }),
         }),
-        ...(secondApp && {
+        ...(secondAppUi && {
           "apps/shop/package.json": JSON.stringify({
-            dependencies: { nuxt: "^4", "@nuxt/ui": "^4" },
+            dependencies: {
+              nuxt: secondAppUi === "2.18.2" ? "^3.15.4" : "^4",
+              "@nuxt/ui": `^${secondAppUi}`,
+            },
           }),
           "apps/shop/nuxt.config.ts":
             'export default defineNuxtConfig({ modules: ["@nuxt/ui"], extends: ["../../layers/shared"] })',
           "apps/shop/node_modules/@nuxt/ui/package.json": JSON.stringify({
             name: "@nuxt/ui",
-            version: "4.0.0",
+            version: secondAppUi,
           }),
         }),
         "layers/shared/package.json": JSON.stringify({
@@ -128,6 +135,30 @@ test.each([
     );
   },
 );
+
+test.each([
+  { option: "modulesDir: ['node_modules']", reports: false },
+  { option: "$production: { devtools: { enabled: false } }", reports: false },
+  { option: "$env: { staging: { devtools: { enabled: false } } }", reports: false },
+  { option: "modulesDir: ['../shared/node_modules']", reports: true },
+  { option: "modulesDir: getModulesDir()", reports: true },
+  { option: "$production: { modules: ['../custom-ui'] }", reports: true },
+  { option: "$env: { staging: { extends: ['../theme'] } }", reports: true },
+  { option: "$production: { ...overrides }", reports: true },
+])("checks module resolution with $option", async ({ option, reports }) => {
+  const result = await runRuleFixture({
+    rule: requireUAppRoot,
+    framework: "nuxt",
+    dependencies: { nuxt: "^3.15.4", "@nuxt/ui": "^2 || ^4" },
+    files: {
+      "nuxt.config.ts": `export default defineNuxtConfig({ modules: ['@nuxt/ui'], ${option} })`,
+      "node_modules/@nuxt/ui/package.json": JSON.stringify({ name: "@nuxt/ui", version: "2.18.2" }),
+      "app/app.vue": "<template><NuxtPage /></template>",
+      "app/pages/index.vue": "<script setup>const toast = useToast()</script>",
+    },
+  });
+  expect(result.diagnostics.map(({ code }) => code)).toEqual(reports ? ["NUXT0015"] : []);
+});
 
 test.each(["useToast", "useOverlay"])(
   "reports actual %s service calls once per file",
