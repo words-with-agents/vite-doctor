@@ -21,5 +21,6 @@ export {
   noRestatedUnion,
   noUnknownTypeAliases,
   noUnvalidatedDeserialization,
+  noUnvalidatedFileDeserialization,
   requireSafetyCommentForTypeAssertion,
 } from "./rules/index.js";

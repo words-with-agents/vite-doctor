@@ -14,6 +14,7 @@ import {
   noObjectParameters,
   noUnknownTypeAliases,
   noUnvalidatedDeserialization,
+  noUnvalidatedFileDeserialization,
   requireSafetyCommentForTypeAssertion,
   typescriptRulePack,
 } from "../../../src/rule-packs/typescript/index.ts";
@@ -408,6 +409,80 @@ console.log(clone, qualified, parse)`,
 
     expect(result.diagnostics.map((item) => item.ruleId)).toEqual([
       "typescript/boundaries/no-unvalidated-deserialization",
+    ]);
+  });
+
+  test("moves JSON read from local files to the strict-only TS0037", async () => {
+    const result = await runProjectFixture({
+      framework: "vite",
+      rules: [noUnvalidatedDeserialization, noUnvalidatedFileDeserialization],
+      files: {
+        "scripts/sync.ts": `import { readFileSync } from "node:fs"
+import fs from "node:fs"
+import { readFile } from "fs/promises"
+const pkg = JSON.parse(readFileSync("package.json", "utf8")) as Pkg
+const raw = await readFile("progress.json")
+const progress: Progress = JSON.parse(raw.toString())
+const cache = JSON.parse(String(await fs.promises.readFile(".cache"))) as Cache
+const remote = JSON.parse(await response.text()) as Pkg
+function shadowed(readFileSync: (path: string) => string) {
+  return JSON.parse(readFileSync("x")) as Pkg
+}
+console.log(pkg, progress, cache, remote, shadowed)`,
+      },
+    });
+
+    expect(result.diagnostics.map((item) => [item.code, item.range?.line])).toEqual([
+      ["TS0005", 8],
+      ["TS0005", 10],
+      ["TS0037", 4],
+      ["TS0037", 6],
+      ["TS0037", 7],
+    ]);
+    expect(typescriptRulePack.presets.recommended).not.toContain(
+      noUnvalidatedFileDeserialization.meta.id,
+    );
+    expect(typescriptRulePack.presets.strict).toContain(noUnvalidatedFileDeserialization.meta.id);
+  });
+
+  test("only moves JSON claims with proven file-read provenance", async () => {
+    const result = await runProjectFixture({
+      framework: "vite",
+      rules: [noUnvalidatedDeserialization, noUnvalidatedFileDeserialization],
+      files: {
+        "scripts/inputs.ts": `import { readFileSync, readFileSync as String, promises as files } from "node:fs"
+function parse(raw = readFileSync("config.json", "utf8")) {
+  return JSON.parse(raw) as Config
+}
+let raw = readFileSync("config.json", "utf8")
+function setRaw(value: string) { raw = value }
+setRaw(await response.text())
+const replaced = JSON.parse(raw) as Config
+function convert(String: (value: Buffer) => string) {
+  return JSON.parse(String(readFileSync("config.json"))) as Config
+}
+const fromAlias = JSON.parse(String("config.json", "utf8")) as Config
+const fromPromises = JSON.parse(await files.readFile("config.json", "utf8")) as Config
+let unchanged = readFileSync("config.json", "utf8")
+const fromBinding = JSON.parse(unchanged) as Config
+const guarded = JSON.parse(readFileSync("config.json", "utf8")) as { port?: number }
+if (typeof guarded?.port === "number") console.log(guarded.port)
+console.log(parse, replaced, convert, fromAlias, fromPromises, fromBinding)`,
+        "scripts/replaced-reader.ts": `import fs from "node:fs"
+const text = await response.text()
+fs.readFileSync = () => text
+console.log(JSON.parse(fs.readFileSync("config.json", "utf8")) as Config)`,
+      },
+    });
+
+    expect(result.diagnostics.map((item) => [item.code, item.range?.line])).toEqual([
+      ["TS0005", 3],
+      ["TS0005", 8],
+      ["TS0005", 10],
+      ["TS0005", 4],
+      ["TS0037", 12],
+      ["TS0037", 13],
+      ["TS0037", 15],
     ]);
   });
 
