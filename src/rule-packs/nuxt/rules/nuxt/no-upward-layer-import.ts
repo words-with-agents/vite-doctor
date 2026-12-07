@@ -8,12 +8,12 @@ import { createRule, toPosixPath } from "./shared.js";
 import {
   importSource,
   importVisitor,
-  isTypeOnly,
   layerFor,
   projectLayers,
   resolveSpecifier,
   sideOf,
   TEST_FILE,
+  type ImportNode,
   type LayerDirs,
 } from "./import-boundaries.js";
 
@@ -50,7 +50,7 @@ export const noUpwardLayerImport = createRule({
     const edges = graph.importsOf(ctx.file.path);
 
     return importVisitor((node) => {
-      if (isTypeOnly(node)) return;
+      if (isTypeOnlyDeclaration(node)) return;
       const source = importSource(node);
       const specifier = source && staticString(source);
       if (!source || !specifier) return;
@@ -119,4 +119,10 @@ function rank(
   if (layer.root === root) return 0;
   if (priorities) return priorities.get(layer.root);
   return toPosixPath(relative(root, layer.root)).startsWith("layers/") ? 1 : undefined;
+}
+
+/** Only a declaration-level `type` always erases: `import { type X }` can survive as a side-effect import under `verbatimModuleSyntax`. */
+function isTypeOnlyDeclaration(node: ImportNode) {
+  if (node.type === "ImportExpression") return false;
+  return (node.type === "ImportDeclaration" ? node.importKind : node.exportKind) === "type";
 }
