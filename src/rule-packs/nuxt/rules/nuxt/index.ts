@@ -139,10 +139,8 @@ const rules = [
   noRouterNavigationInSetup,
   noSecretInPublicConfig,
   noBrowserSideEffectsInSetup,
-  noBrowserGlobalInUniversalCode,
   preferUseCookieForInitialClientState,
   noTimeDependentRenderWithoutNuxtTimeOrClientOnly,
-  noRouteMiddlewareApiSecurity,
   preferNuxtPageOverRouterView,
   preferNuxtLink,
   noRouteObjectPageKey,
@@ -191,7 +189,9 @@ const rules = [
 ];
 
 const strictOnlyRules = [
+  noRouteMiddlewareApiSecurity,
   moduleRequireMeta,
+  noBrowserGlobalInUniversalCode,
   noManualActionUseFetch,
   noExplicitAutoImport,
   noServerTypesInApp,

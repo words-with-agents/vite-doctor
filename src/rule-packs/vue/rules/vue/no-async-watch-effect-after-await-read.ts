@@ -260,6 +260,7 @@ function scan(
     current.after &&
     reactiveRead(state, node, parent) &&
     !state.readbacks.has(node) &&
+    !isLazyFillGuard(state, node) &&
     !readBefore(state, node)
   )
     current.found = true;
@@ -554,6 +555,40 @@ function indexParents(state: ScanState, node: Node | null | undefined) {
       indexParents(state, child);
     }
   }
+}
+
+function isLazyFillGuard(state: ScanState, read: Node): boolean {
+  if (read.type !== "MemberExpression" || memberName(read) === undefined) return false;
+  const test = state.parents.get(read);
+  if (test?.type !== "BinaryExpression" || test.operator !== "===") return false;
+  const sentinel = test.left === read ? test.right : test.left;
+  if (sentinel.type !== "Literal" || sentinel.value !== null) return false;
+
+  const branch = state.parents.get(test);
+  if (branch?.type !== "IfStatement" || branch.test !== test || branch.alternate) return false;
+  const { consequent } = branch;
+  const statements = consequent.type === "BlockStatement" ? consequent.body : [consequent];
+  const statement = statements.at(-1);
+  const assignment = statement?.type === "ExpressionStatement" ? statement.expression : undefined;
+  return (
+    assignment?.type === "AssignmentExpression" &&
+    assignment.operator === "=" &&
+    sameRead(state, assignment.left, read) &&
+    !(assignment.right.type === "Literal" && assignment.right.value === null) &&
+    statements.slice(0, -1).every(isLazyFillSetup)
+  );
+}
+
+function isLazyFillSetup(statement: Node): boolean {
+  if (statement.type === "VariableDeclaration" || statement.type === "TryStatement") return true;
+  if (statement.type !== "IfStatement" || statement.alternate) return false;
+  const guard = statement.consequent;
+  return (
+    guard.type === "ReturnStatement" ||
+    (guard.type === "BlockStatement" &&
+      guard.body.length === 1 &&
+      guard.body[0]?.type === "ReturnStatement")
+  );
 }
 
 function sameRead(state: ScanState, node: Node, read: NodeOf<"MemberExpression">): boolean {

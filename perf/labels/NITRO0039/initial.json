@@ -1,0 +1,119 @@
+{
+  "rule": "nitro/security/require-declared-guard",
+  "positives": [
+    {
+      "corpus": "atidone",
+      "file": "server/api/todos/[id].patch.ts",
+      "line": 16,
+      "note": "readValidatedBody() runs before requireUserSession()"
+    },
+    {
+      "corpus": "atidone",
+      "file": "server/api/todos/index.post.ts",
+      "line": 10,
+      "note": "readValidatedBody() runs before requireUserSession()"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "layers/nuxi/server/api/agent/feedback.post.ts",
+      "line": 66,
+      "note": "readValidatedBody() runs before requireUserSession(); middleware reaches the guard by name, so partial"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "layers/nuxi/server/api/chats/[id].get.ts",
+      "line": 13,
+      "note": "Reads the chat with getUserSession() only; never calls requireUserSession()"
+    },
+    {
+      "corpus": "sink",
+      "file": "server/api/link/upsert.post.ts",
+      "line": 14,
+      "note": "Writes links without assertLinkWritesAllowed(); middleware reaches it through helpers, so partial"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "nuxt-com",
+      "file": "server/api/internal/nuxters/card.post.ts",
+      "note": "requireInternalRequest(event) is an unawaited synchronous guard that runs first"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "server/api/internal/nuxters/purge.post.ts",
+      "note": "Unawaited synchronous guard first"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "server/api/internal/templates/runs.post.ts",
+      "note": "Unawaited synchronous guard first"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "layers/nuxi/server/api/internal/data-retention.post.ts",
+      "note": "Unawaited synchronous guard first, in a layer route"
+    },
+    {
+      "corpus": "atidone",
+      "file": "server/api/todos/index.get.ts",
+      "note": "Awaits requireUserSession() before the query"
+    },
+    {
+      "corpus": "sink",
+      "file": "server/api/link/edit.put.ts",
+      "note": "assertLinkWritesAllowed() is the first statement"
+    }
+  ],
+  "declarations": {
+    "atidone": {
+      "guards": [
+        {
+          "routes": "/api/todos/**",
+          "guard": "requireUserSession"
+        },
+        {
+          "routes": "/api/todo/**",
+          "guard": "requireUserSession"
+        }
+      ]
+    },
+    "nuxt-com": {
+      "guards": [
+        {
+          "routes": "/api/admin/**",
+          "guard": "requireAdminUserSession"
+        },
+        {
+          "routes": "/api/internal/**",
+          "guard": "requireInternalRequest"
+        },
+        {
+          "routes": ["/api/chats/**", "/api/account", "/api/me/**", "/api/agent/feedback"],
+          "guard": "requireUserSession"
+        },
+        {
+          "routes": "/api/admin/users/**",
+          "guard": "requireAdminUserSession"
+        }
+      ]
+    },
+    "sink": {
+      "guards": [
+        {
+          "routes": [
+            "/api/link/edit",
+            "/api/link/delete",
+            "/api/link/import",
+            "/api/link/owner",
+            "/api/link/upsert"
+          ],
+          "guard": "assertLinkWritesAllowed"
+        },
+        {
+          "routes": "/api/links/**",
+          "guard": "assertLinkWritesAllowed"
+        }
+      ]
+    }
+  }
+}

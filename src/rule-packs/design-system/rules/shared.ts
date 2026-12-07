@@ -8,7 +8,7 @@ import {
   type RuleContext,
 } from "../../../core/index.js";
 import type { Linter } from "eslint";
-import { basename } from "pathe";
+import { basename, relative } from "pathe";
 import { hasOgImageTemplateRegistration } from "../../nuxt/rules/nuxt/og-image-template.js";
 import type { DoctorDiagnosticHandle } from "../../../core/diagnostics.js";
 import { doctorInternalDiagnostics } from "../../../core/internal-diagnostic-handles.js";
@@ -22,7 +22,13 @@ import {
 import { projectClassEvidence } from "./class-evidence.js";
 import { projectAppliesDarkClass } from "./dark-class.js";
 import { ownerUses } from "./inventory.js";
-import { isHairline, readScale, tailwindVersion } from "./scale.js";
+import {
+  isUnscaledWidth,
+  isUnthemedStrokeWidth,
+  readScale,
+  tailwindVersion,
+  v4WidthTheme,
+} from "./scale.js";
 import { isUiKitFile, pascalCase } from "../contracts.js";
 import { arbitraryClassKey, designDoc, type DesignDoc } from "../design-doc.js";
 import {
@@ -84,6 +90,8 @@ interface DesignSystemRuleOptions {
   /** Keeps only the upstream messages this Rule owns when it shares an upstream Rule with another. */
   ownsMessage?: (messageId: string | undefined) => boolean;
   examples?: DoctorRule["meta"]["examples"];
+  /** Splits red, amber and emerald palette classes that have a `dark:` pair off the raw color Rule. */
+  statusPairs?: "only" | "except";
   /** Also reports color literals in Vue SFC `<style>` blocks. */
   styleBlocks?: boolean;
 }
@@ -109,6 +117,7 @@ interface FileRun {
   designTokens: DesignDoc["named"] | undefined;
   version: ReturnType<typeof tailwindVersion>;
   themeFile: string | null;
+  widthTheme: Awaited<ReturnType<typeof v4WidthTheme>> | undefined;
   /** Nuxt UI 2 points `gray-*` at the configured `ui.gray` palette. */
   grayAlias: boolean;
 }
@@ -166,7 +175,9 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
         options.rule === "no-arbitrary-values"
           ? linted.map((message) => rescaled(ctx, run.version, message, run.templates))
           : linted;
-      const messages = read.filter((message) => keepsFinding(run, message));
+      const messages = read.filter(
+        (message) => ownsFinding(run, message) && keepsFinding(run, message),
+      );
       const darkClass =
         styleColors.some((color) => color.darkOverride) && projectAppliesDarkClass(ctx);
       const reportableColors = styleColors.filter(
@@ -200,6 +211,7 @@ async function fileRun(
   const layers = rawColors ? packageLayers(ctx) : undefined;
   const doc = rawColors || arbitrary ? designDoc(ctx) : undefined;
   const themeFile = rawColors || arbitrary ? lint.themeFileFor(ctx.file.path) : null;
+  const version = arbitrary ? tailwindVersion(ctx) : undefined;
   return {
     ctx,
     options,
@@ -218,10 +230,29 @@ async function fileRun(
     designDoc: doc,
     designTokens:
       rawColors && doc?.named.size && tailwindVersion(ctx)?.major === 4 ? doc.named : undefined,
-    version: arbitrary ? tailwindVersion(ctx) : undefined,
+    version,
     themeFile,
+    widthTheme: themeFile && version?.major === 4 ? await v4WidthTheme(ctx, themeFile) : undefined,
     grayAlias: rawColors && usesNuxtUiGrayAlias(ctx),
   };
+}
+
+const statusHue = /^(?:red|amber|emerald)-\d+$/;
+
+function ownsFinding(run: FileRun, message: Linter.LintMessage): boolean {
+  const { statusPairs } = run.options;
+  if (!statusPairs) return true;
+  const report = recordedReports.get(message);
+  const className = report?.data.className;
+  if (typeof className !== "string" || !message.messageId?.startsWith("paletteClass"))
+    return statusPairs === "except";
+  const value = paletteColorClass.exec(plainUtility(className))?.[2];
+  const status =
+    !!value &&
+    statusHue.test(value) &&
+    darkModeOf(report, run.semanticColors, run.nuxtUi, report?.classArray) === "pair" &&
+    !designToken(run, className);
+  return status === (statusPairs === "only");
 }
 
 function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
@@ -242,6 +273,13 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     return false;
   if (
     report?.defaultRawColorPolicy &&
+    message.messageId?.startsWith("paletteClass") &&
+    !documentedColor &&
+    playsDocumentedRole(run.designDoc, className)
+  )
+    return false;
+  if (
+    report?.defaultRawColorPolicy &&
     !documentedColor &&
     isOnFixedSurface(report, run.semanticColors, run.nuxtUi)
   )
@@ -252,6 +290,8 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   )
     return false;
   if (message.messageId?.startsWith("paletteClass") && isRainbowStop(report)) return false;
+  if (message.messageId?.startsWith("paletteClass") && paintsNoBorder(report, className))
+    return false;
   if (run.tailwindConfig) {
     const read = configClass(run.tailwindConfig, className, message.messageId === "unknownVariant");
     if (typeof read === "object") addEvidenceGap(ctx, read.gap);
@@ -267,22 +307,39 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     return false;
   if (
     report?.defaultArbitraryPolicy &&
-    (isCustomArbitraryUtility(className, version?.major) ||
+    ((report.themePreview && isPreviewColor(className, report.messageKind)) ||
+      isCustomArbitraryUtility(className, version?.major) ||
       isThemeVariableUtility(className) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" && isKeywordValue(className)) ||
       (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
       isKnownUnthemedProperty(className) ||
       isPrescribed(run.designDoc, className) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
-        isDeclaredTintUtility(run.designDoc, className)) ||
-      (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
-        isHairline(ctx, className, run.themeFile)))
+        isDeclaredTintUtility(run.designDoc, className)))
   )
     return false;
+  if (report?.defaultArbitraryPolicy) {
+    const width =
+      isUnthemedStrokeWidth(ctx, className, run.themeFile, version, run.widthTheme) ||
+      (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
+        isUnscaledWidth(ctx, className, run.themeFile, version, run.widthTheme));
+    if (width === "unknown")
+      addEvidenceGap(
+        ctx,
+        "Doctor could not read the active Tailwind theme without executing project code, so it did not check widths that may have a matching theme step.",
+      );
+    if (width) return false;
+  }
   // Nuxt UI generates its color tokens at build time, where @shadcn/lint cannot read them.
   return (
     !run.nuxtUi || !nuxtUiTokenRules.has(options.rule) || !isNuxtUiColorClass(className, run.nuxtUi)
   );
+}
+
+function isPreviewColor(className: string, messageKind: string | undefined): boolean {
+  if (messageKind?.startsWith("arbitraryColor")) return true;
+  const parts = arbitraryUtility(className);
+  return !!parts && (!parts.hint || parts.hint === "color") && arbitraryColor.test(parts.value);
 }
 
 // Shadows and borders tint with a token's color at an opacity no color utility names; when the design
@@ -319,6 +376,98 @@ function isDeclaredTintUtility(doc: DesignDoc | undefined, className: string): b
   return (
     colors.length > 0 && colors.every((color) => !color.nested && isDeclaredColor(doc, color.text))
   );
+}
+
+const focusRingUtility = /^(?:ring|ring-offset|outline|border|inset-ring)$/;
+
+/** A palette class in the family DESIGN.md calls neutral, or in its focus ring hue under a focus variant. */
+function playsDocumentedRole(doc: DesignDoc | undefined, className: string): boolean {
+  const match = paletteColorClass.exec(plainUtility(className));
+  const family = /^([a-z]+)-\d+$/.exec(match?.[2] ?? "")?.[1];
+  if (!doc || !match || !family) return false;
+  if (doc.neutralFamilies.has(family)) return true;
+  return (
+    doc.focusHues.has(family) &&
+    focusRingUtility.test(match[1]) &&
+    splitVariants(className)
+      .slice(0, -1)
+      .some((variant) => /^(?:group-|peer-)?focus(?:-visible|-within)?$/.test(variant))
+  );
+}
+
+const borderColorUtility = /^border(?:-[xytrblse]|-b[se])?$/;
+const otherBoxBorderWidth = /^border(?:-[xytrblse]|-b[se])?(?:-\d+)?$/;
+const staysOnHost =
+  /^(?:dark|hover|focus|focus-visible|focus-within|active|disabled|sm|md|lg|xl|2xl)$/;
+const reachesOtherBox =
+  /^(?:\*{1,2}|after|before|file|placeholder|marker|selection|first-line|first-letter|backdrop)$/;
+const borderlessUtilities = new Set([
+  "absolute",
+  "block",
+  "contents",
+  "fixed",
+  "flex",
+  "grid",
+  "grow",
+  "group",
+  "hidden",
+  "inline",
+  "invisible",
+  "italic",
+  "peer",
+  "relative",
+  "resize",
+  "shrink",
+  "static",
+  "sticky",
+  "table",
+  "transform",
+  "transition",
+  "truncate",
+  "underline",
+  "uppercase",
+  "visible",
+]);
+
+function isPaletteBorderColor(token: string): boolean {
+  const match = paletteColorClass.exec(plainUtility(token));
+  return !!match && borderColorUtility.test(match[1]) && !match[2].startsWith("[");
+}
+
+function paintsNoBorder(report: RecordedReport | undefined, className: string): boolean {
+  if (!report?.elementClasses || !isPaletteBorderColor(className)) return false;
+  if (
+    !splitVariants(className)
+      .slice(0, -1)
+      .every((variant) => staysOnHost.test(variant))
+  )
+    return false;
+  return report.elementClasses.every((token) => {
+    const variants = splitVariants(token);
+    const base = variants.pop()!.replace(/^!|!$/g, "");
+    if (!variants.every((variant) => staysOnHost.test(variant) || reachesOtherBox.test(variant)))
+      return false;
+    return (
+      borderlessUtilities.has(base) ||
+      isPaletteBorderColor(token) ||
+      (otherBoxBorderWidth.test(base) && variants.some((variant) => reachesOtherBox.test(variant)))
+    );
+  });
+}
+
+/** The DESIGN.md color token an arbitrary color class repeats, such as `bg-[#ff7211]` for `warning`. */
+function declaredColorToken(run: FileRun, messageId: string | undefined, className: unknown) {
+  if (!messageId?.startsWith("arbitraryColor") || typeof className !== "string") return undefined;
+  const value = arbitraryUtility(className)?.value;
+  const rgb = value ? parseRgb(value.replace(/(?<!\\)_/g, " ")) : undefined;
+  const token =
+    rgb && [...(run.designDoc?.named ?? [])].find(([, { rgb: named }]) => samePaint(rgb, named));
+  if (!token || !run.designDoc) return undefined;
+  return {
+    name: token[0],
+    declared: token[1].text,
+    file: relative(run.ctx.project.root, run.designDoc.path),
+  };
 }
 
 /** A `gray-*` palette class in a Nuxt UI 2 package, where `gray` follows the theme's `ui.gray`. */
@@ -395,17 +544,25 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
       ? designToken(run, className)
       : undefined;
   const grayAlias = isGrayAlias(run, message, className);
+  const declaredColor = declaredColorToken(run, message.messageId, className);
   const editable =
     !partial &&
     !designDrift &&
+    !declaredColor &&
     !grayAlias &&
     suggested &&
     preservesSource(ctx, suggested.fix.range[0] + bomOffset, suggested.fix.range[1] + bomOffset);
-  const darkMode = darkModeOf(report, run.semanticColors, run.nuxtUi);
+  const darkMode = darkModeOf(
+    report,
+    run.semanticColors,
+    run.nuxtUi,
+    options.statusPairs === "only" ? report?.classArray : undefined,
+  );
   const copy = designSystemCopy(options.rule, message, templates, options.docsUrl, report, {
     unreadLayers: partial,
     darkMode,
     designDrift,
+    declaredColor,
     grayAlias,
     attributeFix:
       options.rule === "no-raw-colors" && message.messageId?.startsWith("rawColorAttribute")
@@ -753,18 +910,31 @@ function isCustomArbitraryUtility(token: string, tailwindMajor: number | undefin
   return /^.+_.+$/.test(tracks) && !/^(?:subgrid|none)_/i.test(tracks) && !/[()[\]\\]/.test(tracks);
 }
 
+// `w-[--reka-popper-width]` is Tailwind 3's shorthand for a `var()`, and `oklch(var(--content1))` reads
+// the lightness, chroma and hue triple a theme variable holds.
+const variableReference =
+  /\[(?:[\w-]+:)?(?:var\(--[\w-]+\)|--[\w-]+|(?:oklch|oklab|lch|lab)\(\s*var\(--[\w-]+\)\s*\))\]/g;
+
 // `text-[var(--ui-text-muted)]` reads a theme variable, so nothing in it sits off the scale or palette.
 function isThemeVariableUtility(token: string): boolean {
   const base = baseUtility(token);
-  const withoutVariables = base.replace(/\[(?:[\w-]+:)?var\(--[\w-]+\)\]/g, "");
+  const withoutVariables = base.replace(variableReference, "");
   return withoutVariables !== base && !/[[\]]/.test(withoutVariables);
 }
 
 const knownUnthemedProperties = new Set([
+  "animation-delay",
+  "animation-duration",
+  "animation-iteration-count",
+  "background-size",
   "clip-path",
   "contain-intrinsic-size",
   "content-visibility",
+  "grid-area",
+  "mask",
+  "mask-clip",
   "mask-type",
+  "overflow-anchor",
   "overflow-wrap",
   "scrollbar-width",
   "transform-box",
@@ -801,7 +971,9 @@ const keywordValue =
 
 function isKeywordValue(token: string): boolean {
   const parts = arbitraryUtility(token);
-  return !!parts && !parts.negative && keywordValue.test(parts.value);
+  if (parts) return !parts.negative && keywordValue.test(parts.value);
+  const value = /^!?\[[a-z][a-z-]*:([^\]]+)\]!?$/.exec(baseUtility(token))?.[1];
+  return !!value && keywordValue.test(value);
 }
 
 function isUnscaledUtility(token: string): boolean {

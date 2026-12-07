@@ -1,0 +1,21 @@
+{
+  "rule": "vue/template/require-v-for-key",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "capgo",
+      "file": "src/pages/delete_account.vue",
+      "note": "keyed v-for"
+    },
+    {
+      "corpus": "elk",
+      "file": "app/components/conversation/ConversationCard.vue",
+      "note": "keyed v-for"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/components/artist/ArtistEventList.vue",
+      "note": "keyed v-for"
+    }
+  ]
+}

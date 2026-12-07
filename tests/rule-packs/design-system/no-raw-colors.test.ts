@@ -2,7 +2,7 @@ import { symlink } from "node:fs/promises";
 import { join } from "pathe";
 import { expect, test } from "vite-plus/test";
 import { defineDoctorExtension, defineRulePack, runDoctor } from "../../../src/core/index.ts";
-import { noRawColors } from "../../../src/rule-packs/design-system/index.ts";
+import { noRawColors, noRawStatusColors } from "../../../src/rule-packs/design-system/index.ts";
 import { fixedColorConsequence } from "../../../src/rule-packs/design-system/rules/copy.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
 import { colorUtility } from "../../../src/rule-packs/design-system/rules/tailwind.ts";
@@ -20,7 +20,7 @@ test("keeps both suggestions but omits conflicting edits to one class literal", 
     rules: [noRawColors],
     files: {
       "src/styles.css": theme,
-      "src/App.vue": '<template><div class="text-blue-500 border-blue-500" /></template>',
+      "src/App.vue": '<template><div class="text-blue-500 border border-blue-500" /></template>',
     },
   });
   expect(result.diagnostics).toHaveLength(1);
@@ -75,7 +75,7 @@ test("recognizes declared color utilities, not size or width utilities, as dark 
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noRawStatusColors],
     files: {
       "src/styles.css": `${theme}@theme { --text-mini: 10px; }`,
       "src/App.vue": `<template>
@@ -85,15 +85,11 @@ test("recognizes declared color utilities, not size or width utilities, as dark 
 </template>`,
     },
   });
-  expect(
-    sites(result.diagnostics).find((item) => item.why.includes('"bg-red-500"'))?.why,
-  ).toContain("only through its hand-written dark: pair");
-  expect(
-    sites(result.diagnostics).find((item) => item.why.includes('"text-red-500"'))?.why,
-  ).toContain(fixedColorConsequence);
-  expect(
-    sites(result.diagnostics).find((item) => item.why.includes('"dark:border-zinc-700"'))?.why,
-  ).toContain("The color applies only in dark mode");
+  expect(sites(result.diagnostics)).toMatchObject([
+    { code: "DS0011", why: expect.stringContaining("only through its hand-written dark: pair") },
+    { code: "DS0002", why: expect.stringContaining(fixedColorConsequence) },
+    { code: "DS0002", why: expect.stringContaining("The color applies only in dark mode") },
+  ]);
 });
 
 test("keeps Nuxt UI dark counterparts on the same color utility", async () => {
@@ -887,6 +883,101 @@ test("skips SVG artwork and keeps themable icons", async () => {
   ]);
 });
 
+test("skips a border color on an element that sets no border width, and keeps every other border", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/Toggle.vue": `<template>
+  <div class="relative after:border after:border-gray-300 dark:border-gray-600 peer" />
+  <div class="border-red-300 dark:border-red-700" />
+</template>`,
+      "src/Kept.vue": `<template>
+  <div class="border border-stone-300 dark:border-stone-600" />
+  <div class="border-t-2 border-sky-300" />
+  <div class="btn border-teal-300" />
+  <div :class="{ border: open }" class="border-pink-300" />
+  <div class="after:border-fuchsia-300" />
+  <hr class="border-cyan-300">
+</template>`,
+    },
+  });
+  expect(
+    sites(result.diagnostics).map((d) => [d.file.split("/").pop(), d.why.split('" ')[0].slice(1)]),
+  ).toEqual([
+    ["Kept.vue", "border-stone-300"],
+    ["Kept.vue", "dark:border-stone-600"],
+    ["Kept.vue", "border-sky-300"],
+    ["Kept.vue", "border-teal-300"],
+    ["Kept.vue", "border-pink-300"],
+    ["Kept.vue", "after:border-fuchsia-300"],
+    ["Kept.vue", "border-cyan-300"],
+    ["Toggle.vue", "after:border-gray-300"],
+  ]);
+});
+
+test("keeps border colors when the start tag cannot establish whether the border paints", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/BaseCard.vue": '<template><div class="border" /></template>',
+      "src/App.vue": `<script setup>
+import BaseCard from './BaseCard.vue'
+</script>
+<template>
+  <div style="border-width: 1px" class="border-red-300" />
+  <div :style="{ borderWidth: '1px' }" class="border-orange-300" />
+  <BaseCard class="border-blue-300" />
+  <base-card class="border-indigo-300" />
+  <div class="card-frame border-green-300" />
+  <div class="border-teal-300" v-bind="attrs" />
+</template>
+<style scoped>.card-frame { border-width: 1px }</style>`,
+    },
+  });
+  expect(sites(result.diagnostics).map((site) => site.why.split('" ')[0].slice(1))).toEqual([
+    "border-red-300",
+    "border-orange-300",
+    "border-blue-300",
+    "border-indigo-300",
+    "border-green-300",
+    "border-teal-300",
+  ]);
+});
+
+test("keeps border colors when arbitrary or logical utilities may paint the host border", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/App.vue": `<template>
+  <div class="border-[length:var(--hairline)] border-pink-300" />
+  <div class="border-[0.5vw] border-red-300" />
+  <div class="[border-width:3px] border-green-300" />
+  <div class="border-bs border-blue-300" />
+  <div class="[&amp;:focus]:border border-cyan-300" />
+  <div class="[&amp;>*]:border-teal-300" />
+  <div class="dark:after:border before:border dark:border-rose-300" />
+</template>`,
+    },
+  });
+  expect(sites(result.diagnostics).map((site) => site.why.split('" ')[0].slice(1))).toEqual([
+    "border-pink-300",
+    "border-red-300",
+    "border-green-300",
+    "border-blue-300",
+    "border-cyan-300",
+    "[&>*]:border-teal-300",
+  ]);
+});
+
 test("skips black and white QR fills without exempting other SVGs in QR components", async () => {
   const qr = '<svg viewBox="0 0 1 1"><rect fill="#FFFFFF" /><rect fill="#000000" /></svg>';
   const close = '<svg><path stroke="#ef4444" /></svg>';
@@ -1335,6 +1426,186 @@ Console Slate is the neutral family; slate-400 is used for captions.
   expect(result.diagnostics[1].fix).toBeNull();
 });
 
+test("stays quiet on the neutral family and focus ring hue DESIGN.md prose names", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "DESIGN.md": `---
+colors:
+  slate-900: "#1e293b"
+---
+
+### Neutral
+
+- **Console Slate**: Dark shell and deep surface family.
+- **Content Slate**: Body text, borders, and dividers.
+
+### Components
+
+- **Focus:** Azure/blue ring with offset.
+`,
+      "src/styles.css": theme,
+      "src/App.vue": `<template>
+  <p class="text-slate-400 border-slate-200 dark:border-slate-700 bg-slate-900" />
+  <p class="focus:ring-blue-500 focus-visible:ring-blue-500/20" />
+  <p class="ring-blue-500 hover:ring-blue-500 focus:ring-red-500" />
+  <p class="text-blue-500" />
+  <p class="text-gray-500" />
+</template>`,
+    },
+  });
+  expect(
+    sites(result.diagnostics)
+      .map(({ why }) => why.split('" ')[0].slice(1))
+      .toSorted(),
+  ).toEqual([
+    "bg-slate-900",
+    "focus:ring-red-500",
+    "hover:ring-blue-500",
+    "ring-blue-500",
+    "text-blue-500",
+    "text-gray-500",
+  ]);
+});
+
+const documentedRoleBans = ["text-slate-400", "focus:ring-blue-500"];
+
+test.each([
+  { deny: documentedRoleBans },
+  { contracts: [{ pattern: "^div$", deny: documentedRoleBans }] },
+])("keeps explicit bans on documented palette roles (%j)", async (options) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    config: { rules: { "design-system/no-raw-colors": ["warn", options] } },
+    files: {
+      "DESIGN.md": "## Neutral\n\nConsole Slate is the neutral family.\n\nFocus: blue ring.",
+      "src/styles.css": theme,
+      "src/App.vue": `<template><div class="${documentedRoleBans.join(" ")}" /></template>`,
+    },
+  });
+  expect(
+    sites(result.diagnostics)
+      .map(({ why }) => why.split('" ')[0].slice(1))
+      .toSorted(),
+  ).toEqual(documentedRoleBans.toSorted());
+});
+
+test.each([
+  ["Use a blue focus ring on red buttons.", ["focus:ring-red-500"]],
+  ["Focus: keep red labels legible.", ["focus:ring-blue-500", "focus:ring-red-500"]],
+  ["Use a focus outline in blue on red buttons.", ["focus:ring-red-500"]],
+  ["Focus: the ring should be blue.", ["focus:ring-red-500"]],
+  ["Focus — use a blue ring.", ["focus:ring-red-500"]],
+  ["Focus - the ring should be blue on red buttons.", ["focus:ring-red-500"]],
+  ["Focus — keep red labels legible.", ["focus:ring-blue-500", "focus:ring-red-500"]],
+  ["Focus: use a blue ring on red ring-shaped buttons.", ["focus:ring-red-500"]],
+  ["Focus: pair the red ring icon with a blue focus outline.", ["focus:ring-red-500"]],
+  ["The focus ring is blue paint on the mockup.", ["focus:ring-blue-500", "focus:ring-red-500"]],
+  ["Use a blue focus ring, not a red focus ring.", ["focus:ring-blue-500", "focus:ring-red-500"]],
+  ["Use a blue/red focus ring.", []],
+  ["The ring should be blue.", ["focus:ring-blue-500", "focus:ring-red-500"]],
+] as const)(
+  "only accepts hues assigned to a focus ring or outline (%s)",
+  async (prose, reported) => {
+    const result = await runProjectFixture({
+      framework: "vue",
+      dependencies: tailwind,
+      rules: [noRawColors],
+      files: {
+        "DESIGN.md": prose,
+        "src/styles.css": theme,
+        "src/App.vue": '<template><p class="focus:ring-blue-500 focus:ring-red-500" /></template>',
+      },
+    });
+    expect(
+      sites(result.diagnostics)
+        .map(({ why }) => why.split('" ')[0].slice(1))
+        .toSorted(),
+    ).toEqual(reported);
+  },
+);
+
+test("keeps neutral headings scoped to their Markdown container", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "DESIGN.md": `## Neutral
+
+> Content Slate.
+>
+> ## Notes
+
+Use Zinc for dividers.
+
+## Components
+
+> ## Neutral
+>
+> Use Stone for text.
+
+Use gray for captions.
+`,
+      "src/styles.css": theme,
+      "src/App.vue":
+        '<template><p class="text-slate-400 text-zinc-400 text-stone-400 text-gray-500" /></template>',
+    },
+  });
+  expect(sites(result.diagnostics).map(({ why }) => why.split('" ')[0].slice(1))).toEqual([
+    "text-gray-500",
+  ]);
+});
+
+test.each([
+  ["Use Tailwind's neutral family.", 0],
+  ["Use the `neutral` palette.", 0],
+  ["Slate is the neutral family.", 1],
+] as const)(
+  "recognizes neutral as a palette name only when explicit (%s)",
+  async (prose, count) => {
+    const result = await runProjectFixture({
+      framework: "vue",
+      dependencies: tailwind,
+      rules: [noRawColors],
+      files: {
+        "DESIGN.md": `## Neutral\n\n${prose}`,
+        "src/styles.css": theme,
+        "src/App.vue": '<template><p class="text-neutral-400" /></template>',
+      },
+    });
+    expect(sites(result.diagnostics)).toHaveLength(count);
+  },
+);
+
+test("ignores neutral and focus sentences that forbid the color or sit outside their section", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "DESIGN.md": `# Design
+
+## Neutral
+
+Never use stone.
+
+## Notes
+
+Slate is used for captions. Don't draw a focus ring in blue.
+`,
+      "src/styles.css": theme,
+      "src/App.vue":
+        '<template><p class="text-stone-400 text-slate-400 focus:ring-blue-500" /></template>',
+    },
+  });
+  expect(sites(result.diagnostics)).toHaveLength(3);
+});
+
 test("reports DESIGN.md drift once per declared name, with every other site related", async () => {
   const result = await runProjectFixture({
     framework: "vue",
@@ -1491,7 +1762,7 @@ test("text on a fixed background in the same class list keeps its contrast, so o
   <div class="bg-slate-900 dark:bg-slate-100 text-gray-50" />
   <div class="bg-gray-950/50 text-gray-100" />
   <div class="hover:bg-gray-900 text-gray-300" />
-  <div class="bg-gray-900 border-gray-700" />
+  <div class="bg-gray-900 border border-gray-700" />
   <div class="hover:bg-slate-800 hover:text-gray-100" />
   <div class="bg-white text-red-500" />
   <div class="bg-[#123456] text-red-500" />

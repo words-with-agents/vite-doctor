@@ -1,6 +1,9 @@
 import { expect, test } from "vite-plus/test";
-import { runRuleFixture } from "../../../src/core/testkit.js";
-import { requireLifecycleCleanup } from "../../../src/rule-packs/vue/rules/vue/index.js";
+import { runProjectFixture, runRuleFixture } from "../../../src/core/testkit.js";
+import {
+  requireLifecycleCleanup,
+  verifyLifecycleCleanup,
+} from "../../../src/rule-packs/vue/rules/vue/index.js";
 
 test.each([
   `import { addEventListener } from './events'; export const directive = { created(el) { addEventListener(el, 'input', () => {}) } }`,
@@ -15,8 +18,8 @@ test.each([
   `const message = "setInterval(() => {}, 1000)"`,
   `// addEventListener('input', () => {})`,
 ])("cleanup ignores browser API lookalikes: %s", async (source) => {
-  const result = await runRuleFixture({
-    rule: requireLifecycleCleanup,
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
     framework: "vue",
     files: { "src/useResource.ts": source },
   });
@@ -36,8 +39,8 @@ test.each([
   `new IntersectionObserver(() => {})`,
   `new WebSocket('wss://example.test')`,
 ])("cleanup retains browser resource evidence: %s", async (source) => {
-  const result = await runRuleFixture({
-    rule: requireLifecycleCleanup,
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
     framework: "vue",
     files: { "src/Resource.vue": `<script setup>${source}</script>` },
   });
@@ -52,8 +55,8 @@ test.each([
   `<script lang="ts">interface ResizeObserver { observe(): void }</script>\n<script setup lang="ts">new ResizeObserver(() => {})</script>`,
   `<template><div /></template><script setup lang="tsx">window.addEventListener('resize', () => <div />)</script>`,
 ])("cleanup preserves SFC browser resource scopes: %s", async (source) => {
-  const result = await runRuleFixture({
-    rule: requireLifecycleCleanup,
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
     framework: "vue",
     files: { "src/Component.vue": source },
   });
@@ -66,8 +69,8 @@ test.each([
   `<script>const window = { addEventListener() {} }</script>\n<script setup>window.addEventListener('resize', () => {})</script>`,
   `<script setup>const window = { addEventListener() {} }; window.addEventListener('resize', () => {})</script>`,
 ])("cleanup respects SFC local resource bindings: %s", async (source) => {
-  const result = await runRuleFixture({
-    rule: requireLifecycleCleanup,
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
     framework: "vue",
     files: { "src/Component.vue": source },
   });
@@ -113,8 +116,8 @@ test.each([
     `export function useResize() { useEventListener(window, "resize", () => {}) }`,
   ],
 ])("cleanup accepts a Nuxt composable with %s", async (_, source) => {
-  const result = await runRuleFixture({
-    rule: requireLifecycleCleanup,
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
     framework: "nuxt",
     files: { "app/composables/useResource.ts": source },
   });
@@ -125,21 +128,23 @@ test.each([
   [
     "never removes its listener",
     `export function useResize() { window.addEventListener("resize", () => {}) }`,
+    "VUE0004",
   ],
   [
     "removes its listener from another composable's scope",
     `function onResize() {}
 export function useResize() { window.addEventListener("resize", onResize) }
 export function useOther() { onScopeDispose(() => window.removeEventListener("resize", onResize)) }`,
+    "VUE0004",
   ],
-])("cleanup reports a Nuxt composable that %s", async (_, source) => {
-  const result = await runRuleFixture({
-    rule: requireLifecycleCleanup,
+] as const)("cleanup reports a Nuxt composable that %s", async (_, source, code) => {
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
     framework: "nuxt",
     files: { "app/composables/useResource.ts": source },
   });
   expect(result.diagnostics).toHaveLength(1);
-  expect(result.diagnostics[0]?.code).toBe("VUE0004");
+  expect(result.diagnostics[0]?.code).toBe(code);
 });
 
 const helperCleanup = ({
@@ -168,8 +173,8 @@ ${teardown}
 test.each(["vue", "nuxt"] as const)(
   "cleanup follows a local helper that onBeforeUnmount calls to clear an interval (%s)",
   async (framework) => {
-    const result = await runRuleFixture({
-      rule: requireLifecycleCleanup,
+    const result = await runProjectFixture({
+      rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
       framework,
       files: { "app/components/OnboardingDemoWidget.vue": helperCleanup() },
     });
@@ -182,8 +187,8 @@ test.each([
   ["if (poller) return", 0],
   ["if (!open.value || poller != null) return", 0],
 ])("cleanup accepts a helper that returns while the interval runs: %s", async (start, count) => {
-  const result = await runRuleFixture({
-    rule: requireLifecycleCleanup,
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
     framework: "vue",
     files: { "src/components/Poller.vue": helperCleanup({ start }) },
   });
@@ -191,9 +196,9 @@ test.each([
 });
 
 test.each([
-  ["the guard checks other state", { start: "if (open.value) return" }],
-  ["the guard does not exit", { start: "if (poller) console.log(poller)" }],
-  ["the guard needs both conditions", { start: "if (open.value && poller) return" }],
+  ["the guard checks other state", { start: "if (open.value) return" }, "VUE0058"],
+  ["the guard does not exit", { start: "if (poller) console.log(poller)" }, "VUE0058"],
+  ["the guard needs both conditions", { start: "if (open.value && poller) return" }, "VUE0058"],
   [
     "the guard runs only before entering the loop",
     {
@@ -201,18 +206,20 @@ test.each([
       acquire:
         "for (const channel of [1, 2]) { poller = setInterval(() => checkLanded(channel), 3000) }",
     },
+    "VUE0004",
   ],
   [
     "a later stop forgets the handle without clearing it",
     { start: "if (poller) return", stop: "poller = undefined" },
+    "VUE0004",
   ],
-] as const)("cleanup reports a guarded interval when %s", async (_, options) => {
-  const result = await runRuleFixture({
-    rule: requireLifecycleCleanup,
+] as const)("cleanup reports a guarded interval when %s", async (_, options, code) => {
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
     framework: "vue",
     files: { "src/components/Poller.vue": helperCleanup(options) },
   });
-  expect(result.diagnostics.map(({ code }) => code)).toEqual(["VUE0004"]);
+  expect(result.diagnostics.map(({ code }) => code)).toEqual([code]);
 });
 
 test.each([
@@ -226,8 +233,8 @@ test.each([
     const cleanup = atRegistration
       ? `if (${probe}()) onScopeDispose(() => clearInterval(timer))`
       : `onScopeDispose(() => { if (${probe}()) clearInterval(timer) })`;
-    const result = await runRuleFixture({
-      rule: requireLifecycleCleanup,
+    const result = await runProjectFixture({
+      rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
       framework: "vue",
       files: {
         "src/Component.vue": `<script setup>
@@ -236,7 +243,7 @@ ${cleanup}
 </script>`,
       },
     });
-    expect(result.diagnostics.map(({ code }) => code)).toEqual(atRegistration ? [] : ["VUE0004"]);
+    expect(result.diagnostics.map(({ code }) => code)).toEqual(atRegistration ? [] : ["VUE0058"]);
   },
 );
 
@@ -251,8 +258,8 @@ test.each([
     const cleanup = deferred
       ? `onScopeDispose(() => { if (${probe}()) clearInterval(timer) })`
       : `if (${probe}()) onScopeDispose(() => clearInterval(timer))`;
-    const result = await runRuleFixture({
-      rule: requireLifecycleCleanup,
+    const result = await runProjectFixture({
+      rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
       framework: "vue",
       files: {
         "src/Component.vue": `<script setup>
@@ -275,8 +282,8 @@ test.each([
 ] as const)(
   "watcher reuse checks when an async helper clears the interval: %s",
   async (stop, count) => {
-    const result = await runRuleFixture({
-      rule: requireLifecycleCleanup,
+    const result = await runProjectFixture({
+      rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
       files: {
         "app/components/Poller.vue": `<script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from "vue"
@@ -325,13 +332,15 @@ test.each([
     },
   ],
 ] as const)("cleanup reports an interval in %s when %s", async (framework, _, options) => {
-  const result = await runRuleFixture({
-    rule: requireLifecycleCleanup,
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
     framework,
     files: { "app/components/OnboardingDemoWidget.vue": helperCleanup(options) },
   });
   expect(result.diagnostics).toHaveLength(1);
-  expect(result.diagnostics[0]?.code).toBe("VUE0004");
+  expect(result.diagnostics[0]?.code).toBe(
+    "stop" in options && options.stop === "poller = undefined" ? "VUE0004" : "VUE0058",
+  );
 });
 
 test.each([
@@ -341,8 +350,8 @@ test.each([
   { body: "await load(); start()", hook: "onBeforeUnmount" },
   { body: "start()", hook: "onUnmounted", synchronous: true },
 ])("describes cleanup timing for $body ($hook)", async ({ body, hook, synchronous }) => {
-  const result = await runRuleFixture({
-    rule: requireLifecycleCleanup,
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
     framework: "vue",
     files: {
       "src/Late.vue": `<script setup>
@@ -376,7 +385,7 @@ ${hook}(() => {
       ? []
       : [
           {
-            code: "VUE0004",
+            code: "VUE0058",
             why: "Lifecycle cleanup is registered, but Doctor could not verify that this resource is acquired before teardown. If acquisition is delayed, cleanup could run first.",
             fix: "Verify that lifecycle cleanup covers this resource even if acquisition is delayed.",
           },
@@ -385,8 +394,8 @@ ${hook}(() => {
 });
 
 test("cleanup accepts listeners that remove themselves and disposers returned to the caller", async () => {
-  const result = await runRuleFixture({
-    rule: requireLifecycleCleanup,
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
     framework: "vue",
     files: {
       "src/useDrag.ts": `import { onMounted, onBeforeUnmount } from 'vue'
@@ -516,8 +525,8 @@ return { startDrag }`,
     5,
   ],
 ])("cleanup keeps the warning: %s", async (_name, body, line) => {
-  const result = await runRuleFixture({
-    rule: requireLifecycleCleanup,
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
     framework: "vue",
     files: { "src/useResource.ts": `export function useResource(props) {\n${body}\n}` },
   });
@@ -525,8 +534,8 @@ return { startDrag }`,
 });
 
 test("cleanup does not treat an imported live binding as a fixed listener", async () => {
-  const result = await runRuleFixture({
-    rule: requireLifecycleCleanup,
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
     framework: "vue",
     files: {
       "src/listener.ts": `export let move = () => {}
@@ -542,8 +551,8 @@ export function useResource() {
 });
 
 test("cleanup proves releases through called helpers and copies made after acquisition", async () => {
-  const result = await runRuleFixture({
-    rule: requireLifecycleCleanup,
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
     framework: "vue",
     files: {
       "src/useResource.ts": `export function useResource(props) {
@@ -567,11 +576,11 @@ test("cleanup proves releases through called helpers and copies made after acqui
 });
 
 test("cleanup does not credit a teardown helper that is never called", async () => {
-  const result = await runRuleFixture({
-    rule: requireLifecycleCleanup,
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
     framework: "vue",
     files: {
-      "src/App.vue": `<script setup>
+      "src/Panel.vue": `<script setup>
 import { onBeforeUnmount } from 'vue'
 const timer = setInterval(() => {}, 1000)
 onBeforeUnmount(() => {
@@ -585,12 +594,9 @@ onBeforeUnmount(() => {
   ]);
 });
 
-test("cleanup reports a teardown release it cannot verify without saying no cleanup exists", async () => {
-  const result = await runRuleFixture({
-    rule: requireLifecycleCleanup,
-    framework: "vue",
-    files: {
-      "src/components/Poll.vue": `<script setup>
+test("cleanup keeps the unverified teardown release out of VUE0004 and reports it as VUE0058", async () => {
+  const files = {
+    "src/components/Poll.vue": `<script setup>
 import { onBeforeUnmount, watch } from 'vue'
 const props = defineProps(['open'])
 let timer
@@ -610,20 +616,254 @@ onBeforeUnmount(() => {
   controller.abort()
 })
 </script>`,
-    },
-  });
+  };
+  const required = await runRuleFixture({ rule: requireLifecycleCleanup, framework: "vue", files });
+  expect(required.diagnostics).toEqual([]);
+  const verified = await runRuleFixture({ rule: verifyLifecycleCleanup, framework: "vue", files });
   expect(
-    result.diagnostics.map(({ code, range, why }) => ({ code, line: range?.line, why })),
+    verified.diagnostics.map(({ code, range, why }) => ({ code, line: range?.line, why })),
   ).toEqual([
     {
-      code: "VUE0004",
+      code: "VUE0058",
       line: 13,
-      why: "Lifecycle cleanup releases this handle, but Doctor could not verify that it releases every acquisition: one made after teardown, or one a restart replaces before releasing it, would leak.",
+      why: "Lifecycle cleanup may release this handle, but Doctor could not verify that it releases every acquisition or that it runs on every path.",
     },
     {
-      code: "VUE0004",
+      code: "VUE0058",
       line: 14,
-      why: "Lifecycle cleanup releases this handle, but Doctor could not verify that it releases every acquisition: one made after teardown, or one a restart replaces before releasing it, would leak.",
+      why: "Lifecycle cleanup may release this handle, but Doctor could not verify that it releases every acquisition or that it runs on every path.",
     },
   ]);
 });
+
+const escapeHandlerComponent = (teardown: string) => `<script setup lang="ts">
+import { onMounted, onUnmounted } from 'vue'
+let escapeHandler: ((event: KeyboardEvent) => void) | null = null
+onMounted(() => {
+  escapeHandler = (event: KeyboardEvent) => {}
+  addEventListener('keydown', escapeHandler)
+})
+onUnmounted(() => {
+  ${teardown}
+})
+</script>`;
+
+test("cleanup credits a listener removed behind a check of its own handler (capgo DialogV2.vue:195)", async () => {
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
+    framework: "vue",
+    files: {
+      "src/Dialog.vue": escapeHandlerComponent(
+        "if (escapeHandler) {\n    removeEventListener('keydown', escapeHandler)\n    escapeHandler = null\n  }",
+      ),
+    },
+  });
+  expect(result.diagnostics).toHaveLength(0);
+});
+
+const handlerDeclaration = "let handler: (() => void) | null = null";
+const handlerHooks = `onMounted(() => {
+  handler = () => {}
+  window.addEventListener('keydown', handler)
+})
+onUnmounted(() => {
+  if (handler) {
+    window.removeEventListener('keydown', handler)
+    handler = null
+  }
+})`;
+
+test.each([
+  [
+    "shared by composable calls",
+    {
+      "src/useKeyboard.ts": `import { onMounted, onUnmounted } from 'vue'
+${handlerDeclaration}
+export function useKeyboard() {
+  ${handlerHooks}
+}`,
+    },
+    ["VUE0058"],
+  ],
+  [
+    "declared in a composable call",
+    {
+      "src/useKeyboard.ts": `import { onMounted, onUnmounted } from 'vue'
+export function useKeyboard() {
+  ${handlerDeclaration}
+  ${handlerHooks}
+}`,
+    },
+    [],
+  ],
+  [
+    "shared by SFC instances",
+    {
+      "src/Dialog.vue": `<script lang="ts">
+${handlerDeclaration}
+</script>
+<script setup lang="ts">
+import { onMounted, onUnmounted } from 'vue'
+${handlerHooks}
+</script>`,
+    },
+    ["VUE0058"],
+  ],
+] as const)("cleanup checks whether the listener binding is %s", async (_, files, codes) => {
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
+    framework: "vue",
+    files,
+  });
+  expect(result.diagnostics.map(({ code }) => code)).toEqual(codes);
+});
+
+test("cleanup still reports a listener removed behind an unrelated check", async () => {
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
+    framework: "vue",
+    files: {
+      "src/Dialog.vue": escapeHandlerComponent(
+        "if (isOpen.value) {\n    removeEventListener('keydown', escapeHandler)\n  }",
+      ),
+    },
+  });
+  expect(result.diagnostics.map(({ code }) => code)).toEqual(["VUE0058"]);
+});
+
+test.each([
+  ["setup checks the handler before mount", "", "if (escapeHandler) ", ""],
+  ["an earlier teardown clears the handler", "onUnmounted(() => { escapeHandler = null })", "", ""],
+  ["teardown clears the handler between guard and removal", "", "", "escapeHandler = null"],
+])("cleanup still reports when %s", async (_case, earlierTeardown, registrationGuard, write) => {
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
+    framework: "vue",
+    files: {
+      "src/Dialog.vue": `<script setup lang="ts">
+import { onMounted, onUnmounted } from 'vue'
+let escapeHandler: ((event: KeyboardEvent) => void) | null = null
+${earlierTeardown}
+${registrationGuard}onUnmounted(() => {
+  if (escapeHandler) {
+    ${write}
+    removeEventListener('keydown', escapeHandler)
+  }
+})
+onMounted(() => {
+  escapeHandler = (event: KeyboardEvent) => {}
+  addEventListener('keydown', escapeHandler)
+})
+</script>`,
+    },
+  });
+  expect(result.diagnostics.map(({ code }) => code)).toEqual(["VUE0058"]);
+});
+
+const rootListener = `<script setup lang="ts">
+import { onMounted } from 'vue'
+onMounted(() => {
+  window.addEventListener('resize', () => {})
+})
+</script>`;
+
+test.each([
+  ["vue", "src/App.vue", rootListener],
+  [
+    "vue",
+    "App.vue",
+    `<script>export default { mounted() { window.addEventListener('resize', () => {}) } }</script>`,
+  ],
+  [
+    "nuxt",
+    "app/plugins/resize.ts",
+    `export default defineNuxtPlugin(() => {
+      if (import.meta.client) window.addEventListener('resize', () => {})
+    })`,
+  ],
+] as const)("cleanup skips app-lifetime %s file %s", async (framework, file, source) => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework,
+    files: { [file]: source },
+  });
+  expect(result.diagnostics).toHaveLength(0);
+});
+
+test.each([
+  ["vue", "src/components/App.vue", rootListener],
+  ["vue", "src/components/Header.vue", rootListener],
+  ["nuxt", "app/components/Header.vue", rootListener],
+  ["nuxt", "app/app.vue", rootListener],
+  [
+    "nuxt",
+    "app.vue",
+    `<script setup>
+     if (import.meta.client) window.addEventListener('resize', () => {})
+     </script>`,
+  ],
+] as const)("cleanup still reports a listener in %s file %s", async (framework, file, source) => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework,
+    files: { [file]: source },
+  });
+  expect(result.diagnostics.map((item) => item.code)).toEqual(["VUE0004"]);
+});
+
+test.each([
+  [
+    "nuxt",
+    "app/plugins/poll.ts",
+    `export default defineNuxtPlugin(() => {
+      if (import.meta.client) window.addEventListener('resize', () => {})
+      if (import.meta.server) setInterval(() => {}, 1000)
+    })`,
+  ],
+  [
+    "nuxt",
+    "app/plugins/resize.ts",
+    `export default defineNuxtPlugin(() => {
+       if (import.meta.client) window.addEventListener('resize', () => {})
+     })
+     export function useResize() { window.addEventListener('resize', () => {}) }`,
+  ],
+  [
+    "nuxt",
+    "app/plugins/global.ts",
+    `export default defineNuxtPlugin(() => {
+      if (import.meta.server) globalThis.addEventListener('message', () => {})
+    })`,
+  ],
+  [
+    "vue",
+    "src/App.vue",
+    `<script setup>
+     import { onMounted } from 'vue'
+     onMounted(() => { window.addEventListener('resize', () => {}) })
+     function register() { window.addEventListener('resize', () => {}) }
+     </script>
+     <template><button @click="register">Register</button></template>`,
+  ],
+  [
+    "vue",
+    "src/App.vue",
+    `<script setup>
+     import { onMounted } from 'vue'
+     onMounted(() => {
+       for (const type of ['focus', 'blur']) window.addEventListener(type, () => {})
+     })
+     </script>`,
+  ],
+  ["nuxt", "app/app.vue", `<script setup>setInterval(() => {}, 1000)</script>`],
+] as const)(
+  "cleanup still reports non-app-lifetime resources in %s file %s",
+  async (framework, file, source) => {
+    const result = await runRuleFixture({
+      rule: requireLifecycleCleanup,
+      framework,
+      files: { [file]: source },
+    });
+    expect(result.diagnostics.map((item) => item.code)).toEqual(["VUE0004"]);
+  },
+);

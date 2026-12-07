@@ -1,7 +1,8 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   closeSync,
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -19,250 +20,277 @@ import {
   typescriptRulePack,
 } from "../../src/rule-packs/typescript/index.ts";
 import {
-  auditRows,
-  auditTable,
-  inventoryMismatches,
-  overMaxFalse,
-  unreadClusters,
-  validateAudit,
-} from "../../perf/audit.mjs";
-import {
   labelsInPreset,
   precisionConfig,
   precisionRules,
   precisionTable,
 } from "../../perf/precision.mjs";
+import {
+  auditTable,
+  findingEvidence,
+  joinVerdicts,
+  mergeVerdicts,
+  overMaxFalse,
+  parseVerdict,
+  parseVerdictFile,
+  todoEntry,
+} from "../../perf/verdicts.mjs";
 
-const cluster = {
-  shape: "defineProps destructure with a default",
+const sha = "a".repeat(40);
+const corpus = { name: "elk", sha, prepared: false, coverage: "complete" };
+const key = {
   corpus: "elk",
-  findings: 10,
-  read: 8,
-  correct: 5,
-  debatable: 2,
-  false: 1,
+  code: "VUE0036",
+  file: "app/a.vue",
+  line: 4,
+  column: 7,
+  message: "m",
 };
-const audit = { doctor: "349f58c", preset: "auto" as const, clusters: [cluster] };
+const verdict = {
+  ...key,
+  evidence: findingEvidence(key, sha),
+  verdict: "correct" as const,
+  cluster: "props destructured with a default",
+  reason: "the default is lost on re-render",
+  reader: "r11-elk",
+  doctor: "349f58c",
+};
 
-describe("audit validation", () => {
-  it("accepts a consistent block", () => {
-    expect(() => validateAudit(audit, "VUE0036 audit")).not.toThrow();
+describe("verdict lines", () => {
+  it("keeps the verdict fields of a todo line and drops the rest", () => {
+    expect(
+      parseVerdict({ ...verdict, rule: "vue/a", source: [{ line: 4, text: "x" }] }, "stdin:1"),
+    ).toEqual(verdict);
   });
 
   it.each([
-    ["a missing sha", { ...audit, doctor: "main" }, "doctor must be"],
-    ["an unknown preset", { ...audit, preset: "loose" }, "preset must be"],
-    ["no clusters", { ...audit, clusters: [] }, "non-empty"],
-    ["an empty shape", { ...audit, clusters: [{ ...cluster, shape: " " }] }, "shape"],
-    ["a fractional count", { ...audit, clusters: [{ ...cluster, false: 0.5 }] }, "false must be"],
-    [
-      "reading more than found",
-      { ...audit, clusters: [{ ...cluster, read: 11 }] },
-      "read 11 of 10",
-    ],
-    ["verdicts that miss read", { ...audit, clusters: [{ ...cluster, correct: 4 }] }, "add up"],
-    ["an unknown corpus", { ...audit, clusters: [{ ...cluster, corpus: "elkk" }] }, "elkk"],
-  ])("rejects %s", (_name, value, message) => {
-    expect(() => validateAudit(value, "VUE0036 audit", (name) => name === "elk")).toThrow(message);
+    ["an unknown verdict", { verdict: "wrong" }, "verdict must be correct, debatable, false"],
+    ["no reason", { reason: " " }, "reason must be"],
+    ["no message", { message: undefined }, "message must be"],
+    ["invalid evidence", { evidence: "fake" }, "evidence must be"],
+    ["no reader", { reader: undefined }, "reader must be"],
+    ["a branch for doctor", { doctor: "main" }, "doctor must be"],
+    ["a fractional line", { line: 1.5 }, "line must be"],
+    ["no code", { code: "vue" }, "code must be"],
+  ])("rejects %s", (_name, change, message) => {
+    expect(() => parseVerdict({ ...verdict, ...change }, "stdin:1")).toThrow(message);
+  });
+
+  it("rejects a second verdict for one finding and a line in another code's file", () => {
+    const line = JSON.stringify(verdict);
+    const file = { corpus: "elk", code: "VUE0036", where: "elk/VUE0036.jsonl" };
+    expect(parseVerdictFile(`${line}\n\n`, file)).toEqual([verdict]);
+    expect(() => parseVerdictFile(`${line}\n${line}\n`, file)).toThrow(
+      "elk/VUE0036.jsonl:2: a second verdict",
+    );
+    expect(() => parseVerdictFile(line, { ...file, code: "VUE0037" })).toThrow(
+      "belongs in its own file",
+    );
+  });
+
+  it("replaces a finding's verdict and sorts lines by position", () => {
+    const later = { ...verdict, line: 9 };
+    const { text, replaced } = mergeVerdicts(
+      [later, verdict],
+      [{ ...verdict, verdict: "false", reason: "re-read" }],
+    );
+    expect(replaced).toBe(1);
+    expect(
+      text
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line)),
+    ).toEqual([{ ...verdict, verdict: "false", reason: "re-read" }, later]);
   });
 });
 
-describe("audit rows", () => {
-  const unread = { ...cluster, findings: 3, read: 0, correct: 0, debatable: 0, false: 0 };
-  const labelsList = [
-    {
-      code: "VUE0037",
-      audit: { ...audit, clusters: [cluster, { ...cluster, corpus: "vitesse" }] },
-    },
-    { code: "VUE0036" },
-    {
-      code: "TS0015",
-      audit: { ...audit, clusters: [unread] },
-    },
+describe("audit from verdicts", () => {
+  const finding = (code: string, line: number, corpus = "elk") => ({
+    corpus,
+    code,
+    file: "app/a.vue",
+    line,
+    column: 7,
+    message: "m",
+  });
+  const inventory = {
+    corpora: [corpus, { name: "koel", error: "boom" }],
+    findings: [
+      finding("VUE0036", 4),
+      finding("VUE0036", 5),
+      finding("VUE0036", 6),
+      finding("VUE0037", 1),
+      finding("VUE0037", 2),
+      finding("VUE0036", 1, "koel"),
+    ],
+  };
+  const verdicts = [
+    verdict,
+    { ...verdict, line: 5, verdict: "false" as const },
+    { ...verdict, line: 99 },
+    { ...verdict, corpus: "koel", line: 1 },
+    { ...verdict, corpus: "sink" },
+    { ...verdict, code: "VUE0037", line: 1, verdict: "debatable" as const },
+    { ...verdict, code: "VUE0037", line: 2 },
   ];
 
-  it("sums clusters per code, skips codes without an audit, and lists unread clusters", () => {
-    expect(auditRows(labelsList)).toEqual([
+  it("counts read findings per code, leaves the rest unread, and lists stale verdicts", () => {
+    const { rows, unread, stale } = joinVerdicts(inventory, verdicts);
+    expect(rows).toEqual([
       {
-        code: "TS0015",
+        code: "VUE0036",
         findings: 3,
-        read: 0,
-        correct: 0,
+        read: 2,
+        unread: 1,
+        correct: 1,
         debatable: 0,
-        false: 0,
-        falsePercent: undefined,
-        unread: [unread],
+        false: 1,
+        falsePercent: 50,
       },
       {
         code: "VUE0037",
-        findings: 20,
-        read: 16,
-        correct: 10,
-        debatable: 4,
-        false: 2,
-        falsePercent: 12.5,
-        unread: [],
+        findings: 2,
+        read: 2,
+        unread: 0,
+        correct: 1,
+        debatable: 1,
+        false: 0,
+        falsePercent: 0,
       },
     ]);
+    expect(unread).toEqual([finding("VUE0036", 6)]);
+    expect(stale).toEqual([{ ...verdict, line: 99 }]);
   });
 
-  it("weights each cluster's false share by its findings", () => {
-    const [row] = auditRows([
+  it("tells findings at one position apart by message, and a reworded finding is unread", () => {
+    const { rows, stale } = joinVerdicts(
       {
-        code: "DS0003",
-        audit: {
-          ...audit,
-          clusters: [
-            { ...cluster, findings: 100, read: 10, correct: 9, debatable: 0, false: 1 },
-            { ...cluster, findings: 10, read: 10, correct: 10, debatable: 0, false: 0 },
-            unread,
-          ],
-        },
+        corpora: [corpus],
+        findings: [finding("VUE0036", 4), { ...finding("VUE0036", 4), message: "reworded" }],
       },
-    ]);
-    expect(row).toMatchObject({ findings: 113, read: 20, false: 1 });
-    expect(row.falsePercent).toBeCloseTo((10 / 110) * 100, 8);
-  });
-
-  it("flags codes over the false rate and leaves unread codes out", () => {
-    const rows = auditRows(labelsList);
-    expect(overMaxFalse(rows, 2).map((row) => row.code)).toEqual(["VUE0037"]);
-    expect(overMaxFalse(rows, 12.5)).toEqual([]);
-  });
-
-  it("fails a rate above the limit even when the table rounds it down to the limit", () => {
-    const rows = [49, 50].flatMap((read) =>
-      auditRows([
-        {
-          code: `TS00${read}`,
-          audit: {
-            ...audit,
-            clusters: [{ ...cluster, findings: read, read, correct: read - 1, debatable: 0 }],
-          },
-        },
-      ]),
+      [verdict, { ...verdict, column: 8 }],
     );
-    expect(auditTable(rows)).toContain("| TS0049 | 49 | 49 | 48 | 0 | 1 | 2.0% |");
-    expect(overMaxFalse(rows, 2).map((row) => row.code)).toEqual(["TS0049"]);
+    expect(rows[0]).toMatchObject({ read: 1, unread: 1 });
+    expect(stale).toEqual([{ ...verdict, column: 8 }]);
   });
 
-  it("prints one table row per code, with a dash when nothing was read, then the unread clusters", () => {
-    const table = auditTable(auditRows(labelsList));
-    expect(table).toContain("| VUE0037 | 20 | 16 | 10 | 4 | 2 | 12.5% |");
-    expect(table).toContain("| TS0015 | 3 | 0 | 0 | 0 | 0 | - |");
-    expect(table).toContain(
-      "Unread clusters:\n- TS0015 defineProps destructure with a default (elk): 3 unread",
-    );
-  });
-});
+  it("reuses verdicts across builds and site ordering, not across changes in evidence", () => {
+    const sites = [
+      { file: "b.vue", line: 2, message: "site" },
+      { file: "c.vue", line: 3, message: "another site" },
+    ];
+    const grouped = { ...key, code: "DS0002", severity: "warn", confidence: "proven", sites };
+    const read = { ...verdict, code: grouped.code, evidence: findingEvidence(grouped, sha) };
+    const join = (finding: typeof grouped, pin = sha, stored = read) =>
+      joinVerdicts({ corpora: [{ ...corpus, sha: pin }], findings: [finding] }, [stored]);
 
-describe("audit against an inventory", () => {
-  const labels = [
-    {
-      code: "VUE0036",
-      audit: {
-        ...audit,
-        clusters: [
-          { ...cluster, corpus: "elk", findings: 6, read: 6, correct: 6, debatable: 0, false: 0 },
-          { ...cluster, corpus: "elk", findings: 4, read: 0, correct: 0, debatable: 0, false: 0 },
-          { ...cluster, corpus: "koel", findings: 2, read: 2, correct: 2, debatable: 0, false: 0 },
-          { ...cluster, corpus: "sink", findings: 3, read: 3, correct: 3, debatable: 0, false: 0 },
-        ],
-      },
-    },
-    { code: "VUE0037" },
-  ];
-  const finding = (code: string, corpus: string, n: number) =>
-    Array.from({ length: n }, () => ({ code, corpus }));
-  const inventory = {
-    corpora: [
-      { name: "elk" },
-      { name: "koel" },
-      { name: "vitest" },
-      { name: "sink", error: "boom" },
-    ],
-    findings: [
-      ...finding("VUE0036", "elk", 10),
-      ...finding("VUE0036", "koel", 3),
-      ...finding("VUE0037", "vitest", 1),
-      ...finding("VUE0036", "sink", 1),
-    ],
-  };
-
-  it("compares each code × corpus count, sums clusters, and skips corpora the run lost", () => {
-    expect(inventoryMismatches(labels, inventory)).toEqual([
-      { code: "VUE0036", corpus: "koel", inventory: 3, audit: 2 },
-      { code: "VUE0037", corpus: "vitest", inventory: 1, audit: 0 },
-    ]);
-  });
-
-  it("counts audit rows the run no longer reports", () => {
-    expect(inventoryMismatches(labels, { ...inventory, findings: [] })).toEqual([
-      { code: "VUE0036", corpus: "elk", inventory: 0, audit: 10 },
-      { code: "VUE0036", corpus: "koel", inventory: 0, audit: 2 },
-    ]);
-  });
-
-  it("lists clusters with unread findings for the selected codes only", () => {
     expect(
-      unreadClusters(labels, new Set(["VUE0036"])).map((entry) => [entry.code, entry.corpus]),
-    ).toEqual([["VUE0036", "elk"]]);
-    expect(unreadClusters(labels, new Set(["VUE0037"]))).toEqual([]);
+      join({ ...grouped, sites: sites.toReversed() }, sha, { ...read, doctor: "1234567" }).unread,
+    ).toEqual([]);
+    for (const change of [
+      { severity: "error" },
+      { confidence: "heuristic-high" },
+      { sites: [...sites, { file: "d.vue", line: 7, message: "new site" }] },
+    ]) {
+      const changed = { ...grouped, ...change };
+      expect(join(changed)).toMatchObject({ unread: [changed], stale: [read] });
+    }
+    expect(join(grouped, "b".repeat(40))).toMatchObject({ unread: [grouped], stale: [read] });
+    const migrated = { ...read, evidence: undefined };
+    expect(join(grouped, sha, migrated)).toMatchObject({ unread: [grouped], stale: [migrated] });
+  });
+
+  it("flags codes over the false rate and prints one row per code", () => {
+    const { rows } = joinVerdicts(inventory, verdicts);
+    expect(overMaxFalse(rows, 2).map((row) => row.code)).toEqual(["VUE0036"]);
+    expect(auditTable(rows)).toContain("| VUE0036 | 3 | 2 | 1 | 1 | 0 | 1 | 50.0% |");
+  });
+
+  it("gives a reader the source line with one line around it and each grouped site's line", () => {
+    const sources: Record<string, string> = { "a.vue": "one\ntwo\nthree", "b.vue": "x\ny" };
+    const entry = todoEntry(
+      {
+        corpus: "elk",
+        code: "DS0002",
+        file: "a.vue",
+        line: 1,
+        column: 1,
+        message: "m",
+        sites: [{ file: "b.vue", line: 2, column: 1, message: "site" }],
+      },
+      "349f58c",
+      (file) => sources[file],
+      sha,
+    );
+    expect(entry).toMatchObject({
+      doctor: "349f58c",
+      source: [
+        { line: 1, text: "one" },
+        { line: 2, text: "two" },
+      ],
+      sites: [{ file: "b.vue", line: 2, text: "y" }],
+    });
   });
 });
 
-describe("audit inventory CLI", () => {
+describe("audit and verdicts CLI", () => {
   let lab: string;
-  const writeLabel = (code: string, rule: string) =>
-    writeFileSync(
-      join(lab, "perf", "labels", `${code}.json`),
-      JSON.stringify({
-        code,
-        rule,
-        audit: {
-          ...audit,
-          clusters: [{ ...cluster, findings: 2, read: 2, correct: 2, debatable: 0, false: 0 }],
-        },
-      }),
+  let checkout: string;
+  let pin: string;
+  const git = (...args: string[]) =>
+    execFileSync("git", args, {
+      cwd: checkout,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+  const commitSource = (source: string) => {
+    writeFileSync(join(checkout, "app", "a.vue"), source);
+    git("add", "app/a.vue");
+    git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "--quiet",
+      "-m",
+      "Source",
     );
-  const run = (...args: string[]) => {
+    return git("rev-parse", "HEAD");
+  };
+  const run = (args: string[], input?: string) => {
+    const stdin = join(lab, "stdin.txt");
+    if (input !== undefined) writeFileSync(stdin, input);
     const output = join(lab, "stdout.txt");
     const fd = openSync(output, "w");
+    const inputFd = input === undefined ? undefined : openSync(stdin, "r");
     try {
       const { status, stderr } = spawnSync(
         process.execPath,
-        [join(lab, "perf", "lab.mjs"), "audit", ...args],
+        [join(lab, "perf", "lab.mjs"), ...args],
         {
           encoding: "utf8",
           env: { ...process.env, PERF_LAB_DIR: lab },
-          stdio: ["ignore", fd, "pipe"],
+          stdio: [inputFd ?? "ignore", fd, "pipe"],
         },
       );
       return { status, stderr, stdout: readFileSync(output, "utf8") };
     } finally {
+      if (inputFd !== undefined) closeSync(inputFd);
       closeSync(fd);
     }
   };
-  const inventory = (findings: { code: string; corpus: string; file: string }[]) => {
-    const file = join(lab, "inventory.json");
-    writeFileSync(
-      file,
-      JSON.stringify({
-        label: "test",
-        doctor: "1234567",
-        preset: "auto",
-        corpora: [{ name: "elk" }],
-        findings,
-      }),
-    );
-    return file;
-  };
+  const findings = [
+    { corpus: "elk", code: "VUE0036", file: "app/a.vue", line: 4, column: 7, message: "m" },
+    { corpus: "elk", code: "VUE0036", file: "app/a.vue", line: 5, column: 1, message: "n" },
+  ];
+  let inventory: string;
 
   beforeEach(() => {
     lab = mkdtempSync(join(tmpdir(), "doctor-audit-"));
     mkdirSync(join(lab, "perf", "labels"), { recursive: true });
     for (const file of [
-      "audit.mjs",
+      "verdicts.mjs",
       "corpora.json",
       "inventory.mjs",
       "lab.mjs",
@@ -276,47 +304,196 @@ describe("audit inventory CLI", () => {
       join(lab, "node_modules"),
       "junction",
     );
-    mkdirSync(join(lab, "dist"));
-    writeFileSync(join(lab, "dist", "cli.mjs"), "");
+    checkout = join(lab, "corpora", "elk");
+    mkdirSync(join(checkout, "app"), { recursive: true });
+    git("init", "--quiet");
+    pin = commitSource("1\n2\n3\n4\n5\n6\n");
+    inventory = join(lab, "inventory.json");
     writeFileSync(
-      join(lab, "package.json"),
-      JSON.stringify({ exports: { "./rule-packs/typescript": "./dist/typescript.mjs" } }),
+      inventory,
+      JSON.stringify({
+        label: "test",
+        doctor: "1234567",
+        preset: "auto",
+        corpora: [{ ...corpus, sha: pin }],
+        findings,
+      }),
     );
-    writeFileSync(
-      join(lab, "dist", "typescript.mjs"),
-      `export const pack = ${JSON.stringify({
-        name: "typescript",
-        rules: [noChainedTypeAssertions].map((rule) => ({ meta: { id: rule.meta.id } })),
-        presets: { recommended: [], strict: [noChainedTypeAssertions.meta.id] },
-      })};`,
-    );
-    writeLabel("TS0001", noChainedTypeAssertions.meta.id);
-    writeLabel("DOC0022", "doctor/inventory/unresolved-runtime");
   });
   afterEach(() => rmSync(lab, { recursive: true, force: true }));
 
-  it("fails on a zero-hit core diagnostic but ignores the strict-only rule's rows", () => {
-    const { status, stderr, stdout } = run("--inventory", inventory([]));
-    expect(status, stderr).toBe(1);
-    expect(stdout).toContain("DOC0022 elk: inventory 0, audit 2");
-    expect(stdout).not.toContain("TS0001 elk: inventory 0, audit 2");
-  });
+  it("lists unread findings, records verdicts for them, and passes once every finding is read", () => {
+    const before = run(["audit", "--inventory", inventory]);
+    expect(before.status, before.stderr).toBe(1);
+    expect(before.stdout).toContain("2 findings in 1 codes have no verdict");
+    expect(run(["audit", "--inventory", inventory, "--allow-unread"]).status).toBe(0);
 
-  it("passes equal counts without claiming the inventory's findings were read", () => {
-    const { status, stderr, stdout } = run(
-      "--inventory",
-      inventory(["new-a.ts", "new-b.ts"].map((file) => ({ code: "DOC0022", corpus: "elk", file }))),
+    const todo = run(["verdicts", "todo", "--inventory", inventory, "--code", "VUE0036"]);
+    const entries = todo.stdout
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({
+      file: "app/a.vue",
+      line: 4,
+      doctor: "1234567",
+      evidence: findingEvidence(findings[0], pin),
+      source: [
+        { line: 3, text: "3" },
+        { line: 4, text: "4" },
+        { line: 5, text: "5" },
+      ],
+    });
+    const read = entries
+      .map((entry) =>
+        JSON.stringify({ ...entry, verdict: "correct", cluster: "c", reason: "r", reader: "t" }),
+      )
+      .join("\n");
+    const added = run(["verdicts", "add"], read);
+    expect(added.status, added.stderr).toBe(0);
+    const file = join(lab, "perf", "verdicts", "elk", "VUE0036.jsonl");
+    expect(
+      readFileSync(file, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line)),
+    ).toEqual(
+      findings.map((key) => ({
+        ...key,
+        evidence: findingEvidence(key, pin),
+        verdict: "correct",
+        cluster: "c",
+        reason: "r",
+        reader: "t",
+        doctor: "1234567",
+      })),
     );
-    expect(status, stderr).toBe(0);
-    expect(stdout).toContain("Audit counts match");
-    expect(stdout).toContain("This does not verify that individual inventory findings were read.");
-    expect(stdout).not.toContain("every finding in it was read");
+    expect(run(["verdicts", "todo", "--inventory", inventory]).stdout).toBe("");
+    const after = run(["audit", "--inventory", inventory]);
+    expect(after.status, after.stderr).toBe(0);
+    expect(after.stdout).toContain("| VUE0036 | 2 | 2 | 0 | 2 | 0 | 0 | 0.0% |");
+
+    const changed = { ...findings[0], severity: "error" };
+    const original = JSON.parse(readFileSync(inventory, "utf8"));
+    writeFileSync(inventory, JSON.stringify({ ...original, findings: [changed, findings[1]] }));
+    const changedAudit = run(["audit", "--inventory", inventory]);
+    expect(changedAudit.status, changedAudit.stderr).toBe(1);
+    expect(changedAudit.stdout).toContain("| VUE0036 | 2 | 1 | 1 | 1 | 0 | 0 | 0.0% |");
+    const reread = run(["verdicts", "todo", "--inventory", inventory]);
+    expect(JSON.parse(reread.stdout)).toMatchObject({
+      ...changed,
+      evidence: findingEvidence(changed, pin),
+    });
   });
 
-  it("rejects an empty inventory path rather than omitting the gate", () => {
-    const { status, stderr } = run("--inventory", "");
+  it("shows source from the saved inventory pin after the lab checkout is repinned", () => {
+    expect(commitSource("1\n2\n3\nnew source\n5\n6\n")).not.toBe(pin);
+    const { status, stderr, stdout } = run(["verdicts", "todo", "--inventory", inventory]);
+    expect(status, stderr).toBe(0);
+    expect(JSON.parse(stdout.trim().split("\n")[0])).toMatchObject({
+      evidence: findingEvidence(findings[0], pin),
+      source: [
+        { line: 3, text: "3" },
+        { line: 4, text: "4" },
+        { line: 5, text: "5" },
+      ],
+    });
+  });
+
+  it("refuses to emit a todo entry when the inventory pin is unavailable", () => {
+    const original = JSON.parse(readFileSync(inventory, "utf8"));
+    writeFileSync(inventory, JSON.stringify({ ...original, corpora: [corpus] }));
+    const { status, stderr, stdout } = run(["verdicts", "todo", "--inventory", inventory]);
     expect(status).toBe(1);
-    expect(stderr).toContain("--inventory requires a non-empty path");
+    expect(stderr).toContain(`elk: inventory pin ${sha} is not available`);
+    expect(stdout).toBe("");
+  });
+
+  it("shows snippets from pinned files larger than one MiB", () => {
+    const largePin = commitSource(`1\n2\n3\n4\n5\n6\n${"padding\n".repeat(150_000)}`);
+    const saved = JSON.parse(readFileSync(inventory, "utf8"));
+    saved.corpora[0].sha = largePin;
+    writeFileSync(inventory, JSON.stringify(saved));
+
+    const { status, stderr, stdout } = run(["verdicts", "todo", "--inventory", inventory]);
+    expect(status, stderr).toBe(0);
+    const entries = stdout
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({
+      evidence: findingEvidence(findings[0], largePin),
+      source: [
+        { line: 3, text: "3" },
+        { line: 4, text: "4" },
+        { line: 5, text: "5" },
+      ],
+    });
+  });
+
+  it("fails over the false rate and lists stale verdicts on request", () => {
+    const record = { ...verdict, evidence: findingEvidence(verdict, pin) };
+    mkdirSync(join(lab, "perf", "verdicts", "elk"), { recursive: true });
+    writeFileSync(
+      join(lab, "perf", "verdicts", "elk", "VUE0036.jsonl"),
+      [
+        { ...record, verdict: "false" },
+        { ...record, line: 5, column: 1, message: "n" },
+        { ...record, file: "app/gone.vue" },
+      ]
+        .map((line) => JSON.stringify(line))
+        .join("\n"),
+    );
+    const { status, stdout } = run(["audit", "--inventory", inventory, "--stale"]);
+    expect(status).toBe(1);
+    expect(stdout).toContain("FAIL: Over 2% false: VUE0036 50%.");
+    expect(stdout).toContain("1 stale verdicts have no matching finding and evidence");
+    expect(stdout).toContain(JSON.stringify({ ...record, file: "app/gone.vue" }));
+  });
+
+  it("qualifies a pass and lists evidence gaps even with no observed findings", () => {
+    const original = JSON.parse(readFileSync(inventory, "utf8"));
+    writeFileSync(
+      inventory,
+      JSON.stringify({
+        ...original,
+        corpora: [{ ...corpus, coverage: "incomplete", gaps: ["Nuxt evidence unavailable"] }],
+        findings: [],
+      }),
+    );
+    const { status, stdout, stderr } = run(["audit", "--inventory", inventory]);
+    expect(status, stderr).toBe(0);
+    expect(stdout).toContain("Incomplete corpus coverage:\n- elk: Nuxt evidence unavailable");
+    expect(stdout).toContain("PASS (observed findings only):");
+    expect(stdout).not.toContain("\nPASS:");
+  });
+
+  it("rejects new verdicts without evidence", () => {
+    const { status, stderr } = run(
+      ["verdicts", "add"],
+      JSON.stringify({ ...verdict, evidence: undefined }),
+    );
+    expect(status).toBe(1);
+    expect(stderr).toContain("evidence is required; copy it from todo");
+    expect(existsSync(join(lab, "perf", "verdicts"))).toBe(false);
+  });
+
+  it("rejects a verdict for an unknown corpus without writing anything", () => {
+    const { status, stderr } = run(
+      ["verdicts", "add"],
+      JSON.stringify({ ...verdict, corpus: "elkk" }),
+    );
+    expect(status).toBe(1);
+    expect(stderr).toContain("elkk is not a precision corpus");
+    expect(existsSync(join(lab, "perf", "verdicts"))).toBe(false);
+  });
+
+  it("requires an inventory", () => {
+    const { status, stderr } = run(["audit"]);
+    expect(status).toBe(1);
+    expect(stderr).toContain("Expected --inventory <file>");
   });
 });
 
@@ -389,13 +566,6 @@ describe("labels in preset", () => {
     expect(labelsInPreset(labels, packs, "strict")).toEqual({
       checked: labels.slice(0, 4),
       skipped: [labels[4]],
-    });
-  });
-
-  it("can exclude unshipped Rules from the preset gate without changing precision's default", () => {
-    expect(labelsInPreset(labels, packs, "auto", { includeWorkspaceAnalyses: false })).toEqual({
-      checked: [labels[0], labels[2]],
-      skipped: [labels[1], labels[3], labels[4]],
     });
   });
 });

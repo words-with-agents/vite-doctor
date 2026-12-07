@@ -247,6 +247,20 @@ export const ruleDocumentationMetadata = {
       },
     ],
   },
+  "design-system/no-raw-status-colors": {
+    why: "A red, amber or emerald class with a `dark:` pair already adapts to dark mode, and projects often write error, warning and success states that way when their theme declares one token or none. The pair does not follow a theme change, so the Rule runs in the strict preset only. The same classes without a dark pair stay in no-raw-colors.",
+    recommendedReplacement:
+      "Use the theme's error, warning and success tokens, which carry both modes in one class.",
+    examples: [
+      {
+        title: "Use a status token instead of a hand-paired palette color",
+        language: "vue",
+        invalid:
+          '<template>\n  <p class="text-red-600 dark:text-red-400">Upload failed</p>\n</template>',
+        valid: '<template>\n  <p class="text-error">Upload failed</p>\n</template>',
+      },
+    ],
+  },
   "design-system/require-static-classes": {
     why: "Unreadable class values on recognized components prevent other design-system Rules from checking those classes. Complete static strings and conditional choices between them remain analyzable.",
     recommendedReplacement:
@@ -3159,6 +3173,23 @@ export const ruleDocumentationMetadata = {
           "<script setup lang=\"ts\">\nonMounted(() => {\n  window.addEventListener('resize', onResize)\n})\n</script>",
         valid:
           "<script setup lang=\"ts\">\nonMounted(() => {\n  window.addEventListener('resize', onResize)\n})\nonBeforeUnmount(() => {\n  window.removeEventListener('resize', onResize)\n})\n</script>",
+      },
+    ],
+  },
+  "vue/lifecycle/verify-cleanup": {
+    description:
+      "Flags browser resources whose teardown may release the handle but does not provably cover every acquisition.",
+    why: "Teardown may release the handle, but Doctor cannot prove that cleanup covers every path, a delayed acquisition, or a handle that a restart replaces. Because cleanup may already be sufficient, the Rule runs in the strict preset only.",
+    recommendedReplacement:
+      "Release the previous handle before acquiring a new one, and keep acquisition from running after teardown.",
+    examples: [
+      {
+        title: "Release the handle on every teardown",
+        language: "vue",
+        invalid:
+          '<script setup lang="ts">\nconst timer = setInterval(tick, 1000)\nonScopeDispose(() => {\n  if (isActive()) clearInterval(timer)\n})\n</script>',
+        valid:
+          '<script setup lang="ts">\nconst timer = setInterval(tick, 1000)\nonScopeDispose(() => clearInterval(timer))\n</script>',
       },
     ],
   },
