@@ -304,6 +304,43 @@ const { data } = await ${composable}(${args})
 );
 
 test.each([
+  ["transform", "stamp.value = Date.now(); return result"],
+  ["transform", "const now = Date.now(); stamp.value = now; return result"],
+  ["transform", "await Promise.resolve(); stamp.value = Date.now(); return result"],
+  ["handler", "stamp.value = Date.now(); return { total: 3 }"],
+])("reports rendered setup writes in an async-data %s: %s", async (callback, body) => {
+  for (const composable of ["useAsyncData", "useLazyAsyncData"]) {
+    const args =
+      callback === "handler"
+        ? `async () => { ${body} }`
+        : `async () => ({ total: 3 }), { transform: async result => { ${body} } }`;
+    expect(
+      await reportedLines(`<script setup lang="ts">
+const stamp = ref(0)
+const { data } = await ${composable}('sales', ${args})
+</script><template><p>{{ stamp }} {{ data?.total }}</p></template>`),
+      composable,
+    ).toEqual([3]);
+  }
+});
+
+test.each([
+  ["an unrendered ref", "", "stamp.value = Date.now()", "data?.total"],
+  ["a shadowed ref", "", "const stamp = ref(0); stamp.value = Date.now()", "stamp"],
+  ["server fetching disabled", "server: false,", "stamp.value = Date.now()", "stamp"],
+  ["initial fetching disabled", "immediate: false,", "stamp.value = Date.now()", "stamp"],
+])("ignores a payload-backed transform with %s", async (_name, options, body, rendered) => {
+  expect(
+    await reportedLines(`<script setup lang="ts">
+const stamp = ref(0)
+const { data } = await useAsyncData('sales', async () => ({ total: 3 }), {
+  ${options} transform: result => { ${body}; return result }
+})
+</script><template><p>{{ ${rendered} }}</p></template>`),
+  ).toEqual([]);
+});
+
+test.each([
   ["a footer year", "const year = new Date().getFullYear()", "{{ year }}", [2]],
   ["a rendered date", "const now = new Date()", "{{ now.toISOString() }}", [2]],
   ["a rendered timestamp", "const year = new Date().getTime()", "{{ year }}", [2]],

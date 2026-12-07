@@ -25,6 +25,7 @@ import {
   parentOf,
   TYPE_AND_PARENS,
   unwrapExpression,
+  type FunctionNode,
   type Node,
   type NodeOf,
 } from "../../../../core/ast.js";
@@ -59,10 +60,11 @@ export const noTimeDependentRenderWithoutNuxtTimeOrClientOnly = createRule({
     const visit = (node: NodeOf<"CallExpression" | "NewExpression">) => {
       const name = ctx.helpers.getCalleeName(node);
       if (name !== "Date.now" && name !== "Math.random" && !isNewDate(node)) return;
-      if (isInsideUseStateInitializer(ctx, node) || isAsyncDataSetup(ctx, node)) return;
-      if (ctx.helpers.isTypeOnlyContext(node)) return;
+      if (isInsideUseStateInitializer(ctx, node) || ctx.helpers.isTypeOnlyContext(node)) return;
+      const asyncData = asyncDataTimeContext(ctx, node);
+      if (asyncData === "ignore") return;
       inactive ??= initiallyInactiveTemplateBranches(ctx, portaledSlots(ctx, mounts));
-      if (!isLikelyRenderedTimeExpression(ctx, node, inactive)) return;
+      if (!isLikelyRenderedTimeExpression(ctx, node, inactive, asyncData)) return;
       report(
         ctx,
         node,
@@ -90,7 +92,10 @@ function isInsideUseStateInitializer(ctx: RuleContext, node: Node): boolean {
 }
 
 // Delegate keys to NUXT0028; handlers and transforms can reuse the payload during hydration.
-function isAsyncDataSetup(ctx: RuleContext, node: Node): boolean {
+function asyncDataTimeContext(
+  ctx: RuleContext,
+  node: Node,
+): "ignore" | { call: NodeOf<"CallExpression">; callback: FunctionNode } | undefined {
   for (
     let child: Node = node, parent = parentOf(node);
     parent;
@@ -108,40 +113,66 @@ function isAsyncDataSetup(ctx: RuleContext, node: Node): boolean {
     const first = unwrapExpression(parent.arguments.at(0), TYPE_AND_PARENS);
     const second = unwrapExpression(parent.arguments.at(1), TYPE_AND_PARENS);
     const third = unwrapExpression(parent.arguments.at(2), TYPE_AND_PARENS);
-    if (first?.type === "SpreadElement" || second?.type === "SpreadElement") return false;
+    if (first?.type === "SpreadElement" || second?.type === "SpreadElement") return;
     const handlerIndex = !isFunctionNode(first) || isFunctionNode(second) || third ? 1 : 0;
-    if (handlerIndex === 1 && index === 0 && second) return true;
+    if (handlerIndex === 1 && index === 0 && second) return "ignore";
     const options = handlerIndex === 1 ? third : second;
-    if (index === handlerIndex) {
-      const handler = handlerIndex === 1 ? second : first;
-      return isFunctionNode(handler) && preservesAsyncDataPayload(ctx, options);
-    }
-    return (
-      index === handlerIndex + 1 &&
-      options?.type === "ObjectExpression" &&
-      preservesAsyncDataPayload(ctx, options) &&
-      isInsideAsyncDataTransform(node, options)
-    );
+    const callback =
+      index === handlerIndex
+        ? handlerIndex === 1
+          ? second
+          : first
+        : index === handlerIndex + 1 && options?.type === "ObjectExpression"
+          ? containingAsyncDataTransform(node, options)
+          : undefined;
+    if (!preservesAsyncDataPayload(ctx, options)) return;
+    if (callback === "ignore") return "ignore";
+    if (!isFunctionNode(callback)) return;
+    if (options?.type === "ObjectExpression" && !startsAsyncDataOnServer(options)) return "ignore";
+    return { call: parent, callback };
   }
-  return false;
 }
 
-function isInsideAsyncDataTransform(node: Node, options: NodeOf<"ObjectExpression">): boolean {
+function containingAsyncDataTransform(
+  node: Node,
+  options: NodeOf<"ObjectExpression">,
+): FunctionNode | "ignore" | undefined {
   for (
     let child: Node = node, parent = parentOf(node);
     parent && parent !== options;
     child = parent, parent = parentOf(parent)
   ) {
     if (parentOf(parent) !== options) continue;
-    return (
+    if (
       parent.type === "Property" &&
       parent.kind === "init" &&
       child === parent.value &&
-      coercedPropertyKey(parent.key, parent.computed, TYPE_AND_PARENS) === "transform" &&
-      isFunctionNode(unwrapExpression(parent.value, TYPE_AND_PARENS))
-    );
+      coercedPropertyKey(parent.key, parent.computed, TYPE_AND_PARENS) === "transform"
+    ) {
+      const callback = unwrapExpression(parent.value, TYPE_AND_PARENS);
+      if (isFunctionNode(callback))
+        return lastAsyncDataOption(options, "transform") === parent ? callback : "ignore";
+    }
+    return;
   }
-  return false;
+}
+
+function lastAsyncDataOption(options: NodeOf<"ObjectExpression">, name: string) {
+  for (const property of options.properties.toReversed())
+    if (
+      property.type === "Property" &&
+      coercedPropertyKey(property.key, property.computed, TYPE_AND_PARENS) === name
+    )
+      return property;
+}
+
+function startsAsyncDataOnServer(options: NodeOf<"ObjectExpression">): boolean {
+  return ["server", "immediate"].every((name) => {
+    const property = lastAsyncDataOption(options, name);
+    if (property?.kind !== "init") return true;
+    const value = unwrapExpression(property.value, TYPE_AND_PARENS);
+    return value.type !== "Literal" || value.value !== false;
+  });
 }
 
 function preservesAsyncDataPayload(ctx: RuleContext, options: Node | undefined): boolean {
