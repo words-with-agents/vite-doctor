@@ -1,6 +1,7 @@
 import {
   type FunctionNode,
   isFunctionNode,
+  isNullish,
   type Node,
   type NodeOf,
   memberName,
@@ -10,6 +11,7 @@ import {
 } from "../../../../../core/ast.js";
 import {
   bindingOf,
+  bodyOf,
   browserApi,
   callback,
   captureValue,
@@ -29,12 +31,18 @@ import {
   acquiresOnlyOnClient,
   exclusiveBranches,
   executes,
-  mayExit,
+  mayExecute,
   mayReachInScope,
+  maySkipFollowingStatement,
   within,
 } from "./control-flow.js";
 import { discardedCallbackReturn, disposes } from "./cleanup.js";
-import { teardownScopeKind, watcherTeardownScope } from "./vue-owner.js";
+import {
+  activeVueScope,
+  entryInScope,
+  teardownScopeKind,
+  watcherTeardownScope,
+} from "./vue-owner.js";
 import { insideWatcher, isCleanupRegistration } from "./watchers.js";
 
 /**
@@ -47,20 +55,63 @@ export function releasePath(
   resource: Resource,
   surface: "lifecycle" | "watcher" = "lifecycle",
 ): "teardown" | "self" | undefined {
-  if (surface === "watcher" && hasSelfRelease(state, resource)) return "self";
+  if (hasSelfRelease(state, resource)) return "self";
   const handles =
     surface === "watcher" ? watcherHandleKeys(state, resource) : handleKeys(state, resource);
   const signals = abortSignals(state, resource);
-  const releases = (call: Node) => releasesLoosely(state, call, resource, handles, signals);
+  if (handles instanceof Map && overwritesOnEachIteration(state, resource, handles))
+    return undefined;
   const teardown =
-    surface === "watcher" ? watcherTeardownCallbacks(state, resource) : teardownCallbacks(state);
+    surface === "watcher"
+      ? watcherTeardownCallbacks(state, resource)
+      : lifecycleTeardownCallbacks(state, resource);
   const evidence = surface === "watcher" ? { node: resource.node } : undefined;
-  if (teardown.some((fn) => reaches(state, fn, releases, evidence))) return "teardown";
-  if (surface === "lifecycle" && hasSelfRelease(state, resource)) return "self";
+  if (
+    teardown.some(({ fn, registration }) =>
+      reaches(
+        state,
+        fn,
+        registration,
+        (call) => possiblyReleases(state, call, resource, handles, signals),
+        evidence,
+      ),
+    )
+  )
+    return "teardown";
   return undefined;
 }
 
-function watcherTeardownCallbacks(state: ResourceState, resource: Resource): FunctionNode[] {
+function lifecycleTeardownCallbacks(state: ResourceState, resource: Resource) {
+  const scope = activeVueScope(state, resource.node);
+  const component = activeVueScope(state, resource.node, "component");
+  const options = componentOption(state, resource.owner)?.options;
+  return teardownCallbacks(
+    state,
+    (node) => {
+      const registrationScope = activeVueScope(state, node);
+      if (
+        scope &&
+        registrationScope &&
+        scope !== registrationScope &&
+        !entryInScope(state, resource.node, registrationScope) &&
+        !entryInScope(state, node, scope) &&
+        (!component || component !== activeVueScope(state, node, "component"))
+      )
+        return false;
+      return mayExecute(
+        state,
+        bodyOf(owner(state, node, false)),
+        (candidate) => candidate === node,
+      );
+    },
+    (fn) => {
+      const component = componentOption(state, fn);
+      return !!component && (!options || component.options === options);
+    },
+  );
+}
+
+function watcherTeardownCallbacks(state: ResourceState, resource: Resource) {
   if (
     state.ctx.project.framework === "nuxt" &&
     state.ctx.project.nuxt?.ssr !== false &&
@@ -95,20 +146,21 @@ function watcherTeardownCallbacks(state: ResourceState, resource: Resource): Fun
 
 function teardownCallbacks(
   state: ResourceState,
-  canRegister: (node: NodeOf<"CallExpression">) => boolean = () => true,
-  ownsOption: (fn: FunctionNode) => boolean = (fn) => !!componentOption(state, fn),
-): FunctionNode[] {
-  const found: FunctionNode[] = [];
+  canRegister: (node: NodeOf<"CallExpression">) => boolean,
+  ownsOption: (fn: FunctionNode) => boolean,
+) {
+  const found: Array<{ fn: FunctionNode; registration: Node }> = [];
   for (const node of state.nodes) {
-    if (isCleanupRegistration(state, node) && canRegister(node))
-      found.push(...functionsOf(state, node.arguments.at(0)));
-    else if (
+    if (isCleanupRegistration(state, node) && canRegister(node)) {
+      for (const fn of functionsOf(state, node.arguments.at(0), node))
+        found.push({ fn, registration: node });
+    } else if (
       node.type === "Property" &&
       isFunctionNode(node.value) &&
       OPTIONS_CLEANUP.has(propertyName(node) ?? "") &&
       ownsOption(node.value)
     )
-      found.push(node.value);
+      found.push({ fn: node.value, registration: node });
   }
   return found;
 }
@@ -197,6 +249,17 @@ function hasSelfRelease(state: ResourceState, resource: Resource): boolean {
 
 type StatementBlock = NodeOf<"BlockStatement"> | NodeOf<"Program">;
 
+function statementInBlock(state: ResourceState, node: Node, block: StatementBlock) {
+  for (
+    let child = node, parent = parentNode(state, child);
+    parent && !isFunctionNode(parent);
+    child = parent, parent = parentNode(state, child)
+  ) {
+    if (parent === block) return child;
+  }
+  return undefined;
+}
+
 function straightLineSite(state: ResourceState, node: Node) {
   if (node.type === "CallExpression" && node.optional) return undefined;
   for (
@@ -221,24 +284,43 @@ function straightLineSite(state: ResourceState, node: Node) {
   return undefined;
 }
 
+function overwritesOnEachIteration(
+  state: ResourceState,
+  resource: Resource,
+  handles: Map<string, Node>,
+) {
+  if (resource.event || !resource.handle || handles.size !== 1) return false;
+  const site = straightLineSite(state, resource.node);
+  if (site?.block.type !== "BlockStatement" || site.block.body.length !== 1) return false;
+  const loop = parentNode(state, site.block);
+  return (
+    loop?.type === "ForOfStatement" &&
+    loop.body === site.block &&
+    loop.right.type === "ArrayExpression" &&
+    loop.right.elements.filter((element) => element?.type !== "SpreadElement").length > 1 &&
+    site.statement.type === "ExpressionStatement" &&
+    site.statement.expression.type === "AssignmentExpression"
+  );
+}
+
 function follows(state: ResourceState, block: StatementBlock, first: Node, next: Node): boolean {
   return (
     first.end <= next.start &&
     !block.body.some(
-      (node) => node.start >= first.end && node.end <= next.start && interrupts(state, node),
+      (node) =>
+        node.start >= first.end &&
+        node.end <= next.start &&
+        (maySkipFollowingStatement(state, node) || interrupts(node)),
     )
   );
 }
 
-function interrupts(state: ResourceState, node: Node): boolean {
+function interrupts(node: Node): boolean {
   return (
     !isFunctionNode(node) &&
-    (mayExit(state, node) ||
-      node.type === "BreakStatement" ||
-      node.type === "ContinueStatement" ||
-      node.type === "AwaitExpression" ||
+    (node.type === "AwaitExpression" ||
       node.type === "YieldExpression" ||
-      children(node).some((child) => interrupts(state, child)))
+      children(node).some(interrupts))
   );
 }
 
@@ -414,6 +496,8 @@ function abortController(resource: Resource): Node | undefined {
 function functionsOf(
   state: ResourceState,
   expression: Node | null | undefined,
+  at: Node,
+  deferred = false,
   seen = new Set<Node>(),
 ): FunctionNode[] {
   const node = unwrapExpression(expression, RESOURCE_WRAPPERS);
@@ -421,16 +505,40 @@ function functionsOf(
   if (node?.type !== "Identifier") return [];
   const variable = state.bindings.get(node);
   if (!variable) return [];
+  const writes = variable.references.flatMap((reference) =>
+    reference.isWrite() && reference.writeExpr ? [scopeNode(reference.writeExpr)] : [],
+  );
+  const site = straightLineSite(state, at);
+  const inBlock = (write: Node) => {
+    const written = straightLineSite(state, write);
+    return !!site && written?.block === site.block && written.statement !== site.statement;
+  };
+  const latest = writes
+    .filter((write) => {
+      const written = straightLineSite(state, write);
+      return (
+        !!site &&
+        written?.block === site.block &&
+        (follows(state, site.block, written.statement, site.statement) ||
+          (deferred && follows(state, site.block, site.statement, written.statement)))
+      );
+    })
+    .sort((left, right) => left.start - right.start)
+    .at(-1);
+  const possibleWrites = writes.filter(
+    (write) => deferred || !inBlock(write) || write.end < at.start,
+  );
   const found: FunctionNode[] = [];
-  for (const definition of variable.defs) {
-    const declared = scopeNode(definition.node);
-    if (definition.type === "FunctionName" && isFunctionNode(declared)) found.push(declared);
+  if (!latest) {
+    for (const definition of variable.defs) {
+      const declared = scopeNode(definition.node);
+      if (definition.type === "FunctionName" && isFunctionNode(declared)) found.push(declared);
+    }
   }
-  for (const reference of variable.references) {
-    const written = reference.writeExpr && scopeNode(reference.writeExpr);
-    if (!written || seen.has(written)) continue;
+  for (const written of possibleWrites) {
+    if (seen.has(written) || (latest && inBlock(written) && written.end <= latest.start)) continue;
     seen.add(written);
-    found.push(...functionsOf(state, written, seen));
+    found.push(...functionsOf(state, written, written, false, seen));
   }
   return found;
 }
@@ -439,30 +547,32 @@ function functionsOf(
 function reaches(
   state: ResourceState,
   fn: FunctionNode,
+  registration: Node,
   releases: (call: Node) => boolean,
   evidence?: ConditionEvidence,
   seen = new Set<Node>(),
 ): boolean {
   if (isGenerator(fn) || seen.has(fn)) return false;
-  seen.add(fn);
-  const visit = (node: Node): boolean =>
-    !isFunctionNode(node) &&
-    ((node.type === "CallExpression" &&
+  const next = new Set(seen).add(fn);
+  return mayExecute(
+    state,
+    fn.body,
+    (node) =>
+      node.type === "CallExpression" &&
       (!evidence || mayReachInScope(state, node, evidence)) &&
       (releases(node) ||
-        functionsOf(state, node.callee).some((callee) =>
-          reaches(state, callee, releases, evidence, seen),
-        ))) ||
-      children(node).some(visit));
-  return !!fn.body && visit(fn.body);
+        functionsOf(state, node.callee, registration, true).some((callee) =>
+          reaches(state, callee, registration, releases, evidence, next),
+        )),
+  );
 }
 
 /** The handle and every variable or property it is copied to. */
-function handleKeys(state: ResourceState, resource: Resource): Set<string> {
-  const keys = new Set<string>();
+function handleKeys(state: ResourceState, resource: Resource): Map<string, Node> {
+  const keys = new Map<string, Node>();
   if (!resource.handle) return keys;
-  keys.add(resource.handle);
-  const copies: Array<[string, string]> = [];
+  keys.set(resource.handle, resource.node);
+  const copies: Array<{ key: string; copy: string; node: Node }> = [];
   for (const node of state.nodes) {
     const [target, value] =
       node.type === "AssignmentExpression"
@@ -472,12 +582,20 @@ function handleKeys(state: ResourceState, resource: Resource): Set<string> {
           : [];
     const key = identity(state, value);
     const copy = identity(state, target);
-    if (key && copy) copies.push([key, copy]);
+    if (key && copy && value) copies.push({ key, copy, node: value });
   }
   // A teardown can read the handle back from a copy declared earlier in the file.
   for (let size = 0; size !== keys.size;) {
     size = keys.size;
-    for (const [key, copy] of copies) if (keys.has(key)) keys.add(copy);
+    for (const { key, copy, node } of copies) {
+      const source = keys.get(key);
+      const previous = keys.get(copy);
+      if (!source || (previous && !losesValue(state, copy, previous, node))) continue;
+      const from = straightLineSite(state, source);
+      const to = straightLineSite(state, node);
+      if (from && from.block === to?.block && source.end > node.start) continue;
+      if (!losesValue(state, key, source, node)) keys.set(copy, node);
+    }
   }
   return keys;
 }
@@ -499,20 +617,69 @@ function abortSignals(state: ResourceState, resource: Resource): Set<string> {
   return keys;
 }
 
-function releasesLoosely(
+function losesValue(state: ResourceState, key: string, acquired: Node, release: Node): boolean {
+  const acquisitionOwner = owner(state, acquired, false);
+  const disposalOwner = owner(state, release, false);
+  const writes = state.nodes.filter((node): node is NodeOf<"AssignmentExpression"> => {
+    if (node.type !== "AssignmentExpression" || node.operator !== "=") return false;
+    const written = identity(state, node.left);
+    return written !== undefined && (written === key || key.startsWith(`${written}[`));
+  });
+  return writes.some((write) => {
+    const value = unwrapExpression(write.right, RESOURCE_WRAPPERS);
+    if (
+      !isNullish(value, (id) => !bindingOf(state, id)) &&
+      !isFunctionNode(value) &&
+      !state.resources.some((resource) => resource.node === value) &&
+      !["Literal", "ObjectExpression", "ArrayExpression", "NewExpression"].includes(value.type)
+    )
+      return false;
+    const site = straightLineSite(state, write);
+    if (!site) return false;
+    const writeOwner = owner(state, write, false);
+    const acquisition = statementInBlock(state, acquired, site.block);
+    const disposal = statementInBlock(state, release, site.block);
+    const afterAcquisition =
+      acquisition &&
+      follows(state, site.block, acquisition, site.statement) &&
+      !maySkipFollowingStatement(state, acquisition, acquired);
+    const beforeDisposal = disposal && follows(state, site.block, site.statement, disposal);
+    return (
+      ((afterAcquisition && (beforeDisposal || writeOwner !== disposalOwner)) ||
+        (beforeDisposal && writeOwner !== acquisitionOwner)) &&
+      !writes.some(
+        (other) =>
+          other !== write &&
+          other.end > write.end &&
+          (owner(state, other, false) !== disposalOwner || other.end < release.start),
+      )
+    );
+  });
+}
+
+function possiblyReleases(
   state: ResourceState,
   node: Node,
   resource: Resource,
-  handles: Set<string>,
+  handles: Map<string, Node> | Set<string>,
   signals: Set<string>,
 ): boolean {
   if (node.type !== "CallExpression") return false;
   const callee = unwrapExpression(node.callee, RESOURCE_WRAPPERS);
   const method = callee.type === "MemberExpression" ? memberName(callee) : undefined;
   const receiver = callee.type === "MemberExpression" ? identity(state, callee.object) : undefined;
+  const stillHolds = (key: string) =>
+    handles instanceof Set || !losesValue(state, key, resource.node, node);
+  const holdsHandle = (key: string | undefined) => {
+    if (!key) return false;
+    if (handles instanceof Set) return handles.has(key);
+    const stored = handles.get(key);
+    return !!stored && !losesValue(state, key, stored, node);
+  };
   if (resource.event) {
     const { event } = resource;
-    if (method === "abort" && receiver && signals.has(receiver)) return true;
+    if (method === "abort" && receiver && signals.has(receiver) && stillHolds(receiver))
+      return true;
     const capture = captureValue(node.arguments.at(2));
     return (
       (browserApi(state, callee) === "removeEventListener" || method === "removeEventListener") &&
@@ -522,6 +689,7 @@ function releasesLoosely(
       identity(state, node.arguments.at(0)) === event.type &&
       event.listener !== undefined &&
       identity(state, node.arguments.at(1)) === event.listener &&
+      [event.target, event.type, event.listener].every(stillHolds) &&
       (capture === undefined || event.capture === undefined || capture === event.capture)
     );
   }
@@ -529,10 +697,9 @@ function releasesLoosely(
     const key = identity(state, node.arguments.at(0));
     return (
       ["clearInterval", "clearTimeout"].includes(browserApi(state, callee) ?? "") &&
-      !!key &&
-      handles.has(key)
+      holdsHandle(key)
     );
   }
   const methods = resource.kind === "observer" ? ["disconnect", "unobserve"] : ["close"];
-  return !!method && methods.includes(method) && !!receiver && handles.has(receiver);
+  return !!method && methods.includes(method) && holdsHandle(receiver);
 }

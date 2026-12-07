@@ -281,6 +281,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "vue/lifecycle/no-mutation-in-onupdated": "onUpdated writes",
   "vue/lifecycle/prefer-use-event-listener": "useEventListener",
   "vue/lifecycle/require-cleanup": "Lifecycle cleanup",
+  "vue/lifecycle/verify-cleanup": "Unverified cleanup",
   "vue/perf/prefer-stable-list-props": "Stable list props",
   "vue/props/no-unpassed-props": "Unpassed props",
   "vue/props/prefer-declared-prop-default": "Declare prop default",

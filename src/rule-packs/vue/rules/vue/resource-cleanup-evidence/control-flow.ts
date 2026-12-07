@@ -272,19 +272,70 @@ export function mayExit(
   resource?: ConditionEvidence,
   reached?: Node,
 ): boolean {
+  return hasExit(state, node, resource, reached);
+}
+
+export function maySkipFollowingStatement(
+  state: ResourceState,
+  statement: Node,
+  reached?: Node,
+): boolean {
+  return hasExit(state, statement, undefined, reached, statement);
+}
+
+function hasExit(
+  state: ResourceState,
+  node: Node | null | undefined,
+  resource?: ConditionEvidence,
+  reached?: Node,
+  statementBoundary?: Node,
+): boolean {
   if (!node || isFunctionNode(node)) return false;
   if (reached && node.end <= reached.start) return false;
-  if (node.type === "ReturnStatement" || node.type === "ThrowStatement") return true;
+  if (node.type === "ReturnStatement") return true;
+  if (node.type === "BreakStatement" || node.type === "ContinueStatement") {
+    if (!statementBoundary) return false;
+    for (
+      let parent = parentNode(state, node);
+      parent && within(parent, statementBoundary);
+      parent = parentNode(state, parent)
+    ) {
+      if (node.label) {
+        if (parent.type === "LabeledStatement" && parent.label.name === node.label.name)
+          return false;
+      } else if (
+        parent.type === "ForStatement" ||
+        parent.type === "ForInStatement" ||
+        parent.type === "ForOfStatement" ||
+        parent.type === "WhileStatement" ||
+        parent.type === "DoWhileStatement" ||
+        (parent.type === "SwitchStatement" && node.type === "BreakStatement")
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (node.type === "ThrowStatement") {
+    let child: Node = node;
+    for (
+      let parent = parentNode(state, child);
+      parent && within(parent, statementBoundary);
+      child = parent, parent = parentNode(state, child)
+    ) {
+      if (parent.type === "TryStatement" && parent.block === child && parent.handler) return false;
+    }
+    return true;
+  }
+  const exits = (child: Node | null | undefined) =>
+    hasExit(state, child, resource, reached, statementBoundary);
   if (node.type === "IfStatement") {
     const value = conditionValue(state, node.test, resource);
-    if (value !== undefined)
-      return mayExit(state, value ? node.consequent : node.alternate, resource, reached);
-    if (reached && within(reached, node.consequent))
-      return mayExit(state, node.consequent, resource, reached);
-    if (reached && within(reached, node.alternate))
-      return mayExit(state, node.alternate, resource, reached);
+    if (value !== undefined) return exits(value ? node.consequent : node.alternate);
+    if (reached && within(reached, node.consequent)) return exits(node.consequent);
+    if (reached && within(reached, node.alternate)) return exits(node.alternate);
   }
-  return children(node).some((child) => mayExit(state, child, resource, reached));
+  return children(node).some(exits);
 }
 
 export function executes(
@@ -349,6 +400,50 @@ export function executes(
     if (mounted && run(mounted.body)) return true;
   }
   return children(node).some(run);
+}
+
+export function mayExecute(
+  state: ResourceState,
+  node: Node | null | undefined,
+  predicate: (node: Node) => boolean,
+): boolean {
+  if (!node || isFunctionNode(node)) return false;
+  if (predicate(node)) return true;
+  const visit = (child: Node | null | undefined) => mayExecute(state, child, predicate);
+  if (node.type === "BlockStatement" || node.type === "Program") {
+    for (const statement of node.body) {
+      if (visit(statement)) return true;
+      if (
+        alwaysExits(state, statement) ||
+        statement.type === "BreakStatement" ||
+        statement.type === "ContinueStatement"
+      )
+        break;
+    }
+    return false;
+  }
+  if (node.type === "IfStatement" || node.type === "ConditionalExpression") {
+    const value = conditionValue(state, node.test);
+    return (
+      visit(node.test) ||
+      (value !== false && visit(node.consequent)) ||
+      (value !== true && visit(node.alternate))
+    );
+  }
+  if (node.type === "LogicalExpression") {
+    const value = conditionValue(state, node.left);
+    return (
+      visit(node.left) ||
+      ((node.operator === "&&" ? value !== false : node.operator !== "||" || value !== true) &&
+        visit(node.right))
+    );
+  }
+  if (node.type === "WhileStatement" || node.type === "ForStatement") {
+    if (node.type === "ForStatement" && visit(node.init)) return true;
+    if (visit(node.test)) return true;
+    if (conditionValue(state, node.test) === false) return false;
+  }
+  return children(node).some(visit);
 }
 
 export function runsSynchronously(
