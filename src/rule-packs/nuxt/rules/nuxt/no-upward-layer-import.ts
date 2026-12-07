@@ -1,12 +1,14 @@
 import { staticString } from "../../../../core/ast.js";
 import { isAbsolute, relative, resolve } from "pathe";
 import type { RuleContext } from "../../../../core/index.js";
+import { isInside } from "../../../../core/project-paths.js";
 import { importCandidates } from "../../../../core/internal/workspace-dependencies.js";
 import { diagnostics } from "../../diagnostics.js";
 import { createRule, toPosixPath } from "./shared.js";
 import {
   importSource,
   importVisitor,
+  isTypeOnly,
   layerFor,
   projectLayers,
   resolveSpecifier,
@@ -48,6 +50,7 @@ export const noUpwardLayerImport = createRule({
     const edges = graph.importsOf(ctx.file.path);
 
     return importVisitor((node) => {
+      if (isTypeOnly(node)) return;
       const source = importSource(node);
       const specifier = source && staticString(source);
       if (!source || !specifier) return;
@@ -61,6 +64,12 @@ export const noUpwardLayerImport = createRule({
       // The graph resolves aliases for the project; Nuxt resolves them from the importing layer.
       const expected = resolveSpecifier(ctx, specifier, importer);
       if (!expected || !importCandidates(expected).includes(target)) return;
+      // layerFor falls back to the app layer; that only holds for files that belong to the project.
+      if (
+        !isInside(target, ctx.project.root) &&
+        !layers.some((layer) => isInside(target, layer.root))
+      )
+        return;
       const targetLayer = layerFor(ctx, target, layers);
       if (targetLayer.root === importerLayer.root) return;
       const targetRank = rank(ctx, targetLayer, priorities);

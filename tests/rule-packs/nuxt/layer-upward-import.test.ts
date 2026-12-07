@@ -184,3 +184,23 @@ test("falls back to relative-only imports after restoring local layer aliases wi
     { confidence: "heuristic-high", text: "'../../../../app/utils/brand'" },
   ]);
 });
+
+test.each([
+  "import type { Tool } from '../../../top/app/utils/top'",
+  "import { type Tool } from '../../../top/app/utils/top'",
+  "export type { Tool } from '../../../top/app/utils/top'",
+])("stays silent on the type-only %s", async (source) => {
+  const found = await run({ "layers/base/app/utils/own.ts": `${source}\n` }, true);
+  expect(found).toEqual([]);
+});
+
+test("still reports a mixed import with a value specifier", async () => {
+  const found = await run(
+    {
+      "layers/base/app/utils/own.ts":
+        "import { tool, type Tool } from '../../../top/app/utils/top'\n",
+    },
+    true,
+  );
+  expect(found).toHaveLength(1);
+});
