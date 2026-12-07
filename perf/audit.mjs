@@ -3,6 +3,9 @@
  * @typedef {{ doctor: string, preset: "auto" | "strict", clusters: Cluster[] }} Audit
  */
 
+// A cluster's `findings` counts sites: a finding that groups several sites counts its primary
+// location and each related one, as `perf inventory` and `perf precision` do.
+
 const counts = ["findings", "read", "correct", "debatable", "false"];
 
 /**

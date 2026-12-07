@@ -5,14 +5,14 @@ import { uncleanedWatcherResources } from "./resource-cleanup-evidence/index.js"
 type Cleanup = "none" | "unverified";
 
 const MESSAGES = {
-  none: {
-    why: "This watcher creates a side effect without registering cleanup.",
+  none: (apiName: string) => ({
+    why: `This watcher ${apiName.startsWith("new ") ? "creates" : "calls"} ${apiName} on every run without registering cleanup.`,
     fix: "Register cleanup for this resource with onWatcherCleanup() or the watcher onCleanup argument.",
-  },
-  unverified: {
-    why: "Teardown releases this watcher side effect, but Doctor could not verify that it releases every acquisition: one a rerun replaces before releasing it, or one made after teardown, would leak.",
+  }),
+  unverified: (apiName: string) => ({
+    why: `Teardown releases what ${apiName} acquires in this watcher, but Doctor could not verify that it releases every acquisition: one a rerun replaces before releasing it, or one made after teardown, would leak.`,
     fix: "Release the previous resource at the start of each run, or register cleanup with onWatcherCleanup() or the watcher onCleanup argument.",
-  },
+  }),
 };
 
 async function reportUncleaned(ctx: RuleContext, id: string, owns: (cleanup: Cleanup) => boolean) {
@@ -21,15 +21,8 @@ async function reportUncleaned(ctx: RuleContext, id: string, owns: (cleanup: Cle
   return {
     Program() {
       for (const resource of resources) {
-        report(
-          ctx,
-          resource,
-          id,
-          "warn",
-          "watchers",
-          MESSAGES[resource.cleanup].why,
-          MESSAGES[resource.cleanup].fix,
-        );
+        const { why, fix } = MESSAGES[resource.cleanup](resource.apiName);
+        report(ctx, resource, id, "warn", "watchers", why, fix);
       }
     },
   };

@@ -75,9 +75,15 @@ export function uncleanedLifecycleResources(
     });
 }
 
-export async function uncleanedWatcherResources(
-  ctx: RuleContext,
-): Promise<Array<{ start: number; end: number; cleanup: "none" | "unverified" }>> {
+export async function uncleanedWatcherResources(ctx: RuleContext): Promise<
+  Array<{
+    start: number;
+    end: number;
+    kind: ResourceKind;
+    apiName: string;
+    cleanup: "none" | "unverified";
+  }>
+> {
   if (!scriptMayName(ctx, WATCHER_NAMES) || !fileMayAcquireResource(ctx)) return [];
   const evidence = resourceEvidence(ctx, await isNuxtClientComponent(ctx));
   return evidence.watcherResources
@@ -88,9 +94,39 @@ export async function uncleanedWatcherResources(
     .flatMap((resource) => {
       const path = evidence.releasePath(resource);
       if (path === "self") return [];
-      const cleanup = path ? "unverified" : "none";
-      return [{ start: resource.node.start, end: resource.node.end, cleanup }];
+      return [
+        {
+          start: resource.node.start,
+          end: resource.node.end,
+          kind: resource.kind,
+          apiName: resourceApiName(resource),
+          cleanup: path ? ("unverified" as const) : ("none" as const),
+        },
+      ];
     });
+}
+
+function resourceApiName(resource: Resource): string {
+  const callee = unwrapExpression(resource.node.callee, RESOURCE_WRAPPERS);
+  const name =
+    callee.type === "Identifier"
+      ? callee.name
+      : callee.type === "MemberExpression"
+        ? memberName(callee)
+        : undefined;
+  if (name) return resource.node.type === "NewExpression" ? `new ${name}()` : `${name}()`;
+  switch (resource.kind) {
+    case "timeout":
+      return "setTimeout()";
+    case "interval":
+      return "setInterval()";
+    case "listener":
+      return "addEventListener()";
+    case "socket":
+      return "new WebSocket()";
+    case "observer":
+      return "an observer";
+  }
 }
 
 export function replaceableEventListeners(ctx: RuleContext): Array<{ start: number; end: number }> {
