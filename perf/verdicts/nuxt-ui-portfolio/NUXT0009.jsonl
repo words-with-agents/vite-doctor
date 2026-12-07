@@ -1,0 +1,1 @@
+{"corpus":"nuxt-ui-portfolio","code":"NUXT0009","file":"app/components/landing/Hero.vue","line":181,"column":9,"message":"Images need alt text or an explicit empty alt for decorative images.","verdict":"correct","cluster":"missing alt","reason":"read before round 10 in a fully read correct cluster","reader":"audit-before-r10","doctor":"7386c60f3"}

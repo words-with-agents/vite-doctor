@@ -255,7 +255,7 @@ test("skips values no token scale can express and keeps colors and plain lengths
     "w-[calc(var(--layout_white)_*_1px)] shadow-[0_0_1vh_var(--shadow_white,var(--theme_black))]",
     "shadow-[0_0_1vh_var(--shadow_white,var(--theme_black,white))]",
     "shadow-[0_0_1vh_#ff0000] shadow-[0_0_1vh_white] shadow-[0_4px_12px_var(--shadow-color,rgba(0,0,0,0.2))] shadow-[0_0_1vh_var(--shadow-color,rebeccapurple)]",
-    "bg-[#DADADA] h-[74px] border-[3px] shadow-[0_4px_12px_rgba(31,35,72,0.2)] text-[0.625rem]",
+    "bg-[#DADADA] h-[74px] shadow-[0_4px_12px_rgba(31,35,72,0.2)] text-[0.625rem]",
   ].join(" ");
   const result = await findings({
     "src/styles.css": v4Theme,
@@ -269,7 +269,6 @@ test("skips values no token scale can express and keeps colors and plain lengths
     "shadow-[0_0_1vh_var(--shadow-color,rebeccapurple)]",
     "bg-[#DADADA]",
     "h-[74px]",
-    "border-[3px]",
     "shadow-[0_4px_12px_rgba(31,35,72,0.2)]",
     "text-[0.625rem]",
   ]);
@@ -281,7 +280,7 @@ test("allows shadow and border tints of a design doc color, at any opacity", asy
     "src/styles.css": v4Theme,
     "src/Card.vue": `<template>
   <div class="shadow-[0_4px_12px_rgba(31,35,72,0.2)] hover:shadow-[0_0_0_100vh_white] border-[rgb(31_35_72/10%)] border-bs-[#1f2348] outline-[2px_solid_#1f2348]" />
-  <div class="shadow-[0_4px_12px_rgba(31,35,72,0.2),0_1px_2px_rgba(0,0,0,0.1)] shadow-[0_0_8px_color-mix(in_srgb,#1F2348_40%,white)] bg-[rgba(31,35,72,0.2)] shadow-[0_2px_4px_var(--ink,#1f2348)] border-[3px]" />
+  <div class="shadow-[0_4px_12px_rgba(31,35,72,0.2),0_1px_2px_rgba(0,0,0,0.1)] shadow-[0_0_8px_color-mix(in_srgb,#1F2348_40%,white)] bg-[rgba(31,35,72,0.2)] shadow-[0_2px_4px_var(--ink,#1f2348)] border-[3.5px]" />
 </template>`,
   });
   expect(result.map(({ className }) => className)).toEqual([
@@ -289,7 +288,7 @@ test("allows shadow and border tints of a design doc color, at any opacity", asy
     "shadow-[0_0_8px_color-mix(in_srgb,#1F2348_40%,white)]",
     "bg-[rgba(31,35,72,0.2)]",
     "shadow-[0_2px_4px_var(--ink,#1f2348)]",
-    "border-[3px]",
+    "border-[3.5px]",
   ]);
 });
 
@@ -435,12 +434,11 @@ test.each([
       { tailwindcss },
     );
     expect(result.map(({ className }) => className)).toEqual([
-      "border-[3px]",
+      ...(tailwindcss === "^3.4.0" ? ["border-[3px]"] : []),
       "h-[2.5px]",
       "p-[1.5px]",
       "-mt-[1.5px]",
-      "border-[1px]",
-      "stroke-[1]",
+      ...(tailwindcss === "^3.4.0" ? ["border-[1px]", "stroke-[1]"] : []),
     ]);
   },
 );
@@ -666,4 +664,305 @@ test("skips arbitrary properties no theme namespace holds and keeps themed ones"
     "[animation:pulse_2s_infinite]",
     "[transition-timing-function:cubic-bezier(.2,0,0,1)]",
   ]);
+});
+
+test("skips the colors of a theme picker thumbnail and keeps the rest of the form", async () => {
+  const result = await findings({
+    "src/styles.css": v4Theme,
+    "src/Appearance.vue": `<template>
+  <RadioGroup>
+    <Label>
+      <RadioGroupItem value="light" class="sr-only" />
+      <div class="rounded-sm bg-[#ecedef] p-2"><div class="h-2 w-[100px] bg-[#ecedef]" /></div>
+    </Label>
+    <Label>
+      <input type="radio" value="dark" />
+      <div class="bg-[#0f172a]" />
+    </Label>
+    <Label>
+      <RadioGroupItem value="compact" />
+      <div class="bg-[#abcdef]" />
+    </Label>
+  </RadioGroup>
+  <div class="bg-[#ecedef]" />
+</template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "w-[100px]",
+    "bg-[#abcdef]",
+    "bg-[#ecedef]",
+  ]);
+});
+
+test("keeps colors that do not belong to a theme option", async () => {
+  const result = await findings({
+    "src/styles.css": v4Theme,
+    "src/Appearance.vue": `<template>
+  <form>
+    <label>
+      <input name="username" value="light" />
+      <span class="bg-[#123456]">Username</span>
+    </label>
+    <div>
+      <input type="radio" value="dark" />
+      <button class="bg-[#0f172a]">Save</button>
+      <div class="bg-[#abcdef]" />
+    </div>
+    <Label>
+      <RadioGroupItem value="system" />
+      <Button class="bg-[#345678]">Reset</Button>
+    </Label>
+    <label for="other">
+      <input type="radio" value="dark" id="not-other" />
+      <span class="bg-[#56789a]">Other option</span>
+    </label>
+  </form>
+</template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "bg-[#123456]",
+    "bg-[#0f172a]",
+    "bg-[#abcdef]",
+    "bg-[#345678]",
+    "bg-[#56789a]",
+  ]);
+});
+
+test("keeps theme preview colors explicitly denied by project policy", async () => {
+  const { diagnostics } = await runProjectFixture({
+    framework: "vue",
+    dependencies: { tailwindcss: "^4.0.0" },
+    rules: [noArbitraryValues],
+    config: { rules: { "design-system/no-arbitrary-values": ["warn", { deny: ["bg-*"] }] } },
+    files: {
+      "src/styles.css": v4Theme,
+      "src/Appearance.vue": `<template>
+  <Label><RadioGroupItem value="dark" /><div class="bg-[#0f172a]" /></Label>
+</template>`,
+    },
+  });
+  expect(diagnostics.map(({ code }) => code)).toEqual(["DS0003"]);
+  expect(diagnostics[0]?.why).toContain('"bg-[#0f172a]"');
+});
+
+test("skips literal preview colors without a theme color token to suggest", async () => {
+  const result = await findings({
+    "src/styles.css": '@import "tailwindcss";\n@theme { --color-*: initial; }\n',
+    "src/Appearance.vue": `<template>
+  <label>
+    <input type="radio" value="system" />
+    <div class="hover:bg-[#0f172a]/75 text-[color:rgb(10_20_30)] w-[100px] text-[19px]" />
+  </label>
+</template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual(["w-[100px]", "text-[19px]"]);
+});
+
+test("skips whole border widths and stroke numbers on Tailwind v4, where any whole number is a utility", async () => {
+  const classes =
+    "border-[3px] border-l-[4px] hover:border-bs-[2px] border-[length:3px] border-[3.0px] stroke-[2] stroke-[number:2] stroke-[2.0] border-[3.5px] border-[3rem] stroke-[2px] stroke-[2.5]";
+  const files = { "src/Card.vue": `<template><div class="${classes}" /></template>` };
+  const v4 = await findings({ ...files, "src/styles.css": v4Theme });
+  expect(v4.map(({ className }) => className)).toEqual([
+    "border-[3.5px]",
+    "border-[3rem]",
+    "stroke-[2px]",
+    "stroke-[2.5]",
+  ]);
+  const v3 = await findings(files, { tailwindcss: "^3.4.0" });
+  expect(v3.map(({ className }) => className)).toEqual(
+    expect.arrayContaining(["border-[3px]", "border-l-[4px]"]),
+  );
+});
+
+test("reports hardcoded widths when Tailwind v4 declares a matching step", async () => {
+  const result = await findings({
+    "src/styles.css": `${v4Theme}@theme {
+      --border-width-card: 3px;
+      --stroke-width-icon: 2;
+      --stroke-width-hair: 1.5;
+    }`,
+    "src/Card.vue": `<template><div class="border-[3px] hover:border-bs-[length:3.0px] border-[2px]">
+      <svg class="stroke-[2] stroke-[number:2.0] stroke-[1.5] hover:[stroke-width:1.50] stroke-[3] [stroke-width:3]" />
+    </div></template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "border-[3px]",
+    "hover:border-bs-[length:3.0px]",
+    "stroke-[2]",
+    "stroke-[number:2.0]",
+    "stroke-[1.5]",
+    "hover:[stroke-width:1.50]",
+  ]);
+});
+
+test.each(['@import "tailwindcss";', '@import "tailwindcss/theme.css";'])(
+  "keeps width evidence with stock utilities in @apply after %s",
+  async (stockImport) => {
+    const { diagnostics, project } = await runProjectFixture({
+      framework: "vue",
+      dependencies: { tailwindcss: "^4.0.0" },
+      rules: [noArbitraryValues],
+      files: {
+        "src/styles.css": `${stockImport}
+          @theme { --border-width-card: 3px; }
+          .card { @apply p-4 bg-red-500; }`,
+        "src/Card.vue": '<template><div class="card border-[3px] border-[4px]" /></template>',
+      },
+    });
+    expect(diagnostics.map(({ why }) => /^"([^"]+)"/.exec(why)?.[1])).toEqual(["border-[3px]"]);
+    expect(project.evidenceGaps ?? []).not.toContainEqual(
+      expect.objectContaining({ source: "vite-doctor/design-system" }),
+    );
+  },
+);
+
+test.each<[string, Record<string, string>, string[]]>([
+  ["no directive", {}, []],
+  [
+    "a commented directive",
+    { "src/styles.css": `${v4Theme}/* @config '../tailwind.config.js'; */` },
+    [],
+  ],
+  [
+    "a different config",
+    {
+      "src/styles.css": `${v4Theme}@config './theme.config.js';`,
+      "src/theme.config.js": "export default {};",
+    },
+    [],
+  ],
+  [
+    "a local directive",
+    { "src/styles.css": `${v4Theme}@config '../tailwind.config.js';` },
+    ["border-[3px]", "stroke-[2]", "[stroke-width:2]"],
+  ],
+  [
+    "an extensionless directive",
+    { "src/styles.css": `${v4Theme}@config '../tailwind.config';` },
+    ["border-[3px]", "stroke-[2]", "[stroke-width:2]"],
+  ],
+  [
+    "an extensionless TypeScript config",
+    {
+      "src/styles.css": `${v4Theme}@config './theme.config';`,
+      "src/theme.config.ts": "export default { theme: { strokeWidth: { icon: 2 } } } as const;",
+    },
+    ["stroke-[2]", "[stroke-width:2]"],
+  ],
+  [
+    "an import Tailwind leaves untouched",
+    {
+      "src/styles.css": `${v4Theme}@import './theme/config.css'layer(foo);`,
+      "src/theme/config.css": `@config '../../tailwind.config.js';`,
+    },
+    [],
+  ],
+  [
+    "a directive in an imported stylesheet",
+    {
+      "src/styles.css": `${v4Theme}@import './theme/config.css';`,
+      "src/theme/config.css": `@config '../../tailwind.config.js';`,
+    },
+    ["border-[3px]", "stroke-[2]", "[stroke-width:2]"],
+  ],
+])("checks Tailwind v4 config widths with %s", async (_, stylesheets, expected) => {
+  const result = await findings({
+    "tailwind.config.js": `export default { theme: { extend: {
+      borderWidth: { card: '3px' }, strokeWidth: { icon: 2 },
+    } } };`,
+    "src/styles.css": v4Theme,
+    ...stylesheets,
+    "src/Card.vue": '<template><svg class="border-[3px] stroke-[2] [stroke-width:2]" /></template>',
+  });
+  expect(result.map(({ className }) => className)).toEqual(expected);
+});
+
+test.each([
+  ["missing", {}],
+  ["executable", { "src/theme.config.js": "throw new Error('Do not execute the config');" }],
+] as const)("records partial width evidence for a %s config", async (_, config) => {
+  const { diagnostics, project } = await runProjectFixture({
+    framework: "vue",
+    dependencies: { tailwindcss: "^4.0.0" },
+    rules: [noArbitraryValues],
+    files: {
+      ...config,
+      "src/styles.css": `${v4Theme}@config './theme.config.js';`,
+      "src/Card.vue":
+        '<template><svg class="border-[3px] stroke-[2] [stroke-width:2] text-[11px]" /></template>',
+    },
+  });
+  expect(diagnostics.map(({ why }) => /^"([^"]+)"/.exec(why)?.[1])).toEqual(["text-[11px]"]);
+  expect(project.evidenceGaps).toContainEqual({
+    source: "vite-doctor/design-system",
+    message: expect.stringContaining("could not read the active Tailwind theme"),
+    files: ["src/Card.vue"],
+  });
+});
+
+test("skips variable references and arbitrary properties no theme holds, and keeps themed ones", async () => {
+  const result = await findings({
+    "src/styles.css": v4Theme,
+    "src/Card.vue": [
+      "<template>",
+      '  <div class="w-[--reka-popper-width] from-[oklch(var(--content1))] to-[color:oklch(var(--content1))] [font:inherit] hover:[text-decoration:inherit]" />',
+      '  <div class="[background-size:200%_100%] [mask:var(--logo-src)_center/contain_no-repeat] [grid-area:1/1] [animation-delay:200ms] [animation-iteration-count:2] [overflow-anchor:none] [stroke-width:1.5] [mask-clip:padding-box,border-box]" />',
+      '  <div class="border-[hsl(var(--primary))] [margin-top:13px] [color:#ff0000]" />',
+      "</template>",
+      "",
+    ].join("\n"),
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "border-[hsl(var(--primary))]",
+    "[margin-top:13px]",
+    "[color:#ff0000]",
+  ]);
+});
+
+test("names the design doc token an arbitrary color repeats, and keeps the finding", async () => {
+  const result = await findings({
+    "DESIGN.md": '---\ncolors:\n  azure: "#119eff"\n  warning: "#ff7211"\n---\n',
+    "src/styles.css": v4Theme,
+    "src/Card.vue":
+      '<template><p class="text-[rgb(255,114,17)] bg-[#119EFF] hover:bg-[#123456]" /></template>',
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "text-[rgb(255,114,17)]",
+    "bg-[#119EFF]",
+    "hover:bg-[#123456]",
+  ]);
+  const [warning, azure, other] = result;
+  expect(warning.why).toContain("DESIGN.md declares as warning");
+  expect(warning.fix).toContain("--color-warning: #ff7211");
+  expect(azure.why).toContain("DESIGN.md declares as azure");
+  expect(azure.edit).toBeNull();
+  expect(other.why).not.toContain("DESIGN.md");
+});
+
+test.each(["bg-[rgb(255_114_17)]", "bg-[rgb(255_114_17_/_50%)]"])(
+  "names the design doc color in %s without dropping opacity",
+  async (className) => {
+    const [result] = await findings({
+      "DESIGN.md": '---\ncolors:\n  warning: "#ff7211"\n---\n',
+      "src/styles.css": v4Theme,
+      "src/Card.vue": `<template><p class="${className}" /></template>`,
+    });
+    expect(result.why).toContain("DESIGN.md declares as warning");
+    expect(result.fix).toContain("matches the literal's color and opacity");
+    expect(result.edit).toBeNull();
+  },
+);
+
+test("conditions replacement on the theme color even when the design doc token exists in CSS", async () => {
+  const [result] = await findings({
+    "DESIGN.md": '---\ncolors:\n  warning: "#ff7211"\n---\n',
+    "src/styles.css": `${v4Theme}@theme { --color-warning: #00ff00; }`,
+    "src/Card.vue": '<template><p class="bg-[#ff7211]" /></template>',
+  });
+  expect(result.why).toContain("DESIGN.md declares as warning");
+  expect(result.fix).toContain(
+    "Replace the literal only if the theme's warning utility matches the literal's color and opacity",
+  );
+  expect(result.edit).toBeNull();
 });

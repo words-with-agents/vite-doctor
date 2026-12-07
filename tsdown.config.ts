@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { defineConfig } from "tsdown";
 
 export default defineConfig({
@@ -45,5 +46,21 @@ export default defineConfig({
   },
   // Design-system Rules compare classes against Tailwind's default palette.
   deps: { onlyBundle: ["tailwindcss"] },
+  plugins: [
+    {
+      name: "tailwind-stock-css",
+      resolveId(source) {
+        if (/^tailwindcss\/(?:index|preflight|theme|utilities)\.css\?raw$/.test(source)) {
+          return `\0${source}`;
+        }
+      },
+      async load(id) {
+        if (!id.startsWith("\0tailwindcss/") || !id.endsWith("?raw")) return;
+        const url = import.meta.resolve(id.slice(1, -4));
+        const css = await readFile(new URL(url), "utf8");
+        return `export default ${JSON.stringify(css)};`;
+      },
+    },
+  ],
   format: ["esm"],
 });

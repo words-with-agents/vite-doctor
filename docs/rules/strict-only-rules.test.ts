@@ -86,6 +86,20 @@ test("Strict-only Nuxt rule commands survive combined preset discovery", async (
   }
 });
 
+test("NUXT0006 run and verify commands enable the Nuxt Image Strict Preset", async () => {
+  const ruleId = "nuxt-image/prefer-nuxtimg";
+  const rule = getRuleDocuments().find((item) => item.id === ruleId)!;
+  const diagnostic = getDiagnosticDocuments().find((item) => item.code === "NUXT0006")!;
+  const command = `pnpm vite-doctor . --extends auto,nuxt-image/strict --rules ${ruleId}`;
+
+  expect((await rulesCollectionSource.getItem(rule.key)).split("## Run this rule")[1]).toContain(
+    command,
+  );
+  expect(
+    (await diagnosticsCollectionSource.getItem(diagnostic.key)).split("## Verify the fix")[1],
+  ).toContain(command);
+});
+
 test.each([
   ["pinia", piniaRulePack, "pinia/state/no-action-bypass", "pnpm vite-doctor ."],
   [

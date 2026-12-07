@@ -1,0 +1,23 @@
+{
+  "rule": "nuxt/context/no-composable-after-await",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "elk",
+      "file": "app/pages/[[server]]/collections/[id].vue",
+      "note": "useAsyncData before any await"
+    },
+    {
+      "corpus": "elk",
+      "file": "app/plugins/0.setup-users.ts",
+      "line": 88,
+      "note": "defineNuxtPlugin setup: Nuxt's async transform (asyncFunctions/objectDefinitions in @nuxt/schema) restores the app after the await at line 41"
+    },
+    {
+      "corpus": "elk",
+      "file": "app/plugins/0.setup-users.ts",
+      "line": 90,
+      "note": "defineNuxtPlugin setup: Nuxt's async transform (asyncFunctions/objectDefinitions in @nuxt/schema) restores the app after the await at line 41"
+    }
+  ]
+}
