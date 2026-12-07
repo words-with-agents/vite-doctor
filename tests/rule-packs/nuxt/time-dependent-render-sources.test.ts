@@ -232,3 +232,43 @@ const at = Date.now()
     expect(lines).toEqual([3]);
   },
 );
+
+test("nuxt-ui-dashboard HomeSales.vue: a useAsyncData handler reads the clock once on the server", async () => {
+  expect(
+    await reportedLines(`<script setup lang="ts">
+const { data } = await useAsyncData('sales', async () => {
+  const now = new Date()
+  return { at: now.getTime(), id: Date.now() }
+})
+</script><template><p>{{ data?.at }}</p></template>`),
+  ).toEqual([]);
+});
+
+test("agency-os layers/portal projects/[id].vue: a Math.random() async data key never renders", async () => {
+  expect(
+    await reportedLines(`<script setup lang="ts">
+const { data } = await useAsyncData('project-' + Math.random(), () => $fetch('/api/p'))
+</script><template><p>{{ data }}</p></template>`),
+  ).toEqual([]);
+});
+
+test.each([
+  ["a footer year", "const year = new Date().getFullYear()", "{{ year }}", []],
+  ["a rendered date", "const now = new Date()", "{{ now.toISOString() }}", [2]],
+  ["a rendered timestamp", "const year = new Date().getTime()", "{{ year }}", [2]],
+])("%s", async (_name, script, template, lines) => {
+  expect(
+    await reportedLines(`<script setup lang="ts">
+${script}
+</script><template><p>${template}</p></template>`),
+  ).toEqual(lines);
+});
+
+test("a time value outside the async data handler still reports", async () => {
+  expect(
+    await reportedLines(`<script setup lang="ts">
+const stamp = Date.now()
+const { data } = await useAsyncData('sales', async () => new Date().getTime())
+</script><template><p>{{ stamp }}</p></template>`),
+  ).toEqual([2]);
+});

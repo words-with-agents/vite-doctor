@@ -18,7 +18,8 @@ import {
   report,
   rendersOnServer,
 } from "./shared.js";
-import { parentOf, type Node, type NodeOf } from "../../../../core/ast.js";
+import { isFunctionNode, parentOf, type Node, type NodeOf } from "../../../../core/ast.js";
+import { staticMemberName } from "../../../../core/internal/request-values.js";
 
 export const noTimeDependentRenderWithoutNuxtTimeOrClientOnly = createRule({
   meta: {
@@ -50,7 +51,8 @@ export const noTimeDependentRenderWithoutNuxtTimeOrClientOnly = createRule({
     const visit = (node: NodeOf<"CallExpression" | "NewExpression">) => {
       const name = ctx.helpers.getCalleeName(node);
       if (name !== "Date.now" && name !== "Math.random" && !isNewDate(node)) return;
-      if (isInsideUseStateInitializer(ctx, node)) return;
+      if (isInsideUseStateInitializer(ctx, node) || isAsyncDataSetup(ctx, node)) return;
+      if (isNewDate(node) && isYearRead(node)) return;
       if (ctx.helpers.isTypeOnlyContext(node)) return;
       inactive ??= initiallyInactiveTemplateBranches(ctx, portaledSlots(ctx, mounts));
       if (!isLikelyRenderedTimeExpression(ctx, node, inactive)) return;
@@ -78,6 +80,37 @@ function isInsideUseStateInitializer(ctx: RuleContext, node: Node): boolean {
     parent = parentOf(parent);
   }
   return false;
+}
+
+// The handler runs on the server and its result travels in the payload; the key never renders.
+function isAsyncDataSetup(ctx: RuleContext, node: Node): boolean {
+  for (
+    let child: Node = node, parent = parentOf(node);
+    parent;
+    child = parent, parent = parentOf(parent)
+  ) {
+    if (
+      parent.type !== "CallExpression" ||
+      !(
+        ctx.helpers.isCall(parent, "useAsyncData") || ctx.helpers.isCall(parent, "useLazyAsyncData")
+      )
+    )
+      continue;
+    const index = parent.arguments.indexOf(child as (typeof parent.arguments)[number]);
+    if (index === -1) continue;
+    return isFunctionNode(child) || (index === 0 && parent.arguments.length > 1);
+  }
+  return false;
+}
+
+function isYearRead(node: Node): boolean {
+  const member = parentOf(node);
+  return (
+    member?.type === "MemberExpression" &&
+    member.object === node &&
+    staticMemberName(member) === "getFullYear" &&
+    parentOf(member)?.type === "CallExpression"
+  );
 }
 
 function rendersOnlyAsIsland(ctx: RuleContext, mounts: ReturnType<typeof componentMounts>) {
