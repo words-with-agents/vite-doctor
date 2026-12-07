@@ -29,7 +29,7 @@ The required default preset in every rule pack.
 _Avoid_: Default group
 
 **Strict Preset**:
-An optional preset that enables every rule in a rule pack except opt-in policy rules, including noisy, migration-oriented, or opinionated rules. An opt-in policy rule, such as a ban on comments, runs only when Surface Configuration names it in `rules`.
+An optional preset that enables noisy, migration-oriented, and opinionated rules alongside the Recommended Preset. Every rule in the pack runs except opt-in rules, such as a ban on comments, which run only when Surface Configuration names them in `rules`.
 _Avoid_: Full group
 
 **Surface Configuration**:

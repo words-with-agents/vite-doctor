@@ -12,6 +12,24 @@ import {
   rulesCollectionSource,
 } from "./source.js";
 
+test("TS0001 run and verify instructions show opt-in config before the CLI filter", async () => {
+  const ruleId = "typescript/evidence/no-chained-type-assertions";
+  const rule = getRuleDocuments().find((item) => item.id === ruleId)!;
+  const diagnostic = getDiagnosticDocuments().find((item) => item.code === "TS0001")!;
+  const pages = [
+    await rulesCollectionSource.getItem(rule.key),
+    await diagnosticsCollectionSource.getItem(diagnostic.key),
+  ];
+  const command = `pnpm vite-doctor . --rules ${ruleId}`;
+  for (const page of pages) {
+    expect(page).toContain(command);
+    const setup = page.split(command)[0];
+    expect(setup).toContain(`"${ruleId}": "warn"`);
+    expect(setup).toContain("doctor.config.json");
+    expect(setup).toContain("does not enable");
+  }
+});
+
 test("Vitest run and verify instructions show opt-in config before the CLI filter", async () => {
   const rules = getRuleDocuments().filter(
     (rule) => rule.framework === "vitest" && rule.id.startsWith("vitest/mocks/"),

@@ -54,7 +54,6 @@ const strictRules = [
   noWidenThenAssert,
   noReduceAccumulatorCopy,
   noCallerChosenResultType,
-  noChainedTypeAssertions,
   ...recommendedRules,
   noCrossRealmWebInstanceof,
   noCrossRealmBuiltinInstanceof,
@@ -70,9 +69,7 @@ const strictRules = [
   requireSafetyCommentForTypeAssertion,
 ];
 
-// Opt-in policy Rules: only a `rules` entry turns them on, so `--strict` stays a set of findings
-// to fix rather than a house style to adopt.
-const optInRules = [noComments, maxLines, noRepeatedSafetyReason];
+const optInRules = [noChainedTypeAssertions, noComments, maxLines, noRepeatedSafetyReason];
 
 const typescriptRulePack = defineRulePack({
   name: "vite-doctor/typescript",
