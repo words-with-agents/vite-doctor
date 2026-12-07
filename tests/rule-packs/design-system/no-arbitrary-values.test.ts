@@ -560,6 +560,82 @@ test.each([
   expect(result.map(({ className }) => className)).toEqual(expected);
 });
 
+test("skips CSS-wide keywords, system colors, and viewport-like units, and keeps plain lengths", async () => {
+  const result = await findings({
+    "src/styles.css": v4Theme,
+    "src/Card.vue": [
+      "<template>",
+      '  <div class="rounded-[inherit] leading-[inherit] h-[unset]! bg-[Canvas] text-[CanvasText]" />',
+      '  <div class="text-[color:CanvasText] hover:!rounded-[inherit] bg-[Canvas]/50! text-[length:inherit]" />',
+      '  <div class="shadow-[inherit]" />',
+      '  <div class="text-[5vmin] w-[16vmax] max-h-[3lh] min-h-[2rlh] w-[10cqw] h-[20vi]" />',
+      '  <div class="rounded-[7px] h-[13px] max-h-[3em] bg-[Highlighted] font-[body2lh] bg-[url(foo1lh.png)]" />',
+      "</template>",
+      "",
+    ].join("\n"),
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "rounded-[7px]",
+    "h-[13px]",
+    "max-h-[3em]",
+    "bg-[Highlighted]",
+    "font-[body2lh]",
+    "bg-[url(foo1lh.png)]",
+  ]);
+});
+
+test("keeps variants, important markers, and opacity on named color equivalents", async () => {
+  const result = await findings({
+    "src/Card.vue":
+      '<template><div class="hover:!text-[color:currentColor]/50 bg-[inherit]!" /></template>',
+  });
+  expect(result.map(({ fix }) => fix)).toEqual([
+    expect.stringContaining("hover:!text-current/50"),
+    expect.stringContaining("bg-inherit!"),
+  ]);
+});
+
+test.each([
+  ["^4.0.0", ["bg-inherit", "text-current"]],
+  ["^4.1.5", ["bg-inherit", "text-current", "h-lh", "min-h-lh", "max-h-lh"]],
+] as const)(
+  "keeps exact keyword and line-height equivalents on Tailwind %s",
+  async (tailwindcss, names) => {
+    const classes =
+      "bg-[inherit] text-[currentColor] h-[1lh] min-h-[1.0lh] max-h-[1LH] max-h-[3lh]";
+    const result = await findings(
+      { "src/Card.vue": `<template><div class="${classes}" /></template>` },
+      { tailwindcss },
+    );
+    expect(result).toHaveLength(names.length);
+    for (const [index, name] of names.entries()) expect(result[index].fix).toContain(name);
+  },
+);
+
+test.each([
+  ["no config", undefined, "bg-[inherit] hover:!text-[color:currentColor]/50"],
+  [
+    "theme.extend.fontSize.current",
+    "module.exports = { theme: { extend: { fontSize: { current: '2rem' } } } };",
+    "text-[color:currentColor]",
+  ],
+  ["blocklist", "module.exports = { blocklist: ['bg-inherit'] };", "bg-[inherit]"],
+  [
+    "theme.extend.backgroundImage.inherit",
+    "module.exports = { theme: { extend: { backgroundImage: { inherit: 'linear-gradient(red, blue)' } } } };",
+    "bg-[inherit]",
+  ],
+])("skips arbitrary keywords on Tailwind v3 with %s", async (_, config, classes) => {
+  const result = await findings(
+    {
+      ...(config === undefined ? {} : { "tailwind.config.js": config }),
+      "src/Card.vue": `<template><div class="${classes}" /></template>`,
+    },
+    { tailwindcss: "3.4.17" },
+  );
+  expect(result).toEqual([]);
+});
+
 test("skips arbitrary properties no theme namespace holds and keeps themed ones", async () => {
   const result = await findings({
     "src/styles.css": `${v4Theme}

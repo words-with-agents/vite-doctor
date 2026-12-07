@@ -33,19 +33,20 @@ export const optionalPeerImportInTry = createRule({
     title: "Guard import() of optional packages with try or .catch()",
     description:
       "Find import() calls of optional peers and optional dependencies that no try block in the same function and no .catch() handles, in runtime JavaScript reachable from a package export.",
-    why: "esbuild, and the Wrangler, Netlify, and Vite builds that use it, fails the consumer's build when an import() names a package that is not installed. It keeps the import for run time only when the import() is directly awaited in a try body of the same function or has a .catch() or two-argument .then(). A try in a caller, or a loader callback passed to a helper that catches, does not count.",
+    why: 'When a consumer bundles your package with esbuild (Wrangler and Netlify Functions do), every `import()` of a literal specifier is resolved at build time. If the package is not installed the build fails with "Could not resolve", even if the code never runs. esbuild downgrades that to a warning, and leaves the import for run time, only when the `import()` is directly awaited in the `try` body of the same function, or has a `.catch()` or a two-argument `.then()`. A `try` in a caller, or a loader callback passed to a helper that catches, does not count. Consumers that leave your package external are not affected.',
     recommendedReplacement:
       "Directly await the import() of the optional package inside a try in the function that calls it, and turn a missing package into an error that names the install command. A .catch() on the import() also works.",
     examples: [
       {
-        title: "Keep the import() of an optional peer inside the try",
+        title: "Await the import() inside the try, not in a callback",
         language: "js",
         filename: "index.js",
         files: {
           "package.json":
             '{ "name": "example-library", "main": "index.js", "peerDependencies": { "forge": "*" }, "peerDependenciesMeta": { "forge": { "optional": true } } }',
         },
-        invalid: 'export const loadForge = () => importOptional(() => import("forge"), "forge");',
+        invalid:
+          'async function importOptional(load, name) {\n  try {\n    return await load();\n  } catch {\n    throw new Error(`Install ${name} to use this integration`);\n  }\n}\n\n// The import() is in a callback, so esbuild sees no try around it.\nexport const loadForge = () => importOptional(() => import("forge"), "forge");',
         valid:
           'export async function loadForge() {\n  try {\n    return await import("forge");\n  } catch (error) {\n    throw new Error("Install forge to use this integration", { cause: error });\n  }\n}',
       },
@@ -109,7 +110,7 @@ export const optionalPeerImportInTry = createRule({
               : "an optional peer";
             ctx.report(
               diagnostics.PKG0004({
-                why: `"${name}" is ${declaration}, and the "${reach.entry}" export reaches import("${reference.specifier}") outside any try or .catch(): ${describeChain(reach.via, label)}. esbuild-based builds of consumers without "${name}" fail on it, even when they never call this code.`,
+                why: `"${name}" is ${declaration}, and the "${reach.entry}" export reaches import("${reference.specifier}") outside any try or .catch(): ${describeChain(reach.via, label)}. Consumers that bundle this package with esbuild and do not have "${name}" installed fail their build on it, even when they never call this code.`,
                 fix: `Directly await import("${reference.specifier}") inside a try in this function, and in the catch turn a missing "${name}" into an error that names the install command, or add .catch() to the import(). Do not wrap it in a loader callback for another function to try.`,
                 sources: [`${reference.file}:${reference.range.line}:${reference.range.column}`],
               }),
