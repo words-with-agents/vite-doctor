@@ -463,6 +463,65 @@ ${toggle ? `<script setup>\n${toggle}\n</script>` : ""}
   },
 );
 
+const viteUiConfig = (plugin: string) => `
+import { defineConfig } from 'vite';
+import nuxtUI from '@nuxt/ui/vite';
+export default defineConfig({ plugins: [${plugin}] });`;
+const installVueUi = `
+import { createApp } from 'vue';
+import ui from '@nuxt/ui/vue-plugin';
+import App from './App.vue';
+createApp(App).use(ui).mount('#app');`;
+
+test.each([
+  { name: "default color mode", plugin: "nuxtUI()", entry: installVueUi, pairs: true },
+  {
+    name: "enabled color mode",
+    plugin: "nuxtUI({ colorMode: true })",
+    entry: installVueUi.replace(
+      "createApp(App).use(ui).mount('#app');",
+      "const app = createApp(App); app.use(ui); app.mount('#app');",
+    ),
+    pairs: true,
+  },
+  { name: "disabled color mode", plugin: "nuxtUI({ colorMode: false })", entry: installVueUi },
+  {
+    name: "unknown color mode",
+    plugin: "nuxtUI({ ...options })",
+    entry: installVueUi,
+  },
+  { name: "only the runtime plugin", plugin: "", entry: installVueUi },
+  { name: "only the Vite plugin", plugin: "nuxtUI()", entry: "" },
+  { name: "only an installed dependency", plugin: "", entry: "" },
+  {
+    name: "a shadowed runtime plugin",
+    plugin: "nuxtUI()",
+    entry: installVueUi.replace(
+      "createApp(App).use(ui).mount('#app');",
+      "function mount(ui) { createApp(App).use(ui).mount('#app'); }",
+    ),
+  },
+])("pairs .dark overrides in Nuxt UI for Vue with $name", async ({ plugin, entry, pairs }) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: { ...tailwind, "@nuxt/ui": "^4.0.0" },
+    rules: [noRawColors],
+    files: {
+      "vite.config.ts": viteUiConfig(plugin),
+      "src/main.ts": entry,
+      "src/styles.css": theme,
+      "src/App.vue": `<template><div class="card" /></template>
+<style>
+.card { color: #111; }
+.dark .card { color: #eee; }
+</style>`,
+    },
+  });
+  expect(result.diagnostics.map(({ why }) => /color (#\w+)/.exec(why)?.[1])).toEqual(
+    pairs ? [] : ["#111"],
+  );
+});
+
 test.each([
   ["module", ".dark .card", "", "", true],
   ["scoped", ":global(.dark) .card", "", "", true],

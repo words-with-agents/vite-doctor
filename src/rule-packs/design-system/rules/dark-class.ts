@@ -1,10 +1,22 @@
 import { join, relative, resolve } from "pathe";
 import type { RuleContext, ScriptAstNode } from "../../../core/index.js";
+import { hasNode, memberName, type Node } from "../../../core/ast.js";
 import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
 import { loadVueCompilerSfc } from "../../../core/internal/lazy-parsers.js";
 import { readExportedNuxtOption } from "../../../core/internal/nuxt-config.js";
-import { analyzeScriptProgram } from "../../../core/internal/script-scope.js";
+import {
+  analyzeScriptProgram,
+  analyzeScript,
+  scopeDialect,
+  type ScriptScope,
+} from "../../../core/internal/script-scope.js";
 import { parseScriptSync } from "../../../core/internal/script.js";
+import {
+  importBinding,
+  objectProperties,
+  resolveConst,
+  staticConfig,
+} from "../../../core/internal/static-config.js";
 import { owningWorkspacePackage } from "../../../core/internal/workspace-packages.js";
 import { walkScriptLocal } from "../../../core/rule-authoring.js";
 import { ownerRoot } from "./inventory.js";
@@ -42,8 +54,89 @@ function nuxtUiAppliesDarkClass(ctx: RuleContext, cwd: string): boolean {
   return false;
 }
 
+function viteUiColorModeEnabled(ctx: RuleContext, cwd: string): boolean {
+  for (const extension of ["ts", "mts", "js", "mjs", "cjs", "cts"]) {
+    const file = join(cwd, `vite.config.${extension}`);
+    const text = ctx.fs.readText(file);
+    if (text === undefined) continue;
+    if (!text.includes("@nuxt/ui/vite")) return false;
+    const scope = analyzeScript(text, scopeDialect(file));
+    if (!scope) return false;
+    const plugins = resolveConst(scope, staticConfig(scope)?.get("plugins"));
+    if (plugins?.type !== "ArrayExpression") return false;
+    return plugins.elements.some((entry) => {
+      const plugin = resolveConst(scope, entry);
+      if (plugin?.type !== "CallExpression" || plugin.optional) return false;
+      const binding = importBinding(scope, plugin.callee);
+      if (
+        binding?.source !== "@nuxt/ui/vite" ||
+        binding.type !== "ImportDefaultSpecifier" ||
+        binding.typeOnly
+      )
+        return false;
+      if (!plugin.arguments.length) return true;
+      const options = objectProperties(scope, plugin.arguments[0]);
+      if (!options) return false;
+      const colorMode = resolveConst(scope, options.get("colorMode"), true);
+      return (
+        !options.has("colorMode") || (colorMode?.type === "Literal" && colorMode.value === true)
+      );
+    });
+  }
+  return false;
+}
+
+function installsVueUi(file: string, text: string): boolean {
+  const scope = analyzeScript(text, scopeDialect(file));
+  return (
+    !!scope &&
+    hasNode(scope.ast, (node) => {
+      if (
+        node.type !== "CallExpression" ||
+        node.optional ||
+        node.callee.type !== "MemberExpression"
+      )
+        return false;
+      if (node.callee.optional || memberName(node.callee) !== "use") return false;
+      const plugin = resolveConst(scope, node.arguments[0], true);
+      const binding = plugin && importBinding(scope, plugin);
+      return (
+        binding?.source === "@nuxt/ui/vue-plugin" &&
+        binding.type === "ImportDefaultSpecifier" &&
+        !binding.typeOnly &&
+        isVueApp(scope, node.callee.object)
+      );
+    })
+  );
+}
+
+function isVueApp(scope: ScriptScope, input: Node): boolean {
+  let app = resolveConst(scope, input, true);
+  const seen = new Set<Node>();
+  while (app?.type === "CallExpression" && !app.optional) {
+    if (seen.has(app)) return false;
+    seen.add(app);
+    if (
+      app.callee.type === "MemberExpression" &&
+      !app.callee.optional &&
+      memberName(app.callee) === "use"
+    ) {
+      app = resolveConst(scope, app.callee.object, true);
+    } else {
+      const binding = importBinding(scope, app.callee);
+      return (
+        binding?.source === "vue" &&
+        !binding.typeOnly &&
+        (binding.imported === "createApp" || binding.imported === "createSSRApp")
+      );
+    }
+  }
+  return false;
+}
+
 function hasDarkClassSetter(ctx: RuleContext, cwd: string, owner: string): boolean {
   const packages = projectWorkspacePackages(ctx.project);
+  const viteUi = viteUiColorModeEnabled(ctx, cwd);
   return ctx.fs
     .glob("**/*.{vue,js,mjs,cjs,jsx,ts,mts,cts,tsx}", {
       cwd,
@@ -56,6 +149,13 @@ function hasDarkClassSetter(ctx: RuleContext, cwd: string, owner: string): boole
       if (owningWorkspacePackage(packages, relative(ctx.project.root, file)) !== owner)
         return false;
       const text = ctx.fs.readText(file);
+      if (
+        viteUi &&
+        text?.includes("@nuxt/ui/vue-plugin") &&
+        !file.endsWith(".vue") &&
+        installsVueUi(file, text)
+      )
+        return true;
       if (!text?.includes("classList") || !text.includes("dark")) return false;
       if (!file.endsWith(".vue")) return setsDarkClass(file, text);
       const { script, scriptSetup } = loadVueCompilerSfc().parse(text).descriptor;
