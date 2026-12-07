@@ -580,6 +580,7 @@ export default defineNuxtModule({
       root,
       framework: "nuxt",
       rules: "nuxt/module/*",
+      extends: ["auto", "nuxt/strict"],
       runtimeTarget: { nuxt: "4.0.0", nitro: "2.0.0", h3: "1.0.0", vue: "3.5.0" },
       extensions: [defineDoctorExtension({ name: "builtin-nuxt", rulePacks: nuxtRulePacks() })],
     });
@@ -600,15 +601,13 @@ export default defineNuxtModule({
   }
 });
 
-test("module author rules are part of the Nuxt recommended preset", () => {
+test("module author rules are part of the Nuxt recommended preset, require-meta of the strict one", () => {
   const nuxtPack = nuxtRulePacks().find((pack) => pack.name === "vite-doctor/nuxt");
-  for (const id of [
-    "nuxt/module/require-meta",
-    "nuxt/module/resolve-runtime-paths",
-    "nuxt/module/explicit-runtime-imports",
-  ]) {
+  for (const id of ["nuxt/module/resolve-runtime-paths", "nuxt/module/explicit-runtime-imports"]) {
     expect(nuxtPack?.presets.recommended).toContain(id);
   }
+  expect(nuxtPack?.presets.recommended).not.toContain("nuxt/module/require-meta");
+  expect(nuxtPack?.presets.strict).toContain("nuxt/module/require-meta");
 });
 
 function writeFiles(root: string, files: Record<string, string>) {
