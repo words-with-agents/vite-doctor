@@ -6,6 +6,7 @@ import {
   isHonestJsonType,
   type TypeScope,
 } from "./json-type-claims.js";
+import { isGuardedOptionalClaim } from "./guarded-optional-claims.js";
 import { createLocalEvidence, expression } from "./local-evidence.js";
 import {
   type FunctionNode,
@@ -107,6 +108,7 @@ function visitClaims(ctx: RuleContext, owns: (source: UntrustedSource) => boolea
     if (fn?.async || (source.kind === "fetch-json" && source.promised))
       claim = promiseValueType(evidence, claim) ?? claim;
     if ((fn && isAnyType(claim)) || isHonestClaim(ctx, types, source, claim)) return;
+    if (source.kind !== "storage" && isGuardedOptionalClaim(evidence, claim, at)) return;
     reportBoundary(ctx, at, source, claim);
   };
   const visitAssertion = (node: NodeOf<"TSAsExpression" | "TSTypeAssertion">) => {
@@ -245,6 +247,11 @@ function fileReaders(program: NodeOf<"Program">): FileReaders {
     for (const specifier of statement.specifiers) {
       if (specifier.type !== "ImportSpecifier") files.namespaces.add(specifier.local);
       else if (fileReadNames.has(importedName(specifier))) files.readers.add(specifier.local);
+      else if (
+        importedName(specifier) === "promises" &&
+        !statement.source.value.endsWith("/promises")
+      )
+        files.namespaces.add(specifier.local);
     }
   }
   return files;
@@ -261,9 +268,13 @@ function readsLocalFile(
   seen.add(node);
   if (node.type === "Identifier") {
     const target = evidence.binding(node);
+    const declaration = target && evidence.parent(target.node);
     return (
       !!target &&
       !target.written &&
+      declaration?.type === "VariableDeclarator" &&
+      declaration.id === target.node &&
+      evidence.bindingWrites(target).length === 0 &&
       target.node.start < node.start &&
       readsLocalFile(evidence, files, target.init, seen)
     );
@@ -271,7 +282,7 @@ function readsLocalFile(
   if (node.type !== "CallExpression" || node.optional) return false;
   const callee = unwrapExpression(node.callee, TYPE_PARENS_CHAIN_AWAIT);
   if (callee.type === "Identifier")
-    return callee.name === "String"
+    return callee.name === "String" && !evidence.binding(callee)
       ? readsLocalFile(evidence, files, node.arguments[0], seen)
       : isImport(evidence, files.readers, callee);
   if (callee.type !== "MemberExpression") return false;
@@ -283,12 +294,12 @@ function readsLocalFile(
     callee.object.type === "MemberExpression" && memberPropertyName(callee.object) === "promises"
       ? callee.object.object
       : callee.object;
-  return isImport(evidence, files.namespaces, owner);
+  return isImport(evidence, files.namespaces, owner) && !evidence.memberWritten(owner);
 }
 
 function isImport(evidence: LocalEvidence, imports: Set<Node>, node: Node): boolean {
   const target = node.type === "Identifier" ? evidence.binding(node) : null;
-  return !!target && imports.has(target.node);
+  return !!target && target.kind !== "ambiguous" && imports.has(target.node);
 }
 
 type FetchValue = "body" | "promise";

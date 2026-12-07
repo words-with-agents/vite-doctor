@@ -17,6 +17,7 @@ import {
   describePrepared,
   doctorBuild,
   installPlan,
+  labLayerDir,
   manifestPath,
   manifestProvenance,
   manifestSnapshot,
@@ -237,10 +238,6 @@ async function install() {
     throw new Error(`No built Doctor at ${distEntry}. Run pnpm build first.`);
   const commit = git(doctor, ["rev-parse", "HEAD"]).trim();
   const build = doctorBuild(dirname(distEntry));
-  // Nuxt apps whose config does not register vite-doctor/nuxt get the local build through a layer.
-  const layer = join(labDir, "doctor-layer");
-  mkdirSync(layer, { recursive: true });
-
   mkdirSync(preparedDir, { recursive: true });
   for (const corpus of selected) {
     const clone = preparedRoot(corpus);
@@ -273,11 +270,15 @@ async function install() {
         const dir = join(root, app.dir);
         const own = readFileSync(join(root, app.config), "utf8").includes("vite-doctor");
         const nonce = own ? undefined : randomUUID();
-        if (nonce)
+        // An app whose config does not register vite-doctor/nuxt gets the local build through a layer.
+        const layer = labLayerDir(labDir, corpus.name, app.dir);
+        if (nonce) {
+          mkdirSync(layer, { recursive: true });
           writeFileSync(
             join(layer, "nuxt.config.mjs"),
             `export default { modules: ${JSON.stringify([[distEntry, { __perfManifestNonce: nonce }]])} }\n`,
           );
+        }
         const manifest = join(dir, manifestPath);
         const before = manifestSnapshot(manifest);
         const bin = findBin(dir, root, "nuxt");

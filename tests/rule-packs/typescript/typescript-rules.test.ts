@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
 import { describe, expect, test } from "vite-plus/test";
 import { runViteDoctor } from "../../../src/doctor.ts";
+import type { DoctorRunOptions } from "../../../src/core/index.ts";
 import { explainRule } from "../../../src/core/reports.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
 import { getDiagnosticDocuments } from "../../../docs/rules/source.ts";
@@ -35,14 +36,13 @@ describe("TypeScript rule pack", () => {
     expect(typescriptRulePack.presets.recommended).toEqual([
       "typescript/boundaries/no-unvalidated-deserialization",
     ]);
+    const optIn = new Set([
+      "typescript/evidence/no-chained-type-assertions",
+      "typescript/strict/no-comments",
+      "typescript/strict/max-lines",
+    ]);
     expect(typescriptRulePack.presets.strict).toEqual(
-      expect.arrayContaining([
-        "typescript/evidence/no-chained-type-assertions",
-        "typescript/evidence/no-caller-chosen-result-type",
-        "typescript/evidence/no-object-parameters",
-        "typescript/evidence/no-unknown-type-aliases",
-        "typescript/strict/require-safety-comment-for-type-assertion",
-      ]),
+      typescriptRulePack.rules.map((rule) => rule.meta.id).filter((id) => !optIn.has(id)),
     );
   });
 
@@ -442,6 +442,47 @@ console.log(pkg, progress, cache, remote, shadowed)`,
       noUnvalidatedFileDeserialization.meta.id,
     );
     expect(typescriptRulePack.presets.strict).toContain(noUnvalidatedFileDeserialization.meta.id);
+  });
+
+  test("only moves JSON claims with proven file-read provenance", async () => {
+    const result = await runProjectFixture({
+      framework: "vite",
+      rules: [noUnvalidatedDeserialization, noUnvalidatedFileDeserialization],
+      files: {
+        "scripts/inputs.ts": `import { readFileSync, readFileSync as String, promises as files } from "node:fs"
+function parse(raw = readFileSync("config.json", "utf8")) {
+  return JSON.parse(raw) as Config
+}
+let raw = readFileSync("config.json", "utf8")
+function setRaw(value: string) { raw = value }
+setRaw(await response.text())
+const replaced = JSON.parse(raw) as Config
+function convert(String: (value: Buffer) => string) {
+  return JSON.parse(String(readFileSync("config.json"))) as Config
+}
+const fromAlias = JSON.parse(String("config.json", "utf8")) as Config
+const fromPromises = JSON.parse(await files.readFile("config.json", "utf8")) as Config
+let unchanged = readFileSync("config.json", "utf8")
+const fromBinding = JSON.parse(unchanged) as Config
+const guarded = JSON.parse(readFileSync("config.json", "utf8")) as { port?: number }
+if (typeof guarded?.port === "number") console.log(guarded.port)
+console.log(parse, replaced, convert, fromAlias, fromPromises, fromBinding)`,
+        "scripts/replaced-reader.ts": `import fs from "node:fs"
+const text = await response.text()
+fs.readFileSync = () => text
+console.log(JSON.parse(fs.readFileSync("config.json", "utf8")) as Config)`,
+      },
+    });
+
+    expect(result.diagnostics.map((item) => [item.code, item.range?.line])).toEqual([
+      ["TS0005", 3],
+      ["TS0005", 8],
+      ["TS0005", 10],
+      ["TS0005", 4],
+      ["TS0037", 12],
+      ["TS0037", 13],
+      ["TS0037", 15],
+    ]);
   });
 
   test("recognizes qualified global deserializers without flagging shadowed roots", async () => {
@@ -888,8 +929,7 @@ console.log(userId, safeUserId)`,
 const user = JSON.parse(text) as User
 </script>`,
       },
-      undefined,
-      "vue",
+      { framework: "vue" },
     );
 
     expect(result.diagnostics.map((item) => item.ruleId)).toContain(
@@ -897,17 +937,21 @@ const user = JSON.parse(text) as User
     );
   });
 
-  test("reports assertion chains under the strict preset only", async () => {
+  test("reports assertion chains only when the rule is explicitly enabled", async () => {
     const files = { "src/index.ts": "export const user = input as object as User" };
     const auto = await runBuiltinFixture(files);
-    const strict = await runBuiltinFixture(files, ["auto", "vite-doctor/typescript/strict"]);
+    const strict = await runBuiltinFixture(files, { extends: "strict" });
+    const packStrict = await runBuiltinFixture(files, {
+      extends: ["auto", "vite-doctor/typescript/strict"],
+    });
+    const explicit = await runBuiltinFixture(files, {
+      config: { rules: { [noChainedTypeAssertions.meta.id]: "warn" } },
+    });
 
-    expect(auto.diagnostics.map((item) => item.ruleId)).not.toContain(
-      "typescript/evidence/no-chained-type-assertions",
-    );
-    expect(strict.diagnostics.map((item) => item.ruleId)).toContain(
-      "typescript/evidence/no-chained-type-assertions",
-    );
+    for (const result of [auto, strict, packStrict]) {
+      expect(result.diagnostics.map((item) => item.code)).not.toContain("TS0001");
+    }
+    expect(explicit.diagnostics.map((item) => item.code)).toContain("TS0001");
   });
 
   test("lets explicit presets compose with automatic activation", async () => {
@@ -915,7 +959,7 @@ const user = JSON.parse(text) as User
       {
         "src/index.ts": "export const userId = value as UserId",
       },
-      ["auto", "vite-doctor/typescript/strict"],
+      { extends: ["auto", "vite-doctor/typescript/strict"] },
     );
 
     expect(result.diagnostics.map((item) => item.ruleId)).toContain(
@@ -926,8 +970,11 @@ const user = JSON.parse(text) as User
 
 async function runBuiltinFixture(
   files: Record<string, string>,
-  extend?: string[],
-  framework: "vite" | "vue" = "vite",
+  {
+    extends: extend,
+    config,
+    framework = "vite",
+  }: Pick<DoctorRunOptions, "extends" | "config" | "framework"> = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), "vite-doctor-typescript-"));
   try {
@@ -942,7 +989,7 @@ async function runBuiltinFixture(
       await mkdir(dirname(join(root, file)), { recursive: true });
       await writeFile(join(root, file), source);
     }
-    return await runViteDoctor({ root, cache: false, framework, extends: extend });
+    return await runViteDoctor({ root, cache: false, framework, extends: extend, config });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
