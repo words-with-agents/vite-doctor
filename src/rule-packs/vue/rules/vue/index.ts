@@ -182,6 +182,7 @@ const rules = [
 const strictOnlyRules = [
   verifyWatcherCleanup,
   noConstantComputed,
+  noIndexKeyOnStatefulList,
   restrictVHtml,
   preferUseTemplateRef,
   preferTrueAttributeShorthand,

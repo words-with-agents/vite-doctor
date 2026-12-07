@@ -25,8 +25,9 @@ function component(script: string, template = "<div />") {
   return `<script setup lang="ts">\n${script}\n</script>\n<template>${template}</template>\n`;
 }
 
-test("is in the VueUse Recommended Preset", () => {
-  expect(vueUseRulePack.presets.recommended).toContain(ruleId);
+test("is in the VueUse Strict Preset only", () => {
+  expect(vueUseRulePack.presets.recommended).not.toContain(ruleId);
+  expect(vueUseRulePack.presets.strict).toContain(ruleId);
 });
 
 test("reports auto-imported storage composables whose value reaches the hydrating render", async () => {
