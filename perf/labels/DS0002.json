@@ -120,7 +120,7 @@
     }
   ],
   "audit": {
-    "doctor": "02b903179de319fe087be546b2a33aa986f675eb",
+    "doctor": "1069f2429",
     "preset": "auto",
     "clusters": [
       {
@@ -223,18 +223,18 @@
         "false": 0
       },
       {
-        "shape": "undeclared theme color (daisyUI, fixed by #779)",
+        "shape": "undeclared theme color, primary-400 beside a declared primary-500",
         "corpus": "capgo",
-        "findings": 75,
-        "read": 8,
-        "correct": 0,
+        "findings": 3,
+        "read": 3,
+        "correct": 3,
         "debatable": 0,
-        "false": 8
+        "false": 0
       },
       {
         "shape": "<style> hex/rgb color",
         "corpus": "capgo",
-        "findings": 296,
+        "findings": 283,
         "read": 10,
         "correct": 0,
         "debatable": 10,
@@ -297,11 +297,11 @@
       {
         "shape": "undeclared from-/to-default (fixed by #775)",
         "corpus": "nuxt-com",
-        "findings": 8,
-        "read": 8,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 8
+        "false": 0
       },
       {
         "shape": "palette class, dark: pair",
@@ -351,11 +351,11 @@
       {
         "shape": "undeclared to-default (fixed by #775)",
         "corpus": "nuxt-ui-dashboard",
-        "findings": 1,
-        "read": 1,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 1
+        "false": 0
       },
       {
         "shape": "palette class, fixed",
