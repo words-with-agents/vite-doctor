@@ -117,6 +117,12 @@
       "file": "app/components/global/Amplify.vue",
       "line": 17,
       "note": "Amplify logo component: second brand gradient stop"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/og/Mark.vue",
+      "line": 7,
+      "note": "fill=\"#00DC82\" in og/Mark.vue, which only the OG image templates (OgImage/Module.takumi.vue, through og/Card.vue) render"
     }
   ],
   "audit": {
@@ -288,7 +294,7 @@
       {
         "shape": "SVG fill attribute",
         "corpus": "nuxt-com",
-        "findings": 10,
+        "findings": 9,
         "read": 9,
         "correct": 0,
         "debatable": 0,

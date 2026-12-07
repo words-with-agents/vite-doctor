@@ -579,6 +579,7 @@ test("a server file's explicit import of a Nitro auto-import is redundant", () =
       const result = await runViteDoctor({
         root,
         framework: "nuxt",
+        extends: ["auto", "nuxt/strict"],
         rules: "nuxt/imports/no-explicit-auto-import",
         cache: false,
       });
@@ -590,6 +591,25 @@ test("a server file's explicit import of a Nitro auto-import is redundant", () =
           item.message.includes("Nitro"),
         ]),
       ).toEqual([["NUXT0036", "server/api/value.ts", 1, true]]);
+    },
+    { serverBuilder: true },
+  ));
+
+test("redundant explicit imports are reported by the strict preset only", () =>
+  withNitroManifest(
+    {
+      "server/api/value.ts":
+        "import { useA } from '../utils/a'\nimport type { Account } from '../utils/types'\n\nexport default defineEventHandler((): Account => ({ id: String(useA()) }))\n",
+    },
+    async (root) => {
+      const codes = async (extend: string[]) =>
+        (
+          await runViteDoctor({ root, framework: "nuxt", extends: extend, cache: false })
+        ).diagnostics
+          .map((item) => item.code)
+          .filter((code) => code === "NUXT0036");
+      expect(await codes(["auto"])).toEqual([]);
+      expect(await codes(["auto", "nuxt/strict"])).toEqual(["NUXT0036"]);
     },
     { serverBuilder: true },
   ));
@@ -606,6 +626,7 @@ test("a server file outside Nitro's scanned directories keeps its explicit impor
       const result = await runViteDoctor({
         root,
         framework: "nuxt",
+        extends: ["auto", "nuxt/strict"],
         rules: "nuxt/imports/no-explicit-auto-import",
         cache: false,
       });
@@ -639,6 +660,7 @@ test("only registered Nitro entries and their dependencies can drop explicit imp
       const result = await runViteDoctor({
         root,
         framework: "nuxt",
+        extends: ["auto", "nuxt/strict"],
         rules: "nuxt/imports/no-explicit-auto-import",
         cache: false,
       });
@@ -670,6 +692,7 @@ test("enabled Nitro tasks and their dependencies can drop explicit imports", () 
       const result = await runViteDoctor({
         root,
         framework: "nuxt",
+        extends: ["auto", "nuxt/strict"],
         rules: "nuxt/imports/no-explicit-auto-import",
         cache: false,
       });
@@ -716,6 +739,7 @@ test("task specifiers do not make shadowed filesystem modules eligible for impor
       const result = await runViteDoctor({
         root,
         framework: "nuxt",
+        extends: ["auto", "nuxt/strict"],
         rules: "nuxt/imports/no-explicit-auto-import",
         cache: false,
       });
@@ -776,6 +800,7 @@ test("a workspace scan uses each Nuxt app's Nitro entries", async () => {
     const result = await runViteDoctor({
       root,
       framework: "nuxt",
+      extends: ["auto", "nuxt/strict"],
       rules: "nuxt/imports/no-explicit-auto-import",
       cache: false,
     });
@@ -811,6 +836,7 @@ test("server files that tests or jiti-loaded config files also load keep their e
       const result = await runViteDoctor({
         root,
         framework: "nuxt",
+        extends: ["auto", "nuxt/strict"],
         rules: "nuxt/imports/no-explicit-auto-import",
         cache: false,
       });
