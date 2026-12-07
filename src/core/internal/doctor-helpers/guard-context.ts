@@ -68,7 +68,7 @@ export function guardSfc(program: Node | undefined, context: GuardContext) {
 export function isClientOnlyExecutionContext(
   node: Node,
   context: GuardContext,
-  seenCallChain = new Set<string>(),
+  seenCallChain: ReadonlySet<Node> = new Set(),
 ): boolean {
   const { source } = context;
   const parents = getDoctorParents(node);

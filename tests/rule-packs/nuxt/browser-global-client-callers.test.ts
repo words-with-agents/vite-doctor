@@ -1,5 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import { noBrowserGlobalInUniversalCode } from "../../../src/rule-packs/nuxt/rules/nuxt.ts";
+import { preferUseWindowSize } from "../../../src/rule-packs/nuxt/rules/vueuse.ts";
 import { runRuleFixture } from "../../../src/core/testkit.ts";
 
 async function reportedLines(file: string, code: string) {
@@ -40,6 +41,61 @@ test("an aliased VueUse rate limiter still defers its callback", async () => {
     .replace("import { useThrottleFn }", "import { useThrottleFn as limit }")
     .replace("= useThrottleFn(", "= limit(");
   expect(await reportedLines("app/composables/useScroll.ts", code)).toEqual([]);
+});
+
+test.each(["lodash/throttle", "lodash/debounce", "lodash-es/throttle.js"])(
+  "a default import from %s defers its callback but setup can still invoke it",
+  async (source) => {
+    const code = (extra: string) =>
+      throttledScroll(extra)
+        .replace("import { useThrottleFn } from '@vueuse/core'", `import limit from '${source}'`)
+        .replace("= useThrottleFn(", "= limit(");
+    expect(await reportedLines("app/composables/useScroll.ts", code(""))).toEqual([]);
+    expect(await reportedLines("app/composables/useScroll.ts", code("updateProgress()"))).toEqual([
+      6, 6,
+    ]);
+  },
+);
+
+test("a local wrapper can shadow a default rate limiter import", async () => {
+  expect(
+    await reportedLines(
+      "app/pages/index.vue",
+      `<script setup lang="ts">
+import limit from 'lodash/throttle'
+function setupListener() {
+  function limit(fn: () => void) { fn(); return fn }
+  const update = limit(() => { console.log(window.innerWidth) })
+  onMounted(update)
+}
+setupListener()
+</script>`,
+    ),
+  ).toEqual([5]);
+});
+
+test.each([
+  [
+    "a distinct same-named method called in setup",
+    "const controller = { refresh() { load() } }; controller.refresh()",
+    [2],
+  ],
+  ["a genuine cycle with only a mounted entry", "", []],
+  ["a genuine cycle with a setup entry", "load(1)", [2]],
+])("caller tracing handles %s", async (_label, entry, lines) => {
+  const { diagnostics } = await runRuleFixture({
+    rule: preferUseWindowSize,
+    framework: "nuxt",
+    files: {
+      "app/pages/index.vue": `<script setup>
+function refresh(depth) { console.log(window.innerWidth); if (depth > 0) load(depth - 1) }
+function load(depth) { refresh(depth) }
+${entry}
+onMounted(load)
+</script>`,
+    },
+  });
+  expect(diagnostics.map(({ range }) => range?.line)).toEqual(lines);
 });
 
 const quoteListener = (

@@ -112,10 +112,10 @@ export function isOnlyCalledFromClientOnlyContext(
   declaration: Node,
   root: MaybeNode,
   context: GuardContext,
-  seen: Set<string>,
+  seen: ReadonlySet<Node>,
 ): boolean {
-  if (!root || seen.has(name)) return false;
-  const chain = new Set(seen).add(name);
+  if (!root || seen.has(declaration)) return false;
+  const chain = new Set(seen).add(declaration);
   const isMethod =
     componentOptionPath(declaration, context.source, context.nuxt)?.[0] === "methods";
   const hasTemplate = isMethod || context.vueSfc === true || context.source.includes("<template");
@@ -140,11 +140,11 @@ export function isOnlyCalledFromClientOnlyContext(
   });
   // Calls the declaration makes itself, or that a function already on the chain makes, say nothing
   // about who enters the cycle.
-  const externalCalls = calls.filter(
-    (call) =>
-      (call.start < declaration.start || call.start > declaration.end) &&
-      !seen.has(getFunctionLikeName(getDoctorParents(call).find(isFunctionNode)) ?? ""),
-  );
+  const externalCalls = calls.filter((call) => {
+    if (call.start >= declaration.start && call.start <= declaration.end) return false;
+    const caller = getDoctorParents(call).find(isFunctionNode);
+    return !caller || !seen.has(caller);
+  });
   if (!externalCalls.length)
     return hasTemplate && isTemplateEventHandlerReference(context.source, name);
   return externalCalls.every((call) => {

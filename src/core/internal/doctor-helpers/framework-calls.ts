@@ -61,7 +61,9 @@ export function isRateLimiterCall(call: CallExpression, nuxt?: NuxtProjectInfo):
   for (const [api, origins] of RATE_LIMITER_ORIGINS) {
     if (isFrameworkApiReference(call.callee, api, origins, nuxt)) return true;
   }
-  return false;
+  const callee = unwrapExpression(call.callee, TYPE_AND_PARENS);
+  const source = namedImportSource(callee, "default");
+  return !!source && /^lodash(?:-es)?\/(?:debounce|throttle)(?:\.js)?$/.test(source);
 }
 
 export const TIMER_CALLBACK_CALLEES = new Set([
@@ -102,9 +104,10 @@ export function namedImportSource(
             specifier.local.name === identifier.name &&
             (namespace
               ? specifier.type === "ImportNamespaceSpecifier"
-              : specifier.type === "ImportSpecifier" &&
-                specifier.importKind !== "type" &&
-                getNodeName(specifier.imported) === api),
+              : (specifier.type === "ImportDefaultSpecifier" && api === "default") ||
+                (specifier.type === "ImportSpecifier" &&
+                  specifier.importKind !== "type" &&
+                  getNodeName(specifier.imported) === api)),
         ),
     );
     return declaration?.source.value;
