@@ -89,6 +89,8 @@ interface FileRun {
   designTokens: DesignDoc["named"] | undefined;
   version: ReturnType<typeof tailwindVersion>;
   themeFile: string | null;
+  /** The project switches dark mode with a `.dark` class, so `.dark` rules in a `<style>` block apply. */
+  darkClass: boolean;
 }
 
 export function createDesignSystemRule(options: DesignSystemRuleOptions): DoctorRule {
@@ -138,7 +140,9 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
           ? linted.map((message) => rescaled(ctx, run.version, message, run.templates))
           : linted;
       const messages = read.filter((message) => keepsFinding(run, message));
-      const reportableColors = styleColors.filter((color) => !isDeclaredTint(run, color));
+      const reportableColors = styleColors.filter(
+        (color) => !isDeclaredTint(run, color) && !(color.darkOverride && run.darkClass),
+      );
       for (const color of reportableColors) reportStyleColor(run, color, reportableColors);
       for (const message of messages) reportFinding(run, message);
     },
@@ -187,7 +191,14 @@ async function fileRun(
       rawColors && doc?.named.size && tailwindVersion(ctx)?.major === 4 ? doc.named : undefined,
     version: arbitrary ? tailwindVersion(ctx) : undefined,
     themeFile,
+    // Nuxt UI sets color mode's class suffix to '', so `.dark` lands on <html>.
+    darkClass: rawColors && (!!nuxtUi || declaresDarkClass(ctx, themeFile)),
   };
+}
+
+function declaresDarkClass(ctx: RuleContext, themeFile: string | null): boolean {
+  const theme = themeFile ? ctx.fs.readText(themeFile) : undefined;
+  return !!theme && /@custom-variant\s+dark\b[^;]*?\.dark\b/.test(theme);
 }
 
 function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {

@@ -12,6 +12,8 @@ export interface StyleColor {
   alpha?: number;
   /** Identifies the rule the declaration belongs to, so colors of one rule can be matched. */
   rule: number;
+  /** A `.dark` rule of the same block sets this property on the same selector. */
+  darkOverride: boolean;
 }
 
 interface StyleBlock {
@@ -64,6 +66,9 @@ const groupingAtRules = new Set([
 const themeClass = /\.(?:dark|light)(?:-mode|-theme)?(?![\w\u0080-\uFFFF-])/;
 const themeAttribute =
   /^\[\s*(?:data-(?:theme|mode|color-scheme|color-mode|bs-theme)|theme|color-scheme)\s*=\s*(?:"(?:dark|light)"|'(?:dark|light)'|dark|light)\s*\]$/i;
+// `.dark .card` or `:global(.dark) .card`, capturing the selector the `.dark` class overrides.
+const darkClassSelector =
+  /^(?::global\((?:html|:root)?\.dark\)|(?:html|:root)?\.dark)\s+(\S[\s\S]*)$/;
 // A mask reads only the alpha of its colors, so they never reach the screen.
 const maskProperty = /^(?:-webkit-)?mask(?:-|$)/i;
 // Dynamic parts that make a color function depend on a variable or the current color.
@@ -101,6 +106,7 @@ export async function styleBlockColors(
       unparsed++;
       continue;
     }
+    const darkOverrides = darkClassOverrides(root);
     root.walkDecls((decl) => {
       if (/^(?:--|\$|@)/.test(decl.prop) || maskProperty.test(decl.prop)) return;
       if (insideDefiningAtRule(decl) || insideThemeScope(decl, mode, block.lang)) return;
@@ -119,11 +125,48 @@ export async function styleBlockColors(
           nested: literal.nested,
           rule: ruleIds.get(decl.parent) ?? ruleIds.set(decl.parent, ruleIds.size).size - 1,
           alpha,
+          darkOverride: hasDarkOverride(darkOverrides, decl),
         });
       }
     });
   }
   return { colors, unparsed };
+}
+
+/** The selector and property pairs `.dark` rules set, by the node that contains the rule. */
+function darkClassOverrides(root: Root): Map<Node | undefined, Set<string>> {
+  const overrides = new Map<Node | undefined, Set<string>>();
+  root.walkRules((rule) => {
+    const overridden = selectorList(rule.selector).map(
+      (selector) => darkClassSelector.exec(selector)?.[1],
+    );
+    if (!overridden.every(Boolean)) return;
+    const selector = overridden.map((part) => normalSelector(part ?? "")).join(",");
+    const keys =
+      overrides.get(rule.parent) ?? overrides.set(rule.parent, new Set()).get(rule.parent);
+    rule.each((node) => {
+      if (node.type === "decl") keys?.add(`${selector}\0${node.prop.toLowerCase()}`);
+    });
+  });
+  return overrides;
+}
+
+function hasDarkOverride(
+  overrides: Map<Node | undefined, Set<string>>,
+  decl: Declaration,
+): boolean {
+  const rule = decl.parent;
+  if (!rule || !isRule(rule)) return false;
+  const selector = selectorList(rule.selector).map(normalSelector).join(",");
+  return !!overrides.get(rule.parent)?.has(`${selector}\0${decl.prop.toLowerCase()}`);
+}
+
+function selectorList(selector: string): string[] {
+  return (selector.includes("(") ? [selector] : selector.split(",")).map((part) => part.trim());
+}
+
+function normalSelector(selector: string): string {
+  return selector.trim().replace(/\s+/g, " ");
 }
 
 function loadPostcss(): Promise<Parse> {

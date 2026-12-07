@@ -412,6 +412,39 @@ const translucent = [
   "",
 ].join("\n");
 
+test.each([
+  [
+    "a .dark class variant",
+    "@custom-variant dark (&:where(.dark, .dark *));\n",
+    {},
+    ["#111", "#222"],
+  ],
+  ["Nuxt UI's color mode", "", { "@nuxt/ui": "^4.0.0" }, ["#111", "#222"]],
+  ["the default media dark variant", "", {}, ["#f8fafc", "#111", "#222"]],
+])(
+  "pairs a <style> color with its .dark override under %s",
+  async (_, variant, extra, expected) => {
+    const result = await runProjectFixture({
+      framework: "vue",
+      dependencies: { ...tailwind, ...extra },
+      rules: [noRawColors],
+      files: {
+        "src/styles.css": theme + variant,
+        "src/App.vue": `<template><div class="gradient card" /></template>
+<style>
+.gradient { background-image: linear-gradient(#f8fafc, transparent); }
+.dark .gradient { background-image: linear-gradient(#020420, transparent); }
+.card { color: #111; }
+.dark .card { background-color: #000; }
+.title { color: #222; }
+.dark .title .icon { color: #ddd; }
+</style>`,
+      },
+    });
+    expect(result.diagnostics.map(({ why }) => /color (#\w+)/.exec(why)?.[1])).toEqual(expected);
+  },
+);
+
 test("asks for a matching theme variable in a <style> color fix and keeps opacity", async () => {
   const result = await runProjectFixture({
     framework: "vue",
