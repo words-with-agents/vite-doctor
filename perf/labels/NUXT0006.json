@@ -25,6 +25,18 @@
       "file": "layers/portal/pages/portal/projects/[id]/index.vue",
       "line": 112,
       "note": "organization logo as a raw img"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/content/design-kit/DesignKitImageCard.vue",
+      "line": 13,
+      "note": "svg preview: the installed IPX optimizes SVG, so the message is true; whether the SVG is worth transforming is debatable"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/og/Card.vue",
+      "line": 19,
+      "note": "components/og helper: a component directory and the module dependency do not prove only Takumi renders it, so the message may be true"
     }
   ],
   "controls": [
@@ -44,8 +56,8 @@
         "findings": 6,
         "read": 6,
         "correct": 1,
-        "debatable": 3,
-        "false": 2
+        "debatable": 5,
+        "false": 0
       },
       {
         "shape": "raw img",

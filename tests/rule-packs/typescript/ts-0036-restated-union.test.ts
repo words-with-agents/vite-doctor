@@ -95,11 +95,39 @@ describe("TS0036", () => {
   test("names the member a list that drifted lacks", async () => {
     const [report] = await reports({
       "src/roles.ts": `${roles} | "guest" | "owner"`,
-      "src/menu.ts": `import type { Role } from "./roles"\nexport const options = ["admin", "editor", "viewer", "guest"]`,
+      "src/menu.ts": `import type { Role } from "./roles"\nexport const roleOptions = ["admin", "editor", "viewer", "guest"]`,
     });
     expect(report.message).toContain('lacks "owner"');
     expect(report.message).toContain("If the omission is deliberate");
     expect(report.confidence).toBe("heuristic-medium");
+  });
+
+  test("does not report drift for an unrelated list in a file that imports the union", async () => {
+    expect(
+      await reports({
+        "src/roles.ts": `${roles} | "guest" | "owner"`,
+        "src/menu.ts": `import type { Role } from "./roles"\nexport const options = ["admin", "editor", "viewer", "guest"]`,
+      }),
+    ).toEqual([]);
+  });
+
+  test("does not report a list that is one branch of a conditional", async () => {
+    expect(
+      await reports({
+        "src/roles.ts": roles,
+        "src/menu.ts": `import type { Role } from "./roles"\nexport const pick = (share: boolean) => (share ? ["admin", "editor", "viewer"] : ["admin"]) satisfies Role[]`,
+      }),
+    ).toEqual([]);
+  });
+
+  test("skips test files", async () => {
+    expect(
+      await reports({
+        "src/roles.ts": roles,
+        "src/menu.test.ts": `import type { Role } from "./roles"\nexport const roleOptions = ["admin", "editor", "viewer"]`,
+        "src/__tests__/menu.ts": `import type { Role } from "./../roles"\nexport const roleOptions = ["admin", "editor", "viewer"]`,
+      }),
+    ).toEqual([]);
   });
 
   test("derives from an enum, an as const object and an as const tuple", async () => {
