@@ -137,9 +137,8 @@ export function readNuxtConfigHydrationSsr(
   if (
     strict &&
     (options.properties.some((property) => property.type === "Property" && property.computed) ||
-      ["extends", ...NUXT_ENVIRONMENT_OVERRIDES].some(
-        (key) => objectProperty(options, key).state !== "absent",
-      ))
+      objectProperty(options, "extends").state !== "absent" ||
+      NUXT_ENVIRONMENT_OVERRIDES.some((key) => environmentMaySetSsr(options, key)))
   )
     return null;
   const ssr = objectProperty(options, "ssr");
@@ -200,6 +199,19 @@ export function readNuxtConfigImportResolver(
 }
 
 const NUXT_ENVIRONMENT_OVERRIDES = ["$development", "$production", "$test", "$env"];
+
+function environmentMaySetSsr(options: ObjectExpression, key: string): boolean {
+  const override = objectProperty(options, key);
+  if (override.state !== "resolved") return override.state === "unknown";
+  const value = unwrapExpression(override.value, CONFIG_WRAPPERS);
+  if (value.type !== "ObjectExpression") return true;
+  if (key !== "$env") return objectProperty(value, "ssr").state !== "absent";
+  return value.properties.some((environment) => {
+    if (environment.type === "SpreadElement") return true;
+    const config = unwrapExpression(environment.value, CONFIG_WRAPPERS);
+    return config.type !== "ObjectExpression" || objectProperty(config, "ssr").state !== "absent";
+  });
+}
 
 export function nuxtConfigMayRegisterAutoImport(
   root: string,

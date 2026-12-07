@@ -78,6 +78,33 @@ test("hydration rules stay enabled when an environment can turn SSR back on", as
   ).toEqual(["NUXT0029", "NUXT0030", "NUXT0032", "NUXT0033"]);
 });
 
+test.each([
+  "{ ssr: false, $development: { devtools: { enabled: true } }, $production: { sourcemap: false } }",
+  "{ ssr: false, $env: { staging: { app: { baseURL: '/staging/' } } } }",
+])(
+  "hydration rules skip ssr: false when environment overrides leave SSR alone: %s",
+  async (config) => {
+    expect(
+      await codes({
+        ...hydrationFindings,
+        "nuxt.config.ts": `export default defineNuxtConfig(${config})`,
+      }),
+    ).toEqual([]);
+  },
+);
+
+test.each([
+  "{ ssr: false, $env: { staging: { ssr: true } } }",
+  "{ ssr: false, $development: devConfig }",
+])("hydration rules stay enabled when an environment may set SSR: %s", async (config) => {
+  expect(
+    await codes({
+      ...hydrationFindings,
+      "nuxt.config.ts": `export default defineNuxtConfig(${config})`,
+    }),
+  ).toEqual(["NUXT0029", "NUXT0030", "NUXT0032", "NUXT0033"]);
+});
+
 test.each(
   [
     [{ path: "/admin", file: "app/pages/admin.vue", alias: "/public" }],
@@ -516,4 +543,24 @@ const form = reactive({ window: 'weekly', document: '' })
     },
   });
   expect(result.diagnostics.filter(({ code }) => code === "NUXT0031")).toEqual([]);
+});
+
+test("a nested Nuxt app with its own ssr: false does not render on the server", async () => {
+  const result = await runProjectFixture({
+    framework: "nuxt",
+    rules: [noBrowserGlobalInUniversalCode],
+    files: {
+      "nuxt.config.ts": "export default defineNuxtConfig({ extends: ['./base'] })",
+      "app/utils/ground.ts": "export const saved = localStorage.getItem('ground')",
+      "base/nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
+      "base/app/utils/layer.ts": "export const saved = localStorage.getItem('layer')",
+      "client/nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
+      "client/app/utils/client.ts": "export const saved = localStorage.getItem('client')",
+    },
+  });
+  expect(
+    result.diagnostics
+      .map((diagnostic) => diagnostic.file.replace(/^.*?\/(?=app\/|base\/|client\/)/, ""))
+      .sort(),
+  ).toEqual(["app/utils/ground.ts", "base/app/utils/layer.ts"]);
 });

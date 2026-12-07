@@ -21,6 +21,8 @@ export interface NuxtProjectInfo {
   appDir: string;
   resolvedAppDir?: string;
   appRoots: string[];
+  /** Nested Nuxt apps that build on their own with `ssr: false`. */
+  clientOnlyAppRoots?: string[];
   autoImportEnabled: boolean;
   autoImportHasResolver?: boolean;
   autoImportHasConfiguredResolver?: boolean;

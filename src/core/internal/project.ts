@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { glob } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "pathe";
+import { isInsideOrSame } from "../project-paths.js";
 import type {
   AutoImportEntry,
   DoctorFramework,
@@ -274,6 +275,13 @@ async function detectNuxt(
     resolvedAppDir:
       manifestCurrent && manifest?.appDir ? resolve(root, manifest.appDir) : undefined,
     appRoots: [...new Set(appRoots)].sort(),
+    clientOnlyAppRoots: clientOnlyAppRoots(
+      root,
+      detectedAppRoots,
+      manifest?.layers,
+      config.anyFormat,
+      configs,
+    ),
     autoImportEnabled: manifest
       ? manifest.autoImportEnabled === true
       : builtinImports?.autoImport !== false,
@@ -431,6 +439,28 @@ function missingNuxtManifestGaps(
       files: [manifest],
     },
   ];
+}
+
+// A nested nuxt.config that no layer list names is a separate Nuxt app, such as a devtools
+// client, and its own `ssr: false` decides whether its files render on the server.
+function clientOnlyAppRoots(
+  root: string,
+  appRoots: readonly string[],
+  layers: ReadonlyArray<{ root: string }> | undefined,
+  config: string | null,
+  configs: NuxtConfigCache,
+): string[] {
+  const layerRoots = new Set([
+    resolve(root),
+    ...(layers ?? []).map((layer) => resolve(root, layer.root)),
+    ...(config ? readNuxtExtendsValues(config) : []).map((value) => resolve(root, value)),
+  ]);
+  return appRoots.filter(
+    (dir) =>
+      !layerRoots.has(dir) &&
+      !isInsideOrSame(dir, join(root, "layers")) &&
+      readNuxtConfigHydrationSsr(dir, configs) === false,
+  );
 }
 
 function isNuxtLayerAppRoot(
