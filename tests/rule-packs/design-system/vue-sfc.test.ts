@@ -325,6 +325,9 @@ const themed = [
   "@media not screen and (prefers-color-scheme: dark) { .card { color: #0b102c; } }",
   "@media ((prefers-color-scheme: dark) or (min-width: 768px)) and (color) { .card { color: #0b102d; } }",
   "@variant dark { .card { color: #fafaf9; } }",
+  ".vc-light .vc-pane-container { background: #f6f8fa; color: #010101; }",
+  ".vc-dark .vc-pane-container { background: #131316; color: #fefefe; }",
+  ".vc-lightbox .card { color: #0b102e; }",
   ".dark-gray { color: #111111; }",
   ".darkness .card { color: #222222; }",
   "</style>",
@@ -347,7 +350,7 @@ test("skips <style> colors that define a color scheme or theme variant", async (
     rules: [noRawColors],
     files,
   });
-  const reported = [...themed.matchAll(/#0b102[0-9a-d]/g)].map(([text]) => text);
+  const reported = [...themed.matchAll(/#0b102[0-9a-f]/g)].map(([text]) => text);
   expect(located(sites(result.diagnostics), files)).toEqual(
     [...reported, "#111111", "#222222", "#ffffff"].map((text) => [
       "DS0002",

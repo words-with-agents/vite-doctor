@@ -165,6 +165,16 @@
       "file": "app/components/templates/TemplatesPreviewIsland.vue",
       "line": 115,
       "note": ".island drop-shadow with a .dark .island override; Nuxt UI's color mode sets .dark"
+    },
+    {
+      "corpus": "activist",
+      "file": "app/components/form/dateTime/FormDateTimeCalendar.vue",
+      "note": ".vc-light and .vc-dark colors of the v-calendar theme"
+    },
+    {
+      "corpus": "activist",
+      "file": "app/components/media/MediaCalendar.vue",
+      "note": ".vc-light and .vc-dark colors of the v-calendar theme"
     }
   ],
   "audit": {
@@ -214,7 +224,8 @@
         "read": 8,
         "correct": 0,
         "debatable": 0,
-        "false": 8
+        "false": 8,
+        "after": 0
       },
       {
         "shape": "SVG fill attribute, QR code black and white",
