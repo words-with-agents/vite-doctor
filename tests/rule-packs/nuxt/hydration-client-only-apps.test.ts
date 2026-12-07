@@ -596,3 +596,60 @@ test("an SSR entry can load modules from a nested SPA", async () => {
     }),
   ).toEqual(["client/app/utils/browser.ts"]);
 });
+
+test("importing a nested SPA component evaluates its module but not its setup", async () => {
+  expect(
+    await browserGlobalFiles({
+      "nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",
+      "app/app.vue": "<template><ClientOnly><Browser /></ClientOnly></template>",
+      "app/plugins/universal.ts": `import Browser from '../../client/app/components/Browser.vue'
+export default defineNuxtPlugin(({ vueApp }) => vueApp.component('Browser', Browser))`,
+      "client/nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
+      "client/app/components/Browser.vue": `<script>
+const width = window.innerWidth
+</script>
+<script setup>
+const language = navigator.language
+</script>
+<template><p>{{ width }} {{ language }}</p></template>`,
+    }),
+  ).toEqual(["client/app/components/Browser.vue"]);
+});
+
+test("an SSR entry rendering a nested SPA component runs its setup", async () => {
+  expect(
+    await browserGlobalFiles({
+      "nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",
+      "app/app.vue": `<script setup>
+import Browser from '../client/app/components/Browser.vue'
+</script>
+<template><Browser /></template>`,
+      "client/nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
+      "client/app/components/Browser.vue": `<script setup>
+const width = window.innerWidth
+</script>
+<template><p>{{ width }}</p></template>`,
+    }),
+  ).toEqual(["client/app/components/Browser.vue"]);
+});
+
+test.each([
+  ["const config = defineNuxtConfig({ devtools: { enabled: true } }); export default config", []],
+  [
+    "const config = defineNuxtConfig({ extends: [['../client', {}]] }); export default config",
+    ["client/app/utils/browser.ts"],
+  ],
+  [
+    "const config = defineNuxtConfig({}); configure(config); export default config",
+    ["client/app/utils/browser.ts"],
+  ],
+])("preserves layer evidence for an exported config binding: %s", async (config, expected) => {
+  expect(
+    await browserGlobalFiles({
+      "nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",
+      "docs/nuxt.config.ts": config,
+      "client/nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
+      "client/app/utils/browser.ts": "export const width = window.innerWidth",
+    }),
+  ).toEqual(expected);
+});

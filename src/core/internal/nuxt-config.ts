@@ -4,6 +4,7 @@ import { join, resolve } from "pathe";
 import type { Expression, ObjectExpression } from "oxc-parser";
 import {
   defaultExportOf,
+  declaredVariables,
   type Node,
   propertyName,
   staticString,
@@ -11,6 +12,7 @@ import {
   type WrapperSet,
 } from "../ast.js";
 import { parseScriptResult } from "./script.js";
+import { analyzeScript, scopeDialect } from "./script-scope.js";
 import { RuleInputs } from "./rule-inputs.js";
 import type { RuleFileSystem } from "../primitives.js";
 
@@ -409,7 +411,32 @@ function nuxtConfigObject(
 function exportedConfig(config: NuxtConfigSource): ObjectExpression | undefined {
   const program = parseScriptResult(config.file, config.text).ast;
   const exported = program ? defaultExportOf(program) : undefined;
-  return exported ? nuxtConfigObject(exported) : undefined;
+  if (!exported) return undefined;
+  if (unwrapExpression(exported, CONFIG_WRAPPERS).type !== "Identifier")
+    return nuxtConfigObject(exported);
+  const scope = analyzeScript(config.text, scopeDialect(config.file));
+  if (!scope) return undefined;
+  const declaration = defaultExportOf(scope.ast);
+  const reference = declaration && unwrapExpression(declaration, CONFIG_WRAPPERS);
+  if (reference?.type !== "Identifier") return undefined;
+  const exportedReference = scope.references.get(reference);
+  const variable = exportedReference?.resolved;
+  if (!variable) return undefined;
+  for (const statement of scope.ast.body) {
+    if (statement.type !== "VariableDeclaration" || statement.kind !== "const") continue;
+    for (const binding of statement.declarations) {
+      if (binding.id.type !== "Identifier" || binding.id.name !== reference.name || !binding.init)
+        continue;
+      const initialization = scope.references.get(binding.id);
+      if (
+        !declaredVariables(scope, binding).includes(variable) ||
+        !variable.references.every((use) => use === exportedReference || use === initialization)
+      )
+        return undefined;
+      return nuxtConfigObject(binding.init);
+    }
+  }
+  return undefined;
 }
 
 export function configOption(

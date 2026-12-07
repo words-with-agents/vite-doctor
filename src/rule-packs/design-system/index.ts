@@ -13,6 +13,7 @@ export {
   designSystemRules,
   limitPerView,
   noArbitraryValues,
+  noDynamicInlineStyles,
   noInlineStyles,
   noRawColors,
   noRestyle,

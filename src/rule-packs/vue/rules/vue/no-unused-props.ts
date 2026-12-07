@@ -34,8 +34,16 @@ export const noUnusedProps = withCompleteReferences(
       const name = /^'([^']+)'/.exec(message.message)?.[1];
       return (
         !name ||
-        (!propsKeptOffRoot(ctx).has(name) && !boundContracts.get(ctx.file)?.has(camelize(name)))
+        (!propsKeptOffRoot(ctx).has(name) &&
+          !boundContracts.get(ctx.file)?.bound?.has(camelize(name)))
       );
+    },
+    // A render function's slot Doctor could not link by type may still pass this prop.
+    messageConfidence: (message, ctx) => {
+      const name = /^'([^']+)'/.exec(message.message)?.[1];
+      return name && boundContracts.get(ctx.file)?.unlinked?.has(camelize(name))
+        ? "heuristic-medium"
+        : undefined;
     },
     meta: {
       id: RULE_ID,
@@ -68,13 +76,20 @@ function withCompleteReferences(rule: DoctorRule): DoctorRule {
       if (propsNames === null) return;
       if (templateUsesWholeProps(template?.content ?? "", propsNames)) return;
       const graph = await ctx.inventory.componentUsage();
-      boundContracts.set(ctx.file, graph.components.get(ctx.file.path)?.boundContractKeys);
+      const node = graph.components.get(ctx.file.path);
+      boundContracts.set(ctx.file, {
+        bound: node?.boundContractKeys,
+        unlinked: node?.unlinkedContractKeys,
+      });
       return rule.create(ctx);
     },
   });
 }
 
-const boundContracts = new WeakMap<object, Set<string> | undefined>();
+const boundContracts = new WeakMap<
+  object,
+  { bound: Set<string> | undefined; unlinked: Set<string> | undefined }
+>();
 
 function mergedProgram(ctx: RuleContext): Program | undefined {
   return ctx.file.sfc?.getScriptAst("merged") ?? undefined;

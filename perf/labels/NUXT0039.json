@@ -1,0 +1,21 @@
+{
+  "code": "NUXT0039",
+  "rule": "nuxt/no-manual-action-usefetch",
+  "positives": [],
+  "controls": [],
+  "audit": {
+    "doctor": "0ddb65ffec4",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "immediate:false with execute()",
+        "corpus": "nuxt-com",
+        "findings": 5,
+        "read": 5,
+        "correct": 0,
+        "debatable": 5,
+        "false": 0
+      }
+    ]
+  }
+}
