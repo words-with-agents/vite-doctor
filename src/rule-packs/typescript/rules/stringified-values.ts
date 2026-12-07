@@ -18,30 +18,34 @@ export function isStringifiedValue(
   ctx: RuleContext,
   evidence: LocalEvidence,
   value: Node | null | undefined,
-  seen = new Set<Node>(),
+  active = new Set<Node>(),
 ): boolean {
   const node = unwrapExpression(value, TYPE_PARENS_CHAIN_AWAIT);
-  if (!node || seen.has(node)) return false;
-  seen.add(node);
-  if (node.type === "CallExpression") {
-    return isStringifyCall(ctx, node) || returnsStringified(ctx, evidence, node, seen);
+  if (!node || active.has(node)) return false;
+  active.add(node);
+  try {
+    if (node.type === "CallExpression") {
+      return isStringifyCall(ctx, node) || returnsStringified(ctx, evidence, node, active);
+    }
+    const target = evidence.binding(node);
+    if (!target || target.written) return false;
+    if (target.kind !== "const") return false;
+    if (target.init) return isStringifiedValue(ctx, evidence, target.init, active);
+    const loop = evidence.parent(
+      evidence.parent(evidence.parent(target.node) ?? target.node) ?? target.node,
+    );
+    return (
+      loop?.type === "ForOfStatement" &&
+      iteratesStringifiedKeys(
+        ctx,
+        evidence,
+        unwrapExpression(loop.right, TYPE_PARENS_CHAIN_AWAIT),
+        active,
+      )
+    );
+  } finally {
+    active.delete(node);
   }
-  const target = evidence.binding(node);
-  if (!target || target.written) return false;
-  if (target.kind !== "const") return false;
-  if (target.init) return isStringifiedValue(ctx, evidence, target.init, seen);
-  const loop = evidence.parent(
-    evidence.parent(evidence.parent(target.node) ?? target.node) ?? target.node,
-  );
-  return (
-    loop?.type === "ForOfStatement" &&
-    iteratesStringifiedKeys(
-      ctx,
-      evidence,
-      unwrapExpression(loop.right, TYPE_PARENS_CHAIN_AWAIT),
-      seen,
-    )
-  );
 }
 
 function isStringifyCall(ctx: RuleContext, node: Node): boolean {
@@ -57,22 +61,29 @@ function returnsStringified(
   ctx: RuleContext,
   evidence: LocalEvidence,
   call: Node,
-  seen: Set<Node>,
+  active: Set<Node>,
 ): boolean {
   if (call.type !== "CallExpression") return false;
   const target = evidence.binding(call.callee);
-  if (!target || target.written) return false;
+  if (!target || target.written || evidence.bindingWrites(target).length) return false;
   const declared = evidence.parent(target.node);
-  const fn = declared && isFunctionNode(declared) ? declared : expression(target.init);
-  if (!fn || !isFunctionNode(fn) || fn.async || !fn.body) return false;
-  if (fn.body.type !== "BlockStatement") return isStringifiedValue(ctx, evidence, fn.body, seen);
-  const returned: Node[] = [];
-  walk(fn.body, (child) => {
-    if (child !== fn.body && isFunctionNode(child)) return false;
-    if (child.type === "ReturnStatement") returned.push(child.argument as Node);
+  const serializer =
+    declared?.type === "FunctionDeclaration" && declared.id === target.node
+      ? declared
+      : declared?.type === "VariableDeclarator" && declared.id === target.node
+        ? expression(target.init)
+        : null;
+  if (!isFunctionNode(serializer) || serializer.async || serializer.generator || !serializer.body)
+    return false;
+  if (serializer.body.type !== "BlockStatement")
+    return isStringifiedValue(ctx, evidence, serializer.body, active);
+  const returned: (Node | null)[] = [];
+  walk(serializer.body, (child) => {
+    if (isFunctionNode(child)) return false;
+    if (child.type === "ReturnStatement") returned.push(child.argument);
   });
   return (
-    returned.length > 0 && returned.every((item) => isStringifiedValue(ctx, evidence, item, seen))
+    returned.length > 0 && returned.every((item) => isStringifiedValue(ctx, evidence, item, active))
   );
 }
 
@@ -81,7 +92,7 @@ function iteratesStringifiedKeys(
   ctx: RuleContext,
   evidence: LocalEvidence,
   iterated: Node,
-  seen: Set<Node>,
+  active: Set<Node>,
 ): boolean {
   let collection: Node = iterated;
   if (
@@ -109,7 +120,7 @@ function iteratesStringifiedKeys(
   if (isMap !== (iterated !== collection)) return false;
   if (
     created.arguments.length &&
-    !seedKeysStringified(ctx, evidence, created.arguments[0], isMap, seen)
+    !seedKeysStringified(ctx, evidence, created.arguments[0], isMap, active)
   )
     return false;
   return evidence.references(target.node).every((reference) => {
@@ -122,7 +133,7 @@ function iteratesStringifiedKeys(
     if (method && READS.has(method)) return true;
     return (
       method === (isMap ? "set" : "add") &&
-      isStringifiedValue(ctx, evidence, call.arguments[0], seen)
+      isStringifiedValue(ctx, evidence, call.arguments[0], active)
     );
   });
 }
@@ -133,17 +144,17 @@ function seedKeysStringified(
   evidence: LocalEvidence,
   seed: Node,
   isMap: boolean,
-  seen: Set<Node>,
+  active: Set<Node>,
 ): boolean {
   const call = unwrapExpression(seed, TYPE_PARENS_CHAIN_AWAIT);
   if (call.type !== "CallExpression" || call.callee.type !== "MemberExpression") return false;
-  if (memberName(call.callee) !== "map") return false;
-  const mapper = expression(call.arguments[0], true);
-  if (mapper.type !== "ArrowFunctionExpression" || mapper.body.type === "BlockStatement")
+  if (memberName(call.callee) !== "map" || !evidence.isArray(call.callee.object)) return false;
+  const mapper = expression(call.arguments.at(0), true);
+  if (mapper?.type !== "ArrowFunctionExpression" || mapper.body.type === "BlockStatement")
     return false;
   const entry = unwrapExpression(mapper.body, TYPE_PARENS_CHAIN_AWAIT);
   const key = isMap ? (entry.type === "ArrayExpression" ? entry.elements[0] : null) : entry;
-  return isStringifiedValue(ctx, evidence, key, seen);
+  return isStringifiedValue(ctx, evidence, key, active);
 }
 
 function isExported(evidence: LocalEvidence, identifier: Node): boolean {

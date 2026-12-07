@@ -13,6 +13,15 @@ async function reportedLines(source: string) {
 
 test.each([
   [
+    "multiple return paths that reuse one serializer",
+    `const encode = (id: number) => JSON.stringify([id])
+function keyOf(id: number) {
+  if (id > 0) return encode(id)
+  return encode(0)
+}
+export const back = JSON.parse(keyOf(1)) as number[]`,
+  ],
+  [
     "a const holding the stringified value",
     `const key = JSON.stringify([1, 2])
 export const back = JSON.parse(key) as [number, number]`,
@@ -31,6 +40,7 @@ export const back = JSON.parse(key) as [number, string]`,
 const keyOf = (id: number) => JSON.stringify([id, "x"])
 export function put(id: number) {
   cache.set(keyOf(id), 1)
+  cache.set(keyOf(id + 1), 2)
 }
 export function drop(id: number) {
   for (const key of cache.keys()) {
@@ -65,6 +75,36 @@ export function all() {
 });
 
 test.each([
+  [
+    "a caller-supplied callback with a stringifying default",
+    `export function read(encode = () => JSON.stringify([1])) {
+  return JSON.parse(encode()) as number[]
+}`,
+  ],
+  [
+    "a serializer replaced from another function",
+    `let encode = () => JSON.stringify([1])
+export function install(next: () => string) { encode = next }
+export const read = () => JSON.parse(encode()) as number[]`,
+  ],
+  [
+    "a recursive return path",
+    `function encode(id: number): string {
+  if (id > 0) return JSON.stringify([id])
+  return encode(id + 1)
+}
+export const back = JSON.parse(encode(0)) as number[]`,
+  ],
+  [
+    "a map seeded by a non-array map method",
+    `export function read(raw: string) {
+  const source = { map(_mapper: (id: number) => [string, number]): [string, number][] {
+    return [[raw, 1]]
+  } }
+  const cache = new Map(source.map(id => [JSON.stringify([id]), id]))
+  for (const key of cache.keys()) JSON.parse(key) as number[]
+}`,
+  ],
   [
     "a function that sometimes returns its argument",
     `function cacheKey(raw: string | undefined) {
