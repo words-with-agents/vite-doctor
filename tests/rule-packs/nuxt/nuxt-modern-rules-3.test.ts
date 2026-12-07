@@ -1007,6 +1007,30 @@ test("NUXT0037 uses root middleware when a layer app directory has no effective 
   expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "NUXT0037")).toHaveLength(1);
 });
 
+test("NUXT0037 does not report a handler a layer ships in node_modules without a resolved route", async () => {
+  const handler = "export default defineEventHandler(() => ({ private: true }))";
+  const result = await runRuleFixture({
+    rule: noRouteMiddlewareApiSecurity,
+    framework: "nuxt",
+    files: {
+      "app/middleware/auth.ts":
+        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+      "server/api/account.get.ts": handler,
+      "node_modules/auth-kit/server/api/session.get.ts": handler,
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: "2100-01-01T00:00:00.000Z",
+        layers: [
+          { root: ".", priority: 0 },
+          { root: "node_modules/auth-kit", priority: 1 },
+        ],
+      }),
+    },
+  });
+  expect(result.diagnostics.map((diagnostic) => diagnostic.file)).toEqual([
+    expect.stringContaining("server/api/account.get.ts"),
+  ]);
+});
+
 test("NUXT0037 ignores unrelated middleware options without a manifest", async () => {
   const result = await runRuleFixture({
     rule: noRouteMiddlewareApiSecurity,
