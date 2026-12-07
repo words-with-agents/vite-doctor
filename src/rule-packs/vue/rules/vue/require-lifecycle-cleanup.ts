@@ -1,6 +1,21 @@
 import { createRule, isNuxtVueRuntimePath, report } from "./shared.js";
 import { uncleanedLifecycleResources } from "./resource-cleanup-evidence/index.js";
 
+const MESSAGES = {
+  none: {
+    why: "This Vue scope creates a long-lived browser resource without lifecycle cleanup.",
+    fix: "Register cleanup for this resource with onUnmounted() or onScopeDispose().",
+  },
+  timing: {
+    why: "Lifecycle cleanup is registered, but Doctor could not verify that this resource is acquired before teardown. If acquisition is delayed, cleanup could run first.",
+    fix: "Verify that lifecycle cleanup covers this resource even if acquisition is delayed.",
+  },
+  unverified: {
+    why: "Lifecycle cleanup releases this handle, but Doctor could not verify that it releases every acquisition: one made after teardown, or one a restart replaces before releasing it, would leak.",
+    fix: "Verify that teardown releases this resource on every path, and release the previous handle before acquiring a new one.",
+  },
+};
+
 export const requireLifecycleCleanup = createRule({
   meta: {
     id: "vue/lifecycle/require-cleanup",
@@ -22,12 +37,8 @@ export const requireLifecycleCleanup = createRule({
             "vue/lifecycle/require-cleanup",
             "warn",
             "lifecycle",
-            resource.cleanupDependsOnAcquisitionTiming
-              ? "Lifecycle cleanup is registered, but Doctor could not verify that this resource is acquired before teardown. If acquisition is delayed, cleanup could run first."
-              : "This Vue scope creates a long-lived browser resource without lifecycle cleanup.",
-            resource.cleanupDependsOnAcquisitionTiming
-              ? "Verify that lifecycle cleanup covers this resource even if acquisition is delayed."
-              : "Register cleanup for this resource with onUnmounted() or onScopeDispose().",
+            MESSAGES[resource.cleanup].why,
+            MESSAGES[resource.cleanup].fix,
           );
         }
       },
