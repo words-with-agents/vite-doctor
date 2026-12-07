@@ -143,6 +143,25 @@ test('k', () => new Promise((resolve) => setTimeout(resolve, 10)))
     ).toEqual(Array(4).fill("VITEST0003"));
   });
 
+  test("counts an asynchronous check only when the test observes it", async () => {
+    expect(
+      await codes(`
+test('a', async () => { vi.waitUntil(() => ready()) })
+test('b', async () => { screen.findByText('x') })
+test('c', async () => { new Promise((resolve) => { store.on('x', () => { if (ok()) resolve() }) }) })
+test('d', async () => { await screen.findByText('x') })
+test('e', () => { return new Promise((resolve) => { store.on('x', () => { if (ok()) resolve() }) }) })
+`),
+    ).toEqual(["VITEST0003", "VITEST0003", "VITEST0003"]);
+    expect(
+      await codes(`
+import { afterEach } from 'vitest'
+afterEach(() => { vi.waitUntil(() => true) })
+test('empty', () => {})
+`),
+    ).toEqual(["VITEST0003"]);
+  });
+
   test("stays quiet for type-level bodies, global writes and awaited calls after assignments", async () => {
     expect(
       await codes(`
@@ -151,8 +170,9 @@ test('b', () => { class Foo implements Mocked<Bar> { x = vi.fn() } })
 test('c', () => { process.stdout.write = () => true })
 test('d', async () => { document.body.innerHTML = '<b/>'; await click() })
 test('e', () => { vi.fn().mockReturnValue('a') })
+test('f', () => { const user = parse<User>('{}'); console.log(user) })
 `),
-    ).toEqual(["VITEST0003"]);
+    ).toEqual(["VITEST0003", "VITEST0003"]);
   });
 
   test("ignores test and it that Vitest does not own", async () => {
@@ -282,6 +302,20 @@ test.runIf(false)('not run', callback)
 });
 
 describe("VITEST0004 self-fulfilling expects", () => {
+  test("reports only checks it can prove pass, and survives literals that throw when coerced", async () => {
+    expect(
+      await codes(`
+test('unknown', () => {
+  expect(+1n).toBe(1)
+  expect({ a: void 0 }).not.toEqual({})
+  expect(null).not.toMatchObject({})
+  expect({ 1: 'x' }).toEqual({ 1: 'y' })
+})
+test('proven', () => { expect(1).toBe(1) })
+`),
+    ).toEqual(["VITEST0004"]);
+  });
+
   test("stays quiet when the literal check fails every time or the project ships the matchers", async () => {
     expect(
       await codes(`

@@ -204,10 +204,17 @@ function literalCheckPasses(
     const wanted = literalValue(expected);
     if (!wanted.known) return undefined;
     if (matcher === "toBe") return Object.is(value, wanted.value);
-    if (matcher === "toMatchObject") return matchesSubset(value, wanted.value);
+    if (matcher === "toMatchObject")
+      return isObject(value) && isObject(wanted.value)
+        ? matchesSubset(value, wanted.value)
+        : undefined;
     return isDeepStrictEqual(value, wanted.value);
   })();
-  return outcome === undefined || outcome !== negated;
+  return outcome !== undefined && outcome !== negated;
+}
+
+function isObject(value: unknown): value is object {
+  return typeof value === "object" && value !== null && !(value instanceof RegExp);
 }
 
 function matchesSubset(actual: unknown, expected: unknown): boolean {
@@ -238,10 +245,11 @@ function literalValue(
     case "UnaryExpression": {
       const argument = literalValue(node.argument);
       if (!argument.known) return argument;
-      const value = argument.value as never;
-      if (node.operator === "-") return { known: true, value: -value };
-      if (node.operator === "+") return { known: true, value: +value };
+      const { value } = argument;
       if (node.operator === "!") return { known: true, value: !value };
+      if (typeof value !== "number") return { known: false };
+      if (node.operator === "-") return { known: true, value: -value };
+      if (node.operator === "+") return { known: true, value };
       return { known: false };
     }
     case "ArrayExpression": {

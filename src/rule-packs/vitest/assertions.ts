@@ -87,6 +87,16 @@ function isAssertionCall(analysis: TestAnalysis, callee: Node): boolean {
   }
 }
 
+/** An asynchronous check counts only when the test awaits or returns it; no parent is a concise arrow body. */
+function observed(parent: Node | undefined): boolean {
+  return (
+    parent === undefined ||
+    parent.type === "AwaitExpression" ||
+    parent.type === "ReturnStatement" ||
+    isFunctionNode(parent)
+  );
+}
+
 /** `vi.waitFor` and `vi.waitUntil` reject on timeout, so awaiting one is the check. */
 function isWaitCall(analysis: TestAnalysis, callee: Node): boolean {
   if (callee.type !== "MemberExpression") return false;
@@ -212,12 +222,15 @@ export function mayAssert(body: Node, analysis: TestAnalysis, followLocal = true
   let found = awaitsSynchronization(body);
   walk(body, (node, parent) => {
     if (found) return false;
-    if (node.type === "NewExpression" && settlesOnEvent(node)) {
+    if (node.type === "NewExpression" && observed(parent) && settlesOnEvent(node)) {
       found = true;
       return false;
     }
     if (node.type !== "CallExpression") return;
-    if (isAssertionCall(analysis, node.callee) || isWaitCall(analysis, node.callee)) {
+    if (
+      isAssertionCall(analysis, node.callee) ||
+      (observed(parent) && isWaitCall(analysis, node.callee))
+    ) {
       found = true;
       return;
     }
@@ -230,10 +243,11 @@ export function mayAssert(body: Node, analysis: TestAnalysis, followLocal = true
     const name = callee.type === "MemberExpression" ? memberName(callee) : undefined;
     // Cypress commands fail the test when the page or element is missing; Chai chains use `.should(...)`.
     const root = calleeRoot(callee);
+    const query = name ?? calleeName(callee);
     if (
       name === "should" ||
       (root.type === "Identifier" && root.name === "cy") ||
-      (discarded && THROWING_QUERY.test(name ?? calleeName(callee)))
+      (discarded && THROWING_QUERY.test(query) && (!query.startsWith("find") || observed(parent)))
     ) {
       found = true;
       return;

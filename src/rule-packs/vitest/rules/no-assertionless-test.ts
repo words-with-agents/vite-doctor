@@ -78,8 +78,14 @@ function writesGlobal(
   return root.type === "Identifier" && analysis.scope.references.get(root)?.resolved === null;
 }
 
-function isTypeLevel(node: Node): boolean {
-  return node.type === "TSTypeParameterInstantiation" || node.type === "TSClassImplements";
+function isTypeLevel(node: Node, parent: Node | undefined): boolean {
+  if (node.type === "TSClassImplements")
+    return node.expression.type === "Identifier" && node.expression.name.startsWith("Mock");
+  if (node.type !== "TSTypeParameterInstantiation" || parent?.type !== "CallExpression")
+    return false;
+  let root = unwrapExpression(parent.callee, TYPE_PARENS_CHAIN);
+  while (root.type === "MemberExpression") root = unwrapExpression(root.object, TYPE_PARENS_CHAIN);
+  return root.type === "Identifier" && root.name === "vi";
 }
 
 function fileAssertsInHooks(analysis: NonNullable<ReturnType<typeof testAnalysis>>): boolean {
@@ -96,8 +102,7 @@ function fileAssertsInHooks(analysis: NonNullable<ReturnType<typeof testAnalysis
 
 /**
  * A body whose check Doctor does not see: a type test (compiler errors are the assertion), a throw
- * (a failing condition), a type-level construct (explicit call type arguments or `implements`,
- * checked by the compiler), a write to state declared outside the test or on a global (read by a later test or hook),
+ * (a failing condition), a mock typed for the compiler (`vi.fn<T>()` or `implements Mocked<T>`), a write to state declared outside the test or on a global (read by a later test or hook),
  * or a call nested in another test (not a test of its own).
  */
 function assertsElsewhere(
@@ -122,9 +127,9 @@ function assertsElsewhere(
     const def = root.type === "Identifier" ? binding(analysis.scope, root)?.defs[0] : undefined;
     return def?.type === "Variable" && (def.name.range[0] < from || def.name.range[0] > to);
   };
-  walk(fn.body!, (node) => {
+  walk(fn.body!, (node, parent) => {
     if (found) return false;
-    if (node.type === "ThrowStatement" || isTypeLevel(node)) found = true;
+    if (node.type === "ThrowStatement" || isTypeLevel(node, parent)) found = true;
     else if (node.type === "AssignmentExpression")
       found = outside(node.left) || writesGlobal(node.left, analysis);
     else if (node.type === "UpdateExpression") found = outside(node.argument);
