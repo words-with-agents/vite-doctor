@@ -23,7 +23,15 @@ import { isUiKitFile } from "../contracts.js";
 import { arbitraryClassKey, designDoc, type DesignDoc } from "../design-doc.js";
 import { isNuxtUiColorClass, isNuxtUiStyle, nuxtUiColors, nuxtUiColorUtility } from "./nuxt-ui.js";
 import { packageLayers, type PackageLayers } from "./layers.js";
-import { hasLiteralColor, literalColors, namedColorHex, parseRgb, samePaint } from "./paint.js";
+import {
+  hasLiteralColor,
+  hexColor,
+  literalColors,
+  namedColorHex,
+  parseRgb,
+  samePaint,
+} from "./paint.js";
+import { projectPaletteColor } from "./palette-theme.js";
 import { pluginThemeColors } from "./plugin-theme.js";
 import { recordedReports, type RecordedReport } from "./report-recording.js";
 import { addEvidenceGap, lintRange, lintShadcnRule, loadShadcnLint } from "./shadcn-lint.js";
@@ -77,6 +85,8 @@ interface FileRun {
   pluginColors: ReadonlySet<string>;
   semanticColors: ReadonlySet<string>;
   designDoc: DesignDoc | undefined;
+  /** DESIGN.md color names for v4 palette findings. */
+  designTokens: DesignDoc["named"] | undefined;
   version: ReturnType<typeof tailwindVersion>;
   themeFile: string | null;
 }
@@ -155,6 +165,7 @@ async function fileRun(
   const arbitrary = options.rule === "no-arbitrary-values";
   const masks = rawColors ? svgMasks(ctx) : [];
   const layers = rawColors ? packageLayers(ctx) : undefined;
+  const doc = rawColors || arbitrary ? designDoc(ctx) : undefined;
   const themeFile = rawColors || arbitrary ? lint.themeFileFor(ctx.file.path) : null;
   return {
     ctx,
@@ -171,7 +182,9 @@ async function fileRun(
     semanticColors: rawColors
       ? new Set([...(lint.colorTokensFor(ctx.file.path) ?? []), ...(layers?.colors ?? [])])
       : new Set<string>(),
-    designDoc: rawColors || options.rule === "no-arbitrary-values" ? designDoc(ctx) : undefined,
+    designDoc: doc,
+    designTokens:
+      rawColors && doc?.named.size && tailwindVersion(ctx)?.major === 4 ? doc.named : undefined,
     version: arbitrary ? tailwindVersion(ctx) : undefined,
     themeFile,
   };
@@ -190,6 +203,8 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   const className = (report?.data ?? findingData(message, run.templates)?.data)?.className;
   if (typeof className !== "string" || !className) return true;
   if (run.classEvidence?.has(className)) return false;
+  if (message.messageId?.startsWith("paletteClass") && designToken(run, className)?.matches)
+    return false;
   if (run.tailwindConfig) {
     const read = configClass(run.tailwindConfig, className, message.messageId === "unknownVariant");
     if (typeof read === "object") addEvidenceGap(ctx, read.gap);
@@ -258,6 +273,21 @@ function isDeclaredTintUtility(doc: DesignDoc | undefined, className: string): b
   );
 }
 
+/** The DESIGN.md color a palette class names, such as `slate-600` for `dark:bg-slate-600/50`. */
+function designToken(run: FileRun, className: string) {
+  if (!run.designTokens || !run.themeFile || run.layers?.unread.length) return undefined;
+  const utility = plainUtility(className);
+  const name = paletteColorClass.exec(utility)?.[2];
+  const token = name && run.designTokens.get(name);
+  if (!token) return undefined;
+  const color = projectPaletteColor(run.ctx, run.themeFile, utility, name);
+  if (!color) return undefined;
+  const matches =
+    Math.abs(color.rgb[3] - token.rgb[3]) <= 0.0001 &&
+    [0, 1, 2].every((index) => Math.abs(color.rgb[index] - token.rgb[index]) <= color.tolerance);
+  return { name, declared: token.text, baseColor: color.text ?? hexColor(color.rgb), matches };
+}
+
 function reportStyleColor(run: FileRun, color: StyleColor, styleColors: readonly StyleColor[]) {
   const { ctx } = run;
   ctx.report(
@@ -291,13 +321,21 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
     suggestsZeroLineHeight(report?.data.className, report?.data.suggestion)
       ? undefined
       : message.suggestions?.[0];
+  const className = report?.data.className;
+  // The fix for a drifted DESIGN.md color is declaring it, not swapping in another token.
+  const designDrift =
+    options.rule === "no-raw-colors" && typeof className === "string"
+      ? designToken(run, className)
+      : undefined;
   const editable =
     !partial &&
+    !designDrift &&
     suggested &&
     preservesSource(ctx, suggested.fix.range[0] + bomOffset, suggested.fix.range[1] + bomOffset);
   const copy = designSystemCopy(options.rule, message, templates, options.docsUrl, report, {
     unreadLayers: partial,
     darkMode: darkModeOf(report, run.semanticColors, run.nuxtUi),
+    designDrift,
     attributeFix:
       options.rule === "no-raw-colors" && message.messageId?.startsWith("rawColorAttribute")
         ? attributeFix(
