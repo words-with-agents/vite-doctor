@@ -441,6 +441,8 @@ import Debug from './Debug.vue'
 const history = ref<Step[]>([])
 const step = await active()
 history.value.push(step)
+function loadPreview() { history.value.push(preview) }
+function callUnusedHelper() { loadPreview() }
 {
   const history = ref<Step[]>([])
   history.value.push(preview)
@@ -470,6 +472,27 @@ export async function active(): Promise<Step> { return { main: markRaw(props => 
     ["Debug.vue", "heuristic-high"],
     ["Preview.vue", "heuristic-medium"],
   ]);
+});
+
+test("combines literal registry entries with entries added by a reachable mutation", async () => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noUnusedProps,
+    files: {
+      "src/Flow.vue": `<script setup lang="ts">
+import Preview from './Preview.vue'
+import { active, type Step } from './steps'
+const history: Step[] = [{ main: Preview }]
+history.push(active)
+</script>
+<template><component v-for="step in history" :is="step.main" v-bind="{ canSkip: true }" /></template>`,
+      "src/steps.ts": `import Main from './Main.vue'
+export type Step = { main: typeof Main }
+export const active: Step = { main: Main }`,
+      "src/Main.vue": `<script setup>defineProps(['canSkip'])</script><template><p /></template>`,
+      "src/Preview.vue": `<script setup>defineProps(['canSkip'])</script><template><p /></template>`,
+    },
+  });
+  expect(diagnostics).toEqual([]);
 });
 
 test("lowers confidence for a registry whose objects Doctor cannot link by type", async () => {

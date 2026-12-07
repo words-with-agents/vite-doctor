@@ -241,6 +241,22 @@ export async function linkLoopContracts(
     if (value) return { file: module, bindings, value };
   }
 
+  function localValue(script: ScriptBindings, identifier: NodeOf<"Identifier">) {
+    const definitions = script.reference(identifier)?.defs;
+    if (definitions?.length !== 1) return;
+    const definition = definitions[0];
+    const node = scopeNode(definition.node);
+    const parent = scopeNode(definition.parent);
+    if (node.type === "FunctionDeclaration") return node;
+    if (
+      node.type === "VariableDeclarator" &&
+      node.id.type === "Identifier" &&
+      parent?.type === "VariableDeclaration" &&
+      parent.kind === "const"
+    )
+      return node.init;
+  }
+
   async function listObjects(file: FileFacts, bindings: ScriptBindings, list: string) {
     const objects = new Set<Node>();
     const declaration = bindings.variables.get(list);
@@ -258,22 +274,12 @@ export async function linkLoopContracts(
     ) {
       const definitions = script.reference(identifier)?.defs;
       if (definitions?.length !== 1) return;
-      const definition = definitions[0];
-      const node = scopeNode(definition.node);
-      const parent = scopeNode(definition.parent);
-      if (definition.type === "ImportBinding") {
+      if (definitions[0].type === "ImportBinding") {
         const imported = script.imports.get(identifier.name);
         if (imported) return moduleBinding(file, imported);
       }
-      if (node.type === "FunctionDeclaration") return { file, bindings: script, value: node };
-      if (
-        node.type === "VariableDeclarator" &&
-        node.id.type === "Identifier" &&
-        parent?.type === "VariableDeclaration" &&
-        parent.kind === "const" &&
-        node.init
-      )
-        return { file, bindings: script, value: node.init };
+      const value = localValue(script, identifier);
+      if (value) return { file, bindings: script, value };
     }
 
     async function read(
@@ -353,19 +359,34 @@ export async function linkLoopContracts(
           ?.defs.some((definition) => scopeNode(definition.node) === declaration)
       );
     }
-    for (const statement of bindings.body)
-      walk(statement, (node) => {
+    const called = new Set<FunctionNode>();
+    function collect(root: Node) {
+      walk(root, (node) => {
+        if (isFunction(node)) return false;
         if (node.type === "AssignmentExpression" && node.operator === "=" && isList(node.left))
           inputs.push({ value: node.right, kind: "list" });
-        if (node.type !== "CallExpression" || node.callee.type !== "MemberExpression") return;
-        const method = memberName(node.callee);
-        if ((method === "push" || method === "unshift") && isList(node.callee.object))
+        if (node.type !== "CallExpression") return;
+        const callee = unwrapExpression(node.callee, TYPE_AND_PARENS);
+        const fn =
+          callee.type === "Identifier"
+            ? unwrapExpression(localValue(bindings, callee), TYPE_AND_PARENS)
+            : callee;
+        if (isFunction(fn) && !fn.generator) called.add(fn);
+        if (callee.type !== "MemberExpression") return;
+        const method = memberName(callee);
+        if ((method === "push" || method === "unshift") && isList(callee.object))
           for (const arg of node.arguments)
             if (arg.type === "SpreadElement") inputs.push({ value: arg.argument, kind: "list" });
             else inputs.push({ value: arg, kind: "entry" });
-        if (method === "then" && isFunction(node.arguments[0]))
-          thenSources.set(node.arguments[0], node.callee.object);
+        const callback = node.arguments[0];
+        if (method === "then" && isFunction(callback) && !callback.generator) {
+          thenSources.set(callback, callee.object);
+          called.add(callback);
+        }
       });
+    }
+    for (const statement of bindings.body) collect(statement);
+    for (const fn of called) if (fn.body) collect(fn.body);
     for (const { value, kind } of inputs) await read(file, bindings, value, kind);
     return objects;
   }
@@ -377,7 +398,8 @@ export async function linkLoopContracts(
       const file = facts.get(node.file);
       if (!file) continue;
       const targets = await listTargets(file, loop.list, loop.member);
-      const destructuredProp = (await script(file))?.destructuredProps.get(loop.list);
+      const bindings = await script(file);
+      const destructuredProp = bindings?.destructuredProps.get(loop.list);
       const prop =
         destructuredProp ??
         (!node.facts.setupBindings.includes(loop.list) &&
@@ -392,15 +414,18 @@ export async function linkLoopContracts(
         }
       }
       const uncertain: string[] = [];
-      if (!targets.length && loop.member !== undefined) {
-        const bindings = await script(file);
+      if (loop.member !== undefined) {
         const annotation = bindings?.annotations.get(loop.list);
         const slot = annotation && (await elementType({ file, type: annotation }));
-        const objects =
-          slot !== undefined && bindings ? await listObjects(file, bindings, loop.list) : undefined;
-        for (const { object, type, target } of await placements(loop.member)) {
-          if (slot && type === slot && objects?.has(object)) targets.push(target);
-          else if (!slot || type === undefined || type === slot) uncertain.push(target);
+        if (slot !== undefined || !targets.length) {
+          const objects =
+            slot !== undefined && bindings
+              ? await listObjects(file, bindings, loop.list)
+              : undefined;
+          for (const { object, type, target } of await placements(loop.member)) {
+            if (slot && type === slot && objects?.has(object)) targets.push(target);
+            else if (!slot || type === undefined || type === slot) uncertain.push(target);
+          }
         }
       }
       for (const target of targets) {
