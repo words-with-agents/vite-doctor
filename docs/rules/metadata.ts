@@ -54,7 +54,7 @@ export const ruleDocumentationMetadata = {
   },
   "design-system/no-inline-styles": {
     description: "Keep styling in the design system rather than component call sites.",
-    why: "Ordinary inline properties bypass class-based styling. The Rule checks JSX elements, unreadable style objects, hardcoded colors in custom properties, and style elements.",
+    why: "Ordinary inline properties bypass class-based styling. The Rule checks JSX elements, hardcoded colors in custom properties, and style elements.",
     recommendedReplacement:
       "Use classes for styling. Pass dynamic values through CSS custom properties when needed, and use theme variables for colors.",
     examples: [
@@ -63,6 +63,22 @@ export const ruleDocumentationMetadata = {
         language: "tsx",
         invalid: '<div style={{ color: "#3b82f6" }}>Account settings</div>',
         valid: '<div className="text-primary">Account settings</div>',
+      },
+    ],
+  },
+  "design-system/no-dynamic-inline-styles": {
+    description: "Flag style bindings whose properties Doctor cannot read.",
+    why: "A style object built at runtime is never checked against the theme, so an off-theme color or size can reach the page unnoticed. Most of these bindings carry measured geometry that no class could hold, so the Rule runs in the strict preset only.",
+    recommendedReplacement:
+      "Bind classes chosen in code, or pass the runtime value through a CSS custom property that a class reads.",
+    examples: [
+      {
+        title: "Bind classes instead of a computed style object",
+        language: "vue",
+        invalid:
+          '<script setup lang="ts">\nconst props = defineProps<{ tone: string }>()\nconst style = computed(() => ({ color: props.tone }))\n</script>\n\n<template>\n  <span :style="style">New</span>\n</template>',
+        valid:
+          "<script setup lang=\"ts\">\nconst props = defineProps<{ tone: string }>()\n</script>\n\n<template>\n  <span :class=\"props.tone === 'warn' ? 'text-warning' : 'text-primary'\">New</span>\n</template>",
       },
     ],
   },
@@ -2256,6 +2272,23 @@ export const ruleDocumentationMetadata = {
           "// app/pages/orders.vue <script setup>\nimport type { Order } from '~~/server/utils/orders'",
         valid:
           "// shared/types/order.ts\nexport interface Order {\n  id: string\n  totalCents: number\n}\n\n// app/pages/orders.vue: auto-imported\nconst { data } = await useFetch<Order[]>('/api/orders')",
+      },
+    ],
+  },
+  "nuxt/layers/no-upward-import": {
+    description:
+      "Report a file in a base layer that imports a file from the app or from a layer that overrides it.",
+    why: "A Nuxt layer is meant to work on its own and let the projects that extend it override its files. A base layer that imports from the app, or from a layer with higher priority, depends on whoever extends it: the layer breaks when another project extends it, and its own typecheck fails. Doctor reads layer priority from the Nuxt manifest, resolves static imports, re-exports and literal dynamic imports through the import graph, and reports the specifier. Doctor resolves `~`, `@`, `~~` and `@@` from the importing layer the way Nuxt does, so `~/x` in a layer is an app import only when the manifest turns `experimental.localLayerAliases` off. Auto-import overrides, imports inside one layer, imports from the app down into a layer, packages and unresolved specifiers are not reported. With a current manifest, both layers must be listed in it. Without one, Doctor treats only the app as outranking the `layers/` folders, reports relative imports, and lowers the confidence.",
+    recommendedReplacement:
+      "Move the shared code into the base layer and let the app import it from there. When the app should change behavior, expose a prop, a config option or a slot, or override the base file by path.",
+    examples: [
+      {
+        title: "Keep a base layer self-contained",
+        language: "ts",
+        invalid:
+          "// layers/base/app/components/Banner.vue\nimport { brandName } from '~/utils/brand'",
+        valid:
+          "// layers/base/app/components/Banner.vue\nconst props = defineProps<{ brandName: string }>()",
       },
     ],
   },

@@ -14,7 +14,7 @@ import type {
 import { isNode, moduleExportName, staticString, walk, type NodeOf } from "../ast.js";
 import { camelize, pascalCase, tagCandidates } from "./component-facts.js";
 import { linkLoopContracts } from "./component-contracts.js";
-import { sourceFacts } from "./facts.js";
+import { loadSourceFile, sourceFacts } from "./facts.js";
 import type { ScanSession } from "./scan-session.js";
 import { NUXT_CLIENT_ONLY_TAG, nuxtDefaultSlotSsr } from "./sfc.js";
 import { createGraphIndex, type GraphIndex } from "./workspace-graph-index.js";
@@ -62,6 +62,7 @@ async function buildComponentUsageGraph(session: ScanSession): Promise<Component
       const handle = session.handlesByPath.get(fact.path);
       const registry = handle?.project.nuxt?.components;
       if (handle && registry) {
+        await loadSourceFile(handle);
         for (const statement of handle.scriptAst?.body ?? []) {
           if (statement.type !== "ImportDeclaration" || statement.source.value !== "#components")
             continue;
@@ -93,7 +94,7 @@ async function buildComponentUsageGraph(session: ScanSession): Promise<Component
     linkStaticUsages(usage, components, unresolved);
   }
   await linkLoopContracts(session, components, byId, index, fs, resolveSfc);
-  linkIndirectImporters(session, facts, components, prunedLookups, resolveSfc);
+  await linkIndirectImporters(session, facts, components, prunedLookups, resolveSfc);
   return { components, unresolved, ...(nuxtImports.length > 0 && { nuxtImports }) };
 }
 
@@ -370,13 +371,13 @@ function resolveUsageEdge(usage: UsageContext, edge: ComponentUsageEdge): void {
  * Marks the SFCs a file reaches outside the template usage edges: imports its template does not
  * render as tags, and `resolveComponent` and `#components` lookups in its script.
  */
-function linkIndirectImporters(
+async function linkIndirectImporters(
   session: ScanSession,
   facts: readonly FileFacts[],
   components: Components,
   prunedLookups: ReadonlyMap<string, ReadonlySet<number>>,
   resolveSfc: ResolveSfc,
-): void {
+): Promise<void> {
   const lookupRegistries = new Map<NuxtProjectInfo, LookupRegistry>();
   for (const fact of facts) {
     const handle = session.handlesByPath.get(fact.path);
@@ -388,6 +389,7 @@ function linkIndirectImporters(
       nuxt &&
       (handle.text.includes("#components") || handle.text.includes("resolveComponent"))
     ) {
+      await loadSourceFile(handle);
       const transformsLiteralLookups =
         /\.(?:vue|[tj]sx)$/.test(fact.path) && !componentTransformExcluded(fact.path, nuxt);
       collectUntrackedRegistryReferences(

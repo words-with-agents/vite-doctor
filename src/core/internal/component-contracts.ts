@@ -24,7 +24,7 @@ import { callsIdentifier } from "./component-facts-props.js";
 import { camelize } from "./component-facts.js";
 import { loadSourceFile } from "./facts.js";
 import type { ScanSession } from "./scan-session.js";
-import { separateTemplateComponentReads } from "./sfc.js";
+import { compileDottedTemplateReads } from "./sfc.js";
 import { parseScriptResult } from "./script.js";
 import { analyzeScriptProgram, type ScopeReference } from "./script-scope.js";
 import {
@@ -378,8 +378,26 @@ export async function linkLoopContracts(
           }
         },
       );
-      if (candidates.dottedComponent)
-        for (const name of separateTemplateComponentReads(handle.sfc, fs)) names.add(name);
+      if (candidates.dottedComponent) {
+        const compiled = compileDottedTemplateReads(handle.sfc, fs);
+        if (compiled) {
+          const parsed = parseScriptResult(file.path, compiled.inlineSource, "ts", {
+            astType: "ts",
+            range: true,
+          });
+          if (parsed.ast && !parsed.errors.length) {
+            const scope = analyzeScriptProgram(parsed.ast, "module");
+            for (const ref of scope.globalScope?.through ?? []) {
+              if (
+                ref.isValueReference &&
+                ref.isRead() &&
+                compiled.separateReads.has(ref.identifier.name)
+              )
+                names.add(ref.identifier.name);
+            }
+          }
+        }
+      }
       templateReads.set(file.path, (reads = names));
     }
     return reads.has(name);

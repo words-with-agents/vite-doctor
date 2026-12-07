@@ -48,10 +48,8 @@ export function sfcSetupBindings(file: string, source: string, fs: RuleFileSyste
   }
 }
 
-/** Dotted components can read a setup binding even where an expression would read a local alias. */
-export function separateTemplateComponentReads(sfc: SfcHandle | undefined, fs: RuleFileSystem) {
-  const reads = new Set<string>();
-  if (!sfc) return reads;
+export function compileDottedTemplateReads(sfc: SfcHandle | undefined, fs: RuleFileSystem) {
+  if (!sfc) return;
   const descriptor = sfc.descriptor as SFCDescriptor;
   const template = descriptor.template;
   if (
@@ -60,32 +58,44 @@ export function separateTemplateComponentReads(sfc: SfcHandle | undefined, fs: R
     template.src ||
     (template.lang && template.lang !== "html")
   )
-    return reads;
+    return;
   try {
     const bindingMetadata = compileBindings(descriptor, sfc.file, fs);
-    if (!bindingMetadata) return reads;
-    const { ast, errors } = loadVueCompilerSfc().compileTemplate({
+    if (!bindingMetadata) return;
+    const { compileTemplate } = loadVueCompilerSfc();
+    const options = {
       filename: sfc.file,
       source: template.content,
       id: sfc.file,
+      isProd: true,
+    };
+    const { ast, errors } = compileTemplate({
+      ...options,
       compilerOptions: { bindingMetadata },
     });
-    if (errors.length) return reads;
+    if (errors.length) return;
+    const separateReads = new Set<string>();
     const seen = new Set<object>();
     visit(ast?.codegenNode);
+    if (!separateReads.size) return;
+    const inline = compileTemplate({
+      ...options,
+      compilerOptions: { bindingMetadata, inline: true },
+    });
+    if (!inline.errors.length)
+      return { separateReads, inlineSource: `${inline.preamble ?? ""}\n${inline.code}` };
 
     function visit(node: unknown) {
       if (!node || typeof node !== "object" || seen.has(node)) return;
       seen.add(node);
       if (isRecord(node) && node.type === 13 && node.isComponent && typeof node.tag === "string") {
         const name = /^\$setup\["([^"]+)"\]\./.exec(node.tag)?.[1];
-        if (name !== undefined) reads.add(name);
+        if (name !== undefined) separateReads.add(name);
       }
       for (const [key, child] of Object.entries(node)) if (key !== "loc") visit(child);
     }
-    return reads;
   } catch {
-    return new Set<string>();
+    return undefined;
   }
 }
 

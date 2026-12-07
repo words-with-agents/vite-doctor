@@ -646,9 +646,19 @@ test.each([
   ],
   ["a dotted component", '<previewStep.main v-bind="{ canSkip: true }" />', true],
   [
-    "a dotted component with a same-name loop alias",
-    '<previewStep.main v-for="previewStep in [1]" v-bind="{ canSkip: true }" />',
+    "a dotted component with an unrelated loop alias",
+    '<previewStep.main v-for="item in [1]" />',
     true,
+  ],
+  [
+    "a dotted component with a same-name loop alias",
+    '<previewStep.main v-for="previewStep in [{ main: Picker }]" />',
+    false,
+  ],
+  [
+    "a dotted component inside a shadowing slot",
+    '<Picker v-slot="{ previewStep }"><previewStep.main /></Picker>',
+    false,
   ],
   ["a Vue is override", '<button is="vue:previewStep.main" v-bind="{ canSkip: true }" />', true],
   ["a native is attribute", '<button is="previewStep.main" />', false],

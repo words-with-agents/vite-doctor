@@ -107,6 +107,7 @@ export const nuxtDiagnosticEntries = [
   { code: "NUXT0107", ruleId: "nuxt/routing/no-global-middleware-redirect-loop" },
   { code: "NUXT0108", ruleId: "nuxt/structure/no-app-code-in-server" },
   { code: "NUXT0109", ruleId: "nuxt/structure/no-app-types-in-server" },
+  { code: "NUXT0113", ruleId: "nuxt/layers/no-upward-import" },
 ] as const;
 
 const nuxtDiagnosticRegistry = defineDoctorDiagnostics(nuxtDiagnosticEntries);
