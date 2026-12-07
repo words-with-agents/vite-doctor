@@ -196,6 +196,20 @@ test.each([
     true,
     `const base = enabled ? [{ src: config.public.widgetUrl }] : []; useHead({ script: [...base] })`,
   ],
+  [
+    false,
+    "import { MAP, SPACES } from '~/constants'; useHead({ script: [{ innerHTML: `run(${JSON.stringify(MAP)}); ${import.meta.dev ? 'debug()' : ''}`.trim().replace(SPACES, ';') }] })",
+  ],
+  [
+    true,
+    "const props = defineProps<{ settings: object }>(); useHead({ script: [{ innerHTML: `run(${JSON.stringify(props.settings)})` }] })",
+  ],
+  [
+    true,
+    "const props = defineProps<{ on: boolean; mode: string }>(); useHead({ script: [{ innerHTML: `run(${props.on ? props.mode : 'b'})` }] })",
+  ],
+  [true, "useHead({ script: [{ innerHTML: `run()`.replace(/\\s/g, config.public.sep) }] })"],
+  [true, "useHead({ script: [{ innerHTML: `run(${normalize(1)})`.trim() }] })"],
   [true, `useHead({ script: [...widgets.map(widget => ({ src: widget.url }))] })`],
   [
     true,

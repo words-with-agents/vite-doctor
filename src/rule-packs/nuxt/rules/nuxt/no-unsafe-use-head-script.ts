@@ -38,6 +38,17 @@ import {
 
 const SCRIPT_SOURCE_FIELDS = new Set(["src", "innerHTML", "textContent", "children"]);
 
+const PURE_STRING_METHODS = new Set([
+  "concat",
+  "replace",
+  "replaceAll",
+  "toLowerCase",
+  "toUpperCase",
+  "trim",
+  "trimEnd",
+  "trimStart",
+]);
+
 const NON_EXECUTABLE_SCRIPT_TYPES = new Set([
   "application/importmap+json",
   "application/json",
@@ -289,6 +300,13 @@ function isDataScriptType(someType: (matches: ValuePredicate) => boolean): boole
   return dataTypes > 0 && !hasOtherType;
 }
 
+function isImportMetaMember(node: NodeOf<"MemberExpression">): boolean {
+  let object: Node = node;
+  while (object.type === "MemberExpression")
+    object = unwrapExpression(object.object, TYPE_AND_PARENS);
+  return object.type === "MetaProperty";
+}
+
 function isRuntimeSource(resolve: ResolveValue, node: Value): boolean {
   const inspect = (value: Value) => resolve(value, (part) => isRuntimeSource(resolve, part));
   switch (node.type) {
@@ -305,6 +323,31 @@ function isRuntimeSource(resolve: ResolveValue, node: Value): boolean {
       return node.expressions.some(inspect);
     case "BinaryExpression":
       return inspect(node.left) || inspect(node.right);
+    case "ConditionalExpression":
+      return inspect(node.consequent) || inspect(node.alternate);
+    case "MemberExpression":
+      return !isImportMetaMember(node);
+    case "CallExpression": {
+      const callee = unwrapExpression(node.callee, TYPE_AND_PARENS);
+      if (callee.type !== "MemberExpression") return true;
+      const method = staticMemberName(callee);
+      const object = unwrapExpression(callee.object, TYPE_AND_PARENS);
+      const stringifiesJson =
+        method === "stringify" &&
+        object.type === "Identifier" &&
+        object.name === "JSON" &&
+        !resolveLexicalBinding(object);
+      if (!stringifiesJson && !(method && PURE_STRING_METHODS.has(method))) return true;
+      return (
+        (!stringifiesJson && inspect(object)) ||
+        node.arguments.some(
+          (argument) =>
+            argument.type === "SpreadElement" ||
+            (argument.type === "Identifier" && !resolveLexicalBinding(argument)) ||
+            inspect(argument),
+        )
+      );
+    }
     default:
       return true;
   }
