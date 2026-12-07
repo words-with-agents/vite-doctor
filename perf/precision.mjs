@@ -114,13 +114,19 @@ export function precisionTable(results) {
  * Splits labels by whether a preset turns their Rule on, read from the Rule Packs a Doctor build
  * ships. Global presets cannot activate explicit-only packs, and `strict` falls back to a pack's
  * recommended list. A Rule no pack ships (a workspace analysis) runs whenever its analysis is named,
- * so its labels are always checked.
+ * so precision includes its labels by default. Audit checks only the build's enabled Rules.
  * @template {{ rule: string }} L
  * @param {L[]} labelsList
  * @param {{ rules: { meta: { id: string } }[], presets: Record<string, string[] | undefined>, activation?: unknown }[]} packs
  * @param {"auto" | "strict"} preset
+ * @param {{ includeWorkspaceAnalyses?: boolean }} [options]
  */
-export function labelsInPreset(labelsList, packs, preset) {
+export function labelsInPreset(
+  labelsList,
+  packs,
+  preset,
+  { includeWorkspaceAnalyses = true } = {},
+) {
   const shipped = new Set(packs.flatMap((pack) => pack.rules.map((rule) => rule.meta.id)));
   const enabled = new Set(
     packs
@@ -132,7 +138,7 @@ export function labelsInPreset(labelsList, packs, preset) {
       ),
   );
   const checked = labelsList.filter(
-    (labels) => enabled.has(labels.rule) || !shipped.has(labels.rule),
+    (labels) => enabled.has(labels.rule) || (includeWorkspaceAnalyses && !shipped.has(labels.rule)),
   );
   return { checked, skipped: labelsList.filter((labels) => !checked.includes(labels)) };
 }

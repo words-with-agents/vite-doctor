@@ -18,6 +18,7 @@ export {
   noNeverUnderSafety,
   noObjectParameters,
   noRepeatedSafetyReason,
+  noRestatedUnion,
   noUnknownTypeAliases,
   noUnvalidatedDeserialization,
   requireSafetyCommentForTypeAssertion,
