@@ -22,7 +22,7 @@ import {
 import { projectClassEvidence } from "./class-evidence.js";
 import { projectAppliesDarkClass } from "./dark-class.js";
 import { ownerUses } from "./inventory.js";
-import { isHairline, readScale, tailwindVersion } from "./scale.js";
+import { isHairline, isIntegerWidth, readScale, tailwindVersion } from "./scale.js";
 import { isUiKitFile, pascalCase } from "../contracts.js";
 import { arbitraryClassKey, designDoc, type DesignDoc } from "../design-doc.js";
 import {
@@ -308,7 +308,7 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
       (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
         isDeclaredTintUtility(run.designDoc, className)) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
-        isHairline(ctx, className, run.themeFile)))
+        (isHairline(ctx, className, run.themeFile) || isIntegerWidth(className, version))))
   )
     return false;
   // Nuxt UI generates its color tokens at build time, where @shadcn/lint cannot read them.
@@ -873,20 +873,34 @@ function isCustomArbitraryUtility(token: string, tailwindMajor: number | undefin
   return /^.+_.+$/.test(tracks) && !/^(?:subgrid|none)_/i.test(tracks) && !/[()[\]\\]/.test(tracks);
 }
 
+// `w-[--reka-popper-width]` is Tailwind 3's shorthand for a `var()`, and `oklch(var(--content1))` reads
+// the lightness, chroma and hue triple a theme variable holds.
+const variableReference =
+  /\[(?:[\w-]+:)?(?:var\(--[\w-]+\)|--[\w-]+|(?:oklch|oklab|lch|lab)\(\s*var\(--[\w-]+\)\s*\))\]/g;
+
 // `text-[var(--ui-text-muted)]` reads a theme variable, so nothing in it sits off the scale or palette.
 function isThemeVariableUtility(token: string): boolean {
   const base = baseUtility(token);
-  const withoutVariables = base.replace(/\[(?:[\w-]+:)?var\(--[\w-]+\)\]/g, "");
+  const withoutVariables = base.replace(variableReference, "");
   return withoutVariables !== base && !/[[\]]/.test(withoutVariables);
 }
 
 const knownUnthemedProperties = new Set([
+  "animation-delay",
+  "animation-duration",
+  "animation-iteration-count",
+  "background-size",
   "clip-path",
   "contain-intrinsic-size",
   "content-visibility",
+  "grid-area",
+  "mask",
+  "mask-clip",
   "mask-type",
+  "overflow-anchor",
   "overflow-wrap",
   "scrollbar-width",
+  "stroke-width",
   "transform-box",
   "view-transition-name",
 ]);
@@ -921,7 +935,9 @@ const keywordValue =
 
 function isKeywordValue(token: string): boolean {
   const parts = arbitraryUtility(token);
-  return !!parts && !parts.negative && keywordValue.test(parts.value);
+  if (parts) return !parts.negative && keywordValue.test(parts.value);
+  const value = /^!?\[[a-z][a-z-]*:([^\]]+)\]!?$/.exec(baseUtility(token))?.[1];
+  return !!value && keywordValue.test(value);
 }
 
 function isUnscaledUtility(token: string): boolean {

@@ -283,6 +283,19 @@ export function isHairline(ctx: RuleContext, className: string, themeFile: strin
   );
 }
 
+/**
+ * A whole-pixel border width or whole stroke number, such as `border-l-[3px]` or `stroke-[2]`. Tailwind
+ * v4 writes any whole number as `border-<n>` and `stroke-<n>`, so no theme scale holds the value.
+ */
+export function isIntegerWidth(className: string, version: TailwindVersion | undefined): boolean {
+  const parts = arbitraryParts.exec(className);
+  if (version?.major !== 4 || !parts || parts[3]) return false;
+  const [, , , , utility, value] = parts;
+  return /^border(?:-(?:[xytrblse]|bs|be))?$/.test(utility)
+    ? /^\d+px$/.test(value)
+    : utility === "stroke" && /^\d+$/.test(value);
+}
+
 function stylesheetDeclaresStep(
   ctx: RuleContext,
   file: string,

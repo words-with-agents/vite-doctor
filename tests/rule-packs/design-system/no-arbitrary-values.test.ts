@@ -255,7 +255,7 @@ test("skips values no token scale can express and keeps colors and plain lengths
     "w-[calc(var(--layout_white)_*_1px)] shadow-[0_0_1vh_var(--shadow_white,var(--theme_black))]",
     "shadow-[0_0_1vh_var(--shadow_white,var(--theme_black,white))]",
     "shadow-[0_0_1vh_#ff0000] shadow-[0_0_1vh_white] shadow-[0_4px_12px_var(--shadow-color,rgba(0,0,0,0.2))] shadow-[0_0_1vh_var(--shadow-color,rebeccapurple)]",
-    "bg-[#DADADA] h-[74px] border-[3px] shadow-[0_4px_12px_rgba(31,35,72,0.2)] text-[0.625rem]",
+    "bg-[#DADADA] h-[74px] shadow-[0_4px_12px_rgba(31,35,72,0.2)] text-[0.625rem]",
   ].join(" ");
   const result = await findings({
     "src/styles.css": v4Theme,
@@ -269,7 +269,6 @@ test("skips values no token scale can express and keeps colors and plain lengths
     "shadow-[0_0_1vh_var(--shadow-color,rebeccapurple)]",
     "bg-[#DADADA]",
     "h-[74px]",
-    "border-[3px]",
     "shadow-[0_4px_12px_rgba(31,35,72,0.2)]",
     "text-[0.625rem]",
   ]);
@@ -281,7 +280,7 @@ test("allows shadow and border tints of a design doc color, at any opacity", asy
     "src/styles.css": v4Theme,
     "src/Card.vue": `<template>
   <div class="shadow-[0_4px_12px_rgba(31,35,72,0.2)] hover:shadow-[0_0_0_100vh_white] border-[rgb(31_35_72/10%)] border-bs-[#1f2348] outline-[2px_solid_#1f2348]" />
-  <div class="shadow-[0_4px_12px_rgba(31,35,72,0.2),0_1px_2px_rgba(0,0,0,0.1)] shadow-[0_0_8px_color-mix(in_srgb,#1F2348_40%,white)] bg-[rgba(31,35,72,0.2)] shadow-[0_2px_4px_var(--ink,#1f2348)] border-[3px]" />
+  <div class="shadow-[0_4px_12px_rgba(31,35,72,0.2),0_1px_2px_rgba(0,0,0,0.1)] shadow-[0_0_8px_color-mix(in_srgb,#1F2348_40%,white)] bg-[rgba(31,35,72,0.2)] shadow-[0_2px_4px_var(--ink,#1f2348)] border-[3.5px]" />
 </template>`,
   });
   expect(result.map(({ className }) => className)).toEqual([
@@ -289,7 +288,7 @@ test("allows shadow and border tints of a design doc color, at any opacity", asy
     "shadow-[0_0_8px_color-mix(in_srgb,#1F2348_40%,white)]",
     "bg-[rgba(31,35,72,0.2)]",
     "shadow-[0_2px_4px_var(--ink,#1f2348)]",
-    "border-[3px]",
+    "border-[3.5px]",
   ]);
 });
 
@@ -435,12 +434,11 @@ test.each([
       { tailwindcss },
     );
     expect(result.map(({ className }) => className)).toEqual([
-      "border-[3px]",
+      ...(tailwindcss === "^3.4.0" ? ["border-[3px]"] : []),
       "h-[2.5px]",
       "p-[1.5px]",
       "-mt-[1.5px]",
-      "border-[1px]",
-      "stroke-[1]",
+      ...(tailwindcss === "^3.4.0" ? ["border-[1px]", "stroke-[1]"] : []),
     ]);
   },
 );
@@ -758,4 +756,40 @@ test("skips literal preview colors without a theme color token to suggest", asyn
 </template>`,
   });
   expect(result.map(({ className }) => className)).toEqual(["w-[100px]", "text-[19px]"]);
+});
+
+test("skips whole border widths and stroke numbers on Tailwind v4, where any whole number is a utility", async () => {
+  const classes =
+    "border-[3px] border-l-[4px] hover:border-bs-[2px] stroke-[2] border-[3.5px] border-[3rem] stroke-[2px] stroke-[2.5]";
+  const files = { "src/Card.vue": `<template><div class="${classes}" /></template>` };
+  const v4 = await findings({ ...files, "src/styles.css": v4Theme });
+  expect(v4.map(({ className }) => className)).toEqual([
+    "border-[3.5px]",
+    "border-[3rem]",
+    "stroke-[2px]",
+    "stroke-[2.5]",
+  ]);
+  const v3 = await findings(files, { tailwindcss: "^3.4.0" });
+  expect(v3.map(({ className }) => className)).toEqual(
+    expect.arrayContaining(["border-[3px]", "border-l-[4px]"]),
+  );
+});
+
+test("skips variable references and arbitrary properties no theme holds, and keeps themed ones", async () => {
+  const result = await findings({
+    "src/styles.css": v4Theme,
+    "src/Card.vue": [
+      "<template>",
+      '  <div class="w-[--reka-popper-width] from-[oklch(var(--content1))] to-[color:oklch(var(--content1))] [font:inherit] hover:[text-decoration:inherit]" />',
+      '  <div class="[background-size:200%_100%] [mask:var(--logo-src)_center/contain_no-repeat] [grid-area:1/1] [animation-delay:200ms] [animation-iteration-count:2] [overflow-anchor:none] [stroke-width:1.5] [mask-clip:padding-box,border-box]" />',
+      '  <div class="border-[hsl(var(--primary))] [margin-top:13px] [color:#ff0000]" />',
+      "</template>",
+      "",
+    ].join("\n"),
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "border-[hsl(var(--primary))]",
+    "[margin-top:13px]",
+    "[color:#ff0000]",
+  ]);
 });
