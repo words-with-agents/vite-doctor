@@ -1,0 +1,24 @@
+{
+  "rule": "vue/lifecycle/require-cleanup",
+  "positives": [
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/StepsBuild.vue",
+      "line": 373,
+      "note": "the watchEffect starts a polling interval after two awaits, so an unmount in between leaves it running"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/StepsBundle.vue",
+      "line": 219,
+      "note": "the watchEffect starts a polling interval after awaiting the initial load, with no unmount guard"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/pages/accountDisabled.vue",
+      "line": 97,
+      "note": "onMounted starts the clock interval after awaiting a request, so leaving the page first leaves it running"
+    }
+  ],
+  "controls": []
+}
