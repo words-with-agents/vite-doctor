@@ -259,6 +259,7 @@ export function designSystemCopy(
   facts: {
     darkMode?: "pair" | "dark-only";
     designDrift?: { name: string; declared: string; baseColor: string };
+    declaredColor?: { name: string; declared: string; file: string };
     grayAlias?: boolean;
     attributeFix?: string;
     unreadLayers?: string[];
@@ -298,6 +299,15 @@ export function designSystemCopy(
       consequence: "The utility's color token differs from the documented token.",
       fix: () =>
         `Set --color-${drift.name}: ${drift.declared} in the theme stylesheet, or correct ${drift.name} in DESIGN.md if ${drift.baseColor} is intended.`,
+    };
+  const declared = facts.declaredColor;
+  if (declared && id?.startsWith("arbitraryColor"))
+    copy = {
+      problem: (d) =>
+        `"${d.className}" repeats ${declared.declared}, the color ${declared.file} declares as ${declared.name}.`,
+      consequence: fixedColorConsequence,
+      fix: () =>
+        `Declare --color-${declared.name}: ${declared.declared} in the theme stylesheet if the token is missing. Replace the literal only if the theme's ${declared.name} utility matches the literal's color and opacity.`,
     };
   const { attributeFix } = facts;
   if (rule === "no-raw-colors" && attributeFix && id?.startsWith("rawColorAttribute"))

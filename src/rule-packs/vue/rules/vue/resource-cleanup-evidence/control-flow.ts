@@ -161,7 +161,7 @@ function clientFlagValue(
   return name === "client" ? true : name === "server" ? false : undefined;
 }
 
-function insideClientGuard(state: ResourceState, node: Node): boolean {
+export function insideClientGuard(state: ResourceState, node: Node): boolean {
   let child = node;
   for (
     let parent = parentNode(state, child);
@@ -251,7 +251,7 @@ function runsOnlyOnClient(state: ResourceState, node: Node, seen = new Set<Node>
   );
 }
 
-function isMountCallback(state: ResourceState, scope: Node): boolean {
+export function isMountCallback(state: ResourceState, scope: Node): boolean {
   const hook = parentNode(state, scope);
   return isScopeHook(state, hook, scope) && MOUNT_HOOKS.has(vueApi(state, hook.callee) ?? "");
 }

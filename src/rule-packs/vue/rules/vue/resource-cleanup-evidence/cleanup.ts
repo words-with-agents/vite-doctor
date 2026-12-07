@@ -9,6 +9,7 @@ import {
 } from "../../../../../core/ast.js";
 import {
   acquiresOnlyOnClient,
+  exclusiveBranches,
   executes,
   mayExit,
   runsSynchronously,
@@ -168,6 +169,9 @@ export function transfers(state: ResourceState, resource: Resource): boolean {
     }
     if (
       (uses.repeatable || entries.length > 1 || uses.sites.length > 1) &&
+      (uses.repeatable ||
+        canReachMultipleSites(state, entries) ||
+        canReachMultipleSites(state, uses.sites)) &&
       !releasesBeforeReuse(state, { ...resource, owner: acquiring })
     )
       break;
@@ -208,6 +212,12 @@ export function transfers(state: ResourceState, resource: Resource): boolean {
   }
 }
 
+function canReachMultipleSites(state: ResourceState, sites: Node[]): boolean {
+  return sites.some((site, index) =>
+    sites.some((other, otherIndex) => otherIndex < index && !exclusiveBranches(state, site, other)),
+  );
+}
+
 function acquisitionSites(state: ResourceState, fn: FunctionNode, caller: FunctionNode) {
   const binding = functionBinding(state, fn);
   if (!binding || exported(state, fn)) return undefined;
@@ -225,10 +235,35 @@ function acquisitionSites(state: ResourceState, fn: FunctionNode, caller: Functi
       repeatable = true;
     } else if (callback(state, identifier) !== fn) {
       return undefined;
+    } else if (insideLoop(state, call, caller)) {
+      repeatable = true;
     }
     sites.push(call);
   }
   return { sites, repeatable };
+}
+
+function insideLoop(state: ResourceState, site: Node, caller: FunctionNode): boolean {
+  let child = site;
+  for (
+    let node = parentNode(state, child);
+    node && node !== caller;
+    child = node, node = parentNode(state, child)
+  ) {
+    switch (node.type) {
+      case "WhileStatement":
+      case "DoWhileStatement":
+        return true;
+      case "ForStatement":
+        if (child !== node.init) return true;
+        break;
+      case "ForInStatement":
+      case "ForOfStatement":
+        if (child !== node.right) return true;
+        break;
+    }
+  }
+  return false;
 }
 
 export function discardedCallbackReturn(state: ResourceState, functionNode: FunctionNode): boolean {

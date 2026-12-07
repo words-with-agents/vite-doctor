@@ -26,6 +26,12 @@
       "file": "packages/devtools/client/components/StorageDetails.vue",
       "line": 34,
       "note": "inside a nuxtApp.hook callback"
+    },
+    {
+      "corpus": "sink",
+      "file": "app/pages/dashboard/link.vue",
+      "line": 82,
+      "note": "router.replace inside a store onLinkUpdate callback"
     }
   ],
   "audit": {

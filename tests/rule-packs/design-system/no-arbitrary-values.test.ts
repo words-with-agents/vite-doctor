@@ -667,3 +667,142 @@ test("skips arbitrary properties no theme namespace holds and keeps themed ones"
     "[transition-timing-function:cubic-bezier(.2,0,0,1)]",
   ]);
 });
+
+test("skips the colors of a theme picker thumbnail and keeps the rest of the form", async () => {
+  const result = await findings({
+    "src/styles.css": v4Theme,
+    "src/Appearance.vue": `<template>
+  <RadioGroup>
+    <Label>
+      <RadioGroupItem value="light" class="sr-only" />
+      <div class="rounded-sm bg-[#ecedef] p-2"><div class="h-2 w-[100px] bg-[#ecedef]" /></div>
+    </Label>
+    <Label>
+      <input type="radio" value="dark" />
+      <div class="bg-[#0f172a]" />
+    </Label>
+    <Label>
+      <RadioGroupItem value="compact" />
+      <div class="bg-[#abcdef]" />
+    </Label>
+  </RadioGroup>
+  <div class="bg-[#ecedef]" />
+</template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "w-[100px]",
+    "bg-[#abcdef]",
+    "bg-[#ecedef]",
+  ]);
+});
+
+test("keeps colors that do not belong to a theme option", async () => {
+  const result = await findings({
+    "src/styles.css": v4Theme,
+    "src/Appearance.vue": `<template>
+  <form>
+    <label>
+      <input name="username" value="light" />
+      <span class="bg-[#123456]">Username</span>
+    </label>
+    <div>
+      <input type="radio" value="dark" />
+      <button class="bg-[#0f172a]">Save</button>
+      <div class="bg-[#abcdef]" />
+    </div>
+    <Label>
+      <RadioGroupItem value="system" />
+      <Button class="bg-[#345678]">Reset</Button>
+    </Label>
+    <label for="other">
+      <input type="radio" value="dark" id="not-other" />
+      <span class="bg-[#56789a]">Other option</span>
+    </label>
+  </form>
+</template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "bg-[#123456]",
+    "bg-[#0f172a]",
+    "bg-[#abcdef]",
+    "bg-[#345678]",
+    "bg-[#56789a]",
+  ]);
+});
+
+test("keeps theme preview colors explicitly denied by project policy", async () => {
+  const { diagnostics } = await runProjectFixture({
+    framework: "vue",
+    dependencies: { tailwindcss: "^4.0.0" },
+    rules: [noArbitraryValues],
+    config: { rules: { "design-system/no-arbitrary-values": ["warn", { deny: ["bg-*"] }] } },
+    files: {
+      "src/styles.css": v4Theme,
+      "src/Appearance.vue": `<template>
+  <Label><RadioGroupItem value="dark" /><div class="bg-[#0f172a]" /></Label>
+</template>`,
+    },
+  });
+  expect(diagnostics.map(({ code }) => code)).toEqual(["DS0003"]);
+  expect(diagnostics[0]?.why).toContain('"bg-[#0f172a]"');
+});
+
+test("skips literal preview colors without a theme color token to suggest", async () => {
+  const result = await findings({
+    "src/styles.css": '@import "tailwindcss";\n@theme { --color-*: initial; }\n',
+    "src/Appearance.vue": `<template>
+  <label>
+    <input type="radio" value="system" />
+    <div class="hover:bg-[#0f172a]/75 text-[color:rgb(10_20_30)] w-[100px] text-[19px]" />
+  </label>
+</template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual(["w-[100px]", "text-[19px]"]);
+});
+
+test("names the design doc token an arbitrary color repeats, and keeps the finding", async () => {
+  const result = await findings({
+    "DESIGN.md": '---\ncolors:\n  azure: "#119eff"\n  warning: "#ff7211"\n---\n',
+    "src/styles.css": v4Theme,
+    "src/Card.vue":
+      '<template><p class="text-[rgb(255,114,17)] bg-[#119EFF] hover:bg-[#123456]" /></template>',
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "text-[rgb(255,114,17)]",
+    "bg-[#119EFF]",
+    "hover:bg-[#123456]",
+  ]);
+  const [warning, azure, other] = result;
+  expect(warning.why).toContain("DESIGN.md declares as warning");
+  expect(warning.fix).toContain("--color-warning: #ff7211");
+  expect(azure.why).toContain("DESIGN.md declares as azure");
+  expect(azure.edit).toBeNull();
+  expect(other.why).not.toContain("DESIGN.md");
+});
+
+test.each(["bg-[rgb(255_114_17)]", "bg-[rgb(255_114_17_/_50%)]"])(
+  "names the design doc color in %s without dropping opacity",
+  async (className) => {
+    const [result] = await findings({
+      "DESIGN.md": '---\ncolors:\n  warning: "#ff7211"\n---\n',
+      "src/styles.css": v4Theme,
+      "src/Card.vue": `<template><p class="${className}" /></template>`,
+    });
+    expect(result.why).toContain("DESIGN.md declares as warning");
+    expect(result.fix).toContain("matches the literal's color and opacity");
+    expect(result.edit).toBeNull();
+  },
+);
+
+test("conditions replacement on the theme color even when the design doc token exists in CSS", async () => {
+  const [result] = await findings({
+    "DESIGN.md": '---\ncolors:\n  warning: "#ff7211"\n---\n',
+    "src/styles.css": `${v4Theme}@theme { --color-warning: #00ff00; }`,
+    "src/Card.vue": '<template><p class="bg-[#ff7211]" /></template>',
+  });
+  expect(result.why).toContain("DESIGN.md declares as warning");
+  expect(result.fix).toContain(
+    "Replace the literal only if the theme's warning utility matches the literal's color and opacity",
+  );
+  expect(result.edit).toBeNull();
+});
