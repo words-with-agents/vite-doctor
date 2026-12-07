@@ -5,12 +5,10 @@ import { projectWorkspacePackages } from "../../../core/internal/applicability.j
 import { loadVueCompilerSfc } from "../../../core/internal/lazy-parsers.js";
 import { readExportedNuxtOption } from "../../../core/internal/nuxt-config.js";
 import {
-  analyzeScriptProgram,
   analyzeScript,
   scopeDialect,
   type ScriptScope,
 } from "../../../core/internal/script-scope.js";
-import { parseScriptSync } from "../../../core/internal/script.js";
 import {
   importBinding,
   objectProperties,
@@ -166,16 +164,13 @@ function hasDarkClassSetter(ctx: RuleContext, cwd: string, owner: string): boole
 }
 
 function setsDarkClass(file: string, text: string): boolean {
-  const { program, errors } = parseScriptSync(file, text);
-  if (errors.length) return false;
+  const scope = analyzeScript(text, scopeDialect(file));
+  if (!scope) return false;
   const globals = new Set<unknown>(
-    analyzeScriptProgram(
-      program,
-      program.sourceType === "module" ? "module" : "script",
-    ).globalScope?.through.map(({ identifier }) => identifier),
+    scope.scopeManager.globalScope?.through.map(({ identifier }) => identifier),
   );
   let found = false;
-  walkScriptLocal(program, (node: ScriptAstNode) => {
+  walkScriptLocal(scope.ast, (node: ScriptAstNode) => {
     if (found || node.type !== "CallExpression" || node.callee.type !== "MemberExpression") return;
     const { object, property, computed } = node.callee;
     if (computed || property.type !== "Identifier") return;
