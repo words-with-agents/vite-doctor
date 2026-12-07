@@ -12,6 +12,7 @@ import {
   scopeProgram,
   type Node,
   type NodeOf,
+  walk,
 } from "../../../../core/ast.js";
 import { createRule, namePattern, report } from "./shared.js";
 
@@ -260,6 +261,7 @@ function scan(
     current.after &&
     reactiveRead(state, node, parent) &&
     !state.readbacks.has(node) &&
+    !guardsOwnAssignment(state, node) &&
     !readBefore(state, node)
   )
     current.found = true;
@@ -554,6 +556,30 @@ function indexParents(state: ScanState, node: Node | null | undefined) {
       indexParents(state, child);
     }
   }
+}
+
+// `if (cached.value === null) { cached.value = await load() }`: the read only decides whether to
+// fill the member the effect itself assigns, so a later change of it has nothing to rerun.
+function guardsOwnAssignment(state: ScanState, read: Node): boolean {
+  if (read.type !== "MemberExpression") return false;
+  for (
+    let child: Node = read, parent = state.parents.get(read);
+    parent;
+    child = parent, parent = state.parents.get(parent)
+  ) {
+    if (parent.type !== "IfStatement" || parent.test !== child) continue;
+    let assigns = false;
+    walk(parent.consequent, (node) => {
+      if (
+        node.type === "AssignmentExpression" &&
+        node.operator === "=" &&
+        sameRead(state, node.left, read)
+      )
+        assigns = true;
+    });
+    return assigns;
+  }
+  return false;
 }
 
 function sameRead(state: ScanState, node: Node, read: NodeOf<"MemberExpression">): boolean {

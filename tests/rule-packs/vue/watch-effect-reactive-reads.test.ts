@@ -45,6 +45,7 @@ test.each([
   "const ready = ref(false); watchEffect(async () => { if (!ready.value) { await until(ready); if (!ready.value) console.log('offline') } })",
   "const count = ref(0); watchEffect(async () => { console.log(count.value); await load(); console.log(count.value) })",
   "const count = ref(0); watchEffect(async () => { count.value > 0 && await load() && console.log(count.value) })",
+  "const step = ref(0); const cached = ref(null); watchEffect(async () => { if (step.value === 1) { await load(); if (cached.value === null) { cached.value = await count() } } })",
 ])("ignores nonreactive reads and reads before suspension: %s", async (script) => {
   const result = await runVueSfcRuleFixture(
     noAsyncWatchEffectAfterAwaitRead,
@@ -98,6 +99,8 @@ test.each([
   "const count = ref(0); watchEffect(async () => { switch (mode) { case await select(): break; case 'cached': { log(count.value); await load(); render(count.value); break } } })",
   "const count = ref(0); watchEffect(async () => { switch (mode) { case 1: await load(); case 2: { log(count.value); await load(); render(count.value); break } } })",
   "const count = ref(0); watchEffect(async () => { switch (mode) { case await select(): break; case count.value: break } })",
+  "const step = ref(0); const cached = ref(null); const locale = ref('en'); watchEffect(async () => { if (step.value === 1) { await load(); cached.value = await count(); log(locale.value) } })",
+  "const step = ref(0); const cached = ref(null); watchEffect(async () => { if (step.value === 1) { await load(); if (cached.value === null) { log('empty') } } })",
 ])("reports a reactive dependency read after suspension: %s", async (script) => {
   const result = await runVueSfcRuleFixture(
     noAsyncWatchEffectAfterAwaitRead,
