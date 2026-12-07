@@ -87,14 +87,47 @@ function isAssertionCall(analysis: TestAnalysis, callee: Node): boolean {
   }
 }
 
-/** An asynchronous check counts only when the test awaits or returns it; no parent is a concise arrow body. */
-function observed(parent: Node | undefined): boolean {
-  return (
-    parent === undefined ||
-    parent.type === "AwaitExpression" ||
-    parent.type === "ReturnStatement" ||
-    isFunctionNode(parent)
-  );
+function belongsToBody(node: Node, body: Node, { parents }: TestAnalysis): boolean {
+  for (let current: Node | undefined = node; current; current = parents.get(current)) {
+    if (current === body) return true;
+    if (isFunctionNode(current)) return false;
+  }
+  return false;
+}
+
+function observed(node: Node, body: Node, analysis: TestAnalysis): boolean {
+  const { parents, scope } = analysis;
+  for (let current = node; ;) {
+    if (current === body) return true;
+    const parent = parents.get(current);
+    if (!parent) return false;
+    if (parent.type === "AwaitExpression" || parent.type === "ReturnStatement")
+      return belongsToBody(parent, body, analysis);
+    if (
+      unwrapExpression(parent, TYPE_PARENS_CHAIN) === unwrapExpression(current, TYPE_PARENS_CHAIN)
+    ) {
+      current = parent;
+      continue;
+    }
+    if (parent.type !== "ArrayExpression") return false;
+    let input: Node = parent;
+    let aggregate = parents.get(input);
+    while (aggregate && unwrapExpression(aggregate, TYPE_PARENS_CHAIN) === parent) {
+      input = aggregate;
+      aggregate = parents.get(input);
+    }
+    if (aggregate?.type !== "CallExpression" || aggregate.arguments[0] !== input) return false;
+    const callee = unwrapExpression(aggregate.callee, TYPE_PARENS_CHAIN);
+    if (callee.type !== "MemberExpression" || memberName(callee) !== "all") return false;
+    const receiver = unwrapExpression(callee.object, TYPE_PARENS_CHAIN);
+    if (
+      receiver.type !== "Identifier" ||
+      receiver.name !== "Promise" ||
+      scope.references.get(receiver)?.resolved !== null
+    )
+      return false;
+    current = aggregate;
+  }
 }
 
 /** `vi.waitFor` and `vi.waitUntil` reject on timeout, so awaiting one is the check. */
@@ -203,7 +236,7 @@ function settlesOnEvent(node: NodeOf<"NewExpression">): boolean {
 function awaitsSynchronization(body: Node): boolean {
   let found = false;
   walk(body, (node) => {
-    if (found) return false;
+    if (found || isFunctionNode(node)) return false;
     if (
       node.type === "AwaitExpression" &&
       unwrapExpression(node.argument, TYPE_PARENS_CHAIN).type !== "CallExpression"
@@ -218,25 +251,27 @@ function awaitsSynchronization(body: Node): boolean {
  * same-file function that does (one level), or calls an imported function Doctor cannot read and
  * that may assert. Nested callbacks count, so `await vi.waitFor(() => expect(x))` is an assertion.
  */
-export function mayAssert(body: Node, analysis: TestAnalysis, followLocal = true): boolean {
-  let found = awaitsSynchronization(body);
+export function mayAssert(
+  body: Node,
+  analysis: TestAnalysis,
+  followLocal = true,
+  observeAsync = true,
+): boolean {
+  let found = observeAsync && awaitsSynchronization(body);
+  const observes = (node: Node) => observeAsync && observed(node, body, analysis);
   walk(body, (node, parent) => {
     if (found) return false;
-    if (node.type === "NewExpression" && observed(parent) && settlesOnEvent(node)) {
-      found = true;
+    if (node.type === "NewExpression" && settlesOnEvent(node)) {
+      found = observes(node);
       return false;
     }
     if (node.type !== "CallExpression") return;
-    if (
-      isAssertionCall(analysis, node.callee) ||
-      (observed(parent) && isWaitCall(analysis, node.callee))
-    ) {
-      found = true;
-      return;
-    }
     const callee = unwrapExpression(node.callee, TYPE_PARENS_CHAIN);
-    const discarded = parent?.type === "ExpressionStatement" || parent?.type === "AwaitExpression";
-    if (discarded && fromCallResult(analysis, callee, parent)) {
+    if (isWaitCall(analysis, callee)) {
+      found = observes(node);
+      return false;
+    }
+    if (isAssertionCall(analysis, callee)) {
       found = true;
       return;
     }
@@ -244,21 +279,28 @@ export function mayAssert(body: Node, analysis: TestAnalysis, followLocal = true
     // Cypress commands fail the test when the page or element is missing; Chai chains use `.should(...)`.
     const root = calleeRoot(callee);
     const query = name ?? calleeName(callee);
-    if (
-      name === "should" ||
-      (root.type === "Identifier" && root.name === "cy") ||
-      (discarded && THROWING_QUERY.test(query) && (!query.startsWith("find") || observed(parent)))
-    ) {
+    if (name === "should" || (root.type === "Identifier" && root.name === "cy")) {
+      found = true;
+      return;
+    }
+    if (query.startsWith("find") && THROWING_QUERY.test(query)) {
+      found = observes(node);
+      return;
+    }
+    const discarded = parent?.type === "ExpressionStatement" || parent?.type === "AwaitExpression";
+    if (discarded && (fromCallResult(analysis, callee, parent) || THROWING_QUERY.test(query))) {
       found = true;
       return;
     }
     if (callee.type !== "Identifier") return;
     const local = resolveFunction(analysis.scope, callee);
     if (local) {
+      const observedCall = observes(node);
       if (
         followLocal &&
         local.body &&
-        (mayAssert(local.body, analysis, false) || throwsInside(local.body))
+        (!local.async || observedCall) &&
+        (mayAssert(local.body, analysis, false, observedCall) || throwsInside(local.body))
       )
         found = true;
       return;

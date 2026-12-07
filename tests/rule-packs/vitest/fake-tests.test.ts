@@ -162,17 +162,49 @@ test('empty', () => {})
     ).toEqual(["VITEST0003"]);
   });
 
-  test("stays quiet for type-level bodies, global writes and awaited calls after assignments", async () => {
+  test("counts returned aggregates and transparently wrapped checks", async () => {
     expect(
       await codes(`
+test('returned waits', () => Promise.all([vi.waitUntil(() => ready()), vi.waitUntil(() => healthy())]))
+test('wrapped wait', async () => { await (vi.waitFor(() => ready()) as Promise<void>); log() })
+test('returned query', () => { return screen.findByText('x') })
+test('awaited queries', async () => { await Promise.all([screen.findByText('x')]); log() })
+`),
+    ).toEqual([]);
+  });
+
+  test("does not credit detached aggregates, callbacks or imported queries", async () => {
+    expect(
+      await codes(`
+import { findByText } from '@testing-library/dom'
+test('floating aggregate', () => { Promise.all([vi.waitUntil(() => ready())]) })
+test('floating callback', () => { setTimeout(async () => { await vi.waitFor(() => ready()) }, 0) })
+test('floating imported query', () => { findByText(container, 'x') })
+test('shadowed aggregate', () => { const Promise = { all: (values) => values.length }; return Promise.all([vi.waitUntil(() => ready())]) })
+`),
+    ).toEqual(Array(4).fill("VITEST0003"));
+  });
+
+  test("distinguishes type assertions from ordinary type syntax", async () => {
+    expect(
+      await codes(`
+import { expectTypeOf } from 'vitest'
 test('a', () => { vi.fn<() => string>().mockReturnValue('a') })
 test('b', () => { class Foo implements Mocked<Bar> { x = vi.fn() } })
-test('c', () => { process.stdout.write = () => true })
-test('d', async () => { document.body.innerHTML = '<b/>'; await click() })
-test('e', () => { vi.fn().mockReturnValue('a') })
-test('f', () => { const user = parse<User>('{}'); console.log(user) })
+test('c', () => { vi.fn().mockReturnValue('a') })
+test('d', () => { const user = parse<User>('{}'); console.log(user) })
+test('e', () => { expectTypeOf(vi.fn<() => string>()).toBeFunction() })
 `),
-    ).toEqual(["VITEST0003", "VITEST0003"]);
+    ).toEqual(Array(4).fill("VITEST0003"));
+  });
+
+  test("stays quiet for global writes and awaited calls after assignments", async () => {
+    expect(
+      await codes(`
+test('global write', () => { process.stdout.write = () => true })
+test('local setup', async () => { let input; input = '<b/>'; await click(input) })
+`),
+    ).toEqual([]);
   });
 
   test("ignores test and it that Vitest does not own", async () => {
@@ -307,6 +339,7 @@ describe("VITEST0004 self-fulfilling expects", () => {
       await codes(`
 test('unknown', () => {
   expect(+1n).toBe(1)
+  expect(-{ toString: 0 }).toBe(1)
   expect({ a: void 0 }).not.toEqual({})
   expect(null).not.toMatchObject({})
   expect({ 1: 'x' }).toEqual({ 1: 'y' })
