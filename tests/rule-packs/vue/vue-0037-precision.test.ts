@@ -635,6 +635,43 @@ ${script}
 });
 
 test.each([
+  ["an explicit bind", '<Picker :preview-step="previewStep" @pick="history.push($event)" />', true],
+  ["a same-name bind", '<Picker :preview-step @pick="history.push($event)" />', true],
+  ["a literal attribute", '<Picker preview-step="previewStep" />', false],
+  ["a shadowed same-name bind", '<Picker v-for="previewStep in history" :preview-step />', false],
+  [
+    "a same-name bind in a shadowing slot",
+    '<Picker v-slot="{ previewStep }"><Picker :preview-step /></Picker>',
+    false,
+  ],
+  ["a dotted component", '<previewStep.main v-bind="{ canSkip: true }" />', true],
+  ["a shadowed dotted component", '<previewStep.main v-for="previewStep in history" />', false],
+  ["a dotted tag in v-pre", "<p v-pre><previewStep.main :preview-step /></p>", false],
+])("checks whether %s reads the template registry binding", async (_name, template, read) => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noUnusedProps,
+    files: {
+      "src/Child.vue": registryChild,
+      "src/Picker.vue": `<script setup lang="ts">
+import type { Step } from './types'
+defineProps<{ previewStep?: Step }>()
+const emit = defineEmits<{ pick: [step: Step] }>()
+</script><template><button v-if="previewStep" @click="emit('pick', previewStep)" /></template>`,
+      "src/types.ts": registryTypes,
+      "src/Flow.vue": `<script setup lang="ts">
+import { ref } from 'vue'
+import Child from './Child.vue'
+import Picker from './Picker.vue'
+import type { Step } from './types'
+const history = ref<Step[]>([])
+const previewStep: Step = { main: Child }
+</script><template>${registryLoop}${template}</template>`,
+    },
+  });
+  expect(diagnostics.map(({ confidence }) => confidence)).toEqual(read ? [] : ["heuristic-high"]);
+});
+
+test.each([
   ["an unconsumed export alias", "export { preview as step }", ""],
   ["an unconsumed default export", "export default (preview)", ""],
   ["a type-only namespace import", "export { preview }", "import type * as steps from './steps'"],

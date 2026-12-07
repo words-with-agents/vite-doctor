@@ -15,12 +15,16 @@ import {
 import type { ComponentNode, ComponentUsageEdge, FileFacts, ScriptProgram } from "../primitives.js";
 import { bindingExpression, objectMayBind } from "./component-facts-bindings.js";
 import { callsIdentifier } from "./component-facts-props.js";
-import { camelize } from "./component-facts.js";
+import { camelize, tagCandidates } from "./component-facts.js";
 import { loadSourceFile } from "./facts.js";
 import type { ScanSession } from "./scan-session.js";
 import { parseScriptResult } from "./script.js";
 import { analyzeScriptProgram, type ScopeReference } from "./script-scope.js";
-import { templateExpressionReferences, walkTemplateExpressions } from "./template.js";
+import {
+  TemplateNodeType,
+  templateExpressionReferences,
+  walkTemplateExpressions,
+} from "./template.js";
 import type { GraphIndex } from "./workspace-graph-index.js";
 
 type ScriptImport = { imported: string; source: string };
@@ -336,11 +340,39 @@ export async function linkLoopContracts(
     let reads = templateReads.get(file.path);
     if (!reads) {
       const names = new Set<string>();
-      walkTemplateExpressions(handle.templateAst, (expression, locals) => {
-        for (const { id, mode } of templateExpressionReferences(expression)) {
-          if (mode !== "w" && !locals.has(id.name)) names.add(id.name);
-        }
-      });
+      const setupNames = new Set([
+        ...(file.component?.setupBindings ?? []),
+        ...(file.component?.imports.map(({ local }) => local) ?? []),
+        ...(file.component?.props?.map(({ name }) => name) ?? []),
+      ]);
+      walkTemplateExpressions(
+        handle.templateAst,
+        (expression, locals) => {
+          for (const { id, mode } of templateExpressionReferences(expression)) {
+            if (mode !== "w" && !locals.has(id.name)) names.add(id.name);
+          }
+        },
+        undefined,
+        (element, locals) => {
+          for (const prop of element.props) {
+            if (
+              prop.type === TemplateNodeType.DIRECTIVE &&
+              prop.name === "bind" &&
+              !prop.exp &&
+              prop.arg?.isStatic
+            ) {
+              const name = camelize(prop.arg.content);
+              if (!locals.has(name)) names.add(name);
+            }
+          }
+          const dot = element.tag.indexOf(".");
+          if (element.tagType !== 1 || dot <= 0) return;
+          const prefix = element.tag.slice(0, dot);
+          if (locals.has(prefix)) return;
+          const binding = tagCandidates(prefix).find((candidate) => setupNames.has(candidate));
+          if (binding !== undefined && !locals.has(binding)) names.add(binding);
+        },
+      );
       templateReads.set(file.path, (reads = names));
     }
     return reads.has(name);
