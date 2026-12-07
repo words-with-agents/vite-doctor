@@ -77,7 +77,7 @@ export function uncleanedLifecycleResources(
 
 export async function uncleanedWatcherResources(
   ctx: RuleContext,
-): Promise<Array<{ start: number; end: number }>> {
+): Promise<Array<{ start: number; end: number; kind: ResourceKind; apiName: string }>> {
   if (!scriptMayName(ctx, WATCHER_NAMES) || !fileMayAcquireResource(ctx)) return [];
   const evidence = resourceEvidence(ctx, await isNuxtClientComponent(ctx));
   return evidence.watcherResources
@@ -85,7 +85,35 @@ export async function uncleanedWatcherResources(
       (resource) =>
         (!resource.event || resource.event.browser) && !evidence.cleansWatcher(resource),
     )
-    .map((resource) => ({ start: resource.node.start, end: resource.node.end }));
+    .map((resource) => ({
+      start: resource.node.start,
+      end: resource.node.end,
+      kind: resource.kind,
+      apiName: resourceApiName(resource),
+    }));
+}
+
+function resourceApiName(resource: Resource): string {
+  const callee = unwrapExpression(resource.node.callee, RESOURCE_WRAPPERS);
+  const name =
+    callee.type === "Identifier"
+      ? callee.name
+      : callee.type === "MemberExpression"
+        ? memberName(callee)
+        : undefined;
+  if (name) return resource.node.type === "NewExpression" ? `new ${name}()` : `${name}()`;
+  switch (resource.kind) {
+    case "timeout":
+      return "setTimeout()";
+    case "interval":
+      return "setInterval()";
+    case "listener":
+      return "addEventListener()";
+    case "socket":
+      return "new WebSocket()";
+    case "observer":
+      return "an observer";
+  }
 }
 
 export function replaceableEventListeners(ctx: RuleContext): Array<{ start: number; end: number }> {

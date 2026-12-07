@@ -6,9 +6,10 @@ export const preferGetRequestIp = createRule({
     id: "h3/request/prefer-get-request-ip",
     title: "Use request IP utilities instead of raw IP headers",
     description:
-      "Request-sensitive H3 handlers should not trust client-controlled forwarding headers directly.",
+      "Flags a read of x-forwarded-for, x-real-ip, cf-connecting-ip, true-client-ip, or x-client-ip whose value is passed to a rate limiter or IP allow/deny call (names such as rateLimit, throttle, blockIp), directly, through a const, or through a local helper's return value.",
+    why: "Any client can send these headers. A rate limiter keyed on the raw header lets a caller pick a new key per request, and x-forwarded-for can hold a comma-separated list rather than one address.",
     recommendedReplacement:
-      "Use getRequestIP(event) and configure trusted proxies centrally instead of reading IP headers directly.",
+      "Read the address with getRequestIP(event). Behind a proxy, configure which proxies are trusted in the server (H3 v2: srvx's trustProxy option; H3 v1: your platform or reverse proxy) rather than trusting the header in the handler.",
     category: "request",
     severity: "warn",
     confidence: "heuristic-medium",
@@ -32,7 +33,7 @@ export const preferGetRequestIp = createRule({
           "This request-sensitive code reads a forwarded client IP header directly.",
           (h3Major(ctx, node.callee) ?? 0) >= 2
             ? "Configure srvx's trustProxy option for the proxies in front of the server, then read the client address with getRequestIP(event) or event.req.ip."
-            : "Use the h3 request IP utility with trusted proxy configuration.",
+            : "Use getRequestIP(event). It returns the socket address; pass { xForwardedFor: true } only when a proxy you control overwrites that header.",
         );
       },
     };

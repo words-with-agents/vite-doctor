@@ -41,8 +41,8 @@ export const noPlainEnvInAppCode = createRule({
         "nuxt/runtime/no-plain-env-in-app-code",
         "error",
         "runtime-config",
-        "process.env is not the public runtime contract for Nuxt app code.",
-        "Expose values through runtimeConfig.public and read them with useRuntimeConfig().",
+        "Nuxt does not expose process.env to the browser bundle, so this value is undefined on the client even when it works during SSR.",
+        "Declare the value in runtimeConfig (under public if the browser needs it) and read it with useRuntimeConfig().",
       );
     };
     return { MemberExpression: visit, Literal: visit };

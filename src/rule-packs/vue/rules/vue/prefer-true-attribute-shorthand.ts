@@ -36,7 +36,7 @@ export const preferTrueAttributeShorthand = createRule({
     id: RULE_ID,
     title: "Prefer true attribute shorthand",
     description: "Prefer native boolean attributes over v-bind expressions that only pass true.",
-    why: "Native boolean attributes are true by presence, so binding a literal true adds template noise without changing behavior.",
+    why: 'For a boolean HTML attribute, disabled and :disabled="true" render the same attribute, so binding a literal true only adds noise.',
     recommendedReplacement:
       'Use the bare native attribute, such as disabled, instead of :disabled="true".',
     examples: [
@@ -68,7 +68,7 @@ export const preferTrueAttributeShorthand = createRule({
 
           ctx.report(
             diagnostics.VUE0024({
-              why: `Use the native ${argumentName} boolean attribute instead of binding true.`,
+              why: `\`:${argumentName}="true"\` binds a literal true to a boolean HTML attribute that is already true when written as \`${argumentName}\`.`,
               fix: `Use ${argumentName}.`,
             }),
             {

@@ -1,15 +1,17 @@
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 export const sampleSize = 20;
 
 /**
  * @typedef {{ corpus: string, file: string, line?: number, message?: string }} Finding
- * @typedef {{ corpus: string, file: string, line?: number, note?: string }} Label
+ * @typedef {{ corpus: string, file: string, line?: number, messagePrefix?: string, note?: string }} Label
  */
 
 /**
  * A label matches a finding in the same corpus and file. A label without a line matches any line of
- * that file, which is how a control says "nothing in this file".
+ * that file, which is how a control says "nothing in this file". A message prefix can distinguish
+ * findings that share a location, including project diagnostics with no source location.
  * @param {Label} label
  * @param {Finding} finding
  */
@@ -17,7 +19,8 @@ function matches(label, finding) {
   return (
     label.corpus === finding.corpus &&
     label.file === finding.file &&
-    (label.line === undefined || label.line === finding.line)
+    (label.line === undefined || label.line === finding.line) &&
+    (label.messagePrefix === undefined || finding.message?.startsWith(label.messagePrefix) === true)
   );
 }
 
@@ -74,7 +77,7 @@ export function sampleFindings(findings, seed, limit = sampleSize) {
  * has its declaration in the labels file under `declarations.<corpus>`, because the corpus's own
  * config stays out of the run. `guards` joins the config's `guards`; `options` become the Rule's
  * options. Pass the corpus to get its declarations.
- * @param {{ rule: string, analysis?: string, declarations?: Record<string, { guards?: unknown[], options?: unknown }> }[]} labelsList
+ * @param {{ code: string, rule: string, analysis?: string, declarations?: Record<string, { guards?: unknown[], options?: unknown }> }[]} labelsList
  * @param {"auto" | "strict" | undefined} preset
  * @param {string} [corpus]
  */
@@ -82,12 +85,20 @@ export function precisionConfig(labelsList, preset, corpus) {
   const analyses = [...new Set(labelsList.flatMap((labels) => labels.analysis ?? []))].sort();
   const declared = labelsList.flatMap((labels) => {
     const declaration = corpus === undefined ? undefined : labels.declarations?.[corpus];
-    return declaration ? [{ rule: labels.rule, ...declaration }] : [];
+    return declaration ? [{ ...declaration, code: labels.code, rule: labels.rule }] : [];
   });
   const guards = declared.flatMap((declaration) => declaration.guards ?? []);
-  const options = new Map(
-    declared.filter((declaration) => declaration.options).map((d) => [d.rule, d.options]),
-  );
+  const options = new Map();
+  for (const declaration of declared) {
+    if (declaration.options === undefined) continue;
+    const previous = options.get(declaration.rule);
+    if (previous && !isDeepStrictEqual(previous.options, declaration.options)) {
+      throw new Error(
+        `Conflicting declarations for ${corpus}, Rule ${declaration.rule}: ${previous.code} and ${declaration.code}.`,
+      );
+    }
+    if (!previous) options.set(declaration.rule, declaration);
+  }
   const rules = preset ? labelsList.filter((labels) => options.has(labels.rule)) : labelsList;
   return {
     extends: preset ?? "strict",
@@ -95,13 +106,15 @@ export function precisionConfig(labelsList, preset, corpus) {
     ...(guards.length && { guards }),
     ...(rules.length && {
       rules: Object.fromEntries(
-        rules.map((labels) => [
-          labels.rule,
-          options.has(labels.rule) ? ["warn", options.get(labels.rule)] : "warn",
-        ]),
+        rules.map((labels) => [labels.rule, ruleSetting(options.get(labels.rule))]),
       ),
     }),
   };
+}
+
+/** @param {{ options?: unknown } | undefined} declaration */
+function ruleSetting(declaration) {
+  return declaration ? ["warn", declaration.options] : "warn";
 }
 
 /**

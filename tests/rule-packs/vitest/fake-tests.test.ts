@@ -116,12 +116,69 @@ describe('rules', () => {
 const seen = []
 test('a', () => { // @ts-expect-error wrong
   run(1) })
+test('type assertion', () => { const result = run() satisfies string })
 test('b', () => { if (bad()) throw new Error('x') })
 test('c', () => { seen.push(1) })
+test('state assignment', () => { seen[0] = 2 })
+test('throw from catch', () => { try { run() } catch (error) { throw error } })
 test('d', () => { expect(() => { test('inner', () => { run() }) }).toThrow() })
 test('e', () => { const local = []; local.push(1) })
 `),
     ).toEqual(["VITEST0003"]);
+  });
+
+  test("does not count teardown or scalar awaits as assertions", async () => {
+    expect(
+      await codes(`
+afterEach(async () => { const cleanup = Promise.resolve(); await cleanup })
+test('empty', () => {})
+test('number literal', async () => { await 0 })
+test('scalar binding', async () => { const value = 0; await value })
+test('scalar alias', async () => { const value = 0; const alias = value; await alias })
+test('mutable scalar', async () => { let value = 0; await value })
+test('synchronization', async () => { const gate = Promise.resolve(); await gate })
+test('synchronization alias', async () => { const gate = Promise.resolve(); const alias = gate; await alias })
+`),
+    ).toEqual(Array(5).fill("VITEST0003"));
+  });
+
+  test("preserves synchronization awaits supplied by a for-of loop", async () => {
+    expect(
+      await codes(`
+const gates = [Promise.resolve()]
+test('waits for gates', async () => { for (const gate of gates) await gate })
+`),
+    ).toEqual([]);
+  });
+
+  test.each([
+    { body: "const cleanup = startCleanup(); await cleanup.finish()", expected: ["VITEST0003"] },
+    { body: "const { finish } = startCleanup(); await finish()", expected: ["VITEST0003"] },
+    {
+      body: "const cleanup = startCleanup(); await cleanup.finish(); expect(leaks()).toBe(0)",
+      expected: [],
+    },
+  ])("requires assertion evidence in teardown: $body", async ({ body, expected }) => {
+    expect(
+      await codes(`
+import { afterEach } from 'vitest'
+async function teardown() { ${body} }
+afterEach(async () => { await teardown() })
+test('empty', () => {})
+`),
+    ).toEqual(expected);
+  });
+
+  test("reports reads, strings, caught throws and uncalled callbacks", async () => {
+    expect(
+      await codes(`
+const records = []
+test('read', () => { records.slice() })
+test('log', () => { console.log('satisfies expectType @ts-expect-error') })
+test('caught', () => { try { throw new Error('x') } catch {} })
+test('uncalled', () => { const later = () => { throw new Error('x') } })
+`),
+    ).toEqual(Array(4).fill("VITEST0003"));
   });
 
   test("treats waits, thrown helpers, Testing Library queries and Cypress chains as checks", async () => {
@@ -183,6 +240,24 @@ test('floating imported query', () => { findByText(container, 'x') })
 test('shadowed aggregate', () => { const Promise = { all: (values) => values.length }; return Promise.all([vi.waitUntil(() => ready())]) })
 `),
     ).toEqual(Array(4).fill("VITEST0003"));
+  });
+
+  test("uses the body of local query-named helpers as assertion evidence", async () => {
+    expect(
+      await codes(`
+function findById(id) { const result = lookup(id); expect(result.id).toBe(id); return result }
+test('checked', () => { const result = findById('a'); console.log(result) })
+`),
+    ).toEqual([]);
+    expect(
+      await codes(`
+async function findById(id) { const result = await lookup(id); expect(result.id).toBe(id); return result }
+function getById(id) { return lookup(id) }
+test('detached', () => { findById('a') })
+test('awaited', async () => { await findById('a'); log() })
+test('unchecked', () => { getById('a') })
+`),
+    ).toEqual(Array(2).fill("VITEST0003"));
   });
 
   test("distinguishes type assertions from ordinary type syntax", async () => {
@@ -247,6 +322,35 @@ afterEach(() => { check.equal(leaks(), 0) })
 test('with teardown assertion', () => { run() })
 `),
     ).toEqual([]);
+  });
+
+  test.each([
+    [
+      "import supertest from 'supertest'",
+      "const request = supertest(app); await request.get('/idle').expect(204)",
+    ],
+    ["import request from 'supertest'", "await request(app).get('/idle').expect(204)"],
+    ["import { agent as client } from 'supertest'", "await client(app).get('/idle').expect(204)"],
+  ])("recognizes SuperTest teardown assertions from %s", async (declaration, assertion) => {
+    expect(
+      await codes(`
+import { afterEach } from 'vitest'
+${declaration}
+afterEach(async () => { ${assertion} })
+test('drains queue', () => { drainQueue() })
+`),
+    ).toEqual([]);
+  });
+
+  test("does not confuse an unrelated expect method with SuperTest", async () => {
+    expect(
+      await codes(`
+import { afterEach } from 'vitest'
+import createClient from './client'
+afterEach(async () => { const client = createClient(); await client.get('/idle').expect(204) })
+test('empty', () => {})
+`),
+    ).toEqual(["VITEST0003"]);
   });
 
   test("does not treat shadowed or unrelated assert objects as assertions", async () => {
@@ -334,6 +438,19 @@ test.runIf(false)('not run', callback)
 });
 
 describe("VITEST0004 self-fulfilling expects", () => {
+  test("does not prove negated matches from unsupported object comparisons", async () => {
+    expect({ __proto__: null }).toEqual({});
+    expect({ value: null }).toMatchObject({ value: {} });
+    expect(
+      await codes(`
+test('fixtures', () => {
+  expect({ __proto__: null }).not.toEqual({})
+  expect({ value: null }).not.toMatchObject({ value: {} })
+})
+`),
+    ).toEqual([]);
+  });
+
   test("reports only checks it can prove pass, and survives literals that throw when coerced", async () => {
     expect(
       await codes(`

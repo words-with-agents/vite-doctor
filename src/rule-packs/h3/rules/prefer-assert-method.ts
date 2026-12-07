@@ -19,9 +19,10 @@ export const preferAssertMethod = createRule({
     id: "h3/request/prefer-assert-method",
     title: "Use assertMethod for single-method handlers",
     description:
-      "Single-method H3 handlers should use the H3 method assertion helper instead of ad hoc method checks.",
+      "Flags an if at the top of an H3 handler that compares the request method to one HTTP method and throws when it differs. Nitro route files are skipped: there the method belongs in the file name, such as items.post.ts.",
+    why: 'assertMethod(event, "POST") throws H3\'s 405 error for any other method. A hand-written check has to choose the status and message itself, and handlers in the same app end up answering a wrong method with 400, 404, or 405.',
     recommendedReplacement:
-      'Use assertMethod(event, "POST") for handlers that accept one HTTP method.',
+      'Replace the check with assertMethod(event, "POST") as the first statement. Pass true as the third argument to also accept HEAD.',
     category: "request",
     severity: "info",
     confidence: "heuristic-high",

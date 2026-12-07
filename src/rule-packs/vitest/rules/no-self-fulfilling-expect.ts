@@ -217,18 +217,17 @@ function isObject(value: unknown): value is object {
   return typeof value === "object" && value !== null && !(value instanceof RegExp);
 }
 
-function matchesSubset(actual: unknown, expected: unknown): boolean {
-  if (typeof expected !== "object" || expected === null || typeof actual !== "object" || !actual)
-    return Object.is(actual, expected);
-  if (Array.isArray(expected))
-    return (
-      Array.isArray(actual) &&
-      actual.length === expected.length &&
-      expected.every((item, index) => matchesSubset(actual[index], item))
-    );
-  return Object.entries(expected).every(([key, item]) =>
-    matchesSubset((actual as Record<string, unknown>)[key], item),
-  );
+function matchesSubset(actual: unknown, expected: object): boolean | undefined {
+  if (Array.isArray(expected) && (!Array.isArray(actual) || actual.length !== expected.length))
+    return false;
+  if (!isObject(actual)) return undefined;
+  for (const [key, item] of Object.entries(expected)) {
+    if (!Object.hasOwn(actual, key)) return false;
+    const value = (actual as Record<string, unknown>)[key];
+    const match = isObject(item) ? matchesSubset(value, item) : Object.is(value, item);
+    if (match !== true) return match;
+  }
+  return true;
 }
 
 function literalValue(
@@ -237,7 +236,7 @@ function literalValue(
   const node = unwrapExpression(expression, TYPE_PARENS_CHAIN);
   switch (node?.type) {
     case "Literal":
-      return { known: true, value: node.value };
+      return "regex" in node ? { known: false } : { known: true, value: node.value };
     case "TemplateLiteral":
       return node.expressions.length === 0
         ? { known: true, value: node.quasis[0]?.value.cooked }
@@ -264,7 +263,8 @@ function literalValue(
         if (property.type !== "Property") return { known: false };
         const key = propertyKey(property.key, property.computed);
         const item = literalValue(property.value);
-        if (key === undefined || !item.known) return { known: false };
+        if (key === undefined || key === "__proto__" || key === "constructor" || !item.known)
+          return { known: false };
         value[key] = item.value;
       }
       return { known: true, value };

@@ -692,6 +692,7 @@ export function walkTemplateExpressions(
   root: TemplateRootNode | null | undefined,
   visit: TemplateExpressionVisitor,
   parseExpression = parseTemplateExpression,
+  visitElement?: (element: TemplateElementNode, locals: ReadonlySet<string>) => void,
 ) {
   if (!root) return;
   const empty = new Set<string>();
@@ -723,6 +724,7 @@ export function walkTemplateExpressions(
       }
       const body = slotBindings.length ? new Set([...loop, ...slotBindings]) : loop;
       scopes.set(node, { outer: inherited, loop, body });
+      visitElement?.(node, loop);
     }
     if (node.type === TemplateNodeType.INTERPOLATION) collect(node.content, inherited);
     if (node.type !== TemplateNodeType.DIRECTIVE) return;

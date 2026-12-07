@@ -499,9 +499,9 @@ test("same-name prop shorthand reports matching prop bindings", async () => {
   });
 
   expect(result.diagnostics.map((item) => item.message)).toEqual([
-    "Use Vue's same-name prop shorthand for my-prop.",
-    "Use Vue's same-name prop shorthand for user.",
-    "Use Vue's same-name prop shorthand for account-id.",
+    '`:my-prop="myProp"` repeats the name. Vue 3.4+ accepts `:my-prop` for a binding whose value has the same logical name.',
+    '`:user="user"` repeats the name. Vue 3.4+ accepts `:user` for a binding whose value has the same logical name.',
+    '`v-bind:account-id="accountId"` repeats the name. Vue 3.4+ accepts `v-bind:account-id` for a binding whose value has the same logical name.',
   ]);
 });
 
