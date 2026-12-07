@@ -1173,21 +1173,21 @@ test("a gradient through three or more hues is artwork, while a two-hue or gray 
     },
   });
   expect(
-    result.diagnostics.map(({ why }) =>
+    sites(result.diagnostics).map(({ why }) =>
       why
         .match(/^"([^"]+)"|color (#\w+)/)
         ?.slice(1)
         .join(""),
     ),
   ).toEqual([
+    "from-emerald-300",
+    "via-cyan-400",
+    "to-blue-600",
     "#c62be8",
     "#671ce4",
     "#111",
     "#333",
     "#555",
-    "from-emerald-300",
-    "via-cyan-400",
-    "to-blue-600",
   ]);
 });
 
@@ -1208,7 +1208,7 @@ test.each([
     files: { "src/App.vue": `<style>.sample { background: ${background}; }</style>` },
   });
   expect(
-    result.diagnostics.map(({ why }) => why.match(/color (.*?) in "background"/)?.[1]),
+    sites(result.diagnostics).map(({ why }) => why.match(/color (.*?) in "background"/)?.[1]),
   ).toEqual(expected);
 });
 
@@ -1249,7 +1249,9 @@ test.each([
       "src/App.vue": `<template><div class="bg-linear-to-r ${stops}" /></template>`,
     },
   });
-  expect(result.diagnostics.map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual(expected);
+  expect(sites(result.diagnostics).map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual(
+    expected,
+  );
 });
 
 test("colorUtility matches drop-shadow only against its own tokens", () => {
