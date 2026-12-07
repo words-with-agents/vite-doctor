@@ -166,3 +166,24 @@ test.each([
     expect(diagnostics.map(({ code }) => code)).toEqual(reports ? ["NUXT0006", "NUXT0009"] : []);
   },
 );
+
+test("NUXT0006 keeps reporting SVG sources and components under components/og that a page can render", async () => {
+  const { diagnostics } = await runProjectFixture({
+    framework: "nuxt",
+    dependencies: { "nuxt-og-image": "^7.2.1" },
+    rules: [preferNuxtImg],
+    files: {
+      "app/components/og/Card.vue": '<template><img :src="background" alt=""></template>',
+      "app/components/Logo.vue": '<template><img src="/logo.svg?v=2" alt="Logo"></template>',
+      "app/components/Query.vue": '<template><img src="/image?file=a.svg" alt=""></template>',
+      "app/components/Kit.vue":
+        '<template><img :src="`/assets/kit/${path}.svg`" alt="Kit"></template>',
+    },
+  });
+  expect(diagnostics.map(({ file }) => file.split("/").pop()).toSorted()).toEqual([
+    "Card.vue",
+    "Kit.vue",
+    "Logo.vue",
+    "Query.vue",
+  ]);
+});
