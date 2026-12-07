@@ -16,7 +16,10 @@ export { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
 export { noRestatedUnion } from "./no-restated-union.js";
 export { noObjectParameters } from "./no-object-parameters.js";
 export { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
-export { noUnvalidatedDeserialization } from "./no-unvalidated-deserialization.js";
+export {
+  noUnvalidatedDeserialization,
+  noUnvalidatedFileDeserialization,
+} from "./no-unvalidated-deserialization.js";
 export { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
 
 import { defineRulePack } from "../../../core/index.js";
@@ -33,7 +36,10 @@ import { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
 import { noRestatedUnion } from "./no-restated-union.js";
 import { noObjectParameters } from "./no-object-parameters.js";
 import { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
-import { noUnvalidatedDeserialization } from "./no-unvalidated-deserialization.js";
+import {
+  noUnvalidatedDeserialization,
+  noUnvalidatedFileDeserialization,
+} from "./no-unvalidated-deserialization.js";
 import { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
 
 import { noAnyTypeAliases } from "./no-any-type-aliases.js";
@@ -51,6 +57,7 @@ const strictRules = [
   noReduceAccumulatorCopy,
   noCallerChosenResultType,
   ...recommendedRules,
+  noUnvalidatedFileDeserialization,
   noCrossRealmWebInstanceof,
   noCrossRealmBuiltinInstanceof,
   noCrossRealmPrototypeIdentity,

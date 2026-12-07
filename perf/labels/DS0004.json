@@ -115,6 +115,12 @@
       "file": "packages/hoppscotch-common/src/components/app/Logo.vue",
       "line": 24,
       "note": "mix-blend-mode on a <path> of the logo drawing"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/og/Card.vue",
+      "line": 18,
+      "note": "inline style in og/Card.vue, which is rendered only by OgImage/Docs.takumi.vue, so Takumi draws it into a 1200x630 PNG outside the app theme"
     }
   ],
   "audit": {
@@ -158,13 +164,13 @@
         "false": 0
       },
       {
-        "shape": "og-helper-component",
+        "shape": "og-helper-component (fixed by this change)",
         "corpus": "nuxt-com",
-        "findings": 3,
-        "read": 3,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 3
+        "false": 0
       },
       {
         "shape": "runtime-template-value",
