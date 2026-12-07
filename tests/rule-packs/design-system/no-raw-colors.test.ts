@@ -987,11 +987,15 @@ test("requires geometry as well as fixed fills for two-color brand marks", async
     `src/components/${file}.vue`,
     `<template>\n  <div><svg viewBox="${viewBox}" fill="none"${attributes}>${body}</svg></div>\n</template>\n`,
   ];
-  const plate = '<path fill="#f00" d="M8 0h52q8 0 8 8v32q0 8-8 8H8q-8 0-8-8V8q0-8 8-8Z" />';
+  const plate =
+    '<path fill="#f00" d="M66.52 7.74c-.78-2.93-2.49-5.23-5.42-6.01C55.79.3 34 0 34 0S12.21.3 6.9 1.73C3.97 2.51 2.27 4.81 1.48 7.74C.05 13.05 0 24 0 24s.05 10.95 1.48 16.26c.78 2.93 2.49 5.23 5.42 6.01C12.21 47.7 34 48 34 48s21.79-.3 27.1-1.73c2.93-.78 4.64-3.08 5.42-6.01C67.95 34.95 68 24 68 24S67.95 13.05 66.52 7.74z" />';
   const play = '<path fill="#fff" d="M45 24 27 14v20" />';
-  const wordmark =
-    '<path fill="#00DC82" d="M0 16l8-16 8 16z" />' +
-    '<path fill="white" d="M20 0h4v16h-4z M28 0h4v16h-4z M36 0h4v16h-4z M44 0h4v16h-4z" />';
+  const insetPlate =
+    '<path fill="#f00" d="M66.52 7.74a8 8 0 0 0-5.62-5.66C55.91.74 34 .74 34 .74S12.09.74 7.1 2.08a8 8 0 0 0-5.62 5.66C.14 12.76.14 24 .14 24s0 11.24 1.34 16.26a8 8 0 0 0 5.62 5.66C12.09 47.26 34 47.26 34 47.26s21.91 0 26.9-1.34a8 8 0 0 0 5.62-5.66C67.86 35.24 67.86 24 67.86 24s0-11.24-1.34-16.26z" />';
+  const lettering =
+    '<path fill="white" d="M350 200V50h30l60 90V50h30v150h-30l-60-90v90z M498 92h30v60q0 20 16 20t16-20V92h30v64q0 44-46 44t-46-44z M608 200l37-56-34-52h30l20 30 20-30h30l-34 52 37 56h-30l-23-33-23 33z M725 92h20V60h28v32h27v25h-27v42q0 16 17 16h10v25h-17q-38 0-38-40v-43h-20z" />';
+  const mountains =
+    '<path fill="#00DC82" d="M168.303 200h111.522c3.543 0 7.022-.924 10.09-2.679A20.1 20.1 0 0 0 297.3 190a19.86 19.86 0 0 0 2.7-10.001 19.86 19.86 0 0 0-2.709-9.998L222.396 41.429a20.1 20.1 0 0 0-7.384-7.32 20.3 20.3 0 0 0-10.088-2.679c-3.541 0-7.02.925-10.087 2.68a20.1 20.1 0 0 0-7.384 7.32l-19.15 32.896L130.86 9.998a20.1 20.1 0 0 0-7.387-7.32A20.3 20.3 0 0 0 113.384 0c-3.542 0-7.022.924-10.09 2.679a20.1 20.1 0 0 0-7.387 7.319L2.709 170A19.85 19.85 0 0 0 0 179.999c-.002 3.511.93 6.96 2.7 10.001a20.1 20.1 0 0 0 7.385 7.321A20.3 20.3 0 0 0 20.175 200h70.004c27.737 0 48.192-12.075 62.266-35.633l34.171-58.652 18.303-31.389 54.93 94.285h-73.233zm-79.265-31.421-48.854-.011 73.232-125.706 36.541 62.853-24.466 42.01c-9.347 15.285-19.965 20.854-36.453 20.854" />';
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
@@ -1000,11 +1004,20 @@ test("requires geometry as well as fixed fills for two-color brand marks", async
       ["src/styles.css", theme],
       svg("AlertIcon", '<circle fill="#dc2626" /><path fill="#fff" d="M30 8v16m0 8v2" />'),
       svg("RedAlert", '<circle fill="#f00" /><path fill="#fff" d="M30 8v16m0 8v2" />'),
+      svg("RecordControl", '<path fill="#f00" d="M0 0H68V48H0Z" />' + play),
+      svg("TransformedPlay", plate + play.replace(" d=", ' transform="translate(0 100)" d=')),
+      svg(
+        "StatusDiagram",
+        '<path fill="#00DC82" d="M0 200L100 0l100 200z" />' + lettering,
+        ' class="h-6 w-auto"',
+        "0 0 800 200",
+      ),
       svg("UnusedColor", '<path fill="#f00" color="#fff" d="M45 24 27 14v20" />'),
       svg("Opacity", plate + play.replace(" d=", ' fill-opacity="0.2" d=')),
       svg("OpacityClass", plate + play, ' class="opacity-20"'),
       svg("PlayButton", plate + play),
-      svg("Wordmark", wordmark, ' class="h-6 w-auto"', "0 0 64 16"),
+      svg("InsetPlayButton", insetPlate + '<path fill="#fff" d="M27 34l18-10-18-10z" />'),
+      svg("Wordmark", mountains + lettering, ' class="h-6 w-auto"', "0 0 800 200"),
       svg("Plain", '<path fill="#000" /><path fill="#fff" />'),
       svg("TwoBrands", '<path fill="#f00" /><path stroke="#00f" />'),
       svg("Tinted", '<path fill="#f00" /><path fill="currentColor" />'),
@@ -1022,6 +1035,9 @@ test("requires geometry as well as fixed fills for two-color brand marks", async
     new Set([
       "AlertIcon.vue",
       "RedAlert.vue",
+      "RecordControl.vue",
+      "TransformedPlay.vue",
+      "StatusDiagram.vue",
       "UnusedColor.vue",
       "Opacity.vue",
       "OpacityClass.vue",

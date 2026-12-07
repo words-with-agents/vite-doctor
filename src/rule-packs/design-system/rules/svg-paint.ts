@@ -76,7 +76,7 @@ const svgPaintCache = new WeakMap<object, SvgPaintEvidence>();
 const fillableSvgTag = /^(?:circle|ellipse|path|polygon|polyline|rect|text|textpath|tspan)$/i;
 const svgContainerTag =
   /^(?:svg|g|a|switch|line|defs|mask|clippath|title|desc|metadata|lineargradient|radialgradient|stop)$/i;
-const fixedFillTag = /^(?:svg|g|path|rect|circle|ellipse|polygon|polyline|title|desc)$/i;
+const fixedFillTag = /^(?:svg|g|path|title|desc)$/i;
 
 type SvgAttribute =
   | AST.VAttribute
@@ -163,7 +163,10 @@ export function svgPaintsOf(
   ): void => {
     if (!child) return;
     const element = tagName(child);
-    if (element === "mask") return;
+    if (element === "mask") {
+      mark.fixedFills = false;
+      return;
+    }
     drawn &&= element !== "defs" && element !== "clippath";
     let fill = inheritedFill;
     if (child.type === "VElement" || child.type === "JSXElement") {
@@ -189,7 +192,10 @@ export function svgPaintsOf(
             mark.fixedFills = false;
         }
         const literal = isLiteralAttribute(attr);
-        if (/^(?:opacity|fill-?opacity|stroke-?opacity)$/i.test(name)) mark.fixedFills = false;
+        if (
+          /^(?:opacity|fill-?opacity|stroke-?opacity|transform|mask|clip-?path|filter)$/i.test(name)
+        )
+          mark.fixedFills = false;
         if (!literal && /^(?:class|classname|d)$/i.test(name)) mark.fixedFills = false;
         if (/^(?:color|style)$/i.test(name)) wordmark.localColor = true;
         if ((wordmarkCandidate || mark.fixedFills) && drawn && element === "path" && name === "d")
@@ -309,39 +315,56 @@ function hasQrCodePaints(paints: SvgPaint[]): boolean {
 }
 
 function isTwoColorMark(svg: LintNode, shapes: { fill: string; path?: string }[]): boolean {
-  const chromatic = new Set<string>();
-  let letteringContours = 0;
-  let youtubeTriangle = false;
+  let chromatic: { key: string; path: string } | undefined;
+  const whitePaths: string[] = [];
   for (const { fill, path } of shapes) {
     const rgb = parseRgb(namedColorHex(fill) ?? fill);
-    if (!rgb || rgb[3] !== 1) return false;
+    if (!rgb || rgb[3] !== 1 || !path) return false;
     const key = rgb.slice(0, 3).join();
-    if (key === "0,220,130" || key === "255,0,0") chromatic.add(key);
-    else if (key === "255,255,255") {
-      letteringContours += (path?.match(/[Mm]\s*[+\-.\d]/g) ?? []).length;
-      const pathTokens = path?.match(/[a-z]|[+-]?(?:\d*\.)?\d+/gi)?.join(" ");
-      youtubeTriangle ||= pathTokens !== undefined && youtubePlayTriangle.test(pathTokens);
+    if (key === "0,220,130" || key === "255,0,0") {
+      if (chromatic) return false;
+      chromatic = { key, path: svgPathTokens(path) };
+    } else if (key === "255,255,255") {
+      whitePaths.push(svgPathTokens(path));
     } else return false;
   }
-  if (chromatic.size !== 1) return false;
+  if (!chromatic || !whitePaths.length) return false;
   const bounds = viewBoxOf(svg, true);
   if (!bounds) return false;
   const [, , width, height] = bounds;
   return (
-    (chromatic.has("0,220,130") && height > 0 && width >= 2 * height && letteringContours >= 4) ||
-    (chromatic.has("255,0,0") &&
+    (chromatic.key === "0,220,130" &&
+      height > 0 &&
+      width >= 2 * height &&
+      nuxtMountains.test(chromatic.path) &&
+      whitePaths.reduce((sum, path) => sum + (path.match(/\b[Mm] /g) ?? []).length, 0) === 4) ||
+    (chromatic.key === "255,0,0" &&
       bounds.join() === "0,0,68,48" &&
-      shapes.length === 2 &&
-      youtubeTriangle)
+      youtubePlayPlate.test(chromatic.path) &&
+      whitePaths.length === 1 &&
+      youtubePlayTriangle.test(whitePaths[0]))
   );
 }
 
+function svgPathTokens(path: string): string {
+  return (
+    path
+      .match(/[a-z]|[+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?|[^\s,]/gi)
+      ?.map((token) => (Number.isFinite(Number(token)) ? String(Number(token)) : token))
+      .join(" ") ?? ""
+  );
+}
+
+const nuxtMountains =
+  /^M (?:24\.7203 29\.704 H 41\.1008 C 41\.6211|168\.303 200 h 111\.522 c 3\.543|103\.405 120\.261 h 68\.52 c 2\.177) /;
+const youtubePlayPlate =
+  /^M 66\.52 7\.74 (?:c -0\.78 -2\.93|a 8(?:\.\d+)? 8(?:\.\d+)? 0 0 0 -5\.\d+ -5\.\d+) .* 34 (?:0(?:\.\d+)?|1) .* 34 (?:47(?:\.\d+)?|48(?:\.\d+)?) .* [Zz]$/;
 const youtubePlayTriangle =
-  /^(?:[Mm] 45 24 (?:L )?27 14 (?:(?:L )?27 34|v 20)|[Mm] 27 34 l 18 -10 -18 -10)(?: [Zz])?$/;
+  /^(?:[Mm] 45 24 (?:(?:L )?27 14 (?:L )?27 34|27 14 v 20)|[Mm] 27 34 l 18 -10 -18 -10)(?: [Zz])?$/;
 
 /**
  * Whether the `<svg>` is brand or illustration artwork, whose colors are part of the drawing rather
- * than a theme: it paints several literal colors, a brand color on black or white, lives in a logo
+ * than a theme: it paints several literal colors, matches a known two-color mark, lives in a logo
  * component, uses fixed black and white fills in a QR code path, or has evidence of a standalone
  * wordmark.
  */
