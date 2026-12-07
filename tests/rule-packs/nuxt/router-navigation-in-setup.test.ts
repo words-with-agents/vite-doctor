@@ -195,6 +195,40 @@ onReady(() => router.replace('/login'))`,
     [3],
   ],
   [
+    "a synchronous member callback",
+    `const store = { onReady(callback: () => void) { callback() } }
+store.onReady(() => router.replace('/login'))`,
+    [3],
+  ],
+  [
+    "a subscription with an initial emission",
+    `import { BehaviorSubject } from 'rxjs'
+new BehaviorSubject(false).subscribe(() => router.replace('/login'))`,
+    [3],
+  ],
+  [
+    "a hook from a shadowed useNuxtApp",
+    `function useNuxtApp() { return { hook(name: string, callback: () => void) { callback() } } }
+const nuxtApp = useNuxtApp()
+nuxtApp.hook('ready', () => router.replace('/login'))`,
+    [4],
+  ],
+  [
+    "a hook on a shadowed Nuxt app binding",
+    `const nuxtApp = useNuxtApp()
+watchEffect((nuxtApp) => nuxtApp.hook('ready', () => router.replace('/login')))`,
+    [3],
+  ],
+  [
+    "a store event registration (sink app/pages/dashboard/link.vue:82)",
+    `const router = useRouter()
+const store = useLinksStore()
+store.onLinkUpdate(({ link }) => {
+  void router.replace(link.slug)
+})`,
+    [5],
+  ],
+  [
     "onServerPrefetch",
     `const router = useRouter()
 onServerPrefetch(() => { router.replace('/login') })`,
@@ -207,12 +241,15 @@ onServerPrefetch(() => { router.replace('/login') })`,
 
 test.each([
   [
-    "a store event registration (sink app/pages/dashboard/link.vue:82)",
-    `const router = useRouter()
-const store = useLinksStore()
-store.onLinkUpdate(({ link }) => {
-  void router.replace(link.slug)
-})`,
+    "a Nuxt app hook with an explicit aliased import",
+    `import { useNuxtApp as getApp } from '#app'
+getApp().hook('app:mounted', () => router.replace('/login'))`,
+  ],
+  [
+    "an unresolved inner watcher inside a verified outer VueUse watcher",
+    `import { watchDebounced as later } from '@vueuse/core'
+function watchDebounced(source: unknown, callback: () => void) { callback() }
+later(query, () => watchDebounced(query, () => router.replace('/login')))`,
   ],
   [
     "a Nuxt hook after an await (nuxt-devtools StorageDetails.vue:34)",

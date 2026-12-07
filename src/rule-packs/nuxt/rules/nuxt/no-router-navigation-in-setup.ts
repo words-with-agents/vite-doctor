@@ -1,7 +1,7 @@
 import { classifyExecutionEvidence, createRule, isClientOnlyPath, report } from "./shared.js";
 import { isFunctionNode } from "./async-data.js";
 import { createNuxtRuntimeEvidence } from "./evidence.js";
-import { routingCalleeName } from "./routing-bindings.js";
+import { routingCalleeName, routingReferences } from "./routing-bindings.js";
 import type { RuleContext } from "../../../../core/index.js";
 import {
   parentOf,
@@ -11,6 +11,7 @@ import {
   type NodeOf,
   coercedPropertyKey,
   memberName,
+  scopeNode,
 } from "../../../../core/ast.js";
 
 export const noRouterNavigationInSetup = createRule({
@@ -75,19 +76,40 @@ const LATER_WATCH_CALLEES = new Set([
 const TIMER_CALLEES = new Set(["useIntervalFn", "useTimeoutFn"]);
 const VUEUSE_IMPORT_SOURCES =
   /^(?:.*\/node_modules\/)?@vueuse\/(?:core|shared)(?:\/dist\/index\.[cm]?[jt]s)?$/;
+const NUXT_APP_IMPORT_SOURCES =
+  /^(?:#app|nuxt(?:\/app)?|(?:#app\/|(?:.*\/)?nuxt\/dist\/app\/)nuxt(?:\.[cm]?[jt]s)?)$/;
 
-// Methods that register a callback for a later event; no caller runs the callback synchronously.
-const REGISTRATION_METHODS = /^(?:on[A-Z]\w*|hook|hookOnce|on|once|addEventListener|subscribe)$/;
+function isNuxtAppReceiver(ctx: RuleContext, input: Node): boolean {
+  let receiver = unwrapExpression(input, TYPE_AND_PARENS);
+  if (receiver.type === "Identifier") {
+    const binding = routingReferences(ctx).get(receiver.start)?.resolved;
+    const definition = binding?.defs.at(0);
+    if (
+      binding?.defs.length !== 1 ||
+      definition?.type !== "Variable" ||
+      definition.parent.kind !== "const"
+    )
+      return false;
+    const declaration = scopeNode(definition.node);
+    if (
+      declaration.type !== "VariableDeclarator" ||
+      declaration.id.type !== "Identifier" ||
+      !declaration.init
+    )
+      return false;
+    receiver = unwrapExpression(declaration.init, TYPE_AND_PARENS);
+  }
+  return (
+    receiver.type === "CallExpression" &&
+    routingCalleeName(ctx, receiver.callee, NUXT_APP_IMPORT_SOURCES) === "useNuxtApp"
+  );
+}
 
-/**
- * "registered" when the call sits in a callback that a verified VueUse function or a registration
- * method (`nuxtApp.hook(...)`, `store.onUpdate(...)`) runs later; `{ callee }` when it sits in the
- * deferred callback of a VueUse-named watcher or timer that could not be resolved to VueUse.
- */
 function laterCallback(
   ctx: RuleContext,
   node: Node,
 ): "registered" | { callee: string } | undefined {
+  let unresolved: { callee: string } | undefined;
   for (let child = node, parent = parentOf(node); parent;) {
     if (
       parent.type === "CallExpression" &&
@@ -95,7 +117,13 @@ function laterCallback(
     ) {
       const { arguments: args } = parent;
       const callee = unwrapExpression(parent.callee, TYPE_AND_PARENS);
-      if (callee.type === "MemberExpression" && REGISTRATION_METHODS.test(memberName(callee) ?? ""))
+      if (
+        args[1] === child &&
+        args[0]?.type !== "SpreadElement" &&
+        callee.type === "MemberExpression" &&
+        memberName(callee) === "hook" &&
+        isNuxtAppReceiver(ctx, callee.object)
+      )
         return "registered";
       if (args[0] === child || args[1] === child) {
         const name = routingCalleeName(ctx, parent.callee, VUEUSE_IMPORT_SOURCES);
@@ -108,14 +136,17 @@ function laterCallback(
             (args[1] === child &&
               LATER_WATCH_CALLEES.has(named) &&
               optionIsDisabled(args.at(2), "immediate"));
-          if (deferred) return name ? "registered" : { callee: named };
+          if (deferred) {
+            if (name) return "registered";
+            unresolved ??= { callee: named };
+          }
         }
       }
     }
     child = parent;
     parent = parentOf(parent);
   }
-  return undefined;
+  return unresolved;
 }
 
 function optionIsDisabled(argument: Node | undefined, option: string): boolean {

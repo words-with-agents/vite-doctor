@@ -26,12 +26,6 @@
       "file": "packages/devtools/client/components/StorageDetails.vue",
       "line": 34,
       "note": "inside a nuxtApp.hook callback"
-    },
-    {
-      "corpus": "sink",
-      "file": "app/pages/dashboard/link.vue",
-      "line": 82,
-      "note": "inside a store.onLinkUpdate callback"
     }
   ],
   "audit": {
@@ -39,7 +33,7 @@
     "preset": "auto",
     "clusters": [
       {
-        "shape": "replace inside a debounced callback the watcher could not be resolved for (low confidence, says so)",
+        "shape": "replace inside an unresolved debounced watcher (low confidence)",
         "corpus": "nuxt-com",
         "findings": 2,
         "read": 2,
@@ -63,6 +57,15 @@
         "read": 1,
         "correct": 1,
         "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "replace in store.onLinkUpdate with unverified timing (app/pages/dashboard/link.vue:82)",
+        "corpus": "sink",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
         "false": 0
       },
       {
