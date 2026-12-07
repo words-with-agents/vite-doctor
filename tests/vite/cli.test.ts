@@ -330,6 +330,71 @@ onUnmounted(() => {
   );
 });
 
+test.each([
+  [
+    "an alias reset after a nested release",
+    `let timer = 0
+onMounted(() => { timer = setInterval(tick, 1000) })
+onUnmounted(() => {
+  let handle = timer
+  try { clearInterval(handle) } finally { console.log('stopped') }
+  handle = 0
+})`,
+    "VUE0058",
+  ],
+  [
+    "an alias reset before a nested release",
+    `let timer = 0
+onMounted(() => { timer = setInterval(tick, 1000) })
+onUnmounted(() => {
+  let handle = timer
+  handle = 0
+  try { clearInterval(handle) } finally { console.log('stopped') }
+})`,
+    "VUE0004",
+  ],
+  [
+    "sibling composables called from setup",
+    `let timer = 0
+function useStart() { onMounted(() => { timer = setInterval(tick, 1000) }) }
+function useStop() { onUnmounted(() => clearInterval(timer)) }
+useStart()
+useStop()`,
+    "VUE0058",
+  ],
+  [
+    "a teardown composable not called from setup",
+    `let timer = 0
+function useStart() { onMounted(() => { timer = setInterval(tick, 1000) }) }
+function useStop() { onUnmounted(() => clearInterval(timer)) }
+useStart()`,
+    "VUE0004",
+  ],
+])("Vue classifies cleanup evidence for %s", async (_name, setup, expected) => {
+  await withFixture(
+    {
+      "package.json": JSON.stringify({ dependencies: { vue: "^3.5.0" } }),
+      "src/App.vue": `<script setup>
+import { onMounted, onUnmounted } from 'vue'
+${setup}
+</script>`,
+    },
+    async (root) => {
+      const auto = await runCli([".", "--no-cache", "--format", "json"], root);
+      const strict = await runCli(
+        [".", "--no-cache", "--format", "json", "--extends", "auto,vue/strict"],
+        root,
+      );
+      const cleanupCodes = (output: string) => {
+        const { diagnostics } = JSON.parse(output) as { diagnostics: { code: string }[] };
+        return diagnostics.map(({ code }) => code).filter((code) => /^VUE00(04|58)$/.test(code));
+      };
+      expect(cleanupCodes(auto.output)).toEqual(expected === "VUE0004" ? [expected] : []);
+      expect(cleanupCodes(strict.output)).toEqual([expected]);
+    },
+  );
+});
+
 test("smart scan activates Vue rules from Vue project signals", async () => {
   await withFixture(
     {

@@ -58,6 +58,7 @@ export function releasePath(
 function teardownCallbacks(state: ResourceState, resource: Resource) {
   const found: Array<{ fn: FunctionNode; registration: Node }> = [];
   const scope = activeVueScope(state, resource.node);
+  const component = activeVueScope(state, resource.node, "component");
   const options = componentOption(state, resource.owner)?.options;
   for (const node of state.nodes) {
     if (isCleanupRegistration(state, node)) {
@@ -67,7 +68,8 @@ function teardownCallbacks(state: ResourceState, resource: Resource) {
         registrationScope &&
         scope !== registrationScope &&
         !entryInScope(state, resource.node, registrationScope) &&
-        !entryInScope(state, node, scope)
+        !entryInScope(state, node, scope) &&
+        (!component || component !== activeVueScope(state, node, "component"))
       )
         continue;
       if (!mayExecute(state, bodyOf(owner(state, node, false)), (candidate) => candidate === node))
@@ -131,6 +133,17 @@ function hasSelfRelease(state: ResourceState, resource: Resource): boolean {
 }
 
 type StatementBlock = NodeOf<"BlockStatement"> | NodeOf<"Program">;
+
+function statementInBlock(state: ResourceState, node: Node, block: StatementBlock) {
+  for (
+    let child = node, parent = parentNode(state, child);
+    parent && !isFunctionNode(parent);
+    child = parent, parent = parentNode(state, child)
+  ) {
+    if (parent === block) return child;
+  }
+  return undefined;
+}
 
 function straightLineSite(state: ResourceState, node: Node) {
   if (node.type === "CallExpression" && node.optional) return undefined;
@@ -488,8 +501,8 @@ function abortSignals(state: ResourceState, resource: Resource): Set<string> {
 }
 
 function losesValue(state: ResourceState, key: string, acquired: Node, release: Node): boolean {
-  const acquisition = straightLineSite(state, acquired);
-  const disposal = straightLineSite(state, release);
+  const acquisitionOwner = owner(state, acquired, false);
+  const disposalOwner = owner(state, release, false);
   const writes = state.nodes.filter((node): node is NodeOf<"AssignmentExpression"> => {
     if (node.type !== "AssignmentExpression" || node.operator !== "=") return false;
     const written = identity(state, node.left);
@@ -506,21 +519,19 @@ function losesValue(state: ResourceState, key: string, acquired: Node, release: 
       return false;
     const site = straightLineSite(state, write);
     if (!site) return false;
-    const afterAcquisition =
-      acquisition?.block === site.block &&
-      follows(state, site.block, acquisition.statement, site.statement) &&
-      (disposal?.block !== site.block || write.end < release.start);
-    const beforeDisposal =
-      disposal?.block === site.block &&
-      follows(state, site.block, site.statement, disposal.statement) &&
-      (acquisition?.block !== site.block || acquired.end < write.start);
+    const writeOwner = owner(state, write, false);
+    const acquisition = statementInBlock(state, acquired, site.block);
+    const disposal = statementInBlock(state, release, site.block);
+    const afterAcquisition = acquisition && follows(state, site.block, acquisition, site.statement);
+    const beforeDisposal = disposal && follows(state, site.block, site.statement, disposal);
     return (
-      (afterAcquisition || beforeDisposal) &&
+      ((afterAcquisition && (beforeDisposal || writeOwner !== disposalOwner)) ||
+        (beforeDisposal && writeOwner !== acquisitionOwner)) &&
       !writes.some(
         (other) =>
           other !== write &&
           other.end > write.end &&
-          (disposal?.block !== straightLineSite(state, other)?.block || other.end < release.start),
+          (owner(state, other, false) !== disposalOwner || other.end < release.start),
       )
     );
   });
