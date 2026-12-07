@@ -6,6 +6,7 @@ import {
   isHonestJsonType,
   type TypeScope,
 } from "./json-type-claims.js";
+import { startsWithDoubleQuote } from "./quoted-json-text.js";
 import { isGuardedOptionalClaim } from "./guarded-optional-claims.js";
 import { createLocalEvidence, expression } from "./local-evidence.js";
 import {
@@ -67,6 +68,12 @@ export const noUnvalidatedDeserialization = createRule({
       if (!claim) return;
       const source = untrustedSource(ctx, evidence, value);
       if (!source) return;
+      if (
+        source.kind === "json" &&
+        claim.type === "TSStringKeyword" &&
+        parsesQuotedText(evidence, value)
+      )
+        return;
       if (fn?.async || (source.kind === "fetch-json" && source.promised))
         claim = promiseValueType(evidence, claim) ?? claim;
       if ((fn && isAnyType(claim)) || isHonestClaim(ctx, types, source, claim)) return;
@@ -104,6 +111,11 @@ export const noUnvalidatedDeserialization = createRule({
     };
   },
 });
+
+function parsesQuotedText(evidence: LocalEvidence, value: Node): boolean {
+  const call = unwrapExpression(value, TYPE_PARENS_CHAIN_AWAIT);
+  return call.type === "CallExpression" && startsWithDoubleQuote(evidence, call.arguments[0]);
+}
 
 type UntrustedSource =
   | { label: string; kind: "json" | "storage" }
