@@ -19,14 +19,14 @@ import { camelize } from "./component-facts.js";
 import { loadSourceFile } from "./facts.js";
 import type { ScanSession } from "./scan-session.js";
 import { parseScriptResult } from "./script.js";
-import { analyzeScriptProgram, type ScopeVariable } from "./script-scope.js";
-import { escapeRegExp } from "./utils.js";
+import { analyzeScriptProgram, type ScopeReference } from "./script-scope.js";
+import { templateExpressionReferences, walkTemplateExpressions } from "./template.js";
 import type { GraphIndex } from "./workspace-graph-index.js";
 
 type ScriptImport = { imported: string; source: string };
 type ScriptBindings = {
   body: ScriptProgram["body"];
-  reference: (node: Node) => ScopeVariable | null | undefined;
+  reference: (node: Node) => ScopeReference | undefined;
   variables: Map<string, NodeOf<"VariableDeclarator">>;
   functions: Map<string, NodeOf<"FunctionDeclaration">>;
   imports: Map<string, ScriptImport>;
@@ -51,17 +51,27 @@ export async function linkLoopContracts(
 ): Promise<void> {
   let facts: Map<string, FileFacts> | undefined;
   const scripts = new Map<string, ScriptBindings>();
+  const programs = new Map<string, ScriptProgram | null>();
 
-  async function script(file: FileFacts): Promise<ScriptBindings | undefined> {
-    const cached = scripts.get(file.path);
-    if (cached) return cached;
+  async function scriptProgram(file: FileFacts) {
+    if (programs.has(file.path)) return programs.get(file.path);
     const handle = session.handlesByPath.get(file.path);
     if (!handle) return;
     await loadSourceFile(handle);
     const program = handle.isVueSfc
       ? handle.scriptAst
       : parseScriptResult(file.path, handle.text, undefined, { astType: "ts", range: true }).ast;
+    programs.set(file.path, program ?? null);
+    return program;
+  }
+
+  async function script(file: FileFacts): Promise<ScriptBindings | undefined> {
+    const cached = scripts.get(file.path);
+    if (cached) return cached;
+    const program = await scriptProgram(file);
     if (!program) return;
+    const handle = session.handlesByPath.get(file.path);
+    if (!handle) return;
     const setup = (handle.sfc?.descriptor as SFCDescriptor | undefined)?.scriptSetup;
     if (handle.isVueSfc && !setup) return;
     const body = setup
@@ -243,58 +253,97 @@ export async function linkLoopContracts(
     return placed;
   }
 
-  let importedNames: Map<string, Set<string>> | undefined;
+  const namespace = Symbol("namespace");
+  const star = Symbol("star re-export");
+  type ImportedName = string | typeof namespace | typeof star;
+  let importedNames: Map<string, Set<ImportedName>> | undefined;
 
-  /** The names each module is imported by, with "*" for a dynamic, namespace or star import. */
+  /** Public names requested from each module by value imports and re-exports. */
   async function importedByPath() {
     if (importedNames) return importedNames;
-    const names = (importedNames = new Map<string, Set<string>>());
+    const names = (importedNames = new Map<string, Set<ImportedName>>());
     facts ??= new Map([...byId.values()].map((fact) => [fact.path, fact]));
     for (const file of facts.values()) {
-      if (!session.handlesByPath.get(file.path)?.text.includes("import")) continue;
-      const bindings = await script(file);
-      if (!bindings) continue;
-      const add = (source: string | undefined, name: string) => {
+      const text = session.handlesByPath.get(file.path)?.text;
+      if (!text || (!text.includes("import") && !text.includes("export"))) continue;
+      const program = await scriptProgram(file);
+      if (!program) continue;
+      const add = (source: string | undefined, name: ImportedName) => {
         const id = source === undefined ? undefined : index.resolveImport(file, source);
         const module = id === undefined ? undefined : byId.get(id);
         if (module) names.set(module.path, (names.get(module.path) ?? new Set()).add(name));
       };
-      for (const { imported, source } of bindings.imports.values()) add(source, imported);
-      for (const statement of bindings.body) {
-        if (statement.type === "ImportDeclaration") {
-          if (statement.specifiers.some(({ type }) => type === "ImportNamespaceSpecifier"))
-            add(statement.source.value, "*");
-        } else if (statement.type === "ExportAllDeclaration") add(statement.source.value, "*");
-        else if (statement.type === "ExportNamedDeclaration" && statement.source)
-          for (const specifier of statement.specifiers)
-            add(statement.source.value, moduleExportName(specifier.local));
+      for (const statement of program.body) {
+        if (statement.type === "ImportDeclaration" && statement.importKind !== "type") {
+          for (const specifier of statement.specifiers) {
+            if (specifier.type === "ImportSpecifier" && specifier.importKind === "type") continue;
+            add(
+              statement.source.value,
+              specifier.type === "ImportNamespaceSpecifier" ? namespace : importedName(specifier),
+            );
+          }
+        } else if (statement.type === "ExportAllDeclaration" && statement.exportKind !== "type") {
+          add(statement.source.value, statement.exported ? namespace : star);
+        } else if (
+          statement.type === "ExportNamedDeclaration" &&
+          statement.source &&
+          statement.exportKind !== "type"
+        ) {
+          for (const specifier of statement.specifiers) {
+            if (specifier.exportKind !== "type")
+              add(statement.source.value, moduleExportName(specifier.local));
+          }
+        }
         walk(statement, (node) => {
-          if (node.type === "ImportExpression") add(staticString(node.source), "*");
+          if (node.type === "ImportExpression") add(staticString(node.source), namespace);
         });
       }
     }
     return names;
   }
 
+  const templateReads = new Map<string, Set<string>>();
+
   /** Whether a top-level binding is read in its own file or imported by another. */
   async function isRead(file: FileFacts, bindings: ScriptBindings, id: Node, name: string) {
     const names = (await importedByPath()).get(file.path);
-    if (names?.has(name) || names?.has("*")) return true;
-    const reads: Node[] = [];
-    for (const statement of bindings.body)
+    if (names) {
+      for (const [exported, local] of bindings.exports) {
+        if (
+          local === name &&
+          (names.has(exported) ||
+            names.has(namespace) ||
+            (exported !== "default" && names.has(star)))
+        )
+          return true;
+      }
+    }
+    const scriptReads: Node[] = [];
+    for (const statement of bindings.body) {
+      if (statement.type === "ExportDefaultDeclaration" && defaultExportBinding(statement))
+        continue;
       walk(statement, (node) => {
-        if (reads.length) return false;
+        if (scriptReads.length || node.type === "ExportSpecifier") return false;
         if (node.type !== "Identifier" || node.name !== name || node === id) return;
-        if (bindings.reference(node)?.defs.some((def) => scopeNode(def.name) === id))
-          reads.push(node);
+        const ref = bindings.reference(node);
+        if (ref?.isRead() && ref.resolved?.defs.some((def) => scopeNode(def.name) === id))
+          scriptReads.push(node);
       });
-    const template = (
-      session.handlesByPath.get(file.path)?.sfc?.descriptor as SFCDescriptor | undefined
-    )?.template?.content;
-    return (
-      reads.length > 0 ||
-      new RegExp(`(?<![\\w$.])${escapeRegExp(name)}(?![\\w$])`).test(template ?? "")
-    );
+      if (scriptReads.length) return true;
+    }
+    const handle = session.handlesByPath.get(file.path);
+    if (!handle?.isVueSfc) return false;
+    let reads = templateReads.get(file.path);
+    if (!reads) {
+      const names = new Set<string>();
+      walkTemplateExpressions(handle.templateAst, (expression, locals) => {
+        for (const { id, mode } of templateExpressionReferences(expression)) {
+          if (mode !== "w" && !locals.has(id.name)) names.add(id.name);
+        }
+      });
+      templateReads.set(file.path, (reads = names));
+    }
+    return reads.has(name);
   }
 
   for (const node of components.values()) {
@@ -386,6 +435,11 @@ function functionResults({ body }: FunctionNode): Node[] {
   return results;
 }
 
+function defaultExportBinding(statement: NodeOf<"ExportDefaultDeclaration">) {
+  const value = unwrapExpression(statement.declaration, TYPE_AND_PARENS);
+  return value.type === "Identifier" ? value.name : undefined;
+}
+
 function readBindings(
   program: ScriptProgram,
   body: ScriptProgram["body"],
@@ -411,11 +465,10 @@ function readBindings(
         imports.set(specifier.local.name, imported);
       }
     }
-    if (
-      statement.type === "ExportDefaultDeclaration" &&
-      statement.declaration.type === "Identifier"
-    )
-      exports.set("default", statement.declaration.name);
+    if (statement.type === "ExportDefaultDeclaration") {
+      const binding = defaultExportBinding(statement);
+      if (binding !== undefined) exports.set("default", binding);
+    }
     if (
       statement.type === "ExportNamedDeclaration" &&
       !statement.source &&
@@ -456,6 +509,7 @@ function readBindings(
       if (id.type === "Identifier") {
         variables.set(id.name, declarator);
         if (annotation) annotations.set(id.name, annotation);
+        if (statement.type === "ExportNamedDeclaration") exports.set(id.name, id.name);
       }
       if (
         setup &&
@@ -474,16 +528,15 @@ function readBindings(
       }
       if (declaration.kind !== "const" || id.type !== "Identifier" || !value) continue;
       constants.set(id.name, value);
-      if (statement.type === "ExportNamedDeclaration") exports.set(id.name, id.name);
     }
   }
-  let references: Map<unknown, ScopeVariable | null> | undefined;
+  let references: Map<unknown, ScopeReference> | undefined;
   function reference(node: Node) {
     references ??= new Map(
       analyzeScriptProgram(program, "module").scopes.flatMap((scope) =>
         scope.references
           .filter((ref) => ref.isValueReference)
-          .map((ref) => [ref.identifier, ref.resolved] as const),
+          .map((ref) => [ref.identifier, ref] as const),
       ),
     );
     return references.get(node);
@@ -550,7 +603,7 @@ function componentImports(
       const data = child.arguments.at(1);
       const isProps = (value: Node | undefined) =>
         value?.type === "Identifier" &&
-        bindings.reference(value)?.defs.some((def) => scopeNode(def.name) === props);
+        bindings.reference(value)?.resolved?.defs.some((def) => scopeNode(def.name) === props);
       const passes =
         isProps(data) ||
         (data?.type === "ObjectExpression" &&

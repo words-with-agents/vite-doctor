@@ -536,6 +536,134 @@ test.each([
   ]);
 });
 
+const registryChild = `<script setup>defineProps(['canSkip'])</script><template><p /></template>`;
+const registryLoop = `<component v-for="entry in history" :is="entry.main" v-bind="{ canSkip: true }" />`;
+const registryTypes = `import type { Component } from 'vue'
+export type Step = { main: Component }`;
+
+test.each([
+  [
+    "default",
+    "export default function makeStep(): Step { return { main: Child } }",
+    "",
+    "import make from './steps'",
+    "make()",
+  ],
+  [
+    "alias",
+    "const step: Step = { main: Child }; export { step as active }",
+    "",
+    "import { active } from './steps'",
+    "active",
+  ],
+  [
+    "barrel",
+    "export const step: Step = { main: Child }",
+    "export { step } from './steps'",
+    "import { step } from './barrel'",
+    "step",
+  ],
+])(
+  "links a rendered registry entry imported through a %s",
+  async (_name, declaration, barrel, imported, entry) => {
+    const { diagnostics } = await runRuleFixture({
+      rule: noUnusedProps,
+      files: {
+        "src/Child.vue": registryChild,
+        "src/types.ts": registryTypes,
+        "src/steps.ts": `import Child from './Child.vue'; import type { Step } from './types'; ${declaration}`,
+        "src/barrel.ts": barrel,
+        "src/Flow.vue": `<script setup lang="ts">
+import { ref } from 'vue'
+import type { Step } from './types'
+${imported}
+const history = ref<Step[]>([${entry}])
+</script><template>${registryLoop}</template>`,
+      },
+    });
+    expect(diagnostics).toEqual([]);
+  },
+);
+
+test("links a registry entry passed to a typed loop from an ordinary SFC script", async () => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noUnusedProps,
+    files: {
+      "src/Child.vue": registryChild,
+      "src/types.ts": registryTypes,
+      "src/steps.ts": `import Child from './Child.vue'; import type { Step } from './types'; export const step: Step = { main: Child }`,
+      "src/App.vue": `<script>
+import Flow from './Flow.vue'
+import { step } from './steps'
+export default { components: { Flow }, data: () => ({ steps: [step] }) }
+</script><template><Flow :steps="steps" /></template>`,
+      "src/Flow.vue": `<script setup lang="ts">
+import { ref } from 'vue'
+import type { Step } from './types'
+const props = defineProps<{ steps: Step[] }>()
+const history = ref<Step[]>(props.steps.slice())
+</script><template>${registryLoop}</template>`,
+    },
+  });
+  expect(diagnostics).toEqual([]);
+});
+
+test.each([
+  ["template text", "", "<p>preview</p>", false],
+  ["a shadowing loop alias", "", '<p v-for="preview in history">{{ preview }}</p>', false],
+  ["a template write", "", '<button @click="preview = replacement" />', false],
+  ["a script write", "preview = replacement", "", false],
+  ["a template read", "", "<p>{{ preview.main }}</p>", true],
+])("checks whether %s reads the setup registry binding", async (_name, script, template, read) => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noUnusedProps,
+    files: {
+      "src/Child.vue": registryChild,
+      "src/types.ts": registryTypes,
+      "src/Flow.vue": `<script setup lang="ts">
+import { ref } from 'vue'
+import Child from './Child.vue'
+import type { Step } from './types'
+const history = ref<Step[]>([])
+declare const replacement: Step
+let preview: Step = { main: Child }
+${script}
+</script><template>${registryLoop}${template}</template>`,
+    },
+  });
+  expect(diagnostics.map(({ confidence }) => confidence)).toEqual(read ? [] : ["heuristic-high"]);
+});
+
+test.each([
+  ["an unconsumed export alias", "export { preview as step }", ""],
+  ["an unconsumed default export", "export default (preview)", ""],
+  ["a type-only namespace import", "export { preview }", "import type * as steps from './steps'"],
+  ["a type-only re-export", "export { preview }", "export type { preview } from './steps'"],
+  ["an inline type-only re-export", "export { preview }", "export { type preview } from './steps'"],
+  ["a type-only star re-export", "export { preview }", "export type * from './steps'"],
+  ["a star re-export of a default", "export default preview", "export * from './steps'"],
+  ["a namespace import of a private binding", "", "import * as steps from './steps'"],
+])("does not treat %s as a value read", async (_name, exported, consumer) => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noUnusedProps,
+    files: {
+      "src/Child.vue": registryChild,
+      "src/types.ts": registryTypes,
+      "src/Flow.vue": `<script setup lang="ts">
+import { ref } from 'vue'
+import type { Step } from './types'
+const history = ref<Step[]>([])
+</script><template>${registryLoop}</template>`,
+      "src/steps.ts": `import Child from './Child.vue'
+import type { Step } from './types'
+const preview: Step = { main: Child }
+${exported}`,
+      "src/consumer.ts": consumer,
+    },
+  });
+  expect(diagnostics.map(({ confidence }) => confidence)).toEqual(["heuristic-high"]);
+});
+
 test("does not link a typed registry value that nothing reads", async () => {
   const { diagnostics } = await runRuleFixture({
     rule: noUnusedProps,
