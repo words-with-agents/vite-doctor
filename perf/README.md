@@ -181,11 +181,13 @@ build still appear in the table. The command reads the presets from the built Do
 `pnpm build` first.
 
 `pnpm perf audit --inventory .perf-lab/inventory/<label>.json` also checks the rows against a run.
-It fails when, for any code in the preset and any corpus the inventory ran, the inventory's finding
-count differs from the sum of that code's clusters there (a code with findings and no audit counts
-as 0 audited, and an audit row for findings the run no longer reports counts too); when a cluster of
-a code in the preset has `read < findings`, listing each unread cluster; or when a corpus failed in
-the inventory. The preset defaults to the inventory's, and `--max-false` still applies.
+It fails when the inventory's finding count for a code and corpus differs from the sum of the audit
+clusters there, when an in-scope audit cluster records `read < findings`, or when a corpus failed in
+the inventory. Counts are compared for successful corpora and cover preset rules, core Doctor
+diagnostics, and any code the inventory actually reports. Missing audit rows and missing inventory
+findings both count as zero. The preset defaults to the inventory's, and `--max-false` still applies.
+A pass confirms count agreement and complete read totals in the audit rows, not that anyone read
+the individual findings in the supplied inventory. Different findings can have the same count.
 
 ### Inventory
 

@@ -580,16 +580,18 @@ function loadLabels(code) {
 
 // Prints the per-code false rate of the labeled clusters, from every labels file, and fails when a
 // code the preset runs is over `--max-false` percent. With `--inventory`, it also fails when the
-// audit rows don't count the findings that run reported, or leave some of them unread.
+// audit counts differ from the run or the rows record unread findings.
 async function audit() {
-  const inventory = values.inventory
-    ? JSON.parse(readFileSync(resolve(values.inventory), "utf8"))
-    : undefined;
+  if (values.inventory === "") throw new Error("--inventory requires a non-empty path.");
+  const inventory =
+    values.inventory === undefined
+      ? undefined
+      : JSON.parse(readFileSync(resolve(values.inventory), "utf8"));
   const preset = values.preset ?? inventory?.preset ?? "auto";
   if (!["auto", "strict"].includes(preset))
     throw new Error(`Unknown preset ${preset}: use auto or strict.`);
-  if (inventory && inventory.preset !== preset)
-    throw new Error(`The inventory ran preset ${inventory.preset}, not ${preset}.`);
+  if (values.inventory !== undefined && inventory?.preset !== preset)
+    throw new Error(`The inventory ran preset ${inventory?.preset}, not ${preset}.`);
   const maxFalse = Number(values["max-false"]);
   if (!Number.isFinite(maxFalse) || maxFalse < 0)
     throw new Error(`--max-false must be a percentage, got ${values["max-false"]}.`);
@@ -624,6 +626,9 @@ async function audit() {
     failures.push(`over ${maxFalse}% false in preset ${preset}: ${summary.join(", ")}.`);
   } else console.log(`\nPASS: no code in preset ${preset} is over ${maxFalse}% false.`);
   if (inventory) {
+    for (const labels of loaded) {
+      if (labels.rule.startsWith("doctor/")) inPreset.add(labels.code);
+    }
     // A code the inventory reports is in its preset, labeled or not.
     for (const finding of inventory.findings) inPreset.add(finding.code);
     const name = `inventory ${inventory.label} (Doctor ${inventory.doctor.slice(0, 7)})`;
@@ -638,21 +643,23 @@ async function audit() {
       );
     if (mismatches.length)
       console.log(
-        `\nAudit findings that differ from the ${name}:\n${mismatches.map((entry) => `- ${entry.code} ${entry.corpus}: inventory ${entry.inventory}, audit ${entry.audit}`).join("\n")}`,
+        `\nAudit counts that differ from the ${name}:\n${mismatches.map((entry) => `- ${entry.code} ${entry.corpus}: inventory ${entry.inventory}, audit ${entry.audit}`).join("\n")}`,
       );
     if (unread.length)
       console.log(
-        `\nUnread findings in preset ${preset}:\n${unread.map((cluster) => `- ${cluster.code} ${cluster.shape} (${cluster.corpus}): ${cluster.findings - cluster.read} of ${cluster.findings} unread`).join("\n")}`,
+        `\nAudit clusters with unread findings in preset ${preset}:\n${unread.map((cluster) => `- ${cluster.code} ${cluster.shape} (${cluster.corpus}): ${cluster.findings - cluster.read} of ${cluster.findings} unread`).join("\n")}`,
       );
     if (failed.length) failures.push(`${failed.length} corpora failed in the ${name}.`);
     if (mismatches.length)
       failures.push(`${mismatches.length} code × corpus counts differ from the ${name}.`);
     if (unread.length)
       failures.push(
-        `${unread.reduce((sum, cluster) => sum + cluster.findings - cluster.read, 0)} findings in ${new Set(unread.map((cluster) => cluster.code)).size} codes are unread.`,
+        `Audit clusters record ${unread.reduce((sum, cluster) => sum + cluster.findings - cluster.read, 0)} unread findings across ${new Set(unread.map((cluster) => cluster.code)).size} codes.`,
       );
-    if (!failed.length && !mismatches.length && !unread.length)
-      console.log(`PASS: the audit rows match the ${name} and every finding in it was read.`);
+    if (!failures.length)
+      console.log(
+        `PASS: Audit counts match the ${name} and in-scope audit clusters record no unread findings. This does not verify that individual inventory findings were read.`,
+      );
   }
   if (!failures.length) return;
   console.log(`\nFAIL: ${failures.join(" ")}`);

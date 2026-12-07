@@ -93,10 +93,9 @@ export function auditTable(rows) {
 }
 
 /**
- * Every code × corpus where the inventory's finding count differs from the audit's: the audit
- * clusters stand for a run, so a run that found more, fewer or other findings makes them stale. A
- * code the inventory reports with no audit counts as 0 audited. Only corpora the inventory ran
- * without an error are compared.
+ * Every code × corpus where the inventory's finding count differs from the audit's. Matching totals
+ * do not establish that the findings are the same. A code the inventory reports with no audit
+ * counts as 0 audited. Only corpora the inventory ran without an error are compared.
  * @param {{ code: string, audit?: Audit }[]} labelsList
  * @param {{ corpora: { name: string, error?: string }[], findings: { corpus: string, code: string }[] }} inventory
  */
