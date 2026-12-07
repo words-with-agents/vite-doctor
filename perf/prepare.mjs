@@ -90,11 +90,10 @@ const nuxtConfig = /^nuxt\.config\.(?:ts|js|mjs|mts|cjs|cts)$/;
  * @param {string} appDir the app's directory relative to the corpus root, "." for the root
  */
 export function labLayerDir(labDir, corpus, appDir) {
-  return join(
-    labDir,
-    "doctor-layer",
-    [corpus, ...appDir.split("/").filter((part) => part !== ".")].join("--"),
-  );
+  const appId = createHash("sha256")
+    .update(JSON.stringify([corpus, appDir]))
+    .digest("hex");
+  return join(labDir, "doctor-layer", `${corpus}--${appId}`);
 }
 
 /**

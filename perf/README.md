@@ -223,10 +223,11 @@ Per corpus, in a copy under `.perf-lab/prepared/<name>` (the bare clone and `run
 2. Runs `nuxt prepare` in every Nuxt app, meaning a `nuxt.config.*` beside a `package.json` outside
    `test`, `tests` and `fixtures` folders. An app whose config already registers `vite-doctor` uses
    its own registration; every other app gets the local `dist/nuxt.mjs` through its own layer
-   (`nuxt prepare --extends .perf-lab/doctor-layer/<corpus>--<app dir>`). The manifest records the
-   layer config's mtime, so one layer shared by every app would mark each manifest stale as soon as
-   the next app is prepared. The lab registration tags the manifest with a per-invocation marker
-   so the lab can verify which build wrote it.
+   (`nuxt prepare --extends .perf-lab/doctor-layer/<corpus>--<app hash>`). The hash includes the
+   corpus name and relative app directory. The manifest records the layer config's mtime, so one
+   layer shared by every app would mark each manifest stale as soon as the next app is prepared.
+   The lab registration tags the manifest with a per-invocation marker so the lab can verify
+   which build wrote it.
 3. Writes `.perf-lab/prepared/<name>.json`: package manager, seconds, and for each step `ok` or
    `failed` with the reason. A step that fails or passes `--timeout` minutes (default 10) is
    recorded and skipped; nothing is retried. An unchanged manifest doesn't count as a successful

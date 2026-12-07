@@ -1,6 +1,6 @@
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import {
   describePrepared,
@@ -19,16 +19,16 @@ import type { PreparedState } from "../../perf/prepare.mjs";
 
 describe("lab layer", () => {
   it("gives every Nuxt app its own layer, so preparing one never rewrites another's", () => {
+    const lab = join(tmpdir(), "lab");
     const dirs = [
-      labLayerDir("/lab", "nuxt-com", "."),
-      labLayerDir("/lab", "nuxt-com", "layers/nuxi"),
-      labLayerDir("/lab", "docus", "."),
+      labLayerDir(lab, "nuxt-com", "."),
+      labLayerDir(lab, "nuxt-com", "layers/nuxi"),
+      labLayerDir(lab, "nuxt-com", "layers--nuxi"),
+      labLayerDir(lab, "nuxt-com--layers--nuxi", "."),
+      labLayerDir(lab, "docus", "."),
     ];
-    expect(dirs).toEqual([
-      "/lab/doctor-layer/nuxt-com",
-      "/lab/doctor-layer/nuxt-com--layers--nuxi",
-      "/lab/doctor-layer/docus",
-    ]);
+    expect(dirs.map((dir) => dirname(dir))).toEqual(dirs.map(() => join(lab, "doctor-layer")));
+    expect(new Set(dirs).size).toBe(dirs.length);
   });
 });
 
