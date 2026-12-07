@@ -84,6 +84,8 @@ interface DesignSystemRuleOptions {
   /** Keeps only the upstream messages this Rule owns when it shares an upstream Rule with another. */
   ownsMessage?: (messageId: string | undefined) => boolean;
   examples?: DoctorRule["meta"]["examples"];
+  /** Splits red, amber and emerald palette classes that have a `dark:` pair off the raw color Rule. */
+  statusPairs?: "only" | "except";
   /** Also reports color literals in Vue SFC `<style>` blocks. */
   styleBlocks?: boolean;
 }
@@ -166,7 +168,9 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
         options.rule === "no-arbitrary-values"
           ? linted.map((message) => rescaled(ctx, run.version, message, run.templates))
           : linted;
-      const messages = read.filter((message) => keepsFinding(run, message));
+      const messages = read.filter(
+        (message) => ownsFinding(run, message) && keepsFinding(run, message),
+      );
       const darkClass =
         styleColors.some((color) => color.darkOverride) && projectAppliesDarkClass(ctx);
       const reportableColors = styleColors.filter(
@@ -224,6 +228,24 @@ async function fileRun(
   };
 }
 
+const statusHue = /^(?:red|amber|emerald)-\d+$/;
+
+function ownsFinding(run: FileRun, message: Linter.LintMessage): boolean {
+  const { statusPairs } = run.options;
+  if (!statusPairs) return true;
+  const report = recordedReports.get(message);
+  const className = report?.data.className;
+  if (typeof className !== "string" || !message.messageId?.startsWith("paletteClass"))
+    return statusPairs === "except";
+  const value = paletteColorClass.exec(plainUtility(className))?.[2];
+  const status =
+    !!value &&
+    statusHue.test(value) &&
+    darkModeOf(report, run.semanticColors, run.nuxtUi, report?.classArray) === "pair" &&
+    !designToken(run, className);
+  return status === (statusPairs === "only");
+}
+
 function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   const { ctx, options, layers, version } = run;
   if (run.masks.length) {
@@ -259,6 +281,8 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   )
     return false;
   if (message.messageId?.startsWith("paletteClass") && isRainbowStop(report)) return false;
+  if (message.messageId?.startsWith("paletteClass") && paintsNoBorder(report, className))
+    return false;
   if (run.tailwindConfig) {
     const read = configClass(run.tailwindConfig, className, message.messageId === "unknownVariant");
     if (typeof read === "object") addEvidenceGap(ctx, read.gap);
@@ -274,7 +298,8 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     return false;
   if (
     report?.defaultArbitraryPolicy &&
-    (isCustomArbitraryUtility(className, version?.major) ||
+    ((report.themePreview && isPreviewColor(className, report.messageKind)) ||
+      isCustomArbitraryUtility(className, version?.major) ||
       isThemeVariableUtility(className) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" && isKeywordValue(className)) ||
       (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
@@ -290,6 +315,12 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   return (
     !run.nuxtUi || !nuxtUiTokenRules.has(options.rule) || !isNuxtUiColorClass(className, run.nuxtUi)
   );
+}
+
+function isPreviewColor(className: string, messageKind: string | undefined): boolean {
+  if (messageKind?.startsWith("arbitraryColor")) return true;
+  const parts = arbitraryUtility(className);
+  return !!parts && (!parts.hint || parts.hint === "color") && arbitraryColor.test(parts.value);
 }
 
 // Shadows and borders tint with a token's color at an opacity no color utility names; when the design
@@ -343,6 +374,66 @@ function playsDocumentedRole(doc: DesignDoc | undefined, className: string): boo
       .slice(0, -1)
       .some((variant) => /^(?:group-|peer-)?focus(?:-visible|-within)?$/.test(variant))
   );
+}
+
+const borderColorUtility = /^border(?:-[xytrblse]|-b[se])?$/;
+const otherBoxBorderWidth = /^border(?:-[xytrblse]|-b[se])?(?:-\d+)?$/;
+const staysOnHost =
+  /^(?:dark|hover|focus|focus-visible|focus-within|active|disabled|sm|md|lg|xl|2xl)$/;
+const reachesOtherBox =
+  /^(?:\*{1,2}|after|before|file|placeholder|marker|selection|first-line|first-letter|backdrop)$/;
+const borderlessUtilities = new Set([
+  "absolute",
+  "block",
+  "contents",
+  "fixed",
+  "flex",
+  "grid",
+  "grow",
+  "group",
+  "hidden",
+  "inline",
+  "invisible",
+  "italic",
+  "peer",
+  "relative",
+  "resize",
+  "shrink",
+  "static",
+  "sticky",
+  "table",
+  "transform",
+  "transition",
+  "truncate",
+  "underline",
+  "uppercase",
+  "visible",
+]);
+
+function isPaletteBorderColor(token: string): boolean {
+  const match = paletteColorClass.exec(plainUtility(token));
+  return !!match && borderColorUtility.test(match[1]) && !match[2].startsWith("[");
+}
+
+function paintsNoBorder(report: RecordedReport | undefined, className: string): boolean {
+  if (!report?.elementClasses || !isPaletteBorderColor(className)) return false;
+  if (
+    !splitVariants(className)
+      .slice(0, -1)
+      .every((variant) => staysOnHost.test(variant))
+  )
+    return false;
+  return report.elementClasses.every((token) => {
+    const variants = splitVariants(token);
+    const base = variants.pop()!.replace(/^!|!$/g, "");
+    if (!variants.every((variant) => staysOnHost.test(variant) || reachesOtherBox.test(variant)))
+      return false;
+    return (
+      borderlessUtilities.has(base) ||
+      isPaletteBorderColor(token) ||
+      (otherBoxBorderWidth.test(base) && variants.some((variant) => reachesOtherBox.test(variant)))
+    );
+  });
 }
 
 /** A `gray-*` palette class in a Nuxt UI 2 package, where `gray` follows the theme's `ui.gray`. */
@@ -425,7 +516,12 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
     !grayAlias &&
     suggested &&
     preservesSource(ctx, suggested.fix.range[0] + bomOffset, suggested.fix.range[1] + bomOffset);
-  const darkMode = darkModeOf(report, run.semanticColors, run.nuxtUi);
+  const darkMode = darkModeOf(
+    report,
+    run.semanticColors,
+    run.nuxtUi,
+    options.statusPairs === "only" ? report?.classArray : undefined,
+  );
   const copy = designSystemCopy(options.rule, message, templates, options.docsUrl, report, {
     unreadLayers: partial,
     darkMode,

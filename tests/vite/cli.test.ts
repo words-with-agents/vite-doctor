@@ -218,6 +218,8 @@ test("CLI returns Nuxt diagnostic exit codes without throwing", async () => {
       const result = await runWithCapturedStdout(() =>
         main(
           [
+            "--extends",
+            "auto,nuxt/strict",
             "--rules",
             "nuxt/hydration/no-browser-global-in-universal-code",
             "--format",

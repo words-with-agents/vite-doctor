@@ -195,6 +195,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "design-system/no-dynamic-inline-styles": "Dynamic styles",
   "design-system/limit-per-view": "Limits per view",
   "design-system/no-raw-colors": "Color tokens",
+  "design-system/no-raw-status-colors": "Status colors",
   "design-system/no-restyle": "Component restyling",
   "design-system/no-unknown-classes": "Unknown classes",
   "design-system/prefer-project-component": "Project components",

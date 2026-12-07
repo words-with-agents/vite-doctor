@@ -11,6 +11,7 @@ import {
   resolvesToImport,
   resolvedVariable,
 } from "./nitro-handlers.js";
+import { nitroReadsEnvAtStart } from "./nitro-config.js";
 import { createRule, isNitroRouteFile, isNitroServerFile, report } from "./shared.js";
 import {
   scopeProgram,
@@ -65,7 +66,7 @@ export const requireEventRuntimeConfigInServer = createRule({
           ctx,
           node,
           "nitro/runtime/require-event-runtime-config-in-server",
-          "warn",
+          nitroReadsEnvAtStart(ctx) ? "info" : "warn",
           "runtime-config",
           "useRuntimeConfig() without the event returns the config resolved at server start, so runtime environment overrides that are only available per request are not applied.",
           advice,

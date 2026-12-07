@@ -27,7 +27,7 @@ export function livesWithApp(state: ResourceState, resource: Resource): boolean 
     );
   }
 
-  if (!(nuxt ? isNuxtAppRoot(path) : APP_ROOT_PATH.test(path))) return false;
+  if (nuxt || !APP_ROOT_PATH.test(path)) return false;
   const registration = parentNode(state, scope);
   if (registration?.type === "CallExpression" && isMountCallback(state, scope)) {
     const setup = owner(state, registration, false);
@@ -41,8 +41,7 @@ export function livesWithApp(state: ResourceState, resource: Resource): boolean 
   return (
     option === "mounted" ||
     option === "beforeMount" ||
-    (isRootSetup(state, scope) &&
-      (nuxt ? insideClientGuard(state, resource.node) : acquiresOnlyOnClient(state, resource.node)))
+    (isRootSetup(state, scope) && acquiresOnlyOnClient(state, resource.node))
   );
 }
 
