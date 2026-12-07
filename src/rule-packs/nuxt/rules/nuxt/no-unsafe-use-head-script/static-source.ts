@@ -17,6 +17,7 @@ import {
   staticMemberName,
 } from "../../../../../core/internal/request-values.js";
 import type { RuleContext } from "../../../../../core/index.js";
+import { nearestFunctionOrProgram } from "../../../../../core/rule-authoring.js";
 import { nuxtAliasBase } from "../app-source-directory.js";
 import { readProjectModule } from "../composable-analysis/syntax.js";
 import { isConstant } from "./values.js";
@@ -67,22 +68,61 @@ function isJsonData(kind: StaticKind | undefined): boolean {
   return isScalar(kind) || kind === "data";
 }
 
+function hasOrderedEvaluation(node: Node, scope: Node, reading: boolean): boolean {
+  for (let parent = parentOf(node); parent && parent !== scope; parent = parentOf(parent)) {
+    switch (parent.type) {
+      case "PropertyDefinition":
+      case "AccessorProperty":
+        return false;
+      case "ForStatement":
+      case "ForInStatement":
+      case "ForOfStatement":
+      case "WhileStatement":
+      case "DoWhileStatement":
+        if (reading) return false;
+    }
+  }
+  return true;
+}
+
+function isLaterStatement(write: Node, read: Node, scope: Node): boolean {
+  if (write.start < read.end || nearestFunctionOrProgram(write) !== scope) return false;
+  for (
+    let child = read, parent = parentOf(child);
+    parent;
+    child = parent, parent = parentOf(child)
+  ) {
+    if (
+      (parent.type === "BlockStatement" || parent.type === "Program") &&
+      child.end <= write.start &&
+      write.end <= parent.end
+    )
+      return true;
+    if (parent === scope) break;
+  }
+  return false;
+}
+
 export function createStaticSourceProof(
   ctx: RuleContext,
   writes: WeakMap<object, WriteOperation[]>,
 ) {
   const modulePaths = new WeakMap<Node, string>();
-  const writtenValues = new WeakMap<Node, Set<Node>>();
+  const writtenValues = new WeakMap<
+    Node,
+    Map<Node, { write: WriteOperation; nested: boolean }[]>
+  >();
   const nuxt = ctx.project.nuxt;
   const aliases = nuxt ? appAliases(nuxt) : [];
   let work = 0;
 
-  function hasMemberWrite(value: Node): boolean {
+  function hasMemberWrite(value: Node, read: Node | undefined): boolean {
     const root = rootOf(value);
     let written = writtenValues.get(root);
     if (!written) {
-      written = new Set();
+      written = new Map();
       writtenValues.set(root, written);
+      const byValue = written;
       for (const operation of precedingWrites(root, writes)) {
         const target =
           operation.type === "AssignmentExpression"
@@ -94,21 +134,41 @@ export function createStaticSourceProof(
         if (receiver.type !== "MemberExpression") continue;
         receiver = unwrapExpression(receiver.object, TYPE_AND_PARENS);
         const seen = new Set<Node>();
+        let nested = false;
+        const record = (node: Node) => {
+          const entry = { write: operation, nested };
+          const entries = byValue.get(node);
+          if (entries) entries.push(entry);
+          else byValue.set(node, [entry]);
+        };
         while (!seen.has(receiver)) {
           seen.add(receiver);
           if (receiver.type === "MemberExpression") {
+            nested = true;
             receiver = unwrapExpression(receiver.object, TYPE_AND_PARENS);
             continue;
           }
-          written.add(receiver);
+          record(receiver);
           const binding = resolveLexicalBinding(receiver);
-          if (binding) written.add(binding);
+          if (binding) record(binding);
           if (!isConstant(binding) || !binding.init) break;
           receiver = unwrapExpression(binding.init, TYPE_AND_PARENS);
         }
       }
     }
-    return written.has(value);
+    const operations = written.get(value);
+    if (!operations) return false;
+    const scope = read && nearestFunctionOrProgram(read);
+    if (!read || !scope || !hasOrderedEvaluation(read, scope, true)) return true;
+    const freshLocal =
+      (value.type === "ObjectExpression" || value.type === "ArrayExpression") &&
+      nearestFunctionOrProgram(value) === scope;
+    return operations.some(
+      ({ write, nested }) =>
+        !isLaterStatement(write, read, scope) ||
+        !hasOrderedEvaluation(write, scope, false) ||
+        (scope.type !== "Program" && (!freshLocal || nested)),
+    );
   }
 
   const importedKind = (
@@ -172,10 +232,14 @@ export function createStaticSourceProof(
     }
   };
 
-  function kindOf(input: Node | null | undefined, depth: number): StaticKind | undefined {
+  function kindOf(
+    input: Node | null | undefined,
+    depth: number,
+    read?: Node,
+  ): StaticKind | undefined {
     if (!input || depth > 32 || ++work > 1024) return;
     const node = unwrapExpression(input, TYPE_AND_PARENS);
-    const inspect = (part: Node | null | undefined) => kindOf(part, depth + 1);
+    const inspect = (part: Node | null | undefined) => kindOf(part, depth + 1, read);
     switch (node.type) {
       case "Literal":
         if ("regex" in node) return "regexp";
@@ -199,7 +263,7 @@ export function createStaticSourceProof(
             modulePaths.get(rootOf(node)) ?? ctx.file.path,
             depth + 1,
           );
-          return kind === "data" && binding && hasMemberWrite(binding) ? undefined : kind;
+          return kind === "data" && binding && hasMemberWrite(binding, read) ? undefined : kind;
         }
         return;
       }
@@ -232,12 +296,12 @@ export function createStaticSourceProof(
       case "MemberExpression":
         return metaMemberKind(node);
       case "ArrayExpression":
-        return !hasMemberWrite(node) &&
+        return !hasMemberWrite(node, read) &&
           node.elements.every((item) => item === null || isJsonData(inspect(item)))
           ? "data"
           : undefined;
       case "ObjectExpression":
-        return !hasMemberWrite(node) &&
+        return !hasMemberWrite(node, read) &&
           node.properties.every((property) => {
             if (property.type !== "Property" || property.kind !== "init" || property.method)
               return false;
@@ -257,13 +321,13 @@ export function createStaticSourceProof(
         const method = staticMemberName(callee);
         if (!method) return;
         const receiver = unwrapExpression(callee.object, TYPE_AND_PARENS);
-        const args = node.arguments.map(inspect);
         if (
           method === "stringify" &&
           receiver.type === "Identifier" &&
           receiver.name === "JSON" &&
           !resolveLexicalBinding(receiver)
         ) {
+          const args = node.arguments.map((argument) => kindOf(argument, depth + 1, node));
           if (
             args.length > 0 &&
             args.length <= 3 &&
@@ -274,6 +338,7 @@ export function createStaticSourceProof(
           return;
         }
         if (inspect(receiver) !== "string") return;
+        const args = node.arguments.map(inspect);
         if (method === "replace" || method === "replaceAll") {
           if (args.every((kind, index) => isScalar(kind) || (index === 0 && kind === "regexp")))
             return "string";

@@ -414,6 +414,48 @@ test.each([
 });
 
 test.each([
+  [false, `useHead({ script: [{ innerHTML: JSON.stringify(settings) }] }); change.width = width;`],
+  [true, `change.width = width; useHead({ script: [{ innerHTML: JSON.stringify(settings) }] });`],
+  [
+    true,
+    `useHead(() => ({ script: [{ innerHTML: JSON.stringify(settings) }] })); change.width = width;`,
+  ],
+  [
+    false,
+    `const html = JSON.stringify(settings); change.width = width; useHead(() => ({ script: [{ innerHTML: html }] }));`,
+  ],
+  [
+    true,
+    `for (const item of items) { useHead({ script: [{ innerHTML: JSON.stringify(settings) }] }); change.width = item; }`,
+  ],
+  [
+    false,
+    `const local = [{ width: 0 }]; useHead({ script: [{ innerHTML: JSON.stringify(local) }] }); local[0].width = width;`,
+  ],
+  [
+    false,
+    `export default defineNuxtPlugin(() => { const local = { width: 0 }; useHead({ script: [{ innerHTML: JSON.stringify(local) }] }); local.width = width; });`,
+  ],
+  [
+    true,
+    `export default defineNuxtPlugin(() => { useHead({ script: [{ innerHTML: JSON.stringify(settings) }] }); change.width = width; });`,
+  ],
+])("classifies writes relative to serialization (%s): %s", async (reports, source) => {
+  const result = await nuxtProject.run({
+    rule: noUnsafeUseHeadScript,
+    files: {
+      "app/plugins/setup-head-script.server.ts": `
+        import { settings } from '~/constants';
+        const change = settings;
+        const { width } = useRuntimeConfig().public;
+        ${source}`,
+      "app/constants.ts": `export const settings = { width: 0 };`,
+    },
+  });
+  expect(result.diagnostics.map(({ code }) => code)).toEqual(reports ? ["NUXT0055"] : []);
+});
+
+test.each([
   ["widget.server.ts", "url", "", false],
   ["widget.server.ts", "url.value", "", true],
   ["widget.server.ts", "unref(() => url.value)", "", false],
