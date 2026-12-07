@@ -1,1 +1,4 @@
-export default defineNuxtConfig({ extends: ["./layers/base"] });
+export default defineNuxtConfig({
+  extends: ["./layers/base"],
+  imports: { transform: { exclude: [/excluded\.ts$/] } },
+});

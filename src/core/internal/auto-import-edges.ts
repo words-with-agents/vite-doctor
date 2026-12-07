@@ -45,7 +45,14 @@ const completedBundles = new WeakMap<ScanSession, AutoImportBundles>();
 
 /** The project-owned bindings each registry auto-imports. */
 export interface AutoImportBundles {
-  providers: Array<{ name: string; sourceName: string; file: number; bundle: "nuxt" | "nitro" }>;
+  providers: Array<{
+    name: string;
+    sourceName: string;
+    file: number;
+    bundle: "nuxt" | "nitro";
+    /** The files this registry's project transforms, so a call to `name` resolves in them. */
+    consumers: ReadonlySet<number>;
+  }>;
 }
 
 /** Auto-import edges collected for this run, or none when nothing asked for them. */
@@ -104,6 +111,8 @@ interface Collection {
   appFiles: Set<number>;
   appQueue: QueuedFile[];
   scanTargets: Map<NuxtProjectInfo, Set<number | undefined>>;
+  /** Files each registry reaches: in its project, and transformed by its bundle. */
+  consumers: Map<string, Set<number>>;
 }
 
 async function collect(
@@ -123,6 +132,7 @@ async function collect(
     appFiles: new Set(),
     appQueue: [],
     scanTargets: new Map(),
+    consumers: new Map(),
   };
   seedQueues(state);
   for (const [queue, server] of [
@@ -149,6 +159,7 @@ async function collect(
         sourceName,
         file,
         bundle: key.endsWith(":nitro") ? ("nitro" as const) : ("nuxt" as const),
+        consumers: state.consumers.get(key) ?? new Set<number>(),
       })),
     ),
   });
@@ -307,20 +318,26 @@ async function collectFile(
   if (!registry) return;
   const { key, owned } = registry;
   const text = handle.text;
+  const script = await scriptSource(fact, handle);
+  const eligible =
+    script &&
+    (server ||
+      (nuxt.autoImportEnabled &&
+        isTransformedAppScript(
+          fact.path,
+          script.descriptor,
+          nuxt.manifest?.autoImportTransform,
+          script.text,
+          nuxt.manifest?.autoImportCommentsDisable,
+        )));
+  if (eligible === true && !possibleRuntime) {
+    const consumers = state.consumers.get(key) ?? new Set<number>();
+    consumers.add(fact.fileId);
+    state.consumers.set(key, consumers);
+  }
   // A Unicode escape can spell a registered name without its literal text.
   if (!text.includes("\\u") && ![...owned.keys()].some((name) => text.includes(name))) return;
-  const script = await scriptSource(fact, handle);
   if (!script) return;
-  const eligible =
-    server ||
-    (nuxt.autoImportEnabled &&
-      isTransformedAppScript(
-        fact.path,
-        script.descriptor,
-        nuxt.manifest?.autoImportTransform,
-        script.text,
-        nuxt.manifest?.autoImportCommentsDisable,
-      ));
   if (eligible === false && !written) return;
   const scope = analyzeScript(script.text, script.dialect);
   if (!scope) return;

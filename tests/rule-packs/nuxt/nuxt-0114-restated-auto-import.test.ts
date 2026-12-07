@@ -119,6 +119,11 @@ test(
         delete: { file: "app/components/PriceTag.vue", name: "money" },
       },
       {
+        file: "app/components/SlugLabel.vue",
+        keep: { file: "app/utils/namedSlug.ts", name: "namedSlug", bundle: "nuxt" },
+        delete: { file: "app/components/SlugLabel.vue", name: "slugOf" },
+      },
+      {
         file: "app/utils/meter.ts",
         keep: {
           file: "layers/base/app/composables/clampPercent.ts",
@@ -138,7 +143,7 @@ test(
 );
 
 test(
-  "stays silent on the definition, small bodies, other runtimes and explicitly imported names",
+  "stays silent on the definition, small bodies, other runtimes, bound names and files Nuxt does not transform",
   async () => {
     const { diagnostics } = await run();
     const files = diagnostics
@@ -148,6 +153,8 @@ test(
     expect(files).not.toContain("server/utils/slugify.ts");
     expect(files).not.toContain("app/components/ServerSlug.vue");
     expect(files).not.toContain("app/components/ExplicitPrice.vue");
+    expect(files).not.toContain("app/components/ShadowedPrice.vue");
+    expect(files).not.toContain("app/utils/excluded.ts");
     expect(diagnostics.some(({ message }) => message.includes("`half`"))).toBe(false);
   },
   timeout,

@@ -97,10 +97,8 @@ export const label = (cents: number) => money(cents, 'EUR')`,
           const candidates = await readCandidates(file);
           for (const provider of providers) {
             if (provider.file !== file) continue;
-            const owner = candidates.find(
-              (candidate) =>
-                candidate.name === provider.sourceName &&
-                candidate.exportNames.includes(provider.sourceName),
+            const owner = candidates.find((candidate) =>
+              candidate.exportNames.includes(provider.sourceName),
             );
             if (!owner) continue;
             owners.set(owner.digest, [...(owners.get(owner.digest) ?? []), { ...provider, owner }]);
@@ -115,8 +113,8 @@ export const label = (cents: number) => money(cents, 'EUR')`,
           const candidates = await readCandidates(file);
           for (const copy of candidates) {
             const match = (owners.get(copy.digest) ?? []).find(
-              ({ bundle, file: ownerFile }) =>
-                ownerFile !== file && runtimeOf(ctx, file) === bundle,
+              ({ bundle, file: ownerFile, consumers }) =>
+                ownerFile !== file && consumers.has(file) && runtimeOf(ctx, file) === bundle,
             );
             if (!match) continue;
             if (copy.exportNames.some((name) => providedBy.has(`${file}\0${name}`))) continue;
@@ -147,20 +145,23 @@ function runtimeOf(ctx: RuleContext, file: string): "nuxt" | "nitro" | undefined
 }
 
 /**
- * An import or another module binding under the auto-imported name hides it in this file, so the
- * copy cannot be replaced by a call to it.
+ * Any other binding of the auto-imported name in the file hides it at some call site of the copy,
+ * so the copy cannot be replaced by a call to it.
  */
 async function blocksAutoImport(copy: FunctionCandidate, name: string): Promise<boolean> {
   const script = await vueScript(copy.file, copy.text);
   const scope = script
     ? analyzeScript(script.text, script.dialect)
     : analyzeScript(copy.text, scopeDialect(copy.file, true));
-  const variable = scope?.scopeManager.scopes.find((item) => item.type === "module")?.set.get(name);
-  return (
-    !!variable &&
-    variable.defs.some(
-      (def) => def.type === "ImportBinding" || def.name.range[0] !== copy.nameStart,
-    )
+  return !!scope?.scopeManager.scopes.some((item) =>
+    item.set
+      .get(name)
+      ?.defs.some(
+        (def) =>
+          def.type === "ImportBinding" ||
+          item.type !== "module" ||
+          def.name.range[0] !== copy.nameStart,
+      ),
   );
 }
 

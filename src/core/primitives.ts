@@ -314,6 +314,8 @@ export interface AutoImportProvider {
   file: string;
   /** `nuxt` for app code, `nitro` for server code. */
   bundle: NonNullable<ImportGraphEdge["autoImportBundle"]>;
+  /** Absolute paths of the files in the registry's project that the bundle transforms. */
+  consumers: ReadonlySet<string>;
 }
 
 export interface GraphEdge {
