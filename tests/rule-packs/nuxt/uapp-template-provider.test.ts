@@ -109,6 +109,13 @@ test.each([
     thirdAppExtends: `[], $production: { devtools: { enabled: false } }`,
     reports: false,
   },
+  {
+    appUi: "2.18.2",
+    layerUi: "2.18.2",
+    secondAppUi: "2.18.2",
+    thirdAppExtends: `[], srcDir: process.env.ADMIN_ALT ? 'alt-app' : 'app'`,
+    reports: false,
+  },
 ])(
   "checks consuming apps' UI versions ($appUi, $secondAppUi; modern app extends: $thirdAppExtends)",
   async ({ appUi, layerUi, secondAppUi, thirdAppExtends, reports }) => {
@@ -288,6 +295,14 @@ test.each([
     {
       "nuxt.config.ts": `export default defineNuxtConfig({ extends: ["./base"] })`,
       "base/nuxt.config.ts": `export default defineNuxtConfig({ srcDir: "src" })`,
+      "base/src/app.vue": uappShell,
+    },
+  ],
+  [
+    "a layer with an unknown srcDir",
+    {
+      "nuxt.config.ts": `export default defineNuxtConfig({ extends: ["./base"] })`,
+      "base/nuxt.config.ts": `export default defineNuxtConfig({ srcDir: process.env.THEME_SRC })`,
       "base/src/app.vue": uappShell,
     },
   ],

@@ -80,7 +80,7 @@ function predatesUApp(ctx: RuleContext, layers: ShellLayer[]): boolean {
   if (!app || app === "unresolved") return false;
   if (
     layers.some((layer) => {
-      if (layer === "unresolved") return true;
+      if (layer === "unresolved" || layer.dirs === null) return true;
       const config = layer.config ?? readLayerConfig(ctx.fs, layer.root);
       return !config || config.moduleResolutionUnknown;
     })
@@ -164,7 +164,9 @@ function appProviderTags(
 /** Inline options override merged `ui` options; Nuxt registers modules from layers in reverse priority. */
 function uiPrefix(fs: RuleFileSystem, layers: ShellLayer[]): string | null {
   const options = layers.map((layer) =>
-    layer === "unresolved" ? null : (layer.config ?? readLayerConfig(fs, layer.root)),
+    layer === "unresolved" || layer.dirs === null
+      ? null
+      : (layer.config ?? readLayerConfig(fs, layer.root)),
   );
   for (const config of options.toReversed()) {
     if (!config || config.inlineUi === null) return null;
@@ -188,8 +190,8 @@ function isPackageModuleRuntimeFile(ctx: RuleContext): boolean {
   );
 }
 
-/** One Nuxt layer and its source directories, or a layer Doctor cannot read. */
-type ShellLayer = { root: string; dirs: string[]; config?: LayerConfig } | "unresolved";
+/** A known layer root with possibly unknown shell directories, or an unresolved layer reference. */
+type ShellLayer = { root: string; dirs: string[] | null; config?: LayerConfig } | "unresolved";
 
 /** Statically readable layer options; `null` marks a value Doctor cannot evaluate. */
 interface LayerConfig {
@@ -234,7 +236,7 @@ function findShellFile(
   file: string,
 ): string | "unresolved" | undefined {
   for (const layer of layers) {
-    if (layer === "unresolved") return "unresolved";
+    if (layer === "unresolved" || layer.dirs === null) return "unresolved";
     const path = layer.dirs
       .map((dir) => join(dir, file))
       .find((candidate) => ctx.fs.exists(candidate));
@@ -286,8 +288,12 @@ function shellLayers(
       .sort((a, b) => a.priority - b.priority)
       .map((layer) => {
         const root = resolve(ctx.project.root, layer.root);
-        if (!ctx.fs.exists(root)) return "unresolved";
-        return { root, dirs: [resolve(ctx.project.root, layer.srcDir ?? layer.root)] };
+        return {
+          root,
+          dirs: ctx.fs.exists(root)
+            ? [resolve(ctx.project.root, layer.srcDir ?? layer.root)]
+            : null,
+        };
       });
   return staticLayers(
     ctx.fs,
@@ -341,10 +347,15 @@ function staticLayers(fs: RuleFileSystem, projectRoot: string): ShellLayer[] {
 }
 
 function shellLayer(root: string, config: LayerConfig | null): ShellLayer {
-  if (!config || config.srcDir === null) return "unresolved";
+  if (!config) return { root, dirs: null };
   return {
     root,
-    dirs: config.srcDir ? [resolve(root, config.srcDir)] : [join(root, "app"), root],
+    dirs:
+      config.srcDir === null
+        ? null
+        : config.srcDir
+          ? [resolve(root, config.srcDir)]
+          : [join(root, "app"), root],
     config,
   };
 }
