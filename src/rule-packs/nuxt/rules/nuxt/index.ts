@@ -180,7 +180,6 @@ const rules = [
   preferUseHeadSafeForUntrustedValues,
   noServerUtilsInApp,
   noAppCodeInServer,
-  noUpwardLayerImport,
   noComposableInUtils,
   moduleRequireMeta,
   moduleResolveRuntimePaths,
@@ -201,6 +200,7 @@ const strictOnlyRules = [
   exportNameMatchesFile,
   noModuleScopeRequestState,
   requireClientOnlyFallback,
+  noUpwardLayerImport,
 ];
 
 const nuxtRulePack = defineRulePack({
