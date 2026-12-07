@@ -1,1 +1,238 @@
-{ "code": "PKG0014", "rule": "package/chokepoints", "positives": [], "controls": [] }
+{
+  "code": "PKG0014",
+  "rule": "package/chokepoints",
+  "declarations": {
+    "doctor": {
+      "options": {
+        "chokepoints": [
+          {
+            "protects": "nostics",
+            "through": "src/core/{diagnostics,internal-diagnostic-handles}.ts"
+          },
+          {
+            "protects": "cac",
+            "through": "src/cli-main.ts"
+          },
+          {
+            "protects": "oxc-walker",
+            "through": "src/core/ast.ts"
+          }
+        ]
+      }
+    },
+    "vitehub": {
+      "options": {
+        "chokepoints": [
+          {
+            "protects": "@libsql/client",
+            "through": "packages/database/src/**"
+          },
+          {
+            "protects": "better-sqlite3",
+            "through": "packages/database/src/**"
+          }
+        ]
+      }
+    },
+    "loadsheet": {
+      "options": {
+        "chokepoints": [
+          {
+            "protects": "readerly",
+            "through": "packages/loadsheet/src/common.ts"
+          },
+          {
+            "protects": "fleethosts",
+            "through": "packages/loadsheet/src/{main,fleet}.ts"
+          },
+          {
+            "protects": "simple-git",
+            "through": "packages/loadsheet/src/github.ts"
+          }
+        ]
+      }
+    },
+    "calories": {
+      "options": {
+        "chokepoints": [
+          {
+            "protects": "drizzle-orm",
+            "through": "server/databases/**"
+          },
+          {
+            "protects": "ai",
+            "through": "server/agents/**"
+          }
+        ]
+      }
+    },
+    "glosslint": {
+      "options": {
+        "chokepoints": [
+          {
+            "protects": "@x18n/core",
+            "through": "src/x18n/**"
+          }
+        ]
+      }
+    },
+    "agency-os": {
+      "options": {
+        "chokepoints": [
+          {
+            "protects": "@directus/sdk",
+            "through": "{modules/directus,server/utils}/**"
+          }
+        ]
+      }
+    }
+  },
+  "positives": [
+    {
+      "corpus": "vitehub",
+      "file": "packages/agent/src/internal/agent-invocations-cli.ts",
+      "line": 1001,
+      "note": "lazy import of @libsql/client outside packages/database"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/agent/src/internal/agent-invocations-cli.ts",
+      "line": 1247,
+      "note": "lazy import of @libsql/client outside packages/database"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/agent/src/internal/agent-state-cli.ts",
+      "line": 222,
+      "note": "lazy import of @libsql/client outside packages/database"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/agent/src/invocations/sqlite.ts",
+      "line": 2,
+      "note": "createClient from @libsql/client outside packages/database"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/agent/src/state/sqlite.ts",
+      "line": 1196,
+      "note": "lazy import of @libsql/client outside packages/database"
+    },
+    {
+      "corpus": "doctor",
+      "file": "src/core/internal/cache-store.ts",
+      "line": 10,
+      "note": "value import of nostics outside the diagnostics modules"
+    },
+    {
+      "corpus": "doctor",
+      "file": "src/core/reports/text.ts",
+      "line": 2,
+      "note": "formatDiagnostic from nostics outside the diagnostics modules"
+    },
+    {
+      "corpus": "calories",
+      "file": "server/api/meals/[id]/photo.get.ts",
+      "line": 1,
+      "note": "drizzle-orm import outside server/databases"
+    },
+    {
+      "corpus": "glosslint",
+      "file": "docs/app/playground/x18n.ts",
+      "line": 2,
+      "note": "@x18n/core import outside src/x18n"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "doctor",
+      "file": "src/core/diagnostics.ts",
+      "note": "the chokepoint imports nostics"
+    },
+    {
+      "corpus": "doctor",
+      "file": "src/core/internal-diagnostic-handles.ts",
+      "note": "the chokepoint imports nostics"
+    },
+    {
+      "corpus": "doctor",
+      "file": "src/core/primitives.ts",
+      "note": "type-only import of nostics"
+    },
+    {
+      "corpus": "doctor",
+      "file": "src/core/internal/diagnostics.ts",
+      "note": "type-only import of nostics"
+    },
+    {
+      "corpus": "doctor",
+      "file": "src/cli-main.ts",
+      "note": "the cac chokepoint"
+    },
+    {
+      "corpus": "doctor",
+      "file": "src/cli-commands.ts",
+      "note": "type-only import of cac"
+    },
+    {
+      "corpus": "doctor",
+      "file": "src/cli-doctor-command.ts",
+      "note": "type-only import of cac"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/database/src/internal/sql.ts",
+      "note": "value import inside the chokepoint"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/database/src/connect.ts",
+      "note": "value import inside the chokepoint"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/agent/src/invocations/default-libsql.ts",
+      "note": "type-only import of @libsql/client"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/agent/src/invocations/journal-database.ts",
+      "note": "type-only import of @libsql/client"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/vite-hub/src/console/runtime/server/invocations.ts",
+      "note": "type-only import of @libsql/client"
+    },
+    {
+      "corpus": "calories",
+      "file": "server/databases/default/index.ts",
+      "note": "the drizzle-orm chokepoint"
+    },
+    {
+      "corpus": "calories",
+      "file": "server/agents/calories/agent.ts",
+      "note": "the ai chokepoint"
+    },
+    {
+      "corpus": "loadsheet",
+      "file": "packages/loadsheet/src/common.ts",
+      "note": "the readerly chokepoint"
+    },
+    {
+      "corpus": "loadsheet",
+      "file": "packages/loadsheet/src/main.ts",
+      "note": "the fleethosts chokepoint"
+    },
+    {
+      "corpus": "loadsheet",
+      "file": "packages/loadsheet/src/fleet.ts",
+      "note": "type-only import of fleethosts"
+    },
+    {
+      "corpus": "glosslint",
+      "file": "src/x18n/plugin.ts",
+      "note": "the @x18n/core chokepoint"
+    }
+  ]
+}
