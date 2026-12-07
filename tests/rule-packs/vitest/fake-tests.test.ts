@@ -85,6 +85,102 @@ test('e', () => { run() })
     ).toEqual([]);
   });
 
+  test("stays quiet for type tests, awaited setup calls and helpers destructured from a call", async () => {
+    expect(
+      await codes("", {
+        "src/types.test-d.ts": "import { test } from 'vitest'\ntest('a', () => { run() })\n",
+      }),
+    ).toEqual([]);
+    expect(
+      await codes(`
+test('setup then one awaited call', async () => {
+  const input = build()
+  await run(input)
+})
+describe('rules', () => {
+  const { valid, invalid } = tester('term')
+  test('a', async () => { await valid('x'); invalid('y') })
+  const nuxt = tester('nuxt')
+  test('b', async () => { await nuxt.valid('x') })
+  test('c', async () => { await gate; done2() })
+  test('d', async () => { const list = make(); list.push(1) })
+  test('e', async () => { const x = 1; await Promise.resolve(x); log(x) })
+})
+`),
+    ).toEqual(["VITEST0003", "VITEST0003"]);
+  });
+
+  test("stays quiet for type tests, throws, outer state writes and nested tests", async () => {
+    expect(
+      await codes(`
+const seen = []
+test('a', () => { // @ts-expect-error wrong
+  run(1) })
+test('type assertion', () => { const result = run() satisfies string })
+test('b', () => { if (bad()) throw new Error('x') })
+test('c', () => { seen.push(1) })
+test('state assignment', () => { seen[0] = 2 })
+test('throw from catch', () => { try { run() } catch (error) { throw error } })
+test('d', () => { expect(() => { test('inner', () => { run() }) }).toThrow() })
+test('e', () => { const local = []; local.push(1) })
+`),
+    ).toEqual(["VITEST0003"]);
+  });
+
+  test("does not count teardown or scalar awaits as assertions", async () => {
+    expect(
+      await codes(`
+afterEach(async () => { const cleanup = Promise.resolve(); await cleanup })
+test('empty', () => {})
+test('number literal', async () => { await 0 })
+test('scalar binding', async () => { const value = 0; await value })
+test('scalar alias', async () => { const value = 0; const alias = value; await alias })
+test('mutable scalar', async () => { let value = 0; await value })
+test('synchronization', async () => { const gate = Promise.resolve(); await gate })
+test('synchronization alias', async () => { const gate = Promise.resolve(); const alias = gate; await alias })
+`),
+    ).toEqual(Array(5).fill("VITEST0003"));
+  });
+
+  test("preserves synchronization awaits supplied by a for-of loop", async () => {
+    expect(
+      await codes(`
+const gates = [Promise.resolve()]
+test('waits for gates', async () => { for (const gate of gates) await gate })
+`),
+    ).toEqual([]);
+  });
+
+  test.each([
+    { body: "const cleanup = startCleanup(); await cleanup.finish()", expected: ["VITEST0003"] },
+    { body: "const { finish } = startCleanup(); await finish()", expected: ["VITEST0003"] },
+    {
+      body: "const cleanup = startCleanup(); await cleanup.finish(); expect(leaks()).toBe(0)",
+      expected: [],
+    },
+  ])("requires assertion evidence in teardown: $body", async ({ body, expected }) => {
+    expect(
+      await codes(`
+import { afterEach } from 'vitest'
+async function teardown() { ${body} }
+afterEach(async () => { await teardown() })
+test('empty', () => {})
+`),
+    ).toEqual(expected);
+  });
+
+  test("reports reads, strings, caught throws and uncalled callbacks", async () => {
+    expect(
+      await codes(`
+const records = []
+test('read', () => { records.slice() })
+test('log', () => { console.log('satisfies expectType @ts-expect-error') })
+test('caught', () => { try { throw new Error('x') } catch {} })
+test('uncalled', () => { const later = () => { throw new Error('x') } })
+`),
+    ).toEqual(Array(4).fill("VITEST0003"));
+  });
+
   test("ignores test and it that Vitest does not own", async () => {
     expect(
       await codes("", {
@@ -125,6 +221,35 @@ afterEach(() => { check.equal(leaks(), 0) })
 test('with teardown assertion', () => { run() })
 `),
     ).toEqual([]);
+  });
+
+  test.each([
+    [
+      "import supertest from 'supertest'",
+      "const request = supertest(app); await request.get('/idle').expect(204)",
+    ],
+    ["import request from 'supertest'", "await request(app).get('/idle').expect(204)"],
+    ["import { agent as client } from 'supertest'", "await client(app).get('/idle').expect(204)"],
+  ])("recognizes SuperTest teardown assertions from %s", async (declaration, assertion) => {
+    expect(
+      await codes(`
+import { afterEach } from 'vitest'
+${declaration}
+afterEach(async () => { ${assertion} })
+test('drains queue', () => { drainQueue() })
+`),
+    ).toEqual([]);
+  });
+
+  test("does not confuse an unrelated expect method with SuperTest", async () => {
+    expect(
+      await codes(`
+import { afterEach } from 'vitest'
+import createClient from './client'
+afterEach(async () => { const client = createClient(); await client.get('/idle').expect(204) })
+test('empty', () => {})
+`),
+    ).toEqual(["VITEST0003"]);
   });
 
   test("does not treat shadowed or unrelated assert objects as assertions", async () => {

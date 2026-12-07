@@ -512,6 +512,29 @@ test.each([
     toggle: `// ${darkToggle}`,
   },
   { name: "the default media dark variant" },
+  {
+    name: "a TypeScript module that only reads the dark class",
+    variant: darkVariant,
+    script: `export function renderRow(row: HTMLElement): boolean {
+  row.classList.add("tooltip-row");
+  return document.documentElement.classList.contains("dark");
+}`,
+  },
+  {
+    name: "a class toggle inside a TypeScript function",
+    variant: darkVariant,
+    script: `export function applyTheme(dark: boolean) {
+  document.documentElement.classList.toggle("dark", dark);
+}`,
+    pairs: true,
+  },
+  {
+    name: "a class setter in a classic script",
+    variant: darkVariant,
+    scriptFile: "app/theme.cjs",
+    script: `const await = false; if (!await) document.documentElement.classList.add("dark");`,
+    pairs: true,
+  },
   { name: "an installed Nuxt UI dependency", config: "export default defineNuxtConfig({});" },
   { name: "enabled Nuxt UI color mode", config: nuxtUiConfig, pairs: true },
   {
@@ -524,13 +547,14 @@ test.each([
   },
 ])(
   "pairs a <style> color with its .dark override under $name",
-  async ({ variant, toggle, config, pairs }) => {
+  async ({ variant, toggle, script, scriptFile = "app/theme.ts", config, pairs }) => {
     const result = await runProjectFixture({
       framework: config ? "nuxt" : "vue",
       dependencies: config ? { ...tailwind, "@nuxt/ui": "^4.0.0" } : tailwind,
       rules: [noRawColors],
       files: {
         ...(config ? { "nuxt.config.ts": config } : {}),
+        ...(script ? { [scriptFile]: script } : {}),
         "app/styles.css": theme + (variant ?? ""),
         "app/App.vue": `<template><div class="gradient card" /></template>
 ${toggle ? `<script setup>\n${toggle}\n</script>` : ""}

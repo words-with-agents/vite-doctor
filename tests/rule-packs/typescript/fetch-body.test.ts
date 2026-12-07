@@ -40,8 +40,8 @@ test("recognizes the return type of a local helper (linkcraftstudio/feedlog app/
   if (!res.ok) throw new Error('Request failed')
   return res
 }
-async function widgetFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  return await (await widgetRequest(path, init)).json() as T
+async function widgetFetch(path: string, init: RequestInit = {}): Promise<Widget> {
+  return await (await widgetRequest(path, init)).json() as Widget
 }
 async function localReader(path: string) {
   type Response = { json(): Promise<Widget> }
