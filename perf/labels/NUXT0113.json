@@ -14,6 +14,12 @@
       "file": "layers/proposals/components/blocks/Acceptance.vue",
       "line": 2,
       "note": "~/utils/formkit in a layer file; same unproven alias target"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "layers/proposals/components/blocks/Hero.vue",
+      "line": 2,
+      "note": "`import type` from ~/types: a declaration-level type import erases at build time and never makes the layer need the app at runtime"
     }
   ]
 }

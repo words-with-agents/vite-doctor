@@ -260,7 +260,7 @@ export function designSystemCopy(
     attributeFix?: string;
     unreadLayers?: string[];
   } = {},
-): { why: string; fix: string } {
+): { why: string; fix: string; problem: string } {
   const id = message.messageId;
   const parsed = findingData(message, templates);
   let copy =
@@ -270,7 +270,10 @@ export function designSystemCopy(
         ? designSystemMessageCopy[rule]?.[id]
         : undefined;
   // A custom `message` option or settings note drops the messageId, so the rendered text is opaque.
-  if (!copy || copy === suggestion || !parsed) return customCopy(message, docsUrl);
+  if (!copy || copy === suggestion || !parsed) {
+    const custom = customCopy(message, docsUrl);
+    return { ...custom, problem: custom.why };
+  }
   if (rule === "no-raw-colors" && facts.darkMode && id?.startsWith("paletteClass"))
     copy = {
       ...copy,
@@ -303,6 +306,7 @@ export function designSystemCopy(
   return {
     why: `${problem} ${copy.consequence}`,
     fix: copy.fix?.(data) ?? interpolate(template.remedy, data),
+    problem,
   };
 }
 
