@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "pathe";
 import { expect, test } from "vite-plus/test";
-import { createNuxtProjectInventory } from "../../../src/core/internal/nuxt-inventory.ts";
 import { runRuleFixture } from "../../../src/core/testkit.ts";
 import { writeManifest } from "../../../src/rule-packs/nuxt/module.ts";
 import { keyedComposableRegistrationRequired } from "../../../src/rule-packs/nuxt/rules/nuxt/keyed-composable-registration-required.ts";
@@ -72,28 +71,11 @@ test("Nuxt manifest serializes keyed composables by name and resolved source", a
   );
 });
 
-test("Nuxt inventory ignores keyed composables that older manifests stringified", () => {
-  const inventory = createNuxtProjectInventory("/project", {
-    keyedComposables: [
-      "[object Object]",
-      "useOrders",
-      { name: "useCart", source: "app/utils/cart.ts" },
-      1,
-      "useÜber",
-    ],
-  } as never);
-  expect(inventory.keyedComposables).toEqual([
-    { name: "useOrders" },
-    { name: "useCart", source: "/project/app/utils/cart.ts" },
-    { name: "useÜber" },
-  ]);
-});
-
 test("accepts a factory registered by name in the Nuxt manifest", async () => {
   expect(
     await diagnose({
       "app/utils/api.ts": `export const useOrders = createUseFetch('/api/orders')`,
-      ".nuxt/doctor.manifest.json": manifest(["useState", "useOrders"]),
+      ".nuxt/doctor.manifest.json": manifest([{ name: "useState" }, { name: "useOrders" }]),
     }),
   ).toEqual([]);
 });
@@ -118,20 +100,11 @@ test("reports a factory when the registration with its name points at another fi
   ).toEqual([ruleId]);
 });
 
-test("reports a factory when an old manifest only holds stringified objects", async () => {
-  expect(
-    await diagnose({
-      "app/utils/api.ts": `export const useOrders = createUseFetch('/api/orders')`,
-      ".nuxt/doctor.manifest.json": manifest(["[object Object]"]),
-    }),
-  ).toEqual([ruleId]);
-});
-
 test("reports an unresolved factory when auto-import evidence is unavailable", async () => {
   expect(
     await diagnose({
       "app/composables/useOrders.ts": "export const useOrders = createUseFetch('/api/orders')",
-      ".nuxt/doctor.manifest.json": manifest(["[object Object]"], undefined, false),
+      ".nuxt/doctor.manifest.json": manifest([], undefined, false),
     }),
   ).toEqual([ruleId]);
 });
@@ -145,7 +118,7 @@ test.each(["app/composables/usePlcMapping.ts", "app/composables/nested/usePlcMap
 export const usePlcMappingData = createUseAsyncData<PlcMapping>({
   default: () => ({}),
 })`,
-        ".nuxt/doctor.manifest.json": manifest(["[object Object]"]),
+        ".nuxt/doctor.manifest.json": manifest([]),
       }),
     ).toEqual([]);
   },
@@ -211,7 +184,7 @@ test.each([
   expect(
     await diagnose({
       "app/composables/useOrders.ts": source,
-      ".nuxt/doctor.manifest.json": manifest(["[object Object]"]),
+      ".nuxt/doctor.manifest.json": manifest([]),
     }),
   ).toEqual([]);
 });
@@ -280,7 +253,7 @@ test("accepts a default-exported factory registered as default", async () => {
   expect(
     await diagnose({
       "app/utils/api.ts": "export default createUseFetch('/api/orders')",
-      ".nuxt/doctor.manifest.json": manifest(["default"]),
+      ".nuxt/doctor.manifest.json": manifest([{ name: "default" }]),
     }),
   ).toEqual([]);
 });

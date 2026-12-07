@@ -451,7 +451,6 @@ describe("pinia rule pack", () => {
       "pinia/stores/no-circular-setup-state-read",
       "pinia/state/no-store-destructure",
       "pinia/stores/no-module-scope-store",
-      "pinia/stores/no-unreturned-setup-state",
     ]);
     expect(piniaRulePack.presets.strict?.toSorted()).toEqual([
       "pinia/state/no-action-bypass",
@@ -497,6 +496,24 @@ describe("pinia rule pack", () => {
     await withProject({ vue: "^3.5.0" }, files, async (root) => {
       const withoutPinia = await runViteDoctor({ root, framework: "vue", cache: false });
       expect(piniaCodes(withoutPinia)).toEqual([]);
+    });
+  });
+
+  test("reports state a setup store changes but does not return under the strict preset only", async () => {
+    const files = {
+      "src/stores/search.ts":
+        "import { defineStore } from 'pinia'\nimport { ref } from 'vue'\nexport const useSearchStore = defineStore('search', () => {\n  const query = ref('')\n  function setQuery(value: string) {\n    query.value = value\n  }\n  return { setQuery }\n})\n",
+    };
+    await withProject({ vue: "^3.5.0", pinia: "^3.0.0" }, files, async (root) => {
+      const auto = await runViteDoctor({ root, framework: "vue", cache: false });
+      expect(auto.diagnostics.map((item) => item.code)).not.toContain("PINIA0007");
+      const strict = await runViteDoctor({
+        root,
+        framework: "vue",
+        cache: false,
+        extends: ["auto", "pinia/strict"],
+      });
+      expect(strict.diagnostics.map((item) => item.code)).toContain("PINIA0007");
     });
   });
 
@@ -551,7 +568,9 @@ describe("pinia rule pack", () => {
       ),
       expect.stringContaining("pnpm vite-doctor . --rules pinia/stores/no-module-scope-store"),
       expect.stringContaining("pnpm vite-doctor . --rules pinia/state/no-store-destructure"),
-      expect.stringContaining("pnpm vite-doctor . --rules pinia/stores/no-unreturned-setup-state"),
+      expect.stringContaining(
+        "pnpm vite-doctor . --extends auto,pinia/strict --rules pinia/stores/no-unreturned-setup-state",
+      ),
       expect.stringContaining(
         "pnpm vite-doctor . --extends auto,pinia/strict --rules pinia/stores/store-name-matches-id",
       ),

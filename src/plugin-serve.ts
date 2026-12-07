@@ -24,7 +24,6 @@ import type {
 } from "./plugin-run.js";
 import { RuntimeDiagnosticReports } from "./plugin-runtime-diagnostics.js";
 import {
-  devEnvironments,
   surfaceConfig,
   surfaceExtensions,
   surfaceRoot,
@@ -167,13 +166,8 @@ export class ServeDoctorRun {
     input.frameworkDiagnostics = this.runtimeDiagnostics.list();
     const extensions = surfaceExtensions(config, this.options);
     const resolveImport: HostImportResolver = async (source, importer) => {
-      const environments = devEnvironments(this.server);
-      if (environments.length === 0) {
-        const result = await this.server.pluginContainer.resolveId(source, importer);
-        return result && !result.external ? result.id : undefined;
-      }
       const ids = await Promise.all(
-        environments.map(async (environment) => {
+        Object.values(this.server.environments).map(async (environment) => {
           const result = await environment.pluginContainer.resolveId(source, importer);
           return result && !result.external ? result.id : undefined;
         }),

@@ -32,8 +32,14 @@ export function getScriptParents(ctx: RuleContext): Parents {
   const key = `nuxt:script-parents:${ctx.file.relativePath}:${ctx.file.hash}`;
   const cached = ctx.cache.get<Parents>(key);
   if (cached) return cached;
+  const parents = buildScriptParents(ctx.file.scriptAst);
+  ctx.cache.set(key, parents);
+  return parents;
+}
+
+export function buildScriptParents(root: NodeOf<"Program"> | null | undefined): Parents {
   const parents: Parents = new WeakMap();
-  walkScriptLocal(ctx.file.scriptAst, (node) => {
+  walkScriptLocal(root, (node) => {
     for (const [key, value] of Object.entries(node)) {
       if (key === "__doctorParent" || key === "parent") continue;
       for (const child of Array.isArray(value) ? value : [value]) {
@@ -41,7 +47,6 @@ export function getScriptParents(ctx: RuleContext): Parents {
       }
     }
   });
-  ctx.cache.set(key, parents);
   return parents;
 }
 
