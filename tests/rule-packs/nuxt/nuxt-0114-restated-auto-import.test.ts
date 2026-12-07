@@ -89,7 +89,7 @@ async function run() {
         message: string;
         remediation: string;
         location: { path: string };
-        data?: { keep: { file: string; name: string }; delete: { file: string; name: string } };
+        data?: { keep: { file: string; name: string }; delete?: { file: string; name: string } };
       }>;
     };
   } finally {
@@ -99,7 +99,7 @@ async function run() {
 }
 
 test(
-  "names the auto-imported function to keep and the local copy to delete, in the copy's runtime only",
+  "matches auto-imports in the copy's runtime and gives deletion advice only outside Vue templates",
   async () => {
     const { diagnostics } = await run();
     const found = diagnostics
@@ -120,22 +120,32 @@ test(
       {
         file: "app/components/PriceTag.vue",
         keep: { file: "app/utils/format.ts", name: "formatPrice", bundle: "nuxt" },
-        delete: { file: "app/components/PriceTag.vue", name: "money" },
+        delete: undefined,
+      },
+      {
+        file: "app/components/PropShadowedPrice.vue",
+        keep: { file: "app/utils/format.ts", name: "formatPrice", bundle: "nuxt" },
+        delete: undefined,
       },
       {
         file: "app/components/SlugLabel.vue",
         keep: { file: "app/utils/anonymousLabel.ts", name: "anonymousLabel", bundle: "nuxt" },
-        delete: { file: "app/components/SlugLabel.vue", name: "anonymousCopy" },
+        delete: undefined,
       },
       {
         file: "app/components/SlugLabel.vue",
         keep: { file: "app/utils/namedSlug.ts", name: "namedSlug", bundle: "nuxt" },
-        delete: { file: "app/components/SlugLabel.vue", name: "slugOf" },
+        delete: undefined,
       },
       {
         file: "app/components/SlugLabel.vue",
         keep: { file: "app/utils/renamedLabel.ts", name: "renamedLabel", bundle: "nuxt" },
-        delete: { file: "app/components/SlugLabel.vue", name: "renamedCopy" },
+        delete: undefined,
+      },
+      {
+        file: "app/components/TemplateShadowedPrice.vue",
+        keep: { file: "app/utils/format.ts", name: "formatPrice", bundle: "nuxt" },
+        delete: undefined,
       },
       {
         file: "app/utils/meter.ts",
@@ -157,6 +167,23 @@ test(
 );
 
 test(
+  "does not advise deleting a Vue template helper when a prop would capture its replacement",
+  async () => {
+    const { diagnostics } = await run();
+    const finding = diagnostics.find(
+      ({ code, location }) =>
+        code === "NUXT0114" && location.path === "app/components/PropShadowedPrice.vue",
+    );
+    expect(finding?.data?.keep.name).toBe("formatPrice");
+    expect(finding?.data?.delete).toBeUndefined();
+    expect(finding?.remediation).toBe(
+      "Review the Vue template bindings before consolidating these functions. The template may resolve the name differently from the script.",
+    );
+  },
+  timeout,
+);
+
+test(
   "stays silent on the definition, small bodies, other runtimes, bound names and files Nuxt does not transform",
   async () => {
     const { diagnostics } = await run();
@@ -168,7 +195,6 @@ test(
     expect(files).not.toContain("app/components/ServerSlug.vue");
     expect(files).not.toContain("app/components/ExplicitPrice.vue");
     expect(files).not.toContain("app/components/ShadowedPrice.vue");
-    expect(files).not.toContain("app/components/TemplateShadowedPrice.vue");
     expect(files).not.toContain("app/utils/excluded.ts");
     expect(diagnostics.some(({ message }) => message.includes("`half`"))).toBe(false);
   },

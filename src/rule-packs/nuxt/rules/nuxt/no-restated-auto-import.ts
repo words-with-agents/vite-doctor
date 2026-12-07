@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { isFunctionNode, patternNames, walk } from "../../../../core/ast.js";
 import type { AutoImportProvider, RuleContext } from "../../../../core/index.js";
 import {
   analyzeScript,
@@ -7,10 +6,6 @@ import {
   type ScopeDialect,
 } from "../../../../core/internal/script-scope.js";
 import { createVueScriptForParsing, parseSfcFile } from "../../../../core/internal/sfc.js";
-import {
-  templateExpressionReferences,
-  walkTemplateExpressions,
-} from "../../../../core/internal/template.js";
 import {
   readFunctionCandidates,
   type FunctionCandidate,
@@ -48,7 +43,7 @@ export const noRestatedAutoImport = createRule({
       "Report a local function whose normalized body equals a project function that Nuxt already auto-imports into the same file's runtime.",
     why: "Nuxt auto-imports the exports of composables/, utils/, shared/utils/, server/utils/ and layers, so a local function with the same body does the job of a function that is already in scope. The copy shadows or duplicates the auto-import, and it keeps the old behavior when someone fixes the shared one. Doctor reads the generated auto-import list, compares the normalized body, parameter types and the bindings the body reads, and only matches inside one runtime: a server/utils function is never reported against an app file.",
     recommendedReplacement:
-      "Delete the local function and call the auto-imported one. When other files import the copy, update their imports to use the original export.",
+      "Use the auto-imported function in place of the copy where the replacement binding is known. In Vue files with templates, verify the template bindings before changing the code.",
     examples: [
       {
         title: "Call the auto-imported function",
@@ -86,21 +81,25 @@ export const label = (cents: number) => money(cents, 'EUR')`,
         const root = ctx.project.root;
         const readCandidates = async (file: string, includeAnonymousDefaults = false) => {
           const text = ctx.fs.readText(file);
-          if (text === undefined) return [];
-          return readFunctionCandidates(
-            file,
-            root,
-            text,
-            graph.importsOf(file),
-            await vueScript(file, text),
-            includeAnonymousDefaults,
-          );
+          if (text === undefined) return { candidates: [] };
+          const script = await vueScript(file, text);
+          return {
+            script,
+            candidates: readFunctionCandidates(
+              file,
+              root,
+              text,
+              graph.importsOf(file),
+              script,
+              includeAnonymousDefaults,
+            ),
+          };
         };
 
         const owners = new Map<string, Array<{ owner: FunctionCandidate } & AutoImportProvider>>();
         const providerFiles = new Set(providers.map(({ file }) => file));
         for (const file of providerFiles) {
-          const candidates = await readCandidates(file, true);
+          const { candidates } = await readCandidates(file, true);
           for (const provider of providers) {
             if (provider.file !== file) continue;
             const owner = candidates.find((candidate) =>
@@ -116,7 +115,7 @@ export const label = (cents: number) => money(cents, 'EUR')`,
           providers.map(({ file, sourceName }) => `${file}\0${sourceName}`),
         );
         for (const file of await ctx.inventory.sourcePaths()) {
-          const candidates = await readCandidates(file);
+          const { candidates, script } = await readCandidates(file);
           for (const copy of candidates) {
             const match = (owners.get(copy.digest) ?? []).find(
               ({ bundle, file: ownerFile, consumers }) =>
@@ -124,8 +123,8 @@ export const label = (cents: number) => money(cents, 'EUR')`,
             );
             if (!match) continue;
             if (copy.exportNames.some((name) => providedBy.has(`${file}\0${name}`))) continue;
-            if (await blocksAutoImport(copy, match.name)) continue;
-            report(ctx, copy, match);
+            if (blocksAutoImport(copy, match.name, script)) continue;
+            report(ctx, copy, match, script?.needsTemplateReview ?? false);
           }
         }
       },
@@ -138,7 +137,11 @@ async function vueScript(file: string, text: string) {
   const sfc = await parseSfcFile(file, text);
   const script = createVueScriptForParsing(sfc.descriptor, text);
   const dialect: ScopeDialect = script.lang.endsWith("x") ? "tsx" : "ts";
-  return { text: script.text, dialect, sfc };
+  return {
+    text: script.text,
+    dialect,
+    needsTemplateReview: !!sfc.descriptor.template || sfc.errors.length > 0,
+  };
 }
 
 /** Shared files get both registries; Doctor stays silent there because it cannot tell which one the copy reads. */
@@ -152,12 +155,15 @@ function runtimeOf(ctx: RuleContext, file: string): "nuxt" | "nitro" | undefined
  * Any other binding of the auto-imported name in the file hides it at some call site of the copy,
  * so the copy cannot be replaced by a call to it.
  */
-async function blocksAutoImport(copy: FunctionCandidate, name: string): Promise<boolean> {
-  const script = await vueScript(copy.file, copy.text);
+function blocksAutoImport(
+  copy: FunctionCandidate,
+  name: string,
+  script: Awaited<ReturnType<typeof vueScript>>,
+): boolean {
   const scope = script
     ? analyzeScript(script.text, script.dialect)
     : analyzeScript(copy.text, scopeDialect(copy.file, true));
-  if (
+  return (
     !scope ||
     scope.scopeManager.scopes.some((item) =>
       item.set
@@ -169,40 +175,14 @@ async function blocksAutoImport(copy: FunctionCandidate, name: string): Promise<
             def.name.range[0] !== copy.nameStart,
         ),
     )
-  )
-    return true;
-
-  if (!script || copy.name === name) return false;
-  const { template } = script.sfc.descriptor;
-  if (!template) return false;
-  const ast = script.sfc.getTemplateAst();
-  if (!ast || template.src || script.sfc.errors.length) return true;
-  let blocked = false;
-  walkTemplateExpressions(ast, (expression, locals) => {
-    if (blocked || locals.has(copy.name)) return;
-    if (!templateExpressionReferences(expression).some(({ id }) => id.name === copy.name)) return;
-    if (locals.has(name)) blocked = true;
-    walk(expression, (node) => {
-      if (blocked) return false;
-      const bindings = isFunctionNode(node)
-        ? [...node.params, ...(node.type !== "ArrowFunctionExpression" ? [node.id] : [])]
-        : node.type === "VariableDeclarator"
-          ? [node.id]
-          : node.type === "CatchClause"
-            ? [node.param]
-            : node.type === "ClassDeclaration" || node.type === "ClassExpression"
-              ? [node.id]
-              : [];
-      if (bindings.some((binding) => patternNames(binding).includes(name))) blocked = true;
-    });
-  });
-  return blocked;
+  );
 }
 
 function report(
   ctx: RuleContext,
   copy: FunctionCandidate,
   match: { owner: FunctionCandidate } & AutoImportProvider,
+  needsTemplateReview: boolean,
 ): void {
   const { owner } = match;
   const location = (candidate: FunctionCandidate) =>
@@ -223,8 +203,10 @@ function report(
     : "";
   ctx.report(
     diagnostics.NUXT0114({
-      why: `\`${copy.name}\` restates \`${match.name}\`, which Nuxt already auto-imports from ${keep.file}:${ownerRange.line} into this file: the bodies, parameter types and return types are equal, and every name they use outside the function resolves to the same binding. The copy keeps the old behavior when the shared one is fixed.`,
-      fix: `Delete \`${copy.name}\` from ${copy.relativePath}${renamed}.${importers}`,
+      why: `\`${copy.name}\` restates the Nuxt auto-import \`${match.name}\` from ${keep.file}:${ownerRange.line}: the bodies, parameter types and return types are equal, and every name they use outside the function resolves to the same binding. The copy keeps the old behavior when the shared one is fixed.`,
+      fix: needsTemplateReview
+        ? "Review the Vue template bindings before consolidating these functions. The template may resolve the name differently from the script."
+        : `Delete \`${copy.name}\` from ${copy.relativePath}${renamed}.${importers}`,
     }),
     {
       file: copy.file,
@@ -236,7 +218,7 @@ function report(
       related: [{ file: owner.file, range: ownerRange, message: `Keep \`${match.name}\`` }],
       data: {
         keep: { ...keep, bundle: match.bundle },
-        delete: { file: copy.relativePath, name: copy.name },
+        ...(needsTemplateReview ? {} : { delete: { file: copy.relativePath, name: copy.name } }),
       },
       evidence: [
         {
