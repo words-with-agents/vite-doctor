@@ -315,17 +315,16 @@ export const preferNuxtPictureForFormats = createRule({
   },
 });
 
-const rules: DoctorRule[] = [
-  preferNuxtImg,
-  requireImageAlt,
-  preferResponsiveDimensions,
-  preferNuxtPictureForFormats,
-];
+const recommendedRules: DoctorRule[] = [preferNuxtImg, requireImageAlt, preferResponsiveDimensions];
+const rules: DoctorRule[] = [...recommendedRules, preferNuxtPictureForFormats];
 
 export const nuxtImageRulePack = defineRulePack({
   name: "vite-doctor/nuxt-image",
   version: "0.0.0",
   activation: { nuxt: ">=4", packages: ["@nuxt/image"], modules: ["@nuxt/image"] },
   rules,
-  presets: { recommended: rules.map((rule) => rule.meta.id) },
+  presets: {
+    recommended: recommendedRules.map((rule) => rule.meta.id),
+    strict: rules.map((rule) => rule.meta.id),
+  },
 });
