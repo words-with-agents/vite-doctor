@@ -24,6 +24,12 @@
       "corpus": "nuxt-devtools",
       "file": "packages/devtools/client/components/StorageDetails.vue",
       "note": "watchEffect(async) that Doctor stays quiet on"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/StepsBuild.vue",
+      "line": 351,
+      "note": "every dependency is read before the first await; the later read only guards a lazy fill the effect assigns"
     }
   ],
   "audit": {
