@@ -328,7 +328,7 @@ test("Vue presets distinguish missing cleanup from uncertain cleanup", async () 
   await withFixture(
     {
       "package.json": JSON.stringify({ dependencies: { vue: "^3.5.0" } }),
-      "src/App.vue": `<script setup>
+      "src/Panel.vue": `<script setup>
 import { onUnmounted } from 'vue'
 let lost = setInterval(tick, 1000)
 lost = 0
