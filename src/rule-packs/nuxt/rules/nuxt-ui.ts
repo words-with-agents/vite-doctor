@@ -1,5 +1,5 @@
 import { parseSync, type Expression, type ObjectExpression, type Program } from "oxc-parser";
-import { dirname, isAbsolute, join, resolve } from "pathe";
+import { dirname, isAbsolute, join, relative, resolve } from "pathe";
 import { minVersion, parse, subset, validRange } from "semver";
 import {
   createRule,
@@ -32,8 +32,10 @@ export const requireUAppRoot = createRule({
   },
   create(ctx) {
     const usesAppService = /\b(useToast|useOverlay)\s*\(/.test(ctx.file.text);
-    if (!usesAppService || isPackageModuleRuntimeFile(ctx) || predatesUApp(ctx)) return;
-    const layers = shellLayers(ctx);
+    if (!usesAppService || isPackageModuleRuntimeFile(ctx)) return;
+    const appLayers = consumingAppLayers(ctx);
+    if (appLayers && predatesUApp(ctx, appLayers)) return;
+    const layers = appLayers ?? shellLayers(ctx);
     const { pascalTag, matches } = appProviderTags(ctx.fs, layers);
     if (projectHasUAppRoot(ctx, layers, matches) || hasUAppProvider(ctx.file.templateAst, matches))
       return;
@@ -67,9 +69,19 @@ export const requireUAppRoot = createRule({
 });
 
 /** UApp arrived with Nuxt UI 3; useToast and useOverlay work without a provider before that. */
-function predatesUApp(ctx: RuleContext): boolean {
-  const root = ownerRoot(ctx);
-  const installed = installedNuxtUiVersion(ctx.fs, resolve(ctx.project.root, root));
+function predatesUApp(ctx: RuleContext, layers: ShellLayer[]): boolean {
+  const app = layers.at(0);
+  if (!app || app === "unresolved") return false;
+  if (
+    layers.some((layer) => {
+      if (layer === "unresolved") return true;
+      const config = layer.config ?? readLayerConfig(ctx.fs, layer.root);
+      return !config || config.moduleResolutionUnknown;
+    })
+  )
+    return false;
+  const root = relative(ctx.project.root, app.root) || ".";
+  const installed = installedNuxtUiVersion(ctx.fs, app.root);
   if (installed) return installed.major < 3;
 
   const declared = projectWorkspacePackages(ctx.project).find((item) => item.root === root)
@@ -177,6 +189,7 @@ type ShellLayer = { root: string; dirs: string[]; config?: LayerConfig } | "unre
 interface LayerConfig {
   srcDir: string | undefined | null;
   extends: string[] | null;
+  moduleResolutionUnknown?: boolean;
   uiPrefix?: string | null;
   inlineUi?: { prefix: string | undefined | null } | null;
 }
@@ -223,8 +236,36 @@ function findShellFile(
   return undefined;
 }
 
-function shellLayers(ctx: RuleContext): ShellLayer[] {
-  const resolved = ctx.project.nuxt?.layers ?? [];
+function consumingAppLayers(ctx: RuleContext): ShellLayer[] | undefined {
+  const current = shellLayers(ctx);
+  const first = current.at(0);
+  const currentRoot = first !== "unresolved" ? first?.root : undefined;
+  const projects = new Map(
+    (ctx.project.workspaceNuxt ?? []).map(
+      ({ root, nuxt }) => [resolve(ctx.project.root, root), nuxt.layers] as const,
+    ),
+  );
+  const runRoot = resolve(ctx.project.root, ctx.project.runtimeGraphRoot ?? ".");
+  if (!projects.has(runRoot) && ctx.project.nuxt) projects.set(runRoot, []);
+  const includesFile = (layers: ShellLayer[]) =>
+    layers
+      .slice(1)
+      .some((layer) => layer !== "unresolved" && ctx.file.path.startsWith(`${layer.root}/`));
+  const consumers = includesFile(current) ? [current] : [];
+  for (const [root, resolved] of projects) {
+    if (root === currentRoot) continue;
+    const layers = shellLayers(ctx, resolved, root);
+    if (includesFile(layers)) consumers.push(layers);
+  }
+  if (consumers.length) return consumers.length === 1 ? consumers[0] : undefined;
+  return currentRoot === resolve(ctx.project.root, ownerRoot(ctx)) ? current : undefined;
+}
+
+function shellLayers(
+  ctx: RuleContext,
+  resolved = ctx.project.nuxt?.layers ?? [],
+  fallbackRoot = ctx.project.root,
+): ShellLayer[] {
   // Manifest layers come from Nuxt's own resolution, in priority order with their srcDir.
   if (resolved.some((layer) => layer.srcDir))
     return [...resolved]
@@ -234,7 +275,10 @@ function shellLayers(ctx: RuleContext): ShellLayer[] {
         if (!ctx.fs.exists(root)) return "unresolved";
         return { root, dirs: [resolve(ctx.project.root, layer.srcDir ?? layer.root)] };
       });
-  return staticLayers(ctx.fs, resolve(ctx.project.root, resolved[0]?.root ?? "."));
+  return staticLayers(
+    ctx.fs,
+    resolved[0] ? resolve(ctx.project.root, resolved[0].root) : fallbackRoot,
+  );
 }
 
 /**
@@ -326,6 +370,8 @@ function readLayerConfig(fs: RuleFileSystem, root: string): LayerConfig | null {
     return {
       srcDir: srcDir === undefined ? undefined : (staticString(srcDir) ?? null),
       extends: entries.every((entry): entry is string => entry !== null) ? entries : null,
+      moduleResolutionUnknown:
+        hasEnvironmentOverrides || configOption(config, "modulesDir") !== undefined,
       uiPrefix: hasEnvironmentOverrides ? null : prefixOption(configOption(config, "ui")),
       inlineUi: hasEnvironmentOverrides ? null : inlineUiOptions(configOption(config, "modules")),
     };

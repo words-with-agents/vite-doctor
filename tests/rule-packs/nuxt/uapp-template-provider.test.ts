@@ -75,6 +75,60 @@ test.each(["useToast", "useOverlay"])(
   },
 );
 
+test.each([
+  { appUi: "4.0.0", layerUi: "2.18.2", reports: true },
+  { appUi: "2.18.2", layerUi: "4.0.0", reports: false },
+  { appUi: undefined, layerUi: "2.18.2", reports: true },
+  { appUi: "2.18.2", layerUi: "2.18.2", secondApp: true, reports: true },
+])(
+  "uses the consuming app's UI version ($appUi), not the layer's ($layerUi)",
+  async ({ appUi, layerUi, secondApp, reports }) => {
+    const layerFile = "layers/shared/app/components/ToastButton.vue";
+    const result = await runRuleFixture({
+      rule: requireUAppRoot,
+      framework: "nuxt",
+      dependencies: { "@nuxt/ui": appUi ? `^${appUi}` : "^2 || ^4" },
+      files: {
+        "pnpm-workspace.yaml":
+          "packages: ['apps/*', 'layers/*']\ncatalogs:\n  legacy:\n    '@nuxt/ui': ^2",
+        "nuxt.config.ts":
+          'export default defineNuxtConfig({ modules: ["@nuxt/ui"], extends: ["./layers/shared"] })',
+        "app/app.vue": "<template><NuxtPage /></template>",
+        ...(appUi && {
+          "node_modules/@nuxt/ui/package.json": JSON.stringify({
+            name: "@nuxt/ui",
+            version: appUi,
+          }),
+        }),
+        ...(secondApp && {
+          "apps/shop/package.json": JSON.stringify({
+            dependencies: { nuxt: "^4", "@nuxt/ui": "^4" },
+          }),
+          "apps/shop/nuxt.config.ts":
+            'export default defineNuxtConfig({ modules: ["@nuxt/ui"], extends: ["../../layers/shared"] })',
+          "apps/shop/node_modules/@nuxt/ui/package.json": JSON.stringify({
+            name: "@nuxt/ui",
+            version: "4.0.0",
+          }),
+        }),
+        "layers/shared/package.json": JSON.stringify({
+          name: "shared-layer",
+          devDependencies: { "@nuxt/ui": "catalog:legacy" },
+        }),
+        "layers/shared/nuxt.config.ts": "export default defineNuxtConfig({})",
+        "layers/shared/node_modules/@nuxt/ui/package.json": JSON.stringify({
+          name: "@nuxt/ui",
+          version: layerUi,
+        }),
+        [layerFile]: "<script setup>const toast = useToast()</script>",
+      },
+    });
+    expect(result.diagnostics.map(({ ruleId }) => ruleId)).toEqual(
+      reports ? [requireUAppRoot.meta.id] : [],
+    );
+  },
+);
+
 test.each(["useToast", "useOverlay"])(
   "reports actual %s service calls once per file",
   async (name) => {
