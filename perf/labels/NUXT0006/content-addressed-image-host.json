@@ -1,0 +1,42 @@
+{
+  "rule": "nuxt-image/prefer-nuxtimg",
+  "positives": [
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/components/admin/section/Manager.vue",
+      "line": 90,
+      "note": "banner from a URL"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/content/design-kit/DesignKitImageCard.vue",
+      "line": 13,
+      "note": "svg preview: the installed IPX optimizes SVG, so the message is true; whether the SVG is worth transforming is debatable"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/module/ModuleProseImg.vue",
+      "line": 24,
+      "note": "remote content image with dynamic src"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/og/Card.vue",
+      "line": 19,
+      "note": "components/og helper: a component directory and the module dependency do not prove only Takumi renders it, so the message may be true"
+    },
+    {
+      "corpus": "nuxt-ui-portfolio",
+      "file": "app/components/PolaroidItem.vue",
+      "line": 19,
+      "note": "read before round 10 in a fully read correct cluster"
+    },
+    {
+      "corpus": "nuxt-ui-portfolio",
+      "file": "app/pages/projects.vue",
+      "line": 103,
+      "note": "read before round 10 in a fully read correct cluster"
+    }
+  ],
+  "controls": []
+}
