@@ -43,22 +43,33 @@ async function failedReport(root: string, args: string[]) {
   return JSON.parse(output);
 }
 
-test.each(["mcp/clients/no-excluded-tool", "mcp/clients/*"])(
-  "rejects retired MCP Rules selected by %s",
-  async (rule) => {
-    const output = await report(fixture(), "json", ["--rules", rule]);
-    expect(output.status).toBe("failed");
-    expect(output.error.message).toContain(rule);
-    expect(output.error.message).toContain("is-mcp-ok <url>");
+test.each(["example/missing-rule", "vite/env/*,example/*"])(
+  "rejects an unmatched --rules selector in %s",
+  async (selector) => {
+    expect(await report(fixture(), "json", ["--rules", selector])).toMatchObject({
+      error: { kind: "invocation", message: expect.stringContaining("Unknown Rule selector") },
+    });
   },
 );
 
-test("fails a configuration that enables a retired MCP Rule", async () => {
-  const rule = "mcp/tools/valid-annotations";
-  const output = await report(fixture(JSON.stringify({ rules: { [rule]: "error" } })), "json");
-  expect(output.error).toMatchObject({ kind: "config", code: "DOC0020" });
-  expect(output.error.message).toContain(rule);
-  expect(output.error.message).toContain("is-mcp-ok <url>");
+test.each([
+  { rules: { "example/missing-rule": "error" } },
+  { overrides: [{ files: ["**/*.ts"], rules: { "example/missing-rule": ["warn", {}] } }] },
+])("rejects enabled config for an unknown Rule: %j", async (config) => {
+  expect(await report(fixture(JSON.stringify(config)), "json")).toMatchObject({
+    error: { kind: "config", code: "DOC0020", message: expect.stringContaining("Unknown Rule") },
+  });
+});
+
+test("accepts a registered Rule that is inactive for the current framework", async () => {
+  vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+  const rule = "nuxt/config/no-ignored-compatibility-config";
+  const root = fixture(
+    JSON.stringify({ rules: { [rule]: "error", "example/missing-rule": "off" } }),
+  );
+  expect(await main([".", "--framework", "vite", "--rules", rule, "--format", "json"], root)).toBe(
+    0,
+  );
 });
 
 for (const format of ["json", "agent", "sarif"]) {
