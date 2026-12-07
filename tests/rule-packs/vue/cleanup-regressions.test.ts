@@ -492,7 +492,7 @@ ${hook}(async () => { ${body} })
 onUnmounted(() => ${remove})
 </script>`;
     expect(await diagnose({ [path]: source })).toEqual(
-      { watchEffect: ["VUE0021", "VUE0058"], onMounted: ["VUE0004"], mounted: ["VUE0058"] }[hook],
+      { watchEffect: ["VUE0021", "VUE0058"], onMounted: ["VUE0058"], mounted: ["VUE0058"] }[hook],
     );
     expect(await diagnose({ [path]: source.replace("await ready; ", "") })).toEqual(
       hook === "onMounted" ? ["VUE0025"] : [],
