@@ -298,7 +298,7 @@ function applyDocumentationMetadata(rule: RuleDraft): RuleDraft {
     description: rule.description || metadata?.description || "",
     why: rule.why || metadata?.why || "",
     recommendedReplacement: rule.recommendedReplacement || metadata?.recommendedReplacement || "",
-    examples: rule.examples.length ? rule.examples : (metadata?.examples ?? []),
+    examples: [...rule.examples, ...(metadata?.examples ?? [])],
   };
   assertCompleteRuleDocumentation(documented);
   return documented;

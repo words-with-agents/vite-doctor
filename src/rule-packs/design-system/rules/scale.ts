@@ -1,6 +1,9 @@
+import { parseSync } from "oxc-parser";
 import { join } from "pathe";
+import { parse as parseCss } from "postcss";
 import { minVersion, satisfies, subset, validRange } from "semver";
 import type { RuleContext } from "../../../core/index.js";
+import { propertyKey, TYPE_AND_PARENS, unwrapExpression, walk } from "../../../core/ast.js";
 import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
 import { ownerRoot } from "./inventory.js";
 
@@ -157,10 +160,12 @@ const configFiles = ["tailwind.config", "nuxt.config"].flatMap((name) =>
 /** Whether a Tailwind config may change the v3 steps `key` reads. Doctor never runs the config. */
 function customizesTheme(ctx: RuleContext, key: string): boolean {
   const pattern = new RegExp(`\\b(?:spacing|presets|corePlugins|${key})\\b`);
+  return projectConfigs(ctx).some((file) => pattern.test(ctx.fs.readText(file) ?? ""));
+}
+
+function projectConfigs(ctx: RuleContext): string[] {
   const roots = new Set([join(ctx.project.root, ownerRoot(ctx)), ctx.project.root]);
-  return [...roots].some((root) =>
-    configFiles.some((file) => pattern.test(ctx.fs.readText(join(root, file)) ?? "")),
-  );
+  return [...roots].flatMap((root) => configFiles.map((file) => join(root, file)));
 }
 
 const fractions = new Map([
@@ -198,4 +203,140 @@ function namedCandidate(ctx: RuleContext, className: string, major: 3 | 4): stri
     return major === 4 || v3ScaleSteps.has(step) ? named("", String(step)) : undefined;
   }
   return undefined;
+}
+
+// The theme namespaces each utility reads named steps from: `--border-width-*` in a v4 `@theme`,
+// `borderWidth` in a v3 config.
+const hairlineScales: Partial<Record<string, string[]>> = {
+  border: ["border-width"],
+  "divide-x": ["divide-width", "border-width"],
+  "divide-y": ["divide-width", "border-width"],
+  outline: ["outline-width"],
+  ring: ["ring-width"],
+  "inset-ring": ["ring-width"],
+  "ring-offset": ["ring-offset-width"],
+  decoration: ["text-decoration-thickness"],
+  stroke: ["stroke-width"],
+  w: ["width", "container", "spacing"],
+  h: ["height", "spacing"],
+  size: ["size", "spacing"],
+  "min-w": ["min-width", "container", "spacing"],
+  "min-h": ["min-height", "spacing"],
+  "max-w": ["max-width", "container", "spacing"],
+  "max-h": ["max-height", "spacing"],
+};
+
+/**
+ * A hairline thinner than 2px that is not a whole pixel, such as `border-[1.5px]` or `stroke-[1.5]`.
+ * The width, stroke, and spacing scales of Tailwind v3 and v4 step from 0 to 1px to 2px, so no
+ * step holds it unless the project's Tailwind config or theme stylesheet declares one on the scale
+ * the utility reads.
+ */
+export function isHairline(ctx: RuleContext, className: string, themeFile: string | null): boolean {
+  const parts = arbitraryParts.exec(className);
+  const utility = parts?.[4].replace(/^border-[xytrblse]$/, "border") ?? "";
+  const scales = hairlineScales[utility];
+  if (!parts || parts[3] || !scales) return false;
+  const value = /^(\d*\.?\d+)(px)?$/.exec(parts[5]);
+  if (!value || (!value[2] && utility !== "stroke")) return false;
+  const width = Number(value[1]);
+  if (!(width > 0 && width < 2) || Number.isInteger(width)) return false;
+  const unitless = utility === "stroke";
+  return (
+    !(themeFile && stylesheetDeclaresStep(ctx, themeFile, scales, width, unitless)) &&
+    !projectConfigs(ctx).some((file) => configDeclaresStep(ctx, file, scales, width, unitless))
+  );
+}
+
+function stylesheetDeclaresStep(
+  ctx: RuleContext,
+  file: string,
+  scales: string[],
+  width: number,
+  unitless: boolean,
+): boolean {
+  const declarations = themeDeclarations(ctx, file);
+  const named = new RegExp(`^--(?:${scales.join("|")})-[\\w-]+$`);
+  for (const [name, value] of declarations) {
+    if (named.test(name) && matchesWidth(value, width, unitless)) return true;
+  }
+  // A v4 `--spacing` sets the unit spacing utilities multiply in quarter steps.
+  const unit = scales.includes("spacing") ? pixels(declarations.get("--spacing") ?? "") : undefined;
+  return !!unit && Number.isInteger(Math.round(((width * 4) / unit) * 1e6) / 1e6);
+}
+
+function themeDeclarations(ctx: RuleContext, file: string): Map<string, string> {
+  const key = `design-system:hairline-theme:${file}`;
+  const cached = ctx.cache.get<Map<string, string>>(key);
+  if (cached) return cached;
+  const declarations = new Map<string, string>();
+  try {
+    parseCss(ctx.fs.readText(file) ?? "").walkDecls(/^--/, (decl) => {
+      if (decl.parent?.type === "atrule" && decl.parent.name === "theme") {
+        declarations.set(decl.prop, decl.value);
+      }
+    });
+  } catch {
+    declarations.clear();
+  }
+  ctx.cache.set(key, declarations);
+  return declarations;
+}
+
+function configDeclaresStep(
+  ctx: RuleContext,
+  file: string,
+  scales: string[],
+  width: number,
+  unitless: boolean,
+): boolean {
+  const steps = configSteps(ctx, file);
+  return scales.some((scale) => {
+    const key = scale.replace(/-(\w)/g, (_, char: string) => char.toUpperCase());
+    return steps.get(key)?.some((value) => matchesWidth(value, width, unitless));
+  });
+}
+
+function configSteps(ctx: RuleContext, file: string): Map<string, string[]> {
+  const key = `design-system:hairline-config:${file}`;
+  const cached = ctx.cache.get<Map<string, string[]>>(key);
+  if (cached) return cached;
+  const steps = new Map<string, string[]>();
+  const source = ctx.fs.readText(file);
+  if (source) {
+    const { program, errors } = parseSync(file, source, { sourceType: "unambiguous" });
+    if (!errors.length) {
+      walk(program, (node) => {
+        if (node.type !== "Property") return;
+        const scale = unwrapExpression(node.value, TYPE_AND_PARENS);
+        if (scale.type !== "ObjectExpression") return;
+        const name = propertyKey(node.key, node.computed);
+        if (!name) return;
+        for (const entry of scale.properties) {
+          if (entry.type !== "Property") continue;
+          const literal = unwrapExpression(entry.value, TYPE_AND_PARENS);
+          if (literal.type !== "Literal") continue;
+          const value = literal.value;
+          if (typeof value !== "string" && typeof value !== "number") continue;
+          const values = steps.get(name) ?? [];
+          values.push(String(value));
+          steps.set(name, values);
+        }
+      });
+    }
+  }
+  ctx.cache.set(key, steps);
+  return steps;
+}
+
+function matchesWidth(text: string, width: number, unitless: boolean): boolean {
+  const value = pixels(text, unitless);
+  return value !== undefined && Math.abs(value - width) < 1e-6;
+}
+
+function pixels(text: string, unitless = false): number | undefined {
+  const match = /^(\d*\.?\d+)(px|rem)?$/.exec(text.trim());
+  return match && (match[2] || unitless)
+    ? Number(match[1]) * (match[2] === "rem" ? 16 : 1)
+    : undefined;
 }

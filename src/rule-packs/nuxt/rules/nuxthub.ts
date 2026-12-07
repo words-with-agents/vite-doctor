@@ -210,6 +210,17 @@ export const noPersonalizedCachedHandler = createRule({
   meta: {
     id: "nuxthub/no-personalized-cached-handler",
     title: "Do not cache personalized handlers without varying",
+    examples: [
+      {
+        title: "Keep personalized responses out of the cache",
+        language: "ts",
+        filename: "server/api/me.get.ts",
+        invalid:
+          "export default defineCachedEventHandler(async (event) => {\n  const session = getCookie(event, 'session')\n  return await loadProfile(session)\n}, { maxAge: 60 })",
+        valid:
+          "export default defineEventHandler(async (event) => {\n  const session = getCookie(event, 'session')\n  return await loadProfile(session)\n})",
+      },
+    ],
     category: "cache",
     severity: "error",
     confidence: "heuristic-medium",
@@ -397,6 +408,17 @@ export const preferCachedEventHandler = createRule({
   meta: {
     id: "nuxthub/prefer-cached-event-handler",
     title: "Cache expensive public server handlers",
+    examples: [
+      {
+        title: "Cache a public handler that does expensive work",
+        language: "ts",
+        filename: "server/api/posts.get.ts",
+        invalid:
+          "export default defineEventHandler(async () => {\n  return await $fetch('https://api.example.com/posts')\n})",
+        valid:
+          "export default defineCachedEventHandler(async () => {\n  return await $fetch('https://api.example.com/posts')\n}, { maxAge: 60 * 10 })",
+      },
+    ],
     category: "cache",
     severity: "info",
     confidence: "heuristic-low",

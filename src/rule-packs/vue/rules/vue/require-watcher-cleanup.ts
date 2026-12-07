@@ -5,6 +5,17 @@ export const requireWatcherCleanup = createRule({
   meta: {
     id: "vue/watch/require-side-effect-cleanup",
     title: "Clean up watcher side effects",
+    examples: [
+      {
+        title: "Clear the timer when the source changes",
+        language: "vue",
+        filename: "app/components/Search.vue",
+        invalid:
+          "<script setup lang=\"ts\">\nconst query = ref('')\nconst refresh = (value: string) => console.log(value)\n\nwatch(query, (value) => {\n  const timer = setInterval(() => refresh(value), 1000)\n})\n</script>",
+        valid:
+          "<script setup lang=\"ts\">\nconst query = ref('')\nconst refresh = (value: string) => console.log(value)\n\nwatch(query, (value) => {\n  const timer = setInterval(() => refresh(value), 1000)\n  onWatcherCleanup(() => clearInterval(timer))\n})\n</script>",
+      },
+    ],
     category: "watchers",
     severity: "warn",
     confidence: "heuristic-high",

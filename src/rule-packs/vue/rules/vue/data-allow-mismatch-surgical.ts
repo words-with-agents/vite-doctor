@@ -4,6 +4,17 @@ export const dataAllowMismatchSurgical = createRule({
   meta: {
     id: "vue/ssr/data-allow-mismatch-surgical",
     title: "Use data-allow-mismatch only surgically",
+    examples: [
+      {
+        title: "Name the mismatch you allow",
+        language: "vue",
+        filename: "app/components/Clock.vue",
+        invalid:
+          "<template>\n  <section data-allow-mismatch>\n    <h2>Now</h2>\n    <time>{{ new Date().toLocaleTimeString() }}</time>\n  </section>\n</template>",
+        valid:
+          '<template>\n  <section>\n    <h2>Now</h2>\n    <!-- hydration mismatch reason: the server and the browser format the time differently -->\n    <time data-allow-mismatch="text">{{ new Date().toLocaleTimeString() }}</time>\n  </section>\n</template>',
+      },
+    ],
     category: "ssr",
     severity: "warn",
     confidence: "heuristic-medium",

@@ -16,7 +16,7 @@ export const noCrossRealmWebInstanceof = createRule({
       "Use a realm-safe intrinsic or a tag shared by the implementations you support where applicable. A member check only narrows to the capabilities it verifies, not the full class. If you need full class semantics, validate or normalize the value at the integration boundary.",
     examples: [
       {
-        title: "Accept a Response built by another fetch implementation",
+        title: "Read the byte length of an ArrayBuffer from another realm",
         language: "ts",
         filename: "src/index.ts",
         files: {
@@ -24,9 +24,9 @@ export const noCrossRealmWebInstanceof = createRule({
           "package.json": '{ "name": "library", "type": "module", "exports": "./dist/index.mjs" }',
         },
         invalid:
-          "// src/index.ts of a published library\nexport function toResponse(value: unknown): Response {\n  if (value instanceof Response) return value\n  return Response.json(value)\n}",
+          "// src/index.ts of a published library\nexport function bufferByteLength(value: unknown): number | undefined {\n  if (value instanceof ArrayBuffer) return value.byteLength\n  return undefined\n}",
         valid:
-          "// src/index.ts of a published library\ninterface ResponseLike {\n  status: number\n  headers: Headers\n  body: ReadableStream<Uint8Array> | null\n}\n\nfunction isResponseLike(value: unknown): value is ResponseLike {\n  return (\n    typeof value === 'object' &&\n    value !== null &&\n    'status' in value &&\n    typeof value.status === 'number' &&\n    'headers' in value &&\n    'body' in value\n  )\n}\n\nexport function toResponse(value: unknown): Response {\n  if (isResponseLike(value)) return new Response(value.body, value)\n  return Response.json(value)\n}",
+          "// src/index.ts of a published library\nconst getByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')!.get!\n\nexport function bufferByteLength(value: unknown): number | undefined {\n  try {\n    return getByteLength.call(value)\n  } catch {\n    return undefined\n  }\n}",
       },
     ],
     category: "boundaries",

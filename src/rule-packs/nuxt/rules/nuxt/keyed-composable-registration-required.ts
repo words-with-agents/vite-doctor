@@ -46,7 +46,7 @@ export const keyedComposableRegistrationRequired = createRule({
         "warn",
         "fetching",
         "Custom data factory composables should be registered for key injection.",
-        "Export it from a file in composables/, or add { name, source } to optimization.keyedComposables in nuxt.config.",
+        "Export it from a file in the composables scan, or add { name, source, argumentLength: 3 } to optimization.keyedComposables in nuxt.config.",
       );
     };
     return { CallExpression: visit, NewExpression: visit };

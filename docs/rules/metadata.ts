@@ -205,7 +205,7 @@ export const ruleDocumentationMetadata = {
     ],
   },
   "design-system/no-inline-styles": {
-    why: "Ordinary inline properties bypass class-based styling. The Rule checks JSX elements, unreadable style objects, hardcoded colors in custom properties, and style elements.",
+    why: "Ordinary inline properties bypass class-based styling. The Rule checks JSX elements, hardcoded colors in custom properties, and style elements.",
     recommendedReplacement:
       "Use classes for styling. Pass dynamic values through CSS custom properties when needed, and use theme variables for colors.",
     examples: [
@@ -214,6 +214,21 @@ export const ruleDocumentationMetadata = {
         language: "tsx",
         invalid: '<div style={{ color: "#3b82f6" }}>Account settings</div>',
         valid: '<div className="text-primary">Account settings</div>',
+      },
+    ],
+  },
+  "design-system/no-dynamic-inline-styles": {
+    why: "A style object built at runtime is never checked against the theme, so an off-theme color or size can reach the page unnoticed. Most of these bindings carry measured geometry that no class could hold, so the Rule runs in the strict preset only.",
+    recommendedReplacement:
+      "Bind classes chosen in code, or pass the runtime value through a CSS custom property that a class reads.",
+    examples: [
+      {
+        title: "Bind classes instead of a computed style object",
+        language: "vue",
+        invalid:
+          '<script setup lang="ts">\nconst props = defineProps<{ tone: string }>()\nconst style = computed(() => ({ color: props.tone }))\n</script>\n\n<template>\n  <span :style="style">New</span>\n</template>',
+        valid:
+          "<script setup lang=\"ts\">\nconst props = defineProps<{ tone: string }>()\n</script>\n\n<template>\n  <span :class=\"props.tone === 'warn' ? 'text-warning' : 'text-primary'\">New</span>\n</template>",
       },
     ],
   },
@@ -535,7 +550,24 @@ export const ruleDocumentationMetadata = {
         invalid:
           "// nuxt.config.ts\nexport default defineNuxtConfig({\n  nitro: { devStorage: { sessions: { driver: 'fs', base: './.data/sessions' } } },\n})\n\n// server/api/session.get.ts\nexport default defineEventHandler(() => useStorage('sessions').getKeys())",
         valid:
-          "// nuxt.config.ts\nexport default defineNuxtConfig({\n  nitro: {\n    storage: { sessions: { driver: 'redis', url: 'redis://cache.internal:6379' } },\n    devStorage: { sessions: { driver: 'fs', base: './.data/sessions' } },\n  },\n})\n\n// server/api/session.get.ts\nexport default defineEventHandler(() => useStorage('sessions').getKeys())",
+          "// nuxt.config.ts\nexport default defineNuxtConfig({\n  nitro: {\n    storage: { sessions: { driver: 'redis', url: process.env.REDIS_URL } },\n    devStorage: { sessions: { driver: 'fs', base: './.data/sessions' } },\n  },\n})\n\n// server/api/session.get.ts\nexport default defineEventHandler(() => useStorage('sessions').getKeys())",
+      },
+    ],
+  },
+  "nitro/security/require-declared-guard": {
+    description:
+      "For every Nitro route that a Declared Guard in Doctor config matches, prove that the guard runs before the route reads the request body or storage: awaited at the top of the handler, in h3's onRequest hook, or in server middleware mounted on a route that covers it. A call through a renamed import or as a method of the same name, such as auth.requireAdmin(event), counts as the guard. Reports a missing guard (NITRO0038), a guard that runs after a body or storage read or only behind a condition (NITRO0039), and a declaration that matches no route (NITRO0040).",
+    why: "A guard function is only as good as the routes that call it. Nitro runs server middleware for every request and then the route handler, so a guard protects a route only when one of them calls it before the route touches data. A new file under server/api/admin/ that forgets the call is public. Doctor checks the routes the project says need the guard, by name, instead of guessing which helpers authorize. It reads route files from Nitro's scan directories and, in Nuxt, the routes a current Doctor manifest lists. A guard behind any condition other than a request path prefix Doctor can evaluate, a project function the route calls before it reads (which may call the guard where Doctor does not look), and middleware registered through config Doctor does not read are partial evidence, reported with heuristic confidence; a declaration that matches nothing is only reported when Doctor can list every route.",
+    recommendedReplacement:
+      "Await the guard as the first statement of the handler, or call it from server middleware without a path condition. Fix or remove a declaration that matches no route.",
+    examples: [
+      {
+        title: "Run the declared guard before reading the body",
+        language: "ts",
+        invalid:
+          '// doctor.config.json: { "guards": [{ "routes": "/api/admin/**", "guard": "requireAdmin" }] }\n\n// server/api/admin/invite.post.ts\nexport default defineEventHandler(async (event) => {\n  const body = await readBody(event)\n  await requireAdmin(event)\n  return useStorage("data").setItem(`invite:${body.email}`, body)\n})',
+        valid:
+          '// doctor.config.json: { "guards": [{ "routes": "/api/admin/**", "guard": "requireAdmin" }] }\n\n// server/api/admin/invite.post.ts\nexport default defineEventHandler(async (event) => {\n  await requireAdmin(event)\n  const body = await readBody(event)\n  return useStorage("data").setItem(`invite:${body.email}`, body)\n})',
       },
     ],
   },
@@ -1340,7 +1372,7 @@ export const ruleDocumentationMetadata = {
     description: "Reports data factories that lack Nuxt compiler registration for automatic keys.",
     why: "Nuxt normally registers exported factories in its composables scan. A source-only Doctor Run can infer that registration for built-in factories on supported Nuxt versions.",
     recommendedReplacement:
-      "Use an exported factory in a scanned composables file, or add its name and source to optimization.keyedComposables.",
+      "Export the factory result from a scanned composables file, or add a keyedComposables entry under optimization in nuxt.config with its name, source, and argumentLength (3 for createUseFetch and createUseAsyncData). Nuxt injects a key when the call has fewer than argumentLength arguments.",
     examples: [
       {
         title: "Place an exported factory in the composables scan",
@@ -2299,6 +2331,23 @@ export const ruleDocumentationMetadata = {
       },
     ],
   },
+  "nuxt/layers/no-upward-import": {
+    description:
+      "Report a file in a base layer that imports a file from the app or from a layer that overrides it.",
+    why: "A Nuxt layer is meant to work on its own and let the projects that extend it override its files. A base layer that imports from the app, or from a layer with higher priority, depends on whoever extends it: the layer breaks when another project extends it, and its own typecheck fails. Doctor reads layer priority from the Nuxt manifest, resolves static imports, re-exports and literal dynamic imports through the import graph, and reports the specifier. Doctor resolves `~`, `@`, `~~` and `@@` from the importing layer the way Nuxt does, so `~/x` in a layer is an app import only when the manifest turns `experimental.localLayerAliases` off. Auto-import overrides, imports inside one layer, imports from the app down into a layer, packages and unresolved specifiers are not reported. With a current manifest, both layers must be listed in it. Without one, Doctor treats only the app as outranking the `layers/` folders, reports relative imports, and lowers the confidence.",
+    recommendedReplacement:
+      "Move the shared code into the base layer and let the app import it from there. When the app should change behavior, expose a prop, a config option or a slot, or override the base file by path.",
+    examples: [
+      {
+        title: "Keep a base layer self-contained",
+        language: "ts",
+        invalid:
+          "// layers/base/app/components/Banner.vue\nimport { brandName } from '~/utils/brand'",
+        valid:
+          "// layers/base/app/components/Banner.vue\nconst props = defineProps<{ brandName: string }>()",
+      },
+    ],
+  },
   "nuxt/structure/no-app-code-in-server": {
     description:
       "Report runtime imports in Nuxt server code that resolve to app code: ~/, @/, ~~/app/, @@/app/, relative paths, and layer or manifest aliases.",
@@ -2504,7 +2553,7 @@ export const ruleDocumentationMetadata = {
     description: "Reports Vite define values that are not a literal or a JSON.stringify(...) call.",
     why: "Vite inserts a string define value into the code as an expression, not as a string. __APP_VERSION__: pkg.version therefore becomes 1.4.2 in the bundle, which is a syntax error, and a word such as production becomes a reference to an undefined variable. Doctor cannot evaluate the config, so it reports every value whose type it cannot read from the source: variables, member reads, calls, and object or array literals. Vite does serialize non-string values with JSON.stringify itself, so an object literal works; wrapping it makes that explicit and silences the Rule.",
     recommendedReplacement:
-      "Wrap the value in JSON.stringify(...): __APP_VERSION__: JSON.stringify(pkg.version).",
+      "For literal data, use JSON.stringify(...), as in __APP_VERSION__: JSON.stringify(pkg.version). If the string intentionally names a replacement identifier, keep it as an expression rather than stringifying it.",
     examples: [
       {
         title: "Stringify the define value",
@@ -2850,7 +2899,7 @@ export const ruleDocumentationMetadata = {
   "vite/ssr/no-browser-global-in-ssr-entry": {
     description:
       "Reports reads of window, document, navigator, localStorage, and sessionStorage in a Vite SSR entry file.",
-    why: "The SSR entry runs in Node, where these globals do not exist, so reading one throws ReferenceError: window is not defined and the render fails. Doctor treats a file named entry-server, server, ssr, or renderer as an SSR entry. It skips typeof window checks themselves and code inside a branch that import.meta.env.SSR excludes. It does not understand other guards: a read inside if (typeof window !== 'undefined') or inside a callback that only runs in the browser is still reported.",
+    why: "An SSR runtime might not provide these globals. If a global is absent, a direct read throws, while reading its property on globalThis returns undefined. Where navigator exists, it describes the server runtime, not the visitor's browser. Doctor treats a file named entry-server, server, ssr, or renderer as an SSR entry. It skips typeof window checks themselves and code inside a branch that import.meta.env.SSR excludes. It does not understand other guards: a read inside if (typeof window !== 'undefined') or inside a callback that only runs in the browser is still reported.",
     recommendedReplacement:
       "Pass the value in from the server request, or move the code to the client entry. Where one module must serve both sides, wrap the browser read in if (!import.meta.env.SSR) { ... }; Vite replaces that flag at build time and removes the branch from the server bundle.",
     examples: [
@@ -3150,7 +3199,7 @@ export const ruleDocumentationMetadata = {
   },
   "vue/props/no-unused-props": {
     description:
-      "Reports props a component declares but never reads in its script, inline template, or style v-bind(), using eslint-plugin-vue no-unused-properties limited to props. Files that pass the whole props object to code eslint cannot follow, such as useVModel(props) or reactiveOmit(props, 'class'), and files with src or non-HTML templates are skipped. It also keeps an unread prop that stops a fallthrough attribute: when inheritAttrs is on and the template has one root, a prop named like a global attribute, a native attribute of the root element, or an attribute set on the root element or component would otherwise land on the root. The same applies to object, array, and function props, except that arrays of primitive values are treated like scalar props when every fallthrough root is a native element. Components in components/content/ and Prose components are skipped, since Markdown passes them every attribute an author writes. Single-file only. It cannot see reads on slot VNodes in other components. Strict Preset only.",
+      "Reports props a component declares but never reads in its script, inline template, or style v-bind(), using eslint-plugin-vue no-unused-properties limited to props. Files that pass the whole props object to code eslint cannot follow, such as useVModel(props) or reactiveOmit(props, 'class'), and files with src or non-HTML templates are skipped. It also keeps an unread prop that stops a fallthrough attribute: when inheritAttrs is on and the template has one root, a prop named like a global attribute, a native attribute of the root element, or an attribute set on the root element or component would otherwise land on the root. The same applies to object, array, and function props, except that arrays of primitive values are treated like scalar props when every fallthrough root is a native element. It also keeps an unread prop named in a v-bind=\"{ ... }\" object on a <component :is> render that resolves to this component. For v-for, Doctor can follow components in a local or imported const array literal, including one passed through an explicit prop binding. For a typed list such as const history: Ref<Step[]>, Doctor follows objects checked against the element type only when it can trace them to the list initializer, an assignment, or a push or unshift. This includes typed constants and objects returned by factories typed as Step or Promise<Step>. The rendered member can be an import, defineAsyncComponent(() => import()), markRaw(), or a render function that returns h(Component, { ...props }). A matching or untyped registry entry Doctor cannot tie to the rendered list leaves the prop reported at heuristic-medium confidence; objects checked against another type do not affect the report. Unresolved targets, such as imports using unsupported tsconfig paths aliases, do not exempt any props. Components in components/content/ and Prose components are skipped, since Markdown passes them every attribute an author writes. Apart from those dynamic renders it reads one file. It cannot see reads on slot VNodes in other components. Strict Preset only.",
     why: "A declared prop with no local reads may be left over from a refactor. A component that inspects its slot VNodes can still read the value.",
     recommendedReplacement:
       "Before removing the prop, check whether a component reads it from a slot VNode or whether the declaration prevents attribute fallthrough. Keep the declaration if either applies, or restore the local read if it was lost in a refactor.",
@@ -3295,18 +3344,6 @@ export const ruleDocumentationMetadata = {
           '<script setup lang="ts">\nconst count = ref(1)\nconst next = count + 1\n</script>',
         valid:
           '<script setup lang="ts">\nconst count = ref(1)\nconst next = count.value + 1\n</script>',
-      },
-    ],
-  },
-  "vue/reactivity/no-setup-props-destructure": {
-    examples: [
-      {
-        title: "Read props through the props parameter in setup()",
-        language: "ts",
-        invalid:
-          "export default defineComponent({\n  props: { count: { type: Number, required: true } },\n  setup({ count }) {\n    const double = computed(() => count * 2)\n    return { double }\n  },\n})",
-        valid:
-          "export default defineComponent({\n  props: { count: { type: Number, required: true } },\n  setup(props) {\n    const double = computed(() => props.count * 2)\n    return { double }\n  },\n})",
       },
     ],
   },

@@ -22,13 +22,12 @@ import {
   objectProperties,
   resolveConst,
   staticConfig,
-} from "./static-config.js";
+} from "../../../core/internal/static-config.js";
 import {
   hasTypeDeclaration,
   isLikelySsrFile,
   isViteConfigFile,
   looksLikeSecretName,
-  memberPath,
   readViteConfigFacts,
 } from "./shared.js";
 import {
@@ -37,6 +36,7 @@ import {
   staticString,
   TYPE_AND_PARENS,
   type Node,
+  memberPath,
 } from "../../../core/ast.js";
 
 export const noUntypedEnv = createRule({

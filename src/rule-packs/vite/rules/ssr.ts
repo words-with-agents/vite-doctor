@@ -32,9 +32,17 @@ export const noBrowserGlobalInSsrEntry = createRule({
           isExcludedFromSsr(node)
         )
           return;
+        const runtimeEffect =
+          node.name === "globalThis"
+            ? "If the runtime does not provide it, this property read returns undefined."
+            : "If the runtime does not provide it, reading the identifier can throw a ReferenceError.";
+        const navigatorNote =
+          name === "navigator"
+            ? " Where navigator exists, it describes the server runtime, not the visitor's browser."
+            : "";
         ctx.report(
           diagnostics.VITE0018({
-            why: `Vite SSR entry "${ctx.file.relativePath}" reads browser global "${name}", which does not exist in Node and throws when this code runs on the server. Doctor only recognizes import.meta.env.SSR guards.`,
+            why: `Vite SSR entry "${ctx.file.relativePath}" reads "${name}". ${runtimeEffect}${navigatorNote} Doctor only recognizes import.meta.env.SSR guards.`,
             fix: "Pass the value in from the request, move the code to the client entry, or wrap it in if (!import.meta.env.SSR).",
           }),
           {

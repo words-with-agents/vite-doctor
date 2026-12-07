@@ -96,7 +96,7 @@ test("nitro/server/no-browser-api still reports the global document in a server 
       "server/api/title.get.ts",
     ),
   ).toEqual([
-    "document is not defined in server runtimes, so this throws a ReferenceError when the code runs.",
+    "The server runtime may not provide document. If it is absent, reading this identifier can throw a ReferenceError.",
   ]);
 });
 
@@ -107,7 +107,7 @@ test("nitro/server/no-browser-api reports shorthand browser-global references", 
       "server/api/title.get.ts",
     ),
   ).toEqual([
-    "document is not defined in server runtimes, so this throws a ReferenceError when the code runs.",
+    "The server runtime may not provide document. If it is absent, reading this identifier can throw a ReferenceError.",
   ]);
 });
 
@@ -118,7 +118,7 @@ test("nitro/server/no-browser-api still reports document imported only as a type
 export const title = () => document.title`,
     ),
   ).toEqual([
-    "document is not defined in server runtimes, so this throws a ReferenceError when the code runs.",
+    "The server runtime may not provide document. If it is absent, reading this identifier can throw a ReferenceError.",
   ]);
 });
 
@@ -130,7 +130,18 @@ test("nitro/server/no-browser-api reports the global when the binding lives in a
 }
 export default defineEventHandler(() => document.title)`),
   ).toEqual([
-    "document is not defined in server runtimes, so this throws a ReferenceError when the code runs.",
+    "The server runtime may not provide document. If it is absent, reading this identifier can throw a ReferenceError.",
+  ]);
+});
+
+test("nitro/server/no-browser-api distinguishes a bare navigator read from an absent global", async () => {
+  expect(
+    await nitroDiagnostics(
+      "export default defineEventHandler(() => navigator)",
+      "server/api/runtime.ts",
+    ),
+  ).toEqual([
+    "Where it exists, navigator describes the server runtime, not the visitor's browser. Its available properties depend on the runtime.",
   ]);
 });
 

@@ -52,6 +52,17 @@ export const noThirdPartyUseHeadScript = createRule({
   meta: {
     id: "nuxt-scripts/no-third-party-usehead-script",
     title: "Use Nuxt Scripts instead of useHead for third-party scripts",
+    examples: [
+      {
+        title: "Load the script through Nuxt Scripts",
+        language: "vue",
+        filename: "app/app.vue",
+        invalid:
+          "<script setup lang=\"ts\">\nuseHead({\n  script: [{ src: 'https://www.googletagmanager.com/gtag/js?id=G-XXXX', async: true }],\n})\n</script>",
+        valid:
+          "<script setup lang=\"ts\">\nuseScript('https://www.googletagmanager.com/gtag/js?id=G-XXXX', {\n  trigger: 'onNuxtReady',\n})\n</script>",
+      },
+    ],
     category: "scripts",
     severity: "warn",
     confidence: "heuristic-medium",
@@ -228,6 +239,17 @@ const noThirdPartyConfigScript = createRule({
   meta: {
     id: "nuxt-scripts/no-third-party-config-script",
     title: "Use Nuxt Scripts instead of raw app.head scripts",
+    examples: [
+      {
+        title: "Move the script out of app.head",
+        language: "ts",
+        filename: "nuxt.config.ts",
+        invalid:
+          "export default defineNuxtConfig({\n  app: {\n    head: {\n      script: [{ src: 'https://www.googletagmanager.com/gtag/js?id=G-XXXX', async: true }],\n    },\n  },\n})",
+        valid:
+          "export default defineNuxtConfig({\n  modules: ['@nuxt/scripts'],\n  scripts: {\n    registry: { googleAnalytics: { id: 'G-XXXX' } },\n  },\n})",
+      },
+    ],
     category: "scripts",
     severity: "warn",
     confidence: "heuristic-medium",

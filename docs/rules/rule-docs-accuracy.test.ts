@@ -29,13 +29,20 @@ test("docs/rules/metadata.ts has no dead fields shadowed by rule source meta", a
       for (const field of ["description", "why", "recommendedReplacement"] as const) {
         if (entry[field] && rule.meta[field]) shadowed.push(`${rule.meta.id}.${field}`);
       }
-      if (entry.examples?.length && rule.meta.examples?.length) {
-        shadowed.push(`${rule.meta.id}.examples`);
-      }
     }
   }
 
   expect(shadowed).toEqual([]);
+});
+
+test("the catalog retains distinct examples from both sources", () => {
+  const rule = getRuleDocuments().find(
+    (entry) => entry.id === "vue/ssr/data-allow-mismatch-surgical",
+  );
+  const catalogExamples =
+    ruleDocumentationMetadata["vue/ssr/data-allow-mismatch-surgical"].examples;
+  expect(rule?.examples.length).toBeGreaterThan(catalogExamples.length);
+  expect(rule?.examples).toEqual(expect.arrayContaining(catalogExamples));
 });
 
 test("rendered rule and diagnostic pages contain no template filler or private references", async () => {
@@ -167,11 +174,12 @@ test.each([
   },
 ])(
   "documented Before fires and After is silent for $rule.meta.id",
-  async ({ rule, framework, file }) => {
+  async ({ rule, framework, file: defaultFile }) => {
     const document = getRuleDocuments().find((entry) => entry.id === rule.meta.id)!;
     expect(document.examples.length).toBeGreaterThan(0);
 
     for (const example of document.examples) {
+      const file = example.language === "vue" ? defaultFile.replace(/\.ts$/, ".vue") : defaultFile;
       const dependencies =
         rule.meta.id === "h3/errors/no-http-error-masking" && example.invalid.includes("HTTPError")
           ? { nitro: "3.0.0-beta.1", h3: "2.0.8" }

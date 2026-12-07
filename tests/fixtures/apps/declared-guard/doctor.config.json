@@ -1,0 +1,9 @@
+{
+  "guards": [
+    { "routes": "/api/admin/**", "guard": "requireAdmin" },
+    { "routes": "/api/team/**", "guard": "requireMember" },
+    { "routes": "/api/billing/**", "guard": "requireBilling" },
+    { "routes": "/api/ops/**", "guard": "requireOps" },
+    { "routes": "/api/legacy/**", "guard": "requireAdmin" }
+  ]
+}

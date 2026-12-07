@@ -1,3 +1,6 @@
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vite-plus/test";
 import {
   viteRulePack,
@@ -65,6 +68,48 @@ export default defineConfig({
       'vite/define/no-unused-define: Vite define constant "__OBJECT__" is not referenced in any project source file. Doctor does not search dependencies or index.html.',
       'vite/define/no-unused-define: Vite define constant "__SECRET_TOKEN__" is not referenced in any project source file. Doctor does not search dependencies or index.html.',
       'vite/define/no-unused-define: Vite define constant "__UNUSED__" is not referenced in any project source file. Doctor does not search dependencies or index.html.',
+    ]);
+  });
+
+  test("treats boolean and number operator results in define values as primitives", async () => {
+    const result = await runProjectFixture({
+      framework: "vite",
+      rules: [noRuntimeObjectDefine],
+      files: {
+        "vite.config.ts": `import { defineConfig, loadEnv } from 'vite'
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd())
+  return {
+    define: {
+      __COMPARISON__: env.VITE_FLAG === 'true',
+      __NEGATED__: !!env.VITE_FLAG,
+      __BOTH__: (env.VITE_A === '1' && env.VITE_B !== '0') as boolean,
+      __FALLBACK__: env.VITE_A === '1' || false,
+      __WRAPPED_FALLBACK__: env.VITE_A === '1' || (false as boolean),
+      __PICKED__: env.VITE_A === '1' ? 1 : env.VITE_B !== '0',
+      __WRAPPED_PICKED__: (env.VITE_A === '1' ? 1 : env.VITE_B !== '0') as number | boolean,
+      __COUNT__: Number.MAX_SAFE_INTEGER - 1,
+      __OBJECT_FALLBACK__: env.VITE_A === '1' || { enabled: true },
+      __STRING_FALLBACK__: env.VITE_CONFIG ?? '{"region":"us"}',
+      __PROCESS_ENV_FALLBACK__: process.env.VITE_PUBLIC_APP_CONFIG ?? '{"region":"us"}',
+      __STRING_PICKED__: env.VITE_A === '1' ? !env.VITE_B : '{"region":"us"}',
+      __WRAPPED_STRING_PICKED__: (env.VITE_A === '1' ? 1 : '{"region":"us"}') as number | string,
+      __CONCATENATED__: env.VITE_CONFIG + '',
+      __KIND__: typeof env.VITE_A,
+    },
+  }
+})`,
+      },
+    });
+
+    expect(result.diagnostics.map(({ why }) => why.match(/"(\w+)"/)?.[1])).toEqual([
+      "__OBJECT_FALLBACK__",
+      "__STRING_FALLBACK__",
+      "__PROCESS_ENV_FALLBACK__",
+      "__STRING_PICKED__",
+      "__WRAPPED_STRING_PICKED__",
+      "__CONCATENATED__",
+      "__KIND__",
     ]);
   });
 
@@ -469,4 +514,29 @@ console.log(logo)`,
       "vite/env/no-client-secret-pattern: import.meta.env.VITE_SITE_BACKEND_API_KEY has a secret-looking name. If VITE_SITE_BACKEND_API_KEY matches envPrefix, Vite inlines its value into the client bundle.",
     ]);
   });
+});
+
+const cli = fileURLToPath(new URL("../../dist/cli.mjs", import.meta.url));
+const definePrimitives = fileURLToPath(
+  new URL("../fixtures/apps/vite-define-primitives", import.meta.url),
+);
+
+describe("vite-define-primitives fixture app through the built CLI", () => {
+  test.skipIf(!existsSync(cli))(
+    "reports only the object define under the Strict Preset",
+    () => {
+      const run = spawnSync(
+        process.execPath,
+        [cli, definePrimitives, "--format", "json", "--no-cache", "--strict"],
+        { encoding: "utf8", env: { ...process.env, VITE_DOCTOR_SERVER: "0" } },
+      );
+      const report = JSON.parse(run.stdout) as {
+        diagnostics: Array<{ code: string; message: string }>;
+      };
+      expect(report.diagnostics.filter((d) => d.code === "VITE0004").map((d) => d.message)).toEqual(
+        ['Vite define "__APP_CONFIG__" uses a non-primitive replacement value.'],
+      );
+    },
+    60_000,
+  );
 });

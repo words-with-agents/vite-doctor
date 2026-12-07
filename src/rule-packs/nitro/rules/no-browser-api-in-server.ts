@@ -20,7 +20,7 @@ export const noBrowserApiInServer = createRule({
     title: "Do not use browser APIs in Nitro server files",
     description:
       "Reports window, document, localStorage, sessionStorage, navigator, location, ResizeObserver, and IntersectionObserver used as globals in Nitro server files, unless a typeof x !== 'undefined' check guards the use.",
-    why: "Nitro server code runs in Node.js, a worker, or an edge runtime with no DOM. window, document, localStorage, and the observers are undefined there, so accessing them throws a ReferenceError when the handler runs. navigator exists on Node 21+ and on Workers, but describes the server runtime, never the visitor's browser.",
+    why: "Nitro server code may run without browser APIs. Reading an absent global as an identifier throws a ReferenceError. Where navigator or storage APIs exist, they describe or belong to the server runtime, not the visitor's browser.",
     recommendedReplacement:
       "Read request data from the event: getRequestURL(event) for the URL, getRequestHeader(event, 'user-agent') for the browser's user agent, getCookie(event, name) instead of localStorage. Move DOM work to app code that runs in the browser.",
     category: "server",
@@ -75,10 +75,10 @@ export const noBrowserApiInServer = createRule({
           "error",
           "server",
           navigatorAccess && member === "userAgent"
-            ? "On the server, navigator.userAgent is the runtime's own user agent (or navigator is undefined on Node 20 and older), not the visitor's browser."
-            : navigatorAccess
-              ? "This navigator member is not guaranteed to be available in Nitro server runtime."
-              : `${node.name} is not defined in server runtimes, so this throws a ReferenceError when the code runs.`,
+            ? "Where navigator exists, navigator.userAgent describes the server runtime, not the visitor's browser."
+            : node.name === "navigator"
+              ? "Where it exists, navigator describes the server runtime, not the visitor's browser. Its available properties depend on the runtime."
+              : `The server runtime may not provide ${node.name}. If it is absent, reading this identifier can throw a ReferenceError.`,
           navigatorAccess && member === "userAgent"
             ? "Use getRequestHeader(event, 'user-agent')."
             : "Read request data from the event (getRequestURL, getRequestHeader, getCookie) or move browser work to app client code.",

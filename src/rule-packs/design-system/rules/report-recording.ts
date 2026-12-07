@@ -21,6 +21,8 @@ export type ShadcnPlugin = NonNullable<Linter.Config["plugins"]>[string];
 // note replaces the text the data could be read back from, so it is recorded at report time.
 export type RecordedReport = {
   data: Record<string, unknown>;
+  /** Finding identity, including dynamic styles whose wording upstream customized. */
+  messageKind?: string;
   arbitraryValueKind?: "arbitraryValue" | "arbitraryValueWithScale" | "arbitraryValueNearScale";
   defaultArbitraryPolicy: boolean;
   baselineRestylePolicy?: "default" | "configured";
@@ -78,7 +80,18 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
               name === "no-inline-styles" ? inlineStyleDeny(context.options[0]) : undefined;
             // Boundary: ESLint's scope types name ESTree nodes; these scopes hold the parser's nodes.
             const source = context.sourceCode as ScopeSource;
+            let styleElement: AST.VElement | undefined;
             const recording = Object.create(context, {
+              sourceCode: {
+                value:
+                  name === "no-inline-styles"
+                    ? trackingStyleElement(
+                        // Boundary: a JavaScript Rule's context holds a JavaScript SourceCode.
+                        context.sourceCode as SourceCode,
+                        (element) => (styleElement = element),
+                      )
+                    : context.sourceCode,
+              },
               report: {
                 // Boundary: the upstream Rule hands ESLint's report descriptor, typed here by the
                 // fields read.
@@ -88,8 +101,16 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                   if (reports && start) {
                     const key = reportKey(ruleId, start.line, start.column + 1);
                     const data = descriptor.data ?? {};
+                    const messageKind =
+                      descriptor.messageId ??
+                      (name === "no-inline-styles" &&
+                      typeof data.component === "string" &&
+                      !Object.hasOwn(data, "property")
+                        ? "dynamicStyle"
+                        : undefined);
                     const report: RecordedReport = {
                       data,
+                      messageKind,
                       arbitraryValueKind:
                         name === "no-arbitrary-values" ? arbitraryValueKind(data) : undefined,
                       defaultArbitraryPolicy,
@@ -103,7 +124,8 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                         typeof data.property === "string" &&
                         !data.property.startsWith("--") &&
                         !deniesProperty(data.component, data.property) &&
-                        isExemptInlineStyle(source, descriptor.node, data.property),
+                        (receivesSvgStyle(styleElement) ||
+                          isExemptInlineStyle(source, descriptor.node, data.property)),
                       classList:
                         name === "no-raw-colors" && descriptor.messageId?.startsWith("paletteClass")
                           ? stringValue(descriptor.node)
@@ -117,7 +139,7 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                             )
                           : undefined,
                       styleCall:
-                        name === "no-inline-styles" && descriptor.messageId === "dynamicStyle"
+                        name === "no-inline-styles" && messageKind === "dynamicStyle"
                           ? styleCallOf(source, descriptor.node)
                           : undefined,
                     };
@@ -400,6 +422,10 @@ function stringValue(node: LintNode | undefined): string | undefined {
 }
 
 const themeVariable = /^var\(\s*--[\w-]+\s*\)$/i;
+// `top: calc(var(--sticky-fold) + 1rem)` and `calc(100% * (3 / 24))` are arithmetic over a theme
+// variable or over the element's own box, which no class holds.
+const layoutMath = /^(?:(?:calc|min|max|clamp)\(.*\bvar\(\s*--.*|calc\([\d.%\s()*/+-]*)\)$/is;
+const cssComment = /\/\*.*?\*\//gs;
 const interpolation = "\ufffc";
 
 /**
@@ -435,7 +461,10 @@ function isExemptInlineStyle(
           .join("")
       : value.value;
   if (typeof text !== "string") return false;
-  const exempt = (text: string) => text.includes(interpolation) || themeVariable.test(text.trim());
+  const exempt = (text: string) => {
+    const value = text.replace(cssComment, " ").trim();
+    return text.includes(interpolation) || themeVariable.test(value) || layoutMath.test(value);
+  };
   if (node.parent?.type === "Property") return exempt(text);
   if (!text.includes(":")) return exempt(text);
   try {
@@ -447,6 +476,64 @@ function isExemptInlineStyle(
   } catch {
     return false;
   }
+}
+
+const svgNamespace = "http://www.w3.org/2000/svg";
+
+// What an `<svg>` draws is part of the drawing, such as a polygon's `fill` or a gradient sheet's
+// `position`, so no class or theme value stands in for it. The HTML inside a `<foreignObject>`
+// has the HTML namespace and is still checked.
+function receivesSvgStyle(element: AST.VElement | undefined): boolean {
+  return element?.namespace === svgNamespace;
+}
+
+/**
+ * The Rule reports a bound style object where it is written, which may be in `<script setup>`
+ * far from the element that receives it. This reads the element from the template attribute the
+ * Rule is visiting when it reports.
+ */
+function trackingStyleElement(
+  sourceCode: SourceCode,
+  visiting: (element: AST.VElement | undefined) => void,
+): SourceCode {
+  const services = sourceCode.parserServices as {
+    defineTemplateBodyVisitor?: (template: Record<string, unknown>, script?: unknown) => unknown;
+  };
+  const define = services.defineTemplateBodyVisitor;
+  if (typeof define !== "function") return sourceCode;
+  // The proxies wrap an empty object so the traps need not honor frozen properties of the originals.
+  const trackedServices = new Proxy(Object.create(services), {
+    get: (_, key) =>
+      key === "defineTemplateBodyVisitor"
+        ? (template: Record<string, (node: LintNode) => void>, script?: unknown) =>
+            define.call(
+              services,
+              Object.fromEntries(
+                Object.entries(template).map(([selector, visit]) => [
+                  selector,
+                  (node: LintNode) => {
+                    let element = node as LintNode | null | undefined;
+                    while (element && element.type !== "VElement") element = element.parent;
+                    visiting(element as AST.VElement | undefined);
+                    try {
+                      visit(node);
+                    } finally {
+                      visiting(undefined);
+                    }
+                  },
+                ]),
+              ),
+              script,
+            )
+        : Reflect.get(services, key),
+  });
+  return new Proxy(Object.create(sourceCode), {
+    get(_, key) {
+      if (key === "parserServices") return trackedServices;
+      const value = Reflect.get(sourceCode, key, sourceCode);
+      return typeof value === "function" ? value.bind(sourceCode) : value;
+    },
+  });
 }
 
 function resolveStyleBinding(

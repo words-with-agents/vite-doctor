@@ -4,6 +4,7 @@ import {
   TYPE_AND_PARENS,
   unwrapExpression,
   type Node,
+  memberPath,
 } from "../../../../core/ast.js";
 import { parseScriptScope } from "../../../../core/internal/script-scope.js";
 import { createRule } from "../../../../core/index.js";
@@ -15,7 +16,6 @@ import {
   readProjectSources,
   readViteConfigFacts,
   hasTypeDeclaration,
-  memberPath,
 } from "../shared.js";
 import { wholeEnvDefineLeaks } from "../loadenv-define.js";
 import { readAliasInitializers } from "./aliases/index.js";
@@ -200,6 +200,34 @@ export const noUntypedDefine = createRule({
   },
 });
 
+/**
+ * Recognize boolean and number literals and operators that can only return non-string primitives.
+ * Check every possible result separately from legacy exemptions: Vite pastes string values into
+ * client code verbatim, where they can become objects.
+ */
+function isNonStringPrimitiveResult(value: Node): boolean {
+  const expression = unwrapExpression(value, TYPE_AND_PARENS);
+  switch (expression.type) {
+    case "Literal":
+      return typeof expression.value === "boolean" || typeof expression.value === "number";
+    case "BinaryExpression":
+      return expression.operator !== "+";
+    case "UnaryExpression":
+      return expression.operator !== "typeof";
+    case "LogicalExpression":
+      return (
+        isNonStringPrimitiveResult(expression.left) && isNonStringPrimitiveResult(expression.right)
+      );
+    case "ConditionalExpression":
+      return (
+        isNonStringPrimitiveResult(expression.consequent) &&
+        isNonStringPrimitiveResult(expression.alternate)
+      );
+    default:
+      return false;
+  }
+}
+
 export const noRuntimeObjectDefine = createRule({
   meta: {
     id: "vite/define/no-runtime-object-define",
@@ -215,31 +243,32 @@ export const noRuntimeObjectDefine = createRule({
     return {
       Program(node) {
         const { bindingKeys } = readAliasInitializers(ctx.file.text);
-        // VITE0031 owns whole-env values; stringifying them, as this fix suggests, still leaks.
+        // VITE0031 owns whole-env values; stringifying them still leaks.
         const wholeEnv = new Set(
           wholeEnvDefineLeaks(ctx).map(({ node }) => `${node.start}:${node.end}`),
         );
         for (const entry of readDefineEntriesFromCurrentFile(ctx, node)) {
           if (wholeEnv.has(`${entry.valueNode.start}:${entry.valueNode.end}`)) continue;
-          function primitive(value: Node): boolean {
+          function legacyPrimitive(value: Node): boolean {
             if (value.type === "ConditionalExpression")
-              return primitive(value.consequent) && primitive(value.alternate);
+              return legacyPrimitive(value.consequent) && legacyPrimitive(value.alternate);
+            const expression = unwrapExpression(value, TYPE_AND_PARENS);
             const raw = ctx.file.text.slice(value.start, value.end);
-            const member = unwrapExpression(value, TYPE_AND_PARENS);
             return (
               isLiteralPrimitive(raw) ||
               raw.startsWith("JSON.stringify(") ||
               (/^process\.env\.[^.]+$/.test(memberPath(value) ?? "") &&
-                member.type === "MemberExpression" &&
-                member.object.type === "MemberExpression" &&
-                bindingKeys.get(member.object.object.start) === "global:process")
+                expression.type === "MemberExpression" &&
+                expression.object.type === "MemberExpression" &&
+                bindingKeys.get(expression.object.object.start) === "global:process")
             );
           }
-          if (primitive(entry.valueNode)) continue;
+          if (isNonStringPrimitiveResult(entry.valueNode) || legacyPrimitive(entry.valueNode))
+            continue;
           ctx.report(
             diagnostics.VITE0004({
               why: `Vite define "${entry.key}" is neither a literal nor a JSON.stringify(...) call. If it evaluates to a string, Vite inserts that string into the code as an expression.`,
-              fix: "Wrap the value in JSON.stringify(...).",
+              fix: "Check the intended replacement. Use JSON.stringify(...) for literal data, but leave strings that intentionally name a replacement identifier unquoted in the generated code.",
             }),
             {
               ruleId: "vite/define/no-runtime-object-define",
