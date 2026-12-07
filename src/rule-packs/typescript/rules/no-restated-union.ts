@@ -1,9 +1,10 @@
-import { relative } from "pathe";
+import { basename, relative } from "pathe";
 import { createRule, type RuleContext, type SourceRange } from "../../../core/index.js";
 import { walk, type Node } from "../../../core/ast.js";
 import { parseScript } from "../../../core/internal/script.js";
+import { escapeRegExp } from "../../../core/internal/utils.js";
 import { diagnostics } from "../diagnostics.js";
-import { isConstAssertion } from "./shared.js";
+import { isConstAssertion, isTypeAssertion } from "./shared.js";
 
 const ruleId = "typescript/evidence/no-restated-union";
 const minimumMembers = 3;
@@ -79,7 +80,9 @@ export const noRestatedUnion = createRule({
           if (!text?.includes("'") && !text?.includes('"')) continue;
           const program = parseScript(file, text);
           if (!program) continue;
-          for (const statement of program.body) sources.push(...exportedSources(file, statement));
+          const merged = namespaceNames(program.body);
+          for (const statement of program.body)
+            sources.push(...exportedSources(file, statement, merged));
           collectLists(file, program, lists);
         }
         for (const list of lists) {
@@ -87,8 +90,8 @@ export const noRestatedUnion = createRule({
           // A drifted list is a guess about intent: it needs one unambiguous source, and an exact
           // match elsewhere means the list is a copy of that one instead.
           const exact = found.filter(({ missing }) => missing === undefined);
-          const matches = exact.length ? exact : found.length === 1 ? found : [];
-          if (matches.length) report(ctx, list, matches);
+          const matches = exact.length ? exact : found.length === 1 && !list.typed ? found : [];
+          if (matches.length) report(ctx, list, matches, linked(ctx, list, matches));
         }
       },
     };
@@ -119,7 +122,22 @@ function stringMembers(values: readonly (string | undefined)[]): Set<string> | u
   return members.size >= minimumMembers ? members : undefined;
 }
 
-function exportedSources(file: string, statement: Node): ListSource[] {
+function namespaceNames(body: readonly Node[]): Set<string> {
+  const names = new Set<string>();
+  for (const statement of body) {
+    const declaration =
+      statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
+    if (declaration?.type === "TSModuleDeclaration" && declaration.id.type === "Identifier")
+      names.add(declaration.id.name);
+  }
+  return names;
+}
+
+function unparenthesized(node: Node): Node {
+  return node.type === "ParenthesizedExpression" ? unparenthesized(node.expression) : node;
+}
+
+function exportedSources(file: string, statement: Node, merged: ReadonlySet<string>): ListSource[] {
   if (statement.type !== "ExportNamedDeclaration" || !statement.declaration) return [];
   const declaration = statement.declaration;
   const located = { file, start: declaration.start, end: declaration.end };
@@ -134,6 +152,8 @@ function exportedSources(file: string, statement: Node): ListSource[] {
     return members ? [{ ...located, kind: "union", name: declaration.id.name, members }] : [];
   }
   if (declaration.type === "TSEnumDeclaration") {
+    // `Object.values` rejects a `const enum`, and a merged namespace adds values the enum lacks.
+    if (declaration.const || declaration.declare || merged.has(declaration.id.name)) return [];
     const members = stringMembers(
       declaration.body.members.map((member) => stringValue(member.initializer)),
     );
@@ -141,11 +161,11 @@ function exportedSources(file: string, statement: Node): ListSource[] {
   }
   if (declaration.type !== "VariableDeclaration" || declaration.kind !== "const") return [];
   return declaration.declarations.flatMap((declarator): ListSource[] => {
-    const init = declarator.init;
-    if (declarator.id.type !== "Identifier" || init?.type !== "TSAsExpression") return [];
-    if (!isConstAssertion(init)) return [];
+    const init = declarator.init && unparenthesized(declarator.init);
+    if (declarator.id.type !== "Identifier" || !init) return [];
+    if (!isTypeAssertion(init) || !isConstAssertion(init)) return [];
     const name = declarator.id.name;
-    const value = init.expression;
+    const value = unparenthesized(init.expression);
     if (value.type === "ArrayExpression") {
       const members = stringMembers(value.elements.map(stringValue));
       return members ? [{ ...located, kind: "tuple", name, members }] : [];
@@ -162,11 +182,14 @@ function exportedSources(file: string, statement: Node): ListSource[] {
 }
 
 function collectLists(file: string, program: Node, lists: RestatedList[]): void {
+  const tuples = new Set<Node>();
   walk(program, (node, parent) => {
-    if (node.type !== "ArrayExpression") return;
-    if (parent?.type === "TSAsExpression" && isConstAssertion(parent)) return;
+    if (isTypeAssertion(node) && isConstAssertion(node))
+      tuples.add(unparenthesized(node.expression));
+    if (node.type !== "ArrayExpression" || tuples.has(node)) return;
     const members = stringMembers(node.elements.map(stringValue));
-    if (!members) return;
+    // A repeated member makes the set comparison blind to what the list holds.
+    if (!members || members.size !== node.elements.length) return;
     const typed =
       parent?.type === "TSSatisfiesExpression" ||
       (parent?.type === "VariableDeclarator" && !!parent.id.typeAnnotation);
@@ -191,11 +214,25 @@ function derive({ source }: SourceMatch): string {
   if (source.kind === "enum") return `\`Object.values(${source.name})\``;
   if (source.kind === "object")
     return `\`Object.keys(${source.name}) as (keyof typeof ${source.name})[]\``;
-  if (source.kind === "tuple") return `\`${source.name}\` itself`;
+  if (source.kind === "tuple")
+    return `\`[...${source.name}]\`, or \`${source.name}\` itself where a readonly tuple fits`;
   return `an \`as const\` tuple that \`${source.name}\` derives from with \`(typeof tuple)[number]\``;
 }
 
-function report(ctx: RuleContext, list: RestatedList, matches: SourceMatch[]) {
+function importedFrom(ctx: RuleContext, importer: string, source: string): boolean {
+  const name = basename(source).replace(/\.[cm]?[jt]sx?$/, "");
+  const specifier = new RegExp(
+    `from\\s*["'][^"']*(?:/|^)${escapeRegExp(name)}(?:\\.[cm]?[jt]sx?)?["']`,
+  );
+  return importer === source || specifier.test(ctx.fs.readText(importer) ?? "");
+}
+
+// Sharing values is not sharing a contract: only a list whose file imports the source is high.
+function linked(ctx: RuleContext, list: RestatedList, matches: SourceMatch[]): boolean {
+  return matches.every(({ source }) => importedFrom(ctx, list.file, source.file));
+}
+
+function report(ctx: RuleContext, list: RestatedList, matches: SourceMatch[], imported: boolean) {
   const named = matches.map(({ source, missing }) => {
     const label = {
       union: "union type",
@@ -220,7 +257,7 @@ function report(ctx: RuleContext, list: RestatedList, matches: SourceMatch[]) {
   ctx.report(
     diagnostics.TS0036({
       why: `This list ${named.join(" and ")}. The list and its source are one fact typed twice, so a member added to the source does not reach this list${exact ? "" : ". If the omission is deliberate, this list is a subset: name it with a type so the intent is checked"}.${alone ? "" : " More than one declaration matches, so Doctor does not pick one."}`,
-      fix: `Derive the list from ${matches.map(derive).join(" or ")} instead of retyping it.${typedHint}`,
+      fix: `Derive the list from ${matches.map(derive).join(" or ")} instead of retyping it. Doctor compared the members as a set, so keep the order the callers rely on.${typedHint}`,
     }),
     {
       ruleId,
@@ -228,7 +265,7 @@ function report(ctx: RuleContext, list: RestatedList, matches: SourceMatch[]) {
       category: "evidence",
       file: list.file,
       range: location,
-      confidence: exact && alone ? "heuristic-high" : "heuristic-medium",
+      confidence: exact && alone && imported ? "heuristic-high" : "heuristic-medium",
       related: matches.map(({ source }) => ({
         file: source.file,
         range: range(ctx, source),

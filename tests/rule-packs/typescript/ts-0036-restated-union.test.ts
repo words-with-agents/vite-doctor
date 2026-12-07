@@ -16,7 +16,7 @@ describe("TS0036", () => {
   test("reports a list that equals an exported union in another module", async () => {
     const [report, ...rest] = await reports({
       "src/roles.ts": roles,
-      "src/menu.ts": `export const options = ["viewer", "admin", "editor"]`,
+      "src/menu.ts": `import type { Role } from "./roles"\nexport const options: string[] = ["viewer", "admin", "editor"]`,
     });
     expect(rest).toEqual([]);
     expect(report.file.endsWith("/src/menu.ts")).toBe(true);
@@ -24,6 +24,14 @@ describe("TS0036", () => {
     expect(report.severity).toBe("info");
     expect(report.message).toContain("`Role` in src/roles.ts");
     expect(report.related?.[0].file.endsWith("/src/roles.ts")).toBe(true);
+  });
+
+  test("is medium confidence when the list never imports the union", async () => {
+    const [report] = await reports({
+      "src/roles.ts": roles,
+      "src/filters.ts": `export const filters = ["viewer", "admin", "editor"]`,
+    });
+    expect(report.confidence).toBe("heuristic-medium");
   });
 
   test("names the member a list that drifted lacks", async () => {
@@ -85,6 +93,40 @@ describe("TS0036", () => {
     [
       "an as const tuple, which is a source itself",
       { "src/menu.ts": `export const x = ["admin", "editor", "viewer"] as const` },
+    ],
+    [
+      "a const enum, which Object.values rejects",
+      {
+        "src/roles.ts": `export const enum Mode { A = "a", B = "b", C = "c" }`,
+        "src/menu.ts": `export const x = ["a", "b", "c"]`,
+      },
+    ],
+    [
+      "an enum merged with a namespace",
+      {
+        "src/roles.ts": `export enum Mode { A = "a", B = "b", C = "c" }\nexport namespace Mode { export const extra = 1 }`,
+        "src/menu.ts": `export const x = ["a", "b", "c"]`,
+      },
+    ],
+    ["a <const> tuple", { "src/menu.ts": `export const x = <const>["admin", "editor", "viewer"]` }],
+    [
+      "a parenthesized as const tuple",
+      {
+        "src/menu.ts": `export const x = (["admin", "editor", "viewer"]) as const`,
+      },
+    ],
+    [
+      "a list that repeats a member",
+      {
+        "src/menu.ts": `export const x = ["admin", "editor", "viewer", "admin"]`,
+      },
+    ],
+    [
+      "a typed list that omits a member on purpose",
+      {
+        "src/roles.ts": `${roles} | "guest" | "owner"`,
+        "src/menu.ts": `export const x: Exclude<Role, "owner">[] = ["admin", "editor", "viewer", "guest"]`,
+      },
     ],
     [
       "a list missing one member of a four-member union, a likely subset",
