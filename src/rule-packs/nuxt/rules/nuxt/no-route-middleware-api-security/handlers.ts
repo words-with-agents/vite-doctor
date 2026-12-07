@@ -4,7 +4,7 @@ import { calleeName, memberName, propertyName, type Node } from "../../../../../
 import { parseScriptSync } from "../../../../../core/internal/script.js";
 import { toPosixPath, walkScriptLocal } from "../shared.js";
 import { autoRegisteredNuxtLayers } from "../../../../../core/internal/nuxt-config.js";
-import { isAuthProviderHandler } from "./auth-provider.js";
+import { isAuthProviderHandler, isOAuthLoginHandler } from "./auth-provider.js";
 import { hasGuardOrPublicMarker } from "./routes.js";
 import { CALLER_HEADER, CALLER_READER, isCredentialRead } from "./identity.js";
 import {
@@ -140,6 +140,7 @@ export function unguardedSensitiveHandlers(
             ) ||
               isSensitive(handler.file, handler.route ?? "", handler.method, handler.route)) &&
             !isAuthProviderHandler(ctx, handler.file, handler.route) &&
+            !isOAuthLoginHandler(ctx, handler.file) &&
             !middleware.some((guard) => middlewareCoversHandler(guard, handler)) &&
             !hasGuardOrPublicMarker(ctx, handler.file, { route: true }),
         )

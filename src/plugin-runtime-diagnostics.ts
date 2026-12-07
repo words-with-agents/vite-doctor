@@ -43,7 +43,7 @@ export class RuntimeDiagnosticReports {
 
   /** Drops reports located in `file`, since the saved code may no longer report them. */
   forget(file: string): boolean {
-    for (const module of clientGraph(this.server).getModulesByFile(file) ?? []) {
+    for (const module of this.server.environments.client.moduleGraph.getModulesByFile(file) ?? []) {
       if (module.transformResult) this.invalidatedTransforms.add(module.transformResult);
     }
     let forgot = false;
@@ -113,7 +113,7 @@ async function locate(
   const [, at, line, column] = RUNTIME_CALL_SITE.exec(source) ?? [];
   const url = at && servedUrl(at, server.config.base);
   if (!url) return { locationGap: unmapped };
-  const module = await clientGraph(server)
+  const module = await server.environments.client.moduleGraph
     .getModuleByUrl(url)
     .catch(() => undefined);
   const file = module?.file;
@@ -157,15 +157,6 @@ async function locate(
     return partial(`Doctor could not read the dev server's source map for ${source}.`);
   }
   return partial(notMapped);
-}
-
-/** Vite before 6 has no dev server environments, only the mixed module graph. */
-function clientGraph(
-  server: Pick<ViteDevServer, "moduleGraph"> & {
-    environments?: Partial<ViteDevServer["environments"]>;
-  },
-) {
-  return server.environments?.client?.moduleGraph ?? server.moduleGraph;
 }
 
 /** The dev server URL of a reported call site, without the origin and the Vite `base`. */

@@ -2,6 +2,7 @@ import { expect, test } from "vite-plus/test";
 import { noRawColors } from "../../../src/rule-packs/design-system/index.ts";
 import { fixedColorConsequence } from "../../../src/rule-packs/design-system/rules/copy.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
+import { colorUtility } from "../../../src/rule-packs/design-system/rules/tailwind.ts";
 
 const tailwind = { tailwindcss: "^4.0.0" };
 const theme =
@@ -232,6 +233,71 @@ test("finds package layers reached through a local layer", async () => {
   ]);
 });
 
+test.each([
+  ["bg-slate-800 dark:hover:bg-primary", "hover:text-gray-100"],
+  ["bg-slate-800 dark:bg-transparent", "text-gray-100"],
+  ["bg-slate-800 dark:[background:transparent]", "text-gray-100"],
+  ["bg-slate-800 bg-cover bg-[url(/surface.svg)]", "text-gray-100"],
+  ["bg-white hover:bg-white/90", "text-slate-950"],
+  ["bg-slate-800 bg-white", "text-gray-100"],
+  ["bg-[#0008]", "text-gray-100"],
+  ["bg-[rgb(0_0_0/0.5)]", "text-gray-100"],
+  ["bg-[light-dark(black,white)]", "text-gray-100"],
+  ["bg-[color:var(--surface)]", "text-gray-100"],
+])("keeps the foreground on an uncertain surface (%s)", async (background, foreground) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/App.vue": `<template><div class="${background} ${foreground}" /></template>`,
+    },
+  });
+  expect(result.diagnostics.map(({ why }) => why)).toContainEqual(
+    expect.stringMatching(new RegExp(`^"${foreground}"`)),
+  );
+});
+
+test.each([
+  { deny: ["text-red-500"] },
+  { contracts: [{ pattern: "^div$", deny: ["text-red-500"] }] },
+])("keeps explicit foreground bans on a fixed surface (%j)", async (options) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    config: { rules: { "design-system/no-raw-colors": ["warn", options] } },
+    files: {
+      "src/styles.css": theme,
+      "src/App.vue": '<template><div class="bg-white text-red-500" /></template>',
+    },
+  });
+  expect(result.diagnostics.map(({ why }) => why)).toEqual([
+    expect.stringMatching(/^"text-red-500"/),
+  ]);
+});
+
+test.each([
+  [
+    { message: "Use an approved color for {{className}}." },
+    /Use an approved color for bg-slate-800/,
+  ],
+  [{ settings: { note: "See DESIGN.md." } }, /See DESIGN\.md\./],
+])("keeps the fixed-surface exemption with custom wording (%j)", async (options, wording) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    config: { rules: { "design-system/no-raw-colors": ["warn", options] } },
+    files: {
+      "src/styles.css": theme,
+      "src/App.vue": '<template><div class="bg-slate-800 text-red-500" /></template>',
+    },
+  });
+  expect(result.diagnostics.map(({ why }) => why)).toEqual([expect.stringMatching(wording)]);
+});
+
 test("only reads registered layer CSS and its stylesheet imports", async () => {
   const result = await layeredApp(["@nuxtseo/pro-search"], {
     installed: {
@@ -411,6 +477,143 @@ const translucent = [
   "</style>",
   "",
 ].join("\n");
+
+const darkVariant = "@custom-variant dark (&:where(.dark, .dark *));\n";
+const darkToggle = `document.documentElement.classList.toggle("dark", matchMedia("(prefers-color-scheme: dark)").matches);`;
+const nuxtUiConfig = `export default defineNuxtConfig({ modules: ['@nuxt/ui'] });`;
+
+test.each([
+  { name: "an explicit class toggle", variant: darkVariant, toggle: darkToggle, pairs: true },
+  { name: "only a custom variant", variant: darkVariant },
+  {
+    name: "only a custom variant and a commented toggle",
+    variant: darkVariant,
+    toggle: `// ${darkToggle}`,
+  },
+  { name: "the default media dark variant" },
+  { name: "an installed Nuxt UI dependency", config: "export default defineNuxtConfig({});" },
+  { name: "enabled Nuxt UI color mode", config: nuxtUiConfig, pairs: true },
+  {
+    name: "disabled Nuxt UI color mode",
+    config: `export default defineNuxtConfig({ modules: ['@nuxt/ui'], ui: { colorMode: false } });`,
+  },
+  {
+    name: "Nuxt UI with a custom class suffix",
+    config: `export default defineNuxtConfig({ modules: ['@nuxt/ui'], colorMode: { classSuffix: '-mode' } });`,
+  },
+])(
+  "pairs a <style> color with its .dark override under $name",
+  async ({ variant, toggle, config, pairs }) => {
+    const result = await runProjectFixture({
+      framework: config ? "nuxt" : "vue",
+      dependencies: config ? { ...tailwind, "@nuxt/ui": "^4.0.0" } : tailwind,
+      rules: [noRawColors],
+      files: {
+        ...(config ? { "nuxt.config.ts": config } : {}),
+        "app/styles.css": theme + (variant ?? ""),
+        "app/App.vue": `<template><div class="gradient card" /></template>
+${toggle ? `<script setup>\n${toggle}\n</script>` : ""}
+<style>
+.gradient { background-image: linear-gradient(#f8fafc, transparent); }
+.dark .gradient { background-image: linear-gradient(#020420, transparent); }
+.card { color: #111; }
+.dark .card { background-color: #000; }
+.title { color: #222; }
+.dark .title .icon { color: #ddd; }
+</style>`,
+      },
+    });
+    expect(result.diagnostics.map(({ why }) => /color (#\w+)/.exec(why)?.[1])).toEqual(
+      pairs ? ["#111", "#222"] : ["#f8fafc", "#111", "#222"],
+    );
+  },
+);
+
+const viteUiConfig = (plugin: string) => `
+import { defineConfig } from 'vite';
+import nuxtUI from '@nuxt/ui/vite';
+export default defineConfig({ plugins: [${plugin}] });`;
+const installVueUi = `
+import { createApp } from 'vue';
+import ui from '@nuxt/ui/vue-plugin';
+import App from './App.vue';
+createApp(App).use(ui).mount('#app');`;
+
+test.each([
+  { name: "default color mode", plugin: "nuxtUI()", entry: installVueUi, pairs: true },
+  {
+    name: "enabled color mode",
+    plugin: "nuxtUI({ colorMode: true })",
+    entry: installVueUi.replace(
+      "createApp(App).use(ui).mount('#app');",
+      "const app = createApp(App); app.use(ui); app.mount('#app');",
+    ),
+    pairs: true,
+  },
+  { name: "disabled color mode", plugin: "nuxtUI({ colorMode: false })", entry: installVueUi },
+  {
+    name: "unknown color mode",
+    plugin: "nuxtUI({ ...options })",
+    entry: installVueUi,
+  },
+  { name: "only the runtime plugin", plugin: "", entry: installVueUi },
+  { name: "only the Vite plugin", plugin: "nuxtUI()", entry: "" },
+  { name: "only an installed dependency", plugin: "", entry: "" },
+  {
+    name: "a shadowed runtime plugin",
+    plugin: "nuxtUI()",
+    entry: installVueUi.replace(
+      "createApp(App).use(ui).mount('#app');",
+      "function mount(ui) { createApp(App).use(ui).mount('#app'); }",
+    ),
+  },
+])("pairs .dark overrides in Nuxt UI for Vue with $name", async ({ plugin, entry, pairs }) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: { ...tailwind, "@nuxt/ui": "^4.0.0" },
+    rules: [noRawColors],
+    files: {
+      "vite.config.ts": viteUiConfig(plugin),
+      "src/main.ts": entry,
+      "src/styles.css": theme,
+      "src/App.vue": `<template><div class="card" /></template>
+<style>
+.card { color: #111; }
+.dark .card { color: #eee; }
+</style>`,
+    },
+  });
+  expect(result.diagnostics.map(({ why }) => /color (#\w+)/.exec(why)?.[1])).toEqual(
+    pairs ? [] : ["#111"],
+  );
+});
+
+test.each([
+  ["module", ".dark .card", "", "", true],
+  ["scoped", ":global(.dark) .card", "", "", true],
+  ["scoped", ".dark .card", "", "", false],
+  ["", ".dark .card", " !important", "", true],
+  ["", ".dark .card", " !important", " !important", false],
+])(
+  "respects style mode and priority (%s, %s, %j, %j)",
+  async (mode, selector, basePriority, darkPriority, reports) => {
+    const result = await runProjectFixture({
+      framework: "nuxt",
+      dependencies: { ...tailwind, "@nuxt/ui": "^4.0.0" },
+      rules: [noRawColors],
+      files: {
+        "nuxt.config.ts": nuxtUiConfig,
+        "app/styles.css": theme,
+        "app/App.vue": `<template><div class="card" /></template>
+<style ${mode}>
+.card { color: #111${basePriority}; }
+${selector} { color: #eee${darkPriority}; }
+</style>`,
+      },
+    });
+    expect(result.diagnostics.some(({ why }) => why.includes("#111"))).toBe(reports);
+  },
+);
 
 test("asks for a matching theme variable in a <style> color fix and keeps opacity", async () => {
   const result = await runProjectFixture({
@@ -899,6 +1102,15 @@ test.each([
   expect(result.diagnostics.map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual(["text-secondary"]);
 });
 
+test("colorUtility matches drop-shadow only against its own tokens", () => {
+  expect(colorUtility("drop-shadow-regal", new Set(["shadow-regal"]))).toBeUndefined();
+  expect(colorUtility("drop-shadow-regal", new Set(["regal"]))).toEqual({
+    utility: "drop-shadow",
+    value: "regal",
+  });
+  expect(colorUtility("text-shadow-regal", new Set(["shadow-regal"]))).toBeDefined();
+});
+
 test("accepts palette classes whose name and value DESIGN.md declares, and names the drift otherwise", async () => {
   const result = await runProjectFixture({
     framework: "vue",
@@ -1015,3 +1227,57 @@ test("a line suppression on one drifted use leaves the other uses reported", asy
     "text-slate-900",
   ]);
 });
+
+test("text on a fixed background in the same class list keeps its contrast, so only the background is reported", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/App.vue": `<template>
+  <div class="bg-slate-800 text-slate-200 hover:text-white" />
+  <div class="bg-slate-900 dark:bg-slate-100 text-gray-50" />
+  <div class="bg-gray-950/50 text-gray-100" />
+  <div class="hover:bg-gray-900 text-gray-300" />
+  <div class="bg-gray-900 border-gray-700" />
+  <div class="hover:bg-slate-800 hover:text-gray-100" />
+  <div class="bg-white text-red-500" />
+  <div class="bg-[#123456] text-red-500" />
+  <div class="text-blue-500" />
+</template>`,
+    },
+  });
+  expect(result.diagnostics.map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual([
+    "bg-slate-800",
+    "bg-slate-900",
+    "dark:bg-slate-100",
+    "text-gray-50",
+    "bg-gray-950/50",
+    "text-gray-100",
+    "hover:bg-gray-900",
+    "text-gray-300",
+    "bg-gray-900",
+    "border-gray-700",
+    "hover:bg-slate-800",
+    "text-blue-500",
+  ]);
+});
+
+test.each(["bg-cover", "dark:bg-center", "hover:bg-no-repeat!"])(
+  "keeps the fixed-surface exemption with the background layout utility %s",
+  async (layout) => {
+    const result = await runProjectFixture({
+      framework: "vue",
+      dependencies: tailwind,
+      rules: [noRawColors],
+      files: {
+        "src/styles.css": theme,
+        "src/App.vue": `<template><div class="bg-slate-800 ${layout} text-gray-100" /></template>`,
+      },
+    });
+    expect(result.diagnostics.map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual([
+      "bg-slate-800",
+    ]);
+  },
+);
