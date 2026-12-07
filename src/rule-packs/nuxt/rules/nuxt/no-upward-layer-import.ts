@@ -1,6 +1,7 @@
 import { staticString } from "../../../../core/ast.js";
 import { isAbsolute, relative, resolve } from "pathe";
 import type { RuleContext } from "../../../../core/index.js";
+import { importCandidates } from "../../../../core/internal/workspace-dependencies.js";
 import { diagnostics } from "../../diagnostics.js";
 import { createRule, toPosixPath } from "./shared.js";
 import {
@@ -50,6 +51,7 @@ export const noUpwardLayerImport = createRule({
       const source = importSource(node);
       const specifier = source && staticString(source);
       if (!source || !specifier) return;
+      if (!priorities && !specifier.startsWith("./") && !specifier.startsWith("../")) return;
       const edge = edges.find(
         (candidate) =>
           candidate.specifier === specifier && candidate.kind !== "auto-import" && candidate.to,
@@ -58,7 +60,7 @@ export const noUpwardLayerImport = createRule({
       const target = toPosixPath(edge.to);
       // The graph resolves aliases for the project; Nuxt resolves them from the importing layer.
       const expected = resolveSpecifier(ctx, specifier, importer);
-      if (!expected || !isResolvedFile(expected, target)) return;
+      if (!expected || !importCandidates(expected).includes(target)) return;
       const targetLayer = layerFor(ctx, target, layers);
       if (targetLayer.root === importerLayer.root) return;
       const targetRank = rank(ctx, targetLayer, priorities);
@@ -92,14 +94,6 @@ function manifestPriorities(ctx: RuleContext): Map<string, number> | undefined {
   if (!nuxt?.manifest?.hasManifest || !nuxt.manifest.isCurrent) return;
   const root = toPosixPath(ctx.project.root);
   return new Map(nuxt.layers.map((layer) => [absolute(root, layer.root), layer.priority]));
-}
-
-function isResolvedFile(specifierPath: string, file: string) {
-  return (
-    file === specifierPath ||
-    file.startsWith(`${specifierPath}.`) ||
-    file.startsWith(`${specifierPath}/index.`)
-  );
 }
 
 function absolute(root: string, path: string) {

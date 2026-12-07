@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { expect, test } from "vite-plus/test";
 import { join, relative } from "pathe";
 import { defineDoctorExtension, defineRulePack, runDoctor } from "../../../src/core/index.ts";
@@ -21,6 +21,7 @@ const files = {
 async function run(
   extra: Record<string, string>,
   manifest: boolean | Record<string, unknown> = false,
+  configAfterPrepare?: string,
 ) {
   let found: Array<{ file: string; code: string; confidence?: string; text: string }> = [];
   await withFixture({ ...files, ...extra }, {}, async (root) => {
@@ -34,6 +35,12 @@ async function run(
         ],
         ...(typeof manifest === "object" ? manifest : {}),
       });
+    if (configAfterPrepare !== undefined) {
+      const path = join(root, "nuxt.config.ts");
+      writeFileSync(path, configAfterPrepare);
+      const editedAt = new Date("2100-01-02T00:00:00.000Z");
+      utimesSync(path, editedAt, editedAt);
+    }
     const result = await runDoctor({
       root,
       framework: "nuxt",
@@ -69,6 +76,10 @@ async function run(
 
 test.each([
   ["import { brandName } from '../../../../app/utils/brand'", "'../../../../app/utils/brand'"],
+  [
+    "import { brandName } from '../../../../app/utils/brand.js'",
+    "'../../../../app/utils/brand.js'",
+  ],
   ["export { brandName } from '../../../../app/utils/brand'", "'../../../../app/utils/brand'"],
   ["const brand = await import('../../../../app/utils/brand')", "'../../../../app/utils/brand'"],
 ])("reports a base layer importing the app without a manifest: %s", async (source, text) => {
@@ -119,16 +130,19 @@ test("stays silent on app code overriding a base layer file", async () => {
   expect(await run({ "app/utils/own.ts": tool })).toEqual([]);
 });
 
-test("resolves ~ from the importing layer, so a file the layer has too is not an app import", async () => {
-  const found = await run(
-    {
-      "layers/base/app/utils/brand.ts": tool,
-      "layers/base/app/utils/own.ts": "import { tool } from '~/utils/brand'\n",
-    },
-    true,
-  );
-  expect(found).toEqual([]);
-});
+test.each(["~/utils/brand", "~/utils/brand.js"])(
+  "does not mistake the layer-local %s for an app import",
+  async (specifier) => {
+    const found = await run(
+      {
+        "layers/base/app/utils/brand.ts": tool,
+        "layers/base/app/utils/own.ts": `import { tool } from '${specifier}'\n`,
+      },
+      true,
+    );
+    expect(found).toEqual([]);
+  },
+);
 
 test.each(["~/utils/brand", "@/utils/brand", "~~/app/utils/brand"])(
   "reports %s as an app import when the manifest turns layer aliases off",
@@ -152,4 +166,21 @@ test("stays silent on a folder the current manifest does not list as a layer", a
     { autoRegisteredLayers: ["base", "top"], layers: [{ root: "", priority: 0 }] },
   );
   expect(found).toEqual([]);
+});
+
+test("falls back to relative-only imports after restoring local layer aliases without preparing again", async () => {
+  const found = await run(
+    {
+      "nuxt.config.ts":
+        "export default defineNuxtConfig({ experimental: { localLayerAliases: false } })\n",
+      "layers/base/app/utils/brand.ts": tool,
+      "layers/base/app/utils/own.ts":
+        "import { tool as local } from '~/utils/brand'\nimport { tool as app } from '../../../../app/utils/brand'\n",
+    },
+    { localLayerAliases: false, aliases: { "~": "app" } },
+    config,
+  );
+  expect(found.map(({ confidence, text }) => ({ confidence, text }))).toEqual([
+    { confidence: "heuristic-high", text: "'../../../../app/utils/brand'" },
+  ]);
 });
