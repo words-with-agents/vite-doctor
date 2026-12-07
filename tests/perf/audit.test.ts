@@ -3,7 +3,14 @@ import {
   noChainedTypeAssertions,
   typescriptRulePack,
 } from "../../src/rule-packs/typescript/index.ts";
-import { auditRows, auditTable, overMaxFalse, validateAudit } from "../../perf/audit.mjs";
+import {
+  auditRows,
+  auditTable,
+  inventoryMismatches,
+  overMaxFalse,
+  unreadClusters,
+  validateAudit,
+} from "../../perf/audit.mjs";
 import {
   labelsInPreset,
   precisionConfig,
@@ -131,6 +138,61 @@ describe("audit rows", () => {
     expect(table).toContain(
       "Unread clusters:\n- TS0015 defineProps destructure with a default (elk): 3 unread",
     );
+  });
+});
+
+describe("audit against an inventory", () => {
+  const labels = [
+    {
+      code: "VUE0036",
+      audit: {
+        ...audit,
+        clusters: [
+          { ...cluster, corpus: "elk", findings: 6, read: 6, correct: 6, debatable: 0, false: 0 },
+          { ...cluster, corpus: "elk", findings: 4, read: 0, correct: 0, debatable: 0, false: 0 },
+          { ...cluster, corpus: "koel", findings: 2, read: 2, correct: 2, debatable: 0, false: 0 },
+          { ...cluster, corpus: "sink", findings: 3, read: 3, correct: 3, debatable: 0, false: 0 },
+        ],
+      },
+    },
+    { code: "VUE0037" },
+  ];
+  const finding = (code: string, corpus: string, n: number) =>
+    Array.from({ length: n }, () => ({ code, corpus }));
+  const inventory = {
+    corpora: [
+      { name: "elk" },
+      { name: "koel" },
+      { name: "vitest" },
+      { name: "sink", error: "boom" },
+    ],
+    findings: [
+      ...finding("VUE0036", "elk", 10),
+      ...finding("VUE0036", "koel", 3),
+      ...finding("VUE0037", "vitest", 1),
+      ...finding("VUE0036", "sink", 1),
+    ],
+  };
+
+  it("compares each code × corpus count, sums clusters, and skips corpora the run lost", () => {
+    expect(inventoryMismatches(labels, inventory)).toEqual([
+      { code: "VUE0036", corpus: "koel", inventory: 3, audit: 2 },
+      { code: "VUE0037", corpus: "vitest", inventory: 1, audit: 0 },
+    ]);
+  });
+
+  it("counts audit rows the run no longer reports", () => {
+    expect(inventoryMismatches(labels, { ...inventory, findings: [] })).toEqual([
+      { code: "VUE0036", corpus: "elk", inventory: 0, audit: 10 },
+      { code: "VUE0036", corpus: "koel", inventory: 0, audit: 2 },
+    ]);
+  });
+
+  it("lists clusters with unread findings for the selected codes only", () => {
+    expect(
+      unreadClusters(labels, new Set(["VUE0036"])).map((entry) => [entry.code, entry.corpus]),
+    ).toEqual([["VUE0036", "elk"]]);
+    expect(unreadClusters(labels, new Set(["VUE0037"]))).toEqual([]);
   });
 });
 

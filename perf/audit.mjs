@@ -91,3 +91,46 @@ export function auditTable(rows) {
     ...(unread.length ? ["", "Unread clusters:", ...unread] : []),
   ].join("\n");
 }
+
+/**
+ * Every code × corpus where the inventory's finding count differs from the audit's: the audit
+ * clusters stand for a run, so a run that found more, fewer or other findings makes them stale. A
+ * code the inventory reports with no audit counts as 0 audited. Only corpora the inventory ran
+ * without an error are compared.
+ * @param {{ code: string, audit?: Audit }[]} labelsList
+ * @param {{ corpora: { name: string, error?: string }[], findings: { corpus: string, code: string }[] }} inventory
+ */
+export function inventoryMismatches(labelsList, inventory) {
+  const ran = new Set(inventory.corpora.filter((entry) => !entry.error).map((entry) => entry.name));
+  const counts = new Map();
+  const add = (code, corpus, side, n) => {
+    if (!ran.has(corpus)) return;
+    const key = `${code}\0${corpus}`;
+    const entry = counts.get(key) ?? { code, corpus, inventory: 0, audit: 0 };
+    entry[side] += n;
+    counts.set(key, entry);
+  };
+  for (const finding of inventory.findings) add(finding.code, finding.corpus, "inventory", 1);
+  for (const { code, audit } of labelsList)
+    for (const cluster of audit?.clusters ?? [])
+      add(code, cluster.corpus, "audit", cluster.findings);
+  return [...counts.values()]
+    .filter((entry) => entry.inventory !== entry.audit)
+    .sort((a, b) => a.code.localeCompare(b.code) || a.corpus.localeCompare(b.corpus));
+}
+
+/**
+ * The clusters of the given codes that hold findings nobody read.
+ * @param {{ code: string, audit?: Audit }[]} labelsList
+ * @param {Set<string>} codes
+ */
+export function unreadClusters(labelsList, codes) {
+  return labelsList
+    .filter((labels) => codes.has(labels.code))
+    .flatMap(({ code, audit }) =>
+      (audit?.clusters ?? [])
+        .filter((cluster) => cluster.read < cluster.findings)
+        .map((cluster) => ({ code, ...cluster })),
+    )
+    .sort((a, b) => a.code.localeCompare(b.code) || a.corpus.localeCompare(b.corpus));
+}
