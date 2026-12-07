@@ -1,9 +1,13 @@
-import { resolve } from "pathe";
+import { dirname, isAbsolute, resolve } from "pathe";
 import type { Node, Program } from "oxc-parser";
 import type { RuleContext } from "../../../core/index.js";
 import { parseScriptSync } from "../../../core/internal/script.js";
 import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
-import { readExportedNuxtOption } from "../../../core/internal/nuxt-config.js";
+import {
+  nuxtConfigLayerSources,
+  readExportedNuxtOption,
+} from "../../../core/internal/nuxt-config.js";
+import { isInsideOrSame } from "../../../core/project-paths.js";
 import { readNuxtConfigFile } from "../../nuxt/rules/nuxt/app-source-directory.js";
 import { ownerRoot, ownerUses } from "./inventory.js";
 import { rangeInMajor } from "./scale.js";
@@ -85,9 +89,45 @@ export function usesNuxtUiGrayAlias(ctx: RuleContext): boolean {
   });
   if (!legacy.length) return false;
 
-  const config = readNuxtConfigFile(ctx, resolve(ctx.project.root, root));
-  if (!config) return false;
-  const modules = readExportedNuxtOption(config.file, config.text, "modules", undefined, true);
+  const key = `design-system:nuxt-ui-gray-alias:${root}`;
+  const cached = ctx.cache.get<boolean>(key);
+  if (cached !== undefined) return cached;
+  const app = resolve(ctx.project.root, root);
+  const registered = registersNuxtUi(ctx, app, legacy);
+  ctx.cache.set(key, registered);
+  return registered;
+}
+
+function registersNuxtUi(ctx: RuleContext, app: string, legacy: readonly string[]): boolean {
+  const project = ctx.fs.realpath(ctx.project.root) ?? ctx.project.root;
+  const visited = new Set<string>();
+  const pending = [app];
+  while (pending.length) {
+    const path = pending.pop()!;
+    const canonical = ctx.fs.realpath(path) ?? path;
+    if (!isInsideOrSame(canonical, project)) continue;
+    const config =
+      /\.[cm]?[jt]s$/.test(path) && ctx.fs.stat(path)?.isFile()
+        ? { file: path, text: ctx.fs.readText(path) }
+        : readNuxtConfigFile(ctx, path);
+    if (!config || config.text === undefined) continue;
+    const file = ctx.fs.realpath(config.file) ?? config.file;
+    if (!isInsideOrSame(file, project) || visited.has(file)) continue;
+    visited.add(file);
+
+    const modules = readExportedNuxtOption(file, config.text, "modules", undefined, true);
+    if (hasNuxtUiModule(modules, legacy)) return true;
+    for (const source of nuxtConfigLayerSources({ file, text: config.text }) ?? []) {
+      if (source.startsWith("//")) continue;
+      if (isAbsolute(source) || /^\.{1,2}(?:\/|$)/.test(source)) {
+        pending.push(resolve(dirname(file), source));
+      }
+    }
+  }
+  return false;
+}
+
+function hasNuxtUiModule(modules: Node | null | undefined, legacy: readonly string[]): boolean {
   if (modules?.type !== "ArrayExpression") return false;
   return modules.elements.some((entry) => {
     if (!entry || entry.type === "SpreadElement") return false;

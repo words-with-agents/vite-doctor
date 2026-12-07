@@ -1342,3 +1342,53 @@ test.each([
   },
   30_000,
 );
+
+test.each([
+  [
+    "direct",
+    { "base/nuxt.config.ts": 'export default defineNuxtConfig({ modules: ["@nuxt/ui"] })' },
+    true,
+  ],
+  [
+    "nested",
+    {
+      "base/nuxt.config.ts": 'export default defineNuxtConfig({ extends: [["./theme", {}]] })',
+      "base/theme/nuxt.config.ts":
+        'export default defineNuxtConfig({ modules: [["@nuxt/ui", {}]] })',
+    },
+    true,
+  ],
+  [
+    "unreadable",
+    { "base/nuxt.config.ts": 'export default loadConfig({ modules: ["@nuxt/ui"] })' },
+    false,
+  ],
+] as const)(
+  "checks registration in a %s Nuxt layer",
+  async (_scenario, layers, registered) => {
+    const result = await runProjectFixture({
+      framework: "nuxt",
+      dependencies: { tailwindcss: "^3.4.0", "@nuxt/ui": "^2.18.2" },
+      rules: [noRawColors],
+      files: {
+        "nuxt.config.ts": 'export default defineNuxtConfig({ extends: ["./base"] })',
+        "unrelated/nuxt.config.ts": 'export default defineNuxtConfig({ modules: ["@nuxt/ui"] })',
+        "tailwind.config.ts":
+          "export default { darkMode: 'class', content: ['./components/**/*.vue'] }\n",
+        "assets/css/tailwind.css": "@tailwind base;\n@tailwind components;\n@tailwind utilities;\n",
+        "components/Quote.vue": `<template>
+  <div class="bg-gray-50 dark:bg-gray-800" />
+  <span class="text-gray-500" />
+</template>`,
+        ...layers,
+      },
+    });
+    expect(result.diagnostics.map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual(
+      registered ? ["text-gray-500"] : ["bg-gray-50", "dark:bg-gray-800", "text-gray-500"],
+    );
+    expect(result.diagnostics.at(-1)?.why).toContain(
+      registered ? "Nuxt UI's gray alias" : fixedColorConsequence,
+    );
+  },
+  30_000,
+);
