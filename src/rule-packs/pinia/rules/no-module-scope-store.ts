@@ -34,10 +34,17 @@ export const noModuleScopeStore = createRule({
       {
         title: "Call the store inside the guard that uses it",
         language: "ts",
+        filename: "app/router.ts",
+        files: {
+          "package.json":
+            '{ "type": "module", "dependencies": { "vue": "^3.5.0", "pinia": "^3.0.0" } }',
+          "app/stores/user.ts":
+            "import { defineStore } from 'pinia'\nimport { ref } from 'vue'\n\nexport const useUserStore = defineStore('user', () => {\n  const isLoggedIn = ref(false)\n  return { isLoggedIn }\n})\n",
+        },
         invalid:
-          "const user = useUserStore()\n\nrouter.beforeEach((to) => {\n  if (to.meta.requiresAuth && !user.isLoggedIn) return '/login'\n})",
+          "import { useUserStore } from '~/stores/user'\n\nconst user = useUserStore()\n\nrouter.beforeEach((to) => {\n  if (to.meta.requiresAuth && !user.isLoggedIn) return '/login'\n})",
         valid:
-          "router.beforeEach((to) => {\n  const user = useUserStore()\n  if (to.meta.requiresAuth && !user.isLoggedIn) return '/login'\n})",
+          "import { useUserStore } from '~/stores/user'\n\nrouter.beforeEach((to) => {\n  const user = useUserStore()\n  if (to.meta.requiresAuth && !user.isLoggedIn) return '/login'\n})",
       },
     ],
     category: "stores",

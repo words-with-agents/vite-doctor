@@ -4,6 +4,7 @@ import type { ViteDoctorSurfaceOptions } from "./plugin.js";
 import type { HostImportResolver } from "./core/internal/host-imports.js";
 import {
   buildImportResolver,
+  trackWorkerQueries,
   type BuildContext,
   type BuildImports,
 } from "./plugin-build-imports.js";
@@ -136,6 +137,15 @@ export async function configResolved(state: PluginState, resolved: HookConfig, p
   state.buildImports = new WeakMap();
   const { plugins } = resolved;
   if (
+    resolved.command === "build" &&
+    options.enabled !== false &&
+    shouldRun(options.run ?? "build", "build") &&
+    plugins &&
+    !resolved.isWorker
+  ) {
+    trackWorkerQueries(plugins);
+  }
+  if (
     resolved.command !== "build" ||
     options.maxWarnings === undefined ||
     !resolved.environments ||
@@ -169,7 +179,11 @@ export async function buildStart(state: PluginState, context: HookContext<"build
   if (!watch && (target ? state.checkedTargets.has(target) : state.ran)) return;
   const outcome = await runBuild(state, resolved, target ? [target] : undefined);
   if (outcome.needsHostImportResolution && typeof context.getModuleInfo === "function") {
-    state.buildImports.set(target ?? resolved, new Map());
+    state.buildImports.set(target ?? resolved, {
+      static: new Map(),
+      dynamic: new Map(),
+      shared: new Map(),
+    });
   } else {
     reportBuild(state, resolved, outcome, (message) => context.error(message), watch?.warnings);
   }

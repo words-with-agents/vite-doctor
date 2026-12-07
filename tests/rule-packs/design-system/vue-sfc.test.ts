@@ -193,6 +193,28 @@ test("Nuxt UI projects still report raw palette classes, arbitrary colors, and u
   ]);
 });
 
+test("Nuxt UI gradient stops read the background color tokens, and still report undeclared stops", async () => {
+  const source = [
+    "<template>",
+    '  <div class="bg-gradient-to-r from-default/30 via-elevated to-default" />',
+    '  <div class="from-dimmed to-bg" />',
+    "</template>",
+    "",
+  ].join("\n");
+  const files = { "src/assets/main.css": nuxtUiCss, "src/components/Fade.vue": source };
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: { ...tailwind, "@nuxt/ui": "^4.0.0" },
+    rules: [noRawColors],
+    files,
+  });
+  // `dimmed` is a --text-color token and `bg` a --border-color one, so neither feeds a gradient.
+  expect(result.diagnostics.map((d) => [d.code, d.why.split(" ")[0]]).toSorted(byText)).toEqual([
+    ["DS0002", '"from-dimmed"'],
+    ["DS0002", '"to-bg"'],
+  ]);
+});
+
 const styled = [
   '<template><div class="card" /></template>',
   "",
@@ -969,6 +991,35 @@ test("DS0004 skips theme-variable and runtime inline styles and keeps constant o
     [11, "Inline style sets color."],
     [12, "Inline style sets zIndex."],
     [16, "Inline style sets margin."],
+  ]);
+});
+
+test("DS0004 skips inline styles on svg elements and keeps them on the HTML around them", async () => {
+  const source = [
+    "<script setup>",
+    "const paint = { fill: '#f00' }",
+    "const shared = { fill: '#00f' }",
+    "</script>",
+    "<template>",
+    '  <svg viewBox="0 0 10 10"><polygon style="fill:#CA2C31" /><g><path :style="{ stroke: \'#fff\' }" /></g><path :style="paint" /><path :style="shared" /></svg>',
+    '  <svg><foreignObject><div style="color: #f00" /></foreignObject></svg>',
+    '  <b style="fill:#CA2C31" />',
+    '  <i :style="shared" />',
+    "</template>",
+    "",
+  ].join("\n");
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    files: { "src/styles.css": theme, "src/Logo.vue": source },
+  });
+  expect(
+    result.diagnostics.map((d) => [d.range!.line, d.why.split(" ").slice(0, 4).join(" ")]),
+  ).toEqual([
+    [3, "Inline style sets fill."],
+    [7, "Inline style sets color."],
+    [8, "Inline style sets fill."],
   ]);
 });
 

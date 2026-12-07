@@ -344,6 +344,14 @@ read(JSON.parse('{"name":"bob"}'));`;
   expect(await lines(noRealmProbeOnJson, source)).toEqual([]);
 });
 
+test("an arguments property is not a read of implicit arguments", async () => {
+  const source = parseRow(`parseRow(JSON.parse(text))`).replace(
+    "input.repository",
+    "input.arguments",
+  );
+  expect(await lines(noRealmProbeOnJson, source)).toEqual([3]);
+});
+
 test.each(["Array", "Object"])(
   "does not introduce a shadowed Array for the %s tag",
   async (tag) => {

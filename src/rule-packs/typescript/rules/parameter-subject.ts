@@ -102,10 +102,15 @@ export function tagProbeSubject(
 export function readsOwnArguments(fn: FunctionNode): boolean {
   if (fn.type === "ArrowFunctionExpression") return false;
   let found = false;
-  walk(fn, (node) => {
+  walk(fn, (node, parent) => {
     if (found || (node !== fn && isFunctionNode(node) && node.type !== "ArrowFunctionExpression"))
       return false;
-    if (node.type === "Identifier" && node.name === "arguments") found = true;
+    if (
+      node.type === "Identifier" &&
+      node.name === "arguments" &&
+      !(parent?.type === "MemberExpression" && parent.property === node && !parent.computed)
+    )
+      found = true;
   });
   return found;
 }

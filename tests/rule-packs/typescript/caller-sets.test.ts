@@ -164,6 +164,15 @@ export const go = (args: [unknown, Map<unknown, unknown>]) => [clone(1, new Map(
 `,
   ],
   [
+    "a binding reassigned through a type assertion",
+    `export {}
+let value: number | undefined = 1
+;(value as number | undefined) = undefined
+function read(param = 0) { return param }
+read(value)
+`,
+  ],
+  [
     "a function read as a value",
     `function clone(value: unknown, memo = new Map()) { return [value, memo] }
 export const go = (items: unknown[]) => items.map(clone)

@@ -15,10 +15,11 @@ export const noHttpErrorInTool = createRule({
       {
         title: "Return the failure as a tool result",
         language: "ts",
+        filename: "server/mcp/tools/get_order.ts",
         invalid:
-          "defineTool({\n  name: 'get_order',\n  inputSchema,\n  handler: async ({ id }) => {\n    const order = await findOrder(id)\n    if (!order) throw createError({ status: 404, message: `Order ${id} not found` })\n    return orderResult(order)\n  },\n})",
+          "import { defineTool } from 'h3-mcp'\n\ndefineTool({\n  name: 'get_order',\n  inputSchema,\n  handler: async ({ id }) => {\n    const order = await findOrder(id)\n    if (!order) throw createError({ status: 404, message: `Order ${id} not found` })\n    return orderResult(order)\n  },\n})",
         valid:
-          "defineTool({\n  name: 'get_order',\n  inputSchema,\n  handler: async ({ id }) => {\n    const order = await findOrder(id)\n    if (!order) throw new Error(`Order ${id} not found`)\n    return orderResult(order)\n  },\n})",
+          "import { defineTool } from 'h3-mcp'\n\ndefineTool({\n  name: 'get_order',\n  inputSchema,\n  handler: async ({ id }) => {\n    const order = await findOrder(id)\n    if (!order) throw new Error(`Order ${id} not found`)\n    return orderResult(order)\n  },\n})",
       },
     ],
     category: "tools",

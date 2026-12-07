@@ -59,12 +59,17 @@ export const agentAreas = createRule({
       'Configure the map with `["warn", { "areas": [{ "name": "core", "paths": ["src/core/**"], "doc": "docs/core.md", "check": "test:core" }] }]`. Fix an area whose doc or check script is gone, or delete the area.',
     examples: [
       {
-        title: "Name a doc and a check that exist",
+        title: "Define the check script an area names",
         language: "json",
-        invalid:
-          '{ "areas": [{ "name": "core", "paths": ["src/core/**"], "doc": "docs/gone.md", "check": "test:gone" }] }',
-        valid:
-          '{ "areas": [{ "name": "core", "paths": ["src/core/**"], "doc": "docs/core.md", "check": "test:core" }] }',
+        filename: "package.json",
+        files: { "docs/core.md": "# Core\n", "src/core/index.ts": "export {};\n" },
+        options: {
+          areas: [
+            { name: "core", paths: ["src/core/**"], doc: "docs/core.md", check: "test:core" },
+          ],
+        },
+        invalid: '{ "scripts": { "test": "vitest run" } }',
+        valid: '{ "scripts": { "test": "vitest run", "test:core": "vitest run tests/core" } }',
       },
     ],
     category: "configuration",

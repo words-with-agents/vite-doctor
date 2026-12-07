@@ -47,6 +47,7 @@ export const preferRouteMethodSuffix = createRule({
       {
         title: "Move method gates into the route filename",
         language: "ts",
+        filename: "server/api/user.ts",
         invalid:
           "export default defineEventHandler((event) => {\n  if (getMethod(event) !== 'POST') throw createError({ statusCode: 405 })\n  return createUser(event)\n})",
         valid:

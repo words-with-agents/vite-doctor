@@ -184,6 +184,7 @@ test.each([
   ["import './data.json'", "src/data.json", "{}"],
   ["import './template.txt?raw'", "src/template.txt", "Hello"],
   ["const client = { mock() {} }; client.mock()", "src/unused.ts", "export {}"],
+  ["export {}", "vite.config.ts", "export default {}"],
 ])("does not open every export for unrelated code: %s", async (source, asset, content) => {
   const diagnostics = await builtInReports(
     {
@@ -195,6 +196,31 @@ test.each([
     { extends: ["vite-doctor/typescript/strict"], rules: deadId },
   );
   expect(diagnostics.filter((item) => item.ruleId === deadId)).toHaveLength(1);
+});
+
+test("a computed import can reach an export in another workspace package", async () => {
+  const diagnostics = await builtInReports(
+    {
+      "package.json": JSON.stringify({ private: true, workspaces: ["packages/*"] }),
+      "packages/a/package.json": JSON.stringify({ name: "a", private: true, type: "module" }),
+      "packages/b/package.json": JSON.stringify({
+        name: "b",
+        private: true,
+        type: "module",
+        exports: {},
+      }),
+      "packages/a/src/main.ts":
+        "const name = 'run'; console.log((await import(`../../b/src/${name}.ts`)).run());",
+      "packages/b/src/run.ts": `export function run(value = 0) { return value }
+run(1)
+function local(value = 0) { return value }
+local(1)`,
+    },
+    { extends: ["vite-doctor/typescript/strict"], rules: deadId },
+  );
+  expect(
+    diagnostics.filter((item) => item.ruleId === deadId).map((item) => item.range?.line),
+  ).toEqual([3]);
 });
 
 test.each([

@@ -21,7 +21,15 @@ export function isCachedFileFacts(value: unknown): value is FileFacts {
     facts(
       value.imports,
       (item) =>
-        typeof item.source === "string" && isStringArray(item.specifiers) && factKind(item.kind),
+        typeof item.source === "string" &&
+        isStringArray(item.specifiers) &&
+        factKind(item.kind) &&
+        ((value.lang !== "vue" && item.runtimeImportedNames === undefined) ||
+          (Array.isArray(item.runtimeImportedNames) &&
+            item.runtimeImportedNames.every(
+              (name) => name === null || typeof name === "string",
+            ))) &&
+        (item.inlineTypeOnly === undefined || item.inlineTypeOnly === true),
     ) &&
     facts(
       value.exports,
@@ -33,7 +41,10 @@ export function isCachedFileFacts(value: unknown): value is FileFacts {
     ) &&
     facts(
       value.reExports,
-      (item) => typeof item.source === "string" && typeof item.typeOnly === "boolean",
+      (item) =>
+        typeof item.source === "string" &&
+        typeof item.typeOnly === "boolean" &&
+        (item.inlineTypeOnly === undefined || item.inlineTypeOnly === true),
     ) &&
     facts(
       value.dynamicImports,
@@ -153,7 +164,12 @@ function componentFacts(value: unknown): boolean {
       (render) =>
         componentWrappers(render.wrappers) &&
         optionalString(render.binding) &&
-        optionalString(render.name),
+        optionalString(render.name) &&
+        (render.boundKeys === undefined || isStringArray(render.boundKeys)) &&
+        (render.loop === undefined ||
+          (isRecord(render.loop) &&
+            typeof render.loop.list === "string" &&
+            optionalString(render.loop.member))),
     ) &&
     (value.localComponents === undefined || isStringArray(value.localComponents)) &&
     typeof value.localComponentLookupKnown === "boolean" &&

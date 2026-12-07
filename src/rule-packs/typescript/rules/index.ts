@@ -52,7 +52,7 @@ import { noKnownValueWidening } from "./no-known-value-widening.js";
 import { noWidenThenAssert } from "./no-widen-then-assert.js";
 import { noReduceAccumulatorCopy } from "./no-reduce-accumulator-copy.js";
 
-const recommendedRules = [noChainedTypeAssertions, noUnvalidatedDeserialization];
+const recommendedRules = [noUnvalidatedDeserialization];
 
 const strictRules = [
   noArrayFilterMap,
@@ -60,6 +60,7 @@ const strictRules = [
   noWidenThenAssert,
   noReduceAccumulatorCopy,
   noCallerChosenResultType,
+  noChainedTypeAssertions,
   ...recommendedRules,
   noCrossRealmWebInstanceof,
   noCrossRealmBuiltinInstanceof,

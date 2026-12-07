@@ -407,6 +407,23 @@ export const ruleDocumentationMetadata = {
       },
     ],
   },
+  "nitro/security/require-declared-guard": {
+    description:
+      "For every Nitro route that a Declared Guard in Doctor config matches, prove that the guard runs before the route reads the request body or storage: awaited at the top of the handler, in h3's onRequest hook, or in server middleware mounted on a route that covers it. A call through a renamed import or as a method of the same name, such as auth.requireAdmin(event), counts as the guard. Reports a missing guard (NITRO0038), a guard that runs after a body or storage read or only behind a condition (NITRO0039), and a declaration that matches no route (NITRO0040).",
+    why: "A guard function is only as good as the routes that call it. Nitro runs server middleware for every request and then the route handler, so a guard protects a route only when one of them calls it before the route touches data. A new file under server/api/admin/ that forgets the call is public. Doctor checks the routes the project says need the guard, by name, instead of guessing which helpers authorize. It reads route files from Nitro's scan directories and, in Nuxt, the routes a current Doctor manifest lists. A guard behind any condition other than a request path prefix Doctor can evaluate, a project function the route calls before it reads (which may call the guard where Doctor does not look), and middleware registered through config Doctor does not read are partial evidence, reported with heuristic confidence; a declaration that matches nothing is only reported when Doctor can list every route.",
+    recommendedReplacement:
+      "Await the guard as the first statement of the handler, or call it from server middleware without a path condition. Fix or remove a declaration that matches no route.",
+    examples: [
+      {
+        title: "Run the declared guard before reading the body",
+        language: "ts",
+        invalid:
+          '// doctor.config.json: { "guards": [{ "routes": "/api/admin/**", "guard": "requireAdmin" }] }\n\n// server/api/admin/invite.post.ts\nexport default defineEventHandler(async (event) => {\n  const body = await readBody(event)\n  await requireAdmin(event)\n  return useStorage("data").setItem(`invite:${body.email}`, body)\n})',
+        valid:
+          '// doctor.config.json: { "guards": [{ "routes": "/api/admin/**", "guard": "requireAdmin" }] }\n\n// server/api/admin/invite.post.ts\nexport default defineEventHandler(async (event) => {\n  await requireAdmin(event)\n  const body = await readBody(event)\n  return useStorage("data").setItem(`invite:${body.email}`, body)\n})',
+      },
+    ],
+  },
   "nitro/request/prefer-route-method-suffix": {
     description: "Finds manual HTTP method dispatch in file-routed Nitro handlers.",
     why: "Nitro can select a method-suffixed file before running the handler. Moving an entire handler can skip work before a guard and drop responses for other methods.",
@@ -2826,7 +2843,7 @@ export const ruleDocumentationMetadata = {
   },
   "vite/worker/no-node-api-in-worker": {
     description:
-      "Flags node API in worker in Vite worker code before it leaks into runtime behavior.",
+      "Flags Node APIs in browser worker entry files. For imports and re-exports with only inline type specifiers, Doctor needs evidence that Vite processed the import as a worker during the build.",
     why: "Vite configuration runs in both dev and build pipelines. Narrow, explicit settings reduce surprises across SSR, workers, and local file access.",
     recommendedReplacement:
       "Remove node API in worker, or move it to the Vite runtime/API that owns that behavior.",
@@ -3115,7 +3132,7 @@ export const ruleDocumentationMetadata = {
   },
   "vue/props/no-unused-props": {
     description:
-      "Reports props a component declares but never reads in its script, inline template, or style v-bind(), using eslint-plugin-vue no-unused-properties limited to props. Files that pass the whole props object to code eslint cannot follow, such as useVModel(props) or reactiveOmit(props, 'class'), and files with src or non-HTML templates are skipped. It also keeps an unread prop that stops a fallthrough attribute: when inheritAttrs is on and the template has one root, a prop named like a global attribute, a native attribute of the root element, or an attribute set on the root element or component would otherwise land on the root. The same applies to object, array, and function props, except that arrays of primitive values are treated like scalar props when every fallthrough root is a native element. Components in components/content/ and Prose components are skipped, since Markdown passes them every attribute an author writes. Single-file only. It cannot see reads on slot VNodes in other components. Strict Preset only.",
+      "Reports props a component declares but never reads in its script, inline template, or style v-bind(), using eslint-plugin-vue no-unused-properties limited to props. Files that pass the whole props object to code eslint cannot follow, such as useVModel(props) or reactiveOmit(props, 'class'), and files with src or non-HTML templates are skipped. It also keeps an unread prop that stops a fallthrough attribute: when inheritAttrs is on and the template has one root, a prop named like a global attribute, a native attribute of the root element, or an attribute set on the root element or component would otherwise land on the root. The same applies to object, array, and function props, except that arrays of primitive values are treated like scalar props when every fallthrough root is a native element. It also keeps an unread prop named in a v-bind=\"{ ... }\" object on a <component :is> render that resolves to this component. For v-for, Doctor can follow components in a local or imported const array literal, including one passed through an explicit prop binding. Unresolved targets, such as imports using unsupported tsconfig paths aliases, do not exempt any props. Components in components/content/ and Prose components are skipped, since Markdown passes them every attribute an author writes. Apart from those dynamic renders it reads one file. It cannot see reads on slot VNodes in other components. Strict Preset only.",
     why: "A declared prop with no local reads may be left over from a refactor. A component that inspects its slot VNodes can still read the value.",
     recommendedReplacement:
       "Before removing the prop, check whether a component reads it from a slot VNode or whether the declaration prevents attribute fallthrough. Keep the declaration if either applies, or restore the local read if it was lost in a refactor.",
