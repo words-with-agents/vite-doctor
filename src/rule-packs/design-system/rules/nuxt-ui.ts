@@ -2,7 +2,9 @@ import { resolve } from "pathe";
 import type { Node, Program } from "oxc-parser";
 import type { RuleContext } from "../../../core/index.js";
 import { parseScriptSync } from "../../../core/internal/script.js";
+import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
 import { ownerRoot, ownerUses } from "./inventory.js";
+import { rangeInMajor } from "./scale.js";
 import { unwrapExpression, TYPE_WRAPPERS, staticString } from "../../../core/ast.js";
 
 const nuxtUiPackages = ["@nuxt/ui", "@nuxt/ui-pro"];
@@ -64,6 +66,22 @@ export function nuxtUiColors(ctx: RuleContext): ReadonlySet<string> | undefined 
     : null;
   ctx.cache.set(key, colors);
   return colors ?? undefined;
+}
+
+/**
+ * Whether the file's package uses Nuxt UI 2 (or Nuxt UI Pro 1 on top of it). Its Tailwind preset
+ * always replaces `gray-*` with `rgb(var(--color-gray-N))`, filled from `appConfig.ui.gray`
+ * (default `cool`), and its `.dark` rule leaves those variables alone.
+ */
+export function usesNuxtUiGrayAlias(ctx: RuleContext): boolean {
+  const root = ownerRoot(ctx);
+  const packages = projectWorkspacePackages(ctx.project);
+  for (const dir of new Set([root, "."])) {
+    const deps = packages.find((item) => item.root === dir)?.packages ?? {};
+    if ("@nuxt/ui" in deps) return rangeInMajor(deps["@nuxt/ui"])?.major === 2;
+    if ("@nuxt/ui-pro" in deps) return rangeInMajor(deps["@nuxt/ui-pro"])?.major === 1;
+  }
+  return false;
 }
 
 /** A call whose result a dynamic style reads; `source` is unset for an unbound identifier. */

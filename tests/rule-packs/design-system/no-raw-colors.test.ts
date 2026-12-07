@@ -1271,3 +1271,57 @@ test.each(["bg-cover", "dark:bg-center", "hover:bg-no-repeat!"])(
     ]);
   },
 );
+
+test.each([
+  ["@nuxt/ui", "^2.18.2"],
+  ["@nuxt/ui-pro", "^1.4.0"],
+])(
+  "reads gray-* as Nuxt UI 2's theme alias (%s)",
+  async (name, version) => {
+    const result = await runProjectFixture({
+      framework: "nuxt",
+      dependencies: { tailwindcss: "^3.4.0", [name]: version },
+      rules: [noRawColors],
+      files: {
+        "tailwind.config.ts":
+          "export default { darkMode: 'class', content: ['./components/**/*.vue'] }\n",
+        "assets/css/tailwind.css": "@tailwind base;\n@tailwind components;\n@tailwind utilities;\n",
+        "components/Quote.vue": `<template>
+  <p class="text-gray-900 dark:text-white" />
+  <div class="bg-gray-50 dark:bg-gray-800" />
+  <span class="dark:text-gray-100" />
+  <header class="bg-gray-800" />
+  <i class="text-red-500" />
+</template>`,
+      },
+    });
+    expect(result.diagnostics.map((d) => [d.range!.line, d.why.match(/^"([^"]+)"/)?.[1]])).toEqual([
+      [5, "bg-gray-800"],
+      [6, "text-red-500"],
+    ]);
+    const fixed = result.diagnostics[0]!;
+    expect(fixed.why).toContain("the alias does not switch in dark mode");
+    expect(fixed.why).not.toContain("no theme change reaches it");
+    expect(fixed.suggestion).toContain('Pair "bg-gray-800" with a dark: gray shade');
+    expect(result.diagnostics[1]!.why).toContain(fixedColorConsequence);
+  },
+  30_000,
+);
+
+test("keeps gray-* raw outside Nuxt UI 2", async () => {
+  const result = await runProjectFixture({
+    framework: "nuxt",
+    dependencies: { tailwindcss: "^3.4.0", "@nuxt/ui": "^3.0.0" },
+    rules: [noRawColors],
+    files: {
+      "tailwind.config.ts":
+        "export default { darkMode: 'class', content: ['./components/**/*.vue'] }\n",
+      "assets/css/tailwind.css": "@tailwind base;\n@tailwind components;\n@tailwind utilities;\n",
+      "components/Quote.vue": `<template><div class="bg-gray-50 dark:bg-gray-800" /></template>`,
+    },
+  });
+  expect(result.diagnostics.map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual([
+    "bg-gray-50",
+    "dark:bg-gray-800",
+  ]);
+}, 30_000);

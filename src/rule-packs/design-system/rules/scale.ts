@@ -70,7 +70,7 @@ export function tailwindVersion(ctx: RuleContext): TailwindVersion | undefined {
   return undefined;
 }
 
-function rangeInMajor(range: string | undefined) {
+export function rangeInMajor(range: string | undefined) {
   if (!range || !validRange(range)) return undefined;
   const minimum = minVersion(range);
   return minimum &&
