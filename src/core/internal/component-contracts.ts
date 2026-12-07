@@ -474,8 +474,6 @@ const VUE_LIFECYCLE_HOOKS = new Set([
   "onMounted",
   "onBeforeUpdate",
   "onUpdated",
-  "onBeforeUnmount",
-  "onUnmounted",
   "onActivated",
   "onDeactivated",
   "onErrorCaptured",

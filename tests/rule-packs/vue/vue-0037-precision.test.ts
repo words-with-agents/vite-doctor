@@ -525,6 +525,37 @@ export const preview: Step = { main: Preview }`,
   ]);
 });
 
+test.each([
+  ["onBeforeUnmount", "onBeforeUnmount(append)"],
+  ["onUnmounted", "Vue.onUnmounted(() => history.value.push(preview))"],
+])("keeps unused props reported for registry writes only in %s", async (_hook, registration) => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noUnusedProps,
+    files: {
+      "src/Flow.vue": `<script setup lang="ts">
+import { ref, onBeforeUnmount } from 'vue'
+import * as Vue from 'vue'
+import { preview, type Step } from './steps'
+import Preview from './Preview.vue'
+const history = ref<Step[]>([])
+function append() { history.value.push(preview) }
+${registration}
+</script>
+<template>
+  <component v-for="entry in history" :is="entry.main" v-bind="{ canSkip: true }" />
+  <Preview />
+</template>`,
+      "src/steps.ts": `import Preview from './Preview.vue'
+export type Step = { main: typeof Preview }
+export const preview: Step = { main: Preview }`,
+      "src/Preview.vue": `<script setup>defineProps(['canSkip'])</script><template><p /></template>`,
+    },
+  });
+  expect(diagnostics.map(({ file, confidence }) => [file.split("/").pop(), confidence])).toEqual([
+    ["Preview.vue", "heuristic-medium"],
+  ]);
+});
+
 test("combines literal registry entries with entries added by a reachable mutation", async () => {
   const { diagnostics } = await runRuleFixture({
     rule: noUnusedProps,
