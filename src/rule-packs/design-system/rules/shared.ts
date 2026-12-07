@@ -20,6 +20,7 @@ import {
   suggestsZeroLineHeight,
 } from "./copy.js";
 import { projectClassEvidence } from "./class-evidence.js";
+import { projectAppliesDarkClass } from "./dark-class.js";
 import { ownerUses } from "./inventory.js";
 import { isHairline, readScale, tailwindVersion } from "./scale.js";
 import { isUiKitFile, pascalCase } from "../contracts.js";
@@ -157,7 +158,11 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
           ? linted.map((message) => rescaled(ctx, run.version, message, run.templates))
           : linted;
       const messages = read.filter((message) => keepsFinding(run, message));
-      const reportableColors = styleColors.filter((color) => !isDeclaredTint(run, color));
+      const darkClass =
+        styleColors.some((color) => color.darkOverride) && projectAppliesDarkClass(ctx);
+      const reportableColors = styleColors.filter(
+        (color) => !isDeclaredTint(run, color) && !(color.darkOverride && darkClass),
+      );
       for (const color of reportableColors) reportStyleColor(run, color, reportableColors);
       for (const message of messages) reportFinding(run, message);
     },
