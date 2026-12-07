@@ -16,6 +16,7 @@ import {
 } from "../../../../../core/internal/script-scope.js";
 import { stateEmptyOnServer } from "../../../../nuxt/rules/nuxt/browser-global-callers.js";
 import { namePattern } from "../shared.js";
+import { livesWithApp } from "./app-lifetime.js";
 import { cleans, transfers } from "./cleanup.js";
 import { isNuxtClientComponent } from "./nuxt-client.js";
 import {
@@ -61,6 +62,7 @@ export function uncleanedLifecycleResources(
         resource.kind !== "timeout" &&
         (!resource.event || resource.event.browser) &&
         evidence.hasVueOwner(resource) &&
+        !evidence.livesWithApp(resource) &&
         !evidence.transfers(resource) &&
         !evidence.cleans(resource) &&
         !evidence.cleansWatcher(resource),
@@ -323,6 +325,7 @@ function createResourceEvidence(ctx: RuleContext, clientComponent: boolean) {
     watcherReleasePath: (resource: Resource) => releasePath(state, resource, "watcher"),
     transfers: (resource: Resource) => transfers(state, resource),
     hasVueOwner: (resource: Resource) => hasVueOwner(state, resource),
+    livesWithApp: (resource: Resource) => livesWithApp(state, resource),
     canUseEventListener: (resource: Resource) => canUseEventListener(state, resource),
   };
 }

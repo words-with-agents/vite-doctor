@@ -1,0 +1,1 @@
+{"corpus":"kun-galgame","code":"NUXT0006","file":"apps/web/app/components/admin/section/Manager.vue","line":90,"column":7,"message":"Raw <img> misses Nuxt Image optimization and responsive providers.","verdict":"correct","cluster":"labeled positive","reason":"banner from a URL","reader":"positive-label-before-r10","doctor":"31f179f8b"}

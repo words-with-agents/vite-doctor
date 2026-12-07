@@ -1,0 +1,12 @@
+{
+  "rule": "nuxt/no-global-refresh-without-justification",
+  "positives": [
+    {
+      "corpus": "agency-os",
+      "file": "modules/directus/runtime/plugins/directus.ts",
+      "line": 25,
+      "note": "refreshNuxtData() on every page:finish refreshes all data"
+    }
+  ],
+  "controls": []
+}

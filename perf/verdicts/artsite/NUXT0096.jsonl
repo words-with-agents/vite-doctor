@@ -1,0 +1,1 @@
+{"corpus":"artsite","code":"NUXT0096","file":"server/api/status-page.get.ts","line":1,"column":1,"message":"\"../../types/status\" climbs 2 directories.","verdict":"correct","cluster":"relative parent import","reason":"read before round 10 in a fully read correct cluster","reader":"audit-before-r10","doctor":"31f179f8b"}

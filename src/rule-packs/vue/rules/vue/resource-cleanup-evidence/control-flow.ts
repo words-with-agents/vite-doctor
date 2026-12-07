@@ -63,6 +63,15 @@ function conditionValue(
   const key = identity(state, node);
   if (key !== undefined && (key === resource?.handle || key === resource?.event?.target))
     return true;
+  const listener = resource?.truthyListener;
+  if (
+    node?.type === "Identifier" &&
+    listener &&
+    key === listener.key &&
+    node.start < listener.before &&
+    owner(state, node, false) === listener.teardown
+  )
+    return true;
   if (resource?.handle && node?.type === "BinaryExpression") {
     const sides = [node.left, node.right];
     const nullish = sides.some((side) =>
@@ -152,7 +161,7 @@ function clientFlagValue(
   return name === "client" ? true : name === "server" ? false : undefined;
 }
 
-function insideClientGuard(state: ResourceState, node: Node): boolean {
+export function insideClientGuard(state: ResourceState, node: Node): boolean {
   let child = node;
   for (
     let parent = parentNode(state, child);
@@ -242,7 +251,7 @@ function runsOnlyOnClient(state: ResourceState, node: Node, seen = new Set<Node>
   );
 }
 
-function isMountCallback(state: ResourceState, scope: Node): boolean {
+export function isMountCallback(state: ResourceState, scope: Node): boolean {
   const hook = parentNode(state, scope);
   return isScopeHook(state, hook, scope) && MOUNT_HOOKS.has(vueApi(state, hook.callee) ?? "");
 }

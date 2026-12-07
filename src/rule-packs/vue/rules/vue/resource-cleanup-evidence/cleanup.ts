@@ -4,6 +4,7 @@ import {
   type Node,
   memberName,
   propertyName,
+  scopeNode,
   unwrapExpression,
 } from "../../../../../core/ast.js";
 import {
@@ -16,10 +17,12 @@ import {
 import { emptiedBefore, releasesBeforeReuse } from "./reuse.js";
 import {
   bodyOf,
+  bindingOf,
   browserApi,
   callback,
   captureValue,
   componentOption,
+  type ConditionEvidence,
   type FunctionOwned,
   identity,
   isFunctionOwned,
@@ -28,6 +31,7 @@ import {
   OPTIONS_ACQUIRE,
   OPTIONS_CLEANUP,
   owner,
+  parentNode,
   type Resource,
   type ResourceState,
   RESOURCE_WRAPPERS,
@@ -279,8 +283,8 @@ export function lifecycleCleanup(
     if (!isCleanupRegistration(state, node) || owner(state, node) !== scope) return false;
     if (!runsSynchronously(state, node, resource)) return false;
     const cleanup = callback(state, node.arguments.at(0));
-    return (
-      !!cleanup &&
+    if (!cleanup) return false;
+    if (
       executes(
         state,
         cleanup.body,
@@ -288,8 +292,72 @@ export function lifecycleCleanup(
           resource.event ? disposesThrough(state, call, resource) : disposes(state, call, resource),
         resource,
       )
+    )
+      return true;
+    if (unwrapExpression(node.arguments.at(0), RESOURCE_WRAPPERS) !== cleanup) return false;
+    const truthyListener = listenerAtTeardown(state, scope, resource, cleanup);
+    return (
+      !!truthyListener &&
+      executes(
+        state,
+        cleanup.body,
+        (call) =>
+          call.start < truthyListener.before &&
+          owner(state, call, false) === cleanup &&
+          disposes(state, call, resource),
+        { ...resource, truthyListener },
+      )
     );
   }
+}
+
+function listenerAtTeardown(
+  state: ResourceState,
+  scope: Node,
+  resource: Resource,
+  teardown: FunctionNode,
+): ConditionEvidence["truthyListener"] {
+  const key = resource.event?.listener;
+  if (!key || resource.node.type !== "CallExpression") return undefined;
+  const listener = unwrapExpression(resource.node.arguments.at(1), RESOURCE_WRAPPERS);
+  const binding = bindingOf(state, listener);
+  if (listener?.type !== "Identifier" || binding?.defs.length !== 1) return undefined;
+  const declaration = scopeNode(binding.defs[0].node);
+  if (
+    owner(state, declaration, false) !== scope ||
+    (!isFunctionNode(scope) && !state.setupPrograms.has(scope))
+  )
+    return undefined;
+  const acquisition = parentNode(state, resource.node);
+  if (acquisition?.type !== "ExpressionStatement") return undefined;
+  const block = parentNode(state, acquisition);
+  if (block?.type !== "BlockStatement") return undefined;
+
+  let assigned = false;
+  let before = teardown.end;
+  for (const reference of binding.references) {
+    if (!reference.isWrite() || reference.init) continue;
+    const identifier = scopeNode(reference.identifier);
+    if (owner(state, identifier, false) === teardown) {
+      before = Math.min(before, identifier.start);
+      continue;
+    }
+    const write = parentNode(state, identifier);
+    const statement = parentNode(state, write);
+    if (
+      assigned ||
+      write?.type !== "AssignmentExpression" ||
+      write.operator !== "=" ||
+      write.left !== identifier ||
+      !isFunctionNode(unwrapExpression(write.right, RESOURCE_WRAPPERS)) ||
+      statement?.type !== "ExpressionStatement" ||
+      parentNode(state, statement) !== block ||
+      statement.end > acquisition.start
+    )
+      return undefined;
+    assigned = true;
+  }
+  return assigned ? { key, teardown, before } : undefined;
 }
 
 export function disposesThrough(
