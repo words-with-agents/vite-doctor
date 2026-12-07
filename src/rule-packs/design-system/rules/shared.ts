@@ -8,7 +8,7 @@ import {
   type RuleContext,
 } from "../../../core/index.js";
 import type { Linter } from "eslint";
-import { basename } from "pathe";
+import { basename, relative } from "pathe";
 import { hasOgImageTemplateRegistration } from "../../nuxt/rules/nuxt/og-image-template.js";
 import type { DoctorDiagnosticHandle } from "../../../core/diagnostics.js";
 import { doctorInternalDiagnostics } from "../../../core/internal-diagnostic-handles.js";
@@ -436,6 +436,21 @@ function paintsNoBorder(report: RecordedReport | undefined, className: string): 
   });
 }
 
+/** The DESIGN.md color token an arbitrary color class repeats, such as `bg-[#ff7211]` for `warning`. */
+function declaredColorToken(run: FileRun, messageId: string | undefined, className: unknown) {
+  if (!messageId?.startsWith("arbitraryColor") || typeof className !== "string") return undefined;
+  const value = arbitraryUtility(className)?.value;
+  const rgb = value ? parseRgb(value.replace(/(?<!\\)_/g, " ")) : undefined;
+  const token =
+    rgb && [...(run.designDoc?.named ?? [])].find(([, { rgb: named }]) => samePaint(rgb, named));
+  if (!token || !run.designDoc) return undefined;
+  return {
+    name: token[0],
+    declared: token[1].text,
+    file: relative(run.ctx.project.root, run.designDoc.path),
+  };
+}
+
 /** A `gray-*` palette class in a Nuxt UI 2 package, where `gray` follows the theme's `ui.gray`. */
 function isGrayAlias(run: FileRun, message: Linter.LintMessage, className: unknown): boolean {
   return (
@@ -510,9 +525,11 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
       ? designToken(run, className)
       : undefined;
   const grayAlias = isGrayAlias(run, message, className);
+  const declaredColor = declaredColorToken(run, message.messageId, className);
   const editable =
     !partial &&
     !designDrift &&
+    !declaredColor &&
     !grayAlias &&
     suggested &&
     preservesSource(ctx, suggested.fix.range[0] + bomOffset, suggested.fix.range[1] + bomOffset);
@@ -526,6 +543,7 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
     unreadLayers: partial,
     darkMode,
     designDrift,
+    declaredColor,
     grayAlias,
     attributeFix:
       options.rule === "no-raw-colors" && message.messageId?.startsWith("rawColorAttribute")
