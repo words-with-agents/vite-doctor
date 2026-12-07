@@ -60,10 +60,22 @@
       "file": "packages/devtools/client/composables/dev-auth.ts",
       "line": 15,
       "note": "the devtools client is a separate Nuxt app with ssr: false in client/nuxt.config.ts:78"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/composables/topic/useQuoteContent.ts",
+      "line": 42,
+      "note": "scrollToFloor() runs only from onClick, which the composable hands to addEventListener; the other reference is removeEventListener"
+    },
+    {
+      "corpus": "elk",
+      "file": "app/composables/mask.ts",
+      "line": 13,
+      "note": "the getContainer default runs only from show(), which useMask returns for callers to run later"
     }
   ],
   "audit": {
-    "doctor": "31f179f8b",
+    "doctor": "70d676f99",
     "preset": "auto",
     "clusters": [
       {
@@ -93,7 +105,8 @@
         "read": 4,
         "correct": 0,
         "debatable": 2,
-        "false": 2
+        "false": 2,
+        "after": 3
       },
       {
         "shape": "browser global in a lazy callback",
@@ -120,7 +133,8 @@
         "read": 4,
         "correct": 0,
         "debatable": 0,
-        "false": 4
+        "false": 4,
+        "after": 1
       },
       {
         "shape": "window guard in a universal plugin",
@@ -129,7 +143,8 @@
         "read": 4,
         "correct": 1,
         "debatable": 3,
-        "false": 0
+        "false": 0,
+        "after": 4
       },
       {
         "shape": "browser global in event handlers, throttled callbacks, mounted hooks and .client-only utils",
@@ -138,7 +153,8 @@
         "read": 13,
         "correct": 0,
         "debatable": 0,
-        "false": 13
+        "false": 13,
+        "after": 12
       }
     ]
   }
