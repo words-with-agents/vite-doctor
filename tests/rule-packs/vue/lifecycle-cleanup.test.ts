@@ -383,3 +383,247 @@ ${hook}(() => {
         ],
   );
 });
+
+test("cleanup accepts listeners that remove themselves and disposers returned to the caller", async () => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: {
+      "src/useDrag.ts": `import { onMounted, onBeforeUnmount } from 'vue'
+export function useDrag() {
+  const start = () => {
+    const onDrag = () => {}
+    const cleanup = () => {
+      document.removeEventListener('drag', onDrag)
+      document.removeEventListener('dragend', cleanup)
+    }
+    document.addEventListener('drag', onDrag)
+    document.addEventListener('dragend', cleanup)
+  }
+  return { start }
+}
+function registerWarning() {
+  const handler = (event) => event.preventDefault()
+  window.addEventListener('beforeunload', handler)
+  return () => window.removeEventListener('beforeunload', handler)
+}
+export function useWarning() {
+  let cleanup = () => {}
+  onMounted(() => (cleanup = registerWarning()))
+  onBeforeUnmount(() => cleanup())
+  window.addEventListener('keydown', () => {})
+}`,
+    },
+  });
+  expect(result.diagnostics.map(({ code, range }) => ({ code, line: range?.line }))).toEqual([
+    { code: "VUE0004", line: 23 },
+  ]);
+});
+
+test.each([
+  [
+    "conditional listener",
+    `const move = () => {}
+window.addEventListener('pointermove', move)
+if (props.enabled) window.addEventListener('pointerup', () => window.removeEventListener('pointermove', move))`,
+    2,
+  ],
+  [
+    "conditional return",
+    `const timer = setInterval(() => {}, 1000)
+if (props.enabled) return () => clearInterval(timer)`,
+    1,
+  ],
+  [
+    "uncalled helper",
+    `const move = () => {}
+window.addEventListener('pointermove', move)
+window.addEventListener('pointerup', () => {
+  const stop = () => window.removeEventListener('pointermove', move)
+})`,
+    2,
+  ],
+  [
+    "old handle snapshot",
+    `let timer
+const previous = timer
+timer = setInterval(() => {}, 1000)
+return () => clearInterval(previous)`,
+    3,
+  ],
+  [
+    "reassigned listener",
+    `let move = () => {}
+window.addEventListener('pointermove', move)
+move = () => {}
+return () => window.removeEventListener('pointermove', move)`,
+    2,
+  ],
+  [
+    "early return",
+    `const timer = setInterval(() => {}, 1000)
+if (props.enabled) return
+return () => clearInterval(timer)`,
+    1,
+  ],
+  [
+    "conditional release",
+    `const timer = setInterval(() => {}, 1000)
+return () => { if (props.enabled) clearInterval(timer) }`,
+    1,
+  ],
+  [
+    "reassigned controller",
+    `let controller = new AbortController()
+window.addEventListener('scroll', () => {}, { signal: controller.signal })
+controller = new AbortController()
+return () => controller.abort()`,
+    2,
+  ],
+  [
+    "function-scoped listener reinitialized on each loop iteration",
+    `for (const item of props.items) {
+  var move = () => item.move()
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', () => window.removeEventListener('pointermove', move))
+}`,
+    3,
+  ],
+  [
+    "disposer returned by the caller of the acquiring helper",
+    `function init() {
+  let timer
+  function applySelection() {
+    timer = setInterval(() => {}, 1000)
+  }
+  applySelection()
+  return () => clearInterval(timer)
+}
+return init()`,
+    4,
+  ],
+  [
+    "optional call to a mutable cleanup callback",
+    `let cleanup
+function endDrag() { cleanup?.() }
+function startDrag() {
+  const move = () => {}
+  window.addEventListener('mousemove', move)
+  window.addEventListener('mouseup', endDrag, { once: true })
+  cleanup = () => window.removeEventListener('mousemove', move)
+}
+return { startDrag }`,
+    5,
+  ],
+])("cleanup keeps the warning: %s", async (_name, body, line) => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: { "src/useResource.ts": `export function useResource(props) {\n${body}\n}` },
+  });
+  expect(result.diagnostics.map(({ range }) => range?.line)).toContain(line + 1);
+});
+
+test("cleanup does not treat an imported live binding as a fixed listener", async () => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: {
+      "src/listener.ts": `export let move = () => {}
+export function replaceMove() { move = () => {} }`,
+      "src/useResource.ts": `import { move } from './listener'
+export function useResource() {
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', () => window.removeEventListener('pointermove', move), { once: true })
+}`,
+    },
+  });
+  expect(result.diagnostics.map(({ range }) => range?.line)).toContain(3);
+});
+
+test("cleanup proves releases through called helpers and copies made after acquisition", async () => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: {
+      "src/useResource.ts": `export function useResource(props) {
+  if (!props.enabled) return
+  const move = () => {}
+  const up = () => {
+    const stop = () => window.removeEventListener('pointermove', move)
+    stop()
+    window.removeEventListener('pointerup', up)
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', up)
+  let timer
+  timer = setInterval(() => {}, 1000)
+  const current = timer
+  return () => clearInterval(current)
+}`,
+    },
+  });
+  expect(result.diagnostics).toEqual([]);
+});
+
+test("cleanup does not credit a teardown helper that is never called", async () => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: {
+      "src/App.vue": `<script setup>
+import { onBeforeUnmount } from 'vue'
+const timer = setInterval(() => {}, 1000)
+onBeforeUnmount(() => {
+  const stop = () => clearInterval(timer)
+})
+</script>`,
+    },
+  });
+  expect(result.diagnostics.map(({ why }) => why)).toEqual([
+    "This Vue scope creates a long-lived browser resource without lifecycle cleanup.",
+  ]);
+});
+
+test("cleanup reports a teardown release it cannot verify without saying no cleanup exists", async () => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: {
+      "src/components/Poll.vue": `<script setup>
+import { onBeforeUnmount, watch } from 'vue'
+const props = defineProps(['open'])
+let timer
+const controller = new AbortController()
+const onScroll = () => {}
+function stop() {
+  if (timer) clearInterval(timer)
+}
+watch(() => props.open, async (open) => {
+  if (!open) return
+  await Promise.resolve()
+  timer = setInterval(() => {}, 1000)
+  window.addEventListener('scroll', onScroll, { signal: controller.signal })
+})
+onBeforeUnmount(() => {
+  stop()
+  controller.abort()
+})
+</script>`,
+    },
+  });
+  expect(
+    result.diagnostics.map(({ code, range, why }) => ({ code, line: range?.line, why })),
+  ).toEqual([
+    {
+      code: "VUE0004",
+      line: 13,
+      why: "Lifecycle cleanup releases this handle, but Doctor could not verify that it releases every acquisition: one made after teardown, or one a restart replaces before releasing it, would leak.",
+    },
+    {
+      code: "VUE0004",
+      line: 14,
+      why: "Lifecycle cleanup releases this handle, but Doctor could not verify that it releases every acquisition: one made after teardown, or one a restart replaces before releasing it, would leak.",
+    },
+  ]);
+});

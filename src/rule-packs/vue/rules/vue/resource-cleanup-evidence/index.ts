@@ -37,6 +37,7 @@ import {
 } from "./state.js";
 import { acquiresBeforeTeardown, canUseEventListener, hasVueOwner } from "./vue-owner.js";
 import { cleansWatcher } from "./watchers.js";
+import { releasePath } from "./release-paths.js";
 
 const RESOURCE_NAMES = namePattern([
   "setInterval",
@@ -51,7 +52,7 @@ const WATCHER_NAMES = namePattern(["watch"]);
 
 export function uncleanedLifecycleResources(
   ctx: RuleContext,
-): Array<{ start: number; end: number; cleanupDependsOnAcquisitionTiming: boolean }> {
+): Array<{ start: number; end: number; cleanup: "none" | "timing" | "unverified" }> {
   if (!fileMayAcquireResource(ctx)) return [];
   const evidence = resourceEvidence(ctx);
   return evidence.resources
@@ -64,11 +65,14 @@ export function uncleanedLifecycleResources(
         !evidence.cleans(resource) &&
         !evidence.cleansWatcher(resource),
     )
-    .map((resource) => ({
-      start: resource.node.start,
-      end: resource.node.end,
-      cleanupDependsOnAcquisitionTiming: evidence.cleansIfAcquiredInTime(resource),
-    }));
+    .flatMap((resource) => {
+      const path = evidence.cleansIfAcquiredInTime(resource)
+        ? "timing"
+        : evidence.releasePath(resource);
+      if (path === "self") return [];
+      const cleanup = path === "teardown" ? "unverified" : (path ?? "none");
+      return [{ start: resource.node.start, end: resource.node.end, cleanup }];
+    });
 }
 
 export async function uncleanedWatcherResources(
@@ -274,6 +278,7 @@ function createResourceEvidence(ctx: RuleContext, clientComponent: boolean) {
       }
     },
     cleansWatcher: (resource: Resource) => cleansWatcher(state, resource),
+    releasePath: (resource: Resource) => releasePath(state, resource),
     transfers: (resource: Resource) => transfers(state, resource),
     hasVueOwner: (resource: Resource) => hasVueOwner(state, resource),
     canUseEventListener: (resource: Resource) => canUseEventListener(state, resource),
