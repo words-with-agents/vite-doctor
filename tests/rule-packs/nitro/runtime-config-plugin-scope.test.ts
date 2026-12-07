@@ -249,3 +249,72 @@ test.each([
   });
   expect(result.diagnostics).toEqual([]);
 });
+
+const proxyHandler = `export default defineCachedEventHandler(async (event) => {
+  const config = useRuntimeConfig()
+  return $fetch(config.tmdb.apiKey)
+})`;
+
+test.each([
+  ["a vercel.json", { "vercel.json": "{}" }, "info"],
+  [
+    "a node-server preset",
+    { "nuxt.config.ts": "export default defineNuxtConfig({ nitro: { preset: 'node-server' } })" },
+    "info",
+  ],
+  [
+    "a vercel.json next to a wrangler.toml",
+    { "vercel.json": "{}", "wrangler.toml": "name = 'x'" },
+    "warn",
+  ],
+  [
+    "a cloudflare preset",
+    {
+      "nuxt.config.ts":
+        "export default defineNuxtConfig({ nitro: { preset: 'cloudflare-module' } })",
+      "vercel.json": "{}",
+    },
+    "warn",
+  ],
+  [
+    "a vercel.json and a Cloudflare build script",
+    {
+      "vercel.json": "{}",
+      "package.json": JSON.stringify({
+        scripts: { "build:cloudflare": "NITRO_PRESET=cloudflare-module nuxt build" },
+      }),
+    },
+    "warn",
+  ],
+  [
+    "a node-server preset overridden by a Cloudflare build script",
+    {
+      "vercel.json": "{}",
+      "nuxt.config.ts": "export default defineNuxtConfig({ nitro: { preset: 'node-server' } })",
+      "package.json": JSON.stringify({
+        scripts: { "build:cloudflare": "NITRO_PRESET=cloudflare-module nuxt build" },
+      }),
+    },
+    "warn",
+  ],
+  [
+    "a vercel.json and conflicting presets",
+    {
+      "vercel.json": "{}",
+      "nuxt.config.ts": "export default defineNuxtConfig({ nitro: { preset: 'node-server' } })",
+      "nitro.config.ts": "export default defineNitroConfig({ preset: 'cloudflare-module' })",
+    },
+    "warn",
+  ],
+  ["no deployment evidence", {}, "warn"],
+] as const)(
+  "reports useRuntimeConfig() without the event with %s",
+  async (_name, files, severity) => {
+    const result = await runRuleFixture({
+      rule: requireEventRuntimeConfigInServer,
+      framework: "nuxt",
+      files: { ...files, "server/routes/tmdb/[...path].ts": proxyHandler },
+    });
+    expect(result.diagnostics.map((item) => item.severity)).toEqual([severity]);
+  },
+);
