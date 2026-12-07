@@ -38,6 +38,7 @@ describe("TypeScript rule pack", () => {
     ]);
     const optIn = new Set([
       "typescript/evidence/no-chained-type-assertions",
+      "typescript/strict/no-cloned-functions",
       "typescript/strict/no-comments",
       "typescript/strict/max-lines",
     ]);
