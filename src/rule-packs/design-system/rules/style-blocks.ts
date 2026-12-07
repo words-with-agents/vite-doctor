@@ -63,7 +63,8 @@ const groupingAtRules = new Set([
   "starting-style",
   "variant",
 ]);
-const themeClass = /\.(?:dark|light)(?:-mode|-theme)?(?![\w\u0080-\uFFFF-])/;
+// `.vc-light` and `.vc-dark` are the theme classes v-calendar puts on its root.
+const themeClass = /\.(?:vc-)?(?:dark|light)(?:-mode|-theme)?(?![\w\u0080-\uFFFF-])/;
 const themeAttribute =
   /^\[\s*(?:data-(?:theme|mode|color-scheme|color-mode|bs-theme)|theme|color-scheme)\s*=\s*(?:"(?:dark|light)"|'(?:dark|light)'|dark|light)\s*\]$/i;
 const darkClassSelector = /^(?:html|:root)?\.dark\s+(\S[\s\S]*)$/;
