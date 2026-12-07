@@ -1,0 +1,98 @@
+{
+  "code": "NUXT0029",
+  "rule": "nuxt/hydration/no-browser-global-in-universal-code",
+  "positives": [
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/plugins/domainChecker.ts",
+      "line": 4,
+      "note": "window read at the top of a universal plugin"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "elk",
+      "file": "app/plugins/0.setup-users.ts",
+      "note": "browser reads behind import.meta.client"
+    },
+    {
+      "corpus": "artsite",
+      "file": "app/error.vue",
+      "note": "browser reads behind import.meta.client"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/router.options.ts",
+      "note": "browser reads behind import.meta.client"
+    }
+  ],
+  "audit": {
+    "doctor": "0ddb65ffec4",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "browser global in an ssr:false app",
+        "corpus": "activist",
+        "findings": 18,
+        "read": 6,
+        "correct": 0,
+        "debatable": 0,
+        "false": 6
+      },
+      {
+        "shape": "browser global in an ssr:false client app",
+        "corpus": "nuxt-devtools",
+        "findings": 13,
+        "read": 5,
+        "correct": 0,
+        "debatable": 0,
+        "false": 5
+      },
+      {
+        "shape": "browser global in a lazy callback or computed",
+        "corpus": "elk",
+        "findings": 4,
+        "read": 4,
+        "correct": 0,
+        "debatable": 2,
+        "false": 2
+      },
+      {
+        "shape": "browser global in a lazy callback",
+        "corpus": "nuxt-com",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 0,
+        "false": 1
+      },
+      {
+        "shape": "browser global in a page hook callback",
+        "corpus": "nuxt-ui-landing",
+        "findings": 2,
+        "read": 2,
+        "correct": 0,
+        "debatable": 0,
+        "false": 2
+      },
+      {
+        "shape": "browser global in event handlers",
+        "corpus": "agency-os",
+        "findings": 4,
+        "read": 4,
+        "correct": 0,
+        "debatable": 0,
+        "false": 4
+      },
+      {
+        "shape": "window guard in a universal plugin",
+        "corpus": "kun-galgame",
+        "findings": 17,
+        "read": 3,
+        "correct": 1,
+        "debatable": 2,
+        "false": 0
+      }
+    ]
+  }
+}

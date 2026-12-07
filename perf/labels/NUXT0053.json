@@ -1,0 +1,21 @@
+{
+  "code": "NUXT0053",
+  "rule": "nuxt/runtime/no-plain-env-in-app-code",
+  "positives": [],
+  "controls": [],
+  "audit": {
+    "doctor": "0ddb65ffec4",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "process.env.NODE_ENV in app code",
+        "corpus": "kun-galgame",
+        "findings": 3,
+        "read": 3,
+        "correct": 0,
+        "debatable": 0,
+        "false": 3
+      }
+    ]
+  }
+}

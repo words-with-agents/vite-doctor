@@ -75,6 +75,24 @@
       "file": "app/pages/settings/security.vue",
       "line": 63,
       "note": "to-default reads Nuxt UI's background color theme (fixed by #775)"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/pages/app/[app].bundle.[bundle].vue",
+      "line": 930,
+      "note": "text-slate-600 dark:text-slate-300: DESIGN.md front matter declares slate-600 #475569 and slate-300 #cbd5e1, the values Tailwind renders"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/DataTable.vue",
+      "line": 686,
+      "note": "hover:bg-slate-50 dark:hover:bg-slate-700/50: both shades are DESIGN.md front-matter colors with Tailwind's values"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/auth/AuthPageShell.vue",
+      "line": 97,
+      "note": "text-slate-500 dark:text-slate-300: DESIGN.md declares slate-500 #64748b and slate-300 #cbd5e1"
     }
   ],
   "audit": {
@@ -82,16 +100,16 @@
     "preset": "auto",
     "clusters": [
       {
-        "shape": "palette class, dark: pair, slate named in DESIGN.md without an exact palette match (e.g. slate-600: #475569 vs Tailwind 4.3.3 oklch(44.6% 0.043 257.281))",
+        "shape": "palette class, dark: pair, slate name and value in DESIGN.md (fixed by #797)",
         "corpus": "capgo",
-        "findings": 2303,
-        "read": 7,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
-        "debatable": 7,
+        "debatable": 0,
         "false": 0
       },
       {
-        "shape": "palette class, dark: pair, slate-900/800 (DESIGN.md name, different value)",
+        "shape": "palette class, dark: pair, slate-900/800 (DESIGN.md name, different value); reworded to the drift by #797",
         "corpus": "capgo",
         "findings": 859,
         "read": 3,
@@ -145,12 +163,12 @@
         "false": 0
       },
       {
-        "shape": "palette class, fixed, slate named in DESIGN.md without an exact palette match",
+        "shape": "palette class, fixed, slate name and value in DESIGN.md (fixed by #797)",
         "corpus": "capgo",
-        "findings": 170,
-        "read": 7,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
-        "debatable": 7,
+        "debatable": 0,
         "false": 0
       },
       {
@@ -174,7 +192,7 @@
       {
         "shape": "palette class, dark-only",
         "corpus": "capgo",
-        "findings": 74,
+        "findings": 73,
         "read": 8,
         "correct": 1,
         "debatable": 7,
