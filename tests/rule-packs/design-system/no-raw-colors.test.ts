@@ -1335,6 +1335,74 @@ Console Slate is the neutral family; slate-400 is used for captions.
   expect(result.diagnostics[1].fix).toBeNull();
 });
 
+test("stays quiet on the neutral family and focus ring hue DESIGN.md prose names", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "DESIGN.md": `---
+colors:
+  slate-900: "#1e293b"
+---
+
+### Neutral
+
+- **Console Slate**: Dark shell and deep surface family.
+- **Content Slate**: Body text, borders, and dividers.
+
+### Components
+
+- **Focus:** Azure/blue ring with offset.
+`,
+      "src/styles.css": theme,
+      "src/App.vue": `<template>
+  <p class="text-slate-400 border-slate-200 dark:border-slate-700 bg-slate-900" />
+  <p class="focus:ring-blue-500 focus-visible:ring-blue-500/20" />
+  <p class="ring-blue-500 hover:ring-blue-500 focus:ring-red-500" />
+  <p class="text-blue-500" />
+  <p class="text-gray-500" />
+</template>`,
+    },
+  });
+  expect(
+    sites(result.diagnostics)
+      .map(({ why }) => why.split('" ')[0].slice(1))
+      .toSorted(),
+  ).toEqual([
+    "bg-slate-900",
+    "focus:ring-red-500",
+    "hover:ring-blue-500",
+    "ring-blue-500",
+    "text-blue-500",
+    "text-gray-500",
+  ]);
+});
+
+test("ignores neutral and focus sentences that forbid the color or sit outside their section", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "DESIGN.md": `# Design
+
+## Neutral
+
+Never use stone.
+
+## Notes
+
+Slate is used for captions. Don't draw a focus ring in blue.
+`,
+      "src/styles.css": theme,
+      "src/App.vue":
+        '<template><p class="text-stone-400 text-slate-400 focus:ring-blue-500" /></template>',
+    },
+  });
+  expect(sites(result.diagnostics)).toHaveLength(3);
+});
+
 test("reports DESIGN.md drift once per declared name, with every other site related", async () => {
   const result = await runProjectFixture({
     framework: "vue",

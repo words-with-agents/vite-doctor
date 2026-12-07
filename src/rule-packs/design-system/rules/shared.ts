@@ -241,6 +241,12 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   if (message.messageId?.startsWith("paletteClass") && documentedColor && documentedColor.matches)
     return false;
   if (
+    message.messageId?.startsWith("paletteClass") &&
+    !documentedColor &&
+    playsDocumentedRole(run.designDoc, className)
+  )
+    return false;
+  if (
     report?.defaultRawColorPolicy &&
     !documentedColor &&
     isOnFixedSurface(report, run.semanticColors, run.nuxtUi)
@@ -318,6 +324,23 @@ function isDeclaredTintUtility(doc: DesignDoc | undefined, className: string): b
   const colors = value ? literalColors(value) : [];
   return (
     colors.length > 0 && colors.every((color) => !color.nested && isDeclaredColor(doc, color.text))
+  );
+}
+
+const focusRingUtility = /^(?:ring|ring-offset|outline|border|inset-ring)$/;
+
+/** A palette class in the family DESIGN.md calls neutral, or in its focus ring hue under a focus variant. */
+function playsDocumentedRole(doc: DesignDoc | undefined, className: string): boolean {
+  const match = paletteColorClass.exec(plainUtility(className));
+  const family = /^([a-z]+)-\d+$/.exec(match?.[2] ?? "")?.[1];
+  if (!doc || !match || !family) return false;
+  if (doc.neutralFamilies.has(family)) return true;
+  return (
+    doc.focusHues.has(family) &&
+    focusRingUtility.test(match[1]) &&
+    splitVariants(className)
+      .slice(0, -1)
+      .some((variant) => /^(?:group-|peer-)?focus(?:-visible|-within)?$/.test(variant))
   );
 }
 
