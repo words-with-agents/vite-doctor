@@ -13,8 +13,17 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import corpora from "../../perf/corpora.json" with { type: "json" };
+import chokepointLabels from "../../perf/labels/PKG0015.json" with { type: "json" };
+import boundaryLabels from "../../perf/labels/PKG0017.json" with { type: "json" };
+import vitestLabels from "../../perf/labels/VITEST0003.json" with { type: "json" };
 import { codeTable, tallyCodes } from "../../perf/inventory.mjs";
-import { checkLabels, sampleFindings } from "../../perf/precision.mjs";
+import {
+  checkLabels,
+  precisionConfig,
+  precisionTable,
+  sampleFindings,
+  unmeasuredReason,
+} from "../../perf/precision.mjs";
 
 const labels = {
   positives: [{ corpus: "vitehub", file: "a.vue", line: 3 }],
@@ -78,7 +87,11 @@ describe("combined precision gate", () => {
     mkdirSync(join(lab, "perf", "labels"));
     writeFileSync(
       join(lab, "perf", "corpora.json"),
-      JSON.stringify(corpora.filter(({ name }) => ["vitehub", "vitesse", "strata"].includes(name))),
+      JSON.stringify(
+        corpora.filter(({ name }) =>
+          ["vitehub", "vitesse", "strata", "vitest", "glosslint", "vitehub-before"].includes(name),
+        ),
+      ),
     );
     mkdirSync(join(lab, "dist"));
     writeFileSync(join(lab, "dist", "cli.mjs"), "");
@@ -120,6 +133,29 @@ describe("combined precision gate", () => {
     const explicit = run("precision", "--all", "--corpus", "strata");
     expect(explicit.status).toBe(1);
     expect(explicit.stderr + explicit.stdout).toContain("strata fetch requires credentials");
+  });
+
+  it("includes both VITEST0003 label types under the default single-code selector", () => {
+    writeLabels(vitestLabels.code, vitestLabels);
+    const { stdout } = run("precision", "--code", vitestLabels.code);
+    expect(stdout).toContain("| vitest |");
+    expect(stdout).not.toContain("VITEST0003 is unmeasured");
+  });
+
+  it("rejects conflicting shared Rule options before scanning corpora", () => {
+    for (const [code, through] of [
+      ["PKG0014", "b.ts"],
+      ["PKG0015", "c.ts"],
+    ]) {
+      writeLabels(code, {
+        rule: "package/chokepoints",
+        declarations: { vitehub: { options: { chokepoints: [{ protects: "a", through }] } } },
+      });
+    }
+    const { status, stderr, stdout } = run("precision", "--all", "--corpus", "vitehub");
+    expect(status).toBe(1);
+    expect(stderr).toMatch(/Conflicting declarations for vitehub.*PKG0014 and PKG0015/);
+    expect(stdout).not.toContain("| Corpus |");
   });
 
   it("scans legacy and failed preparation records bare and prints the failure despite complete coverage", () => {
@@ -223,6 +259,28 @@ describe("precision labels", () => {
     ]);
     expect(result.positives[0].reported).toBe(false);
   });
+
+  it.each([
+    {
+      labels: chokepointLabels,
+      expected: 'Chokepoint for "oxc-walker": no runtime imports.',
+      unrelated: 'Chokepoint for "cac": no runtime imports.',
+    },
+    {
+      labels: boundaryLabels,
+      expected: 'Area "rules" ("src/rules/**") matches no file.',
+      unrelated: 'Area "stale" ("src/stale/**") matches no file.',
+    },
+  ])("matches $labels.code positives to the named project declaration", (testCase) => {
+    const positives = testCase.labels.positives.filter((label) => label.corpus === "doctor");
+    const site = { corpus: "doctor", file: "" };
+    const finding = { ...site, message: testCase.unrelated };
+    expect(positives).toHaveLength(1);
+    expect(checkLabels({ positives }, [finding]).ok).toBe(false);
+    expect(checkLabels({ positives }, [site]).ok).toBe(false);
+    expect(checkLabels({ positives }, [{ ...site, message: testCase.expected }]).ok).toBe(true);
+    expect(checkLabels({ controls: [site] }, [finding]).ok).toBe(false);
+  });
 });
 
 describe("precision sample", () => {
@@ -259,5 +317,79 @@ describe("inventory tally", () => {
       { code: "VUE0002", rule: "vue/b", findings: 1, corpora: 1 },
     ]);
     expect(codeTable(rows)).toContain("| VUE0001 | vue/a | 3 | 2 |");
+  });
+});
+
+describe("unmeasured codes", () => {
+  it("names what the labels lack", () => {
+    expect(unmeasuredReason({ positives: [], controls: [] })).toBe("no positives or controls");
+    expect(unmeasuredReason({ positives: [], controls: [1] })).toBe("no positives");
+    expect(unmeasuredReason({ positives: [1], controls: [] })).toBe("no controls");
+    expect(unmeasuredReason({ positives: [1], controls: [1] })).toBeUndefined();
+  });
+
+  it("shows a code with empty labels as unmeasured, not ok", () => {
+    const row = (positives: unknown[], controls: unknown[]) =>
+      precisionTable([
+        {
+          labels: { code: "X0001", rule: "x/y" },
+          findings: [],
+          checked: { positives, controls, ok: true } as never,
+          unchecked: [],
+        },
+      ]);
+    expect(row([], [])).toContain("| unmeasured |");
+    expect(row([{ reported: true }], [{ reported: [] }])).toContain("| ok |");
+  });
+});
+
+describe("declarations in precision config", () => {
+  const labels: Parameters<typeof precisionConfig>[0] = [
+    {
+      code: "PKG0014",
+      rule: "package/chokepoints",
+      declarations: { doctor: { options: { chokepoints: [{ protects: "a", through: "b.ts" }] } } },
+    },
+    {
+      code: "NITRO0038",
+      rule: "nitro/security/require-declared-guard",
+      declarations: { vitehub: { guards: [{ routes: "/api/**", guard: "requireUser" }] } },
+    },
+  ];
+
+  it("adds a corpus's guards and rule options only for that corpus", () => {
+    expect(precisionConfig(labels, undefined, "doctor").rules).toEqual({
+      "package/chokepoints": ["warn", { chokepoints: [{ protects: "a", through: "b.ts" }] }],
+      "nitro/security/require-declared-guard": "warn",
+    });
+    expect(precisionConfig(labels, undefined, "vitehub")).toMatchObject({
+      guards: [{ routes: "/api/**", guard: "requireUser" }],
+    });
+    expect(precisionConfig(labels, undefined)).not.toHaveProperty("guards");
+  });
+
+  it("accepts equivalent options and rejects conflicts between codes sharing a Rule", () => {
+    const shared = [
+      {
+        code: "PKG0014",
+        rule: "package/chokepoints",
+        declarations: { doctor: { options: { protects: "a", through: "b.ts" } } },
+      },
+      {
+        code: "PKG0015",
+        rule: "package/chokepoints",
+        declarations: { doctor: { options: { through: "b.ts", protects: "a" } } },
+      },
+    ];
+    expect(precisionConfig(shared, undefined, "doctor").rules).toEqual({
+      "package/chokepoints": ["warn", { protects: "a", through: "b.ts" }],
+    });
+    shared[1].declarations.doctor.options.through = "c.ts";
+    expect(() => precisionConfig(shared, undefined, "doctor")).toThrow(
+      /doctor.*package\/chokepoints.*PKG0014.*PKG0015/,
+    );
+    expect(precisionConfig(shared, undefined, "vitehub").rules).toEqual({
+      "package/chokepoints": "warn",
+    });
   });
 });
