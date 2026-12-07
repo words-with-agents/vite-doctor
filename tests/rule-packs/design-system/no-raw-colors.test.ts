@@ -1283,6 +1283,7 @@ test.each([
       dependencies: { tailwindcss: "^3.4.0", [name]: version },
       rules: [noRawColors],
       files: {
+        "nuxt.config.ts": `export default defineNuxtConfig({ modules: [${name === "@nuxt/ui" ? '"@nuxt/ui"' : '["@nuxt/ui-pro", {}]'}] })`,
         "tailwind.config.ts":
           "export default { darkMode: 'class', content: ['./components/**/*.vue'] }\n",
         "assets/css/tailwind.css": "@tailwind base;\n@tailwind components;\n@tailwind utilities;\n",
@@ -1292,36 +1293,52 @@ test.each([
   <span class="dark:text-gray-100" />
   <header class="bg-gray-800" />
   <i class="text-red-500" />
+  <div :class="['bg-gray-50', 'dark:bg-gray-800']" />
+  <div :class="enabled ? 'bg-gray-50' : 'dark:bg-gray-800'" />
 </template>`,
       },
     });
     expect(result.diagnostics.map((d) => [d.range!.line, d.why.match(/^"([^"]+)"/)?.[1]])).toEqual([
       [5, "bg-gray-800"],
       [6, "text-red-500"],
+      [8, "bg-gray-50"],
     ]);
     const fixed = result.diagnostics[0]!;
-    expect(fixed.why).toContain("the alias does not switch in dark mode");
+    expect(fixed.why).toContain("By default, each shade stays the same in dark mode");
     expect(fixed.why).not.toContain("no theme change reaches it");
-    expect(fixed.suggestion).toContain('Pair "bg-gray-800" with a dark: gray shade');
+    expect(fixed.suggestion).toContain('If "bg-gray-800" has no dark-mode counterpart');
     expect(result.diagnostics[1]!.why).toContain(fixedColorConsequence);
   },
   30_000,
 );
 
-test("keeps gray-* raw outside Nuxt UI 2", async () => {
-  const result = await runProjectFixture({
-    framework: "nuxt",
-    dependencies: { tailwindcss: "^3.4.0", "@nuxt/ui": "^3.0.0" },
-    rules: [noRawColors],
-    files: {
-      "tailwind.config.ts":
-        "export default { darkMode: 'class', content: ['./components/**/*.vue'] }\n",
-      "assets/css/tailwind.css": "@tailwind base;\n@tailwind components;\n@tailwind utilities;\n",
-      "components/Quote.vue": `<template><div class="bg-gray-50 dark:bg-gray-800" /></template>`,
-    },
-  });
-  expect(result.diagnostics.map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual([
-    "bg-gray-50",
-    "dark:bg-gray-800",
-  ]);
-}, 30_000);
+test.each([
+  ["^3.0.0", '["@nuxt/ui"]'],
+  ["^2.18.2", '["@nuxtjs/tailwindcss"]'],
+])(
+  "keeps gray-* raw with Nuxt UI %s and modules %s",
+  async (version, modules) => {
+    const result = await runProjectFixture({
+      framework: "nuxt",
+      dependencies: { tailwindcss: "^3.4.0", "@nuxt/ui": version },
+      rules: [noRawColors],
+      files: {
+        "nuxt.config.ts": `export default defineNuxtConfig({ modules: ${modules} })`,
+        "tailwind.config.ts":
+          "export default { darkMode: 'class', content: ['./components/**/*.vue'] }\n",
+        "assets/css/tailwind.css": "@tailwind base;\n@tailwind components;\n@tailwind utilities;\n",
+        "components/Quote.vue": `<template>
+  <div class="bg-gray-50 dark:bg-gray-800" />
+  <span class="text-gray-500" />
+</template>`,
+      },
+    });
+    expect(result.diagnostics.map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual([
+      "bg-gray-50",
+      "dark:bg-gray-800",
+      "text-gray-500",
+    ]);
+    expect(result.diagnostics[2]!.why).toContain(fixedColorConsequence);
+  },
+  30_000,
+);

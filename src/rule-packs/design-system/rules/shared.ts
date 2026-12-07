@@ -239,7 +239,10 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     isOnFixedSurface(report, run.semanticColors, run.nuxtUi)
   )
     return false;
-  if (isGrayAlias(run, message, className) && darkModeOf(report, run.semanticColors, run.nuxtUi))
+  if (
+    isGrayAlias(run, message, className) &&
+    darkModeOf(report, run.semanticColors, run.nuxtUi, report?.classArray)
+  )
     return false;
   if (run.tailwindConfig) {
     const read = configClass(run.tailwindConfig, className, message.messageId === "unknownVariant");
@@ -570,12 +573,13 @@ function darkModeOf(
   report: RecordedReport | undefined,
   semanticColors: ReadonlySet<string>,
   nuxtUi: ReturnType<typeof nuxtUiColors>,
+  classList = report?.classList,
 ): "pair" | "dark-only" | undefined {
   const className = report?.data.className;
-  if (!report?.classList || typeof className !== "string") return undefined;
+  if (!classList || typeof className !== "string") return undefined;
   const flagged = classColor(className, semanticColors, nuxtUi);
   if (!flagged) return undefined;
-  if (isPaired(report.classList, flagged, semanticColors, nuxtUi)) return "pair";
+  if (isPaired(classList, flagged, semanticColors, nuxtUi)) return "pair";
   return flagged.dark ? "dark-only" : undefined;
 }
 

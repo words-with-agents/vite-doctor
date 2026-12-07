@@ -25,7 +25,7 @@ const darkModePairConsequence =
 const darkOnlyConsequence =
   "The color applies only in dark mode, and no theme change reaches it, so it can clash with the rest of the interface or lose contrast.";
 const grayAliasConsequence =
-  "Nuxt UI 2 points gray-* at the palette set in app.config ui.gray, so a theme change reaches it, but the alias does not switch in dark mode, so it can lose contrast there.";
+  "Nuxt UI 2 points gray-* at the palette set in app.config ui.gray. By default, each shade stays the same in dark mode, so check that it has enough contrast in both modes.";
 const missingColor =
   "Tailwind generates no CSS for an undeclared color, so the element renders without it.";
 const offScale =
@@ -281,10 +281,11 @@ export function designSystemCopy(
     };
   if (rule === "no-raw-colors" && facts.grayAlias && id?.startsWith("paletteClass"))
     copy = {
-      problem: (d) => `"${d.className}" uses Nuxt UI's gray alias with one shade for both modes.`,
+      problem: (d) =>
+        `"${d.className}" uses Nuxt UI's gray alias without a detected dark-mode counterpart.`,
       consequence: grayAliasConsequence,
       fix: (d) =>
-        `Pair "${d.className}" with a dark: gray shade on the same utility, as Nuxt UI 2's components do.`,
+        `If "${d.className}" has no dark-mode counterpart and needs more contrast, pair it with a dark: gray shade on the same utility.`,
     };
   const drift = facts.designDrift;
   if (rule === "no-raw-colors" && drift && id?.startsWith("paletteClass"))

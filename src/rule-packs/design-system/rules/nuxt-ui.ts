@@ -3,6 +3,8 @@ import type { Node, Program } from "oxc-parser";
 import type { RuleContext } from "../../../core/index.js";
 import { parseScriptSync } from "../../../core/internal/script.js";
 import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
+import { readExportedNuxtOption } from "../../../core/internal/nuxt-config.js";
+import { readNuxtConfigFile } from "../../nuxt/rules/nuxt/app-source-directory.js";
 import { ownerRoot, ownerUses } from "./inventory.js";
 import { rangeInMajor } from "./scale.js";
 import { unwrapExpression, TYPE_WRAPPERS, staticString } from "../../../core/ast.js";
@@ -69,19 +71,32 @@ export function nuxtUiColors(ctx: RuleContext): ReadonlySet<string> | undefined 
 }
 
 /**
- * Whether the file's package uses Nuxt UI 2 (or Nuxt UI Pro 1 on top of it). Its Tailwind preset
- * always replaces `gray-*` with `rgb(var(--color-gray-N))`, filled from `appConfig.ui.gray`
- * (default `cool`), and its `.dark` rule leaves those variables alone.
+ * Whether the owning app registers Nuxt UI 2 (or Nuxt UI Pro 1 on top of it). Its Tailwind preset
+ * replaces `gray-*` with `rgb(var(--color-gray-N))`, filled from `appConfig.ui.gray`.
  */
 export function usesNuxtUiGrayAlias(ctx: RuleContext): boolean {
   const root = ownerRoot(ctx);
   const packages = projectWorkspacePackages(ctx.project);
-  for (const dir of new Set([root, "."])) {
-    const deps = packages.find((item) => item.root === dir)?.packages ?? {};
-    if ("@nuxt/ui" in deps) return rangeInMajor(deps["@nuxt/ui"])?.major === 2;
-    if ("@nuxt/ui-pro" in deps) return rangeInMajor(deps["@nuxt/ui-pro"])?.major === 1;
-  }
-  return false;
+  const owner = packages.find((item) => item.root === root)?.packages ?? {};
+  const workspace = packages.find((item) => item.root === ".")?.packages ?? {};
+  const legacy = nuxtUiPackages.filter((name) => {
+    const version = name in owner ? owner[name] : workspace[name];
+    return rangeInMajor(version)?.major === (name === "@nuxt/ui" ? 2 : 1);
+  });
+  if (!legacy.length) return false;
+
+  const config = readNuxtConfigFile(ctx, resolve(ctx.project.root, root));
+  if (!config) return false;
+  const modules = readExportedNuxtOption(config.file, config.text, "modules", undefined, true);
+  if (modules?.type !== "ArrayExpression") return false;
+  return modules.elements.some((entry) => {
+    if (!entry || entry.type === "SpreadElement") return false;
+    const item = unwrapExpression(entry, TYPE_WRAPPERS);
+    const specifier = item.type === "ArrayExpression" ? item.elements[0] : item;
+    if (!specifier || specifier.type === "SpreadElement") return false;
+    const name = staticString(specifier, TYPE_WRAPPERS);
+    return name !== undefined && legacy.includes(name);
+  });
 }
 
 /** A call whose result a dynamic style reads; `source` is unset for an unbound identifier. */
