@@ -198,6 +198,7 @@ function renderUsefulLink(link: RuleUsefulLink) {
 export const strictOnlyRulePresets: ReadonlyMap<string, string> = new Map([
   ["vite/imports/no-barrel-files", "vite/strict"],
   ["package/no-stale-agent-docs", "package/strict"],
+  ["nuxt-image/prefer-nuxtpicture-for-formats", "nuxt-image/strict"],
 ]);
 
 function renderRuleInstructions(rule: Pick<RuleDocument, "id" | "framework">, intro?: string) {

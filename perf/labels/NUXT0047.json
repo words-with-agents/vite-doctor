@@ -20,38 +20,53 @@
       "corpus": "sink",
       "file": "app/middleware/auth.global.ts",
       "note": "navigateTo in middleware"
+    },
+    {
+      "corpus": "nuxt-devtools",
+      "file": "packages/devtools/client/components/StorageDetails.vue",
+      "line": 34,
+      "note": "inside a nuxtApp.hook callback"
     }
   ],
   "audit": {
-    "doctor": "0ddb65ffec4",
+    "doctor": "02ce6f947",
     "preset": "auto",
     "clusters": [
       {
-        "shape": "replace inside a debounced or event callback",
+        "shape": "replace inside an unresolved debounced watcher (low confidence)",
         "corpus": "nuxt-com",
         "findings": 2,
         "read": 2,
         "correct": 0,
-        "debatable": 0,
-        "false": 2
+        "debatable": 2,
+        "false": 0
       },
       {
         "shape": "replace inside an event callback",
         "corpus": "nuxt-devtools",
-        "findings": 1,
-        "read": 1,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 1
+        "false": 0
       },
       {
         "shape": "replace in setup watch",
         "corpus": "sink",
-        "findings": 2,
-        "read": 2,
+        "findings": 1,
+        "read": 1,
         "correct": 1,
         "debatable": 0,
-        "false": 1
+        "false": 0
+      },
+      {
+        "shape": "replace in store.onLinkUpdate with unverified timing (app/pages/dashboard/link.vue:82)",
+        "corpus": "sink",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
       },
       {
         "shape": "replace in setup",
