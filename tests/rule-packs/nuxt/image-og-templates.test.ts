@@ -89,3 +89,34 @@ test("only the workspace package that registers OG Image can exempt its template
     ["NUXT0009", "Preview.satori.vue"],
   ]);
 });
+
+test("@nuxtjs/seo 3 installs OG Image 5, which registers unsuffixed templates", async () => {
+  const files = {
+    "app/components/OgImage/Template.vue": image,
+    "app/components/Card.vue": image,
+  };
+  const names = (diagnostics: { code: string; file: string }[]) =>
+    diagnostics.map(({ code, file }) => [code, file.split("/").pop()]);
+  const seo3 = await runProjectFixture({
+    framework: "nuxt",
+    dependencies: { "@nuxtjs/seo": "^3.0.1" },
+    rules,
+    files,
+  });
+  expect(names(seo3.diagnostics)).toEqual([
+    ["NUXT0006", "Card.vue"],
+    ["NUXT0009", "Card.vue"],
+  ]);
+  const seo4 = await runProjectFixture({
+    framework: "nuxt",
+    dependencies: { "@nuxtjs/seo": "^4.0.0" },
+    rules,
+    files,
+  });
+  expect(names(seo4.diagnostics)).toEqual([
+    ["NUXT0006", "Card.vue"],
+    ["NUXT0006", "Template.vue"],
+    ["NUXT0009", "Card.vue"],
+    ["NUXT0009", "Template.vue"],
+  ]);
+});

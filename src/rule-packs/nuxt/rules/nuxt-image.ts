@@ -204,6 +204,9 @@ function isNuxtOgImageTemplate(ctx: RuleContext): boolean {
     ((project.runtimeGraphRoot ?? ".") === root ? project.nuxt : undefined);
   const ogImage = nuxt?.modules?.find((module) => module.name === "nuxt-og-image");
   const version = owner?.packages["nuxt-og-image"] ?? ogImage?.version;
+  const seoVersion =
+    owner?.packages["@nuxtjs/seo"] ??
+    nuxt?.modules?.find((module) => module.name === "@nuxtjs/seo")?.version;
   if (/\.(?:satori|takumi)\.vue$/.test(path)) {
     return Boolean(
       ogImage ||
@@ -212,7 +215,12 @@ function isNuxtOgImageTemplate(ctx: RuleContext): boolean {
       nuxt?.modules?.some((module) => module.name === "@nuxtjs/seo"),
     );
   }
-  return Boolean(version && validRange(version) && subset(version, "^5.0.0"));
+  if (version) return isWithin(version, "^5.0.0");
+  return Boolean(seoVersion && isWithin(seoVersion, "^3.0.0"));
+}
+
+function isWithin(version: string, range: string): boolean {
+  return Boolean(validRange(version) && subset(version, range));
 }
 
 export const preferResponsiveDimensions = createRule({
