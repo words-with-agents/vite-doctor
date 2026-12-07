@@ -13,6 +13,7 @@ import {
 import { escapeRegExp } from "../../../core/internal/utils.js";
 import type { StyleCall } from "./nuxt-ui.js";
 import type { LintNode } from "./shadcn-lint.js";
+import { parseRgb } from "./paint.js";
 import { svgPaintsOf, type SvgPaintEvidence } from "./svg-paint.js";
 
 export type ShadcnPlugin = NonNullable<Linter.Config["plugins"]>[string];
@@ -31,6 +32,8 @@ export type RecordedReport = {
   /** The whole class string a raw palette class was found in. */
   classList?: string;
   classArray?: string;
+  /** Static classes on a native element eligible for the unpainted-border check. */
+  elementClasses?: string[];
   svgPaints?: SvgPaintEvidence;
   styleCall?: StyleCall;
 };
@@ -131,12 +134,14 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                       exemptInlineStyle:
                         deniesProperty !== undefined &&
                         typeof data.property === "string" &&
-                        !data.property.startsWith("--") &&
                         !deniesProperty(data.component, data.property) &&
-                        (receivesSvgStyle(styleElement) ||
-                          isExemptInlineStyle(source, descriptor.node, data.property)),
+                        (data.property.startsWith("--")
+                          ? isTransparent(descriptor.node, data.property)
+                          : receivesSvgStyle(styleElement) ||
+                            isExemptInlineStyle(source, descriptor.node, data.property)),
                       classList: recordsClasses ? stringValue(descriptor.node) : undefined,
                       classArray: recordsClasses ? vueClassArray(descriptor.node) : undefined,
+                      elementClasses: recordsClasses ? elementClasses(descriptor.node) : undefined,
                       svgPaints:
                         name === "no-raw-colors" && typeof data.attribute === "string"
                           ? // Boundary: a JavaScript Rule's context holds a JavaScript SourceCode.
@@ -428,6 +433,34 @@ function stringValue(node: LintNode | undefined): string | undefined {
   }
 }
 
+const plainHtmlContainer =
+  /^(?:a|article|aside|div|footer|header|li|main|nav|ol|p|section|span|ul)$/;
+
+function elementClasses(node: LintNode | undefined): string[] | undefined {
+  let tag = node?.parent;
+  while (tag && tag.type !== "VStartTag") tag = tag.parent;
+  if (
+    tag?.type !== "VStartTag" ||
+    tag.parent.namespace !== "http://www.w3.org/1999/xhtml" ||
+    !plainHtmlContainer.test(tag.parent.rawName)
+  )
+    return undefined;
+  const classes: string[] = [];
+  for (const attribute of tag.attributes) {
+    if (attribute.directive) {
+      const name = attribute.key.argument;
+      if (
+        attribute.key.name.name === "bind" &&
+        (!name || name.type !== "VIdentifier" || /^(?:class|style|is)$/i.test(name.name))
+      )
+        return undefined;
+    } else if (attribute.key.name === "style" || attribute.key.name === "is") return undefined;
+    else if (attribute.key.name === "class" && attribute.value)
+      classes.push(...attribute.value.value.split(/\s+/));
+  }
+  return classes.filter(Boolean);
+}
+
 function vueClassArray(node: LintNode | undefined): string | undefined {
   const array = node?.parent;
   if (
@@ -509,6 +542,28 @@ function isExemptInlineStyle(
   } catch {
     return false;
   }
+}
+
+// A custom property set to `#0000` or `transparent` paints nothing, so it cannot clash with a theme.
+function isTransparent(node: LintNode | undefined, property: string): boolean {
+  const text = stringValue(node);
+  if (text === undefined) return false;
+  let values = [text];
+  if (node?.parent?.type !== "Property" && text.includes(":")) {
+    try {
+      values = parseCss(text)
+        .nodes.filter(
+          (entry): entry is Declaration => entry.type === "decl" && entry.prop === property,
+        )
+        .map((entry) => entry.value);
+    } catch {
+      return false;
+    }
+  }
+  return (
+    values.length > 0 &&
+    values.every((value) => parseRgb(value.replace(/\/\*[\s\S]*?\*\//g, " "))?.[3] === 0)
+  );
 }
 
 const svgNamespace = "http://www.w3.org/2000/svg";

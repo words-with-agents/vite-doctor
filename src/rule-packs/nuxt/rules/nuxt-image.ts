@@ -370,8 +370,8 @@ export const preferNuxtPictureForFormats = createRule({
   },
 });
 
-const recommendedRules: DoctorRule[] = [preferNuxtImg, requireImageAlt, preferResponsiveDimensions];
-const rules: DoctorRule[] = [...recommendedRules, preferNuxtPictureForFormats];
+const recommendedRules: DoctorRule[] = [requireImageAlt, preferResponsiveDimensions];
+const rules: DoctorRule[] = [preferNuxtImg, ...recommendedRules, preferNuxtPictureForFormats];
 
 export const nuxtImageRulePack = defineRulePack({
   name: "vite-doctor/nuxt-image",

@@ -16,6 +16,7 @@ export {
   noDynamicInlineStyles,
   noInlineStyles,
   noRawColors,
+  noRawStatusColors,
   noRestyle,
   noUnknownClasses,
   preferProjectComponent,
