@@ -1,5 +1,4 @@
 {
-  "code": "TS0025",
   "rule": "typescript/evidence/no-dead-parameter-default",
   "positives": [
     {
