@@ -1,0 +1,43 @@
+{
+  "rule": "nuxt/hydration/no-browser-global-in-universal-code",
+  "positives": [
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/plugins/domainChecker.ts",
+      "line": 7,
+      "note": "window read during setup of a universal plugin"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/plugins/domainChecker.ts",
+      "line": 13,
+      "note": "window read during setup of a universal plugin"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "agency-os",
+      "file": "composables/useScroll.ts",
+      "line": 7,
+      "note": "browser global in event handlers: read before round 10 in a fully read false cluster"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "composables/useScroll.ts",
+      "line": 8,
+      "note": "browser global in event handlers: read before round 10 in a fully read false cluster"
+    },
+    {
+      "corpus": "elk",
+      "file": "app/composables/mask.ts",
+      "line": 13,
+      "note": "browser global in lazily called default: document.body sits in a default getContainer that runs only from show(), which the client calls; wrapperEl is already guarded by import.meta.server."
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/composables/topic/useQuoteContent.ts",
+      "line": 42,
+      "note": "browser global in event handler: scrollToFloor runs from click handlers only."
+    }
+  ]
+}
