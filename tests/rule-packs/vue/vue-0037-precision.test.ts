@@ -646,6 +646,17 @@ test.each([
   ],
   ["a dotted component", '<previewStep.main v-bind="{ canSkip: true }" />', true],
   [
+    "a dotted component alongside a template hoist",
+    '<p v-for="n in 2" class="foo">{{ n }}</p><previewStep.main v-bind="{ canSkip: true }" />',
+    true,
+  ],
+  [
+    "a Vue is override whose setup binding shadows a template hoist",
+    '<p v-for="n in 2" class="foo">{{ n }}</p><button is="vue:_hoisted_1.main" />',
+    true,
+    "_hoisted_1",
+  ],
+  [
     "a dotted component with an unrelated loop alias",
     '<previewStep.main v-for="item in [1]" />',
     true,
@@ -663,29 +674,32 @@ test.each([
   ["a Vue is override", '<button is="vue:previewStep.main" v-bind="{ canSkip: true }" />', true],
   ["a native is attribute", '<button is="previewStep.main" />', false],
   ["a dotted tag in v-pre", "<p v-pre><previewStep.main :preview-step /></p>", false],
-])("checks whether %s reads the template registry binding", async (_name, template, read) => {
-  const { diagnostics } = await runRuleFixture({
-    rule: noUnusedProps,
-    files: {
-      "src/Child.vue": registryChild,
-      "src/Picker.vue": `<script setup lang="ts">
+])(
+  "checks whether %s reads the template registry binding",
+  async (_name, template, read, binding = "previewStep") => {
+    const { diagnostics } = await runRuleFixture({
+      rule: noUnusedProps,
+      files: {
+        "src/Child.vue": registryChild,
+        "src/Picker.vue": `<script setup lang="ts">
 import type { Step } from './types'
 defineProps<{ previewStep?: Step }>()
 const emit = defineEmits<{ pick: [step: Step] }>()
 </script><template><button v-if="previewStep" @click="emit('pick', previewStep)" /></template>`,
-      "src/types.ts": registryTypes,
-      "src/Flow.vue": `<script setup lang="ts">
+        "src/types.ts": registryTypes,
+        "src/Flow.vue": `<script setup lang="ts">
 import { ref } from 'vue'
 import Child from './Child.vue'
 import Picker from './Picker.vue'
 import type { Step } from './types'
 const history = ref<Step[]>([])
-const previewStep: Step = { main: Child }
+const ${binding}: Step = { main: Child }
 </script><template>${registryLoop}${template}</template>`,
-    },
-  });
-  expect(diagnostics.map(({ confidence }) => confidence)).toEqual(read ? [] : ["heuristic-high"]);
-});
+      },
+    });
+    expect(diagnostics.map(({ confidence }) => confidence)).toEqual(read ? [] : ["heuristic-high"]);
+  },
+);
 
 test.each([
   ["an unconsumed export alias", "export { preview as step }", ""],

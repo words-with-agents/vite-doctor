@@ -82,8 +82,13 @@ export function compileDottedTemplateReads(sfc: SfcHandle | undefined, fs: RuleF
       ...options,
       compilerOptions: { bindingMetadata, inline: true },
     });
-    if (!inline.errors.length)
-      return { separateReads, inlineSource: `${inline.preamble ?? ""}\n${inline.code}` };
+    if (!inline.errors.length) {
+      const preamble = `${inline.preamble ?? ""}\n;\n`;
+      return {
+        inlineSource: `${preamble}(${[...separateReads].join(", ")}) => (\n${inline.code}\n);`,
+        setupOffset: preamble.length,
+      };
+    }
 
     function visit(node: unknown) {
       if (!node || typeof node !== "object" || seen.has(node)) return;

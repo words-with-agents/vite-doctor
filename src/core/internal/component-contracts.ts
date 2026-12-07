@@ -387,13 +387,12 @@ export async function linkLoopContracts(
           });
           if (parsed.ast && !parsed.errors.length) {
             const scope = analyzeScriptProgram(parsed.ast, "module");
-            for (const ref of scope.globalScope?.through ?? []) {
-              if (
-                ref.isValueReference &&
-                ref.isRead() &&
-                compiled.separateReads.has(ref.identifier.name)
-              )
-                names.add(ref.identifier.name);
+            const setup = scope.scopes.find(
+              (scope) => scope.type === "function" && scope.block.range[0] === compiled.setupOffset,
+            );
+            for (const binding of setup?.variables ?? []) {
+              if (binding.references.some((ref) => ref.isValueReference && ref.isRead()))
+                names.add(binding.name);
             }
           }
         }
