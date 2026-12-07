@@ -1,3 +1,4 @@
+import { relative } from "pathe";
 import { expect, test } from "vite-plus/test";
 import { runRuleFixture } from "../../../src/core/testkit.ts";
 import { noComposableAfterAwait } from "../../../src/rule-packs/nuxt/rules/nuxt/no-composable-after-await.ts";
@@ -240,6 +241,48 @@ test("harlan-zw/requestindexing.com layers/pro-saas/app/composables/auth.ts:24 r
 });
 
 const nativeConfig = "export default defineNuxtConfig({ experimental: { asyncContext: true } })";
+
+const pluginEntry = "export default defineNuxtPlugin(async () => { await load(); useNuxtApp() })";
+const middlewareEntry =
+  "export default defineNuxtRouteMiddleware(async () => { await load(); useNuxtApp() })";
+const objectPlugin =
+  "export default defineNuxtPlugin({ async setup() { await load(); useNuxtApp() } })";
+
+test.each([
+  [
+    "plugins",
+    "import { defineNuxtPlugin as plugin } from '#app'; " +
+      pluginEntry.replace("defineNuxtPlugin", "plugin"),
+  ],
+  [
+    "middleware",
+    "import { defineNuxtRouteMiddleware as middleware } from '#app'; " +
+      middlewareEntry.replace("defineNuxtRouteMiddleware", "middleware"),
+  ],
+  ["plugins", objectPlugin.replace("setup()", "'setup'()")],
+])("reports an untransformed entry in %s: %s", async (directory, source) => {
+  const result = await run({ [`app/${directory}/entry.ts`]: source });
+  expect(result.diagnostics.map((item) => item.severity)).toEqual(["error"]);
+});
+
+test.each([
+  ["asyncFunctions: []", ["app/middleware/check.ts", "app/plugins/function.ts"]],
+  ["objectDefinitions: { defineNuxtPlugin: [] }", ["app/plugins/object.ts"]],
+  ["asyncFunctions: ['defineNuxtPlugin']", ["app/middleware/check.ts"]],
+  ["asyncFunctions: ['defineNuxtPlugin', 'defineNuxtRouteMiddleware']", []],
+])("honors the entry transform configuration: %s", async (options, reported) => {
+  const result = await run({
+    "nuxt.config.ts": `export default defineNuxtConfig({ optimization: { asyncTransforms: { ${options} } } })`,
+    "app/plugins/function.ts": pluginEntry,
+    "app/plugins/object.ts": objectPlugin,
+    "app/middleware/check.ts": middlewareEntry,
+  });
+  expect(
+    result.diagnostics
+      .toSorted((left, right) => left.file.localeCompare(right.file))
+      .map((item) => [relative(result.root, item.file), item.severity]),
+  ).toEqual(reported.map((file) => [file, "error"]));
+});
 
 test.each([
   ["await useExample()", []],
