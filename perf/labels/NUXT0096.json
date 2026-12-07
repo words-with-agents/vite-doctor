@@ -34,15 +34,15 @@
     }
   ],
   "audit": {
-    "doctor": "0ddb65ffec4",
+    "doctor": "31f179f8b",
     "preset": "auto",
     "clusters": [
       {
         "shape": "relative parent import",
         "corpus": "nuxt-com",
         "findings": 41,
-        "read": 5,
-        "correct": 5,
+        "read": 41,
+        "correct": 41,
         "debatable": 0,
         "false": 0
       },
@@ -50,14 +50,23 @@
         "shape": "relative parent import",
         "corpus": "sink",
         "findings": 28,
-        "read": 2,
-        "correct": 2,
+        "read": 28,
+        "correct": 28,
         "debatable": 0,
         "false": 0
       },
       {
         "shape": "relative parent import",
         "corpus": "artsite",
+        "findings": 1,
+        "read": 1,
+        "correct": 1,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "relative parent import",
+        "corpus": "elk",
         "findings": 1,
         "read": 1,
         "correct": 1,

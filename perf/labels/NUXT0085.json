@@ -4,17 +4,17 @@
   "positives": [],
   "controls": [],
   "audit": {
-    "doctor": "0ddb65ffec4",
+    "doctor": "31f179f8b",
     "preset": "auto",
     "clusters": [
       {
-        "shape": "useLocalStorage behind isHydrated or in module-scope state",
+        "shape": "useLocalStorage behind isHydrated, ClientOnly or .client-only code, or in module-scope state",
         "corpus": "elk",
         "findings": 17,
-        "read": 6,
+        "read": 17,
         "correct": 0,
         "debatable": 3,
-        "false": 3
+        "false": 14
       }
     ]
   }
