@@ -1,0 +1,6 @@
+{
+  "code": "VITEST0004",
+  "rule": "vitest/tests/no-self-fulfilling-expect",
+  "positives": [],
+  "controls": []
+}

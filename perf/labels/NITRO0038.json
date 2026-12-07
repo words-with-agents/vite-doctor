@@ -1,0 +1,91 @@
+{
+  "code": "NITRO0038",
+  "rule": "nitro/security/require-declared-guard",
+  "positives": [
+    {
+      "corpus": "atidone",
+      "file": "server/api/todos/stats.ts",
+      "line": 4,
+      "note": "Declared /api/todos/** route that reads the todos table with no requireUserSession(); no server middleware exists"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "atidone",
+      "file": "server/api/todos/index.get.ts",
+      "note": "Calls requireUserSession() first"
+    },
+    {
+      "corpus": "atidone",
+      "file": "server/api/todos/[id].delete.ts",
+      "note": "Calls requireUserSession()"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "server/api/admin/mcp-install.get.ts",
+      "note": "Calls requireAdminUserSession() first"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "server/api/internal/nuxters/purge.post.ts",
+      "note": "Calls requireInternalRequest() first"
+    },
+    {
+      "corpus": "sink",
+      "file": "server/api/link/upsert.post.ts",
+      "note": "Never calls assertLinkWritesAllowed(), but sink's middleware reach it through helpers, so Doctor must not call it proven (NITRO0039 partial)"
+    }
+  ],
+  "declarations": {
+    "atidone": {
+      "guards": [
+        {
+          "routes": "/api/todos/**",
+          "guard": "requireUserSession"
+        },
+        {
+          "routes": "/api/todo/**",
+          "guard": "requireUserSession"
+        }
+      ]
+    },
+    "nuxt-com": {
+      "guards": [
+        {
+          "routes": "/api/admin/**",
+          "guard": "requireAdminUserSession"
+        },
+        {
+          "routes": "/api/internal/**",
+          "guard": "requireInternalRequest"
+        },
+        {
+          "routes": ["/api/chats/**", "/api/account", "/api/me/**", "/api/agent/feedback"],
+          "guard": "requireUserSession"
+        },
+        {
+          "routes": "/api/admin/users/**",
+          "guard": "requireAdminUserSession"
+        }
+      ]
+    },
+    "sink": {
+      "guards": [
+        {
+          "routes": [
+            "/api/link/edit",
+            "/api/link/delete",
+            "/api/link/import",
+            "/api/link/owner",
+            "/api/link/upsert"
+          ],
+          "guard": "assertLinkWritesAllowed"
+        },
+        {
+          "routes": "/api/links/**",
+          "guard": "assertLinkWritesAllowed"
+        }
+      ]
+    }
+  }
+}

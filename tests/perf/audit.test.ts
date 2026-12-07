@@ -322,9 +322,9 @@ describe("audit inventory CLI", () => {
 
 describe("precision config", () => {
   const labelsList = [
-    { rule: "vue/a" },
-    { rule: "workspace/b", analysis: "dead-code" },
-    { rule: "vue/a" },
+    { code: "VUE0001", rule: "vue/a" },
+    { code: "DEAD0001", rule: "workspace/b", analysis: "dead-code" },
+    { code: "VUE0002", rule: "vue/a" },
   ];
 
   it("forces every labeled Rule on strict without a preset", () => {
@@ -337,7 +337,9 @@ describe("precision config", () => {
   });
 
   it("only extends the preset, so a code the preset dropped stops firing", () => {
-    expect(precisionConfig([{ rule: "vue/a" }], "auto")).toEqual({ extends: "auto" });
+    expect(precisionConfig([{ code: "VUE0001", rule: "vue/a" }], "auto")).toEqual({
+      extends: "auto",
+    });
     expect(precisionRules(labelsList, "auto")).toEqual([]);
   });
 });

@@ -26,7 +26,7 @@ export const requireStableAsyncDataKey = createRule({
     fixable: "suggestion",
     docsUrl: "https://nuxt.com/docs/4.x/api/composables/use-async-data#params",
     requires: { script: true, nuxt: true },
-    prefilter: { calls: ["useAsyncData", "useFetch"] },
+    prefilter: { calls: ["useAsyncData", "useLazyAsyncData", "useFetch"] },
   },
   create(ctx) {
     const evidence = createNuxtRuntimeEvidence(ctx);
@@ -71,7 +71,12 @@ export const requireStableAsyncDataKey = createRule({
     return {
       CallExpression(node) {
         const fetch = ctx.helpers.isCall(node, "useFetch");
-        if (!fetch && !ctx.helpers.isCall(node, "useAsyncData")) return;
+        if (
+          !fetch &&
+          !ctx.helpers.isCall(node, "useAsyncData") &&
+          !ctx.helpers.isCall(node, "useLazyAsyncData")
+        )
+          return;
         const first = node.arguments.at(0);
         const second = node.arguments.at(1);
         if (!first || first.type === "SpreadElement" || second?.type === "SpreadElement") return;
