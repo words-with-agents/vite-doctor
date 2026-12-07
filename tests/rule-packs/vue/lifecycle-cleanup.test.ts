@@ -333,3 +333,53 @@ test.each([
   expect(result.diagnostics).toHaveLength(1);
   expect(result.diagnostics[0]?.code).toBe("VUE0004");
 });
+
+test.each([
+  { body: "await load(); start()", hook: "onUnmounted" },
+  { body: "if (skip) { await load(); return }; start()", hook: "onUnmounted" },
+  { body: "await load(); if (disposed) return; start()", hook: "onUnmounted" },
+  { body: "await load(); start()", hook: "onBeforeUnmount" },
+  { body: "start()", hook: "onUnmounted", synchronous: true },
+])("describes cleanup timing for $body ($hook)", async ({ body, hook, synchronous }) => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: {
+      "src/Late.vue": `<script setup>
+import { onMounted, ${hook} } from 'vue'
+let timer = null
+let disposed = false
+function stop() {
+  if (timer !== null) {
+    clearInterval(timer)
+    timer = null
+  }
+}
+function start() {
+  stop()
+  timer = setInterval(tick, 1000)
+}
+onMounted(async () => {
+  ${body}
+})
+${hook}(() => {
+  disposed = true
+  stop()
+})
+</script>`,
+    },
+  });
+  expect(
+    result.diagnostics.map(({ code, why, diagnostic }) => ({ code, why, fix: diagnostic.fix })),
+  ).toEqual(
+    synchronous
+      ? []
+      : [
+          {
+            code: "VUE0004",
+            why: "Lifecycle cleanup is registered, but Doctor could not verify that this resource is acquired before teardown. If acquisition is delayed, cleanup could run first.",
+            fix: "Verify that lifecycle cleanup covers this resource even if acquisition is delayed.",
+          },
+        ],
+  );
+});

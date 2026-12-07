@@ -42,7 +42,24 @@ export interface DoctorRunOptions {
    */
   maxChars?: number;
   baseline?: string;
+  /**
+   * Keep one baseline file per workspace package: the relative `baseline` name resolves inside the
+   * package that owns each finding, and `.` holds findings outside every package. Without it,
+   * `baseline` is one file for the whole run.
+   */
+  baselinePerPackage?: boolean;
   updateBaseline?: boolean;
+  /**
+   * Diagnostic Codes `updateBaseline` may add to an existing baseline. An update that would add
+   * any other code writes nothing and fails.
+   */
+  allowRaise?: string[];
+  /**
+   * Remove the baseline entries this run proves resolved and add nothing. Needs `baseline` and a
+   * complete run: it cannot combine with `changed`, `since`, `affectedFiles`, `rules`, `analyses`,
+   * a `severity` above info, or `updateBaseline`.
+   */
+  pruneBaseline?: boolean;
   newOnly?: boolean;
   severity?: "error" | "warn" | "info";
   rules?: string;
@@ -104,5 +121,8 @@ export async function loadDoctorConfig(options: LoadDoctorConfigOptions): Promis
     extend: false,
     name: "doctor",
   });
-  return defu(result.config, options.defaults ?? {});
+  const rawAnalyses = result.layers?.[0]?.config?.analyses;
+  const analyses = rawAnalyses === undefined ? options.defaults?.analyses : rawAnalyses;
+  const config = defu(result.config, options.defaults ?? {});
+  return analyses === undefined ? config : { ...config, analyses };
 }

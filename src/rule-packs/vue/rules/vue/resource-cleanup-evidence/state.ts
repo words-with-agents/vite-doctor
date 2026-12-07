@@ -62,6 +62,8 @@ export interface ResourceState {
   /** Each watcher callback, with the parameter that registers its cleanup. */
   watchers: Map<Node, Node | undefined>;
   watcherCalls: Map<Node, NodeOf<"CallExpression">[]>;
+  /** Set while asking whether a cleanup would cover a resource if it were acquired in time. */
+  ignoreAcquisitionTiming?: boolean;
 }
 
 const GLOBAL_RECEIVERS = new Set(["window", "document", "globalThis", "self"]);

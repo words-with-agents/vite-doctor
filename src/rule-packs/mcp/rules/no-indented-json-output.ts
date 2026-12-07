@@ -50,18 +50,20 @@ export const noIndentedJsonOutput = createRule({
       {
         title: "Return compact JSON",
         language: "ts",
+        filename: "server/mcp/tools/list_drops.ts",
         invalid:
-          "export default defineMcpTool({\n  handler: async () => ({\n    content: [{ type: 'text', text: JSON.stringify(await listDrops(), ['id'], 2) }],\n  }),\n})",
+          "import { defineMcpTool } from 'nitro-mcp-toolkit'\n\nexport default defineMcpTool({\n  handler: async () => ({\n    content: [{ type: 'text', text: JSON.stringify(await listDrops(), ['id'], 2) }],\n  }),\n})",
         valid:
-          "export default defineMcpTool({\n  handler: async () => ({\n    content: [{ type: 'text', text: JSON.stringify(await listDrops(), ['id']) }],\n  }),\n})",
+          "import { defineMcpTool } from 'nitro-mcp-toolkit'\n\nexport default defineMcpTool({\n  handler: async () => ({\n    content: [{ type: 'text', text: JSON.stringify(await listDrops(), ['id']) }],\n  }),\n})",
       },
       {
         title: "Return compact JSON from @nuxtjs/mcp-toolkit",
         language: "ts",
+        filename: "server/mcp/tools/list_drops.ts",
         invalid:
-          "export default defineMcpTool({\n  handler: async () => ({ drops: await listDrops() }),\n})",
+          "import { defineMcpTool } from '#imports'\n\nexport default defineMcpTool({\n  handler: async () => ({ drops: await listDrops() }),\n})",
         valid:
-          "export default defineMcpTool({\n  handler: async () => JSON.stringify({ drops: await listDrops() }),\n})",
+          "import { defineMcpTool } from '#imports'\n\nexport default defineMcpTool({\n  handler: async () => JSON.stringify({ drops: await listDrops() }),\n})",
       },
     ],
     category: "tools",

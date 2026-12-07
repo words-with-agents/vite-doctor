@@ -5,7 +5,42 @@ import nuxtRulePack from "../../src/rule-packs/nuxt/rules/nuxt/index.js";
 import typescriptRulePack from "../../src/rule-packs/typescript/rules/index.js";
 import viteRulePack from "../../src/rule-packs/vite/rules/index.js";
 import vueRulePack from "../../src/rule-packs/vue/rules/vue/index.js";
-import { getRuleDocuments, rulesCollectionSource } from "./source.js";
+import {
+  diagnosticsCollectionSource,
+  getDiagnosticDocuments,
+  getRuleDocuments,
+  rulesCollectionSource,
+} from "./source.js";
+
+test("Vitest run and verify instructions show opt-in config before the CLI filter", async () => {
+  const rules = getRuleDocuments().filter(
+    (rule) => rule.framework === "vitest" && rule.id.startsWith("vitest/mocks/"),
+  );
+  expect(rules).toHaveLength(2);
+  for (const rule of rules) {
+    const diagnostic = getDiagnosticDocuments().find((item) => item.ruleId === rule.id)!;
+    const sections = [
+      (await rulesCollectionSource.getItem(rule.key)).split("## Run this rule")[1],
+      (await diagnosticsCollectionSource.getItem(diagnostic.key)).split("## Verify the fix")[1],
+    ];
+    for (const section of sections) {
+      const command = `pnpm vite-doctor . --rules ${rule.id}`;
+      expect(section).toContain(command);
+      const setup = section.split(command)[0];
+      expect(setup).toContain(`"${rule.id}": "warn"`);
+      expect(setup).toContain("doctor.config.json");
+      expect(setup).toContain("does not enable");
+    }
+  }
+});
+
+test("Vitest test rules run through the Strict Preset", async () => {
+  for (const rule of getRuleDocuments().filter((item) => item.id.startsWith("vitest/tests/"))) {
+    expect(await rulesCollectionSource.getItem(rule.key), rule.id).toContain(
+      `pnpm vite-doctor . --extends auto,vitest/strict --rules ${rule.id}`,
+    );
+  }
+});
 
 test("Strict-only Nitro rule pages run the rule through the Strict Preset", async () => {
   const recommended = new Set(nitroRulePack.presets.recommended);

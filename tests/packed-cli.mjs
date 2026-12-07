@@ -54,6 +54,7 @@ try {
   verifyServeRunWorker();
   verifyDoctorProcess();
   verifyStdoutOwnership();
+  if (process.platform === "win32") verifyWindowsCodexHook();
   writeFileSync(
     join(fixture, "package.json"),
     `${JSON.stringify({ private: true, dependencies: { nuxt: nuxtVersion } }, null, 2)}\n`,
@@ -140,6 +141,37 @@ try {
   );
 } finally {
   rmSync(temporary, { recursive: true, force: true });
+}
+
+function verifyWindowsCodexHook() {
+  const args = ["exec", "vite-doctor", "hook", "--print-config", "codex"];
+  const config = execFileSync(pnpmCommand, pnpmArgs(args), {
+    cwd: temporary,
+    env,
+    encoding: "utf8",
+  });
+  const { commandWindows } = JSON.parse(config).hooks.SessionStart[0].hooks[0];
+  assert.ok(commandWindows, "Codex config has no Windows command.");
+  const run = spawnSync(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-Command", commandWindows],
+    {
+      cwd: fixture,
+      env,
+      input: JSON.stringify({
+        cwd: fixture,
+        session_id: "nested",
+        hook_event_name: "SessionStart",
+      }),
+      encoding: "utf8",
+    },
+  );
+  if (run.error) throw run.error;
+  assert.equal(run.status, 0, `PowerShell hook: ${run.stdout}\n${run.stderr}`);
+  const { additionalContext } = JSON.parse(run.stdout).hookSpecificOutput;
+  assert.ok(
+    additionalContext.startsWith(`Project Inventory of ${temporary.replaceAll("\\", "/")}\n`),
+  );
 }
 
 // Start a worker after the report to exercise late stdout without racing an unref'ed worker's exit.
@@ -454,7 +486,7 @@ function verifyServeRunWorker() {
   );
   writeFileSync(
     join(project, "src/App.vue"),
-    '<script setup lang="ts">\nconst count: number = 0;\n</script>\n<template><button>{{ count }}</button></template>\n',
+    '<script setup lang="ts">\nconst count: number = 0;\n</script>\n<template><form><button>{{ count }}</button></form></template>\n',
   );
   writeFileSync(
     join(project, "src/cart.ts"),

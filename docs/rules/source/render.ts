@@ -6,22 +6,20 @@ import { escapeMarkdownText, trimCode, yamlString } from "./text.js";
 import { ruleUsefulLinks } from "./useful-links.js";
 import type { DiagnosticDocument, RuleDocument, RuleExample, RuleUsefulLink } from "./types.js";
 
-const optInGuides: Record<string, string> = {
-  "typescript/strict/no-comments":
-    "[TypeScript guide](/typescript#delete-comments-no-tool-reads) for what it keeps, its options, how to adopt it with `--since`, and how `--unsafe-fix` deletes comments once you have classified them",
-  "typescript/strict/no-cloned-functions":
-    "[TypeScript guide](/typescript#keep-one-copy-of-a-function) for how Doctor compares functions and what its options do",
-  "typescript/strict/no-divergent-guards":
-    "[TypeScript guide](/typescript#same-name-guards-that-accept-different-inputs) for which guards Doctor reads and how it picks the one to match",
-};
+const noCommentsSetup =
+  'This opt-in rule is in no preset, `strict` included. Turn it on with `"rules": { "typescript/strict/no-comments": "warn" }` in `doctor.config.json`. See the [TypeScript guide](/typescript#delete-comments-no-tool-reads) for what it keeps, its options, how to adopt it with `--since`, and how `--unsafe-fix` deletes comments once you have classified them.';
 
-function optInSetup(ruleId: string): string | undefined {
-  const guide = optInGuides[ruleId];
-  return (
-    guide &&
-    `This opt-in rule is in no preset, \`strict\` included. Turn it on with \`"rules": { "${ruleId}": "warn" }\` in \`doctor.config.json\`. See the ${guide}.`
-  );
-}
+const optInSetup: Record<string, string> = {
+  "typescript/strict/no-comments": noCommentsSetup,
+  "typescript/strict/no-cloned-functions":
+    'This opt-in rule is in no preset, `strict` included. Turn it on with `"rules": { "typescript/strict/no-cloned-functions": "warn" }` in `doctor.config.json`. See the [TypeScript guide](/typescript#keep-one-copy-of-a-function) for how Doctor compares functions and what its options do.',
+  "typescript/strict/no-divergent-guards":
+    'This opt-in rule is in no preset, `strict` included. Turn it on with `"rules": { "typescript/strict/no-divergent-guards": "warn" }` in `doctor.config.json`. See the [TypeScript guide](/typescript#same-name-guards-that-accept-different-inputs) for which guards Doctor reads and how it picks the one to match.',
+  "package/agent-areas":
+    'This opt-in rule is in no preset, `strict` included, and does nothing until you configure the area map. Turn it on with `"rules": { "package/agent-areas": ["warn", { "areas": [{ "name": "core", "paths": ["src/core/**"], "doc": "docs/core.md", "check": "test:core" }] }] }` in `doctor.config.json`. See the [Package guide](/package#agent-docs) for the fields.',
+  "package/chokepoints":
+    'This opt-in rule is in no preset, `strict` included, and does nothing until you declare a chokepoint. Turn it on with `"rules": { "package/chokepoints": ["error", { "chokepoints": [{ "protects": "drizzle-orm", "through": "server/utils/db.ts" }] }] }` in `doctor.config.json`. See the [Package guide](/package#chokepoints) for the fields.',
+};
 
 export function renderDiagnosticPage(diagnostic: DiagnosticDocument) {
   const lines = [
@@ -80,12 +78,14 @@ export function renderDiagnosticPage(diagnostic: DiagnosticDocument) {
     );
   } else if (diagnostic.rulePath && diagnostic.framework) {
     lines.push("## Verify the fix", "");
-    const setup = optInSetup(diagnostic.ruleId);
+    const setup = optInSetup[diagnostic.ruleId];
     if (setup) lines.push(setup, "");
     lines.push(
       ...renderRuleInstructions(
         { id: diagnostic.ruleId, framework: diagnostic.framework },
-        "Run only this rule after editing so the report stays focused on the diagnostic you are closing:",
+        diagnostic.framework === "vitest" && diagnostic.ruleId.startsWith("vitest/mocks/")
+          ? "After editing, rerun with the rule enabled to verify the fix:"
+          : "Run only this rule after editing so the report stays focused on the diagnostic you are closing:",
       ),
     );
   }
@@ -135,7 +135,7 @@ export function renderRulePage(rule: RuleDocument) {
       "This opt-in rule requires a `doctor.config.ts` that registers `createNuxtAuthorizationReviewExtension`. See the [Nuxt authorization review setup](/nuxt#optional-api-authorization-review) before running it.",
       "",
     );
-  const setup = optInSetup(rule.id);
+  const setup = optInSetup[rule.id];
   if (setup) lines.push(setup, "");
   lines.push("## Run this rule", "", ...renderRuleInstructions(rule));
   if (rule.why) lines.push("## Why it matters", "", escapeMarkdownText(rule.why), "");
@@ -195,6 +195,7 @@ function renderUsefulLink(link: RuleUsefulLink) {
 
 export const strictOnlyRulePresets: ReadonlyMap<string, string> = new Map([
   ["vite/imports/no-barrel-files", "vite/strict"],
+  ["package/no-stale-agent-docs", "package/strict"],
 ]);
 
 function renderRuleInstructions(rule: Pick<RuleDocument, "id" | "framework">, intro?: string) {
@@ -206,7 +207,18 @@ function renderRuleInstructions(rule: Pick<RuleDocument, "id" | "framework">, in
       "",
     ];
   }
-  return [...(intro ? [intro, ""] : []), "```bash", renderRuleCommand(rule), "```", ""];
+  const lines: string[] = [];
+  if (isOptInVitestRule(rule)) {
+    lines.push(
+      `This opt-in rule is in no preset, \`strict\` included. Enable it in \`doctor.config.json\` by adding \`"${rule.id}": "warn"\` to \`rules\`. The \`--rules\` flag narrows the run; it does not enable the rule. See the [Vitest guide](/vitest) for setup details.`,
+      "",
+    );
+  }
+  return [...lines, ...(intro ? [intro, ""] : []), "```bash", renderRuleCommand(rule), "```", ""];
+}
+
+function isOptInVitestRule(rule: Pick<RuleDocument, "id" | "framework">) {
+  return rule.framework === "vitest" && rule.id.startsWith("vitest/mocks/");
 }
 
 function renderRuleCommand(rule: Pick<RuleDocument, "id" | "framework">) {
@@ -226,6 +238,10 @@ function renderRuleCommand(rule: Pick<RuleDocument, "id" | "framework">) {
     return mcpRecommendedRuleIds.includes(rule.id)
       ? `pnpm vite-doctor . --rules ${rule.id}`
       : `pnpm vite-doctor . --extends auto,mcp/strict --rules ${rule.id}`;
+  if (rule.framework === "vitest")
+    return isOptInVitestRule(rule)
+      ? `pnpm vite-doctor . --rules ${rule.id}`
+      : `pnpm vite-doctor . --extends auto,vitest/strict --rules ${rule.id}`;
   if (rule.framework === "pinia")
     return piniaRecommendedRuleIds.includes(rule.id)
       ? `pnpm vite-doctor . --rules ${rule.id}`

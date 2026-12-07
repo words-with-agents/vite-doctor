@@ -1,13 +1,12 @@
 import { basename, dirname, extname, join, relative, resolve } from "pathe";
 import type { Declaration } from "oxc-parser";
-import type ts from "typescript";
 import { createRule, type ImportGraph, type RuleContext } from "../../../core/index.js";
-import { loadTypeScript } from "../../../core/internal/lazy-parsers.js";
+import { readTsconfigPaths } from "../../../core/internal/project-aliases.js";
 import { parseScript } from "../../../core/internal/script.js";
 import { owningWorkspacePackage } from "../../../core/internal/workspace-packages.js";
 import { diagnostics } from "../../../diagnostics.js";
 import { htmlModuleScripts, importSites } from "./html-module-scripts.js";
-import { isRecord } from "../../../core/internal/utils.js";
+import { isPackageEntry } from "../../../core/internal/package-entries.js";
 import {
   importedName,
   isNodeOf,
@@ -74,7 +73,7 @@ export const noBarrelFiles = createRule({
         const barrel = resolveSpecifier(ctx, ctx.file.path, specifier);
         if (!barrel || barrel === ctx.file.path) return;
         const info = moduleInfo(ctx, barrel);
-        if (!info?.barrelModules || isPackageEntry(ctx, barrel)) return;
+        if (!info?.barrelModules || isPackageEntry(ctx.fs, ctx.project.root, barrel)) return;
 
         const imports: Array<{ local: string; origin: Origin }> = [];
         for (const item of node.specifiers) {
@@ -421,7 +420,7 @@ function resolveSpecifier(ctx: RuleContext, from: string, specifier: string): st
   const clean = specifier;
   const bases = /^\.\.?(?:\/|$)/.test(clean)
     ? [resolve(dirname(from), clean)]
-    : aliasBases(ctx, clean);
+    : aliasBases(ctx, from, clean);
   for (const base of bases) {
     const file = resolveFile(ctx, base);
     if (file && !GENERATED_PATH_RE.test(relative(ctx.project.root, file))) return file;
@@ -445,176 +444,15 @@ function resolveFile(ctx: RuleContext, base: string): string | null {
   return null;
 }
 
-function aliasBases(ctx: RuleContext, specifier: string): string[] {
-  const bases: string[] = [];
-  for (const [pattern, targets] of tsconfigPaths(ctx)) {
-    const star = pattern.indexOf("*");
-    const prefix = star === -1 ? pattern : pattern.slice(0, star);
-    const suffix = star === -1 ? "" : pattern.slice(star + 1);
-    if (
-      star === -1
-        ? specifier !== pattern
-        : !specifier.startsWith(prefix) || !specifier.endsWith(suffix)
-    )
-      continue;
-    const captured =
-      star === -1 ? "" : specifier.slice(prefix.length, specifier.length - suffix.length);
-    bases.push(...targets.map((path) => path.replace("*", captured)));
-  }
-  if (bases.length) return bases;
+function aliasBases(ctx: RuleContext, from: string, specifier: string): string[] {
+  const key = `vite:barrel-tsconfig-paths:${ctx.project.root}`;
+  let paths = ctx.cache.get<ReturnType<typeof readTsconfigPaths>>(key);
+  if (!paths) ctx.cache.set(key, (paths = readTsconfigPaths(ctx.fs, ctx.project.root, true)));
+  const targets = paths(from, specifier);
+  if (targets !== undefined) return targets ?? [];
   const alias = /^[@~]\/(.*)$/.exec(specifier);
   if (!alias) return [];
   return ["src", "app", ""].map((dir) => resolve(ctx.project.root, dir, alias[1]));
-}
-
-function tsconfigPaths(ctx: RuleContext): Array<[string, string[]]> {
-  const key = `vite:barrel-tsconfig-paths:${ctx.project.root}`;
-  const cached = ctx.cache.get<Array<[string, string[]]>>(key);
-  if (cached) return cached;
-  const paths: Array<[string, string[]]> = [];
-  const ts = loadTypeScript();
-  for (const name of ["tsconfig.json", "tsconfig.app.json"]) {
-    const file = resolve(ctx.project.root, name);
-    if (!ctx.fs.stat(file)?.isFile()) continue;
-    const config = ts.readConfigFile(file, (path) => ctx.fs.readText(path));
-    if (config.error) continue;
-    const parsed = ts.parseJsonConfigFileContent(config.config, configHost(ctx), ctx.project.root);
-    // TypeScript sets `pathsBasePath` on parsed options but leaves it out of the public type.
-    const options = parsed.options as ts.CompilerOptions & { pathsBasePath?: string };
-    const base = options.baseUrl ?? options.pathsBasePath ?? ctx.project.root;
-    for (const [pattern, targets] of Object.entries(options.paths ?? {}))
-      paths.push([pattern, targets.map((path) => resolve(base, path))]);
-  }
-  ctx.cache.set(key, paths);
-  return paths;
-}
-
-// Only compiler options are read, so the host never lists directories for `include` patterns.
-function configHost(ctx: RuleContext): ts.ParseConfigHost {
-  return {
-    useCaseSensitiveFileNames: true,
-    readDirectory: () => [],
-    fileExists: (path) => ctx.fs.stat(path)?.isFile() ?? false,
-    readFile: (path) => ctx.fs.readText(path),
-  };
-}
-
-function isPackageEntry(ctx: RuleContext, file: string): boolean {
-  let dir = dirname(file);
-  const root = resolve(ctx.project.root);
-  while (dir.startsWith(root)) {
-    const manifestPath = join(dir, "package.json");
-    if (ctx.fs.stat(manifestPath)?.isFile()) {
-      const manifest = ctx.fs.readJson(manifestPath);
-      if (!isRecord(manifest)) return false;
-      const entries = packageEntryTargets(manifest);
-      return entries.some((entry) => {
-        if (!entry.target) return false;
-        for (const candidate of entrySourceCandidates(dir, entry.target)) {
-          const match = matchesEntry(candidate, file, entry.pattern);
-          if (!match.matched) continue;
-          if (entry.key) {
-            const concreteKey = entry.key.replaceAll("*", match.subpath);
-            const selected = entries
-              .flatMap((item) =>
-                item.key && matchesSubpath(item.key, concreteKey) ? [item.key] : [],
-              )
-              .sort(compareExportKeys)
-              .at(0);
-            if (selected !== entry.key) continue;
-          }
-          return true;
-        }
-        return false;
-      });
-    }
-    if (dir === root) break;
-    dir = dirname(dir);
-  }
-  return false;
-}
-
-function packageEntryTargets(
-  manifest: Record<string, unknown>,
-): Array<{ key: string | null; target: string | null; pattern: boolean }> {
-  const targets: Array<{ key: string | null; target: string | null; pattern: boolean }> = [];
-  const collect = (value: unknown, key: string | null, pattern: boolean) => {
-    if (typeof value === "string" || value === null)
-      targets.push({ key, target: typeof value === "string" ? value : null, pattern });
-    else if (Array.isArray(value)) {
-      for (const item of value) {
-        const before = targets.length;
-        collect(item, key, pattern);
-        if (targets.slice(before).some((entry) => entry.target !== null)) break;
-      }
-    } else if (value && typeof value === "object") {
-      for (const [condition, target] of Object.entries(value)) {
-        collect(target, key, pattern);
-        if (condition === "default") break;
-      }
-    }
-  };
-  const exports = manifest.exports;
-  if (exports != null) {
-    if (
-      typeof exports === "object" &&
-      !Array.isArray(exports) &&
-      Object.keys(exports).some((key) => key.startsWith("."))
-    ) {
-      for (const [key, target] of Object.entries(exports)) {
-        const before = targets.length;
-        collect(target, key, key.split("*").length === 2);
-        if (targets.length === before)
-          targets.push({ key, target: null, pattern: key.split("*").length === 2 });
-      }
-    } else collect(exports, ".", false);
-  } else {
-    collect(manifest.main, null, false);
-    collect(manifest.module, null, false);
-  }
-  return targets;
-}
-
-function matchesEntry(
-  candidate: string,
-  file: string,
-  pattern: boolean,
-): { matched: boolean; subpath: string } {
-  if (!pattern || !candidate.includes("*")) return { matched: candidate === file, subpath: "" };
-  const parts = candidate.split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const [first, ...rest] = parts;
-  const expression = first + "(?<subpath>.+)" + rest.join("\\k<subpath>");
-  const match = new RegExp(`^${expression}$`).exec(file);
-  return { matched: Boolean(match), subpath: match?.groups?.subpath ?? "" };
-}
-
-function compareExportKeys(a: string, b: string): number {
-  const aStar = a.indexOf("*");
-  const bStar = b.indexOf("*");
-  if (aStar === -1) return bStar === -1 ? 0 : -1;
-  if (bStar === -1) return 1;
-  return bStar - aStar || b.length - a.length;
-}
-
-function matchesSubpath(pattern: string, subpath: string): boolean {
-  const expression = pattern
-    .split("*")
-    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-    .join(".*");
-  return new RegExp(`^${expression}$`).test(subpath);
-}
-
-function entrySourceCandidates(dir: string, target: string): string[] {
-  const path = resolve(dir, target);
-  const stem = path.replace(/\.(?:d\.)?[cm]?[jt]sx?$/, "");
-  const sourceStem = resolve(
-    dir,
-    relative(dir, stem).replace(/^(?:dist|lib|build|out|esm|cjs|es)(?=\/)/, "src"),
-  );
-  return [
-    path,
-    ...[stem, sourceStem].flatMap((base) => SCRIPT_EXTENSIONS.map((ext) => base + ext)),
-  ];
 }
 
 function isGenerated(relativePath: string, text: string): boolean {

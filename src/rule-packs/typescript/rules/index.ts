@@ -1,15 +1,19 @@
+export { noAnyTypeAliases } from "./no-any-type-aliases.js";
 export { noArrayFilterMap } from "./no-array-filter-map.js";
 export { noKnownValueWidening } from "./no-known-value-widening.js";
 export { noWidenThenAssert } from "./no-widen-then-assert.js";
 export { noReduceAccumulatorCopy } from "./no-reduce-accumulator-copy.js";
 export { noCallerChosenResultType } from "./no-caller-chosen-result-type.js";
 export { noChainedTypeAssertions } from "./no-chained-type-assertions.js";
+export { maxLines } from "./max-lines.js";
 export { noClonedFunctions } from "./no-cloned-functions.js";
 export { noDivergentGuards } from "./no-divergent-guards.js";
 export { noComments } from "./no-comments.js";
 export { noCrossRealmBuiltinInstanceof } from "./no-cross-realm-builtin-instanceof.js";
 export { noCrossRealmPrototypeIdentity } from "./no-cross-realm-prototype-identity.js";
 export { noCrossRealmWebInstanceof } from "./no-cross-realm-web-instanceof.js";
+export { noFallbackAfterProof } from "./no-fallback-after-proof.js";
+export { noIdentityHelperAssertion } from "./no-identity-helper-assertion.js";
 export { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
 export { noObjectParameters } from "./no-object-parameters.js";
 export { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
@@ -19,18 +23,22 @@ export { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-f
 import { defineRulePack } from "../../../core/index.js";
 import { noCallerChosenResultType } from "./no-caller-chosen-result-type.js";
 import { noChainedTypeAssertions } from "./no-chained-type-assertions.js";
+import { maxLines } from "./max-lines.js";
 import { noClonedFunctions } from "./no-cloned-functions.js";
 import { noDivergentGuards } from "./no-divergent-guards.js";
 import { noComments } from "./no-comments.js";
 import { noCrossRealmBuiltinInstanceof } from "./no-cross-realm-builtin-instanceof.js";
 import { noCrossRealmPrototypeIdentity } from "./no-cross-realm-prototype-identity.js";
 import { noCrossRealmWebInstanceof } from "./no-cross-realm-web-instanceof.js";
+import { noFallbackAfterProof } from "./no-fallback-after-proof.js";
+import { noIdentityHelperAssertion } from "./no-identity-helper-assertion.js";
 import { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
 import { noObjectParameters } from "./no-object-parameters.js";
 import { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 import { noUnvalidatedDeserialization } from "./no-unvalidated-deserialization.js";
 import { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
 
+import { noAnyTypeAliases } from "./no-any-type-aliases.js";
 import { noArrayFilterMap } from "./no-array-filter-map.js";
 import { noKnownValueWidening } from "./no-known-value-widening.js";
 import { noWidenThenAssert } from "./no-widen-then-assert.js";
@@ -48,15 +56,18 @@ const strictRules = [
   noCrossRealmWebInstanceof,
   noCrossRealmBuiltinInstanceof,
   noCrossRealmPrototypeIdentity,
+  noFallbackAfterProof,
+  noIdentityHelperAssertion,
   noInheritedKeyLookup,
   noObjectParameters,
   noUnknownTypeAliases,
+  noAnyTypeAliases,
   requireSafetyCommentForTypeAssertion,
 ];
 
 // Opt-in policy Rules: only a `rules` entry turns them on, so `--strict` stays a set of findings
 // to fix rather than a house style to adopt.
-const optInRules = [noComments, noClonedFunctions, noDivergentGuards];
+const optInRules = [noComments, maxLines, noClonedFunctions, noDivergentGuards];
 
 const typescriptRulePack = defineRulePack({
   name: "vite-doctor/typescript",

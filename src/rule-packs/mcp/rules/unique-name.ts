@@ -51,10 +51,15 @@ export const uniqueName = createRule({
       {
         title: "Name each tool once",
         language: "ts",
+        filename: "server/mcp/tools/orders/list.ts",
+        files: {
+          "server/mcp/tools/users/list.ts":
+            "import { defineMcpTool } from 'nitro-mcp-toolkit'\n\nexport default defineMcpTool({ handler: listUsers })",
+        },
         invalid:
-          "// server/mcp/tools/orders/list.ts\nexport default defineMcpTool({ handler: listOrders })\n// server/mcp/tools/users/list.ts\nexport default defineMcpTool({ handler: listUsers })",
+          "// server/mcp/tools/users/list.ts defines another tool named list\nimport { defineMcpTool } from 'nitro-mcp-toolkit'\n\nexport default defineMcpTool({ handler: listOrders })",
         valid:
-          "// server/mcp/tools/orders/list.ts\nexport default defineMcpTool({ name: 'list_orders', handler: listOrders })\n// server/mcp/tools/users/list.ts\nexport default defineMcpTool({ name: 'list_users', handler: listUsers })",
+          "import { defineMcpTool } from 'nitro-mcp-toolkit'\n\nexport default defineMcpTool({ name: 'list_orders', handler: listOrders })",
       },
     ],
     category: "tools",

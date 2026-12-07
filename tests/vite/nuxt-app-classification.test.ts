@@ -199,7 +199,7 @@ test("Nuxt routing rules report in a Nuxt module's runtime directory", async () 
 });
 
 const buttonRule = "vue/template/html-button-has-type";
-const button = "<template><button>Save</button></template>\n";
+const button = "<template><form><button>Save</button></form></template>\n";
 
 test("a root dependency activates its Rule Pack for the root's own files only", async () => {
   const root = fixture({
