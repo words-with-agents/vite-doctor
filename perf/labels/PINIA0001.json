@@ -17,6 +17,24 @@
       "corpus": "vitesse",
       "file": "src/stores/user.ts",
       "note": "unique store id"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-ant-design-vue/src/store/modules/app/account.ts",
+      "line": 4,
+      "note": "store id \"appAccount\" repeated in nine apps that each create their own Pinia; `@/` resolved against another app"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-antdv-next/src/store/modules/app/account.ts",
+      "line": 4,
+      "note": "store id \"appAccount\" repeated in nine apps that each create their own Pinia; `@/` resolved against another app"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-arco-design-vue/src/store/modules/app/account.ts",
+      "line": 4,
+      "note": "store id \"appAccount\" repeated in nine apps that each create their own Pinia; `@/` resolved against another app"
     }
   ],
   "audit": {
@@ -30,7 +48,8 @@
         "read": 54,
         "correct": 0,
         "debatable": 0,
-        "false": 54
+        "false": 54,
+        "after": 0
       }
     ]
   }

@@ -46,7 +46,9 @@ async function edges(files: Record<string, string>) {
     ["DOC0003", "DOC0004"].includes(item.code),
   );
   return graph!.edges
-    .filter((edge) => /^(src|tools)\//.test(relative(root, edge.from)) && edge.specifier !== "vue")
+    .filter(
+      (edge) => /^(apps|src|tools)\//.test(relative(root, edge.from)) && edge.specifier !== "vue",
+    )
     .map(
       (edge) =>
         `${relative(root, edge.from)} ${edge.specifier} -> ${edge.to ? relative(root, edge.to) : "?"}`,
@@ -65,6 +67,51 @@ test("the import graph follows tsconfig paths through references and extends, an
     "src/components/PriceTag.vue ~/format -> src/lib/format.ts",
     "src/main.ts @/App.vue -> src/App.vue",
   ]);
+});
+
+const splitWorkspace = {
+  "pnpm-workspace.yaml": "packages:\n  - apps/*\n",
+  "apps/web/package.json": JSON.stringify({ name: "@demo/web" }),
+  "apps/web/src/main.ts": 'import "@/cart";',
+  "lib/cart.ts": "export {};",
+};
+const rootAlias = `import { resolve } from 'node:path';
+export default { resolve: { alias: { '@': resolve(__dirname, 'lib') } } };`;
+
+test("a package tsconfig does not hide the root Vite alias", async () => {
+  expect(
+    await edges({
+      ...splitWorkspace,
+      "vite.config.ts": rootAlias,
+      "apps/web/tsconfig.json": JSON.stringify({ compilerOptions: { strict: true } }),
+    }),
+  ).toEqual(["apps/web/src/main.ts @/cart -> lib/cart.ts"]);
+});
+
+test("a package Vite config can enable paths from the root tsconfig", async () => {
+  expect(
+    await edges({
+      ...splitWorkspace,
+      "vite.config.ts": "export default {};",
+      "apps/web/vite.config.ts": enablePaths,
+      "tsconfig.json": JSON.stringify({
+        include: ["apps/web/src/**/*"],
+        compilerOptions: { paths: { "@/*": ["./lib/*"] } },
+      }),
+    }),
+  ).toEqual(["apps/web/src/main.ts @/cart -> lib/cart.ts"]);
+});
+
+test("an unreadable package alias blocks both the root alias and the workspace heuristic", async () => {
+  expect(
+    await edges({
+      ...splitWorkspace,
+      "vite.config.ts": rootAlias,
+      "apps/web/vite.config.ts":
+        "export default () => ({ resolve: { alias: { '@': process.env.APP_DIR } } });",
+      "shared/cart.ts": "export {};",
+    }),
+  ).toEqual(["apps/web/src/main.ts @/cart -> ?"]);
 });
 
 test("an alias Doctor cannot read statically leaves its imports unresolved and unreported", async () => {
