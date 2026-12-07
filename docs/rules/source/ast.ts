@@ -89,8 +89,7 @@ export function readString(object: ObjectExpression, key: string) {
     : "";
 }
 
-function readText(object: ObjectExpression, key: string) {
-  const value = findProperty(object, key)?.value;
+function readTextValue(value: ObjectProperty["value"] | undefined) {
   if (value?.type === "Literal" && typeof value.value === "string") return value.value;
   if (value?.type !== "TemplateLiteral") return "";
   return value.quasis.map((quasi) => quasi.value.cooked ?? quasi.value.raw).join("");
@@ -119,10 +118,22 @@ export function readExamples(object: ObjectExpression): RuleExample[] {
     .map((element) => ({
       title: readString(element, "title"),
       language: readString(element, "language") || "ts",
-      invalid: readText(element, "invalid"),
-      valid: readText(element, "valid"),
+      filename: readString(element, "filename") || undefined,
+      files: readExampleFiles(element),
+      invalid: readTextValue(findProperty(element, "invalid")?.value),
+      valid: readTextValue(findProperty(element, "valid")?.value),
     }))
     .filter((example) => example.invalid || example.valid);
+}
+
+function readExampleFiles(example: ObjectExpression): RuleExample["files"] {
+  const files = findProperty(example, "files")?.value;
+  if (files?.type !== "ObjectExpression") return undefined;
+  return files.properties.flatMap((property): [string, string][] => {
+    if (property.type !== "Property") return [];
+    const filename = propertyName(property);
+    return filename ? [[filename, readTextValue(property.value)]] : [];
+  });
 }
 
 export function readStringArray(object: ObjectExpression, key: string) {

@@ -18,6 +18,8 @@ export type RuleFramework =
 export interface RuleExample {
   title: string;
   language: string;
+  filename?: string;
+  files?: [filename: string, contents: string][];
   invalid: string;
   valid: string;
 }

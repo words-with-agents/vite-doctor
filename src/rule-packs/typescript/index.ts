@@ -21,6 +21,7 @@ export {
   noObjectParameters,
   noProbeOnOwnedValue,
   noRealmProbeOnJson,
+  noRestatedUnion,
   noUnpassedParameter,
   noUnknownTypeAliases,
   noUnvalidatedDeserialization,

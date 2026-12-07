@@ -16,6 +16,7 @@ export { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
 export { traceExportedCallers } from "./exported-callers.js";
 export { noCallerProvenGuard } from "./no-caller-proven-guard.js";
 export { noDeadParameterDefault, noUnpassedParameter } from "./no-dead-parameter-default.js";
+export { noRestatedUnion } from "./no-restated-union.js";
 export { noObjectParameters } from "./no-object-parameters.js";
 export { noProbeOnOwnedValue } from "./no-probe-on-owned-value.js";
 export { noDuplicateRecognizers } from "./no-duplicate-recognizers.js";
@@ -38,6 +39,7 @@ import { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
 import { traceExportedCallers } from "./exported-callers.js";
 import { noCallerProvenGuard } from "./no-caller-proven-guard.js";
 import { noDeadParameterDefault, noUnpassedParameter } from "./no-dead-parameter-default.js";
+import { noRestatedUnion } from "./no-restated-union.js";
 import { noObjectParameters } from "./no-object-parameters.js";
 import { noProbeOnOwnedValue } from "./no-probe-on-owned-value.js";
 import { noDuplicateRecognizers } from "./no-duplicate-recognizers.js";
@@ -60,7 +62,6 @@ const strictRules = [
   noWidenThenAssert,
   noReduceAccumulatorCopy,
   noCallerChosenResultType,
-  noChainedTypeAssertions,
   ...recommendedRules,
   noCrossRealmWebInstanceof,
   noCrossRealmBuiltinInstanceof,
@@ -69,6 +70,7 @@ const strictRules = [
   noIdentityHelperAssertion,
   noInheritedKeyLookup,
   noObjectParameters,
+  noRestatedUnion,
   noUnknownTypeAliases,
   noAnyTypeAliases,
   noDeadParameterDefault,
@@ -80,9 +82,7 @@ const strictRules = [
   requireSafetyCommentForTypeAssertion,
 ];
 
-// Opt-in policy Rules: only a `rules` entry turns them on, so `--strict` stays a set of findings
-// to fix rather than a house style to adopt.
-const optInRules = [noComments, maxLines, noDuplicateRecognizers];
+const optInRules = [noChainedTypeAssertions, noComments, maxLines, noDuplicateRecognizers];
 
 const typescriptRulePack = defineRulePack({
   name: "vite-doctor/typescript",

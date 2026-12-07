@@ -10,6 +10,8 @@ const noCommentsSetup =
   'This opt-in rule is in no preset, `strict` included. Turn it on with `"rules": { "typescript/strict/no-comments": "warn" }` in `doctor.config.json`. See the [TypeScript guide](/typescript#delete-comments-no-tool-reads) for what it keeps, its options, how to adopt it with `--since`, and how `--unsafe-fix` deletes comments once you have classified them.';
 
 const optInSetup: Record<string, string> = {
+  "typescript/evidence/no-chained-type-assertions":
+    'This opt-in rule is in no preset, `strict` included. Before running the command, enable it by adding `"typescript/evidence/no-chained-type-assertions": "warn"` to `rules` in `doctor.config.json`. The `--rules` flag filters enabled rules; it does not enable them. See the [TypeScript guide](/typescript#opt-in-to-checking-chained-type-assertions) for setup details.',
   "typescript/strict/no-comments": noCommentsSetup,
   "package/agent-areas":
     'This opt-in rule is in no preset, `strict` included, and does nothing until you configure the area map. Turn it on with `"rules": { "package/agent-areas": ["warn", { "areas": [{ "name": "core", "paths": ["src/core/**"], "doc": "docs/core.md", "check": "test:core" }] }] }` in `doctor.config.json`. See the [Package guide](/package#agent-docs) for the fields.',
@@ -174,15 +176,23 @@ function renderMdcComponent(name: string, props: Record<string, string>) {
 
 function renderExample(example: RuleExample, index: number) {
   const language = example.language || "ts";
+  const snippet = example.filename ? `${language} [${example.filename}]` : language;
   const lines = [];
   lines.push(`### ${example.title || `Alternative ${index + 1}`}`, "");
+  if (example.files?.length) {
+    lines.push("Files shared by both versions:", "");
+    for (const [filename, contents] of example.files) {
+      const extension = filename.split("/").at(-1)?.split(".").slice(1).at(-1) ?? "text";
+      lines.push(`\`\`\`${extension} [${filename}]`, trimCode(contents), "```", "");
+    }
+  }
   if (example.invalid) {
     lines.push("Before", "");
-    lines.push(`\`\`\`${language}`, trimCode(example.invalid), "```", "");
+    lines.push(`\`\`\`${snippet}`, trimCode(example.invalid), "```", "");
   }
   if (example.valid) {
     lines.push("After", "");
-    lines.push(`\`\`\`${language}`, trimCode(example.valid), "```", "");
+    lines.push(`\`\`\`${snippet}`, trimCode(example.valid), "```", "");
   }
   return lines;
 }

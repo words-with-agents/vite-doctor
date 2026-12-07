@@ -31,6 +31,7 @@ export const typescriptDiagnosticEntries = [
   { code: "TS0030", ruleId: "typescript/evidence/no-duplicate-recognizers" },
   { code: "TS0034", ruleId: "typescript/evidence/no-fallback-after-proof" },
   { code: "TS0035", ruleId: "typescript/strict/max-lines" },
+  { code: "TS0036", ruleId: "typescript/evidence/no-restated-union" },
 ] as const;
 
 const typescriptDiagnosticRegistry = defineDoctorDiagnostics(typescriptDiagnosticEntries);

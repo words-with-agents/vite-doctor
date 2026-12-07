@@ -138,6 +138,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "nuxt/state/no-nonserializable-usestate": "useState values",
   "nuxt/state/prefer-explicit-usestate-key-in-exported-composables": "useState keys",
   "nuxt/structure/no-server-types-in-app": "Server types in app",
+  "nuxt/layers/no-upward-import": "Upward layer imports",
   "nuxt/structure/no-server-utils-in-app": "Server code in app",
   "nuxt/structure/no-app-code-in-server": "App code in server",
   "nuxt/structure/no-app-types-in-server": "App types in server",
@@ -190,6 +191,7 @@ export const ruleNavigationTitles: Record<string, string> = {
 
   "design-system/no-arbitrary-values": "Arbitrary values",
   "design-system/no-inline-styles": "Inline styles",
+  "design-system/no-dynamic-inline-styles": "Dynamic styles",
   "design-system/limit-per-view": "Limits per view",
   "design-system/no-raw-colors": "Color tokens",
   "design-system/no-restyle": "Component restyling",
@@ -210,6 +212,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "typescript/evidence/no-duplicate-recognizers": "Class recognizers",
   "typescript/evidence/no-fallback-after-proof": "Fallback after proof",
   "typescript/evidence/no-identity-helper-assertion": "Identity helpers",
+  "typescript/evidence/no-restated-union": "Restated unions",
   "typescript/evidence/no-known-value-widening": "Value widening",
   "typescript/evidence/no-object-parameters": "object parameters",
   "typescript/evidence/no-probe-on-owned-value": "Probes on own values",

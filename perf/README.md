@@ -170,9 +170,15 @@ A labels file may carry an `audit` block: the result of reading a code's finding
 `doctor` is the Doctor commit SHA the findings come from, `preset` the preset they were reported
 under, and each cluster groups findings of one shape in one corpus. `findings` is how many the
 cluster holds, `read` how many you read, and `correct + debatable + false` must equal `read`. The
-lab validates the block whenever it loads labels, and `pnpm perf audit` prints one row per code
-with an audit: findings, read, correct, debatable, false, and `false %` (false over read, `-` when
-nothing was read).
+lab validates the block whenever it loads labels, and `pnpm perf audit [--preset auto|strict]
+[--max-false <pct>]` prints one row per code with an audit: findings, read, correct, debatable,
+false, and `false %`, then lists the clusters with `read: 0` as unread. `false %` weights each read
+cluster's false share (false over read) by the cluster's findings, so a large cluster read through a
+small sample counts for its size; unread clusters add nothing to it, and it is `-` when nothing was
+read. The command exits 1 when the unrounded rate for a Rule enabled by the preset (default `auto`)
+is over `--max-false` percent (default 2). Codes not enabled or not shipped by the selected Doctor
+build still appear in the table. The command reads the presets from the built Doctor, so run
+`pnpm build` first.
 
 ### Inventory
 

@@ -2,6 +2,7 @@ import { Linter } from "eslint";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import {
   noArbitraryValues,
+  noDynamicInlineStyles,
   noInlineStyles,
   noRawColors,
   designSystemRulePack,
@@ -138,7 +139,8 @@ test("design-system Rules share one ESLint verify per file when they run file by
   );
 
   // The first file teaches the run which design-system Rules are enabled; every later file is one verify.
-  expect(verify).toHaveBeenCalledTimes(fileRules.length + files.length - 1);
+  // no-dynamic-inline-styles reads the same upstream Rule as no-inline-styles, so it adds no verify.
+  expect(verify).toHaveBeenCalledTimes(fileRules.length - 1 + files.length - 1);
   expect(fileMajor).toHaveLength(ruleMajor.length);
   expect(fileMajor).toEqual(expect.arrayContaining(ruleMajor));
 });
@@ -217,6 +219,7 @@ test("uses Tailwind and Nuxt UI package activation and composed presets", () => 
   expect(designSystemRulePack.presets.strict?.toSorted()).toEqual([
     "design-system/limit-per-view",
     "design-system/no-arbitrary-values",
+    "design-system/no-dynamic-inline-styles",
     "design-system/no-inline-styles",
     "design-system/no-raw-colors",
     "design-system/no-restyle",
@@ -545,4 +548,65 @@ test("skips Next.js image routes only in a Next.js app", async () => {
   expect(next.diagnostics.map((d) => d.file.slice(d.file.indexOf("/src/") + 1))).toEqual([
     "src/components/opengraph-image.tsx",
   ]);
+});
+
+test("reports a style binding Doctor cannot read as DS0010 under the strict preset only", async () => {
+  const files = {
+    "src/Badge.vue": [
+      '<script setup lang="ts">',
+      "const style = computed(() => ({ color: theme.value }))",
+      "</script>",
+      "<template>",
+      '  <span :style="style" />',
+      "</template>",
+      "",
+    ].join("\n"),
+  };
+  const run = (rules: typeof designSystemRules) =>
+    runProjectFixture({
+      framework: "vue",
+      dependencies: { tailwindcss: "^4.0.0" },
+      rules,
+      files,
+    });
+  const recommended = designSystemRules.filter((rule) =>
+    designSystemRulePack.presets.recommended.includes(rule.meta.id),
+  );
+  expect((await run(recommended)).diagnostics).toEqual([]);
+  expect((await run(designSystemRules)).diagnostics.map((d) => d.code)).toEqual(["DS0010"]);
+});
+
+test.each([
+  [{ message: "Use the design system." }, "Use the design system."],
+  [{ settings: { note: "See DESIGN.md." } }, "See DESIGN.md."],
+  [{ contracts: [{ pattern: "^Badge$", message: "Use Badge tokens." }] }, "Use Badge tokens."],
+])("routes DS0004 and DS0010 independently of custom wording (%j)", async (options, wording) => {
+  const run = (rules: typeof designSystemRules) =>
+    runProjectFixture({
+      framework: "vue",
+      dependencies: { tailwindcss: "^4.0.0" },
+      rules,
+      config: {
+        rules: Object.fromEntries(rules.map((rule) => [rule.meta.id, ["warn", options]])),
+      },
+      files: {
+        "src/Example.vue": [
+          '<script setup lang="ts">',
+          "const style = computed(() => ({ color: theme.value }))",
+          "</script>",
+          "<template>",
+          '  <Badge :style="style" />',
+          "  <Badge :style=\"{ width: '12px' }\" />",
+          "</template>",
+        ].join("\n"),
+      },
+    });
+  const summarize = (result: Awaited<ReturnType<typeof run>>) =>
+    result.diagnostics.map(({ code, range, why }) => [code, range?.line, why.includes(wording)]);
+  expect(summarize(await run([noInlineStyles, noDynamicInlineStyles]))).toEqual([
+    ["DS0004", 6, true],
+    ["DS0010", 5, true],
+  ]);
+  expect(summarize(await run([noInlineStyles]))).toEqual([["DS0004", 6, true]]);
+  expect(summarize(await run([noDynamicInlineStyles]))).toEqual([["DS0010", 5, true]]);
 });
