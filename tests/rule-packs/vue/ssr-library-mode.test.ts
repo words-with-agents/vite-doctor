@@ -760,8 +760,8 @@ const options = {
 </script>
 <template><Uploader :options="options" /></template>`,
     "packages/ui/src/Captcha.vue": `<script setup lang="ts">
-import { computed } from 'vue';
-const factor = computed(() => Math.random() + 1);
+import { computed as derive } from 'vue';
+const factor = derive(() => Math.random() + 1);
 function move(x: number) { return x * factor.value }
 </script>
 <template><Slider @move="move" /></template>`,
@@ -785,6 +785,63 @@ const stamp = { at: Date.now() };
     "vue/ssr/no-random-or-local-time-render:packages/ui/src/Rendered.vue:3",
     "vue/ssr/no-random-or-local-time-render:packages/ui/src/Rendered.vue:5",
   ]);
+});
+
+test.each([
+  [
+    "property getter",
+    `<script setup>
+const clock = { get stamp() { return Math.random() } };
+</script><template>{{ clock.stamp }}</template>`,
+  ],
+  [
+    "setup method call",
+    `<script setup>
+const clock = { stamp() { return Math.random() } };
+const stamp = clock.stamp();
+</script><template>{{ stamp }}</template>`,
+  ],
+  [
+    "template method call",
+    `<script setup>
+const clock = { stamp: () => Math.random() };
+</script><template>{{ clock.stamp() }}</template>`,
+  ],
+  [
+    "Vue setup option",
+    `<script>
+import { defineComponent } from 'vue';
+const options = { setup() { return { stamp: Math.random() } } };
+export default defineComponent(options);
+</script><template>{{ stamp }}</template>`,
+  ],
+  [
+    "shadowed computed",
+    `<script setup>
+function computed(read) { return read() }
+let stamp;
+const unused = computed(() => { stamp = Math.random() });
+</script><template>{{ stamp }}</template>`,
+  ],
+  [
+    "computed destructuring",
+    `<script setup>
+import { computed } from 'vue';
+const { value: stamp } = computed(() => Math.random());
+</script><template>{{ stamp }}</template>`,
+  ],
+  [
+    "computed component tag",
+    `<script setup>
+import { computed } from 'vue';
+const RenderChoice = computed(() => Math.random() > 0.5 ? 'div' : 'span');
+</script><template><render-choice /></template>`,
+  ],
+])("reports a random value evaluated during SSR: %s", async (_scenario, source) => {
+  const root = libraryWorkspace({ "packages/ui/src/Render.vue": source });
+  expect(
+    (await ssrDiagnostics(root)).filter((item) => item.includes("no-random-or-local-time-render")),
+  ).toHaveLength(1);
 });
 
 const browserSetup = `<script setup>
