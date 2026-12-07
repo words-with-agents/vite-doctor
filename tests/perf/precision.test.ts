@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import corpora from "../../perf/corpora.json" with { type: "json" };
+import vitestLabels from "../../perf/labels/VITEST0003.json" with { type: "json" };
 import { codeTable, tallyCodes } from "../../perf/inventory.mjs";
 import {
   checkLabels,
@@ -84,7 +85,11 @@ describe("combined precision gate", () => {
     mkdirSync(join(lab, "perf", "labels"));
     writeFileSync(
       join(lab, "perf", "corpora.json"),
-      JSON.stringify(corpora.filter(({ name }) => ["vitehub", "vitesse", "strata"].includes(name))),
+      JSON.stringify(
+        corpora.filter(({ name }) =>
+          ["vitehub", "vitesse", "strata", "vitest", "glosslint", "vitehub-before"].includes(name),
+        ),
+      ),
     );
     mkdirSync(join(lab, "dist"));
     writeFileSync(join(lab, "dist", "cli.mjs"), "");
@@ -125,6 +130,29 @@ describe("combined precision gate", () => {
     const explicit = run("precision", "--all", "--corpus", "strata");
     expect(explicit.status).toBe(1);
     expect(explicit.stderr + explicit.stdout).toContain("strata fetch requires credentials");
+  });
+
+  it("includes both VITEST0003 label types under the default single-code selector", () => {
+    writeLabels(vitestLabels.code, vitestLabels);
+    const { stdout } = run("precision", "--code", vitestLabels.code);
+    expect(stdout).toContain("| vitest |");
+    expect(stdout).not.toContain("VITEST0003 is unmeasured");
+  });
+
+  it("rejects conflicting shared Rule options before scanning corpora", () => {
+    for (const [code, through] of [
+      ["PKG0014", "b.ts"],
+      ["PKG0015", "c.ts"],
+    ]) {
+      writeLabels(code, {
+        rule: "package/chokepoints",
+        declarations: { vitehub: { options: { chokepoints: [{ protects: "a", through }] } } },
+      });
+    }
+    const { status, stderr, stdout } = run("precision", "--all", "--corpus", "vitehub");
+    expect(status).toBe(1);
+    expect(stderr).toMatch(/Conflicting declarations for vitehub.*PKG0014 and PKG0015/);
+    expect(stdout).not.toContain("| Corpus |");
   });
 
   it("keeps successful label results when another corpus fails", () => {
@@ -263,10 +291,12 @@ describe("unmeasured codes", () => {
 describe("declarations in precision config", () => {
   const labels: Parameters<typeof precisionConfig>[0] = [
     {
+      code: "PKG0014",
       rule: "package/chokepoints",
       declarations: { doctor: { options: { chokepoints: [{ protects: "a", through: "b.ts" }] } } },
     },
     {
+      code: "NITRO0038",
       rule: "nitro/security/require-declared-guard",
       declarations: { vitehub: { guards: [{ routes: "/api/**", guard: "requireUser" }] } },
     },
@@ -281,5 +311,30 @@ describe("declarations in precision config", () => {
       guards: [{ routes: "/api/**", guard: "requireUser" }],
     });
     expect(precisionConfig(labels, undefined)).not.toHaveProperty("guards");
+  });
+
+  it("accepts equivalent options and rejects conflicts between codes sharing a Rule", () => {
+    const shared = [
+      {
+        code: "PKG0014",
+        rule: "package/chokepoints",
+        declarations: { doctor: { options: { protects: "a", through: "b.ts" } } },
+      },
+      {
+        code: "PKG0015",
+        rule: "package/chokepoints",
+        declarations: { doctor: { options: { through: "b.ts", protects: "a" } } },
+      },
+    ];
+    expect(precisionConfig(shared, undefined, "doctor").rules).toEqual({
+      "package/chokepoints": ["warn", { protects: "a", through: "b.ts" }],
+    });
+    shared[1].declarations.doctor.options.through = "c.ts";
+    expect(() => precisionConfig(shared, undefined, "doctor")).toThrow(
+      /doctor.*package\/chokepoints.*PKG0014.*PKG0015/,
+    );
+    expect(precisionConfig(shared, undefined, "vitehub").rules).toEqual({
+      "package/chokepoints": "warn",
+    });
   });
 });

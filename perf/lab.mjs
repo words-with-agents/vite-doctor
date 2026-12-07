@@ -430,6 +430,7 @@ async function precision() {
     console.log(`\nSKIP: no labeled code runs under preset ${preset}.`);
     return;
   }
+  const corpusArgs = new Map(selected.map(({ name }) => [name, argsFor(name)]));
   const omitted = precisionCorpora.filter((corpus) => corpus.optIn && !selected.includes(corpus));
   if (omitted.length)
     console.log(`Opt-in corpora not checked: ${omitted.map((corpus) => corpus.name).join(", ")}`);
@@ -450,7 +451,7 @@ async function precision() {
     const root = projectRoot(corpus, state ? preparedRoot(corpus) : cloneRoot(corpus));
     let sample;
     try {
-      sample = runDoctor(cli, doctor, root, argsFor(corpus.name));
+      sample = runDoctor(cli, doctor, root, corpusArgs.get(corpus.name));
     } catch (error) {
       if (!values.all) throw error;
       crashed.add(corpus.name);

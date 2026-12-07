@@ -1,5 +1,7 @@
-import { createRule } from "../../../core/index.js";
+import { createRule, type RuleContext } from "../../../core/index.js";
 import {
+  isFunctionNode,
+  memberName,
   unwrapExpression,
   walk,
   TYPE_PARENS_CHAIN,
@@ -7,13 +9,29 @@ import {
   type Node,
 } from "../../../core/ast.js";
 import { hasDoneCallback, isSingleAwaitedCall, mayAssert } from "../assertions.js";
-import { binding, resolveFunction, vitestApi } from "../bindings.js";
+import { binding, constDeclaration, resolveFunction, vitestApi } from "../bindings.js";
 import { testAnalysis } from "../test-calls.js";
 import { report } from "./shared.js";
 
 const ruleId = "vitest/tests/no-assertionless-test";
 // Vitest typecheck files: the compiler is the assertion, through `@ts-expect-error` and type-level calls.
 const TYPE_TEST_FILE = /\.(?:test|spec)-d\.[cm]?[jt]sx?$/;
+const MUTATION_METHODS = new Set([
+  "add",
+  "clear",
+  "copyWithin",
+  "delete",
+  "fill",
+  "pop",
+  "push",
+  "reverse",
+  "set",
+  "shift",
+  "sort",
+  "splice",
+  "unshift",
+]);
+type TestAnalysis = NonNullable<ReturnType<typeof testAnalysis>>;
 
 export const noAssertionlessTest = createRule({
   meta: {
@@ -52,7 +70,7 @@ export const noAssertionlessTest = createRule({
           if (disabled || !fn.body) continue;
           if (hasDoneCallback(fn) || isSingleAwaitedCall(fn) || mayAssert(fn.body, analysis))
             continue;
-          if (assertsElsewhere(ctx.file.text, fn, analysis)) continue;
+          if (assertsElsewhere(ctx, fn.body, fn, analysis)) continue;
           report(
             ctx,
             call,
@@ -67,7 +85,7 @@ export const noAssertionlessTest = createRule({
   },
 });
 
-function fileAssertsInHooks(analysis: NonNullable<ReturnType<typeof testAnalysis>>): boolean {
+function fileAssertsInHooks(analysis: TestAnalysis): boolean {
   const { scope } = analysis;
   return scope.ast.body.some((statement) => {
     if (statement.type !== "ExpressionStatement" || statement.expression.type !== "CallExpression")
@@ -85,13 +103,18 @@ function fileAssertsInHooks(analysis: NonNullable<ReturnType<typeof testAnalysis
  * or a call nested in another test (not a test of its own).
  */
 function assertsElsewhere(
-  text: string,
+  ctx: RuleContext,
+  body: Node,
   fn: FunctionNode,
-  analysis: NonNullable<ReturnType<typeof testAnalysis>>,
+  analysis: TestAnalysis,
 ): boolean {
   const [from, to] = fn.range ?? [0, 0];
-  const source = text.slice(from, to);
-  if (/@ts-expect-error|\bsatisfies\b|\bexpectType\b/.test(source)) return true;
+  if (
+    ctx.file.scriptAst?.comments.some(
+      ({ start, end, value }) => start >= from && end <= to && /^\s*@ts-expect-error\b/.test(value),
+    )
+  )
+    return true;
   for (
     let node: Node | undefined = analysis.parents.get(fn);
     node;
@@ -106,13 +129,45 @@ function assertsElsewhere(
     const def = root.type === "Identifier" ? binding(analysis.scope, root)?.defs[0] : undefined;
     return def?.type === "Variable" && (def.name.range[0] < from || def.name.range[0] > to);
   };
-  walk(fn.body!, (node) => {
-    if (found) return false;
-    if (node.type === "ThrowStatement") found = true;
+  walk(body, (node) => {
+    if (found || isFunctionNode(node)) return false;
+    if (node.type === "TSSatisfiesExpression") found = true;
+    else if (node.type === "AwaitExpression")
+      found = awaitsSynchronization(node.argument, analysis);
+    else if (node.type === "ThrowStatement") found = escapesCatch(node, body, analysis);
     else if (node.type === "AssignmentExpression") found = outside(node.left);
     else if (node.type === "UpdateExpression") found = outside(node.argument);
-    else if (node.type === "CallExpression" && node.callee.type === "MemberExpression")
+    else if (
+      node.type === "CallExpression" &&
+      node.callee.type === "MemberExpression" &&
+      MUTATION_METHODS.has(memberName(node.callee) ?? "")
+    )
       found = outside(node.callee.object);
   });
   return found;
+}
+
+function escapesCatch(node: Node, body: Node, { parents }: TestAnalysis): boolean {
+  for (let child = node; child !== body;) {
+    const parent = parents.get(child);
+    if (!parent) break;
+    if (parent.type === "TryStatement" && parent.block === child && parent.handler) return false;
+    child = parent;
+  }
+  return true;
+}
+
+function awaitsSynchronization(argument: Node, { scope }: TestAnalysis): boolean {
+  const awaited = unwrapExpression(argument, TYPE_PARENS_CHAIN);
+  if (awaited.type === "MemberExpression" || awaited.type === "NewExpression") return true;
+  if (awaited.type !== "Identifier" || /^(undefined|NaN|Infinity)$/.test(awaited.name))
+    return false;
+  const init = unwrapExpression(constDeclaration(scope, awaited)?.init, TYPE_PARENS_CHAIN);
+  return (
+    !init ||
+    init.type === "CallExpression" ||
+    init.type === "NewExpression" ||
+    init.type === "Identifier" ||
+    init.type === "MemberExpression"
+  );
 }

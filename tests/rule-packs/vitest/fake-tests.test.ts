@@ -116,12 +116,39 @@ describe('rules', () => {
 const seen = []
 test('a', () => { // @ts-expect-error wrong
   run(1) })
+test('type assertion', () => { const result = run() satisfies string })
 test('b', () => { if (bad()) throw new Error('x') })
 test('c', () => { seen.push(1) })
+test('state assignment', () => { seen[0] = 2 })
+test('throw from catch', () => { try { run() } catch (error) { throw error } })
 test('d', () => { expect(() => { test('inner', () => { run() }) }).toThrow() })
 test('e', () => { const local = []; local.push(1) })
 `),
     ).toEqual(["VITEST0003"]);
+  });
+
+  test("does not count teardown or scalar awaits as assertions", async () => {
+    expect(
+      await codes(`
+afterEach(async () => { const cleanup = Promise.resolve(); await cleanup })
+test('empty', () => {})
+test('number literal', async () => { await 0 })
+test('scalar binding', async () => { const value = 0; await value })
+test('synchronization', async () => { const gate = Promise.resolve(); await gate })
+`),
+    ).toEqual(Array(3).fill("VITEST0003"));
+  });
+
+  test("reports reads, strings, caught throws and uncalled callbacks", async () => {
+    expect(
+      await codes(`
+const records = []
+test('read', () => { records.slice() })
+test('log', () => { console.log('satisfies expectType @ts-expect-error') })
+test('caught', () => { try { throw new Error('x') } catch {} })
+test('uncalled', () => { const later = () => { throw new Error('x') } })
+`),
+    ).toEqual(Array(4).fill("VITEST0003"));
   });
 
   test("ignores test and it that Vitest does not own", async () => {

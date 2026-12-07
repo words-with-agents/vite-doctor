@@ -132,27 +132,13 @@ function fromCallResult({ scope }: TestAnalysis, callee: Node, parent: Node | un
   return declarator.id.type !== "Identifier" || parent?.type === "AwaitExpression";
 }
 
-/** An `await` of something that is not a call waits on a promise another test resolves. */
-function awaitsSynchronization(body: Node): boolean {
-  let found = false;
-  walk(body, (node) => {
-    if (found) return false;
-    if (
-      node.type === "AwaitExpression" &&
-      unwrapExpression(node.argument, TYPE_PARENS_CHAIN).type !== "CallExpression"
-    )
-      found = true;
-  });
-  return found;
-}
-
 /**
  * Whether `body` can make an assertion: it calls `expect`, `assert*` or `expectTypeOf`, calls a
  * same-file function that does (one level), or calls an imported function Doctor cannot read and
  * that may assert. Nested callbacks count, so `await vi.waitFor(() => expect(x))` is an assertion.
  */
 export function mayAssert(body: Node, analysis: TestAnalysis, followLocal = true): boolean {
-  let found = awaitsSynchronization(body);
+  let found = false;
   walk(body, (node, parent) => {
     if (found) return false;
     if (node.type !== "CallExpression") return;

@@ -327,8 +327,6 @@
     "description": "Large monorepo with VitePress docs and Vue UI",
     "repo": "https://github.com/vitest-dev/vitest",
     "sha": "fa8530230d0b7845c71b148954c171e1fd03cc85",
-    "precision": true,
-    "optIn": true,
-    "campaign": true
+    "precision": true
   }
 ]

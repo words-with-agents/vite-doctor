@@ -25,7 +25,12 @@ export interface Declaration {
   options?: unknown;
 }
 export function precisionConfig(
-  labelsList: { rule: string; analysis?: string; declarations?: Record<string, Declaration> }[],
+  labelsList: {
+    code: string;
+    rule: string;
+    analysis?: string;
+    declarations?: Record<string, Declaration>;
+  }[],
   preset: "auto" | "strict" | undefined,
   corpus?: string,
 ): {
