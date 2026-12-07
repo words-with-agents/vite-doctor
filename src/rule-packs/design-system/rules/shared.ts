@@ -235,14 +235,14 @@ function ownsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   if (!statusPairs) return true;
   const report = recordedReports.get(message);
   const className = report?.data.className;
-  const value =
-    typeof className === "string" && message.messageId?.startsWith("paletteClass")
-      ? paletteColorClass.exec(plainUtility(className))?.[2]
-      : undefined;
+  if (typeof className !== "string" || !message.messageId?.startsWith("paletteClass"))
+    return statusPairs === "except";
+  const value = paletteColorClass.exec(plainUtility(className))?.[2];
   const status =
     !!value &&
     statusHue.test(value) &&
-    darkModeOf(report, run.semanticColors, run.nuxtUi, report?.classArray) === "pair";
+    darkModeOf(report, run.semanticColors, run.nuxtUi, report?.classArray) === "pair" &&
+    !designToken(run, className);
   return status === (statusPairs === "only");
 }
 
@@ -447,7 +447,12 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
     !grayAlias &&
     suggested &&
     preservesSource(ctx, suggested.fix.range[0] + bomOffset, suggested.fix.range[1] + bomOffset);
-  const darkMode = darkModeOf(report, run.semanticColors, run.nuxtUi);
+  const darkMode = darkModeOf(
+    report,
+    run.semanticColors,
+    run.nuxtUi,
+    options.statusPairs === "only" ? report?.classArray : undefined,
+  );
   const copy = designSystemCopy(options.rule, message, templates, options.docsUrl, report, {
     unreadLayers: partial,
     darkMode,

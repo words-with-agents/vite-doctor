@@ -13,7 +13,7 @@ import {
   designSystemMessageCopy,
 } from "../../../src/rule-packs/design-system/rules/copy.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
-import { sites } from "./sites.ts";
+import { findingFor, sites } from "./sites.ts";
 import type { DoctorRule, RuleContext } from "../../../src/core/index.ts";
 import { RuleInputs } from "../../../src/core/internal/rule-inputs.ts";
 
@@ -581,13 +581,15 @@ test("reports a style binding Doctor cannot read as DS0010 under the strict pres
 
 test("reports hand-paired red, amber and emerald classes as DS0011 under the strict preset only", async () => {
   const files = {
+    "DESIGN.md": '---\ncolors:\n  red-600: "#123456"\n---\n',
     "src/styles.css": '@import "tailwindcss";\n@theme { --color-primary: #3b82f6; }\n',
     "src/Notice.vue": [
       "<template>",
       '  <p class="text-red-600 dark:text-red-400" />',
       '  <p class="text-amber-700" />',
       '  <p class="text-blue-600 dark:text-blue-400" />',
-      '  <p class="bg-emerald-50 dark:bg-emerald-900" />',
+      `  <p :class="['bg-emerald-50', 'dark:bg-emerald-900']" />`,
+      '  <p class="text-amber-600 dark:text-amber-400" />',
       '  <p class="dark:text-red-300" />',
       "</template>",
       "",
@@ -608,21 +610,36 @@ test("reports hand-paired red, amber and emerald classes as DS0011 under the str
     designSystemRulePack.presets.recommended.includes(rule.meta.id),
   );
   const before = await run(recommended);
+  const strict = await run(designSystemRules);
+  for (const result of [before, strict]) {
+    const drift = result.diagnostics.find(({ why }) => why.includes("DESIGN.md declares red-600"));
+    expect(drift).toMatchObject({
+      code: "DS0002",
+      suggestion: expect.stringContaining("--color-red-600: #123456"),
+      fix: null,
+    });
+  }
   expect(new Set(before.diagnostics.map((d) => d.code))).toEqual(new Set(["DS0002"]));
   expect(classes(before, "DS0002").toSorted()).toEqual([
     "dark:text-blue-400",
     "dark:text-red-300",
     "text-amber-700",
     "text-blue-600",
+    "text-red-600",
   ]);
-  const strict = await run(designSystemRules);
   expect(classes(strict, "DS0011").toSorted()).toEqual([
     "bg-emerald-50",
     "dark:bg-emerald-900",
+    "dark:text-amber-400",
     "dark:text-red-400",
-    "text-red-600",
+    "text-amber-600",
   ]);
   expect(classes(strict, "DS0002")).toEqual(classes(before, "DS0002"));
+  const statusFindings = strict.diagnostics.filter(({ code }) => code === "DS0011");
+  for (const className of ["bg-emerald-50", "dark:bg-emerald-900"])
+    expect(findingFor(statusFindings, className)?.why).toContain(
+      "only through its hand-written dark: pair",
+    );
 });
 
 test.each([
