@@ -580,7 +580,7 @@ test("cleanup does not credit a teardown helper that is never called", async () 
     rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
     framework: "vue",
     files: {
-      "src/App.vue": `<script setup>
+      "src/Panel.vue": `<script setup>
 import { onBeforeUnmount } from 'vue'
 const timer = setInterval(() => {}, 1000)
 onBeforeUnmount(() => {
@@ -634,4 +634,45 @@ onBeforeUnmount(() => {
       why: "Lifecycle cleanup may release this handle, but Doctor could not verify that it releases every acquisition or that it runs on every path.",
     },
   ]);
+});
+
+const rootListener = `<script setup lang="ts">
+import { onMounted } from 'vue'
+onMounted(() => {
+  window.addEventListener('resize', () => {})
+})
+</script>`;
+
+test.each([
+  ["vue", "src/App.vue", rootListener],
+  [
+    "nuxt",
+    "app/plugins/sanitize.client.ts",
+    `export default defineNuxtPlugin(() => { window.addEventListener('load', () => {}) })`,
+  ],
+  [
+    "nuxt",
+    "app/plugins/resize.ts",
+    `export default defineNuxtPlugin(() => { window.addEventListener('resize', () => {}) })`,
+  ],
+] as const)("cleanup skips app-lifetime %s file %s", async (framework, file, source) => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework,
+    files: { [file]: source },
+  });
+  expect(result.diagnostics).toHaveLength(0);
+});
+
+test.each([
+  ["vue", "src/components/App.vue", rootListener],
+  ["vue", "src/components/Header.vue", rootListener],
+  ["nuxt", "app/components/Header.vue", rootListener],
+] as const)("cleanup still reports a listener in %s file %s", async (framework, file, source) => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework,
+    files: { [file]: source },
+  });
+  expect(result.diagnostics.map((item) => item.code)).toEqual(["VUE0004"]);
 });

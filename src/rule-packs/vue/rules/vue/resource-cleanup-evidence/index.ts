@@ -53,7 +53,7 @@ const WATCHER_NAMES = namePattern(["watch"]);
 export function uncleanedLifecycleResources(
   ctx: RuleContext,
 ): Array<{ start: number; end: number; cleanup: "none" | "timing" | "unverified" }> {
-  if (!fileMayAcquireResource(ctx)) return [];
+  if (livesWithApp(ctx) || !fileMayAcquireResource(ctx)) return [];
   const evidence = resourceEvidence(ctx);
   return evidence.resources
     .filter(
@@ -73,6 +73,18 @@ export function uncleanedLifecycleResources(
       const cleanup = path === "teardown" ? "unverified" : (path ?? "none");
       return [{ start: resource.node.start, end: resource.node.end, cleanup }];
     });
+}
+
+const APP_ROOT_PATH = /(?:^|\/)(?:src\/App|app\/app)\.vue$|^(?:App|app)\.vue$/;
+const NUXT_PLUGIN_PATH = /(?:^|\/)plugins\/[^/]+\.[cm]?[jt]s$/;
+
+// The root component and Nuxt plugins run once and stay for the whole session, so what they
+// acquire has no teardown to wait for.
+function livesWithApp(ctx: RuleContext): boolean {
+  const path = ctx.file.relativePath.replace(/\\/g, "/");
+  return (
+    APP_ROOT_PATH.test(path) || (ctx.project.framework === "nuxt" && NUXT_PLUGIN_PATH.test(path))
+  );
 }
 
 export async function uncleanedWatcherResources(ctx: RuleContext): Promise<
