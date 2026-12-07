@@ -1,7 +1,13 @@
 import { createRule, report } from "./shared.js";
 import { topLevelFunctionHasCaller } from "./browser-global-callers.js";
 import { createNuxtRuntimeEvidence } from "./evidence.js";
-import type { NodeOf } from "../../../../core/ast.js";
+import {
+  type Node,
+  type NodeOf,
+  parentOf,
+  TYPE_AND_PARENS,
+  unwrapExpression,
+} from "../../../../core/ast.js";
 
 export const noPlainEnvInAppCode = createRule({
   meta: {
@@ -20,6 +26,14 @@ export const noPlainEnvInAppCode = createRule({
     if (!evidence.isRuntimeAppFile()) return;
     const visit = (node: NodeOf<"MemberExpression" | "Literal">) => {
       if (ctx.helpers.getNodeName(node) !== "process.env") return;
+      const parent = parentOf(node);
+      if (
+        parent?.type === "MemberExpression" &&
+        parent.object === node &&
+        ctx.file.text.slice(parent.start, parent.end) === "process.env.NODE_ENV" &&
+        !isMutationTarget(parent)
+      )
+        return;
       if (topLevelFunctionHasCaller(ctx, node) === false) return;
       report(
         ctx,
@@ -34,3 +48,32 @@ export const noPlainEnvInAppCode = createRule({
     return { MemberExpression: visit, Literal: visit };
   },
 });
+
+function isMutationTarget(node: Node): boolean {
+  for (let parent = parentOf(node); parent; parent = parentOf(node)) {
+    switch (parent.type) {
+      case "AssignmentExpression":
+      case "ForInStatement":
+      case "ForOfStatement":
+        return parent.left === node;
+      case "UpdateExpression":
+        return parent.argument === node;
+      case "UnaryExpression":
+        return parent.operator === "delete" && parent.argument === node;
+      case "AssignmentPattern":
+        if (parent.left !== node) return false;
+        break;
+      case "Property":
+        if (parent.value !== node || parentOf(parent)?.type !== "ObjectPattern") return false;
+        break;
+      case "ArrayPattern":
+      case "ObjectPattern":
+      case "RestElement":
+        break;
+      default:
+        if (unwrapExpression(parent, TYPE_AND_PARENS) === parent) return false;
+    }
+    node = parent;
+  }
+  return false;
+}
