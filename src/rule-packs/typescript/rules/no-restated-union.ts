@@ -1,6 +1,6 @@
-import { dirname, relative, resolve } from "pathe";
+import { relative } from "pathe";
 import { createRule, type RuleContext, type SourceRange } from "../../../core/index.js";
-import { walk, type Node } from "../../../core/ast.js";
+import { PARENS, unwrapExpression, walk, type Node } from "../../../core/ast.js";
 import { parseScript } from "../../../core/internal/script.js";
 import { diagnostics } from "../diagnostics.js";
 import { isConstAssertion, isTypeAssertion } from "./shared.js";
@@ -27,8 +27,8 @@ interface ListSource extends Located {
 
 interface RestatedList extends Located {
   members: ReadonlySet<string>;
-  typed: boolean;
-  imports: ReadonlySet<string>;
+  name?: string;
+  annotations: readonly Node[];
 }
 
 interface SourceMatch {
@@ -41,10 +41,10 @@ export const noRestatedUnion = createRule({
     id: ruleId,
     title: "Derive a list from the union it restates",
     description:
-      "Report a hand-typed array of three or more string literals that equals the members of an exported string union, string enum, or `as const` object or tuple, or lacks exactly one of them.",
-    why: "A list typed out next to the union it repeats drifts: adding a member to the union leaves the list behind, and nothing fails. A list that already omits one member shows the drift has happened. The list and the union are one fact written twice, so derive one from the other and the type checker keeps them equal.",
+      "Report a hand-typed array of three or more string literals that matches a related exported string union, string enum, or `as const` object or tuple, or may have drifted from it by one member.",
+    why: "When a declaration and a list represent the same contract, adding a member to the declaration can leave the list behind without a type error. Derive one from the other so they stay in sync.",
     recommendedReplacement:
-      "Derive the list from its source: `Object.values(Enum)`, `Object.keys(table) as (keyof typeof table)[]`, or the exported `as const` tuple. For a union, declare the values once as an `as const` tuple and derive the union from it.",
+      "If the list and declaration should stay in sync, derive one from the other without changing list order, multiplicity, or mutability.",
     examples: [
       {
         title: "Derive the list instead of retyping the union",
@@ -58,7 +58,7 @@ export const noRestatedUnion = createRule({
     ],
     category: "evidence",
     severity: "info",
-    confidence: "heuristic-high",
+    confidence: "heuristic-medium",
     fixable: "suggestion",
     docsUrl: "https://vite-doctor.onmax.me/typescript#restated-unions",
     execution: "workspace",
@@ -73,6 +73,8 @@ export const noRestatedUnion = createRule({
       async onWorkspaceEnd() {
         const sources: ListSource[] = [];
         const lists: RestatedList[] = [];
+        const imports = new Map<string, Map<string, Set<string>>>();
+        const graph = await ctx.inventory.importGraph();
         for (const file of await ctx.inventory.sourcePaths()) {
           if (!sourceFile.test(file) || generatedFile.test(relative(ctx.project.root, file)))
             continue;
@@ -83,15 +85,50 @@ export const noRestatedUnion = createRule({
           const merged = namespaceNames(program.body);
           for (const statement of program.body)
             sources.push(...exportedSources(file, statement, merged));
-          collectLists(file, program, lists, relativeImports(file, program.body));
+          collectLists(file, program, lists);
+          const targets = new Map(
+            graph
+              .importsOf(file)
+              .filter((edge) => edge.kind === "import")
+              .map((edge) => [edge.specifier, edge.to]),
+          );
+          for (const statement of program.body) {
+            if (statement.type !== "ImportDeclaration") continue;
+            const target = targets.get(statement.source.value);
+            if (!target) continue;
+            let byTarget = imports.get(file);
+            if (!byTarget) imports.set(file, (byTarget = new Map()));
+            let names = byTarget.get(target);
+            if (!names) byTarget.set(target, (names = new Set()));
+            for (const specifier of statement.specifiers) {
+              if (specifier.type === "ImportSpecifier")
+                names.add(
+                  specifier.imported.type === "Identifier"
+                    ? specifier.imported.name
+                    : specifier.imported.value,
+                );
+            }
+          }
         }
         for (const list of lists) {
-          const found = sources.flatMap((source) => matchSource(source, list));
+          const found = sources.flatMap((source) =>
+            (
+              list.file === source.file
+                ? sameFileLink(list, source)
+                : imports.get(list.file)?.get(source.file)?.has(source.name)
+            )
+              ? matchSource(source, list)
+              : [],
+          );
           // A drifted list is a guess about intent: it needs one unambiguous source, and an exact
           // match elsewhere means the list is a copy of that one instead.
           const exact = found.filter(({ missing }) => missing === undefined);
-          const matches = exact.length ? exact : found.length === 1 && !list.typed ? found : [];
-          if (matches.length) report(ctx, list, matches, linked(list, matches));
+          const matches = exact.length
+            ? exact
+            : found.length === 1 && !list.annotations.length
+              ? found
+              : [];
+          if (matches.length) report(ctx, list, matches);
         }
       },
     };
@@ -133,8 +170,17 @@ function namespaceNames(body: readonly Node[]): Set<string> {
   return names;
 }
 
-function unparenthesized(node: Node): Node {
-  return node.type === "ParenthesizedExpression" ? unparenthesized(node.expression) : node;
+function valueWrapper(
+  node: Node,
+): node is Extract<
+  Node,
+  { type: "ParenthesizedExpression" | "TSSatisfiesExpression" | "TSNonNullExpression" }
+> {
+  return (
+    node.type === "ParenthesizedExpression" ||
+    node.type === "TSSatisfiesExpression" ||
+    node.type === "TSNonNullExpression"
+  );
 }
 
 function exportedSources(file: string, statement: Node, merged: ReadonlySet<string>): ListSource[] {
@@ -161,45 +207,83 @@ function exportedSources(file: string, statement: Node, merged: ReadonlySet<stri
   }
   if (declaration.type !== "VariableDeclaration" || declaration.kind !== "const") return [];
   return declaration.declarations.flatMap((declarator): ListSource[] => {
-    const init = declarator.init && unparenthesized(declarator.init);
-    if (declarator.id.type !== "Identifier" || !init) return [];
+    let init = declarator.init;
+    if (declarator.id.type !== "Identifier") return [];
+    while (init && valueWrapper(init)) init = init.expression;
     if (!isTypeAssertion(init) || !isConstAssertion(init)) return [];
     const name = declarator.id.name;
-    const value = unparenthesized(init.expression);
+    const value = unwrapExpression(init.expression, PARENS);
     if (value.type === "ArrayExpression") {
       const members = stringMembers(value.elements.map(stringValue));
-      return members ? [{ ...located, kind: "tuple", name, members }] : [];
+      return members?.size === value.elements.length
+        ? [{ ...located, kind: "tuple", name, members }]
+        : [];
     }
     if (value.type !== "ObjectExpression") return [];
     const keys: (string | undefined)[] = [];
     for (const property of value.properties) {
       if (property.type !== "Property" || property.computed) return [];
-      keys.push(property.key.type === "Identifier" ? property.key.name : stringValue(property.key));
+      const key =
+        property.key.type === "Identifier" ? property.key.name : stringValue(property.key);
+      if (key === "__proto__") return [];
+      keys.push(key);
     }
     const members = stringMembers(keys);
     return members ? [{ ...located, kind: "object", name, members }] : [];
   });
 }
 
-function collectLists(
-  file: string,
-  program: Node,
-  lists: RestatedList[],
-  imports: ReadonlySet<string>,
-): void {
+function collectLists(file: string, program: Node, lists: RestatedList[]): void {
   const tuples = new Set<Node>();
-  walk(program, (node, parent) => {
-    if (isTypeAssertion(node) && isConstAssertion(node))
-      tuples.add(unparenthesized(node.expression));
+  const context = new Map<Node, { name?: string; annotations: readonly Node[] }>();
+  walk(program, (node) => {
+    const info = context.get(node) ?? { annotations: [] };
+    if (node.type === "VariableDeclarator" && node.init && node.id.type === "Identifier") {
+      const annotation = node.id.typeAnnotation?.typeAnnotation;
+      context.set(node.init, { name: node.id.name, annotations: annotation ? [annotation] : [] });
+    } else if (valueWrapper(node) || isTypeAssertion(node)) {
+      const annotation = "typeAnnotation" in node ? node.typeAnnotation : undefined;
+      context.set(
+        node.expression,
+        annotation ? { ...info, annotations: [...info.annotations, annotation] } : info,
+      );
+      if ((isTypeAssertion(node) && isConstAssertion(node)) || tuples.has(node))
+        tuples.add(node.expression);
+    }
     if (node.type !== "ArrayExpression" || tuples.has(node)) return;
     const members = stringMembers(node.elements.map(stringValue));
     // A repeated member makes the set comparison blind to what the list holds.
     if (!members || members.size !== node.elements.length) return;
-    const typed =
-      parent?.type === "TSSatisfiesExpression" ||
-      (parent?.type === "VariableDeclarator" && !!parent.id.typeAnnotation);
-    lists.push({ file, start: node.start, end: node.end, members, typed, imports });
+    lists.push({ file, start: node.start, end: node.end, members, ...info });
   });
+}
+
+function hasElementType(annotation: Node, name: string): boolean {
+  if (annotation.type === "TSTypeOperator" && annotation.operator === "readonly")
+    return hasElementType(annotation.typeAnnotation, name);
+  const element =
+    annotation.type === "TSArrayType"
+      ? annotation.elementType
+      : annotation.type === "TSTypeReference" &&
+          annotation.typeName.type === "Identifier" &&
+          (annotation.typeName.name === "Array" || annotation.typeName.name === "ReadonlyArray")
+        ? annotation.typeArguments?.params[0]
+        : undefined;
+  return (
+    element?.type === "TSTypeReference" &&
+    element.typeName.type === "Identifier" &&
+    element.typeName.name === name
+  );
+}
+
+function sameFileLink(list: RestatedList, source: ListSource): boolean {
+  if (source.kind === "union" && list.annotations.some((type) => hasElementType(type, source.name)))
+    return true;
+  const name = list.name?.replaceAll("_", "").toLowerCase();
+  const base = source.name.replaceAll("_", "").toLowerCase();
+  return [base, `${base}s`, `${base}es`].some((stem) =>
+    ["", "options", "values", "names", "keys", "list"].some((suffix) => name === stem + suffix),
+  );
 }
 
 function describe(ctx: RuleContext, location: Located): string {
@@ -219,41 +303,11 @@ function derive({ source }: SourceMatch): string {
   if (source.kind === "enum") return `\`Object.values(${source.name})\``;
   if (source.kind === "object")
     return `\`Object.keys(${source.name}) as (keyof typeof ${source.name})[]\``;
-  if (source.kind === "tuple")
-    return `\`[...${source.name}]\`, or \`${source.name}\` itself where a readonly tuple fits`;
+  if (source.kind === "tuple") return `\`[...${source.name}]\``;
   return `an \`as const\` tuple that \`${source.name}\` derives from with \`(typeof tuple)[number]\``;
 }
 
-const moduleExtension = /\.[cm]?[jt]sx?$/;
-
-/** Relative import specifiers of a module, resolved without extension. Aliases stay unresolved. */
-function relativeImports(file: string, body: readonly Node[]): Set<string> {
-  const imports = new Set<string>();
-  for (const statement of body) {
-    if (
-      statement.type !== "ImportDeclaration" &&
-      statement.type !== "ExportAllDeclaration" &&
-      statement.type !== "ExportNamedDeclaration"
-    )
-      continue;
-    const specifier = statement.source?.value;
-    if (typeof specifier === "string" && specifier.startsWith("."))
-      imports.add(resolve(dirname(file), specifier).replace(moduleExtension, ""));
-  }
-  return imports;
-}
-
-function importedFrom(list: RestatedList, source: string): boolean {
-  const module = source.replace(moduleExtension, "");
-  return list.file === source || list.imports.has(module);
-}
-
-// Sharing values is not sharing a contract: only a list whose file imports the source is high.
-function linked(list: RestatedList, matches: SourceMatch[]): boolean {
-  return matches.every(({ source }) => importedFrom(list, source.file));
-}
-
-function report(ctx: RuleContext, list: RestatedList, matches: SourceMatch[], imported: boolean) {
+function report(ctx: RuleContext, list: RestatedList, matches: SourceMatch[]) {
   const named = matches.map(({ source, missing }) => {
     const label = {
       union: "union type",
@@ -268,17 +322,11 @@ function report(ctx: RuleContext, list: RestatedList, matches: SourceMatch[], im
   });
   const exact = matches.every(({ missing }) => missing === undefined);
   const alone = matches.length === 1;
-  const typedHint =
-    !list.typed && matches.every(({ source }) => source.kind === "union")
-      ? " If the union must stay as written, add `satisfies readonly " +
-        `${matches[0].source.name}[]` +
-        "` so a removed member fails type checking."
-      : "";
   const location = range(ctx, list);
   ctx.report(
     diagnostics.TS0036({
-      why: `This list ${named.join(" and ")}. The list and its source are one fact typed twice, so a member added to the source does not reach this list${exact ? "" : ". If the omission is deliberate, this list is a subset: name it with a type so the intent is checked"}.${alone ? "" : " More than one declaration matches, so Doctor does not pick one."}`,
-      fix: `Derive the list from ${matches.map(derive).join(" or ")} instead of retyping it. Doctor compared the members as a set, so keep the order the callers rely on.${typedHint}`,
+      why: `This list ${named.join(" and ")}. If it is meant to follow that declaration, writing the members separately lets the list drift.${exact ? "" : " If the omission is deliberate, name the subset with a type so its intent is checked."}${alone ? "" : " More than one declaration matches, so Doctor does not pick one."}`,
+      fix: `If they represent the same contract, derive the list using ${matches.map(derive).join(" or ")}. Keep an independent mutable array and preserve its order and multiplicity unless intentionally changing them; set matching does not prove a direct replacement is equivalent.`,
     }),
     {
       ruleId,
@@ -286,7 +334,6 @@ function report(ctx: RuleContext, list: RestatedList, matches: SourceMatch[], im
       category: "evidence",
       file: list.file,
       range: location,
-      confidence: exact && alone && imported ? "heuristic-high" : "heuristic-medium",
       related: matches.map(({ source }) => ({
         file: source.file,
         range: range(ctx, source),
