@@ -232,6 +232,71 @@ test("finds package layers reached through a local layer", async () => {
   ]);
 });
 
+test.each([
+  ["bg-slate-800 dark:hover:bg-primary", "hover:text-gray-100"],
+  ["bg-slate-800 dark:bg-transparent", "text-gray-100"],
+  ["bg-slate-800 dark:[background:transparent]", "text-gray-100"],
+  ["bg-slate-800 bg-cover bg-[url(/surface.svg)]", "text-gray-100"],
+  ["bg-white hover:bg-white/90", "text-slate-950"],
+  ["bg-slate-800 bg-white", "text-gray-100"],
+  ["bg-[#0008]", "text-gray-100"],
+  ["bg-[rgb(0_0_0/0.5)]", "text-gray-100"],
+  ["bg-[light-dark(black,white)]", "text-gray-100"],
+  ["bg-[color:var(--surface)]", "text-gray-100"],
+])("keeps the foreground on an uncertain surface (%s)", async (background, foreground) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/App.vue": `<template><div class="${background} ${foreground}" /></template>`,
+    },
+  });
+  expect(result.diagnostics.map(({ why }) => why)).toContainEqual(
+    expect.stringMatching(new RegExp(`^"${foreground}"`)),
+  );
+});
+
+test.each([
+  { deny: ["text-red-500"] },
+  { contracts: [{ pattern: "^div$", deny: ["text-red-500"] }] },
+])("keeps explicit foreground bans on a fixed surface (%j)", async (options) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    config: { rules: { "design-system/no-raw-colors": ["warn", options] } },
+    files: {
+      "src/styles.css": theme,
+      "src/App.vue": '<template><div class="bg-white text-red-500" /></template>',
+    },
+  });
+  expect(result.diagnostics.map(({ why }) => why)).toEqual([
+    expect.stringMatching(/^"text-red-500"/),
+  ]);
+});
+
+test.each([
+  [
+    { message: "Use an approved color for {{className}}." },
+    /Use an approved color for bg-slate-800/,
+  ],
+  [{ settings: { note: "See DESIGN.md." } }, /See DESIGN\.md\./],
+])("keeps the fixed-surface exemption with custom wording (%j)", async (options, wording) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    config: { rules: { "design-system/no-raw-colors": ["warn", options] } },
+    files: {
+      "src/styles.css": theme,
+      "src/App.vue": '<template><div class="bg-slate-800 text-red-500" /></template>',
+    },
+  });
+  expect(result.diagnostics.map(({ why }) => why)).toEqual([expect.stringMatching(wording)]);
+});
+
 test("only reads registered layer CSS and its stylesheet imports", async () => {
   const result = await layeredApp(["@nuxtseo/pro-search"], {
     installed: {
@@ -1152,3 +1217,57 @@ test("a line suppression on one drifted use leaves the other uses reported", asy
     "text-slate-900",
   ]);
 });
+
+test("text on a fixed background in the same class list keeps its contrast, so only the background is reported", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/App.vue": `<template>
+  <div class="bg-slate-800 text-slate-200 hover:text-white" />
+  <div class="bg-slate-900 dark:bg-slate-100 text-gray-50" />
+  <div class="bg-gray-950/50 text-gray-100" />
+  <div class="hover:bg-gray-900 text-gray-300" />
+  <div class="bg-gray-900 border-gray-700" />
+  <div class="hover:bg-slate-800 hover:text-gray-100" />
+  <div class="bg-white text-red-500" />
+  <div class="bg-[#123456] text-red-500" />
+  <div class="text-blue-500" />
+</template>`,
+    },
+  });
+  expect(result.diagnostics.map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual([
+    "bg-slate-800",
+    "bg-slate-900",
+    "dark:bg-slate-100",
+    "text-gray-50",
+    "bg-gray-950/50",
+    "text-gray-100",
+    "hover:bg-gray-900",
+    "text-gray-300",
+    "bg-gray-900",
+    "border-gray-700",
+    "hover:bg-slate-800",
+    "text-blue-500",
+  ]);
+});
+
+test.each(["bg-cover", "dark:bg-center", "hover:bg-no-repeat!"])(
+  "keeps the fixed-surface exemption with the background layout utility %s",
+  async (layout) => {
+    const result = await runProjectFixture({
+      framework: "vue",
+      dependencies: tailwind,
+      rules: [noRawColors],
+      files: {
+        "src/styles.css": theme,
+        "src/App.vue": `<template><div class="bg-slate-800 ${layout} text-gray-100" /></template>`,
+      },
+    });
+    expect(result.diagnostics.map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual([
+      "bg-slate-800",
+    ]);
+  },
+);
