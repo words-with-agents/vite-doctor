@@ -261,9 +261,14 @@ function stableValue(state: ResourceState, expression: Node | null | undefined, 
   if (node?.type === "Literal") return true;
   if (node?.type !== "Identifier") return false;
   const variable = bindingOf(state, node);
+  const definition = variable?.defs.at(0);
   return (
     !!variable &&
     variable.defs.length === 1 &&
+    definition?.type !== "ImportBinding" &&
+    !(
+      definition?.type === "Variable" && repeatsVarInitialization(state, scopeNode(definition.node))
+    ) &&
     variable.references.every(
       (reference) =>
         !reference.isWrite() ||
@@ -271,6 +276,27 @@ function stableValue(state: ResourceState, expression: Node | null | undefined, 
         (!!write && unwrapExpression(scopeNode(reference.writeExpr), RESOURCE_WRAPPERS) === write),
     )
   );
+}
+
+function repeatsVarInitialization(state: ResourceState, declarator: Node): boolean {
+  const declaration = parentNode(state, declarator);
+  if (declaration?.type !== "VariableDeclaration" || declaration.kind !== "var") return false;
+  for (
+    let child: Node = declaration, parent = parentNode(state, child);
+    parent && !isFunctionNode(parent);
+    child = parent, parent = parentNode(state, child)
+  ) {
+    if (
+      ((parent.type === "ForInStatement" || parent.type === "ForOfStatement") &&
+        (parent.left === child || parent.body === child)) ||
+      ((parent.type === "ForStatement" ||
+        parent.type === "WhileStatement" ||
+        parent.type === "DoWhileStatement") &&
+        parent.body === child)
+    )
+      return true;
+  }
+  return false;
 }
 
 function abortController(resource: Resource): Node | undefined {

@@ -481,6 +481,15 @@ return () => controller.abort()`,
     2,
   ],
   [
+    "function-scoped listener reinitialized on each loop iteration",
+    `for (const item of props.items) {
+  var move = () => item.move()
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', () => window.removeEventListener('pointermove', move))
+}`,
+    3,
+  ],
+  [
     "disposer returned by the caller of the acquiring helper",
     `function init() {
   let timer
@@ -513,6 +522,23 @@ return { startDrag }`,
     files: { "src/useResource.ts": `export function useResource(props) {\n${body}\n}` },
   });
   expect(result.diagnostics.map(({ range }) => range?.line)).toContain(line + 1);
+});
+
+test("cleanup does not treat an imported live binding as a fixed listener", async () => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: {
+      "src/listener.ts": `export let move = () => {}
+export function replaceMove() { move = () => {} }`,
+      "src/useResource.ts": `import { move } from './listener'
+export function useResource() {
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', () => window.removeEventListener('pointermove', move), { once: true })
+}`,
+    },
+  });
+  expect(result.diagnostics.map(({ range }) => range?.line)).toContain(3);
 });
 
 test("cleanup proves releases through called helpers and copies made after acquisition", async () => {
