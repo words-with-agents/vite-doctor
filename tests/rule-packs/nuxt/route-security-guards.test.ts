@@ -1202,26 +1202,63 @@ describe("OAuth login handlers", () => {
   });
 
   test.each([
-    [
-      "node_modules/.pnpm/nuxt-auth-utils@0.5.0/node_modules/nuxt-auth-utils/dist/oauth/github.js",
-      [],
-    ],
-    ["server/utils/github.ts", [callback]],
-  ])("uses the current Nitro import source %s", async (from, diagnostics) => {
-    const manifest = JSON.stringify({
-      generatedAt: "2100-01-01T00:00:00.000Z",
-      nitroAutoImportEnabled: true,
-      nitroAutoImports: [{ name: "defineOAuthGitHubEventHandler", from }],
-    });
+    ["{ autoImport: false }", importsCall, []],
+    ["{ autoImport: false }", bareCall, [callback]],
+    ["false", importsCall, [callback]],
+  ])("checks Nitro imports: %s for %s", async (setting, body, diagnostics) => {
     expect(
       await reported({
-        ...authModule,
-        ...projectFactory,
-        [callback]: importsCall,
-        ".nuxt/doctor.manifest.json": manifest,
+        "nuxt.config.ts": `export default defineNuxtConfig({ modules: ['nuxt-auth-utils'], nitro: { imports: ${setting} } })`,
+        [callback]: body,
       }),
     ).toEqual(diagnostics);
   });
+
+  test.each([
+    [
+      "unrelated export through a cycle",
+      "export * from '../../utils/index'; export const formatDate = String",
+      [],
+    ],
+    ["matching export", "export const defineOAuthGitHubEventHandler = () => {}", [callback]],
+    ["unresolved target", undefined, [callback]],
+  ])("checks the exports behind a server utility barrel (%s)", async (_, target, diagnostics) => {
+    expect(
+      await reported({
+        ...authModule,
+        [callback]: bareCall,
+        "server/utils/index.ts": "export * from '../lib/format'",
+        ...(target !== undefined ? { "server/lib/format/index.ts": target } : {}),
+      }),
+    ).toEqual(diagnostics);
+  });
+
+  const providerSource =
+    "node_modules/.pnpm/nuxt-auth-utils@0.5.0/node_modules/nuxt-auth-utils/dist/oauth/github.js";
+  test.each([
+    [true, importsCall, providerSource, []],
+    [true, importsCall, "server/utils/github.ts", [callback]],
+    [false, importsCall, providerSource, []],
+    [false, importsCall, "server/utils/github.ts", [callback]],
+    [false, bareCall, providerSource, [callback]],
+  ])(
+    "uses the Nitro registry (injection enabled: %s, handler: %s, source: %s)",
+    async (enabled, body, from, diagnostics) => {
+      const manifest = JSON.stringify({
+        generatedAt: "2100-01-01T00:00:00.000Z",
+        nitroAutoImportEnabled: enabled,
+        nitroAutoImports: [{ name: "defineOAuthGitHubEventHandler", from }],
+      });
+      expect(
+        await reported({
+          ...authModule,
+          ...projectFactory,
+          [callback]: body,
+          ".nuxt/doctor.manifest.json": manifest,
+        }),
+      ).toEqual(diagnostics);
+    },
+  );
 
   test("still reports a local function that only looks like an OAuth handler", async () => {
     expect(

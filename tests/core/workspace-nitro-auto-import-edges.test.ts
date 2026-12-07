@@ -527,6 +527,23 @@ test("trusted analysis replays the scanner installed under Nitro, not Doctor's v
     { scannerVersion: "6.3.0" },
   ));
 
+test("the Nuxt module records Nitro 2's explicit registry without generating injection evidence", () =>
+  withNitroManifest(
+    {},
+    async (root) => {
+      const manifest = JSON.parse(readFileSync(join(root, ".nuxt/doctor.manifest.json"), "utf8"));
+      expect(manifest.nitroAutoImportEnabled).toBe(false);
+      expect(manifest.nitroAutoImports).toEqual(
+        expect.arrayContaining([expect.objectContaining({ name: "useA", as: "useServerA" })]),
+      );
+      expect(manifest.nitroAutoImportScan).toBeUndefined();
+      expect(manifest.nitroAutoImportTransform).toBeUndefined();
+      const { autoImportEdges } = await analyze(root);
+      expect(autoImportEdges).toEqual([]);
+    },
+    { imports: { autoImport: false } },
+  ));
+
 test("the Nuxt module records Nitro's resolved registry, which closes the server cycle", () =>
   withNitroManifest({}, async (root) => {
     const manifest = JSON.parse(readFileSync(join(root, ".nuxt/doctor.manifest.json"), "utf8"));
