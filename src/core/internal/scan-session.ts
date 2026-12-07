@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync, realpathSync } from "node:fs";
 import { matchesGlob } from "node:path";
 import { relative, resolve } from "pathe";
 import type { DoctorConfig, DoctorRunOptions } from "../config.js";
@@ -158,7 +159,9 @@ export interface ResolvedRuleOverride {
 export async function createScanSession(
   options: DoctorRunOptions & { [loadInactiveRuleIds]?: () => Promise<ReadonlySet<string>> },
 ): Promise<ScanSession> {
-  const root = resolve(options.root ?? options.project?.root ?? process.cwd());
+  const given = resolve(options.root ?? options.project?.root ?? process.cwd());
+  // Nuxt manifests, Vite module ids and the shell's working directory all name real paths.
+  const root = existsSync(given) ? realpathSync(given) : given;
   const timings: Record<string, number> = {};
   const phases: Record<string, number> = {};
 
