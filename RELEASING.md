@@ -44,6 +44,6 @@ If the tag exists but packing or publishing failed, dispatch the Release workflo
 gh workflow run release.yml --repo words-with-agents/vite-doctor --ref vX.Y.Z
 ```
 
-Dispatching on a branch does not publish. Dispatching on a version tag reruns all release checks before packing. Pushing a tag alone no longer starts a release.
+Dispatching on a branch does not publish. Dispatching on a version tag reruns all release checks before packing. Pushing a tag alone does not start a release.
 
 A rerun skips a version that is already on npm. If a version went out with the wrong dist-tag, fix it with `npm dist-tag add vite-doctor@X.Y.Z <tag>`. An already published version can't be replaced and requires a new version number.

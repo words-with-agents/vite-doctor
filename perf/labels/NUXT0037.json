@@ -2,28 +2,39 @@
   "code": "NUXT0037",
   "rule": "nuxt/middleware/no-route-middleware-api-security",
   "positives": [],
-  "controls": [],
+  "controls": [
+    {
+      "corpus": "atidone",
+      "file": "server/api/auth/github.get.ts",
+      "note": "defineOAuthGitHubEventHandler is the public OAuth login and callback endpoint"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/server/routes/rss/user/[user]/[feed].ts",
+      "note": "public RSS feed; a user path segment alone is not an auth signal"
+    }
+  ],
   "audit": {
-    "doctor": "0ddb65ffec4",
+    "doctor": "31f179f8b",
     "preset": "auto",
     "clusters": [
       {
         "shape": "public login or feed route",
         "corpus": "atidone",
-        "findings": 1,
-        "read": 1,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 1
+        "false": 0
       },
       {
         "shape": "public login or feed route",
         "corpus": "kun-galgame",
-        "findings": 1,
-        "read": 1,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 1
+        "false": 0
       }
     ]
   }

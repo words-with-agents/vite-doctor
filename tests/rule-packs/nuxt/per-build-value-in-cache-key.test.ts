@@ -188,7 +188,7 @@ test.each([
 });
 
 test.each(["$production", "$env"])(
-  "honors %s with a development or old manifest",
+  "honors %s with a manifest that records no production build cache",
   async (scope) => {
     for (const enabled of [true, false]) {
       const override = `{ experimental: { buildCache: ${enabled} } }`;

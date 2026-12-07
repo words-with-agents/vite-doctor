@@ -60,9 +60,13 @@ export const noShadowedDoctorScript = createRule({
           const range =
             manifestPropertyRange(ctx, item.file, item.text, ["scripts", "doctor"]) ??
             ctx.helpers.rangeFromOffsets(item.file, item.text, 0, 0);
+          const unknownPnpmVersion = manager.name === "pnpm" && manager.version === undefined;
+          const why = unknownPnpmVersion
+            ? `scripts.doctor is "${script}". On pnpm 7.14 to 10 and 11.14 or later, \`pnpm doctor\` runs pnpm's built-in installation check, not this script. Doctor found pnpm from ${manager.source}, which does not record the version, so check \`pnpm --version\`.`
+            : `scripts.doctor is "${script}", but \`${manager.name} doctor\` runs ${manager.name}'s built-in installation check, not this script. Only \`${manager.name} run doctor\` reaches it. The project uses ${manager.name} (${manager.source}).`;
           ctx.report(
             diagnostics.PKG0010({
-              why: `scripts.doctor is "${script}", but \`${manager.name} doctor\` runs ${manager.name}'s built-in installation check, not this script. Only \`${manager.name} run doctor\` reaches it. The project uses ${manager.name} (${manager.source}).`,
+              why,
               fix: `Rename the script, for example to "check:doctor", and update the documents and CI that call \`${manager.name} doctor\`.`,
               sources: [`${item.file}:${range.line}:${range.column}`],
             }),
@@ -72,7 +76,7 @@ export const noShadowedDoctorScript = createRule({
               category: "configuration",
               file: item.file,
               range,
-              confidence: "manifest-backed",
+              confidence: unknownPnpmVersion ? "heuristic-medium" : "manifest-backed",
               evidence: [
                 {
                   kind: "manifest",

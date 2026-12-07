@@ -5,7 +5,8 @@ export const preferH3WithBase = createRule({
   meta: {
     id: "h3/migration/prefer-with-base",
     title: "Replace H3 v2 useBase",
-    description: "H3 v2 renamed useBase() to withBase().",
+    description:
+      "Flags an import of useBase from h3 in an H3 v2 project (or a read of it through an h3 namespace import). Doctor reports the import, not each call.",
     why: "H3 v2 documents withBase() as the handler wrapper for mounting an application under a path prefix, while useBase() remains a legacy alias.",
     recommendedReplacement:
       "Import withBase and replace useBase(base, handler) with withBase(base, handler).",
