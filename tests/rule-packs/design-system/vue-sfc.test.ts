@@ -625,11 +625,19 @@ const ogDependencies = { ...tailwind, "nuxt-og-image": "^6.0.0" };
 const ogConfig = `export default defineNuxtConfig({ modules: ['nuxt-og-image'] })`;
 const componentTemplate = (tag: string, path: string) =>
   `<script setup>\nimport ${tag} from "${path}";\n</script>\n<template>\n  <${tag} />\n</template>\n`;
-const componentManifest = (resolvedComponents: NuxtDoctorManifest["resolvedComponents"]) =>
+const componentManifest = (
+  resolvedComponents: NuxtDoctorManifest["resolvedComponents"],
+  layers?: NuxtDoctorManifest["layers"],
+) =>
   JSON.stringify({
     generatedAt: new Date(Date.now() + 10_000).toISOString(),
     appDir: "app",
-    appRegistrationIgnore: { patterns: [], layerRoots: ["."], fileHash: null },
+    layers,
+    appRegistrationIgnore: {
+      patterns: [],
+      layerRoots: layers?.map(({ root }) => root) ?? ["."],
+      fileHash: null,
+    },
     appRegistration: { components: { directories: [], files: [] } },
     resolvedComponents,
   });
@@ -686,6 +694,50 @@ test("skips components that only OG image templates render, and reports them onc
     ["DS0003", "Mark.vue"],
   ]);
 });
+
+test.each([
+  { registered: true, page: false },
+  { registered: true, page: true },
+  { registered: false, page: false },
+])(
+  "checks OG-only rendering in a Nuxt layer ($registered, $page)",
+  async ({ registered, page }) => {
+    const layer = "layers/base";
+    const template = `${layer}/app/components/OgImage/Docs.takumi.vue`;
+    const helper = `${layer}/app/components/Card.vue`;
+    const result = await runProjectFixture({
+      framework: "nuxt",
+      dependencies: ogDependencies,
+      rules: [noArbitraryValues],
+      files: {
+        "nuxt.config.ts": `export default defineNuxtConfig({ modules: ['nuxt-og-image'], extends: ['./${layer}'] })`,
+        [`${layer}/nuxt.config.ts`]: "export default defineNuxtConfig({})",
+        ".nuxt/doctor.manifest.json": componentManifest(
+          registered ? [{ name: "OgImageDocs", file: template, mode: "server" }] : [],
+          [
+            { root: ".", srcDir: "app", priority: 0 },
+            { root: layer, srcDir: "app", priority: 1 },
+          ],
+        ),
+        "app/styles.css": theme,
+        [template]: componentTemplate("Card", "../Card.vue").replace(
+          "<Card />",
+          '<div class="w-[1200px]"><Card /></div>',
+        ),
+        [helper]: '<template><div class="w-[1200px]" /></template>',
+        ...(page ? { "app/pages/index.vue": componentTemplate("Docs", `../../${template}`) } : {}),
+      },
+    });
+    expect(result.diagnostics.map(({ code, file }) => [code, file.split("/").pop()])).toEqual(
+      registered && !page
+        ? []
+        : [
+            ["DS0003", "Card.vue"],
+            ["DS0003", "Docs.takumi.vue"],
+          ],
+    );
+  },
+);
 
 test.each([
   ["registered and rendered by a page", ogConfig, true, undefined],

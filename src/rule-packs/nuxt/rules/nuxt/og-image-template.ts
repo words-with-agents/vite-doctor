@@ -17,14 +17,24 @@ export async function isServerOnlyOgImageTemplate(ctx: RuleContext): Promise<boo
 
 export function hasOgImageTemplateRegistration(ctx: RuleContext, file: string): boolean {
   const nuxt = ctx.project.nuxt;
-  if (!nuxt || !defaultTemplatePath.test(relative(nuxt.appDir, file))) return false;
+  if (!nuxt) return false;
   if (nuxt.ssrDisabled || nuxt.manifest?.componentIslands === false) return false;
 
   const root = join(ctx.project.root, workspaceViewRoot(ctx.project) ?? ".");
   const registration = defaultTemplateRegistration(ctx, root);
   if (registration === "disabled") return false;
+  const inPrimaryApp = defaultTemplatePath.test(relative(nuxt.appDir, file));
   const components = nuxt.manifest?.resolvedComponents;
   if (components) {
+    if (
+      !inPrimaryApp &&
+      !nuxt.layers.some(
+        ({ root: layerRoot, srcDir }) =>
+          srcDir !== undefined &&
+          defaultTemplatePath.test(relative(resolve(root, layerRoot, srcDir), file)),
+      )
+    )
+      return false;
     const registrations = components.filter((entry) => resolve(root, entry.file) === file);
     return (
       registrations.length > 0 &&
@@ -36,8 +46,9 @@ export function hasOgImageTemplateRegistration(ctx: RuleContext, file: string): 
     );
   }
   return (
-    registration === "all" ||
-    (registration === "renderer-only" && rendererTemplateSuffix.test(file))
+    inPrimaryApp &&
+    (registration === "all" ||
+      (registration === "renderer-only" && rendererTemplateSuffix.test(file)))
   );
 }
 
