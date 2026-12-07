@@ -39,18 +39,6 @@
       "file": "packages/hoppscotch-common/src/helpers/import-export/export/runnerResults.ts",
       "line": 365,
       "note": "annotated clone of a value this function holds: JSON.parse(JSON.stringify(report)) is a deep copy, not deserialization"
-    },
-    {
-      "corpus": "sink",
-      "file": "server/services/link-store/pagination.ts",
-      "line": 37,
-      "note": "Partial<...> cursor whose every field is compared or checked with typeof before use"
-    },
-    {
-      "corpus": "capgo",
-      "file": "cloudflare_workers/terminal/lib/teardown.ts",
-      "line": 41,
-      "note": "Partial<PendingFinishState> read only after typeof checks on each field"
     }
   ],
   "audit": {
@@ -321,11 +309,20 @@
       {
         "shape": "weak claim checked field by field before use",
         "corpus": "capgo",
-        "findings": 11,
-        "read": 11,
+        "findings": 12,
+        "read": 12,
         "correct": 0,
         "debatable": 0,
-        "false": 11
+        "false": 12
+      },
+      {
+        "shape": "weak claim checked field by field before use",
+        "corpus": "sink",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 0,
+        "false": 1
       },
       {
         "shape": "parse of a string this code serialized",
