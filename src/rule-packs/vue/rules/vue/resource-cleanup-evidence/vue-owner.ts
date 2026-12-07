@@ -8,7 +8,14 @@ import {
 } from "../../../../../core/ast.js";
 import { renderTemplateReads, templateHandlerReads } from "../template-reads.js";
 import { disposes, lifecycleCleanup } from "./cleanup.js";
-import { executes, mayExit, mayReachInScope, runsSynchronously, within } from "./control-flow.js";
+import {
+  executes,
+  mayExecute,
+  mayExit,
+  mayReachInScope,
+  runsSynchronously,
+  within,
+} from "./control-flow.js";
 import {
   bindingOf,
   bodyOf,
@@ -126,8 +133,12 @@ export function entryInScope(
   return only ? entryInScope(state, only, scope, seen) : undefined;
 }
 
-export function activeVueScope(state: ResourceState, node: Node): Node | undefined {
-  return resolveVueScope(state, node);
+export function activeVueScope(
+  state: ResourceState,
+  node: Node,
+  mode: "local" | "component" = "local",
+): Node | undefined {
+  return resolveVueScope(state, node, mode);
 }
 
 export function teardownScopeKind(state: ResourceState, registration: CallNode): TeardownScope {
@@ -153,22 +164,27 @@ export function watcherTeardownScope(
 function resolveVueScope(
   state: ResourceState,
   node: Node,
-  teardown?: { evidence: ConditionEvidence; context: TeardownScope | "execution" },
+  mode:
+    | "local"
+    | "component"
+    | { evidence: ConditionEvidence; context: TeardownScope | "execution" },
   seen = new Set<Node>(),
 ): Node | undefined {
   const fn = owner(state, node, false);
+  const teardown = typeof mode === "object" ? mode : undefined;
   if (
     (teardown?.context !== "execution" && !runsSynchronously(state, node, teardown?.evidence)) ||
-    (teardown && !mayReachInScope(state, node, teardown.evidence))
+    (teardown && !mayReachInScope(state, node, teardown.evidence)) ||
+    (mode === "component" && !mayExecute(state, bodyOf(fn), (candidate) => candidate === node))
   )
     return undefined;
   if (state.setupPrograms.has(fn)) return fn;
   if (fn.type === "Program" && teardown?.context === "execution") return fn;
   if (!isFunctionNode(fn) || seen.has(fn) || state.watchers.has(fn)) return undefined;
-  if (isComponentSetup(state, fn) || (!teardown && isComposable(state, fn))) return fn;
+  if (isComponentSetup(state, fn) || (mode === "local" && isComposable(state, fn))) return fn;
+  if (mode !== "local" && fn.type !== "ArrowFunctionExpression" && fn.generator) return undefined;
   const call = parentNode(state, fn);
   if (teardown) {
-    if (fn.type !== "ArrowFunctionExpression" && fn.generator) return undefined;
     const scope = effectScopeOfRun(state, call, fn);
     if (scope && call?.type === "CallExpression") {
       if (teardown.context !== "effect") return resolveVueScope(state, call, teardown, seen);
@@ -181,13 +197,13 @@ function resolveVueScope(
   if (isScopeHook(state, call, fn)) {
     if (vueApi(state, call.callee) === "defineNuxtPlugin") return fn;
     const context = teardown?.context === "execution" ? "execution" : "component";
-    return resolveVueScope(state, call, teardown && { ...teardown, context }, seen);
+    return resolveVueScope(state, call, teardown ? { ...teardown, context } : mode, seen);
   }
   seen.add(fn);
   const calls = callSites(state, fn);
   if (!calls?.length)
     return teardown && calls && isComposable(state, fn) && exported(state, fn) ? fn : undefined;
-  const scopes = calls.map((site) => resolveVueScope(state, site, teardown, new Set(seen)));
+  const scopes = calls.map((site) => resolveVueScope(state, site, mode, new Set(seen)));
   return scopes.every((scope) => scope === scopes[0]) ? scopes[0] : undefined;
 }
 

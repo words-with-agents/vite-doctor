@@ -216,6 +216,11 @@
       "corpus": "activist",
       "file": "app/components/media/MediaCalendar.vue",
       "note": ".vc-light and .vc-dark colors of the v-calendar theme"
+    },
+    {
+      "corpus": "activist",
+      "file": "app/components/modal/qr-code/ModalQRCodeImage.vue",
+      "note": "QR code black and white fills"
     }
   ],
   "audit": {
@@ -275,7 +280,8 @@
         "read": 6,
         "correct": 0,
         "debatable": 0,
-        "false": 6
+        "false": 6,
+        "after": 0
       },
       {
         "shape": "<style> rgba(0,0,0,.1) drag highlight",
