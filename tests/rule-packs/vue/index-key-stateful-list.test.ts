@@ -331,8 +331,9 @@ test("suggests a stable field without naming one when the item shows none", asyn
   expect(text).toContain("a stable, unique field of the item");
 });
 
-test("is part of the recommended preset", () => {
-  expect(vueRulePack.presets.recommended).toContain(RULE_ID);
+test("is part of the strict preset only", () => {
+  expect(vueRulePack.presets.recommended).not.toContain(RULE_ID);
+  expect(vueRulePack.presets.strict).toContain(RULE_ID);
 });
 
 test.each([
