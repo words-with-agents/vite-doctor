@@ -307,3 +307,49 @@ export default defineNuxtPlugin(() => { ready.value = true })`,
   });
   expect(result.diagnostics).toHaveLength(expected);
 });
+
+test.each([
+  ["export { useRoute } from '#imports'", 0],
+  ["export { useRoute as isHydrated } from '#imports'", 0],
+  ["export { type isHydrated } from '#imports'", 0],
+  ["export { isHydrated as ready } from '#imports'", 1],
+  ["export { unrelated } from '../composables/vue'", 0],
+  ["export { isHydrated as ready } from '../composables/vue'", 1],
+  ["export * from '#imports'", 1],
+])("NUXT0045 tracks flag re-exports: %s", async (barrel, expected) => {
+  const result = await runRuleFixture({
+    rule: noHashSensitiveRouteFullpathInSsrMarkup,
+    framework: "nuxt",
+    files: {
+      "app/composables/vue.ts": `import { ref } from 'vue'
+export const isHydrated = ref(false)
+export const unrelated = 0`,
+      "app/plugins/hydration.client.ts": `export default defineNuxtPlugin(() => { isHydrated.value = true })`,
+      "app/utils/barrel.ts": barrel,
+      "app/pages/index.vue": `<template><div v-if="isHydrated">{{ $route.fullPath }}</div></template>`,
+    },
+  });
+  expect(result.diagnostics).toHaveLength(expected);
+});
+
+test.each([
+  ["export { isHydrated } from '#imports'", 0],
+  ["export { hydrated as ready } from '#imports'", 1],
+])("NUXT0045 tracks the registered public flag name: %s", async (barrel, expected) => {
+  const result = await runRuleFixture({
+    rule: noHashSensitiveRouteFullpathInSsrMarkup,
+    framework: "nuxt",
+    files: {
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: "2100-01-01T00:00:00.000Z",
+        autoImportEnabled: true,
+        autoImports: [{ name: "isHydrated", as: "hydrated", from: "app/composables/vue.ts" }],
+      }),
+      "app/composables/vue.ts": `import { ref } from 'vue'; export const isHydrated = ref(false)`,
+      "app/plugins/hydration.client.ts": `export default defineNuxtPlugin(() => { hydrated.value = true })`,
+      "app/utils/barrel.ts": barrel,
+      "app/pages/index.vue": `<template><div v-if="hydrated">{{ $route.fullPath }}</div></template>`,
+    },
+  });
+  expect(result.diagnostics).toHaveLength(expected);
+});

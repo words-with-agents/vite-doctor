@@ -223,7 +223,17 @@ function onlyClientWrites(ctx: RuleContext, target: FlagModule): boolean {
       if (!declares(source.program, name)) names.add(name);
     }
     if (file === target.file) names.add(target.name);
-    if (!scriptUsesAreReads(ctx, source, names, fromFlag, fromAutoImports)) return false;
+    if (
+      !scriptUsesAreReads(
+        ctx,
+        source,
+        names,
+        (path, name) =>
+          (fromFlag(path) && (name === undefined || name === target.name)) ||
+          (fromAutoImports(path) && (name === undefined || publicNames.includes(name))),
+      )
+    )
+      return false;
 
     if (names.size && !templateUsesAreReads(source, names)) return false;
   }
@@ -246,10 +256,8 @@ function scriptUsesAreReads(
   ctx: RuleContext,
   source: Source,
   names: ReadonlySet<string>,
-  fromFlag: (path: string) => boolean,
-  fromAutoImports: (path: string) => boolean,
+  matches: (path: string, name?: string) => boolean,
 ) {
-  const matches = (path: string) => fromFlag(path) || fromAutoImports(path);
   for (const statement of source.program.body) {
     if (
       statement.type === "ImportDeclaration" &&
@@ -265,14 +273,12 @@ function scriptUsesAreReads(
     )
       return false;
     if (statement.type === "ExportNamedDeclaration" && statement.exportKind !== "type") {
-      if (statement.source && matches(statement.source.value)) return false;
-      if (
-        statement.specifiers.some(
-          (specifier) =>
-            specifier.exportKind !== "type" && names.has(moduleExportName(specifier.local)),
-        )
-      )
-        return false;
+      for (const specifier of statement.specifiers) {
+        if (specifier.exportKind === "type") continue;
+        const name = moduleExportName(specifier.local);
+        if (statement.source ? matches(statement.source.value, name) : names.has(name))
+          return false;
+      }
     }
   }
   if (!names.size && !source.text.includes("import")) return true;
