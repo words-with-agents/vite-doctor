@@ -11,6 +11,7 @@ export {
   noMutationToastInUseFetchCallback,
   noBrowserSideEffectsInSetup,
   noBrowserGlobalInUniversalCode,
+  verifyBrowserGlobalInUniversalCode,
   preferUseCookieForInitialClientState,
   noTimeDependentRenderWithoutNuxtTimeOrClientOnly,
   noRouteMiddlewareApiSecurity,

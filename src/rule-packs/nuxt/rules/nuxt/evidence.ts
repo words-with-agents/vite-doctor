@@ -36,6 +36,8 @@ import { parentOf, type Node, type NodeOf, propertyName } from "../../../../core
 interface BrowserGlobalEvidence {
   caller?: SsrCaller;
   imports?: readonly ImportGraphEdge[];
+  /** A direct call chain from code Nuxt runs during SSR reaches the read. */
+  proven?: boolean;
 }
 
 export interface NuxtRuntimeEvidence {
@@ -134,7 +136,12 @@ function universalBrowserGlobalEvidence(
   if (setter) {
     for (const write of setter.writes) {
       const caller = provenBrowserGlobalSsrCaller(ctx, write, graph);
-      if (caller) return { caller: caller.callee ? caller : undefined, imports: caller.imports };
+      if (caller)
+        return {
+          caller: caller.callee ? caller : undefined,
+          imports: caller.imports,
+          proven: true,
+        };
     }
     return;
   }

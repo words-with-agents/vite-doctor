@@ -9,7 +9,10 @@ export { postFetchRequiresReadonlyMarker } from "./post-fetch-requires-readonly-
 export { noMutationToastInUseFetchCallback } from "./no-mutation-toast-in-usefetch-callback.js";
 export { preferNuxtUseRoute } from "./prefer-nuxt-use-route.js";
 export { noBrowserSideEffectsInSetup } from "./no-browser-side-effects-in-setup.js";
-export { noBrowserGlobalInUniversalCode } from "./no-browser-global-in-universal-code.js";
+export {
+  noBrowserGlobalInUniversalCode,
+  verifyBrowserGlobalInUniversalCode,
+} from "./no-browser-global-in-universal-code.js";
 export { preferUseCookieForInitialClientState } from "./prefer-use-cookie-for-initial-client-state.js";
 export { noTimeDependentRenderWithoutNuxtTimeOrClientOnly } from "./no-time-dependent-render-without-nuxt-time-or-client-only.js";
 export { noRouteMiddlewareApiSecurity } from "./no-route-middleware-api-security.js";
@@ -64,7 +67,10 @@ import { returnNavigateToInMiddleware } from "./return-navigate-to-in-middleware
 import { noRouterNavigationInSetup } from "./no-router-navigation-in-setup.js";
 import { noSecretInPublicConfig } from "./no-secret-in-public-config.js";
 import { noBrowserSideEffectsInSetup } from "./no-browser-side-effects-in-setup.js";
-import { noBrowserGlobalInUniversalCode } from "./no-browser-global-in-universal-code.js";
+import {
+  noBrowserGlobalInUniversalCode,
+  verifyBrowserGlobalInUniversalCode,
+} from "./no-browser-global-in-universal-code.js";
 import { preferUseCookieForInitialClientState } from "./prefer-use-cookie-for-initial-client-state.js";
 import { noTimeDependentRenderWithoutNuxtTimeOrClientOnly } from "./no-time-dependent-render-without-nuxt-time-or-client-only.js";
 import { noRouteMiddlewareApiSecurity } from "./no-route-middleware-api-security.js";
@@ -192,6 +198,7 @@ const rules = [
 
 const strictOnlyRules = [
   moduleRequireMeta,
+  verifyBrowserGlobalInUniversalCode,
   noManualActionUseFetch,
   noExplicitAutoImport,
   noServerTypesInApp,

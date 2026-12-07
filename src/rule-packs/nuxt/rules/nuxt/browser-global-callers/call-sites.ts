@@ -3,7 +3,10 @@ import type { ImportGraph, RuleContext, NuxtProjectInfo } from "../../../../../c
 import { isClientGuardedExecution } from "../../../../../core/internal/doctor-helpers/guard-context.js";
 import { isClientOnlyNuxtHookCallback } from "../../../../../core/internal/doctor-helpers/nuxt-hooks.js";
 import { isDeferredVueUseWatcherCallback } from "../../../../../core/internal/doctor-helpers/watchers.js";
-import { isFrameworkApiReference } from "../../../../../core/internal/doctor-helpers/framework-calls.js";
+import {
+  isFrameworkApiReference,
+  isVueCompositionCall,
+} from "../../../../../core/internal/doctor-helpers/framework-calls.js";
 import { expression } from "../../../../typescript/rules/local-evidence.js";
 import { nearestFunctionOrProgram } from "../../../../../core/rule-authoring.js";
 import { isClientOnlyPath, isClientPluginRegistration } from "../client-only-files.js";
@@ -14,6 +17,7 @@ import {
   isRenderedTemplateName,
 } from "../execution-evidence.js";
 import {
+  literalKeyValue,
   parentOf,
   type FunctionNode,
   type Node,
@@ -148,7 +152,8 @@ export function ssrCallSite(
         fn = nearestFunctionOrProgram(invocation);
         continue;
       }
-      const registration = serverPrefetchRegistration(callee, nuxt);
+      const registration =
+        serverPrefetchRegistration(callee, nuxt) ?? immediateWatcherRegistration(callee, nuxt);
       if (registration) {
         fn = nearestFunctionOrProgram(registration);
         if (source.isModule && fn?.type === "Program") return undefined;
@@ -208,6 +213,43 @@ function serverPrefetchRegistration(
     )
     ? call
     : null;
+}
+
+// During SSR setup Vue runs a watcher once only when it runs immediately: `watch` with
+// `immediate: true`, or `watchEffect`/`watchSyncEffect` not flushed `post`.
+function immediateWatcherRegistration(
+  callback: Node,
+  nuxt?: NuxtProjectInfo,
+): NodeOf<"CallExpression"> | null {
+  const call = parentOf(callback);
+  if (call?.type !== "CallExpression") return null;
+  const index = call.arguments.findIndex((argument) => argument === callback);
+  if (index < 0 || call.arguments.slice(0, index).some((item) => item.type === "SpreadElement"))
+    return null;
+  if (isVueCompositionCall(call, "watch", nuxt)) {
+    const options = literalOptions(call.arguments[2]);
+    return index <= 1 && options?.get("immediate") === true ? call : null;
+  }
+  if (
+    index !== 0 ||
+    !["watchEffect", "watchSyncEffect"].some((api) => isVueCompositionCall(call, api, nuxt))
+  )
+    return null;
+  const options = call.arguments[1] ? literalOptions(call.arguments[1]) : new Map();
+  return options && options.get("flush") !== "post" ? call : null;
+}
+
+function literalOptions(node: Node | undefined) {
+  const options = node && expression(node, true);
+  if (options?.type !== "ObjectExpression") return null;
+  const values = new Map<unknown, unknown>();
+  for (const property of options.properties) {
+    if (property.type !== "Property" || property.computed) return null;
+    const value = expression(property.value, true);
+    if (value.type !== "Literal") return null;
+    values.set(literalKeyValue(property.key), value.value);
+  }
+  return values;
 }
 
 function isSsrPluginSetup(
