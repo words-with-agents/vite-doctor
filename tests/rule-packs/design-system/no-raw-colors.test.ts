@@ -883,29 +883,41 @@ test("skips SVG artwork and keeps themable icons", async () => {
   ]);
 });
 
-test("activist modal/qr-code/ModalQRCodeImage.vue skips the black and white of a QR code", async () => {
-  const qr = (path: string) => [
-    path,
-    '<template><svg viewBox="0 0 1 1"><rect fill="#FFFFFF" /><rect fill="#000000" /></svg></template>',
-  ];
+test("skips black and white QR fills without exempting other SVGs in QR components", async () => {
+  const qr = '<svg viewBox="0 0 1 1"><rect fill="#FFFFFF" /><rect fill="#000000" /></svg>';
+  const close = '<svg><path stroke="#ef4444" /></svg>';
+  const monochrome = '<svg><path fill="#000000" /></svg>';
+  const outlined = '<svg><rect fill="white" stroke="black" /><path fill="black" /></svg>';
+  const template = (content: string) => `<template>${content}</template>`;
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
     rules: [noRawColors],
-    files: Object.fromEntries([
-      ["src/styles.css", theme],
-      qr("src/components/modal/qr-code/ModalQRCodeImage.vue"),
-      qr("src/components/QrCode.vue"),
-      qr("src/components/ProfileQRCode.vue"),
-      qr("src/components/Qrcodes.vue"),
-      qr("src/components/Square.vue"),
-    ]),
+    files: {
+      "src/styles.css": theme,
+      "src/components/modal/qr-code/ModalQRCodeImage.vue": template(qr),
+      "src/components/modal/qr-code/Image.vue": template(qr),
+      "src/components/modal/qr-code/CloseButton.vue": template(close),
+      "src/components/QrCode.vue": template(qr),
+      "src/components/ProfileQRCode.vue": template(qr),
+      "src/components/QrCodeModal.vue": template(
+        `<div>${qr}${close}${monochrome}${outlined}</div>`,
+      ),
+      "src/components/Qrcodes.vue": template(qr),
+      "src/components/Square.vue": template(qr),
+    },
   });
-  expect(sites(result.diagnostics).map((d) => d.file.split("/").pop())).toEqual([
-    "Qrcodes.vue",
-    "Qrcodes.vue",
-    "Square.vue",
-    "Square.vue",
+  expect(sites(result.diagnostics).map((d) => [d.file.split("/").pop(), d.why])).toEqual([
+    ["CloseButton.vue", expect.stringContaining("#ef4444")],
+    ["QrCodeModal.vue", expect.stringContaining("#ef4444")],
+    ["QrCodeModal.vue", expect.stringContaining("#000000")],
+    ["QrCodeModal.vue", expect.stringContaining('fill="white"')],
+    ["QrCodeModal.vue", expect.stringContaining('stroke="black"')],
+    ["QrCodeModal.vue", expect.stringContaining('fill="black"')],
+    ["Qrcodes.vue", expect.stringContaining("#FFFFFF")],
+    ["Qrcodes.vue", expect.stringContaining("#000000")],
+    ["Square.vue", expect.stringContaining("#FFFFFF")],
+    ["Square.vue", expect.stringContaining("#000000")],
   ]);
 });
 

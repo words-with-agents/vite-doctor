@@ -64,7 +64,7 @@ function lineAt(text: string, offset: number): number {
   return line;
 }
 
-type SvgPaint = SourceSpan & { value: string };
+type SvgPaint = SourceSpan & { name: string; value: string };
 export interface SvgPaintEvidence {
   paints: SvgPaint[];
   values: Set<string>;
@@ -193,7 +193,7 @@ export function svgPaintsOf(
         else addPaint(value);
         if (!noPaint.test(value) && parseRgb(value)?.[3] !== 0) {
           const [start, end] = rangeOf(attr);
-          evidence.paints.push({ start, end, value });
+          evidence.paints.push({ start, end, name: name.toLowerCase(), value });
         }
       }
       if (fill && element && fillableSvgTag.test(element)) addPaint(fill);
@@ -250,14 +250,28 @@ const logoFile = /(?:^|[-_.])[Ll]ogo(?=$|[-_.A-Z])|[a-z\d]Logo(?![a-z])/;
 // A QR code scans only as dark modules on a light quiet zone, so no theme may recolor it.
 const qrCodeFile = /(?:^|[-_./])[Qq][Rr][-_]?[Cc]ode(?=$|[-_./A-Z])|[a-z\d]QR[-_]?Code(?![a-z])/;
 
+function hasQrCodePaints(paints: SvgPaint[]): boolean {
+  let black = false;
+  let white = false;
+  for (const { name, value } of paints) {
+    const rgb = parseRgb(value);
+    if (name !== "fill" || !rgb || rgb[3] !== 1) return false;
+    const [red, green, blue] = rgb;
+    if (red === 0 && green === 0 && blue === 0) black = true;
+    else if (red === 255 && green === 255 && blue === 255) white = true;
+    else return false;
+  }
+  return black && white;
+}
+
 /**
  * Whether the `<svg>` is brand or illustration artwork, whose colors are part of the drawing rather
- * than a theme: it paints several literal colors, lives in a logo or QR code component, or has
- * evidence of a standalone wordmark.
+ * than a theme: it paints several literal colors, lives in a logo component, uses fixed black and
+ * white fills in a QR code path, or has evidence of a standalone wordmark.
  */
 export function isSvgArtwork(evidence: SvgPaintEvidence, relativePath: string): boolean {
   if (logoFile.test(relativePath.slice(relativePath.lastIndexOf("/") + 1))) return true;
-  if (qrCodeFile.test(relativePath)) return true;
+  if (qrCodeFile.test(relativePath) && hasQrCodePaints(evidence.paints)) return true;
   const colors = new Set<string>();
   for (const { value } of evidence.paints) {
     const rgb = parseRgb(value);
