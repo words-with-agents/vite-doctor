@@ -213,10 +213,9 @@ export function existingModule(ctx: RuleContext, path: string) {
 function scanModule(scope: ScriptScope, nitroNames: Set<string>, ctx: RuleContext) {
   const imports: string[] = [];
   const appNames = ctx.project.nuxt?.autoImports;
+  const injectedNitroNames = ctx.project.nuxt?.nitroAutoImports?.enabled ? nitroNames : undefined;
   const appOnlyName = (name: string) =>
-    !nitroNames.has(name) &&
-    !BOTH_SIDES.has(name) &&
-    (APP_ONLY_CALLS.has(name) || isAppAutoImport(appNames?.get(name)));
+    !BOTH_SIDES.has(name) && (APP_ONLY_CALLS.has(name) || isAppAutoImport(appNames?.get(name)));
   const isUnboundValue = (node: Node) => {
     const reference = scope.references.get(node);
     return reference?.isValueReference && !reference.resolved && reference.isRead();
@@ -246,7 +245,7 @@ function scanModule(scope: ScriptScope, nitroNames: Set<string>, ctx: RuleContex
                   ? moduleExportName(item.local)
                   : undefined;
             if (!name) continue;
-            if (specifier === "#imports" && appOnlyName(name))
+            if (specifier === "#imports" && !nitroNames.has(name) && appOnlyName(name))
               reason = `imports ${name} from #imports`;
             if (specifier === "vue" && VUE_CONTEXT_APIS.has(name)) reason = `imports vue (${name})`;
             if (reason) break;
@@ -263,6 +262,7 @@ function scanModule(scope: ScriptScope, nitroNames: Set<string>, ctx: RuleContex
       case "CallExpression":
         if (
           node.callee.type === "Identifier" &&
+          !injectedNitroNames?.has(node.callee.name) &&
           appOnlyName(node.callee.name) &&
           isUnboundValue(node.callee)
         )

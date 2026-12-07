@@ -1,5 +1,6 @@
 import { h3RecommendedRuleIds } from "../../../src/rule-packs/h3/presets.js";
 import { mcpRecommendedRuleIds } from "../../../src/rule-packs/mcp/presets.js";
+import { vueuseRecommendedRuleIds } from "../../../src/rule-packs/nuxt/rules/vueuse-presets.js";
 import { piniaRecommendedRuleIds } from "../../../src/rule-packs/pinia/presets.js";
 import { getStrictOnlyRuleIds } from "./strict-only.js";
 import { escapeMarkdownText, trimCode, yamlString } from "./text.js";
@@ -13,6 +14,8 @@ const optInSetup: Record<string, string> = {
   "typescript/evidence/no-chained-type-assertions":
     'This opt-in rule is in no preset, `strict` included. Before running the command, enable it by adding `"typescript/evidence/no-chained-type-assertions": "warn"` to `rules` in `doctor.config.json`. The `--rules` flag filters enabled rules; it does not enable them. See the [TypeScript guide](/typescript#opt-in-to-checking-chained-type-assertions) for setup details.',
   "typescript/strict/no-comments": noCommentsSetup,
+  "typescript/strict/max-lines":
+    'This opt-in rule is in no preset, `strict` included. Turn it on with `"rules": { "typescript/strict/max-lines": ["warn", { "maxLines": 1000 }] }` in `doctor.config.json`. The `--rules` flag narrows the run; it does not enable the rule. See the [TypeScript guide](/typescript#cap-file-length) for adopting it with a baseline.',
   "package/agent-areas":
     'This opt-in rule is in no preset, `strict` included, and does nothing until you configure the area map. Turn it on with `"rules": { "package/agent-areas": ["warn", { "areas": [{ "name": "core", "paths": ["src/core/**"], "doc": "docs/core.md", "check": "test:core" }] }] }` in `doctor.config.json`. See the [Package guide](/package#agent-docs) for the fields.',
   "package/chokepoints":
@@ -204,6 +207,7 @@ function renderUsefulLink(link: RuleUsefulLink) {
 export const strictOnlyRulePresets: ReadonlyMap<string, string> = new Map([
   ["vite/imports/no-barrel-files", "vite/strict"],
   ["package/no-stale-agent-docs", "package/strict"],
+  ["nuxt-image/prefer-nuxtpicture-for-formats", "nuxt-image/strict"],
 ]);
 
 function renderRuleInstructions(rule: Pick<RuleDocument, "id" | "framework">, intro?: string) {
@@ -254,6 +258,10 @@ function renderRuleCommand(rule: Pick<RuleDocument, "id" | "framework">) {
     return piniaRecommendedRuleIds.includes(rule.id)
       ? `pnpm vite-doctor . --rules ${rule.id}`
       : `pnpm vite-doctor . --extends auto,pinia/strict --rules ${rule.id}`;
+  if (rule.id.startsWith("vueuse/"))
+    return vueuseRecommendedRuleIds.includes(rule.id)
+      ? `pnpm nuxt doctor --rules ${rule.id}`
+      : `pnpm nuxt doctor --extends auto,vueuse/strict --rules ${rule.id}`;
   const strict = getStrictOnlyRuleIds().has(rule.id)
     ? ` --extends auto,${rule.framework}/strict`
     : "";

@@ -13,6 +13,42 @@
       "file": "docs/app/data/support-matrix.ts",
       "line": 408,
       "note": "supportLevels repeats the SupportLevel union it is typed against"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/agent/src/usage.ts",
+      "line": 186,
+      "note": "agentUsageStatuses is a typed list equal to the AgentUsageStatus union"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/cli/src/setup/init.ts",
+      "line": 41,
+      "note": "packageManagers is a typed list equal to SetupPackageManager"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/forms/src/inbox.ts",
+      "line": 16,
+      "note": "statuses is a typed list equal to FormStatus"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/queue/src/config.ts",
+      "line": 20,
+      "note": "knownDrivers validates the same members QueueDriver declares"
+    },
+    {
+      "corpus": "doctor",
+      "file": "src/core/internal/workspace-packages.ts",
+      "line": 11,
+      "note": "FRAMEWORK_PRECEDENCE lists every DoctorFramework member"
+    },
+    {
+      "corpus": "glosslint",
+      "file": "src/eslint/rules.ts",
+      "line": 107,
+      "note": "ALL_CODES repeats the FindingCode union as a runtime set"
     }
   ],
   "controls": [
@@ -21,6 +57,42 @@
       "file": "packages/connections/src/requests.ts",
       "line": 6,
       "note": "DEFAULT_METHODS matches the ConnectionReadMethod members but imports only ConnectionRequestPolicy, not the matching declaration"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/ui/src/workspace/workspace.ts",
+      "line": 352,
+      "note": "one branch of a conditional that happens to list every WorkspaceSidebarAction; the other branch is a subset, so neither restates the union"
+    },
+    {
+      "corpus": "loadsheet",
+      "file": "packages/kit/src/tone.ts",
+      "line": 111,
+      "note": "WAKE_KINDS is the `as const` tuple that WakeKind derives from; the source of the union is not a restatement of it"
+    },
+    {
+      "corpus": "loadsheet",
+      "file": "packages/harnesses/src/locations.ts",
+      "line": 17,
+      "note": "AGENT_IDS is the `as const` tuple that AgentId derives from"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "docs/app/data/support-matrix.ts",
+      "line": 4,
+      "note": "supportHosts is the `as const` tuple SupportHost derives from, in the file that also holds the real supportLevels positive"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "docs/app/utils/host-config.ts",
+      "line": 1,
+      "note": "pickerHosts is the `as const` tuple PickerHost derives from"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/agent/src/sessions.ts",
+      "line": 9,
+      "note": "agentSessionProviders is the `as const` tuple AgentSessionProvider derives from, widened with `(string & {})`"
     }
   ]
 }

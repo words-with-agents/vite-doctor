@@ -40,11 +40,25 @@ export function loadParser(): OxcParser {
   return (parser ??= require("oxc-parser"));
 }
 
-export function parseModule(file: string): Program {
-  return loadParser().parseSync(file, readFileSync(file, "utf8"), {
+export function readModule(file: string): { ast: Program; source: string } {
+  const source = readFileSync(file, "utf8");
+  const ast = loadParser().parseSync(file, source, {
     sourceType: "module",
     lang: "ts",
   }).program;
+  return { ast, source };
+}
+
+export function parseModule(file: string): Program {
+  return readModule(file).ast;
+}
+
+export function lineNumberAt(source: string, offset: number): number {
+  let line = 1;
+  for (let i = 0; i < offset && i < source.length; i++) {
+    if (source.charCodeAt(i) === 10) line++;
+  }
+  return line;
 }
 
 function isNode(value: unknown): value is Node {
@@ -182,7 +196,7 @@ export function findMetaObjects(ast: Program, visitorKeys: VisitorKeys) {
         constants.set(entry.id.name, entry.init.value);
     }
   }
-  const metas: Array<{ meta: ObjectExpression; id: string }> = [];
+  const metas: Array<{ meta: ObjectExpression; id: string; start: number }> = [];
   walk(ast, visitorKeys, (node, ancestors) => {
     if (node.type !== "Property" || propertyName(node) !== "meta") return;
     if (node.value.type !== "ObjectExpression") return;
@@ -190,7 +204,7 @@ export function findMetaObjects(ast: Program, visitorKeys: VisitorKeys) {
     const value = findProperty(node.value, "id")?.value;
     if (!id && value?.type === "Identifier" && !ancestors.some(isLocalScope))
       id = constants.get(value.name) ?? "";
-    if (id) metas.push({ meta: node.value, id });
+    if (id) metas.push({ meta: node.value, id, start: node.start });
   });
   return metas;
 }

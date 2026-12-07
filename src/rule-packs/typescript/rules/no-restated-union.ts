@@ -117,7 +117,10 @@ export const noRestatedUnion = createRule({
                 ? sameFileLink(list, source)
                 : imports.get(list.file)?.get(source.file)?.has(source.name)
             )
-              ? matchSource(source, list)
+              ? matchSource(source, list).filter(
+                  // An import only shows the file knows the union; a drift claim also needs the list's name to tie to it.
+                  ({ missing }) => missing === undefined || nameLink(list, source),
+                )
               : [],
           );
           // A drifted list is a guess about intent: it needs one unambiguous source, and an exact
@@ -235,9 +238,17 @@ function exportedSources(file: string, statement: Node, merged: ReadonlySet<stri
 
 function collectLists(file: string, program: Node, lists: RestatedList[]): void {
   const tuples = new Set<Node>();
+  const branches = new Set<Node>();
   const context = new Map<Node, { name?: string; annotations: readonly Node[] }>();
   walk(program, (node) => {
     const info = context.get(node) ?? { annotations: [] };
+    // A conditional's branch is one state of a value, not the whole contract.
+    if (node.type === "ConditionalExpression") {
+      branches.add(node.consequent);
+      branches.add(node.alternate);
+    }
+    if (branches.has(node) && (valueWrapper(node) || isTypeAssertion(node)))
+      branches.add(node.expression);
     if (node.type === "VariableDeclarator" && node.init && node.id.type === "Identifier") {
       const annotation = node.id.typeAnnotation?.typeAnnotation;
       context.set(node.init, { name: node.id.name, annotations: annotation ? [annotation] : [] });
@@ -250,7 +261,7 @@ function collectLists(file: string, program: Node, lists: RestatedList[]): void 
       if ((isTypeAssertion(node) && isConstAssertion(node)) || tuples.has(node))
         tuples.add(node.expression);
     }
-    if (node.type !== "ArrayExpression" || tuples.has(node)) return;
+    if (node.type !== "ArrayExpression" || tuples.has(node) || branches.has(node)) return;
     const members = stringMembers(node.elements.map(stringValue));
     // A repeated member makes the set comparison blind to what the list holds.
     if (!members || members.size !== node.elements.length) return;
@@ -279,6 +290,10 @@ function hasElementType(annotation: Node, name: string): boolean {
 function sameFileLink(list: RestatedList, source: ListSource): boolean {
   if (source.kind === "union" && list.annotations.some((type) => hasElementType(type, source.name)))
     return true;
+  return nameLink(list, source);
+}
+
+function nameLink(list: RestatedList, source: ListSource): boolean {
   const name = list.name?.replaceAll("_", "").toLowerCase();
   const base = source.name.replaceAll("_", "").toLowerCase();
   return [base, `${base}s`, `${base}es`].some((stem) =>

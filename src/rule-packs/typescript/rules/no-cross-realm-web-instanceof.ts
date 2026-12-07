@@ -16,17 +16,19 @@ export const noCrossRealmWebInstanceof = createRule({
       "Import the project's one recognizer for the class (TS0030 reports a second one), written to verify the members you use, or use a realm-safe intrinsic where one exists. A member check only narrows to the capabilities it verifies, not the full class. If you need full class semantics, validate or normalize the value at the integration boundary.",
     examples: [
       {
-        title: "Brand-check values from host callbacks",
+        title: "Read the byte length of an ArrayBuffer from another realm",
         language: "ts",
         filename: "src/index.ts",
         files: {
           "tsconfig.json": "{}",
           "package.json": '{ "name": "library", "type": "module", "exports": "./dist/index.mjs" }',
+          "src/guards.ts":
+            "const getByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')!.get!\n\nexport function readArrayBufferByteLength(value: unknown): number | undefined {\n  try {\n    return getByteLength.call(value)\n  } catch {\n    return undefined\n  }\n}",
         },
         invalid:
-          "export function toResponse(value: unknown): Response {\n  if (value instanceof Response) return value\n  return Response.json(value)\n}",
+          "// src/index.ts of a published library\nexport function bufferByteLength(value: unknown): number | undefined {\n  if (value instanceof ArrayBuffer) return value.byteLength\n  return undefined\n}",
         valid:
-          "import { isResponse } from './guards'\n\nexport function toResponse(value: unknown): Response {\n  if (isResponse(value)) return value\n  return Response.json(value)\n}",
+          "import { readArrayBufferByteLength } from './guards'\n\nexport function bufferByteLength(value: unknown): number | undefined {\n  return readArrayBufferByteLength(value)\n}",
       },
     ],
     category: "boundaries",

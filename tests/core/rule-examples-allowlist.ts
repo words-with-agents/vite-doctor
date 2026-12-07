@@ -134,6 +134,7 @@ export const rulesWithoutExamples: readonly string[] = [
   "nuxt/structure/no-server-types-in-app",
   "nuxt/structure/no-server-utils-in-app",
   "nuxt/structure/no-stateless-composable",
+  "package/no-migrated-import",
   "vite/assets/no-dynamic-new-url",
   "vite/assets/no-public-src-import",
   "vite/assets/no-src-absolute-public-url",

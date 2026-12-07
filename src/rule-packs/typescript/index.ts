@@ -25,6 +25,7 @@ export {
   noUnpassedParameter,
   noUnknownTypeAliases,
   noUnvalidatedDeserialization,
+  noUnvalidatedFileDeserialization,
   requireSafetyCommentForTypeAssertion,
   traceExportedCallers,
 } from "./rules/index.js";

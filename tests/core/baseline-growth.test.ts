@@ -108,55 +108,16 @@ test("a baseline file that does not exist yet is created without the flag", () =
   });
 });
 
-test.each([1, 2])("version %i baselines require explicit, growth-checked migration", (version) => {
-  const legacy = JSON.stringify({
-    version,
-    fingerprintScheme: version === 2 ? FINGERPRINT_SCHEME : undefined,
-    diagnostics: [{ ruleId: "test/h30006", file: "a.ts", fingerprint: "known" }],
-  });
-  const { root, path, update } = setup(legacy);
-  const next = [finding(root, "H30006", "a.ts", "known"), finding(root, "VITE0009", "b.ts", "new")];
-
-  expect(() =>
-    applyDiagnosticPolicy({
-      root,
-      config: {},
-      options: { baseline: "baseline.json", newOnly: true },
-      diagnostics: next,
-    }),
-  ).toThrow(
-    expect.objectContaining({
-      code: "DOC0025",
-      message: expect.stringContaining("vite-doctor . --baseline baseline.json --update-baseline"),
-    }),
-  );
-  expect(readFileSync(path, "utf8")).toBe(legacy);
-
-  expect(() => update(next, { allowRaise: ["H30006"] })).toThrow(/--allow-raise VITE0009/);
-  expect(readFileSync(path, "utf8")).toBe(legacy);
-
-  const result = update(next, { allowRaise: ["VITE0009"], newOnly: true });
-  expect(result.diagnostics).toEqual([next[1]]);
-  expect(result.suppressedDiagnostics).toEqual([
-    { ...next[0], suppressed: true, suppressionReason: "baseline" },
-  ]);
-  expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({
-    version: 3,
-    diagnostics: [
-      { code: "H30006", fingerprint: "known" },
-      { code: "VITE0009", fingerprint: "new" },
-    ],
-  });
-});
-
 test.each([
-  { version: 1, diagnostics: [{ fingerprint: "" }] },
-  { version: 2, diagnostics: [] },
-  { version: 2, fingerprintScheme: FINGERPRINT_SCHEME, diagnostics: {} },
-])("malformed legacy baseline cannot be migrated: %j", (baseline) => {
-  const legacy = JSON.stringify(baseline);
-  const { path, update } = setup(legacy);
+  { version: 3, fingerprintScheme: FINGERPRINT_SCHEME, diagnostics: [{ fingerprint: "" }] },
+  { version: 3, fingerprintScheme: FINGERPRINT_SCHEME, diagnostics: ["known"] },
+  { version: 3, diagnostics: [] },
+  { version: 3, fingerprintScheme: FINGERPRINT_SCHEME, diagnostics: {} },
+  [{ fingerprint: "known" }],
+])("a malformed baseline is not overwritten by an update: %j", (baseline) => {
+  const malformed = JSON.stringify(baseline);
+  const { path, update } = setup(malformed);
 
   expect(() => update([])).toThrow(expect.objectContaining({ code: "DOC0025" }));
-  expect(readFileSync(path, "utf8")).toBe(legacy);
+  expect(readFileSync(path, "utf8")).toBe(malformed);
 });

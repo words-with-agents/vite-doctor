@@ -12,6 +12,8 @@ export interface StyleColor {
   alpha?: number;
   /** Identifies the rule the declaration belongs to, so colors of one rule can be matched. */
   rule: number;
+  /** A `.dark` rule of the same block can override this declaration. */
+  darkOverride: boolean;
 }
 
 interface StyleBlock {
@@ -64,6 +66,8 @@ const groupingAtRules = new Set([
 const themeClass = /\.(?:dark|light)(?:-mode|-theme)?(?![\w\u0080-\uFFFF-])/;
 const themeAttribute =
   /^\[\s*(?:data-(?:theme|mode|color-scheme|color-mode|bs-theme)|theme|color-scheme)\s*=\s*(?:"(?:dark|light)"|'(?:dark|light)'|dark|light)\s*\]$/i;
+const darkClassSelector = /^(?:html|:root)?\.dark\s+(\S[\s\S]*)$/;
+const vueScopeEscape = /:(?:deep|global|slotted|v-deep|v-global|v-slotted)\b|>>>|\/deep\//;
 // A mask reads only the alpha of its colors, so they never reach the screen.
 const maskProperty = /^(?:-webkit-)?mask(?:-|$)/i;
 // Dynamic parts that make a color function depend on a variable or the current color.
@@ -92,7 +96,8 @@ export async function styleBlockColors(
   const parse = await loadPostcss();
   const ruleIds = new Map<Declaration["parent"], number>();
   for (const block of blocks) {
-    const mode = block.scoped ? "scoped" : block.module ? "module" : "plain";
+    const isModule = block.module !== undefined && block.module !== false;
+    const mode = block.scoped ? "scoped" : isModule ? "module" : "plain";
     const css = withoutLineComments(block.content, block.lang);
     let root: Root;
     try {
@@ -101,6 +106,7 @@ export async function styleBlockColors(
       unparsed++;
       continue;
     }
+    const darkOverrides = darkClassOverrides(root, isModule);
     root.walkDecls((decl) => {
       if (/^(?:--|\$|@)/.test(decl.prop) || maskProperty.test(decl.prop)) return;
       if (insideDefiningAtRule(decl) || insideThemeScope(decl, mode, block.lang)) return;
@@ -119,11 +125,46 @@ export async function styleBlockColors(
           nested: literal.nested,
           rule: ruleIds.get(decl.parent) ?? ruleIds.set(decl.parent, ruleIds.size).size - 1,
           alpha,
+          darkOverride: hasDarkOverride(darkOverrides, decl),
         });
       }
     });
   }
   return { colors, unparsed };
+}
+
+type DarkOverrides = Map<Node | undefined, Map<string, boolean>>;
+
+/** Index compiled-safe `.dark` pairs and whether they include an important declaration. */
+function darkClassOverrides(root: Root, isModule: boolean): DarkOverrides {
+  const overrides: DarkOverrides = new Map();
+  if (isModule) return overrides;
+  root.walkRules((rule) => {
+    if (vueScopeEscape.test(rule.selector)) return;
+    for (let parent: Node | undefined = rule.parent; parent; parent = parent.parent) {
+      if (parent.type === "rule") return;
+    }
+    const overridden = rule.selectors.map((selector) => darkClassSelector.exec(selector)?.[1]);
+    if (!overridden.every(Boolean)) return;
+    const selector = overridden.join(",");
+    let keys = overrides.get(rule.parent);
+    if (!keys) overrides.set(rule.parent, (keys = new Map()));
+    const declarations = keys;
+    rule.each((node) => {
+      if (node.type !== "decl") return;
+      const key = `${selector}\0${node.prop.toLowerCase()}`;
+      declarations.set(key, !!node.important || declarations.get(key) === true);
+    });
+  });
+  return overrides;
+}
+
+function hasDarkOverride(overrides: DarkOverrides, decl: Declaration): boolean {
+  const rule = decl.parent;
+  if (!rule || !isRule(rule)) return false;
+  const selector = rule.selectors.join(",");
+  const important = overrides.get(rule.parent)?.get(`${selector}\0${decl.prop.toLowerCase()}`);
+  return important !== undefined && (!decl.important || important);
 }
 
 function loadPostcss(): Promise<Parse> {

@@ -22,7 +22,10 @@ export { noProbeOnOwnedValue } from "./no-probe-on-owned-value.js";
 export { noDuplicateRecognizers } from "./no-duplicate-recognizers.js";
 export { noRealmProbeOnJson } from "./no-realm-probe-on-json.js";
 export { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
-export { noUnvalidatedDeserialization } from "./no-unvalidated-deserialization.js";
+export {
+  noUnvalidatedDeserialization,
+  noUnvalidatedFileDeserialization,
+} from "./no-unvalidated-deserialization.js";
 export { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
 
 import { defineRulePack } from "../../../core/index.js";
@@ -45,7 +48,10 @@ import { noProbeOnOwnedValue } from "./no-probe-on-owned-value.js";
 import { noDuplicateRecognizers } from "./no-duplicate-recognizers.js";
 import { noRealmProbeOnJson } from "./no-realm-probe-on-json.js";
 import { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
-import { noUnvalidatedDeserialization } from "./no-unvalidated-deserialization.js";
+import {
+  noUnvalidatedDeserialization,
+  noUnvalidatedFileDeserialization,
+} from "./no-unvalidated-deserialization.js";
 import { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
 
 import { noAnyTypeAliases } from "./no-any-type-aliases.js";
@@ -63,6 +69,7 @@ const strictRules = [
   noReduceAccumulatorCopy,
   noCallerChosenResultType,
   ...recommendedRules,
+  noUnvalidatedFileDeserialization,
   noCrossRealmWebInstanceof,
   noCrossRealmBuiltinInstanceof,
   noCrossRealmPrototypeIdentity,

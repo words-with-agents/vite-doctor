@@ -15,6 +15,7 @@ import { reviveDiagnostic, type GraphSummary } from "./cache-store.js";
 import type { FileRuleWorkerFile } from "./file-rule-shards.js";
 import { projectWorkspacePackages } from "./applicability.js";
 import { componentUsageGraph } from "./component-inventory.js";
+import { collectImportMigrations } from "./import-migrations.js";
 import {
   canRunRuleOnFile,
   isTestFileHandle,
@@ -638,6 +639,16 @@ function createRuleRun(
         return session.files
           .filter((entry) => entry.sourceKind !== "module")
           .map((entry) => entry.path);
+      },
+      async importMigrations() {
+        if (phase === "file")
+          throw new Error(
+            `Rule ${rule.meta.id} must use workspace execution to read import migrations.`,
+          );
+        readsInventory = true;
+        return session.gitChanges
+          ? collectImportMigrations(session.root, session.gitChanges)
+          : undefined;
       },
       componentUsage() {
         if (phase === "file" && (!rule.meta.requires?.crossFile || rule.meta.cacheScope !== "none"))
