@@ -312,6 +312,7 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
       isThemeVariableUtility(className) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" && isKeywordValue(className)) ||
       (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
+      (report.arbitraryValueKind !== "arbitraryValueWithScale" && isEmRelative(className)) ||
       isKnownUnthemedProperty(className) ||
       isPrescribed(run.designDoc, className) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
@@ -963,6 +964,21 @@ const unscaledUtilities = new Set([
 ]);
 const relativeValue =
   /\b(?:calc|env|min|max|clamp|var)\(|%|(?:^|[\s_,(])[+-]?(?:\d*\.\d+|\d+)(?:[dsl]?v(?:w|h|i|b|min|max)|r?lh|cq(?:w|h|i|b|min|max)|ch)(?=$|[\s_,)])/i;
+
+// An `em` follows the element's own font size, which no rem-based step does, so comparing it with the
+// scale is wrong. The tracking scale is in `em` itself, so an arbitrary tracking still has a step.
+const emValue = /(?:^|[\s_,(])[+-]?(?:\d*\.\d+|\d+)em(?=$|[\s_,)])/i;
+
+function isEmRelative(token: string): boolean {
+  const parts = arbitraryUtility(token);
+  return (
+    !!parts &&
+    !parts.modifier &&
+    parts.utility !== "tracking" &&
+    emValue.test(parts.value) &&
+    !hasLiteralColor(parts.value)
+  );
+}
 
 // CSS-wide keywords and system colors name no value a theme could hold: `rounded-[inherit]` says
 // "use the parent's", and `bg-[Canvas]` is whatever the browser's color scheme paints.

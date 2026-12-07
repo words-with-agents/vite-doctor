@@ -567,7 +567,7 @@ test("skips CSS-wide keywords, system colors, and viewport-like units, and keeps
       '  <div class="text-[color:CanvasText] hover:!rounded-[inherit] bg-[Canvas]/50! text-[length:inherit]" />',
       '  <div class="shadow-[inherit]" />',
       '  <div class="text-[5vmin] w-[16vmax] max-h-[3lh] min-h-[2rlh] w-[10cqw] h-[20vi]" />',
-      '  <div class="rounded-[7px] h-[13px] max-h-[3em] bg-[Highlighted] font-[body2lh] bg-[url(foo1lh.png)]" />',
+      '  <div class="rounded-[7px] h-[13px] bg-[Highlighted] font-[body2lh] bg-[url(foo1lh.png)]" />',
       "</template>",
       "",
     ].join("\n"),
@@ -575,7 +575,6 @@ test("skips CSS-wide keywords, system colors, and viewport-like units, and keeps
   expect(result.map(({ className }) => className)).toEqual([
     "rounded-[7px]",
     "h-[13px]",
-    "max-h-[3em]",
     "bg-[Highlighted]",
     "font-[body2lh]",
     "bg-[url(foo1lh.png)]",
@@ -773,6 +772,19 @@ test("skips whole border widths and stroke numbers on Tailwind v4, where any who
   expect(v3.map(({ className }) => className)).toEqual(
     expect.arrayContaining(["border-[3px]", "border-l-[4px]"]),
   );
+});
+
+test("skips em values, which follow the element's font, and keeps tracking and literal colors", async () => {
+  const result = await findings({
+    "src/styles.css": v4Theme,
+    "src/Card.vue":
+      '<template><div class="w-[1em] h-[1em] text-[0.85em] before:top-[0.6em] min-h-[1.5em] size-[1.15em] tracking-[0.18em] p-[13px] shadow-[0_0_0.5em_#ff0000]" /></template>',
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "tracking-[0.18em]",
+    "p-[13px]",
+    "shadow-[0_0_0.5em_#ff0000]",
+  ]);
 });
 
 test("reports hardcoded widths when Tailwind v4 declares a matching step", async () => {
