@@ -760,7 +760,7 @@ test("skips literal preview colors without a theme color token to suggest", asyn
 
 test("skips whole border widths and stroke numbers on Tailwind v4, where any whole number is a utility", async () => {
   const classes =
-    "border-[3px] border-l-[4px] hover:border-bs-[2px] stroke-[2] border-[3.5px] border-[3rem] stroke-[2px] stroke-[2.5]";
+    "border-[3px] border-l-[4px] hover:border-bs-[2px] border-[length:3px] border-[3.0px] stroke-[2] stroke-[number:2] stroke-[2.0] border-[3.5px] border-[3rem] stroke-[2px] stroke-[2.5]";
   const files = { "src/Card.vue": `<template><div class="${classes}" /></template>` };
   const v4 = await findings({ ...files, "src/styles.css": v4Theme });
   expect(v4.map(({ className }) => className)).toEqual([
@@ -773,6 +773,27 @@ test("skips whole border widths and stroke numbers on Tailwind v4, where any who
   expect(v3.map(({ className }) => className)).toEqual(
     expect.arrayContaining(["border-[3px]", "border-l-[4px]"]),
   );
+});
+
+test("reports hardcoded widths when Tailwind v4 declares a matching step", async () => {
+  const result = await findings({
+    "src/styles.css": `${v4Theme}@theme {
+      --border-width-card: 3px;
+      --stroke-width-icon: 2;
+      --stroke-width-hair: 1.5;
+    }`,
+    "src/Card.vue": `<template><div class="border-[3px] hover:border-bs-[length:3.0px] border-[2px]">
+      <svg class="stroke-[2] stroke-[number:2.0] stroke-[1.5] hover:[stroke-width:1.50] stroke-[3] [stroke-width:3]" />
+    </div></template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "border-[3px]",
+    "hover:border-bs-[length:3.0px]",
+    "stroke-[2]",
+    "stroke-[number:2.0]",
+    "stroke-[1.5]",
+    "hover:[stroke-width:1.50]",
+  ]);
 });
 
 test("skips variable references and arbitrary properties no theme holds, and keeps themed ones", async () => {

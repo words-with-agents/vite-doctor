@@ -6,7 +6,7 @@ import type { RuleContext } from "../../../core/index.js";
 import { propertyKey, TYPE_AND_PARENS, unwrapExpression, walk } from "../../../core/ast.js";
 import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
 import { ownerRoot } from "./inventory.js";
-import { arbitraryUtility } from "./tailwind.js";
+import { arbitraryUtility, baseUtility } from "./tailwind.js";
 
 /** How Doctor reads an arbitrary value against the project's scale, when it differs from @shadcn/lint. */
 export type ScaleReading =
@@ -242,7 +242,7 @@ function namedCandidate(ctx: RuleContext, className: string, major: 3 | 4): stri
 
 // The theme namespaces each utility reads named steps from: `--border-width-*` in a v4 `@theme`,
 // `borderWidth` in a v3 config.
-const hairlineScales: Partial<Record<string, string[]>> = {
+const widthScales: Partial<Record<string, string[]>> = {
   border: ["border-width"],
   "divide-x": ["divide-width", "border-width"],
   "divide-y": ["divide-width", "border-width"],
@@ -262,38 +262,69 @@ const hairlineScales: Partial<Record<string, string[]>> = {
 };
 
 /**
- * A hairline thinner than 2px that is not a whole pixel, such as `border-[1.5px]` or `stroke-[1.5]`.
- * The width, stroke, and spacing scales of Tailwind v3 and v4 step from 0 to 1px to 2px, so no
- * step holds it unless the project's Tailwind config or theme stylesheet declares one on the scale
- * the utility reads.
+ * Hairlines fall between default scale steps. Tailwind v4 also has numeric border and stroke
+ * utilities that don't require a theme token. Neither exemption applies to declared steps.
  */
-export function isHairline(ctx: RuleContext, className: string, themeFile: string | null): boolean {
-  const parts = arbitraryParts.exec(className);
-  const utility = parts?.[4].replace(/^border-[xytrblse]$/, "border") ?? "";
-  const scales = hairlineScales[utility];
-  if (!parts || parts[3] || !scales) return false;
-  const value = /^(\d*\.?\d+)(px)?$/.exec(parts[5]);
+export function isUnscaledWidth(
+  ctx: RuleContext,
+  className: string,
+  themeFile: string | null,
+  version: TailwindVersion | undefined,
+): boolean {
+  const parts = arbitraryUtility(className);
+  if (!parts || parts.negative || parts.modifier) return false;
+  const v4 = version?.major === 4;
+  const utility = parts.utility.replace(
+    v4 ? /^border-(?:[xytrblse]|bs|be)$/ : /^border-[xytrblse]$/,
+    "border",
+  );
+  const scales = widthScales[utility];
+  if (!scales) return false;
+  const value = /^(\d*\.?\d+)(px)?$/.exec(parts.value);
   if (!value || (!value[2] && utility !== "stroke")) return false;
+  if (
+    parts.hint &&
+    (!v4 ||
+      !(
+        (utility === "border" && parts.hint === "length") ||
+        (utility === "stroke" && parts.hint === (value[2] ? "length" : "number"))
+      ))
+  )
+    return false;
   const width = Number(value[1]);
-  if (!(width > 0 && width < 2) || Number.isInteger(width)) return false;
-  const unitless = utility === "stroke";
+  const hairline = width > 0 && width < 2 && !Number.isInteger(width);
+  const wholeWidth =
+    v4 && Number.isInteger(width) && (utility === "border" || (utility === "stroke" && !value[2]));
   return (
-    !(themeFile && stylesheetDeclaresStep(ctx, themeFile, scales, width, unitless)) &&
-    !projectConfigs(ctx).some((file) => configDeclaresStep(ctx, file, scales, width, unitless))
+    (hairline || wholeWidth) &&
+    !declaresWidthStep(ctx, themeFile, scales, width, utility === "stroke")
   );
 }
 
-/**
- * A whole-pixel border width or whole stroke number, such as `border-l-[3px]` or `stroke-[2]`. Tailwind
- * v4 writes any whole number as `border-<n>` and `stroke-<n>`, so no theme scale holds the value.
- */
-export function isIntegerWidth(className: string, version: TailwindVersion | undefined): boolean {
-  const parts = arbitraryParts.exec(className);
-  if (version?.major !== 4 || !parts || parts[3]) return false;
-  const [, , , , utility, value] = parts;
-  return /^border(?:-(?:[xytrblse]|bs|be))?$/.test(utility)
-    ? /^\d+px$/.test(value)
-    : utility === "stroke" && /^\d+$/.test(value);
+export function isUnthemedStrokeWidth(
+  ctx: RuleContext,
+  className: string,
+  themeFile: string | null,
+): boolean {
+  const value = /^!?\[stroke-width:([^\]]+)\]!?$/.exec(baseUtility(className))?.[1];
+  if (value === undefined) return false;
+  const width = pixels(value, true);
+  return (
+    width === undefined || !declaresWidthStep(ctx, themeFile, widthScales.stroke!, width, true)
+  );
+}
+
+function declaresWidthStep(
+  ctx: RuleContext,
+  themeFile: string | null,
+  scales: string[],
+  width: number,
+  unitless: boolean,
+): boolean {
+  return (
+    (themeFile !== null && stylesheetDeclaresStep(ctx, themeFile, scales, width, unitless)) ||
+    projectConfigs(ctx).some((file) => configDeclaresStep(ctx, file, scales, width, unitless))
+  );
 }
 
 function stylesheetDeclaresStep(

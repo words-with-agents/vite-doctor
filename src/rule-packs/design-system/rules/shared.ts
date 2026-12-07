@@ -22,7 +22,7 @@ import {
 import { projectClassEvidence } from "./class-evidence.js";
 import { projectAppliesDarkClass } from "./dark-class.js";
 import { ownerUses } from "./inventory.js";
-import { isHairline, isIntegerWidth, readScale, tailwindVersion } from "./scale.js";
+import { isUnscaledWidth, isUnthemedStrokeWidth, readScale, tailwindVersion } from "./scale.js";
 import { isUiKitFile, pascalCase } from "../contracts.js";
 import { arbitraryClassKey, designDoc, type DesignDoc } from "../design-doc.js";
 import {
@@ -304,11 +304,12 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
       (report.arbitraryValueKind !== "arbitraryValueWithScale" && isKeywordValue(className)) ||
       (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
       isKnownUnthemedProperty(className) ||
+      isUnthemedStrokeWidth(ctx, className, run.themeFile) ||
       isPrescribed(run.designDoc, className) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
         isDeclaredTintUtility(run.designDoc, className)) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
-        (isHairline(ctx, className, run.themeFile) || isIntegerWidth(className, version))))
+        isUnscaledWidth(ctx, className, run.themeFile, version)))
   )
     return false;
   // Nuxt UI generates its color tokens at build time, where @shadcn/lint cannot read them.
@@ -900,7 +901,6 @@ const knownUnthemedProperties = new Set([
   "overflow-anchor",
   "overflow-wrap",
   "scrollbar-width",
-  "stroke-width",
   "transform-box",
   "view-transition-name",
 ]);
