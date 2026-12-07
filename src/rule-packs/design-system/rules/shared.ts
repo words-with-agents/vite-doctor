@@ -233,7 +233,6 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   const report = recordedReports.get(message);
   if (report?.styleCall && isNuxtUiStyle(ctx, report.styleCall)) return false;
   if (report?.exemptInlineStyle) return false;
-  if (report?.themePreview && message.messageId?.startsWith("arbitraryColor")) return false;
   if (report?.svgPaints && isSvgArtwork(report.svgPaints, ctx.file.relativePath)) return false;
   const className = (report?.data ?? findingData(message, run.templates)?.data)?.className;
   if (typeof className !== "string" || !className) return true;
@@ -268,7 +267,8 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     return false;
   if (
     report?.defaultArbitraryPolicy &&
-    (isCustomArbitraryUtility(className, version?.major) ||
+    ((report.themePreview && isPreviewColor(className, report.messageKind)) ||
+      isCustomArbitraryUtility(className, version?.major) ||
       isThemeVariableUtility(className) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" && isKeywordValue(className)) ||
       (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
@@ -284,6 +284,12 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   return (
     !run.nuxtUi || !nuxtUiTokenRules.has(options.rule) || !isNuxtUiColorClass(className, run.nuxtUi)
   );
+}
+
+function isPreviewColor(className: string, messageKind: string | undefined): boolean {
+  if (messageKind?.startsWith("arbitraryColor")) return true;
+  const parts = arbitraryUtility(className);
+  return !!parts && (!parts.hint || parts.hint === "color") && arbitraryColor.test(parts.value);
 }
 
 // Shadows and borders tint with a token's color at an opacity no color utility names; when the design
