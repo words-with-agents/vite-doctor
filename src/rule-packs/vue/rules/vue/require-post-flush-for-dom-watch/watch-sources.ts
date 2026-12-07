@@ -179,35 +179,3 @@ export function setsFlush(options: Node | undefined): boolean {
   }
   return explicit;
 }
-
-const BROWSER_EVENT_SOURCES = new Set([
-  "useWindowScroll",
-  "useScroll",
-  "useWindowSize",
-  "useMouse",
-  "useElementSize",
-  "useElementBounding",
-]);
-
-/**
- * Whether the watched source is `y` from `const { y } = useWindowScroll()` or another VueUse value
- * that browser events write: no Vue render caused the change, so the DOM it reads is already patched.
- */
-export function isBrowserEventSource(analysis: Analysis, source: Node | null | undefined): boolean {
-  const binding = bindingOf(analysis, unwrapTs(source));
-  const init = unwrapTs(declaredInit(binding?.defs.at(0)?.node));
-  if (init?.type !== "CallExpression" || init.callee.type !== "Identifier") return false;
-  const callee = bindingOf(analysis, init.callee);
-  return (
-    BROWSER_EVENT_SOURCES.has(init.callee.name) &&
-    (!callee ||
-      callee.defs.some((definition) => {
-        const declaration = scopeNode(definition.parent);
-        return (
-          definition.type === "ImportBinding" &&
-          declaration?.type === "ImportDeclaration" &&
-          ["@vueuse/core", "#imports"].includes(declaration.source.value)
-        );
-      }))
-  );
-}

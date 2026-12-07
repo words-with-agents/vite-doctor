@@ -1,4 +1,10 @@
-import { scopeNode, type Node, type NodeOf } from "../../../../../core/ast.js";
+import {
+  scopeNode,
+  TYPE_PARENS_CHAIN,
+  unwrapExpression,
+  type Node,
+  type NodeOf,
+} from "../../../../../core/ast.js";
 import { type Analysis, bindingOf } from "./analysis.js";
 import { waitsForFlush } from "./flush-waits.js";
 import { staticPath, staticProperty } from "./paths.js";
@@ -129,8 +135,10 @@ export function isDomRead(node: Node, parent: Node | undefined): boolean {
   if (parent?.type === "CallExpression" && parent.callee === node && queriesDocumentRoot(parent))
     return false;
   const objectName = object.type === "Identifier" ? object.name : undefined;
+  const receiver = unwrapExpression(object, TYPE_PARENS_CHAIN);
   const documentQuery =
     objectName === "document" ||
+    (receiver.type === "CallExpression" && queriesDocumentRoot(receiver)) ||
     (object.type === "MemberExpression" &&
       object.object.type === "Identifier" &&
       object.object.name === "document" &&

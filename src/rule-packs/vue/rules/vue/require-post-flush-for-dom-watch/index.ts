@@ -7,7 +7,7 @@ import { type Analysis, visitorChildNodes, vueFunction } from "./analysis.js";
 import { measuresAcrossFlush } from "./dom-reads.js";
 import { scan } from "./flush-scan.js";
 import { templateRefsUnderVIf } from "./template-refs.js";
-import { collectSource, isBrowserEventSource, setsFlush } from "./watch-sources.js";
+import { collectSource, setsFlush } from "./watch-sources.js";
 
 const WATCH_NAMES = namePattern(["watch"]);
 
@@ -102,7 +102,6 @@ function watchersWithEarlyDomReads(ctx: RuleContext): Map<number, EarlyRead> {
           (isFunctionNode(callback) || callback?.type === "ClassExpression") &&
           callback.body &&
           !setsFlush(options) &&
-          !isBrowserEventSource(analysis, source) &&
           scan(analysis, callback.body).found &&
           (analysis.earlyTemplateRef || !measuresAcrossFlush(analysis, callback.body))
         )

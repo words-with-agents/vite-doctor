@@ -167,6 +167,27 @@ test.each([
   expect(await messages(script)).toEqual(expected);
 });
 
+test("a VueUse source that controls a template ref", async () => {
+  expect(
+    await messages(
+      "import { useWindowSize } from '@vueuse/core'; const { width } = useWindowSize(); const box = ref(null); watch(width, () => box.value?.offsetWidth)",
+      '<div v-if="width &lt; 600" ref="box" />',
+    ),
+  ).toEqual([BOX]);
+});
+
+test.each(["querySelector", "querySelectorAll"])(
+  "a document-root query followed by %s for a Vue descendant",
+  async (query) => {
+    expect(
+      await messages(
+        `const open = ref(false); watch(open, () => document.querySelector('body')?.${query}('#panel'))`,
+        '<div v-if="open" id="panel" />',
+      ),
+    ).toEqual([DOM]);
+  },
+);
+
 test.each([
   [
     "useTemplateRef with a string",
@@ -351,13 +372,8 @@ test.each([
     [DOM],
   ],
   [
-    "a scroll position VueUse writes",
+    "a layout read triggered by a VueUse scroll position",
     "import { useWindowScroll } from '@vueuse/core'; const { y } = useWindowScroll(); watch(y, () => document.documentElement.scrollHeight)",
-    [],
-  ],
-  [
-    "a scroll helper from a local module",
-    "import { useWindowScroll } from './scroll'; const { y } = useWindowScroll(); watch(y, () => document.documentElement.scrollHeight)",
     [DOM],
   ],
   [
@@ -366,8 +382,8 @@ test.each([
     [DOM],
   ],
   [
-    "the html element, which Vue does not render",
-    "watch(count, () => { document.querySelector('html')!.classList.toggle('dark') })",
+    "a VueUse source that only changes the html element's class",
+    "import { useWindowScroll } from '@vueuse/core'; const { y } = useWindowScroll(); watch(y, () => { document.querySelector('html')!.classList.toggle('dark') })",
     [],
   ],
   [
