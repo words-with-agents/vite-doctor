@@ -43,7 +43,7 @@ export const noStoreDestructure = createRule({
     title: "Destructure store state and getters through storeToRefs()",
     description:
       "Report state and getters destructured straight from a Pinia store during setup when the captured value can go stale.",
-    why: "Destructuring reads the store property once. Replacing it leaves the local holding the previous value. In-place changes to a reactive object still reach readers of its properties. A getter that returns a function without reading reactive state can keep reading state when the function is called.",
+    why: "Destructuring reads each store property once, during setup. When Pinia later replaces the property or re-evaluates the getter, the local variable still holds the old value, so the template and watchers never update. Doctor does not report state that holds an object or array the project only mutates in place and never reassigns, because the local then points at the same reactive object. It does not report an option-store getter that only returns a function, because that function reads the state each time it is called.",
     recommendedReplacement:
       "Destructure state and getters from storeToRefs(store), which returns a ref for each of them, and keep destructuring actions from the store itself. Or read store.key where the value is used.",
     examples: [

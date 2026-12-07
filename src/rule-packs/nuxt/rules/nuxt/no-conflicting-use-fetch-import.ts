@@ -15,7 +15,14 @@ export const noConflictingUseFetchImport = createRule({
   create(ctx) {
     return {
       ImportDeclaration(node) {
-        if (node.source.value === "#imports" || node.source.value === "nuxt/app") return;
+        if (
+          node.source.value === "#imports" ||
+          node.source.value === "#app" ||
+          node.source.value.startsWith("#app/") ||
+          node.source.value === "nuxt/app" ||
+          node.source.value.startsWith("nuxt/app/")
+        )
+          return;
         for (const specifier of node.specifiers) {
           if (
             specifier.type === "ImportSpecifier" &&
@@ -25,8 +32,8 @@ export const noConflictingUseFetchImport = createRule({
           ) {
             ctx.report(
               diagnostics.NUXT0035({
-                why: "This imports useFetch from a non-Nuxt source and can shadow Nuxt's SSR-aware useFetch(). Rename it or use Nuxt's auto-import.",
-                fix: "Alias the imported useFetch as useVueUseFetch and update its references.",
+                why: "This imports useFetch from a non-Nuxt source and shadows Nuxt's auto-imported SSR-aware useFetch().",
+                fix: "Delete the import if you want Nuxt's useFetch(), or alias it under another name (for example useFetch as useVueUseFetch).",
               }),
               {
                 ruleId: "nuxt/imports/no-conflicting-usefetch-import",

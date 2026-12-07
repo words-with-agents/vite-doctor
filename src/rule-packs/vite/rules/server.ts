@@ -18,7 +18,7 @@ export const noDisabledFsStrict = createRule({
   meta: {
     id: "vite/server/no-disabled-fs-strict",
     title: "Keep Vite server.fs.strict enabled",
-    description: "Avoid disabling Vite dev server filesystem strict mode.",
+    description: "Reports server.fs.strict: false in a Vite config.",
     category: "security",
     severity: "error",
     confidence: "proven",
@@ -33,8 +33,8 @@ export const noDisabledFsStrict = createRule({
           if (fact.strict?.value !== false) continue;
           ctx.report(
             diagnostics.VITE0017({
-              why: "Vite dev server filesystem strict mode is disabled.",
-              fix: "Keep server.fs.strict enabled and grant only specific paths with fs.allow.",
+              why: "server.fs.strict is false, so the Vite dev server serves any file its user can read through /@fs/ URLs, to every client that can reach the server.",
+              fix: "Remove strict: false and list the extra directories in server.fs.allow.",
             }),
             {
               ruleId: "vite/server/no-disabled-fs-strict",
@@ -54,7 +54,8 @@ export const noBroadFsAllow = createRule({
   meta: {
     id: "vite/server/no-broad-fs-allow",
     title: "Avoid broad Vite server.fs.allow entries",
-    description: "Keep Vite dev server filesystem allow lists scoped to project paths.",
+    description:
+      "Reports server.fs.allow entries that open the filesystem root, a home directory, or the parent of the project root.",
     category: "security",
     severity: "warn",
     confidence: "heuristic-high",
@@ -70,8 +71,8 @@ export const noBroadFsAllow = createRule({
             if (!isBroadAllowedPath(entry.value)) continue;
             ctx.report(
               diagnostics.VITE0016({
-                why: `Vite server.fs.allow entry "${entry.value}" is broader than a project path.`,
-                fix: "Allow only the specific workspace/package directories the dev server needs.",
+                why: `server.fs.allow entry "${entry.value}" lets the Vite dev server serve every file under it, which reaches outside this project.`,
+                fix: "List the specific directories instead, plus searchForWorkspaceRoot(process.cwd()).",
               }),
               {
                 ruleId: "vite/server/no-broad-fs-allow",

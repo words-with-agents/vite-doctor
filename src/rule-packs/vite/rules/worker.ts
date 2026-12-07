@@ -44,7 +44,7 @@ export const requireWorkerUrlPattern = createRule({
         if (path && mayBePublicWorker(ctx, path)) return;
         ctx.report(
           diagnostics.VITE0021({
-            why: "Worker paths should use new URL('./worker', import.meta.url) for Vite bundling.",
+            why: "Vite bundles a worker only when its URL is new URL('<literal>', import.meta.url). This URL is resolved by the browser at runtime and the worker file is not bundled.",
             fix: "Construct workers with new Worker(new URL('./worker.ts', import.meta.url)).",
           }),
           {
@@ -91,8 +91,8 @@ export const noDynamicWorkerUrl = createRule({
         if (staticString(first.arguments.at(0), TYPE_AND_PARENS)) return;
         ctx.report(
           diagnostics.VITE0019({
-            why: "Dynamic worker URLs cannot be statically bundled by Vite.",
-            fix: "Use static worker paths or explicit worker entry imports.",
+            why: "Vite only bundles a worker when new URL() inside new Worker() has a literal path. This path is computed, so the worker file is not emitted in the build.",
+            fix: "Write one new Worker(new URL('./file.ts', import.meta.url)) per worker file and select between them at runtime, or import the worker with the ?worker suffix.",
           }),
           {
             ruleId: "vite/worker/no-dynamic-worker-url",
@@ -130,7 +130,7 @@ export const noNodeApiInWorker = createRule({
         if (!isNodeBuiltin(source)) return;
         ctx.report(
           diagnostics.VITE0020({
-            why: `Browser worker "${ctx.file.relativePath}" imports Node module "${source}".`,
+            why: `Browser worker "${ctx.file.relativePath}" imports Node module "${source}". Vite replaces Node built-ins with an empty module in browser code, so the import fails when it is used.`,
             fix: "Move Node work to server code or replace it with browser-compatible APIs.",
           }),
           {
@@ -150,8 +150,8 @@ export const noNodeApiInWorker = createRule({
           return;
         ctx.report(
           diagnostics.VITE0020({
-            why: "Browser workers should not rely on process.",
-            fix: "Use import.meta.env for compile-time public values.",
+            why: `Browser worker "${ctx.file.relativePath}" reads process, which does not exist in a Web Worker.`,
+            fix: "Read build-time values from import.meta.env, and move anything else that needs process to server code.",
           }),
           {
             ruleId: "vite/worker/no-node-api-in-worker",

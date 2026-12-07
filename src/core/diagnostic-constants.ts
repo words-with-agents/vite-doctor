@@ -2,7 +2,6 @@ export const DOCTOR_DIAGNOSTICS_DOCS_BASE = "https://vite-doctor.onmax.me/diagno
 
 // Bump whenever fingerprint inputs or occurrence numbering change, so baselines written with the
 // previous scheme are reported instead of silently turning recorded findings into new ones.
-// Baselines without a scheme predate occurrence-numbered duplicate fingerprints.
 export const FINGERPRINT_SCHEME = 6;
 
 export const RESERVED_DIAGNOSTIC_CODE_PREFIXES: readonly string[] = [
@@ -20,28 +19,15 @@ export const RESERVED_DIAGNOSTIC_CODE_PREFIXES: readonly string[] = [
   "VUE",
 ];
 
-/**
- * Codes Doctor no longer reports, kept so no new Rule reuses them. Each maps to the Rule that
- * reported it and to where its check lives now: is-mcp-ok reads a running MCP server, and Doctor
- * reads only source.
- */
-export const RETIRED_DIAGNOSTIC_CODES: Readonly<
-  Record<string, { ruleId: string; movedTo: string }>
-> = Object.fromEntries(
-  (
-    [
-      ["MCP0005", "mcp/clients/no-excluded-tool"],
-      ["MCP0006", "mcp/clients/no-truncated-text"],
-      ["MCP0007", "mcp/clients/no-rewritten-schema"],
-      ["MCP0008", "mcp/clients/no-stripped-constraint"],
-      ["MCP0009", "mcp/clients/no-reduced-context"],
-      ["MCP0010", "mcp/tools/valid-annotations"],
-    ] as const
-  ).map(([code, ruleId]) => [
-    code,
-    { ruleId, movedTo: `https://ismcpok.dev/docs/reference/mcp#${code.toLowerCase()}` },
-  ]),
-);
+/** Codes is-mcp-ok reports. Doctor never assigns them, so a code names one check across both tools. */
+export const IS_MCP_OK_DIAGNOSTIC_CODES: ReadonlySet<string> = new Set([
+  "MCP0005",
+  "MCP0006",
+  "MCP0007",
+  "MCP0008",
+  "MCP0009",
+  "MCP0010",
+]);
 
 /**
  * Diagnostics whose one cause shows up at several related sites, such as an import cycle or state

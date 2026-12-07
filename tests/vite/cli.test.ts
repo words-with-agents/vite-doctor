@@ -273,7 +273,7 @@ test("smart scan applies Vite rules and skips Nuxt-only rules in Vite projects",
   });
 });
 
-test("v-html bindings are reported by the strict preset only", async () => {
+test("v-html bindings are reported by the strict preset or explicit rule config", async () => {
   await withFixture(
     {
       "package.json": JSON.stringify({ dependencies: { vue: "^3.5.0" } }),
@@ -285,10 +285,41 @@ const html = String(useRoute().query.html ?? "");
 `,
     },
     async (root) => {
+      const rule = "vue/security/restrict-v-html";
       const auto = await runCli(["."], root);
       expect(auto.output).not.toContain("vue/security/restrict-v-html");
+      const recommended = await runCli([".", "--extends", "vue/recommended"], root);
+      expect(recommended.output).not.toContain(rule);
       const strict = await runCli([".", "--extends", "auto,vue/strict"], root);
       expect(strict.output).toContain("vue/security/restrict-v-html");
+
+      writeFileSync(
+        join(root, "doctor.config.json"),
+        JSON.stringify({ rules: { [rule]: "error" } }),
+      );
+      const configured = await runCli(["."], root);
+      expect(configured.code).toBe(1);
+      expect(configured.output).toContain(rule);
+    },
+  );
+});
+
+test("constant computed values are reported by the strict preset only", async () => {
+  await withFixture(
+    {
+      "package.json": JSON.stringify({ dependencies: { vue: "^3.5.0" } }),
+      "src/App.vue": `<template><h1>{{ heading }}</h1></template>
+<script setup lang="ts">
+import { computed } from "vue";
+const heading = computed(() => "Events");
+</script>
+`,
+    },
+    async (root) => {
+      const auto = await runCli(["."], root);
+      expect(auto.output).not.toContain("vue/reactivity/no-constant-computed");
+      const strict = await runCli([".", "--extends", "auto,vue/strict"], root);
+      expect(strict.output).toContain("vue/reactivity/no-constant-computed");
     },
   );
 });
@@ -2523,7 +2554,7 @@ test("CLI can record and refresh a baseline while retaining new-only findings", 
   );
 });
 
-test("CLI keeps known findings suppressed while migrating a v2 baseline with --new-only", async () => {
+test("CLI does not read or overwrite an unsupported baseline", async () => {
   await withFixture(
     {
       "package.json": JSON.stringify({ dependencies: { vite: "^8.0.0" } }),
@@ -2538,28 +2569,22 @@ test("CLI keeps known findings suppressed while migrating a v2 baseline with --n
       const { diagnostics } = JSON.parse(original.output);
       expect(diagnostics).toMatchObject([{ code: "VITE0009" }]);
       const { fingerprint } = diagnostics[0];
-      const legacy = JSON.stringify({
+      const unsupported = JSON.stringify({
         version: 2,
         fingerprintScheme: FINGERPRINT_SCHEME,
         diagnostics: [{ fingerprint }],
       });
-      writeFileSync(path, legacy);
+      writeFileSync(path, unsupported);
 
       const readOnly = await runCli([...args, "--new-only"], root);
       expect(readOnly.code).toBe(2);
       expect(readOnly.output).toContain("DOC0025");
-      expect(readFileSync(path, "utf8")).toBe(legacy);
+      expect(readFileSync(path, "utf8")).toBe(unsupported);
 
-      const migrated = await runCli([...args, "--new-only", "--update-baseline"], root);
-      expect(migrated.code).toBe(0);
-      expect(JSON.parse(migrated.output)).toMatchObject({
-        diagnostics: [],
-        suppressedDiagnostics: [{ code: "VITE0009", fingerprint }],
-      });
-      expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({
-        version: 3,
-        diagnostics: [{ code: "VITE0009", fingerprint }],
-      });
+      const update = await runCli([...args, "--new-only", "--update-baseline"], root);
+      expect(update.code).toBe(2);
+      expect(update.output).toContain("DOC0025");
+      expect(readFileSync(path, "utf8")).toBe(unsupported);
     },
   );
 });

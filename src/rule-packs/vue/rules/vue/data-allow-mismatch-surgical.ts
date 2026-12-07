@@ -40,8 +40,8 @@ export const dataAllowMismatchSurgical = createRule({
             "vue/ssr/data-allow-mismatch-surgical",
             "warn",
             "ssr",
-            "data-allow-mismatch should be a narrow hydration escape hatch with an explicit reason.",
-            "Add a nearby reason comment or fix the underlying SSR/client divergence.",
+            "data-allow-mismatch silences Vue's hydration mismatch warning for this element, and Doctor found no reason comment (`allow-mismatch-reason: ...`) next to it.",
+            "Add a comment with `allow-mismatch-reason:` directly before the element, and keep the attribute on the smallest element whose content differs.",
           );
         },
       },

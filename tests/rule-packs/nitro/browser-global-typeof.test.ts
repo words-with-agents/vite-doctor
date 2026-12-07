@@ -91,5 +91,7 @@ test("still reports access to a browser global inside typeof", async () => {
   });
 
   expect(result.diagnostics).toHaveLength(1);
-  expect(result.diagnostics[0]?.why).toBe("window is not available in Nitro server runtime.");
+  expect(result.diagnostics[0]?.why).toBe(
+    "The server runtime may not provide window. If it is absent, reading this identifier can throw a ReferenceError.",
+  );
 });

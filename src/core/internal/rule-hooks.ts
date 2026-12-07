@@ -3,12 +3,7 @@ import type { DoctorRule, RuleLifecycleHooks, RuleVisitor } from "../primitives.
 import { templateNodeKinds } from "./template.js";
 import { scriptNodeTypes } from "./visitor-keys.js";
 
-export type UnknownRuleHookReason =
-  | "removed-script-node"
-  | "removed-template-node"
-  | "lifecycle-on-file"
-  | "node-on-lifecycle"
-  | "unknown";
+export type UnknownRuleHookReason = "lifecycle-on-file" | "node-on-lifecycle" | "unknown";
 
 const LIFECYCLE_HOOKS = new Set<string>([
   "onWorkspaceStart",
@@ -46,8 +41,6 @@ export function assertKnownRuleHooks(rule: DoctorRule, visitor: RuleVisitor): vo
       if (!fileRule) fail(rule, key, "node-on-lifecycle");
       continue;
     }
-    if (key === "ScriptNode") fail(rule, key, "removed-script-node");
-    if (key === "TemplateNode") fail(rule, key, "removed-template-node");
     fail(rule, key, "unknown", closest(key, ruleHooks()));
   }
 }

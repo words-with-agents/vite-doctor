@@ -1155,3 +1155,126 @@ export default defineHandler(async (event) => {
     ).toEqual(["server/api/admin/index.get.ts"]);
   });
 });
+
+describe("OAuth login handlers", () => {
+  const authModule = {
+    "nuxt.config.ts": "export default defineNuxtConfig({ modules: ['nuxt-auth-utils'] })",
+  };
+  const projectFactory = {
+    "server/utils/github.ts":
+      "export function defineOAuthGitHubEventHandler() { return defineEventHandler(() => listAllSessions()) }",
+  };
+  const callback = "server/api/auth/github.get.ts";
+  const bareCall = "export default defineOAuthGitHubEventHandler({})";
+  const importsCall =
+    "import { defineOAuthGitHubEventHandler as handler } from '#imports'; export default handler({})";
+
+  test.each([
+    ["bare", bareCall],
+    ["aliased #imports", importsCall],
+  ])("reports a project-owned server auto-import (%s)", async (_, body) => {
+    const files = { "server/api/auth/sessions.get.ts": body, ...projectFactory };
+    expect(await reported(files)).toEqual(["server/api/auth/sessions.get.ts"]);
+    expect(await reported({ ...authModule, ...files })).toEqual([
+      "server/api/auth/sessions.get.ts",
+    ]);
+  });
+
+  test.each([
+    [
+      "auto-imported",
+      "export default defineOAuthGitHubEventHandler({ async onSuccess(event, { user }) { await setUserSession(event, { user }); return sendRedirect(event, '/todos') } })",
+    ],
+    ["imported from #imports", importsCall],
+  ])(
+    "does not report a %s provider endpoint (atidone server/api/auth/github.get.ts)",
+    async (_, body) => {
+      expect(await reported({ ...authModule, [callback]: body })).toEqual([]);
+    },
+  );
+
+  test.each(["#auth-utils", "nuxt-auth-utils"])("accepts an explicit %s import", async (from) => {
+    expect(
+      await reported({
+        [callback]: `import { defineOAuthGitHubEventHandler as handler } from '${from}'; export default handler({})`,
+      }),
+    ).toEqual([]);
+  });
+
+  test.each([
+    ["{ autoImport: false }", importsCall, []],
+    ["{ autoImport: false }", bareCall, [callback]],
+    ["false", importsCall, [callback]],
+  ])("checks Nitro imports: %s for %s", async (setting, body, diagnostics) => {
+    expect(
+      await reported({
+        "nuxt.config.ts": `export default defineNuxtConfig({ modules: ['nuxt-auth-utils'], nitro: { imports: ${setting} } })`,
+        [callback]: body,
+      }),
+    ).toEqual(diagnostics);
+  });
+
+  test.each([
+    [
+      "unrelated export through a cycle",
+      "export * from '../../utils/index'; export const formatDate = String",
+      [],
+    ],
+    ["matching export", "export const defineOAuthGitHubEventHandler = () => {}", [callback]],
+    ["unresolved target", undefined, [callback]],
+  ])("checks the exports behind a server utility barrel (%s)", async (_, target, diagnostics) => {
+    expect(
+      await reported({
+        ...authModule,
+        [callback]: bareCall,
+        "server/utils/index.ts": "export * from '../lib/format'",
+        ...(target !== undefined ? { "server/lib/format/index.ts": target } : {}),
+      }),
+    ).toEqual(diagnostics);
+  });
+
+  const providerSource =
+    "node_modules/.pnpm/nuxt-auth-utils@0.5.0/node_modules/nuxt-auth-utils/dist/oauth/github.js";
+  test.each([
+    [true, importsCall, providerSource, []],
+    [true, importsCall, "server/utils/github.ts", [callback]],
+    [false, importsCall, providerSource, []],
+    [false, importsCall, "server/utils/github.ts", [callback]],
+    [false, bareCall, providerSource, [callback]],
+  ])(
+    "uses the Nitro registry (injection enabled: %s, handler: %s, source: %s)",
+    async (enabled, body, from, diagnostics) => {
+      const manifest = JSON.stringify({
+        generatedAt: "2100-01-01T00:00:00.000Z",
+        nitroAutoImportEnabled: enabled,
+        nitroAutoImports: [{ name: "defineOAuthGitHubEventHandler", from }],
+      });
+      expect(
+        await reported({
+          ...authModule,
+          ...projectFactory,
+          [callback]: body,
+          ".nuxt/doctor.manifest.json": manifest,
+        }),
+      ).toEqual(diagnostics);
+    },
+  );
+
+  test("still reports a local function that only looks like an OAuth handler", async () => {
+    expect(
+      await reported({
+        "server/api/auth/github.get.ts":
+          "function defineOAuthGitHubEventHandler(options) { return defineEventHandler(() => options) }; export default defineOAuthGitHubEventHandler({})",
+      }),
+    ).toEqual(["server/api/auth/github.get.ts"]);
+  });
+
+  test("still reports an unguarded auth route that is not an OAuth handler", async () => {
+    expect(
+      await reported({
+        "server/api/auth/sessions.get.ts":
+          "export default defineEventHandler(() => listAllSessions())",
+      }),
+    ).toEqual(["server/api/auth/sessions.get.ts"]);
+  });
+});
