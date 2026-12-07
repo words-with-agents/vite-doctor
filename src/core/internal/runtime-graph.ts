@@ -179,7 +179,7 @@ export function nuxtServerInventory(directory: string): string[] {
     .sort();
 }
 
-/** A manifest as read from disk: hand-written and older manifests can omit `layers`. */
+/** A manifest as read from disk: a hand-written one can omit `layers`. */
 type StoredNuxtManifest = Omit<NuxtDoctorManifest, "layers"> &
   Partial<Pick<NuxtDoctorManifest, "layers">>;
 
