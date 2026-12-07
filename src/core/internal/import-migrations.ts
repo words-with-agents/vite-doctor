@@ -72,10 +72,11 @@ export async function collectImportMigrations(
   if (base === null) return undefined;
   const shallow = await runGit(root, ["rev-parse", "--is-shallow-repository"]);
   if (!shallow.ok || shallow.stdout.trim() !== "false") return undefined;
+  const window = await runGit(root, ["rev-list", `-n${WINDOW_COMMITS}`, "--no-merges", base]);
+  if (!window.ok || !window.stdout.trim()) return undefined;
   const log = await runGit(root, [
     "log",
-    `-n${WINDOW_COMMITS}`,
-    "--no-merges",
+    "--no-walk=unsorted",
     "-U0",
     "--no-color",
     "--no-ext-diff",
@@ -84,7 +85,7 @@ export async function collectImportMigrations(
     "--relative",
     "--dst-prefix=b/",
     "--format=%x01%H",
-    base,
+    ...window.stdout.trim().split("\n"),
     "--",
     ...SOURCE_PATHSPECS,
   ]);

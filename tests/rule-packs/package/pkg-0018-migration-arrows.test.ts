@@ -100,6 +100,22 @@ describe.skipIf(!existsSync(cli))("PKG0018", { timeout: 60_000 }, () => {
     ]);
   });
 
+  test("counts non-source commits toward the 300-commit history window", () => {
+    const root = project();
+    const readme = join(root, "README.md");
+    writeFileSync(readme, "Revision 1\n");
+    git(root, "add", "README.md");
+    const updateReadme = (revision: number) => {
+      writeFileSync(readme, `Revision ${revision}\n`);
+      git(root, "commit", "-am", `docs: revision ${revision}`);
+    };
+    for (let revision = 1; revision <= 298; revision++) updateReadme(revision);
+    writeFileSync(join(root, "src/e.ts"), lodash("e"));
+    expect(run(root, "--changed")).toHaveLength(1);
+    updateReadme(299);
+    expect(run(root, "--changed")).toEqual([]);
+  });
+
   test("stays silent in a full run", () => {
     const root = project();
     writeFileSync(join(root, "src/e.ts"), lodash("e"));
