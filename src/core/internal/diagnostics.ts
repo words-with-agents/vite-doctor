@@ -83,7 +83,7 @@ export async function applyPolicyFilters(session: ScanSession): Promise<number |
     },
     preferModuleStateDiagnostics,
   );
-  session.diagnostics = result.diagnostics;
+  session.diagnostics = groupSites(result.diagnostics);
   session.suppressedDiagnostics = result.suppressedDiagnostics;
   if (session.options.baseline)
     settleBaselineTotals(session, result, beforeOverlapSelection, fingerprintAt);
@@ -101,6 +101,58 @@ export async function applyPolicyFilters(session: ScanSession): Promise<number |
 }
 
 type BaselineFingerprint = (diagnostic: Diagnostic, projectRoot: string) => string | undefined;
+
+function groupSites(diagnostics: Diagnostic[]): Diagnostic[] {
+  const groups = new Map<string, Diagnostic[]>();
+  for (const diagnostic of diagnostics) {
+    if (!diagnostic.siteGroup) continue;
+    const key = JSON.stringify([
+      diagnostic.ruleId,
+      diagnostic.siteGroup.key,
+      diagnostic.severity,
+      diagnostic.confidence,
+    ]);
+    const group = groups.get(key);
+    if (group) group.push(diagnostic);
+    else groups.set(key, [diagnostic]);
+  }
+  const merged = new Map<Diagnostic, Diagnostic | null>();
+  for (const group of groups.values()) {
+    group.sort(
+      (a, b) => a.file.localeCompare(b.file) || (a.range?.start ?? -1) - (b.range?.start ?? -1),
+    );
+    const [first, ...rest] = group;
+    for (const site of rest) merged.set(site, null);
+    if (!rest.length) continue;
+    const fix = group.every((site) => site.fix?.kind === first.fix?.kind && site.fix?.edits.length)
+      ? {
+          kind: first.fix!.kind,
+          message: `Apply the edit at each of the ${group.length} sites.`,
+          edits: group.flatMap((site) => site.fix!.edits),
+        }
+      : null;
+    merged.set(first, {
+      ...first,
+      fix: group.every((site) => site.file === first.file) ? fix : null,
+      related: [
+        ...(first.related ?? []),
+        ...rest.map((site) => ({
+          file: site.file,
+          range: site.range,
+          message:
+            !site.suggestion || site.suggestion === first.suggestion
+              ? site.siteGroup!.label
+              : `${site.siteGroup!.label} ${site.suggestion}`,
+        })),
+      ],
+    });
+  }
+  if (!merged.size) return diagnostics;
+  return diagnostics.flatMap((diagnostic) => {
+    const next = merged.get(diagnostic);
+    return next === undefined ? [diagnostic] : next ? [next] : [];
+  });
+}
 
 function baselinePackageRoots(session: ScanSession): string[] {
   if (!session.options.baselinePerPackage) return [];

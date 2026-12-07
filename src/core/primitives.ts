@@ -158,6 +158,13 @@ export interface Diagnostic {
    */
   origin?: DiagnosticOrigin;
   fixGroupId?: string;
+  /**
+   * Reports one finding for many sites. After suppressions, baselines, and changed-line scoping,
+   * which still read each site, Diagnostics with the same `key` become one: the first site in file
+   * and offset order stays, and the others move to `related` with their `label`. The finding keeps
+   * an edit plan only when every site has one.
+   */
+  siteGroup?: { key: string; label: string };
   analysisPhase?: ExecutionKind;
   cacheHit?: boolean;
 }
