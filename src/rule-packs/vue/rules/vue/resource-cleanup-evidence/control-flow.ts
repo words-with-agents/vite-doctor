@@ -61,11 +61,15 @@ function conditionValue(
     return value === undefined ? undefined : !value;
   }
   const key = identity(state, node);
+  if (key !== undefined && (key === resource?.handle || key === resource?.event?.target))
+    return true;
+  const listener = resource?.truthyListener;
   if (
-    key !== undefined &&
-    (key === resource?.handle ||
-      key === resource?.event?.target ||
-      key === resource?.event?.listener)
+    node?.type === "Identifier" &&
+    listener &&
+    key === listener.key &&
+    node.start < listener.before &&
+    owner(state, node, false) === listener.teardown
   )
     return true;
   if (resource?.handle && node?.type === "BinaryExpression") {

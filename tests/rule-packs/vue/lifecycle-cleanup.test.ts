@@ -649,8 +649,8 @@ onUnmounted(() => {
 </script>`;
 
 test("cleanup credits a listener removed behind a check of its own handler (capgo DialogV2.vue:195)", async () => {
-  const result = await runRuleFixture({
-    rule: requireLifecycleCleanup,
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
     framework: "vue",
     files: {
       "src/Dialog.vue": escapeHandlerComponent(
@@ -669,6 +669,35 @@ test("cleanup still reports a listener removed behind an unrelated check", async
       "src/Dialog.vue": escapeHandlerComponent(
         "if (isOpen.value) {\n    removeEventListener('keydown', escapeHandler)\n  }",
       ),
+    },
+  });
+  expect(result.diagnostics.map(({ code }) => code)).toEqual(["VUE0058"]);
+});
+
+test.each([
+  ["setup checks the handler before mount", "", "if (escapeHandler) ", ""],
+  ["an earlier teardown clears the handler", "onUnmounted(() => { escapeHandler = null })", "", ""],
+  ["teardown clears the handler between guard and removal", "", "", "escapeHandler = null"],
+])("cleanup still reports when %s", async (_case, earlierTeardown, registrationGuard, write) => {
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
+    framework: "vue",
+    files: {
+      "src/Dialog.vue": `<script setup lang="ts">
+import { onMounted, onUnmounted } from 'vue'
+let escapeHandler: ((event: KeyboardEvent) => void) | null = null
+${earlierTeardown}
+${registrationGuard}onUnmounted(() => {
+  if (escapeHandler) {
+    ${write}
+    removeEventListener('keydown', escapeHandler)
+  }
+})
+onMounted(() => {
+  escapeHandler = (event: KeyboardEvent) => {}
+  addEventListener('keydown', escapeHandler)
+})
+</script>`,
     },
   });
   expect(result.diagnostics.map(({ code }) => code)).toEqual(["VUE0058"]);
