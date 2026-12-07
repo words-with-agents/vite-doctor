@@ -355,8 +355,8 @@ export const preferNuxtPictureForFormats = createRule({
             ctx,
             node,
             diagnostics.NUXT0007({
-              why: "Format negotiation is clearer with <NuxtPicture>.",
-              fix: "Use <NuxtPicture> when serving modern formats with fallbacks.",
+              why: `This <NuxtImg> serves only ${format}, with no fallback for browsers that cannot decode it.`,
+              fix: 'Use <NuxtPicture format="avif,webp">, which adds a fallback <img>.',
             }),
             {
               ruleId: "nuxt-image/prefer-nuxtpicture-for-formats",

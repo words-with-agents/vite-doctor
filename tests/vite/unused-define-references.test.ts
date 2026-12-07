@@ -129,7 +129,7 @@ export default defineConfig({
   expect(
     result.diagnostics.map(({ code, why }) => `${code}: ${why}`).sort((a, b) => a.localeCompare(b)),
   ).toEqual([
-    'VITE0006: Vite define global "__BUILD__" is not declared in a project .d.ts file.',
-    'VITE0007: Vite define constant "__BUILD__" is configured but never referenced.',
+    'VITE0006: Vite define global "__BUILD__" has no declare const in vite-env.d.ts or env.d.ts (project root or src/). Doctor does not read other declaration files.',
+    'VITE0007: Vite define constant "__BUILD__" is not referenced in any project source file. Doctor does not search dependencies or index.html.',
   ]);
 });

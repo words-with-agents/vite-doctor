@@ -43,8 +43,8 @@ export const requirePluginName = createRule({
           return;
         ctx.report(
           diagnostics.VITE0015({
-            why: "Inline Vite plugin objects should declare a stable name.",
-            fix: "Add a name property so Vite logs, ordering, and diagnostics are traceable.",
+            why: "This Vite plugin object has no name, so Vite's errors, warnings, and debug output cannot identify it.",
+            fix: "Add a name property, such as name: 'vite-plugin-<what-it-does>'.",
           }),
           {
             ruleId: "vite/plugin/require-name",
@@ -87,8 +87,8 @@ export const preferTransformFilter = createRule({
         if ((hook && hook.params.length >= 2) || /\bfilter\s*:/.test(source)) return;
         ctx.report(
           diagnostics.VITE0014({
-            why: "Vite plugin transform hooks should filter by module id.",
-            fix: "Accept the id parameter and skip files this plugin does not transform.",
+            why: "This transform hook takes no id parameter and has no filter, so Vite runs it on every module.",
+            fix: "Add filter: { id: ... } to the hook, or take id as the second parameter and return early for files the plugin does not transform.",
           }),
           {
             ruleId: "vite/plugin/prefer-transform-filter",
@@ -133,7 +133,7 @@ export const requireDisposeForSideEffects = createRule({
           diagnostics.VITE0013({
             why: undisposed
               ? `This HMR-accepting module does not dispose its ${undisposed} resource.`
-              : "This HMR-accepting module creates side effects without a hot dispose handler.",
+              : "This module accepts its own HMR updates and its source contains a timer, listener, socket, or subscription call, but it has no import.meta.hot.dispose() handler. Doctor matched the call by name and did not check that it runs at module scope.",
             fix: "Clean up listeners, timers, and sockets in import.meta.hot.dispose().",
           }),
           {

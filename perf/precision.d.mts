@@ -8,6 +8,7 @@ export interface Label {
   corpus: string;
   file: string;
   line?: number;
+  messagePrefix?: string;
   note?: string;
 }
 export const sampleSize: number;
@@ -25,7 +26,12 @@ export interface Declaration {
   options?: unknown;
 }
 export function precisionConfig(
-  labelsList: { rule: string; analysis?: string; declarations?: Record<string, Declaration> }[],
+  labelsList: {
+    code: string;
+    rule: string;
+    analysis?: string;
+    declarations?: Record<string, Declaration>;
+  }[],
   preset: "auto" | "strict" | undefined,
   corpus?: string,
 ): {

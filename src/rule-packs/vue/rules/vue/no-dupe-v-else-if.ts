@@ -44,10 +44,10 @@ export const noDupeVElseIf = createRule({
     id: RULE_ID,
     title: "Do not repeat a condition in a v-if / v-else-if chain",
     description:
-      "Reports a v-else-if branch whose condition repeats, or is fully covered by, earlier conditions in the same v-if / v-else-if chain. Conditions over primitive literals and primitive-literal script setup constants are reported as proven. Conditions that also read script setup refs and shallowRefs initialized with a literal, getter-only computed values, models without get or set options, or props are reported as heuristic-high.",
-    why: "Vue renders the first branch of a chain whose condition is truthy. A later branch whose condition can only be truthy when an earlier one already is never renders, which usually hides a copy-paste mistake in the condition.",
+      'Reports a `v-else-if` branch whose condition repeats an earlier condition in the same `v-if` / `v-else-if` chain, or is fully covered by earlier conditions, for example `v-else-if="a"` after `v-if="a || b"`, or `v-else-if="a && b"` after `v-if="a"`. In these expressions, spacing and parentheses do not matter, but `&&` / `||` operand order matters wherever their result is used as a value, such as in an equality comparison. A report is `proven` when every name in the compared conditions, and in any branch between them, is a top-level `<script setup>` constant initialized with a primitive literal. It is `heuristic-high` when the conditions also read `<script setup>` bindings that Vue\'s compiler identifies and Doctor can trace: `ref()` or `shallowRef()` imported from `vue` and called with no argument or a primitive, array or object literal, `computed()` with a getter function and no setter, `defineModel()` without `get` or `set` options, and props from `defineProps()` or `withDefaults()`, read by name, as a reactive destructured binding, or as `props.name`. Non-reactive destructures, including those using `withDefaults()`, are skipped because a local fallback can be a ref that Vue unwraps on each template read. These reads return the same value twice in one render unless something writes to them in between, such as a computed getter that changes another ref. Truthiness checks and strict equality do not coerce objects. Operations like arithmetic, relational comparisons, and template interpolation require known primitive operands, since coercing the same object can produce different values. `customRef()`, `toRef()`, a ref wrapping another value, `reactive()` members, deeper member reads, imports, and calls are not treated as repeatable, because their reads can run code that returns a different value each time. An unknown condition ends the comparison. Names matching Vue template globals, `require`, and names starting with `$` or `_` are excluded. Branches in `v-for` and `v-slot` scopes are skipped because aliases can shadow setup bindings.',
+    why: "Vue renders the first branch of a chain whose condition is truthy, and evaluates the conditions in order within one render. A later condition that can only be truthy when an earlier one already is never gets its turn, so its element never renders. That is almost always a copy-paste mistake in the condition.",
     recommendedReplacement:
-      "Change the later condition to the one the branch was meant to test, or remove the branch.",
+      "Change the later condition to the one the branch was meant to test. If the branch is no longer needed, remove it. Doctor offers no fix, because deleting the branch would hide the condition the author meant to write.",
     examples: [
       {
         title: "Test a different value in each branch",
@@ -56,6 +56,14 @@ export const noDupeVElseIf = createRule({
           "<script setup>\nimport { ref } from 'vue'\n\nconst status = ref('idle')\n</script>\n\n<template>\n  <p v-if=\"status === 'loading'\">Loading…</p>\n  <p v-else-if=\"status === 'loading'\">Failed</p>\n</template>",
         valid:
           "<script setup>\nimport { ref } from 'vue'\n\nconst status = ref('idle')\n</script>\n\n<template>\n  <p v-if=\"status === 'loading'\">Loading…</p>\n  <p v-else-if=\"status === 'error'\">Failed</p>\n</template>",
+      },
+      {
+        title: "Do not test a branch the earlier condition already covers",
+        language: "vue",
+        invalid:
+          '<script setup>\nconst isAdmin = false\nconst isOwner = true\n</script>\n\n<template>\n  <Banner v-if="isAdmin || isOwner" />\n  <OwnerTools v-else-if="isOwner" />\n</template>',
+        valid:
+          '<script setup>\nconst isAdmin = false\nconst isOwner = true\n</script>\n\n<template>\n  <OwnerTools v-if="isOwner" />\n  <Banner v-else-if="isAdmin" />\n</template>',
       },
     ],
     category: "template",

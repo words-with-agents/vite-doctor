@@ -165,7 +165,18 @@
     "sha": "ee09f7dd0354112c97eb8f2d95a8471f30dac2b1",
     "precision": true,
     "optIn": true,
-    "campaign": true
+    "campaign": true,
+    "prepareCommands": [
+      ["pnpm", "-r", "--filter", "./packages/*", "run", "stub"],
+      [
+        "pnpm",
+        "-C",
+        "playgrounds-ecosystem/modules",
+        "install",
+        "--frozen-lockfile",
+        "--ignore-scripts"
+      ]
+    ]
   },
   {
     "name": "vue-vben-admin",
@@ -320,7 +331,12 @@
     "sha": "6680e578f1499c2071dcbf2c8e94dd0aa235745c",
     "precision": true,
     "optIn": true,
-    "campaign": true
+    "campaign": true,
+    "installTimeout": 30,
+    "prepareCommands": [
+      ["pnpm", "exec", "turbo", "run", "update", "-F", "@vueuse/metadata"],
+      ["pnpm", "exec", "turbo", "run", "build", "-F", "@vueuse/nuxt..."]
+    ]
   },
   {
     "name": "vitest",
@@ -328,7 +344,6 @@
     "repo": "https://github.com/vitest-dev/vitest",
     "sha": "fa8530230d0b7845c71b148954c171e1fd03cc85",
     "precision": true,
-    "optIn": true,
     "campaign": true
   }
 ]
