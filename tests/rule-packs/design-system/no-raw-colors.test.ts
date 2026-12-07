@@ -1053,6 +1053,31 @@ test("requires geometry as well as fixed fills for two-color brand marks", async
   );
 });
 
+test("recognizes the compact Nuxt outline signature with four separately painted letters", async () => {
+  const mountains = 'd="M 23.307 27.4454 H 38.2314 C 38.7076 27.4454 39 27 39 26 L 28 7 L 16 26 Z"';
+  const wordmark = `<svg viewBox="0 0 109 28" class="h-6 w-auto" fill="none">
+    <path ${mountains} fill="#00DC82" />
+    <path d="M 45 27 V 3 H 49 L 60 19 V 3 H 64 V 27 H 60 L 49 11 V 27 Z" fill="white" />
+    <path d="M 67 10 H 71 V 20 Q 71 24 74 24 T 77 20 V 10 H 81 V 20 Q 81 28 74 28 T 67 20 Z" fill="white" />
+    <path d="M 83 27 L 89 18 L 84 10 H 88 L 91 15 L 95 10 H 99 L 94 18 L 100 27 H 95 L 91 21 L 87 27 Z" fill="white" />
+    <path d="M 101 10 H 103 V 5 H 107 V 10 H 109 V 14 H 107 V 27 H 103 V 14 H 101 Z" fill="white" />
+  </svg>`;
+  const statusDiagram = wordmark.replace(mountains, 'd="M0 27H39L20 0Z"');
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/components/IndexExample.vue": `<template><div>${wordmark}</div></template>`,
+      "src/components/CompactStatusDiagram.vue": `<template><div>${statusDiagram}</div></template>`,
+    },
+  });
+  expect(sites(result.diagnostics).map((site) => site.file.split("/").pop())).toEqual(
+    Array.from({ length: 5 }, () => "CompactStatusDiagram.vue"),
+  );
+});
+
 test("skips black and white QR fills without exempting other SVGs in QR components", async () => {
   const qr = '<svg viewBox="0 0 1 1"><rect fill="#FFFFFF" /><rect fill="#000000" /></svg>';
   const close = '<svg><path stroke="#ef4444" /></svg>';
