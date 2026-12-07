@@ -1,6 +1,7 @@
 import { relative } from "pathe";
 import type { ImportGraphEdge, RuleContext } from "../../../../core/index.js";
 import { isNuxtAppCall } from "../../../../core/internal/doctor-helpers/nuxt-hooks.js";
+import { hasLocalBinding } from "../../../../core/internal/doctor-helpers/scope.js";
 import { appAliases, sourcePath } from "../../../../core/internal/nuxt-import-paths.js";
 import { parseScript } from "../../../../core/internal/script.js";
 import { parseSfcFile } from "../../../../core/internal/sfc.js";
@@ -18,7 +19,12 @@ import {
 import type { SFCDescriptor } from "@vue/compiler-sfc";
 import type { Program } from "oxc-parser";
 
-export async function nativeSetupContext(ctx: RuleContext) {
+/**
+ * Whether a function keeps the Nuxt app across its awaits. Nuxt's async transform covers plugin and
+ * route middleware entries that Nuxt calls itself; `entriesOnly` stops there, for apps without
+ * `experimental.asyncContext`.
+ */
+export async function nativeSetupContext(ctx: RuleContext, entriesOnly = false) {
   const graph = await ctx.inventory.importGraph();
   const importers = graph.importersOf(ctx.file.path).filter((edge) => !edge.typeOnly);
   const virtualImports = graph.edges.filter(
@@ -86,6 +92,7 @@ export async function nativeSetupContext(ctx: RuleContext) {
       results.set(fn, active);
       return active;
     }
+    if (entriesOnly) return false;
     const parent = parentOf(fn);
     const declaration = parentOf(parent);
     const binding =
@@ -159,11 +166,19 @@ function managedEntry(ctx: RuleContext, fn: FunctionNode): "plugin" | "middlewar
   }
   const call = parentOf(entry);
   const declaration = parentOf(call);
+  const api = plugin ? "defineNuxtPlugin" : "defineNuxtRouteMiddleware";
+  // Nuxt's async transform matches these calls by name, so an import resolver can't opt them out.
+  const transformed =
+    call?.type === "CallExpression" &&
+    (isNuxtAppCall(call, api, nuxt) ||
+      (call.callee.type === "Identifier" &&
+        call.callee.name === api &&
+        !hasLocalBinding(call.callee)));
   return declaration?.type === "ExportDefaultDeclaration" &&
     declaration.declaration === call &&
     call.type === "CallExpression" &&
     call.arguments.at(0) === entry &&
-    isNuxtAppCall(call, plugin ? "defineNuxtPlugin" : "defineNuxtRouteMiddleware", nuxt)
+    transformed
     ? plugin
       ? "plugin"
       : "middleware"
