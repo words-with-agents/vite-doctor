@@ -408,6 +408,44 @@ onUnmounted(() => clearInterval(timer))`,
     "VUE0004",
   ],
   [
+    "a reset reached after a caught throw",
+    `let timer = 0
+onMounted(() => {
+  try {
+    timer = setInterval(tick, 1000)
+    if (document.hasFocus()) throw new Error('recoverable')
+  } catch { console.warn('handled') }
+  timer = 0
+})
+onUnmounted(() => clearInterval(timer))`,
+    "VUE0004",
+  ],
+  [
+    "a reset bypassed by a rethrow",
+    `let timer = 0
+onMounted(() => {
+  try {
+    timer = setInterval(tick, 1000)
+    if (document.hasFocus()) throw new Error('recoverable')
+  } catch (error) { throw error }
+  timer = 0
+})
+onUnmounted(() => clearInterval(timer))`,
+    "VUE0058",
+  ],
+  [
+    "a reset reached after an intervening caught throw",
+    `let timer = 0
+onMounted(() => {
+  timer = setInterval(tick, 1000)
+  try { if (document.hasFocus()) throw new Error('recoverable') }
+  catch { console.warn('handled') }
+  timer = 0
+})
+onUnmounted(() => clearInterval(timer))`,
+    "VUE0004",
+  ],
+  [
     "sibling composables called from setup",
     `let timer = 0
 function useStart() { onMounted(() => { timer = setInterval(tick, 1000) }) }

@@ -238,19 +238,47 @@ export function mayExit(
   resource?: ConditionEvidence,
   reached?: Node,
 ): boolean {
+  return hasExit(state, node, resource, reached);
+}
+
+export function maySkipFollowingStatement(
+  state: ResourceState,
+  statement: Node,
+  reached?: Node,
+): boolean {
+  return hasExit(state, statement, undefined, reached, statement);
+}
+
+function hasExit(
+  state: ResourceState,
+  node: Node | null | undefined,
+  resource?: ConditionEvidence,
+  reached?: Node,
+  catchBoundary?: Node,
+): boolean {
   if (!node || isFunctionNode(node)) return false;
   if (reached && node.end <= reached.start) return false;
-  if (node.type === "ReturnStatement" || node.type === "ThrowStatement") return true;
+  if (node.type === "ReturnStatement") return true;
+  if (node.type === "ThrowStatement") {
+    let child: Node = node;
+    for (
+      let parent = parentNode(state, child);
+      parent && within(parent, catchBoundary);
+      child = parent, parent = parentNode(state, child)
+    ) {
+      if (parent.type === "TryStatement" && parent.block === child && parent.handler) return false;
+    }
+    return true;
+  }
+  const exits = (child: Node | null | undefined) =>
+    hasExit(state, child, resource, reached, catchBoundary);
   if (node.type === "IfStatement") {
     const value = conditionValue(state, node.test, resource);
-    if (value !== undefined)
-      return mayExit(state, value ? node.consequent : node.alternate, resource, reached);
-    if (reached && within(reached, node.consequent))
-      return mayExit(state, node.consequent, resource, reached);
-    if (reached && within(reached, node.alternate))
-      return mayExit(state, node.alternate, resource, reached);
+    if (value !== undefined) return exits(value ? node.consequent : node.alternate);
+    if (reached && within(reached, node.consequent)) return exits(node.consequent);
+    if (reached && within(reached, node.alternate)) return exits(node.alternate);
   }
-  return children(node).some((child) => mayExit(state, child, resource, reached));
+  return children(node).some(exits);
 }
 
 export function executes(

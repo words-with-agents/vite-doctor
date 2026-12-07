@@ -26,7 +26,7 @@ import {
   type ResourceState,
   RESOURCE_WRAPPERS,
 } from "./state.js";
-import { executes, mayExecute, mayExit, within } from "./control-flow.js";
+import { executes, mayExecute, maySkipFollowingStatement, within } from "./control-flow.js";
 import { discardedCallbackReturn, disposes } from "./cleanup.js";
 import { isCleanupRegistration } from "./watchers.js";
 import { activeVueScope, entryInScope } from "./vue-owner.js";
@@ -192,20 +192,22 @@ function follows(state: ResourceState, block: StatementBlock, first: Node, next:
   return (
     first.end <= next.start &&
     !block.body.some(
-      (node) => node.start >= first.end && node.end <= next.start && interrupts(state, node),
+      (node) =>
+        node.start >= first.end &&
+        node.end <= next.start &&
+        (maySkipFollowingStatement(state, node) || interrupts(node)),
     )
   );
 }
 
-function interrupts(state: ResourceState, node: Node): boolean {
+function interrupts(node: Node): boolean {
   return (
     !isFunctionNode(node) &&
-    (mayExit(state, node) ||
-      node.type === "BreakStatement" ||
+    (node.type === "BreakStatement" ||
       node.type === "ContinueStatement" ||
       node.type === "AwaitExpression" ||
       node.type === "YieldExpression" ||
-      children(node).some((child) => interrupts(state, child)))
+      children(node).some(interrupts))
   );
 }
 
@@ -525,7 +527,7 @@ function losesValue(state: ResourceState, key: string, acquired: Node, release: 
     const afterAcquisition =
       acquisition &&
       follows(state, site.block, acquisition, site.statement) &&
-      !mayExit(state, acquisition, undefined, acquired);
+      !maySkipFollowingStatement(state, acquisition, acquired);
     const beforeDisposal = disposal && follows(state, site.block, site.statement, disposal);
     return (
       ((afterAcquisition && (beforeDisposal || writeOwner !== disposalOwner)) ||
