@@ -92,7 +92,7 @@ export const preferNuxtLink = createRule({
 
           ctx.report(
             diagnostics.NUXT0050({
-              why: "Raw <a> tags skip NuxtLink routing behavior for internal navigation.",
+              why: "A plain <a> to an internal path reloads the whole page and drops app state instead of navigating on the client and prefetching with <NuxtLink>.",
               fix: "Use <NuxtLink> with a to prop for internal app links.",
             }),
             {

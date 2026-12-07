@@ -459,7 +459,7 @@ test("Nuxt project inventory normalizes manifest scan roots", () => {
       pluginFiles: ["app/plugins/analytics.ts"],
       appScanRoots: ["app"],
       sharedScanRoots: ["shared/utils"],
-      keyedComposables: ["useUser"],
+      keyedComposables: [{ name: "useUser" }],
       pages: [{ path: "/", file: "app/pages/index.vue" }],
       prerenderRoutes: ["/"],
       buildManifest: { hasBuildManifest: true, chunks: [] },
@@ -1778,7 +1778,7 @@ test("agent reporter is compact and includes a complete remediation path", async
   });
 });
 
-test.each([undefined, 2])(
+test.each([undefined, 3])(
   "safe fixes precede baseline updates (previous version: %s)",
   async (version) => {
     const files: Record<string, string> = { "src/app.ts": "const bad = true\n" };

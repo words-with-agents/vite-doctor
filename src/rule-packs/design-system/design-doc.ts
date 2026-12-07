@@ -11,6 +11,7 @@ import { namedColorHex, parseRgb, type Rgb } from "./rules/paint.js";
  * `DESIGN.json` sidecar can add each color's canonical value under `extensions.colorMeta`.
  */
 export interface DesignDoc {
+  path: string;
   colors: Rgb[];
   /** Arbitrary-value classes the prose tells you to write, keyed by utility and value. */
   arbitraryClasses: string[];
@@ -33,7 +34,8 @@ export function designDoc(ctx: RuleContext): DesignDoc | undefined {
 }
 
 function readDesignDoc(ctx: RuleContext, dir: string): DesignDoc | undefined {
-  const markdown = ctx.fs.readText(join(dir, "DESIGN.md"));
+  const path = join(dir, "DESIGN.md");
+  const markdown = ctx.fs.readText(path);
   if (markdown === undefined) return undefined;
   const tokens = frontmatter(markdown)?.colors;
   const values = colorLeaves(tokens);
@@ -49,6 +51,7 @@ function readDesignDoc(ctx: RuleContext, dir: string): DesignDoc | undefined {
   if (isRecord(meta))
     for (const entry of Object.values(meta)) if (isRecord(entry)) values.push(entry.canonical);
   return {
+    path,
     arbitraryClasses: prescribedArbitraryClasses(markdown.replace(yamlFrontmatter, "")),
     colors: values
       .map((value) => (typeof value === "string" ? colorRgb(value) : undefined))

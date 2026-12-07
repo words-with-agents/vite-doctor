@@ -147,6 +147,36 @@
       "note": "w-[calc(50%-0.25rem)]: percentage arithmetic for a two-column row"
     },
     {
+      "corpus": "koel",
+      "file": "resources/assets/js/components/podcast/PodcastItem.vue",
+      "line": 13,
+      "note": "rounded-[inherit]: a CSS-wide keyword, no token holds \"use the parent's\""
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/components/graphql/FieldDocumentation.vue",
+      "line": 4,
+      "note": "leading-[inherit]: a CSS-wide keyword"
+    },
+    {
+      "corpus": "sink",
+      "file": "app/components/ui/native-select/NativeSelectOptGroup.vue",
+      "line": 9,
+      "note": "bg-[Canvas] and text-[CanvasText]: system colors the browser's color scheme paints"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/remote/components/RemoteFooter.vue",
+      "line": 4,
+      "note": "text-[5vmin]: a viewport-relative unit no spacing or type scale holds"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/components/ui/album-artist/ExpandableContentBlock.vue",
+      "line": 3,
+      "note": "max-h-[3lh]: a line-height-relative clamp"
+    },
+    {
       "corpus": "nuxt-com",
       "file": "app/components/header/HeaderToggle.vue",
       "line": 19,

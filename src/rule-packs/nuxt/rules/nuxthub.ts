@@ -458,8 +458,8 @@ export const preferCachedEventHandler = createRule({
           ctx,
           call,
           diagnostics.NUXT0063({
-            why: "This public-looking server handler does expensive work and may be cacheable.",
-            fix: "Consider cachedEventHandler() with route rules when the response is public.",
+            why: "This handler queries content, a database, KV, or an upstream API on every request and reads nothing from the request, so its response may be the same for every visitor.",
+            fix: "If the response is shared across visitors, wrap it in cachedEventHandler(handler, { maxAge }) or add a cache route rule.",
           }),
           {
             ruleId: "nuxthub/prefer-cached-event-handler",
