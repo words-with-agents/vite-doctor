@@ -503,9 +503,9 @@
         "corpus": "agency-os",
         "findings": 86,
         "read": 12,
-        "correct": 0,
+        "correct": 12,
         "debatable": 0,
-        "false": 12
+        "false": 0
       },
       {
         "shape": "palette class gray-*, dark-only, gray aliased by Nuxt UI ui.gray",
