@@ -36,6 +36,7 @@ import {
   isOnlyCalledFromClientOnlyContext,
   isTemplateEventHandlerReference,
   propertyKeyName,
+  boundFunctionName,
 } from "./client-context.js";
 import { isDeferredCallback, isReturnedComposableFunction } from "./watchers.js";
 
@@ -102,7 +103,7 @@ export function isClientOnlyExecutionContext(
     const propertyName = propertyKeyName(parentOf(functionAncestor));
     if (propertyName && /^on[A-Z]/.test(propertyName) && !FETCH_INTERCEPTORS.has(propertyName))
       return true;
-    const name = getFunctionLikeName(functionAncestor);
+    const name = getFunctionLikeName(functionAncestor) ?? boundFunctionName(functionAncestor);
     return (
       !!name &&
       (isTemplateEventHandlerReference(source, name) ||

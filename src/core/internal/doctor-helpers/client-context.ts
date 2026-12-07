@@ -20,7 +20,11 @@ import {
   literalKeyValue,
 } from "../../ast.js";
 import { getCalleeName, getNodeName, isTypeOnlyContext, type MaybeNode } from "./scope.js";
-import { isFrameworkApiReference, TIMER_CALLBACK_CALLEES } from "./framework-calls.js";
+import {
+  isFrameworkApiReference,
+  RATE_LIMITER_CALLEES,
+  TIMER_CALLBACK_CALLEES,
+} from "./framework-calls.js";
 import {
   getDoctorParents,
   type GuardContext,
@@ -133,6 +137,7 @@ export function isOnlyCalledFromClientOnlyContext(
   if (!externalCalls.length) return false;
   return externalCalls.every((call) => {
     if (call.type === "Identifier" && isDeferredCallback(call, context)) return true;
+    if (isRemovedListener(call)) return true;
     if (isClientOnlyExecutionContext(call, context, chain)) return true;
     const parent = parentOf(call);
     if (parent?.type === "CallExpression") {
@@ -169,6 +174,8 @@ export function isValueReference(node: Node): boolean {
       return parent.computed || parent.object === node;
     case "Property":
       return parent.value === node || (parent.computed && parent.key === node);
+    case "AssignmentPattern":
+      return parent.right === node;
     case "MethodDefinition":
     case "PropertyDefinition":
     case "LabeledStatement":
@@ -202,6 +209,42 @@ export function getFunctionLikeName(functionNode: MaybeNode): string | null {
   if (parent?.type === "VariableDeclarator" && parent.id.type === "Identifier")
     return parent.id.name;
   return propertyKeyName(parent);
+}
+
+/**
+ * The binding that runs a function no declaration names: `check` for
+ * `const check = useThrottleFn(() => ...)`, and `getContainer` for a default value such as
+ * `{ getContainer = () => document.body } = options`.
+ */
+export function boundFunctionName(functionNode: MaybeNode): string | null {
+  const parent = parentOf(functionNode);
+  if (parent?.type === "AssignmentPattern")
+    return parent.right === functionNode && parent.left.type === "Identifier"
+      ? parent.left.name
+      : null;
+  if (parent?.type !== "CallExpression" || parent.arguments[0] !== functionNode) return null;
+  const callee = getCalleeName(parent);
+  const declarator = parentOf(parent);
+  const declaration = parentOf(declarator);
+  return callee &&
+    RATE_LIMITER_CALLEES.has(callee) &&
+    declarator?.type === "VariableDeclarator" &&
+    declarator.init === parent &&
+    declarator.id.type === "Identifier" &&
+    declaration?.type === "VariableDeclaration" &&
+    declaration.kind === "const"
+    ? declarator.id.name
+    : null;
+}
+
+/** `removeEventListener(type, listener)` never calls the listener. */
+function isRemovedListener(reference: Node): boolean {
+  const call = parentOf(reference);
+  return (
+    call?.type === "CallExpression" &&
+    call.arguments[1] === reference &&
+    /(?:^|\.)removeEventListener$/.test(getCalleeName(call) ?? "")
+  );
 }
 
 /** The key of a property spelled as an identifier or literal, such as `load` or `'load'`. */

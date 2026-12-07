@@ -49,6 +49,14 @@ export const FETCH_INTERCEPTORS = new Set([
   "onResponse",
   "onResponseError",
 ]);
+/** Wrappers that only call the function when their own result is called. */
+export const RATE_LIMITER_CALLEES: ReadonlySet<string> = new Set([
+  "debounce",
+  "throttle",
+  "useDebounceFn",
+  "useThrottleFn",
+]);
+
 export const TIMER_CALLBACK_CALLEES = new Set([
   "setTimeout",
   "setInterval",
