@@ -85,13 +85,15 @@ describe("combined precision gate", () => {
     symlinkSync(join(repo, "node_modules"), join(lab, "node_modules"), "junction");
     rmSync(join(lab, "perf", "labels"), { recursive: true });
     mkdirSync(join(lab, "perf", "labels"));
+    const fixtureCorpora = new Set([
+      "vitehub",
+      "vitesse",
+      "strata",
+      ...[...vitestLabels.positives, ...vitestLabels.controls].map(({ corpus }) => corpus),
+    ]);
     writeFileSync(
       join(lab, "perf", "corpora.json"),
-      JSON.stringify(
-        corpora.filter(({ name }) =>
-          ["vitehub", "vitesse", "strata", "vitest", "glosslint", "vitehub-before"].includes(name),
-        ),
-      ),
+      JSON.stringify(corpora.filter(({ name }) => fixtureCorpora.has(name))),
     );
     mkdirSync(join(lab, "dist"));
     writeFileSync(join(lab, "dist", "cli.mjs"), "");
@@ -99,7 +101,7 @@ describe("combined precision gate", () => {
       join(lab, "fixture.mjs"),
       `
       import childProcess from 'node:child_process';
-      import { appendFileSync, existsSync } from 'node:fs';
+      import { appendFileSync, existsSync, readFileSync } from 'node:fs';
       import { syncBuiltinESMExports } from 'node:module';
       import { basename, dirname, join } from 'node:path';
       console.log = (line) => appendFileSync(join(process.env.PERF_LAB_DIR, 'stdout.txt'), line + '\\n');
@@ -112,9 +114,10 @@ describe("combined precision gate", () => {
       childProcess.spawnSync = (_command, _args, { cwd, env }) => {
         appendFileSync(join(env.PERF_LAB_DIR, 'scans.txt'), basename(dirname(cwd)) + '/' + basename(cwd) + '\\n');
         const failed = existsSync(join(env.PERF_LAB_DIR, 'fail-' + basename(cwd)));
+        const fixtureFindings = join(env.PERF_LAB_DIR, 'findings-' + basename(cwd) + '.json');
         const report = failed
           ? { status: 'failed', error: { message: 'invalid config' } }
-          : { diagnostics: [] };
+          : { diagnostics: existsSync(fixtureFindings) ? JSON.parse(readFileSync(fixtureFindings, 'utf8')) : [] };
         return { stderr: '', stdout: JSON.stringify(report), status: failed ? 2 : 0 };
       };
       syncBuiltinESMExports();
@@ -135,11 +138,27 @@ describe("combined precision gate", () => {
     expect(explicit.stderr + explicit.stdout).toContain("strata fetch requires credentials");
   });
 
-  it("includes both VITEST0003 label types under the default single-code selector", () => {
+  it("passes the default VITEST0003 gate with positives and findings outside its controls", () => {
     writeLabels(vitestLabels.code, vitestLabels);
-    const { stdout } = run("precision", "--code", vitestLabels.code);
-    expect(stdout).toContain("| vitest |");
-    expect(stdout).not.toContain("VITEST0003 is unmeasured");
+    const vitestPositives = vitestLabels.positives.filter(({ corpus }) => corpus === "vitest");
+    const otherFindings = [38, 52, 147, 240].map((line) => ({
+      file: "test/unit/test/vi.spec.ts",
+      line,
+    }));
+    writeFileSync(
+      join(lab, "findings-vitest.json"),
+      JSON.stringify(
+        [...vitestPositives, ...otherFindings].map(({ file, line }) => ({
+          code: vitestLabels.code,
+          location: { path: file, line },
+          message: "Test has no assertion",
+        })),
+      ),
+    );
+    const { status, stdout, stderr } = run("precision", "--code", vitestLabels.code);
+    expect(stdout, stderr).toContain("| vitest |");
+    expect(stdout).toMatch(/Controls reported: 0\/[1-9]/);
+    expect(status, stdout + stderr).toBe(0);
   });
 
   it("rejects conflicting shared Rule options before scanning corpora", () => {

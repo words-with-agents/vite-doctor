@@ -181,6 +181,107 @@ test('uncalled', () => { const later = () => { throw new Error('x') } })
     ).toEqual(Array(4).fill("VITEST0003"));
   });
 
+  test("treats waits, thrown helpers, Testing Library queries and Cypress chains as checks", async () => {
+    expect(
+      await codes(`
+function checkTimers() { if (leaked()) throw new Error('leak') }
+test('a', async () => { await vi.waitFor(() => ready()) })
+test('b', async () => { await vi.waitUntil(() => ready()) })
+test('c', () => { checkTimers(); advance() })
+test('d', () => { const { getByText } = render(C); getByText('x') })
+test('e', () => { screen.getByRole('button') })
+test('f', () => { cy.visit('/'); cy.title().should('include', 'x') })
+test('g', () => { render(C) })
+test('h', () => { screen.queryByText('x') })
+test('i', () => { advance() })
+test('j', () => new Promise((resolve) => { store.on('x', (v) => { if (v === 1) resolve() }) }))
+test('k', () => new Promise((resolve) => setTimeout(resolve, 10)))
+`),
+    ).toEqual(Array(4).fill("VITEST0003"));
+  });
+
+  test("counts an asynchronous check only when the test observes it", async () => {
+    expect(
+      await codes(`
+test('a', async () => { vi.waitUntil(() => ready()) })
+test('b', async () => { screen.findByText('x') })
+test('c', async () => { new Promise((resolve) => { store.on('x', () => { if (ok()) resolve() }) }) })
+test('d', async () => { await screen.findByText('x') })
+test('e', () => { return new Promise((resolve) => { store.on('x', () => { if (ok()) resolve() }) }) })
+`),
+    ).toEqual(["VITEST0003", "VITEST0003", "VITEST0003"]);
+    expect(
+      await codes(`
+import { afterEach } from 'vitest'
+afterEach(() => { vi.waitUntil(() => true) })
+test('empty', () => {})
+`),
+    ).toEqual(["VITEST0003"]);
+  });
+
+  test("counts returned aggregates and transparently wrapped checks", async () => {
+    expect(
+      await codes(`
+test('returned waits', () => Promise.all([vi.waitUntil(() => ready()), vi.waitUntil(() => healthy())]))
+test('wrapped wait', async () => { await (vi.waitFor(() => ready()) as Promise<void>); log() })
+test('returned query', () => { return screen.findByText('x') })
+test('awaited queries', async () => { await Promise.all([screen.findByText('x')]); log() })
+`),
+    ).toEqual([]);
+  });
+
+  test("does not credit detached aggregates, callbacks or imported queries", async () => {
+    expect(
+      await codes(`
+import { findByText } from '@testing-library/dom'
+test('floating aggregate', () => { Promise.all([vi.waitUntil(() => ready())]) })
+test('floating callback', () => { setTimeout(async () => { await vi.waitFor(() => ready()) }, 0) })
+test('floating imported query', () => { findByText(container, 'x') })
+test('shadowed aggregate', () => { const Promise = { all: (values) => values.length }; return Promise.all([vi.waitUntil(() => ready())]) })
+`),
+    ).toEqual(Array(4).fill("VITEST0003"));
+  });
+
+  test("uses the body of local query-named helpers as assertion evidence", async () => {
+    expect(
+      await codes(`
+function findById(id) { const result = lookup(id); expect(result.id).toBe(id); return result }
+test('checked', () => { const result = findById('a'); console.log(result) })
+`),
+    ).toEqual([]);
+    expect(
+      await codes(`
+async function findById(id) { const result = await lookup(id); expect(result.id).toBe(id); return result }
+function getById(id) { return lookup(id) }
+test('detached', () => { findById('a') })
+test('awaited', async () => { await findById('a'); log() })
+test('unchecked', () => { getById('a') })
+`),
+    ).toEqual(Array(2).fill("VITEST0003"));
+  });
+
+  test("distinguishes type assertions from ordinary type syntax", async () => {
+    expect(
+      await codes(`
+import { expectTypeOf } from 'vitest'
+test('a', () => { vi.fn<() => string>().mockReturnValue('a') })
+test('b', () => { class Foo implements Mocked<Bar> { x = vi.fn() } })
+test('c', () => { vi.fn().mockReturnValue('a') })
+test('d', () => { const user = parse<User>('{}'); console.log(user) })
+test('e', () => { expectTypeOf(vi.fn<() => string>()).toBeFunction() })
+`),
+    ).toEqual(Array(4).fill("VITEST0003"));
+  });
+
+  test("stays quiet for global writes and awaited calls after assignments", async () => {
+    expect(
+      await codes(`
+test('global write', () => { process.stdout.write = () => true })
+test('local setup', async () => { let input; input = '<b/>'; await click(input) })
+`),
+    ).toEqual([]);
+  });
+
   test("ignores test and it that Vitest does not own", async () => {
     expect(
       await codes("", {
@@ -337,6 +438,71 @@ test.runIf(false)('not run', callback)
 });
 
 describe("VITEST0004 self-fulfilling expects", () => {
+  test("does not prove negated matches from unsupported object comparisons", async () => {
+    expect({ __proto__: null }).toEqual({});
+    expect({ value: null }).toMatchObject({ value: {} });
+    expect(
+      await codes(`
+test('fixtures', () => {
+  expect({ __proto__: null }).not.toEqual({})
+  expect({ value: null }).not.toMatchObject({ value: {} })
+})
+`),
+    ).toEqual([]);
+  });
+
+  test("reports only checks it can prove pass, and survives literals that throw when coerced", async () => {
+    expect(
+      await codes(`
+test('unknown', () => {
+  expect(+1n).toBe(1)
+  expect(-{ toString: 0 }).toBe(1)
+  expect({ a: void 0 }).not.toEqual({})
+  expect(null).not.toMatchObject({})
+  expect({ 1: 'x' }).toEqual({ 1: 'y' })
+})
+test('proven', () => { expect(1).toBe(1) })
+`),
+    ).toEqual(["VITEST0004"]);
+  });
+
+  test("stays quiet when the literal check fails every time or the project ships the matchers", async () => {
+    expect(
+      await codes(`
+test('fails', () => {
+  expect(1).toBe(2)
+  expect(true).toBe(false)
+  expect({ a: 1 }).toEqual({ a: 2 })
+  expect(0).toBeTruthy()
+  expect(null).not.toBeNull()
+  expect({}).toBe({})
+  expect(-0).toStrictEqual(0)
+  const answer = 42
+  expect(answer).toBe(41)
+})
+`),
+    ).toEqual([]);
+    expect(
+      await codes(`
+test('passes', () => {
+  expect(1).toBe(1)
+  expect({}).not.toBe({})
+  expect([1]).toEqual([1])
+  expect({ a: 1, b: 2 }).toMatchObject({ a: 1 })
+  expect(null).toBeNull()
+})
+`),
+    ).toEqual(Array(5).fill("VITEST0004"));
+    expect(
+      await codes("test('x', () => { expect(1).toBe(1) })", {
+        "package.json": JSON.stringify({
+          name: "@vitest/expect",
+          devDependencies: { vitest: "^3.0.0" },
+        }),
+      }),
+    ).toEqual([]);
+  });
+
   test("reports stable self-comparisons and literal-only assertions", async () => {
     expect(
       await codes(`

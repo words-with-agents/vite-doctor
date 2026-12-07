@@ -67,6 +67,12 @@
       "file": "layers/proposals/components/blocks/Acceptance.vue",
       "line": 151,
       "note": "text-gray-900 has no dark: shade while the box switches to dark:bg-gray-800; Nuxt UI 2's gray alias follows ui.gray but not dark mode"
+    },
+    {
+      "corpus": "shadcn-vue-admin",
+      "file": "src/components/inspira-ui/marquee/review-card.vue",
+      "line": 14,
+      "note": "raw palette class with a dark: pair in a vendored inspira-ui component; the UI kit check covers <style> blocks, not classes"
     }
   ],
   "controls": [
@@ -300,31 +306,13 @@
         "false": 0
       },
       {
-        "shape": "palette class gray-*, dark: pair, Nuxt UI 2 gray alias (quiet since this change)",
-        "corpus": "agency-os",
-        "findings": 0,
-        "read": 0,
+        "shape": "palette class with a dark: pair in a vendored inspira-ui component",
+        "corpus": "shadcn-vue-admin",
+        "findings": 1,
+        "read": 1,
         "correct": 0,
-        "debatable": 0,
+        "debatable": 1,
         "false": 0
-      },
-      {
-        "shape": "palette class gray-*, dark-only, Nuxt UI 2 gray alias (quiet since this change)",
-        "corpus": "agency-os",
-        "findings": 0,
-        "read": 0,
-        "correct": 0,
-        "debatable": 0,
-        "false": 0
-      },
-      {
-        "shape": "palette class gray-*, fixed, Nuxt UI 2 gray alias (reworded: follows ui.gray, not dark mode)",
-        "corpus": "agency-os",
-        "findings": 85,
-        "read": 10,
-        "correct": 2,
-        "debatable": 7,
-        "false": 1
       }
     ]
   }
