@@ -662,8 +662,8 @@ test("cleanup credits a listener removed behind a check of its own handler (capg
 });
 
 test("cleanup still reports a listener removed behind an unrelated check", async () => {
-  const result = await runRuleFixture({
-    rule: requireLifecycleCleanup,
+  const result = await runProjectFixture({
+    rules: [requireLifecycleCleanup, verifyLifecycleCleanup],
     framework: "vue",
     files: {
       "src/Dialog.vue": escapeHandlerComponent(
@@ -671,5 +671,5 @@ test("cleanup still reports a listener removed behind an unrelated check", async
       ),
     },
   });
-  expect(result.diagnostics).toHaveLength(1);
+  expect(result.diagnostics.map(({ code }) => code)).toEqual(["VUE0058"]);
 });
