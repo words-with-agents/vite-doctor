@@ -271,7 +271,7 @@ test.each([
   [
     "unread branch next to a native root",
     `<div v-if="ready"/><TooltipProvider v-else><input v-bind="$attrs" /></TooltipProvider>`,
-    ["heuristic-medium"],
+    [],
   ],
   [
     "untagged TransitionGroup",
@@ -286,7 +286,7 @@ test.each([
   [
     "dynamic TransitionGroup wrapper",
     `<TransitionGroup :tag="wrapper"><div v-for="n in 2" :key="n" v-bind="$attrs" /></TransitionGroup>`,
-    ["heuristic-medium"],
+    [],
   ],
 ] as const)("VUE0030 uses only the rendered root: %s", async (_name, template, expected) => {
   const { diagnostics } = await runRuleFixture({
@@ -297,26 +297,62 @@ test.each([
   expect(diagnostics.map(({ confidence }) => confidence)).toEqual(expected);
 });
 
-test("VUE0030 still reports under a Transition root and lowers confidence under an unread component root", async () => {
-  const confidence = async (source: string) =>
-    (
-      await runRuleFixture({
-        rule: noDuplicateAttrInheritance,
-        framework: "vue",
-        files: { "app.vue": source },
-      })
-    ).diagnostics.map((diagnostic) => diagnostic.confidence);
-
-  expect(
-    await confidence(`<template>
+test("VUE0030 still reports under a Transition root", async () => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noDuplicateAttrInheritance,
+    framework: "vue",
+    files: {
+      "app.vue": `<template>
   <Transition name="fade"><div v-if="open" v-bind="$attrs" /></Transition>
-</template>`),
-  ).toEqual(["proven"]);
+</template>`,
+    },
+  });
+  expect(diagnostics.map(({ confidence }) => confidence)).toEqual(["proven"]);
+});
+
+test.each([
+  ["renders an element", "<template><section><slot /></section></template>", [6]],
+  [
+    "renders a component that renders an element",
+    '<script setup>\nimport Inner from "./Inner.vue";\n</script>\n<template><Inner><slot /></Inner></template>',
+    [6],
+  ],
+  ["renders only its slot", "<template><slot /></template>", []],
+  [
+    "renders a component Doctor can't read",
+    '<script setup>\nimport { TooltipProvider } from "reka-ui";\n</script>\n<template><TooltipProvider><slot /></TooltipProvider></template>',
+    [],
+  ],
+  [
+    "turns inheritAttrs off",
+    "<script setup>\ndefineOptions({ inheritAttrs: false });\n</script>\n<template><section><slot /></section></template>",
+    [],
+  ],
+  ["has two roots", "<template><header /><section><slot /></section></template>", []],
+] as const)("VUE0030 reads a component root that %s", async (_name, wrapper, expected) => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noDuplicateAttrInheritance,
+    framework: "vue",
+    files: {
+      "app.vue": `<script setup>
+import Wrapper from "./Wrapper.vue";
+</script>
+<template>
+  <Wrapper>
+    <input v-bind="$attrs" />
+  </Wrapper>
+</template>`,
+      "Wrapper.vue": wrapper,
+      "Inner.vue": "<template><div><slot /></div></template>",
+    },
+  });
   expect(
-    await confidence(`<template>
-  <TooltipProvider><div v-bind="$attrs"><slot /></div></TooltipProvider>
-</template>`),
-  ).toEqual(["heuristic-medium"]);
+    diagnostics.map(({ file, range, confidence }) => [
+      file.split("/").at(-1),
+      range?.line,
+      confidence,
+    ]),
+  ).toEqual(expected.map((line) => ["app.vue", line, "proven"]));
 });
 
 test("VUE0031 reports required props that also declare a default", async () => {
