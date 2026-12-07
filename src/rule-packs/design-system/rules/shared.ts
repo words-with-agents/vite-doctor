@@ -23,6 +23,7 @@ import { projectClassEvidence } from "./class-evidence.js";
 import { projectAppliesDarkClass } from "./dark-class.js";
 import { ownerUses } from "./inventory.js";
 import {
+  hasNoThemeNamespace,
   isUnscaledWidth,
   isUnthemedStrokeWidth,
   readScale,
@@ -313,6 +314,9 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
       (report.arbitraryValueKind !== "arbitraryValueWithScale" && isKeywordValue(className)) ||
       (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
       isKnownUnthemedProperty(className) ||
+      isNeutralMask(className) ||
+      (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
+        hasNoThemeNamespace(ctx, className, run.themeFile, version, run.widthTheme)) ||
       isPrescribed(run.designDoc, className) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
         isDeclaredTintUtility(run.designDoc, className)))
@@ -936,10 +940,28 @@ const knownUnthemedProperties = new Set([
   "mask-type",
   "overflow-anchor",
   "overflow-wrap",
+  "scrollbar-gutter",
   "scrollbar-width",
   "transform-box",
   "view-transition-name",
 ]);
+
+const maskProperty =
+  /^!?\[(?:-webkit-)?mask(?:-(?:image|size|position|repeat|origin|mode|composite))?:/;
+const maskUtility = /^(?:mask|mask-(?:image|size|position))$/;
+const neutralPaint = /^(?:black|white|transparent)$/i;
+
+// A mask only uses a color's alpha, so a gradient from black to transparent names no theme color.
+function isNeutralMask(token: string): boolean {
+  const base = baseUtility(token);
+  const parts = arbitraryUtility(token);
+  const value = maskProperty.test(base)
+    ? /^!?\[[^:]+:([^\]]+)\]!?$/.exec(base)?.[1]
+    : parts && !parts.negative && !parts.modifier && maskUtility.test(parts.utility)
+      ? parts.value
+      : undefined;
+  return value !== undefined && literalColors(value).every(({ text }) => neutralPaint.test(text));
+}
 
 function isKnownUnthemedProperty(token: string): boolean {
   const property = /^!?\[(--[\w-]+|[a-z][a-z-]*):/.exec(baseUtility(token))?.[1];

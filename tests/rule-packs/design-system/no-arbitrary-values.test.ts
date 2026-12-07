@@ -87,7 +87,7 @@ test("does not treat a rounded third or a v4 whole-element scale as equivalent",
     "src/Card.vue":
       '<template><div class="scale-[1.05] hover:scale-y-75 w-[33.333%]" /></template>',
   });
-  expect(result.map(({ fix }) => fix)).toEqual([generic]);
+  expect(result.map(({ fix }) => fix)).toEqual([]);
 });
 
 test.each([
@@ -203,10 +203,7 @@ test("nurRiyad/nuxt-blog app/components/category/card.vue:26", async () => {
     "",
   ].join("\n");
   const v4 = await findings({ "src/styles.css": v4Theme, "src/card.vue": card });
-  expect(v4.map(({ className, fix }) => [className, fix])).toEqual([
-    ["hover:scale-[1.05]", generic],
-    ["active:scale-[0.98]", generic],
-  ]);
+  expect(v4).toEqual([]);
   // Tailwind v3 has no scale-98.
   const v3 = await findings({ "src/card.vue": card }, { tailwindcss: "^3.4.0" });
   expect(v3.slice(0, 2).map(({ fix }) => fix)).toEqual([
@@ -772,6 +769,37 @@ test("skips whole border widths and stroke numbers on Tailwind v4, where any who
   const v3 = await findings(files, { tailwindcss: "^3.4.0" });
   expect(v3.map(({ className }) => className)).toEqual(
     expect.arrayContaining(["border-[3px]", "border-l-[4px]"]),
+  );
+});
+
+test("skips Tailwind v4 utilities with no theme namespace, and keeps ones the project declares", async () => {
+  const quiet =
+    "opacity-[0.14] dark:opacity-[0.2] -rotate-[22deg] hover:scale-[1.02] flex-[1_1_12rem] [scrollbar-gutter:stable] [mask-image:radial-gradient(circle_at_center,black_40%,transparent_82%)]";
+  const files = { "src/Card.vue": `<template><div class="${quiet} text-[#c62be8]" /></template>` };
+  const v4 = await findings({ ...files, "src/styles.css": v4Theme });
+  expect(v4.map(({ className }) => className)).toEqual(["text-[#c62be8]"]);
+  const masked = await findings({
+    "src/styles.css": v4Theme,
+    "src/Card.vue":
+      '<template><div class="[mask-image:linear-gradient(black,#ff0000)] mask-[linear-gradient(red,transparent)]" /></template>',
+  });
+  expect(masked.map(({ className }) => className)).toEqual([
+    "[mask-image:linear-gradient(black,#ff0000)]",
+    "mask-[linear-gradient(red,transparent)]",
+  ]);
+  const declared = await findings({
+    ...files,
+    "src/styles.css": `${v4Theme}@theme { --opacity-faint: 0.14; --scale-lift: 1.02; }`,
+  });
+  expect(declared.map(({ className }) => className)).toEqual([
+    "opacity-[0.14]",
+    "dark:opacity-[0.2]",
+    "hover:scale-[1.02]",
+    "text-[#c62be8]",
+  ]);
+  const v3 = await findings(files, { tailwindcss: "^3.4.0" });
+  expect(v3.map(({ className }) => className)).toEqual(
+    expect.arrayContaining(["opacity-[0.14]", "-rotate-[22deg]"]),
   );
 });
 

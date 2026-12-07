@@ -462,6 +462,28 @@ export function isUnscaledWidth(
   return lacksWidthStep(ctx, themeFile, scales, width, utility === "stroke", version, widthTheme);
 }
 
+// Tailwind v4 reads these from a theme namespace only when the project declares one; otherwise the
+// utility takes a bare number, so an arbitrary value has no token to use instead. A theme that needs
+// an executable plugin to compile is read from its own `@theme` declarations.
+const namespaceless = /^-?(?:(opacity|rotate|scale|skew)(?:-[xyz])?|flex|grow|shrink)$/;
+
+export function hasNoThemeNamespace(
+  ctx: RuleContext,
+  className: string,
+  themeFile: string | null,
+  version: TailwindVersion | undefined,
+  widthTheme: WidthTheme | undefined,
+): boolean {
+  if (version?.major !== 4) return false;
+  const parts = arbitraryUtility(className);
+  if (!parts || parts.modifier) return false;
+  const match = namespaceless.exec(`${parts.negative}${parts.utility}`);
+  if (!match) return false;
+  if (!match[1]) return true;
+  const declared = widthTheme ?? (themeFile ? themeDeclarations(ctx, themeFile) : new Map());
+  return ![...declared.keys()].some((name) => name.startsWith(`--${match[1]}-`));
+}
+
 export function isUnthemedStrokeWidth(
   ctx: RuleContext,
   className: string,
