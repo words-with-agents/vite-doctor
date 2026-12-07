@@ -34,6 +34,7 @@
     {
       "corpus": "elk",
       "file": "app/components/publish/PublishWidget.vue",
+      "line": 562,
       "note": "button whose @click.prevent cancels the submit"
     }
   ],

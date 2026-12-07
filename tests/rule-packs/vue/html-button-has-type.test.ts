@@ -131,7 +131,7 @@ test("does not inherit a form across an enabled or dynamic Teleport", async () =
   ]);
 });
 
-test("elk app/components/publish/PublishWidget.vue:562 leaves a button whose click calls preventDefault", async () => {
+test("elk app/components/publish/PublishWidget.vue:562 leaves buttons with an unconditional click.prevent", async () => {
   const { diagnostics } = await runVueSfcRuleFixture(
     htmlButtonHasType,
     `<template>
@@ -141,6 +141,8 @@ test("elk app/components/publish/PublishWidget.vue:562 leaves a button whose cli
     <button @click.stop="remove(3)" />
     <button @mousedown.prevent="remove(4)" />
     <button @click="remove(5)" />
+    <button @click.prevent.self="remove(6)" />
+    <button @click="track" @click.prevent.capture="remove(7)" />
   </form>
 </template>`,
   );
@@ -149,4 +151,24 @@ test("elk app/components/publish/PublishWidget.vue:562 leaves a button whose cli
     ["VUE0022", 6],
     ["VUE0022", 7],
   ]);
+});
+
+test.each([
+  "click.self.prevent",
+  "click.ctrl.prevent",
+  "click.prevent.once",
+  "click.passive.prevent",
+  "click.prevent.right",
+  "click.prevent.middle",
+  "[event].prevent",
+])("reports when @%s does not always cancel click", async (listener) => {
+  const { diagnostics } = await runVueSfcRuleFixture(
+    htmlButtonHasType,
+    `<template>
+  <form>
+    <button @${listener}="remove"><span>Remove</span></button>
+  </form>
+</template>`,
+  );
+  expect(diagnostics.map(({ code, range }) => [code, range?.line])).toEqual([["VUE0022", 3]]);
 });

@@ -2,7 +2,6 @@ import { propertyKey, type Node } from "../../../../core/ast.js";
 import type { TemplateElementNode } from "../../../../core/index.js";
 import {
   findTemplateAttribute,
-  findTemplateDirective,
   startTagEnd,
   TemplateNodeType,
 } from "../../../../core/rule-authoring.js";
@@ -28,6 +27,28 @@ function objectMayBindAttribute(expression: Node | null, attribute: string): boo
         !property.method &&
         property.kind === "init")
     );
+  });
+}
+
+const clickGuards = new Set(["self", "ctrl", "shift", "alt", "meta", "exact", "left"]);
+
+function hasUnconditionalClickPrevention(node: TemplateElementNode): boolean {
+  return node.props.some((prop) => {
+    if (
+      prop.type !== TemplateNodeType.DIRECTIVE ||
+      prop.name !== "on" ||
+      !prop.arg?.isStatic ||
+      prop.arg.content !== "click"
+    )
+      return false;
+
+    let preventsClick = false;
+    for (const { content } of prop.modifiers) {
+      if (content === "prevent") preventsClick = true;
+      else if (content === "stop" || content === "capture") continue;
+      else if (!preventsClick || !clickGuards.has(content)) return false;
+    }
+    return preventsClick;
   });
 }
 
@@ -100,13 +121,7 @@ export const htmlButtonHasType = createRule({
           const formId = form?.value?.content;
           if ((form ? !formId : formDepth === 0) || mayBindAttribute(node, "form")) return;
           if (ctx.helpers.hasVueAttribute(node, "type") || mayBindAttribute(node, "type")) return;
-          // A click that calls preventDefault() cancels the submit this rule warns about.
-          if (
-            findTemplateDirective(node, "on", "click")?.modifiers.some(
-              (m) => m.content === "prevent",
-            )
-          )
-            return;
+          if (hasUnconditionalClickPrevention(node)) return;
 
           candidates.push({ node, formId });
         },
