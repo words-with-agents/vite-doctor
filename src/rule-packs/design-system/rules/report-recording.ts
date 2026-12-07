@@ -25,6 +25,7 @@ export type RecordedReport = {
   messageKind?: string;
   arbitraryValueKind?: "arbitraryValue" | "arbitraryValueWithScale" | "arbitraryValueNearScale";
   defaultArbitraryPolicy: boolean;
+  defaultRawColorPolicy: boolean;
   baselineRestylePolicy?: "default" | "configured";
   exemptInlineStyle: boolean;
   /** The whole class string a raw palette class was found in. */
@@ -74,6 +75,8 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
           }) {
             const defaultArbitraryPolicy =
               name === "no-arbitrary-values" && !hasVocabularyPolicy(context.options[0]);
+            const defaultRawColorPolicy =
+              name === "no-raw-colors" && !hasVocabularyPolicy(context.options[0]);
             const layoutBaseline =
               name === "no-restyle" ? restyleLayoutBaseline(context.options[0]) : undefined;
             const deniesProperty =
@@ -114,6 +117,7 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                       arbitraryValueKind:
                         name === "no-arbitrary-values" ? arbitraryValueKind(data) : undefined,
                       defaultArbitraryPolicy,
+                      defaultRawColorPolicy,
                       baselineRestylePolicy:
                         descriptor.messageId === "layoutClassClosed" &&
                         typeof data.component === "string"
@@ -127,7 +131,9 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                         (receivesSvgStyle(styleElement) ||
                           isExemptInlineStyle(source, descriptor.node, data.property)),
                       classList:
-                        name === "no-raw-colors" && descriptor.messageId?.startsWith("paletteClass")
+                        name === "no-raw-colors" &&
+                        typeof data.className === "string" &&
+                        (!descriptor.messageId || descriptor.messageId.startsWith("paletteClass"))
                           ? stringValue(descriptor.node)
                           : undefined,
                       svgPaints:
