@@ -645,7 +645,13 @@ test.each([
     false,
   ],
   ["a dotted component", '<previewStep.main v-bind="{ canSkip: true }" />', true],
-  ["a shadowed dotted component", '<previewStep.main v-for="previewStep in history" />', false],
+  [
+    "a dotted component with a same-name loop alias",
+    '<previewStep.main v-for="previewStep in [1]" v-bind="{ canSkip: true }" />',
+    true,
+  ],
+  ["a Vue is override", '<button is="vue:previewStep.main" v-bind="{ canSkip: true }" />', true],
+  ["a native is attribute", '<button is="previewStep.main" />', false],
   ["a dotted tag in v-pre", "<p v-pre><previewStep.main :preview-step /></p>", false],
 ])("checks whether %s reads the template registry binding", async (_name, template, read) => {
   const { diagnostics } = await runRuleFixture({

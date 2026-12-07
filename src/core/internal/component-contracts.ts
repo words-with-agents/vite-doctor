@@ -12,12 +12,19 @@ import {
   type Node,
   type NodeOf,
 } from "../ast.js";
-import type { ComponentNode, ComponentUsageEdge, FileFacts, ScriptProgram } from "../primitives.js";
+import type {
+  ComponentNode,
+  ComponentUsageEdge,
+  FileFacts,
+  RuleFileSystem,
+  ScriptProgram,
+} from "../primitives.js";
 import { bindingExpression, objectMayBind } from "./component-facts-bindings.js";
 import { callsIdentifier } from "./component-facts-props.js";
-import { camelize, tagCandidates } from "./component-facts.js";
+import { camelize } from "./component-facts.js";
 import { loadSourceFile } from "./facts.js";
 import type { ScanSession } from "./scan-session.js";
+import { separateTemplateComponentReads } from "./sfc.js";
 import { parseScriptResult } from "./script.js";
 import { analyzeScriptProgram, type ScopeReference } from "./script-scope.js";
 import {
@@ -51,6 +58,7 @@ export async function linkLoopContracts(
   components: Map<string, ComponentNode>,
   byId: ReadonlyMap<number, FileFacts>,
   index: GraphIndex,
+  fs: RuleFileSystem,
   resolveSfc: (from: FileFacts, source: string, imported: string) => string | undefined,
 ): Promise<void> {
   let facts: Map<string, FileFacts> | undefined;
@@ -340,11 +348,7 @@ export async function linkLoopContracts(
     let reads = templateReads.get(file.path);
     if (!reads) {
       const names = new Set<string>();
-      const setupNames = new Set([
-        ...(file.component?.setupBindings ?? []),
-        ...(file.component?.imports.map(({ local }) => local) ?? []),
-        ...(file.component?.props?.map(({ name }) => name) ?? []),
-      ]);
+      const candidates = { dottedComponent: false };
       walkTemplateExpressions(
         handle.templateAst,
         (expression, locals) => {
@@ -354,7 +358,14 @@ export async function linkLoopContracts(
         },
         undefined,
         (element, locals) => {
+          if (element.tag.includes(".")) candidates.dottedComponent = true;
           for (const prop of element.props) {
+            if (
+              prop.type === TemplateNodeType.ATTRIBUTE &&
+              prop.name === "is" &&
+              prop.value?.content.includes(".")
+            )
+              candidates.dottedComponent = true;
             if (
               prop.type === TemplateNodeType.DIRECTIVE &&
               prop.name === "bind" &&
@@ -365,14 +376,10 @@ export async function linkLoopContracts(
               if (!locals.has(name)) names.add(name);
             }
           }
-          const dot = element.tag.indexOf(".");
-          if (element.tagType !== 1 || dot <= 0) return;
-          const prefix = element.tag.slice(0, dot);
-          if (locals.has(prefix)) return;
-          const binding = tagCandidates(prefix).find((candidate) => setupNames.has(candidate));
-          if (binding !== undefined && !locals.has(binding)) names.add(binding);
         },
       );
+      if (candidates.dottedComponent)
+        for (const name of separateTemplateComponentReads(handle.sfc, fs)) names.add(name);
       templateReads.set(file.path, (reads = names));
     }
     return reads.has(name);

@@ -5,7 +5,7 @@ import { lineColumnAt } from "./line-index.js";
 import { parseScriptResult, type ScriptParseLang } from "./script.js";
 import type { ScriptProgram } from "../syntax-types.js";
 import { SFC_TEMPLATE_PARSE_OPTIONS, templateAstFromDescriptor } from "./template.js";
-import { sha256 } from "./utils.js";
+import { isRecord, sha256 } from "./utils.js";
 
 // Boundary: a dynamic `import()` of a computed specifier is typed `any`; callers name the module type.
 export const optionalImport = <T>(specifier: string) =>
@@ -45,6 +45,47 @@ export function sfcSetupBindings(file: string, source: string, fs: RuleFileSyste
   } catch {
     // Vue cannot parse or compile this file, so it has no bindings to report.
     return undefined;
+  }
+}
+
+/** Dotted components can read a setup binding even where an expression would read a local alias. */
+export function separateTemplateComponentReads(sfc: SfcHandle | undefined, fs: RuleFileSystem) {
+  const reads = new Set<string>();
+  if (!sfc) return reads;
+  const descriptor = sfc.descriptor as SFCDescriptor;
+  const template = descriptor.template;
+  if (
+    !descriptor.scriptSetup ||
+    !template ||
+    template.src ||
+    (template.lang && template.lang !== "html")
+  )
+    return reads;
+  try {
+    const bindingMetadata = compileBindings(descriptor, sfc.file, fs);
+    if (!bindingMetadata) return reads;
+    const { ast, errors } = loadVueCompilerSfc().compileTemplate({
+      filename: sfc.file,
+      source: template.content,
+      id: sfc.file,
+      compilerOptions: { bindingMetadata },
+    });
+    if (errors.length) return reads;
+    const seen = new Set<object>();
+    visit(ast?.codegenNode);
+
+    function visit(node: unknown) {
+      if (!node || typeof node !== "object" || seen.has(node)) return;
+      seen.add(node);
+      if (isRecord(node) && node.type === 13 && node.isComponent && typeof node.tag === "string") {
+        const name = /^\$setup\["([^"]+)"\]\./.exec(node.tag)?.[1];
+        if (name !== undefined) reads.add(name);
+      }
+      for (const [key, child] of Object.entries(node)) if (key !== "loc") visit(child);
+    }
+    return reads;
+  } catch {
+    return new Set<string>();
   }
 }
 
