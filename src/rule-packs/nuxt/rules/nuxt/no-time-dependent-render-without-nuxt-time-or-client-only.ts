@@ -18,8 +18,16 @@ import {
   report,
   rendersOnServer,
 } from "./shared.js";
-import { isFunctionNode, parentOf, type Node, type NodeOf } from "../../../../core/ast.js";
-import { staticMemberName } from "../../../../core/internal/request-values.js";
+import {
+  coercedPropertyKey,
+  isFunctionNode,
+  isNullish,
+  parentOf,
+  TYPE_AND_PARENS,
+  unwrapExpression,
+  type Node,
+  type NodeOf,
+} from "../../../../core/ast.js";
 
 export const noTimeDependentRenderWithoutNuxtTimeOrClientOnly = createRule({
   meta: {
@@ -52,7 +60,6 @@ export const noTimeDependentRenderWithoutNuxtTimeOrClientOnly = createRule({
       const name = ctx.helpers.getCalleeName(node);
       if (name !== "Date.now" && name !== "Math.random" && !isNewDate(node)) return;
       if (isInsideUseStateInitializer(ctx, node) || isAsyncDataSetup(ctx, node)) return;
-      if (isNewDate(node) && isYearRead(node)) return;
       if (ctx.helpers.isTypeOnlyContext(node)) return;
       inactive ??= initiallyInactiveTemplateBranches(ctx, portaledSlots(ctx, mounts));
       if (!isLikelyRenderedTimeExpression(ctx, node, inactive)) return;
@@ -82,7 +89,7 @@ function isInsideUseStateInitializer(ctx: RuleContext, node: Node): boolean {
   return false;
 }
 
-// The handler runs on the server and its result travels in the payload; the key never renders.
+// Delegate keys to NUXT0028; ignore inline handlers only when hydration can reuse the payload.
 function isAsyncDataSetup(ctx: RuleContext, node: Node): boolean {
   for (
     let child: Node = node, parent = parentOf(node);
@@ -98,19 +105,35 @@ function isAsyncDataSetup(ctx: RuleContext, node: Node): boolean {
       continue;
     const index = parent.arguments.indexOf(child as (typeof parent.arguments)[number]);
     if (index === -1) continue;
-    return isFunctionNode(child) || (index === 0 && parent.arguments.length > 1);
+    const first = unwrapExpression(parent.arguments.at(0), TYPE_AND_PARENS);
+    const second = unwrapExpression(parent.arguments.at(1), TYPE_AND_PARENS);
+    const third = unwrapExpression(parent.arguments.at(2), TYPE_AND_PARENS);
+    if (first?.type === "SpreadElement" || second?.type === "SpreadElement") return false;
+    if (!isFunctionNode(first) || isFunctionNode(second) || third) {
+      if (index === 0 && second) return true;
+      return index === 1 && isFunctionNode(second) && preservesAsyncDataPayload(ctx, third);
+    }
+    return index === 0 && preservesAsyncDataPayload(ctx, second);
   }
   return false;
 }
 
-function isYearRead(node: Node): boolean {
-  const member = parentOf(node);
-  return (
-    member?.type === "MemberExpression" &&
-    member.object === node &&
-    staticMemberName(member) === "getFullYear" &&
-    parentOf(member)?.type === "CallExpression"
-  );
+function preservesAsyncDataPayload(ctx: RuleContext, options: Node | undefined): boolean {
+  const isGlobal = (identifier: Node) => !ctx.helpers.hasLocalBinding(identifier);
+  if (!options || isNullish(options, isGlobal)) return true;
+  if (options.type !== "ObjectExpression") return false;
+  return options.properties.every((property) => {
+    if (property.type === "SpreadElement") return false;
+    const name = coercedPropertyKey(property.key, property.computed, TYPE_AND_PARENS);
+    if (name === undefined || name === "__proto__") return false;
+    if (name !== "getCachedData" && name !== "serialize") return true;
+    if (property.kind !== "init") return false;
+    const value = unwrapExpression(property.value, TYPE_AND_PARENS);
+    return (
+      isNullish(value, isGlobal) ||
+      (name === "serialize" && value.type === "Literal" && value.value === true)
+    );
+  });
 }
 
 function rendersOnlyAsIsland(ctx: RuleContext, mounts: ReturnType<typeof componentMounts>) {

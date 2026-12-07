@@ -17,18 +17,6 @@
       "note": "new Date() inside a useAsyncData handler; the payload is reused on hydrate"
     },
     {
-      "corpus": "vuesion",
-      "file": "src/components/navigation/VueFooter/VueFooter.vue",
-      "line": 177,
-      "note": "new Date().getFullYear() in a footer"
-    },
-    {
-      "corpus": "artsite",
-      "file": "app/pages/errors.vue",
-      "line": 193,
-      "note": "new Date().getFullYear() in a page"
-    },
-    {
       "corpus": "agency-os",
       "file": "layers/portal/pages/portal/projects/[id].vue",
       "line": 8,

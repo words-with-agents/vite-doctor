@@ -252,8 +252,30 @@ const { data } = await useAsyncData('project-' + Math.random(), () => $fetch('/a
   ).toEqual([]);
 });
 
+test.each(["useAsyncData", "useLazyAsyncData"])(
+  "%s exempts inline handlers only when the options preserve payload reuse",
+  async (composable) => {
+    for (const [args, lines] of [
+      ["'clock', async () => Date.now()", []],
+      ["async () => Date.now(), { lazy: true }", []],
+      ["'clock', async () => Date.now(), { serialize: true, getCachedData: null }", []],
+      ["'clock', async () => Date.now(), { ['getCachedData']: () => undefined }", [2]],
+      ["async () => Date.now(), { serialize: false }", [2]],
+      ["'clock', async () => Date.now(), { ...options }", [2]],
+      ["'clock', async () => Date.now(), options", [2]],
+    ] as const) {
+      expect(
+        await reportedLines(`<script setup lang="ts">
+const { data } = await ${composable}(${args})
+</script><template><p>{{ data }}</p></template>`),
+        args,
+      ).toEqual(lines);
+    }
+  },
+);
+
 test.each([
-  ["a footer year", "const year = new Date().getFullYear()", "{{ year }}", []],
+  ["a footer year", "const year = new Date().getFullYear()", "{{ year }}", [2]],
   ["a rendered date", "const now = new Date()", "{{ now.toISOString() }}", [2]],
   ["a rendered timestamp", "const year = new Date().getTime()", "{{ year }}", [2]],
 ])("%s", async (_name, script, template, lines) => {
