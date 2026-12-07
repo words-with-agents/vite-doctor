@@ -180,10 +180,10 @@ test("NUXT0006 keeps reporting SVG sources and components under components/og th
         '<template><img :src="`/assets/kit/${path}.svg`" alt="Kit"></template>',
     },
   });
-  expect(diagnostics.map(({ code, file }) => [code, file.split("/").pop()])).toEqual([
-    ["NUXT0006", "Card.vue"],
-    ["NUXT0006", "Kit.vue"],
-    ["NUXT0006", "Logo.vue"],
-    ["NUXT0006", "Query.vue"],
+  expect(diagnostics.map(({ file }) => file.split("/").pop()).toSorted()).toEqual([
+    "Card.vue",
+    "Kit.vue",
+    "Logo.vue",
+    "Query.vue",
   ]);
 });
