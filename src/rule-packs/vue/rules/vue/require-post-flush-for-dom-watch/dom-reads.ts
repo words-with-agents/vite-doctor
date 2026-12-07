@@ -126,6 +126,8 @@ export function isDomRead(node: Node, parent: Node | undefined): boolean {
     return false;
   const property = staticProperty(node);
   const { object } = node;
+  if (parent?.type === "CallExpression" && parent.callee === node && queriesDocumentRoot(parent))
+    return false;
   const objectName = object.type === "Identifier" ? object.name : undefined;
   const documentQuery =
     objectName === "document" ||
@@ -140,6 +142,19 @@ export function isDomRead(node: Node, parent: Node | undefined): boolean {
       (objectName === "window" && property === "getComputedStyle") ||
       (documentQuery &&
         /^(querySelector|querySelectorAll|getElementById|getElementsBy.*)$/.test(property)))
+  );
+}
+
+/** `document.querySelector("html")`: Vue patches inside the app root, never the elements around it. */
+function queriesDocumentRoot(call: NodeOf<"CallExpression">): boolean {
+  const selector = call.arguments.at(0);
+  return (
+    call.callee.type === "MemberExpression" &&
+    call.callee.object.type === "Identifier" &&
+    call.callee.object.name === "document" &&
+    staticProperty(call.callee) === "querySelector" &&
+    selector?.type === "Literal" &&
+    (selector.value === "html" || selector.value === "head" || selector.value === "body")
   );
 }
 

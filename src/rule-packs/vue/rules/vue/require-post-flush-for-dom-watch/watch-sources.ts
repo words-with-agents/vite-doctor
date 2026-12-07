@@ -163,14 +163,51 @@ function reactiveWatchDepth(options: Node | undefined, multi: boolean, shallow: 
   return depth;
 }
 
-export function hasPostFlush(options: Node | undefined): boolean {
+/** Whether the options name a `flush` timing: `'post'` asks for the DOM, and `'pre'` or `'sync'` is a choice. */
+export function setsFlush(options: Node | undefined): boolean {
   if (options?.type !== "ObjectExpression") return false;
-  let post = false;
+  let explicit = false;
   for (const property of options.properties) {
-    if (property.type === "SpreadElement") post = false;
+    if (property.type === "SpreadElement") explicit = false;
     else if (literalKey(property) === "flush")
-      post = property.value.type === "Literal" && property.value.value === "post";
-    else if (property.computed && property.key.type !== "Literal") post = false;
+      explicit =
+        property.value.type === "Literal" &&
+        (property.value.value === "post" ||
+          property.value.value === "pre" ||
+          property.value.value === "sync");
+    else if (property.computed && property.key.type !== "Literal") explicit = false;
   }
-  return post;
+  return explicit;
+}
+
+const BROWSER_EVENT_SOURCES = new Set([
+  "useWindowScroll",
+  "useScroll",
+  "useWindowSize",
+  "useMouse",
+  "useElementSize",
+  "useElementBounding",
+]);
+
+/**
+ * Whether the watched source is `y` from `const { y } = useWindowScroll()` or another VueUse value
+ * that browser events write: no Vue render caused the change, so the DOM it reads is already patched.
+ */
+export function isBrowserEventSource(analysis: Analysis, source: Node | null | undefined): boolean {
+  const binding = bindingOf(analysis, unwrapTs(source));
+  const init = unwrapTs(declaredInit(binding?.defs.at(0)?.node));
+  if (init?.type !== "CallExpression" || init.callee.type !== "Identifier") return false;
+  const callee = bindingOf(analysis, init.callee);
+  return (
+    BROWSER_EVENT_SOURCES.has(init.callee.name) &&
+    (!callee ||
+      callee.defs.some((definition) => {
+        const declaration = scopeNode(definition.parent);
+        return (
+          definition.type === "ImportBinding" &&
+          declaration?.type === "ImportDeclaration" &&
+          ["@vueuse/core", "#imports"].includes(declaration.source.value)
+        );
+      }))
+  );
 }

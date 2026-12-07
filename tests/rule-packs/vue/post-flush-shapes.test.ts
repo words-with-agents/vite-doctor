@@ -341,3 +341,40 @@ test.each([
 ] as const)("%s", async (_name, script, expected) => {
   expect(await messages(`const el = ref(); const other = ref(); ${script}`)).toEqual(expected);
 });
+
+test.each([
+  ["an explicit pre flush", "watch(count, () => el.value.offsetWidth, { flush: 'pre' })", []],
+  ["an explicit sync flush", "watch(count, () => el.value.offsetWidth, { flush: 'sync' })", []],
+  [
+    "a flush option a spread may override",
+    "watch(count, () => el.value.offsetWidth, { flush: 'pre', ...options })",
+    [DOM],
+  ],
+  [
+    "a scroll position VueUse writes",
+    "import { useWindowScroll } from '@vueuse/core'; const { y } = useWindowScroll(); watch(y, () => document.documentElement.scrollHeight)",
+    [],
+  ],
+  [
+    "a scroll helper from a local module",
+    "import { useWindowScroll } from './scroll'; const { y } = useWindowScroll(); watch(y, () => document.documentElement.scrollHeight)",
+    [DOM],
+  ],
+  [
+    "a state ref that a template reads",
+    "const y = ref(0); watch(y, () => document.documentElement.scrollHeight)",
+    [DOM],
+  ],
+  [
+    "the html element, which Vue does not render",
+    "watch(count, () => { document.querySelector('html')!.classList.toggle('dark') })",
+    [],
+  ],
+  [
+    "an app element queried by selector",
+    "watch(count, () => { document.querySelector('#app')!.classList.toggle('dark') })",
+    [DOM],
+  ],
+] as const)("%s", async (_name, script, expected) => {
+  expect(await messages(script)).toEqual(expected);
+});
