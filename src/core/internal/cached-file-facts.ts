@@ -201,6 +201,7 @@ function placement(item: Record<string, unknown>): boolean {
     (item.host === undefined ||
       (isRecord(item.host) &&
         integer(item.host.usage) &&
+        (item.host.singleVNode === undefined || item.host.singleVNode === true) &&
         (item.host.slot === null || typeof item.host.slot === "string")))
   );
 }

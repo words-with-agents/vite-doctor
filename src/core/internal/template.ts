@@ -3,6 +3,7 @@ import type { SFCDescriptor, SFCTemplateBlock } from "@vue/compiler-sfc";
 import type {
   TemplateAstNode,
   TemplateAttributeNode,
+  TemplateChildNode,
   TemplateCommentNode,
   TemplateDirectiveNode,
   TemplateElementNode,
@@ -435,12 +436,12 @@ export function transitionDefaultChild(
     findTemplateDirective(element, "bind", "is")
   )
     return undefined;
-  return singleSlotChild(element, "default")?.child;
+  return singleSlotChildren(element)?.get("default")?.child;
 }
 
 /** Whether a slot supplies one element or component VNode without expanding an outlet. */
 export function slotHasSingleVNode(element: TemplateElementNode, name: string): boolean {
-  const content = singleSlotChild(element, name)?.content;
+  const content = singleSlotChildren(element)?.get(name)?.content;
   return content?.tagType === 0 || content?.tagType === 1;
 }
 
@@ -449,38 +450,53 @@ function staticSlotName(slot: TemplateDirectiveNode | undefined) {
   return slot.arg.isStatic ? slot.arg.content : undefined;
 }
 
-function singleSlotChild(element: TemplateElementNode, name: string) {
-  const slot = findTemplateDirective(element, "slot");
-  const child = singleElementChild(element);
-  if (!child) return undefined;
-  if (child.tagType !== 3)
-    return staticSlotName(slot) === name ? { child, content: child } : undefined;
-  const childSlot = findTemplateDirective(child, "slot");
-  const content = singleElementChild(child);
-  if (
-    slot ||
-    !childSlot ||
-    staticSlotName(childSlot) !== name ||
-    child.props.some((prop) => prop.type === TemplateNodeType.DIRECTIVE && prop.name !== "slot") ||
-    !content ||
-    content.tagType === 3
-  )
-    return undefined;
-  return { child, content };
+interface SingleSlotChild {
+  child: TemplateElementNode;
+  content: TemplateElementNode;
 }
 
-function singleElementChild(element: TemplateElementNode): TemplateElementNode | undefined {
-  const children = element.children.filter(
-    (child) =>
-      child.type !== TemplateNodeType.COMMENT &&
-      !(child.type === TemplateNodeType.TEXT && !child.content.trim()),
+/** Slots whose top-level content is known to be one element, component, or outlet. */
+export function singleSlotChildren(element: TemplateElementNode) {
+  const ownSlot = findTemplateDirective(element, "slot");
+  const implicitName = staticSlotName(ownSlot);
+  if (implicitName === undefined) return undefined;
+  const slots = new Map<string, SingleSlotChild | undefined>();
+  for (const child of element.children) {
+    if (ignorableSlotChild(child)) continue;
+    let name = implicitName;
+    let single: SingleSlotChild | undefined;
+    if (child.type === TemplateNodeType.ELEMENT && child.tagType === 3) {
+      const slot = findTemplateDirective(child, "slot");
+      if (slot) {
+        const explicitName = staticSlotName(slot);
+        if (ownSlot || explicitName === undefined) return undefined;
+        name = explicitName;
+        const children = child.children.filter((content) => !ignorableSlotChild(content));
+        const [content] = children;
+        if (
+          children.length === 1 &&
+          isSingleSlotElement(content) &&
+          !child.props.some((prop) => prop.type === TemplateNodeType.DIRECTIVE && prop !== slot)
+        )
+          single = { child, content };
+      }
+    } else if (isSingleSlotElement(child)) single = { child, content: child };
+    slots.set(name, slots.has(name) ? undefined : single);
+  }
+  return slots;
+}
+
+function ignorableSlotChild(child: TemplateChildNode) {
+  return (
+    child.type === TemplateNodeType.COMMENT ||
+    (child.type === TemplateNodeType.TEXT && !child.content.trim())
   );
-  const [child] = children;
-  return children.length === 1 &&
-    child.type === TemplateNodeType.ELEMENT &&
-    !hasTemplateRenderGuard(child)
-    ? child
-    : undefined;
+}
+
+function isSingleSlotElement(child: TemplateChildNode): child is TemplateElementNode {
+  return (
+    child.type === TemplateNodeType.ELEMENT && child.tagType !== 3 && !hasTemplateRenderGuard(child)
+  );
 }
 
 export function hasTemplateRenderGuard(element: TemplateElementNode): boolean {

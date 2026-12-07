@@ -335,6 +335,38 @@ test.each([
     '<template #body><input v-bind="$attrs" /></template>',
   ],
   [
+    "counts only the selected named slot's children under Transition",
+    '<template><section><Transition><slot name="body" /></Transition><slot name="title" /></section></template>',
+    [6],
+    '<template #body><input v-bind="$attrs" /></template><template #title><h2 /></template>',
+  ],
+  [
+    "counts implicit default content separately from a named slot",
+    '<template><section><Transition><slot /></Transition><slot name="title" /></section></template>',
+    [6],
+    '<input v-bind="$attrs" /><template #title><h2 /></template>',
+  ],
+  [
+    "cannot rule out a dynamic assignment overriding the selected slot",
+    '<template><section><Transition><slot name="body" /></Transition></section></template>',
+    [],
+    '<template #body><input v-bind="$attrs" /></template><template v-slot:[name]><span /></template>',
+  ],
+  [
+    "forwards an outlet inside a single VNode through a nested host's Transition",
+    '<script setup>\nimport Inner from "./Inner.vue";\n</script>\n<template><section><Inner><div><slot /></div></Inner></section></template>',
+    [6],
+    '<span /><input v-bind="$attrs" />',
+    "<template><div><Transition><slot /></Transition></div></template>",
+  ],
+  [
+    "cannot prove a bare forwarded outlet will supply one VNode",
+    '<script setup>\nimport Inner from "./Inner.vue";\n</script>\n<template><section><Inner><slot /></Inner></section></template>',
+    [],
+    '<span /><input v-bind="$attrs" />',
+    "<template><div><Transition><slot /></Transition></div></template>",
+  ],
+  [
     "only renders the first VNode returned by a slot under Transition",
     "<template><section><Transition><slot /></Transition></section></template>",
     [],

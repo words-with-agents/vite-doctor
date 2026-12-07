@@ -113,7 +113,12 @@ function slotHostsRender(
   return (
     edge !== undefined &&
     host.slot !== null &&
-    rendersSlot(graph, edge.target, { name: host.slot, singleVNode: false }, ancestors) &&
+    rendersSlot(
+      graph,
+      edge.target,
+      { name: host.slot, singleVNode: host.singleVNode === true },
+      ancestors,
+    ) &&
     slotHostsRender(graph, node, edge.usage.host, ancestors)
   );
 }

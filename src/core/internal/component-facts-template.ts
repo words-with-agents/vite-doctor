@@ -24,6 +24,7 @@ import {
   findTemplateDirective,
   parseTemplateExpression,
   parseTemplateParameter,
+  singleSlotChildren,
   TemplateNodeType,
   templateDirectiveBindings,
   templateRoots,
@@ -225,17 +226,24 @@ function walkElement(
   };
   const ownSlot = slotName(findTemplateDirective(element, "slot"));
   const forwardedChild = builtIn ? transitionDefaultChild(element) : undefined;
+  const singleChildren = usage ? singleSlotChildren(element) : undefined;
   for (const child of element.children) {
     const slot = child.type === TemplateNodeType.ELEMENT ? slotTemplateName(child) : undefined;
-    if (usage)
+    if (usage) {
+      const name = slot === undefined ? (ownSlot === undefined ? "default" : ownSlot) : slot;
+      const single = name === null ? undefined : singleChildren?.get(name);
       walkChild(walk, child, {
         ...childPlace,
         host: {
           usage: usageIndex,
-          slot: slot === undefined ? (ownSlot === undefined ? "default" : ownSlot) : slot,
+          slot: name,
+          ...(single?.child === child &&
+            (single.content.tagType === 0 || single.content.tagType === 1) && {
+              singleVNode: true as const,
+            }),
         },
       });
-    else if (builtIn && child !== forwardedChild)
+    } else if (builtIn && child !== forwardedChild)
       walkChild(walk, child, {
         ...childPlace,
         blockedByBuiltIn: true,

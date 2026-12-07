@@ -164,6 +164,8 @@ export interface ComponentSlotHost {
   usage: number;
   /** The slot name, such as `default` or `footer`; null when the name is dynamic. */
   slot: string | null;
+  /** The slot supplies one element or component VNode without expanding an outlet. */
+  singleVNode?: true;
 }
 
 /** A `<slot>` outlet in a Vue SFC template. */
