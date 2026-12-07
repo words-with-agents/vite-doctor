@@ -41,6 +41,36 @@
       "corpus": "fantastic-admin",
       "file": "apps/core-ant-design-vue/src/components/AppBackToTop/index.vue",
       "note": "adds a scroll listener and removes it in teardown"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/composables/useDragAndDrop.ts",
+      "line": 96,
+      "note": "drag listeners that the dragend and drop listeners remove"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/visualizers/projectm/index.ts",
+      "line": 100,
+      "note": "interval cleared by the disposer the function returns"
+    },
+    {
+      "corpus": "vue-vben-admin",
+      "file": "packages/@core/ui-kit/layout-ui/src/hooks/use-sidebar-drag.ts",
+      "line": 112,
+      "note": "mousemove listener that the mouseup listener removes"
+    },
+    {
+      "corpus": "vue-vben-admin",
+      "file": "packages/@core/ui-kit/popup-ui/src/modal/use-modal-draggable.ts",
+      "line": 94,
+      "note": "mousemove listener that the mouseup listener removes"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/utils/beforeUnloadWarning.ts",
+      "line": 8,
+      "note": "beforeunload listener removed by the disposer the function returns"
     }
   ],
   "audit": {
@@ -54,7 +84,8 @@
         "read": 16,
         "correct": 0,
         "debatable": 0,
-        "false": 16
+        "false": 16,
+        "after": 15
       },
       {
         "shape": "onUnmounted cleanup exists, Doctor could not match it to the acquisition",
@@ -99,7 +130,8 @@
         "read": 2,
         "correct": 0,
         "debatable": 0,
-        "false": 2
+        "false": 2,
+        "after": 2
       },
       {
         "shape": "listener or timer meant to live as long as the app, page or a keep-alive root",
@@ -126,7 +158,8 @@
         "read": 8,
         "correct": 0,
         "debatable": 0,
-        "false": 8
+        "false": 8,
+        "after": 4
       },
       {
         "shape": "cleanup exists in the same component but Doctor did not see it",
@@ -135,7 +168,8 @@
         "read": 1,
         "correct": 0,
         "debatable": 0,
-        "false": 1
+        "false": 1,
+        "after": 1
       },
       {
         "shape": "listener or timer meant to live as long as the app, page or a keep-alive root",
@@ -162,7 +196,8 @@
         "read": 1,
         "correct": 0,
         "debatable": 0,
-        "false": 1
+        "false": 1,
+        "after": 1
       },
       {
         "shape": "listener or timer meant to live as long as the app, page or a keep-alive root",
@@ -180,7 +215,8 @@
         "read": 6,
         "correct": 0,
         "debatable": 0,
-        "false": 6
+        "false": 6,
+        "after": 2
       },
       {
         "shape": "listener or timer meant to live as long as the app, page or a keep-alive root",

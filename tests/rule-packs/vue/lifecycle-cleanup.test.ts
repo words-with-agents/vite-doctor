@@ -383,3 +383,82 @@ ${hook}(() => {
         ],
   );
 });
+
+test("cleanup accepts listeners that remove themselves and disposers returned to the caller", async () => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: {
+      "src/useDrag.ts": `import { onMounted, onBeforeUnmount } from 'vue'
+export function useDrag() {
+  const start = () => {
+    const onDrag = () => {}
+    const cleanup = () => {
+      document.removeEventListener('drag', onDrag)
+      document.removeEventListener('dragend', cleanup)
+    }
+    document.addEventListener('drag', onDrag)
+    document.addEventListener('dragend', cleanup)
+  }
+  return { start }
+}
+function registerWarning() {
+  const handler = (event) => event.preventDefault()
+  window.addEventListener('beforeunload', handler)
+  return () => window.removeEventListener('beforeunload', handler)
+}
+export function useWarning() {
+  let cleanup = () => {}
+  onMounted(() => (cleanup = registerWarning()))
+  onBeforeUnmount(() => cleanup())
+  window.addEventListener('keydown', () => {})
+}`,
+    },
+  });
+  expect(result.diagnostics.map(({ code, range }) => ({ code, line: range?.line }))).toEqual([
+    { code: "VUE0004", line: 23 },
+  ]);
+});
+
+test("cleanup reports a teardown release it cannot verify without saying no cleanup exists", async () => {
+  const result = await runRuleFixture({
+    rule: requireLifecycleCleanup,
+    framework: "vue",
+    files: {
+      "src/components/Poll.vue": `<script setup>
+import { onBeforeUnmount, watch } from 'vue'
+const props = defineProps(['open'])
+let timer
+const controller = new AbortController()
+const onScroll = () => {}
+function stop() {
+  if (timer) clearInterval(timer)
+}
+watch(() => props.open, async (open) => {
+  if (!open) return
+  await Promise.resolve()
+  timer = setInterval(() => {}, 1000)
+  window.addEventListener('scroll', onScroll, { signal: controller.signal })
+})
+onBeforeUnmount(() => {
+  stop()
+  controller.abort()
+})
+</script>`,
+    },
+  });
+  expect(
+    result.diagnostics.map(({ code, range, why }) => ({ code, line: range?.line, why })),
+  ).toEqual([
+    {
+      code: "VUE0004",
+      line: 13,
+      why: "Lifecycle cleanup releases this handle, but Doctor could not verify that it releases every acquisition: one made after teardown, or one a restart replaces before releasing it, would leak.",
+    },
+    {
+      code: "VUE0004",
+      line: 14,
+      why: "Lifecycle cleanup releases this handle, but Doctor could not verify that it releases every acquisition: one made after teardown, or one a restart replaces before releasing it, would leak.",
+    },
+  ]);
+});
