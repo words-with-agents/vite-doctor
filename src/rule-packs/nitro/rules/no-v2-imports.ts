@@ -22,12 +22,15 @@ export const noV2Imports = createRule({
     },
   },
   create(ctx) {
+    const owner = owningPackage(ctx);
     const supportsNitro2 =
-      typeof owningPackage(ctx)?.manifest.peerDependencies?.nitropack === "string";
+      owner &&
+      typeof owner.manifest.peerDependencies?.nitropack === "string" &&
+      !ctx.project.nitropackReplacementRoots?.has(owner.dir);
     const visit = (node: ModuleReference) => {
       if (!node.source) return;
       const source = node.source.value;
-      if (supportsNitro2 && source.startsWith("nitropack")) return;
+      if (supportsNitro2 && (source === "nitropack" || source.startsWith("nitropack/"))) return;
       const replacement = v3Replacement(source, node);
       if (!replacement) return;
       report(
