@@ -9,23 +9,25 @@ export const noUnknownTypeAliases = createRule({
   meta: {
     id: "typescript/evidence/no-unknown-type-aliases",
     title: "Keep unknown visible at its boundary",
-    description: "Reject type aliases that only conceal TypeScript's unknown type.",
+    description: "Report a type alias that resolves to `unknown` within the same file.",
     why: "Renaming unknown makes an unparsed value look like a domain contract without adding evidence. Callers still cannot use the value safely, but the alias hides where parsing belongs.",
     recommendedReplacement:
-      "Keep unknown explicit at the input boundary, then return a parsed owner type.",
+      "Delete the alias. Write `unknown` on the parameter or variable where the unparsed value enters, parse it there, and use the parsed type everywhere after.",
     examples: [
       {
-        title: "Parse an external value",
+        title: "Take unknown at the boundary and return the parsed type",
         language: "ts",
-        invalid: "type ExternalUser = unknown",
-        valid: "type User = z.infer<typeof UserSchema>",
+        invalid:
+          "type ExternalUser = unknown\n\nexport function saveUser(user: ExternalUser) {\n  db.insert(user as User)\n}",
+        valid:
+          "const UserSchema = z.object({ id: z.string(), email: z.string() })\ntype User = z.infer<typeof UserSchema>\n\nexport function saveUser(input: unknown) {\n  const user: User = UserSchema.parse(input)\n  db.insert(user)\n}",
       },
     ],
     category: "evidence",
     severity: "warn",
     confidence: "proven",
     fixable: "suggestion",
-    docsUrl: "https://github.com/dmmulroy/anti-slop#no-unknown-type-aliases",
+    docsUrl: "https://vite-doctor.onmax.me/typescript",
     requires: { script: true },
     aiGeneratedCodeRisk: "high",
   },

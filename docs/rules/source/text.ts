@@ -4,8 +4,8 @@ export function yamlString(value: string) {
 
 export function escapeMarkdownText(value: string) {
   return value.replace(
-    /\b[A-Za-z_$][\w$]*(?:<[^>\n]+>)?\([^)\n]*\)|<[^>\n]+>/g,
-    (match) => `\`${match.replace(/`/g, "\\`")}\``,
+    /`[^`\n]+`|\b[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*(?:<[^<>\n]+>)?\((?:[^()\n]|\([^()\n]*\))*\)|<\/?[A-Za-z][^<>\n]*>/g,
+    (match) => (match.startsWith("`") ? match : `\`${match.replace(/`/g, "\\`")}\``),
   );
 }
 
