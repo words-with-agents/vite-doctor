@@ -1,8 +1,7 @@
-import { basename, relative } from "pathe";
+import { dirname, relative, resolve } from "pathe";
 import { createRule, type RuleContext, type SourceRange } from "../../../core/index.js";
 import { walk, type Node } from "../../../core/ast.js";
 import { parseScript } from "../../../core/internal/script.js";
-import { escapeRegExp } from "../../../core/internal/utils.js";
 import { diagnostics } from "../diagnostics.js";
 import { isConstAssertion, isTypeAssertion } from "./shared.js";
 
@@ -29,6 +28,7 @@ interface ListSource extends Located {
 interface RestatedList extends Located {
   members: ReadonlySet<string>;
   typed: boolean;
+  imports: ReadonlySet<string>;
 }
 
 interface SourceMatch {
@@ -83,7 +83,7 @@ export const noRestatedUnion = createRule({
           const merged = namespaceNames(program.body);
           for (const statement of program.body)
             sources.push(...exportedSources(file, statement, merged));
-          collectLists(file, program, lists);
+          collectLists(file, program, lists, relativeImports(file, program.body));
         }
         for (const list of lists) {
           const found = sources.flatMap((source) => matchSource(source, list));
@@ -91,7 +91,7 @@ export const noRestatedUnion = createRule({
           // match elsewhere means the list is a copy of that one instead.
           const exact = found.filter(({ missing }) => missing === undefined);
           const matches = exact.length ? exact : found.length === 1 && !list.typed ? found : [];
-          if (matches.length) report(ctx, list, matches, linked(ctx, list, matches));
+          if (matches.length) report(ctx, list, matches, linked(list, matches));
         }
       },
     };
@@ -181,7 +181,12 @@ function exportedSources(file: string, statement: Node, merged: ReadonlySet<stri
   });
 }
 
-function collectLists(file: string, program: Node, lists: RestatedList[]): void {
+function collectLists(
+  file: string,
+  program: Node,
+  lists: RestatedList[],
+  imports: ReadonlySet<string>,
+): void {
   const tuples = new Set<Node>();
   walk(program, (node, parent) => {
     if (isTypeAssertion(node) && isConstAssertion(node))
@@ -193,7 +198,7 @@ function collectLists(file: string, program: Node, lists: RestatedList[]): void 
     const typed =
       parent?.type === "TSSatisfiesExpression" ||
       (parent?.type === "VariableDeclarator" && !!parent.id.typeAnnotation);
-    lists.push({ file, start: node.start, end: node.end, members, typed });
+    lists.push({ file, start: node.start, end: node.end, members, typed, imports });
   });
 }
 
@@ -219,17 +224,33 @@ function derive({ source }: SourceMatch): string {
   return `an \`as const\` tuple that \`${source.name}\` derives from with \`(typeof tuple)[number]\``;
 }
 
-function importedFrom(ctx: RuleContext, importer: string, source: string): boolean {
-  const name = basename(source).replace(/\.[cm]?[jt]sx?$/, "");
-  const specifier = new RegExp(
-    `from\\s*["'][^"']*(?:/|^)${escapeRegExp(name)}(?:\\.[cm]?[jt]sx?)?["']`,
-  );
-  return importer === source || specifier.test(ctx.fs.readText(importer) ?? "");
+const moduleExtension = /\.[cm]?[jt]sx?$/;
+
+/** Relative import specifiers of a module, resolved without extension. Aliases stay unresolved. */
+function relativeImports(file: string, body: readonly Node[]): Set<string> {
+  const imports = new Set<string>();
+  for (const statement of body) {
+    if (
+      statement.type !== "ImportDeclaration" &&
+      statement.type !== "ExportAllDeclaration" &&
+      statement.type !== "ExportNamedDeclaration"
+    )
+      continue;
+    const specifier = statement.source?.value;
+    if (typeof specifier === "string" && specifier.startsWith("."))
+      imports.add(resolve(dirname(file), specifier).replace(moduleExtension, ""));
+  }
+  return imports;
+}
+
+function importedFrom(list: RestatedList, source: string): boolean {
+  const module = source.replace(moduleExtension, "");
+  return list.file === source || list.imports.has(module);
 }
 
 // Sharing values is not sharing a contract: only a list whose file imports the source is high.
-function linked(ctx: RuleContext, list: RestatedList, matches: SourceMatch[]): boolean {
-  return matches.every(({ source }) => importedFrom(ctx, list.file, source.file));
+function linked(list: RestatedList, matches: SourceMatch[]): boolean {
+  return matches.every(({ source }) => importedFrom(list, source.file));
 }
 
 function report(ctx: RuleContext, list: RestatedList, matches: SourceMatch[], imported: boolean) {

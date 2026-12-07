@@ -34,6 +34,15 @@ describe("TS0036", () => {
     expect(report.confidence).toBe("heuristic-medium");
   });
 
+  test("does not take an import of a same-named module elsewhere as a link", async () => {
+    const [report] = await reports({
+      "src/roles.ts": `export type Other = "x" | "y" | "z"`,
+      "src/model/roles.ts": roles,
+      "src/menu.ts": `import { Other } from "./roles"\n// import type { Role } from "./model/roles"\nexport const options = ["viewer", "admin", "editor"]`,
+    });
+    expect(report.confidence).toBe("heuristic-medium");
+  });
+
   test("names the member a list that drifted lacks", async () => {
     const [report] = await reports({
       "src/roles.ts": `${roles} | "guest" | "owner"`,
