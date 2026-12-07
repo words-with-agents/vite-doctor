@@ -80,17 +80,19 @@ export function createGraphIndex(session: ScanSession, fs: RuleFileSystem): Grap
   const aliasTargets = (from: Pick<FileFacts, "path">, specifier: string) => {
     const project = session.handlesByPath.get(from.path)?.project;
     if (!project || project.nuxt || specifier.startsWith(".") || isAbsolute(specifier)) return;
-    // A workspace package with its own Vite config or tsconfig builds with its own aliases.
     const owner = resolve(
       project.root,
       owningWorkspacePackage(project.workspacePackages ?? [], relative(project.root, from.path)),
     );
     let aliases = aliasesByRoot.get(owner);
     if (!aliases) {
-      const ownConfig = ["tsconfig.json", ...VITE_CONFIG_FILES].some((name) =>
-        fs.exists(resolve(owner, name)),
+      const hasViteConfig = VITE_CONFIG_FILES.some((name) => fs.exists(resolve(owner, name)));
+      const hasTsconfig = fs.exists(resolve(owner, "tsconfig.json"));
+      aliases = projectAliases(
+        fs,
+        hasViteConfig ? owner : project.root,
+        hasTsconfig ? owner : project.root,
       );
-      aliases = projectAliases(fs, ownConfig ? owner : project.root);
       aliasesByRoot.set(owner, aliases);
     }
     return aliases(from.path, specifier);
