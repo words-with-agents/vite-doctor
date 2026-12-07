@@ -72,7 +72,13 @@ export async function collectImportMigrations(
   if (base === null) return undefined;
   const shallow = await runGit(root, ["rev-parse", "--is-shallow-repository"]);
   if (!shallow.ok || shallow.stdout.trim() !== "false") return undefined;
-  const window = await runGit(root, ["rev-list", `-n${WINDOW_COMMITS}`, "--no-merges", base]);
+  const window = await runGit(root, [
+    "rev-list",
+    `-n${WINDOW_COMMITS}`,
+    "--no-merges",
+    "--date-order",
+    base,
+  ]);
   if (!window.ok || !window.stdout.trim()) return undefined;
   const log = await runGit(root, [
     "log",

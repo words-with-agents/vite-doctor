@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join } from "pathe";
-import { afterEach, describe, expect, test } from "vite-plus/test";
+import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 
 const cli = fileURLToPath(new URL("../../../dist/cli.mjs", import.meta.url));
 const fixture = fileURLToPath(
@@ -114,6 +114,25 @@ describe.skipIf(!existsSync(cli))("PKG0018", { timeout: 60_000 }, () => {
     expect(run(root, "--changed")).toHaveLength(1);
     updateReadme(299);
     expect(run(root, "--changed")).toEqual([]);
+  });
+
+  test("keeps ancestors before swaps in a merged history with tied timestamps", () => {
+    vi.stubEnv("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z");
+    vi.stubEnv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z");
+    try {
+      const root = project((dir) => {
+        git(dir, "switch", "-c", "migration");
+        defaultHistory(dir);
+        git(dir, "switch", "main");
+        writeFileSync(join(dir, "README.md"), "Docs only\n");
+        commit(dir, "docs: add a readme");
+        git(dir, "merge", "--no-ff", "-m", "Merge migration", "migration");
+      });
+      writeFileSync(join(root, "src/e.ts"), lodash("e"));
+      expect(run(root, "--changed")).toHaveLength(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   test("stays silent in a full run", () => {
