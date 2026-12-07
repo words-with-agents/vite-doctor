@@ -11,10 +11,10 @@ import { diagnostics } from "../diagnostics.js";
 export const noRequiredOptionalPeer = createRule({
   meta: {
     id: "package/no-required-optional-peer",
-    title: "Keep optional peers optional at the default entrypoint",
+    title: "Do not load a package that consumers may not have installed",
     description:
-      "Find optional peers loaded unconditionally by a package's default JavaScript entrypoint or its required local imports.",
-    why: "peerDependenciesMeta.optional lets consumers omit a peer. A static import, re-export, or unconditional load from the default entrypoint still requires that peer, so loading the library can fail before an optional integration is used.",
+      "Find packages that an export loads unconditionally although consumers can lack them: an optional peer of this package loaded from the `.` export, or a package that an imported dependency subpath needs but that neither package installs.",
+    why: "`peerDependenciesMeta.optional` lets consumers omit a peer. A static import or re-export reachable from the `.` export still loads it, so `import 'your-lib'` throws ERR_MODULE_NOT_FOUND for every consumer without the peer, before any optional integration runs. The same happens one level down: if an export imports `other-lib/adapter` and that subpath imports `driver`, which `other-lib` lists only as an optional peer or devDependency, installing your library does not install `driver`.",
     recommendedReplacement:
       "Remove optional: true if every consumer needs the peer. Otherwise defer loading it until the integration is requested and handle absence, or expose that integration through a dedicated subpath that the default entrypoint does not load. Doctor conservatively skips guarded and deferred loads; it does not prove that their error handling is correct.",
     examples: [
@@ -30,6 +30,23 @@ export const noRequiredOptionalPeer = createRule({
           'import peer from "optional-peer";\nexport const core = () => "ready";\nexport const integration = () => peer();',
         valid:
           'export const core = () => "ready";\nexport async function integration() {\n  try {\n    const { default: peer } = await import("optional-peer");\n    return peer();\n  } catch {\n    throw new Error("Install optional-peer to use this integration");\n  }\n}',
+      },
+      {
+        title: "Declare the package a dependency subpath needs",
+        language: "json",
+        filename: "package.json",
+        files: {
+          "dist/index.mjs":
+            'import { createAdapter } from "orm-kit/sqlite";\nexport const db = () => createAdapter();\n',
+          "node_modules/orm-kit/package.json":
+            '{ "name": "orm-kit", "exports": { "./sqlite": "./sqlite.mjs" }, "peerDependencies": { "better-sqlite3": "*" }, "peerDependenciesMeta": { "better-sqlite3": { "optional": true } } }',
+          "node_modules/orm-kit/sqlite.mjs":
+            'import Database from "better-sqlite3";\nexport const createAdapter = () => new Database(":memory:");\n',
+        },
+        invalid:
+          '{ "name": "@acme/db", "main": "dist/index.mjs", "dependencies": { "orm-kit": "^2.0.0" } }',
+        valid:
+          '{ "name": "@acme/db", "main": "dist/index.mjs", "dependencies": { "orm-kit": "^2.0.0" }, "peerDependencies": { "better-sqlite3": "^11.0.0" } }',
       },
     ],
     category: "dependencies",

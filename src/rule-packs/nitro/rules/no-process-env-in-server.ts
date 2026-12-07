@@ -35,10 +35,10 @@ export const noProcessEnvInServer = createRule({
     id: RULE_ID,
     title: "Read Nitro application settings from runtime config",
     description:
-      "Flags direct reads of application settings from process.env in Nitro server files.",
-    why: "Runtime config gives application settings declared defaults and a runtime override convention. Direct process.env reads rely on the deployment providing that exact key through a Node-compatible process.",
+      "Flags direct reads of application settings from process.env in Nitro server files. Doctor skips NODE_ENV, VERCEL_ENV, and reads with evidence of a separate environment contract, such as dev-only and non-workerd branches, runtime config fallbacks and aliases, helpers called by standalone package scripts, and guards that seed the same environment key.",
+    why: "runtimeConfig declares each setting with a default and lets the deployment override it with NITRO_<KEY> (NUXT_<KEY> in Nuxt) without a rebuild. A direct process.env read has neither, and on runtimes where environment values are only bound per request, a module-scope process.env read can be undefined.",
     recommendedReplacement:
-      "Declare the setting in runtimeConfig and read it with useRuntimeConfig(); override it with NUXT_<KEY> or NITRO_<KEY> at runtime.",
+      "Declare the setting in runtimeConfig and read it with useRuntimeConfig(event) (or useRuntimeConfig() on Nitro 3). Override it at runtime with NUXT_<KEY> (Nuxt) or NITRO_<KEY> (Nitro).",
     category: "runtime-config",
     severity: "warn",
     confidence: "heuristic-high",

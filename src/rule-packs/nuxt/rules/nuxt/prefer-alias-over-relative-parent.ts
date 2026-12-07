@@ -12,10 +12,11 @@ export const preferAliasOverRelativeParent = createRule({
   meta: {
     id: RULE_ID,
     title: "Import across Nuxt directories through an alias",
-    description: "Flags imports that climb two or more directories in app/, server/ or shared/.",
-    why: "A chain of ../ breaks when a file moves and hides which part of the app it reaches into. Nuxt aliases depend on the installed version and configured directories; a replacement must point to the same module.",
+    description:
+      "Flags imports in app/, server/, or shared/ that climb two or more directories with ../.",
+    why: "A chain of ../ breaks when a file moves and hides which part of the app the import reaches into. Alias availability and bases depend on the Nuxt version and configuration: ~/ uses srcDir, #shared/ uses dir.shared, and #server/ is available only in newer Nuxt versions. Doctor suggests a concrete path only when resolved alias data proves it points to the same module.",
     recommendedReplacement:
-      "Use an alias from the project's resolved Nuxt configuration. Concrete replacements are suggested only when the alias base is known.",
+      "Use an alias from the project's resolved Nuxt configuration, such as ~/ or ~~/. A single ../ to a sibling folder stays fine.",
     category: "imports",
     severity: "warn",
     confidence: "proven",

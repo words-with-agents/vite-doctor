@@ -49,6 +49,11 @@ const fixItems = [
   { value: "safe", label: "Auto-fix", icon: fixIcon("safe") },
   { value: "unsafe", label: "Unsafe fix", icon: fixIcon("unsafe") },
   { value: "suggestion", label: "Suggestion", icon: fixIcon("suggestion") },
+  {
+    value: "structural-review",
+    label: "Structural review",
+    icon: fixIcon("structural-review"),
+  },
   { value: "no", label: "No fix", icon: fixIcon("no") },
 ] as const;
 const {

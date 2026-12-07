@@ -35,7 +35,7 @@ export const preferComposableRefReturn = createRule({
 
         ctx.report(
           diagnostics.VUE0008({
-            why: "Reusable composables should return refs or computed refs instead of reactive-derived snapshots.",
+            why: "A reactive object property read in a composable's return statement is read once when the composable returns. If it holds a primitive, the caller gets a copy that never updates.",
             fix: "Return individual ref/computed values or toRefs(state) so callers can destructure safely.",
           }),
           {
