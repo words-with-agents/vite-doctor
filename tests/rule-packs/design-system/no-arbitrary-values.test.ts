@@ -667,3 +667,31 @@ test("skips arbitrary properties no theme namespace holds and keeps themed ones"
     "[transition-timing-function:cubic-bezier(.2,0,0,1)]",
   ]);
 });
+
+test("skips the colors of a theme picker thumbnail and keeps the rest of the form", async () => {
+  const result = await findings({
+    "src/styles.css": v4Theme,
+    "src/Appearance.vue": `<template>
+  <RadioGroup>
+    <Label>
+      <RadioGroupItem value="light" class="sr-only" />
+      <div class="rounded-sm bg-[#ecedef] p-2"><div class="h-2 w-[100px] bg-[#ecedef]" /></div>
+    </Label>
+    <Label>
+      <input type="radio" value="dark" />
+      <div class="bg-[#0f172a]" />
+    </Label>
+    <Label>
+      <RadioGroupItem value="compact" />
+      <div class="bg-[#abcdef]" />
+    </Label>
+  </RadioGroup>
+  <div class="bg-[#ecedef]" />
+</template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "w-[100px]",
+    "bg-[#abcdef]",
+    "bg-[#ecedef]",
+  ]);
+});

@@ -233,6 +233,7 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   const report = recordedReports.get(message);
   if (report?.styleCall && isNuxtUiStyle(ctx, report.styleCall)) return false;
   if (report?.exemptInlineStyle) return false;
+  if (report?.themePreview && message.messageId?.startsWith("arbitraryColor")) return false;
   if (report?.svgPaints && isSvgArtwork(report.svgPaints, ctx.file.relativePath)) return false;
   const className = (report?.data ?? findingData(message, run.templates)?.data)?.className;
   if (typeof className !== "string" || !className) return true;

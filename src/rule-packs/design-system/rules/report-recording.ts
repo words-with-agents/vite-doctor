@@ -28,6 +28,8 @@ export type RecordedReport = {
   defaultRawColorPolicy: boolean;
   baselineRestylePolicy?: "default" | "configured";
   exemptInlineStyle: boolean;
+  /** The finding sits in the option of a light, dark, or system theme picker. */
+  themePreview: boolean;
   /** The whole class string a raw palette class was found in. */
   classList?: string;
   classArray?: string;
@@ -135,6 +137,8 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                         !deniesProperty(data.component, data.property) &&
                         (receivesSvgStyle(styleElement) ||
                           isExemptInlineStyle(source, descriptor.node, data.property)),
+                      themePreview:
+                        name === "no-arbitrary-values" && previewsTheme(descriptor.node),
                       classList: recordsClasses ? stringValue(descriptor.node) : undefined,
                       classArray: recordsClasses ? vueClassArray(descriptor.node) : undefined,
                       svgPaints:
@@ -516,6 +520,23 @@ const svgNamespace = "http://www.w3.org/2000/svg";
 // What an `<svg>` draws is part of the drawing, such as a polygon's `fill` or a gradient sheet's
 // `position`, so no class or theme value stands in for it. The HTML inside a `<foreignObject>`
 // has the HTML namespace and is still checked.
+// A radio option for `light`, `dark`, or `system` that wraps a thumbnail draws that theme on any
+// theme, so its colors must not follow the app's.
+function previewsTheme(node: LintNode | undefined): boolean {
+  const isThemeOption = (child: AST.VElement["children"][number]) =>
+    child.type === "VElement" &&
+    /^(?:radio-?group-?item|input)$/i.test(child.rawName) &&
+    child.startTag.attributes.some(
+      (attribute) =>
+        !attribute.directive &&
+        attribute.key.name === "value" &&
+        ["light", "dark", "system"].includes(attribute.value?.value ?? ""),
+    );
+  for (let current = (node as AST.Node | undefined)?.parent; current; current = current.parent)
+    if (current.type === "VElement" && current.children.some(isThemeOption)) return true;
+  return false;
+}
+
 function receivesSvgStyle(element: AST.VElement | undefined): boolean {
   return element?.namespace === svgNamespace;
 }
