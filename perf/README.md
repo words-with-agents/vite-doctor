@@ -180,6 +180,15 @@ is over `--max-false` percent (default 2). Codes not enabled or not shipped by t
 build still appear in the table. The command reads the presets from the built Doctor, so run
 `pnpm build` first.
 
+`pnpm perf audit --inventory .perf-lab/inventory/<label>.json` also checks the rows against a run.
+It fails when the inventory's finding count for a code and corpus differs from the sum of the audit
+clusters there, when an in-scope audit cluster records `read < findings`, or when a corpus failed in
+the inventory. Counts are compared for successful corpora and cover preset rules, core Doctor
+diagnostics, and any code the inventory actually reports. Missing audit rows and missing inventory
+findings both count as zero. The preset defaults to the inventory's, and `--max-false` still applies.
+A pass confirms count agreement and complete read totals in the audit rows, not that anyone read
+the individual findings in the supplied inventory. Different findings can have the same count.
+
 ### Inventory
 
 `pnpm perf inventory [--corpus a,b] [--preset auto|strict] [--label name]` lists every finding of every

@@ -95,7 +95,9 @@ test("nitro/server/no-browser-api still reports the global document in a server 
       `export default defineEventHandler(() => ({ title: document.title }))`,
       "server/api/title.get.ts",
     ),
-  ).toEqual(["document is not available in Nitro server runtime."]);
+  ).toEqual([
+    "The server runtime may not provide document. If it is absent, reading this identifier can throw a ReferenceError.",
+  ]);
 });
 
 test("nitro/server/no-browser-api reports shorthand browser-global references", async () => {
@@ -104,7 +106,9 @@ test("nitro/server/no-browser-api reports shorthand browser-global references", 
       `export default defineEventHandler(() => ({ document }))`,
       "server/api/title.get.ts",
     ),
-  ).toEqual(["document is not available in Nitro server runtime."]);
+  ).toEqual([
+    "The server runtime may not provide document. If it is absent, reading this identifier can throw a ReferenceError.",
+  ]);
 });
 
 test("nitro/server/no-browser-api still reports document imported only as a type", async () => {
@@ -113,7 +117,9 @@ test("nitro/server/no-browser-api still reports document imported only as a type
       `import type { document } from "./documents"
 export const title = () => document.title`,
     ),
-  ).toEqual(["document is not available in Nitro server runtime."]);
+  ).toEqual([
+    "The server runtime may not provide document. If it is absent, reading this identifier can throw a ReferenceError.",
+  ]);
 });
 
 test("nitro/server/no-browser-api reports the global when the binding lives in another scope", async () => {
@@ -123,7 +129,20 @@ test("nitro/server/no-browser-api reports the global when the binding lives in a
   return document
 }
 export default defineEventHandler(() => document.title)`),
-  ).toEqual(["document is not available in Nitro server runtime."]);
+  ).toEqual([
+    "The server runtime may not provide document. If it is absent, reading this identifier can throw a ReferenceError.",
+  ]);
+});
+
+test("nitro/server/no-browser-api distinguishes a bare navigator read from an absent global", async () => {
+  expect(
+    await nitroDiagnostics(
+      "export default defineEventHandler(() => navigator)",
+      "server/api/runtime.ts",
+    ),
+  ).toEqual([
+    "Where it exists, navigator describes the server runtime, not the visitor's browser. Its available properties depend on the runtime.",
+  ]);
 });
 
 test("vue/ssr/no-browser-api-in-setup ignores a parameter named document", async () => {

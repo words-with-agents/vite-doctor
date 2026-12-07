@@ -93,7 +93,7 @@ async function buildComponentUsageGraph(session: ScanSession): Promise<Component
     prunedLookups.set(fact.path, prunedLookupOffsets(node, ssrDynamicBindings));
     linkStaticUsages(usage, components, unresolved);
   }
-  await linkLoopContracts(session, components, byId, index, resolveSfc);
+  await linkLoopContracts(session, components, byId, index, fs, resolveSfc);
   await linkIndirectImporters(session, facts, components, prunedLookups, resolveSfc);
   return { components, unresolved, ...(nuxtImports.length > 0 && { nuxtImports }) };
 }
@@ -262,6 +262,7 @@ function linkDynamicRenders(
     if (target && callee) {
       (node.dynamicRenders ??= []).push({
         target,
+        offset: render.offset,
         ...slot,
         ...(entry?.mode && { nuxtMode: entry.mode }),
         ...(render.boundKeys && { boundKeys: render.boundKeys }),

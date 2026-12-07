@@ -28,7 +28,14 @@ import {
   stepTimeout,
 } from "./prepare.mjs";
 import { codeTable, inventoryFinding, tallyCodes } from "./inventory.mjs";
-import { auditRows, auditTable, overMaxFalse, validateAudit } from "./audit.mjs";
+import {
+  auditRows,
+  auditTable,
+  inventoryMismatches,
+  overMaxFalse,
+  unreadClusters,
+  validateAudit,
+} from "./audit.mjs";
 import {
   checkLabels,
   labelsInPreset,
@@ -80,6 +87,7 @@ const { values, positionals } = parseArgs({
     code: { type: "string" },
     preset: { type: "string" },
     "max-false": { type: "string", default: "2" },
+    inventory: { type: "string" },
     seed: { type: "string", default: "precision" },
     timeout: { type: "string" },
     help: { type: "boolean", default: false },
@@ -648,11 +656,19 @@ function loadLabels(code) {
 }
 
 // Prints the per-code false rate of the labeled clusters, from every labels file, and fails when a
-// code the preset runs is over `--max-false` percent.
+// code the preset runs is over `--max-false` percent. With `--inventory`, it also fails when the
+// audit counts differ from the run or the rows record unread findings.
 async function audit() {
-  const preset = values.preset ?? "auto";
+  if (values.inventory === "") throw new Error("--inventory requires a non-empty path.");
+  const inventory =
+    values.inventory === undefined
+      ? undefined
+      : JSON.parse(readFileSync(resolve(values.inventory), "utf8"));
+  const preset = values.preset ?? inventory?.preset ?? "auto";
   if (!["auto", "strict"].includes(preset))
     throw new Error(`Unknown preset ${preset}: use auto or strict.`);
+  if (values.inventory !== undefined && inventory?.preset !== preset)
+    throw new Error(`The inventory ran preset ${inventory?.preset}, not ${preset}.`);
   const maxFalse = Number(values["max-false"]);
   if (!Number.isFinite(maxFalse) || maxFalse < 0)
     throw new Error(`--max-false must be a percentage, got ${values["max-false"]}.`);
@@ -661,7 +677,7 @@ async function audit() {
     .sort()
     .map((file) => loadLabels(file.slice(0, -".json".length)));
   const rows = auditRows(loaded);
-  if (!rows.length) {
+  if (!rows.length && !inventory) {
     console.log("No labels file has an audit block.");
     return;
   }
@@ -674,19 +690,56 @@ async function audit() {
       includeWorkspaceAnalyses: false,
     }).checked.map((labels) => labels.code),
   );
+  const failures = [];
   const over = overMaxFalse(
     rows.filter((row) => inPreset.has(row.code)),
     maxFalse,
   );
-  if (!over.length) {
-    console.log(`\nPASS: no code in preset ${preset} is over ${maxFalse}% false.`);
-    return;
+  if (over.length) {
+    const summary = over.map((row) => {
+      const rounded = Number(row.falsePercent.toFixed(1));
+      return `${row.code} ${rounded > maxFalse ? rounded : row.falsePercent}%`;
+    });
+    failures.push(`over ${maxFalse}% false in preset ${preset}: ${summary.join(", ")}.`);
+  } else console.log(`\nPASS: no code in preset ${preset} is over ${maxFalse}% false.`);
+  if (inventory) {
+    for (const labels of loaded) {
+      if (labels.rule.startsWith("doctor/")) inPreset.add(labels.code);
+    }
+    // A code the inventory reports is in its preset, labeled or not.
+    for (const finding of inventory.findings) inPreset.add(finding.code);
+    const name = `inventory ${inventory.label} (Doctor ${inventory.doctor.slice(0, 7)})`;
+    const failed = inventory.corpora.filter((entry) => entry.error);
+    const mismatches = inventoryMismatches(loaded, inventory).filter((entry) =>
+      inPreset.has(entry.code),
+    );
+    const unread = unreadClusters(loaded, inPreset);
+    if (failed.length)
+      console.log(
+        `\nCorpora the ${name} could not run, so their rows are not compared:\n${failed.map((entry) => `- ${entry.name}: ${entry.error.split("\n")[0]}`).join("\n")}`,
+      );
+    if (mismatches.length)
+      console.log(
+        `\nAudit counts that differ from the ${name}:\n${mismatches.map((entry) => `- ${entry.code} ${entry.corpus}: inventory ${entry.inventory}, audit ${entry.audit}`).join("\n")}`,
+      );
+    if (unread.length)
+      console.log(
+        `\nAudit clusters with unread findings in preset ${preset}:\n${unread.map((cluster) => `- ${cluster.code} ${cluster.shape} (${cluster.corpus}): ${cluster.findings - cluster.read} of ${cluster.findings} unread`).join("\n")}`,
+      );
+    if (failed.length) failures.push(`${failed.length} corpora failed in the ${name}.`);
+    if (mismatches.length)
+      failures.push(`${mismatches.length} code × corpus counts differ from the ${name}.`);
+    if (unread.length)
+      failures.push(
+        `Audit clusters record ${unread.reduce((sum, cluster) => sum + cluster.findings - cluster.read, 0)} unread findings across ${new Set(unread.map((cluster) => cluster.code)).size} codes.`,
+      );
+    if (!failures.length)
+      console.log(
+        `PASS: Audit counts match the ${name} and in-scope audit clusters record no unread findings. This does not verify that individual inventory findings were read.`,
+      );
   }
-  const summary = over.map((row) => {
-    const rounded = Number(row.falsePercent.toFixed(1));
-    return `${row.code} ${rounded > maxFalse ? rounded : row.falsePercent}%`;
-  });
-  console.log(`\nFAIL: over ${maxFalse}% false in preset ${preset}: ${summary.join(", ")}.`);
+  if (!failures.length) return;
+  console.log(`\nFAIL: ${failures.join(" ")}`);
   process.exitCode = 1;
 }
 
