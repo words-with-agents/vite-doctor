@@ -1,0 +1,28 @@
+{
+  "rule": "vue/template/no-useless-template-attributes",
+  "positives": [
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/content-toc/ContentToc.vue",
+      "line": 39,
+      "note": "Vue drops :key when compiling this dynamic slot template"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "capgo",
+      "file": "src/pages/app/[app].bundle.[bundle].vue",
+      "note": "key on a template v-for, which Vue uses"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/components/agent/Message.vue",
+      "note": "key on a template v-for, which Vue uses"
+    },
+    {
+      "corpus": "sink",
+      "file": "app/components/dashboard/analysis/ChartBody.vue",
+      "note": "key on a template v-for, which Vue uses"
+    }
+  ]
+}

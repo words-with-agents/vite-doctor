@@ -10,6 +10,7 @@ import {
   alwaysExits,
   exclusiveBranches,
   executes,
+  executesBeforeFollowingStatement,
   suspendsBefore,
   within,
 } from "./control-flow.js";
@@ -267,12 +268,11 @@ export function releasedOnPathTo(
       for (const statement of current.body) {
         if (statement === child) break;
         if (
-          executes(
+          executesBeforeFollowingStatement(
             state,
             statement,
             (node) => after(node) && releasesThrough(state, node, resource),
             resource,
-            alwaysExits,
           )
         )
           return true;

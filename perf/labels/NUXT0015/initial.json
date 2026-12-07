@@ -1,0 +1,26 @@
+{
+  "rule": "nuxt-ui/require-uapp-root",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "nuxt-ui-dashboard",
+      "file": "app/app.vue",
+      "note": "wraps the app in UApp"
+    },
+    {
+      "corpus": "nuxt-ui-chat",
+      "file": "app/app.vue",
+      "note": "wraps the app in UApp"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "layers/portal/components/FileCard.vue",
+      "note": "useToast on @nuxt/ui ^2, which has no UApp"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "layers/portal/composables/useStripe.ts",
+      "note": "useToast on @nuxt/ui ^2, which has no UApp"
+    }
+  ]
+}

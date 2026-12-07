@@ -13,12 +13,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect, it } from "vite-plus/test";
-import { inventoryFindings } from "../../perf/inventory.mjs";
+import { findingSites, inventoryFinding } from "../../perf/inventory.mjs";
 import { createReport } from "../../src/core/index.ts";
 import { runProjectFixture } from "../../src/core/testkit.ts";
 import { noRawColors } from "../../src/rule-packs/design-system/index.ts";
 
-it("expands grouped sites from machine JSON but not contextual related locations", async () => {
+it("keeps a grouped diagnostic as one finding with its sites, and ignores contextual related locations", async () => {
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: { tailwindcss: "^4.0.0" },
@@ -31,9 +31,14 @@ it("expands grouped sites from machine JSON but not contextual related locations
   });
   expect(result.diagnostics).toHaveLength(1);
   const json = JSON.parse(createReport(result, "json"));
-  expect(
-    inventoryFindings("fixture", json.diagnostics[0]).map(({ file, line }) => [file, line]),
-  ).toEqual([
+  const finding = inventoryFinding("fixture", json.diagnostics[0]);
+  expect(finding).toMatchObject({
+    file: "src/App.vue",
+    line: 2,
+    column: expect.any(Number),
+    sites: [{ file: "src/App.vue", line: 3, column: expect.any(Number) }],
+  });
+  expect(findingSites(finding).map(({ file, line }) => [file, line])).toEqual([
     ["src/App.vue", 2],
     ["src/App.vue", 3],
   ]);
@@ -43,8 +48,13 @@ it("expands grouped sites from machine JSON but not contextual related locations
     related: [{ path: paths[1 - index], range: { line: 1 }, message: "Other store" }],
   }));
   expect(
-    stores.flatMap((store) => inventoryFindings("fixture", store).map(({ file }) => file)),
-  ).toEqual(["a.ts", "b.ts"]);
+    stores
+      .map((store) => inventoryFinding("fixture", store))
+      .map(({ file, sites }) => [file, sites]),
+  ).toEqual([
+    ["a.ts", undefined],
+    ["b.ts", undefined],
+  ]);
 });
 
 it.each([false, true])("preserves per-corpus outcomes (corrupt state: %s)", (corrupt) => {

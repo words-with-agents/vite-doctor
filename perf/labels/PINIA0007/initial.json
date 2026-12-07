@@ -1,0 +1,21 @@
+{
+  "rule": "pinia/stores/no-unreturned-setup-state",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "capgo",
+      "file": "src/stores/main.ts",
+      "note": "store that returns its state"
+    },
+    {
+      "corpus": "sink",
+      "file": "app/composables/analysis.ts",
+      "note": "store that returns its state"
+    },
+    {
+      "corpus": "shadcn-vue-admin",
+      "file": "src/stores/theme.ts",
+      "note": "store that returns its state"
+    }
+  ]
+}

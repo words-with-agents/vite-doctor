@@ -890,6 +890,36 @@ test.each([
   ["sequential calls", "start(100); start(1000)", ["VUE0004"]],
   ["sequential calls with caller cleanup", "start(100); clearInterval(timer); start(1000)", []],
   [
+    "a break skipping cleanup in a do loop",
+    "start(100); do { if (fast) break; clearInterval(timer) } while (false); start(1000)",
+    ["VUE0004"],
+  ],
+  [
+    "a labeled break skipping caller cleanup",
+    "start(100); cleanup: { if (fast) break cleanup; clearInterval(timer) } start(1000)",
+    ["VUE0004"],
+  ],
+  [
+    "a break skipping cleanup in a do loop condition",
+    "start(100); do { if (fast) break } while ((clearInterval(timer), false)); start(1000)",
+    ["VUE0004"],
+  ],
+  [
+    "a continue skipping cleanup before a do loop exits",
+    "start(100); do { if (fast) continue; clearInterval(timer) } while (false); start(1000)",
+    ["VUE0004"],
+  ],
+  [
+    "a break that does not skip caller cleanup",
+    "start(100); cleanup: { do { if (fast) break } while (false); clearInterval(timer) } start(1000)",
+    [],
+  ],
+  [
+    "a continue that skips cleanup only when it also skips the call",
+    "for (const delay of speeds) { if (fast) continue; clearInterval(timer); start(delay) }",
+    [],
+  ],
+  [
     "a loop with caller cleanup",
     "for (const delay of speeds) { clearInterval(timer); start(delay) }",
     [],
