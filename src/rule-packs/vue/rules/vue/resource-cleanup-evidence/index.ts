@@ -16,6 +16,7 @@ import {
 } from "../../../../../core/internal/script-scope.js";
 import { stateEmptyOnServer } from "../../../../nuxt/rules/nuxt/browser-global-callers.js";
 import { namePattern } from "../shared.js";
+import { livesWithApp } from "./app-lifetime.js";
 import { cleans, transfers } from "./cleanup.js";
 import { isNuxtClientComponent } from "./nuxt-client.js";
 import {
@@ -53,7 +54,7 @@ const WATCHER_NAMES = namePattern(["watch"]);
 export function uncleanedLifecycleResources(
   ctx: RuleContext,
 ): Array<{ start: number; end: number; cleanup: "none" | "timing" | "unverified" }> {
-  if (livesWithApp(ctx) || !fileMayAcquireResource(ctx)) return [];
+  if (!fileMayAcquireResource(ctx)) return [];
   const evidence = resourceEvidence(ctx);
   return evidence.resources
     .filter(
@@ -61,6 +62,7 @@ export function uncleanedLifecycleResources(
         resource.kind !== "timeout" &&
         (!resource.event || resource.event.browser) &&
         evidence.hasVueOwner(resource) &&
+        !evidence.livesWithApp(resource) &&
         !evidence.transfers(resource) &&
         !evidence.cleans(resource) &&
         !evidence.cleansWatcher(resource),
@@ -73,18 +75,6 @@ export function uncleanedLifecycleResources(
       const cleanup = path === "teardown" ? "unverified" : (path ?? "none");
       return [{ start: resource.node.start, end: resource.node.end, cleanup }];
     });
-}
-
-const APP_ROOT_PATH = /(?:^|\/)(?:src\/App|app\/app)\.vue$|^(?:App|app)\.vue$/;
-const NUXT_PLUGIN_PATH = /(?:^|\/)plugins\/[^/]+\.[cm]?[jt]s$/;
-
-// The root component and Nuxt plugins run once and stay for the whole session, so what they
-// acquire has no teardown to wait for.
-function livesWithApp(ctx: RuleContext): boolean {
-  const path = ctx.file.relativePath.replace(/\\/g, "/");
-  return (
-    APP_ROOT_PATH.test(path) || (ctx.project.framework === "nuxt" && NUXT_PLUGIN_PATH.test(path))
-  );
 }
 
 export async function uncleanedWatcherResources(ctx: RuleContext): Promise<
@@ -335,6 +325,7 @@ function createResourceEvidence(ctx: RuleContext, clientComponent: boolean) {
     watcherReleasePath: (resource: Resource) => releasePath(state, resource, "watcher"),
     transfers: (resource: Resource) => transfers(state, resource),
     hasVueOwner: (resource: Resource) => hasVueOwner(state, resource),
+    livesWithApp: (resource: Resource) => livesWithApp(state, resource),
     canUseEventListener: (resource: Resource) => canUseEventListener(state, resource),
   };
 }

@@ -645,15 +645,18 @@ onMounted(() => {
 
 test.each([
   ["vue", "src/App.vue", rootListener],
+  ["nuxt", "app/app.vue", rootListener],
   [
-    "nuxt",
-    "app/plugins/sanitize.client.ts",
-    `export default defineNuxtPlugin(() => { window.addEventListener('load', () => {}) })`,
+    "vue",
+    "App.vue",
+    `<script>export default { mounted() { window.addEventListener('resize', () => {}) } }</script>`,
   ],
   [
     "nuxt",
     "app/plugins/resize.ts",
-    `export default defineNuxtPlugin(() => { window.addEventListener('resize', () => {}) })`,
+    `export default defineNuxtPlugin(() => {
+      if (import.meta.client) window.addEventListener('resize', () => {})
+    })`,
   ],
 ] as const)("cleanup skips app-lifetime %s file %s", async (framework, file, source) => {
   const result = await runRuleFixture({
@@ -676,3 +679,60 @@ test.each([
   });
   expect(result.diagnostics.map((item) => item.code)).toEqual(["VUE0004"]);
 });
+
+test.each([
+  [
+    "nuxt",
+    "app/plugins/poll.ts",
+    `export default defineNuxtPlugin(() => {
+      if (import.meta.client) window.addEventListener('resize', () => {})
+      if (import.meta.server) setInterval(() => {}, 1000)
+    })`,
+  ],
+  [
+    "nuxt",
+    "app/plugins/resize.ts",
+    `export default defineNuxtPlugin(() => {
+       if (import.meta.client) window.addEventListener('resize', () => {})
+     })
+     export function useResize() { window.addEventListener('resize', () => {}) }`,
+  ],
+  [
+    "nuxt",
+    "app/plugins/global.ts",
+    `export default defineNuxtPlugin(() => {
+      if (import.meta.server) globalThis.addEventListener('message', () => {})
+    })`,
+  ],
+  [
+    "vue",
+    "src/App.vue",
+    `<script setup>
+     import { onMounted } from 'vue'
+     onMounted(() => { window.addEventListener('resize', () => {}) })
+     function register() { window.addEventListener('resize', () => {}) }
+     </script>
+     <template><button @click="register">Register</button></template>`,
+  ],
+  [
+    "vue",
+    "src/App.vue",
+    `<script setup>
+     import { onMounted } from 'vue'
+     onMounted(() => {
+       for (const type of ['focus', 'blur']) window.addEventListener(type, () => {})
+     })
+     </script>`,
+  ],
+  ["nuxt", "app/app.vue", `<script setup>setInterval(() => {}, 1000)</script>`],
+] as const)(
+  "cleanup still reports non-app-lifetime resources in %s file %s",
+  async (framework, file, source) => {
+    const result = await runRuleFixture({
+      rule: requireLifecycleCleanup,
+      framework,
+      files: { [file]: source },
+    });
+    expect(result.diagnostics.map((item) => item.code)).toEqual(["VUE0004"]);
+  },
+);
