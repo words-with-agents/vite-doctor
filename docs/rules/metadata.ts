@@ -247,6 +247,20 @@ export const ruleDocumentationMetadata = {
       },
     ],
   },
+  "design-system/no-raw-status-colors": {
+    why: "A red, amber or emerald class with a `dark:` pair already adapts to dark mode, and projects often write error, warning and success states that way when their theme declares one token or none. The pair does not follow a theme change, so the Rule runs in the strict preset only. The same classes without a dark pair stay in no-raw-colors.",
+    recommendedReplacement:
+      "Use the theme's error, warning and success tokens, which carry both modes in one class.",
+    examples: [
+      {
+        title: "Use a status token instead of a hand-paired palette color",
+        language: "vue",
+        invalid:
+          '<template>\n  <p class="text-red-600 dark:text-red-400">Upload failed</p>\n</template>',
+        valid: '<template>\n  <p class="text-error">Upload failed</p>\n</template>',
+      },
+    ],
+  },
   "design-system/require-static-classes": {
     why: "Unreadable class values on recognized components prevent other design-system Rules from checking those classes. Complete static strings and conditional choices between them remain analyzable.",
     recommendedReplacement:
