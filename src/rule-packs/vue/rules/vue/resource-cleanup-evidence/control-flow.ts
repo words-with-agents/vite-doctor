@@ -76,6 +76,40 @@ function conditionValue(
   return undefined;
 }
 
+export function mayReachInScope(state: ResourceState, node: Node, evidence: ConditionEvidence) {
+  for (
+    let child = node, parent = parentNode(state, child);
+    parent && !isFunctionNode(parent);
+    child = parent, parent = parentNode(state, child)
+  ) {
+    if (parent.type === "IfStatement" || parent.type === "ConditionalExpression") {
+      const value = conditionValue(state, parent.test, evidence);
+      if (
+        (value === false && child === parent.consequent) ||
+        (value === true && child === parent.alternate)
+      )
+        return false;
+    }
+    if (parent.type === "LogicalExpression" && child === parent.right) {
+      const value = conditionValue(state, parent.left, evidence);
+      if (
+        (parent.operator === "&&" && value === false) ||
+        (parent.operator === "||" && value === true)
+      )
+        return false;
+    }
+    if (parent.type === "BlockStatement" || parent.type === "Program") {
+      if (
+        parent.body.some(
+          (statement) => statement.end <= child.start && alwaysExits(state, statement, evidence),
+        )
+      )
+        return false;
+    }
+  }
+  return true;
+}
+
 function activeScopeProbe(
   state: ResourceState,
   probe: NodeOf<"CallExpression">,

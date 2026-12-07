@@ -1,9 +1,13 @@
+import { symlink } from "node:fs/promises";
+import { join } from "pathe";
 import { expect, test } from "vite-plus/test";
+import { defineDoctorExtension, defineRulePack, runDoctor } from "../../../src/core/index.ts";
 import { noRawColors } from "../../../src/rule-packs/design-system/index.ts";
 import { fixedColorConsequence } from "../../../src/rule-packs/design-system/rules/copy.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
 import { colorUtility } from "../../../src/rule-packs/design-system/rules/tailwind.ts";
 import { findingFor, sites, withLabels } from "./sites.ts";
+import { withFixture } from "../nuxt/nuxt-modern-rules-fixture.ts";
 
 const tailwind = { tailwindcss: "^4.0.0" };
 const theme =
@@ -1154,6 +1158,106 @@ test.each([
   ]);
 });
 
+test("a gradient through three or more hues is artwork, while a two-hue or gray gradient still reports", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/App.vue": `<template>
+  <div class="bg-gradient-to-r from-pink-500 via-yellow-400 to-cyan-500" />
+  <div class="bg-gradient-to-r from-emerald-300 via-cyan-400 to-blue-600" />
+</template>
+<style>
+.rainbow { background: conic-gradient(from 0deg, #f06, #f90, #ff0, #3c0, #09f, #93f, #f06); }
+.duo { background-image: linear-gradient(90deg, #c62be8, #671ce4); }
+.gray { background: linear-gradient(#111, #333, #555); }
+</style>`,
+    },
+  });
+  expect(
+    sites(result.diagnostics).map(({ why }) =>
+      why
+        .match(/^"([^"]+)"|color (#\w+)/)
+        ?.slice(1)
+        .join(""),
+    ),
+  ).toEqual([
+    "from-emerald-300",
+    "via-cyan-400",
+    "to-blue-600",
+    "#c62be8",
+    "#671ce4",
+    "#111",
+    "#333",
+    "#555",
+  ]);
+});
+
+test.each([
+  ["linear-gradient(#f00, #00f), #0f0", ["#f00", "#00f", "#0f0"]],
+  ["linear-gradient(#f00, #00f, #0f0), #fff", ["#fff"]],
+  ["linear-gradient(#f00, #00f, #0f0), radial-gradient(#abc, #def)", ["#abc", "#def"]],
+  ["linear-gradient(#f00, #0f00, #00f)", ["#f00", "#00f"]],
+  ["linear-gradient(#f00, rgb(0 255 0 / 0%), #00f)", ["#f00", "#00f"]],
+  ["linear-gradient(#f00, color-mix(in srgb, #00f, #0f0))", ["#f00", "#00f", "#0f0"]],
+  ["linear-gradient(hsl(25 100% 50%), #f00, hsl(45 100% 50%), #0ff)", []],
+  ["linear-gradient(#f00, hsl(25 100% 50%), hsl(45 100% 50%), #0ff)", []],
+  ["linear-gradient(#f00, hsl(340 100% 50%), #0ff)", ["#f00", "hsl(340 100% 50%)", "#0ff"]],
+] as const)("reports only non-artwork paint in %s", async (background, expected) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    rules: [noRawColors],
+    files: { "src/App.vue": `<style>.sample { background: ${background}; }</style>` },
+  });
+  expect(
+    sites(result.diagnostics).map(({ why }) => why.match(/color (.*?) in "background"/)?.[1]),
+  ).toEqual(expected);
+});
+
+test.each([
+  [
+    "from-pink-500 from-yellow-400 to-cyan-500",
+    ["from-pink-500", "from-yellow-400", "to-cyan-500"],
+  ],
+  [
+    "from-pink-500 via-yellow-400/0 to-cyan-500",
+    ["from-pink-500", "via-yellow-400/0", "to-cyan-500"],
+  ],
+  [
+    "from-pink-500 via-yellow-400/[0%] to-cyan-500",
+    ["from-pink-500", "via-yellow-400/[0%]", "to-cyan-500"],
+  ],
+  [
+    "from-pink-500 from-[#fff] via-yellow-400 to-cyan-500",
+    ["from-pink-500", "via-yellow-400", "to-cyan-500"],
+  ],
+  ["from-pink-500 from-10% via-yellow-400/50 to-cyan-500", []],
+  ["from-pink-500 from-20% via-yellow-400 to-cyan-500", []],
+  ["from-pink-500 from-[20%] via-yellow-400 to-cyan-500", []],
+  ["from-pink-500 via-yellow-400 via-[40px] to-cyan-500", []],
+  ["from-pink-500 via-yellow-400 to-cyan-500 to-[calc(100%-1rem)]", []],
+  ["from-pink-500 via-yellow-400 to-cyan-500 to-[length:var(--end)]", []],
+  [
+    "from-pink-500 from-[var(--stop)] via-yellow-400 to-cyan-500",
+    ["from-pink-500", "via-yellow-400", "to-cyan-500"],
+  ],
+] as const)("requires one visible class per gradient stop in %s", async (stops, expected) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/App.vue": `<template><div class="bg-linear-to-r ${stops}" /></template>`,
+    },
+  });
+  expect(sites(result.diagnostics).map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual(
+    expected,
+  );
+});
+
 test("colorUtility matches drop-shadow only against its own tokens", () => {
   expect(colorUtility("drop-shadow-regal", new Set(["shadow-regal"]))).toBeUndefined();
   expect(colorUtility("drop-shadow-regal", new Set(["regal"]))).toEqual({
@@ -1385,8 +1489,204 @@ test.each(["bg-cover", "dark:bg-center", "hover:bg-no-repeat!"])(
         "src/App.vue": `<template><div class="bg-slate-800 ${layout} text-gray-100" /></template>`,
       },
     });
-    expect(result.diagnostics.map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual([
+    expect(sites(result.diagnostics).map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual([
       "bg-slate-800",
     ]);
+  },
+);
+
+test.each([
+  ["@nuxt/ui", "^2.18.2"],
+  ["@nuxt/ui-pro", "^1.4.0"],
+])(
+  "reads gray-* as Nuxt UI 2's theme alias (%s)",
+  async (name, version) => {
+    const result = await runProjectFixture({
+      framework: "nuxt",
+      dependencies: { tailwindcss: "^3.4.0", [name]: version },
+      rules: [noRawColors],
+      files: {
+        "nuxt.config.ts": `export default defineNuxtConfig({ modules: [${name === "@nuxt/ui" ? '"@nuxt/ui"' : '["@nuxt/ui-pro", {}]'}] })`,
+        "tailwind.config.ts":
+          "export default { darkMode: 'class', content: ['./components/**/*.vue'] }\n",
+        "assets/css/tailwind.css": "@tailwind base;\n@tailwind components;\n@tailwind utilities;\n",
+        "components/Quote.vue": `<template>
+  <p class="text-gray-900 dark:text-white" />
+  <div class="bg-gray-50 dark:bg-gray-800" />
+  <span class="dark:text-gray-100" />
+  <header class="bg-gray-800" />
+  <i class="text-red-500" />
+  <div :class="['bg-gray-50', 'dark:bg-gray-800']" />
+  <div :class="enabled ? 'bg-gray-50' : 'dark:bg-gray-800'" />
+</template>`,
+      },
+    });
+    expect(
+      sites(result.diagnostics).map((d) => [d.range!.line, d.why.match(/^"([^"]+)"/)?.[1]]),
+    ).toEqual([
+      [5, "bg-gray-800"],
+      [6, "text-red-500"],
+      [8, "bg-gray-50"],
+    ]);
+    const fixed = result.diagnostics[0]!;
+    expect(fixed.why).toContain("By default, each shade stays the same in dark mode");
+    expect(fixed.why).not.toContain("no theme change reaches it");
+    expect(fixed.suggestion).toContain('If "bg-gray-800" has no dark-mode counterpart');
+  },
+  30_000,
+);
+
+test.each([
+  ["^3.0.0", '["@nuxt/ui"]'],
+  ["^2.18.2", '["@nuxtjs/tailwindcss"]'],
+])(
+  "keeps gray-* raw with Nuxt UI %s and modules %s",
+  async (version, modules) => {
+    const result = await runProjectFixture({
+      framework: "nuxt",
+      dependencies: { tailwindcss: "^3.4.0", "@nuxt/ui": version },
+      rules: [noRawColors],
+      files: {
+        "nuxt.config.ts": `export default defineNuxtConfig({ modules: ${modules} })`,
+        "tailwind.config.ts":
+          "export default { darkMode: 'class', content: ['./components/**/*.vue'] }\n",
+        "assets/css/tailwind.css": "@tailwind base;\n@tailwind components;\n@tailwind utilities;\n",
+        "components/Quote.vue": `<template>
+  <div class="bg-gray-50 dark:bg-gray-800" />
+  <span class="text-gray-500" />
+</template>`,
+      },
+    });
+    expect(sites(result.diagnostics).map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual([
+      "bg-gray-50",
+      "dark:bg-gray-800",
+      "text-gray-500",
+    ]);
+    expect(sites(result.diagnostics)[2]!.why).toContain(fixedColorConsequence);
+  },
+  30_000,
+);
+
+const grayLayerFixture = {
+  "nuxt.config.ts": 'export default defineNuxtConfig({ extends: ["./base"] })',
+  "unrelated/nuxt.config.ts": 'export default defineNuxtConfig({ modules: ["@nuxt/ui"] })',
+  "tailwind.config.ts":
+    "export default { darkMode: 'class', content: ['./components/**/*.vue'] }\n",
+  "assets/css/tailwind.css": "@tailwind base;\n@tailwind components;\n@tailwind utilities;\n",
+  "components/Quote.vue": `<template>
+  <div class="bg-gray-50 dark:bg-gray-800" />
+  <span class="text-gray-500" />
+</template>`,
+};
+
+const grayLayerDependencies = { nuxt: "^3.15.4", tailwindcss: "^3.4.0", "@nuxt/ui": "^2.18.2" };
+
+test.each([
+  [
+    "direct",
+    { "base/nuxt.config.ts": 'export default defineNuxtConfig({ modules: ["@nuxt/ui"] })' },
+    true,
+  ],
+  [
+    "nested",
+    {
+      "base/nuxt.config.ts": 'export default defineNuxtConfig({ extends: [["./theme", {}]] })',
+      "base/theme/nuxt.config.ts":
+        'export default defineNuxtConfig({ modules: [["@nuxt/ui", {}]] })',
+    },
+    true,
+  ],
+  [
+    "not auto-registered before Nuxt 3.12",
+    {
+      "nuxt.config.ts": "export default defineNuxtConfig({})",
+      "layers/base/nuxt.config.ts": 'export default defineNuxtConfig({ modules: ["@nuxt/ui"] })',
+    },
+    false,
+    "3.11.2",
+  ],
+  [
+    "unreadable",
+    { "base/nuxt.config.ts": 'export default loadConfig({ modules: ["@nuxt/ui"] })' },
+    false,
+  ],
+  [
+    "auto-registered",
+    {
+      "nuxt.config.ts": "export default defineNuxtConfig({})",
+      "layers/base/nuxt.config.ts": 'export default defineNuxtConfig({ modules: ["@nuxt/ui"] })',
+    },
+    true,
+  ],
+  [
+    "unresolved explicit file",
+    {
+      "nuxt.config.ts": 'export default defineNuxtConfig({ extends: ["./base/nuxt.config.ts"] })',
+      "base/nuxt.config.ts": 'export default defineNuxtConfig({ modules: ["@nuxt/ui"] })',
+    },
+    false,
+  ],
+] as const)(
+  "checks registration in a %s Nuxt layer",
+  async (_scenario, layers, registered, nuxt: string = grayLayerDependencies.nuxt) => {
+    const result = await runProjectFixture({
+      framework: "nuxt",
+      dependencies: { ...grayLayerDependencies, nuxt },
+      rules: [noRawColors],
+      files: { ...grayLayerFixture, ...layers },
+    });
+    expect(sites(result.diagnostics).map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual(
+      registered ? ["text-gray-500"] : ["bg-gray-50", "dark:bg-gray-800", "text-gray-500"],
+    );
+    expect(result.diagnostics.at(-1)?.why).toContain(
+      registered ? "Nuxt UI's gray alias" : fixedColorConsequence,
+    );
+  },
+  30_000,
+);
+
+test.skipIf(process.platform === "win32").each(["base", "shared"])(
+  "resolves nested layers from the layer directory, with registration under %s",
+  async (owner) => {
+    await withFixture(
+      {
+        ...grayLayerFixture,
+        "base/placeholder": "",
+        "shared/config.ts": 'export default defineNuxtConfig({ extends: ["./next"] })',
+        [`${owner}/next/nuxt.config.ts`]:
+          'export default defineNuxtConfig({ modules: ["@nuxt/ui"] })',
+      },
+      grayLayerDependencies,
+      async (root) => {
+        await symlink("../shared/config.ts", join(root, "base/nuxt.config.ts"));
+        const { diagnostics } = await runDoctor({
+          root,
+          framework: "nuxt",
+          cache: false,
+          extensions: [
+            defineDoctorExtension({
+              name: "fixture",
+              rulePacks: [
+                defineRulePack({
+                  name: "fixture",
+                  version: "0.0.0",
+                  rules: [noRawColors],
+                  presets: { recommended: [noRawColors.meta.id] },
+                }),
+              ],
+            }),
+          ],
+        });
+        expect(
+          sites(diagnostics)
+            .filter(({ code }) => code === "DS0002")
+            .map((d) => d.why.match(/^"([^"]+)"/)?.[1]),
+        ).toEqual(
+          owner === "base"
+            ? ["text-gray-500"]
+            : ["bg-gray-50", "dark:bg-gray-800", "text-gray-500"],
+        );
+      },
+    );
   },
 );

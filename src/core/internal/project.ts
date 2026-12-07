@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { glob } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "pathe";
 import { isInsideOrSame } from "../project-paths.js";
+import { projectRootPaths } from "./root-paths.js";
 import type {
   AutoImportEntry,
   DoctorFramework,
@@ -47,10 +48,11 @@ import {
 import { detectProjectSource } from "./project-source.js";
 
 export async function detectProject(
-  root: string,
+  directory: string,
   requested: "auto" | DoctorFramework = "auto",
   runtimeTarget?: RuntimeTarget,
 ): Promise<ProjectInfo> {
+  const { root } = projectRootPaths(directory);
   const packageJson = readJson<{
     name?: string;
     scripts?: Record<string, string>;
