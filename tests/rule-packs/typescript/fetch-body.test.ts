@@ -87,3 +87,180 @@ fetch(SPONSORS_URL).then(response => response.json()).then(data => data.json() a
   });
   expect(result.diagnostics.map(({ code, range }) => [code, range?.line])).toEqual([["TS0005", 8]]);
 });
+
+test("skips local optional claims after receiver and primitive type checks", async () => {
+  const result = await runProjectFixture({
+    rules: [noUnvalidatedDeserialization],
+    files: {
+      "server/pagination.ts": `function decodeCursor(cursor: string) {
+  const decoded = JSON.parse(atob(cursor)) as Partial<{ sort: string, slug: string, createdAt: number }>
+  if (decoded?.sort !== 'asc' || typeof decoded.slug !== 'string')
+    throw new Error('Cursor does not match filters')
+  if (typeof decoded.createdAt !== 'number')
+    throw new TypeError('Cursor is missing creation time')
+  return { slug: decoded.slug, createdAt: decoded.createdAt }
+}`,
+      "workers/teardown.ts": `function parsePending(raw: string) {
+  const parsed = JSON.parse(raw) as { reason?: string, attempts?: number, next?: number }
+  if (typeof parsed?.reason === 'string') {
+    const attempts = typeof parsed.attempts === 'number' && parsed.attempts > 0 ? parsed.attempts : 1
+    return { reason: parsed.reason, attempts }
+  }
+  if (typeof parsed?.next === 'number') return parsed.next
+  return null
+}`,
+      "src/fetch.ts": `async function fetchPage(url: string) {
+  const data = await (await fetch(url)).json() as { next?: string; done?: boolean }
+  if (data == null) return null
+  if ('string' !== typeof data.next) return null
+  return data.done !== true ? data.next.toUpperCase() : data.done
+}
+function fromAlternate(raw: string) {
+  const data = JSON.parse(raw) as { name?: string }
+  if (typeof data?.name !== 'string') console.log('missing')
+  else return data.name.toUpperCase()
+}
+function fromShortCircuit(raw: string) {
+  const data = JSON.parse(raw) as { name?: string }
+  return typeof data?.name !== 'string' || data.name.toUpperCase()
+}`,
+    },
+  });
+  expect(result.diagnostics).toEqual([]);
+});
+
+test("allows a receiver short circuit when its falsy value is not consumed", async () => {
+  const result = await runProjectFixture({
+    rules: [noUnvalidatedDeserialization],
+    files: {
+      "src/read.ts": `function readData(raw: string, enabled: boolean): boolean {
+  const data = JSON.parse(raw) as { name?: string }
+  if (enabled && (data && typeof data.name === 'string')) return true
+  data && typeof data.name === 'string';
+  return enabled ? ((data && typeof data.name === 'string'), false) : !!(data && typeof data.name === 'string')
+}
+function withFallback(raw: string): boolean {
+  const data = JSON.parse(raw) as { name?: string }
+  return (data && typeof data.name === 'string') || false
+}`,
+    },
+  });
+  expect(result.diagnostics).toEqual([]);
+});
+
+test.each([
+  "return data && typeof data.name === 'string'",
+  "return enabled && (data && typeof data.name === 'string')",
+  "return enabled || (data && typeof data.name === 'string')",
+  "return (data && typeof data.name === 'string') ?? false",
+  "return enabled ? (data && typeof data.name === 'string') : false",
+  "return (enabled, data && typeof data.name === 'string')",
+  "const result = data && typeof data.name === 'string'; return result",
+  "return consume(data && typeof data.name === 'string')",
+])("reports an optional claim when a short circuit can forward it: %s", async (use) => {
+  const result = await runProjectFixture({
+    rules: [noUnvalidatedDeserialization],
+    files: {
+      "src/read.ts": `declare function consume(value: boolean): boolean
+function readData(raw: string, enabled: boolean): boolean {
+  const data = JSON.parse(raw) as { name?: string }
+  ${use}
+}`,
+    },
+  });
+  expect(result.diagnostics.map(({ code, range }) => [code, range?.line])).toEqual([["TS0005", 3]]);
+});
+
+test.each([
+  [
+    "disjunction",
+    "if (typeof data?.name === 'string' || fallback) return data.name?.toUpperCase()",
+  ],
+  [
+    "wrong fallthrough",
+    "if (typeof data?.name === 'string') return; return data.name?.toUpperCase()",
+  ],
+  ["negation", "if (!(typeof data?.name === 'string')) return data.name?.toUpperCase()"],
+  [
+    "ignored predicate",
+    "if ((typeof data?.name === 'string', fallback)) return data.name?.toUpperCase()",
+  ],
+  [
+    "hoisted closure",
+    "returnOrConsume(read()); if (typeof data?.name !== 'string') return; function read() { return data.name?.toUpperCase() }",
+  ],
+  ["unchecked receiver", "return typeof data.name === 'string'"],
+  ["membership", "if ('name' in data) return data.name?.toUpperCase()"],
+  ["own property", "if (Object.hasOwn(data, 'name')) return data.name?.toUpperCase()"],
+  ["loose equality", "if (data?.name == 'x') return data.name?.toUpperCase()"],
+  ["array shape", "if (Array.isArray(data?.names)) return data.names[0].toUpperCase()"],
+  ["wrong primitive", "if (typeof data?.name === 'number') return data.name?.toUpperCase()"],
+  ["nonliteral comparison", "return data?.name === someTypedValue"],
+  [
+    "property mutation",
+    "if (typeof data?.name === 'string') { data.name = fallback as never; return data.name.toUpperCase() }",
+  ],
+])("reports an optional claim with %s", async (_label, use) => {
+  const result = await runProjectFixture({
+    rules: [noUnvalidatedDeserialization],
+    files: {
+      "src/read.ts": `function readData(raw: string, fallback: boolean, someTypedValue: string) {
+  const data = JSON.parse(raw) as { name?: string; names?: string[] }
+  ${use}
+}`,
+    },
+  });
+  expect(result.diagnostics.map(({ code, range }) => [code, range?.line])).toEqual([["TS0005", 2]]);
+});
+
+test("reports an exported optional claim despite the local probe", async () => {
+  const result = await runProjectFixture({
+    rules: [noUnvalidatedDeserialization],
+    files: {
+      "src/data.ts": `export const data = JSON.parse(raw) as { name?: string }
+console.log(typeof data?.name)`,
+      "src/consumer.ts": `import { data } from './data'
+data.name?.toUpperCase()`,
+    },
+  });
+  expect(result.diagnostics.map(({ code, file, range }) => [code, file, range?.line])).toEqual([
+    ["TS0005", expect.stringContaining("data.ts"), 1],
+  ]);
+});
+
+test("reports a claim using a shadowed Partial", async () => {
+  const result = await runProjectFixture({
+    rules: [noUnvalidatedDeserialization],
+    files: {
+      "src/shadowed.ts": `type Partial<T> = T
+const data = JSON.parse(raw) as Partial<{ name: string }>
+console.log(typeof data?.name)`,
+    },
+  });
+  expect(result.diagnostics.map(({ code, range }) => [code, range?.line])).toEqual([["TS0005", 2]]);
+});
+
+test("keeps an all-optional claim whose fields are read without a guard", async () => {
+  const result = await runProjectFixture({
+    rules: [noUnvalidatedDeserialization],
+    files: {
+      "src/unguarded.ts": `function unguarded(raw: string) {
+  const data = JSON.parse(raw) as { error?: string, total?: number }
+  return data.total ?? 1
+}
+function oneGuarded(raw: string) {
+  const data = JSON.parse(raw) as Partial<{ a: string, b: string }>
+  if (typeof data.a === 'string') return data.a + data.b
+  return ''
+}
+function passedOn(raw: string) {
+  const data = JSON.parse(raw) as { a?: string }
+  if (typeof data.a === 'string') consume(data)
+}
+function returned(raw: string): { a?: string } {
+  return JSON.parse(raw) as { a?: string }
+}`,
+    },
+  });
+  expect(result.diagnostics.map(({ range }) => range?.line)).toEqual([2, 6, 11, 15]);
+});

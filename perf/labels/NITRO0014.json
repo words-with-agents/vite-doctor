@@ -1,0 +1,51 @@
+{
+  "code": "NITRO0014",
+  "rule": "nitro/migration/no-v2-imports",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "nuxt-devtools",
+      "file": "packages/devtools/src/runtime/nitro/storage-handler-v3.ts",
+      "note": "imports the Nitro 3 entry"
+    },
+    {
+      "corpus": "nuxt-devtools",
+      "file": "packages/devtools-kit/src/_types/nitro-compat.ts",
+      "line": 2,
+      "note": "package declares nitropack as an optional peer and ships v2 handlers"
+    },
+    {
+      "corpus": "nuxt-devtools",
+      "file": "packages/devtools/src/runtime/nitro/inline.ts",
+      "line": 1,
+      "note": "package declares nitropack as an optional peer and ships v2 handlers"
+    },
+    {
+      "corpus": "nuxt-devtools",
+      "file": "packages/devtools/src/runtime/nitro/storage-handler-v2.ts",
+      "line": 2,
+      "note": "package declares nitropack as an optional peer and ships v2 handlers"
+    },
+    {
+      "corpus": "nuxt-devtools",
+      "file": "packages/devtools/src/utils/nitro-compat.ts",
+      "line": 2,
+      "note": "package declares nitropack as an optional peer and ships v2 handlers"
+    }
+  ],
+  "audit": {
+    "doctor": "e4db7b141",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "nitropack import in a package that declares nitropack as optional peer and ships v2 handlers",
+        "corpus": "nuxt-devtools",
+        "findings": 0,
+        "read": 0,
+        "correct": 0,
+        "debatable": 0,
+        "false": 0
+      }
+    ]
+  }
+}
