@@ -54,6 +54,7 @@ it.each([false, true])("preserves per-corpus outcomes (corrupt state: %s)", (cor
           ? "{"
           : JSON.stringify({
               sha: name === "wrong-pin" ? "0".repeat(40) : head,
+              install: { status: "ok" },
               nuxtApps: [],
             }),
       );
@@ -112,8 +113,8 @@ it.each([false, true])("preserves per-corpus outcomes (corrupt state: %s)", (cor
     if (corrupt) expect(report.corpora[3]).toHaveProperty("error");
     for (const entry of report.corpora.slice(0, -2)) expect(entry).not.toHaveProperty("coverage");
     expect(report.corpora.slice(-2)).toMatchObject([
-      { coverage: "complete", findings: 1 },
-      { coverage: "incomplete", findings: 1 },
+      { coverage: "complete", findings: 1, install: { status: "ok" } },
+      { coverage: "incomplete", findings: 1, install: { status: "ok" } },
     ]);
     expect(report.findings).toMatchObject([{ corpus: "findings" }, { corpus: "partial" }]);
   } finally {

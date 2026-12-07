@@ -1,6 +1,6 @@
 export interface PreparedApp {
   dir: string;
-  status: "ok" | "failed";
+  status: "ok" | "failed" | "unsupported";
   registration: "corpus" | "lab";
   seconds?: number;
   reason?: string;
@@ -12,6 +12,8 @@ export interface PreparedState {
   doctor: string;
   doctorBuild?: string;
   preparedAt: string;
+  status?: "ok" | "failed";
+  reason?: string;
   install: {
     status: "ok" | "failed" | "skipped";
     packageManager?: string;
@@ -21,7 +23,14 @@ export interface PreparedState {
   nuxtApps: PreparedApp[];
 }
 export function labLayerDir(labDir: string, corpus: string, appDir: string): string;
-export function installPlan(files: string[]): { name: string; command: string[] } | undefined;
+export function installPlan(
+  files: string[],
+  manifest?: unknown,
+  available?: { bun?: boolean },
+): { name: string; command: string[]; env?: Record<string, string> } | undefined;
+export function preparedStatus(
+  state: PreparedState,
+): { status: "ok"; reason?: string } | { status: "failed"; reason: string };
 export const manifestPath: string;
 export function stepTimeout(minutes: string): number;
 export function doctorBuild(dist: string): string;
