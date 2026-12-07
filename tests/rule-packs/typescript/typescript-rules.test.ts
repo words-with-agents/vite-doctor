@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
 import { describe, expect, test } from "vite-plus/test";
 import { runViteDoctor } from "../../../src/doctor.ts";
+import type { DoctorRunOptions } from "../../../src/core/index.ts";
 import { explainRule } from "../../../src/core/reports.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
 import { getDiagnosticDocuments } from "../../../docs/rules/source.ts";
@@ -34,14 +35,15 @@ describe("TypeScript rule pack", () => {
     expect(typescriptRulePack.presets.recommended).toEqual([
       "typescript/boundaries/no-unvalidated-deserialization",
     ]);
+    const optIn = new Set([
+      "typescript/evidence/no-chained-type-assertions",
+      "typescript/strict/no-comments",
+      "typescript/strict/max-lines",
+      "typescript/strict/no-wide-constant-catch",
+      "typescript/strict/require-catch-reason",
+    ]);
     expect(typescriptRulePack.presets.strict).toEqual(
-      expect.arrayContaining([
-        "typescript/evidence/no-chained-type-assertions",
-        "typescript/evidence/no-caller-chosen-result-type",
-        "typescript/evidence/no-object-parameters",
-        "typescript/evidence/no-unknown-type-aliases",
-        "typescript/strict/require-safety-comment-for-type-assertion",
-      ]),
+      typescriptRulePack.rules.map((rule) => rule.meta.id).filter((id) => !optIn.has(id)),
     );
   });
 
@@ -854,8 +856,7 @@ console.log(userId, safeUserId)`,
 const user = JSON.parse(text) as User
 </script>`,
       },
-      undefined,
-      "vue",
+      { framework: "vue" },
     );
 
     expect(result.diagnostics.map((item) => item.ruleId)).toContain(
@@ -863,17 +864,21 @@ const user = JSON.parse(text) as User
     );
   });
 
-  test("reports assertion chains under the strict preset only", async () => {
+  test("reports assertion chains only when the rule is explicitly enabled", async () => {
     const files = { "src/index.ts": "export const user = input as object as User" };
     const auto = await runBuiltinFixture(files);
-    const strict = await runBuiltinFixture(files, ["auto", "vite-doctor/typescript/strict"]);
+    const strict = await runBuiltinFixture(files, { extends: "strict" });
+    const packStrict = await runBuiltinFixture(files, {
+      extends: ["auto", "vite-doctor/typescript/strict"],
+    });
+    const explicit = await runBuiltinFixture(files, {
+      config: { rules: { [noChainedTypeAssertions.meta.id]: "warn" } },
+    });
 
-    expect(auto.diagnostics.map((item) => item.ruleId)).not.toContain(
-      "typescript/evidence/no-chained-type-assertions",
-    );
-    expect(strict.diagnostics.map((item) => item.ruleId)).toContain(
-      "typescript/evidence/no-chained-type-assertions",
-    );
+    for (const result of [auto, strict, packStrict]) {
+      expect(result.diagnostics.map((item) => item.code)).not.toContain("TS0001");
+    }
+    expect(explicit.diagnostics.map((item) => item.code)).toContain("TS0001");
   });
 
   test("lets explicit presets compose with automatic activation", async () => {
@@ -881,7 +886,7 @@ const user = JSON.parse(text) as User
       {
         "src/index.ts": "export const userId = value as UserId",
       },
-      ["auto", "vite-doctor/typescript/strict"],
+      { extends: ["auto", "vite-doctor/typescript/strict"] },
     );
 
     expect(result.diagnostics.map((item) => item.ruleId)).toContain(
@@ -892,8 +897,11 @@ const user = JSON.parse(text) as User
 
 async function runBuiltinFixture(
   files: Record<string, string>,
-  extend?: string[],
-  framework: "vite" | "vue" = "vite",
+  {
+    extends: extend,
+    config,
+    framework = "vite",
+  }: Pick<DoctorRunOptions, "extends" | "config" | "framework"> = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), "vite-doctor-typescript-"));
   try {
@@ -908,7 +916,7 @@ async function runBuiltinFixture(
       await mkdir(dirname(join(root, file)), { recursive: true });
       await writeFile(join(root, file), source);
     }
-    return await runViteDoctor({ root, cache: false, framework, extends: extend });
+    return await runViteDoctor({ root, cache: false, framework, extends: extend, config });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
