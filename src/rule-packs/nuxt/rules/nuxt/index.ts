@@ -126,7 +126,6 @@ const rules = [
   noAutoImportCollision,
   noRawFetchInSetup,
   asyncDataNoMutationMethods,
-  noManualActionUseFetch,
   asyncDataHandlerPure,
   previewModeGlobalRefresh,
   noGlobalRefreshWithoutJustification,
@@ -194,6 +193,7 @@ const rules = [
 ];
 
 const strictOnlyRules = [
+  noManualActionUseFetch,
   noExplicitAutoImport,
   noServerTypesInApp,
   noAppTypesInServer,
