@@ -1547,3 +1547,29 @@ const { style } = ${call}()
     expected,
   );
 });
+
+test("DS0004 skips custom properties set to a transparent color and keeps painted ones", async () => {
+  const source = [
+    "<template>",
+    "  <i :style=\"{ '--vis-crosshair': '#0000', '--vis-edge': 'transparent', '--vis-tint': '#00000000' }\" />",
+    "  <i :style=\"{ '--vis-fill': '#ff0000' }\" />",
+    "  <i :style=\"{ '--vis-mix': 'color-mix(in srgb, #0000 50%, #ff0000)' }\" />",
+    '  <i style="--vis-line: #0000" />',
+    '  <i style="--vis-line: #0000; --vis-fill: #ff0000" />',
+    "</template>",
+    "",
+  ].join("\n");
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    files: { "src/styles.css": theme, "src/Story.vue": source },
+  });
+  expect(
+    sites(result.diagnostics).map((d) => [d.range!.line, d.why.split(" ").slice(0, 3).join(" ")]),
+  ).toEqual([
+    [3, "Custom property --vis-fill"],
+    [4, "Custom property --vis-mix"],
+    [6, "Custom property --vis-fill"],
+  ]);
+});

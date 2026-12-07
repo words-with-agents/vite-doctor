@@ -13,6 +13,7 @@ import {
 import { escapeRegExp } from "../../../core/internal/utils.js";
 import type { StyleCall } from "./nuxt-ui.js";
 import type { LintNode } from "./shadcn-lint.js";
+import { literalColors, namedColorHex, parseRgb } from "./paint.js";
 import { svgPaintsOf, type SvgPaintEvidence } from "./svg-paint.js";
 
 export type ShadcnPlugin = NonNullable<Linter.Config["plugins"]>[string];
@@ -131,10 +132,12 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                       exemptInlineStyle:
                         deniesProperty !== undefined &&
                         typeof data.property === "string" &&
-                        !data.property.startsWith("--") &&
-                        !deniesProperty(data.component, data.property) &&
-                        (receivesSvgStyle(styleElement) ||
-                          isExemptInlineStyle(source, descriptor.node, data.property)),
+                        (messageKind === "customPropColor"
+                          ? isTransparent(descriptor.node, data.property)
+                          : !data.property.startsWith("--") &&
+                            !deniesProperty(data.component, data.property) &&
+                            (receivesSvgStyle(styleElement) ||
+                              isExemptInlineStyle(source, descriptor.node, data.property))),
                       classList: recordsClasses ? stringValue(descriptor.node) : undefined,
                       classArray: recordsClasses ? vueClassArray(descriptor.node) : undefined,
                       svgPaints:
@@ -509,6 +512,36 @@ function isExemptInlineStyle(
   } catch {
     return false;
   }
+}
+
+// A custom property set to `#0000` or `transparent` paints nothing, so it cannot clash with a theme.
+function isTransparent(node: LintNode | undefined, property: string): boolean {
+  const text = stringValue(node);
+  if (text === undefined) return false;
+  let values = [text];
+  if (node?.parent?.type !== "Property" && text.includes(":")) {
+    try {
+      values = parseCss(text)
+        .nodes.filter(
+          (entry): entry is Declaration => entry.type === "decl" && entry.prop === property,
+        )
+        .map((entry) => entry.value);
+    } catch {
+      return false;
+    }
+  }
+  return (
+    values.length > 0 &&
+    values.every((value) => {
+      const colors = literalColors(value);
+      return (
+        colors.length > 0 &&
+        colors.every(
+          ({ text, nested }) => !nested && parseRgb(namedColorHex(text) ?? text)?.[3] === 0,
+        )
+      );
+    })
+  );
 }
 
 const svgNamespace = "http://www.w3.org/2000/svg";
