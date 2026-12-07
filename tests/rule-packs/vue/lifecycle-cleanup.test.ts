@@ -135,7 +135,7 @@ test.each([
     `function onResize() {}
 export function useResize() { window.addEventListener("resize", onResize) }
 export function useOther() { onScopeDispose(() => window.removeEventListener("resize", onResize)) }`,
-    "VUE0058",
+    "VUE0004",
   ],
 ] as const)("cleanup reports a Nuxt composable that %s", async (_, source, code) => {
   const result = await runProjectFixture({
@@ -206,7 +206,7 @@ test.each([
       acquire:
         "for (const channel of [1, 2]) { poller = setInterval(() => checkLanded(channel), 3000) }",
     },
-    "VUE0058",
+    "VUE0004",
   ],
   [
     "a later stop forgets the handle without clearing it",
@@ -626,12 +626,12 @@ onBeforeUnmount(() => {
     {
       code: "VUE0058",
       line: 13,
-      why: "Lifecycle cleanup releases this handle, but Doctor could not verify that it releases every acquisition: one made after teardown, or one a restart replaces before releasing it, would leak.",
+      why: "Lifecycle cleanup may release this handle, but Doctor could not verify that it releases every acquisition or that it runs on every path.",
     },
     {
       code: "VUE0058",
       line: 14,
-      why: "Lifecycle cleanup releases this handle, but Doctor could not verify that it releases every acquisition: one made after teardown, or one a restart replaces before releasing it, would leak.",
+      why: "Lifecycle cleanup may release this handle, but Doctor could not verify that it releases every acquisition or that it runs on every path.",
     },
   ]);
 });

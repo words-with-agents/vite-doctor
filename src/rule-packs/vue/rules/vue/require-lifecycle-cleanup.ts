@@ -12,7 +12,7 @@ const MESSAGES = {
     fix: "Verify that lifecycle cleanup covers this resource even if acquisition is delayed.",
   },
   unverified: {
-    why: "Lifecycle cleanup releases this handle, but Doctor could not verify that it releases every acquisition: one made after teardown, or one a restart replaces before releasing it, would leak.",
+    why: "Lifecycle cleanup may release this handle, but Doctor could not verify that it releases every acquisition or that it runs on every path.",
     fix: "Verify that teardown releases this resource on every path, and release the previous handle before acquiring a new one.",
   },
 };

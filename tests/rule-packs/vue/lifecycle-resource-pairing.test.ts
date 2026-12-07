@@ -45,13 +45,27 @@ test.each([
 
 test.each([
   `let timer = setInterval(() => {}, 1000); timer = 0; onUnmounted(() => clearInterval(timer))`,
+  `let timer = setInterval(() => {}, 1000); timer = undefined; onUnmounted(() => clearInterval(timer))`,
+  `let timer = setInterval(() => {}, 1000); timer = setInterval(() => {}, 1000); onUnmounted(() => clearInterval(timer))`,
+  `let timer; const stale = timer; timer = setInterval(() => {}, 1000); onUnmounted(() => clearInterval(stale))`,
   `const timer = setInterval(() => {}, 1000); let cleanup = () => clearInterval(timer); cleanup = () => {}; onUnmounted(cleanup)`,
-  `const timer = setInterval(() => {}, 1000); onUnmounted(() => { if (skip) return; clearInterval(timer) })`,
   `const timer = setInterval(() => {}, 1000); onUnmounted(() => { if (false) clearInterval(timer) })`,
+  `const timer = setInterval(() => {}, 1000); onUnmounted(() => { while (false) clearInterval(timer) })`,
   `const timer = setInterval(() => {}, 1000); onUnmounted(() => { return; clearInterval(timer) })`,
-  `const timer = setInterval(() => {}, 1000); onUnmounted(() => { try { doWork() } catch { clearInterval(timer) } })`,
+  `const timer = setInterval(() => {}, 1000); if (false) onUnmounted(() => clearInterval(timer))`,
   `let resources = {}; resources.timer = setInterval(() => {}, 1000); resources = {}; onUnmounted(() => clearInterval(resources.timer))`,
   `let handler = () => {}; window.addEventListener('resize', handler); handler = () => {}; onUnmounted(() => window.removeEventListener('resize', handler))`,
+])("lifecycle cleanup without a viable release stays recommended: %s", async (source) => {
+  const result = await diagnose(source);
+  expect(result.diagnostics.map(({ code }) => code)).toEqual(["VUE0004"]);
+});
+
+test.each([
+  `const timer = setInterval(() => {}, 1000); onUnmounted(() => { if (skip) return; clearInterval(timer) })`,
+  `const timer = setInterval(() => {}, 1000); onUnmounted(() => { try { doWork() } catch { clearInterval(timer) } })`,
+  `let timer = setInterval(() => {}, 1000); if (skip) timer = 0; onUnmounted(() => clearInterval(timer))`,
+  `let timer = setInterval(() => {}, 1000); const saved = timer; timer = 0; onUnmounted(() => clearInterval(saved))`,
+  `const timer = setInterval(() => {}, 1000); let cleanup = () => clearInterval(timer); if (skip) cleanup = () => {}; onUnmounted(cleanup)`,
 ])(
   "lifecycle cleanup that releases the handle on some path is unverified, not missing: %s",
   async (source) => {

@@ -293,6 +293,43 @@ const heading = computed(() => "Events");
   );
 });
 
+test("Vue presets distinguish missing cleanup from uncertain cleanup", async () => {
+  await withFixture(
+    {
+      "package.json": JSON.stringify({ dependencies: { vue: "^3.5.0" } }),
+      "src/App.vue": `<script setup>
+import { onUnmounted } from 'vue'
+let lost = setInterval(tick, 1000)
+lost = 0
+const maybe = setInterval(tick, 1000)
+onUnmounted(() => {
+  clearInterval(lost)
+  if (isActive()) clearInterval(maybe)
+})
+</script>`,
+    },
+    async (root) => {
+      const cleanup = async (preset: string) => {
+        const run = await runCli(
+          [".", "--no-cache", "--format", "json", "--extends", preset],
+          root,
+        );
+        const { diagnostics } = JSON.parse(run.output) as {
+          diagnostics: { code: string; location: { line: number } }[];
+        };
+        return diagnostics
+          .filter(({ code }) => code === "VUE0004" || code === "VUE0058")
+          .map(({ code, location }) => [location.line, code]);
+      };
+      expect(await cleanup("auto")).toEqual([[3, "VUE0004"]]);
+      expect(await cleanup("auto,vue/strict")).toEqual([
+        [3, "VUE0004"],
+        [5, "VUE0058"],
+      ]);
+    },
+  );
+});
+
 test("smart scan activates Vue rules from Vue project signals", async () => {
   await withFixture(
     {
