@@ -13,7 +13,7 @@ import {
 import { escapeRegExp } from "../../../core/internal/utils.js";
 import type { StyleCall } from "./nuxt-ui.js";
 import type { LintNode } from "./shadcn-lint.js";
-import { literalColors, namedColorHex, parseRgb } from "./paint.js";
+import { parseRgb } from "./paint.js";
 import { svgPaintsOf, type SvgPaintEvidence } from "./svg-paint.js";
 
 export type ShadcnPlugin = NonNullable<Linter.Config["plugins"]>[string];
@@ -132,12 +132,11 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                       exemptInlineStyle:
                         deniesProperty !== undefined &&
                         typeof data.property === "string" &&
-                        (messageKind === "customPropColor"
+                        !deniesProperty(data.component, data.property) &&
+                        (data.property.startsWith("--")
                           ? isTransparent(descriptor.node, data.property)
-                          : !data.property.startsWith("--") &&
-                            !deniesProperty(data.component, data.property) &&
-                            (receivesSvgStyle(styleElement) ||
-                              isExemptInlineStyle(source, descriptor.node, data.property))),
+                          : receivesSvgStyle(styleElement) ||
+                            isExemptInlineStyle(source, descriptor.node, data.property)),
                       classList: recordsClasses ? stringValue(descriptor.node) : undefined,
                       classArray: recordsClasses ? vueClassArray(descriptor.node) : undefined,
                       svgPaints:
@@ -532,15 +531,7 @@ function isTransparent(node: LintNode | undefined, property: string): boolean {
   }
   return (
     values.length > 0 &&
-    values.every((value) => {
-      const colors = literalColors(value);
-      return (
-        colors.length > 0 &&
-        colors.every(
-          ({ text, nested }) => !nested && parseRgb(namedColorHex(text) ?? text)?.[3] === 0,
-        )
-      );
-    })
+    values.every((value) => parseRgb(value.replace(/\/\*[\s\S]*?\*\//g, " "))?.[3] === 0)
   );
 }
 

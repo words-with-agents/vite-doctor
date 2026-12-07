@@ -1424,6 +1424,7 @@ test.each([
         '<b :style="{ color: props.color }" />',
         '<b style="color: var(--color-primary)" />',
         '<b style="color: #ff0000" />',
+        "<b :style=\"{ '--probe': '#0000' }\" />",
         "</template>",
       ].join("\n"),
     },
@@ -1556,6 +1557,9 @@ test("DS0004 skips custom properties set to a transparent color and keeps painte
     "  <i :style=\"{ '--vis-mix': 'color-mix(in srgb, #0000 50%, #ff0000)' }\" />",
     '  <i style="--vis-line: #0000" />',
     '  <i style="--vis-line: #0000; --vis-fill: #ff0000" />',
+    "  <i :style=\"{ '--vis-mix': '/* ) */ color-mix(in srgb, #0000, currentColor)' }\" />",
+    '  <i style="--vis-repeated: #0000; --vis-repeated: #ff0000" />',
+    "  <i :style=\"{ '--vis-line': 'rgb(255 0 0 / 0%)' }\" />",
     "</template>",
     "",
   ].join("\n");
@@ -1571,5 +1575,43 @@ test("DS0004 skips custom properties set to a transparent color and keeps painte
     [3, "Custom property --vis-fill"],
     [4, "Custom property --vis-mix"],
     [6, "Custom property --vis-fill"],
+    [7, "Custom property --vis-mix"],
+    [8, "Custom property --vis-repeated"],
   ]);
+});
+
+test("DS0004 honors effective denies for transparent custom properties", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    config: {
+      rules: {
+        "design-system/no-inline-styles": [
+          "warn",
+          {
+            deny: ["--global"],
+            contracts: [
+              { pattern: "^Panel$", deny: ["--panel-*"] },
+              { pattern: "^Card$", message: "Use the card theme." },
+            ],
+          },
+        ],
+      },
+    },
+    files: {
+      "src/styles.css": theme,
+      "src/Box.vue": [
+        "<template>",
+        "<i :style=\"{ '--global': '#0000' }\" />",
+        "<Panel :style=\"{ '--panel-color': '#0000' }\" />",
+        "<Panel :style=\"{ '--global': '#0000' }\" />",
+        "<Card :style=\"{ '--probe': '#0000' }\" />",
+        "<Card :style=\"{ '--global': '#0000' }\" />",
+        "</template>",
+      ].join("\n"),
+    },
+  });
+  expect(sites(result.diagnostics).map(({ range }) => range?.line)).toEqual([2, 3, 6]);
+  expect(sites(result.diagnostics).at(-1)?.why).toContain("Use the card theme.");
 });
