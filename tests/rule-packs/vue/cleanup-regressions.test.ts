@@ -4,13 +4,19 @@ import {
   preferUseEventListener,
   requireLifecycleCleanup,
   requireWatcherCleanup,
+  verifyWatcherCleanup,
 } from "../../../src/rule-packs/vue/rules/vue/index.js";
 
 async function diagnose(files: Record<string, string>, framework: "vue" | "nuxt" = "nuxt") {
   const result = await runProjectFixture({
     framework,
     dependencies: { "@vueuse/core": "^14.0.0" },
-    rules: [requireLifecycleCleanup, requireWatcherCleanup, preferUseEventListener],
+    rules: [
+      requireLifecycleCleanup,
+      requireWatcherCleanup,
+      verifyWatcherCleanup,
+      preferUseEventListener,
+    ],
     files,
   });
   return result.diagnostics.map(({ code }) => code).sort();
@@ -486,7 +492,7 @@ ${hook}(async () => { ${body} })
 onUnmounted(() => ${remove})
 </script>`;
     expect(await diagnose({ [path]: source })).toEqual(
-      hook === "watchEffect" ? ["VUE0004", "VUE0021"] : ["VUE0004"],
+      hook === "watchEffect" ? ["VUE0004", "VUE0059"] : ["VUE0004"],
     );
     expect(await diagnose({ [path]: source.replace("await ready; ", "") })).toEqual(
       hook === "onMounted" ? ["VUE0025"] : [],
@@ -645,7 +651,7 @@ if (import.meta.client) {
   if (timer) onBeforeUnmount(() => clearInterval(timer))
 }
 </script>`;
-  expect(await diagnose({ [path]: source })).toEqual(["VUE0004", "VUE0021"]);
+  expect(await diagnose({ [path]: source })).toEqual(["VUE0004", "VUE0059"]);
   expect(
     await diagnose({
       [path]: source.replace(

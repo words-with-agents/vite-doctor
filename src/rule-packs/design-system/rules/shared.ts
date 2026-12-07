@@ -35,6 +35,7 @@ import {
 import { packageLayers, type PackageLayers } from "./layers.js";
 import {
   hasLiteralColor,
+  hasRainbowHues,
   hexColor,
   literalColors,
   namedColorHex,
@@ -250,6 +251,7 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     darkModeOf(report, run.semanticColors, run.nuxtUi, report?.classArray)
   )
     return false;
+  if (message.messageId?.startsWith("paletteClass") && isRainbowStop(report)) return false;
   if (run.tailwindConfig) {
     const read = configClass(run.tailwindConfig, className, message.messageId === "unknownVariant");
     if (typeof read === "object") addEvidenceGap(ctx, read.gap);
@@ -567,6 +569,71 @@ const paletteColorClass =
   /^(.+?)-((?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|mauve|olive|mist|taupe)-\d+|black|white|\[.+\])(?:\/[\w.%[\]]+)?$/;
 const arbitraryColor =
   /^(?:color:|#[\da-f]+$|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\()/i;
+
+// HSL hues of Tailwind's 500 shades, the comparison the <style> gradient check makes on literals.
+const paletteHues = new Map(
+  Object.entries({
+    red: 0,
+    orange: 25,
+    amber: 38,
+    yellow: 45,
+    lime: 84,
+    green: 142,
+    emerald: 160,
+    teal: 173,
+    cyan: 189,
+    sky: 199,
+    blue: 217,
+    indigo: 239,
+    violet: 258,
+    purple: 271,
+    fuchsia: 292,
+    pink: 330,
+    rose: 350,
+  }),
+);
+const gradientStop = /^(from|via|to)-(.+)$/;
+const paletteStop = /^([a-z]+)-\d+(?:\/(\d+(?:\.\d+)?|\[[+-]?(?:\d*\.)?\d+%?\]))?$/;
+const gradientPositionDimension =
+  /^[+-]?\d*\.?\d+(?:[eE][+-]?\d+)?(?:%|cm|mm|Q|in|pc|pt|px|r?(?:em|ex|ch|cap|ic|lh)|[sld]?v(?:w|h|i|b|min|max)|cq(?:w|h|i|b|min|max))$/;
+const gradientPositionFunction =
+  /^(?:--spacing|calc|min|max|clamp|mod|rem|sin|cos|tan|asin|acos|atan|atan2|pow|sqrt|hypot|log|exp|round)\(.+\)$/;
+
+function isInferredGradientStopPosition(value: string): boolean {
+  const arbitrary = /^\[(.+)\]$/.exec(value)?.[1];
+  return (
+    arbitrary !== undefined &&
+    (gradientPositionDimension.test(arbitrary) || gradientPositionFunction.test(arbitrary))
+  );
+}
+
+/** `from-pink-500 via-yellow-400 to-cyan-500`: a stop of a gradient through three or more hues. */
+function isRainbowStop(report: RecordedReport | undefined): boolean {
+  const className = report?.data.className;
+  if (!report?.classList || typeof className !== "string") return false;
+  const variants = splitVariants(className).slice(0, -1).join(":");
+  if (!gradientStop.test(plainUtility(className))) return false;
+  const stops = new Map<string, number>();
+  for (const token of new Set(report.classList.split(/\s+/))) {
+    const parts = splitVariants(token);
+    const match = gradientStop.exec(parts.pop()!.replace(/^!|!$/g, ""));
+    if (!match || parts.join(":") !== variants) continue;
+    const [, role, value] = match;
+    if (/^\d+(?:\.\d+)?%$/.test(value) || /^\[(?:length|percentage):.+\]$/.test(value)) continue;
+    if (isInferredGradientStopPosition(value)) continue;
+    const palette = paletteStop.exec(value);
+    const hue = palette && paletteHues.get(palette[1]);
+    const opacity = palette?.[2];
+    if (
+      hue == null ||
+      stops.has(role) ||
+      (opacity && Number.parseFloat(opacity.replace(/^\[/, "")) <= 0)
+    )
+      return false;
+    stops.set(role, hue);
+  }
+  return hasRainbowHues([...stops.values()]);
+}
 
 function classColor(
   token: string,
