@@ -759,3 +759,23 @@ test("skips literal preview colors without a theme color token to suggest", asyn
   });
   expect(result.map(({ className }) => className)).toEqual(["w-[100px]", "text-[19px]"]);
 });
+
+test("names the design doc token an arbitrary color repeats, and keeps the finding", async () => {
+  const result = await findings({
+    "DESIGN.md": '---\ncolors:\n  azure: "#119eff"\n  warning: "#ff7211"\n---\n',
+    "src/styles.css": v4Theme,
+    "src/Card.vue":
+      '<template><p class="text-[rgb(255,114,17)] bg-[#119EFF] hover:bg-[#123456]" /></template>',
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "text-[rgb(255,114,17)]",
+    "bg-[#119EFF]",
+    "hover:bg-[#123456]",
+  ]);
+  const [warning, azure, other] = result;
+  expect(warning.why).toContain("DESIGN.md declares as warning");
+  expect(warning.fix).toContain("--color-warning: #ff7211");
+  expect(azure.why).toContain("DESIGN.md declares as azure");
+  expect(azure.edit).toBeNull();
+  expect(other.why).not.toContain("DESIGN.md");
+});
