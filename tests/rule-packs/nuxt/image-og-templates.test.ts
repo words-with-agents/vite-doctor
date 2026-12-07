@@ -143,3 +143,26 @@ test("an owning Nuxt app can disable OG Image under @nuxtjs/seo 3", async () => 
     ["NUXT0009", "Template.vue"],
   ]);
 });
+
+test.each([
+  { inline: "{ enabled: true }", topLevel: false, reports: false },
+  { inline: "{ enabled: false }", topLevel: true, reports: true },
+  { inline: "{}", topLevel: false, reports: true },
+])(
+  "OG Image inline options $inline take priority over enabled: $topLevel",
+  async ({ inline, topLevel, reports }) => {
+    const { diagnostics } = await runProjectFixture({
+      framework: "nuxt",
+      dependencies: { "nuxt-og-image": "^5.1.12" },
+      rules,
+      files: {
+        "nuxt.config.ts": `export default defineNuxtConfig({
+        modules: [['unrelated-module', { enabled: true }], ['nuxt-og-image', ${inline}]],
+        ogImage: { enabled: ${topLevel} },
+      })`,
+        "app/components/OgImage/Template.vue": image,
+      },
+    });
+    expect(diagnostics.map(({ code }) => code)).toEqual(reports ? ["NUXT0006", "NUXT0009"] : []);
+  },
+);

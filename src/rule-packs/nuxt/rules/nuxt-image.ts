@@ -1,6 +1,13 @@
 import { join } from "pathe";
 import { subset, validRange } from "semver";
-import { literalValueOf } from "../../../core/ast.js";
+import {
+  literalValueOf,
+  propertyName,
+  staticString,
+  TYPE_AND_PARENS,
+  unwrapExpression,
+  type Node,
+} from "../../../core/ast.js";
 import {
   createRule,
   defineRulePack,
@@ -229,10 +236,34 @@ function isOgImageDisabled(ctx: RuleContext, root: string): boolean {
   const cached = ctx.cache.get<boolean>(key);
   if (cached !== undefined) return cached;
   const config = readNuxtConfigFile(ctx, join(ctx.project.root, root));
-  const enabled = config && readExportedNuxtOption(config.file, config.text, "ogImage", "enabled");
-  const disabled = literalValueOf(enabled) === false;
+  const modules = config && readExportedNuxtOption(config.file, config.text, "modules");
+  const inlineEnabled = readInlineOgImageEnabled(modules);
+  const topLevelEnabled =
+    config && readExportedNuxtOption(config.file, config.text, "ogImage", "enabled");
+  const disabled = (inlineEnabled ?? literalValueOf(topLevelEnabled)) === false;
   ctx.cache.set(key, disabled);
   return disabled;
+}
+
+function readInlineOgImageEnabled(modules: Node | null | undefined): boolean | undefined {
+  if (modules?.type !== "ArrayExpression") return undefined;
+  for (const element of modules.elements) {
+    const entry = unwrapExpression(element, TYPE_AND_PARENS);
+    if (staticString(entry) === "nuxt-og-image") return undefined;
+    if (entry?.type !== "ArrayExpression") continue;
+    if (staticString(entry.elements[0], TYPE_AND_PARENS) !== "nuxt-og-image") continue;
+    const options = unwrapExpression(entry.elements[1], TYPE_AND_PARENS);
+    if (options?.type !== "ObjectExpression") return undefined;
+    const property = options.properties.findLast((candidate) => {
+      const name = propertyName(candidate, TYPE_AND_PARENS);
+      return name === "enabled" || name === undefined;
+    });
+    if (property?.type !== "Property" || propertyName(property, TYPE_AND_PARENS) !== "enabled")
+      return undefined;
+    const enabled = literalValueOf(unwrapExpression(property.value, TYPE_AND_PARENS));
+    return typeof enabled === "boolean" ? enabled : undefined;
+  }
+  return undefined;
 }
 
 function isWithin(version: string, range: string): boolean {
