@@ -15,13 +15,20 @@
       "note": "user toolset content into ld+json innerHTML"
     }
   ],
-  "controls": [],
+  "controls": [
+    {
+      "corpus": "sink",
+      "file": "app/app.vue",
+      "line": 23,
+      "note": "canonical link on a fixed https origin plus route.path"
+    }
+  ],
   "audit": {
     "doctor": "0ddb65ffec4",
     "preset": "auto",
     "clusters": [
       {
-        "shape": "i18n head helper",
+        "shape": "canonical on a fixed origin plus route.path",
         "corpus": "sink",
         "findings": 1,
         "read": 1,
@@ -30,13 +37,13 @@
         "false": 1
       },
       {
-        "shape": "head link from a local computed",
+        "shape": "rss alternate link with a route param in the path",
         "corpus": "kun-galgame",
         "findings": 1,
         "read": 1,
         "correct": 0,
-        "debatable": 0,
-        "false": 1
+        "debatable": 1,
+        "false": 0
       },
       {
         "shape": "ld+json from API data",

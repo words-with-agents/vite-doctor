@@ -1,4 +1,8 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "pathe";
 import { expect, test } from "vite-plus/test";
+import { runViteDoctor } from "../../../src/doctor.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
 import { noManualActionUseFetch } from "../../../src/rule-packs/nuxt/rules/nuxt/no-manual-action-usefetch.ts";
 import { postFetchRequiresReadonlyMarker } from "../../../src/rule-packs/nuxt/rules/nuxt/post-fetch-requires-readonly-marker.ts";
@@ -303,4 +307,30 @@ const { refresh } = useAsyncData('jobs', () => Promise.all([
   ],
 ])("still reports %s", async (_, script) => {
   expect(await diagnose(script)).toEqual(["read"]);
+});
+
+test("manual-action entries are reported by the strict preset only", async () => {
+  const root = mkdtempSync(join(tmpdir(), "vite-doctor-manual-action-"));
+  try {
+    const files = {
+      "package.json": JSON.stringify({ type: "module", dependencies: { nuxt: "^4.0.0" } }),
+      "nuxt.config.ts": "export default defineNuxtConfig({})",
+      "app/pages/items.vue": `<script setup lang="ts">
+const { execute } = useFetch('/api/items', { immediate: false, method: 'POST' })
+</script>
+<template><button @click="execute()">Save</button></template>`,
+    };
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), text);
+    }
+    const codes = async (extend: string[]) =>
+      (await runViteDoctor({ root, framework: "nuxt", extends: extend, cache: false })).diagnostics
+        .map((item) => item.code)
+        .filter((code) => code === "NUXT0039");
+    expect(await codes(["auto"])).toEqual([]);
+    expect(await codes(["auto", "nuxt/strict"])).toEqual(["NUXT0039"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

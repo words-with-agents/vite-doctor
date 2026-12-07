@@ -42,6 +42,7 @@ import {
   precisionConfig,
   precisionRules,
   precisionTable,
+  unmeasuredReason,
   sampleFindings,
 } from "./precision.mjs";
 
@@ -470,16 +471,28 @@ async function precision() {
   // An explicit config keeps each corpus's own doctor.config.json out of the run, and naming the
   // Rule runs it even when no preset includes it. A workspace Rule also needs its analysis.
   const name = values.all ? "all" : values.code;
-  const configFile = join(labDir, "precision", `${name}${preset ? `.${preset}` : ""}.config.json`);
-  mkdirSync(dirname(configFile), { recursive: true });
-  writeFileSync(configFile, `${JSON.stringify(precisionConfig(labelsList, preset), null, 2)}\n`);
   const rules = precisionRules(labelsList, preset);
-  const args = [
-    "--no-cache",
-    "--config",
-    configFile,
-    ...(rules.length ? ["--rules", rules.join(",")] : []),
-  ];
+  // A corpus a label declares something for gets its own config; the others share the base one.
+  const argsFor = (corpus) => {
+    const declares = labelsList.some((labels) => labels.declarations?.[corpus]);
+    const configFile = join(
+      labDir,
+      "precision",
+      `${name}${preset ? `.${preset}` : ""}${declares ? `.${corpus}` : ""}.config.json`,
+    );
+    mkdirSync(dirname(configFile), { recursive: true });
+    writeFileSync(
+      configFile,
+      `${JSON.stringify(precisionConfig(labelsList, preset, corpus), null, 2)}\n`,
+    );
+    return [
+      "--no-cache",
+      "--config",
+      configFile,
+      ...(rules.length ? ["--rules", rules.join(",")] : []),
+    ];
+  };
+  const args = argsFor(undefined);
   const doctorShort = git(doctor, ["rev-parse", "--short", "HEAD"]).trim();
   console.log(
     values.all
@@ -495,6 +508,7 @@ async function precision() {
     console.log(`\nSKIP: no labeled code runs under preset ${preset}.`);
     return;
   }
+  const corpusArgs = new Map(selected.map(({ name }) => [name, argsFor(name)]));
   const omitted = precisionCorpora.filter((corpus) => corpus.optIn && !selected.includes(corpus));
   if (omitted.length)
     console.log(`Opt-in corpora not checked: ${omitted.map((corpus) => corpus.name).join(", ")}`);
@@ -521,7 +535,7 @@ async function precision() {
     const root = projectRoot(corpus, state ? preparedRoot(corpus) : cloneRoot(corpus));
     let sample;
     try {
-      sample = runDoctor(cli, doctor, root, args);
+      sample = runDoctor(cli, doctor, root, corpusArgs.get(corpus.name));
     } catch (error) {
       if (!values.all) throw error;
       crashed.add(corpus.name);
@@ -538,7 +552,7 @@ async function precision() {
         code,
         file,
         line,
-        message: message.split(/(?<=\.)\s/)[0],
+        message,
       }));
     findings.push(...own);
     const provenance = state ? manifestProvenance(root, state, doctorCommit, build) : [];
@@ -608,16 +622,24 @@ async function precision() {
     console.log(
       `\n${shown.length === own.length ? `All ${own.length} findings` : `Seeded sample (${values.seed}) of ${shown.length} of ${own.length} findings`}:`,
     );
-    for (const finding of shown) console.log(`  ${where(finding)}  ${finding.message}`);
+    for (const finding of shown)
+      console.log(`  ${where(finding)}  ${finding.message.split(/(?<=\.)\s/)[0]}`);
   }
   const failed = results.filter((result) => !result.checked.ok);
-  if (failed.length || crashed.size) {
+  // A code named with --code that measures nothing fails; under --all it shows as "unmeasured" in the
+  // table, so a code whose labels are still to come doesn't block the codes that have them.
+  const unmeasured = values.all
+    ? undefined
+    : unmeasuredReason(results[0].checked) &&
+      `${values.code} is unmeasured: ${unmeasuredReason(results[0].checked)} in the selected corpora`;
+  if (failed.length || crashed.size || unmeasured) {
     const reasons = [];
     if (failed.length)
       reasons.push(
         `${failed.map((result) => result.labels.code).join(", ")} missed a positive or reported a control`,
       );
     if (crashed.size) reasons.push(`Doctor failed on ${[...crashed].join(", ")}`);
+    if (unmeasured) reasons.push(unmeasured);
     console.log(`\nFAIL: ${reasons.join("; ")}.`);
     process.exitCode = 1;
   } else {

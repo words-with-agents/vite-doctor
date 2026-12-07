@@ -204,7 +204,7 @@ function isAssigned(node: Node): boolean {
   return Boolean(assignmentOf(node));
 }
 
-function assignmentOf(node: Node): Node | null {
+export function assignmentOf(node: Node): Node | null {
   for (
     let child = node, parent = parentOf(node);
     parent;

@@ -17,6 +17,21 @@
       "corpus": "kun-galgame",
       "file": "apps/web/app/composables/topic/useTopicTOC.ts",
       "note": "watch with flush: 'post'"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/pages/modules/index.vue",
+      "note": "watch sets flush: 'pre' on purpose"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/pages/nuxters/index.vue",
+      "note": "watch sets flush: 'pre' on purpose"
+    },
+    {
+      "corpus": "slidev",
+      "file": "packages/client/logic/dark.ts",
+      "note": "reads document.querySelector('html'), a node Vue does not render"
     }
   ],
   "audit": {
@@ -30,7 +45,8 @@
         "read": 1,
         "correct": 0,
         "debatable": 1,
-        "false": 0
+        "false": 0,
+        "after": 1
       },
       {
         "shape": "watch reads DOM that Vue does not own, or sets flush explicitly",
@@ -39,7 +55,8 @@
         "read": 2,
         "correct": 0,
         "debatable": 0,
-        "false": 2
+        "false": 2,
+        "after": 0
       },
       {
         "shape": "watch reads DOM that Vue does not own, or sets flush explicitly",
@@ -48,7 +65,8 @@
         "read": 1,
         "correct": 0,
         "debatable": 0,
-        "false": 1
+        "false": 1,
+        "after": 0
       }
     ]
   }
