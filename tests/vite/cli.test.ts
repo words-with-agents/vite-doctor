@@ -499,7 +499,7 @@ useStart()`,
   await withFixture(
     {
       "package.json": JSON.stringify({ dependencies: { vue: "^3.5.0" } }),
-      "src/App.vue": `<script setup>
+      "src/Panel.vue": `<script setup>
 import { onMounted, onUnmounted } from 'vue'
 ${setup}
 </script>`,
