@@ -1,6 +1,6 @@
 # Features: Vite Doctor
 
-Based on: `README.md`, `package.json` (v0.3.1 exports and bins), `docs/content/*.md`, the live home at https://vite-doctor.onmax.me (read 2026-12-01). Exact rule counts per pack not checked yet (lp-proof counts them from the rule catalog).
+Based on: `README.md`, `package.json` (exports and bins), `docs/content/*.md`, the live home at https://vite-doctor.onmax.me (read 2026-12-01). Exact rule counts per pack not checked yet (lp-proof counts them from the rule catalog).
 
 | Feature                   | What it does                                                                                                                                                                     | Plan            | Status | Source                                                       |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- | ------ | ------------------------------------------------------------ |

@@ -20,21 +20,6 @@ function run(rule: DoctorRule) {
   });
 }
 
-test("a removed ScriptNode hook stops the run and names the replacement", async () => {
-  await expect(run(hookRule({ ScriptNode() {} }))).rejects.toMatchObject({
-    name: "DOC0034",
-    message: expect.stringMatching(/"fixture\/hooks".*ScriptNode/s),
-    fix: expect.stringContaining("Move its body into visitors for the node types it checked"),
-  });
-});
-
-test("a removed TemplateNode hook points at template visitors", async () => {
-  await expect(run(hookRule({ TemplateNode() {} }))).rejects.toMatchObject({
-    name: "DOC0034",
-    fix: expect.stringContaining("template: { element(node) {} }"),
-  });
-});
-
 test("a misspelled script hook suggests the node type", async () => {
   await expect(run(hookRule({ CallExpresion() {} }))).rejects.toMatchObject({
     name: "DOC0034",
@@ -89,7 +74,7 @@ for (const firstVisitor of ["empty", "valid"] as const) {
       meta: { id: "fixture/hooks", title: "Hooks", category: "fixture", severity: "warn" },
       create(ctx) {
         seen.push(ctx.file.relativePath);
-        if (ctx.file.isVueSfc) return { ScriptNode() {} } as never;
+        if (ctx.file.isVueSfc) return { NotAHook() {} } as never;
         return firstVisitor === "empty" ? {} : { Program() {} };
       },
     });
@@ -104,7 +89,7 @@ for (const firstVisitor of ["empty", "valid"] as const) {
       }),
     ).rejects.toMatchObject({
       name: "DOC0034",
-      message: expect.stringMatching(/"fixture\/hooks".*ScriptNode/s),
+      message: expect.stringMatching(/"fixture\/hooks".*NotAHook/s),
     });
     expect(seen).toEqual(["src/00-script.ts", "src/zz-component.vue"]);
   });

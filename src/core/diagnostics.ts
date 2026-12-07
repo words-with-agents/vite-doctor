@@ -1,7 +1,7 @@
 import { defineDiagnostics as defineNosticsDiagnostics, type DiagnosticHandle } from "nostics";
 import {
   DOCTOR_DIAGNOSTICS_DOCS_BASE,
-  RETIRED_DIAGNOSTIC_CODES,
+  IS_MCP_OK_DIAGNOSTIC_CODES,
   diagnosticCodePrefix,
   isReservedDiagnosticCode,
 } from "./diagnostic-constants.js";
@@ -87,8 +87,8 @@ export function defineDoctorDiagnostics<const Entries extends readonly DoctorDia
   const seenCodes = new Set<string>();
   for (const entry of list) {
     if (seenCodes.has(entry.code)) throw doctorInternalDiagnostics.DOC0012({ code: entry.code });
-    if (Object.hasOwn(RETIRED_DIAGNOSTIC_CODES, entry.code))
-      throw new Error(`${entry.code} is retired; give ${entry.ruleId} a new code.`);
+    if (IS_MCP_OK_DIAGNOSTIC_CODES.has(entry.code))
+      throw new Error(`${entry.code} is an is-mcp-ok code; give ${entry.ruleId} another code.`);
     seenCodes.add(entry.code);
   }
   const docsByCode: Partial<Record<Code, string>> = {};

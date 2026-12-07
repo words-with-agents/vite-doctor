@@ -398,6 +398,30 @@ test.each([
   ).toEqual([]);
 });
 
+test.each([false, true])(
+  "distinguishes explicit Nitro registry entries from injection (enabled: %s)",
+  async (enabled) => {
+    expect(
+      await run({
+        "nuxt.config.ts": `export default defineNuxtConfig({ nitro: { imports: { autoImport: ${enabled} } } })`,
+        ".nuxt/doctor.manifest.json": JSON.stringify({
+          nuxtVersion: "4.6.4",
+          appDir: "app",
+          nitroAutoImportEnabled: enabled,
+          nitroAutoImports: [{ name: "useCookie", from: "server/utils/cookies.ts" }],
+        }),
+        "server/utils/cookies.ts": "export const useCookie = () => 'value'",
+        "app/utils/bare.ts": "export const read = () => useCookie()",
+        "app/utils/explicit.ts": "export { useCookie as read } from '#imports'",
+        "server/api/bare.get.ts":
+          "import { read } from '~/utils/bare'; export default defineEventHandler(read)",
+        "server/api/explicit.get.ts":
+          "import { read } from '~/utils/explicit'; export default defineEventHandler(read)",
+      }),
+    ).toEqual(enabled ? [] : [{ code: "NUXT0108", file: "server/api/bare.get.ts" }]);
+  },
+);
+
 test.each([
   [
     "a zod schema",
