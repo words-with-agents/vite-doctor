@@ -2,6 +2,7 @@ import { propertyKey, type Node } from "../../../../core/ast.js";
 import type { TemplateElementNode } from "../../../../core/index.js";
 import {
   findTemplateAttribute,
+  findTemplateDirective,
   startTagEnd,
   TemplateNodeType,
 } from "../../../../core/rule-authoring.js";
@@ -99,6 +100,13 @@ export const htmlButtonHasType = createRule({
           const formId = form?.value?.content;
           if ((form ? !formId : formDepth === 0) || mayBindAttribute(node, "form")) return;
           if (ctx.helpers.hasVueAttribute(node, "type") || mayBindAttribute(node, "type")) return;
+          // A click that calls preventDefault() cancels the submit this rule warns about.
+          if (
+            findTemplateDirective(node, "on", "click")?.modifiers.some(
+              (m) => m.content === "prevent",
+            )
+          )
+            return;
 
           candidates.push({ node, formId });
         },

@@ -130,3 +130,23 @@ test("does not inherit a form across an enabled or dynamic Teleport", async () =
     ["VUE0022", 11],
   ]);
 });
+
+test("elk app/components/publish/PublishWidget.vue:562 leaves a button whose click calls preventDefault", async () => {
+  const { diagnostics } = await runVueSfcRuleFixture(
+    htmlButtonHasType,
+    `<template>
+  <form>
+    <button @click.prevent="remove(1)" />
+    <button v-on:click.stop.prevent="remove(2)" />
+    <button @click.stop="remove(3)" />
+    <button @mousedown.prevent="remove(4)" />
+    <button @click="remove(5)" />
+  </form>
+</template>`,
+  );
+  expect(diagnostics.map(({ code, range }) => [code, range?.line])).toEqual([
+    ["VUE0022", 5],
+    ["VUE0022", 6],
+    ["VUE0022", 7],
+  ]);
+});

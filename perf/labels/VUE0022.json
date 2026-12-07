@@ -30,6 +30,11 @@
       "corpus": "koel",
       "file": "resources/assets/js/remote/components/Scanner.vue",
       "note": "button with an explicit type"
+    },
+    {
+      "corpus": "elk",
+      "file": "app/components/publish/PublishWidget.vue",
+      "note": "button whose @click.prevent cancels the submit"
     }
   ],
   "audit": {
@@ -43,7 +48,8 @@
         "read": 7,
         "correct": 0,
         "debatable": 7,
-        "false": 0
+        "false": 0,
+        "after": 7
       },
       {
         "shape": "click handler calls preventDefault",
@@ -52,7 +58,8 @@
         "read": 1,
         "correct": 0,
         "debatable": 0,
-        "false": 1
+        "false": 1,
+        "after": 0
       },
       {
         "shape": "button inside a form without a type fires submit",
@@ -61,7 +68,8 @@
         "read": 3,
         "correct": 3,
         "debatable": 0,
-        "false": 0
+        "false": 0,
+        "after": 3
       }
     ]
   }
