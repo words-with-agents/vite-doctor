@@ -50,6 +50,7 @@ export {
   preferUseTemplateRef,
   requireExplicitEmits,
   requireLifecycleCleanup,
+  verifyLifecycleCleanup,
   requirePostFlushForDomWatch,
   requireToggleInsideTransition,
   requireUsePrefix,

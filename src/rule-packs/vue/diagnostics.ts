@@ -60,6 +60,7 @@ export const vueDiagnosticEntries = [
   { code: "VUE0055", ruleId: "vue/props/no-undefined-prop-default" },
   // VUE0056 belongs to a rule in an open pull request.
   { code: "VUE0057", ruleId: "vue/size/max-block-lines" },
+  { code: "VUE0058", ruleId: "vue/lifecycle/verify-cleanup" },
 ] as const;
 
 const vueDiagnosticRegistry = defineDoctorDiagnostics(vueDiagnosticEntries);
