@@ -15,7 +15,7 @@
     }
   ],
   "audit": {
-    "doctor": "31f179f8b",
+    "doctor": "6210e6a54",
     "preset": "auto",
     "clusters": [
       {
@@ -31,6 +31,42 @@
         "shape": "public login or feed route",
         "corpus": "kun-galgame",
         "findings": 0,
+        "read": 0,
+        "correct": 0,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "new in the r8 inventory, not read yet",
+        "corpus": "atidone",
+        "findings": 3,
+        "read": 0,
+        "correct": 0,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "new in the r8 inventory, not read yet",
+        "corpus": "kun-galgame",
+        "findings": 1,
+        "read": 0,
+        "correct": 0,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "new in the r8 inventory, not read yet",
+        "corpus": "nuxt-com",
+        "findings": 3,
+        "read": 0,
+        "correct": 0,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "new in the r8 inventory, not read yet",
+        "corpus": "activist",
+        "findings": 9,
         "read": 0,
         "correct": 0,
         "debatable": 0,

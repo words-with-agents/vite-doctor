@@ -1,0 +1,21 @@
+{
+  "code": "NITRO0020",
+  "rule": "nitro/routes/require-default-handler",
+  "positives": [],
+  "controls": [],
+  "audit": {
+    "doctor": "6210e6a54",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "new in the r8 inventory, not read yet",
+        "corpus": "vuesion",
+        "findings": 1,
+        "read": 0,
+        "correct": 0,
+        "debatable": 0,
+        "false": 0
+      }
+    ]
+  }
+}

@@ -208,7 +208,7 @@
     }
   ],
   "audit": {
-    "doctor": "1069f2429",
+    "doctor": "6210e6a54",
     "preset": "auto",
     "clusters": [
       {
@@ -1137,6 +1137,24 @@
         "correct": 0,
         "debatable": 0,
         "false": 10
+      },
+      {
+        "shape": "new in the r8 inventory, not read yet",
+        "corpus": "activist",
+        "findings": 68,
+        "read": 0,
+        "correct": 0,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "new in the r8 inventory, not read yet",
+        "corpus": "agency-os",
+        "findings": 14,
+        "read": 0,
+        "correct": 0,
+        "debatable": 0,
+        "false": 0
       }
     ]
   }

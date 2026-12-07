@@ -41,7 +41,7 @@
     }
   ],
   "audit": {
-    "doctor": "0ddb65ffec4",
+    "doctor": "6210e6a54",
     "preset": "auto",
     "clusters": [
       {
@@ -77,6 +77,15 @@
         "findings": 1,
         "read": 1,
         "correct": 1,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "new in the r8 inventory, not read yet",
+        "corpus": "nuxt-movies",
+        "findings": 1,
+        "read": 0,
+        "correct": 0,
         "debatable": 0,
         "false": 0
       }

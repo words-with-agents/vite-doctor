@@ -35,24 +35,24 @@
     }
   ],
   "audit": {
-    "doctor": "0ddb65ffec4",
+    "doctor": "6210e6a54",
     "preset": "auto",
     "clusters": [
       {
         "shape": "NuxtImg without dimensions",
         "corpus": "vuesion",
-        "findings": 18,
-        "read": 3,
-        "correct": 3,
+        "findings": 0,
+        "read": 0,
+        "correct": 0,
         "debatable": 0,
         "false": 0
       },
       {
         "shape": "NuxtImg without dimensions",
         "corpus": "agency-os",
-        "findings": 15,
-        "read": 4,
-        "correct": 4,
+        "findings": 0,
+        "read": 0,
+        "correct": 0,
         "debatable": 0,
         "false": 0
       },

@@ -15,17 +15,17 @@
     }
   ],
   "audit": {
-    "doctor": "0ddb65ffec4",
+    "doctor": "6210e6a54",
     "preset": "auto",
     "clusters": [
       {
         "shape": "useToast on @nuxt/ui ^2",
         "corpus": "agency-os",
-        "findings": 2,
-        "read": 2,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 2
+        "false": 0
       }
     ]
   }

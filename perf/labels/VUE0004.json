@@ -62,7 +62,7 @@
     }
   ],
   "audit": {
-    "doctor": "93002f70c",
+    "doctor": "6210e6a54",
     "preset": "auto",
     "clusters": [
       {
@@ -140,11 +140,11 @@
       {
         "shape": "cleanup exists in the same component but Doctor did not see it",
         "corpus": "koel",
-        "findings": 8,
-        "read": 8,
+        "findings": 5,
+        "read": 5,
         "correct": 0,
         "debatable": 0,
-        "false": 8
+        "false": 5
       },
       {
         "shape": "cleanup exists in the same component but Doctor did not see it",
@@ -194,11 +194,11 @@
       {
         "shape": "cleanup exists in the same component but Doctor did not see it",
         "corpus": "vue-vben-admin",
-        "findings": 6,
-        "read": 6,
+        "findings": 4,
+        "read": 4,
         "correct": 0,
         "debatable": 0,
-        "false": 6
+        "false": 4
       },
       {
         "shape": "listener or timer meant to live as long as the app, page or a keep-alive root",
@@ -207,6 +207,15 @@
         "read": 2,
         "correct": 0,
         "debatable": 2,
+        "false": 0
+      },
+      {
+        "shape": "new in the r8 inventory, not read yet",
+        "corpus": "activist",
+        "findings": 4,
+        "read": 0,
+        "correct": 0,
+        "debatable": 0,
         "false": 0
       }
     ]

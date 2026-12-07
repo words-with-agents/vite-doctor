@@ -52,7 +52,7 @@
     }
   ],
   "audit": {
-    "doctor": "7386c60f3",
+    "doctor": "6210e6a54",
     "preset": "auto",
     "clusters": [
       {
@@ -85,9 +85,9 @@
       {
         "shape": "missing alt",
         "corpus": "agency-os",
-        "findings": 7,
-        "read": 7,
-        "correct": 7,
+        "findings": 0,
+        "read": 0,
+        "correct": 0,
         "debatable": 0,
         "false": 0
       }

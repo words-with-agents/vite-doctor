@@ -29,16 +29,16 @@
     }
   ],
   "audit": {
-    "doctor": "02ce6f947",
+    "doctor": "6210e6a54",
     "preset": "auto",
     "clusters": [
       {
         "shape": "replace inside an unresolved debounced watcher (low confidence)",
         "corpus": "nuxt-com",
-        "findings": 2,
-        "read": 2,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
-        "debatable": 2,
+        "debatable": 0,
         "false": 0
       },
       {

@@ -4,7 +4,7 @@
   "positives": [],
   "controls": [],
   "audit": {
-    "doctor": "93002f70c",
+    "doctor": "6210e6a54",
     "preset": "auto",
     "clusters": [
       {
@@ -113,6 +113,15 @@
         "read": 1,
         "correct": 0,
         "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "new in the r8 inventory, not read yet",
+        "corpus": "agency-os",
+        "findings": 5,
+        "read": 0,
+        "correct": 0,
+        "debatable": 0,
         "false": 0
       }
     ]
