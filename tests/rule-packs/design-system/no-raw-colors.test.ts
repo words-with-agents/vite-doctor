@@ -20,7 +20,7 @@ test("keeps both suggestions but omits conflicting edits to one class literal", 
     rules: [noRawColors],
     files: {
       "src/styles.css": theme,
-      "src/App.vue": '<template><div class="text-blue-500 border-blue-500" /></template>',
+      "src/App.vue": '<template><div class="text-blue-500 border border-blue-500" /></template>',
     },
   });
   expect(result.diagnostics).toHaveLength(1);
@@ -887,6 +887,41 @@ test("skips SVG artwork and keeps themable icons", async () => {
   ]);
 });
 
+test("skips a border color on an element that sets no border width, and keeps every other border", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/Toggle.vue": `<template>
+  <div class="relative after:border after:border-gray-300 dark:border-gray-600 peer" />
+  <div class="border-red-300 dark:border-red-700" />
+</template>`,
+      "src/Kept.vue": `<template>
+  <div class="border border-stone-300 dark:border-stone-600" />
+  <div class="border-t-2 border-sky-300" />
+  <div class="btn border-teal-300" />
+  <div :class="{ border: open }" class="border-pink-300" />
+  <div class="after:border-fuchsia-300" />
+  <hr class="border-cyan-300">
+</template>`,
+    },
+  });
+  expect(
+    sites(result.diagnostics).map((d) => [d.file.split("/").pop(), d.why.split('" ')[0].slice(1)]),
+  ).toEqual([
+    ["Kept.vue", "border-stone-300"],
+    ["Kept.vue", "dark:border-stone-600"],
+    ["Kept.vue", "border-sky-300"],
+    ["Kept.vue", "border-teal-300"],
+    ["Kept.vue", "border-pink-300"],
+    ["Kept.vue", "after:border-fuchsia-300"],
+    ["Kept.vue", "border-cyan-300"],
+    ["Toggle.vue", "after:border-gray-300"],
+  ]);
+});
+
 test("skips black and white QR fills without exempting other SVGs in QR components", async () => {
   const qr = '<svg viewBox="0 0 1 1"><rect fill="#FFFFFF" /><rect fill="#000000" /></svg>';
   const close = '<svg><path stroke="#ef4444" /></svg>';
@@ -1671,7 +1706,7 @@ test("text on a fixed background in the same class list keeps its contrast, so o
   <div class="bg-slate-900 dark:bg-slate-100 text-gray-50" />
   <div class="bg-gray-950/50 text-gray-100" />
   <div class="hover:bg-gray-900 text-gray-300" />
-  <div class="bg-gray-900 border-gray-700" />
+  <div class="bg-gray-900 border border-gray-700" />
   <div class="hover:bg-slate-800 hover:text-gray-100" />
   <div class="bg-white text-red-500" />
   <div class="bg-[#123456] text-red-500" />

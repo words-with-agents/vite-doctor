@@ -259,6 +259,8 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   )
     return false;
   if (message.messageId?.startsWith("paletteClass") && isRainbowStop(report)) return false;
+  if (message.messageId?.startsWith("paletteClass") && paintsNoBorder(report, className))
+    return false;
   if (run.tailwindConfig) {
     const read = configClass(run.tailwindConfig, className, message.messageId === "unknownVariant");
     if (typeof read === "object") addEvidenceGap(ctx, read.gap);
@@ -343,6 +345,57 @@ function playsDocumentedRole(doc: DesignDoc | undefined, className: string): boo
       .slice(0, -1)
       .some((variant) => /^(?:group-|peer-)?focus(?:-visible|-within)?$/.test(variant))
   );
+}
+
+const borderColorUtility = /^border(?:-[xytrblse])?$/;
+const borderWidthUtility =
+  /^border(?:-[xytrblse])?(?:-(?:\d+|\[(?:length:)?[\d.]+(?:px|r?em)\]|\(length:.+\)))?$/;
+const reachesOtherBox =
+  /^(?:\*{1,2}|after|before|file|placeholder|marker|selection|first-line|first-letter|backdrop|\[.*)$/;
+// Words Tailwind spells without a dash; any other bare word may be a component class that sets a border.
+const tailwindWords = new Set([
+  "absolute",
+  "block",
+  "contents",
+  "fixed",
+  "flex",
+  "grid",
+  "grow",
+  "group",
+  "hidden",
+  "inline",
+  "invisible",
+  "italic",
+  "peer",
+  "relative",
+  "resize",
+  "shrink",
+  "static",
+  "sticky",
+  "table",
+  "transform",
+  "transition",
+  "truncate",
+  "underline",
+  "uppercase",
+  "visible",
+]);
+
+/** `dark:border-gray-600` on an element whose own classes set no border width, so no border is drawn. */
+function paintsNoBorder(report: RecordedReport | undefined, className: string): boolean {
+  const flagged = splitVariants(className);
+  const utility = plainUtility(className);
+  const color = paletteColorClass.exec(utility)?.[1];
+  if (!report?.elementClasses || !color || !borderColorUtility.test(color)) return false;
+  if (flagged.slice(0, -1).some((variant) => reachesOtherBox.test(variant))) return false;
+  return report.elementClasses.every((token) => {
+    const parts = splitVariants(token);
+    const base = parts.pop()!.replace(/^!|!$/g, "");
+    if (!parts.length && !base.includes("-") && !tailwindWords.has(base)) return false;
+    return !(
+      borderWidthUtility.test(base) && !parts.some((variant) => reachesOtherBox.test(variant))
+    );
+  });
 }
 
 /** A `gray-*` palette class in a Nuxt UI 2 package, where `gray` follows the theme's `ui.gray`. */

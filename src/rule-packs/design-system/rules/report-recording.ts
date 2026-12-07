@@ -31,6 +31,8 @@ export type RecordedReport = {
   /** The whole class string a raw palette class was found in. */
   classList?: string;
   classArray?: string;
+  /** Every class on the element a raw palette class sits on; undefined when a binding can add more. */
+  elementClasses?: string[];
   svgPaints?: SvgPaintEvidence;
   styleCall?: StyleCall;
 };
@@ -137,6 +139,7 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                           isExemptInlineStyle(source, descriptor.node, data.property)),
                       classList: recordsClasses ? stringValue(descriptor.node) : undefined,
                       classArray: recordsClasses ? vueClassArray(descriptor.node) : undefined,
+                      elementClasses: recordsClasses ? elementClasses(descriptor.node) : undefined,
                       svgPaints:
                         name === "no-raw-colors" && typeof data.attribute === "string"
                           ? // Boundary: a JavaScript Rule's context holds a JavaScript SourceCode.
@@ -426,6 +429,26 @@ function stringValue(node: LintNode | undefined): string | undefined {
     default:
       return undefined;
   }
+}
+
+function elementClasses(node: LintNode | undefined): string[] | undefined {
+  let tag = node?.parent;
+  while (tag && tag.type !== "VStartTag") tag = tag.parent;
+  // Preflight leaves `<hr>` its border.
+  if (tag?.type !== "VStartTag" || tag.parent.name === "hr") return undefined;
+  const classes: string[] = [];
+  for (const attribute of tag.attributes) {
+    if (attribute.directive) {
+      const name = attribute.key.argument;
+      if (
+        attribute.key.name.name === "bind" &&
+        (!name || name.type !== "VIdentifier" || name.name === "class")
+      )
+        return undefined;
+    } else if (attribute.key.name === "class" && attribute.value)
+      classes.push(...attribute.value.value.split(/\s+/));
+  }
+  return classes.filter(Boolean);
 }
 
 function vueClassArray(node: LintNode | undefined): string | undefined {
