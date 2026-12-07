@@ -429,24 +429,18 @@ export const active: Step = { ['${key}']: Main }`,
   expect(diagnostics).toEqual([]);
 });
 
-test("only keeps props for registry entries and forwarded VNodes that reach the render", async () => {
+test("only keeps props for registry entries that something reads and forwarded VNodes that are rendered", async () => {
   const { diagnostics } = await runRuleFixture({
     rule: noUnusedProps,
     files: {
       "src/Flow.vue": `<script setup lang="ts">
 import { ref } from 'vue'
-import { active, preview, type Step } from './steps'
+import { active, type Step } from './steps'
 import Preview from './Preview.vue'
 import Debug from './Debug.vue'
 const history = ref<Step[]>([])
 const step = await active()
 history.value.push(step)
-function loadPreview() { history.value.push(preview) }
-function callUnusedHelper() { loadPreview() }
-{
-  const history = ref<Step[]>([])
-  history.value.push(preview)
-}
 </script>
 <template>
   <component v-for="entry in history" :is="entry.main" v-bind="{ canSkip: true }" />
@@ -470,89 +464,93 @@ export async function active(): Promise<Step> { return { main: markRaw(props => 
   });
   expect(diagnostics.map(({ file, confidence }) => [file.split("/").pop(), confidence])).toEqual([
     ["Debug.vue", "heuristic-high"],
-    ["Preview.vue", "heuristic-medium"],
+    ["Preview.vue", "heuristic-high"],
   ]);
 });
 
-test.each([
-  ["a named mounted callback", "onMounted(append)", ""],
-  ["an inline mounted callback", "onMounted(() => history.value.push(active))", ""],
-  ["an aliased lifecycle hook", "beforeMount(append)", ""],
-  ["a namespaced lifecycle hook", "Vue.onMounted(append)", ""],
-  ["a named template listener", "", '<button @click="append" />'],
-  ["an inline template listener", "", '<button v-on:click="() => append()" />'],
-  ["a template statement handler", "", '<button @click="append(); log()" />'],
-])("traces registry writes from %s", async (_name, registration, listener) => {
-  const { diagnostics } = await runRuleFixture({
-    rule: noUnusedProps,
-    files: {
-      "src/Flow.vue": `<script setup lang="ts">
-import { ref, onMounted, onBeforeMount as beforeMount } from 'vue'
-import * as Vue from 'vue'
-import { active, preview, type Step } from './steps'
-import Preview from './Preview.vue'
-const history = ref<Step[]>([])
-function append() { history.value.push(active) }
-function appendPreview() { history.value.push(preview) }
-const log = (..._args: unknown[]) => {}
-log(appendPreview)
-{
-  const onMounted = log
-  onMounted(appendPreview)
-}
-${registration}
+const readerFlow = `<script setup lang="ts">
+import { ref, type Ref } from 'vue'
+import type { Flow, Step } from '../flows/types'
+const props = defineProps<{ flow: Flow }>()
+const { steps } = props.flow
+const history: Ref<Step[]> = ref(steps.slice(0, 1))
 </script>
 <template>
-  ${listener}
-  <button v-for="appendPreview in [log]" @click="appendPreview()" />
-  <button @click="log(() => appendPreview())" />
-  <button @click="(appendPreview) => appendPreview()" />
-  <component v-for="entry in history" :is="entry.main" v-bind="{ canSkip: true }" />
-  <Preview />
-</template>`,
-      "src/steps.ts": `import type { Component } from 'vue'
-import Main from './Main.vue'
-import Preview from './Preview.vue'
-export type Step = { main: Component }
-export const active: Step = { main: Main }
-export const preview: Step = { main: Preview }`,
-      "src/Main.vue": `<script setup>defineProps(['canSkip'])</script><template><p /></template>`,
-      "src/Preview.vue": `<script setup>defineProps(['canSkip'])</script><template><p /></template>`,
-    },
+  <component v-for="{ name, main } in history" :key="name" :is="main" v-bind="{ canSkip: false, state: {} }" />
+</template>`;
+
+const readerFiles = {
+  "src/flows/types.ts": `import type { Component } from 'vue'
+export type Step = { name: string; main: Component }
+export type Panel = { name: string; main: Component }
+export type Flow = { steps: Step[] }
+export type StepInit = () => Promise<Step>`,
+  "src/components/Flow.vue": readerFlow,
+  "src/components/AmountStep.vue": `<script setup lang="ts">
+defineProps<{ canSkip?: boolean; state?: object; aliasOnly?: string }>()
+</script>
+<template><p>amount</p></template>`,
+  "src/components/PinStep.vue": `<script setup lang="ts">
+defineProps<{ canSkip?: boolean }>()
+</script>
+<template><p>pin</p></template>`,
+  "src/components/PanelBody.vue": `<script setup lang="ts">
+defineProps<{ canSkip?: boolean }>()
+</script>
+<template><p>panel</p></template>`,
+  "src/components/Unlisted.vue": `<script setup lang="ts">
+defineProps<{ canSkip?: boolean }>()
+</script>
+<template><p>unlisted</p></template>`,
+  "src/flows/steps.ts": `import { defineAsyncComponent, markRaw } from 'vue'
+import type { Panel, Step, StepInit } from './types'
+const AmountStep = defineAsyncComponent(() => import('../components/AmountStep.vue'))
+const PinStep = defineAsyncComponent(() => import('../components/PinStep.vue'))
+const PanelBody = defineAsyncComponent(() => import('../components/PanelBody.vue'))
+const Unlisted = defineAsyncComponent(() => import('../components/Unlisted.vue'))
+export const amountStep: StepInit = async () => ({ name: 'amount', main: markRaw(AmountStep) })
+export const pinStep: Step = { name: 'pin', main: markRaw(PinStep) }
+export const panel: Panel = { name: 'panel', main: markRaw(PanelBody) }
+export const unlisted: Step = { name: 'unlisted', main: markRaw(Unlisted) }`,
+};
+
+test.each([
+  [
+    "a named import",
+    "import { amountStep, pinStep, panel } from './steps'\nexport const all = [amountStep, pinStep, panel]",
+  ],
+  ["a dynamic import", "export const load = async () => (await import('./steps')).pinStep"],
+  ["a namespace import", "import * as steps from './steps'\nexport const all = steps"],
+])("links typed registry values another module reads through %s", async (_name, reader) => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noUnusedProps,
+    files: { ...readerFiles, "src/flows/index.ts": reader },
   });
-  expect(diagnostics.map(({ file, confidence }) => [file.split("/").pop(), confidence])).toEqual([
-    ["Preview.vue", "heuristic-medium"],
+  const reported = diagnostics.map(({ file, why }) => [file.split("/").pop(), why]);
+  expect(reported).toContainEqual(["PanelBody.vue", expect.stringContaining('prop "canSkip"')]);
+  expect(reported).toContainEqual(["AmountStep.vue", expect.stringContaining('prop "aliasOnly"')]);
+  expect(reported.map(([file]) => file)).not.toContain("PinStep.vue");
+  expect(reported).not.toContainEqual([
+    "AmountStep.vue",
+    expect.stringContaining('prop "canSkip"'),
   ]);
 });
 
-test.each([
-  ["onBeforeUnmount", "onBeforeUnmount(append)"],
-  ["onUnmounted", "Vue.onUnmounted(() => history.value.push(preview))"],
-])("keeps unused props reported for registry writes only in %s", async (_hook, registration) => {
+test("does not link a typed registry value that nothing reads", async () => {
   const { diagnostics } = await runRuleFixture({
     rule: noUnusedProps,
     files: {
-      "src/Flow.vue": `<script setup lang="ts">
-import { ref, onBeforeUnmount } from 'vue'
-import * as Vue from 'vue'
-import { preview, type Step } from './steps'
-import Preview from './Preview.vue'
-const history = ref<Step[]>([])
-function append() { history.value.push(preview) }
-${registration}
-</script>
-<template>
-  <component v-for="entry in history" :is="entry.main" v-bind="{ canSkip: true }" />
-  <Preview />
-</template>`,
-      "src/steps.ts": `import Preview from './Preview.vue'
-export type Step = { main: typeof Preview }
-export const preview: Step = { main: Preview }`,
-      "src/Preview.vue": `<script setup>defineProps(['canSkip'])</script><template><p /></template>`,
+      ...readerFiles,
+      "src/flows/index.ts": "import { pinStep } from './steps'\nexport const all = [pinStep]",
     },
   });
-  expect(diagnostics.map(({ file, confidence }) => [file.split("/").pop(), confidence])).toEqual([
-    ["Preview.vue", "heuristic-medium"],
+  expect(
+    diagnostics.map(({ file, why, confidence }) => [file.split("/").pop(), why, confidence]),
+  ).toEqual([
+    ["AmountStep.vue", expect.stringContaining('prop "canSkip"'), "heuristic-high"],
+    ["AmountStep.vue", expect.stringContaining('prop "aliasOnly"'), "heuristic-high"],
+    ["PanelBody.vue", expect.stringContaining('prop "canSkip"'), "heuristic-high"],
+    ["Unlisted.vue", expect.stringContaining('prop "canSkip"'), "heuristic-high"],
   ]);
 });
 
@@ -648,6 +646,7 @@ test.skipIf(!existsSync(cli))(
       ["src/components/AmountStep.vue", "staleLabel"],
       ["src/components/PanelBody.vue", "canSkip"],
       ["src/components/ProfileCard.vue", "canSkip"],
+      ["src/components/SummaryStep.vue", "note"],
     ]);
   },
   60_000,
