@@ -8,7 +8,13 @@ import {
   type FunctionNode,
   type Node,
 } from "../../core/ast.js";
-import { binding, importedBinding, resolveFunction, vitestApi } from "./bindings.js";
+import {
+  binding,
+  constDeclaration,
+  importedBinding,
+  resolveFunction,
+  vitestApi,
+} from "./bindings.js";
 import type { testAnalysis } from "./test-calls.js";
 
 type TestAnalysis = NonNullable<ReturnType<typeof testAnalysis>>;
@@ -74,13 +80,45 @@ export function isVitestExpect(
 
 function isAssertionCall(analysis: TestAnalysis, callee: Node): boolean {
   let node = unwrapExpression(callee, TYPE_PARENS_CHAIN);
-  if (isExternalAssertCall(analysis, node)) return true;
+  if (isExternalAssertCall(analysis, node) || isSuperTestAssertion(analysis, node)) return true;
   for (;;) {
     const api = vitestApi(analysis.scope, node);
     if ((api && isAssertionName(api)) || contextAssertion(analysis, node)) return true;
     if (node.type !== "MemberExpression") return false;
     node = unwrapExpression(node.object, TYPE_PARENS_CHAIN);
   }
+}
+
+function isSuperTestAssertion({ scope }: TestAnalysis, callee: Node): boolean {
+  if (callee.type !== "MemberExpression" || memberName(callee) !== "expect") return false;
+  let receiver: Node | null | undefined = unwrapExpression(callee.object, TYPE_PARENS_CHAIN);
+  const seen = new Set<Node>();
+  while (receiver) {
+    if (receiver.type === "Identifier") {
+      const declaration = constDeclaration(scope, receiver);
+      if (!declaration || seen.has(declaration)) return false;
+      seen.add(declaration);
+      receiver = unwrapExpression(declaration.init, TYPE_PARENS_CHAIN);
+    } else if (receiver.type === "CallExpression") {
+      const called: Node = unwrapExpression(receiver.callee, TYPE_PARENS_CHAIN);
+      const imported = importedBinding(scope, called);
+      if (imported?.source === "supertest" && !imported.namespace)
+        return imported.name === "default" || imported.name === "agent";
+      if (called.type !== "MemberExpression") return false;
+      const object: Node = unwrapExpression(called.object, TYPE_PARENS_CHAIN);
+      const factory = importedBinding(scope, object);
+      if (factory?.source === "supertest") {
+        const method = memberName(called);
+        return factory.namespace
+          ? method === "agent" || method === "default"
+          : factory.name === "default" && method === "agent";
+      }
+      receiver = object;
+    } else {
+      return false;
+    }
+  }
+  return false;
 }
 
 function isExternalAssertCall({ scope }: TestAnalysis, callee: Node): boolean {

@@ -162,7 +162,7 @@ function escapesCatch(node: Node, body: Node, { parents }: TestAnalysis): boolea
   return true;
 }
 
-function awaitsSynchronization(argument: Node, { scope }: TestAnalysis): boolean {
+function awaitsSynchronization(argument: Node, { scope, parents }: TestAnalysis): boolean {
   let awaited: Node | null = unwrapExpression(argument, TYPE_PARENS_CHAIN);
   const seen = new Set<Node>();
   while (awaited?.type === "Identifier") {
@@ -174,6 +174,9 @@ function awaitsSynchronization(argument: Node, { scope }: TestAnalysis): boolean
     const declarator = scopeNode(def.node);
     if (declarator.type !== "VariableDeclarator" || declarator.id.type !== "Identifier")
       return true;
+    const declaration = parents.get(declarator);
+    const loop = declaration && parents.get(declaration);
+    if (loop?.type === "ForOfStatement" && loop.left === declaration) return true;
     if (seen.has(declarator)) return true;
     seen.add(declarator);
     awaited = unwrapExpression(declarator.init, TYPE_PARENS_CHAIN);

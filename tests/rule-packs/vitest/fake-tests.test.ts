@@ -142,6 +142,15 @@ test('synchronization alias', async () => { const gate = Promise.resolve(); cons
     ).toEqual(Array(5).fill("VITEST0003"));
   });
 
+  test("preserves synchronization awaits supplied by a for-of loop", async () => {
+    expect(
+      await codes(`
+const gates = [Promise.resolve()]
+test('waits for gates', async () => { for (const gate of gates) await gate })
+`),
+    ).toEqual([]);
+  });
+
   test.each([
     { body: "const cleanup = startCleanup(); await cleanup.finish()", expected: ["VITEST0003"] },
     { body: "const { finish } = startCleanup(); await finish()", expected: ["VITEST0003"] },
@@ -212,6 +221,35 @@ afterEach(() => { check.equal(leaks(), 0) })
 test('with teardown assertion', () => { run() })
 `),
     ).toEqual([]);
+  });
+
+  test.each([
+    [
+      "import supertest from 'supertest'",
+      "const request = supertest(app); await request.get('/idle').expect(204)",
+    ],
+    ["import request from 'supertest'", "await request(app).get('/idle').expect(204)"],
+    ["import { agent as client } from 'supertest'", "await client(app).get('/idle').expect(204)"],
+  ])("recognizes SuperTest teardown assertions from %s", async (declaration, assertion) => {
+    expect(
+      await codes(`
+import { afterEach } from 'vitest'
+${declaration}
+afterEach(async () => { ${assertion} })
+test('drains queue', () => { drainQueue() })
+`),
+    ).toEqual([]);
+  });
+
+  test("does not confuse an unrelated expect method with SuperTest", async () => {
+    expect(
+      await codes(`
+import { afterEach } from 'vitest'
+import createClient from './client'
+afterEach(async () => { const client = createClient(); await client.get('/idle').expect(204) })
+test('empty', () => {})
+`),
+    ).toEqual(["VITEST0003"]);
   });
 
   test("does not treat shadowed or unrelated assert objects as assertions", async () => {
