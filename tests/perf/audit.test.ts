@@ -410,6 +410,29 @@ describe("audit and verdicts CLI", () => {
     expect(stdout).toBe("");
   });
 
+  it("shows snippets from pinned files larger than one MiB", () => {
+    const largePin = commitSource(`1\n2\n3\n4\n5\n6\n${"padding\n".repeat(150_000)}`);
+    const saved = JSON.parse(readFileSync(inventory, "utf8"));
+    saved.corpora[0].sha = largePin;
+    writeFileSync(inventory, JSON.stringify(saved));
+
+    const { status, stderr, stdout } = run(["verdicts", "todo", "--inventory", inventory]);
+    expect(status, stderr).toBe(0);
+    const entries = stdout
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({
+      evidence: findingEvidence(findings[0], largePin),
+      source: [
+        { line: 3, text: "3" },
+        { line: 4, text: "4" },
+        { line: 5, text: "5" },
+      ],
+    });
+  });
+
   it("fails over the false rate and lists stale verdicts on request", () => {
     const record = { ...verdict, evidence: findingEvidence(verdict, pin) };
     mkdirSync(join(lab, "perf", "verdicts", "elk"), { recursive: true });

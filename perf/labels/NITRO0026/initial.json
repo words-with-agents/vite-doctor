@@ -36,6 +36,16 @@
       "corpus": "nuxt-com",
       "file": "server/utils/l10n/access.ts",
       "note": "reads config through useRuntimeConfig"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "server/utils/content/cache.ts",
+      "note": "reads the Vercel-injected VERCEL variable"
+    },
+    {
+      "corpus": "nuxt-ui-chat",
+      "file": "server/api/chats.post.ts",
+      "note": "reads the Vercel-injected VERCEL flag"
     }
   ]
 }

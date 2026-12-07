@@ -1,5 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import {
+import nuxtRulePack, {
   noBrowserGlobalInUniversalCode,
   noHashSensitiveRouteFullpathInSsrMarkup,
   noLegacyProcessClientServer,
@@ -2453,4 +2453,10 @@ useAsyncData('marked', /* nuxt-doctor: async-data-readonly */ () => $fetch('/api
 
   expect(result.diagnostics).toHaveLength(1);
   expect(result.diagnostics[0]?.suggestion).toContain("/* nuxt-doctor: async-data-readonly */");
+});
+
+test("browser globals in universal code run in the strict preset only", () => {
+  const id = noBrowserGlobalInUniversalCode.meta.id;
+  expect(nuxtRulePack.presets.recommended).not.toContain(id);
+  expect(nuxtRulePack.presets.strict).toContain(id);
 });

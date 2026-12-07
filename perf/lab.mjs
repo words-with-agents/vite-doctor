@@ -805,6 +805,7 @@ function inventorySourceReader({ name, prepared, sha }) {
       cwd: clone,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
+      maxBuffer: 64 * 1024 * 1024,
     });
     if (result.error) throw result.error;
     return result.status === 0 ? result.stdout : undefined;

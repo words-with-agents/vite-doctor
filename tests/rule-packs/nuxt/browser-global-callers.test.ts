@@ -210,6 +210,7 @@ test.each([false, true])(
                 vue: "3.5.0",
                 nuxtCompatibility: 4,
               },
+              extends: ["auto", "nuxt/strict"],
               rules: noBrowserGlobalInUniversalCode.meta.id,
               affectedFiles,
             },
@@ -316,6 +317,7 @@ test.each([true, false])(
           vue: "3.5.0",
           nuxtCompatibility: 4 as const,
         },
+        extends: ["auto", "nuxt/strict"],
         rules: noBrowserGlobalInUniversalCode.meta.id,
         cache,
       };
@@ -388,6 +390,7 @@ test.each([true, false])(
           vue: "3.5.0",
           nuxtCompatibility: 4 as const,
         },
+        extends: ["auto", "nuxt/strict"],
         rules: noBrowserGlobalInUniversalCode.meta.id,
         cache,
       };
