@@ -248,7 +248,6 @@ export const ruleDocumentationMetadata = {
     ],
   },
   "design-system/no-raw-status-colors": {
-    description: "Flag hand-paired red, amber and emerald palette classes that mark a state.",
     why: "A red, amber or emerald class with a `dark:` pair already adapts to dark mode, and projects often write error, warning and success states that way when their theme declares one token or none. The pair does not follow a theme change, so the Rule runs in the strict preset only. The same classes without a dark pair stay in no-raw-colors.",
     recommendedReplacement:
       "Use the theme's error, warning and success tokens, which carry both modes in one class.",

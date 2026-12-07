@@ -79,17 +79,17 @@ test("recognizes declared color utilities, not size or width utilities, as dark 
     files: {
       "src/styles.css": `${theme}@theme { --text-mini: 10px; }`,
       "src/App.vue": `<template>
-  <div class="bg-red-500 dark:bg-primary" />
-  <div class="text-red-500 dark:text-mini" />
+  <div class="bg-blue-500 dark:bg-primary" />
+  <div class="text-blue-500 dark:text-mini" />
   <div class="dark:border-zinc-700 border" />
 </template>`,
     },
   });
   expect(
-    sites(result.diagnostics).find((item) => item.why.includes('"bg-red-500"'))?.why,
+    sites(result.diagnostics).find((item) => item.why.includes('"bg-blue-500"'))?.why,
   ).toContain("only through its hand-written dark: pair");
   expect(
-    sites(result.diagnostics).find((item) => item.why.includes('"text-red-500"'))?.why,
+    sites(result.diagnostics).find((item) => item.why.includes('"text-blue-500"'))?.why,
   ).toContain(fixedColorConsequence);
   expect(
     sites(result.diagnostics).find((item) => item.why.includes('"dark:border-zinc-700"'))?.why,
