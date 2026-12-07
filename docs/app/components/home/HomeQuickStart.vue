@@ -89,7 +89,7 @@ const audiences: [Audience, ...Audience[]] = [
         description:
           "After an edit, the agent reruns only the Rule it touched, then the full Doctor Run.",
         command: (pm) =>
-          `${pm.dlx} vite-doctor . --rules nuxt/hydration/no-browser-global-in-universal-code --format agent`,
+          `${pm.dlx} vite-doctor . --rules nuxt/runtime/no-secret-in-public-config --format agent`,
         notes: [
           "The report's commands.verify and commands.rerun hold these templates; commandArgs runs them without a shell.",
         ],

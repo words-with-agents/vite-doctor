@@ -1,12 +1,16 @@
-import { parseSync } from "oxc-parser";
-import { join } from "pathe";
+import { parseSync, type Expression } from "oxc-parser";
+import { dirname, join, resolve } from "pathe";
 import { parse as parseCss } from "postcss";
 import { minVersion, satisfies, subset, validRange } from "semver";
+import stockIndex from "tailwindcss/index.css?raw";
+import stockPreflight from "tailwindcss/preflight.css?raw";
+import stockTheme from "tailwindcss/theme.css?raw";
+import stockUtilities from "tailwindcss/utilities.css?raw";
 import type { RuleContext } from "../../../core/index.js";
 import { propertyKey, TYPE_AND_PARENS, unwrapExpression, walk } from "../../../core/ast.js";
 import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
 import { ownerRoot } from "./inventory.js";
-import { arbitraryUtility } from "./tailwind.js";
+import { arbitraryUtility, baseUtility } from "./tailwind.js";
 
 /** How Doctor reads an arbitrary value against the project's scale, when it differs from @shadcn/lint. */
 export type ScaleReading =
@@ -242,7 +246,7 @@ function namedCandidate(ctx: RuleContext, className: string, major: 3 | 4): stri
 
 // The theme namespaces each utility reads named steps from: `--border-width-*` in a v4 `@theme`,
 // `borderWidth` in a v3 config.
-const hairlineScales: Partial<Record<string, string[]>> = {
+const widthScales: Partial<Record<string, string[]>> = {
   border: ["border-width"],
   "divide-x": ["divide-width", "border-width"],
   "divide-y": ["divide-width", "border-width"],
@@ -261,36 +265,244 @@ const hairlineScales: Partial<Record<string, string[]>> = {
   "max-h": ["max-height", "spacing"],
 };
 
+type WidthTheme = ReadonlyMap<string, string> | null;
+
+const stockStylesheets = new Map([
+  ["tailwindcss/index.css", stockIndex],
+  ["tailwindcss/preflight.css", stockPreflight],
+  ["tailwindcss/theme.css", stockTheme],
+  ["tailwindcss/utilities.css", stockUtilities],
+]);
+
+export function v4WidthTheme(ctx: RuleContext, file: string): Promise<WidthTheme> {
+  const key = `design-system:width-theme:${file}`;
+  let pending = ctx.cache.get<Promise<WidthTheme>>(key);
+  if (!pending) {
+    pending = compileWidthTheme(ctx, file);
+    ctx.cache.set(key, pending);
+  }
+  return pending;
+}
+
+async function compileWidthTheme(ctx: RuleContext, file: string): Promise<WidthTheme> {
+  const css = ctx.fs.readText(file);
+  if (css === undefined) return null;
+  const { __unstable__loadDesignSystem } = await import("tailwindcss");
+  try {
+    const design = await __unstable__loadDesignSystem(css, {
+      base: dirname(file),
+      async loadStylesheet(id, base) {
+        const stockPath =
+          id === "tailwindcss" ? "tailwindcss/index.css" : id.replace(/(?:\.css)?$/, ".css");
+        const stock = stockStylesheets.get(stockPath);
+        if (stock !== undefined) return { path: stockPath, base, content: stock };
+        const path = resolve(base, id);
+        if (!/^\.{1,2}\//.test(id)) throw new Error("Unresolved stylesheet");
+        const stylesheet = ctx.fs.stat(path)?.isFile() ? path : `${path}.css`;
+        const content = ctx.fs.readText(stylesheet);
+        if (content === undefined) throw new Error("Unresolved stylesheet");
+        return { path: stylesheet, base: dirname(stylesheet), content };
+      },
+      async loadModule(id, base, kind) {
+        if (kind !== "config") throw new Error("Executable Tailwind plugin");
+        const path = resolveWidthConfig(ctx, id, base);
+        const source = ctx.fs.readText(path);
+        const theme = source === undefined ? undefined : literalWidthConfig(path, source);
+        if (!theme) throw new Error("Unreadable Tailwind config");
+        return { path, base: dirname(path), module: { theme } };
+      },
+    });
+    return new Map([...design.theme.entries()].map(([key, { value }]) => [key, value]));
+  } catch {
+    return null;
+  }
+}
+
+function resolveWidthConfig(ctx: RuleContext, id: string, base: string): string {
+  if (!/^\.{1,2}\//.test(id)) throw new Error("Unresolved Tailwind config");
+  const path = resolve(base, id);
+  for (const stem of [path, join(path, "index")]) {
+    for (const extension of ["", ".js", ".json", ".node", ".ts"]) {
+      const candidate = `${stem}${extension}`;
+      if (ctx.fs.stat(candidate)?.isFile()) return candidate;
+    }
+    if (ctx.fs.stat(join(path, "package.json"))?.isFile()) break;
+  }
+  throw new Error("Unresolved Tailwind config");
+}
+
+const widthConfigKeys = new Set(
+  Object.values(widthScales).flatMap((scales) =>
+    (scales ?? []).map((scale) => scale.replace(/-(\w)/g, (_, char: string) => char.toUpperCase())),
+  ),
+);
+
+function literalWidthConfig(file: string, source: string) {
+  const { program, errors } = parseSync(file, source, { sourceType: "unambiguous" });
+  if (errors.length || program.body.length !== 1) return undefined;
+  const [statement] = program.body;
+  let exported: Expression;
+  if (
+    statement.type === "ExportDefaultDeclaration" &&
+    statement.declaration.type !== "FunctionDeclaration" &&
+    statement.declaration.type !== "ClassDeclaration" &&
+    statement.declaration.type !== "TSInterfaceDeclaration"
+  ) {
+    exported = statement.declaration;
+  } else if (
+    statement.type === "ExpressionStatement" &&
+    statement.expression.type === "AssignmentExpression"
+  ) {
+    const { left, operator, right } = statement.expression;
+    if (
+      operator !== "=" ||
+      left.type !== "MemberExpression" ||
+      left.computed ||
+      left.object.type !== "Identifier" ||
+      left.object.name !== "module" ||
+      left.property.type !== "Identifier" ||
+      left.property.name !== "exports"
+    )
+      return undefined;
+    exported = right;
+  } else return undefined;
+  const options = literalProperties(exported);
+  if (!options) return undefined;
+  for (const key of ["presets", "plugins"]) {
+    const option = options.get(key);
+    if (option && !(option.type === "ArrayExpression" && !option.elements.length)) return undefined;
+  }
+  const theme = options.get("theme");
+  if (!theme) return {};
+  const properties = literalProperties(theme);
+  if (!properties) return undefined;
+  const scales = literalWidthScales(properties);
+  const extend = properties.get("extend");
+  const extra = extend && literalProperties(extend);
+  const extendedScales = extra && literalWidthScales(extra);
+  return scales && (!extend || extendedScales) ? { ...scales, extend: extendedScales } : undefined;
+}
+
+function literalWidthScales(properties: Map<string, Expression>) {
+  const scales: Record<string, Record<string, string | number>> = {};
+  for (const [name, expression] of properties) {
+    if (!widthConfigKeys.has(name)) continue;
+    const entries = literalProperties(expression);
+    if (!entries) return undefined;
+    const steps: [string, string | number][] = [];
+    for (const [step, entry] of entries) {
+      if (
+        entry.type !== "Literal" ||
+        (typeof entry.value !== "string" && typeof entry.value !== "number")
+      )
+        return undefined;
+      steps.push([step, entry.value]);
+    }
+    scales[name] = Object.fromEntries(steps);
+  }
+  return scales;
+}
+
+function literalProperties(expression: Expression): Map<string, Expression> | undefined {
+  const object = unwrapExpression(expression, TYPE_AND_PARENS);
+  if (object.type !== "ObjectExpression") return undefined;
+  const entries = new Map<string, Expression>();
+  for (const property of object.properties) {
+    if (
+      property.type !== "Property" ||
+      property.kind !== "init" ||
+      property.method ||
+      property.computed
+    )
+      return undefined;
+    const key = propertyKey(property.key, false);
+    if (key === undefined || ["__proto__", "constructor", "prototype"].includes(key))
+      return undefined;
+    entries.set(key, unwrapExpression(property.value, TYPE_AND_PARENS));
+  }
+  return entries;
+}
+
 /**
- * A hairline thinner than 2px that is not a whole pixel, such as `border-[1.5px]` or `stroke-[1.5]`.
- * The width, stroke, and spacing scales of Tailwind v3 and v4 step from 0 to 1px to 2px, so no
- * step holds it unless the project's Tailwind config or theme stylesheet declares one on the scale
- * the utility reads.
+ * Hairlines fall between default scale steps. Tailwind v4 also has numeric border and stroke
+ * utilities that don't require a theme token. Neither exemption applies to declared steps.
  */
-export function isHairline(ctx: RuleContext, className: string, themeFile: string | null): boolean {
-  const parts = arbitraryParts.exec(className);
-  const utility = parts?.[4].replace(/^border-[xytrblse]$/, "border") ?? "";
-  const scales = hairlineScales[utility];
-  if (!parts || parts[3] || !scales) return false;
-  const value = /^(\d*\.?\d+)(px)?$/.exec(parts[5]);
+export function isUnscaledWidth(
+  ctx: RuleContext,
+  className: string,
+  themeFile: string | null,
+  version: TailwindVersion | undefined,
+  widthTheme: WidthTheme | undefined,
+): boolean | "unknown" {
+  const parts = arbitraryUtility(className);
+  if (!parts || parts.negative || parts.modifier) return false;
+  const v4 = version?.major === 4;
+  const utility = parts.utility.replace(
+    v4 ? /^border-(?:[xytrblse]|bs|be)$/ : /^border-[xytrblse]$/,
+    "border",
+  );
+  const scales = widthScales[utility];
+  if (!scales) return false;
+  const value = /^(\d*\.?\d+)(px)?$/.exec(parts.value);
   if (!value || (!value[2] && utility !== "stroke")) return false;
+  if (
+    parts.hint &&
+    (!v4 ||
+      !(
+        (utility === "border" && parts.hint === "length") ||
+        (utility === "stroke" && parts.hint === (value[2] ? "length" : "number"))
+      ))
+  )
+    return false;
   const width = Number(value[1]);
-  if (!(width > 0 && width < 2) || Number.isInteger(width)) return false;
-  const unitless = utility === "stroke";
+  const hairline = width > 0 && width < 2 && !Number.isInteger(width);
+  const wholeWidth =
+    v4 && Number.isInteger(width) && (utility === "border" || (utility === "stroke" && !value[2]));
+  if (!hairline && !wholeWidth) return false;
+  return lacksWidthStep(ctx, themeFile, scales, width, utility === "stroke", version, widthTheme);
+}
+
+export function isUnthemedStrokeWidth(
+  ctx: RuleContext,
+  className: string,
+  themeFile: string | null,
+  version: TailwindVersion | undefined,
+  widthTheme: WidthTheme | undefined,
+): boolean | "unknown" {
+  const value = /^!?\[stroke-width:([^\]]+)\]!?$/.exec(baseUtility(className))?.[1];
+  if (value === undefined) return false;
+  const width = pixels(value, true);
   return (
-    !(themeFile && stylesheetDeclaresStep(ctx, themeFile, scales, width, unitless)) &&
+    width === undefined ||
+    lacksWidthStep(ctx, themeFile, widthScales.stroke!, width, true, version, widthTheme)
+  );
+}
+
+function lacksWidthStep(
+  ctx: RuleContext,
+  themeFile: string | null,
+  scales: string[],
+  width: number,
+  unitless: boolean,
+  version: TailwindVersion | undefined,
+  widthTheme: WidthTheme | undefined,
+): boolean | "unknown" {
+  if (version?.major === 4) {
+    if (widthTheme === null) return "unknown";
+    return !widthTheme || !themeDeclaresStep(widthTheme, scales, width, unitless);
+  }
+  return (
+    !(themeFile && themeDeclaresStep(themeDeclarations(ctx, themeFile), scales, width, unitless)) &&
     !projectConfigs(ctx).some((file) => configDeclaresStep(ctx, file, scales, width, unitless))
   );
 }
 
-function stylesheetDeclaresStep(
-  ctx: RuleContext,
-  file: string,
+function themeDeclaresStep(
+  declarations: ReadonlyMap<string, string>,
   scales: string[],
   width: number,
   unitless: boolean,
 ): boolean {
-  const declarations = themeDeclarations(ctx, file);
   const named = new RegExp(`^--(?:${scales.join("|")})-[\\w-]+$`);
   for (const [name, value] of declarations) {
     if (named.test(name) && matchesWidth(value, width, unitless)) return true;

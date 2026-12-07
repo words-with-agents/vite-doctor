@@ -1,5 +1,6 @@
 import type { RuleContext } from "../../../../core/index.js";
 import { createRule, isNuxtVueRuntimePath, report } from "./shared.js";
+import { isNuxtAppRoot } from "./resource-cleanup-evidence/app-lifetime.js";
 import { uncleanedLifecycleResources } from "./resource-cleanup-evidence/index.js";
 
 const MESSAGES = {
@@ -20,7 +21,9 @@ const MESSAGES = {
 type Cleanup = keyof typeof MESSAGES;
 
 function reportUncleaned(ctx: RuleContext, id: string, owns: (cleanup: Cleanup) => boolean) {
-  if (ctx.project.framework === "nuxt" && !isNuxtVueRuntimePath(ctx.file.relativePath)) return;
+  const path = ctx.file.relativePath;
+  if (ctx.project.framework === "nuxt" && !isNuxtAppRoot(path) && !isNuxtVueRuntimePath(path))
+    return;
   return {
     Program() {
       for (const resource of uncleanedLifecycleResources(ctx)) {

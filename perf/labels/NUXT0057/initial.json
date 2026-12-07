@@ -1,0 +1,24 @@
+{
+  "rule": "nuxt/seo/prefer-seo-composables",
+  "positives": [
+    {
+      "corpus": "elk",
+      "file": "app/app.vue",
+      "line": 10,
+      "note": "og:url meta through useHead"
+    },
+    {
+      "corpus": "nuxt-movies",
+      "file": "app/pages/[type]/[id].vue",
+      "line": 21,
+      "note": "title and description meta through useHead"
+    },
+    {
+      "corpus": "vuesion",
+      "file": "src/pages/index.vue",
+      "line": 43,
+      "note": "title and description meta through useHead"
+    }
+  ],
+  "controls": []
+}

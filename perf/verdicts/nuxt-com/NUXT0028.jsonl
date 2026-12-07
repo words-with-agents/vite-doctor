@@ -1,0 +1,1 @@
+{"corpus":"nuxt-com","code":"NUXT0028","file":"app/composables/useHostingProviders.ts","line":4,"column":40,"message":"This keyed composable relies on a generated location key.","verdict":"correct","cluster":"unkeyed or random key","reason":"read before round 10 in a fully read correct cluster","reader":"audit-before-r10","doctor":"0ddb65ffec4"}

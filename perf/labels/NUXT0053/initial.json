@@ -1,0 +1,24 @@
+{
+  "rule": "nuxt/runtime/no-plain-env-in-app-code",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/app.vue",
+      "line": 125,
+      "note": "process.env.NODE_ENV is replaced at build time"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/plugins/domainChecker.ts",
+      "line": 9,
+      "note": "process.env.NODE_ENV is replaced at build time"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/utils/umamiScript.ts",
+      "line": 15,
+      "note": "process.env.NODE_ENV is replaced at build time"
+    }
+  ]
+}
