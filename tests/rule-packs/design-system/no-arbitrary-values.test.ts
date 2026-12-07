@@ -275,6 +275,24 @@ test("skips values no token scale can express and keeps colors and plain lengths
   ]);
 });
 
+test("allows shadow and border tints of a design doc color, at any opacity", async () => {
+  const result = await findings({
+    "DESIGN.md": '---\ncolors:\n  ink: "#1F2348"\n  paper: "#FFFFFF"\n---\n',
+    "src/styles.css": v4Theme,
+    "src/Card.vue": `<template>
+  <div class="shadow-[0_4px_12px_rgba(31,35,72,0.2)] hover:shadow-[0_0_0_100vh_white] border-[rgb(31_35_72/10%)] border-bs-[#1f2348] outline-[2px_solid_#1f2348]" />
+  <div class="shadow-[0_4px_12px_rgba(31,35,72,0.2),0_1px_2px_rgba(0,0,0,0.1)] shadow-[0_0_8px_color-mix(in_srgb,#1F2348_40%,white)] bg-[rgba(31,35,72,0.2)] shadow-[0_2px_4px_var(--ink,#1f2348)] border-[3px]" />
+</template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "shadow-[0_4px_12px_rgba(31,35,72,0.2),0_1px_2px_rgba(0,0,0,0.1)]",
+    "shadow-[0_0_8px_color-mix(in_srgb,#1F2348_40%,white)]",
+    "bg-[rgba(31,35,72,0.2)]",
+    "shadow-[0_2px_4px_var(--ink,#1f2348)]",
+    "border-[3px]",
+  ]);
+});
+
 test("allows an arbitrary value the design doc prescribes, and only that one", async () => {
   const designDoc = `---
 colors:
@@ -593,3 +611,35 @@ test.each([
     for (const [index, name] of names.entries()) expect(result[index].fix).toContain(name);
   },
 );
+
+test("skips arbitrary properties no theme namespace holds and keeps themed ones", async () => {
+  const result = await findings({
+    "src/styles.css": `${v4Theme}
+@theme {
+  --spacing-panel: 13px;
+  --animate-pulse: pulse 2s infinite;
+  --ease-snappy: cubic-bezier(.2,0,0,1);
+}
+`,
+    "src/Card.vue": [
+      "<template>",
+      '  <div class="[mask-type:luminance] [content-visibility:auto] sm:[--modal-panel-cap:90vh] [view-transition-name:chat-prompt]" />',
+      '  <div class="[contain-intrinsic-size:auto_10rem] [overflow-wrap:anywhere] [clip-path:inset(0_50%_0_0)] [scrollbar-width:none]" />',
+      '  <div class="[transform-box:fill-box]" />',
+      '  <div class="[margin-top:13px] hover:[border-radius:7px] [color:#ff0000] [box-shadow:0_4px_12px_rgba(0,0,0,0.2)]" />',
+      '  <div class="[flex-basis:13px] [text-indent:13px] [animation:pulse_2s_infinite] [transition-timing-function:cubic-bezier(.2,0,0,1)]" />',
+      "</template>",
+      "",
+    ].join("\n"),
+  });
+  expect(result.map(({ className }) => className)).toEqual([
+    "[margin-top:13px]",
+    "hover:[border-radius:7px]",
+    "[color:#ff0000]",
+    "[box-shadow:0_4px_12px_rgba(0,0,0,0.2)]",
+    "[flex-basis:13px]",
+    "[text-indent:13px]",
+    "[animation:pulse_2s_infinite]",
+    "[transition-timing-function:cubic-bezier(.2,0,0,1)]",
+  ]);
+});

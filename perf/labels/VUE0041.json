@@ -1,0 +1,82 @@
+{
+  "code": "VUE0041",
+  "rule": "vue/reactivity/no-constant-computed",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "elk",
+      "file": "app/composables/users.ts",
+      "note": "computed reading a ref"
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/pages/realtime/mqtt.vue",
+      "note": "computed reading a ref"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/remote/components/Scanner.vue",
+      "note": "computed reading a ref"
+    }
+  ],
+  "audit": {
+    "doctor": "93002f70c",
+    "preset": "auto",
+    "clusters": [
+      {
+        "shape": "constant computed used as a Ref placeholder or documented stub",
+        "corpus": "capgo",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "constant computed used as a Ref placeholder or documented stub",
+        "corpus": "elk",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "constant computed used as a Ref placeholder or documented stub",
+        "corpus": "fantastic-admin",
+        "findings": 9,
+        "read": 9,
+        "correct": 0,
+        "debatable": 9,
+        "false": 0
+      },
+      {
+        "shape": "constant computed used as a Ref placeholder or documented stub",
+        "corpus": "hoppscotch",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "constant computed used as a Ref placeholder or documented stub",
+        "corpus": "slidev",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "constant computed used as a Ref placeholder or documented stub",
+        "corpus": "vue-vben-admin",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      }
+    ]
+  }
+}
