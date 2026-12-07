@@ -17,7 +17,7 @@ test.each([
         root,
         framework: "vue",
         runtimeTarget: { vue: "3.5.0" },
-        extends: ["auto", "vite-doctor/typescript/strict"],
+        extends: "strict",
         cache: false,
       });
       expect(result.diagnostics.map((diagnostic) => diagnostic.ruleId)).toContain(

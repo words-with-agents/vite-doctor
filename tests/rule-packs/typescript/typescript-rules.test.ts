@@ -890,7 +890,7 @@ console.log(userId, safeUserId)`,
   });
 
   test("activates strict rules for TypeScript only, and none by default", async () => {
-    const strict = { extends: ["auto", "vite-doctor/typescript/strict"] };
+    const strict = { extends: "strict" } as const;
     const typescriptResult = await runBuiltinFixture(
       { "src/index.ts": "export const user = JSON.parse(text) as User" },
       strict,
@@ -919,7 +919,7 @@ console.log(userId, safeUserId)`,
     async (ext) => {
       const result = await runBuiltinFixture(
         { [`src/index.${ext}`]: "export const user = JSON.parse(text) as User" },
-        { extends: ["auto", "vite-doctor/typescript/strict"] },
+        { extends: "strict" },
       );
 
       expect(result.diagnostics.map((item) => item.ruleId)).toContain(
@@ -935,7 +935,7 @@ console.log(userId, safeUserId)`,
 const user = JSON.parse(text) as User
 </script>`,
       },
-      { framework: "vue", extends: ["auto", "vite-doctor/typescript/strict"] },
+      { framework: "vue", extends: "strict" },
     );
 
     expect(result.diagnostics.map((item) => item.ruleId)).toContain(
