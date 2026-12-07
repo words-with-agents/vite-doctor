@@ -385,7 +385,7 @@ ${hook}(() => {
       ? []
       : [
           {
-            code: "VUE0004",
+            code: "VUE0058",
             why: "Lifecycle cleanup is registered, but Doctor could not verify that this resource is acquired before teardown. If acquisition is delayed, cleanup could run first.",
             fix: "Verify that lifecycle cleanup covers this resource even if acquisition is delayed.",
           },

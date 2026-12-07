@@ -50,11 +50,7 @@ export const requireLifecycleCleanup = createRule({
     requires: { script: true, vue: true },
   },
   create(ctx) {
-    return reportUncleaned(
-      ctx,
-      "vue/lifecycle/require-cleanup",
-      (cleanup) => cleanup !== "unverified",
-    );
+    return reportUncleaned(ctx, "vue/lifecycle/require-cleanup", (cleanup) => cleanup === "none");
   },
 });
 
@@ -80,10 +76,6 @@ export const verifyLifecycleCleanup = createRule({
     requires: { script: true, vue: true },
   },
   create(ctx) {
-    return reportUncleaned(
-      ctx,
-      "vue/lifecycle/verify-cleanup",
-      (cleanup) => cleanup === "unverified",
-    );
+    return reportUncleaned(ctx, "vue/lifecycle/verify-cleanup", (cleanup) => cleanup !== "none");
   },
 });
