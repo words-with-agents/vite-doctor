@@ -29,7 +29,7 @@
     },
     {
       "corpus": "kun-galgame",
-      "file": "app/app.vue",
+      "file": "apps/web/app/app.vue",
       "note": "uses route.path"
     }
   ],

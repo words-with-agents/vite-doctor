@@ -5,7 +5,7 @@
   "controls": [
     {
       "corpus": "sink",
-      "file": "utils/export-file.ts",
+      "file": "shared/utils/export-file.ts",
       "note": "no composable call"
     }
   ],
