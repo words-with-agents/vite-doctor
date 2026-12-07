@@ -37,28 +37,29 @@
       "corpus": "nuxt-com",
       "file": "server/utils/l10n/access.ts",
       "note": "reads config through useRuntimeConfig"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "server/utils/content/cache.ts",
+      "note": "reads the Vercel-injected VERCEL variable"
+    },
+    {
+      "corpus": "nuxt-ui-chat",
+      "file": "server/api/chats.post.ts",
+      "note": "reads the Vercel-injected VERCEL flag"
     }
   ],
   "audit": {
-    "doctor": "0ddb65ffec4",
+    "doctor": "bcb22461f",
     "preset": "auto",
     "clusters": [
       {
-        "shape": "application settings and Vercel platform variables",
+        "shape": "application settings and unlisted VERCEL_ variables",
         "corpus": "nuxt-com",
-        "findings": 27,
-        "read": 27,
+        "findings": 14,
+        "read": 14,
         "correct": 13,
-        "debatable": 14,
-        "false": 0
-      },
-      {
-        "shape": "process.env.VERCEL platform flag",
-        "corpus": "nuxt-ui-chat",
-        "findings": 2,
-        "read": 2,
-        "correct": 0,
-        "debatable": 2,
+        "debatable": 1,
         "false": 0
       },
       {
