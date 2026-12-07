@@ -1,8 +1,22 @@
 {
   "code": "NUXT0055",
   "rule": "nuxt/security/no-unsafe-usehead-script",
-  "positives": [],
-  "controls": [],
+  "positives": [
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/app.vue",
+      "line": 23,
+      "note": "script src built from runtimeConfig.public values through a function call: debatable, still reported"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "elk",
+      "file": "app/plugins/setup-head-script.server.ts",
+      "line": 10,
+      "note": "inline script built from imported constants, import.meta.dev and JSON.stringify of an imported map"
+    }
+  ],
   "audit": {
     "doctor": "0ddb65ffec4",
     "preset": "auto",
