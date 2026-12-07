@@ -34,7 +34,7 @@ export function colorUtility(base: string, tokens: ReadonlySet<string>) {
   if (utility && value && tokens.has(value)) return { utility, value };
   // A token can itself start with a segment such as `offset-` or `s-`.
   const dash = utility?.indexOf("-") ?? -1;
-  if (dash < 0 || !utility || !value) return undefined;
+  if (dash < 0 || !utility || !value || utility === "drop-shadow") return undefined;
   const suffix = `${utility.slice(dash + 1)}-${value}`;
   if (tokens.has(suffix)) return { utility: utility.slice(0, dash), value: suffix };
   return undefined;

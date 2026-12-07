@@ -32,7 +32,7 @@ export function readScale(
     return undefined;
   const generic = { messageId: "arbitraryValue" } as const;
   if (!version) return scaleComparison ? generic : undefined;
-  const equivalent = namedKeywordOrLineHeight(ctx, className, version.major);
+  const equivalent = namedKeywordOrLineHeight(ctx, className, version);
   if (equivalent) return { messageId: "arbitraryValueWithScale", replacement: equivalent };
   if (version.major === 3) {
     const spacing = v3Spacing(ctx, className, version.minor);
@@ -47,7 +47,7 @@ export function readScale(
   return replacement ? { messageId: "arbitraryValueWithScale", replacement } : undefined;
 }
 
-type TailwindVersion = { major: 3 | 4; minor: number };
+type TailwindVersion = { major: 3 | 4; minor: number; patch: number };
 
 export function tailwindVersion(ctx: RuleContext): TailwindVersion | undefined {
   const root = ownerRoot(ctx);
@@ -57,7 +57,7 @@ export function tailwindVersion(ctx: RuleContext): TailwindVersion | undefined {
     if ("tailwindcss" in deps) {
       const version = rangeInMajor(deps.tailwindcss);
       if (version?.major !== 3 && version?.major !== 4) return undefined;
-      return { major: version.major, minor: version.minor };
+      return { major: version.major, minor: version.minor, patch: version.patch };
     }
     for (const [name, firstV4] of [
       ["@nuxtjs/tailwindcss", 7],
@@ -67,7 +67,7 @@ export function tailwindVersion(ctx: RuleContext): TailwindVersion | undefined {
       if (!(name in deps)) continue;
       const version = rangeInMajor(deps[name]);
       if (!version) return undefined;
-      return { major: version.major < firstV4 ? 3 : 4, minor: 0 };
+      return { major: version.major < firstV4 ? 3 : 4, minor: 0, patch: 0 };
     }
   }
   return undefined;
@@ -192,7 +192,7 @@ const colorThemeKeys: Partial<Record<string, string>> = {
 function namedKeywordOrLineHeight(
   ctx: RuleContext,
   className: string,
-  major: 3 | 4,
+  { major, minor, patch }: TailwindVersion,
 ): string | undefined {
   const parts = arbitraryUtility(className);
   if (!parts || parts.negative) return undefined;
@@ -201,6 +201,7 @@ function namedKeywordOrLineHeight(
     `${variants}${leading}${utility}-${suffix}${modifier}${trailing}`;
   if (
     major === 4 &&
+    (minor > 1 || (minor === 1 && patch >= 5)) &&
     !hint &&
     !modifier &&
     /^(?:min-|max-)?h$/.test(utility) &&
@@ -212,7 +213,8 @@ function namedKeywordOrLineHeight(
   if ((hint && hint !== "color") || (keyword !== "inherit" && keyword !== "currentcolor"))
     return undefined;
   const key = colorThemeKeys[utility.replace(/^border-[xytrblse]$/, "border")];
-  if (major === 3 && (!key || customizesTheme(ctx, `colors|${key}`))) return undefined;
+  const configKeys = `colors|${key}|blocklist${utility === "text" ? "|fontSize" : ""}`;
+  if (major === 3 && (!key || customizesTheme(ctx, configKeys))) return undefined;
   if (!key && !(major === 4 && /^(?:inset-ring|border-b[se]|placeholder)$/.test(utility)))
     return undefined;
   return named(keyword === "inherit" ? "inherit" : "current");

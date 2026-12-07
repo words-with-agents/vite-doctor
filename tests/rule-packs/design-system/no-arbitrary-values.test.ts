@@ -597,7 +597,8 @@ test("keeps variants, important markers, and opacity on named color equivalents"
 
 test.each([
   ["^3.4.0", ["bg-inherit", "text-current"]],
-  ["^4.0.0", ["bg-inherit", "text-current", "h-lh", "min-h-lh", "max-h-lh"]],
+  ["^4.0.0", ["bg-inherit", "text-current"]],
+  ["^4.1.5", ["bg-inherit", "text-current", "h-lh", "min-h-lh", "max-h-lh"]],
 ] as const)(
   "keeps exact keyword and line-height equivalents on Tailwind %s",
   async (tailwindcss, names) => {
@@ -611,6 +612,24 @@ test.each([
     for (const [index, name] of names.entries()) expect(result[index].fix).toContain(name);
   },
 );
+
+test.each([
+  [
+    "theme.extend.fontSize.current",
+    "module.exports = { theme: { extend: { fontSize: { current: '2rem' } } } };",
+    "text-[color:currentColor]",
+  ],
+  ["blocklist", "module.exports = { blocklist: ['bg-inherit'] };", "bg-[inherit]"],
+])("keeps the arbitrary keyword when a Tailwind v3 config sets %s", async (_, config, classes) => {
+  const result = await findings(
+    {
+      "tailwind.config.js": config,
+      "src/Card.vue": `<template><div class="${classes}" /></template>`,
+    },
+    { tailwindcss: "^3.4.0" },
+  );
+  expect(result).toEqual([]);
+});
 
 test("skips arbitrary properties no theme namespace holds and keeps themed ones", async () => {
   const result = await findings({

@@ -2,6 +2,7 @@ import { expect, test } from "vite-plus/test";
 import { noRawColors } from "../../../src/rule-packs/design-system/index.ts";
 import { fixedColorConsequence } from "../../../src/rule-packs/design-system/rules/copy.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
+import { colorUtility } from "../../../src/rule-packs/design-system/rules/tailwind.ts";
 
 const tailwind = { tailwindcss: "^4.0.0" };
 const theme =
@@ -867,4 +868,13 @@ test.each([
     },
   });
   expect(result.diagnostics.map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual(["text-secondary"]);
+});
+
+test("colorUtility matches drop-shadow only against its own tokens", () => {
+  expect(colorUtility("drop-shadow-regal", new Set(["shadow-regal"]))).toBeUndefined();
+  expect(colorUtility("drop-shadow-regal", new Set(["regal"]))).toEqual({
+    utility: "drop-shadow",
+    value: "regal",
+  });
+  expect(colorUtility("text-shadow-regal", new Set(["shadow-regal"]))).toBeDefined();
 });
