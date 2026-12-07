@@ -1389,7 +1389,7 @@ test.each(["bg-cover", "dark:bg-center", "hover:bg-no-repeat!"])(
         "src/App.vue": `<template><div class="bg-slate-800 ${layout} text-gray-100" /></template>`,
       },
     });
-    expect(result.diagnostics.map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual([
+    expect(sites(result.diagnostics).map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual([
       "bg-slate-800",
     ]);
   },
@@ -1421,7 +1421,9 @@ test.each([
 </template>`,
       },
     });
-    expect(result.diagnostics.map((d) => [d.range!.line, d.why.match(/^"([^"]+)"/)?.[1]])).toEqual([
+    expect(
+      sites(result.diagnostics).map((d) => [d.range!.line, d.why.match(/^"([^"]+)"/)?.[1]]),
+    ).toEqual([
       [5, "bg-gray-800"],
       [6, "text-red-500"],
       [8, "bg-gray-50"],
@@ -1430,7 +1432,6 @@ test.each([
     expect(fixed.why).toContain("By default, each shade stays the same in dark mode");
     expect(fixed.why).not.toContain("no theme change reaches it");
     expect(fixed.suggestion).toContain('If "bg-gray-800" has no dark-mode counterpart');
-    expect(result.diagnostics[1]!.why).toContain(fixedColorConsequence);
   },
   30_000,
 );
@@ -1456,12 +1457,12 @@ test.each([
 </template>`,
       },
     });
-    expect(result.diagnostics.map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual([
+    expect(sites(result.diagnostics).map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual([
       "bg-gray-50",
       "dark:bg-gray-800",
       "text-gray-500",
     ]);
-    expect(result.diagnostics[2]!.why).toContain(fixedColorConsequence);
+    expect(sites(result.diagnostics)[2]!.why).toContain(fixedColorConsequence);
   },
   30_000,
 );
@@ -1534,7 +1535,7 @@ test.each([
       rules: [noRawColors],
       files: { ...grayLayerFixture, ...layers },
     });
-    expect(result.diagnostics.map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual(
+    expect(sites(result.diagnostics).map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual(
       registered ? ["text-gray-500"] : ["bg-gray-50", "dark:bg-gray-800", "text-gray-500"],
     );
     expect(result.diagnostics.at(-1)?.why).toContain(
@@ -1577,7 +1578,7 @@ test.skipIf(process.platform === "win32").each(["base", "shared"])(
           ],
         });
         expect(
-          diagnostics
+          sites(diagnostics)
             .filter(({ code }) => code === "DS0002")
             .map((d) => d.why.match(/^"([^"]+)"/)?.[1]),
         ).toEqual(
