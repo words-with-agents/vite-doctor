@@ -298,7 +298,12 @@ test("nuxt/kit modules with only a Nuxt devDependency retain module diagnostics"
     "src/module.ts":
       "import { defineNuxtModule } from 'nuxt/kit'; export default defineNuxtModule({ setup() {} })",
   });
-  const result = await runViteDoctor({ root, cache: false, rules: "nuxt/module/require-meta" });
+  const result = await runViteDoctor({
+    root,
+    cache: false,
+    rules: "nuxt/module/require-meta",
+    extends: ["auto", "nuxt/strict"],
+  });
   expect(result.diagnostics.some((item) => item.ruleId === "nuxt/module/require-meta")).toBe(true);
 });
 

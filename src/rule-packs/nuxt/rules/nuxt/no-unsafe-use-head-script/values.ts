@@ -51,7 +51,7 @@ const SYNTHETIC_TYPES: ReadonlySet<string> = new Set([
 
 export type ValuePredicate = (node: Value) => boolean;
 
-export type ResolveValue = (input: Value | null | undefined, matches: ValuePredicate) => boolean;
+type ResolveValue = (input: Value | null | undefined, matches: ValuePredicate) => boolean;
 
 export interface ValueReader {
   resolve: ResolveValue;
