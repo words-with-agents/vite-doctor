@@ -32,7 +32,7 @@ export function readScale(
     return undefined;
   const generic = { messageId: "arbitraryValue" } as const;
   if (!version) return scaleComparison ? generic : undefined;
-  const equivalent = namedKeywordOrLineHeight(ctx, className, version);
+  const equivalent = namedKeywordOrLineHeight(className, version);
   if (equivalent) return { messageId: "arbitraryValueWithScale", replacement: equivalent };
   if (version.major === 3) {
     const spacing = v3Spacing(ctx, className, version.minor);
@@ -171,36 +171,20 @@ function projectConfigs(ctx: RuleContext): string[] {
   return [...roots].flatMap((root) => configFiles.map((file) => join(root, file)));
 }
 
-const colorThemeKeys: Partial<Record<string, string>> = {
-  bg: "backgroundColor",
-  text: "textColor",
-  border: "borderColor",
-  divide: "divideColor|borderColor",
-  ring: "ringColor",
-  "ring-offset": "ringOffsetColor",
-  outline: "outlineColor",
-  decoration: "textDecorationColor",
-  accent: "accentColor",
-  caret: "caretColor",
-  fill: "fill",
-  stroke: "stroke",
-  from: "gradientColorStops",
-  via: "gradientColorStops",
-  to: "gradientColorStops",
-};
+const keywordColorUtilities =
+  /^(?:bg|text|border(?:-[xytrblse]|-b[se])?|divide|ring(?:-offset)?|inset-ring|outline|decoration|accent|caret|fill|stroke|from|via|to|placeholder)$/;
 
 function namedKeywordOrLineHeight(
-  ctx: RuleContext,
   className: string,
   { major, minor, patch }: TailwindVersion,
 ): string | undefined {
+  if (major !== 4) return undefined;
   const parts = arbitraryUtility(className);
   if (!parts || parts.negative) return undefined;
   const { variants, leading, utility, hint, value, modifier, trailing } = parts;
   const named = (suffix: string) =>
     `${variants}${leading}${utility}-${suffix}${modifier}${trailing}`;
   if (
-    major === 4 &&
     (minor > 1 || (minor === 1 && patch >= 5)) &&
     !hint &&
     !modifier &&
@@ -210,12 +194,11 @@ function namedKeywordOrLineHeight(
   )
     return named("lh");
   const keyword = value.toLowerCase();
-  if ((hint && hint !== "color") || (keyword !== "inherit" && keyword !== "currentcolor"))
-    return undefined;
-  const key = colorThemeKeys[utility.replace(/^border-[xytrblse]$/, "border")];
-  const configKeys = `colors|${key}|blocklist${utility === "text" ? "|fontSize" : ""}`;
-  if (major === 3 && (!key || customizesTheme(ctx, configKeys))) return undefined;
-  if (!key && !(major === 4 && /^(?:inset-ring|border-b[se]|placeholder)$/.test(utility)))
+  if (
+    (hint && hint !== "color") ||
+    (keyword !== "inherit" && keyword !== "currentcolor") ||
+    !keywordColorUtilities.test(utility)
+  )
     return undefined;
   return named(keyword === "inherit" ? "inherit" : "current");
 }

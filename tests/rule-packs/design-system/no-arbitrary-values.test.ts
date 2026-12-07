@@ -596,7 +596,6 @@ test("keeps variants, important markers, and opacity on named color equivalents"
 });
 
 test.each([
-  ["^3.4.0", ["bg-inherit", "text-current"]],
   ["^4.0.0", ["bg-inherit", "text-current"]],
   ["^4.1.5", ["bg-inherit", "text-current", "h-lh", "min-h-lh", "max-h-lh"]],
 ] as const)(
@@ -614,19 +613,25 @@ test.each([
 );
 
 test.each([
+  ["no config", undefined, "bg-[inherit] hover:!text-[color:currentColor]/50"],
   [
     "theme.extend.fontSize.current",
     "module.exports = { theme: { extend: { fontSize: { current: '2rem' } } } };",
     "text-[color:currentColor]",
   ],
   ["blocklist", "module.exports = { blocklist: ['bg-inherit'] };", "bg-[inherit]"],
-])("keeps the arbitrary keyword when a Tailwind v3 config sets %s", async (_, config, classes) => {
+  [
+    "theme.extend.backgroundImage.inherit",
+    "module.exports = { theme: { extend: { backgroundImage: { inherit: 'linear-gradient(red, blue)' } } } };",
+    "bg-[inherit]",
+  ],
+])("skips arbitrary keywords on Tailwind v3 with %s", async (_, config, classes) => {
   const result = await findings(
     {
-      "tailwind.config.js": config,
+      ...(config === undefined ? {} : { "tailwind.config.js": config }),
       "src/Card.vue": `<template><div class="${classes}" /></template>`,
     },
-    { tailwindcss: "^3.4.0" },
+    { tailwindcss: "3.4.17" },
   );
   expect(result).toEqual([]);
 });
