@@ -1,5 +1,9 @@
 import { expect, test } from "vite-plus/test";
 import { viteDoctorRulePacks } from "../../src/doctor.ts";
+import {
+  noDeadParameterDefault,
+  traceExportedCallers,
+} from "../../src/rule-packs/typescript/index.ts";
 import { runRuleExamples } from "../../src/testkit.ts";
 import { rulesWithoutExamples } from "./rule-examples-allowlist.ts";
 
@@ -9,8 +13,9 @@ const withExamples = rules.filter((rule) => rule.meta.examples?.length);
 
 test.concurrent.each(withExamples.map((rule) => [rule.meta.id, rule] as const))(
   "%s examples fire and stay quiet",
-  async (_id, rule) => {
-    expect(await runRuleExamples(rule)).toBeGreaterThan(0);
+  async (id, rule) => {
+    const forwardedRule = id === traceExportedCallers.meta.id ? noDeadParameterDefault : undefined;
+    expect(await runRuleExamples(rule, { forwardedRule })).toBeGreaterThan(0);
   },
   60_000,
 );

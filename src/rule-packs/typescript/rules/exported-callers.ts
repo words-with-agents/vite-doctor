@@ -38,10 +38,16 @@ export const traceExportedCallers = createRule({
       {
         title: "Every importer passes the memo",
         language: "ts",
+        framework: "vite",
+        filename: "src/lib.ts",
+        files: {
+          "package.json": '{"name":"app","private":true,"type":"module"}',
+          "src/a.ts": "import { clone } from './lib'\nclone({}, new WeakMap())",
+        },
         invalid:
-          "// lib.ts\nexport function clone(value: object, memo = new WeakMap()) { return memo.get(value) }\n// a.ts\nimport { clone } from './lib'\nclone({}, new WeakMap())",
+          "export function clone(value: object, memo = new WeakMap()) { return memo.get(value) }",
         valid:
-          "// lib.ts\nexport function clone(value: object, memo: WeakMap<object, unknown>) { return memo.get(value) }\n// a.ts\nimport { clone } from './lib'\nclone({}, new WeakMap())",
+          "export function clone(value: object, memo: WeakMap<object, unknown>) { return memo.get(value) }",
       },
     ],
     category: "evidence",

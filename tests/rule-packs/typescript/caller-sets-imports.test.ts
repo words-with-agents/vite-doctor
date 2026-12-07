@@ -427,6 +427,20 @@ test("a test file that imports the module keeps the default open", async () => {
   ).toEqual([]);
 });
 
+test.each([
+  "import type { Fixture } from './lib'",
+  "export type { Fixture } from './lib'",
+  "type Fixture = import('./lib').Fixture",
+])("a type-only test reference does not open runtime callers: %s", async (testSource) => {
+  expect(
+    await dead({
+      "src/lib.ts": `${lib}\nexport class Fixture {}`,
+      "src/a.ts": caller("a"),
+      "src/lib.test.ts": testSource,
+    }),
+  ).toEqual(["src/lib.ts:1"]);
+});
+
 test("a call in the defining file counts with the importers' calls", async () => {
   expect(
     await dead({

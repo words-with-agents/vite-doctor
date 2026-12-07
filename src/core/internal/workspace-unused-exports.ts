@@ -45,7 +45,13 @@ export function reportUnusedExports(
       const types = typeConsumers.get(fact.fileId);
       if (types?.has(item.name) || types?.has(allBindings)) continue;
       const uses = usage.of(fact.path, item.name);
-      if (uses.open.length || uses.calls.length || uses.importers.length || uses.reExports.length)
+      if (
+        uses.hasTestTypeReference ||
+        uses.open.length ||
+        uses.calls.length ||
+        uses.importers.length ||
+        uses.reExports.length
+      )
         continue;
       report({
         ruleId: "workspace/dead-code/unused-export-binding",

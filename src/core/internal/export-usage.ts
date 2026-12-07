@@ -83,10 +83,21 @@ const REGISTERS_IMPORTS =
   /\baddImports(?:Dir|Sources)?\b|["'`]imports:(?:extend|dirs|sources)["'`]/;
 const STRING_LITERAL = /["'`]([^"'`\n$]+)["'`]/g;
 
-const indexes = new WeakMap<ScanSession, ExportUsageIndex>();
+interface IndexedExportUsage extends ExportUsage {
+  hasTestTypeReference: boolean;
+}
+
+interface InternalExportUsageIndex extends ExportUsageIndex {
+  of(file: string, name: string): IndexedExportUsage;
+}
+
+const indexes = new WeakMap<ScanSession, InternalExportUsageIndex>();
 
 /** How the run's exports are used, built once from the import graph and the importers' source. */
-export function exportUsageInventory(session: ScanSession, graph: ImportGraph): ExportUsageIndex {
+export function exportUsageInventory(
+  session: ScanSession,
+  graph: ImportGraph,
+): InternalExportUsageIndex {
   let index = indexes.get(session);
   if (!index) indexes.set(session, (index = createIndex(session, graph)));
   return index;
@@ -105,29 +116,29 @@ interface Slot {
 function visitTestImports(
   file: string,
   text: string,
-  readSpecifier: (specifier: string) => void,
+  readSpecifier: (specifier: string, typeOnly: boolean) => void,
   markOpen: () => void,
   mode: "test" | "tracked" | "untracked",
 ) {
   const parsed = analyzeScript(text, scopeDialect(file));
   if (!parsed) return markOpen();
-  const readSource = (node: Node | null | undefined) => {
+  const readSource = (node: Node | null | undefined, typeOnly = false) => {
     const source = staticString(node);
-    if (source !== undefined) readSpecifier(source);
+    if (source !== undefined) readSpecifier(source, typeOnly);
     else markOpen();
   };
   walk(parsed.ast, (node) => {
     if (node.type === "ImportDeclaration" || node.type === "ExportAllDeclaration") {
       const kind = node.type === "ImportDeclaration" ? node.importKind : node.exportKind;
       if (mode === "test" || (mode === "untracked" && kind !== "type"))
-        readSpecifier(node.source.value);
+        readSpecifier(node.source.value, kind === "type");
     } else if (node.type === "ExportNamedDeclaration" && node.source) {
       if (mode === "test" || (mode === "untracked" && node.exportKind !== "type"))
-        readSpecifier(node.source.value);
+        readSpecifier(node.source.value, node.exportKind === "type");
     } else if (node.type === "ImportExpression") {
       if (mode !== "tracked") readSource(node.source);
     } else if (node.type === "TSImportType") {
-      if (mode === "test") readSource(node.source);
+      if (mode === "test") readSource(node.source, true);
     } else if (node.type === "TSExternalModuleReference") {
       readSource(node.expression);
     } else if (node.type === "CallExpression") {
@@ -160,14 +171,16 @@ function visitTestImports(
   });
 }
 
-function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex {
+function createIndex(session: ScanSession, graph: ImportGraph): InternalExportUsageIndex {
   const fs = session.ruleInputs.frame().fs;
   const registered = { paths: [] as string[], segments: new Set<string>() };
   const parsed = new Map<string, ParsedImporter | null>();
   const testImported = new Set<string>();
+  const testTypeImported = new Set<string>();
+  let hasUnseenTestTypeReference = false;
   const fileReasons = new Map<string, ExportUsageOpenReason[]>();
   const entries = new Map<string, ExportUsage["entry"]>();
-  const usages = new Map<string, ExportUsage>();
+  const usages = new Map<string, IndexedExportUsage>();
   const facts = new Map(session.facts.map((fact) => [fact.path, fact]));
   const { registryByProject, registeredSlots } = autoImportBindings(session);
 
@@ -194,14 +207,18 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
   const factsById = new Map(session.facts.map((fact) => [fact.fileId, fact.path]));
   // A specifier that names a project file marks that file as imported; one that resolves to
   // nothing Doctor can see and is no dependency could be any file, even in another package.
-  const readTestSpecifier = (file: string, specifier: string) => {
+  const readTestSpecifier = (file: string, specifier: string, typeOnly: boolean) => {
+    const markUnresolved = () => {
+      if (typeOnly) hasUnseenTestTypeReference = true;
+      else markUnseenImporter();
+    };
     if (!runtimeKnown(file, specifier)) {
-      hasUnseenImporter = true;
+      markUnresolved();
       return;
     }
     const target = graphIndex.resolveImport({ path: file }, specifier);
     if (target !== undefined) {
-      testImported.add(factsById.get(target)!);
+      (typeOnly ? testTypeImported : testImported).add(factsById.get(target)!);
       return;
     }
     if (isLocalSpecifier(specifier)) {
@@ -213,7 +230,7 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
       if (isNodeBuiltin(name)) return;
     }
     if (runtimeKnown(file, specifier) && nonCodeImport(specifier)) return;
-    if (!external(file, specifier)) hasUnseenImporter = true;
+    if (!external(file, specifier)) markUnresolved();
   };
   for (const file of new Set([...graph.files, ...testFiles])) {
     const text = session.handlesByPath.get(file)?.text ?? fs.readText(file);
@@ -224,7 +241,7 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
         visitTestImports(
           file,
           text,
-          (source) => readTestSpecifier(file, source),
+          (source, typeOnly) => readTestSpecifier(file, source, typeOnly),
           markUnseenImporter,
           "test",
         );
@@ -426,13 +443,14 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
     },
   };
 
-  function collectUsage(start: Slot): ExportUsage {
+  function collectUsage(start: Slot): IndexedExportUsage {
     const importers: ExportImporter[] = [];
     const calls: ExportCall[] = [];
     const reExports: Array<{ file: string; name: string }> = [];
     const open = new Set<ExportUsageOpenReason>();
     const seen = new Set<string>();
     const pending: Slot[] = [start];
+    let hasTestTypeReference = hasUnseenTestTypeReference;
     seen.add(slotKey(start));
     const visit = (slot: Slot) => {
       const key = slotKey(slot);
@@ -442,6 +460,7 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
       pending.push(slot);
     };
     for (let slot = pending.shift(); slot; slot = pending.shift()) {
+      if (testTypeImported.has(slot.file)) hasTestTypeReference = true;
       for (const reason of reasonsOfFile(slot.file)) open.add(reason);
       if (registeredSlots.has(slotKey(slot))) open.add("auto-import-path");
       const specifiersByImporter = new Map<string, Set<string>>();
@@ -516,6 +535,7 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
       calls,
       reExports,
       open: [...open],
+      hasTestTypeReference,
     };
   }
 }
