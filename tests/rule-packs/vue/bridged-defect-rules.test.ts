@@ -313,6 +313,44 @@ test("VUE0030 still reports under a Transition root", async () => {
 test.each([
   ["renders an element", "<template><section><slot /></section></template>", [6]],
   [
+    "receives the binding through a single-child Transition",
+    "<template><section><slot /></section></template>",
+    [6],
+    '<Transition><input v-bind="$attrs" /></Transition>',
+  ],
+  [
+    "renders its slot through a single-child transition",
+    "<template><section><transition><slot /></transition></section></template>",
+    [6],
+  ],
+  [
+    "renders its slot through Transition's explicit default slot",
+    "<template><section><Transition><template #default><slot /></template></Transition></section></template>",
+    [6],
+  ],
+  [
+    "does not prove a binding after another Transition child",
+    "<template><section><slot /></section></template>",
+    [],
+    '<Transition><span /><input v-bind="$attrs" /></Transition>',
+  ],
+  [
+    "does not prove an outlet after another Transition child",
+    "<template><section><Transition><span /><slot /></Transition></section></template>",
+    [],
+  ],
+  [
+    "does not render an outlet in Transition's named slot",
+    "<template><section><Transition><template #other><slot /></template></Transition></section></template>",
+    [],
+  ],
+  [
+    "cannot establish that another built-in renders the binding",
+    "<template><section><slot /></section></template>",
+    [],
+    '<Suspense><input v-bind="$attrs" /></Suspense>',
+  ],
+  [
     "renders a component that renders an element",
     '<script setup>\nimport Inner from "./Inner.vue";\n</script>\n<template><Inner><slot /></Inner></template>',
     [6],

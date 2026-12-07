@@ -180,6 +180,8 @@ export interface ComponentSlotOutletFact {
   host?: ComponentSlotHost;
   /** Vue built-in components that enclose it in the same template, as written. */
   builtInHosts: string[];
+  /** All enclosing built-ins have a proven default-child path to this outlet. */
+  builtInHostsForwardSlot?: true;
   range: SourceRange;
 }
 

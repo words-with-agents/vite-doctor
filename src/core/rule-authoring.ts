@@ -10,6 +10,7 @@ export {
   templateDirectiveBindings,
   templateExpressionReferences,
   TemplateNodeType,
+  transitionDefaultChild,
   walkTemplate,
 } from "./internal/template.js";
 

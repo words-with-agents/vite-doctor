@@ -27,6 +27,7 @@ import {
   TemplateNodeType,
   templateDirectiveBindings,
   templateRoots,
+  transitionDefaultChild,
 } from "./template.js";
 
 const BUILT_IN_COMPONENTS = new Set([
@@ -70,6 +71,7 @@ interface WalkPlace {
   parent: ComponentUsageFact["parent"];
   host?: ComponentSlotHost;
   builtInHosts: string[];
+  blockedByBuiltIn?: boolean;
   wrappers: ComponentUsageFact["wrappers"];
 }
 
@@ -193,6 +195,8 @@ function walkElement(
       name: slotOutletName(element),
       ...here,
       ...(own.conditional && !guarded && { unguardedInRoot: true as const }),
+      ...(place.builtInHosts.length > 0 &&
+        !place.blockedByBuiltIn && { builtInHostsForwardSlot: true as const }),
       range: locRange(walk.rangeOf, element),
     });
   for (const prop of element.props) readProp(walk, { element, kind, usage, dynamic }, prop);
@@ -217,8 +221,10 @@ function walkElement(
     wrappers: childWrappers(walk, element, own.scope, place),
     ...(place.host && { host: place.host }),
     builtInHosts: builtIn ? [...place.builtInHosts, element.tag] : place.builtInHosts,
+    blockedByBuiltIn: place.blockedByBuiltIn,
   };
   const ownSlot = slotName(findTemplateDirective(element, "slot"));
+  const forwardedChild = builtIn ? transitionDefaultChild(element) : undefined;
   for (const child of element.children) {
     const slot = child.type === TemplateNodeType.ELEMENT ? slotTemplateName(child) : undefined;
     if (usage)
@@ -229,8 +235,12 @@ function walkElement(
           slot: slot === undefined ? (ownSlot === undefined ? "default" : ownSlot) : slot,
         },
       });
-    else if (builtIn && slot !== undefined && slot !== "default")
-      walkChild(walk, child, { ...childPlace, conditional: true });
+    else if (builtIn && child !== forwardedChild)
+      walkChild(walk, child, {
+        ...childPlace,
+        blockedByBuiltIn: true,
+        conditional: childPlace.conditional || (slot !== undefined && slot !== "default"),
+      });
     else walkChild(walk, child, childPlace);
   }
 }

@@ -424,6 +424,45 @@ export function findTemplateDirective(
   return undefined;
 }
 
+/** The direct child carrying a Transition's single default-slot element, if provable. */
+export function transitionDefaultChild(
+  element: TemplateElementNode,
+): TemplateElementNode | undefined {
+  if (element.tagType !== 1 || (element.tag !== "Transition" && element.tag !== "transition"))
+    return undefined;
+  const slot = findTemplateDirective(element, "slot");
+  if (slot?.arg && (!slot.arg.isStatic || slot.arg.content !== "default")) return undefined;
+  const child = singleElementChild(element);
+  if (!child) return undefined;
+  if (child.tagType !== 3) return child;
+  const childSlot = findTemplateDirective(child, "slot");
+  const content = singleElementChild(child);
+  if (
+    slot ||
+    !childSlot ||
+    (childSlot.arg && (!childSlot.arg.isStatic || childSlot.arg.content !== "default")) ||
+    child.props.some((prop) => prop.type === TemplateNodeType.DIRECTIVE && prop.name !== "slot") ||
+    !content ||
+    content.tagType === 3
+  )
+    return undefined;
+  return child;
+}
+
+function singleElementChild(element: TemplateElementNode): TemplateElementNode | undefined {
+  const children = element.children.filter(
+    (child) =>
+      child.type !== TemplateNodeType.COMMENT &&
+      !(child.type === TemplateNodeType.TEXT && !child.content.trim()),
+  );
+  const [child] = children;
+  return children.length === 1 &&
+    child.type === TemplateNodeType.ELEMENT &&
+    !findTemplateDirective(child, "for")
+    ? child
+    : undefined;
+}
+
 const directiveBindings = new WeakMap<TemplateDirectiveNode, string[]>();
 
 /** Names a `v-for` or `v-slot` directive binds for its element and that element's children. */

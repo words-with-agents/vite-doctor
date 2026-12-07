@@ -151,6 +151,7 @@ function componentFacts(value: unknown): boolean {
       (item) =>
         (item.name === null || typeof item.name === "string") &&
         (item.unguardedInRoot === undefined || item.unguardedInRoot === true) &&
+        (item.builtInHostsForwardSlot === undefined || item.builtInHostsForwardSlot === true) &&
         placement(item),
     ) &&
     isStringArray(value.bindingReferences) &&

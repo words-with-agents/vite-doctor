@@ -6,7 +6,11 @@ import type {
   SourceRange,
   TemplateElementNode,
 } from "../../../../core/index.js";
-import { findTemplateDirective, TemplateNodeType } from "../../../../core/rule-authoring.js";
+import {
+  findTemplateDirective,
+  TemplateNodeType,
+  transitionDefaultChild,
+} from "../../../../core/rule-authoring.js";
 import {
   createEslintVueRule,
   createRule,
@@ -82,7 +86,7 @@ function branchRendersSlot(
       outlet.range.end <= branch.end &&
       (!outlet.conditional || outlet.unguardedInRoot) &&
       !outlet.inFor &&
-      outlet.builtInHosts.length === 0 &&
+      (outlet.builtInHosts.length === 0 || outlet.builtInHostsForwardSlot === true) &&
       slotHostsRender(graph, node, outlet.host, ancestors),
   );
 }
@@ -146,7 +150,8 @@ function bindingRendersInSlot(
     if (element.props.some(({ loc }) => loc.start.offset <= offset && offset < loc.end.offset))
       return true;
     if (element.tagType === 2) return false;
-    if (element.tagType === 1) {
+    const child = childAtOffset(element, offset);
+    if (element.tagType === 1 && (!child || transitionDefaultChild(element) !== child)) {
       const slot = slotAtOffset(element, offset);
       if (
         slot === undefined ||
@@ -154,7 +159,7 @@ function bindingRendersInSlot(
       )
         return false;
     }
-    element = childAtOffset(element, offset);
+    element = child;
   }
   return false;
 }
