@@ -256,7 +256,7 @@ export function designSystemCopy(
   },
   facts: {
     darkMode?: "pair" | "dark-only";
-    designDrift?: { name: string; declared: string; baseColor: string; uses: number };
+    designDrift?: { name: string; declared: string; baseColor: string };
     attributeFix?: string;
     unreadLayers?: string[];
   } = {},
@@ -281,7 +281,7 @@ export function designSystemCopy(
     copy = {
       problem: (d) =>
         `"${d.className}" uses base color ${drift.baseColor}, but DESIGN.md declares ${drift.name} as ${drift.declared}.`,
-      consequence: `The utility's color token differs from the documented token.${drift.uses > 1 ? ` ${drift.uses} classes in this file use it; each one after the first is listed in related.` : ""}`,
+      consequence: "The utility's color token differs from the documented token.",
       fix: () =>
         `Set --color-${drift.name}: ${drift.declared} in the theme stylesheet, or correct ${drift.name} in DESIGN.md if ${drift.baseColor} is intended.`,
     };

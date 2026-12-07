@@ -133,14 +133,7 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
       const messages = read.filter((message) => keepsFinding(run, message));
       const reportableColors = styleColors.filter((color) => !isDeclaredTint(run, color));
       for (const color of reportableColors) reportStyleColor(run, color, reportableColors);
-      // A DESIGN.md name that drifts is one finding per file, however many classes use it.
-      const drifts = new Map<string, Linter.LintMessage[]>();
-      for (const message of messages) {
-        const name = designDriftOf(run, message)?.name;
-        if (!name) reportFinding(run, message);
-        else drifts.set(name, [...(drifts.get(name) ?? []), message]);
-      }
-      for (const uses of drifts.values()) reportFinding(run, uses[0], uses.slice(1));
+      for (const message of messages) reportFinding(run, message);
     },
   });
 }
@@ -291,21 +284,7 @@ function reportStyleColor(run: FileRun, color: StyleColor, styleColors: readonly
   );
 }
 
-function designDriftOf(run: FileRun, message: Linter.LintMessage) {
-  const className = recordedReports.get(message)?.data.className;
-  return run.options.rule === "no-raw-colors" &&
-    message.messageId?.startsWith("paletteClass") &&
-    typeof className === "string"
-    ? designToken(run, className)
-    : undefined;
-}
-
-/** `moreUses` are the other findings in this file that name the same drifted DESIGN.md color. */
-function reportFinding(
-  run: FileRun,
-  message: Linter.LintMessage,
-  moreUses: Linter.LintMessage[] = [],
-) {
+function reportFinding(run: FileRun, message: Linter.LintMessage) {
   const { ctx, options, templates, bomOffset } = run;
   const report = recordedReports.get(message);
   const partial =
@@ -317,8 +296,12 @@ function reportFinding(
     suggestsZeroLineHeight(report?.data.className, report?.data.suggestion)
       ? undefined
       : message.suggestions?.[0];
+  const className = report?.data.className;
   // The fix for a drifted DESIGN.md color is declaring it, not swapping in another token.
-  const designDrift = designDriftOf(run, message);
+  const designDrift =
+    options.rule === "no-raw-colors" && typeof className === "string"
+      ? designToken(run, className)
+      : undefined;
   const editable =
     !partial &&
     !designDrift &&
@@ -327,7 +310,7 @@ function reportFinding(
   const copy = designSystemCopy(options.rule, message, templates, options.docsUrl, report, {
     unreadLayers: partial,
     darkMode: darkModeOf(report, run.semanticColors, run.nuxtUi),
-    designDrift: designDrift && { ...designDrift, uses: moreUses.length + 1 },
+    designDrift,
     attributeFix:
       options.rule === "no-raw-colors" && message.messageId?.startsWith("rawColorAttribute")
         ? attributeFix(
@@ -361,13 +344,6 @@ function reportFinding(
           ],
         }
       : null,
-    ...(moreUses.length && {
-      related: moreUses.map((use) => ({
-        file: ctx.file.path,
-        range: lintRange(ctx.file.text, use, bomOffset),
-        message: `"${String(recordedReports.get(use)?.data.className)}" is another ${designDrift?.name} class`,
-      })),
-    }),
     tags: ["design-system", "@shadcn/lint"],
   });
 }
