@@ -69,6 +69,10 @@ export interface SvgPaintEvidence {
   paints: SvgPaint[];
   values: Set<string>;
   unknown: boolean;
+  /** The `<svg>` is the whole template of its Vue component, as in a logo component. */
+  componentRoot: boolean;
+  /** Some shape paints `currentColor`, so it follows the surrounding text color. */
+  currentColor: boolean;
 }
 const svgPaintCache = new WeakMap<object, SvgPaintEvidence>();
 const fillableSvgTag = /^(?:circle|ellipse|path|polygon|polyline|rect|text|textpath|tspan)$/i;
@@ -140,8 +144,15 @@ export function svgPaintsOf(
   if (!svg) return undefined;
   const cached = svgPaintCache.get(svg);
   if (cached) return cached;
-  const evidence: SvgPaintEvidence = { paints: [], values: new Set(), unknown: false };
+  const evidence: SvgPaintEvidence = {
+    paints: [],
+    values: new Set(),
+    unknown: false,
+    componentRoot: isComponentRoot(svg),
+    currentColor: false,
+  };
   const addPaint = (value: string) => {
+    if (value.toLowerCase() === "currentcolor") evidence.currentColor = true;
     if (!noPaint.test(value) && parseRgb(value)?.[3] !== 0) evidence.values.add(value);
   };
   const visit = (child: LintNode | null | undefined, inheritedFill: string): void => {
@@ -194,6 +205,18 @@ export function svgPaintsOf(
   return evidence;
 }
 
+function isComponentRoot(svg: LintNode): boolean {
+  const template = svg.parent;
+  return (
+    template?.type === "VElement" &&
+    template.name === "template" &&
+    template.parent.type === "VDocumentFragment" &&
+    template.children.every(
+      (child) => child === svg || (child.type === "VText" && !child.value.trim()),
+    )
+  );
+}
+
 // A themable icon paints one or two colors. Among the 19 Nimiq Pay files with raw paint attributes,
 // every icon paints at most two literal colors and the multi-color illustrations paint three or more.
 const artworkColors = 3;
@@ -201,10 +224,13 @@ const logoFile = /(?:^|[-_.])[Ll]ogo(?=$|[-_.A-Z])|[a-z\d]Logo(?![a-z])/;
 
 /**
  * Whether the `<svg>` is brand or illustration artwork, whose colors are part of the drawing rather
- * than a theme: it paints several literal colors, or lives in a logo component.
+ * than a theme: it paints several literal colors, lives in a logo component, or is a component's
+ * whole template and paints literal colors next to `currentColor`.
  */
 export function isSvgArtwork(evidence: SvgPaintEvidence, relativePath: string): boolean {
   if (logoFile.test(relativePath.slice(relativePath.lastIndexOf("/") + 1))) return true;
+  // A wordmark component: the lettering follows the text color, the brand mark keeps its colors.
+  if (evidence.componentRoot && evidence.currentColor && evidence.paints.length) return true;
   const colors = new Set<string>();
   for (const { value } of evidence.paints) {
     const rgb = parseRgb(value);

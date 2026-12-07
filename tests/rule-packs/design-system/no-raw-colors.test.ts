@@ -632,6 +632,21 @@ test("skips SVG artwork and keeps themable icons", async () => {
   ]);
 });
 
+test("skips a wordmark component whose lettering follows the text color", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/components/Netlify.vue": `<template>\n  <svg viewBox="0 0 1 1"><path fill="#05BDBA" /><path fill="currentColor" /></svg>\n</template>\n`,
+      "src/components/Cart.vue": `<template>\n  <svg viewBox="0 0 1 1"><path fill="#ff0000" /></svg>\n</template>\n`,
+      "src/components/Card.vue": `<template>\n  <div><svg viewBox="0 0 1 1"><path fill="#05BDBA" /><path fill="currentColor" /></svg></div>\n</template>\n`,
+    },
+  });
+  expect(result.diagnostics.map((d) => d.file.split("/").pop())).toEqual(["Card.vue", "Cart.vue"]);
+});
+
 test("keeps a raw Tailwind palette class inside artwork", async () => {
   const result = await runProjectFixture({
     framework: "vue",
