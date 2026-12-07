@@ -182,7 +182,6 @@ const rules = [
   noAppCodeInServer,
   noUpwardLayerImport,
   noComposableInUtils,
-  moduleRequireMeta,
   moduleResolveRuntimePaths,
   moduleExplicitRuntimeImports,
   parentPageRequiresNuxtPage,
@@ -194,6 +193,7 @@ const rules = [
 ];
 
 const strictOnlyRules = [
+  moduleRequireMeta,
   noExplicitAutoImport,
   noServerTypesInApp,
   noAppTypesInServer,
