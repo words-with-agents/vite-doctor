@@ -274,6 +274,35 @@ const { data } = await ${composable}(${args})
   },
 );
 
+test.each(["useAsyncData", "useLazyAsyncData"])(
+  "%s exempts transforms only when the options preserve payload reuse",
+  async (composable) => {
+    for (const [args, lines] of [
+      [
+        "'sales', async () => ({ total: 3 }), { transform: result => ({ ...result, at: Date.now() }) }",
+        [],
+      ],
+      [
+        "async () => ({ total: 3 }), { ['transform'](result) { return { ...result, at: Date.now() } } }",
+        [],
+      ],
+      [
+        "'sales', async () => ({}), { getCachedData: () => undefined, transform: () => ({ at: Date.now() }) }",
+        [2],
+      ],
+      ["async () => ({}), { serialize: false, transform: () => ({ at: Date.now() }) }", [2]],
+      ["'sales', async () => ({}), { transform: makeTransform(Date.now()) }", [2]],
+    ] as const) {
+      expect(
+        await reportedLines(`<script setup lang="ts">
+const { data } = await ${composable}(${args})
+</script><template><p>{{ data?.at }}</p></template>`),
+        args,
+      ).toEqual(lines);
+    }
+  },
+);
+
 test.each([
   ["a footer year", "const year = new Date().getFullYear()", "{{ year }}", [2]],
   ["a rendered date", "const now = new Date()", "{{ now.toISOString() }}", [2]],

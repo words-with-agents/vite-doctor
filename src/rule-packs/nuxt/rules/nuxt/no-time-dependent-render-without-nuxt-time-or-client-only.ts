@@ -89,7 +89,7 @@ function isInsideUseStateInitializer(ctx: RuleContext, node: Node): boolean {
   return false;
 }
 
-// Delegate keys to NUXT0028; ignore inline handlers only when hydration can reuse the payload.
+// Delegate keys to NUXT0028; handlers and transforms can reuse the payload during hydration.
 function isAsyncDataSetup(ctx: RuleContext, node: Node): boolean {
   for (
     let child: Node = node, parent = parentOf(node);
@@ -109,11 +109,37 @@ function isAsyncDataSetup(ctx: RuleContext, node: Node): boolean {
     const second = unwrapExpression(parent.arguments.at(1), TYPE_AND_PARENS);
     const third = unwrapExpression(parent.arguments.at(2), TYPE_AND_PARENS);
     if (first?.type === "SpreadElement" || second?.type === "SpreadElement") return false;
-    if (!isFunctionNode(first) || isFunctionNode(second) || third) {
-      if (index === 0 && second) return true;
-      return index === 1 && isFunctionNode(second) && preservesAsyncDataPayload(ctx, third);
+    const handlerIndex = !isFunctionNode(first) || isFunctionNode(second) || third ? 1 : 0;
+    if (handlerIndex === 1 && index === 0 && second) return true;
+    const options = handlerIndex === 1 ? third : second;
+    if (index === handlerIndex) {
+      const handler = handlerIndex === 1 ? second : first;
+      return isFunctionNode(handler) && preservesAsyncDataPayload(ctx, options);
     }
-    return index === 0 && preservesAsyncDataPayload(ctx, second);
+    return (
+      index === handlerIndex + 1 &&
+      options?.type === "ObjectExpression" &&
+      preservesAsyncDataPayload(ctx, options) &&
+      isInsideAsyncDataTransform(node, options)
+    );
+  }
+  return false;
+}
+
+function isInsideAsyncDataTransform(node: Node, options: NodeOf<"ObjectExpression">): boolean {
+  for (
+    let child: Node = node, parent = parentOf(node);
+    parent && parent !== options;
+    child = parent, parent = parentOf(parent)
+  ) {
+    if (parentOf(parent) !== options) continue;
+    return (
+      parent.type === "Property" &&
+      parent.kind === "init" &&
+      child === parent.value &&
+      coercedPropertyKey(parent.key, parent.computed, TYPE_AND_PARENS) === "transform" &&
+      isFunctionNode(unwrapExpression(parent.value, TYPE_AND_PARENS))
+    );
   }
   return false;
 }
