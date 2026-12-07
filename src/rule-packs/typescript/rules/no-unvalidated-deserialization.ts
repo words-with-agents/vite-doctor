@@ -6,6 +6,7 @@ import {
   isHonestJsonType,
   type TypeScope,
 } from "./json-type-claims.js";
+import { isGuardedOptionalClaim } from "./guarded-optional-claims.js";
 import { createLocalEvidence, expression } from "./local-evidence.js";
 import {
   type FunctionNode,
@@ -69,6 +70,7 @@ export const noUnvalidatedDeserialization = createRule({
       if (fn?.async || (source.kind === "fetch-json" && source.promised))
         claim = promiseValueType(evidence, claim) ?? claim;
       if ((fn && isAnyType(claim)) || isHonestClaim(ctx, types, source, claim)) return;
+      if (source.kind !== "storage" && isGuardedOptionalClaim(evidence, claim, at)) return;
       reportBoundary(ctx, at, source, claim);
     };
     const visitAssertion = (node: NodeOf<"TSAsExpression" | "TSTypeAssertion">) => {

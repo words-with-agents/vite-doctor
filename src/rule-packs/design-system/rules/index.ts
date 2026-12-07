@@ -37,6 +37,27 @@ export const noInlineStyles = createDesignSystemRule({
   rule: "no-inline-styles",
   confidence: "heuristic-high",
   docsUrl: "https://github.com/shadcn-ui/lint/blob/main/docs/rules/no-inline-styles.md",
+  ownsMessage: (messageId) => messageId !== "dynamicStyle",
+});
+export const noDynamicInlineStyles = createDesignSystemRule({
+  id: "design-system/no-dynamic-inline-styles",
+  title: "Avoid dynamic inline style objects",
+  description: "Flag style bindings whose properties Doctor cannot read.",
+  rule: "no-inline-styles",
+  confidence: "heuristic-high",
+  docsUrl: "https://github.com/shadcn-ui/lint/blob/main/docs/rules/no-inline-styles.md",
+  ownsMessage: (messageId) => messageId === "dynamicStyle",
+  examples: [
+    {
+      title: "Bind classes instead of a computed style object",
+      language: "vue",
+      filename: "src/components/Badge.vue",
+      invalid:
+        '<script setup lang="ts">\nconst props = defineProps<{ tone: string }>()\nconst style = computed(() => ({ color: props.tone }))\n</script>\n\n<template>\n  <span :style="style">New</span>\n</template>',
+      valid:
+        "<script setup lang=\"ts\">\nconst props = defineProps<{ tone: string }>()\n</script>\n\n<template>\n  <span :class=\"props.tone === 'warn' ? 'text-warning' : 'text-primary'\">New</span>\n</template>",
+    },
+  ],
 });
 export const requireStaticClasses = createDesignSystemRule({
   id: "design-system/require-static-classes",
@@ -65,4 +86,5 @@ export const designSystemRules = [
   preferProjectComponent,
   limitPerView,
   unreadableContract,
+  noDynamicInlineStyles,
 ];

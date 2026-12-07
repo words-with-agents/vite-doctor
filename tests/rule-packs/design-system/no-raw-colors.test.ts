@@ -412,25 +412,41 @@ const translucent = [
   "",
 ].join("\n");
 
+const darkVariant = "@custom-variant dark (&:where(.dark, .dark *));\n";
+const darkToggle = `document.documentElement.classList.toggle("dark", matchMedia("(prefers-color-scheme: dark)").matches);`;
+const nuxtUiConfig = `export default defineNuxtConfig({ modules: ['@nuxt/ui'] });`;
+
 test.each([
-  [
-    "a .dark class variant",
-    "@custom-variant dark (&:where(.dark, .dark *));\n",
-    {},
-    ["#111", "#222"],
-  ],
-  ["Nuxt UI's color mode", "", { "@nuxt/ui": "^4.0.0" }, ["#111", "#222"]],
-  ["the default media dark variant", "", {}, ["#f8fafc", "#111", "#222"]],
+  { name: "an explicit class toggle", variant: darkVariant, toggle: darkToggle, pairs: true },
+  { name: "only a custom variant", variant: darkVariant },
+  {
+    name: "only a custom variant and a commented toggle",
+    variant: darkVariant,
+    toggle: `// ${darkToggle}`,
+  },
+  { name: "the default media dark variant" },
+  { name: "an installed Nuxt UI dependency", config: "export default defineNuxtConfig({});" },
+  { name: "enabled Nuxt UI color mode", config: nuxtUiConfig, pairs: true },
+  {
+    name: "disabled Nuxt UI color mode",
+    config: `export default defineNuxtConfig({ modules: ['@nuxt/ui'], ui: { colorMode: false } });`,
+  },
+  {
+    name: "Nuxt UI with a custom class suffix",
+    config: `export default defineNuxtConfig({ modules: ['@nuxt/ui'], colorMode: { classSuffix: '-mode' } });`,
+  },
 ])(
-  "pairs a <style> color with its .dark override under %s",
-  async (_, variant, extra, expected) => {
+  "pairs a <style> color with its .dark override under $name",
+  async ({ variant, toggle, config, pairs }) => {
     const result = await runProjectFixture({
-      framework: "vue",
-      dependencies: { ...tailwind, ...extra },
+      framework: config ? "nuxt" : "vue",
+      dependencies: config ? { ...tailwind, "@nuxt/ui": "^4.0.0" } : tailwind,
       rules: [noRawColors],
       files: {
-        "src/styles.css": theme + variant,
-        "src/App.vue": `<template><div class="gradient card" /></template>
+        ...(config ? { "nuxt.config.ts": config } : {}),
+        "app/styles.css": theme + (variant ?? ""),
+        "app/App.vue": `<template><div class="gradient card" /></template>
+${toggle ? `<script setup>\n${toggle}\n</script>` : ""}
 <style>
 .gradient { background-image: linear-gradient(#f8fafc, transparent); }
 .dark .gradient { background-image: linear-gradient(#020420, transparent); }
@@ -441,7 +457,36 @@ test.each([
 </style>`,
       },
     });
-    expect(result.diagnostics.map(({ why }) => /color (#\w+)/.exec(why)?.[1])).toEqual(expected);
+    expect(result.diagnostics.map(({ why }) => /color (#\w+)/.exec(why)?.[1])).toEqual(
+      pairs ? ["#111", "#222"] : ["#f8fafc", "#111", "#222"],
+    );
+  },
+);
+
+test.each([
+  ["module", ".dark .card", "", "", true],
+  ["scoped", ":global(.dark) .card", "", "", true],
+  ["scoped", ".dark .card", "", "", false],
+  ["", ".dark .card", " !important", "", true],
+  ["", ".dark .card", " !important", " !important", false],
+])(
+  "respects style mode and priority (%s, %s, %j, %j)",
+  async (mode, selector, basePriority, darkPriority, reports) => {
+    const result = await runProjectFixture({
+      framework: "nuxt",
+      dependencies: { ...tailwind, "@nuxt/ui": "^4.0.0" },
+      rules: [noRawColors],
+      files: {
+        "nuxt.config.ts": nuxtUiConfig,
+        "app/styles.css": theme,
+        "app/App.vue": `<template><div class="card" /></template>
+<style ${mode}>
+.card { color: #111${basePriority}; }
+${selector} { color: #eee${darkPriority}; }
+</style>`,
+      },
+    });
+    expect(result.diagnostics.some(({ why }) => why.includes("#111"))).toBe(reports);
   },
 );
 
@@ -662,6 +707,36 @@ test("skips SVG artwork and keeps themable icons", async () => {
     "deposit.vue",
     "deposit.vue",
     "menu.vue",
+  ]);
+});
+
+test("skips a wordmark component whose lettering follows the text color", async () => {
+  const lettering =
+    '<path fill="currentColor" d="M30 2h3v10h-3z M38 2h3v10h-3z M46 2h3v10h-3z M54 2h3v10h-3z" />';
+  const wordmark = `<svg viewBox="0 0 64 16"><path fill="#05BDBA" />${lettering}</svg>`;
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/components/Netlify.vue": `<template>${wordmark}</template>`,
+      "src/components/Amplify.vue": `<template><svg viewBox="0 0 64 16"><defs><linearGradient id="brand"><stop stop-color="#FF9900" /><stop stop-color="#FFC300" /></linearGradient></defs><path fill="url(#brand)" />${lettering}</svg></template>`,
+      "src/components/Cart.vue": `<template>\n  <svg viewBox="0 0 1 1"><path fill="#ff0000" /></svg>\n</template>\n`,
+      "src/components/CartWithStatus.vue": `<template><svg viewBox="0 0 64 16" fill="none"><path stroke="currentColor" /><circle fill="#dc2626" /></svg></template>`,
+      "src/components/Inbox.vue": `<template><svg viewBox="0 0 64 16"><path d="M0 0h24v16H0z" fill="currentColor" /><circle fill="#dc2626" /></svg></template>`,
+      "src/components/Alert.vue": `<template>\n  <svg color="#dc2626" fill="currentColor"><path /></svg>\n</template>\n`,
+      "src/components/Card.vue": `<template><div>${wordmark}</div></template>`,
+      "src/components/StatusLabel.vue": `<template><svg viewBox="0 0 64 16" color="#dc2626">${lettering}</svg></template>`,
+    },
+  });
+  expect(result.diagnostics.map((d) => d.file.split("/").pop())).toEqual([
+    "Alert.vue",
+    "Card.vue",
+    "Cart.vue",
+    "CartWithStatus.vue",
+    "Inbox.vue",
+    "StatusLabel.vue",
   ]);
 });
 

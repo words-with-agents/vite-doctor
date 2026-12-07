@@ -10,6 +10,7 @@ export const designSystemDiagnosticEntries = [
   { code: "DS0007", ruleId: "design-system/prefer-project-component" },
   { code: "DS0008", ruleId: "design-system/limit-per-view" },
   { code: "DS0009", ruleId: "design-system/unreadable-contract" },
+  { code: "DS0010", ruleId: "design-system/no-dynamic-inline-styles" },
 ] as const;
 
 export const designSystemDiagnosticRegistry = defineDoctorDiagnostics(

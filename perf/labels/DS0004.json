@@ -115,10 +115,16 @@
       "file": "packages/hoppscotch-common/src/components/app/Logo.vue",
       "line": 24,
       "note": "mix-blend-mode on a <path> of the logo drawing"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/og/Card.vue",
+      "line": 18,
+      "note": "inline style in og/Card.vue, which is rendered only by OgImage/Docs.takumi.vue, so Takumi draws it into a 1200x630 PNG outside the app theme"
     }
   ],
   "audit": {
-    "doctor": "277911d679b",
+    "doctor": "1069f2429",
     "preset": "auto",
     "clusters": [
       {
@@ -140,96 +146,31 @@
         "false": 0
       },
       {
-        "shape": "dynamic-style-object",
-        "corpus": "capgo",
-        "findings": 9,
-        "read": 9,
-        "correct": 0,
-        "debatable": 1,
-        "false": 8
-      },
-      {
-        "shape": "dynamic-style-object",
-        "corpus": "kun-galgame",
-        "findings": 8,
-        "read": 8,
-        "correct": 0,
-        "debatable": 2,
-        "false": 6
-      },
-      {
-        "shape": "dynamic-style-object",
-        "corpus": "shadcn-vue-admin",
-        "findings": 4,
-        "read": 4,
-        "correct": 0,
-        "debatable": 1,
-        "false": 3
-      },
-      {
-        "shape": "dynamic-style-object",
-        "corpus": "nuxt-com",
-        "findings": 3,
-        "read": 3,
-        "correct": 0,
-        "debatable": 1,
-        "false": 2
-      },
-      {
-        "shape": "dynamic-style-object",
-        "corpus": "koel",
-        "findings": 3,
-        "read": 3,
-        "correct": 0,
-        "debatable": 1,
-        "false": 2
-      },
-      {
-        "shape": "dynamic-style-object",
-        "corpus": "sink",
-        "findings": 3,
-        "read": 3,
-        "correct": 0,
-        "debatable": 1,
-        "false": 2
-      },
-      {
-        "shape": "dynamic-style-object",
-        "corpus": "artsite",
-        "findings": 1,
-        "read": 1,
-        "correct": 0,
-        "debatable": 0,
-        "false": 1
-      },
-      {
         "shape": "icon-geometry-math",
         "corpus": "capgo",
-        "findings": 3,
-        "read": 3,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 3,
-        "after": 0
+        "false": 0
       },
       {
         "shape": "layout-math-theme-vars",
         "corpus": "hoppscotch",
-        "findings": 7,
-        "read": 7,
+        "findings": 2,
+        "read": 2,
         "correct": 0,
-        "debatable": 0,
-        "false": 7,
-        "after": 2
+        "debatable": 2,
+        "false": 0
       },
       {
-        "shape": "og-helper-component",
+        "shape": "og-helper-component (fixed by this change)",
         "corpus": "nuxt-com",
-        "findings": 3,
-        "read": 3,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 3
+        "false": 0
       },
       {
         "shape": "runtime-template-value",
@@ -315,27 +256,27 @@
       {
         "shape": "static-style-with-utility",
         "corpus": "hoppscotch",
-        "findings": 14,
-        "read": 14,
-        "correct": 14,
+        "findings": 10,
+        "read": 10,
+        "correct": 10,
         "debatable": 0,
         "false": 0
       },
       {
         "shape": "static-style-with-utility",
         "corpus": "capgo",
-        "findings": 13,
-        "read": 13,
-        "correct": 13,
+        "findings": 10,
+        "read": 10,
+        "correct": 10,
         "debatable": 0,
         "false": 0
       },
       {
         "shape": "static-style-with-utility",
         "corpus": "kun-galgame",
-        "findings": 8,
-        "read": 8,
-        "correct": 8,
+        "findings": 7,
+        "read": 7,
+        "correct": 7,
         "debatable": 0,
         "false": 0
       },
@@ -360,12 +301,11 @@
       {
         "shape": "svg-artwork-style",
         "corpus": "capgo",
-        "findings": 19,
-        "read": 19,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 19,
-        "after": 0
+        "false": 0
       }
     ]
   }

@@ -1,11 +1,12 @@
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import {
   describePrepared,
   doctorBuild,
   installPlan,
+  labLayerDir,
   manifestPath,
   manifestProvenance,
   manifestSnapshot,
@@ -15,6 +16,21 @@ import {
   stepTimeout,
 } from "../../perf/prepare.mjs";
 import type { PreparedState } from "../../perf/prepare.mjs";
+
+describe("lab layer", () => {
+  it("gives every Nuxt app its own layer, so preparing one never rewrites another's", () => {
+    const lab = join(tmpdir(), "lab");
+    const dirs = [
+      labLayerDir(lab, "nuxt-com", "."),
+      labLayerDir(lab, "nuxt-com", "layers/nuxi"),
+      labLayerDir(lab, "nuxt-com", "layers--nuxi"),
+      labLayerDir(lab, "nuxt-com--layers--nuxi", "."),
+      labLayerDir(lab, "docus", "."),
+    ];
+    expect(dirs.map((dir) => dirname(dir))).toEqual(dirs.map(() => join(lab, "doctor-layer")));
+    expect(new Set(dirs).size).toBe(dirs.length);
+  });
+});
 
 describe("corpus install plan", () => {
   it("freezes the lockfile and skips scripts for each package manager", () => {

@@ -13,6 +13,7 @@ export { noCrossRealmWebInstanceof } from "./no-cross-realm-web-instanceof.js";
 export { noFallbackAfterProof } from "./no-fallback-after-proof.js";
 export { noIdentityHelperAssertion } from "./no-identity-helper-assertion.js";
 export { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
+export { noRestatedUnion } from "./no-restated-union.js";
 export { noObjectParameters } from "./no-object-parameters.js";
 export { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 export { noUnvalidatedDeserialization } from "./no-unvalidated-deserialization.js";
@@ -29,6 +30,7 @@ import { noCrossRealmWebInstanceof } from "./no-cross-realm-web-instanceof.js";
 import { noFallbackAfterProof } from "./no-fallback-after-proof.js";
 import { noIdentityHelperAssertion } from "./no-identity-helper-assertion.js";
 import { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
+import { noRestatedUnion } from "./no-restated-union.js";
 import { noObjectParameters } from "./no-object-parameters.js";
 import { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 import { noUnvalidatedDeserialization } from "./no-unvalidated-deserialization.js";
@@ -48,7 +50,6 @@ const strictRules = [
   noWidenThenAssert,
   noReduceAccumulatorCopy,
   noCallerChosenResultType,
-  noChainedTypeAssertions,
   ...recommendedRules,
   noCrossRealmWebInstanceof,
   noCrossRealmBuiltinInstanceof,
@@ -57,14 +58,13 @@ const strictRules = [
   noIdentityHelperAssertion,
   noInheritedKeyLookup,
   noObjectParameters,
+  noRestatedUnion,
   noUnknownTypeAliases,
   noAnyTypeAliases,
   requireSafetyCommentForTypeAssertion,
 ];
 
-// Opt-in policy Rules: only a `rules` entry turns them on, so `--strict` stays a set of findings
-// to fix rather than a house style to adopt.
-const optInRules = [noComments, maxLines];
+const optInRules = [noChainedTypeAssertions, noComments, maxLines];
 
 const typescriptRulePack = defineRulePack({
   name: "vite-doctor/typescript",

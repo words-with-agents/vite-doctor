@@ -1,5 +1,6 @@
 import {
   codeForRuleId,
+  type ComponentUsageGraph,
   type Confidence,
   createRule,
   diagnosticForCode,
@@ -7,6 +8,8 @@ import {
   type RuleContext,
 } from "../../../core/index.js";
 import type { Linter } from "eslint";
+import { basename } from "pathe";
+import { hasOgImageTemplateRegistration } from "../../nuxt/rules/nuxt/og-image-template.js";
 import type { DoctorDiagnosticHandle } from "../../../core/diagnostics.js";
 import { doctorInternalDiagnostics } from "../../../core/internal-diagnostic-handles.js";
 import { diagnosticCodesByRuleId, diagnostics } from "../diagnostics.js";
@@ -17,9 +20,10 @@ import {
   suggestsZeroLineHeight,
 } from "./copy.js";
 import { projectClassEvidence } from "./class-evidence.js";
+import { projectAppliesDarkClass } from "./dark-class.js";
 import { ownerUses } from "./inventory.js";
 import { isHairline, readScale, tailwindVersion } from "./scale.js";
-import { isUiKitFile } from "../contracts.js";
+import { isUiKitFile, pascalCase } from "../contracts.js";
 import { arbitraryClassKey, designDoc, type DesignDoc } from "../design-doc.js";
 import { isNuxtUiColorClass, isNuxtUiStyle, nuxtUiColors, nuxtUiColorUtility } from "./nuxt-ui.js";
 import { packageLayers, type PackageLayers } from "./layers.js";
@@ -51,7 +55,7 @@ import {
 } from "./svg-paint.js";
 
 // Upstream ESLint rule names keep the `shadcn/` plugin key, so `eslint-disable shadcn/...` comments still apply.
-const ruleName = (id: string) => `shadcn/${id.slice("design-system/".length)}`;
+const ruleName = (rule: string) => `shadcn/${rule}`;
 
 // Nuxt UI tokens are real classes, so only Rules about unknown or undeclared tokens accept them.
 const nuxtUiTokenRules = new Set(["no-raw-colors", "no-unknown-classes"]);
@@ -64,6 +68,9 @@ interface DesignSystemRuleOptions {
   docsUrl: string;
   severity?: "error" | "warn" | "info";
   confidence: Confidence;
+  /** Keeps only the upstream messages this Rule owns when it shares an upstream Rule with another. */
+  ownsMessage?: (messageId: string | undefined) => boolean;
+  examples?: DoctorRule["meta"]["examples"];
   /** Also reports color literals in Vue SFC `<style>` blocks. */
   styleBlocks?: boolean;
 }
@@ -89,8 +96,6 @@ interface FileRun {
   designTokens: DesignDoc["named"] | undefined;
   version: ReturnType<typeof tailwindVersion>;
   themeFile: string | null;
-  /** The project switches dark mode with a `.dark` class, so `.dark` rules in a `<style>` block apply. */
-  darkClass: boolean;
 }
 
 export function createDesignSystemRule(options: DesignSystemRuleOptions): DoctorRule {
@@ -104,15 +109,18 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
       confidence: options.confidence,
       fixable: "suggestion",
       docsUrl: options.docsUrl,
+      examples: options.examples,
       sourceKinds: ["app", "layer"],
       execution: "file",
       cost: "medium",
+      cacheScope: "none",
+      requires: { crossFile: true },
       determinism: "env-dependent",
     },
     async create(ctx: RuleContext) {
       const sfc = ctx.file.path.endsWith(".vue") ? ctx.file.sfc : undefined;
       if (!sfc && ctx.file.scriptAst?.type !== "Program") return;
-      if (isOgImageTemplate(ctx)) return;
+      if (await isOgImageTemplate(ctx)) return;
       const nuxtUi = nuxtUiColors(ctx);
       const styles =
         options.styleBlocks && sfc && !isUiKitFile(ctx.file.relativePath)
@@ -125,7 +133,11 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
         );
       const styleColors = styles?.colors ?? [];
       // Linting in create() instead of node visitors avoids a full Doctor AST walk per file.
-      const linted = await lintShadcnRule(ctx, ruleName(options.id));
+      const linted = (await lintShadcnRule(ctx, ruleName(options.rule))).filter(
+        (message) =>
+          options.ownsMessage?.(message.messageId ?? recordedReports.get(message)?.messageKind) ??
+          true,
+      );
       if (!linted.length && !styleColors.length) return;
       const run = await fileRun(ctx, options, nuxtUi, linted.length > 0);
       if (run.classEvidence === null) {
@@ -140,8 +152,10 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
           ? linted.map((message) => rescaled(ctx, run.version, message, run.templates))
           : linted;
       const messages = read.filter((message) => keepsFinding(run, message));
+      const darkClass =
+        styleColors.some((color) => color.darkOverride) && projectAppliesDarkClass(ctx);
       const reportableColors = styleColors.filter(
-        (color) => !isDeclaredTint(run, color) && !(color.darkOverride && run.darkClass),
+        (color) => !isDeclaredTint(run, color) && !(color.darkOverride && darkClass),
       );
       for (const color of reportableColors) reportStyleColor(run, color, reportableColors);
       for (const message of messages) reportFinding(run, message);
@@ -191,14 +205,7 @@ async function fileRun(
       rawColors && doc?.named.size && tailwindVersion(ctx)?.major === 4 ? doc.named : undefined,
     version: arbitrary ? tailwindVersion(ctx) : undefined,
     themeFile,
-    // Nuxt UI sets color mode's class suffix to '', so `.dark` lands on <html>.
-    darkClass: rawColors && (!!nuxtUi || declaresDarkClass(ctx, themeFile)),
   };
-}
-
-function declaresDarkClass(ctx: RuleContext, themeFile: string | null): boolean {
-  const theme = themeFile ? ctx.fs.readText(themeFile) : undefined;
-  return !!theme && /@custom-variant\s+dark\b[^;]*?\.dark\b/.test(theme);
 }
 
 function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
@@ -432,14 +439,42 @@ function preservesSource(ctx: RuleContext, start: number, end: number): boolean 
 }
 
 // Nuxt OG Image templates and Next.js image routes render to a PNG through Satori or Takumi, which
-// read inline styles only and never see the theme.
-function isOgImageTemplate(ctx: RuleContext): boolean {
+// read inline styles only and never see the theme. So do the components only they render.
+async function isOgImageTemplate(ctx: RuleContext): Promise<boolean> {
   const path = ctx.file.relativePath;
-  if (/(?:^|\/)components\/OgImage\//.test(path))
-    return ownerUses(ctx, ["nuxt-og-image", "@nuxtjs/seo"]);
   if (/(?:^|\/)app\/(?:.+\/)?(?:opengraph|twitter)-image\.[jt]sx$/.test(path))
     return ownerUses(ctx, ["next"]);
-  return false;
+  if (
+    !ctx.project.nuxt ||
+    !path.endsWith(".vue") ||
+    !ownerUses(ctx, ["nuxt-og-image", "@nuxtjs/seo"])
+  )
+    return false;
+  return renderedOnlyByOgImages(
+    ctx,
+    await ctx.inventory.componentUsage(),
+    ctx.file.path,
+    new Set(),
+  );
+}
+
+function renderedOnlyByOgImages(
+  ctx: RuleContext,
+  graph: ComponentUsageGraph,
+  file: string,
+  visiting: Set<string>,
+): boolean {
+  const node = graph.components.get(file);
+  if (!node || node.indirectImporters.length || node.hasUntrackedImporter || visiting.has(file))
+    return false;
+  const tags = new Set(node.callers.map(({ usage }) => pascalCase(usage.tag)));
+  tags.add(pascalCase(basename(file).replace(/(?:\.(?:satori|browser|takumi|server))?\.vue$/, "")));
+  if (graph.unresolved.some(({ usage }) => tags.has(pascalCase(usage.tag)))) return false;
+  if (!node.callers.length) return hasOgImageTemplateRegistration(ctx, file);
+  visiting.add(file);
+  const only = node.callers.every(({ from }) => renderedOnlyByOgImages(ctx, graph, from, visiting));
+  visiting.delete(file);
+  return only;
 }
 
 const undeclaredIds = new Set(["undeclaredToken", "undeclaredTokenTypo"]);

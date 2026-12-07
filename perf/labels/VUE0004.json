@@ -41,6 +41,24 @@
       "corpus": "fantastic-admin",
       "file": "apps/core-ant-design-vue/src/components/AppBackToTop/index.vue",
       "note": "adds a scroll listener and removes it in teardown"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/composables/useDragAndDrop.ts",
+      "line": 96,
+      "note": "drag listeners that the dragend and drop listeners remove"
+    },
+    {
+      "corpus": "vue-vben-admin",
+      "file": "packages/@core/ui-kit/popup-ui/src/modal/use-modal-draggable.ts",
+      "line": 94,
+      "note": "mousemove listener that the mouseup listener removes"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/utils/beforeUnloadWarning.ts",
+      "line": 8,
+      "note": "beforeunload listener removed by the disposer the function returns"
     }
   ],
   "audit": {
