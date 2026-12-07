@@ -39,55 +39,73 @@
       "file": "packages/hoppscotch-common/src/helpers/import-export/export/runnerResults.ts",
       "line": 365,
       "note": "annotated clone of a value this function holds: JSON.parse(JSON.stringify(report)) is a deep copy, not deserialization"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "modules/l10n-negotiation.ts",
+      "line": 59,
+      "note": "a Nuxt module parses a Vercel config file it reads with readFile from node:fs/promises; TS0037 reports this in the strict preset"
+    },
+    {
+      "corpus": "capgo",
+      "file": "cli/src/app/info.ts",
+      "line": 78,
+      "note": "the CLI parses the project's own package.json read with readFileSync; TS0037 reports this in the strict preset"
+    },
+    {
+      "corpus": "capgo",
+      "file": "cli/src/build/onboarding/android/progress.ts",
+      "line": 35,
+      "note": "a progress file the CLI wrote earlier, read with readFile; TS0037 reports this in the strict preset"
     }
   ],
   "audit": {
-    "doctor": "02b903179d",
+    "doctor": "c624cf58b1",
     "preset": "auto",
     "clusters": [
       {
         "shape": "script or build tooling reading a local or trusted file",
         "corpus": "nuxt-com",
-        "findings": 2,
-        "read": 2,
+        "findings": 1,
+        "read": 1,
         "correct": 0,
-        "debatable": 2,
+        "debatable": 1,
         "false": 0
       },
       {
         "shape": "script or build tooling reading a local or trusted file",
         "corpus": "nuxt-devtools",
-        "findings": 1,
-        "read": 1,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
-        "debatable": 1,
+        "debatable": 0,
         "false": 0
       },
       {
         "shape": "script or build tooling reading a local or trusted file",
         "corpus": "vue-vben-admin",
-        "findings": 1,
-        "read": 1,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
-        "debatable": 1,
+        "debatable": 0,
         "false": 0
       },
       {
         "shape": "script or build tooling reading a local or trusted file",
         "corpus": "capgo",
-        "findings": 66,
-        "read": 9,
+        "findings": 44,
+        "read": 0,
         "correct": 0,
-        "debatable": 9,
+        "debatable": 0,
         "false": 0
       },
       {
         "shape": "script or build tooling reading a local or trusted file",
         "corpus": "fantastic-admin",
-        "findings": 1,
-        "read": 1,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
-        "debatable": 1,
+        "debatable": 0,
         "false": 0
       },
       {
@@ -201,10 +219,10 @@
       {
         "shape": "state or cache the same program wrote",
         "corpus": "capgo",
-        "findings": 12,
-        "read": 6,
+        "findings": 9,
+        "read": 0,
         "correct": 0,
-        "debatable": 6,
+        "debatable": 0,
         "false": 0
       },
       {
@@ -219,10 +237,10 @@
       {
         "shape": "state or cache the same program wrote",
         "corpus": "vitest",
-        "findings": 4,
-        "read": 3,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
-        "debatable": 3,
+        "debatable": 0,
         "false": 0
       },
       {
@@ -291,29 +309,29 @@
       {
         "shape": "read of the project's own package.json or config",
         "corpus": "slidev",
-        "findings": 1,
-        "read": 1,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
-        "debatable": 1,
+        "debatable": 0,
         "false": 0
       },
       {
         "shape": "read of the project's own package.json or config",
         "corpus": "capgo",
-        "findings": 12,
-        "read": 9,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
-        "debatable": 9,
+        "debatable": 0,
         "false": 0
       },
       {
         "shape": "weak claim checked field by field before use",
         "corpus": "capgo",
-        "findings": 12,
-        "read": 12,
+        "findings": 11,
+        "read": 11,
         "correct": 0,
         "debatable": 0,
-        "false": 12
+        "false": 11
       },
       {
         "shape": "weak claim checked field by field before use",

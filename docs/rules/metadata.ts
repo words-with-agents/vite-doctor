@@ -54,7 +54,7 @@ export const ruleDocumentationMetadata = {
   },
   "design-system/no-inline-styles": {
     description: "Keep styling in the design system rather than component call sites.",
-    why: "Ordinary inline properties bypass class-based styling. The Rule checks JSX elements, unreadable style objects, hardcoded colors in custom properties, and style elements.",
+    why: "Ordinary inline properties bypass class-based styling. The Rule checks JSX elements, hardcoded colors in custom properties, and style elements.",
     recommendedReplacement:
       "Use classes for styling. Pass dynamic values through CSS custom properties when needed, and use theme variables for colors.",
     examples: [
@@ -63,6 +63,22 @@ export const ruleDocumentationMetadata = {
         language: "tsx",
         invalid: '<div style={{ color: "#3b82f6" }}>Account settings</div>',
         valid: '<div className="text-primary">Account settings</div>',
+      },
+    ],
+  },
+  "design-system/no-dynamic-inline-styles": {
+    description: "Flag style bindings whose properties Doctor cannot read.",
+    why: "A style object built at runtime is never checked against the theme, so an off-theme color or size can reach the page unnoticed. Most of these bindings carry measured geometry that no class could hold, so the Rule runs in the strict preset only.",
+    recommendedReplacement:
+      "Bind classes chosen in code, or pass the runtime value through a CSS custom property that a class reads.",
+    examples: [
+      {
+        title: "Bind classes instead of a computed style object",
+        language: "vue",
+        invalid:
+          '<script setup lang="ts">\nconst props = defineProps<{ tone: string }>()\nconst style = computed(() => ({ color: props.tone }))\n</script>\n\n<template>\n  <span :style="style">New</span>\n</template>',
+        valid:
+          "<script setup lang=\"ts\">\nconst props = defineProps<{ tone: string }>()\n</script>\n\n<template>\n  <span :class=\"props.tone === 'warn' ? 'text-warning' : 'text-primary'\">New</span>\n</template>",
       },
     ],
   },
@@ -99,7 +115,7 @@ export const ruleDocumentationMetadata = {
   "design-system/prefer-project-component": {
     description:
       "Finds raw elements such as <button> where the project has a component that replaces them.",
-    why: 'A raw element skips the component the project built or installed for it, so it can look and behave differently from every other instance: focus rings, sizes, disabled and loading states, and form field wiring drift. The Rule learns which component replaces which element from Component Contracts, the Nuxt UI component table, or a project SFC named after the element and available through a local import or registration. The Rule skips statically invisible elements, native placeholders styled in local CSS when Nuxt UI is the replacement, and ambiguous replacements. It replaces nuxt-ui/prefer-u-button (NUXT0013) and nuxt-ui/prefer-u-form-controls (NUXT0014). Choose one config setting for the combined Rule: "off" disables both checks. Update suppression IDs and narrow their scope where needed. Regenerate the baseline instead of editing Rule IDs, since the fingerprints have changed.',
+    why: 'A raw element skips the component the project built or installed for it, so it can look and behave differently from every other instance: focus rings, sizes, disabled and loading states, and form field wiring drift. The Rule learns which component replaces which element from Component Contracts, the Nuxt UI component table, or a project SFC named after the element and available through a local import or registration. The Rule skips statically invisible elements, native placeholders styled in local CSS when Nuxt UI is the replacement, and ambiguous replacements. One config setting covers buttons and form controls: "off" disables both checks.',
     recommendedReplacement:
       "Render the replacing component, keep its attributes, v-model, listeners, and content, and move styling classes to the component's props. For Nuxt UI text inputs and textareas, use ui.base for classes that style the native element.",
     examples: [
@@ -1861,7 +1877,7 @@ export const ruleDocumentationMetadata = {
   },
   "nuxt/routing/no-router-navigation-in-setup": {
     description: "Finds router.push() and router.replace() calls that run during component setup.",
-    why: "Setup also runs on the server, where router.push() does not send a redirect the way navigateTo() does. Doctor skips calls inside recognized client lifecycle hooks and event handlers, deferred VueUse watcher callbacks, and VueUse timer callbacks that cannot run immediately. A custom on*() name alone does not establish when its callback runs.",
+    why: "Setup also runs on the server, where router.push() does not send a redirect the way navigateTo() does. Doctor skips calls inside recognized client lifecycle hooks and event handlers, hook callbacks on a verified Nuxt app, and verified VueUse callbacks that cannot run immediately. If a VueUse-named callback looks deferred but Doctor cannot resolve the function to VueUse, it reports with low confidence. A custom on*() name alone does not establish when its callback runs.",
     recommendedReplacement:
       "Navigate from a client event or lifecycle hook, from route middleware, or with navigateTo() in universal code.",
     examples: [
@@ -2256,6 +2272,23 @@ export const ruleDocumentationMetadata = {
           "// app/pages/orders.vue <script setup>\nimport type { Order } from '~~/server/utils/orders'",
         valid:
           "// shared/types/order.ts\nexport interface Order {\n  id: string\n  totalCents: number\n}\n\n// app/pages/orders.vue: auto-imported\nconst { data } = await useFetch<Order[]>('/api/orders')",
+      },
+    ],
+  },
+  "nuxt/layers/no-upward-import": {
+    description:
+      "Report a file in a base layer that imports a file from the app or from a layer that overrides it.",
+    why: "A Nuxt layer is meant to work on its own and let the projects that extend it override its files. A base layer that imports from the app, or from a layer with higher priority, depends on whoever extends it: the layer breaks when another project extends it, and its own typecheck fails. Doctor reads layer priority from the Nuxt manifest, resolves static imports, re-exports and literal dynamic imports through the import graph, and reports the specifier. Doctor resolves `~`, `@`, `~~` and `@@` from the importing layer the way Nuxt does, so `~/x` in a layer is an app import only when the manifest turns `experimental.localLayerAliases` off. Auto-import overrides, imports inside one layer, imports from the app down into a layer, packages and unresolved specifiers are not reported. With a current manifest, both layers must be listed in it. Without one, Doctor treats only the app as outranking the `layers/` folders, reports relative imports, and lowers the confidence.",
+    recommendedReplacement:
+      "Move the shared code into the base layer and let the app import it from there. When the app should change behavior, expose a prop, a config option or a slot, or override the base file by path.",
+    examples: [
+      {
+        title: "Keep a base layer self-contained",
+        language: "ts",
+        invalid:
+          "// layers/base/app/components/Banner.vue\nimport { brandName } from '~/utils/brand'",
+        valid:
+          "// layers/base/app/components/Banner.vue\nconst props = defineProps<{ brandName: string }>()",
       },
     ],
   },
