@@ -109,6 +109,14 @@ function visitClaims(ctx: RuleContext, owns: (source: UntrustedSource) => boolea
     if (fn?.async || (source.kind === "fetch-json" && source.promised))
       claim = promiseValueType(evidence, claim) ?? claim;
     if (
+      source.kind !== "file" &&
+      claim.type === "TSTypeReference" &&
+      !claim.typeArguments &&
+      evidence.typeParameter(claim) &&
+      (fn || isDirectResult(evidence, at))
+    )
+      return;
+    if (
       source.kind === "json" &&
       claim.type === "TSStringKeyword" &&
       parsesQuotedText(evidence, value)
@@ -406,6 +414,19 @@ function containingFunction(node: Node): FunctionNode | undefined {
     current = parentOf(current) ?? current.parent;
   }
   return undefined;
+}
+
+function isDirectResult(evidence: LocalEvidence, node: Node): boolean {
+  const value = unwrapExpression(node, TYPE_PARENS_CHAIN_AWAIT);
+  let parent = evidence.parent(node);
+  while (parent && unwrapExpression(parent, TYPE_PARENS_CHAIN_AWAIT) === value) {
+    node = parent;
+    parent = evidence.parent(node);
+  }
+  return (
+    (parent?.type === "ReturnStatement" && parent.argument === node) ||
+    (parent?.type === "ArrowFunctionExpression" && parent.body === node)
+  );
 }
 
 function promiseValueType(
