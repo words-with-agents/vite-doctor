@@ -30,6 +30,8 @@ import {
 } from "../../../../core/ast.js";
 import { expression } from "../../../typescript/rules/local-evidence.js";
 import { localEvidence } from "./browser-global-callers/syntax.js";
+import { callerNuxt, readSource } from "./browser-global-callers/sources.js";
+import { inactiveTemplateBranches } from "./execution-evidence/initial-values.js";
 
 function evaluationScope(node: Node) {
   const scope = nearestFunctionOrProgram(node);
@@ -95,22 +97,45 @@ function moduleEvaluation(ctx: RuleContext) {
   };
 }
 
-const dynamicCallersByGraph = new WeakMap<ComponentUsageGraph, Map<string, Set<string>>>();
+type RenderSite = { from: string; offset: number };
+
+const dynamicCallersByGraph = new WeakMap<ComponentUsageGraph, Map<string, RenderSite[]>>();
 
 function dynamicSsrCallers(graph: ComponentUsageGraph) {
   const cached = dynamicCallersByGraph.get(graph);
   if (cached) return cached;
-  const callers = new Map<string, Set<string>>();
+  const callers = new Map<string, RenderSite[]>();
   for (const component of graph.components.values()) {
     for (const edge of component.dynamicRenders ?? []) {
       if (edge.clientOnlySlot || edge.unknownSsrSlot || edge.nuxtMode === "client") continue;
-      const from = callers.get(edge.target) ?? new Set<string>();
-      from.add(component.file);
-      callers.set(edge.target, from);
+      const sites = callers.get(edge.target) ?? [];
+      sites.push({ from: component.file, offset: edge.offset });
+      callers.set(edge.target, sites);
     }
   }
   dynamicCallersByGraph.set(graph, callers);
   return callers;
+}
+
+function isInactiveRenderSite(ctx: RuleContext, from: string, offset: number) {
+  const key = `nuxt:ssr-inactive-render-ranges:${from}`;
+  let ranges = ctx.cache.get<ReadonlyArray<readonly [number, number]>>(key);
+  if (!ranges) {
+    const source = readSource(ctx, from);
+    ranges = source
+      ? [
+          ...inactiveTemplateBranches({
+            root: source.template,
+            block: source.templateBlock,
+            setup: source.scriptSetupOnly ? source.program : undefined,
+            helpers: ctx.helpers,
+            nuxt: callerNuxt(ctx, from),
+          }),
+        ].map(({ loc }) => [loc.start.offset, loc.end.offset] as const)
+      : [];
+    ctx.cache.set(key, ranges);
+  }
+  return ranges.some(([start, end]) => start <= offset && offset < end);
 }
 
 function hasSsrRenderPath(ctx: RuleContext, graph: ComponentUsageGraph) {
@@ -120,10 +145,17 @@ function hasSsrRenderPath(ctx: RuleContext, graph: ComponentUsageGraph) {
     if (isClientOnlyPath(component)) continue;
     if (isNuxtSsrEntryPath(ctx, component)) return true;
     for (const usage of graph.components.get(component)?.callers ?? []) {
-      if (!usage.clientOnlySlot && !usage.unknownSsrSlot && usage.nuxtMode !== "client")
+      if (
+        !usage.clientOnlySlot &&
+        !usage.unknownSsrSlot &&
+        usage.nuxtMode !== "client" &&
+        !isInactiveRenderSite(ctx, usage.from, usage.usage.range.start - 1)
+      )
         pending.add(usage.from);
     }
-    for (const caller of dynamicCallers.get(component) ?? []) pending.add(caller);
+    for (const { from, offset } of dynamicCallers.get(component) ?? []) {
+      if (!isInactiveRenderSite(ctx, from, offset)) pending.add(from);
+    }
   }
   return false;
 }
@@ -159,12 +191,11 @@ export const noBrowserGlobalInUniversalCode = createRule({
       Identifier(node) {
         if (!BROWSER_GLOBALS.has(node.name)) return;
         if (inRange(node, clientOnlySetup)) return;
-        const moduleScope =
-          evaluationScope(node)?.type === "Program" && inRange(node, moduleScriptRange(ctx));
         const needsModuleProof = !renders && ctx.file.isVueSfc && !rendersComponent;
-        if (needsModuleProof && !runsInModule(node)) return;
         const proof = evidence.universalBrowserGlobalEvidence(node);
         if (!proof) return;
+        const importTime = runsInModule(node);
+        if (needsModuleProof && !importTime) return;
         const { caller, imports } = proof;
         const related = [
           ...(caller ? [caller, ...(caller.via ?? [])] : []).map((site) => ({
@@ -174,7 +205,7 @@ export const noBrowserGlobalInUniversalCode = createRule({
           })),
           ...(
             imports ??
-            (!ctx.file.isVueSfc || moduleScope || needsModuleProof ? externalImports : undefined) ??
+            (!ctx.file.isVueSfc || importTime ? externalImports : undefined) ??
             []
           ).map((edge) => ({
             file: edge.from,
@@ -191,7 +222,7 @@ export const noBrowserGlobalInUniversalCode = createRule({
           caller
             ? `${node.name} is browser-only, and ${relative(ctx.project.root, caller.file)}:${caller.line} calls ${caller.callee}() while Nuxt renders on the server.`
             : `${node.name} is browser-only and this file can run during SSR.`,
-          replacementForBrowserGlobal(node, moduleScope),
+          replacementForBrowserGlobal(node, importTime),
           undefined,
           related.length ? related : undefined,
         );

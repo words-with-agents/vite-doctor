@@ -261,6 +261,7 @@ function linkDynamicRenders(
     if (target && callee) {
       (node.dynamicRenders ??= []).push({
         target,
+        offset: render.offset,
         ...slot,
         ...(entry?.mode && { nuxtMode: entry.mode }),
         ...(render.boundKeys && { boundKeys: render.boundKeys }),

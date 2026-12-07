@@ -645,12 +645,22 @@ const screenWidth = screen.width
     "navigator",
     "window",
   ]);
+  expect(diagnostics.map(({ suggestion }) => suggestion)).toEqual([
+    expect.stringContaining("runs when the module is imported"),
+    expect.stringContaining("runs when the module is imported"),
+  ]);
 });
 
 test.each([
   ["<Browser />", ["client/app/components/Browser.vue"]],
   ['<component :is="Browser" />', ["client/app/components/Browser.vue"]],
   ['<ClientOnly><component :is="Browser" /></ClientOnly>', []],
+  ['<component v-if="false" :is="Browser" />', []],
+  ['<component v-if="mounted" :is="Browser" />', []],
+  ['<template v-if="mounted"><component :is="Browser" /></template>', []],
+  ['<Browser v-if="mounted" />', []],
+  ['<component v-if="!mounted" :is="Browser" />', ["client/app/components/Browser.vue"]],
+  ['<component v-show="false" :is="Browser" />', ["client/app/components/Browser.vue"]],
   ["<div />", []],
 ])("nested SPA setup follows SSR render evidence for %s", async (template, expected) => {
   expect(
@@ -658,6 +668,9 @@ test.each([
       "nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",
       "app/app.vue": `<script setup>
 import Browser from '../client/app/components/Browser.vue'
+import { ref, onMounted } from 'vue'
+const mounted = ref(false)
+onMounted(() => { mounted.value = true })
 </script>
 <template>${template}</template>`,
       "client/nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
@@ -667,6 +680,25 @@ const width = window.innerWidth
 <template><p>{{ width }}</p></template>`,
     }),
   ).toEqual(expected);
+});
+
+test("an inactive dynamic render still evaluates a statically imported module", async () => {
+  const diagnostics = await browserGlobalDiagnostics({
+    "nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",
+    "app/app.vue": `<script setup>
+import Browser from '../client/app/components/Browser.vue'
+</script>
+<template><component v-if="false" :is="Browser" /></template>`,
+    "client/nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
+    "client/app/components/Browser.vue": `<script>
+const width = (() => window.innerWidth)()
+</script>
+<script setup>
+const language = navigator.language
+</script>
+<template><p>{{ width }} {{ language }}</p></template>`,
+  });
+  expect(diagnostics.map(({ message }) => message.split(" ")[0])).toEqual(["window"]);
 });
 
 test.each([

@@ -1,9 +1,10 @@
 import type {
   RuleContext,
+  NuxtProjectInfo,
   TemplateElementNode,
   TemplateParentNode,
 } from "../../../../../core/index.js";
-import { getTemplateBlock, getTemplateSource } from "./template.js";
+import { getTemplateBlock } from "./template.js";
 import {
   templateDirectiveBindings,
   TemplateNodeType,
@@ -19,6 +20,7 @@ import {
 import { VALUE_WRAPPERS } from "./values.js";
 import {
   containingFunction,
+  buildScriptParents,
   functionBinding,
   getScriptParents,
   type Parents,
@@ -32,14 +34,42 @@ type InitialValue = "false" | "null" | "empty-array";
 
 export const EMPTY_BRANCHES: ReadonlySet<TemplateElementNode> = new Set();
 
+type TemplateBranchInput = {
+  root: RuleContext["file"]["templateAst"];
+  block: ReturnType<typeof getTemplateBlock>;
+  setup: NodeOf<"Program"> | null | undefined;
+  helpers: RuleContext["helpers"];
+  nuxt?: NuxtProjectInfo;
+  parents?: Parents;
+};
+
 export function initiallyInactiveTemplateBranches(
   ctx: RuleContext,
   portalSlots: ReadonlySet<TemplateElementNode> = EMPTY_BRANCHES,
 ): ReadonlySet<TemplateElementNode> {
-  const root = ctx.file.templateAst;
-  if (!root || !/\bv-(?:if|else-if|for)\s*=/.test(getTemplateSource(ctx))) return portalSlots;
-  const values = initialTemplateValues(ctx);
-  if (!values.size) return portalSlots;
+  const blocks = ctx.file.sfc?.blockHashes;
+  return inactiveTemplateBranches(
+    {
+      root: ctx.file.templateAst,
+      block: getTemplateBlock(ctx),
+      setup: blocks?.scriptSetup && !blocks.script ? ctx.file.scriptAst : undefined,
+      helpers: ctx.helpers,
+      nuxt: ctx.project.nuxt,
+      get parents() {
+        return getScriptParents(ctx);
+      },
+    },
+    portalSlots,
+  );
+}
+
+export function inactiveTemplateBranches(
+  input: TemplateBranchInput,
+  portalSlots: ReadonlySet<TemplateElementNode> = EMPTY_BRANCHES,
+): ReadonlySet<TemplateElementNode> {
+  const { root, block, helpers } = input;
+  if (!root || !block || !/\bv-(?:if|else-if|for)\s*=/.test(block.content)) return portalSlots;
+  const values = initialTemplateValues(input, root, block);
   const inactive = new Set(portalSlots);
   const visit = (parent: TemplateParentNode, locals: ReadonlySet<string>) => {
     for (const node of parent.children) {
@@ -55,7 +85,7 @@ export function initiallyInactiveTemplateBranches(
       );
       const test =
         condition?.type === TemplateNodeType.DIRECTIVE && condition.exp
-          ? initialValue(ctx.helpers.parseTemplateExpression(condition.exp), read)
+          ? initialValue(helpers.parseTemplateExpression(condition.exp), read)
           : undefined;
       const source = loop?.type === TemplateNodeType.DIRECTIVE && loop.forParseResult?.source;
       if (
@@ -63,7 +93,7 @@ export function initiallyInactiveTemplateBranches(
         test === "null" ||
         (!condition &&
           source &&
-          initialValue(ctx.helpers.parseTemplateExpression(source), read) === "empty-array")
+          initialValue(helpers.parseTemplateExpression(source), read) === "empty-array")
       ) {
         inactive.add(node);
         continue;
@@ -78,16 +108,16 @@ export function initiallyInactiveTemplateBranches(
   return inactive;
 }
 
-function initialTemplateValues(ctx: RuleContext) {
+function initialTemplateValues(
+  input: TemplateBranchInput,
+  templateAst: NonNullable<TemplateBranchInput["root"]>,
+  block: NonNullable<TemplateBranchInput["block"]>,
+) {
   const values = new Map<string, InitialValue>();
-  const root = ctx.file.scriptAst;
-  const blocks = ctx.file.sfc?.blockHashes;
-  if (!isNode(root) || !blocks?.scriptSetup || blocks.script) return values;
-  const parents = getScriptParents(ctx);
+  const root = input.setup;
+  if (!isNode(root)) return values;
+  const parents = input.parents ?? buildScriptParents(root);
   const identifiers = scriptNodesOfType(root, "Identifier");
-  const block = getTemplateBlock(ctx);
-  const templateAst = ctx.file.templateAst;
-  if (!block || !templateAst) return values;
   let template = block.content;
   walkTemplate(templateAst, (node, parent) => {
     if (
@@ -111,7 +141,7 @@ function initialTemplateValues(ctx: RuleContext) {
     template = template.slice(0, start) + " ".repeat(end - start) + template.slice(end);
   });
   const deferred = new Map<Node, boolean>();
-  const state: InitialValueScan = { ctx, parents, identifiers, template, deferred };
+  const state: InitialValueScan = { input, parents, identifiers, template, deferred };
   for (const statement of scriptNodesOfType(root, "VariableDeclaration")) {
     if (parents.get(statement) !== root || statement.kind !== "const") continue;
     for (const binding of statement.declarations) {
@@ -120,10 +150,10 @@ function initialTemplateValues(ctx: RuleContext) {
       if (init?.type !== "CallExpression") continue;
       const name = binding.id.name;
       let value: InitialValue | undefined;
-      if (isVueCall(ctx, init.callee, "ref") || isVueCall(ctx, init.callee, "shallowRef")) {
+      if (isVueCall(input, init.callee, "ref") || isVueCall(input, init.callee, "shallowRef")) {
         value = initialValue(init.arguments.at(0), () => undefined);
         if (!value || !stableRef(state, binding, binding.id, value)) continue;
-      } else if (isVueCall(ctx, init.callee, "computed")) {
+      } else if (isVueCall(input, init.callee, "computed")) {
         const getter = init.arguments.at(0);
         if (
           getter?.type !== "ArrowFunctionExpression" ||
@@ -171,7 +201,7 @@ function initialTemplateValues(ctx: RuleContext) {
 
 // What initialTemplateValues reads while it proves a ref keeps its initial value during SSR.
 type InitialValueScan = {
-  ctx: RuleContext;
+  input: TemplateBranchInput;
   parents: Parents;
   identifiers: NodeOf<"Identifier">[];
   template: string;
@@ -201,11 +231,11 @@ const LENGTH_WRITE_PARENTS: ReadonlySet<string> = new Set([
 ]);
 
 function onMountedArg(state: InitialValueScan, node: Node, parent: Node | undefined) {
-  const { ctx } = state;
+  const { input } = state;
   return (
     parent?.type === "CallExpression" &&
     parent.arguments.at(0) === node &&
-    isVueCall(ctx, parent.callee, "onMounted")
+    isVueCall(input, parent.callee, "onMounted")
   );
 }
 
@@ -215,8 +245,8 @@ function referencesBinding(
   binding: Node,
   id: NodeOf<"Identifier">,
 ) {
-  const { ctx, parents } = state;
-  if (ref.name !== id.name || ref === id || ctx.helpers.isTypeOnlyContext(ref)) return false;
+  const { input, parents } = state;
+  if (ref.name !== id.name || ref === id || input.helpers.isTypeOnlyContext(ref)) return false;
   const parent = parents.get(ref);
   if (parent?.type === "MemberExpression" && !parent.computed && parent.property === ref)
     return false;
@@ -315,11 +345,11 @@ function stableRef(
   });
 }
 
-function isVueCall(ctx: RuleContext, callee: Node, name: string) {
+function isVueCall(input: TemplateBranchInput, callee: Node, name: string) {
   if (callee.type !== "Identifier") return false;
   if (namedImportSource(callee, name) === "vue") return true;
-  if (callee.name !== name || ctx.helpers.hasLocalBinding(callee)) return false;
-  const nuxt = ctx.project.nuxt;
+  if (callee.name !== name || input.helpers.hasLocalBinding(callee)) return false;
+  const nuxt = input.nuxt;
   if (!nuxt?.autoImportsAuthoritative) return true;
   return nuxt.autoImportEnabled && nuxt.autoImports.get(name)?.from === "vue";
 }
