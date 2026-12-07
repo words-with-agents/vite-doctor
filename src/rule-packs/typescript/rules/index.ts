@@ -17,7 +17,10 @@ export { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
 export { noRestatedUnion } from "./no-restated-union.js";
 export { noObjectParameters } from "./no-object-parameters.js";
 export { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
-export { noUnvalidatedDeserialization } from "./no-unvalidated-deserialization.js";
+export {
+  noUnvalidatedDeserialization,
+  noUnvalidatedFileDeserialization,
+} from "./no-unvalidated-deserialization.js";
 export { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
 
 import { defineRulePack } from "../../../core/index.js";
@@ -35,7 +38,10 @@ import { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
 import { noRestatedUnion } from "./no-restated-union.js";
 import { noObjectParameters } from "./no-object-parameters.js";
 import { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
-import { noUnvalidatedDeserialization } from "./no-unvalidated-deserialization.js";
+import {
+  noUnvalidatedDeserialization,
+  noUnvalidatedFileDeserialization,
+} from "./no-unvalidated-deserialization.js";
 import { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
 
 import { noAnyTypeAliases } from "./no-any-type-aliases.js";
@@ -52,8 +58,8 @@ const strictRules = [
   noWidenThenAssert,
   noReduceAccumulatorCopy,
   noCallerChosenResultType,
-  noChainedTypeAssertions,
   ...recommendedRules,
+  noUnvalidatedFileDeserialization,
   noCrossRealmWebInstanceof,
   noCrossRealmBuiltinInstanceof,
   noCrossRealmPrototypeIdentity,
@@ -67,9 +73,7 @@ const strictRules = [
   requireSafetyCommentForTypeAssertion,
 ];
 
-// Opt-in policy Rules: only a `rules` entry turns them on, so `--strict` stays a set of findings
-// to fix rather than a house style to adopt.
-const optInRules = [noComments, maxLines, noClonedFunctions];
+const optInRules = [noChainedTypeAssertions, noComments, maxLines, noClonedFunctions];
 
 const typescriptRulePack = defineRulePack({
   name: "vite-doctor/typescript",
