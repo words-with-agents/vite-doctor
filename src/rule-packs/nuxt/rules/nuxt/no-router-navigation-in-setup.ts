@@ -10,6 +10,7 @@ import {
   type Node,
   type NodeOf,
   coercedPropertyKey,
+  memberName,
 } from "../../../../core/ast.js";
 
 export const noRouterNavigationInSetup = createRule({
@@ -39,15 +40,20 @@ export const noRouterNavigationInSetup = createRule({
           execution === "returned-command"
         )
           return;
-        if (isInsideLaterCallback(ctx, node)) return;
+        const later = laterCallback(ctx, node);
+        if (later === "registered") return;
+        const callee = ctx.helpers.getCalleeName(node);
         report(
           ctx,
           node,
           "nuxt/routing/no-router-navigation-in-setup",
           "warn",
           "routing",
-          `${ctx.helpers.getCalleeName(node)}() appears to run during setup. Trigger navigation from a client event/lifecycle guard, route middleware, or use navigateTo() in universal contexts.`,
+          later
+            ? `${callee}() is inside a callback that ${later.callee}() may run later; Doctor could not confirm that ${later.callee} is the VueUse function, so this may not run during setup.`
+            : `${callee}() appears to run during setup. Trigger navigation from a client event/lifecycle guard, route middleware, or use navigateTo() in universal contexts.`,
           "Move navigation into a client event, lifecycle guard, route middleware, or navigateTo().",
+          later ? "heuristic-low" : undefined,
         );
       }
     };
@@ -70,35 +76,46 @@ const TIMER_CALLEES = new Set(["useIntervalFn", "useTimeoutFn"]);
 const VUEUSE_IMPORT_SOURCES =
   /^(?:.*\/node_modules\/)?@vueuse\/(?:core|shared)(?:\/dist\/index\.[cm]?[jt]s)?$/;
 
-function isInsideLaterCallback(ctx: RuleContext, node: Node): boolean {
+// Methods that register a callback for a later event; no caller runs the callback synchronously.
+const REGISTRATION_METHODS = /^(?:on[A-Z]\w*|hook|hookOnce|on|once|addEventListener|subscribe)$/;
+
+/**
+ * "registered" when the call sits in a callback that a verified VueUse function or a registration
+ * method (`nuxtApp.hook(...)`, `store.onUpdate(...)`) runs later; `{ callee }` when it sits in the
+ * deferred callback of a VueUse-named watcher or timer that could not be resolved to VueUse.
+ */
+function laterCallback(
+  ctx: RuleContext,
+  node: Node,
+): "registered" | { callee: string } | undefined {
   for (let child = node, parent = parentOf(node); parent;) {
     if (
       parent.type === "CallExpression" &&
       isFunctionNode(unwrapExpression(child, TYPE_AND_PARENS))
     ) {
       const { arguments: args } = parent;
+      const callee = unwrapExpression(parent.callee, TYPE_AND_PARENS);
+      if (callee.type === "MemberExpression" && REGISTRATION_METHODS.test(memberName(callee) ?? ""))
+        return "registered";
       if (args[0] === child || args[1] === child) {
         const name = routingCalleeName(ctx, parent.callee, VUEUSE_IMPORT_SOURCES);
-        if (name && !args.slice(0, 3).some((arg) => arg.type === "SpreadElement")) {
-          if (
-            args[0] === child &&
-            TIMER_CALLEES.has(name) &&
-            optionIsDisabled(args.at(2), "immediateCallback")
-          )
-            return true;
-          if (
-            args[1] === child &&
-            LATER_WATCH_CALLEES.has(name) &&
-            optionIsDisabled(args.at(2), "immediate")
-          )
-            return true;
+        const named = name ?? (callee.type === "Identifier" ? callee.name : undefined);
+        if (named && !args.slice(0, 3).some((arg) => arg.type === "SpreadElement")) {
+          const deferred =
+            (args[0] === child &&
+              TIMER_CALLEES.has(named) &&
+              optionIsDisabled(args.at(2), "immediateCallback")) ||
+            (args[1] === child &&
+              LATER_WATCH_CALLEES.has(named) &&
+              optionIsDisabled(args.at(2), "immediate"));
+          if (deferred) return name ? "registered" : { callee: named };
         }
       }
     }
     child = parent;
     parent = parentOf(parent);
   }
-  return false;
+  return undefined;
 }
 
 function optionIsDisabled(argument: Node | undefined, option: string): boolean {
