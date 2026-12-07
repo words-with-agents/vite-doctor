@@ -298,6 +298,33 @@ describe("pinia/stores/unique-store-id", () => {
     },
   );
 
+  test("resolves each app's own @ alias before pairing its stores", async () => {
+    const store = (id: string) =>
+      `import { defineStore } from 'pinia'\nexport const useStore = defineStore('${id}', () => ({}))\n`;
+    const viteConfig = [
+      "import { fileURLToPath } from 'node:url'",
+      "import { defineConfig } from 'vite'",
+      "export default defineConfig({ resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } } })",
+    ].join("\n");
+    const app = (name: string) => ({
+      [`apps/${name}/package.json`]: JSON.stringify({ name, dependencies: pinia }),
+      [`apps/${name}/vite.config.ts`]: viteConfig,
+      [`apps/${name}/src/settings.ts`]: "export default {}",
+      [`apps/${name}/src/main.ts`]: "import settings from '@/settings'\nexport { settings }",
+      [`apps/${name}/src/store/modules/app/settings.ts`]: store("appSettings"),
+    });
+    const result = await duplicates({
+      "pnpm-workspace.yaml": "packages:\n  - apps/*\n",
+      ...app("admin"),
+      ...app("web"),
+      "apps/web/src/store/modules/app/preferences.ts": store("appSettings"),
+    });
+    expect(result.diagnostics.map((item) => item.file.replace(/^.*\/apps\//, "")).sort()).toEqual([
+      "web/src/store/modules/app/preferences.ts",
+      "web/src/store/modules/app/settings.ts",
+    ]);
+  });
+
   test("follows a linked dependency transitively without the workspace protocol", async () => {
     const store =
       "import { defineStore } from 'pinia'\nexport const useStore = defineStore('cart', () => ({}))\n";
