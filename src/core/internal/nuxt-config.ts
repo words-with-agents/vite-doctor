@@ -239,7 +239,10 @@ export function readNuxtConfigLayerSources(
   configs: NuxtConfigCache,
 ): string[] | null {
   const config = readNuxtConfig(root, configs);
-  if (!config) return [];
+  return config ? nuxtConfigLayerSources(config) : [];
+}
+
+export function nuxtConfigLayerSources(config: NuxtConfigSource): string[] | null {
   const options = exportedConfig(config);
   const keys = ["extends", "_extends", "theme"];
   if (!options || environmentMaySetOption(options, keys)) return null;

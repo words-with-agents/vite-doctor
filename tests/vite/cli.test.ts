@@ -421,6 +421,39 @@ onUnmounted(() => clearInterval(timer))`,
     "VUE0004",
   ],
   [
+    "a reset bypassed by breaking out of a switch case",
+    `let timer = 0
+onMounted(() => {
+  switch (location.hash) {
+    case '#start': {
+      try {
+        timer = setInterval(tick, 1000)
+        if (document.hasFocus()) throw new Error('recoverable')
+      } catch { break }
+      timer = 0
+      break
+    }
+  }
+})
+onUnmounted(() => clearInterval(timer))`,
+    "VUE0058",
+  ],
+  [
+    "a reset reached after breaking out of an inner switch",
+    `let timer = 0
+onMounted(() => {
+  try {
+    timer = setInterval(tick, 1000)
+    if (document.hasFocus()) throw new Error('recoverable')
+  } catch {
+    switch (location.hash) { case '#stop': break }
+  }
+  timer = 0
+})
+onUnmounted(() => clearInterval(timer))`,
+    "VUE0004",
+  ],
+  [
     "a reset bypassed by a rethrow",
     `let timer = 0
 onMounted(() => {

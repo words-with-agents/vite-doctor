@@ -1,5 +1,6 @@
 import {
   isFunctionNode,
+  memberName,
   type Node,
   type NodeOf,
   scopeNode,
@@ -7,12 +8,23 @@ import {
 } from "../../../../../core/ast.js";
 import { renderTemplateReads, templateHandlerReads } from "../template-reads.js";
 import { disposes, lifecycleCleanup } from "./cleanup.js";
-import { executes, mayExecute, mayExit, runsSynchronously, within } from "./control-flow.js";
 import {
+  executes,
+  mayExecute,
+  mayExit,
+  mayReachInScope,
+  runsSynchronously,
+  within,
+} from "./control-flow.js";
+import {
+  bindingOf,
   bodyOf,
   callback,
   componentOption,
+  type ConditionEvidence,
+  exported,
   functionBinding,
+  importedApi,
   isComponentSetup,
   isFunctionOwned,
   MOUNT_HOOKS,
@@ -22,10 +34,12 @@ import {
   type ResourceState,
   RESOURCE_WRAPPERS,
   vueApi,
+  VUEUSE_SOURCES,
 } from "./state.js";
 import { isCleanupRegistration, watcherCleanup } from "./watchers.js";
 
 type CallNode = NodeOf<"CallExpression">;
+type TeardownScope = "component" | "effect";
 
 export function isComposable(state: ResourceState, fn: Node): boolean {
   return /^use[A-Z0-9]/.test(functionBinding(state, fn)?.name ?? "");
@@ -123,26 +137,136 @@ export function activeVueScope(
   state: ResourceState,
   node: Node,
   mode: "local" | "component" = "local",
+): Node | undefined {
+  return resolveVueScope(state, node, mode);
+}
+
+export function teardownScopeKind(state: ResourceState, registration: CallNode): TeardownScope {
+  const api = vueApi(state, registration.callee);
+  const vueUseApi = importedApi(state, registration.callee, VUEUSE_SOURCES);
+  return api === "onBeforeUnmount" ||
+    api === "onUnmounted" ||
+    vueUseApi === "tryOnBeforeUnmount" ||
+    vueUseApi === "tryOnUnmounted"
+    ? "component"
+    : "effect";
+}
+
+export function watcherTeardownScope(
+  state: ResourceState,
+  node: CallNode,
+  evidence: ConditionEvidence,
+  context: TeardownScope,
+): Node | undefined {
+  return resolveVueScope(state, node, { evidence, context });
+}
+
+function resolveVueScope(
+  state: ResourceState,
+  node: Node,
+  mode:
+    | "local"
+    | "component"
+    | { evidence: ConditionEvidence; context: TeardownScope | "execution" },
   seen = new Set<Node>(),
 ): Node | undefined {
   const fn = owner(state, node, false);
-  if (!runsSynchronously(state, node)) return undefined;
-  if (mode === "component" && !mayExecute(state, bodyOf(fn), (candidate) => candidate === node))
+  const teardown = typeof mode === "object" ? mode : undefined;
+  if (
+    (teardown?.context !== "execution" && !runsSynchronously(state, node, teardown?.evidence)) ||
+    (teardown && !mayReachInScope(state, node, teardown.evidence)) ||
+    (mode === "component" && !mayExecute(state, bodyOf(fn), (candidate) => candidate === node))
+  )
     return undefined;
   if (state.setupPrograms.has(fn)) return fn;
+  if (fn.type === "Program" && teardown?.context === "execution") return fn;
   if (!isFunctionNode(fn) || seen.has(fn) || state.watchers.has(fn)) return undefined;
   if (isComponentSetup(state, fn) || (mode === "local" && isComposable(state, fn))) return fn;
-  if (mode === "component" && "generator" in fn && fn.generator) return undefined;
+  if (mode !== "local" && fn.type !== "ArrowFunctionExpression" && fn.generator) return undefined;
   const call = parentNode(state, fn);
+  if (teardown) {
+    const scope = effectScopeOfRun(state, call, fn);
+    if (scope && call?.type === "CallExpression") {
+      if (teardown.context !== "effect") return resolveVueScope(state, call, teardown, seen);
+      if (!hasSingleAllocation(state, scope)) return undefined;
+      return resolveVueScope(state, call, { ...teardown, context: "execution" }, seen)
+        ? scope
+        : undefined;
+    }
+  }
   if (isScopeHook(state, call, fn)) {
     if (vueApi(state, call.callee) === "defineNuxtPlugin") return fn;
-    return activeVueScope(state, call, mode, seen);
+    const context = teardown?.context === "execution" ? "execution" : "component";
+    return resolveVueScope(state, call, teardown ? { ...teardown, context } : mode, seen);
   }
   seen.add(fn);
   const calls = callSites(state, fn);
-  if (!calls?.length) return undefined;
-  const scopes = calls.map((site) => activeVueScope(state, site, mode, new Set(seen)));
+  if (!calls?.length)
+    return teardown && calls && isComposable(state, fn) && exported(state, fn) ? fn : undefined;
+  const scopes = calls.map((site) => resolveVueScope(state, site, mode, new Set(seen)));
   return scopes.every((scope) => scope === scopes[0]) ? scopes[0] : undefined;
+}
+
+function hasSingleAllocation(state: ResourceState, allocation: CallNode): boolean {
+  const seen = new Set<Node>();
+  let entry: Node = allocation;
+  for (;;) {
+    const fn = owner(state, entry, false);
+    for (let parent = parentNode(state, entry); parent && parent !== fn;) {
+      if (
+        parent.type === "ForStatement" ||
+        parent.type === "ForInStatement" ||
+        parent.type === "ForOfStatement" ||
+        parent.type === "WhileStatement" ||
+        parent.type === "DoWhileStatement" ||
+        (parent.type === "PropertyDefinition" && !parent.static)
+      )
+        return false;
+      parent = parentNode(state, parent);
+    }
+    if (fn.type === "Program" || isComponentSetup(state, fn)) return true;
+    if (!isFunctionNode(fn) || seen.has(fn) || exported(state, fn)) return false;
+    seen.add(fn);
+    const parent = parentNode(state, fn);
+    if (parent?.type === "CallExpression" && effectScopeOfRun(state, parent, fn)) {
+      entry = parent;
+      continue;
+    }
+    if (isScopeHook(state, parent, fn)) {
+      entry = parent;
+      continue;
+    }
+    const calls = callSites(state, fn);
+    const only = calls?.length === 1 ? calls.at(0) : undefined;
+    if (!only) return false;
+    entry = only;
+  }
+}
+
+function effectScopeOfRun(
+  state: ResourceState,
+  call: Node | undefined,
+  fn: Node,
+): CallNode | undefined {
+  if (call?.type !== "CallExpression" || call.arguments[0] !== fn) return undefined;
+  const callee = unwrapExpression(call.callee, RESOURCE_WRAPPERS);
+  if (callee.type !== "MemberExpression" || memberName(callee) !== "run") return undefined;
+  let receiver: Node | undefined = unwrapExpression(callee.object, RESOURCE_WRAPPERS);
+  if (receiver.type === "Identifier") {
+    const binding = bindingOf(state, receiver);
+    const definition = binding?.defs[0];
+    if (
+      binding?.defs.length !== 1 ||
+      definition?.type !== "Variable" ||
+      definition.node.id.type !== "Identifier" ||
+      binding.references.some((reference) => reference.isWrite() && !reference.init)
+    )
+      return undefined;
+    receiver = unwrapExpression(scopeNode(definition.node.init), RESOURCE_WRAPPERS);
+  }
+  return receiver?.type === "CallExpression" && vueApi(state, receiver.callee) === "effectScope"
+    ? receiver
+    : undefined;
 }
 
 export function acquiresBeforeTeardown(

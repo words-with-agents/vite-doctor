@@ -56,5 +56,6 @@ export {
   requireUsePrefix,
   requireVForKey,
   requireWatcherCleanup,
+  verifyWatcherCleanup,
   restrictVHtml,
 } from "./rules/vue/index.js";

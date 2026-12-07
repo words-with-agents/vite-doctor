@@ -31,6 +31,18 @@
       "file": "src/components/dashboard/UpdateStatsCard.vue",
       "line": 379,
       "note": "style=\"background-color: hsl(210, 65%, 55%)\", a static color literal"
+    },
+    {
+      "corpus": "nuxt-ui-chat",
+      "file": "app/components/chat/Indicator.vue",
+      "line": 46,
+      "note": "gridTemplateColumns: `repeat(${size}, 1fr)` where `const size = 4` in <script setup>: a build-time constant that grid-cols-4 names"
+    },
+    {
+      "corpus": "nuxt-ui-chat",
+      "file": "app/components/chat/Indicator.vue",
+      "line": 47,
+      "note": "gap: `${gap}px` where `const gap = 2`: a build-time constant that gap-0.5 names"
     }
   ],
   "controls": [
@@ -133,6 +145,15 @@
         "findings": 13,
         "read": 13,
         "correct": 13,
+        "debatable": 0,
+        "false": 0
+      },
+      {
+        "shape": "template literal over script constants in a style object",
+        "corpus": "nuxt-ui-chat",
+        "findings": 2,
+        "read": 2,
+        "correct": 2,
         "debatable": 0,
         "false": 0
       }

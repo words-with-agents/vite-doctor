@@ -1,0 +1,37 @@
+{
+  "code": "VUE0059",
+  "rule": "vue/watch/verify-side-effect-cleanup",
+  "positives": [
+    {
+      "corpus": "capgo",
+      "file": "src/components/ChannelOverrideRetentionNotice.vue",
+      "line": 100,
+      "note": "the watcher removes the listener at the start of each run and onUnmounted removes it, but an await sits between release and acquisition; cleanup exists, Doctor could not verify every acquisition"
+    }
+  ],
+  "controls": [],
+  "audit": {
+    "doctor": "4ae350d6e",
+    "preset": "strict",
+    "clusters": [
+      {
+        "shape": "teardown releases the resource, Doctor could not verify it releases every acquisition",
+        "corpus": "capgo",
+        "findings": 5,
+        "read": 5,
+        "correct": 0,
+        "debatable": 5,
+        "false": 0
+      },
+      {
+        "shape": "teardown releases the resource, Doctor could not verify it releases every acquisition",
+        "corpus": "kun-galgame",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      }
+    ]
+  }
+}

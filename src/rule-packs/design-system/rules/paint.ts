@@ -219,3 +219,36 @@ export function hexColor(rgb: Rgb): string {
       .padStart(2, "0");
   return `#${channel(rgb[0])}${channel(rgb[1])}${channel(rgb[2])}${rgb[3] === 1 ? "" : channel(rgb[3] * 255)}`;
 }
+
+// A gradient through three hues at least this far apart reads as a rainbow, not a themed surface.
+const hueSpread = 30;
+
+/** The HSL hue of a color in degrees, or undefined for a gray. */
+export function hueOf([r, g, b]: Rgb): number | undefined {
+  const max = Math.max(r, g, b);
+  const chroma = max - Math.min(r, g, b);
+  if (chroma < 40) return undefined;
+  const sector =
+    max === r
+      ? ((g - b) / chroma + 6) % 6
+      : max === g
+        ? (b - r) / chroma + 2
+        : (r - g) / chroma + 4;
+  return sector * 60;
+}
+
+/** For each starting hue, the next two earliest eligible hues leave the most room for the wraparound gap. */
+export function hasRainbowHues(hues: readonly number[]): boolean {
+  if (hues.length < 3) return false;
+  const sorted = hues.toSorted((left, right) => left - right);
+  let second = 1;
+  let third = 2;
+  for (const first of sorted) {
+    while (second < sorted.length && sorted[second] - first < hueSpread) second++;
+    if (second === sorted.length) return false;
+    while (third < sorted.length && sorted[third] - sorted[second] < hueSpread) third++;
+    if (third === sorted.length) return false;
+    if (360 - (sorted[third] - first) >= hueSpread) return true;
+  }
+  return false;
+}

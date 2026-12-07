@@ -3693,6 +3693,23 @@ export const ruleDocumentationMetadata = {
       },
     ],
   },
+  "vue/watch/verify-side-effect-cleanup": {
+    description:
+      "Flags watcher side effects whose teardown releases the resource but not provably every acquisition.",
+    why: "Teardown releases the resource, yet a rerun that replaces it before releasing it, or an acquisition made after teardown, would leak. Doctor cannot prove either path, and most of these watchers do release what they hold, so the Rule runs in the strict preset only.",
+    recommendedReplacement:
+      "For synchronous replacement with registered teardown, release the previous resource before replacing it. If acquisition follows an await, register cleanup before suspension and skip acquisition if the run has been invalidated.",
+    examples: [
+      {
+        title: "Register cleanup for the run that acquires the resource",
+        language: "vue",
+        invalid:
+          '<script setup lang="ts">\nlet timer: number | undefined\n\nwatch(source, async () => {\n  clearInterval(timer)\n  await ready()\n  timer = setInterval(tick, 1000)\n})\n\nonUnmounted(() => clearInterval(timer))\n</script>',
+        valid:
+          '<script setup lang="ts">\nwatch(source, async (_value, _old, onCleanup) => {\n  let invalidated = false\n  let timer: number | undefined\n  onCleanup(() => {\n    invalidated = true\n    clearInterval(timer)\n  })\n\n  await ready()\n  if (invalidated) return\n  timer = setInterval(tick, 1000)\n})\n</script>',
+      },
+    ],
+  },
   "vueuse/prefer-use-observers": {
     description:
       "Flags new IntersectionObserver(), new ResizeObserver(), and new MutationObserver() in a Nuxt app that has VueUse installed.",

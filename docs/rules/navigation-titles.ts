@@ -327,4 +327,5 @@ export const ruleNavigationTitles: Record<string, string> = {
   "vue/watch/no-property-read-source": "Property sources",
   "vue/watch/require-post-flush-for-dom-read": "DOM reads",
   "vue/watch/require-side-effect-cleanup": "Watcher cleanup",
+  "vue/watch/verify-side-effect-cleanup": "Watcher teardown",
 };
