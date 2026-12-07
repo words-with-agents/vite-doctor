@@ -35,18 +35,9 @@
     }
   ],
   "audit": {
-    "doctor": "0ddb65ffec4",
+    "doctor": "31f179f8b",
     "preset": "auto",
     "clusters": [
-      {
-        "shape": "NuxtImg without dimensions",
-        "corpus": "vuesion",
-        "findings": 18,
-        "read": 3,
-        "correct": 3,
-        "debatable": 0,
-        "false": 0
-      },
       {
         "shape": "NuxtImg without dimensions",
         "corpus": "agency-os",
@@ -54,24 +45,6 @@
         "read": 15,
         "correct": 11,
         "debatable": 4,
-        "false": 0
-      },
-      {
-        "shape": "NuxtImg without dimensions",
-        "corpus": "nuxt-movies",
-        "findings": 1,
-        "read": 1,
-        "correct": 1,
-        "debatable": 0,
-        "false": 0
-      },
-      {
-        "shape": "NuxtImg without dimensions",
-        "corpus": "nuxt-ui-portfolio",
-        "findings": 1,
-        "read": 1,
-        "correct": 1,
-        "debatable": 0,
         "false": 0
       }
     ]
