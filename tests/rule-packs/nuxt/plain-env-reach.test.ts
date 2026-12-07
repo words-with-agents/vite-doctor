@@ -123,3 +123,18 @@ export const renderByDefault = process.env.CONTEXT === 'production'
     }),
   ).toEqual(["app/utils/origin-trial.ts:15"]);
 });
+
+test("process.env.NODE_ENV is replaced at build time, other keys are not (kun-galgame apps/web/app/app.vue:125)", async () => {
+  expect(
+    await reportedLines({
+      "app/utils/mode.ts": `export const dev = process.env.NODE_ENV === 'development'
+export const prod = process.env['NODE_ENV'] === 'production'
+export const token = process.env.API_TOKEN
+export const all = process.env
+`,
+      "app/plugins/mode.ts": `import { dev, prod, token, all } from '~/utils/mode'
+export default defineNuxtPlugin(() => { void [dev, prod, token, all] })
+`,
+    }),
+  ).toEqual(["app/utils/mode.ts:3", "app/utils/mode.ts:4"]);
+});
