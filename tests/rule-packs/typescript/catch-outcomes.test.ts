@@ -197,6 +197,27 @@ describe("TS0031", () => {
     expect(await run(noWideConstantCatch, source)).toEqual([]);
   });
 
+  test.each(["{ message }", "[first]", "{ message = recover() }"])(
+    "does not report a constant fallback with catch binding %s",
+    async (binding) => {
+      expect(
+        await run(
+          noWideConstantCatch,
+          `function load() { try { ${wide} } catch (${binding}) { return false } }`,
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  test("reports a constant fallback with a plain catch binding", async () => {
+    expect(
+      await run(
+        noWideConstantCatch,
+        `function load() { try { ${wide} } catch (error) { return false } }`,
+      ),
+    ).toEqual([["TS0031", 1]]);
+  });
+
   test("reads undefined as a constant only when it is not shadowed", async () => {
     const source = (shadow: string) => `export function f(undefined: number) {
   ${shadow}
