@@ -27,7 +27,7 @@ import {
   preparedStatus,
   stepTimeout,
 } from "./prepare.mjs";
-import { codeTable, inventoryFinding, tallyCodes } from "./inventory.mjs";
+import { codeTable, inventoryFindings, tallyCodes } from "./inventory.mjs";
 import {
   auditRows,
   auditTable,
@@ -532,12 +532,13 @@ async function precision() {
     }
     const own = sample.report.diagnostics
       .filter((diagnostic) => codes.has(diagnostic.code))
-      .map((diagnostic) => ({
+      .flatMap((diagnostic) => inventoryFindings(corpus.name, diagnostic))
+      .map(({ code, file, line, message }) => ({
         corpus: corpus.name,
-        code: diagnostic.code,
-        file: diagnostic.location?.path,
-        line: diagnostic.location?.line,
-        message: diagnostic.message.split(/(?<=\.)\s/)[0],
+        code,
+        file,
+        line,
+        message: message.split(/(?<=\.)\s/)[0],
       }));
     findings.push(...own);
     const provenance = state ? manifestProvenance(root, state, doctorCommit, build) : [];
@@ -810,8 +811,8 @@ async function inventory() {
       );
       const provenance = state ? manifestProvenance(root, state, doctorCommit, build) : [];
       const partial = precisionIncomplete(sample.report, sample.exitCode, provenance);
-      const own = sample.report.diagnostics.map((diagnostic) =>
-        inventoryFinding(corpus.name, diagnostic),
+      const own = sample.report.diagnostics.flatMap((diagnostic) =>
+        inventoryFindings(corpus.name, diagnostic),
       );
       Object.assign(entry, {
         files: sample.files,
