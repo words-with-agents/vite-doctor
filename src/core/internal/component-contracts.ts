@@ -22,6 +22,7 @@ import { loadSourceFile } from "./facts.js";
 import type { ScanSession } from "./scan-session.js";
 import { parseScriptResult } from "./script.js";
 import { analyzeScriptProgram, type ScopeVariable } from "./script-scope.js";
+import { templateExpressionReferences, walkTemplateExpressions } from "./template.js";
 import type { GraphIndex } from "./workspace-graph-index.js";
 
 type ScriptImport = { imported: string; source: string };
@@ -360,6 +361,14 @@ export async function linkLoopContracts(
       );
     }
     const called = new Set<FunctionNode>();
+    function enqueue(value: Node | null | undefined) {
+      const fn = unwrapExpression(value, TYPE_AND_PARENS);
+      if (isFunction(fn) && !fn.generator) called.add(fn);
+    }
+    function enqueueLocal(expression: Node | undefined) {
+      const value = unwrapExpression(expression, TYPE_AND_PARENS);
+      enqueue(value?.type === "Identifier" ? localValue(bindings, value) : value);
+    }
     function collect(root: Node) {
       walk(root, (node) => {
         if (isFunction(node)) return false;
@@ -367,11 +376,8 @@ export async function linkLoopContracts(
           inputs.push({ value: node.right, kind: "list" });
         if (node.type !== "CallExpression") return;
         const callee = unwrapExpression(node.callee, TYPE_AND_PARENS);
-        const fn =
-          callee.type === "Identifier"
-            ? unwrapExpression(localValue(bindings, callee), TYPE_AND_PARENS)
-            : callee;
-        if (isFunction(fn) && !fn.generator) called.add(fn);
+        enqueueLocal(callee);
+        if (isVueLifecycleHook(bindings, callee)) enqueueLocal(node.arguments[0]);
         if (callee.type !== "MemberExpression") return;
         const method = memberName(callee);
         if ((method === "push" || method === "unshift") && isList(callee.object))
@@ -386,6 +392,28 @@ export async function linkLoopContracts(
       });
     }
     for (const statement of bindings.body) collect(statement);
+    const template = session.handlesByPath.get(file.path)?.templateAst;
+    walkTemplateExpressions(template, (ast, locals, mode) => {
+      if (mode !== "handler") return;
+      const references = new Set(
+        templateExpressionReferences(ast)
+          .map(({ id }) => id)
+          .filter(({ name }) => name !== "$event" && !locals.has(name)),
+      );
+      function enqueueSetup(expression: Node) {
+        const value = unwrapExpression(expression, TYPE_AND_PARENS);
+        if (value.type !== "Identifier" || !references.has(value)) return;
+        enqueue(bindings.functions.get(value.name) ?? bindings.constants.get(value.name));
+      }
+      const handler = unwrapExpression(ast, TYPE_AND_PARENS);
+      if (handler.type === "Identifier") enqueueSetup(handler);
+      const body = isFunction(handler) ? (handler.generator ? undefined : handler.body) : handler;
+      if (!body) return;
+      walk(body, (node) => {
+        if (isFunction(node)) return false;
+        if (node.type === "CallExpression") enqueueSetup(node.callee);
+      });
+    });
     for (const fn of called) if (fn.body) collect(fn.body);
     for (const { value, kind } of inputs) await read(file, bindings, value, kind);
     return objects;
@@ -439,6 +467,43 @@ export async function linkLoopContracts(
       }
     }
   }
+}
+
+const VUE_LIFECYCLE_HOOKS = new Set([
+  "onBeforeMount",
+  "onMounted",
+  "onBeforeUpdate",
+  "onUpdated",
+  "onBeforeUnmount",
+  "onUnmounted",
+  "onActivated",
+  "onDeactivated",
+  "onErrorCaptured",
+  "onRenderTracked",
+  "onRenderTriggered",
+  "onServerPrefetch",
+]);
+
+function isVueLifecycleHook(bindings: ScriptBindings, callee: Node) {
+  const identifier = callee.type === "MemberExpression" ? callee.object : callee;
+  if (identifier.type !== "Identifier") return false;
+  const definition = bindings.reference(identifier)?.defs.at(0);
+  if (definition?.type !== "ImportBinding") return false;
+  const declaration = scopeNode(definition.parent);
+  const specifier = scopeNode(definition.node);
+  if (
+    declaration.type !== "ImportDeclaration" ||
+    declaration.importKind === "type" ||
+    declaration.source.value !== "vue"
+  )
+    return false;
+  const hook =
+    callee.type === "MemberExpression"
+      ? specifier.type === "ImportNamespaceSpecifier" && memberName(callee)
+      : specifier.type === "ImportSpecifier" &&
+        specifier.importKind !== "type" &&
+        importedName(specifier);
+  return typeof hook === "string" && VUE_LIFECYCLE_HOOKS.has(hook);
 }
 
 const LIST_WRAPPERS = new Set([

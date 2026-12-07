@@ -474,6 +474,57 @@ export async function active(): Promise<Step> { return { main: markRaw(props => 
   ]);
 });
 
+test.each([
+  ["a named mounted callback", "onMounted(append)", ""],
+  ["an inline mounted callback", "onMounted(() => history.value.push(active))", ""],
+  ["an aliased lifecycle hook", "beforeMount(append)", ""],
+  ["a namespaced lifecycle hook", "Vue.onMounted(append)", ""],
+  ["a named template listener", "", '<button @click="append" />'],
+  ["an inline template listener", "", '<button v-on:click="() => append()" />'],
+  ["a template statement handler", "", '<button @click="append(); log()" />'],
+])("traces registry writes from %s", async (_name, registration, listener) => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noUnusedProps,
+    files: {
+      "src/Flow.vue": `<script setup lang="ts">
+import { ref, onMounted, onBeforeMount as beforeMount } from 'vue'
+import * as Vue from 'vue'
+import { active, preview, type Step } from './steps'
+import Preview from './Preview.vue'
+const history = ref<Step[]>([])
+function append() { history.value.push(active) }
+function appendPreview() { history.value.push(preview) }
+const log = (..._args: unknown[]) => {}
+log(appendPreview)
+{
+  const onMounted = log
+  onMounted(appendPreview)
+}
+${registration}
+</script>
+<template>
+  ${listener}
+  <button v-for="appendPreview in [log]" @click="appendPreview()" />
+  <button @click="log(() => appendPreview())" />
+  <button @click="(appendPreview) => appendPreview()" />
+  <component v-for="entry in history" :is="entry.main" v-bind="{ canSkip: true }" />
+  <Preview />
+</template>`,
+      "src/steps.ts": `import type { Component } from 'vue'
+import Main from './Main.vue'
+import Preview from './Preview.vue'
+export type Step = { main: Component }
+export const active: Step = { main: Main }
+export const preview: Step = { main: Preview }`,
+      "src/Main.vue": `<script setup>defineProps(['canSkip'])</script><template><p /></template>`,
+      "src/Preview.vue": `<script setup>defineProps(['canSkip'])</script><template><p /></template>`,
+    },
+  });
+  expect(diagnostics.map(({ file, confidence }) => [file.split("/").pop(), confidence])).toEqual([
+    ["Preview.vue", "heuristic-medium"],
+  ]);
+});
+
 test("combines literal registry entries with entries added by a reachable mutation", async () => {
   const { diagnostics } = await runRuleFixture({
     rule: noUnusedProps,
