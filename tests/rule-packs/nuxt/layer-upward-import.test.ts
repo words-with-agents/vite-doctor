@@ -18,7 +18,10 @@ const files = {
   "layers/top/app/utils/top.ts": tool,
 };
 
-async function run(extra: Record<string, string>, manifest = false) {
+async function run(
+  extra: Record<string, string>,
+  manifest: boolean | Record<string, unknown> = false,
+) {
   let found: Array<{ file: string; code: string; confidence?: string; text: string }> = [];
   await withFixture({ ...files, ...extra }, {}, async (root) => {
     if (manifest)
@@ -29,6 +32,7 @@ async function run(extra: Record<string, string>, manifest = false) {
           { root: join(root, "layers/top"), priority: 1 },
           { root: join(root, "layers/base"), priority: 2 },
         ],
+        ...(typeof manifest === "object" ? manifest : {}),
       });
     const result = await runDoctor({
       root,
@@ -64,11 +68,10 @@ async function run(extra: Record<string, string>, manifest = false) {
 }
 
 test.each([
-  ["import { brandName } from '~/utils/brand'", "'~/utils/brand'"],
   ["import { brandName } from '../../../../app/utils/brand'", "'../../../../app/utils/brand'"],
-  ["export { brandName } from '~~/app/utils/brand'", "'~~/app/utils/brand'"],
-  ["const brand = await import('~/utils/brand')", "'~/utils/brand'"],
-])("reports a base layer importing the app: %s", async (source, text) => {
+  ["export { brandName } from '../../../../app/utils/brand'", "'../../../../app/utils/brand'"],
+  ["const brand = await import('../../../../app/utils/brand')", "'../../../../app/utils/brand'"],
+])("reports a base layer importing the app without a manifest: %s", async (source, text) => {
   const found = await run({ "layers/base/app/utils/own.ts": `${source}\n` });
   expect(found).toEqual([
     {
@@ -114,4 +117,39 @@ test("stays silent when the manifest ranks the imported layer below the importer
 
 test("stays silent on app code overriding a base layer file", async () => {
   expect(await run({ "app/utils/own.ts": tool })).toEqual([]);
+});
+
+test("resolves ~ from the importing layer, so a file the layer has too is not an app import", async () => {
+  const found = await run(
+    {
+      "layers/base/app/utils/brand.ts": tool,
+      "layers/base/app/utils/own.ts": "import { tool } from '~/utils/brand'\n",
+    },
+    true,
+  );
+  expect(found).toEqual([]);
+});
+
+test.each(["~/utils/brand", "@/utils/brand", "~~/app/utils/brand"])(
+  "reports %s as an app import when the manifest turns layer aliases off",
+  async (specifier) => {
+    const found = await run(
+      { "layers/base/app/utils/own.ts": `import { tool } from '${specifier}'\n` },
+      {
+        localLayerAliases: false,
+        aliases: { "~": "app", "@": "app", "~~": ".", "@@": "." },
+      },
+    );
+    expect(found.map(({ file, confidence }) => ({ file, confidence }))).toEqual([
+      { file: "layers/base/app/utils/own.ts", confidence: "proven" },
+    ]);
+  },
+);
+
+test("stays silent on a folder the current manifest does not list as a layer", async () => {
+  const found = await run(
+    { "layers/base/app/utils/own.ts": "import { tool } from '../../../../app/utils/brand'\n" },
+    { autoRegisteredLayers: ["base", "top"], layers: [{ root: "", priority: 0 }] },
+  );
+  expect(found).toEqual([]);
 });

@@ -1,25 +1,19 @@
 {
   "code": "NUXT0113",
   "rule": "nuxt/layers/no-upward-import",
-  "positives": [
+  "positives": [],
+  "controls": [
     {
       "corpus": "agency-os",
       "file": "layers/portal/components/FileCard.vue",
       "line": 2,
-      "note": "Nuxt 3.16 without localLayerAliases: ~/types in a layer file resolves to the app's types/index.ts, so the portal layer needs the app that extends it"
-    },
-    {
-      "corpus": "agency-os",
-      "file": "layers/portal/server/api/stripe/webhooks.post.ts",
-      "line": 2,
-      "note": "~/utils/currency resolves to the app's utils/currency.ts; the layer has no such file"
+      "note": "~/types in a layer file: Nuxt resolves ~ from the layer when localLayerAliases is on, and the corpus has no manifest to say otherwise, so the target is unproven"
     },
     {
       "corpus": "agency-os",
       "file": "layers/proposals/components/blocks/Acceptance.vue",
       "line": 2,
-      "note": "~/utils/formkit resolves to the app's utils/formkit.ts; the proposals layer has no utils directory"
+      "note": "~/utils/formkit in a layer file; same unproven alias target"
     }
-  ],
-  "controls": []
+  ]
 }

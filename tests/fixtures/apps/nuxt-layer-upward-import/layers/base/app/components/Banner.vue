@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { brandName } from "~/utils/brand";
+import { brandName } from "../../../../app/utils/brand";
 import { slugify } from "../utils/slugify";
 </script>
 

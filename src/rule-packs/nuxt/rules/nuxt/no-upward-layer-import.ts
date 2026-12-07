@@ -8,6 +8,8 @@ import {
   importVisitor,
   layerFor,
   projectLayers,
+  resolveSpecifier,
+  sideOf,
   TEST_FILE,
   type LayerDirs,
 } from "./import-boundaries.js";
@@ -35,6 +37,12 @@ export const noUpwardLayerImport = createRule({
     const priorities = manifestPriorities(ctx);
     const importerRank = rank(ctx, importerLayer, priorities);
     if (!importerRank) return;
+    const importer = {
+      file,
+      layer: importerLayer,
+      layers,
+      side: sideOf(file, importerLayer) ?? "app",
+    } as const;
     const graph = await ctx.inventory.importGraph();
     const edges = graph.importsOf(ctx.file.path);
 
@@ -48,6 +56,9 @@ export const noUpwardLayerImport = createRule({
       );
       if (!edge?.to) return;
       const target = toPosixPath(edge.to);
+      // The graph resolves aliases for the project; Nuxt resolves them from the importing layer.
+      const expected = resolveSpecifier(ctx, specifier, importer);
+      if (!expected || !isResolvedFile(expected, target)) return;
       const targetLayer = layerFor(ctx, target, layers);
       if (targetLayer.root === importerLayer.root) return;
       const targetRank = rank(ctx, targetLayer, priorities);
@@ -83,11 +94,19 @@ function manifestPriorities(ctx: RuleContext): Map<string, number> | undefined {
   return new Map(nuxt.layers.map((layer) => [absolute(root, layer.root), layer.priority]));
 }
 
+function isResolvedFile(specifierPath: string, file: string) {
+  return (
+    file === specifierPath ||
+    file.startsWith(`${specifierPath}.`) ||
+    file.startsWith(`${specifierPath}/index.`)
+  );
+}
+
 function absolute(root: string, path: string) {
   return toPosixPath(isAbsolute(path) ? path : resolve(root, path));
 }
 
-/** Lower numbers override higher ones. Without a manifest, `layers/*` folders only rank below the app. */
+/** Lower numbers override higher ones. A current manifest lists every layer; without one, `layers/*` folders only rank below the app. */
 function rank(
   ctx: RuleContext,
   layer: LayerDirs,
@@ -95,7 +114,6 @@ function rank(
 ): number | undefined {
   const root = toPosixPath(ctx.project.root);
   if (layer.root === root) return 0;
-  const listed = priorities?.get(layer.root);
-  if (listed !== undefined) return listed;
+  if (priorities) return priorities.get(layer.root);
   return toPosixPath(relative(root, layer.root)).startsWith("layers/") ? 1 : undefined;
 }
