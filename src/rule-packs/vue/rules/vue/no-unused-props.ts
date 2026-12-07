@@ -12,7 +12,7 @@ import {
   type NodeOf,
   type WrapperSet,
 } from "../../../../core/ast.js";
-import { createEslintVueRule, createRule, inheritingRoot } from "./shared.js";
+import { createEslintVueRule, createRule, fallthroughRoots } from "./shared.js";
 
 const RULE_ID = "vue/props/no-unused-props";
 
@@ -224,8 +224,8 @@ function propsKeptOffRoot(ctx: RuleContext): Set<string> {
   const program = mergedProgram(ctx);
   const template = ctx.file.sfc?.getTemplateAst();
   if (!template || inheritsNoAttrs(program)) return kept;
-  const root = inheritingRoot(template.children);
-  if (!root?.length) return kept;
+  const root = fallthroughRoots(template.children).map(({ element }) => element);
+  if (!root.length) return kept;
   const nativeRootsOnly = root.every((element) => element.tagType === 0);
   for (const [name, structured] of declaredProps(program, nativeRootsOnly)) {
     if (structured || isRootAttribute(name, root)) kept.add(name);

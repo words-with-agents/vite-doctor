@@ -247,6 +247,56 @@ test("VUE0030 reports through a single-child template wrapper but not a multi-ch
   ).toEqual([]);
 });
 
+test.each([
+  [
+    "nested conditional",
+    `<template v-if="ready"><div v-if="open"><input v-bind="$attrs" /></div></template>`,
+    [],
+  ],
+  [
+    "comment inside a conditional wrapper",
+    `<template v-if="ready"><!-- comment --><div><input v-bind="$attrs" /></div></template>`,
+    [],
+  ],
+  [
+    "Teleport branch",
+    `<div v-if="ready"/><Teleport v-else to="body"><input v-bind="$attrs" /></Teleport>`,
+    [],
+  ],
+  [
+    "native branch next to a slot",
+    `<div v-if="ready"><input v-bind="$attrs" /></div><slot v-else />`,
+    ["proven"],
+  ],
+  [
+    "unread branch next to a native root",
+    `<div v-if="ready"/><TooltipProvider v-else><input v-bind="$attrs" /></TooltipProvider>`,
+    ["heuristic-medium"],
+  ],
+  [
+    "untagged TransitionGroup",
+    `<TransitionGroup><div v-for="n in 2" :key="n" v-bind="$attrs" /></TransitionGroup>`,
+    [],
+  ],
+  [
+    "tagged TransitionGroup",
+    `<transition-group tag="ul"><li v-for="n in 2" :key="n" v-bind="$attrs" /></transition-group>`,
+    ["proven"],
+  ],
+  [
+    "dynamic TransitionGroup wrapper",
+    `<TransitionGroup :tag="wrapper"><div v-for="n in 2" :key="n" v-bind="$attrs" /></TransitionGroup>`,
+    ["heuristic-medium"],
+  ],
+] as const)("VUE0030 uses only the rendered root: %s", async (_name, template, expected) => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noDuplicateAttrInheritance,
+    framework: "vue",
+    files: { "app.vue": `<template>${template}</template>` },
+  });
+  expect(diagnostics.map(({ confidence }) => confidence)).toEqual(expected);
+});
+
 test("VUE0030 still reports under a Transition root and lowers confidence under an unread component root", async () => {
   const confidence = async (source: string) =>
     (

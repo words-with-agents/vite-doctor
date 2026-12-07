@@ -1,6 +1,14 @@
-import { createEslintVueRule, inheritingRoot, offsetFromLineColumn } from "./shared.js";
+import type { RuleContext, TemplateElementNode } from "../../../../core/index.js";
+import { createEslintVueRule, fallthroughRoots, offsetFromLineColumn } from "./shared.js";
 
-const FORWARDING_BUILT_INS = new Set(["transition", "transitiongroup", "keepalive"]);
+function rootAtMessage(message: { line: number; column: number }, ctx: RuleContext) {
+  const offset = offsetFromLineColumn(ctx.file.text, message.line, message.column);
+  const contains = (loc: TemplateElementNode["loc"]) =>
+    loc.start.offset <= offset && offset < loc.end.offset;
+  return fallthroughRoots(ctx.file.templateAst?.children ?? []).find(
+    ({ element }) => contains(element.loc) && !element.props.some((prop) => contains(prop.loc)),
+  );
+}
 
 export const noDuplicateAttrInheritance = createEslintVueRule({
   doctorId: "vue/attrs/no-duplicate-attr-inheritance",
@@ -8,28 +16,8 @@ export const noDuplicateAttrInheritance = createEslintVueRule({
   // eslint-plugin-vue skips multi-root templates by default (`checkMultiRootNodes: false`); they do
   // not inherit attrs, so binding `$attrs` there is required. Vue merges fallthrough attrs into a
   // root that already binds `$attrs` without doubling handlers, so only inner elements are defects.
-  // A fragment root (`<slot>`, `v-for`, a `<template v-if>` with several children) or a Teleport takes no attrs to double.
-  keepMessage: (message, ctx) => {
-    const offset = offsetFromLineColumn(ctx.file.text, message.line, message.column);
-    const roots = inheritingRoot(ctx.file.templateAst?.children ?? []);
-    return Boolean(
-      roots?.length &&
-      !roots.some((root) =>
-        root.props.some((prop) => prop.loc.start.offset <= offset && offset < prop.loc.end.offset),
-      ),
-    );
-  },
-  // A component root forwards fallthrough attrs only if it renders an element, and a renderless
-  // provider such as reka-ui's TooltipProvider renders none. Doctor does not read that component.
-  messageConfidence: (_message, ctx) => {
-    const roots = inheritingRoot(ctx.file.templateAst?.children ?? []);
-    return roots?.every(
-      (root) =>
-        root.tagType === 1 && !FORWARDING_BUILT_INS.has(root.tag.replaceAll("-", "").toLowerCase()),
-    )
-      ? "heuristic-medium"
-      : undefined;
-  },
+  keepMessage: (message, ctx) => Boolean(rootAtMessage(message, ctx)),
+  messageConfidence: (message, ctx) => rootAtMessage(message, ctx)?.confidence,
   meta: {
     id: "vue/attrs/no-duplicate-attr-inheritance",
     title: "Disable inheritAttrs when binding $attrs",
