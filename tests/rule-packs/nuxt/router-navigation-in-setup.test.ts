@@ -114,14 +114,6 @@ const { pause, resume } = useIntervalFn(() => {
     `const router = useRouter()
 onMounted(() => router.replace('/login'))`,
   ],
-  [
-    "a store registration callback (sink app/pages/dashboard/link.vue:82)",
-    `const router = useRouter()
-const linksStore = useDashboardLinksStore()
-linksStore.onLinkUpdate((slug: string) => {
-  void router.replace({ query: { slug } })
-})`,
-  ],
 ])("does not report navigation inside %s", async (_name, script) => {
   expect(await reportedLines(script)).toEqual([]);
 });
@@ -291,4 +283,102 @@ test("reports navigation passed to a call that is not a registration", async () 
 const run = (cb: () => void) => cb()
 run(() => router.replace('/login'))`),
   ).toEqual([4]);
+});
+
+test("reports a store callback fired by an immediate watcher", async () => {
+  expect(
+    await reportedLines(`import { defineStore } from 'pinia'
+const useSession = defineStore('session', () => ({
+  onReady(cb: () => void) { watch(ready, () => cb(), { immediate: true }) },
+}))
+const store = useSession()
+store.onReady(() => router.replace('/login'))`),
+  ).toEqual([7]);
+});
+
+const sinkRegistration = `const router = useRouter()
+const linksStore = useDashboardLinksStore()
+linksStore.onLinkUpdate((slug: string) => {
+  void router.replace({ query: { slug } })
+})
+const links = computed(() => linksStore.links)`;
+
+const sinkStore = `import { defineStore, createEventHook, tryOnScopeDispose } from '#imports'
+
+export const useDashboardLinksStore = defineStore('dashboard-links', () => {
+  const linkUpdateHook = createEventHook<string>()
+  function onLinkUpdate(callback: (slug: string) => void) {
+    const { off } = linkUpdateHook.on(callback)
+    tryOnScopeDispose(off)
+    return off
+  }
+  function notifyLinkUpdate(slug: string) {
+    return linkUpdateHook.trigger(slug)
+  }
+  return { onLinkUpdate, notifyLinkUpdate }
+})`;
+
+test.each([false, true])(
+  "verifies the Sink listener with a prepared manifest: %s",
+  async (prepared) => {
+    const imports = [
+      { name: "defineStore", from: "pinia" },
+      { name: "createEventHook", from: "@vueuse/core" },
+      { name: "tryOnScopeDispose", from: "@vueuse/core" },
+      { name: "useDashboardLinksStore", from: "./app/composables/links" },
+    ];
+    const manifest: Record<string, string> = prepared
+      ? {
+          ".nuxt/doctor.manifest.json": JSON.stringify({
+            generatedAt: new Date(Date.now() + 60_000).toISOString(),
+            autoImportEnabled: true,
+            autoImports: imports,
+            runtimeAutoImports: imports,
+          }),
+        }
+      : {};
+    const files = { ...manifest, "app/composables/links.ts": sinkStore };
+    expect(await reportedLines(sinkRegistration, files)).toEqual([]);
+    expect(
+      await reportedLines(
+        `watch(query, () => router.replace('/login'), { immediate: true })\n${sinkRegistration}`,
+        files,
+      ),
+    ).toEqual([2]);
+    expect(
+      await reportedLines(
+        sinkRegistration.replace(
+          "linksStore.onLinkUpdate(",
+          "linksStore.onLinkUpdate = cb => cb('now')\nlinksStore.onLinkUpdate(",
+        ),
+        files,
+      ),
+    ).toEqual([6]);
+  },
+);
+
+test("keeps reporting when an on* callback cannot be verified", async () => {
+  expect(await reportedLines(sinkRegistration)).toEqual([5]);
+  expect(
+    await reportedLines(sinkRegistration, {
+      "app/composables/links.ts": sinkStore.replace("tryOnScopeDispose(off)", "callback('now')"),
+    }),
+  ).toEqual([5]);
+  expect(
+    await reportedLines(sinkRegistration, {
+      "app/composables/links.ts": sinkStore,
+      "app/utils/hooks.ts": "export const createEventHook = () => ({ on(cb) { cb() } })",
+    }),
+  ).toEqual([5]);
+  expect(
+    await reportedLines(`const useSession = () => ({ onReady(cb) { cb() } })
+const store = useSession()
+store.onReady(() => router.replace('/login'))`),
+  ).toEqual([4]);
+  expect(
+    await reportedLines(`const useSession = () => ({ onReady(cb) { cb() } })
+let store = useSession()
+store = useSession()
+store.onReady(() => router.replace('/login'))`),
+  ).toEqual([5]);
 });
