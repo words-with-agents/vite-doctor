@@ -159,7 +159,7 @@ function absolute(root: string, path: string) {
   return toPosixPath(isAbsolute(path) ? path : resolve(root, path));
 }
 
-function projectLayers(ctx: RuleContext): LayerDirs[] {
+export function projectLayers(ctx: RuleContext): LayerDirs[] {
   const key = "nuxt:import-boundary-layers";
   const cached = ctx.cache.get<LayerDirs[]>(key);
   if (cached) return cached;
