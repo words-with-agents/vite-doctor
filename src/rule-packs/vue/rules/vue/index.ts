@@ -12,7 +12,7 @@ export { requireWatcherCleanup, verifyWatcherCleanup } from "./require-watcher-c
 export { requirePostFlushForDomWatch } from "./require-post-flush-for-dom-watch/index.js";
 export { preferUseEventListener } from "./prefer-use-event-listener.js";
 export { noMutationInOnUpdated } from "./no-mutation-in-on-updated.js";
-export { requireLifecycleCleanup } from "./require-lifecycle-cleanup.js";
+export { requireLifecycleCleanup, verifyLifecycleCleanup } from "./require-lifecycle-cleanup.js";
 export { preferUseIdForStableIds } from "./prefer-use-id-for-stable-ids.js";
 export { noRandomOrLocalTimeRender } from "./no-random-or-local-time-render.js";
 export { dataAllowMismatchSurgical } from "./data-allow-mismatch-surgical.js";
@@ -70,7 +70,7 @@ import { requireWatcherCleanup, verifyWatcherCleanup } from "./require-watcher-c
 import { requirePostFlushForDomWatch } from "./require-post-flush-for-dom-watch/index.js";
 import { preferUseEventListener } from "./prefer-use-event-listener.js";
 import { noMutationInOnUpdated } from "./no-mutation-in-on-updated.js";
-import { requireLifecycleCleanup } from "./require-lifecycle-cleanup.js";
+import { requireLifecycleCleanup, verifyLifecycleCleanup } from "./require-lifecycle-cleanup.js";
 import { preferUseIdForStableIds } from "./prefer-use-id-for-stable-ids.js";
 import { noRandomOrLocalTimeRender } from "./no-random-or-local-time-render.js";
 import { dataAllowMismatchSurgical } from "./data-allow-mismatch-surgical.js";
@@ -133,6 +133,7 @@ const rules = [
   preferUseEventListener,
   noMutationInOnUpdated,
   requireLifecycleCleanup,
+  verifyLifecycleCleanup,
   preferUseIdForStableIds,
   noRandomOrLocalTimeRender,
   dataAllowMismatchSurgical,
@@ -180,6 +181,7 @@ const rules = [
 // Recommended only holds rules whose hits identify a specific defect; style, naming,
 // library-migration, and documentation rules need an explicit opt-in through Strict.
 const strictOnlyRules = [
+  verifyLifecycleCleanup,
   verifyWatcherCleanup,
   noConstantComputed,
   noIndexKeyOnStatefulList,
