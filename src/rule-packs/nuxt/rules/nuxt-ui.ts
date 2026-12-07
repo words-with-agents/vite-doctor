@@ -1,6 +1,6 @@
 import { parseSync, type Expression, type ObjectExpression, type Program } from "oxc-parser";
 import { dirname, isAbsolute, join, resolve } from "pathe";
-import { minVersion, validRange } from "semver";
+import { minVersion, parse, subset, validRange } from "semver";
 import {
   createRule,
   defineRulePack,
@@ -12,6 +12,7 @@ import {
 import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
 import { loadVueCompilerSfc } from "../../../core/internal/lazy-parsers.js";
 import { splitByCase } from "../../../core/internal/split-by-case.js";
+import { isRecord } from "../../../core/internal/utils.js";
 import { TemplateNodeType, walkTemplate } from "../../../core/rule-authoring.js";
 import { propertyIdentifier, propertyName, staticString, type Node } from "../../../core/ast.js";
 import { ownerRoot } from "../../design-system/rules/inventory.js";
@@ -68,12 +69,37 @@ export const requireUAppRoot = createRule({
 /** UApp arrived with Nuxt UI 3; useToast and useOverlay work without a provider before that. */
 function predatesUApp(ctx: RuleContext): boolean {
   const root = ownerRoot(ctx);
+  const installed = installedNuxtUiVersion(ctx.fs, resolve(ctx.project.root, root));
+  if (installed) return installed.major < 3;
+
   const declared = projectWorkspacePackages(ctx.project).find((item) => item.root === root)
     ?.packages["@nuxt/ui"];
-  const version =
-    ctx.project.nuxt?.modules?.find((module) => module.name === "@nuxt/ui")?.version ?? declared;
-  const range = version && validRange(version);
-  return Boolean(range && minVersion(range)!.major < 3);
+  const range = declared && validRange(declared);
+  if (!range) return false;
+  const alternatives = range.split("||");
+  return (
+    alternatives.some((alternative) => minVersion(alternative) !== null) &&
+    alternatives.every(
+      (alternative) =>
+        subset(alternative, "<3.0.0") ||
+        subset(alternative, "<3.0.0-0", { includePrerelease: true }),
+    )
+  );
+}
+
+function installedNuxtUiVersion(fs: RuleFileSystem, root: string) {
+  for (let directory = root; ; directory = dirname(directory)) {
+    const path = join(directory, "node_modules/@nuxt/ui/package.json");
+    if (fs.exists(path)) {
+      const manifest = fs.readJson(path);
+      return isRecord(manifest) &&
+        manifest.name === "@nuxt/ui" &&
+        typeof manifest.version === "string"
+        ? parse(manifest.version)
+        : null;
+    }
+    if (dirname(directory) === directory) return null;
+  }
 }
 
 const rules: DoctorRule[] = [requireUAppRoot];

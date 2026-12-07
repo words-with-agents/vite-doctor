@@ -353,21 +353,40 @@ test("still reads options written after a spread", async () => {
 });
 
 test.each([
-  ["^2.18.2", []],
-  ["^3.0.0", ["nuxt-ui/require-uapp-root"]],
-  ["latest", ["nuxt-ui/require-uapp-root"]],
+  { declared: "^2.18.2", reports: false },
+  { declared: "<3", reports: false },
+  { declared: "<3.0.0", reports: false },
+  { declared: "^2.0.0-beta.1", reports: false },
+  { declared: "^3.0.0", reports: true },
+  { declared: "^3.0.0-beta.1", reports: true },
+  { declared: "^2 || ^4", reports: true },
+  { declared: "*", reports: true },
+  { declared: "latest", reports: true },
+  { declared: ">=3.0.0 <3.0.0", reports: true },
+  { declared: "^2 || ^4", installed: "4.0.0", reports: true },
+  { declared: "^2 || ^4", installed: "2.18.2", reports: false },
+  { declared: "^2.18.2", installed: "4.0.0", reports: true },
 ])(
-  "Nuxt UI %s needs a UApp provider only from version 3 (agency-os FileCard.vue:8)",
-  async (version, ruleIds) => {
+  "Nuxt UI UApp diagnostic: $declared (installed: $installed, reports: $reports)",
+  async ({ declared, installed, reports }) => {
     const result = await runRuleFixture({
       rule: requireUAppRoot,
       framework: "nuxt",
-      dependencies: { "@nuxt/ui": version },
+      dependencies: { "@nuxt/ui": declared },
       files: {
+        ...(installed && {
+          "nuxt.config.ts": 'export default defineNuxtConfig({ modules: ["@nuxt/ui"] })',
+          "node_modules/@nuxt/ui/package.json": JSON.stringify({
+            name: "@nuxt/ui",
+            version: installed,
+          }),
+        }),
         "app/app.vue": "<template><NuxtPage /></template>",
         "app/pages/index.vue": "<script setup>const toast = useToast()</script>",
       },
     });
-    expect(result.diagnostics.map((d) => d.ruleId)).toEqual(ruleIds);
+    expect(result.diagnostics.map((d) => d.ruleId)).toEqual(
+      reports ? [requireUAppRoot.meta.id] : [],
+    );
   },
 );
