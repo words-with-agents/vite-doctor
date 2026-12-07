@@ -108,6 +108,7 @@ function visitClaims(ctx: RuleContext, owns: (source: UntrustedSource) => boolea
     if (!source || !owns(source)) return;
     if (fn?.async || (source.kind === "fetch-json" && source.promised))
       claim = promiseValueType(evidence, claim) ?? claim;
+    if (namesEnclosingTypeParameter(claim, at)) return;
     if (
       source.kind === "json" &&
       claim.type === "TSStringKeyword" &&
@@ -439,6 +440,23 @@ function containingFunction(node: Node): FunctionNode | undefined {
     current = parentOf(current) ?? current.parent;
   }
   return undefined;
+}
+
+// The caller of a generic helper picks `T`, so the call site is where the schema belongs.
+function namesEnclosingTypeParameter(claim: TSType, at: Node): boolean {
+  if (claim.type !== "TSTypeReference" || claim.typeName.type !== "Identifier") return false;
+  const name = claim.typeName.name;
+  for (
+    let current = parentOf(at) ?? at.parent;
+    current;
+    current = parentOf(current) ?? current.parent
+  )
+    if (
+      "typeParameters" in current &&
+      current.typeParameters?.params.some((parameter) => parameter.name.name === name)
+    )
+      return true;
+  return false;
 }
 
 function promiseValueType(
