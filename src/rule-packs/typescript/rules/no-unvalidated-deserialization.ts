@@ -9,6 +9,8 @@ import {
 import { isGuardedOptionalClaim } from "./guarded-optional-claims.js";
 import { startsWithDoubleQuote } from "./quoted-json-text.js";
 import { createLocalEvidence, expression } from "./local-evidence.js";
+import { deserializerObjectName, globalObjectNames, memberPropertyName } from "./json-globals.js";
+import { isStringifiedValue } from "./stringified-values.js";
 import {
   type FunctionNode,
   isFunctionNode,
@@ -25,8 +27,6 @@ import {
   type NodeOf,
 } from "../../../core/ast.js";
 
-const globalObjectNames = new Set(["globalThis", "window"]);
-const deserializerObjectNames = new Set(["JSON", "localStorage", "sessionStorage"]);
 const ruleId = "typescript/boundaries/no-unvalidated-deserialization";
 const fileRuleId = "typescript/boundaries/no-unvalidated-file-deserialization";
 const fetchBodyTypeNames = ["Request", "Response"];
@@ -108,6 +108,14 @@ function visitClaims(ctx: RuleContext, owns: (source: UntrustedSource) => boolea
     if (!source || !owns(source)) return;
     if (fn?.async || (source.kind === "fetch-json" && source.promised))
       claim = promiseValueType(evidence, claim) ?? claim;
+    if (
+      source.kind !== "file" &&
+      claim.type === "TSTypeReference" &&
+      !claim.typeArguments &&
+      evidence.typeParameter(claim) &&
+      (fn || isDirectResult(evidence, at))
+    )
+      return;
     if (
       source.kind === "json" &&
       claim.type === "TSStringKeyword" &&
@@ -226,7 +234,7 @@ function untrustedSource(
   }
   const objectName = deserializerObjectName(ctx, callee.object);
   if (objectName === "JSON" && propertyName === "parse") {
-    if (isJsonStringifyCall(ctx, node.arguments[0])) return null;
+    if (isStringifiedValue(ctx, evidence, node.arguments[0])) return null;
     return {
       label: "JSON.parse()",
       kind: readsLocalFile(evidence, files, node.arguments[0]) ? "file" : "json",
@@ -399,39 +407,6 @@ function isGlobalFetchCall(evidence: LocalEvidence, node: NodeOf<"CallExpression
   );
 }
 
-function isJsonStringifyCall(ctx: RuleContext, expression: Node | null | undefined): boolean {
-  const node = unwrapExpression(expression, TYPE_PARENS_CHAIN_AWAIT);
-  if (node?.type !== "CallExpression") return false;
-  const callee = node.callee;
-  if (callee.type !== "MemberExpression") return false;
-  return (
-    deserializerObjectName(ctx, callee.object) === "JSON" &&
-    memberPropertyName(callee) === "stringify"
-  );
-}
-
-function deserializerObjectName(ctx: RuleContext, node: Node): string | null {
-  if (node.type === "Identifier") {
-    if (!deserializerObjectNames.has(node.name)) return null;
-    return ctx.helpers.hasLocalBinding(node) ? null : node.name;
-  }
-  if (node.type !== "MemberExpression") return null;
-  if (node.object.type !== "Identifier" || !globalObjectNames.has(node.object.name)) return null;
-  if (ctx.helpers.hasLocalBinding(node.object)) return null;
-  const propertyName = memberPropertyName(node);
-  return propertyName && deserializerObjectNames.has(propertyName) ? propertyName : null;
-}
-
-// Not memberName: this also reads `this.#name` and never a template-literal key.
-function memberPropertyName(node: NodeOf<"MemberExpression">): string | null {
-  const name = node.computed
-    ? node.property.type === "Literal"
-      ? node.property.value
-      : undefined
-    : node.property.name;
-  return typeof name === "string" ? name : null;
-}
-
 function containingFunction(node: Node): FunctionNode | undefined {
   let current = parentOf(node) ?? node.parent;
   while (current) {
@@ -439,6 +414,19 @@ function containingFunction(node: Node): FunctionNode | undefined {
     current = parentOf(current) ?? current.parent;
   }
   return undefined;
+}
+
+function isDirectResult(evidence: LocalEvidence, node: Node): boolean {
+  const value = unwrapExpression(node, TYPE_PARENS_CHAIN_AWAIT);
+  let parent = evidence.parent(node);
+  while (parent && unwrapExpression(parent, TYPE_PARENS_CHAIN_AWAIT) === value) {
+    node = parent;
+    parent = evidence.parent(node);
+  }
+  return (
+    (parent?.type === "ReturnStatement" && parent.argument === node) ||
+    (parent?.type === "ArrowFunctionExpression" && parent.body === node)
+  );
 }
 
 function promiseValueType(

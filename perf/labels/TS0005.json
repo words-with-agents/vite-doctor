@@ -41,6 +41,18 @@
       "note": "annotated clone of a value this function holds: JSON.parse(JSON.stringify(report)) is a deep copy, not deserialization"
     },
     {
+      "corpus": "capgo",
+      "file": "read_replicate/replicate_repair.ts",
+      "line": 168,
+      "note": "the key parsed here is a key of a Map that this function filled with JSON.stringify(row.k), so the program reads back data it wrote"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/services/channelImpact.ts",
+      "line": 224,
+      "note": "the cache keys parsed here were all built by cacheKey(), which returns JSON.stringify([...]), and cache.set is only called with that key"
+    },
+    {
       "corpus": "slidev",
       "file": "packages/slidev/node/vite/importGuard.ts",
       "line": 190,
@@ -69,10 +81,22 @@
       "file": "cli/src/build/onboarding/android/progress.ts",
       "line": 35,
       "note": "a progress file the CLI wrote earlier, read with readFile; TS0037 reports this in the strict preset"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "server/workflows/check-templates.ts",
+      "line": 348,
+      "note": "a generic helper asserts the parse to its bare type parameter; the caller picks T and owns the schema"
+    },
+    {
+      "corpus": "vue-vben-admin",
+      "file": "packages/@core/base/shared/src/cache/local-storage-driver.ts",
+      "line": 41,
+      "note": "a generic storage getter asserts the parse to its bare type parameter; the caller picks T and owns the schema"
     }
   ],
   "audit": {
-    "doctor": "c624cf58b1",
+    "doctor": "cd6916230",
     "preset": "auto",
     "clusters": [
       {
@@ -256,66 +280,12 @@
         "false": 0
       },
       {
-        "shape": "generic T helper",
-        "corpus": "nuxt-com",
-        "findings": 2,
-        "read": 2,
-        "correct": 0,
-        "debatable": 2,
-        "false": 0
-      },
-      {
-        "shape": "generic T helper",
+        "shape": "generic T helper whose type parameter is wrapped in an object",
         "corpus": "nuxt-devtools",
         "findings": 1,
         "read": 1,
         "correct": 0,
         "debatable": 1,
-        "false": 0
-      },
-      {
-        "shape": "generic T helper",
-        "corpus": "vue-vben-admin",
-        "findings": 1,
-        "read": 1,
-        "correct": 0,
-        "debatable": 1,
-        "false": 0
-      },
-      {
-        "shape": "generic T helper",
-        "corpus": "soybean-admin",
-        "findings": 1,
-        "read": 1,
-        "correct": 0,
-        "debatable": 1,
-        "false": 0
-      },
-      {
-        "shape": "generic T helper",
-        "corpus": "hoppscotch",
-        "findings": 3,
-        "read": 3,
-        "correct": 0,
-        "debatable": 3,
-        "false": 0
-      },
-      {
-        "shape": "generic T helper",
-        "corpus": "koel",
-        "findings": 1,
-        "read": 1,
-        "correct": 0,
-        "debatable": 1,
-        "false": 0
-      },
-      {
-        "shape": "generic T helper",
-        "corpus": "capgo",
-        "findings": 8,
-        "read": 5,
-        "correct": 0,
-        "debatable": 5,
         "false": 0
       },
       {

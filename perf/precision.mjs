@@ -1,15 +1,17 @@
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 export const sampleSize = 20;
 
 /**
  * @typedef {{ corpus: string, file: string, line?: number, message?: string }} Finding
- * @typedef {{ corpus: string, file: string, line?: number, note?: string }} Label
+ * @typedef {{ corpus: string, file: string, line?: number, messagePrefix?: string, note?: string }} Label
  */
 
 /**
  * A label matches a finding in the same corpus and file. A label without a line matches any line of
- * that file, which is how a control says "nothing in this file".
+ * that file, which is how a control says "nothing in this file". A message prefix can distinguish
+ * findings that share a location, including project diagnostics with no source location.
  * @param {Label} label
  * @param {Finding} finding
  */
@@ -17,7 +19,8 @@ function matches(label, finding) {
   return (
     label.corpus === finding.corpus &&
     label.file === finding.file &&
-    (label.line === undefined || label.line === finding.line)
+    (label.line === undefined || label.line === finding.line) &&
+    (label.messagePrefix === undefined || finding.message?.startsWith(label.messagePrefix) === true)
   );
 }
 
@@ -69,18 +72,61 @@ export function sampleFindings(findings, seed, limit = sampleSize) {
  * `warn` on top of `strict`, so an opt-in Rule runs and a control stays reported after its code moves
  * to `strict`. With a preset, the config only extends it: a code the preset dropped stops firing.
  * A workspace analysis is opt-in whichever way, so a label naming one adds it.
- * @param {{ rule: string, analysis?: string }[]} labelsList
+ *
+ * A Rule that stays silent until the project declares something (guards, chokepoints, boundaries)
+ * has its declaration in the labels file under `declarations.<corpus>`, because the corpus's own
+ * config stays out of the run. `guards` joins the config's `guards`; `options` become the Rule's
+ * options. Pass the corpus to get its declarations.
+ * @param {{ code: string, rule: string, analysis?: string, declarations?: Record<string, { guards?: unknown[], options?: unknown }> }[]} labelsList
  * @param {"auto" | "strict" | undefined} preset
+ * @param {string} [corpus]
  */
-export function precisionConfig(labelsList, preset) {
+export function precisionConfig(labelsList, preset, corpus) {
   const analyses = [...new Set(labelsList.flatMap((labels) => labels.analysis ?? []))].sort();
+  const declared = labelsList.flatMap((labels) => {
+    const declaration = corpus === undefined ? undefined : labels.declarations?.[corpus];
+    return declaration ? [{ ...declaration, code: labels.code, rule: labels.rule }] : [];
+  });
+  const guards = declared.flatMap((declaration) => declaration.guards ?? []);
+  const options = new Map();
+  for (const declaration of declared) {
+    if (declaration.options === undefined) continue;
+    const previous = options.get(declaration.rule);
+    if (previous && !isDeepStrictEqual(previous.options, declaration.options)) {
+      throw new Error(
+        `Conflicting declarations for ${corpus}, Rule ${declaration.rule}: ${previous.code} and ${declaration.code}.`,
+      );
+    }
+    if (!previous) options.set(declaration.rule, declaration);
+  }
+  const rules = preset ? labelsList.filter((labels) => options.has(labels.rule)) : labelsList;
   return {
     extends: preset ?? "strict",
     ...(analyses.length && { analyses }),
-    ...(!preset && {
-      rules: Object.fromEntries(labelsList.map((labels) => [labels.rule, "warn"])),
+    ...(guards.length && { guards }),
+    ...(rules.length && {
+      rules: Object.fromEntries(
+        rules.map((labels) => [labels.rule, ruleSetting(options.get(labels.rule))]),
+      ),
     }),
   };
+}
+
+/** @param {{ options?: unknown } | undefined} declaration */
+function ruleSetting(declaration) {
+  return declaration ? ["warn", declaration.options] : "warn";
+}
+
+/**
+ * Why a code's labels measure nothing: no positives never shows the Rule can fire, and no controls
+ * never shows it can stay silent, so a gate over them would pass on an empty set.
+ * @param {{ positives: unknown[], controls: unknown[] }} counts labels in scope and not crashed
+ */
+export function unmeasuredReason({ positives, controls }) {
+  const missing = [!positives.length && "positives", !controls.length && "controls"].filter(
+    Boolean,
+  );
+  return missing.length ? `no ${missing.join(" or ")}` : undefined;
 }
 
 /**
@@ -104,7 +150,13 @@ export function precisionTable(results) {
     ...results.map(({ labels, findings, checked, unchecked }) => {
       const hit = checked.positives.filter((entry) => entry.reported).length;
       const reported = checked.controls.filter((entry) => entry.reported.length).length;
-      const verdict = !checked.ok ? "FAIL" : unchecked.length ? "unchecked" : "ok";
+      const verdict = !checked.ok
+        ? "FAIL"
+        : unchecked.length
+          ? "unchecked"
+          : unmeasuredReason(checked)
+            ? "unmeasured"
+            : "ok";
       return `| ${labels.code} | ${labels.rule} | ${hit}/${checked.positives.length} | ${reported}/${checked.controls.length} | ${unchecked.length} | ${findings.length} | ${verdict} |`;
     }),
   ].join("\n");
