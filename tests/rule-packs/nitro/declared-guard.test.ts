@@ -621,6 +621,12 @@ test.each([
     "proven",
   ],
   [
+    "a helper with a guard in a default parameter",
+    "export function authenticate(event, user = requireAdmin(event)) { return user }",
+    "NITRO0039",
+    "heuristic-medium",
+  ],
+  [
     "a helper exposed through a re-export",
     "export { authenticate } from '../auth'",
     "NITRO0039",
@@ -672,6 +678,42 @@ test.each([
     ]);
   },
 );
+
+test.each([
+  [
+    "middleware handler",
+    "export default defineEventHandler(({ user = requireAdmin() }) => user)",
+    "NITRO0039",
+    "heuristic-medium",
+  ],
+  [
+    "onRequest callback",
+    "export default defineEventHandler({ onRequest: (event = requireAdmin()) => event, handler: () => {} })",
+    "NITRO0039",
+    "heuristic-medium",
+  ],
+  [
+    "uncalled function stored by a default parameter",
+    "export default defineEventHandler((event, callback = () => requireAdmin(event)) => {})",
+    "NITRO0038",
+    "proven",
+  ],
+])("checks parameter evaluation in a %s", async (_name, middleware, code, confidence) => {
+  const result = await runProjectFixture({
+    framework: "nitro",
+    dependencies: { nitropack: "2.12.0" },
+    files: {
+      "nitro.config.ts": "export default defineNitroConfig({ srcDir: 'server' })",
+      "server/middleware/auth.ts": middleware,
+      "server/api/admin/users.post.ts": "export default defineEventHandler(() => {})",
+    },
+    rules: [requireDeclaredGuard],
+    config: { guards: [{ routes: "/api/admin/**", guard: "requireAdmin" }] },
+  });
+  expect(result.diagnostics.map(({ code, confidence }) => [code, confidence])).toEqual([
+    [code, confidence],
+  ]);
+});
 
 test.each([
   [

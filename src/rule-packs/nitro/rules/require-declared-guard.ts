@@ -663,16 +663,24 @@ function reachesGuard(
     if (!root && seen.has(fn)) continue;
     if (!root) seen.add(fn);
     if (!fn.body) return true;
-    const calls: NodeOf<"CallExpression">[] = [];
+    const calls: Array<{ node: NodeOf<"CallExpression">; includeDirectGuard: boolean }> = [];
+    for (const param of fn.params) {
+      walk(param, (node) => {
+        if (isFunctionNode(node)) return false;
+        if (node.type === "CallExpression") calls.push({ node, includeDirectGuard: true });
+      });
+    }
     const collect = (node: Node) => {
-      if (node.type === "CallExpression") calls.push(node);
+      if (node.type === "CallExpression") calls.push({ node, includeDirectGuard: !root });
     };
     if (root) walkOwnBody(fn, collect);
     else walk(fn.body, collect);
     if (
-      calls.some((node) => {
+      calls.some(({ node, includeDirectGuard }) => {
         const callee = unwrapExpression(node.callee, TYPE_PARENS_CHAIN);
-        return isGuard(scope, callee, guard) ? !root : visitCallee(scope, file, callee, fn);
+        return isGuard(scope, callee, guard)
+          ? includeDirectGuard
+          : visitCallee(scope, file, callee, fn);
       })
     )
       return true;
