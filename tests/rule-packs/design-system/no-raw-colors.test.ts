@@ -632,6 +632,36 @@ test("skips SVG artwork and keeps themable icons", async () => {
   ]);
 });
 
+test("skips a wordmark component whose lettering follows the text color", async () => {
+  const lettering =
+    '<path fill="currentColor" d="M30 2h3v10h-3z M38 2h3v10h-3z M46 2h3v10h-3z M54 2h3v10h-3z" />';
+  const wordmark = `<svg viewBox="0 0 64 16"><path fill="#05BDBA" />${lettering}</svg>`;
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/components/Netlify.vue": `<template>${wordmark}</template>`,
+      "src/components/Amplify.vue": `<template><svg viewBox="0 0 64 16"><defs><linearGradient id="brand"><stop stop-color="#FF9900" /><stop stop-color="#FFC300" /></linearGradient></defs><path fill="url(#brand)" />${lettering}</svg></template>`,
+      "src/components/Cart.vue": `<template>\n  <svg viewBox="0 0 1 1"><path fill="#ff0000" /></svg>\n</template>\n`,
+      "src/components/CartWithStatus.vue": `<template><svg viewBox="0 0 64 16" fill="none"><path stroke="currentColor" /><circle fill="#dc2626" /></svg></template>`,
+      "src/components/Inbox.vue": `<template><svg viewBox="0 0 64 16"><path d="M0 0h24v16H0z" fill="currentColor" /><circle fill="#dc2626" /></svg></template>`,
+      "src/components/Alert.vue": `<template>\n  <svg color="#dc2626" fill="currentColor"><path /></svg>\n</template>\n`,
+      "src/components/Card.vue": `<template><div>${wordmark}</div></template>`,
+      "src/components/StatusLabel.vue": `<template><svg viewBox="0 0 64 16" color="#dc2626">${lettering}</svg></template>`,
+    },
+  });
+  expect(result.diagnostics.map((d) => d.file.split("/").pop())).toEqual([
+    "Alert.vue",
+    "Card.vue",
+    "Cart.vue",
+    "CartWithStatus.vue",
+    "Inbox.vue",
+    "StatusLabel.vue",
+  ]);
+});
+
 test("keeps a raw Tailwind palette class inside artwork", async () => {
   const result = await runProjectFixture({
     framework: "vue",
@@ -945,6 +975,15 @@ test.each([
     ["from-pink-500", "via-yellow-400", "to-cyan-500"],
   ],
   ["from-pink-500 from-10% via-yellow-400/50 to-cyan-500", []],
+  ["from-pink-500 from-20% via-yellow-400 to-cyan-500", []],
+  ["from-pink-500 from-[20%] via-yellow-400 to-cyan-500", []],
+  ["from-pink-500 via-yellow-400 via-[40px] to-cyan-500", []],
+  ["from-pink-500 via-yellow-400 to-cyan-500 to-[calc(100%-1rem)]", []],
+  ["from-pink-500 via-yellow-400 to-cyan-500 to-[length:var(--end)]", []],
+  [
+    "from-pink-500 from-[var(--stop)] via-yellow-400 to-cyan-500",
+    ["from-pink-500", "via-yellow-400", "to-cyan-500"],
+  ],
 ] as const)("requires one visible class per gradient stop in %s", async (stops, expected) => {
   const result = await runProjectFixture({
     framework: "vue",
