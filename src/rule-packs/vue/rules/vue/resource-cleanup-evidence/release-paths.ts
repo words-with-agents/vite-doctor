@@ -2,13 +2,16 @@ import {
   type FunctionNode,
   isFunctionNode,
   type Node,
+  type NodeOf,
   memberName,
   propertyName,
   scopeNode,
   unwrapExpression,
 } from "../../../../../core/ast.js";
 import {
+  bindingOf,
   browserApi,
+  callback,
   captureValue,
   children,
   componentOption,
@@ -16,17 +19,19 @@ import {
   listenerTarget,
   OPTIONS_CLEANUP,
   owner,
+  parentNode,
   type Resource,
   type ResourceState,
   RESOURCE_WRAPPERS,
 } from "./state.js";
-import { within } from "./control-flow.js";
+import { executes, mayExit, within } from "./control-flow.js";
+import { discardedCallbackReturn, disposes } from "./cleanup.js";
 import { isCleanupRegistration } from "./watchers.js";
 
 /**
- * Where code that releases the resource's handle runs, without proving that it releases every
- * acquisition: `teardown` for a lifecycle hook, `self` for one of the listeners acquired with it or
- * a disposer a function around it returns.
+ * A possible release in teardown is diagnostic context only. Self-release suppresses the warning
+ * only when acquisition reaches the cleanup registration or return and the callback releases the
+ * acquired value.
  */
 export function releasePath(
   state: ResourceState,
@@ -36,7 +41,7 @@ export function releasePath(
   const signals = abortSignals(state, resource);
   const releases = (call: Node) => releasesLoosely(state, call, resource, handles, signals);
   if (teardownCallbacks(state).some((fn) => reaches(state, fn, releases))) return "teardown";
-  if (selfCallbacks(state, resource).some((fn) => reaches(state, fn, releases))) return "self";
+  if (hasSelfRelease(state, resource)) return "self";
   return undefined;
 }
 
@@ -55,26 +60,237 @@ function teardownCallbacks(state: ResourceState): FunctionNode[] {
   return found;
 }
 
-// A listener that removes itself without acquiring another one, or a disposer returned as the
-// function's value, as in `return () => clearInterval(timer)`.
-function selfCallbacks(state: ResourceState, resource: Resource): FunctionNode[] {
-  const found: FunctionNode[] = [];
+function hasSelfRelease(state: ResourceState, resource: Resource): boolean {
+  const site = straightLineSite(state, resource.node);
+  if (!site) return false;
   const scope = owner(state, resource.node, false);
-  if (resource.event)
-    for (const other of state.resources)
-      if (other.event && owner(state, other.node, false) === scope)
-        found.push(
-          ...functionsOf(state, other.node.arguments.at(1)).filter(
-            (listener) => !state.resources.some((acquired) => within(acquired.node, listener)),
-          ),
-        );
-  for (let fn: Node = scope; isFunctionNode(fn); fn = owner(state, fn, false)) {
-    for (const node of state.nodes)
-      if (node.type === "ReturnStatement" && owner(state, node, false) === fn)
-        found.push(...functionsOf(state, node.argument));
-    if (fn.body?.type !== "BlockStatement") found.push(...functionsOf(state, fn.body));
+  const { block, statement } = site;
+  const clears = (node: NodeOf<"CallExpression">) => provesRelease(state, resource, scope, node);
+
+  if (resource.event) {
+    for (const other of state.resources) {
+      if (!other.event) continue;
+      const registration = straightLineSite(state, other.node);
+      if (registration?.block !== block) continue;
+      if (other !== resource && !follows(state, block, statement, registration.statement)) continue;
+      const listener = callback(state, other.node.arguments.at(1), true);
+      if (
+        listener &&
+        !state.resources.some((acquired) => within(acquired.node, listener)) &&
+        necessarilyReleases(state, listener, clears)
+      )
+        return true;
+    }
   }
-  return found;
+
+  if (!isFunctionNode(scope) || discardedCallbackReturn(state, scope)) return false;
+  for (
+    let parent = parentNode(state, block);
+    parent !== scope;
+    parent = parentNode(state, parent)
+  ) {
+    if (!parent || (parent.type === "TryStatement" && parent.finalizer)) return false;
+  }
+  if (
+    state.resources.some(
+      ({ node, event }) => callback(state, node.arguments.at(event ? 1 : 0)) === scope,
+    )
+  )
+    return false;
+  return block.body.some((node) => {
+    if (node.type !== "ReturnStatement" || !follows(state, block, statement, node)) return false;
+    const disposer = callback(state, node.argument, true);
+    return !!disposer && necessarilyReleases(state, disposer, clears);
+  });
+}
+
+type StatementBlock = NodeOf<"BlockStatement"> | NodeOf<"Program">;
+
+function straightLineSite(state: ResourceState, node: Node) {
+  if (node.type === "CallExpression" && node.optional) return undefined;
+  for (
+    let child = node, parent = parentNode(state, child);
+    parent;
+    child = parent, parent = parentNode(state, child)
+  ) {
+    if (parent.type === "Program" || parent.type === "BlockStatement")
+      return { block: parent, statement: child };
+    if (
+      parent.type === "ExpressionStatement" ||
+      (parent.type === "VariableDeclarator" && parent.init === child) ||
+      (parent.type === "VariableDeclaration" && parent.declarations.length === 1) ||
+      (parent.type === "AssignmentExpression" &&
+        parent.operator === "=" &&
+        parent.right === child) ||
+      (parent.type !== "ChainExpression" && unwrapExpression(parent, RESOURCE_WRAPPERS) === node)
+    )
+      continue;
+    return undefined;
+  }
+  return undefined;
+}
+
+function follows(state: ResourceState, block: StatementBlock, first: Node, next: Node): boolean {
+  return (
+    first.end <= next.start &&
+    !block.body.some(
+      (node) => node.start >= first.end && node.end <= next.start && interrupts(state, node),
+    )
+  );
+}
+
+function interrupts(state: ResourceState, node: Node): boolean {
+  return (
+    !isFunctionNode(node) &&
+    (mayExit(state, node) ||
+      node.type === "BreakStatement" ||
+      node.type === "ContinueStatement" ||
+      node.type === "AwaitExpression" ||
+      node.type === "YieldExpression" ||
+      children(node).some((child) => interrupts(state, child)))
+  );
+}
+
+function necessarilyReleases(
+  state: ResourceState,
+  fn: FunctionNode,
+  releases: (call: NodeOf<"CallExpression">) => boolean,
+  seen = new Set<FunctionNode>(),
+): boolean {
+  if (fn.async || isGenerator(fn) || seen.has(fn)) return false;
+  const next = new Set(seen).add(fn);
+  return executes(state, fn.body, (node) => {
+    if (node.type !== "CallExpression" || node.optional) return false;
+    for (let parent = parentNode(state, node); parent !== fn; parent = parentNode(state, parent)) {
+      if (
+        !parent ||
+        isFunctionNode(parent) ||
+        parent.type === "ChainExpression" ||
+        parent.type === "DoWhileStatement" ||
+        parent.type === "ClassBody"
+      )
+        return false;
+    }
+    if (releases(node)) return true;
+    const helper = callback(state, node.callee, true);
+    return !!helper && necessarilyReleases(state, helper, releases, next);
+  });
+}
+
+function isGenerator(fn: FunctionNode): boolean {
+  return fn.type !== "ArrowFunctionExpression" && fn.generator;
+}
+
+function provesRelease(
+  state: ResourceState,
+  resource: Resource,
+  scope: Node,
+  node: NodeOf<"CallExpression">,
+): boolean {
+  const callee = unwrapExpression(node.callee, RESOURCE_WRAPPERS);
+  if (resource.event) {
+    if (callee.type === "MemberExpression" && memberName(callee) === "abort") {
+      const controller = abortController(resource);
+      return (
+        !!controller &&
+        stableValue(state, controller) &&
+        identity(state, controller) === identity(state, callee.object)
+      );
+    }
+    const registration = unwrapExpression(resource.node.callee, RESOURCE_WRAPPERS);
+    return (
+      (!!browserApi(state, registration) ||
+        (registration.type === "MemberExpression" && stableValue(state, registration.object))) &&
+      stableValue(state, resource.node.arguments.at(0)) &&
+      stableValue(state, resource.node.arguments.at(1)) &&
+      disposes(state, node, resource)
+    );
+  }
+
+  const handle =
+    resource.kind === "interval" || resource.kind === "timeout"
+      ? node.arguments.at(0)
+      : callee.type === "MemberExpression"
+        ? callee.object
+        : undefined;
+  const acquisition = straightLineSite(state, resource.node);
+  if (!acquisition || !resource.handle) return false;
+  const stored = acquisition.statement;
+  const source =
+    stored.type === "VariableDeclaration"
+      ? stored.declarations.at(0)?.id
+      : stored.type === "ExpressionStatement" && stored.expression.type === "AssignmentExpression"
+        ? stored.expression.left
+        : undefined;
+  const variable = bindingOf(state, source);
+  if (
+    source?.type !== "Identifier" ||
+    !variable ||
+    !variable.defs.some(
+      (def) => def.type === "Variable" && owner(state, scopeNode(def.node), false) === scope,
+    ) ||
+    !stableValue(state, source, resource.node)
+  )
+    return false;
+  if (disposes(state, node, resource)) return true;
+
+  const copy = bindingOf(state, unwrapExpression(handle, RESOURCE_WRAPPERS));
+  if (!copy || !stableValue(state, handle)) return false;
+  const key = identity(state, handle);
+  return copy.defs.some((def) => {
+    if (def.type !== "Variable") return false;
+    const declaration = scopeNode(def.node);
+    if (
+      declaration.type !== "VariableDeclarator" ||
+      identity(state, declaration.init) !== resource.handle
+    )
+      return false;
+    const site = straightLineSite(state, declaration);
+    return (
+      !!key &&
+      site?.block === acquisition.block &&
+      follows(state, site.block, stored, site.statement) &&
+      owner(state, node, false).start > site.statement.end &&
+      disposes(state, node, { ...resource, handle: key })
+    );
+  });
+}
+
+function stableValue(state: ResourceState, expression: Node | null | undefined, write?: Node) {
+  const node = unwrapExpression(expression, RESOURCE_WRAPPERS);
+  if (node?.type === "Literal") return true;
+  if (node?.type !== "Identifier") return false;
+  const variable = bindingOf(state, node);
+  return (
+    !!variable &&
+    variable.defs.length === 1 &&
+    variable.references.every(
+      (reference) =>
+        !reference.isWrite() ||
+        reference.init ||
+        (!!write && unwrapExpression(scopeNode(reference.writeExpr), RESOURCE_WRAPPERS) === write),
+    )
+  );
+}
+
+function abortController(resource: Resource): Node | undefined {
+  const options = unwrapExpression(resource.node.arguments.at(2), RESOURCE_WRAPPERS);
+  if (options?.type !== "ObjectExpression") return undefined;
+  if (
+    options.properties.some(
+      (property) =>
+        property.type !== "Property" || (property.computed && property.key.type !== "Literal"),
+    )
+  )
+    return undefined;
+  const property = options.properties.findLast(
+    (entry) => entry.type === "Property" && propertyName(entry) === "signal",
+  );
+  if (property?.type !== "Property" || property.kind !== "init") return undefined;
+  const signal = unwrapExpression(property.value, RESOURCE_WRAPPERS);
+  return signal.type === "MemberExpression" && memberName(signal) === "signal"
+    ? signal.object
+    : undefined;
 }
 
 /** Every function an expression may name, following each write to a variable. */
@@ -109,16 +325,17 @@ function reaches(
   releases: (call: Node) => boolean,
   seen = new Set<Node>(),
 ): boolean {
-  if (seen.has(fn)) return false;
+  if (isGenerator(fn) || seen.has(fn)) return false;
   seen.add(fn);
   const visit = (node: Node): boolean =>
-    (node.type === "CallExpression" &&
+    !isFunctionNode(node) &&
+    ((node.type === "CallExpression" &&
       (releases(node) ||
         functionsOf(state, node.callee).some((callee) =>
           reaches(state, callee, releases, seen),
         ))) ||
-    children(node).some(visit);
-  return children(fn).some(visit);
+      children(node).some(visit));
+  return !!fn.body && visit(fn.body);
 }
 
 /** The handle and every variable or property it is copied to. */

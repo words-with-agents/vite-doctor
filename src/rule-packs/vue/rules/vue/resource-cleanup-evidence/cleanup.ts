@@ -161,7 +161,7 @@ export function transfers(state: ResourceState, resource: Resource): boolean {
   return false;
 }
 
-function discardedCallbackReturn(state: ResourceState, functionNode: FunctionNode): boolean {
+export function discardedCallbackReturn(state: ResourceState, functionNode: FunctionNode): boolean {
   return state.nodes.some((node) => {
     if (node.type !== "CallExpression") return false;
     const api = vueApi(state, node.callee);
