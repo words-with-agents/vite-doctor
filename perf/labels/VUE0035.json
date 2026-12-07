@@ -24,6 +24,16 @@
       "corpus": "sink",
       "file": "app/components/home/Testimonials.vue",
       "note": "list keyed by item id"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/components/playlist/smart-playlist/SmartPlaylistRule.vue",
+      "note": "v-model=\"values[index]\": each input's value is stored by its position, so the index is the identity"
+    },
+    {
+      "corpus": "nuxt-devtools",
+      "file": "packages/devtools/client/components/RoutePathItem.vue",
+      "note": "v-model=\"partsInput[idx]\": the typed value lives in an array addressed by the same index"
     }
   ],
   "audit": {
@@ -55,7 +65,8 @@
         "read": 1,
         "correct": 0,
         "debatable": 0,
-        "false": 1
+        "false": 1,
+        "after": 0
       },
       {
         "shape": "positional identity: rows have no identity beyond their position",
@@ -64,7 +75,8 @@
         "read": 1,
         "correct": 0,
         "debatable": 0,
-        "false": 1
+        "false": 1,
+        "after": 0
       },
       {
         "shape": "positional identity: rows have no identity beyond their position",
@@ -73,7 +85,8 @@
         "read": 1,
         "correct": 0,
         "debatable": 0,
-        "false": 1
+        "false": 1,
+        "after": 1
       }
     ]
   }

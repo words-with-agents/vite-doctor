@@ -61,6 +61,18 @@
       "file": "src/components/AppNotFoundModal.vue",
       "line": 19,
       "note": "text-red-500 with no background in its class list and no dark variant"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "layers/proposals/components/blocks/Acceptance.vue",
+      "line": 151,
+      "note": "text-gray-900 has no dark: shade while the box switches to dark:bg-gray-800; Nuxt UI 2's gray alias follows ui.gray but not dark mode"
+    },
+    {
+      "corpus": "shadcn-vue-admin",
+      "file": "src/components/inspira-ui/marquee/review-card.vue",
+      "line": 14,
+      "note": "raw palette class with a dark: pair in a vendored inspira-ui component; the UI kit check covers <style> blocks, not classes"
     }
   ],
   "controls": [
@@ -161,6 +173,34 @@
       "note": ".island drop-shadow with a .dark .island override; Nuxt UI's color mode sets .dark"
     },
     {
+      "corpus": "agency-os",
+      "file": "components/blocks/Quote.vue",
+      "line": 26,
+      "note": "text-gray-900 dark:text-gray-100: Nuxt UI 2 aliases gray-* to the configured ui.gray palette, and the dark: pair switches it"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "components/navigation/MobileMenu.vue",
+      "line": 65,
+      "note": "bg-gray-50 dark:bg-gray-800 on Nuxt UI 2's gray alias, paired for dark mode"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "components/base/Author.vue",
+      "line": 15,
+      "note": "dark:text-gray-100 on Nuxt UI 2's gray alias: theme-bound and set for dark mode"
+    },
+    {
+      "corpus": "activist",
+      "file": "app/components/form/dateTime/FormDateTimeCalendar.vue",
+      "note": ".vc-light and .vc-dark colors of the v-calendar theme"
+    },
+    {
+      "corpus": "activist",
+      "file": "app/components/media/MediaCalendar.vue",
+      "note": ".vc-light and .vc-dark colors of the v-calendar theme"
+    },
+    {
       "corpus": "activist",
       "file": "app/components/modal/qr-code/ModalQRCodeImage.vue",
       "note": "QR code black and white fills"
@@ -213,7 +253,8 @@
         "read": 8,
         "correct": 0,
         "debatable": 0,
-        "false": 8
+        "false": 8,
+        "after": 0
       },
       {
         "shape": "SVG fill attribute, QR code black and white",
@@ -264,6 +305,15 @@
       {
         "shape": "palette class shadow-zinc-700, same as tailwind.config.ts",
         "corpus": "activist",
+        "findings": 1,
+        "read": 1,
+        "correct": 0,
+        "debatable": 1,
+        "false": 0
+      },
+      {
+        "shape": "palette class with a dark: pair in a vendored inspira-ui component",
+        "corpus": "shadcn-vue-admin",
         "findings": 1,
         "read": 1,
         "correct": 0,

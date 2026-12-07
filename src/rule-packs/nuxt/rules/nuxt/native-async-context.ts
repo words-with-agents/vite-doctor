@@ -1,10 +1,13 @@
 import { relative } from "pathe";
 import type { ImportGraphEdge, RuleContext } from "../../../../core/index.js";
 import { isNuxtAppCall } from "../../../../core/internal/doctor-helpers/nuxt-hooks.js";
+import { hasLocalBinding } from "../../../../core/internal/doctor-helpers/scope.js";
+import { readExportedNuxtOption } from "../../../../core/internal/nuxt-config.js";
 import { appAliases, sourcePath } from "../../../../core/internal/nuxt-import-paths.js";
 import { parseScript } from "../../../../core/internal/script.js";
 import { parseSfcFile } from "../../../../core/internal/sfc.js";
 import { createLocalEvidence, expression } from "../../../typescript/rules/local-evidence.js";
+import { readNuxtConfigFile } from "./app-source-directory.js";
 import { walkScriptLocal } from "./shared.js";
 import {
   isNodeOf,
@@ -18,7 +21,12 @@ import {
 import type { SFCDescriptor } from "@vue/compiler-sfc";
 import type { Program } from "oxc-parser";
 
-export async function nativeSetupContext(ctx: RuleContext) {
+/**
+ * Whether a function keeps the Nuxt app across its awaits. Nuxt's async transform covers plugin and
+ * route middleware entries that Nuxt calls itself; `entriesOnly` stops there, for apps without
+ * `experimental.asyncContext`.
+ */
+export async function nativeSetupContext(ctx: RuleContext, entriesOnly = false) {
   const graph = await ctx.inventory.importGraph();
   const importers = graph.importersOf(ctx.file.path).filter((edge) => !edge.typeOnly);
   const virtualImports = graph.edges.filter(
@@ -71,7 +79,7 @@ export async function nativeSetupContext(ctx: RuleContext) {
     if (!fn || fn.type === "Program") return false;
     const cached = results.get(fn);
     if (cached !== undefined) return cached;
-    const managed = managedEntry(ctx, fn);
+    const managed = managedEntry(ctx, fn, entriesOnly);
     if (managed) {
       const active = importers.every(
         (edge) =>
@@ -86,6 +94,7 @@ export async function nativeSetupContext(ctx: RuleContext) {
       results.set(fn, active);
       return active;
     }
+    if (entriesOnly) return false;
     const parent = parentOf(fn);
     const declaration = parentOf(parent);
     const binding =
@@ -139,7 +148,11 @@ export async function nativeSetupContext(ctx: RuleContext) {
   };
 }
 
-function managedEntry(ctx: RuleContext, fn: FunctionNode): "plugin" | "middleware" | false {
+function managedEntry(
+  ctx: RuleContext,
+  fn: FunctionNode,
+  requiresTransform: boolean,
+): "plugin" | "middleware" | false {
   const nuxt = ctx.project.nuxt;
   if (!nuxt) return false;
   const path = relative(nuxt.appDir, ctx.file.path);
@@ -155,19 +168,61 @@ function managedEntry(ctx: RuleContext, fn: FunctionNode): "plugin" | "middlewar
       (item) => item.type !== "Property" || item.computed || propertyName(item) === "setup",
     );
     if (setup !== property || property.kind !== "init" || property.computed) return false;
+    if (requiresTransform && property.key.type !== "Identifier") return false;
     entry = options;
   }
   const call = parentOf(entry);
   const declaration = parentOf(call);
-  return declaration?.type === "ExportDefaultDeclaration" &&
-    declaration.declaration === call &&
-    call.type === "CallExpression" &&
-    call.arguments.at(0) === entry &&
-    isNuxtAppCall(call, plugin ? "defineNuxtPlugin" : "defineNuxtRouteMiddleware", nuxt)
-    ? plugin
-      ? "plugin"
-      : "middleware"
-    : false;
+  if (
+    call?.type !== "CallExpression" ||
+    declaration?.type !== "ExportDefaultDeclaration" ||
+    declaration.declaration !== call ||
+    call.arguments[0] !== entry
+  )
+    return false;
+  const api = plugin ? "defineNuxtPlugin" : "defineNuxtRouteMiddleware";
+  const callee = call.callee;
+  if (
+    !isNuxtAppCall(call, api, nuxt) &&
+    !(callee.type === "Identifier" && callee.name === api && !hasLocalBinding(callee))
+  )
+    return false;
+  if (requiresTransform) {
+    const name = callee.type === "MemberExpression" ? callee.property : callee;
+    if (!fn.async || name.type !== "Identifier" || name.name !== api) return false;
+    const transforms = entryTransforms(ctx);
+    if (!(entry === fn ? transforms.functions.includes(api) : transforms.pluginSetup)) return false;
+  }
+  return plugin ? "plugin" : "middleware";
+}
+
+type EntryTransforms = { functions: readonly string[]; pluginSetup: boolean };
+
+function entryTransforms(ctx: RuleContext): EntryTransforms {
+  const key = "nuxt:composable-after-await:entry-transforms";
+  const cached = ctx.cache.get<EntryTransforms>(key);
+  if (cached) return cached;
+  const config = readNuxtConfigFile(ctx, ctx.project.root);
+  const read = (path: string[], defaults: string[]) => {
+    const option =
+      config &&
+      readExportedNuxtOption(config.file, config.text, "optimization", [
+        "asyncTransforms",
+        ...path,
+      ]);
+    if (option === undefined) return defaults;
+    return option?.type === "ArrayExpression"
+      ? option.elements.flatMap((element) =>
+          element?.type === "Literal" && typeof element.value === "string" ? [element.value] : [],
+        )
+      : [];
+  };
+  const result = {
+    functions: read(["asyncFunctions"], ["defineNuxtPlugin", "defineNuxtRouteMiddleware"]),
+    pluginSetup: read(["objectDefinitions", "defineNuxtPlugin"], ["setup"]).includes("setup"),
+  };
+  ctx.cache.set(key, result);
+  return result;
 }
 
 type LocalEvidence = ReturnType<typeof createLocalEvidence>;

@@ -18,9 +18,20 @@ import {
   unwrapExpression,
   walk,
   literalKeyValue,
+  memberName,
 } from "../../ast.js";
-import { getCalleeName, getNodeName, isTypeOnlyContext, type MaybeNode } from "./scope.js";
-import { isFrameworkApiReference, TIMER_CALLBACK_CALLEES } from "./framework-calls.js";
+import {
+  getCalleeName,
+  getNodeName,
+  hasLocalBinding,
+  isTypeOnlyContext,
+  type MaybeNode,
+} from "./scope.js";
+import {
+  isFrameworkApiReference,
+  isRateLimiterCall,
+  TIMER_CALLBACK_CALLEES,
+} from "./framework-calls.js";
 import {
   getDoctorParents,
   type GuardContext,
@@ -101,15 +112,16 @@ export function isOnlyCalledFromClientOnlyContext(
   declaration: Node,
   root: MaybeNode,
   context: GuardContext,
-  seen: Set<string>,
+  seen: ReadonlySet<Node>,
 ): boolean {
-  if (!root || seen.has(name)) return false;
-  const chain = new Set(seen).add(name);
+  if (!root || seen.has(declaration)) return false;
+  const chain = new Set(seen).add(declaration);
   const isMethod =
     componentOptionPath(declaration, context.source, context.nuxt)?.[0] === "methods";
+  const hasTemplate = isMethod || context.vueSfc === true || context.source.includes("<template");
   // A template expression that renders it runs during SSR, and a method named in a string, such as
   // a `watch` handler, runs wherever Vue looks it up.
-  if ((isMethod || context.vueSfc) && isTemplateRenderReference(context.source, name)) return false;
+  if (hasTemplate && isTemplateRenderReference(context.source, name)) return false;
   if (
     isMethod &&
     hasNode(
@@ -126,13 +138,18 @@ export function isOnlyCalledFromClientOnlyContext(
       calls.push(node);
     else if (isThisMemberReference(node, name)) calls.push(node);
   });
-  // Calls the declaration makes itself, recursion included, say nothing about its callers.
-  const externalCalls = calls.filter(
-    (call) => call.start < declaration.start || call.start > declaration.end,
-  );
-  if (!externalCalls.length) return false;
+  // Calls the declaration makes itself, or that a function already on the chain makes, say nothing
+  // about who enters the cycle.
+  const externalCalls = calls.filter((call) => {
+    if (call.start >= declaration.start && call.start <= declaration.end) return false;
+    const caller = getDoctorParents(call).find(isFunctionNode);
+    return !caller || !seen.has(caller);
+  });
+  if (!externalCalls.length)
+    return hasTemplate && isTemplateEventHandlerReference(context.source, name);
   return externalCalls.every((call) => {
     if (call.type === "Identifier" && isDeferredCallback(call, context)) return true;
+    if (isRemovedListener(call)) return true;
     if (isClientOnlyExecutionContext(call, context, chain)) return true;
     const parent = parentOf(call);
     if (parent?.type === "CallExpression") {
@@ -169,6 +186,8 @@ export function isValueReference(node: Node): boolean {
       return parent.computed || parent.object === node;
     case "Property":
       return parent.value === node || (parent.computed && parent.key === node);
+    case "AssignmentPattern":
+      return parent.right === node;
     case "MethodDefinition":
     case "PropertyDefinition":
     case "LabeledStatement":
@@ -204,6 +223,44 @@ export function getFunctionLikeName(functionNode: MaybeNode): string | null {
   return propertyKeyName(parent);
 }
 
+/**
+ * The binding that runs a function no declaration names: `check` for
+ * `const check = useThrottleFn(() => ...)`, and `getContainer` for a default value such as
+ * `{ getContainer = () => document.body } = options`.
+ */
+export function boundFunctionName(functionNode: Node, nuxt?: NuxtProjectInfo): string | null {
+  let value = functionNode;
+  let parent = parentOf(value);
+  while (parent?.type === "ParenthesizedExpression") {
+    value = parent;
+    parent = parentOf(value);
+  }
+  if (parent?.type === "AssignmentPattern")
+    return parent.right === value && parent.left.type === "Identifier" ? parent.left.name : null;
+  if (parent?.type !== "CallExpression" || parent.arguments[0] !== value) return null;
+  const declarator = parentOf(parent);
+  const declaration = parentOf(declarator);
+  return declarator?.type === "VariableDeclarator" &&
+    declarator.init === parent &&
+    declarator.id.type === "Identifier" &&
+    declaration?.type === "VariableDeclaration" &&
+    declaration.kind === "const" &&
+    isRateLimiterCall(parent, nuxt)
+    ? declarator.id.name
+    : null;
+}
+
+/** `removeEventListener(type, listener)` never calls the listener. */
+function isRemovedListener(reference: Node): boolean {
+  if (reference.type !== "Identifier" && reference.type !== "MemberExpression") return false;
+  const call = parentOf(reference);
+  if (call?.type !== "CallExpression" || call.arguments[1] !== reference) return false;
+  const callee = unwrapExpression(call.callee, TYPE_AND_PARENS);
+  return callee.type === "Identifier"
+    ? callee.name === "removeEventListener" && !hasLocalBinding(callee)
+    : memberName(callee) === "removeEventListener";
+}
+
 /** The key of a property spelled as an identifier or literal, such as `load` or `'load'`. */
 export function propertyKeyName(property: MaybeNode): string | null {
   if (
@@ -222,12 +279,9 @@ function isThisMemberReference(node: Node, name: string): boolean {
   return getNodeName(key) === name;
 }
 
-export function isTemplateEventHandlerReference(source: string, name: string): boolean {
+function isTemplateEventHandlerReference(source: string, name: string): boolean {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  if (!new RegExp(`(?:@|v-on:)[\\w:-]+\\s*=\\s*["'][^"']*\\b${escaped}\\b`).test(source))
-    return false;
-  // A render expression that also uses it runs during SSR, whatever the event handlers do.
-  return !isTemplateRenderReference(source, name);
+  return new RegExp(`(?:@|v-on:)[\\w:-]+\\s*=\\s*["'][^"']*\\b${escaped}\\b`).test(source);
 }
 
 function isTemplateRenderReference(source: string, name: string): boolean {

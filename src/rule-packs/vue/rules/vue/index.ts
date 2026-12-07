@@ -180,6 +180,7 @@ const rules = [
 // library-migration, and documentation rules need an explicit opt-in through Strict.
 const strictOnlyRules = [
   noConstantComputed,
+  noIndexKeyOnStatefulList,
   restrictVHtml,
   preferUseTemplateRef,
   preferTrueAttributeShorthand,

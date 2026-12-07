@@ -96,7 +96,8 @@ export const noClientSecretPattern = createRule({
           exposure &&
           !exposure.hasObjectDefine &&
           !exposure.defineKeys.includes(name) &&
-          !exposure.prefixes.some((prefix) => name.startsWith(prefix))
+          (exposure.responseCodeKeys.includes(name) ||
+            !exposure.prefixes.some((prefix) => name.startsWith(prefix)))
         )
           return;
         ctx.report(
@@ -122,13 +123,14 @@ interface EnvExposureEvidence {
   prefixes: string[];
   defineKeys: string[];
   hasObjectDefine: boolean;
+  responseCodeKeys: string[];
 }
 
 function envExposureEvidence(runtime: unknown, root: string): EnvExposureEvidence | undefined {
   if (!isRecord(runtime)) return;
   const evidence = runtime.envExposure;
   if (!isRecord(evidence)) return;
-  const { root: owner, prefixes, defineKeys, hasObjectDefine } = evidence;
+  const { root: owner, prefixes, defineKeys, hasObjectDefine, responseCodeKeys } = evidence;
   if (
     owner !== root ||
     !Array.isArray(prefixes) ||
@@ -138,7 +140,17 @@ function envExposureEvidence(runtime: unknown, root: string): EnvExposureEvidenc
     typeof hasObjectDefine !== "boolean"
   )
     return;
-  return { root, prefixes, defineKeys, hasObjectDefine };
+  return {
+    root,
+    prefixes,
+    defineKeys,
+    hasObjectDefine,
+    responseCodeKeys:
+      Array.isArray(responseCodeKeys) &&
+      [...responseCodeKeys].every((key) => typeof key === "string" && key.endsWith("_TOKEN_CODES"))
+        ? responseCodeKeys
+        : [],
+  };
 }
 
 export const preferDirectImportMetaEnvAccess = createRule({

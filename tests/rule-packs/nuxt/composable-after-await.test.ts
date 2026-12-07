@@ -1,3 +1,4 @@
+import { relative } from "pathe";
 import { expect, test } from "vite-plus/test";
 import { runRuleFixture } from "../../../src/core/testkit.ts";
 import { noComposableAfterAwait } from "../../../src/rule-packs/nuxt/rules/nuxt/no-composable-after-await.ts";
@@ -44,9 +45,9 @@ test.each([
     "middleware/example.global.ts",
     `defineNuxtRouteMiddleware(async () => { await load(); useNuxtApp() })`,
   ],
-])("Nuxt wraps the default export of %s in native app context", async (file, entry) => {
+])("Nuxt's async transform keeps the app in the default export of %s", async (file, entry) => {
   const files = { [`app/${file}`]: `export default ${entry}` };
-  expect((await run(files)).diagnostics.map((item) => item.severity)).toEqual(["error"]);
+  expect((await run(files)).diagnostics).toHaveLength(0);
   expect((await run({ ...files, "nuxt.config.ts": nativeConfig })).diagnostics).toHaveLength(0);
   const direct = await run({
     ...files,
@@ -58,6 +59,34 @@ test.each([
     </script>`,
   });
   expect(direct.diagnostics.map((item) => item.severity)).toEqual(["error"]);
+});
+
+test("elk app/plugins/0.setup-users.ts:88 keeps the app after an await in the plugin setup", async () => {
+  const plugin = (helper: string) => `export default defineNuxtPlugin({
+    async setup() {
+      if (import.meta.client) {
+        await readUsers()
+      }
+      const { params } = useRoute()
+      useRuntimeConfig().public.defaultServer
+      ${helper}
+    },
+  })`;
+  // elk's local modules/ may register an import resolver; the transform still matches by name.
+  const modules = { "modules/purge-comments.ts": "export default defineNuxtModule({})" };
+  expect((await run({ "app/plugins/0.setup-users.ts": plugin("") })).diagnostics).toEqual([]);
+  expect(
+    (await run({ ...modules, "app/plugins/0.setup-users.ts": plugin("") })).diagnostics,
+  ).toEqual([]);
+  const nested = await run({
+    ...modules,
+    "app/plugins/0.setup-users.ts": plugin(
+      "const later = async () => { await readUsers(); useRoute() }",
+    ),
+  });
+  expect(nested.diagnostics.map((item) => [item.severity, item.range?.line])).toEqual([
+    ["error", 8],
+  ]);
 });
 
 test.each([
@@ -212,6 +241,48 @@ test("harlan-zw/requestindexing.com layers/pro-saas/app/composables/auth.ts:24 r
 });
 
 const nativeConfig = "export default defineNuxtConfig({ experimental: { asyncContext: true } })";
+
+const pluginEntry = "export default defineNuxtPlugin(async () => { await load(); useNuxtApp() })";
+const middlewareEntry =
+  "export default defineNuxtRouteMiddleware(async () => { await load(); useNuxtApp() })";
+const objectPlugin =
+  "export default defineNuxtPlugin({ async setup() { await load(); useNuxtApp() } })";
+
+test.each([
+  [
+    "plugins",
+    "import { defineNuxtPlugin as plugin } from '#app'; " +
+      pluginEntry.replace("defineNuxtPlugin", "plugin"),
+  ],
+  [
+    "middleware",
+    "import { defineNuxtRouteMiddleware as middleware } from '#app'; " +
+      middlewareEntry.replace("defineNuxtRouteMiddleware", "middleware"),
+  ],
+  ["plugins", objectPlugin.replace("setup()", "'setup'()")],
+])("reports an untransformed entry in %s: %s", async (directory, source) => {
+  const result = await run({ [`app/${directory}/entry.ts`]: source });
+  expect(result.diagnostics.map((item) => item.severity)).toEqual(["error"]);
+});
+
+test.each([
+  ["asyncFunctions: []", ["app/middleware/check.ts", "app/plugins/function.ts"]],
+  ["objectDefinitions: { defineNuxtPlugin: [] }", ["app/plugins/object.ts"]],
+  ["asyncFunctions: ['defineNuxtPlugin']", ["app/middleware/check.ts"]],
+  ["asyncFunctions: ['defineNuxtPlugin', 'defineNuxtRouteMiddleware']", []],
+])("honors the entry transform configuration: %s", async (options, reported) => {
+  const result = await run({
+    "nuxt.config.ts": `export default defineNuxtConfig({ optimization: { asyncTransforms: { ${options} } } })`,
+    "app/plugins/function.ts": pluginEntry,
+    "app/plugins/object.ts": objectPlugin,
+    "app/middleware/check.ts": middlewareEntry,
+  });
+  expect(
+    result.diagnostics
+      .toSorted((left, right) => left.file.localeCompare(right.file))
+      .map((item) => [relative(result.root, item.file), item.severity]),
+  ).toEqual(reported.map((file) => [file, "error"]));
+});
 
 test.each([
   ["await useExample()", []],

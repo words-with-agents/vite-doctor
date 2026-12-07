@@ -51,6 +51,105 @@ test.each([
   ]);
 });
 
+test("kun-galgame apps/web/shared/ts-shim.d.ts: a declaration file imports no runtime", async () => {
+  expect(
+    await run({
+      "shared/ts-shim.d.ts": `declare module '*.vue' {
+  import Vue from 'vue'
+  export default Vue
+}`,
+    }),
+  ).toEqual([]);
+});
+
+test("sink shared/schemas/link.ts: useRuntimeConfig in shared code warns instead of failing", async () => {
+  const result = await runProjectFixture({
+    framework: "nuxt",
+    files: {
+      "shared/schemas/link.ts": "export const max = Number(useRuntimeConfig().public.maxUrlLength)",
+      "shared/schemas/route.ts": "export const path = useRoute().path",
+    },
+    rules: [noVueOrNitroContextInShared],
+  });
+  expect(
+    Object.fromEntries(
+      result.diagnostics.map(({ file, severity }) => [file.split("/").pop()!, severity]),
+    ),
+  ).toEqual({ "link.ts": "warn", "route.ts": "error" });
+});
+
+test.each([
+  ["direct static import", "import { label } from '#shared/label'", "error"],
+  ["side-effect import", "import '#shared/label'; const label = 'hello'", "error"],
+  ["static re-export", "import { label } from '#shared/barrel'", "error"],
+  ["type-only import", "import type { label } from '#shared/label'", "warn"],
+  [
+    "elidable SFC import",
+    "import { label as source } from '#shared/label'; const label: typeof source = 'hello'",
+    "warn",
+  ],
+  ["dynamic import", "const label = () => import('#shared/label')", "warn"],
+])("checks module evaluation through a %s from the app entry", async (_, appScript, severity) => {
+  const result = await runProjectFixture({
+    framework: "nuxt",
+    files: {
+      "app/app.vue": `<script setup lang="ts">
+${appScript}
+</script>
+<template><p>{{ label }}</p></template>`,
+      "shared/barrel.ts": "export { label } from './label'",
+      "shared/label.ts": "export const label = useRuntimeConfig().public.label",
+    },
+    rules: [noVueOrNitroContextInShared],
+  });
+  expect(result.diagnostics.map((diagnostic) => diagnostic.severity)).toEqual([severity]);
+});
+
+test.each([
+  ["uses the import only as a type", "export const shown: typeof label = 'hello'", "warn"],
+  ["does not use the import", "export const shown = 'hello'", "warn"],
+  ["uses the import as a value", "export const shown = label", "error"],
+])("checks a TypeScript intermediary that %s", async (_, presentation, severity) => {
+  const result = await runProjectFixture({
+    framework: "nuxt",
+    files: {
+      "app/app.vue": `<script setup lang="ts">
+import { shown } from '../lib/presentation'
+</script>
+<template><p>{{ shown }}</p></template>`,
+      "lib/presentation.ts": `import { label } from '../shared/label'\n${presentation}`,
+      "shared/label.ts": "export const label = useRuntimeConfig().public.label",
+    },
+    rules: [noVueOrNitroContextInShared],
+  });
+  expect(result.diagnostics.map(({ severity }) => severity)).toEqual([severity]);
+});
+
+test.each([
+  ["deferred call", "export const label = () => useRuntimeConfig().public.label"],
+  [
+    "server-only branch",
+    "export const label = import.meta.server && useRuntimeConfig().public.label",
+  ],
+  [
+    "local binding",
+    "const useRuntimeConfig = () => 'label'; export const label = useRuntimeConfig()",
+  ],
+])("keeps a %s at warn even in a static app dependency", async (_, source) => {
+  const result = await runProjectFixture({
+    framework: "nuxt",
+    files: {
+      "app/app.vue": `<script setup lang="ts">
+import { label } from '#shared/label'
+</script>
+<template><p>{{ label }}</p></template>`,
+      "shared/label.ts": source,
+    },
+    rules: [noVueOrNitroContextInShared],
+  });
+  expect(result.diagnostics.map(({ severity }) => severity)).toEqual(["warn"]);
+});
+
 test("reports layer shared directories", async () => {
   expect(
     await run({ "layers/billing/shared/utils/tax.ts": `import { computed } from 'vue'` }),
