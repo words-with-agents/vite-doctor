@@ -2,7 +2,7 @@ import { symlink } from "node:fs/promises";
 import { join } from "pathe";
 import { expect, test } from "vite-plus/test";
 import { defineDoctorExtension, defineRulePack, runDoctor } from "../../../src/core/index.ts";
-import { noRawColors } from "../../../src/rule-packs/design-system/index.ts";
+import { noRawColors, noRawStatusColors } from "../../../src/rule-packs/design-system/index.ts";
 import { fixedColorConsequence } from "../../../src/rule-packs/design-system/rules/copy.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
 import { colorUtility } from "../../../src/rule-packs/design-system/rules/tailwind.ts";
@@ -75,7 +75,7 @@ test("recognizes declared color utilities, not size or width utilities, as dark 
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noRawStatusColors],
     files: {
       "src/styles.css": `${theme}@theme { --text-mini: 10px; }`,
       "src/App.vue": `<template>
@@ -85,15 +85,11 @@ test("recognizes declared color utilities, not size or width utilities, as dark 
 </template>`,
     },
   });
-  expect(
-    sites(result.diagnostics).find((item) => item.why.includes('"bg-red-500"'))?.why,
-  ).toContain("only through its hand-written dark: pair");
-  expect(
-    sites(result.diagnostics).find((item) => item.why.includes('"text-red-500"'))?.why,
-  ).toContain(fixedColorConsequence);
-  expect(
-    sites(result.diagnostics).find((item) => item.why.includes('"dark:border-zinc-700"'))?.why,
-  ).toContain("The color applies only in dark mode");
+  expect(sites(result.diagnostics)).toMatchObject([
+    { code: "DS0011", why: expect.stringContaining("only through its hand-written dark: pair") },
+    { code: "DS0002", why: expect.stringContaining(fixedColorConsequence) },
+    { code: "DS0002", why: expect.stringContaining("The color applies only in dark mode") },
+  ]);
 });
 
 test("keeps Nuxt UI dark counterparts on the same color utility", async () => {

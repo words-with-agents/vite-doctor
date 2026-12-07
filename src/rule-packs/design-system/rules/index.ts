@@ -22,6 +22,27 @@ export const noRawColors = createDesignSystemRule({
   confidence: "heuristic-medium",
   docsUrl: "https://github.com/shadcn-ui/lint/blob/main/docs/rules/no-raw-colors.md",
   styleBlocks: true,
+  statusPairs: "except",
+});
+export const noRawStatusColors = createDesignSystemRule({
+  id: "design-system/no-raw-status-colors",
+  title: "Use design-system status tokens",
+  description:
+    "Reports red, amber and emerald palette classes that already switch for dark mode through a `dark:` pair, the hand-written way many projects show error, warning and success states.",
+  rule: "no-raw-colors",
+  confidence: "heuristic-medium",
+  docsUrl: "https://github.com/shadcn-ui/lint/blob/main/docs/rules/no-raw-colors.md",
+  statusPairs: "only",
+  examples: [
+    {
+      title: "Use a status token instead of a hand-paired palette color",
+      language: "vue",
+      filename: "src/components/Notice.vue",
+      invalid:
+        '<template>\n  <p class="text-red-600 dark:text-red-400">Upload failed</p>\n</template>',
+      valid: '<template>\n  <p class="text-error">Upload failed</p>\n</template>',
+    },
+  ],
 });
 export const noArbitraryValues = createDesignSystemRule({
   id: "design-system/no-arbitrary-values",
@@ -88,4 +109,5 @@ export const designSystemRules = [
   limitPerView,
   unreadableContract,
   noDynamicInlineStyles,
+  noRawStatusColors,
 ];
