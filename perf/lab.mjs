@@ -111,6 +111,7 @@ const commands = {
   inventory: locked(inventory),
   audit,
   verdicts,
+  validate,
 };
 const installHelp = `install [--corpus a,b] [--timeout minutes] [--doctor path]
     Installs corpora and runs nuxt prepare so precision sees complete evidence. Run it through
@@ -120,7 +121,7 @@ const installHelp = `install [--corpus a,b] [--timeout minutes] [--doctor path]
     Install scripts are disabled. This command is never part of precision, run or CI.`;
 if (!commands[command] || values.help) {
   console.error(
-    `Usage: node perf/lab.mjs <prepare|install|run|compare|trace|report|precision|inventory|audit|verdicts> [options]\nSee perf/README.md.\n\n${installHelp}`,
+    `Usage: node perf/lab.mjs <prepare|install|run|compare|trace|report|precision|inventory|audit|verdicts|validate> [options]\nSee perf/README.md.\n\n${installHelp}`,
   );
   process.exit(commands[command] && values.help ? 0 : 1);
 }
@@ -444,13 +445,7 @@ async function precision() {
   if (values.all && values.code) throw new Error("Pass --all or --code <CODE>, not both.");
   if (!values.all && !values.code)
     throw new Error("Expected --code <CODE> or --all. See perf/README.md.");
-  const loaded = values.all
-    ? readdirSync(labelsDir, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => entry.name)
-        .sort()
-        .map(loadLabels)
-    : [loadLabels(values.code)];
+  const loaded = values.all ? loadAllLabels() : [loadLabels(values.code)];
   const wanted = values.corpus?.split(",").map((name) => name.trim());
   const unknown = wanted?.filter(
     (name) => !precisionCorpora.some((corpus) => corpus.name === name),
@@ -463,11 +458,7 @@ async function precision() {
     ? precisionCorpora.filter((corpus) => wanted.includes(corpus.name))
     : precisionCorpora.filter((corpus) => !corpus.optIn || (values.all && corpus.campaign));
   if (!selected.length) throw new Error("No precision corpora selected.");
-  for (const labels of loaded)
-    for (const label of [...(labels.positives ?? []), ...(labels.controls ?? [])]) {
-      if (!precisionCorpora.some((corpus) => corpus.name === label.corpus))
-        throw new Error(`Labels of ${labels.code} name unknown corpus ${label.corpus}`);
-    }
+  checkLabelCorpora(loaded);
 
   const doctor = resolve(values.doctor);
   const cli = join(doctor, "dist/cli.mjs");
@@ -673,6 +664,31 @@ async function doctorRulePacks(doctor) {
   return [...packs.values()];
 }
 
+function loadAllLabels() {
+  return readdirSync(labelsDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort()
+    .map(loadLabels);
+}
+
+function checkLabelCorpora(loaded) {
+  for (const labels of loaded)
+    for (const label of [...(labels.positives ?? []), ...(labels.controls ?? [])]) {
+      if (!precisionCorpora.some((corpus) => corpus.name === label.corpus))
+        throw new Error(`Labels of ${labels.code} name unknown corpus ${label.corpus}`);
+    }
+}
+
+// Parses every label shape file and verdict line with the validators precision and audit use, so a
+// malformed one fails without a corpus or an inventory.
+function validate() {
+  const labels = loadAllLabels();
+  checkLabelCorpora(labels);
+  const verdicts = loadVerdicts();
+  console.log(`${labels.length} labeled codes and ${verdicts.length} verdicts are valid.`);
+}
+
 function loadLabels(code) {
   const dir = join(labelsDir, code);
   if (!existsSync(dir))
@@ -680,10 +696,17 @@ function loadLabels(code) {
   const files = readdirSync(dir)
     .filter((file) => file.endsWith(".json"))
     .sort()
-    .map((file) => ({
-      shape: file.slice(0, -".json".length),
-      labels: JSON.parse(readFileSync(join(dir, file), "utf8")),
-    }));
+    .map((file) => {
+      const path = join(dir, file);
+      try {
+        return {
+          shape: file.slice(0, -".json".length),
+          labels: JSON.parse(readFileSync(path, "utf8")),
+        };
+      } catch (error) {
+        throw new Error(`${relative(process.cwd(), path)}: ${error.message}`);
+      }
+    });
   return mergeLabels(code, files);
 }
 

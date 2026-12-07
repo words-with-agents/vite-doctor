@@ -490,6 +490,34 @@ describe("audit and verdicts CLI", () => {
     expect(existsSync(join(lab, "perf", "verdicts"))).toBe(false);
   });
 
+  it("validates every label shape and verdict file without corpora", () => {
+    const labels = join(lab, "perf", "labels", "VUE0036");
+    mkdirSync(labels, { recursive: true });
+    writeFileSync(
+      join(labels, "initial.json"),
+      JSON.stringify({ rule: "vue/props/x", positives: [{ corpus: "elk", file: "a.vue" }] }),
+    );
+    const valid = run(["validate"]);
+    expect(valid.status, valid.stderr).toBe(0);
+    expect(valid.stdout).toContain("1 labeled codes and 0 verdicts are valid.");
+
+    const verdicts = join(lab, "perf", "verdicts", "elk");
+    mkdirSync(verdicts, { recursive: true });
+    writeFileSync(join(verdicts, "VUE0036.jsonl"), '{"corpus":"elk",\n');
+    const malformed = run(["validate"]);
+    expect(malformed.status).toBe(1);
+    expect(malformed.stderr).toContain("VUE0036.jsonl:1: not a JSON object");
+
+    rmSync(verdicts, { recursive: true });
+    writeFileSync(
+      join(labels, "initial.json"),
+      JSON.stringify({ rule: "vue/props/x", positives: [{ corpus: "elkk", file: "a.vue" }] }),
+    );
+    const unknown = run(["validate"]);
+    expect(unknown.status).toBe(1);
+    expect(unknown.stderr).toContain("Labels of VUE0036 name unknown corpus elkk");
+  });
+
   it("requires an inventory", () => {
     const { status, stderr } = run(["audit"]);
     expect(status).toBe(1);

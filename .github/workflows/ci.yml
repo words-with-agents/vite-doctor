@@ -60,6 +60,46 @@ jobs:
       - run: pnpm --dir docs test -- --run
       - run: pnpm docs:build
 
+  # Verdicts and labels live in perf/ and are judged against rule output, so a pull request that
+  # touches either must keep them valid. The three corpora are small public repositories.
+  perf:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || github.sha }}
+      - id: changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if gh pr diff "$PR" --name-only --repo "$GITHUB_REPOSITORY" | grep -qE '^(perf/|src/rule-packs/|tests/perf/|\.github/workflows/ci\.yml$)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changed.outputs.run
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+      - if: steps.changed.outputs.run
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - if: steps.changed.outputs.run
+        run: pnpm install --frozen-lockfile
+      - if: steps.changed.outputs.run
+        run: pnpm perf validate
+      - if: steps.changed.outputs.run
+        run: pnpm build
+      - if: steps.changed.outputs.run
+        run: pnpm perf precision --all --preset auto --corpus calories,glosslint,loadsheet
+
   compatibility:
     if: inputs.compatibility
     uses: ./.github/workflows/package-compatibility.yml
