@@ -50,15 +50,13 @@ import { noKnownValueWidening } from "./no-known-value-widening.js";
 import { noWidenThenAssert } from "./no-widen-then-assert.js";
 import { noReduceAccumulatorCopy } from "./no-reduce-accumulator-copy.js";
 
-const recommendedRules = [noUnvalidatedDeserialization];
-
 const strictRules = [
   noArrayFilterMap,
   noKnownValueWidening,
   noWidenThenAssert,
   noReduceAccumulatorCopy,
   noCallerChosenResultType,
-  ...recommendedRules,
+  noUnvalidatedDeserialization,
   noUnvalidatedFileDeserialization,
   noCrossRealmWebInstanceof,
   noCrossRealmBuiltinInstanceof,
@@ -85,7 +83,7 @@ const typescriptRulePack = defineRulePack({
   },
   rules: [...strictRules, ...optInRules],
   presets: {
-    recommended: recommendedRules.map((rule) => rule.meta.id),
+    recommended: [],
     strict: strictRules.map((rule) => rule.meta.id),
   },
 });
