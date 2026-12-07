@@ -12,7 +12,6 @@ import {
   scopeProgram,
   type Node,
   type NodeOf,
-  walk,
 } from "../../../../core/ast.js";
 import { createRule, namePattern, report } from "./shared.js";
 
@@ -261,7 +260,7 @@ function scan(
     current.after &&
     reactiveRead(state, node, parent) &&
     !state.readbacks.has(node) &&
-    !guardsOwnAssignment(state, node) &&
+    !isLazyFillGuard(state, node) &&
     !readBefore(state, node)
   )
     current.found = true;
@@ -558,28 +557,38 @@ function indexParents(state: ScanState, node: Node | null | undefined) {
   }
 }
 
-// `if (cached.value === null) { cached.value = await load() }`: the read only decides whether to
-// fill the member the effect itself assigns, so a later change of it has nothing to rerun.
-function guardsOwnAssignment(state: ScanState, read: Node): boolean {
-  if (read.type !== "MemberExpression") return false;
-  for (
-    let child: Node = read, parent = state.parents.get(read);
-    parent;
-    child = parent, parent = state.parents.get(parent)
-  ) {
-    if (parent.type !== "IfStatement" || parent.test !== child) continue;
-    let assigns = false;
-    walk(parent.consequent, (node) => {
-      if (
-        node.type === "AssignmentExpression" &&
-        node.operator === "=" &&
-        sameRead(state, node.left, read)
-      )
-        assigns = true;
-    });
-    return assigns;
-  }
-  return false;
+function isLazyFillGuard(state: ScanState, read: Node): boolean {
+  if (read.type !== "MemberExpression" || memberName(read) === undefined) return false;
+  const test = state.parents.get(read);
+  if (test?.type !== "BinaryExpression" || test.operator !== "===") return false;
+  const sentinel = test.left === read ? test.right : test.left;
+  if (sentinel.type !== "Literal" || sentinel.value !== null) return false;
+
+  const branch = state.parents.get(test);
+  if (branch?.type !== "IfStatement" || branch.test !== test || branch.alternate) return false;
+  const { consequent } = branch;
+  const statements = consequent.type === "BlockStatement" ? consequent.body : [consequent];
+  const statement = statements.at(-1);
+  const assignment = statement?.type === "ExpressionStatement" ? statement.expression : undefined;
+  return (
+    assignment?.type === "AssignmentExpression" &&
+    assignment.operator === "=" &&
+    sameRead(state, assignment.left, read) &&
+    !(assignment.right.type === "Literal" && assignment.right.value === null) &&
+    statements.slice(0, -1).every(isLazyFillSetup)
+  );
+}
+
+function isLazyFillSetup(statement: Node): boolean {
+  if (statement.type === "VariableDeclaration" || statement.type === "TryStatement") return true;
+  if (statement.type !== "IfStatement" || statement.alternate) return false;
+  const guard = statement.consequent;
+  return (
+    guard.type === "ReturnStatement" ||
+    (guard.type === "BlockStatement" &&
+      guard.body.length === 1 &&
+      guard.body[0]?.type === "ReturnStatement")
+  );
 }
 
 function sameRead(state: ScanState, node: Node, read: NodeOf<"MemberExpression">): boolean {
