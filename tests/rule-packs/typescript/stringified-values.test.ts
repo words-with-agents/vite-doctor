@@ -76,6 +76,23 @@ export function all() {
 
 test.each([
   [
+    "a map that escapes through set",
+    `const cache = new Map<string, number>()
+const alias = cache.set(JSON.stringify([1]), 1)
+export function read(raw: string) {
+  alias.set(raw, 2)
+  for (const key of cache.keys()) JSON.parse(key) as number[]
+}`,
+  ],
+  [
+    "a set that escapes through add",
+    `const cache = new Set<string>()
+export const alias = cache.add(JSON.stringify([1]))
+export function read() {
+  for (const key of cache) JSON.parse(key) as number[]
+}`,
+  ],
+  [
     "a caller-supplied callback with a stringifying default",
     `export function read(encode = () => JSON.stringify([1])) {
   return JSON.parse(encode()) as number[]
@@ -139,4 +156,19 @@ export const back = JSON.parse(key) as number[]`,
   ],
 ])("still reports %s", async (_name, source) => {
   expect((await reportedLines(source)).length).toBeGreaterThan(0);
+});
+
+test("reuses proofs across a chain of shared return paths", async () => {
+  const helpers = Array.from({ length: 20 }, (_, index) => {
+    const name = `encode${index + 1}`;
+    const previous = `encode${index}`;
+    return `function ${name}(id: number) {
+      if (id > 0) return ${previous}(id)
+      return ${previous}(0)
+    }`;
+  });
+  const source = `const encode0 = (id: number) => JSON.stringify([id])
+${helpers.join("\n")}
+export const back = JSON.parse(encode20(1)) as number[]`;
+  expect(await reportedLines(source)).toEqual([]);
 });
