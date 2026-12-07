@@ -13,6 +13,7 @@ import {
 import { escapeRegExp } from "../../../core/internal/utils.js";
 import type { StyleCall } from "./nuxt-ui.js";
 import type { LintNode } from "./shadcn-lint.js";
+import { parseRgb } from "./paint.js";
 import { svgPaintsOf, type SvgPaintEvidence } from "./svg-paint.js";
 
 export type ShadcnPlugin = NonNullable<Linter.Config["plugins"]>[string];
@@ -28,6 +29,8 @@ export type RecordedReport = {
   defaultRawColorPolicy: boolean;
   baselineRestylePolicy?: "default" | "configured";
   exemptInlineStyle: boolean;
+  /** The finding sits in the option of a light, dark, or system theme picker. */
+  themePreview: boolean;
   /** The whole class string a raw palette class was found in. */
   classList?: string;
   classArray?: string;
@@ -133,10 +136,12 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                       exemptInlineStyle:
                         deniesProperty !== undefined &&
                         typeof data.property === "string" &&
-                        !data.property.startsWith("--") &&
                         !deniesProperty(data.component, data.property) &&
-                        (receivesSvgStyle(styleElement) ||
-                          isExemptInlineStyle(source, descriptor.node, data.property)),
+                        (data.property.startsWith("--")
+                          ? isTransparent(descriptor.node, data.property)
+                          : receivesSvgStyle(styleElement) ||
+                            isExemptInlineStyle(source, descriptor.node, data.property)),
+                      themePreview: defaultArbitraryPolicy && previewsTheme(descriptor.node),
                       classList: recordsClasses ? stringValue(descriptor.node) : undefined,
                       classArray: recordsClasses ? vueClassArray(descriptor.node) : undefined,
                       elementClasses: recordsClasses ? elementClasses(descriptor.node) : undefined,
@@ -542,7 +547,61 @@ function isExemptInlineStyle(
   }
 }
 
+// A custom property set to `#0000` or `transparent` paints nothing, so it cannot clash with a theme.
+function isTransparent(node: LintNode | undefined, property: string): boolean {
+  const text = stringValue(node);
+  if (text === undefined) return false;
+  let values = [text];
+  if (node?.parent?.type !== "Property" && text.includes(":")) {
+    try {
+      values = parseCss(text)
+        .nodes.filter(
+          (entry): entry is Declaration => entry.type === "decl" && entry.prop === property,
+        )
+        .map((entry) => entry.value);
+    } catch {
+      return false;
+    }
+  }
+  return (
+    values.length > 0 &&
+    values.every((value) => parseRgb(value.replace(/\/\*[\s\S]*?\*\//g, " "))?.[3] === 0)
+  );
+}
+
 const svgNamespace = "http://www.w3.org/2000/svg";
+
+function staticAttribute(element: AST.VElement, name: string): string | undefined {
+  for (const attribute of element.startTag.attributes) {
+    if (!attribute.directive && attribute.key.name === name) return attribute.value?.value;
+  }
+  return undefined;
+}
+
+function previewsTheme(node: LintNode | undefined): boolean {
+  const isRadioOption = (child: AST.VElement["children"][number]): child is AST.VElement =>
+    child.type === "VElement" &&
+    (/^radio-?group-?item$/i.test(child.rawName) ||
+      (child.rawName === "input" && staticAttribute(child, "type")?.toLowerCase() === "radio"));
+  let branch: AST.VElement | undefined;
+  for (let current = (node as AST.Node | undefined)?.parent; current; current = current.parent) {
+    if (current.type !== "VElement") continue;
+    if (/^(?:button|a|input|select|textarea|radio-?group-?item)$/i.test(current.rawName))
+      return false;
+    if (/^label$/i.test(current.rawName)) {
+      const options = current.children.filter(isRadioOption);
+      if (!branch || options.length !== 1) return false;
+      const [option] = options;
+      const target = staticAttribute(current, "for");
+      return (
+        (target === undefined || target === staticAttribute(option, "id")) &&
+        ["light", "dark", "system"].includes(staticAttribute(option, "value") ?? "")
+      );
+    }
+    branch = current;
+  }
+  return false;
+}
 
 // What an `<svg>` draws is part of the drawing, such as a polygon's `fill` or a gradient sheet's
 // `position`, so no class or theme value stands in for it. The HTML inside a `<foreignObject>`

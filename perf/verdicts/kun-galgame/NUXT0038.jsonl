@@ -1,0 +1,1 @@
+{"corpus":"kun-galgame","code":"NUXT0038","file":"apps/web/app/composables/useRefreshMe.ts","line":41,"column":60,"message":"refreshNuxtData() without keys refreshes every active async-data entry.","verdict":"debatable","cluster":"keyless refreshNuxtData","reason":"read before round 10 in a fully read debatable cluster","reader":"audit-before-r10","doctor":"0ddb65ffec4"}

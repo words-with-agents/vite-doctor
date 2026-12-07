@@ -1,0 +1,39 @@
+{
+  "rule": "pinia/stores/unique-store-id",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "capgo",
+      "file": "src/stores/main.ts",
+      "note": "unique store id"
+    },
+    {
+      "corpus": "shadcn-vue-admin",
+      "file": "src/stores/theme.ts",
+      "note": "unique store id"
+    },
+    {
+      "corpus": "vitesse",
+      "file": "src/stores/user.ts",
+      "note": "unique store id"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-ant-design-vue/src/store/modules/app/account.ts",
+      "line": 4,
+      "note": "store id \"appAccount\" repeated in nine apps that each create their own Pinia; `@/` resolved against another app"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-antdv-next/src/store/modules/app/account.ts",
+      "line": 4,
+      "note": "store id \"appAccount\" repeated in nine apps that each create their own Pinia; `@/` resolved against another app"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-arco-design-vue/src/store/modules/app/account.ts",
+      "line": 4,
+      "note": "store id \"appAccount\" repeated in nine apps that each create their own Pinia; `@/` resolved against another app"
+    }
+  ]
+}

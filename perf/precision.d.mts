@@ -64,5 +64,16 @@ export function labelsInPreset<L extends { rule: string }>(
     activation?: unknown;
   }[],
   preset: "auto" | "strict",
-  options?: { includeWorkspaceAnalyses?: boolean },
 ): { checked: L[]; skipped: L[] };
+export interface MergedLabels {
+  code: string;
+  rule: string;
+  analysis?: string;
+  declarations?: Record<string, Declaration>;
+  positives: Label[];
+  controls: Label[];
+}
+export function mergeLabels(
+  code: string,
+  files: { shape: string; labels: unknown }[],
+): MergedLabels;

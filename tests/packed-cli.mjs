@@ -72,6 +72,8 @@ try {
   );
   const findingArgs = [
     fixture,
+    "--extends",
+    "auto,nuxt/strict",
     "--rules",
     "nuxt/hydration/no-browser-global-in-universal-code",
     "--format",
