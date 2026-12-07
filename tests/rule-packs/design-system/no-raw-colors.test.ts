@@ -3,10 +3,28 @@ import { noRawColors } from "../../../src/rule-packs/design-system/index.ts";
 import { fixedColorConsequence } from "../../../src/rule-packs/design-system/rules/copy.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
 import { colorUtility } from "../../../src/rule-packs/design-system/rules/tailwind.ts";
+import { findingFor, sites, withLabels } from "./sites.ts";
 
 const tailwind = { tailwindcss: "^4.0.0" };
 const theme =
   '@import "tailwindcss";\n@theme { --color-primary: #3b82f6; --color-muted: #f4f4f5; }\n';
+
+test("keeps both suggestions but omits conflicting edits to one class literal", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/App.vue": '<template><div class="text-blue-500 border-blue-500" /></template>',
+    },
+  });
+  expect(result.diagnostics).toHaveLength(1);
+  const [finding] = result.diagnostics;
+  expect(finding.suggestion).toContain("text-primary");
+  expect(finding.related?.[0]?.message).toContain("border-primary");
+  expect(finding.fix).toBeNull();
+});
 
 test.each([
   ['@import "tailwindcss" prefix(tw); @theme static { --color-brand: #123456; }', ""],
@@ -43,7 +61,7 @@ test.each(['style="fill:#ff0000"', "", ':fill="paint"'])(
         "src/App.vue": `<template><svg><rect fill="#123456" /><rect ${attribute} /></svg></template>`,
       },
     });
-    const diagnostic = result.diagnostics.find((item) => item.why.includes("#123456"));
+    const diagnostic = sites(result.diagnostics).find((item) => item.why.includes("#123456"));
     expect(diagnostic?.suggestion).not.toContain("Use currentColor");
     expect(diagnostic?.suggestion).toContain('Replace fill="#123456" on this shape');
   },
@@ -63,14 +81,14 @@ test("recognizes declared color utilities, not size or width utilities, as dark 
 </template>`,
     },
   });
-  expect(result.diagnostics.find((item) => item.why.includes('"bg-red-500"'))?.why).toContain(
-    "only through its hand-written dark: pair",
-  );
-  expect(result.diagnostics.find((item) => item.why.includes('"text-red-500"'))?.why).toContain(
-    fixedColorConsequence,
-  );
   expect(
-    result.diagnostics.find((item) => item.why.includes('"dark:border-zinc-700"'))?.why,
+    sites(result.diagnostics).find((item) => item.why.includes('"bg-red-500"'))?.why,
+  ).toContain("only through its hand-written dark: pair");
+  expect(
+    sites(result.diagnostics).find((item) => item.why.includes('"text-red-500"'))?.why,
+  ).toContain(fixedColorConsequence);
+  expect(
+    sites(result.diagnostics).find((item) => item.why.includes('"dark:border-zinc-700"'))?.why,
   ).toContain("The color applies only in dark mode");
 });
 
@@ -88,8 +106,7 @@ test("keeps Nuxt UI dark counterparts on the same color utility", async () => {
 </template>`,
     },
   });
-  const why = (name: string) =>
-    result.diagnostics.find((item) => item.why.startsWith(`"${name}"`))?.why;
+  const why = (name: string) => findingFor(result.diagnostics, name)?.why;
   expect(why("ring-red-500")).toContain(fixedColorConsequence);
   expect(why("ring-offset-blue-500")).toContain("only through its hand-written dark: pair");
   expect(why("ring-green-500")).toContain("only through its hand-written dark: pair");
@@ -113,8 +130,12 @@ test.each([
 </style>`,
       },
     });
-    expect(result.diagnostics).toHaveLength(4);
-    for (const { suggestion } of result.diagnostics) {
+    const [finding] = result.diagnostics;
+    expect(sites(result.diagnostics)).toHaveLength(4);
+    for (const suggestion of [
+      finding.suggestion,
+      ...finding.related!.map((site) => site.message),
+    ]) {
       expect(suggestion).toContain("var(--color-<name>)");
       expect(suggestion).not.toContain("Use the same variable");
     }
@@ -135,7 +156,7 @@ test("does not recommend a token available only in another selector", async () =
 <style>.example { color: #123456; }</style>`,
     },
   });
-  expect(result.diagnostics[0]?.suggestion).toContain("var(--color-<name>)");
+  expect(sites(result.diagnostics)[0]?.suggestion).toContain("var(--color-<name>)");
 });
 
 // harlan-zw/requestindexing.com layers/pro-gsc/app/components/pro/ProGscControlBar.vue:468
@@ -187,7 +208,7 @@ const layeredApp = (
   });
 
 const undeclared = (result: Awaited<ReturnType<typeof layeredApp>>) =>
-  result.diagnostics.map((d) => [
+  sites(result.diagnostics).map((d) => [
     d.file!.slice(d.file!.indexOf("layers/")),
     (
       d.why.match(/^"([^"]+)" is not a declared/) ??
@@ -203,7 +224,7 @@ test("reads the classes a package layer declares instead of calling them undecla
   expect(undeclared(result)).toEqual([
     ["layers/pro-saas/app/components/ProLiveWorkDetails.vue", "bg-dimmed"],
   ]);
-  expect(result.diagnostics[0]!.why).not.toContain("Evidence is partial");
+  expect(sites(result.diagnostics)[0]!.why).not.toContain("Evidence is partial");
 });
 
 test("reports an undeclared class with partial evidence when a package layer is not installed", async () => {
@@ -308,7 +329,7 @@ test("only reads registered layer CSS and its stylesheet imports", async () => {
       "node_modules/@nuxtseo/design-system/css/example.css": ".bg-oops {}",
     },
   });
-  const box = result.diagnostics.filter((item) => item.file?.endsWith("Box.vue"));
+  const box = sites(result.diagnostics).filter((item) => item.file?.endsWith("Box.vue"));
   expect(box).toHaveLength(1);
   expect(box[0]?.why).toContain('"bg-oops"');
 });
@@ -328,7 +349,7 @@ test("uses the consuming app's aliases for layer CSS registrations", async () =>
       "node_modules/@nuxtseo/design-system/layer-src/assets/theme.css": ".bg-package-only {}",
     },
   });
-  const box = result.diagnostics.filter((item) => item.file?.endsWith("Box.vue"));
+  const box = sites(result.diagnostics).filter((item) => item.file?.endsWith("Box.vue"));
   expect(box.map((item) => item.why)).toEqual([
     expect.stringContaining('"bg-package-only" is not a declared'),
   ]);
@@ -378,13 +399,13 @@ test.each([
         [`${layer}/${layerTokens}`]: ".text-mini {}",
       },
     });
-    const box = result.diagnostics.filter((item) => item.file?.endsWith("Box.vue"));
+    const box = sites(result.diagnostics).filter((item) => item.file?.endsWith("Box.vue"));
     if (expected === "both") {
       expect(box).toHaveLength(2);
-      for (const diagnostic of box) {
-        expect(diagnostic.confidence).toBe("heuristic-low");
-        expect(diagnostic.why).toContain("@nuxtseo/design-system (its CSS)");
-      }
+      const finding = result.diagnostics.find((item) => item.file?.endsWith("Box.vue"));
+      expect(finding?.related).toHaveLength(1);
+      expect(finding?.confidence).toBe("heuristic-low");
+      expect(finding?.why).toContain("@nuxtseo/design-system (its CSS)");
     } else {
       expect(box.map((item) => item.why)).toEqual([
         expect.stringContaining(`"${expected}" is not a declared`),
@@ -401,7 +422,7 @@ test("does not assume a dot-relative registration is relative to the layer", asy
         "export default defineNuxtConfig({ css: ['./css/global.css'] })",
     },
   });
-  expect(result.diagnostics.find((item) => item.why.includes('"text-mini"'))).toMatchObject({
+  expect(sites(result.diagnostics).find((item) => item.why.includes('"text-mini"'))).toMatchObject({
     confidence: "heuristic-low",
     why: expect.stringContaining("@nuxtseo/design-system (its CSS)"),
   });
@@ -415,7 +436,7 @@ test("qualifies undeclared classes when a package layer's extends is dynamic", a
         "import layers from './layers'; export default defineNuxtConfig({ extends: layers });",
     },
   });
-  expect(result.diagnostics.find((item) => item.why.includes('"text-mini"'))).toMatchObject({
+  expect(sites(result.diagnostics).find((item) => item.why.includes('"text-mini"'))).toMatchObject({
     confidence: "heuristic-low",
     why: expect.stringContaining("@nuxtseo/pro-search (its extends)"),
   });
@@ -427,7 +448,7 @@ test("qualifies undeclared classes when the app's own extends is dynamic", async
     installed: { ...installedLayers, "app/components/ControlBar.vue": controlBar },
   });
   expect(
-    result.diagnostics.find((item) => item.file?.endsWith("app/components/ControlBar.vue")),
+    sites(result.diagnostics).find((item) => item.file?.endsWith("app/components/ControlBar.vue")),
   ).toMatchObject({
     confidence: "heuristic-low",
     why: expect.stringContaining("nuxt.config.ts (its extends)"),
@@ -447,7 +468,7 @@ test.each([
     ["layers/pro-gsc/app/components/pro/ProGscControlBar.vue", "text-mini"],
     ["layers/pro-saas/app/components/ProLiveWorkDetails.vue", "bg-dimmed"],
   ]);
-  expect(result.diagnostics[0]!.why).not.toContain("Evidence is partial");
+  expect(sites(result.diagnostics)[0]!.why).not.toContain("Evidence is partial");
 });
 
 // Flo0806/nuxt.care app/components/maintainer/ModuleCard.vue:294-301,
@@ -491,6 +512,29 @@ test.each([
     toggle: `// ${darkToggle}`,
   },
   { name: "the default media dark variant" },
+  {
+    name: "a TypeScript module that only reads the dark class",
+    variant: darkVariant,
+    script: `export function renderRow(row: HTMLElement): boolean {
+  row.classList.add("tooltip-row");
+  return document.documentElement.classList.contains("dark");
+}`,
+  },
+  {
+    name: "a class toggle inside a TypeScript function",
+    variant: darkVariant,
+    script: `export function applyTheme(dark: boolean) {
+  document.documentElement.classList.toggle("dark", dark);
+}`,
+    pairs: true,
+  },
+  {
+    name: "a class setter in a classic script",
+    variant: darkVariant,
+    scriptFile: "app/theme.cjs",
+    script: `const await = false; if (!await) document.documentElement.classList.add("dark");`,
+    pairs: true,
+  },
   { name: "an installed Nuxt UI dependency", config: "export default defineNuxtConfig({});" },
   { name: "enabled Nuxt UI color mode", config: nuxtUiConfig, pairs: true },
   {
@@ -503,13 +547,14 @@ test.each([
   },
 ])(
   "pairs a <style> color with its .dark override under $name",
-  async ({ variant, toggle, config, pairs }) => {
+  async ({ variant, toggle, script, scriptFile = "app/theme.ts", config, pairs }) => {
     const result = await runProjectFixture({
       framework: config ? "nuxt" : "vue",
       dependencies: config ? { ...tailwind, "@nuxt/ui": "^4.0.0" } : tailwind,
       rules: [noRawColors],
       files: {
         ...(config ? { "nuxt.config.ts": config } : {}),
+        ...(script ? { [scriptFile]: script } : {}),
         "app/styles.css": theme + (variant ?? ""),
         "app/App.vue": `<template><div class="gradient card" /></template>
 ${toggle ? `<script setup>\n${toggle}\n</script>` : ""}
@@ -523,7 +568,7 @@ ${toggle ? `<script setup>\n${toggle}\n</script>` : ""}
 </style>`,
       },
     });
-    expect(result.diagnostics.map(({ why }) => /color (#\w+)/.exec(why)?.[1])).toEqual(
+    expect(sites(result.diagnostics).map(({ why }) => /color (#\w+)/.exec(why)?.[1])).toEqual(
       pairs ? ["#111", "#222"] : ["#f8fafc", "#111", "#222"],
     );
   },
@@ -626,41 +671,43 @@ test("asks for a matching theme variable in a <style> color fix and keeps opacit
       "app/components/ModuleCard.vue": translucent,
     },
   });
-  const fixes = result.diagnostics.map((d) => [d.range!.line, d.suggestion]);
+  const fixes = sites(result.diagnostics).map((d) => [d.range!.line, d.suggestion ?? d.why]);
   const unnamed = (color: string, percent: string) =>
     `Replace ${color} with color-mix(in srgb, var(--color-<name>) ${percent}, transparent), where --color-<name> is a theme variable with the same color, declared in the theme stylesheet if none exists, and the mix keeps its ${percent} opacity.`;
-  expect(fixes).toEqual([
-    [9, unnamed("rgba(251, 191, 36, 0.45)", "45%")],
-    [
-      14,
-      `${unnamed("rgba(60, 64, 67, 0.3)", "30%")} Use the same variable for rgba(60, 64, 67, 0.15) in "box-shadow" in this rule, so the colors stay matched.`,
-    ],
-    [
-      14,
-      `${unnamed("rgba(60, 64, 67, 0.15)", "15%")} Use the same variable for rgba(60, 64, 67, 0.3) in "box-shadow" in this rule, so the colors stay matched.`,
-    ],
-    [15, unnamed("oklch(0% 0 0 / 0.07)", "7%")],
-    [
-      16,
-      `${unnamed("rgba(255, 255, 255, 0.03)", "3%")} Use the same variable for rgba(255, 255, 255, 0.06) in "border" in this rule, so the colors stay matched.`,
-    ],
-    [
-      16,
-      `${unnamed("rgba(255, 255, 255, 0.06)", "6%")} Use the same variable for rgba(255, 255, 255, 0.03) in "background" in this rule, so the colors stay matched.`,
-    ],
-    [
-      17,
-      `${unnamed("rgba(34, 211, 238, 0.12)", "12%")} Use the same variable for rgba(34, 211, 238, 0.4) in "border" in this rule, so the colors stay matched.`,
-    ],
-    [
-      17,
-      `${unnamed("rgba(34, 211, 238, 0.4)", "40%")} Use the same variable for rgba(34, 211, 238, 0.12) in "background" in this rule, so the colors stay matched.`,
-    ],
-    [
-      18,
-      "Replace #00c16a with var(--color-<name>), where --color-<name> is a theme variable with the same color, declared in the theme stylesheet if none exists.",
-    ],
-  ]);
+  expect(fixes).toEqual(
+    withLabels([
+      [9, unnamed("rgba(251, 191, 36, 0.45)", "45%")],
+      [
+        14,
+        `${unnamed("rgba(60, 64, 67, 0.3)", "30%")} Use the same variable for rgba(60, 64, 67, 0.15) in "box-shadow" in this rule, so the colors stay matched.`,
+      ],
+      [
+        14,
+        `${unnamed("rgba(60, 64, 67, 0.15)", "15%")} Use the same variable for rgba(60, 64, 67, 0.3) in "box-shadow" in this rule, so the colors stay matched.`,
+      ],
+      [15, unnamed("oklch(0% 0 0 / 0.07)", "7%")],
+      [
+        16,
+        `${unnamed("rgba(255, 255, 255, 0.03)", "3%")} Use the same variable for rgba(255, 255, 255, 0.06) in "border" in this rule, so the colors stay matched.`,
+      ],
+      [
+        16,
+        `${unnamed("rgba(255, 255, 255, 0.06)", "6%")} Use the same variable for rgba(255, 255, 255, 0.03) in "background" in this rule, so the colors stay matched.`,
+      ],
+      [
+        17,
+        `${unnamed("rgba(34, 211, 238, 0.12)", "12%")} Use the same variable for rgba(34, 211, 238, 0.4) in "border" in this rule, so the colors stay matched.`,
+      ],
+      [
+        17,
+        `${unnamed("rgba(34, 211, 238, 0.4)", "40%")} Use the same variable for rgba(34, 211, 238, 0.12) in "background" in this rule, so the colors stay matched.`,
+      ],
+      [
+        18,
+        "Replace #00c16a with var(--color-<name>), where --color-<name> is a theme variable with the same color, declared in the theme stylesheet if none exists.",
+      ],
+    ]),
+  );
 });
 
 // chaotic-art/app app/components/common/card/CollectionCard.client.vue:110,
@@ -684,8 +731,7 @@ test("claims a dark: pair only when the class string sets the same color utility
     rules: [noRawColors],
     files,
   });
-  const why = (className: string) =>
-    result.diagnostics.find((d) => d.why.startsWith(`"${className}"`))!.why;
+  const why = (className: string) => findingFor(result.diagnostics, className)!.why;
   const paired = expect.stringContaining("only through its hand-written dark: pair");
   expect(why("text-gray-500")).toEqual(paired);
   expect(why("dark:text-gray-400")).toEqual(paired);
@@ -714,7 +760,7 @@ test("preserves small CSS and SVG alpha values", async () => {
   });
   expect(result.diagnostics).toHaveLength(3);
   const suggestion = (color: string) =>
-    result.diagnostics.find((item) => item.why.includes(color))?.suggestion;
+    sites(result.diagnostics).find((item) => item.why.includes(color))?.suggestion;
   expect(suggestion("1e-4")).toContain(
     "color-mix(in srgb, var(--color-<name>) 0.01%, transparent)",
   );
@@ -779,29 +825,31 @@ test("asks for matching SVG theme variables and keeps distinct paints", async ()
     "a theme variable with the same color, declaring --color-<name> in the theme stylesheet if none exists";
   const several =
     "The <svg> paints several colors, so currentColor would give its shapes the same color.";
-  expect(result.diagnostics.map((d) => [d.range!.line, d.suggestion])).toEqual([
-    [5, `Replace fill="#EBEBEB" on this shape with ${unnamed}. ${several}`],
-    [6, `Replace fill="#fff" on this shape with ${unnamed}. ${several}`],
-    [
-      9,
-      `Use currentColor with a text color class, or ${unnamed}. Use the same variable for the other paint attributes set to #455A64 on line 9, so they stay matched.`,
-    ],
-    [
-      9,
-      `Use currentColor with a text color class, or ${unnamed}. Use the same variable for the other paint attributes set to #455A64 on line 9, so they stay matched.`,
-    ],
-    [11, `Replace fill="#0f0f12" on this shape with ${unnamed}. ${several}`],
-    [11, `Replace stroke="#27272a" on this shape with ${unnamed}. ${several}`],
-    [
-      14,
-      `Replace stroke="#fbbf24" on this shape with ${unnamed}. Use the same variable for the other paint attributes set to #fbbf24 on line 15, so they stay matched. ${several}`,
-    ],
-    [
-      15,
-      `Replace fill="#fbbf24" on this shape with ${unnamed}. Use the same variable for the other paint attributes set to #fbbf24 on line 14, so they stay matched. ${several}`,
-    ],
-    [16, `Replace fill="#00C16A" on this shape with ${unnamed}. ${several}`],
-  ]);
+  expect(sites(result.diagnostics).map((d) => [d.range!.line, d.suggestion ?? d.why])).toEqual(
+    withLabels([
+      [5, `Replace fill="#EBEBEB" on this shape with ${unnamed}. ${several}`],
+      [6, `Replace fill="#fff" on this shape with ${unnamed}. ${several}`],
+      [
+        9,
+        `Use currentColor with a text color class, or ${unnamed}. Use the same variable for the other paint attributes set to #455A64 on line 9, so they stay matched.`,
+      ],
+      [
+        9,
+        `Use currentColor with a text color class, or ${unnamed}. Use the same variable for the other paint attributes set to #455A64 on line 9, so they stay matched.`,
+      ],
+      [11, `Replace fill="#0f0f12" on this shape with ${unnamed}. ${several}`],
+      [11, `Replace stroke="#27272a" on this shape with ${unnamed}. ${several}`],
+      [
+        14,
+        `Replace stroke="#fbbf24" on this shape with ${unnamed}. Use the same variable for the other paint attributes set to #fbbf24 on line 15, so they stay matched. ${several}`,
+      ],
+      [
+        15,
+        `Replace fill="#fbbf24" on this shape with ${unnamed}. Use the same variable for the other paint attributes set to #fbbf24 on line 14, so they stay matched. ${several}`,
+      ],
+      [16, `Replace fill="#00C16A" on this shape with ${unnamed}. ${several}`],
+    ]),
+  );
 });
 
 test("skips SVG artwork and keeps themable icons", async () => {
@@ -827,7 +875,7 @@ test("skips SVG artwork and keeps themable icons", async () => {
       svg("catalog", '<path fill="#ff0000" />'),
     ]),
   });
-  expect(result.diagnostics.map((d) => d.file.split("/").pop())).toEqual([
+  expect(sites(result.diagnostics).map((d) => d.file.split("/").pop())).toEqual([
     "catalog.vue",
     "deposit.vue",
     "deposit.vue",
@@ -855,7 +903,7 @@ test("skips a wordmark component whose lettering follows the text color", async 
       "src/components/StatusLabel.vue": `<template><svg viewBox="0 0 64 16" color="#dc2626">${lettering}</svg></template>`,
     },
   });
-  expect(result.diagnostics.map((d) => d.file.split("/").pop())).toEqual([
+  expect(sites(result.diagnostics).map((d) => d.file.split("/").pop())).toEqual([
     "Alert.vue",
     "Card.vue",
     "Cart.vue",
@@ -923,7 +971,7 @@ test.each([
       },
     });
     expect(
-      result.diagnostics.map((item) => item.why.match(/color (.+?) in "(.+?)"/)?.slice(1)),
+      sites(result.diagnostics).map((item) => item.why.match(/color (.+?) in "(.+?)"/)?.slice(1)),
     ).toEqual([
       ["rgba(255, 0, 0, 0.5)", "box-shadow"],
       [tint, "background"],
@@ -948,10 +996,10 @@ test.each([
 <style scoped>.card { border: 1px solid ${tint}; background: ${tint}; }</style>`,
     },
   });
-  expect(result.diagnostics.map(({ why }) => why.match(/ in "([^"]+)"/)?.[1])).toEqual([
+  expect(sites(result.diagnostics).map(({ why }) => why.match(/ in "([^"]+)"/)?.[1])).toEqual([
     "background",
   ]);
-  expect(result.diagnostics[0]?.suggestion).not.toContain('"border"');
+  expect(sites(result.diagnostics)[0]?.suggestion).not.toContain('"border"');
 });
 
 test("still reports the literal inputs to a static color mix", async () => {
@@ -972,7 +1020,7 @@ test("still reports the literal inputs to a static color mix", async () => {
     },
   });
   expect(
-    result.diagnostics.map(({ why }) => why.match(/color (.+?) in "(.+?)"/)?.slice(1)),
+    sites(result.diagnostics).map(({ why }) => why.match(/color (.+?) in "(.+?)"/)?.slice(1)),
   ).toEqual([
     ["#1F2348", "border"],
     ["#FFFFFF", "border"],
@@ -1010,7 +1058,7 @@ test("counts colors declared in a daisyUI theme @plugin block, not colors declar
     },
   });
   expect(
-    result.diagnostics
+    sites(result.diagnostics)
       .map((d) => d.why.match(/^"([^"]+)" is not a declared/)?.[1])
       .toSorted((a, b) => String(a).localeCompare(String(b))),
   ).toEqual(["bg-brand-400", "bg-primary-400", "text-accent", "text-secondary"]);
@@ -1026,7 +1074,9 @@ test("requires the main daisyUI plugin to register custom theme colors", async (
       "src/App.vue": '<template><div class="border-primary" /></template>',
     },
   });
-  expect(result.diagnostics.map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual(["border-primary"]);
+  expect(sites(result.diagnostics).map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual([
+    "border-primary",
+  ]);
 });
 
 test.each([
@@ -1078,7 +1128,7 @@ test.each([
     },
   });
   expect(
-    result.diagnostics
+    sites(result.diagnostics)
       .map((d) => d.why.match(/^"([^"]+)"/)?.[1])
       .toSorted((left, right) => String(left).localeCompare(String(right))),
   ).toEqual(expected);
@@ -1099,7 +1149,9 @@ test.each([
       "src/App.vue": '<template><div class="border-primary text-secondary" /></template>',
     },
   });
-  expect(result.diagnostics.map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual(["text-secondary"]);
+  expect(sites(result.diagnostics).map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual([
+    "text-secondary",
+  ]);
 });
 
 test("colorUtility matches drop-shadow only against its own tokens", () => {
@@ -1132,13 +1184,68 @@ Console Slate is the neutral family; slate-400 is used for captions.
 </template>`,
     },
   });
-  expect(result.diagnostics.map(({ why }) => why)).toEqual([
+  expect(sites(result.diagnostics).map(({ why }) => why)).toEqual([
     expect.stringMatching(/^"text-slate-400" uses the raw Tailwind palette/),
-    '"bg-slate-900" uses base color #0f172b, but DESIGN.md declares slate-900 as #1e293b. The utility\'s color token differs from the documented token.',
     expect.stringMatching(/^"text-gray-600" uses the raw Tailwind palette/),
+    '"bg-slate-900" uses base color #0f172b, but DESIGN.md declares slate-900 as #1e293b. The utility\'s color token differs from the documented token.',
   ]);
   expect(result.diagnostics[1].suggestion).toContain("--color-slate-900: #1e293b");
   expect(result.diagnostics[1].fix).toBeNull();
+});
+
+test("reports DESIGN.md drift once per declared name, with every other site related", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "DESIGN.md": '---\ncolors:\n  slate-900: "#1e293b"\n---\n',
+      "src/styles.css": theme,
+      "src/A.vue": '<template><p class="bg-slate-900" /></template>',
+      "src/B.vue": '<template><p class="bg-slate-900 text-slate-900" /></template>',
+    },
+  });
+  expect(result.diagnostics).toHaveLength(1);
+  const [drift] = result.diagnostics;
+  expect(drift.file).toMatch(/A\.vue$/);
+  expect(drift.related?.map(({ file, message }) => [file.split("/").pop(), message])).toEqual([
+    ["B.vue", expect.stringMatching(/^"bg-slate-900" uses base color/)],
+    ["B.vue", expect.stringMatching(/^"text-slate-900" uses base color/)],
+  ]);
+  expect(drift.fix).toBeNull();
+});
+
+test("groups by the resolved DESIGN.md declaration when workspace apps share a theme", async () => {
+  const packages = Object.fromEntries(
+    ["a", "b", "c"].flatMap((name) => [
+      [`apps/${name}/package.json`, JSON.stringify({ name, dependencies: tailwind })],
+      [`apps/${name}/components.json`, JSON.stringify({ tailwind: { css: "../../theme.css" } })],
+      [`apps/${name}/App.vue`, '<template><p class="bg-slate-900" /></template>'],
+    ]),
+  );
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      ...packages,
+      "pnpm-workspace.yaml": "packages:\n  - apps/*\n",
+      "theme.css": theme,
+      "DESIGN.md": '---\ncolors:\n  slate-900: "#1e293b"\n---\n',
+      "apps/b/DESIGN.md": '---\ncolors:\n  slate-900: "#29354b"\n---\n',
+    },
+  });
+  expect(result.diagnostics).toMatchObject([
+    {
+      file: expect.stringMatching(/apps\/a\/App.vue$/),
+      suggestion: expect.stringContaining("--color-slate-900: #1e293b"),
+      related: [{ file: expect.stringMatching(/apps\/c\/App.vue$/) }],
+    },
+    {
+      file: expect.stringMatching(/apps\/b\/App.vue$/),
+      suggestion: expect.stringContaining("--color-slate-900: #29354b"),
+    },
+  ]);
 });
 
 test.each([
@@ -1165,7 +1272,7 @@ test.each([
       "src/App.vue": '<template><div class="bg-slate-900" /></template>',
     },
   });
-  expect(result.diagnostics.map(({ why }) => why)).toEqual(
+  expect(sites(result.diagnostics).map(({ why }) => why)).toEqual(
     expected ? [expect.stringMatching(expected)] : [],
   );
 });
@@ -1181,7 +1288,7 @@ test("compares base-token alpha independently of the class opacity modifier", as
       "src/App.vue": '<template><div class="bg-slate-600/50" /></template>',
     },
   });
-  expect(result.diagnostics.map(({ why }) => why)).toEqual([
+  expect(sites(result.diagnostics).map(({ why }) => why)).toEqual([
     expect.stringMatching(/base color #[\da-f]{6}, but DESIGN.md declares slate-600 as #47556980/),
   ]);
 });
@@ -1205,7 +1312,9 @@ ${plugin}
       "src/App.vue": '<template><div class="bg-slate-600" /></template>',
     },
   });
-  expect(result.diagnostics.map(({ why }) => why.slice(0, expected[0]?.length))).toEqual(expected);
+  expect(sites(result.diagnostics).map(({ why }) => why.slice(0, expected[0]?.length))).toEqual(
+    expected,
+  );
 });
 
 test("a line suppression on one drifted use leaves the other uses reported", async () => {
@@ -1223,7 +1332,7 @@ test("a line suppression on one drifted use leaves the other uses reported", asy
 </template>`,
     },
   });
-  expect(result.diagnostics.map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual([
+  expect(sites(result.diagnostics).map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual([
     "text-slate-900",
   ]);
 });
@@ -1248,7 +1357,7 @@ test("text on a fixed background in the same class list keeps its contrast, so o
 </template>`,
     },
   });
-  expect(result.diagnostics.map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual([
+  expect(sites(result.diagnostics).map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual([
     "bg-slate-800",
     "bg-slate-900",
     "dark:bg-slate-100",

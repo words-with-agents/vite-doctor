@@ -3,15 +3,23 @@ import type { ObjectExpression, Program } from "oxc-parser";
 import { dirname, join, relative } from "pathe";
 import { allDiagnosticCodeListsByRuleId } from "../../../src/core/diagnostic-code-map.js";
 import { validatedInputSuggestion } from "../../../src/rule-packs/h3/rules/request-helpers.js";
-import { ruleDocumentationMetadata, type RuleDocumentationMetadata } from "../metadata.js";
+import {
+  diagnosticDocumentationMetadata,
+  ruleDocumentationMetadata,
+  type DiagnosticDocumentationOverride,
+  type RuleDocumentationMetadata,
+} from "../metadata.js";
 import { ruleNavigationTitles } from "../navigation-titles.js";
 import {
   findMetaObjects,
+  findProperty,
   findRuleFactoryOptions,
+  lineNumberAt,
   loadParser,
   parseModule,
   readExamples,
   readFixable,
+  readModule,
   readPackName,
   readSeverity,
   readString,
@@ -145,7 +153,12 @@ export function collectRuleDocuments(): RuleDocument[] {
 
 function withDiagnosticCodes(rules: PathedRule[]): CodedRule[] {
   const codesByRuleId: Partial<Record<string, readonly string[]>> = allDiagnosticCodeListsByRuleId;
-  return rules.map((rule) => ({ ...rule, diagnosticCodes: [...(codesByRuleId[rule.id] ?? [])] }));
+  const overrides: Partial<Record<string, DiagnosticDocumentationOverride>> =
+    diagnosticDocumentationMetadata;
+  return rules.map((rule) => ({
+    ...rule,
+    diagnosticCodes: (codesByRuleId[rule.id] ?? []).filter((code) => !overrides[code]?.omitPage),
+  }));
 }
 
 function withNavigationTitles(rules: CodedRule[]): RuleDocument[] {
@@ -178,14 +191,23 @@ function rulePath(rule: Pick<RuleDocument, "id" | "category" | "pack">) {
 interface RuleSite {
   pack: string;
   source: string;
+  sourceText: string;
   framework: RuleFramework;
+}
+
+function rulePackFor(id: string, defaultPack: string) {
+  // vueuse-storage.ts defines a vueuse rule without repeating the vueUseRulePack declaration.
+  if (id.startsWith("vueuse/")) return "vite-doctor/vueuse";
+  return defaultPack;
 }
 
 function metaRuleDrafts(ast: Program, site: RuleSite): RuleDraft[] {
   const { visitorKeys } = loadParser();
-  return findMetaObjects(ast, visitorKeys).map(({ meta, id }) =>
+  return findMetaObjects(ast, visitorKeys).map(({ meta, id, start }) =>
     applyDocumentationMetadata({
-      ...site,
+      pack: rulePackFor(id, site.pack),
+      source: site.source,
+      framework: site.framework,
       id,
       title: readString(meta, "title"),
       description: readString(meta, "description"),
@@ -196,35 +218,46 @@ function metaRuleDrafts(ast: Program, site: RuleSite): RuleDraft[] {
       severity: readSeverity(meta),
       fixable: readFixable(meta),
       docsUrl: readString(meta, "docsUrl"),
-      sourceUrl: githubSourceUrl(site.source),
+      sourceUrl: githubSourceUrl(site.source, lineNumberAt(site.sourceText, start)),
     }),
   );
 }
 
 function validatedInputDrafts(ast: Program, site: RuleSite): RuleDraft[] {
   const { visitorKeys } = loadParser();
-  return findRuleFactoryOptions(ast, visitorKeys, "createValidatedInputRule").map((opts) => ({
-    ...site,
-    id: readString(opts, "id"),
-    title: readString(opts, "title"),
-    description: readString(opts, "description"),
-    why: "Raw request input and validation can drift apart when they are separate operations. Nitro and h3 provide validated helpers that keep parsing and validation coupled at the request boundary.",
-    recommendedReplacement: validatedInputSuggestion(readString(opts, "validatedUtility")),
-    examples: validatedInputExamples(opts),
-    category: "request",
-    severity: "warn",
-    fixable: "suggestion",
-    docsUrl: readString(opts, "docsUrl"),
-    sourceUrl: githubSourceUrl(site.source),
-  }));
+  return findRuleFactoryOptions(ast, visitorKeys, "createValidatedInputRule").map((opts) => {
+    const id = readString(opts, "id");
+    const documentation: Partial<Record<string, RuleDocumentationMetadata>> =
+      ruleDocumentationMetadata;
+    const hasMetadataExamples = Boolean(documentation[id]?.examples?.length);
+    return applyDocumentationMetadata({
+      pack: rulePackFor(id, site.pack),
+      source: site.source,
+      framework: site.framework,
+      id,
+      title: readString(opts, "title"),
+      description: readString(opts, "description"),
+      why: readString(opts, "why"),
+      recommendedReplacement: validatedInputSuggestion(readString(opts, "validatedUtility")),
+      examples: hasMetadataExamples ? [] : validatedInputExamples(opts),
+      category: "request",
+      severity: readSeverity(opts),
+      fixable: findProperty(opts, "fixable") ? readFixable(opts) : "suggestion",
+      docsUrl: readString(opts, "docsUrl"),
+      sourceUrl: githubSourceUrl(site.source, lineNumberAt(site.sourceText, opts.start)),
+    });
+  });
 }
 
 function designSystemDrafts(ast: Program, site: RuleSite): RuleDraft[] {
   const { visitorKeys } = loadParser();
-  return findRuleFactoryOptions(ast, visitorKeys, "createDesignSystemRule").map((opts) =>
-    applyDocumentationMetadata({
-      ...site,
-      id: readString(opts, "id"),
+  return findRuleFactoryOptions(ast, visitorKeys, "createDesignSystemRule").map((opts) => {
+    const id = readString(opts, "id");
+    return applyDocumentationMetadata({
+      pack: rulePackFor(id, site.pack),
+      source: site.source,
+      framework: site.framework,
+      id,
       title: readString(opts, "title"),
       description: readString(opts, "description"),
       why: "",
@@ -232,19 +265,20 @@ function designSystemDrafts(ast: Program, site: RuleSite): RuleDraft[] {
       examples: [],
       category: "ui",
       severity: readSeverity(opts),
-      fixable: "suggestion",
+      fixable: findProperty(opts, "fixable") ? readFixable(opts) : "suggestion",
       docsUrl: readString(opts, "docsUrl"),
-      sourceUrl: githubSourceUrl(site.source),
-    }),
-  );
+      sourceUrl: githubSourceUrl(site.source, lineNumberAt(site.sourceText, opts.start)),
+    });
+  });
 }
 
 function collectRules(files: string[], defaultPack: string, framework: RuleFramework) {
   return files.flatMap((file) => {
-    const ast = parseModule(file);
+    const { ast, source } = readModule(file);
     const site: RuleSite = {
       pack: readPackName(ast) ?? defaultPack,
       source: relative(repoRoot, file),
+      sourceText: source,
       framework,
     };
     return [
@@ -264,7 +298,7 @@ function applyDocumentationMetadata(rule: RuleDraft): RuleDraft {
     description: rule.description || metadata?.description || "",
     why: rule.why || metadata?.why || "",
     recommendedReplacement: rule.recommendedReplacement || metadata?.recommendedReplacement || "",
-    examples: rule.examples.length ? rule.examples : (metadata?.examples ?? []),
+    examples: [...rule.examples, ...(metadata?.examples ?? [])],
   };
   assertCompleteRuleDocumentation(documented);
   return documented;
@@ -313,21 +347,18 @@ function validatedInputExamples(opts: ObjectExpression): RuleExample[] {
   const validatedUtility = readString(opts, "validatedUtility");
   const [rawUtility] = readStringArray(opts, "rawUtilities");
   if (!validatedUtility || !rawUtility) return [];
+  const asyncRaw = rawUtility.startsWith("read");
   const schema = `import { z } from "zod"\n\nconst schema = z.object({ name: z.string() })`;
   return [
     {
-      title: "Use the helper with an object-returning parser",
+      title: `Validate input with ${validatedUtility}`,
       language: "ts",
-      invalid: `${schema}\n\nexport default defineEventHandler(async (event) => {
-  const input = await ${rawUtility}(event)
-  const value = schema.parse(input)
-
-  return value
+      invalid: `import { defineHandler, ${rawUtility} } from "h3"\n${schema}\n\nexport default defineHandler(async (event) => {
+  const input = ${asyncRaw ? "await " : ""}${rawUtility}(event)
+  return schema.parse(input)
 })`,
-      valid: `${schema}\n\nexport default defineEventHandler(async (event) => {
-  const value = await ${validatedUtility}(event, (input) => schema.parse(input))
-
-  return value
+      valid: `import { defineHandler, ${validatedUtility} } from "h3"\n${schema}\n\nexport default defineHandler(async (event) => {
+  return await ${validatedUtility}(event, (input) => schema.parse(input))
 })`,
     },
   ];

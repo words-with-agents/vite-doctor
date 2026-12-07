@@ -17,15 +17,24 @@ export const noPinnedSingleton = createRule({
     title: "Declare singleton packages by range",
     description:
       "Find published workspace packages that declare an exact version of a package the app must load once, such as vue, nuxt, nitro, h3, vite, react or drizzle-orm, in peerDependencies, dependencies or optionalDependencies. catalog: and workspace: specifiers are resolved to the range pnpm publishes. Add packages with the singletons option.",
-    why: "An app shares a singleton only when every declaration accepts the app's version. An exact peer fails strict peer checks or makes the package manager install a second copy next to the app's, and an exact dependency installs its own copy whenever the app has another version. Two copies of Vue, Nuxt or React split their state, so injections and composables find nothing, and two copies of h3 or Drizzle fail their identity checks.",
+    why: "An app shares a singleton only when every declaration accepts the app's version. An exact peer fails strict peer checks or makes the package manager install a second copy next to the app's, and an exact dependency installs its own copy whenever the app has another version. Two copies of Vue, Pinia, Nuxt, or React each keep their own app context, so `inject()`, stores, and composables called from one copy find nothing the other provided.",
     recommendedReplacement:
       'Declare the peer as a range that accepts the app\'s version, such as "^3.5.44", or point catalog: at a catalog entry that is a range. For a dependency, take the singleton from the app as a peer, or depend on a range. Configure more singletons with ["warn", { "singletons": ["comark", "@ai-sdk/*"] }].',
     examples: [
       {
         title: "Accept the app's Vue",
         language: "json",
+        filename: "package.json",
         invalid: '{ "peerDependencies": { "vue": "3.5.44" } }',
         valid: '{ "peerDependencies": { "vue": "^3.5.44" } }',
+      },
+      {
+        title: "Take Vue from the app, not from dependencies",
+        language: "json",
+        filename: "package.json",
+        invalid: '{ "name": "@acme/ui", "dependencies": { "vue": "3.5.44" } }',
+        valid:
+          '{ "name": "@acme/ui", "peerDependencies": { "vue": "^3.5.44" }, "devDependencies": { "vue": "^3.5.44" } }',
       },
     ],
     category: "dependencies",
