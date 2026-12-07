@@ -33,9 +33,7 @@ describe("TypeScript rule pack", () => {
   test("exports conservative recommended and opt-in strict presets", () => {
     expect(typescriptRulePack.name).toBe("vite-doctor/typescript");
     expect(typescriptRulePack.activation).toEqual({ languages: ["typescript"] });
-    expect(typescriptRulePack.presets.recommended).toEqual([
-      "typescript/boundaries/no-unvalidated-deserialization",
-    ]);
+    expect(typescriptRulePack.presets.recommended).toEqual([]);
     const optIn = new Set([
       "typescript/evidence/no-chained-type-assertions",
       "typescript/strict/no-comments",
@@ -891,14 +889,23 @@ console.log(userId, safeUserId)`,
     ]);
   });
 
-  test("activates recommended rules automatically for TypeScript only", async () => {
-    const typescriptResult = await runBuiltinFixture({
+  test("activates strict rules for TypeScript only, and none by default", async () => {
+    const strict = { extends: "strict" } as const;
+    const typescriptResult = await runBuiltinFixture(
+      { "src/index.ts": "export const user = JSON.parse(text) as User" },
+      strict,
+    );
+    const defaultResult = await runBuiltinFixture({
       "src/index.ts": "export const user = JSON.parse(text) as User",
     });
-    const javascriptResult = await runBuiltinFixture({
-      "src/index.js": "export function save(value) { return value }",
-    });
+    const javascriptResult = await runBuiltinFixture(
+      { "src/index.js": "export function save(value) { return value }" },
+      strict,
+    );
 
+    expect(defaultResult.diagnostics.map((item) => item.ruleId)).not.toContain(
+      "typescript/boundaries/no-unvalidated-deserialization",
+    );
     expect(typescriptResult.diagnostics.map((item) => item.ruleId)).toContain(
       "typescript/boundaries/no-unvalidated-deserialization",
     );
@@ -910,9 +917,10 @@ console.log(userId, safeUserId)`,
   test.each(["mts", "cts"])(
     "scans TypeScript .%s files after automatic activation",
     async (ext) => {
-      const result = await runBuiltinFixture({
-        [`src/index.${ext}`]: "export const user = JSON.parse(text) as User",
-      });
+      const result = await runBuiltinFixture(
+        { [`src/index.${ext}`]: "export const user = JSON.parse(text) as User" },
+        { extends: "strict" },
+      );
 
       expect(result.diagnostics.map((item) => item.ruleId)).toContain(
         "typescript/boundaries/no-unvalidated-deserialization",
@@ -927,7 +935,7 @@ console.log(userId, safeUserId)`,
 const user = JSON.parse(text) as User
 </script>`,
       },
-      { framework: "vue" },
+      { framework: "vue", extends: "strict" },
     );
 
     expect(result.diagnostics.map((item) => item.ruleId)).toContain(
