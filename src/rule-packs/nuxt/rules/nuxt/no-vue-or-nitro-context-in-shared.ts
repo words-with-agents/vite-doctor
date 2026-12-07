@@ -3,10 +3,18 @@ import { parse } from "@vue/compiler-sfc";
 import type { Expression } from "oxc-parser";
 import { relative, resolve } from "pathe";
 import type { ComponentUsageGraph, ImportGraph, RuleContext } from "../../../../core/index.js";
-import { isTransformedAppFile, runtimeReads } from "../../../../core/internal/auto-import-edges.js";
-import { analyzeScript, scopeDialect } from "../../../../core/internal/script-scope.js";
+import {
+  isTransformedAppFile,
+  runtimeReadFilter,
+  runtimeReads,
+} from "../../../../core/internal/auto-import-edges.js";
+import {
+  analyzeScript,
+  analyzeVueScriptBlocks,
+  scopeDialect,
+} from "../../../../core/internal/script-scope.js";
 import { scriptNodesOfType } from "../../../../core/internal/script-index.js";
-import { createVueScriptForParsing } from "../../../../core/internal/sfc.js";
+import { createVueScriptForParsing, templateUsedImports } from "../../../../core/internal/sfc.js";
 import {
   readStaticConfigOptions,
   staticOptionValue,
@@ -232,12 +240,61 @@ function isStaticAppDependency(ctx: RuleContext, graph: ImportGraph, importer: B
         sideOf(edge.from, layerFor(ctx, edge.from, importer.layers)) === "server"
       )
         continue;
+      if (
+        edge.kind === "import" &&
+        (!edge.range || !retainedStaticImports(ctx, edge.from).has(edge.range.start))
+      )
+        continue;
       if (entries.has(edge.from)) return true;
       visited.add(edge.from);
       paths.push(edge.from);
     }
   }
   return false;
+}
+
+function retainedStaticImports(ctx: RuleContext, file: string): ReadonlySet<number> {
+  const key = `${RULE_ID}:retained-static-imports:${file}`;
+  const cached = ctx.cache.get<ReadonlySet<number>>(key);
+  if (cached) return cached;
+  const retained = new Set<number>();
+  ctx.cache.set(key, retained);
+  const text = ctx.fs.readText(file);
+  if (!text) return retained;
+  const descriptor = file.endsWith(".vue") ? parse(text, { filename: file }).descriptor : undefined;
+  const typescript = descriptor
+    ? [descriptor.script, descriptor.scriptSetup].some((block) => /^tsx?$/.test(block?.lang ?? ""))
+    : /\.[cm]?tsx?$/.test(file);
+  const scope = descriptor
+    ? analyzeVueScriptBlocks(descriptor, text)
+    : analyzeScript(text, scopeDialect(file));
+  if (!scope) return retained;
+  const moduleScope = scope.scopeManager.scopes.find((item) => item.type === "module");
+  const isRuntimeRead = runtimeReadFilter(scope);
+  const templateCandidates: { start: number; names: string[] }[] = [];
+  for (const node of scope.ast.body) {
+    if (node.type !== "ImportDeclaration" || node.importKind === "type") continue;
+    const names = node.specifiers
+      .filter(
+        (specifier) => specifier.type !== "ImportSpecifier" || specifier.importKind !== "type",
+      )
+      .map((specifier) => specifier.local.name);
+    if (
+      !node.specifiers.length ||
+      (!typescript && names.length > 0) ||
+      names.some((name) => moduleScope?.set.get(name)?.references.some(isRuntimeRead))
+    )
+      retained.add(node.start);
+    else if (descriptor && names.length) templateCandidates.push({ start: node.start, names });
+  }
+  if (descriptor && templateCandidates.length) {
+    const used = templateUsedImports({ file, descriptor }, [
+      ...new Set(templateCandidates.flatMap(({ names }) => names)),
+    ]);
+    for (const { start, names } of templateCandidates)
+      if (names.some((name) => used.has(name))) retained.add(start);
+  }
+  return retained;
 }
 
 function isModuleEvaluation(node: Node) {
