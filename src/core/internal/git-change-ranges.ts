@@ -502,7 +502,7 @@ export async function listGitIgnoredPaths(root: string): Promise<string[] | unde
   return paths.some((path) => path === "./" || path.startsWith("../")) ? undefined : paths;
 }
 
-function runGit(root: string, args: string[]): Promise<CommandResult> {
+export function runGit(root: string, args: string[]): Promise<CommandResult> {
   return new Promise((resolvePromise) => {
     // Path listings of large repositories exceed execFile's 1 MiB default.
     const options = { cwd: root, encoding: "utf8", maxBuffer: Infinity } as const;

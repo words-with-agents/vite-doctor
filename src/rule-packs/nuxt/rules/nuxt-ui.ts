@@ -1,5 +1,6 @@
 import { parseSync, type Expression, type ObjectExpression, type Program } from "oxc-parser";
-import { dirname, isAbsolute, join, resolve } from "pathe";
+import { dirname, isAbsolute, join, normalize, relative, resolve } from "pathe";
+import { minVersion, parse, subset, validRange } from "semver";
 import {
   createRule,
   defineRulePack,
@@ -8,10 +9,13 @@ import {
   type RuleFileSystem,
   type TemplateRootNode,
 } from "../../../core/index.js";
+import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
 import { loadVueCompilerSfc } from "../../../core/internal/lazy-parsers.js";
 import { splitByCase } from "../../../core/internal/split-by-case.js";
+import { isRecord } from "../../../core/internal/utils.js";
 import { TemplateNodeType, walkTemplate } from "../../../core/rule-authoring.js";
 import { propertyIdentifier, propertyName, staticString, type Node } from "../../../core/ast.js";
+import { ownerRoot } from "../../design-system/rules/inventory.js";
 import { diagnostics } from "../diagnostics.js";
 
 export const requireUAppRoot = createRule({
@@ -29,7 +33,15 @@ export const requireUAppRoot = createRule({
   create(ctx) {
     const usesAppService = /\b(useToast|useOverlay)\s*\(/.test(ctx.file.text);
     if (!usesAppService || isPackageModuleRuntimeFile(ctx)) return;
-    const layers = shellLayers(ctx);
+    const currentLayers = shellLayers(ctx);
+    const { consumers, hasUnresolvedConsumer } = consumingAppLayers(ctx, currentLayers);
+    if (
+      !hasUnresolvedConsumer &&
+      consumers.length &&
+      consumers.every((layers) => predatesUApp(ctx, layers))
+    )
+      return;
+    const layers = consumers.length === 1 ? consumers[0] : currentLayers;
     const { pascalTag, matches } = appProviderTags(ctx.fs, layers);
     if (projectHasUAppRoot(ctx, layers, matches) || hasUAppProvider(ctx.file.templateAst, matches))
       return;
@@ -61,6 +73,52 @@ export const requireUAppRoot = createRule({
     };
   },
 });
+
+/** UApp arrived with Nuxt UI 3; useToast and useOverlay work without a provider before that. */
+function predatesUApp(ctx: RuleContext, layers: ShellLayer[]): boolean {
+  const app = layers.at(0);
+  if (!app || app === "unresolved") return false;
+  if (
+    layers.some((layer) => {
+      if (layer === "unresolved" || layer.dirs === null) return true;
+      const config = layer.config ?? readLayerConfig(ctx.fs, layer.root);
+      return !config || config.moduleResolutionUnknown;
+    })
+  )
+    return false;
+  const root = relative(ctx.project.root, app.root) || ".";
+  const installed = installedNuxtUiVersion(ctx.fs, app.root);
+  if (installed) return installed.major < 3;
+
+  const declared = projectWorkspacePackages(ctx.project).find((item) => item.root === root)
+    ?.packages["@nuxt/ui"];
+  const range = declared && validRange(declared);
+  if (!range) return false;
+  const alternatives = range.split("||");
+  return (
+    alternatives.some((alternative) => minVersion(alternative) !== null) &&
+    alternatives.every(
+      (alternative) =>
+        subset(alternative, "<3.0.0") ||
+        subset(alternative, "<3.0.0-0", { includePrerelease: true }),
+    )
+  );
+}
+
+function installedNuxtUiVersion(fs: RuleFileSystem, root: string) {
+  for (let directory = root; ; directory = dirname(directory)) {
+    const path = join(directory, "node_modules/@nuxt/ui/package.json");
+    if (fs.exists(path)) {
+      const manifest = fs.readJson(path);
+      return isRecord(manifest) &&
+        manifest.name === "@nuxt/ui" &&
+        typeof manifest.version === "string"
+        ? parse(manifest.version)
+        : null;
+    }
+    if (dirname(directory) === directory) return null;
+  }
+}
 
 const rules: DoctorRule[] = [requireUAppRoot];
 
@@ -106,7 +164,9 @@ function appProviderTags(
 /** Inline options override merged `ui` options; Nuxt registers modules from layers in reverse priority. */
 function uiPrefix(fs: RuleFileSystem, layers: ShellLayer[]): string | null {
   const options = layers.map((layer) =>
-    layer === "unresolved" ? null : (layer.config ?? readLayerConfig(fs, layer.root)),
+    layer === "unresolved" || layer.dirs === null
+      ? null
+      : (layer.config ?? readLayerConfig(fs, layer.root)),
   );
   for (const config of options.toReversed()) {
     if (!config || config.inlineUi === null) return null;
@@ -130,13 +190,15 @@ function isPackageModuleRuntimeFile(ctx: RuleContext): boolean {
   );
 }
 
-/** One Nuxt layer and its source directories, or a layer Doctor cannot read. */
-type ShellLayer = { root: string; dirs: string[]; config?: LayerConfig } | "unresolved";
+/** A known layer root with possibly unknown shell directories, or an unresolved layer reference. */
+type ShellLayer = { root: string; dirs: string[] | null; config?: LayerConfig } | "unresolved";
 
 /** Statically readable layer options; `null` marks a value Doctor cannot evaluate. */
 interface LayerConfig {
   srcDir: string | undefined | null;
-  extends: string[] | null;
+  extends: Array<string | undefined>;
+  environmentExtendsUnknown?: boolean;
+  moduleResolutionUnknown?: boolean;
   uiPrefix?: string | null;
   inlineUi?: { prefix: string | undefined | null } | null;
 }
@@ -174,7 +236,7 @@ function findShellFile(
   file: string,
 ): string | "unresolved" | undefined {
   for (const layer of layers) {
-    if (layer === "unresolved") return "unresolved";
+    if (layer === "unresolved" || layer.dirs === null) return "unresolved";
     const path = layer.dirs
       .map((dir) => join(dir, file))
       .find((candidate) => ctx.fs.exists(candidate));
@@ -183,18 +245,60 @@ function findShellFile(
   return undefined;
 }
 
-function shellLayers(ctx: RuleContext): ShellLayer[] {
-  const resolved = ctx.project.nuxt?.layers ?? [];
+function consumingAppLayers(ctx: RuleContext, current: ShellLayer[]) {
+  const first = current.at(0);
+  const currentRoot = first !== "unresolved" ? first?.root : undefined;
+  const projects = new Map(
+    (ctx.project.workspaceNuxt ?? []).map(
+      ({ root, nuxt }) => [resolve(ctx.project.root, root), nuxt.layers] as const,
+    ),
+  );
+  const runRoot = resolve(ctx.project.root, ctx.project.runtimeGraphRoot ?? ".");
+  if (!projects.has(runRoot) && ctx.project.nuxt) projects.set(runRoot, []);
+  const includesFile = (layers: ShellLayer[]) =>
+    layers
+      .slice(1)
+      .some((layer) => layer !== "unresolved" && ctx.file.path.startsWith(`${layer.root}/`));
+  const consumers: ShellLayer[][] = [];
+  const otherApps: ShellLayer[][] = [];
+  if (includesFile(current)) consumers.push(current);
+  else otherApps.push(current);
+  for (const [root, resolved] of projects) {
+    if (root === currentRoot) continue;
+    const layers = shellLayers(ctx, resolved, root);
+    if (includesFile(layers)) consumers.push(layers);
+    else otherApps.push(layers);
+  }
+  if (!consumers.length && currentRoot === resolve(ctx.project.root, ownerRoot(ctx)))
+    consumers.push(current);
+  const hasUnresolvedConsumer = otherApps.some((layers) =>
+    layers.some((layer) => layer === "unresolved" || layer.config?.environmentExtendsUnknown),
+  );
+  return { consumers, hasUnresolvedConsumer };
+}
+
+function shellLayers(
+  ctx: RuleContext,
+  resolved = ctx.project.nuxt?.layers ?? [],
+  fallbackRoot = ctx.project.root,
+): ShellLayer[] {
   // Manifest layers come from Nuxt's own resolution, in priority order with their srcDir.
   if (resolved.some((layer) => layer.srcDir))
     return [...resolved]
       .sort((a, b) => a.priority - b.priority)
       .map((layer) => {
         const root = resolve(ctx.project.root, layer.root);
-        if (!ctx.fs.exists(root)) return "unresolved";
-        return { root, dirs: [resolve(ctx.project.root, layer.srcDir ?? layer.root)] };
+        return {
+          root,
+          dirs: ctx.fs.exists(root)
+            ? [resolve(ctx.project.root, layer.srcDir ?? layer.root)]
+            : null,
+        };
       });
-  return staticLayers(ctx.fs, resolve(ctx.project.root, resolved[0]?.root ?? "."));
+  return staticLayers(
+    ctx.fs,
+    resolved[0] ? resolve(ctx.project.root, resolved[0].root) : fallbackRoot,
+  );
 }
 
 /**
@@ -243,10 +347,15 @@ function staticLayers(fs: RuleFileSystem, projectRoot: string): ShellLayer[] {
 }
 
 function shellLayer(root: string, config: LayerConfig | null): ShellLayer {
-  if (!config || config.srcDir === null) return "unresolved";
+  if (!config) return { root, dirs: null };
   return {
     root,
-    dirs: config.srcDir ? [resolve(root, config.srcDir)] : [join(root, "app"), root],
+    dirs:
+      config.srcDir === null
+        ? null
+        : config.srcDir
+          ? [resolve(root, config.srcDir)]
+          : [join(root, "app"), root],
     config,
   };
 }
@@ -258,8 +367,21 @@ function extendedLayers(
   root: string,
   config: LayerConfig | null,
 ): Array<string | undefined> {
-  if (!config || !config.extends) return [undefined];
-  return config.extends.map((entry) => resolveLayer(fs, projectRoot, root, entry));
+  if (!config) return [undefined];
+  return config.extends.map((entry) =>
+    entry === undefined ? undefined : resolveLayer(fs, projectRoot, root, entry),
+  );
+}
+
+function layerSource(entry: Node | null | undefined): string | undefined {
+  if (entry?.type !== "ArrayExpression") return staticString(entry);
+  const [source, options] = entry.elements;
+  if (
+    options &&
+    (options.type !== "ObjectExpression" || configOption(options, "overrides") !== undefined)
+  )
+    return undefined;
+  return staticString(source);
 }
 
 function readLayerConfig(fs: RuleFileSystem, root: string): LayerConfig | null {
@@ -274,23 +396,62 @@ function readLayerConfig(fs: RuleFileSystem, root: string): LayerConfig | null {
     if (!config) return null;
     const srcDir = configOption(config, "srcDir");
     const extended = configOption(config, "extends");
-    const entries: Array<string | null> =
+    const entries =
       extended === undefined
         ? []
         : extended?.type === "ArrayExpression"
-          ? extended.elements.map((element) => staticString(element) ?? null)
-          : [staticString(extended) ?? null];
-    const hasEnvironmentOverrides = ["$env", "$development", "$production", "$test"].some(
-      (key) => configOption(config, key) !== undefined,
+          ? extended.elements.map(layerSource)
+          : [staticString(extended)];
+    const env = configOption(config, "$env");
+    const overrides = ["$development", "$production", "$test"].map((key) =>
+      configOption(config, key),
     );
+    if (env !== undefined)
+      overrides.push(
+        ...(env?.type === "ObjectExpression"
+          ? env.properties.map((property) =>
+              property.type === "Property" && !property.computed ? property.value : null,
+            )
+          : [null]),
+      );
+    const hasEnvironmentOverrides =
+      env !== undefined || overrides.some((value) => value !== undefined);
     return {
       srcDir: srcDir === undefined ? undefined : (staticString(srcDir) ?? null),
-      extends: entries.every((entry): entry is string => entry !== null) ? entries : null,
+      extends: entries,
+      environmentExtendsUnknown: overrides.some(
+        (value) =>
+          value !== undefined &&
+          (value?.type !== "ObjectExpression" || configOption(value, "extends") !== undefined),
+      ),
+      moduleResolutionUnknown:
+        hasCustomModulesDir(config) || overrides.some(environmentChangesModuleResolution),
       uiPrefix: hasEnvironmentOverrides ? null : prefixOption(configOption(config, "ui")),
       inlineUi: hasEnvironmentOverrides ? null : inlineUiOptions(configOption(config, "modules")),
     };
   }
   return { srcDir: undefined, extends: [] };
+}
+
+function hasCustomModulesDir(config: ObjectExpression): boolean {
+  const dirs = configOption(config, "modulesDir");
+  if (dirs === undefined) return false;
+  return (
+    dirs?.type !== "ArrayExpression" ||
+    dirs.elements.length === 0 ||
+    dirs.elements.some((entry) => normalize(staticString(entry) ?? "") !== "node_modules")
+  );
+}
+
+function environmentChangesModuleResolution(value: Expression | null | undefined): boolean {
+  if (value === undefined) return false;
+  if (value?.type !== "ObjectExpression") return true;
+  return (
+    hasCustomModulesDir(value) ||
+    ["modules", "_modules", "extends", "rootDir", "workspaceDir", "srcDir", "alias", "dir"].some(
+      (key) => configOption(value, key) !== undefined,
+    )
+  );
 }
 
 function prefixOption(ui: Node | null | undefined): string | undefined | null {
