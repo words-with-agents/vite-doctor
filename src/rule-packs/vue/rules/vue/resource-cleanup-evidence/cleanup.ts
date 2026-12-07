@@ -15,7 +15,7 @@ import {
   runsSynchronously,
   suspendsBefore,
 } from "./control-flow.js";
-import { emptiedBefore, releasesBeforeReuse } from "./reuse.js";
+import { emptiedBefore, releasedOnPathTo, releasesBeforeReuse } from "./reuse.js";
 import {
   bodyOf,
   bindingOf,
@@ -105,16 +105,18 @@ function changedAfterAcquisition(
       (owner(state, node) === owner(state, disposal) && node.start > disposal.start)
     )
       continue;
-    if (
-      node.type === "AssignmentExpression" &&
-      unwrapExpression(node.right, RESOURCE_WRAPPERS) !== resource.node &&
-      replaces(identity(state, node.left), key)
-    )
-      return true;
-    if (node.type === "UpdateExpression" && replaces(identity(state, node.argument), key))
-      return true;
+    if (overwrites(state, node, key, resource)) return true;
   }
   return false;
+}
+
+function overwrites(state: ResourceState, node: Node, key: string, resource: Resource): boolean {
+  if (node.type === "AssignmentExpression")
+    return (
+      unwrapExpression(node.right, RESOURCE_WRAPPERS) !== resource.node &&
+      replaces(identity(state, node.left), key)
+    );
+  return node.type === "UpdateExpression" && replaces(identity(state, node.argument), key);
 }
 
 function replaces(written: string | undefined, captured: string): boolean {
@@ -145,6 +147,7 @@ export function transfers(state: ResourceState, resource: Resource): boolean {
     return true;
 
   let entries: Node[] | undefined = [resource.node];
+  let synchronous = true;
   for (let candidate: Node = acquiring; isFunctionNode(candidate);) {
     const fn = candidate;
     candidate = owner(state, fn, false);
@@ -162,20 +165,50 @@ export function transfers(state: ResourceState, resource: Resource): boolean {
 
     if (!isFunctionNode(candidate)) break;
     const uses = acquisitionSites(state, fn, candidate);
-    if (!uses?.sites.length || !entries) {
+    if (!uses?.length || !entries) {
       if (discarded || insideWatcher(state, resource.node)) break;
       entries = undefined;
       continue;
     }
+    synchronous &&= entries.every((entry) => runsSynchronously(state, entry, resource));
+    const repeated = uses.flatMap((site) => {
+      const previous = uses.filter(
+        (other) =>
+          other.call.end < site.call.end && !exclusiveBranches(state, site.call, other.call),
+      );
+      return site.watcher || site.loop || previous.length ? [{ ...site, previous }] : [];
+    });
     if (
-      (uses.repeatable || entries.length > 1 || uses.sites.length > 1) &&
-      (uses.repeatable ||
-        canReachMultipleSites(state, entries) ||
-        canReachMultipleSites(state, uses.sites)) &&
-      !releasesBeforeReuse(state, { ...resource, owner: acquiring })
-    )
+      repeated.length &&
+      !releasesBeforeReuse(state, { ...resource, owner: acquiring }) &&
+      !releasesAtCalls(candidate)
+    ) {
       break;
-    entries = uses.sites;
+    }
+    synchronous &&= !uses.some((site) => site.watcher);
+    entries = uses.map((site) => site.call);
+
+    function releasesAtCalls(caller: FunctionNode): boolean {
+      const { handle } = resource;
+      return (
+        synchronous &&
+        !!handle &&
+        !state.nodes.some((node) => overwrites(state, node, handle, resource)) &&
+        repeated.every(
+          ({ call, loop, watcher, previous }) =>
+            !watcher &&
+            releasedOnPathTo(
+              state,
+              call,
+              loop ?? caller,
+              resource,
+              (release) =>
+                owner(state, release, false) === caller &&
+                previous.every((site) => site.call.end <= release.start),
+            ),
+        )
+      );
+    }
   }
   return false;
 
@@ -212,17 +245,10 @@ export function transfers(state: ResourceState, resource: Resource): boolean {
   }
 }
 
-function canReachMultipleSites(state: ResourceState, sites: Node[]): boolean {
-  return sites.some((site, index) =>
-    sites.some((other, otherIndex) => otherIndex < index && !exclusiveBranches(state, site, other)),
-  );
-}
-
 function acquisitionSites(state: ResourceState, fn: FunctionNode, caller: FunctionNode) {
   const binding = functionBinding(state, fn);
   if (!binding || exported(state, fn)) return undefined;
-  const sites: Node[] = [];
-  let repeatable = false;
+  const sites: { call: Node; watcher?: true; loop?: Node }[] = [];
   const watchers = state.watcherCalls.get(fn);
   for (const reference of binding.references) {
     if (reference.init) continue;
@@ -232,18 +258,17 @@ function acquisitionSites(state: ResourceState, fn: FunctionNode, caller: Functi
     if (call.callee !== identifier) {
       const callbackArgument = call.arguments.at(vueApi(state, call.callee) === "watch" ? 1 : 0);
       if (callbackArgument !== identifier || !watchers?.includes(call)) return undefined;
-      repeatable = true;
+      sites.push({ call, watcher: true });
     } else if (callback(state, identifier) !== fn) {
       return undefined;
-    } else if (insideLoop(state, call, caller)) {
-      repeatable = true;
+    } else {
+      sites.push({ call, loop: repetitionLoop(state, call, caller) });
     }
-    sites.push(call);
   }
-  return { sites, repeatable };
+  return sites;
 }
 
-function insideLoop(state: ResourceState, site: Node, caller: FunctionNode): boolean {
+function repetitionLoop(state: ResourceState, site: Node, caller: FunctionNode): Node | undefined {
   let child = site;
   for (
     let node = parentNode(state, child);
@@ -253,17 +278,17 @@ function insideLoop(state: ResourceState, site: Node, caller: FunctionNode): boo
     switch (node.type) {
       case "WhileStatement":
       case "DoWhileStatement":
-        return true;
+        return node;
       case "ForStatement":
-        if (child !== node.init) return true;
+        if (child !== node.init) return node;
         break;
       case "ForInStatement":
       case "ForOfStatement":
-        if (child !== node.right) return true;
+        if (child !== node.right) return node;
         break;
     }
   }
-  return false;
+  return undefined;
 }
 
 export function discardedCallbackReturn(state: ResourceState, functionNode: FunctionNode): boolean {

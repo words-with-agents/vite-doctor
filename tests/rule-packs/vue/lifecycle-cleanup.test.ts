@@ -888,6 +888,38 @@ test.each([
   ["opposite if branches", "if (fast) start(100); else start(1000)", []],
   ["a conditional expression", "fast ? start(100) : start(1000)", []],
   ["sequential calls", "start(100); start(1000)", ["VUE0004"]],
+  ["sequential calls with caller cleanup", "start(100); clearInterval(timer); start(1000)", []],
+  [
+    "a loop with caller cleanup",
+    "for (const delay of speeds) { clearInterval(timer); start(delay) }",
+    [],
+  ],
+  ["a loop without caller cleanup", "for (const delay of speeds) { start(delay) }", ["VUE0004"]],
+  [
+    "conditional caller cleanup",
+    "for (const delay of speeds) { if (fast) clearInterval(timer); start(delay) }",
+    ["VUE0004"],
+  ],
+  [
+    "cleanup before the loop only",
+    "clearInterval(timer); for (const delay of speeds) { start(delay) }",
+    ["VUE0004"],
+  ],
+  [
+    "cleanup before only the first of two calls in a loop",
+    "for (const delay of speeds) { clearInterval(timer); start(delay); start(1000) }",
+    ["VUE0004"],
+  ],
+  [
+    "cleanup before each of two calls in a loop",
+    "for (const delay of speeds) { clearInterval(timer); start(delay); clearInterval(timer); start(1000) }",
+    [],
+  ],
+  [
+    "cleanup outside the innermost loop",
+    "for (const delays of speeds) { clearInterval(timer); for (const delay of delays) start(delay) }",
+    ["VUE0004"],
+  ],
   [
     "opposite branches in a loop",
     "for (const fast of speeds) { if (fast) start(100); else start(1000) }",

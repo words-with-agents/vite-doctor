@@ -251,7 +251,7 @@ function empties(state: ResourceState, expression: Node): boolean {
 }
 
 // Whether every path from the start of `region` to `target` releases the resource first.
-function releasedOnPathTo(
+export function releasedOnPathTo(
   state: ResourceState,
   target: Node,
   region: Node | undefined,
