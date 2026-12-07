@@ -12,6 +12,16 @@
       "corpus": "nuxt-ui-docs",
       "file": "app/components/content/StarsBg.vue",
       "note": "Math.random() inside a generator function called after mount"
+    },
+    {
+      "corpus": "vue-vben-admin",
+      "file": "docs/src/demos/vben-tiptap/image-upload/index.vue",
+      "note": "Date.now() in an upload callback stored in an options object"
+    },
+    {
+      "corpus": "vue-vben-admin",
+      "file": "packages/effects/common-ui/src/components/captcha/slider-rotate-captcha/index.vue",
+      "note": "Math.random() in a computed that only a component event handler reads"
     }
   ],
   "audit": {
@@ -25,7 +35,8 @@
         "read": 2,
         "correct": 0,
         "debatable": 0,
-        "false": 2
+        "false": 2,
+        "after": 0
       }
     ]
   }

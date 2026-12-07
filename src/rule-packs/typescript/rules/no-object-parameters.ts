@@ -48,7 +48,7 @@ export const noObjectParameters = createRule({
     severity: "warn",
     confidence: "proven",
     fixable: "suggestion",
-    docsUrl: "https://github.com/dmmulroy/anti-slop#no-object-parameters",
+    docsUrl: "https://vite-doctor.onmax.me/typescript",
     requires: { script: true },
     aiGeneratedCodeRisk: "high",
   },

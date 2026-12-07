@@ -351,7 +351,7 @@ export default { environments: {
         "src/main.ts": "console.log(import.meta.env.API_URL, import.meta.env.DB_PASSWORD)",
       }),
     ).toEqual([
-      "VITE0009: import.meta.env.DB_PASSWORD looks like a secret and may be exposed to the browser.",
+      "VITE0009: import.meta.env.DB_PASSWORD has a secret-looking name. If DB_PASSWORD matches envPrefix, Vite inlines its value into the client bundle.",
       expect.stringMatching(/^VITE0030: import\.meta\.env\.API_URL is undefined/),
     ]);
   });
@@ -403,7 +403,7 @@ export default defineConfig(({ mode }) => {
 })`,
       }),
     ).toEqual([
-      'VITE0004: Vite define "__FLAGS__" uses a non-primitive replacement value.',
+      'VITE0004: Vite define "__FLAGS__" is neither a literal nor a JSON.stringify(...) call. If it evaluates to a string, Vite inserts that string into the code as an expression.',
       expect.stringMatching(/^VITE0031: Vite define "process\.env" receives every variable/),
     ]);
   });

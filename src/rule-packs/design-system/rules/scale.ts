@@ -6,6 +6,7 @@ import type { RuleContext } from "../../../core/index.js";
 import { propertyKey, TYPE_AND_PARENS, unwrapExpression, walk } from "../../../core/ast.js";
 import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
 import { ownerRoot } from "./inventory.js";
+import { arbitraryUtility } from "./tailwind.js";
 
 /** How Doctor reads an arbitrary value against the project's scale, when it differs from @shadcn/lint. */
 export type ScaleReading =
@@ -31,6 +32,8 @@ export function readScale(
     return undefined;
   const generic = { messageId: "arbitraryValue" } as const;
   if (!version) return scaleComparison ? generic : undefined;
+  const equivalent = namedKeywordOrLineHeight(className, version);
+  if (equivalent) return { messageId: "arbitraryValueWithScale", replacement: equivalent };
   if (version.major === 3) {
     const spacing = v3Spacing(ctx, className, version.minor);
     if (spacing) return spacing;
@@ -44,7 +47,7 @@ export function readScale(
   return replacement ? { messageId: "arbitraryValueWithScale", replacement } : undefined;
 }
 
-type TailwindVersion = { major: 3 | 4; minor: number };
+type TailwindVersion = { major: 3 | 4; minor: number; patch: number };
 
 export function tailwindVersion(ctx: RuleContext): TailwindVersion | undefined {
   const root = ownerRoot(ctx);
@@ -54,7 +57,7 @@ export function tailwindVersion(ctx: RuleContext): TailwindVersion | undefined {
     if ("tailwindcss" in deps) {
       const version = rangeInMajor(deps.tailwindcss);
       if (version?.major !== 3 && version?.major !== 4) return undefined;
-      return { major: version.major, minor: version.minor };
+      return { major: version.major, minor: version.minor, patch: version.patch };
     }
     for (const [name, firstV4] of [
       ["@nuxtjs/tailwindcss", 7],
@@ -64,7 +67,7 @@ export function tailwindVersion(ctx: RuleContext): TailwindVersion | undefined {
       if (!(name in deps)) continue;
       const version = rangeInMajor(deps[name]);
       if (!version) return undefined;
-      return { major: version.major < firstV4 ? 3 : 4, minor: 0 };
+      return { major: version.major < firstV4 ? 3 : 4, minor: 0, patch: 0 };
     }
   }
   return undefined;
@@ -166,6 +169,38 @@ function customizesTheme(ctx: RuleContext, key: string): boolean {
 function projectConfigs(ctx: RuleContext): string[] {
   const roots = new Set([join(ctx.project.root, ownerRoot(ctx)), ctx.project.root]);
   return [...roots].flatMap((root) => configFiles.map((file) => join(root, file)));
+}
+
+const keywordColorUtilities =
+  /^(?:bg|text|border(?:-[xytrblse]|-b[se])?|divide|ring(?:-offset)?|inset-ring|outline|decoration|accent|caret|fill|stroke|from|via|to|placeholder)$/;
+
+function namedKeywordOrLineHeight(
+  className: string,
+  { major, minor, patch }: TailwindVersion,
+): string | undefined {
+  if (major !== 4) return undefined;
+  const parts = arbitraryUtility(className);
+  if (!parts || parts.negative) return undefined;
+  const { variants, leading, utility, hint, value, modifier, trailing } = parts;
+  const named = (suffix: string) =>
+    `${variants}${leading}${utility}-${suffix}${modifier}${trailing}`;
+  if (
+    (minor > 1 || (minor === 1 && patch >= 5)) &&
+    !hint &&
+    !modifier &&
+    /^(?:min-|max-)?h$/.test(utility) &&
+    /^\+?(?:\d*\.\d+|\d+)lh$/i.test(value) &&
+    Number(value.slice(0, -2)) === 1
+  )
+    return named("lh");
+  const keyword = value.toLowerCase();
+  if (
+    (hint && hint !== "color") ||
+    (keyword !== "inherit" && keyword !== "currentcolor") ||
+    !keywordColorUtilities.test(utility)
+  )
+    return undefined;
+  return named(keyword === "inherit" ? "inherit" : "current");
 }
 
 const fractions = new Map([

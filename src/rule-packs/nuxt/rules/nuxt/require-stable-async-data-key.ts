@@ -26,7 +26,7 @@ export const requireStableAsyncDataKey = createRule({
     fixable: "suggestion",
     docsUrl: "https://nuxt.com/docs/4.x/api/composables/use-async-data#params",
     requires: { script: true, nuxt: true },
-    prefilter: { calls: ["useAsyncData", "useFetch"] },
+    prefilter: { calls: ["useAsyncData", "useLazyAsyncData", "useFetch"] },
   },
   create(ctx) {
     const evidence = createNuxtRuntimeEvidence(ctx);
@@ -71,7 +71,12 @@ export const requireStableAsyncDataKey = createRule({
     return {
       CallExpression(node) {
         const fetch = ctx.helpers.isCall(node, "useFetch");
-        if (!fetch && !ctx.helpers.isCall(node, "useAsyncData")) return;
+        if (
+          !fetch &&
+          !ctx.helpers.isCall(node, "useAsyncData") &&
+          !ctx.helpers.isCall(node, "useLazyAsyncData")
+        )
+          return;
         const first = node.arguments.at(0);
         const second = node.arguments.at(1);
         if (!first || first.type === "SpreadElement" || second?.type === "SpreadElement") return;
@@ -103,8 +108,8 @@ export const requireStableAsyncDataKey = createRule({
             "nuxt/fetch/require-stable-asyncdata-key",
             "warn",
             "fetching",
-            "This async data key is dynamic and may not resolve to the same payload entry across builds or prerenders.",
-            "Use a stable string key derived from route params or explicit inputs.",
+            "This async data key uses a time or random value, so the client computes a different key during hydration, misses the server payload, and fetches again.",
+            "Build the key from the values that identify the data, such as `order-${id}`.",
           );
           return;
         }

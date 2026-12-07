@@ -64,6 +64,7 @@ anything; [Prepare corpora](#prepare-corpora) does that on request:
 | `loadsheet`      | [words-with-agents/loadsheet](https://github.com/words-with-agents/loadsheet)     | `56346571` |
 | `glosslint`      | [words-with-agents/glosslint](https://github.com/words-with-agents/glosslint)     | `177156bd` |
 | `calories`       | [vite-hub/calories](https://github.com/vite-hub/calories)                         | `a7db4e47` |
+| `vitest`         | [vitest-dev/vitest](https://github.com/vitest-dev/vitest)                         | `fa853023` |
 | `strata`         | [vite-hub/strata](https://github.com/vite-hub/strata)                             | `ad980b1c` |
 
 The campaign corpora below are public Vue, Nuxt, and Vite apps. They are included by default with
@@ -98,7 +99,6 @@ The campaign corpora below are public Vue, Nuxt, and Vite apps. They are include
 | `agency-os`         | [directus-labs/agency-os](https://github.com/directus-labs/agency-os)         | `9201dd07` |
 | `fantastic-admin`   | [fantastic-admin/basic](https://github.com/fantastic-admin/basic)             | `d5632daf` |
 | `vueuse`            | [vueuse/vueuse](https://github.com/vueuse/vueuse)                             | `6680e578` |
-| `vitest`            | [vitest-dev/vitest](https://github.com/vitest-dev/vitest)                     | `fa853023` |
 
 The default gate skips opt-in corpora. `strata` requires Git credentials with access to
 `vite-hub/strata`; run `pnpm perf precision --code <CODE> --corpus strata` to check it separately.
@@ -116,6 +116,15 @@ It prints, per code:
 - each labeled positive as `ok` or `MISSED`, and each labeled control as `ok` or `REPORTED`;
 - every finding when there are fewer than 20, otherwise a seeded sample of 20 (`--seed` changes it,
   `--corpus a,b` limits the corpora).
+
+`--code` fails when the code has no labeled positive or no labeled control in the selected corpora:
+a gate over an empty set proves nothing, so the code is "unmeasured", not passing. `--all` lists such
+a code as `unmeasured` in its table and still exits 0, so one code without labels doesn't block the
+others. A Rule that stays silent until the project declares something (guards, chokepoints,
+boundaries) takes `"declarations": { "<corpus>": { "guards": [...], "options": {...} } }` in its labels
+file; the lab adds them to the config of that corpus only, since a corpus's own config stays out.
+In a combined run, codes that declare options for the same Rule and corpus must agree on those
+options; conflicting declarations fail with both code names.
 
 Unknown or empty corpus selectors fail instead of silently narrowing the gate. If coverage is
 incomplete, the label verdict only reflects the available evidence: a label pass still exits 0,
@@ -180,6 +189,15 @@ is over `--max-false` percent (default 2). Codes not enabled or not shipped by t
 build still appear in the table. The command reads the presets from the built Doctor, so run
 `pnpm build` first.
 
+`pnpm perf audit --inventory .perf-lab/inventory/<label>.json` also checks the rows against a run.
+It fails when the inventory's finding count for a code and corpus differs from the sum of the audit
+clusters there, when an in-scope audit cluster records `read < findings`, or when a corpus failed in
+the inventory. Counts are compared for successful corpora and cover preset rules, core Doctor
+diagnostics, and any code the inventory actually reports. Missing audit rows and missing inventory
+findings both count as zero. The preset defaults to the inventory's, and `--max-false` still applies.
+A pass confirms count agreement and complete read totals in the audit rows, not that anyone read
+the individual findings in the supplied inventory. Different findings can have the same count.
+
 ### Inventory
 
 `pnpm perf inventory [--corpus a,b] [--preset auto|strict] [--label name]` lists every finding of every
@@ -219,26 +237,47 @@ Per corpus, in a copy under `.perf-lab/prepared/<name>` (the bare clone and `run
 
 1. Installs with the package manager its lockfile names, frozen and with scripts off (`pnpm install
    --frozen-lockfile --ignore-scripts`, `npm ci --ignore-scripts`, and the Yarn and Bun
-   equivalents). A corpus without a lockfile is skipped.
+   equivalents). A corpus without a lockfile is skipped. An exact pnpm or Yarn version in
+   `packageManager` or `devEngines.packageManager` runs through `corepack <pm>@<version>`. If
+   Corepack isn't on `PATH`, the lab fetches it with `npm exec` using a separate npm prefix so npm
+   doesn't validate the corpus's `devEngines`. The pinned install still runs from the corpus root.
+   Bun runs through `pnpm dlx bun@<version>` when the local binary is missing or doesn't match the
+   pin. A pnpm corpus without its own `pnpm-workspace.yaml` installs with `--ignore-workspace`, so
+   pnpm doesn't adopt Doctor's workspace above the lab. A corpus entry's `prepareCommands` (argv arrays, run in order from the
+   corpus root) follow the install, for apps that load a sibling package's `dist` or sit in a
+   project with its own lockfile (`nuxt-devtools` stubs its packages and installs
+   `playgrounds-ecosystem/modules`; `vueuse` builds `@vueuse/nuxt`).
 2. Runs `nuxt prepare` in every Nuxt app, meaning a `nuxt.config.*` beside a `package.json` outside
    `test`, `tests` and `fixtures` folders. An app whose config already registers `vite-doctor` uses
    its own registration; every other app gets the local `dist/nuxt.mjs` through its own layer
-   (`nuxt prepare --extends .perf-lab/doctor-layer/<corpus>--<app hash>`). The hash includes the
+   (`nuxt prepare --extends .perf-lab/doctor-layer/<corpus>--<app hash>`; a Nuxt CLI without
+   `--extends` runs the same steps through the app's `nuxt/kit`). The hash includes the
    corpus name and relative app directory. The manifest records the layer config's mtime, so one
    layer shared by every app would mark each manifest stale as soon as the next app is prepared.
    The lab registration tags the manifest with a per-invocation marker so the lab can verify
    which build wrote it.
-3. Writes `.perf-lab/prepared/<name>.json`: package manager, seconds, and for each step `ok` or
-   `failed` with the reason. A step that fails or passes `--timeout` minutes (default 10) is
-   recorded and skipped; nothing is retried. An unchanged manifest doesn't count as a successful
-   prepare. `--timeout` must be positive and convert to a whole number of milliseconds.
+3. Writes `.perf-lab/prepared/<name>.json`: package manager, seconds, for each step `ok` or
+   `failed` with the reason, and the corpus `status`, `ok` or `failed` with a `reason`. A step that
+   fails or passes `--timeout` minutes (default: the entry's `installTimeout`, else 10) is recorded
+   and skipped; nothing is retried. An unchanged manifest doesn't count as a successful prepare. An
+   app whose Nuxt version the Doctor module doesn't support (it needs Nuxt 4.1) is `unsupported`,
+   not failed: it has no manifest to wait for, and Doctor reports the gap. `--timeout` must be
+   positive and convert to a whole number of milliseconds.
+
+A corpus is prepared only when its status is `ok`: the install, its `prepareCommands` and every
+`nuxt prepare` passed. `precision` and `inventory` read any other corpus bare, and say why. Rerun
+`install` if the record predates the corpus `status` field. Each corpus takes its own lock, so one
+install job per corpus runs in parallel; don't run `inventory` or `precision` on a corpus while it
+installs.
 
 Known limits: the install does not build workspace packages, so a Nuxt app that loads a sibling
 package's `dist` fails `nuxt prepare` (vitehub's apps, glosslint's `examples/nuxt`), and a pin whose
 dependency has vanished from the registry fails the install (npmx.dev: a `pkg.pr.new` tarball
 returns 404). Both are recorded, not retried.
 
-`precision` uses a prepared copy when its pin matches, and prints a `Prepared` column. Prepared Nuxt
+`precision` uses a prepared copy when its pin matches and its status is `ok`, and prints a
+`Prepared` column. `inventory` records each corpus's `install` status and reason in its JSON and
+prints it in the corpus table. Prepared Nuxt
 manifests count as complete evidence only when the lab verified a fresh write by its Doctor
 registration and the build and manifest still match. An unverified manifest (including one from a
 corpus's own registration or a manifest without the marker) gives a labels-only verdict even if
@@ -275,7 +314,9 @@ Write `perf/labels/<CODE>.json` in the same PR as the Rule:
 - `analysis` is optional. A code from a workspace analysis (`dead-code`, `graph`, `dupes`,
   `health`) names it here, and the lab runs only that analysis through the config's `analyses`.
 - A positive needs `corpus`, `file` and `line`, where `line` is the line of the finding's range. The
-  lab reports a positive as missed unless a finding of the code sits on that file and line.
+  lab reports a positive as missed unless a finding of the code sits on that file and line. For
+  project-level positives, use `file: ""` without `line`, and set `messagePrefix` to the opening
+  text that identifies the expected declaration.
 - A control needs `corpus` and `file`. Add `line` to guard one spot; leave it out to say the whole
   file must stay clean. A control is code that looks like the bug but is correct: the near misses
   you built the Rule's guards for.

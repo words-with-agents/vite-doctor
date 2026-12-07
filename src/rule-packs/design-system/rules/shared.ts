@@ -51,7 +51,13 @@ import {
   tailwindConfigClasses,
   type TailwindConfigClasses,
 } from "./tailwind-config.js";
-import { baseUtility, colorUtility, plainUtility, splitVariants } from "./tailwind.js";
+import {
+  arbitraryUtility,
+  baseUtility,
+  colorUtility,
+  plainUtility,
+  splitVariants,
+} from "./tailwind.js";
 import {
   attributeFix,
   isSvgArtwork,
@@ -261,6 +267,7 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     report?.defaultArbitraryPolicy &&
     (isCustomArbitraryUtility(className, version?.major) ||
       isThemeVariableUtility(className) ||
+      (report.arbitraryValueKind !== "arbitraryValueWithScale" && isKeywordValue(className)) ||
       (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
       isKnownUnthemedProperty(className) ||
       isPrescribed(run.designDoc, className) ||
@@ -324,7 +331,8 @@ function isGrayAlias(run: FileRun, message: Linter.LintMessage, className: unkno
 
 /** The DESIGN.md color a palette class names, such as `slate-600` for `dark:bg-slate-600/50`. */
 function designToken(run: FileRun, className: string) {
-  if (!run.designTokens || !run.themeFile || run.layers?.unread.length) return undefined;
+  if (!run.designDoc || !run.designTokens || !run.themeFile || run.layers?.unread.length)
+    return undefined;
   const utility = plainUtility(className);
   const name = paletteColorClass.exec(utility)?.[2];
   const token = name && run.designTokens.get(name);
@@ -334,14 +342,21 @@ function designToken(run: FileRun, className: string) {
   const matches =
     Math.abs(color.rgb[3] - token.rgb[3]) <= 0.0001 &&
     [0, 1, 2].every((index) => Math.abs(color.rgb[index] - token.rgb[index]) <= color.tolerance);
-  return { name, declared: token.text, baseColor: color.text ?? hexColor(color.rgb), matches };
+  return {
+    name,
+    declarationPath: run.designDoc.path,
+    declared: token.text,
+    baseColor: color.text ?? hexColor(color.rgb),
+    matches,
+  };
 }
 
 function reportStyleColor(run: FileRun, color: StyleColor, styleColors: readonly StyleColor[]) {
   const { ctx } = run;
+  const problem = `The <style> block hardcodes the color ${color.text} in "${color.property}".`;
   ctx.report(
     run.diagnostic({
-      why: `The <style> block hardcodes the color ${color.text} in "${color.property}". ${fixedColorConsequence}`,
+      why: `${problem} ${fixedColorConsequence}`,
       fix: styleColorFix(color, styleColors),
     }),
     {
@@ -353,6 +368,7 @@ function reportStyleColor(run: FileRun, color: StyleColor, styleColors: readonly
       // A theme can also switch through selectors or variants this scan does not know.
       confidence: "heuristic-medium",
       fix: null,
+      siteGroup: { key: `${ctx.file.path}\0style`, label: problem },
       tags: ["design-system", "vue-style-block"],
     },
   );
@@ -383,9 +399,10 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
     !grayAlias &&
     suggested &&
     preservesSource(ctx, suggested.fix.range[0] + bomOffset, suggested.fix.range[1] + bomOffset);
+  const darkMode = darkModeOf(report, run.semanticColors, run.nuxtUi);
   const copy = designSystemCopy(options.rule, message, templates, options.docsUrl, report, {
     unreadLayers: partial,
-    darkMode: darkModeOf(report, run.semanticColors, run.nuxtUi),
+    darkMode,
     designDrift,
     grayAlias,
     attributeFix:
@@ -399,7 +416,18 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
           )
         : undefined,
   });
-  ctx.report(run.diagnostic(copy), {
+  // A drifted DESIGN.md color is one cause however many classes use it; any other kind is reported
+  // once per file.
+  const siteGroup =
+    options.rule !== "no-raw-colors"
+      ? undefined
+      : {
+          key: designDrift
+            ? `design-drift\0${run.themeFile}\0${designDrift.declarationPath}\0${designDrift.name}`
+            : [ctx.file.path, message.messageId, darkMode, partial?.join()].join("\0"),
+          label: copy.problem,
+        };
+  ctx.report(run.diagnostic({ why: copy.why, fix: copy.fix }), {
     ruleId: options.id,
     severity: ctx.severity,
     category: "ui",
@@ -421,6 +449,7 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
           ],
         }
       : null,
+    siteGroup,
     tags: ["design-system", "@shadcn/lint"],
   });
 }
@@ -695,13 +724,30 @@ const unscaledUtilities = new Set([
   "delay",
   "content",
 ]);
-const relativeValue = /\b(?:calc|env|min|max|clamp|var)\(|%|\d(?:[dsl]?v(?:w|h)|ch)(?![a-z])/i;
+const relativeValue =
+  /\b(?:calc|env|min|max|clamp|var)\(|%|(?:^|[\s_,(])[+-]?(?:\d*\.\d+|\d+)(?:[dsl]?v(?:w|h|i|b|min|max)|r?lh|cq(?:w|h|i|b|min|max)|ch)(?=$|[\s_,)])/i;
+
+// CSS-wide keywords and system colors name no value a theme could hold: `rounded-[inherit]` says
+// "use the parent's", and `bg-[Canvas]` is whatever the browser's color scheme paints.
+const keywordValue =
+  /^(?:inherit|initial|unset|revert(?:-layer)?|currentcolor|canvas(?:text)?|(?:link|visited|active|gray)text|button(?:face|text|border)|field(?:text)?|highlight(?:text)?|selecteditem(?:text)?|mark(?:text)?|accentcolor(?:text)?)$/i;
+
+function isKeywordValue(token: string): boolean {
+  const parts = arbitraryUtility(token);
+  return !!parts && !parts.negative && keywordValue.test(parts.value);
+}
 
 function isUnscaledUtility(token: string): boolean {
-  const match = /^-?([a-z][\w-]*?)-\[([^\]]*)\]!?$/.exec(baseUtility(token));
-  if (!match) return false;
-  const [, utility, value] = match;
-  return (unscaledUtilities.has(utility) || relativeValue.test(value)) && !hasLiteralColor(value);
+  const parts = arbitraryUtility(token);
+  if (!parts || parts.modifier) return false;
+  const { utility, value } = parts;
+  const unquoted = value.replace(
+    /\burl\((?:\\.|[^\\)])*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gi,
+    "",
+  );
+  return (
+    (unscaledUtilities.has(utility) || relativeValue.test(unquoted)) && !hasLiteralColor(value)
+  );
 }
 
 const colorTransition =
