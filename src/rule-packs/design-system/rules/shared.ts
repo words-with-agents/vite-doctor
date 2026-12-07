@@ -307,7 +307,8 @@ function isDeclaredTintUtility(doc: DesignDoc | undefined, className: string): b
 
 /** The DESIGN.md color a palette class names, such as `slate-600` for `dark:bg-slate-600/50`. */
 function designToken(run: FileRun, className: string) {
-  if (!run.designTokens || !run.themeFile || run.layers?.unread.length) return undefined;
+  if (!run.designDoc || !run.designTokens || !run.themeFile || run.layers?.unread.length)
+    return undefined;
   const utility = plainUtility(className);
   const name = paletteColorClass.exec(utility)?.[2];
   const token = name && run.designTokens.get(name);
@@ -317,7 +318,13 @@ function designToken(run: FileRun, className: string) {
   const matches =
     Math.abs(color.rgb[3] - token.rgb[3]) <= 0.0001 &&
     [0, 1, 2].every((index) => Math.abs(color.rgb[index] - token.rgb[index]) <= color.tolerance);
-  return { name, declared: token.text, baseColor: color.text ?? hexColor(color.rgb), matches };
+  return {
+    name,
+    declarationPath: run.designDoc.path,
+    declared: token.text,
+    baseColor: color.text ?? hexColor(color.rgb),
+    matches,
+  };
 }
 
 function reportStyleColor(run: FileRun, color: StyleColor, styleColors: readonly StyleColor[]) {
@@ -389,7 +396,7 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
       ? undefined
       : {
           key: designDrift
-            ? `design-drift\0${run.themeFile}\0${designDrift.name}`
+            ? `design-drift\0${run.themeFile}\0${designDrift.declarationPath}\0${designDrift.name}`
             : [ctx.file.path, message.messageId, darkMode, partial?.join()].join("\0"),
           label: copy.problem,
         };

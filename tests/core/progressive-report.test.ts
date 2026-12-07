@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { createReport, type DoctorRunOptions, type DoctorRunResult } from "../../src/core/index.ts";
+import { runProjectFixture } from "../../src/core/testkit.ts";
 import { runViteDoctor } from "../../src/doctor.ts";
+import { noRawColors } from "../../src/rule-packs/design-system/index.ts";
 import { writeMcpToolProject } from "../report-reader-env.ts";
 
 let root: string;
@@ -274,6 +276,40 @@ describe("an agent report counts design-system findings per Rule", () => {
 
   const styleCount = (rule: string) =>
     style.diagnostics.filter((diagnostic) => diagnostic.ruleId === rule).length;
+
+  test("a counted drift finding includes files of grouped sites, not related evidence", async () => {
+    const drift = await runProjectFixture({
+      framework: "vue",
+      dependencies: { tailwindcss: "^4.0.0" },
+      rules: [noRawColors],
+      files: {
+        "DESIGN.md": '---\ncolors:\n  slate-900: "#1e293b"\n---\n',
+        "src/theme.css": '@import "tailwindcss";',
+        ...Object.fromEntries(
+          Array.from({ length: 50 }, (_, index) => [
+            `src/Card${index}.vue`,
+            '<template><p class="bg-slate-900 text-slate-900" /></template>',
+          ]),
+        ),
+      },
+    });
+    expect(drift.diagnostics).toHaveLength(1);
+    const [finding] = drift.diagnostics;
+    finding.related?.push({ file: join(drift.root, "theme.css"), message: "Theme context" });
+    const framework = style.diagnostics.find((item) => item.ruleId.startsWith("nuxt/"))!;
+    const output = report(
+      "agent",
+      8000,
+      {
+        ...drift,
+        diagnostics: [finding, { ...framework, file: join(drift.root, "src/Index.vue") }],
+      },
+      { root: drift.root },
+    );
+    expect(JSON.parse(output).groups).toContainEqual(
+      expect.objectContaining({ code: "DS0002", count: 1, files: 50, diagnostics: [] }),
+    );
+  });
 
   test("framework findings come first, then one count line per design-system Rule", () => {
     expect(styleCount("design-system/no-raw-colors")).toBe(37);

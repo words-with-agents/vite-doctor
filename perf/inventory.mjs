@@ -50,11 +50,13 @@ export function inventoryFindings(corpus, diagnostic) {
       line: diagnostic.location?.line,
       message: diagnostic.message,
     },
-    ...(diagnostic.related ?? []).map((site) => ({
-      ...finding,
-      file: site.path,
-      line: site.range?.line,
-      message: site.message,
-    })),
+    ...(diagnostic.related ?? [])
+      .filter((site) => site.groupedSite === true)
+      .map((site) => ({
+        ...finding,
+        file: site.path,
+        line: site.range?.line,
+        message: site.message,
+      })),
   ];
 }

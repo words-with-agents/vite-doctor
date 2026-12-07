@@ -131,7 +131,13 @@ export interface Diagnostic {
   range?: SourceRange;
   suggestion?: string;
   fix?: Fix | null;
-  related?: Array<{ file: string; range?: SourceRange; message: string }>;
+  related?: Array<{
+    file: string;
+    range?: SourceRange;
+    message: string;
+    /** Marks another reported occurrence of this finding, not contextual evidence. */
+    groupedSite?: true;
+  }>;
   tags?: string[];
   fingerprint?: string;
   /** Distinguishes findings with identical text and source locations. */
@@ -162,7 +168,7 @@ export interface Diagnostic {
    * Reports one finding for many sites. After suppressions, baselines, and changed-line scoping,
    * which still read each site, Diagnostics with the same `key` become one: the first site in file
    * and offset order stays, and the others move to `related` with their `label`. The finding keeps
-   * an edit plan only when every site has one.
+   * an edit plan only when all sites have compatible edits of the same kind in the same file.
    */
   siteGroup?: { key: string; label: string };
   analysisPhase?: ExecutionKind;

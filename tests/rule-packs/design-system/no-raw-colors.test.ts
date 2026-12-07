@@ -9,6 +9,23 @@ const tailwind = { tailwindcss: "^4.0.0" };
 const theme =
   '@import "tailwindcss";\n@theme { --color-primary: #3b82f6; --color-muted: #f4f4f5; }\n';
 
+test("keeps both suggestions but omits conflicting edits to one class literal", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/App.vue": '<template><div class="text-blue-500 border-blue-500" /></template>',
+    },
+  });
+  expect(result.diagnostics).toHaveLength(1);
+  const [finding] = result.diagnostics;
+  expect(finding.suggestion).toContain("text-primary");
+  expect(finding.related?.[0]?.message).toContain("border-primary");
+  expect(finding.fix).toBeNull();
+});
+
 test.each([
   ['@import "tailwindcss" prefix(tw); @theme static { --color-brand: #123456; }', ""],
   [":root { --color-brand: #123456; }", ""],
@@ -1172,6 +1189,39 @@ test("reports DESIGN.md drift once per declared name, with every other site rela
     ["B.vue", expect.stringMatching(/^"text-slate-900" uses base color/)],
   ]);
   expect(drift.fix).toBeNull();
+});
+
+test("groups by the resolved DESIGN.md declaration when workspace apps share a theme", async () => {
+  const packages = Object.fromEntries(
+    ["a", "b", "c"].flatMap((name) => [
+      [`apps/${name}/package.json`, JSON.stringify({ name, dependencies: tailwind })],
+      [`apps/${name}/components.json`, JSON.stringify({ tailwind: { css: "../../theme.css" } })],
+      [`apps/${name}/App.vue`, '<template><p class="bg-slate-900" /></template>'],
+    ]),
+  );
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      ...packages,
+      "pnpm-workspace.yaml": "packages:\n  - apps/*\n",
+      "theme.css": theme,
+      "DESIGN.md": '---\ncolors:\n  slate-900: "#1e293b"\n---\n',
+      "apps/b/DESIGN.md": '---\ncolors:\n  slate-900: "#29354b"\n---\n',
+    },
+  });
+  expect(result.diagnostics).toMatchObject([
+    {
+      file: expect.stringMatching(/apps\/a\/App.vue$/),
+      suggestion: expect.stringContaining("--color-slate-900: #1e293b"),
+      related: [{ file: expect.stringMatching(/apps\/c\/App.vue$/) }],
+    },
+    {
+      file: expect.stringMatching(/apps\/b\/App.vue$/),
+      suggestion: expect.stringContaining("--color-slate-900: #29354b"),
+    },
+  ]);
 });
 
 test.each([

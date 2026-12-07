@@ -3,6 +3,7 @@ import { relative, resolve } from "pathe";
 import type { DoctorConfig } from "../config.js";
 import type {
   Diagnostic,
+  FixEdit,
   DoctorRunResult,
   DoctorSeverity,
   DoctorFramework,
@@ -124,21 +125,15 @@ function groupSites(diagnostics: Diagnostic[]): Diagnostic[] {
     const [first, ...rest] = group;
     for (const site of rest) merged.set(site, null);
     if (!rest.length) continue;
-    const fix = group.every((site) => site.fix?.kind === first.fix?.kind && site.fix?.edits.length)
-      ? {
-          kind: first.fix!.kind,
-          message: `Apply the edit at each of the ${group.length} sites.`,
-          edits: group.flatMap((site) => site.fix!.edits),
-        }
-      : null;
     merged.set(first, {
       ...first,
-      fix: group.every((site) => site.file === first.file) ? fix : null,
+      fix: groupedFix(first, group),
       related: [
         ...(first.related ?? []),
         ...rest.map((site) => ({
           file: site.file,
           range: site.range,
+          groupedSite: true as const,
           message:
             !site.suggestion || site.suggestion === first.suggestion
               ? site.siteGroup!.label
@@ -152,6 +147,37 @@ function groupSites(diagnostics: Diagnostic[]): Diagnostic[] {
     const next = merged.get(diagnostic);
     return next === undefined ? [diagnostic] : next ? [next] : [];
   });
+}
+
+function groupedFix(first: Diagnostic, group: Diagnostic[]): Diagnostic["fix"] {
+  const kind = first.fix?.kind;
+  if (!kind) return null;
+  const edits: FixEdit[] = [];
+  for (const site of group) {
+    if (site.file !== first.file || site.fix?.kind !== kind || !site.fix.edits.length) return null;
+    for (const edit of site.fix.edits) edits.push(edit);
+  }
+  edits.sort((a, b) => a.range.start - b.range.start || a.range.end - b.range.end);
+  const combined: FixEdit[] = [];
+  for (const edit of edits) {
+    const previous = combined.at(-1);
+    if (previous) {
+      if (
+        edit.range.start === previous.range.start &&
+        edit.range.end === previous.range.end &&
+        edit.text === previous.text
+      )
+        continue;
+      if (edit.range.start === previous.range.start || edit.range.start < previous.range.end)
+        return null;
+    }
+    combined.push(edit);
+  }
+  return {
+    kind,
+    message: `Apply the edit at each of the ${group.length} sites.`,
+    edits: combined,
+  };
 }
 
 function baselinePackageRoots(session: ScanSession): string[] {
