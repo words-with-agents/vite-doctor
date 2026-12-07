@@ -24,11 +24,13 @@ import { arbitraryClassKey, designDoc, type DesignDoc } from "../design-doc.js";
 import { isNuxtUiColorClass, isNuxtUiStyle, nuxtUiColors, nuxtUiColorUtility } from "./nuxt-ui.js";
 import { packageLayers, type PackageLayers } from "./layers.js";
 import {
+  distinctHues,
   hasLiteralColor,
   hexColor,
   literalColors,
   namedColorHex,
   parseRgb,
+  rainbowHues,
   samePaint,
 } from "./paint.js";
 import { projectPaletteColor } from "./palette-theme.js";
@@ -205,6 +207,7 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   if (run.classEvidence?.has(className)) return false;
   if (message.messageId?.startsWith("paletteClass") && designToken(run, className)?.matches)
     return false;
+  if (message.messageId?.startsWith("paletteClass") && isRainbowStop(report)) return false;
   if (run.tailwindConfig) {
     const read = configClass(run.tailwindConfig, className, message.messageId === "unknownVariant");
     if (typeof read === "object") addEvidenceGap(ctx, read.gap);
@@ -458,6 +461,51 @@ const paletteColorClass =
   /^(.+?)-((?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|mauve|olive|mist|taupe)-\d+|black|white|\[.+\])(?:\/[\w.%[\]]+)?$/;
 const arbitraryColor =
   /^(?:color:|#[\da-f]+$|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\()/i;
+
+// HSL hues of Tailwind's 500 shades, the comparison the <style> gradient check makes on literals.
+const paletteHues = new Map(
+  Object.entries({
+    red: 0,
+    orange: 25,
+    amber: 38,
+    yellow: 45,
+    lime: 84,
+    green: 142,
+    emerald: 160,
+    teal: 173,
+    cyan: 189,
+    sky: 199,
+    blue: 217,
+    indigo: 239,
+    violet: 258,
+    purple: 271,
+    fuchsia: 292,
+    pink: 330,
+    rose: 350,
+  }),
+);
+const gradientStop = /^(?:from|via|to)-([a-z]+)-\d+(?:\/[\w.%[\]]+)?$/;
+
+/** `from-pink-500 via-yellow-400 to-cyan-500`: a stop of a gradient through three or more hues. */
+function isRainbowStop(report: RecordedReport | undefined): boolean {
+  const className = report?.data.className;
+  if (!report?.classList || typeof className !== "string") return false;
+  const stop = (token: string) => {
+    const variants = splitVariants(token);
+    const hue = paletteHues.get(
+      gradientStop.exec(variants.pop()!.replace(/^!|!$/g, ""))?.[1] ?? "",
+    );
+    return hue === undefined ? undefined : { hue, variants: variants.join(":") };
+  };
+  const flagged = stop(className);
+  if (!flagged) return false;
+  const hues = report.classList
+    .split(/\s+/)
+    .map(stop)
+    .filter((other) => other?.variants === flagged.variants)
+    .map((other) => other!.hue);
+  return distinctHues(hues) >= rainbowHues;
+}
 
 /** A `border` width next to `dark:border-zinc-700` sets no color, so it is not a pair. */
 function darkModeOf(

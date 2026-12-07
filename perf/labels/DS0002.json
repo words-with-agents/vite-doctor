@@ -37,6 +37,12 @@
       "file": "apps/web/app/pages/admin/overview.vue",
       "line": 139,
       "note": "text-gray-400 dark:text-gray-500 while the app styles neutrals through --color-default-* (styles/code-theme.css)"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/components/meta/AboutKoelModal.vue",
+      "line": 105,
+      "note": "a two-hue purple gradient stays a hardcoded color the theme never reaches"
     }
   ],
   "controls": [
@@ -93,6 +99,17 @@
       "file": "src/components/auth/AuthPageShell.vue",
       "line": 97,
       "note": "text-slate-500 dark:text-slate-300: DESIGN.md declares slate-500 #64748b and slate-300 #cbd5e1"
+    },
+    {
+      "corpus": "artsite",
+      "file": "app/components/home/Name.vue",
+      "note": "a 17-stop rainbow linear-gradient clipped to the name text: artwork no theme token expresses"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/components/layout/main-wrapper/side-sheet/AiButton.vue",
+      "line": 53,
+      "note": "a seven-stop conic rainbow that spins on hover: artwork, like a multi-color SVG"
     }
   ],
   "audit": {
@@ -363,11 +380,11 @@
       {
         "shape": "<style> hex/rgb color",
         "corpus": "koel",
-        "findings": 21,
-        "read": 10,
+        "findings": 14,
+        "read": 9,
         "correct": 0,
         "debatable": 9,
-        "false": 1
+        "false": 0
       },
       {
         "shape": "palette class, fixed",
@@ -388,13 +405,13 @@
         "false": 0
       },
       {
-        "shape": "<style> hex color (rainbow gradient)",
+        "shape": "<style> hex color (rainbow gradient, fixed by this change)",
         "corpus": "artsite",
-        "findings": 17,
-        "read": 10,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 10
+        "false": 0
       },
       {
         "shape": "palette class far from theme, fixed",

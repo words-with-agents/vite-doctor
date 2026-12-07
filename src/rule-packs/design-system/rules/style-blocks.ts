@@ -1,5 +1,5 @@
 import type { AtRule, Declaration, Node, Root, Rule } from "postcss";
-import { alphaOf } from "./paint.js";
+import { alphaOf, distinctHues, hueOf, parseRgb, rainbowHues } from "./paint.js";
 
 export interface StyleColor {
   /** SFC offsets of the color literal. */
@@ -107,7 +107,9 @@ export async function styleBlockColors(
       const start = valueOffset(decl);
       if (start === undefined) return;
       const value = decl.raws.value?.raw ?? decl.value;
-      for (const literal of colorLiterals(value, css.slice(start, start + value.length))) {
+      const literals = colorLiterals(value, css.slice(start, start + value.length));
+      if (isRainbowGradient(value, literals)) return;
+      for (const literal of literals) {
         const text = block.content.slice(start + literal.start, start + literal.end);
         const alpha = alphaOf(text);
         if (alpha === 0) continue;
@@ -124,6 +126,17 @@ export async function styleBlockColors(
     });
   }
   return { colors, unparsed };
+}
+
+// A multi-hue gradient is artwork, like a multi-color SVG: no theme token can express a rainbow.
+function isRainbowGradient(value: string, literals: ReturnType<typeof colorLiterals>): boolean {
+  if (!/gradient\(/i.test(value)) return false;
+  const hues = literals.flatMap(({ start, end }) => {
+    const rgb = parseRgb(value.slice(start, end));
+    const hue = rgb && hueOf(rgb);
+    return hue === undefined ? [] : [hue];
+  });
+  return distinctHues(hues) >= rainbowHues;
 }
 
 function loadPostcss(): Promise<Parse> {

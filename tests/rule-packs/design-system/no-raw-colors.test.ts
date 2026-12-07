@@ -869,6 +869,43 @@ test.each([
   expect(result.diagnostics.map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual(["text-secondary"]);
 });
 
+test("a gradient through three or more hues is artwork, while a two-hue or gray gradient still reports", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/App.vue": `<template>
+  <div class="bg-gradient-to-r from-pink-500 via-yellow-400 to-cyan-500" />
+  <div class="bg-gradient-to-r from-emerald-300 via-cyan-400 to-blue-600" />
+</template>
+<style>
+.rainbow { background: conic-gradient(from 0deg, #f06, #f90, #ff0, #3c0, #09f, #93f, #f06); }
+.duo { background-image: linear-gradient(90deg, #c62be8, #671ce4); }
+.gray { background: linear-gradient(#111, #333, #555); }
+</style>`,
+    },
+  });
+  expect(
+    result.diagnostics.map(({ why }) =>
+      why
+        .match(/^"([^"]+)"|color (#\w+)/)
+        ?.slice(1)
+        .join(""),
+    ),
+  ).toEqual([
+    "#c62be8",
+    "#671ce4",
+    "#111",
+    "#333",
+    "#555",
+    "from-emerald-300",
+    "via-cyan-400",
+    "to-blue-600",
+  ]);
+});
+
 test("accepts palette classes whose name and value DESIGN.md declares, and names the drift otherwise", async () => {
   const result = await runProjectFixture({
     framework: "vue",
