@@ -347,13 +347,13 @@ function playsDocumentedRole(doc: DesignDoc | undefined, className: string): boo
   );
 }
 
-const borderColorUtility = /^border(?:-[xytrblse])?$/;
-const borderWidthUtility =
-  /^border(?:-[xytrblse])?(?:-(?:\d+|\[(?:length:)?[\d.]+(?:px|r?em)\]|\(length:.+\)))?$/;
+const borderColorUtility = /^border(?:-[xytrblse]|-b[se])?$/;
+const otherBoxBorderWidth = /^border(?:-[xytrblse]|-b[se])?(?:-\d+)?$/;
+const staysOnHost =
+  /^(?:dark|hover|focus|focus-visible|focus-within|active|disabled|sm|md|lg|xl|2xl)$/;
 const reachesOtherBox =
-  /^(?:\*{1,2}|after|before|file|placeholder|marker|selection|first-line|first-letter|backdrop|\[.*)$/;
-// Words Tailwind spells without a dash; any other bare word may be a component class that sets a border.
-const tailwindWords = new Set([
+  /^(?:\*{1,2}|after|before|file|placeholder|marker|selection|first-line|first-letter|backdrop)$/;
+const borderlessUtilities = new Set([
   "absolute",
   "block",
   "contents",
@@ -381,19 +381,28 @@ const tailwindWords = new Set([
   "visible",
 ]);
 
-/** `dark:border-gray-600` on an element whose own classes set no border width, so no border is drawn. */
+function isPaletteBorderColor(token: string): boolean {
+  const match = paletteColorClass.exec(plainUtility(token));
+  return !!match && borderColorUtility.test(match[1]) && !match[2].startsWith("[");
+}
+
 function paintsNoBorder(report: RecordedReport | undefined, className: string): boolean {
-  const flagged = splitVariants(className);
-  const utility = plainUtility(className);
-  const color = paletteColorClass.exec(utility)?.[1];
-  if (!report?.elementClasses || !color || !borderColorUtility.test(color)) return false;
-  if (flagged.slice(0, -1).some((variant) => reachesOtherBox.test(variant))) return false;
+  if (!report?.elementClasses || !isPaletteBorderColor(className)) return false;
+  if (
+    !splitVariants(className)
+      .slice(0, -1)
+      .every((variant) => staysOnHost.test(variant))
+  )
+    return false;
   return report.elementClasses.every((token) => {
-    const parts = splitVariants(token);
-    const base = parts.pop()!.replace(/^!|!$/g, "");
-    if (!parts.length && !base.includes("-") && !tailwindWords.has(base)) return false;
-    return !(
-      borderWidthUtility.test(base) && !parts.some((variant) => reachesOtherBox.test(variant))
+    const variants = splitVariants(token);
+    const base = variants.pop()!.replace(/^!|!$/g, "");
+    if (!variants.every((variant) => staysOnHost.test(variant) || reachesOtherBox.test(variant)))
+      return false;
+    return (
+      borderlessUtilities.has(base) ||
+      isPaletteBorderColor(token) ||
+      (otherBoxBorderWidth.test(base) && variants.some((variant) => reachesOtherBox.test(variant)))
     );
   });
 }

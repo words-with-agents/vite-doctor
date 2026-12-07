@@ -922,6 +922,66 @@ test("skips a border color on an element that sets no border width, and keeps ev
   ]);
 });
 
+test("keeps border colors when the start tag cannot establish whether the border paints", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/BaseCard.vue": '<template><div class="border" /></template>',
+      "src/App.vue": `<script setup>
+import BaseCard from './BaseCard.vue'
+</script>
+<template>
+  <div style="border-width: 1px" class="border-red-300" />
+  <div :style="{ borderWidth: '1px' }" class="border-orange-300" />
+  <BaseCard class="border-blue-300" />
+  <base-card class="border-indigo-300" />
+  <div class="card-frame border-green-300" />
+  <div class="border-teal-300" v-bind="attrs" />
+</template>
+<style scoped>.card-frame { border-width: 1px }</style>`,
+    },
+  });
+  expect(sites(result.diagnostics).map((site) => site.why.split('" ')[0].slice(1))).toEqual([
+    "border-red-300",
+    "border-orange-300",
+    "border-blue-300",
+    "border-indigo-300",
+    "border-green-300",
+    "border-teal-300",
+  ]);
+});
+
+test("keeps border colors when arbitrary or logical utilities may paint the host border", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/App.vue": `<template>
+  <div class="border-[length:var(--hairline)] border-pink-300" />
+  <div class="border-[0.5vw] border-red-300" />
+  <div class="[border-width:3px] border-green-300" />
+  <div class="border-bs border-blue-300" />
+  <div class="[&amp;:focus]:border border-cyan-300" />
+  <div class="[&amp;>*]:border-teal-300" />
+  <div class="dark:after:border before:border dark:border-rose-300" />
+</template>`,
+    },
+  });
+  expect(sites(result.diagnostics).map((site) => site.why.split('" ')[0].slice(1))).toEqual([
+    "border-pink-300",
+    "border-red-300",
+    "border-green-300",
+    "border-blue-300",
+    "border-cyan-300",
+    "[&>*]:border-teal-300",
+  ]);
+});
+
 test("skips black and white QR fills without exempting other SVGs in QR components", async () => {
   const qr = '<svg viewBox="0 0 1 1"><rect fill="#FFFFFF" /><rect fill="#000000" /></svg>';
   const close = '<svg><path stroke="#ef4444" /></svg>';

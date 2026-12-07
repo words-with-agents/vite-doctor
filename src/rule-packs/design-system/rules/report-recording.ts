@@ -31,7 +31,7 @@ export type RecordedReport = {
   /** The whole class string a raw palette class was found in. */
   classList?: string;
   classArray?: string;
-  /** Every class on the element a raw palette class sits on; undefined when a binding can add more. */
+  /** Static classes on a native element eligible for the unpainted-border check. */
   elementClasses?: string[];
   svgPaints?: SvgPaintEvidence;
   styleCall?: StyleCall;
@@ -431,21 +431,29 @@ function stringValue(node: LintNode | undefined): string | undefined {
   }
 }
 
+const plainHtmlContainer =
+  /^(?:a|article|aside|div|footer|header|li|main|nav|ol|p|section|span|ul)$/;
+
 function elementClasses(node: LintNode | undefined): string[] | undefined {
   let tag = node?.parent;
   while (tag && tag.type !== "VStartTag") tag = tag.parent;
-  // Preflight leaves `<hr>` its border.
-  if (tag?.type !== "VStartTag" || tag.parent.name === "hr") return undefined;
+  if (
+    tag?.type !== "VStartTag" ||
+    tag.parent.namespace !== "http://www.w3.org/1999/xhtml" ||
+    !plainHtmlContainer.test(tag.parent.rawName)
+  )
+    return undefined;
   const classes: string[] = [];
   for (const attribute of tag.attributes) {
     if (attribute.directive) {
       const name = attribute.key.argument;
       if (
         attribute.key.name.name === "bind" &&
-        (!name || name.type !== "VIdentifier" || name.name === "class")
+        (!name || name.type !== "VIdentifier" || /^(?:class|style|is)$/i.test(name.name))
       )
         return undefined;
-    } else if (attribute.key.name === "class" && attribute.value)
+    } else if (attribute.key.name === "style" || attribute.key.name === "is") return undefined;
+    else if (attribute.key.name === "class" && attribute.value)
       classes.push(...attribute.value.value.split(/\s+/));
   }
   return classes.filter(Boolean);
