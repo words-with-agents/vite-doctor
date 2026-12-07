@@ -480,6 +480,32 @@ controller = new AbortController()
 return () => controller.abort()`,
     2,
   ],
+  [
+    "disposer returned by the caller of the acquiring helper",
+    `function init() {
+  let timer
+  function applySelection() {
+    timer = setInterval(() => {}, 1000)
+  }
+  applySelection()
+  return () => clearInterval(timer)
+}
+return init()`,
+    4,
+  ],
+  [
+    "optional call to a mutable cleanup callback",
+    `let cleanup
+function endDrag() { cleanup?.() }
+function startDrag() {
+  const move = () => {}
+  window.addEventListener('mousemove', move)
+  window.addEventListener('mouseup', endDrag, { once: true })
+  cleanup = () => window.removeEventListener('mousemove', move)
+}
+return { startDrag }`,
+    5,
+  ],
 ])("cleanup keeps the warning: %s", async (_name, body, line) => {
   const result = await runRuleFixture({
     rule: requireLifecycleCleanup,
