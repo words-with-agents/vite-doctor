@@ -29,34 +29,39 @@ export function codeTable(rows) {
 }
 
 /**
- * The fields of a report diagnostic that a labeler reads, one entry per site. A grouped finding
- * lists its other sites in `related`, and labels and audits count sites, so counts stay
- * comparable across runs that group differently.
+ * The fields of a report diagnostic that a reader judges. A finding is one diagnostic: a grouped
+ * diagnostic keeps its primary location as the finding's and lists its other sites in `sites`.
  * @param {string} corpus
  * @param {any} diagnostic
  */
-export function inventoryFindings(corpus, diagnostic) {
-  const finding = {
+export function inventoryFinding(corpus, diagnostic) {
+  const sites = (diagnostic.related ?? [])
+    .filter((site) => site.groupedSite === true)
+    .map((site) => ({
+      file: site.path,
+      line: site.range?.line,
+      column: site.range?.column,
+      message: site.message,
+    }));
+  return {
     corpus,
     code: diagnostic.code,
     rule: diagnostic.rule,
     severity: diagnostic.severity,
     confidence: diagnostic.confidence,
+    file: diagnostic.location?.path,
+    line: diagnostic.location?.line,
+    column: diagnostic.location?.column,
+    message: diagnostic.message,
+    ...(sites.length && { sites }),
   };
-  return [
-    {
-      ...finding,
-      file: diagnostic.location?.path,
-      line: diagnostic.location?.line,
-      message: diagnostic.message,
-    },
-    ...(diagnostic.related ?? [])
-      .filter((site) => site.groupedSite === true)
-      .map((site) => ({
-        ...finding,
-        file: site.path,
-        line: site.range?.line,
-        message: site.message,
-      })),
-  ];
+}
+
+/**
+ * The finding and each of its grouped sites, for labels: a control on any site of a grouped
+ * finding is still reported.
+ * @param {ReturnType<typeof inventoryFinding>} finding
+ */
+export function findingSites({ sites = [], ...finding }) {
+  return [finding, ...sites.map((site) => ({ ...finding, ...site }))];
 }

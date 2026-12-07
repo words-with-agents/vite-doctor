@@ -1,0 +1,1 @@
+{"corpus":"agency-os","code":"NUXT0038","file":"modules/directus/runtime/plugins/directus.ts","line":25,"column":4,"message":"refreshNuxtData() without keys refreshes every active async-data entry.","verdict":"correct","cluster":"keyless refreshNuxtData","reason":"read before round 10 in a fully read correct cluster","reader":"audit-before-r10","doctor":"0ddb65ffec4"}

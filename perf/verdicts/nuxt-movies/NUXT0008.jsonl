@@ -1,0 +1,1 @@
+{"corpus":"nuxt-movies","code":"NUXT0008","file":"app/components/photo/Modal.vue","line":43,"column":5,"message":"Nuxt images should declare dimensions or responsive sizes.","verdict":"correct","cluster":"labeled positive","reason":"NuxtImg without dimensions","reader":"positive-label-before-r10","doctor":"31f179f8b"}

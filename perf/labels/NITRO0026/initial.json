@@ -1,0 +1,41 @@
+{
+  "rule": "nitro/runtime/no-process-env-in-server",
+  "positives": [
+    {
+      "corpus": "nuxt-com",
+      "file": "server/api/examples/code-explorer/[...path].get.ts",
+      "line": 280,
+      "note": "NUXT_EXAMPLES_PATH is an application setting read from process.env"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "server/utils/nuxters.ts",
+      "line": 412,
+      "note": "NUXT_GITHUB_TOKEN read directly"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "server/utils/team.ts",
+      "line": 45,
+      "note": "NUXT_ADMIN_GITHUB_LOGINS read directly"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "server/utils/directus-server.ts",
+      "line": 14,
+      "note": "DIRECTUS_URL read at module scope"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "nuxt-com",
+      "file": "server/utils/github.ts",
+      "note": "reads config through useRuntimeConfig"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "server/utils/l10n/access.ts",
+      "note": "reads config through useRuntimeConfig"
+    }
+  ]
+}

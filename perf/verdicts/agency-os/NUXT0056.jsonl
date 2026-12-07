@@ -1,0 +1,1 @@
+{"corpus":"agency-os","code":"NUXT0056","file":"pages/[...permalink].vue","line":214,"column":1,"message":"A head value passed to useHead() comes from runtime input that may need validation.","verdict":"debatable","cluster":"canonical from CMS metadata","reason":"read before round 10 in a fully read debatable cluster","reader":"audit-before-r10","doctor":"0ddb65ffec4"}

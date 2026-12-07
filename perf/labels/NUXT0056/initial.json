@@ -1,0 +1,25 @@
+{
+  "rule": "nuxt/security/prefer-useheadsafe-for-untrusted-values",
+  "positives": [
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/pages/topic/[id]/index.vue",
+      "line": 158,
+      "note": "user topic content into ld+json innerHTML"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/pages/toolset/[id]/index.vue",
+      "line": 149,
+      "note": "user toolset content into ld+json innerHTML"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "sink",
+      "file": "app/app.vue",
+      "line": 23,
+      "note": "canonical link on a fixed https origin plus route.path"
+    }
+  ]
+}

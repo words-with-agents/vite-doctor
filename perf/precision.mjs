@@ -68,6 +68,49 @@ export function sampleFindings(findings, seed, limit = sampleSize) {
 }
 
 /**
+ * One code's labels from its shape files (`perf/labels/<CODE>/<shape>.json`), so a change that
+ * labels a new shape adds a file instead of editing a shared one. Every file names the same Rule
+ * and analysis; declarations for one corpus join their guards and must agree on options.
+ * @param {string} code
+ * @param {{ shape: string, labels: any }[]} files
+ */
+export function mergeLabels(code, files) {
+  if (!files.length) throw new Error(`${code} has no shape files.`);
+  const fail = (shape, message) => {
+    throw new Error(`perf/labels/${code}/${shape}.json: ${message}`);
+  };
+  const [first] = files;
+  const merged = { code, rule: first.labels.rule, positives: [], controls: [] };
+  const declarations = {};
+  for (const { shape, labels } of files) {
+    if (typeof labels?.rule !== "string" || !labels.rule)
+      fail(shape, "rule must be the Rule id that reports the code");
+    if (Object.hasOwn(labels, "code") || Object.hasOwn(labels, "audit"))
+      fail(shape, "the directory names the code, and verdicts live in perf/verdicts");
+    if (labels.rule !== merged.rule)
+      fail(shape, `rule ${labels.rule} differs from ${first.shape}.json's ${merged.rule}`);
+    if ((labels.analysis ?? first.labels.analysis) !== first.labels.analysis)
+      fail(shape, `analysis differs from ${first.shape}.json`);
+    if (labels.analysis) merged.analysis = labels.analysis;
+    merged.positives.push(...(labels.positives ?? []));
+    merged.controls.push(...(labels.controls ?? []));
+    for (const [corpus, declaration] of Object.entries(labels.declarations ?? {})) {
+      const previous = (declarations[corpus] ??= {});
+      if (declaration.guards) previous.guards = [...(previous.guards ?? []), ...declaration.guards];
+      if (declaration.options === undefined) continue;
+      if (
+        previous.options !== undefined &&
+        !isDeepStrictEqual(previous.options, declaration.options)
+      )
+        fail(shape, `declarations.${corpus}.options differ from another shape file`);
+      previous.options = declaration.options;
+    }
+  }
+  if (Object.keys(declarations).length) merged.declarations = declarations;
+  return merged;
+}
+
+/**
  * The config one Doctor run uses for these labels. Without a preset, every labeled Rule is forced to
  * `warn` on top of `strict`, so an opt-in Rule runs and a control stays reported after its code moves
  * to `strict`. With a preset, the config only extends it: a code the preset dropped stops firing.
@@ -166,19 +209,13 @@ export function precisionTable(results) {
  * Splits labels by whether a preset turns their Rule on, read from the Rule Packs a Doctor build
  * ships. Global presets cannot activate explicit-only packs, and `strict` falls back to a pack's
  * recommended list. A Rule no pack ships (a workspace analysis) runs whenever its analysis is named,
- * so precision includes its labels by default. Audit checks only the build's enabled Rules.
+ * so precision includes its labels.
  * @template {{ rule: string }} L
  * @param {L[]} labelsList
  * @param {{ rules: { meta: { id: string } }[], presets: Record<string, string[] | undefined>, activation?: unknown }[]} packs
  * @param {"auto" | "strict"} preset
- * @param {{ includeWorkspaceAnalyses?: boolean }} [options]
  */
-export function labelsInPreset(
-  labelsList,
-  packs,
-  preset,
-  { includeWorkspaceAnalyses = true } = {},
-) {
+export function labelsInPreset(labelsList, packs, preset) {
   const shipped = new Set(packs.flatMap((pack) => pack.rules.map((rule) => rule.meta.id)));
   const enabled = new Set(
     packs
@@ -190,7 +227,7 @@ export function labelsInPreset(
       ),
   );
   const checked = labelsList.filter(
-    (labels) => enabled.has(labels.rule) || (includeWorkspaceAnalyses && !shipped.has(labels.rule)),
+    (labels) => enabled.has(labels.rule) || !shipped.has(labels.rule),
   );
   return { checked, skipped: labelsList.filter((labels) => !checked.includes(labels)) };
 }

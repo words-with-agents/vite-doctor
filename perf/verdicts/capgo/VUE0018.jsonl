@@ -1,0 +1,1 @@
+{"corpus":"capgo","code":"VUE0018","file":"src/pages/settings/organization/Plans.vue","line":680,"column":1,"message":"watchEffect only tracks dependencies read before the first await.","verdict":"correct","cluster":"labeled positive","reason":"reads reactive source after an await so the effect stops tracking it","reader":"positive-label-before-r10","doctor":"93002f70c"}

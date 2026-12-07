@@ -1,0 +1,38 @@
+{
+  "rule": "design-system/prefer-project-component",
+  "positives": [
+    {
+      "corpus": "artsite",
+      "file": "app/components/AppTableOfContents.vue",
+      "line": 165,
+      "note": "a close button styled by hand next to a Nuxt UI app; UButton ghost with an icon replaces it"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/content/TryNuxi.vue",
+      "note": "a whole-card clickable button with its own layout, not a button UButton can replace"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/nuxters/NuxtersGlobe.vue",
+      "note": "absolutely positioned globe markers driven by WebGL refs"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/home/HomeBirthdayBadge.vue",
+      "note": "a raw button that wraps a UBadge as a celebration trigger"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/components/ui/form/Btn.vue",
+      "note": "the project button component itself"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/components/layout/app-footer/FooterButton.vue",
+      "note": "a footer icon-button primitive that is itself a component"
+    }
+  ]
+}
