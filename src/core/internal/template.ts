@@ -424,29 +424,49 @@ export function findTemplateDirective(
   return undefined;
 }
 
-/** The direct child carrying a Transition's single default-slot element, if provable. */
+/** The direct child on a Transition's default-slot path; an outlet may still expand. */
 export function transitionDefaultChild(
   element: TemplateElementNode,
 ): TemplateElementNode | undefined {
-  if (element.tagType !== 1 || (element.tag !== "Transition" && element.tag !== "transition"))
+  if (
+    element.tagType !== 1 ||
+    (element.tag !== "Transition" && element.tag !== "transition") ||
+    findTemplateAttribute(element, "is")?.value?.content.startsWith("vue:") ||
+    findTemplateDirective(element, "bind", "is")
+  )
     return undefined;
+  return singleSlotChild(element, "default")?.child;
+}
+
+/** Whether a slot supplies one element or component VNode without expanding an outlet. */
+export function slotHasSingleVNode(element: TemplateElementNode, name: string): boolean {
+  const content = singleSlotChild(element, name)?.content;
+  return content?.tagType === 0 || content?.tagType === 1;
+}
+
+function staticSlotName(slot: TemplateDirectiveNode | undefined) {
+  if (!slot?.arg) return "default";
+  return slot.arg.isStatic ? slot.arg.content : undefined;
+}
+
+function singleSlotChild(element: TemplateElementNode, name: string) {
   const slot = findTemplateDirective(element, "slot");
-  if (slot?.arg && (!slot.arg.isStatic || slot.arg.content !== "default")) return undefined;
   const child = singleElementChild(element);
   if (!child) return undefined;
-  if (child.tagType !== 3) return child;
+  if (child.tagType !== 3)
+    return staticSlotName(slot) === name ? { child, content: child } : undefined;
   const childSlot = findTemplateDirective(child, "slot");
   const content = singleElementChild(child);
   if (
     slot ||
     !childSlot ||
-    (childSlot.arg && (!childSlot.arg.isStatic || childSlot.arg.content !== "default")) ||
+    staticSlotName(childSlot) !== name ||
     child.props.some((prop) => prop.type === TemplateNodeType.DIRECTIVE && prop.name !== "slot") ||
     !content ||
     content.tagType === 3
   )
     return undefined;
-  return child;
+  return { child, content };
 }
 
 function singleElementChild(element: TemplateElementNode): TemplateElementNode | undefined {
@@ -458,9 +478,20 @@ function singleElementChild(element: TemplateElementNode): TemplateElementNode |
   const [child] = children;
   return children.length === 1 &&
     child.type === TemplateNodeType.ELEMENT &&
-    !findTemplateDirective(child, "for")
+    !hasTemplateRenderGuard(child)
     ? child
     : undefined;
+}
+
+export function hasTemplateRenderGuard(element: TemplateElementNode): boolean {
+  return element.props.some(
+    (prop) =>
+      prop.type === TemplateNodeType.DIRECTIVE &&
+      (prop.name === "if" ||
+        prop.name === "else-if" ||
+        prop.name === "else" ||
+        prop.name === "for"),
+  );
 }
 
 const directiveBindings = new WeakMap<TemplateDirectiveNode, string[]>();

@@ -8,6 +8,8 @@ import type {
 } from "../../../../core/index.js";
 import {
   findTemplateDirective,
+  hasTemplateRenderGuard,
+  slotHasSingleVNode,
   TemplateNodeType,
   transitionDefaultChild,
 } from "../../../../core/rule-authoring.js";
@@ -19,6 +21,11 @@ import {
 } from "./shared.js";
 
 const graphs = new WeakMap<object, ComponentUsageGraph>();
+
+interface SlotContent {
+  name: string;
+  singleVNode: boolean;
+}
 
 function rootAtOffset(offset: number, ctx: RuleContext) {
   const contains = (loc: TemplateElementNode["loc"]) =>
@@ -42,7 +49,10 @@ function duplicatesAttrs(message: { line: number; column: number }, ctx: RuleCon
   const slot = slotAtOffset(root.element, offset);
   return (
     slot !== undefined &&
-    rendersElementRoot(graph, target, slot) &&
+    rendersElementRoot(graph, target, {
+      name: slot,
+      singleVNode: slotHasSingleVNode(root.element, slot),
+    }) &&
     bindingRendersInSlot(graph, file, root.element, offset)
   );
 }
@@ -50,7 +60,7 @@ function duplicatesAttrs(message: { line: number; column: number }, ctx: RuleCon
 function rendersElementRoot(
   graph: ComponentUsageGraph,
   file: string | undefined,
-  slot: string | undefined,
+  slot: SlotContent | undefined,
   ancestors: ReadonlySet<string> = new Set(),
 ): boolean {
   const node = file === undefined ? undefined : graph.components.get(file);
@@ -76,17 +86,18 @@ function branchRendersSlot(
   graph: ComponentUsageGraph,
   node: ComponentNode,
   branch: SourceRange,
-  slot: string,
+  slot: SlotContent,
   ancestors: ReadonlySet<string>,
 ): boolean {
   return node.facts.slotOutlets.some(
     (outlet) =>
-      outlet.name === slot &&
+      outlet.name === slot.name &&
       outlet.range.start >= branch.start &&
       outlet.range.end <= branch.end &&
       (!outlet.conditional || outlet.unguardedInRoot) &&
       !outlet.inFor &&
-      (outlet.builtInHosts.length === 0 || outlet.builtInHostsForwardSlot === true) &&
+      (outlet.builtInHosts.length === 0 ||
+        (outlet.builtInHostsForwardSlot === true && slot.singleVNode)) &&
       slotHostsRender(graph, node, outlet.host, ancestors),
   );
 }
@@ -102,7 +113,7 @@ function slotHostsRender(
   return (
     edge !== undefined &&
     host.slot !== null &&
-    rendersSlot(graph, edge.target, host.slot, ancestors) &&
+    rendersSlot(graph, edge.target, { name: host.slot, singleVNode: false }, ancestors) &&
     slotHostsRender(graph, node, edge.usage.host, ancestors)
   );
 }
@@ -110,7 +121,7 @@ function slotHostsRender(
 function rendersSlot(
   graph: ComponentUsageGraph,
   file: string | undefined,
-  slot: string,
+  slot: SlotContent,
   ancestors: ReadonlySet<string> = new Set(),
 ): boolean {
   const node = file === undefined ? undefined : graph.components.get(file);
@@ -147,6 +158,7 @@ function bindingRendersInSlot(
 ): boolean {
   let element = childAtOffset(root, offset);
   while (element) {
+    if (hasTemplateRenderGuard(element)) return false;
     if (element.props.some(({ loc }) => loc.start.offset <= offset && offset < loc.end.offset))
       return true;
     if (element.tagType === 2) return false;
@@ -155,7 +167,10 @@ function bindingRendersInSlot(
       const slot = slotAtOffset(element, offset);
       if (
         slot === undefined ||
-        !rendersSlot(graph, usageTarget(graph, file, element.loc.start.offset), slot)
+        !rendersSlot(graph, usageTarget(graph, file, element.loc.start.offset), {
+          name: slot,
+          singleVNode: slotHasSingleVNode(element, slot),
+        })
       )
         return false;
     }

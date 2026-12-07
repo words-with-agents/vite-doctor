@@ -329,6 +329,42 @@ test.each([
     [6],
   ],
   [
+    "renders a single VNode from a named slot through Transition",
+    '<template><section><Transition><slot name="body" /></Transition></section></template>',
+    [6],
+    '<template #body><input v-bind="$attrs" /></template>',
+  ],
+  [
+    "only renders the first VNode returned by a slot under Transition",
+    "<template><section><Transition><slot /></Transition></section></template>",
+    [],
+    '<span /><input v-bind="$attrs" />',
+  ],
+  [
+    "cannot assume a forwarded outlet supplies one VNode under Transition",
+    '<script setup>\nimport Inner from "./Inner.vue";\n</script>\n<template><section><Inner><span /><slot /></Inner></section></template>',
+    [],
+    '<input v-bind="$attrs" />',
+    "<template><div><Transition><slot /></Transition></div></template>",
+  ],
+  [
+    "does not treat a replaced Transition as an outlet host",
+    '<template><section><Transition is="vue:Drop"><slot /></Transition></section></template>',
+    [],
+  ],
+  [
+    "does not treat a replaced Transition as a binding host",
+    "<template><section><slot /></section></template>",
+    [],
+    '<Transition is="vue:Drop"><input v-bind="$attrs" /></Transition>',
+  ],
+  [
+    "does not prove a guarded binding under Transition",
+    "<template><section><slot /></section></template>",
+    [],
+    '<Transition><input v-if="false" v-bind="$attrs" /></Transition>',
+  ],
+  [
     "does not prove a binding after another Transition child",
     "<template><section><slot /></section></template>",
     [],
@@ -418,7 +454,7 @@ const ready = Math.random() > 0.5;
   ["has two roots", "<template><header /><section><slot /></section></template>", []],
 ] as const)(
   "VUE0030 reads a component root that %s",
-  async (_name, wrapper, expected, binding?: string) => {
+  async (_name, wrapper, expected, binding?: string, inner?: string) => {
     const { diagnostics } = await runRuleFixture({
       rule: noDuplicateAttrInheritance,
       framework: "vue",
@@ -432,7 +468,7 @@ import Wrapper from "./Wrapper.vue";
   </Wrapper>
 </template>`,
         "Wrapper.vue": wrapper,
-        "Inner.vue": "<template><div><slot /></div></template>",
+        "Inner.vue": inner ?? "<template><div><slot /></div></template>",
       },
     });
     expect(

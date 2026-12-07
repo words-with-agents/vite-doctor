@@ -6,6 +6,8 @@ export { namePattern } from "./internal/name-pattern.js";
 export {
   findTemplateAttribute,
   findTemplateDirective,
+  hasTemplateRenderGuard,
+  slotHasSingleVNode,
   startTagEnd,
   templateDirectiveBindings,
   templateExpressionReferences,
