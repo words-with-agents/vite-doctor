@@ -8,6 +8,7 @@ export interface FindingKey {
   message: string;
 }
 export interface Verdict extends FindingKey {
+  evidence?: string;
   verdict: Judgment;
   cluster: string;
   reason: string;
@@ -16,7 +17,9 @@ export interface Verdict extends FindingKey {
 }
 export interface Finding extends FindingKey {
   rule?: string;
-  sites?: { file?: string; line?: number; column?: number; message?: string }[];
+  severity?: string;
+  confidence?: string;
+  sites?: Pick<FindingKey, "file" | "line" | "column" | "message">[];
 }
 export interface AuditRow {
   code: string;
@@ -30,6 +33,7 @@ export interface AuditRow {
 }
 export const judgments: Judgment[];
 export function findingKey(finding: FindingKey): string;
+export function findingEvidence(finding: Finding, sha: string | undefined): string | undefined;
 export function parseVerdict(entry: unknown, where: string): Verdict;
 export function parseVerdictFile(
   text: string,
@@ -40,7 +44,7 @@ export function mergeVerdicts(
   added: Verdict[],
 ): { replaced: number; text: string };
 export function joinVerdicts(
-  inventory: { corpora: { name: string; error?: string }[]; findings: Finding[] },
+  inventory: { corpora: { name: string; sha?: string; error?: string }[]; findings: Finding[] },
   verdicts: Verdict[],
 ): { rows: AuditRow[]; unread: Finding[]; stale: Verdict[] };
 export function overMaxFalse(rows: AuditRow[], maxFalse: number): AuditRow[];
@@ -49,4 +53,5 @@ export function todoEntry<F extends Finding>(
   finding: F,
   doctor: string,
   readSource: (file: string) => string | undefined,
-): F & { doctor: string; source?: { line: number; text: string }[] };
+  sha: string | undefined,
+): F & { doctor: string; evidence?: string; source?: { line: number; text: string }[] };

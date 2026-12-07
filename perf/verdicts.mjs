@@ -1,8 +1,11 @@
+import { createHash } from "node:crypto";
+
 /**
  * @typedef {"correct" | "debatable" | "false"} Judgment
  * @typedef {{ corpus: string, code: string, file: string, line?: number, column?: number, message: string }} FindingKey
- * @typedef {FindingKey & { verdict: Judgment, cluster: string, reason: string, reader: string, doctor: string }} Verdict
- * @typedef {FindingKey & { rule?: string, sites?: unknown[] }} Finding
+ * @typedef {FindingKey & { evidence?: string, verdict: Judgment, cluster: string, reason: string, reader: string, doctor: string }} Verdict
+ * @typedef {Pick<FindingKey, "file" | "line" | "column" | "message">} Site
+ * @typedef {FindingKey & { rule?: string, severity?: string, confidence?: string, sites?: Site[] }} Finding
  */
 
 export const judgments = ["correct", "debatable", "false"];
@@ -13,6 +16,7 @@ const fields = [
   "line",
   "column",
   "message",
+  "evidence",
   "verdict",
   "cluster",
   "reason",
@@ -21,9 +25,8 @@ const fields = [
 ];
 
 /**
- * A finding is keyed by its corpus, code, primary position and message. Corpora are pinned, so the
- * key only changes when Doctor changes where it points or what it says, and a verdict judges what
- * it says. The message separates design-system findings that share one class attribute's position.
+ * A finding is keyed by its corpus, code, primary position and message. The message separates
+ * design-system findings that share one class attribute's position.
  * @param {FindingKey} finding
  */
 export function findingKey({ corpus, code, file, line, column, message }) {
@@ -31,8 +34,22 @@ export function findingKey({ corpus, code, file, line, column, message }) {
 }
 
 /**
- * The verdict fields of an entry, in file order. Extra fields (a `todo` line's rule and source) are
- * dropped, so a reader can append its verdict to a `todo` line and record that.
+ * Evidence a verdict judges beyond the finding key. Site order and Doctor commit are not evidence.
+ * @param {Finding} finding
+ * @param {string | undefined} sha
+ */
+export function findingEvidence({ rule, severity, confidence, sites = [] }, sha) {
+  if (!sha) return undefined;
+  const locations = sites
+    .map(({ file, line, column, message }) => JSON.stringify([file, line, column, message]))
+    .sort();
+  return createHash("sha256")
+    .update(JSON.stringify([sha, rule, severity, confidence, locations]))
+    .digest("hex");
+}
+
+/**
+ * The verdict fields of an entry, in file order. Extra fields such as source are dropped.
  * @param {any} entry
  * @param {string} where names the entry in the error
  * @returns {Verdict}
@@ -52,6 +69,11 @@ export function parseVerdict(entry, where) {
     if (entry[key] != null && (!Number.isInteger(entry[key]) || entry[key] < 0))
       fail(`${key} must be the finding's ${key} as Doctor reports it`);
   text("message", "the finding's message as the inventory reports it");
+  if (
+    entry.evidence !== undefined &&
+    (typeof entry.evidence !== "string" || !/^[0-9a-f]{64}$/.test(entry.evidence))
+  )
+    fail("evidence must be the hash from the todo entry");
   if (!judgments.includes(entry.verdict)) fail(`verdict must be ${judgments.join(", ")}`);
   text("cluster", "the shape the finding shares with others");
   text("reason", "why the finding is judged so");
@@ -120,14 +142,16 @@ export function mergeVerdicts(existing, added) {
 }
 
 /**
- * Joins verdicts with an inventory. A finding without a verdict is unread; a verdict whose finding
- * the inventory no longer reports is stale and counts for nothing. Verdicts for corpora the
+ * Joins verdicts with an inventory. A finding without a matching verdict is unread; a verdict
+ * without matching evidence is stale and counts for nothing. Verdicts for corpora the
  * inventory did not run, or ran with an error, are neither.
- * @param {{ corpora: { name: string, error?: string }[], findings: Finding[] }} inventory
+ * @param {{ corpora: { name: string, sha?: string, error?: string }[], findings: Finding[] }} inventory
  * @param {Verdict[]} verdicts
  */
 export function joinVerdicts(inventory, verdicts) {
-  const ran = new Set(inventory.corpora.filter((entry) => !entry.error).map((entry) => entry.name));
+  const ran = new Map(
+    inventory.corpora.filter((entry) => !entry.error).map(({ name, sha }) => [name, sha]),
+  );
   const byKey = new Map(verdicts.map((verdict) => [findingKey(verdict), verdict]));
   const matched = new Set();
   const rows = new Map();
@@ -146,7 +170,8 @@ export function joinVerdicts(inventory, verdicts) {
     row.findings++;
     const key = findingKey(finding);
     const verdict = byKey.get(key);
-    if (!verdict) {
+    const evidence = findingEvidence(finding, ran.get(finding.corpus));
+    if (!evidence || verdict?.evidence !== evidence) {
       unread.push(finding);
       continue;
     }
@@ -196,8 +221,9 @@ export function auditTable(rows) {
  * @param {Finding} finding
  * @param {string} doctor
  * @param {(file: string) => string | undefined} readSource
+ * @param {string | undefined} sha
  */
-export function todoEntry(finding, doctor, readSource) {
+export function todoEntry(finding, doctor, readSource, sha) {
   const lines = (file) => readSource(file)?.split("\n");
   const primary = finding.line ? lines(finding.file) : undefined;
   const source = primary
@@ -207,6 +233,7 @@ export function todoEntry(finding, doctor, readSource) {
     : undefined;
   return {
     ...finding,
+    evidence: findingEvidence(finding, sha),
     ...(finding.sites && {
       sites: finding.sites.map((site) => ({
         ...site,

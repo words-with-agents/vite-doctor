@@ -165,6 +165,7 @@ JSON object per line:
   "line": 12,
   "column": 7,
   "message": "`size` is destructured from defineProps with a default ...",
+  "evidence": "9f56ebc4a6833cf1bc6e84ef10e6aef70e61e652c30c3d6c77846d2109d6c84c",
   "verdict": "debatable",
   "cluster": "props destructured with a default",
   "reason": "true, but the project documents this pattern",
@@ -181,6 +182,9 @@ JSON object per line:
   scheme change doesn't discard reads.
 - A finding is a diagnostic, not a site: a grouped diagnostic (DS0002 groups sites per file and kind)
   gets one verdict on its primary position, judged across its sites.
+- `evidence` is the hash from `todo` of the corpus pin, Rule, severity, confidence and grouped sites.
+  Neither reordering sites nor changing the Doctor commit invalidates a read on its own. Migrated
+  historical reads without recorded evidence are preserved but do not count toward the audit.
 - `verdict` is `correct` (true, and a maintainer would change the code), `debatable` (true, but a
   project convention makes the change unwanted) or `false` (a stated fact, the severity or the
   confidence is wrong, or the project documents the value).
@@ -188,7 +192,7 @@ JSON object per line:
   `reader` names who read it, and `doctor` is the Doctor commit of the inventory the finding came from.
 
 `pnpm perf verdicts todo --inventory <file> [--corpus a,b] [--code X,Y]` prints every finding of the
-inventory without a verdict as JSONL: the inventory fields, `doctor`, the source line with one line
+inventory without a matching verdict as JSONL: the inventory fields, `evidence`, `doctor`, the source line with one line
 around it (`source`), and each grouped site's line. It reads the source from the copy the inventory
 scanned, so pass the same `PERF_LAB_DIR`. Read each finding in its corpus, then add `verdict`,
 `cluster`, `reason` and `reader` to its line and record the lines:
@@ -211,15 +215,16 @@ stays unread.
 findings, read, unread, correct, debatable, false, and `false %`, which is false over read findings.
 Every count comes from the join; nothing is typed by hand.
 
-- A finding without a verdict is unread. The command exits 1 when any code has unread findings,
+- A finding without a verdict matching its key and evidence is unread. The command exits 1 when any code has unread findings,
   unless `--allow-unread`.
 - It exits 1 when a code is over `--max-false` percent false (default 2), compared unrounded. Every
   code the inventory reports ran under the inventory's preset, so every code is gated.
 - It exits 1 when a corpus failed in the inventory; that corpus's findings and verdicts are left
   out.
-- A verdict whose finding the inventory no longer reports is stale and counts for nothing. The
-  command prints how many; `--stale` prints their lines. A stale verdict usually means a fix removed the
-  finding or the Rule moved its range.
+- Incomplete corpora and their evidence gaps are listed, even when they produced no findings. A pass
+  in this case applies only to the observed findings.
+- A verdict without a matching finding and evidence is stale and counts for nothing. The command
+  prints how many; `--stale` prints their lines.
 
 ### Inventory
 

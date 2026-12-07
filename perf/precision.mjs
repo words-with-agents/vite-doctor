@@ -89,7 +89,7 @@ export function mergeLabels(code, files) {
       fail(shape, "the directory names the code, and verdicts live in perf/verdicts");
     if (labels.rule !== merged.rule)
       fail(shape, `rule ${labels.rule} differs from ${first.shape}.json's ${merged.rule}`);
-    if ((labels.analysis ?? first.labels.analysis) !== first.labels.analysis)
+    if (labels.analysis !== first.labels.analysis)
       fail(shape, `analysis differs from ${first.shape}.json`);
     if (labels.analysis) merged.analysis = labels.analysis;
     merged.positives.push(...(labels.positives ?? []));

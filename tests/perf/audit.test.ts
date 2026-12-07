@@ -27,6 +27,7 @@ import {
 } from "../../perf/precision.mjs";
 import {
   auditTable,
+  findingEvidence,
   joinVerdicts,
   mergeVerdicts,
   overMaxFalse,
@@ -35,13 +36,19 @@ import {
   todoEntry,
 } from "../../perf/verdicts.mjs";
 
-const verdict = {
+const sha = "a".repeat(40);
+const corpus = { name: "elk", sha, prepared: false, coverage: "complete" };
+const key = {
   corpus: "elk",
   code: "VUE0036",
   file: "app/a.vue",
   line: 4,
   column: 7,
   message: "m",
+};
+const verdict = {
+  ...key,
+  evidence: findingEvidence(key, sha),
   verdict: "correct" as const,
   cluster: "props destructured with a default",
   reason: "the default is lost on re-render",
@@ -60,6 +67,7 @@ describe("verdict lines", () => {
     ["an unknown verdict", { verdict: "wrong" }, "verdict must be correct, debatable, false"],
     ["no reason", { reason: " " }, "reason must be"],
     ["no message", { message: undefined }, "message must be"],
+    ["invalid evidence", { evidence: "fake" }, "evidence must be"],
     ["no reader", { reader: undefined }, "reader must be"],
     ["a branch for doctor", { doctor: "main" }, "doctor must be"],
     ["a fractional line", { line: 1.5 }, "line must be"],
@@ -106,7 +114,7 @@ describe("audit from verdicts", () => {
     message: "m",
   });
   const inventory = {
-    corpora: [{ name: "elk" }, { name: "koel", error: "boom" }],
+    corpora: [corpus, { name: "koel", error: "boom" }],
     findings: [
       finding("VUE0036", 4),
       finding("VUE0036", 5),
@@ -157,13 +165,39 @@ describe("audit from verdicts", () => {
   it("tells findings at one position apart by message, and a reworded finding is unread", () => {
     const { rows, stale } = joinVerdicts(
       {
-        corpora: [{ name: "elk" }],
+        corpora: [corpus],
         findings: [finding("VUE0036", 4), { ...finding("VUE0036", 4), message: "reworded" }],
       },
       [verdict, { ...verdict, column: 8 }],
     );
     expect(rows[0]).toMatchObject({ read: 1, unread: 1 });
     expect(stale).toEqual([{ ...verdict, column: 8 }]);
+  });
+
+  it("reuses verdicts across builds and site ordering, not across changes in evidence", () => {
+    const sites = [
+      { file: "b.vue", line: 2, message: "site" },
+      { file: "c.vue", line: 3, message: "another site" },
+    ];
+    const grouped = { ...key, code: "DS0002", severity: "warn", confidence: "proven", sites };
+    const read = { ...verdict, code: grouped.code, evidence: findingEvidence(grouped, sha) };
+    const join = (finding: typeof grouped, pin = sha, stored = read) =>
+      joinVerdicts({ corpora: [{ ...corpus, sha: pin }], findings: [finding] }, [stored]);
+
+    expect(
+      join({ ...grouped, sites: sites.toReversed() }, sha, { ...read, doctor: "1234567" }).unread,
+    ).toEqual([]);
+    for (const change of [
+      { severity: "error" },
+      { confidence: "heuristic-high" },
+      { sites: [...sites, { file: "d.vue", line: 7, message: "new site" }] },
+    ]) {
+      const changed = { ...grouped, ...change };
+      expect(join(changed)).toMatchObject({ unread: [changed], stale: [read] });
+    }
+    expect(join(grouped, "b".repeat(40))).toMatchObject({ unread: [grouped], stale: [read] });
+    const migrated = { ...read, evidence: undefined };
+    expect(join(grouped, sha, migrated)).toMatchObject({ unread: [grouped], stale: [migrated] });
   });
 
   it("flags codes over the false rate and prints one row per code", () => {
@@ -186,6 +220,7 @@ describe("audit from verdicts", () => {
       },
       "349f58c",
       (file) => sources[file],
+      sha,
     );
     expect(entry).toMatchObject({
       doctor: "349f58c",
@@ -252,7 +287,7 @@ describe("audit and verdicts CLI", () => {
         label: "test",
         doctor: "1234567",
         preset: "auto",
-        corpora: [{ name: "elk", prepared: false }],
+        corpora: [corpus],
         findings,
       }),
     );
@@ -275,6 +310,7 @@ describe("audit and verdicts CLI", () => {
       file: "app/a.vue",
       line: 4,
       doctor: "1234567",
+      evidence: findingEvidence(findings[0], sha),
       source: [
         { line: 3, text: "3" },
         { line: 4, text: "4" },
@@ -297,6 +333,7 @@ describe("audit and verdicts CLI", () => {
     ).toEqual(
       findings.map((key) => ({
         ...key,
+        evidence: findingEvidence(key, sha),
         verdict: "correct",
         cluster: "c",
         reason: "r",
@@ -308,6 +345,18 @@ describe("audit and verdicts CLI", () => {
     const after = run(["audit", "--inventory", inventory]);
     expect(after.status, after.stderr).toBe(0);
     expect(after.stdout).toContain("| VUE0036 | 2 | 2 | 0 | 2 | 0 | 0 | 0.0% |");
+
+    const changed = { ...findings[0], severity: "error" };
+    const original = JSON.parse(readFileSync(inventory, "utf8"));
+    writeFileSync(inventory, JSON.stringify({ ...original, findings: [changed, findings[1]] }));
+    const changedAudit = run(["audit", "--inventory", inventory]);
+    expect(changedAudit.status, changedAudit.stderr).toBe(1);
+    expect(changedAudit.stdout).toContain("| VUE0036 | 2 | 1 | 1 | 1 | 0 | 0 | 0.0% |");
+    const reread = run(["verdicts", "todo", "--inventory", inventory]);
+    expect(JSON.parse(reread.stdout)).toMatchObject({
+      ...changed,
+      evidence: findingEvidence(changed, sha),
+    });
   });
 
   it("fails over the false rate and lists stale verdicts on request", () => {
@@ -325,8 +374,35 @@ describe("audit and verdicts CLI", () => {
     const { status, stdout } = run(["audit", "--inventory", inventory, "--stale"]);
     expect(status).toBe(1);
     expect(stdout).toContain("FAIL: Over 2% false: VUE0036 50%.");
-    expect(stdout).toContain("1 verdicts name findings the inventory no longer reports");
+    expect(stdout).toContain("1 stale verdicts have no matching finding and evidence");
     expect(stdout).toContain(JSON.stringify({ ...verdict, file: "app/gone.vue" }));
+  });
+
+  it("qualifies a pass and lists evidence gaps even with no observed findings", () => {
+    const original = JSON.parse(readFileSync(inventory, "utf8"));
+    writeFileSync(
+      inventory,
+      JSON.stringify({
+        ...original,
+        corpora: [{ ...corpus, coverage: "incomplete", gaps: ["Nuxt evidence unavailable"] }],
+        findings: [],
+      }),
+    );
+    const { status, stdout, stderr } = run(["audit", "--inventory", inventory]);
+    expect(status, stderr).toBe(0);
+    expect(stdout).toContain("Incomplete corpus coverage:\n- elk: Nuxt evidence unavailable");
+    expect(stdout).toContain("PASS (observed findings only):");
+    expect(stdout).not.toContain("\nPASS:");
+  });
+
+  it("rejects new verdicts without evidence", () => {
+    const { status, stderr } = run(
+      ["verdicts", "add"],
+      JSON.stringify({ ...verdict, evidence: undefined }),
+    );
+    expect(status).toBe(1);
+    expect(stderr).toContain("evidence is required; copy it from todo");
+    expect(existsSync(join(lab, "perf", "verdicts"))).toBe(false);
   });
 
   it("rejects a verdict for an unknown corpus without writing anything", () => {

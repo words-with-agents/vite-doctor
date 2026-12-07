@@ -349,6 +349,13 @@ describe("label shape files", () => {
     const first = file("a", { declarations: { elk: { options: { max: 1 } } } });
     expect(() => mergeLabels("VUE0001", [first, second])).toThrow(message);
   });
+
+  it("requires shapes to agree on whether they name an analysis in either order", () => {
+    const declared = file("a", { analysis: "dead-code" });
+    const omitted = file("b", {});
+    expect(() => mergeLabels("DEAD0001", [declared, omitted])).toThrow("analysis differs");
+    expect(() => mergeLabels("DEAD0001", [omitted, declared])).toThrow("analysis differs");
+  });
 });
 
 describe("precision sample", () => {

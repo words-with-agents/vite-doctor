@@ -730,9 +730,18 @@ async function audit() {
     console.log(
       `\nCorpora the ${name} could not run, so their findings are not counted:\n${failed.map((entry) => `- ${entry.name}: ${entry.error.split("\n")[0]}`).join("\n")}`,
     );
+  const incomplete = inventory.corpora.filter(
+    (entry) => !entry.error && entry.coverage === "incomplete",
+  );
+  if (incomplete.length)
+    console.log(
+      `\nIncomplete corpus coverage:\n${incomplete
+        .map(({ name, gaps }) => `- ${name}: ${gaps?.join("; ") || "no evidence gaps recorded"}`)
+        .join("\n")}`,
+    );
   if (stale.length) {
     console.log(
-      `\n${stale.length} verdicts name findings the inventory no longer reports and count for nothing.${values.stale ? " Their lines:" : " List them with --stale."}`,
+      `\n${stale.length} stale verdicts have no matching finding and evidence and count for nothing.${values.stale ? " Their lines:" : " List them with --stale."}`,
     );
     if (values.stale) for (const verdict of stale) console.log(JSON.stringify(verdict));
   }
@@ -753,7 +762,7 @@ async function audit() {
   if (failed.length) failures.push(`${failed.length} corpora failed in the ${name}.`);
   if (!failures.length) {
     console.log(
-      `\nPASS: every code is at most ${maxFalse}% false over its read findings${unread.length ? ", with unread findings allowed" : " and every finding has a verdict"}.`,
+      `\nPASS${incomplete.length ? " (observed findings only)" : ""}: every code is at most ${maxFalse}% false over its read findings${unread.length ? ", with unread findings allowed" : " and every observed finding has a verdict"}.`,
     );
     return;
   }
@@ -777,23 +786,24 @@ function verdictsTodo() {
   const codes = wanted(values.code);
   const { unread } = joinVerdicts(inventory, loadVerdicts());
   const sources = new Map();
-  const roots = new Map(
+  const corporaByName = new Map(
     inventory.corpora.map((entry) => {
       const corpus = precisionCorpora.find((candidate) => candidate.name === entry.name);
       const clone = entry.prepared ? join(preparedDir, entry.name) : join(corporaDir, entry.name);
-      return [entry.name, corpus ? projectRoot(corpus, clone) : clone];
+      return [entry.name, { root: corpus ? projectRoot(corpus, clone) : clone, sha: entry.sha }];
     }),
   );
   for (const finding of unread) {
     if (corpora && !corpora.includes(finding.corpus)) continue;
     if (codes && !codes.includes(finding.code)) continue;
+    const { root, sha } = corporaByName.get(finding.corpus);
     const readSource = (path) => {
-      const full = join(roots.get(finding.corpus), path);
+      const full = join(root, path);
       if (!sources.has(full))
         sources.set(full, existsSync(full) ? readFileSync(full, "utf8") : undefined);
       return sources.get(full);
     };
-    console.log(JSON.stringify(todoEntry(finding, inventory.doctor, readSource)));
+    console.log(JSON.stringify(todoEntry(finding, inventory.doctor, readSource, sha)));
   }
 }
 
@@ -807,6 +817,7 @@ function verdictsAdd(file) {
       const verdict = parseVerdict(JSON.parse(line), at);
       if (!precisionCorpora.some((corpus) => corpus.name === verdict.corpus))
         throw new Error(`${at}: ${verdict.corpus} is not a precision corpus`);
+      if (!verdict.evidence) throw new Error(`${at}: evidence is required; copy it from todo`);
       return verdict;
     });
   const byFile = Map.groupBy(added, (verdict) => join(verdict.corpus, `${verdict.code}.jsonl`));
