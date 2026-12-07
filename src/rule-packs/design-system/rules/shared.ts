@@ -84,6 +84,8 @@ interface DesignSystemRuleOptions {
   /** Keeps only the upstream messages this Rule owns when it shares an upstream Rule with another. */
   ownsMessage?: (messageId: string | undefined) => boolean;
   examples?: DoctorRule["meta"]["examples"];
+  /** Splits red, amber and emerald palette classes that have a `dark:` pair off the raw color Rule. */
+  statusPairs?: "only" | "except";
   /** Also reports color literals in Vue SFC `<style>` blocks. */
   styleBlocks?: boolean;
 }
@@ -166,7 +168,9 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
         options.rule === "no-arbitrary-values"
           ? linted.map((message) => rescaled(ctx, run.version, message, run.templates))
           : linted;
-      const messages = read.filter((message) => keepsFinding(run, message));
+      const messages = read.filter(
+        (message) => ownsFinding(run, message) && keepsFinding(run, message),
+      );
       const darkClass =
         styleColors.some((color) => color.darkOverride) && projectAppliesDarkClass(ctx);
       const reportableColors = styleColors.filter(
@@ -222,6 +226,24 @@ async function fileRun(
     themeFile,
     grayAlias: rawColors && usesNuxtUiGrayAlias(ctx),
   };
+}
+
+const statusHue = /^(?:red|amber|emerald)-\d+$/;
+
+function ownsFinding(run: FileRun, message: Linter.LintMessage): boolean {
+  const { statusPairs } = run.options;
+  if (!statusPairs) return true;
+  const report = recordedReports.get(message);
+  const className = report?.data.className;
+  const value =
+    typeof className === "string" && message.messageId?.startsWith("paletteClass")
+      ? paletteColorClass.exec(plainUtility(className))?.[2]
+      : undefined;
+  const status =
+    !!value &&
+    statusHue.test(value) &&
+    darkModeOf(report, run.semanticColors, run.nuxtUi, report?.classArray) === "pair";
+  return status === (statusPairs === "only");
 }
 
 function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {

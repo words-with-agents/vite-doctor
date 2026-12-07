@@ -13,6 +13,7 @@ import {
   designSystemMessageCopy,
 } from "../../../src/rule-packs/design-system/rules/copy.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
+import { sites } from "./sites.ts";
 import type { DoctorRule, RuleContext } from "../../../src/core/index.ts";
 import { RuleInputs } from "../../../src/core/internal/rule-inputs.ts";
 
@@ -139,8 +140,9 @@ test("design-system Rules share one ESLint verify per file when they run file by
   );
 
   // The first file teaches the run which design-system Rules are enabled; every later file is one verify.
-  // no-dynamic-inline-styles reads the same upstream Rule as no-inline-styles, so it adds no verify.
-  expect(verify).toHaveBeenCalledTimes(fileRules.length - 1 + files.length - 1);
+  // no-dynamic-inline-styles and no-raw-status-colors read the same upstream Rules as no-inline-styles
+  // and no-raw-colors, so they add no verify.
+  expect(verify).toHaveBeenCalledTimes(fileRules.length - 2 + files.length - 1);
   expect(fileMajor).toHaveLength(ruleMajor.length);
   expect(fileMajor).toEqual(expect.arrayContaining(ruleMajor));
 });
@@ -222,6 +224,7 @@ test("uses Tailwind and Nuxt UI package activation and composed presets", () => 
     "design-system/no-dynamic-inline-styles",
     "design-system/no-inline-styles",
     "design-system/no-raw-colors",
+    "design-system/no-raw-status-colors",
     "design-system/no-restyle",
     "design-system/no-unknown-classes",
     "design-system/prefer-project-component",
@@ -574,6 +577,52 @@ test("reports a style binding Doctor cannot read as DS0010 under the strict pres
   );
   expect((await run(recommended)).diagnostics).toEqual([]);
   expect((await run(designSystemRules)).diagnostics.map((d) => d.code)).toEqual(["DS0010"]);
+});
+
+test("reports hand-paired red, amber and emerald classes as DS0011 under the strict preset only", async () => {
+  const files = {
+    "src/styles.css": '@import "tailwindcss";\n@theme { --color-primary: #3b82f6; }\n',
+    "src/Notice.vue": [
+      "<template>",
+      '  <p class="text-red-600 dark:text-red-400" />',
+      '  <p class="text-amber-700" />',
+      '  <p class="text-blue-600 dark:text-blue-400" />',
+      '  <p class="bg-emerald-50 dark:bg-emerald-900" />',
+      '  <p class="dark:text-red-300" />',
+      "</template>",
+      "",
+    ].join("\n"),
+  };
+  const run = (rules: typeof designSystemRules) =>
+    runProjectFixture({
+      framework: "vue",
+      dependencies: { tailwindcss: "^4.0.0" },
+      rules,
+      files,
+    });
+  const classes = (result: Awaited<ReturnType<typeof run>>, code: string) =>
+    sites(result.diagnostics.filter((d) => d.code === code)).map((d) =>
+      d.why.split('" ')[0].slice(1),
+    );
+  const recommended = designSystemRules.filter((rule) =>
+    designSystemRulePack.presets.recommended.includes(rule.meta.id),
+  );
+  const before = await run(recommended);
+  expect(new Set(before.diagnostics.map((d) => d.code))).toEqual(new Set(["DS0002"]));
+  expect(classes(before, "DS0002").toSorted()).toEqual([
+    "dark:text-blue-400",
+    "dark:text-red-300",
+    "text-amber-700",
+    "text-blue-600",
+  ]);
+  const strict = await run(designSystemRules);
+  expect(classes(strict, "DS0011").toSorted()).toEqual([
+    "bg-emerald-50",
+    "dark:bg-emerald-900",
+    "dark:text-red-400",
+    "text-red-600",
+  ]);
+  expect(classes(strict, "DS0002")).toEqual(classes(before, "DS0002"));
 });
 
 test.each([
