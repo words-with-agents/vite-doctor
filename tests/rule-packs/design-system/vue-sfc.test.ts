@@ -632,6 +632,35 @@ test("skips OG image templates, which render to an image through Satori or Takum
   expect(result.diagnostics).toEqual([]);
 });
 
+test("skips components that only OG image templates render, and reports them once a page does", async () => {
+  const template = (tag: string, path: string) =>
+    `<script setup>\nimport ${tag} from "${path}";\n</script>\n<template>\n  <${tag} />\n</template>\n`;
+  const files = {
+    "src/styles.css": theme,
+    "src/components/OgImage/Docs.takumi.vue": template("OgCard", "../og/Card.vue"),
+    "src/components/og/Card.vue": `${template("OgMark", "./Mark.vue").replace("<OgMark />", '<div class="w-[1200px]" style="color:#21201c"><OgMark /></div>')}`,
+    "src/components/og/Mark.vue": '<template>\n  <span class="text-[#00dc82]" />\n</template>\n',
+  };
+  const dependencies = { ...tailwind, "nuxt-og-image": "^5.0.0" };
+  const quiet = await runProjectFixture({
+    framework: "vue",
+    dependencies,
+    rules: designSystemRules,
+    files,
+  });
+  expect(quiet.diagnostics).toEqual([]);
+
+  const page = await runProjectFixture({
+    framework: "vue",
+    dependencies,
+    rules: designSystemRules,
+    files: { ...files, "src/App.vue": template("OgMark", "./components/og/Mark.vue") },
+  });
+  expect(page.diagnostics.map((d) => [d.code, d.file.split("/").pop()])).toEqual([
+    ["DS0003", "Mark.vue"],
+  ]);
+});
+
 function applied(source: string, diagnostic: Diagnostic | undefined): string {
   const edit = diagnostic?.fix?.edits?.[0];
   if (!edit) throw new Error("the Diagnostic has no edit");

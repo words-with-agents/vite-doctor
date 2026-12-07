@@ -1,5 +1,6 @@
 import {
   codeForRuleId,
+  type ComponentUsageGraph,
   type Confidence,
   createRule,
   diagnosticForCode,
@@ -19,7 +20,7 @@ import {
 import { projectClassEvidence } from "./class-evidence.js";
 import { ownerUses } from "./inventory.js";
 import { isHairline, readScale, tailwindVersion } from "./scale.js";
-import { isUiKitFile } from "../contracts.js";
+import { isUiKitFile, pascalCase } from "../contracts.js";
 import { arbitraryClassKey, designDoc, type DesignDoc } from "../design-doc.js";
 import { isNuxtUiColorClass, isNuxtUiStyle, nuxtUiColors, nuxtUiColorUtility } from "./nuxt-ui.js";
 import { packageLayers, type PackageLayers } from "./layers.js";
@@ -105,12 +106,14 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
       sourceKinds: ["app", "layer"],
       execution: "file",
       cost: "medium",
+      cacheScope: "none",
+      requires: { crossFile: true },
       determinism: "env-dependent",
     },
     async create(ctx: RuleContext) {
       const sfc = ctx.file.path.endsWith(".vue") ? ctx.file.sfc : undefined;
       if (!sfc && ctx.file.scriptAst?.type !== "Program") return;
-      if (isOgImageTemplate(ctx)) return;
+      if (await isOgImageTemplate(ctx)) return;
       const nuxtUi = nuxtUiColors(ctx);
       const styles =
         options.styleBlocks && sfc && !isUiKitFile(ctx.file.relativePath)
@@ -421,14 +424,44 @@ function preservesSource(ctx: RuleContext, start: number, end: number): boolean 
 }
 
 // Nuxt OG Image templates and Next.js image routes render to a PNG through Satori or Takumi, which
-// read inline styles only and never see the theme.
-function isOgImageTemplate(ctx: RuleContext): boolean {
+// read inline styles only and never see the theme. So do the components only they render.
+async function isOgImageTemplate(ctx: RuleContext): Promise<boolean> {
   const path = ctx.file.relativePath;
-  if (/(?:^|\/)components\/OgImage\//.test(path))
-    return ownerUses(ctx, ["nuxt-og-image", "@nuxtjs/seo"]);
   if (/(?:^|\/)app\/(?:.+\/)?(?:opengraph|twitter)-image\.[jt]sx$/.test(path))
     return ownerUses(ctx, ["next"]);
-  return false;
+  if (!path.endsWith(".vue") || !ownerUses(ctx, ["nuxt-og-image", "@nuxtjs/seo"])) return false;
+  return (
+    ogImageTemplatePath.test(path) ||
+    renderedOnlyByOgImages(await ctx.inventory.componentUsage(), ctx.file.path, new Set())
+  );
+}
+
+const ogImageTemplatePath =
+  /(?:^|\/)components\/(?:OgImage|OgImageTemplate|OgImageCommunity|og-image)\//;
+
+function renderedOnlyByOgImages(
+  graph: ComponentUsageGraph,
+  file: string,
+  visiting: Set<string>,
+): boolean {
+  const node = graph.components.get(file);
+  if (
+    !node?.callers.length ||
+    node.indirectImporters.length ||
+    node.hasUntrackedImporter ||
+    visiting.has(file)
+  )
+    return false;
+  const tags = new Set(node.callers.map(({ usage }) => pascalCase(usage.tag)));
+  if (graph.unresolved.some(({ usage }) => tags.has(pascalCase(usage.tag)))) return false;
+  visiting.add(file);
+  const only = node.callers.every(
+    ({ from }) =>
+      ogImageTemplatePath.test(graph.components.get(from)?.relativePath ?? "") ||
+      renderedOnlyByOgImages(graph, from, visiting),
+  );
+  visiting.delete(file);
+  return only;
 }
 
 const undeclaredIds = new Set(["undeclaredToken", "undeclaredTokenTypo"]);

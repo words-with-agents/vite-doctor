@@ -169,6 +169,12 @@
       "file": "app/components/dashboard/realtime/globe/Globe.vue",
       "line": 263,
       "note": "[content-visibility:auto] and [contain-intrinsic-size:auto_none_auto_360px]: rendering hints with no theme namespace"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/og/Card.vue",
+      "line": 19,
+      "note": "w-[1200px] in og/Card.vue, which is rendered only by OgImage/Docs.takumi.vue, so Takumi draws it into a 1200x630 PNG outside the app theme"
     }
   ],
   "audit": {
@@ -707,13 +713,13 @@
         "false": 0
       },
       {
-        "shape": "og-helper-component",
+        "shape": "og-helper-component (fixed by this change)",
         "corpus": "nuxt-com",
-        "findings": 25,
-        "read": 10,
+        "findings": 0,
+        "read": 0,
         "correct": 0,
         "debatable": 0,
-        "false": 10
+        "false": 0
       },
       {
         "shape": "other",
