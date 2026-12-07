@@ -13,6 +13,7 @@ import {
   noObjectParameters,
   noUnknownTypeAliases,
   noUnvalidatedDeserialization,
+  noUnvalidatedFileDeserialization,
   requireSafetyCommentForTypeAssertion,
   typescriptRulePack,
 } from "../../../src/rule-packs/typescript/index.ts";
@@ -408,6 +409,39 @@ console.log(clone, qualified, parse)`,
     expect(result.diagnostics.map((item) => item.ruleId)).toEqual([
       "typescript/boundaries/no-unvalidated-deserialization",
     ]);
+  });
+
+  test("moves JSON read from local files to the strict-only TS0037", async () => {
+    const result = await runProjectFixture({
+      framework: "vite",
+      rules: [noUnvalidatedDeserialization, noUnvalidatedFileDeserialization],
+      files: {
+        "scripts/sync.ts": `import { readFileSync } from "node:fs"
+import fs from "node:fs"
+import { readFile } from "fs/promises"
+const pkg = JSON.parse(readFileSync("package.json", "utf8")) as Pkg
+const raw = await readFile("progress.json")
+const progress: Progress = JSON.parse(raw.toString())
+const cache = JSON.parse(String(await fs.promises.readFile(".cache"))) as Cache
+const remote = JSON.parse(await response.text()) as Pkg
+function shadowed(readFileSync: (path: string) => string) {
+  return JSON.parse(readFileSync("x")) as Pkg
+}
+console.log(pkg, progress, cache, remote, shadowed)`,
+      },
+    });
+
+    expect(result.diagnostics.map((item) => [item.code, item.range?.line])).toEqual([
+      ["TS0005", 8],
+      ["TS0005", 10],
+      ["TS0037", 4],
+      ["TS0037", 6],
+      ["TS0037", 7],
+    ]);
+    expect(typescriptRulePack.presets.recommended).not.toContain(
+      noUnvalidatedFileDeserialization.meta.id,
+    );
+    expect(typescriptRulePack.presets.strict).toContain(noUnvalidatedFileDeserialization.meta.id);
   });
 
   test("recognizes qualified global deserializers without flagging shadowed roots", async () => {
