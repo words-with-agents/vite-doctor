@@ -496,6 +496,26 @@ describe("MCP tool output", () => {
     });
   });
 
+  test("credits a result helper that a call fills with a string, and still reports its data calls", async () => {
+    const helper =
+      "function result(data: any) { return { content: [{ type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data, null, 2) }] } }\n";
+    const annotations = "annotations: { title: 'T', readOnlyHint: true }";
+    const files = {
+      "src/message.ts":
+        helper +
+        tool(
+          `{ name: 'message', ${annotations}, handler: async ({ no }) => result(\`Updated slide \${no}.\`) }`,
+        ),
+      "src/literal.ts":
+        helper + tool(`{ name: 'literal', ${annotations}, handler: () => result('done') }`),
+      "src/data.ts":
+        helper + tool(`{ name: 'data', ${annotations}, handler: () => result({ id: 1 }) }`),
+      "src/value.ts":
+        helper + tool(`{ name: 'value', ${annotations}, handler: ({ no }) => result(no) }`),
+    };
+    expect(await codes(files)).toEqual(["MCP0004 src/data.ts", "MCP0004 src/value.ts"]);
+  });
+
   test("reports indented JSON that a tool returns as its text", async () => {
     expect(
       await codes({

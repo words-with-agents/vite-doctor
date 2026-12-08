@@ -1,0 +1,49 @@
+{
+  "rule": "mcp/tools/no-indented-json-output",
+  "positives": [
+    {
+      "corpus": "slidev",
+      "file": "packages/slidev/node/mcp/server.ts",
+      "line": 97,
+      "note": "result() indents the object it receives"
+    },
+    {
+      "corpus": "slidev",
+      "file": "packages/slidev/node/mcp/server.ts",
+      "line": 127,
+      "note": "result() indents the array it receives"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "slidev",
+      "file": "packages/slidev/node/mcp/server.ts",
+      "line": 173,
+      "note": "result() receives a template string and returns it unchanged"
+    },
+    {
+      "corpus": "slidev",
+      "file": "packages/slidev/node/mcp/server.ts",
+      "line": 192,
+      "note": "result() receives a template string and returns it unchanged"
+    },
+    {
+      "corpus": "slidev",
+      "file": "packages/slidev/node/mcp/server.ts",
+      "line": 207,
+      "note": "result() receives a template string and returns it unchanged"
+    },
+    {
+      "corpus": "slidev",
+      "file": "packages/slidev/node/mcp/server.ts",
+      "line": 227,
+      "note": "result() receives a template string and returns it unchanged"
+    },
+    {
+      "corpus": "slidev",
+      "file": "packages/slidev/node/mcp/server.ts",
+      "line": 250,
+      "note": "result() receives a template string and returns it unchanged"
+    }
+  ]
+}
