@@ -47,6 +47,7 @@ import {
   namedColorHex,
   parseRgb,
   samePaint,
+  themeCompositePaint,
 } from "./paint.js";
 import { projectPaletteColor } from "./palette-theme.js";
 import { pluginThemeColors } from "./plugin-theme.js";
@@ -924,12 +925,9 @@ function isThemeVariableUtility(token: string): boolean {
 }
 
 const paintUtility =
-  /^(?:bg|shadow|inset-shadow|text-shadow|drop-shadow|border(?:-[xytrblse]|-b[se])?|ring|ring-offset|inset-ring|outline|divide|decoration|accent|caret|fill|stroke|from|via|to|placeholder)$/;
+  /^(?:bg|text|shadow|inset-shadow|text-shadow|drop-shadow|border(?:-[xytrblse]|-b[se])?|ring|ring-offset|inset-ring|outline|divide|decoration|accent|caret|fill|stroke|from|via|to|placeholder)$/;
 const paintProperty =
-  /^(?:background(?:-image|-color)?|box-shadow|text-shadow|filter|border(?:-[a-z]+)?|outline(?:-color)?|color|fill|stroke)$/;
-
-// `hsl(var(--x))` stays out: it is invalid when the theme variable holds an oklch value.
-const themeDerivedColor = /^(?:[a-z]+\(\s*from\s+var\(|(?:oklch|oklab|lch|lab)\(\s*var\()/i;
+  /^(?:background(?:-image|-color)?|box-shadow|text-shadow|filter|border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?(?:-color)?|outline(?:-color)?|(?:text-decoration-|accent-|caret-)?color|fill|stroke)$/;
 
 // `shadow-[0_0_0_1px_var(--sidebar-border)]` and `bg-[oklch(from_var(--primary)_0.9_c_h)]` compose the
 // theme's own colors into a value no named step holds. A literal color anywhere in them still reports.
@@ -937,21 +935,16 @@ function isThemeComposite(token: string): boolean {
   const parts = arbitraryUtility(token);
   const base = baseUtility(token);
   const property = /^!?\[([a-z][a-z-]*):([^\]]+)\]!?$/.exec(base);
-  const value =
+  if (
     parts &&
     !parts.negative &&
+    !/^\/[[(]/.test(parts.modifier) &&
     paintUtility.test(parts.utility) &&
     /^(?:color|image|)$/.test(parts.hint)
-      ? parts.value
-      : property && paintProperty.test(property[1])
-        ? property[2]
-        : undefined;
+  )
+    return themeCompositePaint(parts.value, parts.utility);
   return (
-    value !== undefined &&
-    value.includes("var(") &&
-    literalColors(value).every(
-      ({ text }) => themeDerivedColor.test(text) || /^transparent$/i.test(text),
-    )
+    !!property && paintProperty.test(property[1]) && themeCompositePaint(property[2], property[1])
   );
 }
 

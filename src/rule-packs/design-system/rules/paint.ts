@@ -1,4 +1,5 @@
 import colors from "tailwindcss/colors";
+import { list } from "postcss";
 import { isRecord } from "../../../core/internal/utils.js";
 
 /** An sRGB color with 0–255 channels and a 0–1 alpha. */
@@ -78,6 +79,136 @@ export function literalColors(arbitraryValue: string): Array<{ text: string; nes
     }
   }
   return found;
+}
+
+type ThemePaint = "theme" | "transparent" | undefined;
+const variable = /^var\(\s*--(?:[\w\p{L}\p{N}-]|\\.)+\s*\)$/iu;
+const cssFunction = /^([a-z-]+)\((.+)\)$/i;
+const dimension =
+  /^(?:0|[+-]?(?:\d*\.\d+|\d+)(?:[eE][+-]?\d+)?(?:[a-z]+|%)|(?:calc|min|max|clamp)\(.+\))$/i;
+const percentage = /^(?:[+-]?(?:\d*\.\d+|\d+)%|(?:calc|min|max|clamp)\(.+\))$/i;
+const borderStyle = /^(?:none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/i;
+const borderWidth = /^(?:thin|medium|thick)$/i;
+
+function valueParts(value: string): string[] {
+  return list.split(value, ["_", " ", "\t", "\n"], false);
+}
+
+function combinePaint(operands: readonly ThemePaint[]): ThemePaint {
+  if (!operands.length || operands.includes(undefined)) return undefined;
+  return operands.includes("theme") ? "theme" : "transparent";
+}
+
+function colorPaint(value: string): ThemePaint {
+  if (variable.test(value)) return "theme";
+  if (/^transparent$/i.test(value)) return "transparent";
+  const fn = cssFunction.exec(value);
+  if (!fn) return undefined;
+  const name = fn[1].toLowerCase();
+  if (name === "color-mix") {
+    const [method, ...colors] = list.comma(fn[2]);
+    if (!/^in(?:_|\s)/i.test(method) || colors.length !== 2) return undefined;
+    return combinePaint(
+      colors.map((operand) => {
+        const parts = valueParts(operand);
+        if (percentage.test(parts[0])) parts.shift();
+        else if (parts.length === 2 && (percentage.test(parts[1]) || variable.test(parts[1])))
+          parts.pop();
+        return parts.length === 1 ? colorPaint(parts[0]) : undefined;
+      }),
+    );
+  }
+  const [first, origin, ...channels] = valueParts(fn[2]);
+  if (
+    /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)$/.test(name) &&
+    /^from$/i.test(first) &&
+    channels.length > 0
+  )
+    return colorPaint(origin);
+  if (/^(?:oklch|oklab|lch|lab)$/.test(name) && !origin && variable.test(first)) return "theme";
+  return undefined;
+}
+
+function shadowPaint(value: string, maxLengths: number): ThemePaint {
+  const parts = valueParts(value).filter((part) => !/^inset$/i.test(part));
+  const lengths = parts.filter((part) => dimension.test(part));
+  const colors = parts.filter((part) => !dimension.test(part));
+  if (lengths.length < 2 || lengths.length > maxLengths || colors.length !== 1) return undefined;
+  if (variable.test(colors[0]) && lengths.length !== maxLengths) return undefined;
+  return colorPaint(colors[0]);
+}
+
+function gradientPaint(value: string): ThemePaint {
+  const fn = /^(?:repeating-)?(?:linear|radial|conic)-gradient\((.+)\)$/i.exec(value);
+  if (!fn) return undefined;
+  const stops = list.comma(fn[1]);
+  const first = valueParts(stops[0]);
+  if (
+    stops.length > 2 &&
+    (/^(?:to|circle|ellipse|at|closest-side|closest-corner|farthest-side|farthest-corner|from|in)$/i.test(
+      first[0],
+    ) ||
+      dimension.test(first[0]) ||
+      (first.length === 1 && variable.test(first[0])))
+  )
+    stops.shift();
+  if (stops.length < 2) return undefined;
+  return combinePaint(
+    stops.map((stop) => {
+      const [color, ...positions] = valueParts(stop);
+      return positions.length <= 2 &&
+        positions.every((part) => dimension.test(part) || variable.test(part))
+        ? colorPaint(color)
+        : undefined;
+    }),
+  );
+}
+
+/** Recognize variables in color slots, not in an unrelated dimension, style, channel or weight. */
+export function themeCompositePaint(value: string, kind: string): boolean {
+  if (!/var\(/i.test(value)) return false;
+  const layers = list.comma(value);
+  if (layers.length === 1 && valueParts(value).length === 1 && colorPaint(value) === "theme")
+    return true;
+  if (/^(?:bg|background(?:-image)?)$/.test(kind))
+    return (
+      combinePaint(
+        layers.map((layer) =>
+          valueParts(layer).length === 1 ? (gradientPaint(layer) ?? colorPaint(layer)) : undefined,
+        ),
+      ) === "theme"
+    );
+  if (kind.endsWith("shadow"))
+    return (
+      combinePaint(
+        layers.map((layer) => shadowPaint(layer, /^(?:drop|text)-shadow$/.test(kind) ? 3 : 4)),
+      ) === "theme"
+    );
+  if (kind === "filter") {
+    const filters = valueParts(value);
+    const shadows = filters.filter((part) => /^drop-shadow\(/i.test(part));
+    return (
+      filters.every((part) =>
+        /^(?:blur|brightness|contrast|drop-shadow|grayscale|hue-rotate|invert|opacity|saturate|sepia)\(.+\)$/i.test(
+          part,
+        ),
+      ) &&
+      combinePaint(shadows.map((part) => shadowPaint(part.slice("drop-shadow(".length, -1), 3))) ===
+        "theme"
+    );
+  }
+  if (/^(?:border(?:-.+)?|outline)$/.test(kind) && !kind.endsWith("-color")) {
+    const parts = valueParts(value);
+    const widths = parts.filter((part) => dimension.test(part) || borderWidth.test(part));
+    const styles = parts.filter((part) => borderStyle.test(part));
+    const colors = parts.filter((part) => !widths.includes(part) && !styles.includes(part));
+    return (
+      colors.length === 1 &&
+      colorPaint(colors[0]) === "theme" &&
+      (!variable.test(colors[0]) || (widths.length === 1 && styles.length === 1))
+    );
+  }
+  return false;
 }
 
 export function parseRgb(text: string): Rgb | undefined {
