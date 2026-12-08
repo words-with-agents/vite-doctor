@@ -284,6 +284,25 @@ test("splits upstream findings into problem and consequence, then the remedy", a
   );
 });
 
+test("DS0004 classifies effective entries at the JSX style binding", async () => {
+  const result = await runProjectFixture({
+    framework: "vite",
+    dependencies: { tailwindcss: "^4.0.0" },
+    rules: [noInlineStyles],
+    files: {
+      "src/Box.tsx": [
+        "const base = { height: '100%' }",
+        "export const Box = (width: number) => <>",
+        "  <div style={{ ...base, width }} />",
+        "  <div {...{ style: { ...base, width } }} />",
+        "  <div style={{ ...{ height: '100%' }, width: 100 }} />",
+        "</>",
+      ].join("\n"),
+    },
+  });
+  expect(result.diagnostics.map((diagnostic) => diagnostic.range!.line)).toEqual([5, 5]);
+});
+
 test("keeps numeric scale matches as advice, not a structured edit", async () => {
   const source = 'export const Box = () => <div className="p-[13px]" />';
   const result = await runProjectFixture({

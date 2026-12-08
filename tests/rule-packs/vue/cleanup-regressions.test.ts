@@ -1,3 +1,4 @@
+import { vueRulePack } from "../../../src/rule-packs/vue/index.ts";
 import { expect, test } from "vite-plus/test";
 import { runProjectFixture } from "../../../src/core/testkit.js";
 import {
@@ -749,4 +750,9 @@ onBeforeUnmount(() => { detach(); window.dispatchEvent(new Event('resize')) })
   expect(result.diagnostics[0]?.suggestion).toContain(
     "call its returned stop handle at the original removal point, including in lifecycle hooks",
   );
+});
+
+test("VUE0021 is part of the strict preset only", () => {
+  expect(vueRulePack.presets.recommended).not.toContain(requireWatcherCleanup.meta.id);
+  expect(vueRulePack.presets.strict).toContain(requireWatcherCleanup.meta.id);
 });

@@ -13,6 +13,7 @@ import {
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { gunzipSync } from "node:zlib";
 import {
   describePrepared,
   doctorBuild,
@@ -30,6 +31,7 @@ import {
 import { codeTable, findingSites, inventoryFinding, tallyCodes } from "./inventory.mjs";
 import {
   auditTable,
+  findingKey,
   joinVerdicts,
   mergeVerdicts,
   overMaxFalse,
@@ -111,6 +113,7 @@ const commands = {
   inventory: locked(inventory),
   audit,
   verdicts,
+  validate,
 };
 const installHelp = `install [--corpus a,b] [--timeout minutes] [--doctor path]
     Installs corpora and runs nuxt prepare so precision sees complete evidence. Run it through
@@ -120,7 +123,7 @@ const installHelp = `install [--corpus a,b] [--timeout minutes] [--doctor path]
     Install scripts are disabled. This command is never part of precision, run or CI.`;
 if (!commands[command] || values.help) {
   console.error(
-    `Usage: node perf/lab.mjs <prepare|install|run|compare|trace|report|precision|inventory|audit|verdicts> [options]\nSee perf/README.md.\n\n${installHelp}`,
+    `Usage: node perf/lab.mjs <prepare|install|run|compare|trace|report|precision|inventory|audit|verdicts|validate> [options]\nSee perf/README.md.\n\n${installHelp}`,
   );
   process.exit(commands[command] && values.help ? 0 : 1);
 }
@@ -444,13 +447,7 @@ async function precision() {
   if (values.all && values.code) throw new Error("Pass --all or --code <CODE>, not both.");
   if (!values.all && !values.code)
     throw new Error("Expected --code <CODE> or --all. See perf/README.md.");
-  const loaded = values.all
-    ? readdirSync(labelsDir, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => entry.name)
-        .sort()
-        .map(loadLabels)
-    : [loadLabels(values.code)];
+  const loaded = values.all ? loadAllLabels() : [loadLabels(values.code)];
   const wanted = values.corpus?.split(",").map((name) => name.trim());
   const unknown = wanted?.filter(
     (name) => !precisionCorpora.some((corpus) => corpus.name === name),
@@ -463,11 +460,7 @@ async function precision() {
     ? precisionCorpora.filter((corpus) => wanted.includes(corpus.name))
     : precisionCorpora.filter((corpus) => !corpus.optIn || (values.all && corpus.campaign));
   if (!selected.length) throw new Error("No precision corpora selected.");
-  for (const labels of loaded)
-    for (const label of [...(labels.positives ?? []), ...(labels.controls ?? [])]) {
-      if (!precisionCorpora.some((corpus) => corpus.name === label.corpus))
-        throw new Error(`Labels of ${labels.code} name unknown corpus ${label.corpus}`);
-    }
+  checkLabelCorpora(loaded);
 
   const doctor = resolve(values.doctor);
   const cli = join(doctor, "dist/cli.mjs");
@@ -673,6 +666,37 @@ async function doctorRulePacks(doctor) {
   return [...packs.values()];
 }
 
+function loadAllLabels() {
+  return readdirSync(labelsDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort()
+    .map(loadLabels);
+}
+
+function checkLabelCorpora(loaded) {
+  for (const labels of loaded) {
+    const names = [
+      ...labels.positives.map((label) => label.corpus),
+      ...labels.controls.map((label) => label.corpus),
+      ...Object.keys(labels.declarations ?? {}),
+    ];
+    for (const name of names) {
+      if (!precisionCorpora.some((corpus) => corpus.name === name))
+        throw new Error(`Labels of ${labels.code} name unknown corpus ${name}`);
+    }
+  }
+}
+
+// Parses every label shape file and verdict line with the validators precision and audit use, so a
+// malformed one fails without a corpus or an inventory.
+function validate() {
+  const labels = loadAllLabels();
+  checkLabelCorpora(labels);
+  const verdicts = loadVerdicts();
+  console.log(`${labels.length} labeled codes and ${verdicts.length} verdicts are valid.`);
+}
+
 function loadLabels(code) {
   const dir = join(labelsDir, code);
   if (!existsSync(dir))
@@ -680,16 +704,25 @@ function loadLabels(code) {
   const files = readdirSync(dir)
     .filter((file) => file.endsWith(".json"))
     .sort()
-    .map((file) => ({
-      shape: file.slice(0, -".json".length),
-      labels: JSON.parse(readFileSync(join(dir, file), "utf8")),
-    }));
+    .map((file) => {
+      const path = join(dir, file);
+      try {
+        return {
+          shape: file.slice(0, -".json".length),
+          labels: JSON.parse(readFileSync(path, "utf8")),
+        };
+      } catch (error) {
+        throw new Error(`${relative(process.cwd(), path)}: ${error.message}`);
+      }
+    });
   return mergeLabels(code, files);
 }
 
 function readInventory() {
   if (!values.inventory) throw new Error("Expected --inventory <file>. See perf/README.md.");
-  return JSON.parse(readFileSync(resolve(values.inventory), "utf8"));
+  const file = resolve(values.inventory);
+  const bytes = readFileSync(file);
+  return JSON.parse((file.endsWith(".gz") ? gunzipSync(bytes) : bytes).toString("utf8"));
 }
 
 // Every verdict line under perf/verdicts/<corpus>/<CODE>.jsonl.
@@ -710,6 +743,16 @@ function loadVerdicts() {
           }),
         );
     });
+}
+
+function partitionStaleVerdicts(inventory, stale) {
+  const complete = new Set(
+    inventory.corpora
+      .filter((entry) => !entry.error && entry.coverage === "complete")
+      .map((entry) => entry.name),
+  );
+  const byCoverage = Map.groupBy(stale, (verdict) => complete.has(verdict.corpus));
+  return { prunable: byCoverage.get(true) ?? [], retained: byCoverage.get(false) ?? [] };
 }
 
 // The false rate of every code an inventory reports, joined from the verdicts read on its findings.
@@ -741,9 +784,19 @@ async function audit() {
     );
   if (stale.length) {
     console.log(
-      `\n${stale.length} stale verdicts have no matching finding and evidence and count for nothing.${values.stale ? " Their lines:" : " List them with --stale."}`,
+      `\n${stale.length} stale verdicts have no matching finding and evidence and count for nothing.${values.stale ? "" : " List them with --stale."}`,
     );
-    if (values.stale) for (const verdict of stale) console.log(JSON.stringify(verdict));
+    if (values.stale) {
+      const { prunable, retained } = partitionStaleVerdicts(inventory, stale);
+      console.log(`Prune would remove ${prunable.length} stale verdicts:`);
+      for (const verdict of prunable) console.log(JSON.stringify(verdict));
+      if (retained.length) {
+        console.log(
+          `Prune would keep ${retained.length} stale verdicts without complete coverage:`,
+        );
+        for (const verdict of retained) console.log(JSON.stringify(verdict));
+      }
+    }
   }
   const failures = [];
   const over = overMaxFalse(rows, maxFalse);
@@ -776,7 +829,10 @@ async function verdicts() {
   const [action, file] = positionals;
   if (action === "todo") return verdictsTodo();
   if (action === "add") return verdictsAdd(file);
-  throw new Error("Expected perf verdicts todo or perf verdicts add. See perf/README.md.");
+  if (action === "prune") return verdictsPrune();
+  throw new Error(
+    "Expected perf verdicts todo, perf verdicts add or perf verdicts prune. See perf/README.md.",
+  );
 }
 
 function verdictsTodo() {
@@ -859,6 +915,26 @@ function verdictsAdd(file) {
   console.log(
     `Recorded ${added.length} verdicts in ${byFile.size} files${replaced ? `, replacing ${replaced}` : ""}.`,
   );
+}
+
+function verdictsPrune() {
+  const inventory = readInventory();
+  const { stale } = joinVerdicts(inventory, loadVerdicts());
+  const { prunable } = partitionStaleVerdicts(inventory, stale);
+  const files = Map.groupBy(prunable, ({ corpus, code }) => join(corpus, `${code}.jsonl`));
+  for (const [path, list] of files) {
+    const target = join(verdictsDir, path);
+    const [{ corpus, code }] = list;
+    const drop = new Set(list.map(findingKey));
+    const kept = parseVerdictFile(readFileSync(target, "utf8"), {
+      corpus,
+      code,
+      where: path,
+    }).filter((verdict) => !drop.has(findingKey(verdict)));
+    if (kept.length) writeFileSync(target, mergeVerdicts([], kept).text);
+    else rmSync(target);
+  }
+  console.log(`Pruned ${prunable.length} stale verdicts from ${files.size} files.`);
 }
 
 // Every finding of every code on the selected corpora, for labeling. Each corpus runs under a config
