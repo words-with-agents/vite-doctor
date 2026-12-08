@@ -1,0 +1,11 @@
+{
+  "rule": "nitro/runtime/require-event-runtime-config-in-server",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/server/middleware/content-image.ts",
+      "note": "passes the event"
+    }
+  ]
+}

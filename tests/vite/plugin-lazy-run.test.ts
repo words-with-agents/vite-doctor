@@ -17,7 +17,11 @@ test("the Plugin Surface loads the Doctor Run path only when Doctor runs", async
   try {
     await writeFile(join(root, "package.json"), JSON.stringify({ type: "module" }));
     await writeFile(join(root, "entry.ts"), 'export const greeting = "hello";\n');
-    const plugin = doctor({ rules: "vite/env/no-client-secret-pattern", cache: false });
+    const plugin = doctor({
+      extends: ["auto", "vite/strict"],
+      rules: "vite/env/no-client-secret-pattern",
+      cache: false,
+    });
     expect(loaded.doctorRunPath).toBe(0);
 
     const serve = await resolveConfig({ root, configFile: false, logLevel: "silent" }, "serve");

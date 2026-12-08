@@ -165,8 +165,23 @@ export function isNuxtVueRuntimePath(path: string) {
   return /^(app\/)?(components|composables|layouts|middleware|pages|plugins|utils)\//.test(path);
 }
 
+export function isEmitListener(emits: ReadonlySet<string>, key: string): boolean {
+  const handler = key.slice(2);
+  const name = handler === "Once" ? handler : handler.replace(/Once$/, "");
+  return (
+    emits.has(name.charAt(0).toLowerCase() + name.slice(1)) ||
+    emits.has(name.replace(/\B([A-Z])/g, "-$1").toLowerCase()) ||
+    emits.has(name)
+  );
+}
+
 const NON_INHERITING_ROOT_TAGS = new Set(["Teleport", "teleport", "Suspense", "suspense"]);
-const FORWARDING_ROOT_TAGS = new Set(["Transition", "transition", "KeepAlive", "keep-alive"]);
+export const FORWARDING_ROOT_TAGS = new Set([
+  "Transition",
+  "transition",
+  "KeepAlive",
+  "keep-alive",
+]);
 
 /** The rendered elements that can receive fallthrough attrs, at most one per root branch. */
 export function fallthroughRoots(children: TemplateChildNode[]) {

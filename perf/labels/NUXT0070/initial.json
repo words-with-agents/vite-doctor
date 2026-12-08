@@ -1,0 +1,29 @@
+{
+  "rule": "vueuse/prefer-useclipboard",
+  "positives": [
+    {
+      "corpus": "elk",
+      "file": "app/components/account/AccountHeader.vue",
+      "line": 115,
+      "note": "copy with no copied state; elk uses useClipboard elsewhere"
+    },
+    {
+      "corpus": "activist",
+      "file": "app/components/btn/BtnShareIcon.vue",
+      "line": 138,
+      "note": "hand-rolled contentCopied ref"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "elk",
+      "file": "app/components/status/StatusActionsMore.vue",
+      "note": "uses useClipboard"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/templates/TemplatesCommand.vue",
+      "note": "uses useClipboard"
+    }
+  ]
+}

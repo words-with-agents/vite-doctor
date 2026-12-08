@@ -1,0 +1,53 @@
+{
+  "rule": "nuxt-image/require-alt",
+  "positives": [
+    {
+      "corpus": "nuxt-com",
+      "file": "app/pages/deploy/[slug].vue",
+      "line": 102,
+      "note": "NuxtImg without alt"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/pages/deploy/index.vue",
+      "line": 67,
+      "note": "NuxtImg without alt"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "components/base/Author.vue",
+      "line": 17,
+      "note": "author image without alt"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "layers/portal/pages/portal/index.vue",
+      "line": 40,
+      "note": "illustration img without alt"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "agency-os",
+      "file": "components/Logo.vue",
+      "note": "has alt"
+    },
+    {
+      "corpus": "nuxt-movies",
+      "file": "app/components/person/Card.vue",
+      "note": "has alt"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "components/OgImage/Template.vue",
+      "line": 68,
+      "note": "satori OG card; @nuxtjs/seo 3 registers unsuffixed OgImage templates"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "components/OgImage/Template.vue",
+      "line": 162,
+      "note": "satori OG card; @nuxtjs/seo 3 registers unsuffixed OgImage templates"
+    }
+  ]
+}

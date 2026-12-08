@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
-  cpSync,
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -13,12 +13,13 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import corpora from "../../perf/corpora.json" with { type: "json" };
-import chokepointLabels from "../../perf/labels/PKG0015.json" with { type: "json" };
-import boundaryLabels from "../../perf/labels/PKG0017.json" with { type: "json" };
-import vitestLabels from "../../perf/labels/VITEST0003.json" with { type: "json" };
+import chokepointLabels from "../../perf/labels/PKG0015/initial.json" with { type: "json" };
+import boundaryLabels from "../../perf/labels/PKG0017/initial.json" with { type: "json" };
+import vitestLabels from "../../perf/labels/VITEST0003/initial.json" with { type: "json" };
 import { codeTable, tallyCodes } from "../../perf/inventory.mjs";
 import {
   checkLabels,
+  mergeLabels,
   precisionConfig,
   precisionTable,
   sampleFindings,
@@ -57,11 +58,13 @@ describe("precision corpus selection", () => {
 
 describe("combined precision gate", () => {
   let lab: string;
-  const writeLabels = (code: string, value: object) =>
+  const writeLabels = (code: string, value: object, shape = "initial") => {
+    mkdirSync(join(lab, "perf", "labels", code), { recursive: true });
     writeFileSync(
-      join(lab, "perf", "labels", `${code}.json`),
-      JSON.stringify({ code, rule: `test/${code}`, ...value }),
+      join(lab, "perf", "labels", code, `${shape}.json`),
+      JSON.stringify({ rule: `test/${code}`, ...value }),
     );
+  };
   const run = (...args: string[]) => {
     const output = join(lab, "stdout.txt");
     writeFileSync(output, "");
@@ -81,10 +84,10 @@ describe("combined precision gate", () => {
   beforeEach(() => {
     lab = mkdtempSync(join(tmpdir(), "doctor-combined-"));
     const repo = fileURLToPath(new URL("../../", import.meta.url));
-    cpSync(join(repo, "perf"), join(lab, "perf"), { recursive: true });
+    mkdirSync(join(lab, "perf", "labels"), { recursive: true });
+    for (const file of ["inventory.mjs", "lab.mjs", "precision.mjs", "prepare.mjs", "verdicts.mjs"])
+      copyFileSync(join(repo, "perf", file), join(lab, "perf", file));
     symlinkSync(join(repo, "node_modules"), join(lab, "node_modules"), "junction");
-    rmSync(join(lab, "perf", "labels"), { recursive: true });
-    mkdirSync(join(lab, "perf", "labels"));
     const fixtureCorpora = new Set([
       "vitehub",
       "vitesse",
@@ -139,7 +142,7 @@ describe("combined precision gate", () => {
   });
 
   it("passes the default VITEST0003 gate with positives and findings outside its controls", () => {
-    writeLabels(vitestLabels.code, vitestLabels);
+    writeLabels("VITEST0003", vitestLabels);
     const vitestPositives = vitestLabels.positives.filter(({ corpus }) => corpus === "vitest");
     const otherFindings = [38, 52, 147, 240].map((line) => ({
       file: "test/unit/test/vi.spec.ts",
@@ -149,13 +152,13 @@ describe("combined precision gate", () => {
       join(lab, "findings-vitest.json"),
       JSON.stringify(
         [...vitestPositives, ...otherFindings].map(({ file, line }) => ({
-          code: vitestLabels.code,
+          code: "VITEST0003",
           location: { path: file, line },
           message: "Test has no assertion",
         })),
       ),
     );
-    const { status, stdout, stderr } = run("precision", "--code", vitestLabels.code);
+    const { status, stdout, stderr } = run("precision", "--code", "VITEST0003");
     expect(stdout, stderr).toContain("| vitest |");
     expect(stdout).toMatch(/Controls reported: 0\/[1-9]/);
     expect(status, stdout + stderr).toBe(0);
@@ -209,13 +212,13 @@ describe("combined precision gate", () => {
 
   it("keeps successful label results when another corpus fails", () => {
     writeLabels("TEST0001", {
-      positives: [{ corpus: "vitehub", file: "positive.ts" }],
+      positives: [{ corpus: "vitehub", file: "positive.ts", line: 1 }],
       controls: [
         { corpus: "vitehub", file: "control.ts" },
         { corpus: "vitesse", file: "clean.ts" },
       ],
     });
-    writeLabels("TEST0002", { positives: [{ corpus: "vitesse", file: "missing.ts" }] });
+    writeLabels("TEST0002", { positives: [{ corpus: "vitesse", file: "missing.ts", line: 1 }] });
     writeLabels("TEST0003", { controls: [{ corpus: "vitehub", file: "other.ts" }] });
     writeFileSync(join(lab, "fail-vitehub"), "");
     const { status, stderr, stdout } = run("precision", "--all", "--corpus", "vitehub,vitesse");
@@ -243,11 +246,17 @@ describe("combined precision gate", () => {
     expect(status).toBe(1);
   });
 
-  it("validates an explicitly null audit block", () => {
-    writeLabels("TEST0001", { audit: null });
-    const { status, stderr } = run("audit");
+  it("reads every shape file of a code", () => {
+    writeLabels("TEST0001", { controls: [{ corpus: "vitehub", file: "control.ts" }] });
+    writeLabels(
+      "TEST0001",
+      { positives: [{ corpus: "vitesse", file: "missing.ts", line: 1 }] },
+      "new",
+    );
+    const { status, stdout } = run("precision", "--all", "--corpus", "vitehub,vitesse");
     expect(status).toBe(1);
-    expect(stderr).toContain("TEST0001.json audit:");
+    expect(stdout).toContain("| TEST0001 | test/TEST0001 | 0/1 | 0/1 | 0 | 0 | FAIL |");
+    expect(stdout).toContain("TEST0001 MISSED vitesse missing.ts");
   });
 });
 
@@ -281,16 +290,18 @@ describe("precision labels", () => {
 
   it.each([
     {
+      code: "PKG0015",
       labels: chokepointLabels,
       expected: 'Chokepoint for "oxc-walker": no runtime imports.',
       unrelated: 'Chokepoint for "cac": no runtime imports.',
     },
     {
+      code: "PKG0017",
       labels: boundaryLabels,
       expected: 'Area "rules" ("src/rules/**") matches no file.',
       unrelated: 'Area "stale" ("src/stale/**") matches no file.',
     },
-  ])("matches $labels.code positives to the named project declaration", (testCase) => {
+  ])("matches $code positives to the named project declaration", (testCase) => {
     const positives = testCase.labels.positives.filter((label) => label.corpus === "doctor");
     const site = { corpus: "doctor", file: "" };
     const finding = { ...site, message: testCase.unrelated };
@@ -299,6 +310,55 @@ describe("precision labels", () => {
     expect(checkLabels({ positives }, [site]).ok).toBe(false);
     expect(checkLabels({ positives }, [{ ...site, message: testCase.expected }]).ok).toBe(true);
     expect(checkLabels({ controls: [site] }, [finding]).ok).toBe(false);
+  });
+});
+
+describe("label shape files", () => {
+  const file = (shape: string, labels: object) => ({
+    shape,
+    labels: { rule: "vue/a", positives: [], controls: [], ...labels },
+  });
+
+  it("joins positives, controls and declarations from every shape file", () => {
+    expect(
+      mergeLabels("VUE0001", [
+        file("a", {
+          positives: [{ corpus: "elk", file: "a.vue", line: 1 }],
+          declarations: { elk: { guards: ["g1"], options: { max: 1 } } },
+        }),
+        file("b", {
+          controls: [{ corpus: "elk", file: "b.vue" }],
+          declarations: { elk: { guards: ["g2"], options: { max: 1 } } },
+        }),
+      ]),
+    ).toEqual({
+      code: "VUE0001",
+      rule: "vue/a",
+      positives: [{ corpus: "elk", file: "a.vue", line: 1 }],
+      controls: [{ corpus: "elk", file: "b.vue" }],
+      declarations: { elk: { guards: ["g1", "g2"], options: { max: 1 } } },
+    });
+  });
+
+  it.each([
+    ["another Rule", file("b", { rule: "vue/b" }), "rule vue/b differs from a.json's vue/a"],
+    ["another analysis", file("b", { analysis: "dead-code" }), "analysis differs"],
+    ["an audit block", file("b", { audit: {} }), "verdicts live in perf/verdicts"],
+    [
+      "conflicting options",
+      file("b", { declarations: { elk: { options: { max: 2 } } } }),
+      "declarations.elk.options differ",
+    ],
+  ])("rejects a shape file with %s", (_name, second, message) => {
+    const first = file("a", { declarations: { elk: { options: { max: 1 } } } });
+    expect(() => mergeLabels("VUE0001", [first, second])).toThrow(message);
+  });
+
+  it("requires shapes to agree on whether they name an analysis in either order", () => {
+    const declared = file("a", { analysis: "dead-code" });
+    const omitted = file("b", {});
+    expect(() => mergeLabels("DEAD0001", [declared, omitted])).toThrow("analysis differs");
+    expect(() => mergeLabels("DEAD0001", [omitted, declared])).toThrow("analysis differs");
   });
 });
 

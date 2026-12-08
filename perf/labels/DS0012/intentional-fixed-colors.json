@@ -1,0 +1,61 @@
+{
+  "rule": "design-system/no-fixed-colors",
+  "positives": [
+    {
+      "corpus": "activist",
+      "file": "app/components/form/selector/FormSelectorCombobox.vue",
+      "line": 83,
+      "note": "The project defines text and layer tokens; the raw gray ignores theme changes."
+    },
+    {
+      "corpus": "activist",
+      "file": "app/components/machine/Machine.vue",
+      "line": 4,
+      "note": "The project defines text and layer tokens; the raw gray ignores theme changes."
+    },
+    {
+      "corpus": "activist",
+      "file": "app/components/machine/Machine.vue",
+      "line": 73,
+      "note": "#555 on the progress label loses contrast on the dark background."
+    },
+    {
+      "corpus": "atidone",
+      "file": "app/pages/optimistic-todos.vue",
+      "line": 206,
+      "note": "Nuxt UI v4 uses neutral tokens such as text-muted and divide-default, which gray-* utilities bypass."
+    },
+    {
+      "corpus": "atidone",
+      "file": "app/pages/todos.vue",
+      "line": 120,
+      "note": "Nuxt UI v4 uses neutral tokens such as text-muted and divide-default, which gray-* utilities bypass."
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/components/galgame/rating/Advanced.vue",
+      "line": 42,
+      "note": "The project defines default-* tokens for text and the raw gray ignores the theme."
+    },
+    {
+      "corpus": "shadcn-vue-admin",
+      "file": "src/components/custom-error.vue",
+      "line": 19,
+      "note": "The project defines muted-foreground and border tokens, so raw stone or gray utilities will not follow a theme change."
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "activist",
+      "file": "app/components/form/dateTime/FormDateTimeCalendar.vue",
+      "line": 64,
+      "note": "color set inside a mode-specific selector: The rule is scoped to .vc-light and a matching .vc-dark block defines the dark values."
+    },
+    {
+      "corpus": "activist",
+      "file": "app/components/media/MediaCalendar.vue",
+      "line": 68,
+      "note": "color set inside a mode-specific selector: The rule is scoped to .vc-light and a matching .vc-dark block defines the dark values."
+    }
+  ]
+}

@@ -43,7 +43,9 @@ export function isFunctionOwned(resource: Resource): resource is FunctionOwned {
   return isFunctionNode(resource.owner);
 }
 
-export type ConditionEvidence = Pick<Resource, "node" | "handle" | "event">;
+export type ConditionEvidence = Pick<Resource, "node" | "handle" | "event"> & {
+  truthyListener?: { key: string; teardown: FunctionNode; before: number };
+};
 
 /** What `createResourceEvidence` collects from a file, shared by the checks that read it. */
 export interface ResourceState {

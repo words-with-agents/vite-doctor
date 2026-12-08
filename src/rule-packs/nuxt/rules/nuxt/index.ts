@@ -139,7 +139,6 @@ const rules = [
   noRouterNavigationInSetup,
   noSecretInPublicConfig,
   noBrowserSideEffectsInSetup,
-  noBrowserGlobalInUniversalCode,
   preferUseCookieForInitialClientState,
   noTimeDependentRenderWithoutNuxtTimeOrClientOnly,
   preferNuxtPageOverRouterView,
@@ -174,8 +173,6 @@ const rules = [
   keyedComposableRegistrationRequired,
   noSsrRefetchOfSharedKey,
   preferSeoComposables,
-  noUnsafeUseHeadScript,
-  preferUseHeadSafeForUntrustedValues,
   noServerUtilsInApp,
   noAppCodeInServer,
   noComposableInUtils,
@@ -190,8 +187,11 @@ const rules = [
 ];
 
 const strictOnlyRules = [
+  noUnsafeUseHeadScript,
+  preferUseHeadSafeForUntrustedValues,
   noRouteMiddlewareApiSecurity,
   moduleRequireMeta,
+  noBrowserGlobalInUniversalCode,
   noManualActionUseFetch,
   noExplicitAutoImport,
   noServerTypesInApp,

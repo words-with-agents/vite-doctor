@@ -86,6 +86,56 @@ test.each(["auto", "explicit"])(
   },
 );
 
+test.each([false, true])("CLI reports unexposed env keys with strict=%s", async (strict) => {
+  await withFixture(
+    {
+      "package.json": JSON.stringify({ devDependencies: { vite: "^7.0.0" } }),
+      "vite.config.ts": "export default {}",
+      "src/main.js":
+        "console.log(import.meta.env.API_URL, import.meta.env.DB_PASSWORD, import.meta.env.VITE_PUBLIC_TOKEN)",
+    },
+    async (root) => {
+      const preset = strict ? ["--extends", "auto,vite/strict"] : [];
+      const result = await runCli([".", "--no-cache", "--format", "json", ...preset], root);
+      const { diagnostics } = JSON.parse(result.output);
+      expect(diagnostics.filter(({ code }: { code: string }) => code === "VITE0030")).toEqual([
+        expect.objectContaining({ message: expect.stringContaining("import.meta.env.API_URL") }),
+        expect.objectContaining({
+          message: expect.stringContaining("import.meta.env.DB_PASSWORD"),
+          remediation: "Read DB_PASSWORD in server-only code.",
+        }),
+      ]);
+      expect(diagnostics.filter(({ code }: { code: string }) => code === "VITE0009")).toEqual(
+        strict
+          ? [expect.objectContaining({ message: expect.stringContaining("VITE_PUBLIC_TOKEN") })]
+          : [],
+      );
+    },
+  );
+});
+
+test.each([false, true])("CLI leaves plugin-managed env unknown with strict=%s", async (strict) => {
+  await withFixture(
+    {
+      "package.json": JSON.stringify({ devDependencies: { vite: "^7.0.0" } }),
+      "vite.config.ts": `export default {
+        plugins: [{ name: 'custom-env', config: () => ({ envPrefix: ['VITE_', 'APP_'] }) }],
+      }`,
+      ".env": "APP_TOKEN=fixture-value\n",
+      "src/main.js": "console.log(import.meta.env.APP_TOKEN)",
+    },
+    async (root) => {
+      const preset = strict ? ["--extends", "auto,vite/strict"] : [];
+      const result = await runCli([".", "--no-cache", "--format", "json", ...preset], root);
+      const { diagnostics } = JSON.parse(result.output);
+      expect(diagnostics.filter(({ code }: { code: string }) => code === "VITE0030")).toEqual([]);
+      expect(diagnostics.filter(({ code }: { code: string }) => code === "VITE0009")).toEqual(
+        strict ? [expect.objectContaining({ message: expect.stringContaining("APP_TOKEN") })] : [],
+      );
+    },
+  );
+});
+
 test("package installs the TypeScript runtime required by its parsers", () => {
   expect(publicPackageJson.dependencies?.["@typescript-eslint/parser"]).toBeTruthy();
   expect(publicPackageJson.dependencies?.typescript).toBeTruthy();
@@ -218,6 +268,8 @@ test("CLI returns Nuxt diagnostic exit codes without throwing", async () => {
       const result = await runWithCapturedStdout(() =>
         main(
           [
+            "--extends",
+            "auto,nuxt/strict",
             "--rules",
             "nuxt/hydration/no-browser-global-in-universal-code",
             "--format",
@@ -328,7 +380,7 @@ test("Vue presets distinguish missing cleanup from uncertain cleanup", async () 
   await withFixture(
     {
       "package.json": JSON.stringify({ dependencies: { vue: "^3.5.0" } }),
-      "src/App.vue": `<script setup>
+      "src/Panel.vue": `<script setup>
 import { onUnmounted } from 'vue'
 let lost = setInterval(tick, 1000)
 lost = 0
@@ -352,7 +404,7 @@ onUnmounted(() => {
           .filter(({ code }) => code === "VUE0004" || code === "VUE0058")
           .map(({ code, location }) => [location.line, code]);
       };
-      expect(await cleanup("auto")).toEqual([[3, "VUE0004"]]);
+      expect(await cleanup("auto")).toEqual([]);
       expect(await cleanup("auto,vue/strict")).toEqual([
         [3, "VUE0004"],
         [5, "VUE0058"],
@@ -499,7 +551,7 @@ useStart()`,
   await withFixture(
     {
       "package.json": JSON.stringify({ dependencies: { vue: "^3.5.0" } }),
-      "src/App.vue": `<script setup>
+      "src/Panel.vue": `<script setup>
 import { onMounted, onUnmounted } from 'vue'
 ${setup}
 </script>`,
@@ -514,7 +566,7 @@ ${setup}
         const { diagnostics } = JSON.parse(output) as { diagnostics: { code: string }[] };
         return diagnostics.map(({ code }) => code).filter((code) => /^VUE00(04|58)$/.test(code));
       };
-      expect(cleanupCodes(auto.output)).toEqual(expected === "VUE0004" ? [expected] : []);
+      expect(cleanupCodes(auto.output)).toEqual([]);
       expect(cleanupCodes(strict.output)).toEqual([expected]);
     },
   );
@@ -1266,7 +1318,16 @@ test("baseline recovery keeps the full Rule coverage that produced DOC0039", asy
       }),
     },
     async (root) => {
-      const args = [".", "--framework", "vite", "--baseline", "baseline.json", "--new-only"];
+      const args = [
+        ".",
+        "--framework",
+        "vite",
+        "--extends",
+        "auto,vite/strict",
+        "--baseline",
+        "baseline.json",
+        "--new-only",
+      ];
       const text = await runCli([...args, "--format", "text", "--max-chars", "3900"], root);
       expect(text.output).toContain("more: use Everything below");
       const full = /^Everything: vite-doctor (.*)$/m.exec(text.output)![1]!;
@@ -1605,6 +1666,7 @@ test("installed Nitro 2 and H3 v1 activate only their generation of runtime conf
   await withFixture(
     {
       ...nuxtRuntimeFixture({ nuxt: "4.2.0", nitro: "2.12.0", h3: "1.15.4" }),
+      "wrangler.toml": "name = 'x'",
       "server/api/config.ts":
         'import { defineConfig } from "nitropack"\nimport { useBase } from "h3"\nexport default defineEventHandler(() => useRuntimeConfig())\n',
     },
@@ -2692,7 +2754,18 @@ test("CLI can record and refresh a baseline while retaining new-only findings", 
     },
     async (root) => {
       const baseline = "reports/known findings.json";
-      const args = [".", "--baseline", baseline, "--format", "json", "--no-cache"];
+      const args = [
+        ".",
+        "--baseline",
+        baseline,
+        "--format",
+        "json",
+        "--no-cache",
+        "--extends",
+        "auto,vite/strict",
+        "--rules",
+        "vite/env/no-client-secret-pattern",
+      ];
       const record = await runCli([...args, "--update-baseline"], root);
       expect(record.code).toBe(1);
       const first = JSON.parse(record.output);
@@ -2759,7 +2832,18 @@ test("CLI does not read or overwrite an unsupported baseline", async () => {
     async (root) => {
       const baseline = "baseline.json";
       const path = join(root, baseline);
-      const args = [".", "--baseline", baseline, "--format", "json", "--no-cache"];
+      const args = [
+        ".",
+        "--baseline",
+        baseline,
+        "--format",
+        "json",
+        "--no-cache",
+        "--extends",
+        "auto,vite/strict",
+        "--rules",
+        "vite/env/no-client-secret-pattern",
+      ];
       const original = await runCli([...args, "--update-baseline"], root);
       expect(original.code).toBe(1);
       const { diagnostics } = JSON.parse(original.output);

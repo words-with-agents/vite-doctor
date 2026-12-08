@@ -1,3 +1,4 @@
+import { vueRulePack } from "../../../src/rule-packs/vue/index.ts";
 import { expect, test } from "vite-plus/test";
 import { runProjectFixture } from "../../../src/core/testkit.js";
 import {
@@ -27,7 +28,7 @@ async function diagnose(files: Record<string, string>, framework: "vue" | "nuxt"
 test("lissy93/dashy src/utils/InitServiceWorker.js:107 and src/main.js:50, tranxuanthang/lrcget src/main.js:51", async () => {
   const files = {
     "src/main.js": `import { createApp } from 'vue'
-import App from './App.vue'
+import App from './Panel.vue'
 import serviceWorker from './utils/InitServiceWorker.js'
 const app = createApp(App)
 app.mount('#app')
@@ -53,7 +54,7 @@ serviceWorker()`,
     await diagnose(
       {
         ...files,
-        "src/App.vue": `<script setup>
+        "src/Panel.vue": `<script setup>
 window.addEventListener('unhandledrejection', (event) => {
   ErrorHandler('Unhandled promise rejection', event.reason)
 })
@@ -698,7 +699,7 @@ export default {
 );
 
 test.each(["beforeDestroy", "destroyed"])("Vue 3 does not call %s", async (hook) => {
-  const path = "src/App.vue";
+  const path = "src/Panel.vue";
   const source = `<script>
 export default {
   mounted() { window.addEventListener('resize', this.handle) },
@@ -737,7 +738,7 @@ test("VueUse advice preserves explicit listener removal points", async () => {
     dependencies: { "@vueuse/core": "^14.0.0" },
     rules: [preferUseEventListener],
     files: {
-      "src/App.vue": `<script setup>
+      "src/Panel.vue": `<script setup>
 const handler = () => {}
 window.addEventListener('resize', handler)
 const detach = () => window.removeEventListener('resize', handler)
@@ -749,4 +750,9 @@ onBeforeUnmount(() => { detach(); window.dispatchEvent(new Event('resize')) })
   expect(result.diagnostics[0]?.suggestion).toContain(
     "call its returned stop handle at the original removal point, including in lifecycle hooks",
   );
+});
+
+test("VUE0021 is part of the strict preset only", () => {
+  expect(vueRulePack.presets.recommended).not.toContain(requireWatcherCleanup.meta.id);
+  expect(vueRulePack.presets.strict).toContain(requireWatcherCleanup.meta.id);
 });

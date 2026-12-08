@@ -17,11 +17,70 @@ export const noRawColors = createDesignSystemRule({
   id: "design-system/no-raw-colors",
   title: "Use design-system color tokens",
   description:
-    "Reports Tailwind palette classes (`bg-pink-500`), color classes the theme does not declare, literal colors in SVG `fill`/`stroke` attributes, and color literals in Vue `<style>` blocks.",
+    "Reports color classes the theme does not declare and palette colors that differ from DESIGN.md.",
+  rule: "no-raw-colors",
+  confidence: "heuristic-medium",
+  docsUrl: "https://github.com/shadcn-ui/lint/blob/main/docs/rules/no-raw-colors.md",
+  colors: "theme",
+});
+export const noFixedColors = createDesignSystemRule({
+  id: "design-system/no-fixed-colors",
+  title: "Avoid colors no theme or dark mode reaches",
+  description:
+    "Reports Tailwind palette classes with no `dark:` pair or only a `dark:` variant, literal colors in SVG `fill`/`stroke` attributes, and color literals in Vue `<style>` blocks.",
   rule: "no-raw-colors",
   confidence: "heuristic-medium",
   docsUrl: "https://github.com/shadcn-ui/lint/blob/main/docs/rules/no-raw-colors.md",
   styleBlocks: true,
+  colors: "fixed",
+  examples: [
+    {
+      title: "Use a theme color instead of a fixed palette color",
+      language: "vue",
+      filename: "src/components/Badge.vue",
+      invalid: '<template>\n  <span class="bg-pink-500">New</span>\n</template>',
+      valid: '<template>\n  <span class="bg-primary">New</span>\n</template>',
+    },
+  ],
+});
+export const noHandPairedColors = createDesignSystemRule({
+  id: "design-system/no-hand-paired-colors",
+  title: "Avoid hand-paired dark: palette colors",
+  description:
+    "Strict-only. Reports Tailwind palette classes that switch for dark mode through a hand-written `dark:` pair, such as `bg-gray-100 dark:bg-gray-800`, except red, amber and emerald, which `no-raw-status-colors` reports.",
+  rule: "no-raw-colors",
+  confidence: "heuristic-medium",
+  docsUrl: "https://github.com/shadcn-ui/lint/blob/main/docs/rules/no-raw-colors.md",
+  colors: "pair",
+  examples: [
+    {
+      title: "Use a theme color instead of a hand-paired palette color",
+      language: "vue",
+      filename: "src/components/Panel.vue",
+      invalid: '<template>\n  <div class="bg-gray-100 dark:bg-gray-800" />\n</template>',
+      valid: '<template>\n  <div class="bg-muted" />\n</template>',
+    },
+  ],
+});
+export const noRawStatusColors = createDesignSystemRule({
+  id: "design-system/no-raw-status-colors",
+  title: "Use design-system status tokens",
+  description:
+    "Reports red, amber and emerald palette classes that already switch for dark mode through a `dark:` pair, the hand-written way many projects show error, warning and success states.",
+  rule: "no-raw-colors",
+  confidence: "heuristic-medium",
+  docsUrl: "https://github.com/shadcn-ui/lint/blob/main/docs/rules/no-raw-colors.md",
+  colors: "status",
+  examples: [
+    {
+      title: "Use a status token instead of a hand-paired palette color",
+      language: "vue",
+      filename: "src/components/Notice.vue",
+      invalid:
+        '<template>\n  <p class="text-red-600 dark:text-red-400">Upload failed</p>\n</template>',
+      valid: '<template>\n  <p class="text-error">Upload failed</p>\n</template>',
+    },
+  ],
 });
 export const noArbitraryValues = createDesignSystemRule({
   id: "design-system/no-arbitrary-values",
@@ -88,4 +147,7 @@ export const designSystemRules = [
   limitPerView,
   unreadableContract,
   noDynamicInlineStyles,
+  noRawStatusColors,
+  noFixedColors,
+  noHandPairedColors,
 ];

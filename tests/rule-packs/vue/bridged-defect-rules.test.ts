@@ -297,17 +297,72 @@ test.each([
   expect(diagnostics.map(({ confidence }) => confidence)).toEqual(expected);
 });
 
-test("VUE0030 still reports under a Transition root", async () => {
+test.each([
+  [
+    "stays silent when the Transition child binds $attrs itself (nuxt/devtools NDrawer.vue:74)",
+    `<Transition name="fade"><div v-if="open" v-bind="$attrs" /></Transition>`,
+    [],
+  ],
+  [
+    "still reports an inner element below the Transition child",
+    `<Transition name="fade"><div v-if="open"><input v-bind="$attrs" /></div></Transition>`,
+    ["proven"],
+  ],
+  [
+    "still reports when the child merges a local listener",
+    `<Transition><button v-bind="$attrs" @click="local" /></Transition>`,
+    ["proven"],
+  ],
+  [
+    "still reports when the child binds a listener prop",
+    `<Transition><button v-bind="$attrs" :onClick="local" /></Transition>`,
+    ["proven"],
+  ],
+])("VUE0030 under a Transition root %s", async (_name, root, expected) => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noDuplicateAttrInheritance,
+    framework: "vue",
+    files: { "app.vue": `<template>\n  ${root}\n</template>` },
+  });
+  expect(diagnostics.map(({ confidence }) => confidence)).toEqual(expected);
+});
+
+test.each([
+  ["re-emitted click", `@click="emit('click', $event)"`, []],
+  ["declared listener prop", `:onClick="local"`, []],
+  ["declared once listener", `@click.once="local"`, []],
+  ["different event", `@focus="local"`, ["proven"]],
+  ["case-sensitive native listener", `@Click="local"`, ["proven"]],
+  ["right click compiles to contextmenu", `@click.right="local"`, ["proven"]],
+  ["capture listener has its own key", `@click.capture="local"`, ["proven"]],
+  ["dynamic listener", `@[event]="local"`, ["proven"]],
+])("VUE0030 with a declared click and a %s", async (_name, listener, expected) => {
   const { diagnostics } = await runRuleFixture({
     rule: noDuplicateAttrInheritance,
     framework: "vue",
     files: {
-      "app.vue": `<template>
-  <Transition name="fade"><div v-if="open" v-bind="$attrs" /></Transition>
-</template>`,
+      "app.vue": `<script setup>
+const emit = defineEmits(['click'])
+</script>
+<template><Transition><button v-bind="$attrs" ${listener} /></Transition></template>`,
     },
   });
-  expect(diagnostics.map(({ confidence }) => confidence)).toEqual(["proven"]);
+  expect(diagnostics.map(({ confidence }) => confidence)).toEqual(expected);
+});
+
+test.each(["Transition", "KeepAlive"])("VUE0030 reports under a replaced %s root", async (tag) => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noDuplicateAttrInheritance,
+    framework: "vue",
+    files: {
+      "app.vue": `<script setup>
+import Card from './Card.vue'
+</script>
+<template><${tag} is="vue:Card"><button v-bind="$attrs" /></${tag}></template>`,
+      "Card.vue": `<template><section><slot /></section></template>`,
+    },
+  });
+  expect(diagnostics.map(({ code }) => code)).toEqual(["VUE0030"]);
 });
 
 test.each([

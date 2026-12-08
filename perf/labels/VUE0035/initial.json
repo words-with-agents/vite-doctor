@@ -1,0 +1,38 @@
+{
+  "rule": "vue/template/no-index-key-on-stateful-list",
+  "positives": [
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/components/lenses/HeadersRenderer.vue",
+      "line": 21,
+      "note": "index key on stateful list rows that can be removed in place"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "capgo",
+      "file": "src/pages/app/[app].device.[device].vue",
+      "note": "stateful list keyed by item id"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/components/artist/ArtistEventList.vue",
+      "note": "stateful list keyed by item id"
+    },
+    {
+      "corpus": "sink",
+      "file": "app/components/home/Testimonials.vue",
+      "note": "list keyed by item id"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/components/playlist/smart-playlist/SmartPlaylistRule.vue",
+      "note": "v-model=\"values[index]\": each input's value is stored by its position, so the index is the identity"
+    },
+    {
+      "corpus": "nuxt-devtools",
+      "file": "packages/devtools/client/components/RoutePathItem.vue",
+      "note": "v-model=\"partsInput[idx]\": the typed value lives in an array addressed by the same index"
+    }
+  ]
+}

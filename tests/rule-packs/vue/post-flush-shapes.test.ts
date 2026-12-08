@@ -1,3 +1,4 @@
+import { vueRulePack } from "../../../src/rule-packs/vue/index.ts";
 import { expect, test } from "vite-plus/test";
 import { runVueSfcRuleFixture } from "../../rule-fixtures.ts";
 import { requirePostFlushForDomWatch } from "../../../src/rule-packs/vue/rules/vue/require-post-flush-for-dom-watch/index.ts";
@@ -393,4 +394,9 @@ test.each([
   ],
 ] as const)("%s", async (_name, script, expected) => {
   expect(await messages(script)).toEqual(expected);
+});
+
+test("VUE0020 is part of the strict preset only", () => {
+  expect(vueRulePack.presets.recommended).not.toContain(requirePostFlushForDomWatch.meta.id);
+  expect(vueRulePack.presets.strict).toContain(requirePostFlushForDomWatch.meta.id);
 });

@@ -333,7 +333,13 @@ test("vite-doctor exits 1 for Nuxt errors and 0 for warnings unless max warnings
     {},
     async (root) => {
       expect(
-        await main([root, "--rules", "nuxt/hydration/no-browser-global-in-universal-code"]),
+        await main([
+          root,
+          "--extends",
+          "auto,nuxt/strict",
+          "--rules",
+          "nuxt/hydration/no-browser-global-in-universal-code",
+        ]),
       ).toBe(1);
       expect(
         await main([root, "--rules", "nuxt/hydration/prefer-usecookie-for-initial-client-state"]),
@@ -833,10 +839,10 @@ test.each([
         hooks: { hook: (name: string, callback: () => unknown) => nitroHooks.set(name, callback) },
       };
       await hooks.get("nitro:init")!(nitro);
-      const readHandlers = () =>
-        JSON.parse(readFileSync(join(root, ".nuxt/doctor.manifest.json"), "utf8"))
-          .resolvedServerHandlers;
-      expect(readHandlers()).toEqual([
+      const readManifest = () =>
+        JSON.parse(readFileSync(join(root, ".nuxt/doctor.manifest.json"), "utf8"));
+      expect(readManifest().nitroBuildPreset).toBeUndefined();
+      expect(readManifest().resolvedServerHandlers).toEqual([
         { file: "layer/profile.ts", route: "/api/profile", method: "get" },
         { file: "layer/guard.ts", middleware: true },
         { file: "custom/account.ts", route: "/api/account" },
@@ -844,11 +850,14 @@ test.each([
       nitro.scannedHandlers = [];
       await nitroHooks.get("compiled")!();
       await hooks.get("prepare:types")!();
-      expect(readHandlers()).toEqual([{ file: "custom/account.ts", route: "/api/account" }]);
+      expect(readManifest().nitroBuildPreset).toBe("node-server");
+      expect(readManifest().resolvedServerHandlers).toEqual([
+        { file: "custom/account.ts", route: "/api/account" },
+      ]);
       nitro.options.handlers = [];
       expect(nitroHooks.has(otherHook)).toBe(false);
       await nitroHooks.get(buildHook)!();
-      expect(readHandlers()).toEqual([]);
+      expect(readManifest().resolvedServerHandlers).toEqual([]);
     });
   },
 );
@@ -1005,6 +1014,30 @@ test("NUXT0037 uses root middleware when a layer app directory has no effective 
     },
   });
   expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "NUXT0037")).toHaveLength(1);
+});
+
+test("NUXT0037 does not report a handler a layer ships in node_modules without a resolved route", async () => {
+  const handler = "export default defineEventHandler(() => ({ private: true }))";
+  const result = await runRuleFixture({
+    rule: noRouteMiddlewareApiSecurity,
+    framework: "nuxt",
+    files: {
+      "app/middleware/auth.ts":
+        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+      "server/api/account.get.ts": handler,
+      "node_modules/auth-kit/server/api/session.get.ts": handler,
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: "2100-01-01T00:00:00.000Z",
+        layers: [
+          { root: ".", priority: 0 },
+          { root: "node_modules/auth-kit", priority: 1 },
+        ],
+      }),
+    },
+  });
+  expect(result.diagnostics.map((diagnostic) => diagnostic.file)).toEqual([
+    expect.stringContaining("server/api/account.get.ts"),
+  ]);
 });
 
 test("NUXT0037 ignores unrelated middleware options without a manifest", async () => {

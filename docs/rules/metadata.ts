@@ -187,16 +187,41 @@ export const ruleDocumentationMetadata = {
     ],
   },
   "design-system/no-raw-colors": {
-    why: "A palette class or literal color is fixed: it does not change when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast. A color class the theme does not declare produces no CSS at all. Doctor needs a readable Tailwind theme to check undeclared tokens and to suggest the nearest theme token; without one it still reports palette classes and literal SVG colors. SVGs with three or more colors, files named like a logo, and colors inside SVG masks are skipped.",
+    why: "A color class the theme does not declare produces no CSS at all, and a palette color that differs from DESIGN.md renders another color than the documented one. Doctor needs a readable Tailwind theme to check undeclared tokens and to suggest the nearest theme token. Palette classes with a hand-written `dark:` pair are in the strict-only no-hand-paired-colors and no-raw-status-colors Rules, and palette classes with no pair, SVG paint and `<style>` literals are in no-fixed-colors.",
+    recommendedReplacement:
+      "Declare the color in the theme, or replace the class with a theme token that preserves the color and opacity at the use site.",
+    examples: [
+      {
+        title: "Use a declared theme token instead of an undeclared color class",
+        language: "vue",
+        invalid: '<template>\n  <div class="bg-surface-raised">Account settings</div>\n</template>',
+        valid: '<template>\n  <div class="bg-primary">Account settings</div>\n</template>',
+      },
+    ],
+  },
+  "design-system/no-hand-paired-colors": {
+    why: "A palette class that switches for dark mode only through a hand-written `dark:` pair does not follow the theme, so a theme change leaves it behind. Projects often pair palette classes on purpose when their theme declares one token or none, and on the pinned public apps a share of these findings was wrong, so the Rule runs in the strict preset only. Red, amber and emerald pairs are checked by no-raw-status-colors, and palette classes with no pair are checked by no-fixed-colors.",
+    recommendedReplacement:
+      "Use a theme token that carries both modes and preserves the color and opacity at the use site.",
+    examples: [
+      {
+        title: "Use a theme token instead of a hand-paired palette class",
+        language: "tsx",
+        invalid: '<div className="bg-gray-100 dark:bg-gray-800">Account settings</div>',
+        valid: '<div className="bg-muted">Account settings</div>',
+      },
+    ],
+  },
+  "design-system/no-fixed-colors": {
+    why: "A palette class with no `dark:` pair, or a literal color in SVG paint or a `<style>` block, does not change when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast. Whether it does depends on what paints behind it, often a fixed panel in another component that Doctor cannot follow, so the Rule runs in the strict preset only. SVGs with three or more colors, files named like a logo, colors inside SVG masks, fixed text on its own fixed fill, and fixed colors inside a fixed dark panel are skipped.",
     recommendedReplacement:
       "Use a theme token that preserves the color and opacity at the use site. Use currentColor with a theme color class only for a monochrome SVG; otherwise use a matching theme variable for each paint.",
     examples: [
       {
         title: "Use a theme token instead of a palette class",
         language: "tsx",
-        invalid: '<button className="bg-pink-500 text-white">Delete account</button>',
-        valid:
-          '<button className="bg-destructive text-destructive-foreground">Delete account</button>',
+        invalid: '<button className="bg-pink-500">Delete account</button>',
+        valid: '<button className="bg-destructive">Delete account</button>',
       },
       {
         title: "Color a single-color SVG from a theme class",
@@ -244,6 +269,20 @@ export const ruleDocumentationMetadata = {
           '<script setup lang="ts">\nconst props = defineProps<{ tone: string }>()\nconst style = computed(() => ({ color: props.tone }))\n</script>\n\n<template>\n  <span :style="style">New</span>\n</template>',
         valid:
           "<script setup lang=\"ts\">\nconst props = defineProps<{ tone: string }>()\n</script>\n\n<template>\n  <span :class=\"props.tone === 'warn' ? 'text-warning' : 'text-primary'\">New</span>\n</template>",
+      },
+    ],
+  },
+  "design-system/no-raw-status-colors": {
+    why: "A red, amber or emerald class with a `dark:` pair already adapts to dark mode, and projects often write error, warning and success states that way when their theme declares one token or none. The pair does not follow a theme change, so the Rule runs in the strict preset only. Other hand-paired palette classes are checked by the strict-only no-hand-paired-colors Rule, and unpaired palette classes by the strict-only no-fixed-colors Rule.",
+    recommendedReplacement:
+      "Use the theme's error, warning and success tokens, which carry both modes in one class.",
+    examples: [
+      {
+        title: "Use a status token instead of a hand-paired palette color",
+        language: "vue",
+        invalid:
+          '<template>\n  <p class="text-red-600 dark:text-red-400">Upload failed</p>\n</template>',
+        valid: '<template>\n  <p class="text-error">Upload failed</p>\n</template>',
       },
     ],
   },
@@ -1054,7 +1093,7 @@ export const ruleDocumentationMetadata = {
   },
   "nuxt-image/require-alt": {
     description:
-      "Checks for missing alt on image elements. Missing alt is a warning when static template evidence shows that the rendered image is hidden from assistive technology or has a presentational role that is not overridden.",
+      'Checks for missing alt on image elements. It skips images hidden by explicit aria-hidden="true" on the image or a known rendered ancestor, unless the image can have tabindex. It also skips images whose bindings may supply alt. Missing alt is a warning when the image has a presentational role that is not overridden.',
     why: "An alt attribute gives an image a text alternative or explicitly marks it as decorative.",
     recommendedReplacement:
       'Describe meaningful images in alt. Add alt="" when an image is decorative or repeats a visible label.',
@@ -2645,7 +2684,7 @@ export const ruleDocumentationMetadata = {
   "vite/env/no-client-secret-pattern": {
     description:
       "Reports import.meta.env reads of keys whose names look like secrets, such as import.meta.env.VITE_API_SECRET.",
-    why: "Vite replaces import.meta.env.KEY with the literal value at build time for every variable that matches envPrefix (VITE_ by default). A secret stored under that prefix is therefore written into the JavaScript bundle the browser downloads. Doctor matches the key name (SECRET, TOKEN, PASSWORD, PRIVATE, ACCESS_KEY, API_KEY). When the Vite plugin supplies the resolved envPrefix and define, Doctor skips keys Vite does not expose; from the CLI it reports every secret-looking key, including unprefixed ones that Vite leaves undefined.",
+    why: "Vite replaces import.meta.env.KEY with the literal value at build time for every variable that matches envPrefix (VITE_ by default). A secret stored under that prefix is therefore written into the JavaScript bundle the browser downloads. This Strict Preset rule matches the key name (SECRET, TOKEN, PASSWORD, PRIVATE, ACCESS_KEY, API_KEY). Doctor skips keys it can determine are unexposed from resolved Vite evidence or static config.",
     recommendedReplacement:
       "Rename the variable in .env so it no longer starts with an envPrefix (for example VITE_API_SECRET to API_SECRET), read it through process.env in server-only code, and have the client call that server endpoint. Rotate the secret if a build that contained it was deployed. If the value is a public key meant for the browser, give it a name that does not look like a secret.",
     examples: [
@@ -2673,7 +2712,7 @@ export const ruleDocumentationMetadata = {
     ],
   },
   "vite/env/no-unprefixed-client-env": {
-    why: "Vite exposes env variables matching envPrefix (VITE_ by default), built-in keys, and import.meta.env.* client defines. Doctor uses resolved Vite evidence when available. Otherwise it reads the owning project's default vite.config file in Vite's lookup order. In Nuxt app code, Doctor skips server-only branches and does not use a serial SSR build as evidence of client exposure. Without client build evidence, Doctor reads unambiguous vite options from nuxt.config and defers when layers, modules, or overrides can change those options. Doctor skips configurations it cannot resolve, including composed configs and known plugins or frameworks that manage env. Test, config, server and SSR entry files are skipped. Doctor also skips TEST, VITEST and the VITEST_* keys set for test-only branches when the owning package declares Vitest, has its own vitest.config file, configures tests through Vite+, or is selected by a static test.projects entry in the workspace root config. Secret-looking names are left to vite/env/no-client-secret-pattern unless the host config proves they are not exposed.",
+    why: "Vite exposes env variables matching envPrefix (VITE_ by default), built-in keys, and import.meta.env.* client defines. Doctor uses resolved Vite evidence when available. Otherwise it reads the owning project's default vite.config file in Vite's lookup order. In Nuxt app code, Doctor skips server-only branches and does not use a serial SSR build as evidence of client exposure. Without client build evidence, Doctor reads unambiguous vite options from nuxt.config and defers when layers, modules, or overrides can change those options. Doctor skips configurations it cannot resolve, including composed configs, plugins that may change the env config, and frameworks that manage env. Test, config, server and SSR entry files are skipped. Doctor also skips TEST, VITEST and the VITEST_* keys set for test-only branches when the owning package declares Vitest, has its own vitest.config file, configures tests through Vite+, or is selected by a static test.projects entry in the workspace root config. Unexposed keys with secret-looking names are reported with server-only remediation.",
     recommendedReplacement:
       "If the value is public and a prefix is configured, rename it with that prefix in both the .env file and the code. Keep secret values in server-only code.",
     examples: [

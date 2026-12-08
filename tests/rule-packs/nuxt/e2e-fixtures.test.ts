@@ -62,7 +62,6 @@ test("Nuxt all-issues fixture reports Nuxt and ecosystem rule packs", async () =
     "nuxt/fetch/no-raw-fetch-in-setup:app/components/IssuePanel.vue",
     "nuxt/fetch/prefer-create-use-fetch:app/composables/useWrappedUser.ts",
     "nuxt/fetch/require-stable-asyncdata-key:app/composables/useWrappedUser.ts",
-    "nuxt/hydration/no-browser-global-in-universal-code:app/components/IssuePanel.vue",
     "nuxt/hydration/no-browser-side-effects-in-setup:app/components/IssuePanel.vue",
     "nuxt/hydration/prefer-usecookie-for-initial-client-state:app/components/IssuePanel.vue",
     "nuxt/imports/no-conflicting-usefetch-import:app/components/IssuePanel.vue",

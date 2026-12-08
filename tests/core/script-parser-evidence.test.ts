@@ -24,7 +24,13 @@ test.each([
 ])("marks failed script parsing in %s incomplete on cold and warm runs", async (file, source) => {
   await withProject({ [file]: source }, async (root) => {
     for (let run = 0; run < 2; run++) {
-      const result = await runViteDoctor({ root, framework: "vite", rules: rule, cache: true });
+      const result = await runViteDoctor({
+        root,
+        framework: "vite",
+        extends: ["auto", "vite/strict"],
+        rules: rule,
+        cache: true,
+      });
       expect(reportStatus(result)).toBe("incomplete");
       expect(result.project.evidenceGaps).toEqual([
         expect.objectContaining({ source: "script-parser", files: [join(root, file)] }),
@@ -45,7 +51,13 @@ test("keeps diagnostics from successfully parsed files and clears the gap after 
       "src/draft.ts": "export const draft = ;",
     },
     async (root) => {
-      const options = { root, framework: "vite" as const, rules: rule, cache: true };
+      const options = {
+        root,
+        framework: "vite" as const,
+        extends: ["auto", "vite/strict"],
+        rules: rule,
+        cache: true,
+      };
       const broken = await runViteDoctor(options);
       expect(reportStatus(broken)).toBe("incomplete");
       expect(broken.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["VITE0009"]);
@@ -70,6 +82,7 @@ test("retains an earlier Vue script diagnostic when a later block is malformed",
       const result = await runViteDoctor({
         root,
         framework: "vite",
+        extends: ["auto", "vite/strict"],
         rules: rule,
         cache: false,
       });
@@ -86,7 +99,13 @@ test("retains recovered diagnostics and clears partial-recovery evidence after r
   await withProject(
     { "src/main.ts": 'export const secret = import.meta.env.VITE_SECRET_TOKEN; "unterminated' },
     async (root) => {
-      const options = { root, framework: "vite" as const, rules: rule, cache: true };
+      const options = {
+        root,
+        framework: "vite" as const,
+        extends: ["auto", "vite/strict"],
+        rules: rule,
+        cache: true,
+      };
       const broken = await runViteDoctor(options);
       expect(reportStatus(broken)).toBe("incomplete");
       expect(broken.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["VITE0009"]);
@@ -111,7 +130,13 @@ test.each(["", "// Work in progress\n", "export const value: string = 'ok';"])(
   "keeps valid empty, comment-only, or typed scripts complete: %s",
   async (source) => {
     await withProject({ "src/main.ts": source }, async (root) => {
-      const result = await runViteDoctor({ root, framework: "vite", rules: rule, cache: false });
+      const result = await runViteDoctor({
+        root,
+        framework: "vite",
+        extends: ["auto", "vite/strict"],
+        rules: rule,
+        cache: false,
+      });
       expect(reportStatus(result)).toBe("clean");
       expect(result.project.evidenceGaps ?? []).toEqual([]);
     });
@@ -125,6 +150,7 @@ test("does not require Markdown content to parse as JavaScript", async () => {
       const result = await runViteDoctor({
         root,
         framework: "vite",
+        extends: ["auto", "vite/strict"],
         rules: rule,
         config: { include: ["content/**/*.md"] },
         cache: false,
@@ -144,7 +170,13 @@ test.each(["js", "cjs"])("keeps recovered CommonJS .%s syntax complete", async (
     },
     async (root) => {
       execFileSync(process.execPath, ["--check", join(root, file)], { stdio: "pipe" });
-      const result = await runViteDoctor({ root, framework: "vite", rules: rule, cache: false });
+      const result = await runViteDoctor({
+        root,
+        framework: "vite",
+        extends: ["auto", "vite/strict"],
+        rules: rule,
+        cache: false,
+      });
       expect(reportStatus(result)).toBe("clean");
       expect(result.project.evidenceGaps ?? []).toEqual([]);
     },

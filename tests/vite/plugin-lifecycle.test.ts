@@ -179,7 +179,11 @@ async function installFixtureVue(root: string) {
 
 test("a reused Plugin Surface diagnoses each resolved Vite build", async () => {
   await withProject(async (root) => {
-    const plugin = doctor({ rules: "vite/env/no-client-secret-pattern", cache: false });
+    const plugin = doctor({
+      extends: ["auto", "vite/strict"],
+      rules: "vite/env/no-client-secret-pattern",
+      cache: false,
+    });
     const config = {
       root,
       configFile: false as const,
@@ -472,7 +476,10 @@ test.each([
     await expect(
       build({
         ...config,
-        plugins: [vue(), doctor({ rules: rule, maxWarnings: 0, cache: false })],
+        plugins: [
+          vue(),
+          doctor({ rules: rule, extends: ["auto", "pinia/strict"], maxWarnings: 0, cache: false }),
+        ],
         build: { ...config.build, lib: { ...config.build.lib, entry } },
       }),
     ).rejects.toThrow(diagnostic);
