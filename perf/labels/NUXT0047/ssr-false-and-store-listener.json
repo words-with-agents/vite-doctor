@@ -1,13 +1,6 @@
 {
   "rule": "nuxt/routing/no-router-navigation-in-setup",
-  "positives": [
-    {
-      "corpus": "kun-galgame",
-      "file": "apps/web/app/pages/galgame/collection/[id].vue",
-      "line": 19,
-      "note": "router.replace at setup in an app that renders on the server"
-    }
-  ],
+  "positives": [],
   "controls": [
     {
       "corpus": "sink",

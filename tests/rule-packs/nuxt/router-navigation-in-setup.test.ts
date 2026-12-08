@@ -492,6 +492,36 @@ test("stays quiet in an app with ssr: false (sink app/components/dashboard/migra
   ).toEqual([]);
 });
 
+test("reports setup navigation in a nested SSR page under a SPA root", async () => {
+  const result = await runRuleFixture({
+    framework: "nuxt",
+    rule: noRouterNavigationInSetup,
+    files: {
+      "nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
+      "demo/nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",
+      "demo/app/pages/index.vue": "<script setup>router.replace('/login')</script>",
+    },
+  });
+  expect(result.diagnostics).toHaveLength(1);
+});
+
+test("reports setup navigation in a nested SPA component rendered by an SSR app", async () => {
+  const result = await runRuleFixture({
+    framework: "nuxt",
+    rule: noRouterNavigationInSetup,
+    files: {
+      "nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",
+      "app/pages/index.vue": `<script setup>
+import Redirect from '../../demo/app/components/Redirect.vue'
+</script>
+<template><Redirect /></template>`,
+      "demo/nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
+      "demo/app/components/Redirect.vue": "<script setup>router.replace('/login')</script>",
+    },
+  });
+  expect(result.diagnostics).toHaveLength(1);
+});
+
 test("keeps reporting when an on* callback cannot be verified", async () => {
   expect(await reportedLines(sinkRegistration)).toEqual([5]);
   expect(
