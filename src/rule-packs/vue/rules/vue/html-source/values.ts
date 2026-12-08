@@ -1,6 +1,6 @@
-import type { ObjectProperty } from "oxc-parser";
 import { type ScopeVariable } from "../../../../../core/internal/script-scope.js";
 import {
+  type ObjectMember,
   isFunctionNode,
   isNode,
   memberName,
@@ -281,7 +281,7 @@ function classifyDeclared(
     const get =
       getter?.type === "ObjectExpression"
         ? getter.properties.find(
-            (property): property is ObjectProperty =>
+            (property): property is ObjectMember =>
               property.type === "Property" && propertyName(property) === "get",
           )?.value
         : getter;
