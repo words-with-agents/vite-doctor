@@ -1,0 +1,49 @@
+{
+  "rule": "design-system/no-inline-styles",
+  "positives": [
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/components/screens/AlbumListScreen.vue",
+      "line": 70,
+      "note": "constant gridTemplateColumns on an element with class=\"grid\"; grid-cols-[repeat(auto-fit,minmax(240px,1fr))] holds it"
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/pages/profile.vue",
+      "line": 27,
+      "note": "constant background-image next to class names; bg-[url(/images/cover.svg)] holds it"
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-desktop/src/views/Home.vue",
+      "line": 76,
+      "note": "style=\"width: 100%\" next to class=\"bg-accent h-2.5\"; w-full holds it"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/content/ArticleVideo.vue",
+      "line": 16,
+      "note": "constant border-radius on a video that already has classes"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/nuxters/NuxtersWorld.vue",
+      "line": 121,
+      "note": ":style width computed from item.count at runtime; a class cannot hold it"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/settings/SettingsDeleteAccount.vue",
+      "line": 299,
+      "note": ":style transform computed from the hold progress at runtime"
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-desktop/src/views/shared/UpdateFlow.vue",
+      "line": 19,
+      "note": ":style width computed from progress.percentage at runtime"
+    }
+  ]
+}
