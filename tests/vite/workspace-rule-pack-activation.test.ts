@@ -518,13 +518,13 @@ test("keeps prepared plugin modes after edits to unrelated module files", async 
     [plugin]: `import { ref } from 'vue';
     export default defineNuxtPlugin(() => {
       onNuxtReady(async () => {
-        const url = ref(useRuntimeConfig().public.widgetUrl);
+        const url = ref(useRoute().public.widgetUrl);
         useHead({ script: [{ src: url }] });
         await 0;
         url.value = '/fixed.js';
       });
       onNuxtReady(() => {
-        useHead({ script: [{ src: useRuntimeConfig().public.widgetUrl }] });
+        useHead({ script: [{ src: useRoute().public.widgetUrl }] });
       });
     });`,
     "modules/widget.ts": registration("server"),
