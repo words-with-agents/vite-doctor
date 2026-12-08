@@ -36,6 +36,8 @@ export type RecordedReport = {
   classArray?: string;
   /** Static classes on a native element eligible for the unpainted-border check. */
   elementClasses?: string[];
+  /** Static classes of each enclosing element, nearest first; `undefined` ends the list at one that binds its classes or is a component. */
+  ancestorClasses?: Array<string[] | undefined>;
   svgPaints?: SvgPaintEvidence;
   styleCall?: StyleCall;
 };
@@ -145,6 +147,9 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                       classList: recordsClasses ? stringValue(descriptor.node) : undefined,
                       classArray: recordsClasses ? vueClassArray(descriptor.node) : undefined,
                       elementClasses: recordsClasses ? elementClasses(descriptor.node) : undefined,
+                      ancestorClasses: recordsClasses
+                        ? ancestorClasses(descriptor.node)
+                        : undefined,
                       svgPaints:
                         name === "no-raw-colors" && typeof data.attribute === "string"
                           ? // Boundary: a JavaScript Rule's context holds a JavaScript SourceCode.
@@ -439,15 +444,14 @@ function stringValue(node: LintNode | undefined): string | undefined {
 const plainHtmlContainer =
   /^(?:a|article|aside|div|footer|header|li|main|nav|ol|p|section|span|ul)$/;
 
-function elementClasses(node: LintNode | undefined): string[] | undefined {
+function startTagOf(node: LintNode | undefined) {
   let tag = node?.parent;
   while (tag && tag.type !== "VStartTag") tag = tag.parent;
-  if (
-    tag?.type !== "VStartTag" ||
-    tag.parent.namespace !== "http://www.w3.org/1999/xhtml" ||
-    !plainHtmlContainer.test(tag.parent.rawName)
-  )
-    return undefined;
+  return tag?.type === "VStartTag" ? tag : undefined;
+}
+
+/** The static classes of an element, or undefined when its classes or styles may bind at runtime. */
+function staticClasses(tag: AST.VStartTag): string[] | undefined {
   const classes: string[] = [];
   for (const attribute of tag.attributes) {
     if (attribute.directive) {
@@ -462,6 +466,31 @@ function elementClasses(node: LintNode | undefined): string[] | undefined {
       classes.push(...attribute.value.value.split(/\s+/));
   }
   return classes.filter(Boolean);
+}
+
+function elementClasses(node: LintNode | undefined): string[] | undefined {
+  const tag = startTagOf(node);
+  if (
+    !tag ||
+    tag.parent.namespace !== "http://www.w3.org/1999/xhtml" ||
+    !plainHtmlContainer.test(tag.parent.rawName)
+  )
+    return undefined;
+  return staticClasses(tag);
+}
+
+function ancestorClasses(node: LintNode | undefined): Array<string[] | undefined> | undefined {
+  const tag = startTagOf(node);
+  if (!tag) return undefined;
+  const chain: Array<string[] | undefined> = [];
+  for (let element = tag.parent.parent; element.type === "VElement"; element = element.parent) {
+    const native =
+      element.namespace === "http://www.w3.org/1999/xhtml" && !/[A-Z-]/.test(element.rawName);
+    const classes = native ? staticClasses(element.startTag) : undefined;
+    chain.push(classes);
+    if (!classes) break;
+  }
+  return chain;
 }
 
 function vueClassArray(node: LintNode | undefined): string | undefined {
