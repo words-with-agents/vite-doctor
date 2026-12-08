@@ -166,7 +166,12 @@ export function isNuxtVueRuntimePath(path: string) {
 }
 
 const NON_INHERITING_ROOT_TAGS = new Set(["Teleport", "teleport", "Suspense", "suspense"]);
-const FORWARDING_ROOT_TAGS = new Set(["Transition", "transition", "KeepAlive", "keep-alive"]);
+export const FORWARDING_ROOT_TAGS = new Set([
+  "Transition",
+  "transition",
+  "KeepAlive",
+  "keep-alive",
+]);
 
 /** The rendered elements that can receive fallthrough attrs, at most one per root branch. */
 export function fallthroughRoots(children: TemplateChildNode[]) {

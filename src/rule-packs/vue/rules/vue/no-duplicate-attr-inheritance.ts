@@ -16,6 +16,7 @@ import {
 import {
   createEslintVueRule,
   createRule,
+  FORWARDING_ROOT_TAGS,
   fallthroughRoots,
   offsetFromLineColumn,
 } from "./shared.js";
@@ -41,6 +42,7 @@ function duplicatesAttrs(message: { line: number; column: number }, ctx: RuleCon
   const offset = offsetFromLineColumn(ctx.file.text, message.line, message.column);
   const root = rootAtOffset(offset, ctx);
   if (!root) return false;
+  if (bindsOnForwardedChild(root.element, offset)) return false;
   if (root.confidence === "proven") return true;
   const graph = graphs.get(ctx.file);
   if (!graph) return false;
@@ -54,6 +56,25 @@ function duplicatesAttrs(message: { line: number; column: number }, ctx: RuleCon
       singleVNode: slotHasSingleVNode(root.element, slot),
     }) &&
     bindingRendersInSlot(graph, file, root.element, offset)
+  );
+}
+
+// A root <Transition> or <KeepAlive> hands its fallthrough attrs to its one child, so a child that
+// binds $attrs itself receives them once, merged.
+function bindsOnForwardedChild(root: TemplateElementNode, offset: number) {
+  if (root.tagType !== 1 || !FORWARDING_ROOT_TAGS.has(root.tag)) return false;
+  const children = root.children.filter(
+    (child) =>
+      child.type === TemplateNodeType.ELEMENT ||
+      (child.type === TemplateNodeType.TEXT && child.content.trim()),
+  );
+  const [child] = children;
+  return (
+    children.length === 1 &&
+    child.type === TemplateNodeType.ELEMENT &&
+    child.tagType !== 3 &&
+    !findTemplateDirective(child, "for") &&
+    child.props.some(({ loc }) => loc.start.offset <= offset && offset < loc.end.offset)
   );
 }
 

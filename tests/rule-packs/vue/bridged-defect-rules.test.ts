@@ -297,17 +297,24 @@ test.each([
   expect(diagnostics.map(({ confidence }) => confidence)).toEqual(expected);
 });
 
-test("VUE0030 still reports under a Transition root", async () => {
+test.each([
+  [
+    "stays silent when the Transition child binds $attrs itself (nuxt/devtools NDrawer.vue:74)",
+    `<Transition name="fade"><div v-if="open" v-bind="$attrs" /></Transition>`,
+    [],
+  ],
+  [
+    "still reports an inner element below the Transition child",
+    `<Transition name="fade"><div v-if="open"><input v-bind="$attrs" /></div></Transition>`,
+    ["proven"],
+  ],
+])("VUE0030 under a Transition root %s", async (_name, root, expected) => {
   const { diagnostics } = await runRuleFixture({
     rule: noDuplicateAttrInheritance,
     framework: "vue",
-    files: {
-      "app.vue": `<template>
-  <Transition name="fade"><div v-if="open" v-bind="$attrs" /></Transition>
-</template>`,
-    },
+    files: { "app.vue": `<template>\n  ${root}\n</template>` },
   });
-  expect(diagnostics.map(({ confidence }) => confidence)).toEqual(["proven"]);
+  expect(diagnostics.map(({ confidence }) => confidence)).toEqual(expected);
 });
 
 test.each([
