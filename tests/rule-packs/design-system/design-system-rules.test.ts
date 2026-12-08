@@ -599,6 +599,41 @@ test("reports a style binding Doctor cannot read as DS0010 under the strict pres
   expect((await run(designSystemRules)).diagnostics.map((d) => d.code)).toEqual(["DS0010"]);
 });
 
+test.each([
+  ["CSS theme", "ring-offset", "@theme { --ring-offset-color-blue-1000: #123456; }", true],
+  ["legacy config", "bg", '@config "../tailwind.config.js";', false],
+])("preserves a dark counterpart from %s", async (_, utility, directive, confirmed) => {
+  const base = `${utility}-blue-600`;
+  const counterpart = `dark:${utility}-blue-1000`;
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: { tailwindcss: "^4.0.0" },
+    rules: designSystemRules,
+    files: {
+      "src/styles.css": `@import "tailwindcss";\n@theme { --color-blue-100: #123eee; }\n${directive}`,
+      "tailwind.config.js":
+        'export default { theme: { extend: { colors: { blue: { 1000: "#123456" } } } } };',
+      "src/Notice.vue": `<template><p :class="['${base}', '${counterpart}']" /></template>`,
+    },
+  });
+  expect(findingFor(result.diagnostics, base)).toMatchObject({
+    code: "DS0002",
+    why: expect.stringContaining(
+      confirmed ? "only through its hand-written dark: pair" : "could not verify",
+    ),
+  });
+  if (confirmed) expect(findingFor(result.diagnostics, counterpart)).toBeUndefined();
+  else
+    expect(result.diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: "DS0002",
+        why: expect.stringContaining(`could not find a declaration for "${counterpart}"`),
+        confidence: "heuristic-low",
+        fix: null,
+      }),
+    );
+});
+
 test("reports hand-paired status colors as DS0011 and fixed colors as DS0012 under the strict preset only", async () => {
   const files = {
     "DESIGN.md": '---\ncolors:\n  red-600: "#123456"\n---\n',
