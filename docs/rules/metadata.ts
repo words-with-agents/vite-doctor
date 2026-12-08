@@ -194,9 +194,8 @@ export const ruleDocumentationMetadata = {
       {
         title: "Use a theme token instead of a palette class",
         language: "tsx",
-        invalid: '<button className="bg-pink-500 text-white">Delete account</button>',
-        valid:
-          '<button className="bg-destructive text-destructive-foreground">Delete account</button>',
+        invalid: '<button className="bg-pink-500">Delete account</button>',
+        valid: '<button className="bg-destructive">Delete account</button>',
       },
       {
         title: "Color a single-color SVG from a theme class",
