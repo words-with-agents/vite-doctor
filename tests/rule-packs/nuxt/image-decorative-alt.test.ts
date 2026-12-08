@@ -51,6 +51,11 @@ test.each([
   ['<nuxt-picture src="/image.png" role="none" />', ["error"]],
   ['<NuxtPicture src="/image.png" aria-hidden="true" />', []],
   ['<NuxtPicture src="/image.png" aria-hidden="true" tabindex="0" />', ["error"]],
+  [`<NuxtPicture src="/image.png" aria-hidden="true" :img-attrs="{ tabindex: 0 }" />`, ["error"]],
+  [`<NuxtPicture src="/image.png" :imgAttrs="{ loading: 'lazy' }" />`, ["error"]],
+  [`<NuxtPicture src="/image.png" :['imgAttrs']="{ loading: 'lazy' }" />`, ["error"]],
+  [`<NuxtPicture src="/image.png" v-bind="{ imgAttrs: { loading: 'lazy' } }" />`, ["error"]],
+  [`<NuxtImg src="/image.png" :imgAttrs="{ alt: 'Description' }" />`, ["error"]],
   ['<NuxtImg src="/image.png" role="none" />', ["warn"]],
   ['<NuxtImg src="/image.png" aria-hidden="true" />', []],
   ['<NuxtImg src="/image.png" aria-hidden="true" :tabindex="index" />', ["error"]],
@@ -112,6 +117,11 @@ test.each([
   `<img src="/a.png" :['alt']="description">`,
   `<img src="/a.png" v-bind="{ loading: 'lazy', ...props }">`,
   `<img src="/a.png" v-bind="{ [name]: value }">`,
+  `<NuxtPicture src="/a.png" :imgAttrs="{ alt: description }" />`,
+  `<nuxt-picture src="/a.png" :img-attrs="attrs" />`,
+  `<NuxtPicture src="/a.png" :['imgAttrs']="{ alt: description }" />`,
+  `<NuxtPicture v-bind="{ src: '/a.png', imgAttrs: { alt: description } }" />`,
+  `<NuxtPicture src="/a.png" v-bind="{ ...{ 'img-attrs': { ...attrs } } }" />`,
 ])("stays quiet when %s may carry alt", async (template) => {
   const { diagnostics } = await runProjectFixture({
     framework: "nuxt",

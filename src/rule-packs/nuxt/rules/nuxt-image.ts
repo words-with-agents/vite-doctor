@@ -44,14 +44,17 @@ const nuxtImgTags = new Set(["NuxtImg", "nuxt-img", "nuxtImg", "Nuxt-Img", "nuxt
 const isNuxtImageTag = (name: string) => nuxtImageTags.has(name);
 const isNuxtImgTag = (name: string) => nuxtImgTags.has(name);
 
-function boundKeyMatches(key: string | undefined, matches: (key: string) => boolean): boolean {
-  return key === undefined || matches(key.replace(/^[.^]/, "").toLowerCase());
+type BoundKeyMatcher = (key: string, value: () => Node | null) => boolean;
+
+function boundKeyMatches(
+  key: string | undefined,
+  value: () => Node | null,
+  matches: BoundKeyMatcher,
+): boolean {
+  return key === undefined || matches(key.replace(/^[.^]/, ""), value);
 }
 
-function objectMaySetAttribute(
-  expression: Node | null,
-  matches: (key: string) => boolean,
-): boolean {
+function objectMaySetAttribute(expression: Node | null, matches: BoundKeyMatcher): boolean {
   const object = unwrapExpression(expression, TYPE_AND_PARENS);
   if (object?.type !== "ObjectExpression") return true;
   return object.properties.some((prop) => {
@@ -63,23 +66,24 @@ function objectMaySetAttribute(
         !prop.shorthand &&
         !prop.method &&
         prop.kind === "init") ||
-      boundKeyMatches(key, matches)
+      boundKeyMatches(key, () => prop.value, matches)
     );
   });
 }
 
 function bindingMaySetAttribute(
   prop: TemplateElementNode["props"][number],
-  matches: (key: string) => boolean,
+  matches: BoundKeyMatcher,
 ): boolean {
   if (prop.type !== TemplateNodeType.DIRECTIVE || prop.name !== "bind") return false;
+  const value = () => (prop.exp ? parseTemplateExpression(prop.exp) : null);
   if (prop.arg) {
     const key = prop.arg.isStatic
       ? prop.arg.content
       : staticString(parseTemplateExpression(prop.arg), TYPE_AND_PARENS);
-    return boundKeyMatches(key, matches);
+    return boundKeyMatches(key, value, matches);
   }
-  return objectMaySetAttribute(prop.exp ? parseTemplateExpression(prop.exp) : null, matches);
+  return objectMaySetAttribute(value(), matches);
 }
 
 function reliableLiteral(node: TemplateElementNode, name: string): string | undefined {
@@ -89,7 +93,7 @@ function reliableLiteral(node: TemplateElementNode, name: string): string | unde
       if (prop.name.toLowerCase() !== name) continue;
       if (prop.name !== name) return undefined;
       value = prop.value?.content ?? "";
-    } else if (bindingMaySetAttribute(prop, (key) => key === name)) {
+    } else if (bindingMaySetAttribute(prop, (key) => key.toLowerCase() === name)) {
       if (prop.arg?.isStatic) return undefined;
       value = undefined;
     }
@@ -97,11 +101,23 @@ function reliableLiteral(node: TemplateElementNode, name: string): string | unde
   return value;
 }
 
-function maySetAttribute(node: TemplateElementNode, matches: (key: string) => boolean): boolean {
+function maySetAttribute(
+  node: TemplateElementNode,
+  matches: (key: string) => boolean,
+  nuxtPicture = false,
+): boolean {
+  const matchesAttribute = (key: string) => matches(key.toLowerCase());
   return node.props.some((prop) => {
     return prop.type === TemplateNodeType.ATTRIBUTE
-      ? matches(prop.name.toLowerCase())
-      : bindingMaySetAttribute(prop, matches);
+      ? matchesAttribute(prop.name)
+      : bindingMaySetAttribute(
+          prop,
+          (key, value) =>
+            matchesAttribute(key) ||
+            (nuxtPicture &&
+              (key === "imgAttrs" || key === "img-attrs") &&
+              objectMaySetAttribute(value(), matchesAttribute)),
+        );
   });
 }
 
@@ -199,16 +215,16 @@ export const requireImageAlt = createRule({
             hidden.add(node);
           }
           if (node.tag !== "img" && !isNuxtImageTag(node.tag)) return;
-          if (maySetAttribute(node, (key) => key === "alt")) return;
-          const nativeImage = node.tag === "img" && node.tagType === 0;
           const nuxtImg = isNuxtImgTag(node.tag);
-          const standardNuxtImg = nuxtImg && !maySetAttribute(node, (key) => key === "custom");
           const nuxtPicture = isNuxtImageTag(node.tag) && !nuxtImg;
+          if (maySetAttribute(node, (key) => key === "alt", nuxtPicture)) return;
+          const nativeImage = node.tag === "img" && node.tagType === 0;
+          const standardNuxtImg = nuxtImg && !maySetAttribute(node, (key) => key === "custom");
           const role = reliableLiteral(node, "role");
           if (
             (nativeImage || standardNuxtImg || nuxtPicture) &&
             (hiddenByParent || ariaHidden) &&
-            !maySetAttribute(node, (key) => key === "tabindex")
+            !maySetAttribute(node, (key) => key === "tabindex", nuxtPicture)
           )
             return;
           const decorative =
