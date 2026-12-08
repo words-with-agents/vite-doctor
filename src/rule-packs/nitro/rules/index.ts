@@ -63,7 +63,6 @@ const rules = [
   requireDefaultHandler,
   noUnguardedAlsEnterWith,
   requireAbsoluteGeneratedPaths,
-  noProcessEnvInServer,
   preferNitroH3Import,
   declareNitroDependency,
   requireVariesForHeaderRead,
@@ -75,7 +74,12 @@ const rules = [
   requireDeclaredGuard,
 ];
 
-const strictOnlyRules = [preferServerUtils, noModuleScopeResponseCache, noUndeclaredStorageMount];
+const strictOnlyRules = [
+  preferServerUtils,
+  noModuleScopeResponseCache,
+  noUndeclaredStorageMount,
+  noProcessEnvInServer,
+];
 
 const nitroRulePack = defineRulePack({
   name: "vite-doctor/nitro",
