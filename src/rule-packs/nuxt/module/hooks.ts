@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { getCallSites } from "node:util";
 import { getLayerDirectories, resolveIgnorePatterns } from "nuxt/kit";
 import type { Nuxt, NuxtApp, NuxtPage, TSReference } from "nuxt/schema";
@@ -7,7 +7,6 @@ import { resolveAlias as resolveNitroAlias } from "pathe/utils";
 import { parse } from "semver";
 import type { DoctorConfig } from "../../../core/index.js";
 import { nuxtAppInputSignature } from "../../../core/internal/nuxt-app-inputs.js";
-import { nuxtServerInventory } from "../../../core/internal/runtime-graph.js";
 import { sha256 } from "../../../core/internal/utils.js";
 import type { NuxtAppInventoryInputs } from "../../../core/primitives.js";
 import { appRegistration } from "./app-registration.js";
@@ -238,23 +237,16 @@ async function captureNitroHandlers(state: SetupState, nitro: NitroInstanceView)
         synthetic: true,
       });
   }
-  const directories = new Set<string>([
-    resolve(nuxt.options.rootDir, host.options.serverDir ?? "server"),
-    ...(host.options._layers ? getLayerDirectories(nuxt).map((layer) => layer.server) : []),
-    ...toArray(nitro.options.scanDirs).map((directory) => resolve(String(directory))),
-    ...evidence.resolvedServerHandlers.map((handler) =>
-      resolve(nuxt.options.rootDir, handler.file, ".."),
-    ),
-  ]);
-  evidence.serverHandlerMtimes = Object.fromEntries(
-    evidence.resolvedServerHandlers.flatMap((handler) => {
-      const file = resolve(nuxt.options.rootDir, handler.file);
-      return existsSync(file) ? [[file, statSync(file).mtimeMs]] : [];
-    }),
-  );
-  evidence.serverInventory = Object.fromEntries(
-    [...directories].map((directory) => [directory, nuxtServerInventory(directory)]),
-  );
+  evidence.serverDirectories = [
+    ...new Set([
+      resolve(nuxt.options.rootDir, host.options.serverDir ?? "server"),
+      ...(host.options._layers ? getLayerDirectories(nuxt).map((layer) => layer.server) : []),
+      ...toArray(nitro.options.scanDirs).map((directory) => resolve(String(directory))),
+      ...evidence.resolvedServerHandlers.map((handler) =>
+        resolve(nuxt.options.rootDir, handler.file, ".."),
+      ),
+    ]),
+  ];
   await writeManifest(nuxt, evidence);
 }
 

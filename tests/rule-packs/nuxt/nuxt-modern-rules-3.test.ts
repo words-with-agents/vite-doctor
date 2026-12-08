@@ -19,6 +19,7 @@ import { runRuleFixture } from "../../../src/core/testkit.ts";
 import nuxtDoctorModule, { writeManifest } from "../../../src/rule-packs/nuxt/module.ts";
 import { noUndeclaredStorageMount } from "../../../src/rule-packs/nitro/index.ts";
 import { runViteDoctor } from "../../../src/doctor.ts";
+import { isNuxtManifestCurrent } from "../../../src/core/internal/runtime-graph.ts";
 import { createRulesReport, createTextReport, explainRule } from "../../../src/core/index.ts";
 import { nuxtDoctorExtensions, nuxtRulePacks } from "../../../src/rule-packs/nuxt/rules/index.ts";
 import { createNuxtRuntimeEvidence } from "../../../src/rule-packs/nuxt/rules/nuxt/evidence.ts";
@@ -1476,6 +1477,52 @@ test("Nuxt inventories registered handlers outside server directories", async ()
       const manifest = JSON.parse(readFileSync(join(root, ".nuxt/doctor.manifest.json"), "utf8"));
       expect(manifest.serverInventory[join(root, "custom")]).toEqual(["account.ts"]);
       expect(manifest.serverHandlerMtimes[file]).toEqual(expect.any(Number));
+    },
+  );
+});
+
+// `nuxt prepare` and `nuxt build` load Nuxt, which runs `nitro:init`, then clear the build
+// directory, which deletes handlers a module generated there, then build.
+test("Nuxt 5 manifest stays current after the CLI clears generated handlers", async () => {
+  await withFixture(
+    {
+      "nuxt.config.ts": "export default defineNuxtConfig({})",
+      "server/api/account.ts": "export default defineEventHandler(() => ({}))",
+      ".nuxt/vitehub/agent/http-route.ts": "export default defineEventHandler(() => ({}))",
+    },
+    {},
+    async (root) => {
+      const hooks = new Map<string, (payload?: any) => unknown>();
+      await nuxtDoctorModule({}, {
+        _version: "5.0.0-2612020132-5616c73",
+        options: { rootDir: root, srcDir: "app", buildDir: ".nuxt", modules: [] },
+        hook: (name: string, callback: (payload?: any) => unknown) => hooks.set(name, callback),
+        async callHook() {},
+      } as any);
+      const account = join(root, "server/api/account.ts");
+      await hooks.get("nitro:init")!({
+        meta: { majorVersion: 3 },
+        options: {
+          handlers: [
+            { handler: account, route: "/api/account" },
+            { handler: join(root, ".nuxt/vitehub/agent/http-route.ts"), route: "/_vitehub/chat" },
+          ],
+        },
+        scannedHandlers: [],
+        hooks: { hook() {} },
+      });
+      rmSync(join(root, ".nuxt"), { recursive: true, force: true });
+      await hooks.get("builder:generateApp")!();
+      const manifestPath = join(root, ".nuxt/doctor.manifest.json");
+      const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+      expect(manifest.resolvedServerHandlers).toHaveLength(2);
+      expect(isNuxtManifestCurrent(root, manifest)).toBe(true);
+
+      writeFileSync(
+        join(root, "server/api/profile.ts"),
+        "export default defineEventHandler(() => ({}))",
+      );
+      expect(isNuxtManifestCurrent(root, manifest)).toBe(false);
     },
   );
 });

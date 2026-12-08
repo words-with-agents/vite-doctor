@@ -111,8 +111,8 @@ export type NuxtDoctorEvidence = {
   serverDispatchCaptured?: boolean;
   nitroHandlerResolutionIncomplete?: boolean;
   resolveNitroRegistration?: (path: string) => string | undefined;
-  serverInventory?: Record<string, string[]>;
-  serverHandlerMtimes?: Record<string, number>;
+  /** Server directories whose inventory the manifest records when it is written. */
+  serverDirectories?: string[];
   pages?: NuxtDoctorManifest["pages"];
   routeDiscoveryInputs?: NuxtDoctorManifest["routeDiscoveryInputs"];
   resolvedApp?: NuxtDoctorManifest["resolvedApp"];

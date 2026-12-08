@@ -7,6 +7,7 @@ import type { DoctorConfig, NuxtDoctorManifest, NuxtModuleSource } from "../../.
 import { doctorInternalDiagnostics } from "../../../core/internal-diagnostic-handles.js";
 import { autoRegisteredNuxtLayers } from "../../../core/internal/nuxt-config.js";
 import { nitroStorageInputs } from "../../../core/internal/nuxt-inventory.js";
+import { nuxtServerInventory } from "../../../core/internal/runtime-graph.js";
 import { parseScriptSync } from "../../../core/internal/script.js";
 import {
   mergeAutoImportEntries,
@@ -324,8 +325,24 @@ function serverHandlerSection({ nuxt, evidence, rootDir }: ManifestContext) {
     resolvedServerHandlers: evidence?.resolvedServerHandlers,
     nitroMajorVersion: evidence?.nitroMajorVersion,
     serverDispatchCaptured: evidence?.serverDispatchCaptured,
-    serverInventory: evidence?.serverInventory,
-    serverHandlerMtimes: evidence?.serverHandlerMtimes,
+    // Read at write time: Nuxt can clear the build directory, and the generated handlers in it,
+    // between Nitro's init and the last write of this manifest.
+    serverInventory: evidence?.serverDirectories
+      ? Object.fromEntries(
+          evidence.serverDirectories.map((directory) => [
+            directory,
+            nuxtServerInventory(directory),
+          ]),
+        )
+      : undefined,
+    serverHandlerMtimes: evidence?.resolvedServerHandlers
+      ? Object.fromEntries(
+          evidence.resolvedServerHandlers.flatMap((handler) => {
+            const file = resolve(rootDir, handler.file);
+            return existsSync(file) ? [[file, statSync(file).mtimeMs]] : [];
+          }),
+        )
+      : undefined,
   };
 }
 
