@@ -839,10 +839,10 @@ test.each([
         hooks: { hook: (name: string, callback: () => unknown) => nitroHooks.set(name, callback) },
       };
       await hooks.get("nitro:init")!(nitro);
-      const readHandlers = () =>
-        JSON.parse(readFileSync(join(root, ".nuxt/doctor.manifest.json"), "utf8"))
-          .resolvedServerHandlers;
-      expect(readHandlers()).toEqual([
+      const readManifest = () =>
+        JSON.parse(readFileSync(join(root, ".nuxt/doctor.manifest.json"), "utf8"));
+      expect(readManifest().nitroBuildPreset).toBeUndefined();
+      expect(readManifest().resolvedServerHandlers).toEqual([
         { file: "layer/profile.ts", route: "/api/profile", method: "get" },
         { file: "layer/guard.ts", middleware: true },
         { file: "custom/account.ts", route: "/api/account" },
@@ -850,11 +850,14 @@ test.each([
       nitro.scannedHandlers = [];
       await nitroHooks.get("compiled")!();
       await hooks.get("prepare:types")!();
-      expect(readHandlers()).toEqual([{ file: "custom/account.ts", route: "/api/account" }]);
+      expect(readManifest().nitroBuildPreset).toBe("node-server");
+      expect(readManifest().resolvedServerHandlers).toEqual([
+        { file: "custom/account.ts", route: "/api/account" },
+      ]);
       nitro.options.handlers = [];
       expect(nitroHooks.has(otherHook)).toBe(false);
       await nitroHooks.get(buildHook)!();
-      expect(readHandlers()).toEqual([]);
+      expect(readManifest().resolvedServerHandlers).toEqual([]);
     });
   },
 );
