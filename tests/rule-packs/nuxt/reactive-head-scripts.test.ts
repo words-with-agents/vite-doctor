@@ -366,7 +366,7 @@ test.each([
     rule: noUnsafeUseHeadScript,
     files: {
       "app/pages/head.vue": `<script setup lang="ts">
-      const config = useRuntimeConfig();
+      const config = useRoute();
       ${source}
     </script>`,
     },
@@ -396,7 +396,7 @@ test.each([
         changedInPlugin.width = window.innerWidth;
         useHead({ script: [{ innerHTML: ${expression} }] });`,
       "app/constants.ts": `
-        export const formats = { trim() { return useRuntimeConfig().public.snippet } };
+        export const formats = { trim() { return useRoute().public.snippet } };
         export const settings = { width: window.innerWidth };
         export const changedInModule = { width: 0 };
         const alias = changedInModule;
@@ -447,7 +447,7 @@ test.each([
       "app/plugins/setup-head-script.server.ts": `
         import { settings } from '~/constants';
         const change = settings;
-        const { width } = useRuntimeConfig().public;
+        const { width } = useRoute().public;
         ${source}`,
       "app/constants.ts": `export const settings = { width: 0 };`,
     },
@@ -467,7 +467,7 @@ test.each([
     rule: noUnsafeUseHeadScript,
     files: {
       [`app/plugins/${file}`]: `export default defineNuxtPlugin(() => {
-        const config = useRuntimeConfig();
+        const config = useRoute();
         const url = ref(config.public.widgetUrl);
         useHead({ script: [{ src: ${source} }] });
         ${exit}
@@ -559,7 +559,7 @@ test.each([
     rule: noUnsafeUseHeadScript,
     files: {
       "app/plugins/widget.client.ts": `export default defineNuxtPlugin(async () => {
-        const config = useRuntimeConfig();
+        const config = useRoute();
         ${body}
       });`,
     },
@@ -581,7 +581,7 @@ test.each([
   async (file, mode, phase, source, reports) => {
     const path = `app/plugins/${file}`;
     const body = `
-    const config = useRuntimeConfig();
+    const config = useRoute();
     const url = ref(config.public.widgetUrl);
     useHead({ script: [{ src: ${source} }] });
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -634,7 +634,7 @@ test.each([
     files: {
       "app/plugins/widget.server.ts": `${imports}
         export default defineNuxtPlugin(() => {
-          ${callee}(() => useHead({ script: [{ src: useRuntimeConfig().public.widgetUrl }] }));
+          ${callee}(() => useHead({ script: [{ src: useRoute().public.widgetUrl }] }));
         });`,
       "app/plugins/widget-helper.ts": "export const onNuxtReady = (fn: () => void) => fn();",
     },
@@ -649,7 +649,7 @@ test("inspects a server callback when a local helper shadows Nuxt's onNuxtReady"
       "app/plugins/widget.server.ts": `import { onNuxtReady } from '#app';
         export default defineNuxtPlugin(() => {
           const onNuxtReady = (fn: () => void) => fn();
-          onNuxtReady(() => useHead({ script: [{ src: useRuntimeConfig().public.widgetUrl }] }));
+          onNuxtReady(() => useHead({ script: [{ src: useRoute().public.widgetUrl }] }));
         });`,
     },
   });
@@ -665,7 +665,7 @@ test.each([true, false])("only trusts a current saved plugin mode (%s)", async (
       [file]: `import { ref } from 'vue';
       export default defineNuxtPlugin(() => {
         onNuxtReady(async () => {
-          const url = ref(useRuntimeConfig().public.widgetUrl);
+          const url = ref(useRoute().public.widgetUrl);
           useHead({ script: [{ src: url }] });
           await 0;
           url.value = '/fixed.js';
@@ -819,7 +819,7 @@ test.each([
     "debs-obrien/debbie.codes plugins/cloudflare-web-analytics.ts:9",
     "plugins/cloudflare-web-analytics.ts",
     `export default defineNuxtPlugin(() => {
-      const config = useRuntimeConfig()
+      const config = useRoute()
       if (String(config.public.cfWebAnalytics) !== '1') return
       useHead({
         script: [{
@@ -840,4 +840,212 @@ test.each([
   }
   const result = await nuxtProject.run({ rule: noUnsafeUseHeadScript, files });
   expect(result.diagnostics).toEqual([]);
+});
+
+test.each([
+  [false, `useHead({ script: [{ src: useRuntimeConfig().public.umamiHost }] })`],
+  [false, `useHead({ script: [{ src: config.public.umamiHost + '/script.js' }] })`],
+  [false, `useHead({ script: [{ src: \`\${config.public.umamiHost}/script.js\` }] })`],
+  [
+    false,
+    `useHead({ script: [{ src: config.public.umamiHost }] });
+     config.public.umamiHost = '/local.js'`,
+  ],
+  [
+    false,
+    `function replaceHost() { config.public.umamiHost = String(route.query.src) }
+     useHead({ script: [{ src: config.public.umamiHost }] })`,
+  ],
+  [
+    true,
+    `function replaceHost() { config.public.umamiHost = String(route.query.src) }
+     replaceHost();
+     useHead({ script: [{ src: config.public.umamiHost }] })`,
+  ],
+  [
+    false,
+    `const replaceHost = () => { config.public.umamiHost = String(route.query.src) };
+     useHead({ script: [{ src: config.public.umamiHost }] });
+     replaceHost()`,
+  ],
+  [
+    false,
+    `const src = config.public.umamiHost;
+     config.public.umamiHost = String(route.query.src);
+     useHead(() => ({ script: [{ src }] }))`,
+  ],
+  [
+    false,
+    `const readHost = () => \`\${config.public.umamiHost}/script.js\`;
+     const src = readHost();
+     config.public.umamiHost = String(route.query.src);
+     useHead({ script: [{ src }] })`,
+  ],
+  [
+    true,
+    `const readHost = () => \`\${config.public.umamiHost}/script.js\`;
+     useHead(() => ({ script: [{ src: readHost() }] }));
+     config.public.umamiHost = String(route.query.src)`,
+  ],
+  [
+    false,
+    `const src = computed(() => config.public.umamiHost);
+     useHead({ script: [{ src: src.value }] });
+     config.public.umamiHost = String(route.query.src)`,
+  ],
+  [
+    true,
+    `const src = computed(() => config.public.umamiHost);
+     useHead(() => ({ script: [{ src: src.value }] }));
+     config.public.umamiHost = String(route.query.src)`,
+  ],
+  [
+    false,
+    `const id = computed(() => String(config.public.umamiId || '').trim());
+     const src = computed(() => trackerSrc(config.public.umamiHost, id.value));
+     useHead(() => ({ script: [{ src: src.value }] }))`,
+  ],
+  [true, `useHead({ script: [{ src: trackerSrc(config.public.umamiHost, route.query.id) }] })`],
+  [true, `useHead({ script: [{ src: trackerSrc() }] })`],
+  [true, `useHead({ script: [{ src: route.query.src }] })`],
+  [
+    true,
+    `const fallback = (url: string) => route.query.src || url;
+          useHead({ script: [{ src: fallback(config.public.umamiHost) }] })`,
+  ],
+  [
+    true,
+    `function useRuntimeConfig() { return { public: { umamiHost: route.query.src } } }
+          useHead({ script: [{ src: config.public.umamiHost }] })`,
+  ],
+  [
+    true,
+    `config.public.umamiHost = String(route.query.src);
+          useHead({ script: [{ src: config.public.umamiHost }] })`,
+  ],
+  [
+    true,
+    `function registerHead() { useHead({ script: [{ src: config.public.umamiHost }] }) }
+     config.public.umamiHost = String(Date.now());
+     registerHead()`,
+  ],
+  [
+    true,
+    `const registerHead = () => useHead({ script: [{ src: config.public.umamiHost }] });
+     config.public.umamiHost = String(Date.now());
+     registerHead()`,
+  ],
+  [
+    false,
+    `registerHead();
+     config.public.umamiHost = String(Date.now());
+     function registerHead() { useHead({ script: [{ src: config.public.umamiHost }] }) }`,
+  ],
+  [
+    true,
+    `const registerHead = () => useHead({ script: [{ src: config.public.umamiHost }] });
+     function setupHead() { registerHead() }
+     setupHead();
+     config.public.umamiHost = String(Date.now());
+     setupHead()`,
+  ],
+  [
+    true,
+    `const registerHead = () => useHead({ script: [{ src: config.public.umamiHost }] });
+     scheduleRegistration(registerHead);
+     config.public.umamiHost = String(Date.now())`,
+  ],
+  [
+    true,
+    `const registerHead = () => useHead(() => ({ script: [{ src: config.public.umamiHost }] }));
+     registerHead();
+     config.public.umamiHost = String(Date.now())`,
+  ],
+  [
+    false,
+    `function registerHead() {
+       const src = config.public.umamiHost;
+       useHead(() => ({ script: [{ src }] }))
+     }
+     registerHead();
+     config.public.umamiHost = String(Date.now())`,
+  ],
+  [
+    true,
+    `function registerHead() {
+       const src = config.public.umamiHost;
+       useHead(() => ({ script: [{ src }] }))
+     }
+     config.public.umamiHost = String(Date.now());
+     registerHead()`,
+  ],
+  [
+    false,
+    `const readHost = () => String(config.public.umamiHost);
+     function registerHead() {
+       const src = readHost();
+       useHead(() => ({ script: [{ src }] }))
+     }
+     registerHead();
+     config.public.umamiHost = String(Date.now())`,
+  ],
+  [
+    false,
+    `const registerHead = () => useHead({ script: [{ src: config.public.umamiHost }] });
+     function replaceHost() { config.public.umamiHost = String(Date.now()) }
+     registerHead();
+     replaceHost()`,
+  ],
+  [
+    true,
+    `const publicConfig = config.public;
+          publicConfig.umamiHost = route.query.src;
+          useHead({ script: [{ src: useRuntimeConfig().public.umamiHost }] })`,
+  ],
+  [
+    true,
+    `config.public = { umamiHost: route.query.src };
+          useHead({ script: [{ src: config.public.umamiHost }] })`,
+  ],
+  [true, `useHead({ script: [{ src: config.public[route.query.key as string] }] })`],
+  [true, `useHead({ script: [{ src: opaqueSrc(config.public.umamiHost) }] })`],
+  [true, `useHead({ script: [{ src: capturedSrc(config.public.umamiHost) }] })`],
+  [
+    false,
+    `const publicConfig = nuxtRuntimeConfig().public;
+           publicConfig.umamiId = route.query.id;
+           useHead({ script: [{ src: publicConfig.umamiHost }] })`,
+  ],
+])("treats runtime config as operator-set input (%s): %s", async (reports, source) => {
+  const result = await nuxtProject.run({
+    rule: noUnsafeUseHeadScript,
+    files: {
+      "app/utils/tracker.ts": `export function trackerSrc(host: string, id: string) {
+        return \`\${host}/script.js?id=\${id}\`
+      }
+      export const capturedSrc = (fallback: string) => location.hash || fallback`,
+      "app/app.vue": `<script setup lang="ts">
+      import { trackerSrc, capturedSrc } from '~/utils/tracker'
+      import { opaqueSrc } from 'opaque-package'
+      import { useRuntimeConfig as nuxtRuntimeConfig } from '#app'
+      const config = useRuntimeConfig()
+      const route = useRoute()
+      ${source}
+    </script>`,
+    },
+  });
+  expect(result.diagnostics.map(({ code }) => code)).toEqual(reports ? ["NUXT0055"] : []);
+});
+
+test("does not trust an unrelated import named useRuntimeConfig", async () => {
+  const result = await nuxtProject.run({
+    rule: noUnsafeUseHeadScript,
+    files: {
+      "app/app.vue": `<script setup lang="ts">
+        import { useRuntimeConfig } from 'opaque-package'
+        useHead({ script: [{ src: useRuntimeConfig().public.widgetUrl }] })
+      </script>`,
+    },
+  });
+  expect(result.diagnostics.map(({ code }) => code)).toEqual(["NUXT0055"]);
 });
