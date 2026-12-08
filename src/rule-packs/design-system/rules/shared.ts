@@ -28,7 +28,7 @@ import {
   isUnthemedStrokeWidth,
   readScale,
   tailwindVersion,
-  v4WidthTheme,
+  v4ScaleTheme,
 } from "./scale.js";
 import { isUiKitFile, pascalCase } from "../contracts.js";
 import { arbitraryClassKey, designDoc, type DesignDoc } from "../design-doc.js";
@@ -118,7 +118,7 @@ interface FileRun {
   designTokens: DesignDoc["named"] | undefined;
   version: ReturnType<typeof tailwindVersion>;
   themeFile: string | null;
-  widthTheme: Awaited<ReturnType<typeof v4WidthTheme>> | undefined;
+  scaleTheme: Awaited<ReturnType<typeof v4ScaleTheme>> | undefined;
   /** Nuxt UI 2 points `gray-*` at the configured `ui.gray` palette. */
   grayAlias: boolean;
 }
@@ -233,7 +233,7 @@ async function fileRun(
       rawColors && doc?.named.size && tailwindVersion(ctx)?.major === 4 ? doc.named : undefined,
     version,
     themeFile,
-    widthTheme: themeFile && version?.major === 4 ? await v4WidthTheme(ctx, themeFile) : undefined,
+    scaleTheme: themeFile && version?.major === 4 ? await v4ScaleTheme(ctx, themeFile) : undefined,
     grayAlias: rawColors && usesNuxtUiGrayAlias(ctx),
   };
 }
@@ -315,18 +315,26 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
       (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
       isKnownUnthemedProperty(className) ||
       isNeutralMask(className) ||
-      (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
-        hasNoThemeNamespace(ctx, className, run.themeFile, version, run.widthTheme)) ||
       isPrescribed(run.designDoc, className) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
         isDeclaredTintUtility(run.designDoc, className)))
   )
     return false;
   if (report?.defaultArbitraryPolicy) {
+    const namespace =
+      report.arbitraryValueKind !== "arbitraryValueWithScale" &&
+      hasNoThemeNamespace(className, version, run.scaleTheme);
+    if (namespace === "unknown")
+      addEvidenceGap(
+        ctx,
+        "Doctor could not verify named steps for this utility because the active Tailwind theme was only partially readable without executing project code.",
+      );
+    if (namespace) return false;
+    const widthTheme = run.scaleTheme?.widths;
     const width =
-      isUnthemedStrokeWidth(ctx, className, run.themeFile, version, run.widthTheme) ||
+      isUnthemedStrokeWidth(ctx, className, run.themeFile, version, widthTheme) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
-        isUnscaledWidth(ctx, className, run.themeFile, version, run.widthTheme));
+        isUnscaledWidth(ctx, className, run.themeFile, version, widthTheme));
     if (width === "unknown")
       addEvidenceGap(
         ctx,
@@ -935,7 +943,6 @@ const knownUnthemedProperties = new Set([
   "contain-intrinsic-size",
   "content-visibility",
   "grid-area",
-  "mask",
   "mask-clip",
   "mask-type",
   "overflow-anchor",

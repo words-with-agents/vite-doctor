@@ -3,6 +3,7 @@ import { dirname, join, resolve } from "pathe";
 import { parse as parseCss } from "postcss";
 import { minVersion, satisfies, subset, validRange } from "semver";
 import stockIndex from "tailwindcss/index.css?raw";
+import tailwindPlugin from "tailwindcss/plugin";
 import stockPreflight from "tailwindcss/preflight.css?raw";
 import stockTheme from "tailwindcss/theme.css?raw";
 import stockUtilities from "tailwindcss/utilities.css?raw";
@@ -266,6 +267,17 @@ const widthScales: Partial<Record<string, string[]>> = {
 };
 
 type WidthTheme = ReadonlyMap<string, string> | null;
+type ScaleTheme = {
+  widths: WidthTheme;
+  namespaceSteps: ReadonlySet<string>;
+  incomplete: boolean;
+};
+
+const namespaceRoots = /^(?:opacity|(?:rotate|scale|skew)(?:-[xyz])?|flex|grow|shrink)$/;
+const nativeNamespaceRoots = ["opacity", "rotate", "scale", "skew"] as const;
+const unreadPlugin = tailwindPlugin.withOptions(() => () => {});
+type LoadDesignSystem = (typeof import("tailwindcss"))["__unstable__loadDesignSystem"];
+let stockDesign: ReturnType<LoadDesignSystem> | undefined;
 
 const stockStylesheets = new Map([
   ["tailwindcss/index.css", stockIndex],
@@ -274,20 +286,22 @@ const stockStylesheets = new Map([
   ["tailwindcss/utilities.css", stockUtilities],
 ]);
 
-export function v4WidthTheme(ctx: RuleContext, file: string): Promise<WidthTheme> {
-  const key = `design-system:width-theme:${file}`;
-  let pending = ctx.cache.get<Promise<WidthTheme>>(key);
+export function v4ScaleTheme(ctx: RuleContext, file: string): Promise<ScaleTheme> {
+  const key = `design-system:scale-theme:${file}`;
+  let pending = ctx.cache.get<Promise<ScaleTheme>>(key);
   if (!pending) {
-    pending = compileWidthTheme(ctx, file);
+    pending = compileScaleTheme(ctx, file);
     ctx.cache.set(key, pending);
   }
   return pending;
 }
 
-async function compileWidthTheme(ctx: RuleContext, file: string): Promise<WidthTheme> {
+async function compileScaleTheme(ctx: RuleContext, file: string): Promise<ScaleTheme> {
+  const unreadable = { widths: null, namespaceSteps: new Set<string>(), incomplete: true };
   const css = ctx.fs.readText(file);
-  if (css === undefined) return null;
+  if (css === undefined) return unreadable;
   const { __unstable__loadDesignSystem } = await import("tailwindcss");
+  const incomplete = { widths: false, namespaces: false };
   try {
     const design = await __unstable__loadDesignSystem(css, {
       base: dirname(file),
@@ -297,29 +311,68 @@ async function compileWidthTheme(ctx: RuleContext, file: string): Promise<WidthT
         const stock = stockStylesheets.get(stockPath);
         if (stock !== undefined) return { path: stockPath, base, content: stock };
         const path = resolve(base, id);
-        if (!/^\.{1,2}\//.test(id)) throw new Error("Unresolved stylesheet");
-        const stylesheet = ctx.fs.stat(path)?.isFile() ? path : `${path}.css`;
-        const content = ctx.fs.readText(stylesheet);
-        if (content === undefined) throw new Error("Unresolved stylesheet");
-        return { path: stylesheet, base: dirname(stylesheet), content };
+        if (/^\.{1,2}\//.test(id)) {
+          const stylesheet = ctx.fs.stat(path)?.isFile() ? path : `${path}.css`;
+          const content = ctx.fs.readText(stylesheet);
+          if (content !== undefined)
+            return { path: stylesheet, base: dirname(stylesheet), content };
+        }
+        incomplete.widths = incomplete.namespaces = true;
+        return { path, base, content: "" };
       },
       async loadModule(id, base, kind) {
-        if (kind !== "config") throw new Error("Executable Tailwind plugin");
-        const path = resolveWidthConfig(ctx, id, base);
-        const source = ctx.fs.readText(path);
-        const theme = source === undefined ? undefined : literalWidthConfig(path, source);
-        if (!theme) throw new Error("Unreadable Tailwind config");
-        return { path, base: dirname(path), module: { theme } };
+        if (kind === "config") {
+          const path = resolveScaleConfig(ctx, id, base);
+          if (path) {
+            const source = ctx.fs.readText(path);
+            const config = source === undefined ? undefined : literalScaleConfig(path, source);
+            if (config) {
+              incomplete.widths ||= config.widthsIncomplete;
+              incomplete.namespaces ||= config.namespacesIncomplete;
+              return { path, base: dirname(path), module: { theme: config.theme } };
+            }
+          }
+        }
+        incomplete.widths = incomplete.namespaces = true;
+        return { path: id, base, module: kind === "plugin" ? unreadPlugin : {} };
       },
     });
-    return new Map([...design.theme.entries()].map(([key, { value }]) => [key, value]));
+    const namespaceSteps = new Set<string>();
+    const stock = await (stockDesign ??= __unstable__loadDesignSystem(""));
+    for (const root of design.utilities.keys("functional")) {
+      if (!namespaceRoots.test(root)) continue;
+      const family = nativeNamespaceRoots.find(
+        (name) => root === name || root.startsWith(`${name}-`),
+      );
+      const stockGroups = stock.utilities.getCompletions(root).length;
+      const groups = design.utilities.getCompletions(root).slice(stockGroups);
+      if (
+        (family && design.theme.keysInNamespaces([`--${family}`]).length) ||
+        groups.some(({ values }) => values.some((value) => value !== null))
+      )
+        namespaceSteps.add(root);
+    }
+    for (const name of design.utilities.keys("static")) {
+      if (stock.utilities.has(name, "static")) continue;
+      for (let split = name.indexOf("-"); split !== -1; split = name.indexOf("-", split + 1)) {
+        const root = name.slice(0, split);
+        if (namespaceRoots.test(root)) namespaceSteps.add(root);
+      }
+    }
+    return {
+      widths: incomplete.widths
+        ? null
+        : new Map([...design.theme.entries()].map(([key, { value }]) => [key, value])),
+      namespaceSteps,
+      incomplete: incomplete.namespaces,
+    };
   } catch {
-    return null;
+    return unreadable;
   }
 }
 
-function resolveWidthConfig(ctx: RuleContext, id: string, base: string): string {
-  if (!/^\.{1,2}\//.test(id)) throw new Error("Unresolved Tailwind config");
+function resolveScaleConfig(ctx: RuleContext, id: string, base: string): string | undefined {
+  if (!/^\.{1,2}\//.test(id)) return undefined;
   const path = resolve(base, id);
   for (const stem of [path, join(path, "index")]) {
     for (const extension of ["", ".js", ".json", ".node", ".ts"]) {
@@ -328,7 +381,6 @@ function resolveWidthConfig(ctx: RuleContext, id: string, base: string): string 
     }
     if (ctx.fs.stat(join(path, "package.json"))?.isFile()) break;
   }
-  throw new Error("Unresolved Tailwind config");
 }
 
 const widthConfigKeys = new Set(
@@ -337,7 +389,17 @@ const widthConfigKeys = new Set(
   ),
 );
 
-function literalWidthConfig(file: string, source: string) {
+const namespaceConfigKeys = new Set([
+  "opacity",
+  "rotate",
+  "scale",
+  "skew",
+  "flex",
+  "flexGrow",
+  "flexShrink",
+]);
+
+function literalScaleConfig(file: string, source: string) {
   const { program, errors } = parseSync(file, source, { sourceType: "unambiguous" });
   if (errors.length || program.body.length !== 1) return undefined;
   const [statement] = program.body;
@@ -373,34 +435,45 @@ function literalWidthConfig(file: string, source: string) {
     if (option && !(option.type === "ArrayExpression" && !option.elements.length)) return undefined;
   }
   const theme = options.get("theme");
-  if (!theme) return {};
+  if (!theme) return { theme: {}, widthsIncomplete: false, namespacesIncomplete: false };
   const properties = literalProperties(theme);
   if (!properties) return undefined;
-  const scales = literalWidthScales(properties);
   const extend = properties.get("extend");
   const extra = extend && literalProperties(extend);
-  const extendedScales = extra && literalWidthScales(extra);
-  return scales && (!extend || extendedScales) ? { ...scales, extend: extendedScales } : undefined;
+  if (extend && !extra) return undefined;
+  const base = literalScales(properties);
+  const extended = extra && literalScales(extra);
+  return {
+    theme: { ...base.scales, extend: extended?.scales },
+    widthsIncomplete: base.widthsIncomplete || !!extended?.widthsIncomplete,
+    namespacesIncomplete: base.namespacesIncomplete || !!extended?.namespacesIncomplete,
+  };
 }
 
-function literalWidthScales(properties: Map<string, Expression>) {
+function literalScales(properties: Map<string, Expression>) {
   const scales: Record<string, Record<string, string | number>> = {};
+  let widthsIncomplete = false;
+  let namespacesIncomplete = false;
   for (const [name, expression] of properties) {
-    if (!widthConfigKeys.has(name)) continue;
+    const width = widthConfigKeys.has(name);
+    const namespace = namespaceConfigKeys.has(name);
+    if (!width && !namespace) continue;
     const entries = literalProperties(expression);
-    if (!entries) return undefined;
     const steps: [string, string | number][] = [];
-    for (const [step, entry] of entries) {
+    for (const [step, entry] of entries ?? []) {
       if (
-        entry.type !== "Literal" ||
-        (typeof entry.value !== "string" && typeof entry.value !== "number")
+        entry.type === "Literal" &&
+        (typeof entry.value === "string" || typeof entry.value === "number")
       )
-        return undefined;
-      steps.push([step, entry.value]);
+        steps.push([step, entry.value]);
+    }
+    if (!entries || steps.length !== entries.size) {
+      widthsIncomplete ||= width;
+      namespacesIncomplete ||= namespace;
     }
     scales[name] = Object.fromEntries(steps);
   }
-  return scales;
+  return { scales, widthsIncomplete, namespacesIncomplete };
 }
 
 function literalProperties(expression: Expression): Map<string, Expression> | undefined {
@@ -463,25 +536,17 @@ export function isUnscaledWidth(
 }
 
 // Tailwind v4 reads these from a theme namespace only when the project declares one; otherwise the
-// utility takes a bare number, so an arbitrary value has no token to use instead. A theme that needs
-// an executable plugin to compile is read from its own `@theme` declarations.
-const namespaceless = /^-?(?:(opacity|rotate|scale|skew)(?:-[xyz])?|flex|grow|shrink)$/;
-
+// utility takes a bare number, so an arbitrary value has no token to use instead.
 export function hasNoThemeNamespace(
-  ctx: RuleContext,
   className: string,
-  themeFile: string | null,
   version: TailwindVersion | undefined,
-  widthTheme: WidthTheme | undefined,
-): boolean {
+  theme: ScaleTheme | undefined,
+): boolean | "unknown" {
   if (version?.major !== 4) return false;
   const parts = arbitraryUtility(className);
-  if (!parts || parts.modifier) return false;
-  const match = namespaceless.exec(`${parts.negative}${parts.utility}`);
-  if (!match) return false;
-  if (!match[1]) return true;
-  const declared = widthTheme ?? (themeFile ? themeDeclarations(ctx, themeFile) : new Map());
-  return ![...declared.keys()].some((name) => name.startsWith(`--${match[1]}-`));
+  if (!parts || parts.modifier || !namespaceRoots.test(parts.utility)) return false;
+  if (theme?.namespaceSteps.has(parts.utility)) return false;
+  return theme?.incomplete ? "unknown" : true;
 }
 
 export function isUnthemedStrokeWidth(

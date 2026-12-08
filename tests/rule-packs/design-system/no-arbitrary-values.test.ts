@@ -781,11 +781,12 @@ test("skips Tailwind v4 utilities with no theme namespace, and keeps ones the pr
   const masked = await findings({
     "src/styles.css": v4Theme,
     "src/Card.vue":
-      '<template><div class="[mask-image:linear-gradient(black,#ff0000)] mask-[linear-gradient(red,transparent)]" /></template>',
+      '<template><div class="[mask-image:linear-gradient(black,#ff0000)] mask-[linear-gradient(red,transparent)] [mask:linear-gradient(red,transparent)] [mask:linear-gradient(white,transparent)]" /></template>',
   });
   expect(masked.map(({ className }) => className)).toEqual([
     "[mask-image:linear-gradient(black,#ff0000)]",
     "mask-[linear-gradient(red,transparent)]",
+    "[mask:linear-gradient(red,transparent)]",
   ]);
   const declared = await findings({
     ...files,
@@ -802,6 +803,72 @@ test("skips Tailwind v4 utilities with no theme namespace, and keeps ones the pr
     expect.arrayContaining(["opacity-[0.14]", "-rotate-[22deg]"]),
   );
 });
+
+test.each([
+  [
+    "a prefixed theme",
+    { "src/styles.css": '@import "tailwindcss" prefix(tw); @theme { --opacity-faint: .125; }' },
+    "tw:opacity-[0.125]",
+  ],
+  [
+    "a literal config",
+    {
+      "src/styles.css": `${v4Theme}@config './theme.js';`,
+      "src/theme.js": "export default { theme: { extend: { opacity: { faint: 0.125 } } } };",
+    },
+    "opacity-[0.125]",
+  ],
+  [
+    "imported tokens alongside a plugin",
+    {
+      "src/styles.css": `${v4Theme}@import './tokens.css'; @plugin './theme.js' { foo: true; }`,
+      "src/tokens.css": "@theme { --opacity-faint: .125; }",
+      "src/theme.js": "throw new Error('Do not execute the plugin');",
+    },
+    "opacity-[0.125]",
+  ],
+  [
+    "a custom functional utility",
+    {
+      "src/styles.css": `${v4Theme}@theme { --flex-card: 1 1 12rem; }
+        @utility flex-* { flex: --value(--flex-*); }`,
+    },
+    "flex-[1_1_12rem]",
+  ],
+  [
+    "a custom static utility",
+    { "src/styles.css": `${v4Theme}@utility grow-card { flex-grow: 2; }` },
+    "grow-[2]",
+  ],
+] as const)("keeps DS0003 for a named step from %s", async (_, stylesheets, token) => {
+  const result = await findings({
+    ...stylesheets,
+    "src/Card.vue": `<template><div class="${token}" /></template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual([token]);
+});
+
+test.each(["@plugin './missing.js';", "@import './missing.css';", "@config './missing.js';"])(
+  "records partial namespace evidence for %s without treating resets as steps",
+  async (directive) => {
+    const { diagnostics, project } = await runProjectFixture({
+      framework: "vue",
+      dependencies: { tailwindcss: "^4.0.0" },
+      rules: [noArbitraryValues],
+      files: {
+        "src/styles.css": `${v4Theme}${directive}@theme { --opacity-faint: .125; }
+        @theme { --opacity-*: initial; --flex-card: 1 1 12rem; }`,
+        "src/Card.vue": '<template><div class="opacity-[0.125] flex-[1_1_12rem]" /></template>',
+      },
+    });
+    expect(diagnostics).toEqual([]);
+    expect(project.evidenceGaps).toContainEqual({
+      source: "vite-doctor/design-system",
+      message: expect.stringContaining("verify named steps"),
+      files: ["src/Card.vue"],
+    });
+  },
+);
 
 test("reports hardcoded widths when Tailwind v4 declares a matching step", async () => {
   const result = await findings({
