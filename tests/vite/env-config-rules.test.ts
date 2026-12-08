@@ -356,6 +356,11 @@ export default { environments: {
     ]);
   });
 
+  test("VITE0009 is Strict-only", () => {
+    expect(viteRulePack.presets?.recommended).not.toContain(noClientSecretPattern.meta.id);
+    expect(viteRulePack.presets?.strict).toContain(noClientSecretPattern.meta.id);
+  });
+
   test("VITE0011 still reports untyped keys Vite exposes", async () => {
     expect(
       await run([noUnprefixedClientEnv, noUntypedEnv], {

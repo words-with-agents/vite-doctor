@@ -1268,7 +1268,16 @@ test("baseline recovery keeps the full Rule coverage that produced DOC0039", asy
       }),
     },
     async (root) => {
-      const args = [".", "--framework", "vite", "--baseline", "baseline.json", "--new-only"];
+      const args = [
+        ".",
+        "--framework",
+        "vite",
+        "--extends",
+        "auto,vite/strict",
+        "--baseline",
+        "baseline.json",
+        "--new-only",
+      ];
       const text = await runCli([...args, "--format", "text", "--max-chars", "3900"], root);
       expect(text.output).toContain("more: use Everything below");
       const full = /^Everything: vite-doctor (.*)$/m.exec(text.output)![1]!;
@@ -2694,7 +2703,18 @@ test("CLI can record and refresh a baseline while retaining new-only findings", 
     },
     async (root) => {
       const baseline = "reports/known findings.json";
-      const args = [".", "--baseline", baseline, "--format", "json", "--no-cache"];
+      const args = [
+        ".",
+        "--baseline",
+        baseline,
+        "--format",
+        "json",
+        "--no-cache",
+        "--extends",
+        "auto,vite/strict",
+        "--rules",
+        "vite/env/no-client-secret-pattern",
+      ];
       const record = await runCli([...args, "--update-baseline"], root);
       expect(record.code).toBe(1);
       const first = JSON.parse(record.output);
@@ -2761,7 +2781,18 @@ test("CLI does not read or overwrite an unsupported baseline", async () => {
     async (root) => {
       const baseline = "baseline.json";
       const path = join(root, baseline);
-      const args = [".", "--baseline", baseline, "--format", "json", "--no-cache"];
+      const args = [
+        ".",
+        "--baseline",
+        baseline,
+        "--format",
+        "json",
+        "--no-cache",
+        "--extends",
+        "auto,vite/strict",
+        "--rules",
+        "vite/env/no-client-secret-pattern",
+      ];
       const original = await runCli([...args, "--update-baseline"], root);
       expect(original.code).toBe(1);
       const { diagnostics } = JSON.parse(original.output);

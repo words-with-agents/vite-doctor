@@ -78,7 +78,16 @@ test.each([
 
 test("agent rerun retains baseline suppression and a literal baseline path", async () => {
   const root = fixture();
-  const initial = await run(root, [".", "--framework", "vite", "--format", "agent", "--full"]);
+  const initial = await run(root, [
+    ".",
+    "--framework",
+    "vite",
+    "--extends",
+    "vite/strict",
+    "--format",
+    "agent",
+    "--full",
+  ]);
   const fingerprints = initial.report.groups.flatMap((group: any) =>
     group.diagnostics.map((d: any) => ({ fingerprint: d.fingerprint })),
   );
@@ -96,6 +105,8 @@ test("agent rerun retains baseline suppression and a literal baseline path", asy
     ".",
     "--framework",
     "vite",
+    "--extends",
+    "vite/strict",
     "--format",
     "agent",
     "--baseline",
@@ -157,7 +168,15 @@ test("agent rerun and focused verification retain explicitly trusted config and 
 test("generated verification commands never discover executable configuration", async () => {
   const root = fixture();
   writeFileSync(join(root, "doctor.config.mjs"), 'throw new Error("Untrusted config executed");');
-  const original = await run(root, [".", "--framework", "vite", "--format", "agent"]);
+  const original = await run(root, [
+    ".",
+    "--framework",
+    "vite",
+    "--extends",
+    "vite/strict",
+    "--format",
+    "agent",
+  ]);
   expect(original.code).toBe(1);
   expect(original.report.commandArgs.rerun).not.toContain("--config");
   const replay = await run(root, original.report.commandArgs.rerun.slice(1));

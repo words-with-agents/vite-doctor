@@ -99,7 +99,15 @@ function serveConfig(
     root,
     configFile: false,
     customLogger: logger,
-    plugins: [doctor({ run: "serve", rules: secretRule, cache: false, ...options })],
+    plugins: [
+      doctor({
+        run: "serve",
+        extends: ["auto", "vite/strict"],
+        rules: secretRule,
+        cache: false,
+        ...options,
+      }),
+    ],
     server: { port: 0, ws: false, watch: null },
     optimizeDeps: { noDiscovery: true },
     ...extra,
@@ -205,7 +213,14 @@ test.each([true, false])(
             logger,
             {},
             {
-              plugins: [builtDoctor({ run: "serve", rules: secretRule, cache: false })],
+              plugins: [
+                builtDoctor({
+                  run: "serve",
+                  extends: ["auto", "vite/strict"],
+                  rules: secretRule,
+                  cache: false,
+                }),
+              ],
               server: { middlewareMode: true, ws: false, watch: null },
             },
           ),
@@ -340,7 +355,13 @@ test("middleware-mode dev servers return before their Doctor Run finishes", asyn
     const { logger, logs } = captureLogger();
     const gate = gatedInventory();
     const options = { extensions: [gate.extension] };
-    const plugin = doctor({ run: "serve", rules: secretRule, cache: false, ...options });
+    const plugin = doctor({
+      run: "serve",
+      extends: ["auto", "vite/strict"],
+      rules: secretRule,
+      cache: false,
+      ...options,
+    });
     const shared = {
       root,
       configFile: false as const,
@@ -380,7 +401,14 @@ test("serve-mode support keeps build-mode failures in the host build", async () 
         root,
         configFile: false,
         logLevel: "silent",
-        plugins: [doctor({ run: "both", rules: secretRule, cache: false })],
+        plugins: [
+          doctor({
+            run: "both",
+            extends: ["auto", "vite/strict"],
+            rules: secretRule,
+            cache: false,
+          }),
+        ],
         build: { write: false, lib: { entry: join(root, "entry.ts"), formats: ["es"] } },
       }),
     ).rejects.toThrow(secretRule);
