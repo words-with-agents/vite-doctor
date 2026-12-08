@@ -607,9 +607,17 @@ function readUsageDirective(
   usage.directives.push(prop.name);
 }
 
-function listenerKey(event: string, modifiers: string[]): string {
+export function listenerKey(
+  event: string,
+  modifiers: readonly string[],
+  nativeElement = false,
+): string {
   const name = event.startsWith("vue:") ? `vnode-${event.slice(4)}` : event;
-  let key = name ? `on${capitalize(camelize(name))}` : "";
+  let key = !name
+    ? ""
+    : nativeElement && !name.startsWith("vnode") && /[A-Z]/.test(name)
+      ? `on:${name}`
+      : `on${capitalize(camelize(name))}`;
   if (key.toLowerCase() === "onclick") {
     if (modifiers.includes("right")) key = "onContextmenu";
     else if (modifiers.includes("middle")) key = "onMouseup";

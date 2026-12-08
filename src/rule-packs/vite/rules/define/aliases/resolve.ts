@@ -1,5 +1,10 @@
-import type { ObjectProperty } from "oxc-parser";
-import { scopeNode, propertyKeyOrIndex, type Node, type NodeOf } from "../../../../../core/ast.js";
+import {
+  type ObjectMember,
+  scopeNode,
+  propertyKeyOrIndex,
+  type Node,
+  type NodeOf,
+} from "../../../../../core/ast.js";
 import { parseScriptScope } from "../../../../../core/internal/script-scope.js";
 import { visitReturnValues } from "../control-flow.js";
 import {
@@ -67,7 +72,7 @@ export function aliasObjectValueAt(
 
 export function aliasStaticKey(
   state: AliasState,
-  property: NodeOf<"Property">,
+  property: Pick<ObjectMember, "key" | "computed">,
   seen = new Set<Node>(),
 ): string | undefined {
   if (!property.computed) return propertyKeyOrIndex(property.key, false);
@@ -254,8 +259,8 @@ export function aliasReadProperties(
   state: AliasState,
   object: NodeOf<"ObjectExpression">,
   seen: Set<Node>,
-): ObjectProperty[] {
-  return object.properties.flatMap((property): ObjectProperty[] => {
+): ObjectMember[] {
+  return object.properties.flatMap((property): ObjectMember[] => {
     if (property.type !== "SpreadElement") return [property];
     const spread = aliasResolve(state, property.argument, new Set(seen));
     if (spread?.type !== "ObjectExpression" || seen.has(spread)) return [];

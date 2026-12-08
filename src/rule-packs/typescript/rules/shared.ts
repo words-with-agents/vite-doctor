@@ -139,7 +139,7 @@ export { isFunctionNode } from "../../../core/ast.js";
  */
 export type Namespace = Omit<NodeOf<"TSModuleDeclaration">, "id" | "body"> & {
   id: Node;
-  body: TSModuleBlock | Namespace | null;
+  body?: TSModuleBlock | Namespace | null;
 };
 
 /** The type parameters a declaration, signature or type introduces. */

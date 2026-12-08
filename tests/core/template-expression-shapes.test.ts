@@ -111,9 +111,12 @@ test("parses one parameter pattern for a slot or loop alias", async () => {
 });
 
 test("keeps file offsets through HTML entities in expressions", async () => {
-  const { source, directives } = await parse(`<div :title="a &amp;&amp; (b as string)" />`);
+  const raw = "a &amp;&amp; ('&NotEqualTilde;&#x1F600;' + b)";
+  const { source, directives } = await parse(`<div :title="${raw}" />`);
   const ast = parseTemplateExpression(directives[0]!.exp!)!;
-  expect(source.slice(ast.start, ast.end)).toBe("a &amp;&amp; (b as string)");
+  expect(source.slice(ast.start, ast.end)).toBe(raw);
+  const references = templateExpressionReferences(ast);
+  expect(references.map(({ id }) => source.slice(id.start, id.end))).toEqual(["a", "b"]);
 });
 
 test("walks expressions with their scopes and modes", async () => {

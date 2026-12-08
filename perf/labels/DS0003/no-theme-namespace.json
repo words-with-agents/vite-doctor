@@ -1,0 +1,63 @@
+{
+  "rule": "design-system/no-arbitrary-values",
+  "positives": [
+    {
+      "corpus": "capgo",
+      "file": "src/pages/login.vue",
+      "line": 869,
+      "note": "dark:bg-[linear-gradient(...rgba(15,23,42,0.98)...)] paints literal colors in the same file as the exempt mask"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/DeploymentBanner.vue",
+      "line": 472,
+      "note": "dark:bg-[#121b3a] is a literal color, which a theme token could hold"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/OnboardingToolPattern.vue",
+      "line": 47,
+      "note": "opacity-[0.14] dark:opacity-[0.2]: Tailwind v4 has no opacity namespace, so no token holds the value"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/OnboardingToolPattern.vue",
+      "line": 46,
+      "note": "rotate-[-22deg]: no rotate namespace in v4"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/PreviewDownloadPrompt.vue",
+      "line": 106,
+      "note": "hover:scale-[1.02]: no scale namespace in v4"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/package/InfoRow.vue",
+      "line": 75,
+      "note": "flex-[1_1_12rem]: flex has no theme namespace"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/ChartLegend.vue",
+      "line": 14,
+      "note": "[scrollbar-gutter:stable]: a keyword no token holds"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/auth/AuthPageShell.vue",
+      "line": 75,
+      "note": "[mask-image:radial-gradient(black,transparent)]: a mask reads alpha only, no theme color",
+      "messagePrefix": "\"[mask-image:"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/pages/login.vue",
+      "line": 875,
+      "note": "same mask as AuthPageShell",
+      "messagePrefix": "\"[mask-image:"
+    }
+  ]
+}
