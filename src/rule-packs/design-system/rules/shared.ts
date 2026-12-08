@@ -292,10 +292,11 @@ const statusHue = /^(?:red|amber|emerald)-\d+$/;
  * - `status`: a red, amber or emerald palette class with a hand-written `dark:` pair.
  * - `fixed`: a color no theme or dark-mode change reaches: a palette class with no `dark:` pair or
  *   only a `dark:` variant, and a literal in an SVG paint attribute.
- * - `theme`: every other color the theme does not supply: a palette class with a `dark:` pair, a
- *   class the theme does not declare, and a palette color that differs from DESIGN.md.
+ * - `pair`: any other palette class with a hand-written `dark:` pair.
+ * - `theme`: every other color the theme does not supply: a class the theme does not declare, and a
+ *   palette color that differs from DESIGN.md.
  */
-type RawColorKind = "status" | "fixed" | "theme";
+type RawColorKind = "status" | "fixed" | "pair" | "theme";
 
 function rawColorKind(run: FileRun, message: Linter.LintMessage): RawColorKind {
   const report = recordedReports.get(message);
@@ -309,7 +310,7 @@ function rawColorKind(run: FileRun, message: Linter.LintMessage): RawColorKind {
   const darkMode = darkModeOf(report, run);
   if (darkMode !== "pair" && darkMode !== "possible-pair") return "fixed";
   const value = paletteColorClass.exec(plainUtility(className))?.[2];
-  return value && statusHue.test(value) ? "status" : "theme";
+  return value && statusHue.test(value) ? "status" : "pair";
 }
 
 function isPaletteReport(

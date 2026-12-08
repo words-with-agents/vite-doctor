@@ -1,14 +1,6 @@
 {
   "rule": "design-system/no-raw-colors",
-  "positives": [
-    {
-      "corpus": "capgo",
-      "file": "src/components/Banner.vue",
-      "line": 188,
-      "messagePrefix": "\"bg-gray-200\"",
-      "note": "bg-gray-200 with a dark:bg-gray-800/90 pair still reports as a hand-written pair"
-    }
-  ],
+  "positives": [],
   "controls": [
     {
       "corpus": "agency-os",

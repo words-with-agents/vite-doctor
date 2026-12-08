@@ -266,7 +266,7 @@ describe("an agent report counts design-system findings per Rule", () => {
         '<template><div><a href="/about">about</a>{{ Math.random() }}</div></template>',
       ].join("\n"),
     );
-    styleOptions = { root: styleRoot, cache: false };
+    styleOptions = { root: styleRoot, cache: false, extends: ["auto", "design-system/strict"] };
     style = await runViteDoctor(styleOptions);
   }, 60_000);
 
@@ -312,7 +312,7 @@ describe("an agent report counts design-system findings per Rule", () => {
   });
 
   test("framework findings come first, then one count line per design-system Rule", () => {
-    expect(styleCount("design-system/no-raw-colors")).toBe(37);
+    expect(styleCount("design-system/no-hand-paired-colors")).toBe(37);
     expect(styleCount("design-system/no-arbitrary-values")).toBe(5);
     const nuxt = style.diagnostics.filter((diagnostic) => diagnostic.ruleId.startsWith("nuxt/"));
     expect(nuxt.map((diagnostic) => diagnostic.severity)).toEqual(["warn", "warn", "warn"]);
@@ -329,17 +329,6 @@ describe("an agent report counts design-system findings per Rule", () => {
 
     expect(agent.groups.slice(firstStyle)).toEqual([
       {
-        code: "DS0002",
-        rule: "design-system/no-raw-colors",
-        title: expect.any(String),
-        severity: "warn",
-        count: 37,
-        files: 37,
-        more: ["--rules", "design-system/no-raw-colors"],
-        rowsHidden: 37,
-        diagnostics: [],
-      },
-      {
         code: "DS0003",
         rule: "design-system/no-arbitrary-values",
         title: expect.any(String),
@@ -350,8 +339,19 @@ describe("an agent report counts design-system findings per Rule", () => {
         rowsHidden: 5,
         diagnostics: [],
       },
+      {
+        code: "DS0013",
+        rule: "design-system/no-hand-paired-colors",
+        title: expect.any(String),
+        severity: "warn",
+        count: 37,
+        files: 37,
+        more: ["--rules", "design-system/no-hand-paired-colors"],
+        rowsHidden: 37,
+        diagnostics: [],
+      },
     ]);
-    expect(agent.codes).toMatchObject({ DS0002: 37, DS0003: 5 });
+    expect(agent.codes).toMatchObject({ DS0013: 37, DS0003: 5 });
     expect(agent.budget.hidden.rows).toBeGreaterThanOrEqual(42);
   });
 
@@ -426,9 +426,9 @@ describe("an agent report counts design-system findings per Rule", () => {
       42,
     );
     const text = textGroups(createReport(style, "text", { runOptions: styleOptions }));
-    expect(text.find((group) => group.code === "DS0002")!.rows).toBeGreaterThan(0);
+    expect(text.find((group) => group.code === "DS0013")!.rows).toBeGreaterThan(0);
     const ci = createReport(style, "text", { runOptions: styleOptions, reader: "ci" });
-    expect(textGroups(ci).find((group) => group.code === "DS0002")).toMatchObject({
+    expect(textGroups(ci).find((group) => group.code === "DS0013")).toMatchObject({
       count: 37,
       rows: 37,
       detail: true,
@@ -436,14 +436,14 @@ describe("an agent report counts design-system findings per Rule", () => {
     const full = JSON.parse(
       createReport(style, "agent", { runOptions: { ...styleOptions, maxChars: Infinity } }),
     );
-    expect(full.groups.find((group: { code: string }) => group.code === "DS0002")).toMatchObject({
+    expect(full.groups.find((group: { code: string }) => group.code === "DS0013")).toMatchObject({
       count: 37,
       diagnostics: expect.arrayContaining([
         expect.objectContaining({ fingerprint: expect.any(String) }),
       ]),
     });
     expect(
-      full.groups.find((group: { code: string }) => group.code === "DS0002").diagnostics,
+      full.groups.find((group: { code: string }) => group.code === "DS0013").diagnostics,
     ).toHaveLength(37);
   });
 });
