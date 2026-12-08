@@ -771,6 +771,73 @@ test("skips whole border widths and stroke numbers on Tailwind v4, where any who
   );
 });
 
+test("skips composites built only from theme variables, and keeps any literal color", async () => {
+  const quiet =
+    "shadow-[0_0_0_1px_var(--sidebar-border)] bg-[oklch(from_var(--primary)_0.88_calc(c*0.5)_h)] [background-image:linear-gradient(90deg,var(--a),var(--b))] [background:color-mix(in_srgb,var(--accent)_12%,transparent)] drop-shadow-[0_1px_4px_var(--k-bg-50)] bg-[radial-gradient(circle,color-mix(in_srgb,var(--accent)_18%,transparent),transparent_70%)] [filter:blur(var(--blur-radius))_drop-shadow(0_0_12px_var(--theme-shadow))] [border:3.5px_solid_var(--theme-border)] [box-shadow:0_0_8px_color-mix(in_srgb,var(--accent)_12%,transparent)]";
+  const loud =
+    "shadow-[0_0_0_1px_#ff0000] shadow-[0_0_0_1px_var(--sidebar-border),0_2px_4px_rgba(0,0,0,0.2)] [background:color-mix(in_srgb,var(--accent)_12%,#fff)] bg-[oklch(from_var(--primary)_0.88_calc(c*0.5)_h)_linear-gradient(red,blue)] shadow-[0_0_0_1px_hsl(var(--sidebar-border))]";
+  const result = await findings({
+    "src/styles.css": v4Theme,
+    "src/Card.vue": `<template><div class="${quiet}" /><div class="${loud}" /></template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual(loud.split(" "));
+});
+
+test("recognizes declared colors in ambiguous shadow and gradient operands", async () => {
+  const quiet = [
+    "shadow-[0_1px_4px_var(--color-primary)]",
+    "inset-shadow-[0_1px_4px_var(--color-primary)]",
+    "[box-shadow:0_1px_4px_var(--color-primary)]",
+    "drop-shadow-[0_1px_var(--color-primary)]",
+    "text-shadow-[0_1px_var(--color-primary)]",
+    "[filter:drop-shadow(0_1px_var(--color-primary))]",
+    "bg-[linear-gradient(var(--color-primary),transparent,transparent)]",
+    "[background-image:linear-gradient(var(--color-primary),transparent,transparent)]",
+  ];
+  const loud = [
+    "shadow-[0_1px_var(--blur-radius)]",
+    "shadow-[0_1px_var(--color-radius)]",
+    "bg-[linear-gradient(var(--angle),transparent,transparent)]",
+    "bg-[linear-gradient(var(--color-primary),red,transparent)]",
+  ];
+  const result = await findings({
+    "src/styles.css": `${v4Theme}:root { --blur-radius: 4px; --color-radius: 4px; --angle: 45deg; }`,
+    "src/Card.vue": `<template><div class="${[...quiet, ...loud].join(" ")}" /></template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual(loud);
+});
+
+test("keeps DS0003 when variables supply only non-paint components", async () => {
+  const classes = [
+    "[border:3.5px_var(--border-style)]",
+    "bg-[oklch(var(--lightness)_0.2_30)]",
+    "shadow-[0_0_4px_oklch(var(--lightness)_0.2_30)]",
+    "[filter:blur(var(--blur-radius))_drop-shadow(0_0_12px)]",
+    "shadow-[0_0_var(--blur-radius)]",
+    "bg-[linear-gradient(var(--angle),transparent,transparent)]",
+    "bg-[color-mix(in_srgb,transparent_var(--weight),transparent)]",
+    "bg-[color-mix(in_srgb,var(--color-primary,#fff)_80%,transparent)]",
+  ];
+  const result = await findings({
+    "src/styles.css": v4Theme,
+    "src/Card.vue": `<template><div class="${classes.join(" ")}" /></template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual(classes);
+});
+
+test("skips text and decoration colors derived from theme paint", async () => {
+  const classes = [
+    "text-[color:color-mix(in_srgb,var(--color-primary)_80%,transparent)]",
+    "text-[oklch(from_var(--color-primary)_0.88_c_h)]",
+    "[text-decoration-color:color-mix(in_srgb,var(--color-primary)_80%,transparent)]",
+  ];
+  const result = await findings({
+    "src/styles.css": v4Theme,
+    "src/Card.vue": `<template><div class="${classes.join(" ")}" /></template>`,
+  });
+  expect(result).toEqual([]);
+});
+
 test("says a dark: color applies only in dark mode, and names the default palette color an arbitrary one repeats", async () => {
   const card =
     '<template><div class="dark:bg-[#121b3a] bg-[#121b3a] text-[#973C00] hover:text-[#973c00]/50" /></template>';
