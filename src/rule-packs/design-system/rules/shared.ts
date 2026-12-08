@@ -124,6 +124,7 @@ interface FileRun {
   /** Colors a `dark:` class may name to count as a dark counterpart: the theme's, plus a plugin's own. */
   darkPairColors: ReadonlySet<string>;
   candidateEvidence: ReadonlyMap<string, CandidateEvidence>;
+  compiledCandidate: Awaited<ReturnType<typeof v4CandidateEvidence>>;
   designDoc: DesignDoc | undefined;
   /** DESIGN.md color names for v4 palette findings. */
   designTokens: DesignDoc["named"] | undefined;
@@ -227,6 +228,10 @@ async function fileRun(
   const version = rawColors || arbitrary ? tailwindVersion(ctx) : undefined;
   const pluginColors =
     rawColors && themeFile ? pluginThemeColors(ctx, themeFile) : new Set<string>();
+  const compiledCandidate =
+    rawColors && linted.length && themeFile && version?.major === 4
+      ? await v4CandidateEvidence(ctx, themeFile)
+      : undefined;
   const candidateEvidence = new Map<string, CandidateEvidence>();
   if (rawColors) {
     for (const message of linted) {
@@ -239,9 +244,7 @@ async function fileRun(
       if (layers?.declares(className) || colorUtility(plainUtility(className), pluginColors))
         continue;
       if (nuxtUi && isNuxtUiColorClass(className, nuxtUi)) continue;
-      const read =
-        themeFile && version?.major === 4 ? await v4CandidateEvidence(ctx, themeFile) : undefined;
-      const evidence = read?.(className) ?? "unknown";
+      const evidence = compiledCandidate?.(className).existence ?? "unknown";
       candidateEvidence.set(
         className,
         evidence === "missing" && layers?.unread.length ? "unknown" : evidence,
@@ -270,6 +273,7 @@ async function fileRun(
       ...pluginColors,
     ]),
     candidateEvidence,
+    compiledCandidate,
     designDoc: doc,
     designTokens: rawColors && doc?.named.size && version?.major === 4 ? doc.named : undefined,
     version,
@@ -344,6 +348,16 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   const className = (report?.data ?? findingData(message, run.templates)?.data)?.className;
   if (typeof className !== "string" || !className) return true;
   if (run.classEvidence?.has(className)) return false;
+  if (
+    options.rule === "no-raw-colors" &&
+    isPaletteReport(message.messageId, className, report?.data) &&
+    !layers?.unread.length &&
+    !layers?.declares(className)
+  ) {
+    const compiled = run.compiledCandidate?.(className);
+    if (compiled?.complete && compiled.existence === "present" && !compiled.colorProperties.size)
+      return false;
+  }
   const documentedColor = options.rule === "no-raw-colors" && designToken(run, className);
   if (message.messageId?.startsWith("paletteClass") && documentedColor && documentedColor.matches)
     return false;
@@ -947,6 +961,7 @@ function classColor(
   const dark = variants.includes("dark");
   const others = variants.filter((variant) => variant !== "dark").join(":");
   return {
+    token,
     dark,
     raw,
     value,
@@ -974,18 +989,45 @@ function darkModeOf(
 function darkPair(
   classList: string,
   flagged: NonNullable<ReturnType<typeof classColor>>,
-  { darkPairColors, nuxtUi, candidateEvidence }: FileRun,
+  run: FileRun,
 ) {
   let possible = false;
   for (const token of classList.split(/\s+/)) {
-    const evidence = candidateEvidence.get(token);
-    if (evidence === "missing") continue;
-    const other = classColor(token, darkPairColors, nuxtUi);
+    const other = classColor(token, run.darkPairColors, run.nuxtUi);
     if (!other || other.dark === flagged.dark || other.key !== flagged.key) continue;
-    if (evidence !== "unknown") return "pair";
-    possible = true;
+    const evidence = colorPairEvidence(run, flagged.token, token);
+    if (evidence === "present") return "pair";
+    if (evidence === "unknown") possible = true;
   }
   return possible ? "possible-pair" : undefined;
+}
+
+function colorPairEvidence(run: FileRun, left: string, right: string): CandidateEvidence {
+  const { candidateEvidence, compiledCandidate, layers, nuxtUi, pluginColors, themeFile, version } =
+    run;
+  const tokens = [left, right];
+  if (tokens.some((token) => candidateEvidence.get(token) === "missing")) return "missing";
+  if (!compiledCandidate) {
+    return (themeFile && version?.major === 4) ||
+      tokens.some((token) => candidateEvidence.get(token) === "unknown")
+      ? "unknown"
+      : "present";
+  }
+  const base = compiledCandidate(left);
+  const other = compiledCandidate(right);
+  const integratedColor = (token: string) =>
+    colorUtility(plainUtility(token), pluginColors) ||
+    (nuxtUi && isNuxtUiColorClass(token, nuxtUi));
+  if (base.complete && [...base.colorProperties].some((prop) => other.colorProperties.has(prop)))
+    return "present";
+  if (
+    (base.colorProperties.size && other.existence !== "present" && integratedColor(right)) ||
+    (other.colorProperties.size && base.existence !== "present" && integratedColor(left))
+  )
+    return "present";
+  if (!base.complete || layers?.unread.length || tokens.some((token) => layers?.declares(token)))
+    return "unknown";
+  return "missing";
 }
 
 // Text drawn inside the element; borders, rings and shadows also meet the page around it.

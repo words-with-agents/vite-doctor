@@ -634,6 +634,25 @@ test.each([
     );
 });
 
+test.each(["blue-1000", "blue-400"])(
+  "does not pair a ring-offset color with a dark-mode width utility (%s)",
+  async (shade) => {
+    const result = await runProjectFixture({
+      framework: "vue",
+      dependencies: { tailwindcss: "^4.0.0" },
+      rules: designSystemRules,
+      files: {
+        "src/styles.css": `@import "tailwindcss";\n@theme { --color-blue-100: #123eee; --ring-offset-width-${shade}: 3px; }`,
+        "src/Notice.vue": `<template><p class="ring-offset-blue-600 dark:ring-offset-${shade}" /></template>`,
+      },
+    });
+    expect(result.diagnostics.map(({ code }) => code)).toEqual(["DS0012"]);
+    expect(findingFor(result.diagnostics, "ring-offset-blue-600")?.why).toContain(
+      "The color stays the same when the theme or dark mode changes",
+    );
+  },
+);
+
 test("reports hand-paired status colors as DS0011 and fixed colors as DS0012 under the strict preset only", async () => {
   const files = {
     "DESIGN.md": '---\ncolors:\n  red-600: "#123456"\n---\n',

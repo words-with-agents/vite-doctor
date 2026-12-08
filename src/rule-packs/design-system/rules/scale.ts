@@ -335,6 +335,14 @@ function readStylesheet(ctx: RuleContext, id: string, base: string) {
 
 export type CandidateEvidence = "present" | "missing" | "unknown";
 
+interface CompiledCandidate {
+  existence: CandidateEvidence;
+  colorProperties: ReadonlySet<string>;
+  complete: boolean;
+}
+
+const colorProperty = /^(?:color|[\w-]+-color|fill|stroke|--tw-gradient-(?:from|via|to))$/;
+
 export function v4CandidateEvidence(ctx: RuleContext, file: string) {
   const key = `design-system:candidate-theme:${file}`;
   let pending = ctx.cache.get<ReturnType<typeof compileCandidateTheme>>(key);
@@ -364,8 +372,22 @@ async function compileCandidateTheme(ctx: RuleContext, file: string) {
         return { path: id, base, module: kind === "plugin" ? unreadPlugin : {} };
       },
     });
-    return (candidate: string): CandidateEvidence =>
-      design.candidatesToCss([candidate])[0] ? "present" : incomplete ? "unknown" : "missing";
+    const candidates = new Map<string, CompiledCandidate>();
+    return (candidate: string): CompiledCandidate => {
+      const cached = candidates.get(candidate);
+      if (cached) return cached;
+      const generated = design.candidatesToCss([candidate])[0];
+      const existence = generated ? "present" : incomplete ? "unknown" : "missing";
+      const colorProperties = new Set<string>();
+      if (generated) {
+        parseCss(generated).walkDecls(colorProperty, ({ prop, parent }) => {
+          if (parent?.type !== "atrule" || parent.name !== "property") colorProperties.add(prop);
+        });
+      }
+      const evidence: CompiledCandidate = { existence, colorProperties, complete: !incomplete };
+      candidates.set(candidate, evidence);
+      return evidence;
+    };
   } catch {
     return undefined;
   }
