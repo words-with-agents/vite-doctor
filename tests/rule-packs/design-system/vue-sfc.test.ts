@@ -1226,6 +1226,51 @@ test("DS0004 skips static keys that sit beside a runtime key and keeps all-stati
   expect(sites(result.diagnostics).map((d) => d.range!.line)).toEqual([8, 8, 9, 9, 10]);
 });
 
+test("DS0004 classifies effective entries of spread style objects", async () => {
+  const source = [
+    '<script setup lang="ts">',
+    "const props = defineProps(['width', 'property'])",
+    "const base = { height: '100%' }",
+    "const mixed = { ...base, width: props.width }",
+    "</script>",
+    "<template>",
+    "  <b :style=\"{ ...{ width: '100%' }, height: '100%' }\" />",
+    "  <b :style=\"{ ...{ height: '100%' }, width: props.width }\" />",
+    '  <b :style="mixed" />',
+    "  <b :style=\"{ [props.property]: 1, height: '100%' }\" />",
+    "  <b :style=\"{ ...{ width: props.width }, width: '100%', height: '100%' }\" />",
+    "  <b :style=\"{ ...base, ['width']: '100%' }\" />",
+    '  <b v-bind="{ style: { ...base, width: props.width } }" />',
+    "  <b :style=\"{ ...props, height: '100%' }\" />",
+    "</template>",
+  ].join("\n");
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    files: { "src/styles.css": theme, "src/Story.vue": source },
+  });
+  expect(sites(result.diagnostics).map((d) => d.range!.line)).toEqual([3, 7, 7, 11, 11, 12]);
+});
+
+test("DS0004 ignores CSS comments when looking for runtime declarations", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    files: {
+      "src/styles.css": theme,
+      "src/Story.vue": [
+        "<template>",
+        '  <b :style="`height: 100%; /* ${id} */`" />',
+        "  <b :style=\"`height: 100%; content: '/* ${id} */'`\" />",
+        "</template>",
+      ].join("\n"),
+    },
+  });
+  expect(sites(result.diagnostics).map((d) => d.range!.line)).toEqual([2]);
+});
+
 test("DS0004 skips arithmetic over a theme variable or the element's own box", async () => {
   const source = [
     "<template>",
