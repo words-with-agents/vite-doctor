@@ -13,6 +13,7 @@ import {
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { gunzipSync } from "node:zlib";
 import {
   describePrepared,
   doctorBuild,
@@ -719,7 +720,9 @@ function loadLabels(code) {
 
 function readInventory() {
   if (!values.inventory) throw new Error("Expected --inventory <file>. See perf/README.md.");
-  return JSON.parse(readFileSync(resolve(values.inventory), "utf8"));
+  const file = resolve(values.inventory);
+  const bytes = readFileSync(file);
+  return JSON.parse((file.endsWith(".gz") ? gunzipSync(bytes) : bytes).toString("utf8"));
 }
 
 // Every verdict line under perf/verdicts/<corpus>/<CODE>.jsonl.
