@@ -518,13 +518,13 @@ test("keeps prepared plugin modes after edits to unrelated module files", async 
     [plugin]: `import { ref } from 'vue';
     export default defineNuxtPlugin(() => {
       onNuxtReady(async () => {
-        const url = ref(useRuntimeConfig().public.widgetUrl);
+        const url = ref(useRoute().public.widgetUrl);
         useHead({ script: [{ src: url }] });
         await 0;
         url.value = '/fixed.js';
       });
       onNuxtReady(() => {
-        useHead({ script: [{ src: useRuntimeConfig().public.widgetUrl }] });
+        useHead({ script: [{ src: useRoute().public.widgetUrl }] });
       });
     });`,
     "modules/widget.ts": registration("server"),
@@ -553,7 +553,12 @@ test("keeps prepared plugin modes after edits to unrelated module files", async 
   const manifest = JSON.parse(readFileSync(join(root, ".nuxt/doctor.manifest.json"), "utf8"));
   const afterPrepare = new Date(Date.parse(manifest.generatedAt) + 10_000);
   const scan = () =>
-    runViteDoctor({ root, cache: false, rules: "nuxt/security/no-unsafe-usehead-script" });
+    runViteDoctor({
+      root,
+      cache: false,
+      rules: "nuxt/security/no-unsafe-usehead-script",
+      extends: ["auto", "nuxt/strict"],
+    });
   const expectServerMode = async () => {
     const result = await scan();
     expect(result.project.nuxt?.manifest?.resolvedPlugins).toEqual(
