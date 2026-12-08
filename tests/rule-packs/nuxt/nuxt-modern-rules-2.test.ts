@@ -103,6 +103,7 @@ test("Vue lifecycle evidence skips Nuxt content, server, generated, and client-o
       const result = await runDoctor({
         root,
         framework: "nuxt",
+        extends: "strict",
         extensions: [defineDoctorExtension({ name: "vue", rulePacks: [vueRulePack] })],
       });
 

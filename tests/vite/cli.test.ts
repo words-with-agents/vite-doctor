@@ -354,7 +354,7 @@ onUnmounted(() => {
           .filter(({ code }) => code === "VUE0004" || code === "VUE0058")
           .map(({ code, location }) => [location.line, code]);
       };
-      expect(await cleanup("auto")).toEqual([[3, "VUE0004"]]);
+      expect(await cleanup("auto")).toEqual([]);
       expect(await cleanup("auto,vue/strict")).toEqual([
         [3, "VUE0004"],
         [5, "VUE0058"],
@@ -516,7 +516,7 @@ ${setup}
         const { diagnostics } = JSON.parse(output) as { diagnostics: { code: string }[] };
         return diagnostics.map(({ code }) => code).filter((code) => /^VUE00(04|58)$/.test(code));
       };
-      expect(cleanupCodes(auto.output)).toEqual(expected === "VUE0004" ? [expected] : []);
+      expect(cleanupCodes(auto.output)).toEqual([]);
       expect(cleanupCodes(strict.output)).toEqual([expected]);
     },
   );

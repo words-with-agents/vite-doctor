@@ -838,6 +838,67 @@ test("skips text and decoration colors derived from theme paint", async () => {
   expect(result).toEqual([]);
 });
 
+test("says a dark: color applies only in dark mode, and names the default palette color an arbitrary one repeats", async () => {
+  const card =
+    '<template><div class="dark:bg-[#121b3a] bg-[#121b3a] text-[#973C00] hover:text-[#973c00]/50" /></template>';
+  const result = await findings({ "src/styles.css": v4Theme, "src/Card.vue": card });
+  const [dark, light, palette, variant] = result;
+  expect(dark.why).toContain("applies only in dark mode and stays the same when the theme changes");
+  expect(light.why).toContain("stays the same when the theme or dark mode changes");
+  expect(palette.why).toContain("Tailwind's default amber-800");
+  expect(palette.fix).not.toContain('"text-amber-800"');
+  expect(variant.why).toContain("default amber-800");
+  expect(variant.fix).not.toContain('"hover:text-amber-800/50"');
+  const reset = await findings({
+    "src/styles.css": `${v4Theme}@theme { --color-*: initial; --color-primary: #3b82f6; }`,
+    "src/Card.vue": card,
+  });
+  expect(reset[2].why).toContain("no declared theme color is close to it");
+  expect(reset[2].why).not.toContain("amber-800");
+});
+
+test("does not describe a translucent palette override as the same color", async () => {
+  const [result] = await findings({
+    "src/styles.css": `${v4Theme}:root { --color-amber-800: #973c0080; }`,
+    "src/Card.vue": '<template><div class="text-[#973c00]" /></template>',
+  });
+  expect(result.why).not.toContain("default amber-800");
+  expect(result.fix).not.toContain("text-amber-800");
+  expect(result.edit).toBeNull();
+});
+
+test("names the palette match without suggesting an ambiguous shadow utility", async () => {
+  const [result] = await findings({
+    "src/styles.css": `${v4Theme}@theme { --shadow-amber-800: 0 1px 5px red; }`,
+    "src/Card.vue": '<template><div class="shadow-[#973c00]" /></template>',
+  });
+  expect(result.why).toContain("default amber-800");
+  expect(result.fix).not.toContain("shadow-amber-800");
+  expect(result.edit).toBeNull();
+});
+
+test("prefers a DESIGN.md color token over a matching default palette color", async () => {
+  const [result] = await findings({
+    "DESIGN.md": '---\ncolors:\n  warning: "#973c00"\n---\n',
+    "src/styles.css": v4Theme,
+    "src/Card.vue": '<template><div class="text-[#973c00]" /></template>',
+  });
+  expect(result.why).toContain("DESIGN.md declares as warning");
+  expect(result.fix).toContain("--color-warning: #973c00");
+});
+
+test.each([
+  ["text-[rgb(151_60_0)]", "amber-800"],
+  ["text-[#000000]", "black"],
+  ["bg-[#ffffff]", "white"],
+])("names the default palette match for %s", async (className, name) => {
+  const [result] = await findings({
+    "src/styles.css": v4Theme,
+    "src/Card.vue": `<template><div class="${className}" /></template>`,
+  });
+  expect(result.why).toContain(`Tailwind's default ${name}`);
+});
+
 test("skips Tailwind v4 utilities with no theme namespace, and keeps ones the project declares", async () => {
   const quiet =
     "opacity-[0.14] dark:opacity-[0.2] -rotate-[22deg] hover:scale-[1.02] flex-[1_1_12rem] [scrollbar-gutter:stable] [mask-image:radial-gradient(circle_at_center,black_40%,transparent_82%)]";
