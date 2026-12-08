@@ -1996,12 +1996,12 @@ test.skipIf(process.platform === "win32").each(["base", "shared"])(
   },
 );
 
-async function flaggedClasses(template: string) {
+async function flaggedClasses(template: string, css = "") {
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
     rules: [noRawColors],
-    files: { "src/styles.css": theme, "src/App.vue": `<template>${template}</template>` },
+    files: { "src/styles.css": theme + css, "src/App.vue": `<template>${template}</template>` },
   });
   return sites(result.diagnostics).map(({ why }) => why.match(/^"([^"]+)"/)?.[1]);
 }
@@ -2049,6 +2049,35 @@ test.each([
 );
 
 test.each([
+  [
+    `<span class="bg-emerald-500 text-white" :class="{ 'dark:text-black': enabled }" />`,
+    "bg-emerald-500",
+  ],
+  [`<span :class="['bg-emerald-500 text-white', extra]" />`, "bg-emerald-500"],
+  [
+    `<span class="dark:text-black" :class="done ? 'bg-emerald-500 text-white' : ''" />`,
+    "bg-emerald-500",
+  ],
+  ['<div class="bg-slate-950"><p class="text-sky-600" :style="paint" /></div>', "text-sky-600"],
+  ['<div class="bg-slate-950"><p class="text-sky-600" v-bind="attrs" /></div>', "text-sky-600"],
+  [
+    '<div class="bg-slate-950"><button class="bg-emerald-500 text-primary" /></div>',
+    "bg-emerald-500",
+  ],
+  ['<span class="bg-emerald-500 text-white dark:hover:bg-white" />', "bg-emerald-500"],
+  [
+    '<div class="bg-slate-950"><p class="text-sky-600 dark:hover:text-white" /></div>',
+    "text-sky-600",
+  ],
+  ['<div class="bg-slate-950 hover:bg-white"><p class="text-sky-600" /></div>', "text-sky-600"],
+  [
+    '<div class="bg-slate-950"><div class="bg-white/95"><p class="text-sky-600" /></div></div>',
+    "text-sky-600",
+  ],
+  [
+    '<div class="bg-slate-950"><teleport to="body"><p class="text-sky-600" /></teleport></div>',
+    "text-sky-600",
+  ],
   ['<div class="bg-white"><p class="text-sky-600" /></div>', "text-sky-600"],
   ['<div class="bg-slate-950 dark:bg-white"><p class="text-sky-600" /></div>', "text-sky-600"],
   ['<div class="bg-slate-950 md:bg-white"><p class="text-sky-600" /></div>', "text-sky-600"],
@@ -2062,4 +2091,48 @@ test.each([
   ['<div><p class="text-sky-600" /></div>', "text-sky-600"],
 ])("keeps a color on a surface that can change (%s)", async (template, flagged) => {
   expect(await flaggedClasses(template)).toContain(flagged);
+});
+
+test.each([
+  [":root { --color-slate-950: white } .dark { --color-slate-950: black }", true],
+  [":root { --color-slate-950: white }", true],
+  [":root { --color-slate-950: #101010 }", false],
+])("reads project panel paint (%s)", async (css, flagged) => {
+  const classes = await flaggedClasses(
+    '<div class="bg-slate-950"><p class="text-sky-600" /></div>',
+    css,
+  );
+  expect(classes.includes("text-sky-600")).toBe(flagged);
+});
+
+test.each(["emerald-500", "white"])(
+  "keeps a fixed pair when %s changes with the theme",
+  async (name) => {
+    expect(
+      await flaggedClasses(
+        '<p class="bg-emerald-500 text-white" />',
+        `.dark { --color-${name}: black }`,
+      ),
+    ).toContain("bg-emerald-500");
+  },
+);
+
+test("keeps JSX fills when their paint can be overridden", async () => {
+  const result = await runProjectFixture({
+    framework: "vite",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/App.tsx": `export const App = ({ props, style }) => <>
+        <button className="bg-emerald-500 text-white" />
+        <button className="bg-red-500 text-white" style={style} />
+        <button className="bg-blue-500 text-white" {...props} />
+      </>`,
+    },
+  });
+  expect(sites(result.diagnostics).map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual([
+    "bg-red-500",
+    "bg-blue-500",
+  ]);
 });

@@ -36,6 +36,7 @@ export type RecordedReport = {
   classArray?: string;
   /** Static classes on a native element eligible for the unpainted-border check. */
   elementClasses?: string[];
+  paintClasses?: string[];
   /** Static classes of each enclosing element, nearest first; `undefined` ends the list at one that binds its classes or is a component. */
   ancestorClasses?: Array<string[] | undefined>;
   svgPaints?: SvgPaintEvidence;
@@ -147,9 +148,14 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                       classList: recordsClasses ? stringValue(descriptor.node) : undefined,
                       classArray: recordsClasses ? vueClassArray(descriptor.node) : undefined,
                       elementClasses: recordsClasses ? elementClasses(descriptor.node) : undefined,
-                      ancestorClasses: recordsClasses
-                        ? ancestorClasses(descriptor.node)
-                        : undefined,
+                      paintClasses:
+                        recordsClasses && defaultRawColorPolicy
+                          ? paintClasses(descriptor.node)
+                          : undefined,
+                      ancestorClasses:
+                        recordsClasses && defaultRawColorPolicy
+                          ? ancestorClasses(descriptor.node)
+                          : undefined,
                       svgPaints:
                         name === "no-raw-colors" && typeof data.attribute === "string"
                           ? // Boundary: a JavaScript Rule's context holds a JavaScript SourceCode.
@@ -451,9 +457,10 @@ function startTagOf(node: LintNode | undefined) {
 }
 
 /** The static classes of an element, or undefined when its classes or styles may bind at runtime. */
-function staticClasses(tag: AST.VStartTag): string[] | undefined {
+function staticClasses(tag: AST.VStartTag, branch?: AST.VDirective): string[] | undefined {
   const classes: string[] = [];
   for (const attribute of tag.attributes) {
+    if (attribute === branch) continue;
     if (attribute.directive) {
       const name = attribute.key.argument;
       if (
@@ -466,6 +473,60 @@ function staticClasses(tag: AST.VStartTag): string[] | undefined {
       classes.push(...attribute.value.value.split(/\s+/));
   }
   return classes.filter(Boolean);
+}
+
+const paintContainer =
+  /^(?:a|article|aside|b|blockquote|button|caption|code|dd|details|div|dl|dt|em|fieldset|figcaption|figure|footer|form|h[1-6]|header|i|label|legend|li|main|mark|nav|ol|p|pre|section|small|span|strong|summary|table|tbody|td|tfoot|th|thead|tr|ul)$/;
+
+function isPaintContainer(element: AST.VElement): boolean {
+  return (
+    element.namespace === "http://www.w3.org/1999/xhtml" && paintContainer.test(element.rawName)
+  );
+}
+
+function paintClasses(node: LintNode | undefined): string[] | undefined {
+  if (node?.parent?.type === "JSXAttribute") {
+    const attribute = node.parent;
+    const tag = attribute.parent;
+    if (
+      tag?.type !== "JSXOpeningElement" ||
+      tag.name.type !== "JSXIdentifier" ||
+      !paintContainer.test(tag.name.name) ||
+      attribute.name.type !== "JSXIdentifier" ||
+      !/^(?:class|className)$/.test(attribute.name.name) ||
+      tag.attributes.some(
+        (other) =>
+          other !== attribute &&
+          (other.type === "JSXSpreadAttribute" ||
+            (other.name.type === "JSXIdentifier" &&
+              /^(?:class|className|style|is)$/.test(other.name.name))),
+      )
+    )
+      return undefined;
+    return stringValue(node)?.split(/\s+/).filter(Boolean);
+  }
+  const tag = startTagOf(node);
+  if (!tag || !isPaintContainer(tag.parent)) return undefined;
+  if (node?.type === "VLiteral") return staticClasses(tag);
+  if (node?.type !== "Literal" && !(node?.type === "TemplateLiteral" && !node.expressions.length))
+    return undefined;
+  let branch: LintNode = node;
+  while (branch.parent?.type === "ConditionalExpression") {
+    if (branch.parent.test === branch) return undefined;
+    branch = branch.parent;
+  }
+  const expression = branch.parent;
+  if (expression?.type !== "VExpressionContainer") return undefined;
+  const attribute = expression.parent;
+  if (
+    attribute.type !== "VAttribute" ||
+    attribute.key.name.name !== "bind" ||
+    attribute.key.argument?.type !== "VIdentifier" ||
+    attribute.key.argument.name !== "class"
+  )
+    return undefined;
+  const siblings = staticClasses(tag, attribute);
+  return siblings && [...siblings, ...(stringValue(node) ?? "").split(/\s+/).filter(Boolean)];
 }
 
 function elementClasses(node: LintNode | undefined): string[] | undefined {
@@ -484,9 +545,7 @@ function ancestorClasses(node: LintNode | undefined): Array<string[] | undefined
   if (!tag) return undefined;
   const chain: Array<string[] | undefined> = [];
   for (let element = tag.parent.parent; element.type === "VElement"; element = element.parent) {
-    const native =
-      element.namespace === "http://www.w3.org/1999/xhtml" && !/[A-Z-]/.test(element.rawName);
-    const classes = native ? staticClasses(element.startTag) : undefined;
+    const classes = isPaintContainer(element) ? staticClasses(element.startTag) : undefined;
     chain.push(classes);
     if (!classes) break;
   }

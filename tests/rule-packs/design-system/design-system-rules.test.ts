@@ -91,6 +91,7 @@ test("strict design-system Rules parse each file once and report only their own 
     ["design-system/no-restyle", "DS0001", "src/Card.tsx", 5, 27],
     ["design-system/no-restyle", "DS0001", "src/Card.tsx", 5, 27],
     ["design-system/no-restyle", "DS0001", "src/Card.tsx", 5, 64],
+    ["design-system/no-raw-colors", "DS0002", "src/Card.tsx", 4, 25],
     ["design-system/no-raw-colors", "DS0002", "src/Card.tsx", 5, 27],
     ["design-system/no-raw-colors", "DS0002", "src/Disabled.tsx", 3, 25],
     ["design-system/no-raw-colors", "DS0002", "src/Inline.tsx", 2, 44],

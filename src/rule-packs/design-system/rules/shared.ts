@@ -48,7 +48,6 @@ import {
   namedColorHex,
   parseRgb,
   samePaint,
-  tailwindPaletteColor,
   type Rgb,
 } from "./paint.js";
 import { projectPaletteColor } from "./palette-theme.js";
@@ -290,8 +289,7 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   if (
     report?.defaultRawColorPolicy &&
     !documentedColor &&
-    (hasOwnFixedText(report, run.semanticColors, run.nuxtUi) ||
-      isOnFixedDarkPanel(report, run.semanticColors, run.nuxtUi))
+    (hasOwnFixedText(run, report) || isOnFixedDarkPanel(run, report))
   )
     return false;
   if (
@@ -897,14 +895,10 @@ function isOnFixedSurface(
   return literal !== undefined && parseRgb(literal)?.[3] === 1;
 }
 
-const stateVariant = /^(?:hover|focus|focus-visible|active)$/;
-
-/** The color a `bg-*` class paints, or `"translucent"` when what is behind it shows through. */
-function fillOf(token: string): Rgb | "translucent" | undefined {
-  const base = baseUtility(token).replace(/^!|!$/g, "");
-  const match = paletteColorClass.exec(base);
-  if (match?.[1] !== "bg") return undefined;
-  const value = match[2];
+function fixedPaint(run: FileRun, token: string): Rgb | undefined {
+  const utility = plainUtility(token);
+  const value = paletteColorClass.exec(utility)?.[2];
+  if (!value) return undefined;
   const rgb = value.startsWith("[")
     ? parseRgb(
         value
@@ -912,68 +906,104 @@ function fillOf(token: string): Rgb | "translucent" | undefined {
           .replace(/(?<!\\)_/g, " ")
           .replace(/^color:/, ""),
       )
-    : tailwindPaletteColor(value);
+    : run.themeFile && !run.layers?.unread.length && !(run.grayAlias && value.startsWith("gray-"))
+      ? projectPaletteColor(run.ctx, run.themeFile, utility, value)?.rgb
+      : undefined;
   if (!rgb) return undefined;
-  return rgb[3] < 1 || /\/[\w.%[\]]+$/.test(base) ? "translucent" : rgb;
+  const base = baseUtility(token).replace(/^!|!$/g, "");
+  if (base === utility) return rgb;
+  const opacity = /^\/(\d+(?:\.\d+)?)$/.exec(base.slice(utility.length))?.[1];
+  return opacity === undefined || Number(opacity) > 100
+    ? undefined
+    : [rgb[0], rgb[1], rgb[2], (rgb[3] * Number(opacity)) / 100];
 }
 
 /** `bg-blue-600 text-white`: the fill and its text are both fixed, so no mode changes the contrast between them. */
-function hasOwnFixedText(
-  report: RecordedReport,
-  semanticColors: ReadonlySet<string>,
-  nuxtUi: ReturnType<typeof nuxtUiColors>,
-): boolean {
-  const className = report.data.className;
-  if (!report.classList || typeof className !== "string") return false;
+function hasOwnFixedText(run: FileRun, report: RecordedReport): boolean {
+  const { semanticColors, nuxtUi } = run;
+  const {
+    classList,
+    paintClasses,
+    data: { className },
+  } = report;
+  if (!classList || !paintClasses || typeof className !== "string") return false;
   const flagged = classColor(className, semanticColors, nuxtUi);
   if (!flagged?.raw || flagged.dark || flagged.utility !== "bg") return false;
-  const fill = fillOf(className);
-  if (!fill || fill === "translucent") return false;
-  if (isPaired(report.classList, flagged, semanticColors, nuxtUi)) return false;
-  const texts = report.classList
-    .split(/\s+/)
-    .map((token) => classColor(token, semanticColors, nuxtUi))
-    .filter((color) => color?.utility === "text");
-  return (
-    texts.some((text) => !text!.variants || text!.variants === flagged.variants) &&
-    texts.every((text) => text!.raw && !text!.dark)
-  );
+  for (const token of paintClasses) {
+    const isBackground = maySetBackgroundPaint(token, semanticColors);
+    const color = classColor(token, semanticColors, nuxtUi);
+    const utility = plainUtility(token);
+    if (!isBackground && color?.utility !== "text" && !/^(?:text-(?:\[|\()|\[color:)/.test(utility))
+      continue;
+    const paint = fixedPaint(run, token);
+    if (
+      !color?.raw ||
+      color.dark ||
+      !paint ||
+      (isBackground && (color.utility !== "bg" || paint[3] !== 1))
+    )
+      return false;
+  }
+  return classList.split(/\s+/).some((token) => {
+    const text = classColor(token, semanticColors, nuxtUi);
+    return text?.utility === "text" && (!text.variants || text.variants === flagged.variants);
+  });
 }
 
 /** Whether the nearest opaque fill behind the element is a dark color that no mode changes. */
-function isOnFixedDarkPanel(
-  report: RecordedReport,
-  semanticColors: ReadonlySet<string>,
-  nuxtUi: ReturnType<typeof nuxtUiColors>,
-): boolean {
-  const className = report.data.className;
-  if (!report.classList || !report.ancestorClasses || typeof className !== "string") return false;
+function isOnFixedDarkPanel(run: FileRun, report: RecordedReport): boolean {
+  const { semanticColors, nuxtUi } = run;
+  const {
+    paintClasses,
+    ancestorClasses,
+    data: { className },
+  } = report;
+  if (!paintClasses || !ancestorClasses || typeof className !== "string") return false;
   const flagged = classColor(className, semanticColors, nuxtUi);
-  if (!flagged?.raw || flagged.dark) return false;
-  if (isPaired(report.classList, flagged, semanticColors, nuxtUi)) return false;
-  const own = flagged.utility === "bg" ? [] : [report.classList.split(/\s+/)];
-  for (const tokens of [...own, ...report.ancestorClasses]) {
+  const paint = fixedPaint(run, className);
+  if (!flagged?.raw || flagged.dark || !paint || (flagged.utility === "bg" && paint[3] === 1))
+    return false;
+  if (
+    paintClasses.some((token) => {
+      const other = classColor(token, semanticColors, nuxtUi);
+      return other?.dark && other.utility === flagged.utility;
+    })
+  )
+    return false;
+  const tints: Rgb[] = [];
+  for (const [index, tokens] of [paintClasses, ...ancestorClasses].entries()) {
     if (!tokens) return false;
-    const base: string[] = [];
-    const dark: string[] = [];
+    let hasBase = false;
+    const fills: Rgb[] = [];
     for (const token of tokens) {
       if (!maySetBackgroundPaint(token, semanticColors)) continue;
-      const variants = splitVariants(token).slice(0, -1);
-      if (!variants.length) base.push(token);
-      else if (variants.length === 1 && variants[0] === "dark") dark.push(token);
-      else if (!variants.every((variant) => stateVariant.test(variant))) return false;
+      if (paletteColorClass.exec(plainUtility(token))?.[1] !== "bg") return false;
+      const fill = fixedPaint(run, token);
+      if (!fill) return false;
+      if (splitVariants(token).length === 1) hasBase = true;
+      fills.push(fill);
     }
-    if (!base.length) {
-      if (dark.length) return false;
+    if (!fills.length) continue;
+    if (index === 0 && fills.every((fill) => fill[3] < 1)) {
+      tints.push(...fills);
       continue;
     }
-    const fills = [...base, ...dark].map(fillOf);
-    if (base.length > 1 || fills.some((fill) => !fill)) return false;
-    if (fills.some((fill) => fill === "translucent")) {
-      if (dark.length) return false;
-      continue;
-    }
-    return fills.every((fill) => isDarkFill(fill as Rgb));
+    return (
+      hasBase &&
+      fills.every(
+        (fill) =>
+          fill[3] === 1 &&
+          isDarkFill(fill) &&
+          tints.every((tint) =>
+            isDarkFill([
+              tint[0] * tint[3] + fill[0] * (1 - tint[3]),
+              tint[1] * tint[3] + fill[1] * (1 - tint[3]),
+              tint[2] * tint[3] + fill[2] * (1 - tint[3]),
+              1,
+            ]),
+          ),
+      )
+    );
   }
   return false;
 }
