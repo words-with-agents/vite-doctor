@@ -344,15 +344,15 @@ export default { environments: {
     ).toEqual([]);
   });
 
-  test("leaves secret-looking names to VITE0009 and untyped hints to the unexposed check", async () => {
+  test("reports unexposed keys without secret-pattern or typing diagnostics", async () => {
     expect(
       await run([noUnprefixedClientEnv, noClientSecretPattern, noUntypedEnv], {
         "vite.config.ts": config("{}"),
         "src/main.ts": "console.log(import.meta.env.API_URL, import.meta.env.DB_PASSWORD)",
       }),
     ).toEqual([
-      "VITE0009: import.meta.env.DB_PASSWORD has a secret-looking name. If DB_PASSWORD matches envPrefix, Vite inlines its value into the client bundle.",
       expect.stringMatching(/^VITE0030: import\.meta\.env\.API_URL is undefined/),
+      expect.stringMatching(/^VITE0030: import\.meta\.env\.DB_PASSWORD is undefined/),
     ]);
   });
 

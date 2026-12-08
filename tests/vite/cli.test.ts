@@ -86,6 +86,34 @@ test.each(["auto", "explicit"])(
   },
 );
 
+test.each([false, true])("CLI reports unexposed env keys with strict=%s", async (strict) => {
+  await withFixture(
+    {
+      "package.json": JSON.stringify({ devDependencies: { vite: "^7.0.0" } }),
+      "vite.config.ts": "export default {}",
+      "src/main.js":
+        "console.log(import.meta.env.API_URL, import.meta.env.DB_PASSWORD, import.meta.env.VITE_PUBLIC_TOKEN)",
+    },
+    async (root) => {
+      const preset = strict ? ["--extends", "auto,vite/strict"] : [];
+      const result = await runCli([".", "--no-cache", "--format", "json", ...preset], root);
+      const { diagnostics } = JSON.parse(result.output);
+      expect(diagnostics.filter(({ code }: { code: string }) => code === "VITE0030")).toEqual([
+        expect.objectContaining({ message: expect.stringContaining("import.meta.env.API_URL") }),
+        expect.objectContaining({
+          message: expect.stringContaining("import.meta.env.DB_PASSWORD"),
+          remediation: "Read DB_PASSWORD in server-only code.",
+        }),
+      ]);
+      expect(diagnostics.filter(({ code }: { code: string }) => code === "VITE0009")).toEqual(
+        strict
+          ? [expect.objectContaining({ message: expect.stringContaining("VITE_PUBLIC_TOKEN") })]
+          : [],
+      );
+    },
+  );
+});
+
 test("package installs the TypeScript runtime required by its parsers", () => {
   expect(publicPackageJson.dependencies?.["@typescript-eslint/parser"]).toBeTruthy();
   expect(publicPackageJson.dependencies?.typescript).toBeTruthy();
