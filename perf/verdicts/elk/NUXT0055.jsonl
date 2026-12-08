@@ -1,1 +1,0 @@
-{"corpus":"elk","code":"NUXT0055","file":"app/plugins/setup-head-script.server.ts","line":10,"column":3,"message":"This executable head script gets its code or URL from a runtime expression.","verdict":"false","cluster":"head script from build-time constants","reason":"read before round 10 in a fully read false cluster","reader":"audit-before-r10","doctor":"0ddb65ffec4"}
