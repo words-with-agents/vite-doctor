@@ -344,10 +344,28 @@ export default { environments: {
     ).toEqual([]);
   });
 
-  test("reports unexposed keys without secret-pattern or typing diagnostics", async () => {
+  test.each([
+    "[{ name: 'local-env', config: { handler() {} } }]",
+    "[[false, { name: 'local-env', configEnvironment() {} }]]",
+    "[{ name: 'local-env', configResolved() {} }]",
+    "[{ name: 'local-env', apply() { return true } }]",
+    "[makePlugin()]",
+  ])("leaves env exposure unknown for plugins: %s", async (plugins) => {
+    expect(
+      await run([noUnprefixedClientEnv, noClientSecretPattern], {
+        "vite.config.ts": config(`{ plugins: ${plugins} }`),
+        "src/main.ts": "console.log(import.meta.env.APP_TOKEN)",
+      }),
+    ).toEqual([expect.stringMatching(/^VITE0009: import\.meta\.env\.APP_TOKEN/)]);
+  });
+
+  test.each([
+    "{}",
+    "{ plugins: [false, [{ name: 'transform-only', apply: 'build', transform() {} }]] }",
+  ])("reports unexposed keys without secret-pattern or typing diagnostics: %s", async (body) => {
     expect(
       await run([noUnprefixedClientEnv, noClientSecretPattern, noUntypedEnv], {
-        "vite.config.ts": config("{}"),
+        "vite.config.ts": config(body),
         "src/main.ts": "console.log(import.meta.env.API_URL, import.meta.env.DB_PASSWORD)",
       }),
     ).toEqual([

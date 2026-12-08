@@ -114,6 +114,28 @@ test.each([false, true])("CLI reports unexposed env keys with strict=%s", async 
   );
 });
 
+test.each([false, true])("CLI leaves plugin-managed env unknown with strict=%s", async (strict) => {
+  await withFixture(
+    {
+      "package.json": JSON.stringify({ devDependencies: { vite: "^7.0.0" } }),
+      "vite.config.ts": `export default {
+        plugins: [{ name: 'custom-env', config: () => ({ envPrefix: ['VITE_', 'APP_'] }) }],
+      }`,
+      ".env": "APP_TOKEN=fixture-value\n",
+      "src/main.js": "console.log(import.meta.env.APP_TOKEN)",
+    },
+    async (root) => {
+      const preset = strict ? ["--extends", "auto,vite/strict"] : [];
+      const result = await runCli([".", "--no-cache", "--format", "json", ...preset], root);
+      const { diagnostics } = JSON.parse(result.output);
+      expect(diagnostics.filter(({ code }: { code: string }) => code === "VITE0030")).toEqual([]);
+      expect(diagnostics.filter(({ code }: { code: string }) => code === "VITE0009")).toEqual(
+        strict ? [expect.objectContaining({ message: expect.stringContaining("APP_TOKEN") })] : [],
+      );
+    },
+  );
+});
+
 test("package installs the TypeScript runtime required by its parsers", () => {
   expect(publicPackageJson.dependencies?.["@typescript-eslint/parser"]).toBeTruthy();
   expect(publicPackageJson.dependencies?.typescript).toBeTruthy();

@@ -751,6 +751,7 @@ function readStaticEnvFacts(
       : new Map<string, Node>()
     : exported;
   if (!config || config.has("root") || (nuxt && config.has("$client"))) return null;
+  if (config.has("plugins") && !pluginsPreserveEnvConfig(scope, config.get("plugins"))) return null;
   for (const node of scope.ast.body) {
     if (node.type === "ImportDeclaration" && String(node.source.value).startsWith(".")) {
       const local = readRelativeModule(ctx, configFile, String(node.source.value));
@@ -773,6 +774,22 @@ function readStaticEnvFacts(
     }
   }
   return { prefixes: [...new Set(prefixes)], defineKeys };
+}
+
+function pluginsPreserveEnvConfig(scope: ScriptScope, input: Node | null | undefined): boolean {
+  const plugin = resolveConst(scope, input);
+  if (plugin?.type === "ArrayExpression")
+    return plugin.elements.every((item) => item === null || pluginsPreserveEnvConfig(scope, item));
+  if (plugin?.type === "Literal" && !plugin.value) return true;
+  const properties = objectProperties(scope, plugin);
+  if (
+    !properties ||
+    ["config", "configEnvironment", "configResolved"].some((hook) => properties.has(hook))
+  )
+    return false;
+  if (!properties.has("apply")) return true;
+  const apply = staticString(resolveConst(scope, properties.get("apply")), TYPE_AND_PARENS);
+  return apply === "serve" || apply === "build";
 }
 
 function hasUnresolvedNuxtComposition(
