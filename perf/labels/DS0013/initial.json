@@ -12,6 +12,12 @@
       "file": "apps/web/app/pages/admin/overview.vue",
       "line": 139,
       "note": "text-gray-400 dark:text-gray-500 while the app styles neutrals through --color-default-* (styles/code-theme.css)"
+    },
+    {
+      "corpus": "shadcn-vue-admin",
+      "file": "src/components/inspira-ui/marquee/review-card.vue",
+      "line": 14,
+      "note": "border-gray-950/10 dark:border-gray-50/10 in a vendored inspira-ui component; the UI kit check covers <style> blocks, not classes"
     }
   ],
   "controls": [

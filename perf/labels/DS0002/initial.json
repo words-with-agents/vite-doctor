@@ -12,12 +12,6 @@
       "file": "src/components/dashboard/DropdownOrganization.vue",
       "line": 560,
       "note": "bg-slate-800 is still a fixed surface off the theme; only text-slate-200 on it goes quiet"
-    },
-    {
-      "corpus": "shadcn-vue-admin",
-      "file": "src/components/inspira-ui/marquee/review-card.vue",
-      "line": 14,
-      "note": "raw palette class with a dark: pair in a vendored inspira-ui component; the UI kit check covers <style> blocks, not classes"
     }
   ],
   "controls": [
