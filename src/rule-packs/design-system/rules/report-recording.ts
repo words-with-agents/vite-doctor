@@ -431,6 +431,10 @@ function stringValue(node: LintNode | undefined): string | undefined {
       return typeof node.value === "string" ? node.value : undefined;
     case "TemplateLiteral":
       return node.quasis.map(({ value }) => value.cooked ?? "").join(" ");
+    case "TemplateElement":
+      return node.parent?.type === "TemplateLiteral" && !node.parent.expressions.length
+        ? (node.value.cooked ?? undefined)
+        : undefined;
     default:
       return undefined;
   }
@@ -464,7 +468,8 @@ function elementClasses(node: LintNode | undefined): string[] | undefined {
   return classes.filter(Boolean);
 }
 
-function vueClassArray(node: LintNode | undefined): string | undefined {
+function vueClassArray(reportNode: LintNode | undefined): string | undefined {
+  const node = reportNode?.type === "TemplateElement" ? reportNode.parent : reportNode;
   const array = node?.parent;
   if (
     (node?.type !== "Literal" &&
