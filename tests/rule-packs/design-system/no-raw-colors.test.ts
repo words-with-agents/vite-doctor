@@ -1999,3 +1999,43 @@ test.skipIf(process.platform === "win32").each(["base", "shared"])(
     );
   },
 );
+
+test.each([
+  ["bg-gray-200", "dark:bg-base-200"],
+  ["text-slate-700", "dark:text-primary"],
+])("counts a dark: daisyUI token as the dark counterpart of %s", async (flagged, dark) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: { tailwindcss: "^4.0.0", daisyui: "^5.0.0" },
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": `@import "tailwindcss";
+@plugin "daisyui/index.js" { themes: light --default; prefix: "d-"; }
+@plugin "daisyui/theme" { name: "light"; default: true; --color-primary: #515271; --color-base-200: #f8fafc; }
+`,
+      "src/App.vue": `<template><div class="${flagged} ${dark}" /><div class="${flagged}" /></template>`,
+    },
+  });
+  const [paired, alone] = result.diagnostics
+    .flatMap(({ why, related }) => [why, ...(related ?? []).map(({ message }) => message)])
+    .filter((why) => why.startsWith(`"${flagged}"`));
+  expect(paired).toContain("only through its hand-written dark: pair");
+  expect(alone).toContain("stays the same");
+});
+
+test("counts the dark: class of a template literal binding as a dark-mode override", async () => {
+  const result = await runProjectFixture({
+    framework: "nuxt",
+    dependencies: grayLayerDependencies,
+    rules: [noRawColors],
+    files: {
+      ...grayLayerFixture,
+      "nuxt.config.ts": 'export default defineNuxtConfig({ modules: ["@nuxt/ui"] })',
+      "components/Quote.vue":
+        '<template><NuxtLink :class="`block border dark:border-gray-700`" /><span class="text-gray-500" /></template>',
+    },
+  });
+  expect(sites(result.diagnostics).map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual([
+    "text-gray-500",
+  ]);
+});

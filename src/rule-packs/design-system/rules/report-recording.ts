@@ -431,6 +431,10 @@ function stringValue(node: LintNode | undefined): string | undefined {
       return typeof node.value === "string" ? node.value : undefined;
     case "TemplateLiteral":
       return node.quasis.map(({ value }) => value.cooked ?? "").join(" ");
+    case "TemplateElement":
+      return node.parent?.type === "TemplateLiteral" && !node.parent.expressions.length
+        ? (node.value.cooked ?? undefined)
+        : undefined;
     default:
       return undefined;
   }

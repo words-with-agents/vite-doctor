@@ -112,6 +112,8 @@ interface FileRun {
   /** Colors the theme stylesheet declares in `@plugin` blocks, which @shadcn/lint does not read. */
   pluginColors: ReadonlySet<string>;
   semanticColors: ReadonlySet<string>;
+  /** Colors a `dark:` class may name to count as a dark counterpart: the theme's, plus a plugin's own. */
+  darkPairColors: ReadonlySet<string>;
   designDoc: DesignDoc | undefined;
   /** DESIGN.md color names for v4 palette findings. */
   designTokens: DesignDoc["named"] | undefined;
@@ -212,6 +214,8 @@ async function fileRun(
   const doc = rawColors || arbitrary ? designDoc(ctx) : undefined;
   const themeFile = rawColors || arbitrary ? lint.themeFileFor(ctx.file.path) : null;
   const version = arbitrary ? tailwindVersion(ctx) : undefined;
+  const pluginColors =
+    rawColors && themeFile ? pluginThemeColors(ctx, themeFile) : new Set<string>();
   return {
     ctx,
     options,
@@ -223,10 +227,15 @@ async function fileRun(
     tailwindConfig,
     masks,
     layers,
-    pluginColors: rawColors && themeFile ? pluginThemeColors(ctx, themeFile) : new Set(),
+    pluginColors,
     semanticColors: rawColors
       ? new Set([...(lint.colorTokensFor(ctx.file.path) ?? []), ...(layers?.colors ?? [])])
       : new Set<string>(),
+    darkPairColors: new Set([
+      ...(lint.colorTokensFor(ctx.file.path) ?? []),
+      ...(layers?.colors ?? []),
+      ...pluginColors,
+    ]),
     designDoc: doc,
     designTokens:
       rawColors && doc?.named.size && tailwindVersion(ctx)?.major === 4 ? doc.named : undefined,
@@ -250,7 +259,7 @@ function ownsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   const status =
     !!value &&
     statusHue.test(value) &&
-    darkModeOf(report, run.semanticColors, run.nuxtUi, report?.classArray) === "pair" &&
+    darkModeOf(report, run.darkPairColors, run.nuxtUi, report?.classArray) === "pair" &&
     !designToken(run, className);
   return status === (statusPairs === "only");
 }
@@ -286,7 +295,7 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     return false;
   if (
     isGrayAlias(run, message, className) &&
-    darkModeOf(report, run.semanticColors, run.nuxtUi, report?.classArray)
+    darkModeOf(report, run.darkPairColors, run.nuxtUi, report?.classArray)
   )
     return false;
   if (message.messageId?.startsWith("paletteClass") && isRainbowStop(report)) return false;
@@ -554,7 +563,7 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
     preservesSource(ctx, suggested.fix.range[0] + bomOffset, suggested.fix.range[1] + bomOffset);
   const darkMode = darkModeOf(
     report,
-    run.semanticColors,
+    run.darkPairColors,
     run.nuxtUi,
     options.statusPairs === "only" ? report?.classArray : undefined,
   );
