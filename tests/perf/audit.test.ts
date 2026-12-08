@@ -473,6 +473,53 @@ describe("audit and verdicts CLI", () => {
     expect(audit.stdout).not.toContain("stale");
   });
 
+  it("previews and prunes unmatched verdicts only from corpora with complete coverage", () => {
+    const records = findings.map((finding) => ({
+      ...verdict,
+      ...finding,
+      evidence: findingEvidence(finding, pin),
+    }));
+    const stale = { ...records[0], corpus: "nuxt-com", file: "app/gone.vue" };
+    const added = run(
+      ["verdicts", "add"],
+      [...records, stale].map((record) => JSON.stringify(record)).join("\n"),
+    );
+    expect(added.status, added.stderr).toBe(0);
+    const complete = readFileSync(inventory, "utf8");
+    const original = JSON.parse(complete);
+    writeFileSync(
+      inventory,
+      JSON.stringify({
+        ...original,
+        corpora: [
+          { ...original.corpora[0], coverage: "incomplete", gaps: ["Nuxt evidence unavailable"] },
+          { ...corpus, name: "nuxt-com" },
+        ],
+        findings: [findings[0]],
+      }),
+    );
+    const elkFile = join(lab, "perf", "verdicts", "elk", "VUE0036.jsonl");
+    const elkBefore = readFileSync(elkFile, "utf8");
+    const staleFile = join(lab, "perf", "verdicts", "nuxt-com", "VUE0036.jsonl");
+    const preview = run(["audit", "--inventory", inventory, "--stale"]);
+    expect(preview.status, preview.stderr).toBe(0);
+    expect(preview.stdout).toContain(
+      `Prune would remove 1 stale verdicts:\n${readFileSync(staleFile, "utf8")}`,
+    );
+    expect(preview.stdout).toContain(
+      `Prune would keep 1 stale verdicts without complete coverage:\n${elkBefore.split("\n")[1]}`,
+    );
+    const pruned = run(["verdicts", "prune", "--inventory", inventory]);
+    expect(pruned.status, pruned.stderr).toBe(0);
+    expect(readFileSync(elkFile, "utf8")).toBe(elkBefore);
+    expect(pruned.stdout).toContain("Pruned 1 stale verdicts from 1 files.");
+    expect(existsSync(staleFile)).toBe(false);
+
+    writeFileSync(inventory, complete);
+    const audit = run(["audit", "--inventory", inventory]);
+    expect(audit.status, audit.stdout).toBe(0);
+  });
+
   it("qualifies a pass and lists evidence gaps even with no observed findings", () => {
     const original = JSON.parse(readFileSync(inventory, "utf8"));
     writeFileSync(

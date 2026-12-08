@@ -210,9 +210,10 @@ verdict for the same finding, and keeps each file sorted by position. Never writ
 message alone, and never give a finding the verdict of a cluster you sampled: a finding nobody read
 stays unread.
 
-`pnpm perf verdicts prune --inventory <file>` deletes the verdicts that `audit` counts as stale for that inventory (no
-matching finding and evidence, in a corpus the inventory ran) and removes a file it empties. Verdicts of
-a corpus that failed in the inventory stay. Run `audit --inventory <file> --stale` first to read what goes.
+`pnpm perf verdicts prune --inventory <file>` deletes stale verdicts only from corpora with complete
+coverage and removes any verdict file it empties. Verdicts from corpora that failed, were not run,
+or lack complete coverage stay. Run `audit --inventory <file> --stale` first to see what prune would
+remove and what it would keep.
 
 ### Audit a code's false rate
 
@@ -230,7 +231,7 @@ Every count comes from the join; nothing is typed by hand.
 - Incomplete corpora and their evidence gaps are listed, even when they produced no findings. A pass
   in this case applies only to the observed findings.
 - A verdict without a matching finding and evidence is stale and counts for nothing. The command
-  prints how many; `--stale` prints their lines.
+  prints how many; `--stale` lists them separately by whether prune would remove or keep them.
 
 ### Inventory
 

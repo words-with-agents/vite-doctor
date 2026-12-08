@@ -713,6 +713,16 @@ function loadVerdicts() {
     });
 }
 
+function partitionStaleVerdicts(inventory, stale) {
+  const complete = new Set(
+    inventory.corpora
+      .filter((entry) => !entry.error && entry.coverage === "complete")
+      .map((entry) => entry.name),
+  );
+  const byCoverage = Map.groupBy(stale, (verdict) => complete.has(verdict.corpus));
+  return { prunable: byCoverage.get(true) ?? [], retained: byCoverage.get(false) ?? [] };
+}
+
 // The false rate of every code an inventory reports, joined from the verdicts read on its findings.
 // It fails when a code is over `--max-false` percent of its read findings, when a code has findings
 // nobody read (unless `--allow-unread`), or when a corpus failed in the inventory.
@@ -742,9 +752,19 @@ async function audit() {
     );
   if (stale.length) {
     console.log(
-      `\n${stale.length} stale verdicts have no matching finding and evidence and count for nothing.${values.stale ? " Their lines:" : " List them with --stale."}`,
+      `\n${stale.length} stale verdicts have no matching finding and evidence and count for nothing.${values.stale ? "" : " List them with --stale."}`,
     );
-    if (values.stale) for (const verdict of stale) console.log(JSON.stringify(verdict));
+    if (values.stale) {
+      const { prunable, retained } = partitionStaleVerdicts(inventory, stale);
+      console.log(`Prune would remove ${prunable.length} stale verdicts:`);
+      for (const verdict of prunable) console.log(JSON.stringify(verdict));
+      if (retained.length) {
+        console.log(
+          `Prune would keep ${retained.length} stale verdicts without complete coverage:`,
+        );
+        for (const verdict of retained) console.log(JSON.stringify(verdict));
+      }
+    }
   }
   const failures = [];
   const over = overMaxFalse(rows, maxFalse);
@@ -866,13 +886,14 @@ function verdictsAdd(file) {
 }
 
 function verdictsPrune() {
-  const { stale } = joinVerdicts(readInventory(), loadVerdicts());
-  const drop = new Set(stale.map(findingKey));
-  const files = new Set(stale.map(({ corpus, code }) => join(corpus, `${code}.jsonl`)));
-  for (const path of files) {
+  const inventory = readInventory();
+  const { stale } = joinVerdicts(inventory, loadVerdicts());
+  const { prunable } = partitionStaleVerdicts(inventory, stale);
+  const files = Map.groupBy(prunable, ({ corpus, code }) => join(corpus, `${code}.jsonl`));
+  for (const [path, list] of files) {
     const target = join(verdictsDir, path);
-    const [corpus, file] = path.split("/");
-    const code = file.slice(0, -".jsonl".length);
+    const [{ corpus, code }] = list;
+    const drop = new Set(list.map(findingKey));
     const kept = parseVerdictFile(readFileSync(target, "utf8"), {
       corpus,
       code,
@@ -881,7 +902,7 @@ function verdictsPrune() {
     if (kept.length) writeFileSync(target, mergeVerdicts([], kept).text);
     else rmSync(target);
   }
-  console.log(`Pruned ${stale.length} stale verdicts from ${files.size} files.`);
+  console.log(`Pruned ${prunable.length} stale verdicts from ${files.size} files.`);
 }
 
 // Every finding of every code on the selected corpora, for labeling. Each corpus runs under a config
