@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { createReport, type DoctorRunOptions, type DoctorRunResult } from "../../src/core/index.ts";
 import { runProjectFixture } from "../../src/core/testkit.ts";
 import { runViteDoctor } from "../../src/doctor.ts";
-import { noRawColors } from "../../src/rule-packs/design-system/index.ts";
+import { noFixedColors, noRawColors } from "../../src/rule-packs/design-system/index.ts";
 import { writeMcpToolProject } from "../report-reader-env.ts";
 
 let root: string;
@@ -250,7 +250,7 @@ describe("an agent report counts design-system findings per Rule", () => {
       const rows = Array.from(
         { length: 11 },
         (_, row) =>
-          `    <div class="bg-red-${(row % 9) + 1}00${file < 5 && row === 0 ? " p-[13px]" : ""}">x</div>`,
+          `    <div class="bg-sky-${(row % 9) + 1}00 dark:bg-sky-950${file < 5 && row === 0 ? " p-[13px]" : ""}">x</div>`,
       );
       writeFileSync(
         join(styleRoot, `app/components/Card${file}.vue`),
@@ -281,7 +281,7 @@ describe("an agent report counts design-system findings per Rule", () => {
     const drift = await runProjectFixture({
       framework: "vue",
       dependencies: { tailwindcss: "^4.0.0" },
-      rules: [noRawColors],
+      rules: [noRawColors, noFixedColors],
       files: {
         "DESIGN.md": '---\ncolors:\n  slate-900: "#1e293b"\n---\n',
         "src/theme.css": '@import "tailwindcss";',

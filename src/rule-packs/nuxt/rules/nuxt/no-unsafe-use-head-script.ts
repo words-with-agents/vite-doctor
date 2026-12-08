@@ -31,6 +31,7 @@ import {
   createStaticSourceProof,
   isImportMetaMember,
 } from "./no-unsafe-use-head-script/static-source.js";
+import { createRuntimeConfigReadProof } from "./no-unsafe-use-head-script/runtime-config.js";
 import {
   type HeadScriptState,
   ownProperties,
@@ -81,7 +82,10 @@ export const noUnsafeUseHeadScript = createRule({
   },
 });
 
-type ScriptReader = ValueReader & { staticSourceKind: ReturnType<typeof createStaticSourceProof> };
+type ScriptReader = ValueReader & {
+  staticSourceKind: ReturnType<typeof createStaticSourceProof>;
+  isRuntimeConfigRead: (node: NodeOf<"MemberExpression">) => boolean;
+};
 
 function hasDynamicScript(reader: ScriptReader, head: Value): boolean {
   if (head.type !== "ObjectExpression") return false;
@@ -112,8 +116,14 @@ function hasDynamicHeadScript(
     seen: new Set(),
   };
   collectMutations(state, cache);
+  const isRuntimeConfigRead = createRuntimeConfigReadProof(state, cache);
   const reader: ScriptReader = {
-    staticSourceKind: createStaticSourceProof(ctx, cache),
+    staticSourceKind: createStaticSourceProof(ctx, cache, {
+      captures: state.captures,
+      isRuntimeConfigRead,
+      resolve: (input, matches) => resolve(state, input, matches),
+    }),
+    isRuntimeConfigRead,
     resolve: (input, matches) => resolve(state, input, matches),
     properties: (node, scriptEntry) => ownProperties(state, node, state.at, true, scriptEntry),
     elements: (node) => [
@@ -312,7 +322,9 @@ function isRuntimeSource(reader: ScriptReader, node: Value): boolean {
     case "BinaryExpression":
       return inspect(node.left) || inspect(node.right);
     case "MemberExpression":
-      return !isImportMetaMember(node);
+      return !isImportMetaMember(node) && !reader.isRuntimeConfigRead(node);
+    case "LogicalExpression":
+      return inspect(node.left) || inspect(node.right);
     case "CallExpression":
       return reader.staticSourceKind(node) !== "string";
     default:

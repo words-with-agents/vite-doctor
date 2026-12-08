@@ -25,7 +25,7 @@ async function hostBuild(root: string, options: InlineConfig = {}, ssr = false) 
     root,
     configFile: false,
     logLevel: "silent",
-    plugins: [doctor({ rules: rule, cache: false })],
+    plugins: [doctor({ extends: ["auto", "vite/strict"], rules: rule, cache: false })],
     ...options,
     build: ssr
       ? { write: false, ssr: join(root, "entry.ts") }
@@ -140,7 +140,7 @@ test("keeps unresolved environment consumers conservative", async () => {
               clearConsumer();
             },
           },
-          doctor({ rules: rule, cache: false }),
+          doctor({ extends: ["auto", "vite/strict"], rules: rule, cache: false }),
         ],
       }),
     ).rejects.toThrow(rule);
@@ -155,7 +155,12 @@ test("lets Vite reject an empty public prefix before the Doctor Run", async () =
 
 test("keeps runs without host evidence conservative", async () => {
   await withProject("PRIVATE_API_SECRET", async (root) => {
-    const result = await runViteDoctor({ root, rules: rule, cache: false });
+    const result = await runViteDoctor({
+      root,
+      extends: ["auto", "vite/strict"],
+      rules: rule,
+      cache: false,
+    });
     expect(result.diagnostics.map(({ code }) => code)).toEqual(["VITE0009"]);
   });
 });
@@ -164,7 +169,12 @@ test("accepts a resolved list of response codes, and reports it at info from a C
   await withProject(codeListKey, async (root) => {
     await writeFile(join(root, ".env"), `${codeListKey}=9999,9998,3333 # response codes\n`);
     await expect(hostBuild(root)).resolves.toBeDefined();
-    const result = await runViteDoctor({ root, rules: rule, cache: false });
+    const result = await runViteDoctor({
+      root,
+      extends: ["auto", "vite/strict"],
+      rules: rule,
+      cache: false,
+    });
     expect(result.diagnostics.map(({ code, severity }) => [code, severity])).toEqual([
       ["VITE0009", "info"],
     ]);
@@ -196,7 +206,12 @@ test.each([
 ] as const)("keeps the CLI report at error severity with %s", async (_name, files) => {
   await withProject(codeListKey, async (root) => {
     for (const [file, text] of Object.entries(files)) await writeFile(join(root, file), text);
-    const result = await runViteDoctor({ root, rules: rule, cache: false });
+    const result = await runViteDoctor({
+      root,
+      extends: ["auto", "vite/strict"],
+      rules: rule,
+      cache: false,
+    });
     expect(result.diagnostics.map(({ code, severity }) => [code, severity])).toEqual([
       ["VITE0009", "error"],
     ]);
@@ -210,7 +225,12 @@ test("parses duplicate assignments, comments, and quoted values in checkout dote
       `${codeListKey}=fixture-value\n${codeListKey}=1001,1002# codes\n`,
     );
     await writeFile(join(root, ".env.local"), `${codeListKey}="2001, 2002"\n`);
-    const result = await runViteDoctor({ root, rules: rule, cache: false });
+    const result = await runViteDoctor({
+      root,
+      extends: ["auto", "vite/strict"],
+      rules: rule,
+      cache: false,
+    });
     expect(result.diagnostics.map(({ severity }) => severity)).toEqual(["info"]);
     expect(result.diagnostics[0]?.message).toContain("local checkout");
   });
@@ -227,7 +247,12 @@ test("does not borrow the scan root's dotenv files for an unlisted nested app", 
       join(app, "entry.ts"),
       `export const exposed = import.meta.env.${codeListKey};\n`,
     );
-    const result = await runViteDoctor({ root, rules: rule, cache: false });
+    const result = await runViteDoctor({
+      root,
+      extends: ["auto", "vite/strict"],
+      rules: rule,
+      cache: false,
+    });
     expect(result.diagnostics.map(({ severity }) => severity)).toEqual(["error"]);
   });
 });
@@ -255,7 +280,12 @@ test.each([
       );
       if (value !== undefined) await writeFile(join(app, ".env"), `${codeListKey}=${value}\n`);
       for (const scanRoot of [root, app]) {
-        const result = await runViteDoctor({ root: scanRoot, rules: rule, cache: false });
+        const result = await runViteDoctor({
+          root: scanRoot,
+          extends: ["auto", "vite/strict"],
+          rules: rule,
+          cache: false,
+        });
         expect(result.diagnostics.map(({ severity }) => severity)).toEqual([severity]);
       }
     });
@@ -346,6 +376,7 @@ test.each([
   await withProject("PRIVATE_API_SECRET", async (root) => {
     const result = await runViteDoctor({
       root,
+      extends: ["auto", "vite/strict"],
       rules: rule,
       cache: false,
       extensions: [
@@ -377,6 +408,7 @@ test("records prefix and define names without resolved values", async () => {
       `VITE_API_SECRET=private-env-marker\n${codeListKey}=9999,9998,3333\n`,
     );
     const surface = doctor({
+      extends: ["auto", "vite/strict"],
       rules: rule,
       mode: "warn",
       cache: false,
