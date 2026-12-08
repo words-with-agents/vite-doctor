@@ -62,7 +62,6 @@ const rules = [
   requireDefaultHandler,
   noUnguardedAlsEnterWith,
   requireAbsoluteGeneratedPaths,
-  noProcessEnvInServer,
   preferNitroH3Import,
   declareNitroDependency,
   requireVariesForHeaderRead,
@@ -79,6 +78,7 @@ const strictOnlyRules = [
   noModuleScopeResponseCache,
   noUndeclaredStorageMount,
   preferRouteMethodSuffix,
+  noProcessEnvInServer,
 ];
 
 const nitroRulePack = defineRulePack({
