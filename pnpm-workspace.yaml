@@ -12,7 +12,7 @@ catalogs:
     "@typescript-eslint/visitor-keys": ^8.74.0
     "@types/semver": ^7.8.0
     "@vue/compiler-sfc": ^3.5.40
-    entities: ^7.0.1
+    entities: ^9.0.0
     eslint: ^10.8.0
     eslint-plugin-vue: ^10.10.0
     magic-string: ^1.1.0
@@ -67,7 +67,7 @@ catalogs:
     mime: ^4.1.0
     mdast-util-from-markdown: ^2.1.0
     pathe: ^2.0.3
-    path-to-regexp: ^6.3.0
+    path-to-regexp: ^9.0.1
     picomatch: ^4.0.7
     radix3: ^1.1.2
     readerly: ^0.1.0
@@ -77,6 +77,7 @@ catalogs:
     unimport: 7.0.3
     unimport-nitro-v6: npm:unimport@6.4.0
     unimport-nitro-v65: npm:unimport@6.5.0
+    vue-router: 5.5.3
     zod: ^4.4.3
     zod-to-json-schema: ^3.25.2
   release:
