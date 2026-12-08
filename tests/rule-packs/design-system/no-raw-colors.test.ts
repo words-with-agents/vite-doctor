@@ -304,6 +304,29 @@ test.each([
 });
 
 test.each([
+  [{}, /not a declared theme color/],
+  [
+    { message: "Use an approved color for {{className}}." },
+    /Use an approved color for text-blue-1000/,
+  ],
+  [{ settings: { note: "See DESIGN.md." } }, /See DESIGN\.md\./],
+])("keeps undeclared palette-shaped tokens in DS0002 (%j)", async (options, wording) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    config: { rules: { "design-system/no-raw-colors": ["warn", options] } },
+    files: {
+      "src/styles.css": theme,
+      "src/App.vue": '<template><div class="text-blue-1000 bg-slate-800" /></template>',
+    },
+  });
+  expect(sites(result.diagnostics)).toMatchObject([
+    { code: "DS0002", why: expect.stringMatching(wording) },
+  ]);
+});
+
+test.each([
   [
     { message: "Use an approved color for {{className}}." },
     /Use an approved color for bg-slate-800/,

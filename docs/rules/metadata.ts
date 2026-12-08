@@ -260,7 +260,7 @@ export const ruleDocumentationMetadata = {
     ],
   },
   "design-system/no-raw-status-colors": {
-    why: "A red, amber or emerald class with a `dark:` pair already adapts to dark mode, and projects often write error, warning and success states that way when their theme declares one token or none. The pair does not follow a theme change, so the Rule runs in the strict preset only. The same classes without a dark pair stay in no-raw-colors.",
+    why: "A red, amber or emerald class with a `dark:` pair already adapts to dark mode, and projects often write error, warning and success states that way when their theme declares one token or none. The pair does not follow a theme change, so the Rule runs in the strict preset only. Unpaired palette classes are checked by the strict-only no-fixed-colors Rule.",
     recommendedReplacement:
       "Use the theme's error, warning and success tokens, which carry both modes in one class.",
     examples: [

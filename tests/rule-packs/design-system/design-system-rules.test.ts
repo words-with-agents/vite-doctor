@@ -607,6 +607,7 @@ test("reports hand-paired status colors as DS0011 and fixed colors as DS0012 und
       "<template>",
       '  <p class="text-red-600 dark:text-red-400" />',
       '  <p class="text-amber-700" />',
+      `  <p :class="['bg-blue-600', 'dark:bg-blue-400']" />`,
       '  <p class="text-blue-600 dark:text-blue-400" />',
       `  <p :class="['bg-emerald-50', 'dark:bg-emerald-900']" />`,
       '  <p class="text-amber-600 dark:text-amber-400" />',
@@ -641,6 +642,8 @@ test("reports hand-paired status colors as DS0011 and fixed colors as DS0012 und
   }
   expect(new Set(before.diagnostics.map((d) => d.code))).toEqual(new Set(["DS0002"]));
   expect(classes(before, "DS0002").toSorted()).toEqual([
+    "bg-blue-600",
+    "dark:bg-blue-400",
     "dark:text-blue-400",
     "text-blue-600",
     "text-red-600",
@@ -654,6 +657,10 @@ test("reports hand-paired status colors as DS0011 and fixed colors as DS0012 und
     "text-amber-600",
   ]);
   expect(classes(strict, "DS0002")).toEqual(classes(before, "DS0002"));
+  for (const className of ["bg-blue-600", "dark:bg-blue-400"])
+    expect(findingFor(before.diagnostics, className)?.why).toContain(
+      "only through its hand-written dark: pair",
+    );
   const statusFindings = strict.diagnostics.filter(({ code }) => code === "DS0011");
   for (const className of ["bg-emerald-50", "dark:bg-emerald-900"])
     expect(findingFor(statusFindings, className)?.why).toContain(
