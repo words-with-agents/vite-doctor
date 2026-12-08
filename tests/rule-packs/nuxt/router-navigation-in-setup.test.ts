@@ -458,6 +458,40 @@ test.each([false, true])(
   },
 );
 
+test("verifies a store whose defineStore auto-import comes from @pinia/nuxt (sink app/pages/dashboard/link.vue:68)", async () => {
+  const imports = [
+    {
+      name: "defineStore",
+      from: "/app/node_modules/.pnpm/@pinia+nuxt@0.11.3/node_modules/@pinia/nuxt/dist/runtime/composables",
+    },
+    { name: "createEventHook", from: "@vueuse/core" },
+    { name: "tryOnScopeDispose", from: "@vueuse/core" },
+    { name: "useDashboardLinksStore", from: "./app/composables/links" },
+  ];
+  expect(
+    await reportedLines(sinkRegistration, {
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: new Date(Date.now() + 60_000).toISOString(),
+        autoImportEnabled: true,
+        autoImports: imports,
+        runtimeAutoImports: imports,
+      }),
+      ...sinkTypeBarrel,
+      "app/composables/links.ts": sinkStore,
+    }),
+  ).toEqual([]);
+});
+
+test("stays quiet in an app with ssr: false (sink app/components/dashboard/migrate/Index.vue:61)", async () => {
+  const watcher = "watch(() => route.query.tab, () => router.replace('/x'), { immediate: true })";
+  expect(await reportedLines(watcher)).toEqual([2]);
+  expect(
+    await reportedLines(watcher, {
+      "nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
+    }),
+  ).toEqual([]);
+});
+
 test("keeps reporting when an on* callback cannot be verified", async () => {
   expect(await reportedLines(sinkRegistration)).toEqual([5]);
   expect(
