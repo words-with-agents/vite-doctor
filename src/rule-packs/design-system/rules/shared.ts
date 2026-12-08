@@ -23,12 +23,13 @@ import { projectClassEvidence } from "./class-evidence.js";
 import { projectAppliesDarkClass } from "./dark-class.js";
 import { ownerUses } from "./inventory.js";
 import {
+  hasNoThemeNamespace,
   isUnscaledWidth,
   isUnthemedStrokeWidth,
   readEmScale,
   readScale,
   tailwindVersion,
-  v4WidthTheme,
+  v4ScaleTheme,
 } from "./scale.js";
 import { isUiKitFile, pascalCase } from "../contracts.js";
 import { arbitraryClassKey, designDoc, type DesignDoc } from "../design-doc.js";
@@ -122,7 +123,7 @@ interface FileRun {
   designTokens: DesignDoc["named"] | undefined;
   version: ReturnType<typeof tailwindVersion>;
   themeFile: string | null;
-  widthTheme: Awaited<ReturnType<typeof v4WidthTheme>> | undefined;
+  scaleTheme: Awaited<ReturnType<typeof v4ScaleTheme>> | undefined;
   /** Nuxt UI 2 points `gray-*` at the configured `ui.gray` palette. */
   grayAlias: boolean;
 }
@@ -244,7 +245,7 @@ async function fileRun(
       rawColors && doc?.named.size && tailwindVersion(ctx)?.major === 4 ? doc.named : undefined,
     version,
     themeFile,
-    widthTheme: themeFile && version?.major === 4 ? await v4WidthTheme(ctx, themeFile) : undefined,
+    scaleTheme: themeFile && version?.major === 4 ? await v4ScaleTheme(ctx, themeFile) : undefined,
     grayAlias: rawColors && usesNuxtUiGrayAlias(ctx),
   };
 }
@@ -327,16 +328,27 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
       (report.arbitraryValueKind !== "arbitraryValueWithScale" && isKeywordValue(className)) ||
       (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
       isKnownUnthemedProperty(className) ||
+      isNeutralMask(className) ||
       isPrescribed(run.designDoc, className) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
         isDeclaredTintUtility(run.designDoc, className)))
   )
     return false;
   if (report?.defaultArbitraryPolicy) {
+    const namespace =
+      report.arbitraryValueKind !== "arbitraryValueWithScale" &&
+      hasNoThemeNamespace(className, version, run.scaleTheme);
+    if (namespace === "unknown")
+      addEvidenceGap(
+        ctx,
+        "Doctor could not verify named steps for this utility because the active Tailwind theme was only partially readable without executing project code.",
+      );
+    if (namespace) return false;
+    const widthTheme = run.scaleTheme?.widths;
     const width =
-      isUnthemedStrokeWidth(ctx, className, run.themeFile, version, run.widthTheme) ||
+      isUnthemedStrokeWidth(ctx, className, run.themeFile, version, widthTheme) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
-        isUnscaledWidth(ctx, className, run.themeFile, version, run.widthTheme));
+        isUnscaledWidth(ctx, className, run.themeFile, version, widthTheme));
     if (width === "unknown")
       addEvidenceGap(
         ctx,
@@ -629,7 +641,8 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
 
 /** The finding as Doctor reads the project's scale, which can differ from @shadcn/lint's reading. */
 function rescaled(run: FileRun, message: Linter.LintMessage): Linter.LintMessage | null {
-  const { ctx, version, templates, widthTheme } = run;
+  const { ctx, version, templates } = run;
+  const widthTheme = run.scaleTheme?.widths;
   const report = recordedReports.get(message);
   const proseOnly = () => {
     if (!message.suggestions?.some(({ messageId }) => messageId === "useScale")) return message;
@@ -1067,15 +1080,32 @@ const knownUnthemedProperties = new Set([
   "contain-intrinsic-size",
   "content-visibility",
   "grid-area",
-  "mask",
   "mask-clip",
   "mask-type",
   "overflow-anchor",
   "overflow-wrap",
+  "scrollbar-gutter",
   "scrollbar-width",
   "transform-box",
   "view-transition-name",
 ]);
+
+const maskProperty =
+  /^!?\[(?:-webkit-)?mask(?:-(?:image|size|position|repeat|origin|mode|composite))?:/;
+const maskUtility = /^(?:mask|mask-(?:image|size|position))$/;
+const neutralPaint = /^(?:black|white|transparent)$/i;
+
+// A mask only uses a color's alpha, so a gradient from black to transparent names no theme color.
+function isNeutralMask(token: string): boolean {
+  const base = baseUtility(token);
+  const parts = arbitraryUtility(token);
+  const value = maskProperty.test(base)
+    ? /^!?\[[^:]+:([^\]]+)\]!?$/.exec(base)?.[1]
+    : parts && !parts.negative && !parts.modifier && maskUtility.test(parts.utility)
+      ? parts.value
+      : undefined;
+  return value !== undefined && literalColors(value).every(({ text }) => neutralPaint.test(text));
+}
 
 function isKnownUnthemedProperty(token: string): boolean {
   const property = /^!?\[(--[\w-]+|[a-z][a-z-]*):/.exec(baseUtility(token))?.[1];

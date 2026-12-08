@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import {
@@ -606,6 +607,14 @@ describe("audit and verdicts CLI", () => {
     const { status, stderr } = run(["validate"]);
     expect(status).toBe(1);
     expect(stderr).toContain(message);
+  });
+
+  it("reads a gzipped inventory", () => {
+    const zipped = `${inventory}.gz`;
+    writeFileSync(zipped, gzipSync(readFileSync(inventory)));
+    const { status, stdout } = run(["audit", "--inventory", zipped, "--allow-unread"]);
+    expect(status).toBe(0);
+    expect(stdout).toContain("| VUE0036 | 2 | 0 | 2 |");
   });
 
   it("requires an inventory", () => {

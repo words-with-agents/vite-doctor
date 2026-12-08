@@ -21,7 +21,7 @@ test("Flo0806/nuxt.care server/tasks/crawl/readme.ts:1 skips a scheduled task", 
   ).toEqual([]);
 });
 
-test("nuxt/nuxt.com server/api/examples/code-explorer/[...path].get.ts:277 reports a public remote fetch", async () => {
+test("nuxt/nuxt.com server/api/examples/code-explorer/[...path].get.ts:277 skips a remote fetch keyed on a route param", async () => {
   expect(
     await findings({
       "server/api/examples/code-explorer/[...path].get.ts": `async function getRemoteSource(org, repo, branch, dirPath) {
@@ -33,7 +33,25 @@ export default defineEventHandler(async (event) => {
   return await getRemoteSource('nuxt', 'examples', 'main', dirPath)
 })`,
     }),
-  ).toEqual(["NUXT0063"]);
+  ).toEqual([]);
+});
+
+test.each([
+  ["getQuery(event).page", []],
+  ["getRequestURL(event).pathname", []],
+  ["getRouterParams(event).id", []],
+  ["getQuery(other).page", ["NUXT0063"]],
+  ["'fixed'", ["NUXT0063"]],
+])("skips a public fetch keyed on %s", async (key, expected) => {
+  expect(
+    await findings({
+      "server/api/items.get.ts": `export default defineEventHandler(async (event) => {
+  const other = { query: {} }
+  const key = ${key}
+  return await $fetch(\`https://api.example.com/items/\${key}\`)
+})`,
+    }),
+  ).toEqual(expected);
 });
 
 test("BobbyLin23/personal-website server/routes/rss.xml.get.ts:1 skips a prerendered route", async () => {
@@ -57,7 +75,7 @@ const publicHandler = `export default defineEventHandler(() => $fetch('/catalog'
 
 const nuxterCardPath = "server/routes/nuxters/[username]/card.png.get.ts";
 const nuxterCardHandler = (header = "") => `export default defineEventHandler(async (event) => {
-  const username = getRouterParam(event, 'username')
+  const username = 'nuxt'
   const html = await $fetch<string>(\`/nuxters/\${username}\`, { responseType: 'text' })
   const image = ogImageFromHtml(html)
   ${header}
