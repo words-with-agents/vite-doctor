@@ -4,6 +4,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { pathToRegexp } from "path-to-regexp";
 import { join, relative } from "pathe";
 import { createRouter, toRouteMatcher } from "radix3";
+import { createRouterMatcher } from "vue-router";
 import type { Expression, ObjectExpression } from "oxc-parser";
 import type { ProjectInfo, RuleFileSystem } from "../../../core/index.js";
 import { analyzeScript, scopeDialect } from "../../../core/internal/script-scope.js";
@@ -183,10 +184,15 @@ function pagePatterns(
     if (typeof path !== "string" || !path.startsWith("/") || /^\/:\w+\(\.\*\)[*+?]?\/?$/.test(path))
       return [];
     try {
+      if (!/^(?:\\.|[^\\:])*:/.test(path)) {
+        const value = path.replace(/\\(.)/g, "$1");
+        return [pathToRegexp({ tokens: [{ type: "text", value }] }).regexp];
+      }
       const pattern = path.replace(/\\.|(:\w+)\(\)/g, (token, parameter) =>
         parameter ? `${parameter}([^/]+?)` : token,
       );
-      return [pathToRegexp(pattern, [], { delimiter: "/" })];
+      const matcher = createRouterMatcher([{ path: pattern, component: {} }], {});
+      return matcher.getRoutes().map(({ re }) => re);
     } catch {
       return [];
     }
