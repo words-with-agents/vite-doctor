@@ -187,7 +187,20 @@ export const ruleDocumentationMetadata = {
     ],
   },
   "design-system/no-raw-colors": {
-    why: "A palette class that switches for dark mode only through a hand-written `dark:` pair does not follow the theme, so a theme change leaves it behind. A color class the theme does not declare produces no CSS at all, and a palette color that differs from DESIGN.md renders another color than the documented one. Doctor needs a readable Tailwind theme to check undeclared tokens and to suggest the nearest theme token. Palette classes with no `dark:` pair, SVG paint and `<style>` literals are in no-fixed-colors.",
+    why: "A color class the theme does not declare produces no CSS at all, and a palette color that differs from DESIGN.md renders another color than the documented one. Doctor needs a readable Tailwind theme to check undeclared tokens and to suggest the nearest theme token. Palette classes with a hand-written `dark:` pair are in the strict-only no-hand-paired-colors and no-raw-status-colors Rules, and palette classes with no pair, SVG paint and `<style>` literals are in no-fixed-colors.",
+    recommendedReplacement:
+      "Declare the color in the theme, or replace the class with a theme token that preserves the color and opacity at the use site.",
+    examples: [
+      {
+        title: "Use a declared theme token instead of an undeclared color class",
+        language: "vue",
+        invalid: '<template>\n  <div class="bg-surface-raised">Account settings</div>\n</template>',
+        valid: '<template>\n  <div class="bg-primary">Account settings</div>\n</template>',
+      },
+    ],
+  },
+  "design-system/no-hand-paired-colors": {
+    why: "A palette class that switches for dark mode only through a hand-written `dark:` pair does not follow the theme, so a theme change leaves it behind. Projects often pair palette classes on purpose when their theme declares one token or none, and on the pinned public apps a share of these findings was wrong, so the Rule runs in the strict preset only. Red, amber and emerald pairs are checked by no-raw-status-colors, and palette classes with no pair are checked by no-fixed-colors.",
     recommendedReplacement:
       "Use a theme token that carries both modes and preserves the color and opacity at the use site.",
     examples: [
@@ -260,7 +273,7 @@ export const ruleDocumentationMetadata = {
     ],
   },
   "design-system/no-raw-status-colors": {
-    why: "A red, amber or emerald class with a `dark:` pair already adapts to dark mode, and projects often write error, warning and success states that way when their theme declares one token or none. The pair does not follow a theme change, so the Rule runs in the strict preset only. Unpaired palette classes are checked by the strict-only no-fixed-colors Rule.",
+    why: "A red, amber or emerald class with a `dark:` pair already adapts to dark mode, and projects often write error, warning and success states that way when their theme declares one token or none. The pair does not follow a theme change, so the Rule runs in the strict preset only. Other hand-paired palette classes are checked by the strict-only no-hand-paired-colors Rule, and unpaired palette classes by the strict-only no-fixed-colors Rule.",
     recommendedReplacement:
       "Use the theme's error, warning and success tokens, which carry both modes in one class.",
     examples: [

@@ -291,6 +291,8 @@ function routeRuleSection({ nuxt, evidence, rootDir }: ManifestContext) {
     routeRulePageMtimes: evidence?.routeRulePageMtimes,
     routeRulePageInventory: evidence?.routeRulePageInventory,
     nitroPreset: !evidence?.nitroOptions?.dev ? evidence?.nitroOptions?.preset : undefined,
+    nitroBuildPreset: evidence?.nitroBuildPreset,
+    nitroBuildStatic: evidence?.nitroBuildStatic,
     // Read at write time, so what modules add in their own `nitro:init` hooks counts too.
     nitroScanDirs: evidence?.nitroOptions
       ? toArray(evidence.nitroOptions.scanDirs).map((dir) => resolve(dir))

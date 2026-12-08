@@ -15,6 +15,7 @@ export {
   noArbitraryValues,
   noDynamicInlineStyles,
   noFixedColors,
+  noHandPairedColors,
   noInlineStyles,
   noRawColors,
   noRawStatusColors,

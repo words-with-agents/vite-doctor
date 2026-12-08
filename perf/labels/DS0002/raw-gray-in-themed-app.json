@@ -1,13 +1,6 @@
 {
   "rule": "design-system/no-raw-colors",
-  "positives": [
-    {
-      "corpus": "nuxt-com",
-      "file": "app/components/content/Sandbox.vue",
-      "line": 8,
-      "note": "bg-gray-100 dark:bg-gray-800 on the frame where Nuxt UI's bg-muted switches with the theme"
-    }
-  ],
+  "positives": [],
   "controls": [
     {
       "corpus": "koel",

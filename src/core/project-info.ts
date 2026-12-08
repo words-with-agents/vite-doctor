@@ -143,6 +143,8 @@ export interface NuxtProjectInfo {
     inlineRouteRules?: boolean;
     routeRulePagesCurrent?: boolean;
     nitroPreset?: string;
+    nitroBuildPreset?: string;
+    nitroBuildStatic?: boolean;
     /** Set only when the manifest is current. */
     nitroStorage?: NuxtNitroStorage;
     resolvedApp?: NuxtDoctorManifest["resolvedApp"];
@@ -354,6 +356,10 @@ export interface NuxtDoctorManifest {
   routeRulePageMtimes?: Record<string, number | null>;
   routeRulePageInventory?: Record<string, string[]>;
   nitroPreset?: string;
+  /** Resolved preset from a compiled production Nitro server build. */
+  nitroBuildPreset?: string;
+  /** Whether Nitro completed a static-only production build. */
+  nitroBuildStatic?: boolean;
   /**
    * Storage mount bases in Nitro's resolved options, after every module and layer ran. `storage`
    * holds Nitro 3's `kv`, which Nitro aliases to `storage`.
