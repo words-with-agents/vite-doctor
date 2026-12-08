@@ -1,13 +1,6 @@
 {
   "rule": "nuxt-image/require-alt",
-  "positives": [
-    {
-      "corpus": "nuxt-com",
-      "file": "app/pages/deploy/[slug].vue",
-      "line": 102,
-      "note": "NuxtImg with no alt, no aria-hidden and no attribute spread, so the image has no accessible name"
-    }
-  ],
+  "positives": [],
   "controls": [
     {
       "corpus": "nuxt-movies",
