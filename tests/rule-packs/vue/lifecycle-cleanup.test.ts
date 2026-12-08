@@ -1,3 +1,4 @@
+import { vueRulePack } from "../../../src/rule-packs/vue/index.ts";
 import { expect, test } from "vite-plus/test";
 import { runProjectFixture, runRuleFixture } from "../../../src/core/testkit.js";
 import {
@@ -1081,4 +1082,9 @@ onBeforeUnmount(() => off())`,
     },
   });
   expect(result.diagnostics).toHaveLength(0);
+});
+
+test("VUE0004 is part of the strict preset only", () => {
+  expect(vueRulePack.presets.recommended).not.toContain(requireLifecycleCleanup.meta.id);
+  expect(vueRulePack.presets.strict).toContain(requireLifecycleCleanup.meta.id);
 });
