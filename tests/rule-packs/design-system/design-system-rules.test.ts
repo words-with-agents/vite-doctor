@@ -140,9 +140,9 @@ test("design-system Rules share one ESLint verify per file when they run file by
   );
 
   // The first file teaches the run which design-system Rules are enabled; every later file is one verify.
-  // no-dynamic-inline-styles, no-raw-status-colors and no-fixed-colors read the same upstream Rules
-  // as no-inline-styles and no-raw-colors, so they add no verify.
-  expect(verify).toHaveBeenCalledTimes(fileRules.length - 3 + files.length - 1);
+  // no-dynamic-inline-styles, no-raw-status-colors, no-fixed-colors and no-hand-paired-colors read
+  // the same upstream Rules as no-inline-styles and no-raw-colors, so they add no verify.
+  expect(verify).toHaveBeenCalledTimes(fileRules.length - 4 + files.length - 1);
   expect(fileMajor).toHaveLength(ruleMajor.length);
   expect(fileMajor).toEqual(expect.arrayContaining(ruleMajor));
 });
@@ -223,6 +223,7 @@ test("uses Tailwind and Nuxt UI package activation and composed presets", () => 
     "design-system/no-arbitrary-values",
     "design-system/no-dynamic-inline-styles",
     "design-system/no-fixed-colors",
+    "design-system/no-hand-paired-colors",
     "design-system/no-inline-styles",
     "design-system/no-raw-colors",
     "design-system/no-raw-status-colors",
@@ -617,7 +618,7 @@ test.each([
     },
   });
   expect(findingFor(result.diagnostics, base)).toMatchObject({
-    code: "DS0002",
+    code: "DS0013",
     why: expect.stringContaining(
       confirmed ? "only through its hand-written dark: pair" : "could not verify",
     ),
@@ -653,7 +654,7 @@ test.each(["blue-1000", "blue-400"])(
   },
 );
 
-test("reports hand-paired status colors as DS0011 and fixed colors as DS0012 under the strict preset only", async () => {
+test("reports hand-paired status colors as DS0011, other hand pairs as DS0013 and fixed colors as DS0012 under the strict preset only", async () => {
   const files = {
     "DESIGN.md": '---\ncolors:\n  red-600: "#123456"\n---\n',
     "src/styles.css": '@import "tailwindcss";\n@theme { --color-primary: #3b82f6; }\n',
@@ -696,13 +697,12 @@ test("reports hand-paired status colors as DS0011 and fixed colors as DS0012 und
     });
   }
   expect(new Set(before.diagnostics.map((d) => d.code))).toEqual(new Set(["DS0002"]));
-  expect(classes(before, "DS0002").toSorted()).toEqual([
+  expect(classes(before, "DS0002").toSorted()).toEqual(["dark:bg-blue-1000", "text-red-600"]);
+  expect(classes(strict, "DS0013").toSorted()).toEqual([
     "bg-blue-600",
-    "dark:bg-blue-1000",
     "dark:bg-blue-400",
     "dark:text-blue-400",
     "text-blue-600",
-    "text-red-600",
   ]);
   expect(findingFor(before.diagnostics, "dark:bg-blue-1000")?.why).toContain(
     "not a declared theme color",
@@ -723,8 +723,9 @@ test("reports hand-paired status colors as DS0011 and fixed colors as DS0012 und
     "text-amber-600",
   ]);
   expect(classes(strict, "DS0002")).toEqual(classes(before, "DS0002"));
+  const pairFindings = strict.diagnostics.filter(({ code }) => code === "DS0013");
   for (const className of ["bg-blue-600", "dark:bg-blue-400"])
-    expect(findingFor(before.diagnostics, className)?.why).toContain(
+    expect(findingFor(pairFindings, className)?.why).toContain(
       "only through its hand-written dark: pair",
     );
   const statusFindings = strict.diagnostics.filter(({ code }) => code === "DS0011");

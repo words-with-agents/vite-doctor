@@ -2,22 +2,10 @@
   "rule": "design-system/no-raw-colors",
   "positives": [
     {
-      "corpus": "atidone",
-      "file": "app/pages/todos.vue",
-      "line": 112,
-      "note": "divide-gray-200 dark:divide-gray-800 in a Nuxt UI 4 app, whose divide-default token switches with the theme"
-    },
-    {
       "corpus": "sink",
       "file": "app/components/ui/calendar/CalendarCellTrigger.vue",
       "line": 30,
       "note": "text-destructive-foreground: the theme declares --color-destructive but no destructive-foreground, so Tailwind generates no CSS"
-    },
-    {
-      "corpus": "kun-galgame",
-      "file": "apps/web/app/pages/admin/overview.vue",
-      "line": 139,
-      "note": "text-gray-400 dark:text-gray-500 while the app styles neutrals through --color-default-* (styles/code-theme.css)"
     },
     {
       "corpus": "capgo",
