@@ -458,6 +458,119 @@ test.each([false, true])(
   },
 );
 
+test("verifies a store whose defineStore auto-import comes from @pinia/nuxt (sink app/pages/dashboard/link.vue:68)", async () => {
+  const imports = [
+    {
+      name: "defineStore",
+      from: "/app/node_modules/.pnpm/@pinia+nuxt@0.11.3/node_modules/@pinia/nuxt/dist/runtime/composables",
+    },
+    { name: "createEventHook", from: "@vueuse/core" },
+    { name: "tryOnScopeDispose", from: "@vueuse/core" },
+    { name: "useDashboardLinksStore", from: "./app/composables/links" },
+  ];
+  expect(
+    await reportedLines(sinkRegistration, {
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: new Date(Date.now() + 60_000).toISOString(),
+        autoImportEnabled: true,
+        autoImports: imports,
+        runtimeAutoImports: imports,
+      }),
+      ...sinkTypeBarrel,
+      "app/composables/links.ts": sinkStore,
+    }),
+  ).toEqual([]);
+});
+
+test("stays quiet in an app with ssr: false (sink app/components/dashboard/migrate/Index.vue:61)", async () => {
+  const watcher = "watch(() => route.query.tab, () => router.replace('/x'), { immediate: true })";
+  expect(await reportedLines(watcher)).toEqual([2]);
+  expect(
+    await reportedLines(watcher, {
+      "nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
+    }),
+  ).toEqual([]);
+});
+
+const layeredSpa = {
+  "nuxt.config.ts": "export default defineNuxtConfig({ ssr: false, extends: ['./layer'] })",
+  "layer/nuxt.config.ts": "export default defineNuxtConfig({})",
+  "app/pages/index.vue": "<script setup>router.replace('/login')</script>",
+  "layer/app/pages/from-layer.vue": "<script setup>router.replace('/login')</script>",
+};
+
+test.each([false, true])(
+  "uses resolved SSR settings in an app with an inherited layer (ssr: %s)",
+  async (ssr) => {
+    const result = await runRuleFixture({
+      framework: "nuxt",
+      rule: noRouterNavigationInSetup,
+      files: {
+        ...layeredSpa,
+        ".nuxt/doctor.manifest.json": layeredSpaManifest(ssr),
+      },
+    });
+    expect(result.diagnostics).toHaveLength(ssr ? 2 : 0);
+  },
+);
+
+function layeredSpaManifest(ssr: boolean) {
+  return JSON.stringify({
+    generatedAt: new Date(Date.now() + 60_000).toISOString(),
+    ssr,
+    layers: [
+      { root: ".", srcDir: "app", priority: 0 },
+      { root: "layer", srcDir: "app", priority: 1 },
+    ],
+  });
+}
+
+test("reports setup navigation in a nested SSR page under a SPA root", async () => {
+  const result = await runRuleFixture({
+    framework: "nuxt",
+    rule: noRouterNavigationInSetup,
+    files: {
+      "nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
+      "demo/nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",
+      "demo/app/pages/index.vue": "<script setup>router.replace('/login')</script>",
+    },
+  });
+  expect(result.diagnostics).toHaveLength(1);
+});
+
+test("reports setup navigation in an independent SSR app alongside a layered SPA", async () => {
+  const result = await runRuleFixture({
+    framework: "nuxt",
+    rule: noRouterNavigationInSetup,
+    files: {
+      ...layeredSpa,
+      ".nuxt/doctor.manifest.json": layeredSpaManifest(false),
+      "demo/nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",
+      "demo/app/pages/index.vue": "<script setup>router.replace('/login')</script>",
+    },
+  });
+  expect(result.diagnostics.map(({ file }) => file)).toContainEqual(
+    expect.stringMatching(/(?:^|\/)demo\/app\/pages\/index\.vue$/),
+  );
+});
+
+test("reports setup navigation in a nested SPA component rendered by an SSR app", async () => {
+  const result = await runRuleFixture({
+    framework: "nuxt",
+    rule: noRouterNavigationInSetup,
+    files: {
+      "nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",
+      "app/pages/index.vue": `<script setup>
+import Redirect from '../../demo/app/components/Redirect.vue'
+</script>
+<template><Redirect /></template>`,
+      "demo/nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
+      "demo/app/components/Redirect.vue": "<script setup>router.replace('/login')</script>",
+    },
+  });
+  expect(result.diagnostics).toHaveLength(1);
+});
+
 test("keeps reporting when an on* callback cannot be verified", async () => {
   expect(await reportedLines(sinkRegistration)).toEqual([5]);
   expect(

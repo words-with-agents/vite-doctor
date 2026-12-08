@@ -184,6 +184,7 @@ const strictOnlyRules = [
   requireLifecycleCleanup,
   requirePostFlushForDomWatch,
   requireWatcherCleanup,
+  noRandomOrLocalTimeRender,
   verifyLifecycleCleanup,
   verifyWatcherCleanup,
   noConstantComputed,
