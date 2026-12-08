@@ -29,7 +29,8 @@ import { routingReferences } from "./routing-bindings.js";
 
 const SCRIPT_EXTENSION = /\.[cm]?[jt]sx?$/;
 const STAR_EXPORT_EXTENSIONS = ["mts", "cts", "ts", "tsx", "mjs", "cjs", "js", "jsx"];
-const PINIA = /^(?:.*\/node_modules\/)?pinia(?:\/dist\/pinia\.[\w.]+)?$/;
+const PINIA =
+  /^(?:.*\/node_modules\/)?(?:pinia(?:\/dist\/pinia\.[\w.]+)?|@pinia\/nuxt\/dist\/runtime\/composables)$/;
 const VUEUSE = /^(?:.*\/node_modules\/)?@vueuse\/(?:core|shared)(?:\/dist\/index\.[cm]?[jt]s)?$/;
 type ReferenceAt = (offset: number) => ScopeReference | undefined;
 type StoreSource = { setup: Node; reference: ReferenceAt; parents?: Map<Node, Node> };
