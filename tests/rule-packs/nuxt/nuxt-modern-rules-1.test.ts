@@ -250,7 +250,7 @@ for (const item of cases) {
     const result = await runRuleFixture({
       rule: item.rule,
       framework: "nuxt",
-      files: { [item.file]: item.source },
+      files: { "wrangler.toml": "name = 'x'", [item.file]: item.source },
     });
 
     expect(result.diagnostics[0]?.ruleId).toBe(item.id);
