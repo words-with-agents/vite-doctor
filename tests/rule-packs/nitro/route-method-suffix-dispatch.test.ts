@@ -1,5 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import { runRuleFixture } from "../../../src/core/testkit.ts";
+import { nitroRulePack } from "../../../src/rule-packs/nitro/index.ts";
 import { preferRouteMethodSuffix } from "../../../src/rule-packs/nitro/rules/prefer-route-method-suffix.ts";
 
 test.each([
@@ -74,4 +75,9 @@ test("recommends moving the whole route when a leading guard limits every respon
   expect(result.diagnostics.map(({ suggestion }) => suggestion)).toEqual([
     "Move this handler to server/api/auth/me.patch.ts and remove the manual method guard.",
   ]);
+});
+
+test("is a Strict-only Nitro rule", () => {
+  expect(nitroRulePack.presets.strict).toContain(preferRouteMethodSuffix.meta.id);
+  expect(nitroRulePack.presets.recommended).not.toContain(preferRouteMethodSuffix.meta.id);
 });

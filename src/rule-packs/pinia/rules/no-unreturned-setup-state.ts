@@ -1,4 +1,5 @@
-import type { AssignmentExpression, FunctionBody, ObjectProperty } from "oxc-parser";
+import type { ObjectMember } from "../../../core/ast.js";
+import type { AssignmentExpression, FunctionBody } from "oxc-parser";
 import { relative } from "pathe";
 import { createRule, type RuleContext } from "../../../core/index.js";
 import type { ScopeVariable } from "../../../core/internal/script-scope.js";
@@ -172,7 +173,7 @@ function wrappedRefBindings(
   return bindings;
 }
 
-function returnedRefValues(scope: CollectedStore["scope"], properties: Iterable<ObjectProperty>) {
+function returnedRefValues(scope: CollectedStore["scope"], properties: Iterable<ObjectMember>) {
   const declarations = new Set<Node>();
   for (const property of properties) {
     if (property.kind !== "init") continue;

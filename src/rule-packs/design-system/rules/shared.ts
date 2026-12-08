@@ -23,11 +23,13 @@ import { projectClassEvidence } from "./class-evidence.js";
 import { projectAppliesDarkClass } from "./dark-class.js";
 import { ownerUses } from "./inventory.js";
 import {
+  hasNoThemeNamespace,
   isUnscaledWidth,
   isUnthemedStrokeWidth,
+  readEmScale,
   readScale,
   tailwindVersion,
-  v4WidthTheme,
+  v4ScaleTheme,
 } from "./scale.js";
 import { isUiKitFile, pascalCase } from "../contracts.js";
 import { arbitraryClassKey, designDoc, type DesignDoc } from "../design-doc.js";
@@ -43,10 +45,12 @@ import {
   hasLiteralColor,
   hasRainbowHues,
   hexColor,
+  isDarkFill,
   literalColors,
   namedColorHex,
   parseRgb,
   samePaint,
+  type Rgb,
 } from "./paint.js";
 import { projectPaletteColor } from "./palette-theme.js";
 import { pluginThemeColors } from "./plugin-theme.js";
@@ -112,12 +116,14 @@ interface FileRun {
   /** Colors the theme stylesheet declares in `@plugin` blocks, which @shadcn/lint does not read. */
   pluginColors: ReadonlySet<string>;
   semanticColors: ReadonlySet<string>;
+  /** Colors a `dark:` class may name to count as a dark counterpart: the theme's, plus a plugin's own. */
+  darkPairColors: ReadonlySet<string>;
   designDoc: DesignDoc | undefined;
   /** DESIGN.md color names for v4 palette findings. */
   designTokens: DesignDoc["named"] | undefined;
   version: ReturnType<typeof tailwindVersion>;
   themeFile: string | null;
-  widthTheme: Awaited<ReturnType<typeof v4WidthTheme>> | undefined;
+  scaleTheme: Awaited<ReturnType<typeof v4ScaleTheme>> | undefined;
   /** Nuxt UI 2 points `gray-*` at the configured `ui.gray` palette. */
   grayAlias: boolean;
 }
@@ -173,7 +179,7 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
       }
       const read =
         options.rule === "no-arbitrary-values"
-          ? linted.map((message) => rescaled(ctx, run.version, message, run.templates))
+          ? linted.map((message) => rescaled(run, message)).filter((message) => message !== null)
           : linted;
       const messages = read.filter(
         (message) => ownsFinding(run, message) && keepsFinding(run, message),
@@ -212,6 +218,8 @@ async function fileRun(
   const doc = rawColors || arbitrary ? designDoc(ctx) : undefined;
   const themeFile = rawColors || arbitrary ? lint.themeFileFor(ctx.file.path) : null;
   const version = arbitrary ? tailwindVersion(ctx) : undefined;
+  const pluginColors =
+    rawColors && themeFile ? pluginThemeColors(ctx, themeFile) : new Set<string>();
   return {
     ctx,
     options,
@@ -223,16 +231,21 @@ async function fileRun(
     tailwindConfig,
     masks,
     layers,
-    pluginColors: rawColors && themeFile ? pluginThemeColors(ctx, themeFile) : new Set(),
+    pluginColors,
     semanticColors: rawColors
       ? new Set([...(lint.colorTokensFor(ctx.file.path) ?? []), ...(layers?.colors ?? [])])
       : new Set<string>(),
+    darkPairColors: new Set([
+      ...(lint.colorTokensFor(ctx.file.path) ?? []),
+      ...(layers?.colors ?? []),
+      ...pluginColors,
+    ]),
     designDoc: doc,
     designTokens:
       rawColors && doc?.named.size && tailwindVersion(ctx)?.major === 4 ? doc.named : undefined,
     version,
     themeFile,
-    widthTheme: themeFile && version?.major === 4 ? await v4WidthTheme(ctx, themeFile) : undefined,
+    scaleTheme: themeFile && version?.major === 4 ? await v4ScaleTheme(ctx, themeFile) : undefined,
     grayAlias: rawColors && usesNuxtUiGrayAlias(ctx),
   };
 }
@@ -250,7 +263,7 @@ function ownsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   const status =
     !!value &&
     statusHue.test(value) &&
-    darkModeOf(report, run.semanticColors, run.nuxtUi, report?.classArray) === "pair" &&
+    darkModeOf(report, run.darkPairColors, run.nuxtUi, report?.classArray) === "pair" &&
     !designToken(run, className);
   return status === (statusPairs === "only");
 }
@@ -278,15 +291,17 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     playsDocumentedRole(run.designDoc, className)
   )
     return false;
+  if (report?.defaultRawColorPolicy && !documentedColor && isOnFixedSurface(report, run))
+    return false;
   if (
     report?.defaultRawColorPolicy &&
     !documentedColor &&
-    isOnFixedSurface(report, run.semanticColors, run.nuxtUi)
+    (hasOwnFixedText(run, report) || isOnFixedDarkPanel(run, report))
   )
     return false;
   if (
     isGrayAlias(run, message, className) &&
-    darkModeOf(report, run.semanticColors, run.nuxtUi, report?.classArray)
+    darkModeOf(report, run.darkPairColors, run.nuxtUi, report?.classArray)
   )
     return false;
   if (message.messageId?.startsWith("paletteClass") && isRainbowStop(report)) return false;
@@ -313,16 +328,27 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
       (report.arbitraryValueKind !== "arbitraryValueWithScale" && isKeywordValue(className)) ||
       (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
       isKnownUnthemedProperty(className) ||
+      isNeutralMask(className) ||
       isPrescribed(run.designDoc, className) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
         isDeclaredTintUtility(run.designDoc, className)))
   )
     return false;
   if (report?.defaultArbitraryPolicy) {
+    const namespace =
+      report.arbitraryValueKind !== "arbitraryValueWithScale" &&
+      hasNoThemeNamespace(className, version, run.scaleTheme);
+    if (namespace === "unknown")
+      addEvidenceGap(
+        ctx,
+        "Doctor could not verify named steps for this utility because the active Tailwind theme was only partially readable without executing project code.",
+      );
+    if (namespace) return false;
+    const widthTheme = run.scaleTheme?.widths;
     const width =
-      isUnthemedStrokeWidth(ctx, className, run.themeFile, version, run.widthTheme) ||
+      isUnthemedStrokeWidth(ctx, className, run.themeFile, version, widthTheme) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
-        isUnscaledWidth(ctx, className, run.themeFile, version, run.widthTheme));
+        isUnscaledWidth(ctx, className, run.themeFile, version, widthTheme));
     if (width === "unknown")
       addEvidenceGap(
         ctx,
@@ -554,7 +580,7 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
     preservesSource(ctx, suggested.fix.range[0] + bomOffset, suggested.fix.range[1] + bomOffset);
   const darkMode = darkModeOf(
     report,
-    run.semanticColors,
+    run.darkPairColors,
     run.nuxtUi,
     options.statusPairs === "only" ? report?.classArray : undefined,
   );
@@ -614,12 +640,9 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
 }
 
 /** The finding as Doctor reads the project's scale, which can differ from @shadcn/lint's reading. */
-function rescaled(
-  ctx: RuleContext,
-  version: ReturnType<typeof tailwindVersion>,
-  message: Linter.LintMessage,
-  templates: Record<string, string>,
-): Linter.LintMessage {
+function rescaled(run: FileRun, message: Linter.LintMessage): Linter.LintMessage | null {
+  const { ctx, version, templates } = run;
+  const widthTheme = run.scaleTheme?.widths;
   const report = recordedReports.get(message);
   const proseOnly = () => {
     if (!message.suggestions?.some(({ messageId }) => messageId === "useScale")) return message;
@@ -628,7 +651,21 @@ function rescaled(
     return read;
   };
   if (!report) return proseOnly();
-  const reading = readScale(ctx, version, report.arbitraryValueKind, report.data);
+  const parts =
+    report.defaultArbitraryPolicy &&
+    report.arbitraryValueKind &&
+    typeof report.data.className === "string"
+      ? arbitraryUtility(report.data.className)
+      : undefined;
+  const emRelative =
+    parts &&
+    parts.utility !== "tracking" &&
+    emValue.test(unquotedCss(parts.value)) &&
+    !hasLiteralColor(parts.value);
+  const reading = emRelative
+    ? readEmScale(parts, widthTheme)
+    : readScale(ctx, version, report.arbitraryValueKind, report.data);
+  if (emRelative && !reading) return null;
   const template = reading && templates[reading.messageId];
   if (!reading || !template) return proseOnly();
   const { messageId, ...found } = reading;
@@ -861,8 +898,7 @@ function maySetBackgroundPaint(token: string, semanticColors: ReadonlySet<string
 
 function isOnFixedSurface(
   report: RecordedReport,
-  semanticColors: ReadonlySet<string>,
-  nuxtUi: ReturnType<typeof nuxtUiColors>,
+  { semanticColors, darkPairColors, nuxtUi }: FileRun,
 ): boolean {
   const className = report.data.className;
   const classList = report.classList;
@@ -870,7 +906,7 @@ function isOnFixedSurface(
   const flagged = classColor(className, semanticColors, nuxtUi);
   if (!flagged?.raw || flagged.dark) return false;
   if (!foregroundUtility.test(flagged.utility)) return false;
-  if (isPaired(classList, flagged, semanticColors, nuxtUi)) return false;
+  if (isPaired(classList, flagged, darkPairColors, nuxtUi)) return false;
   const backgrounds = new Set(
     classList.split(/\s+/).filter((token) => maySetBackgroundPaint(token, semanticColors)),
   );
@@ -885,6 +921,119 @@ function isOnFixedSurface(
   if (!value.startsWith("[")) return !semanticColors.has(value);
   const literal = /^\[(?:color:)?(#[\da-f]+)\]$/i.exec(value)?.[1];
   return literal !== undefined && parseRgb(literal)?.[3] === 1;
+}
+
+function fixedPaint(run: FileRun, token: string): Rgb | undefined {
+  const utility = plainUtility(token);
+  const value = paletteColorClass.exec(utility)?.[2];
+  if (!value) return undefined;
+  const rgb = value.startsWith("[")
+    ? parseRgb(
+        value
+          .slice(1, -1)
+          .replace(/(?<!\\)_/g, " ")
+          .replace(/^color:/, ""),
+      )
+    : run.themeFile && !run.layers?.unread.length && !(run.grayAlias && value.startsWith("gray-"))
+      ? projectPaletteColor(run.ctx, run.themeFile, utility, value)?.rgb
+      : undefined;
+  if (!rgb) return undefined;
+  const base = baseUtility(token).replace(/^!|!$/g, "");
+  if (base === utility) return rgb;
+  const opacity = /^\/(\d+(?:\.\d+)?)$/.exec(base.slice(utility.length))?.[1];
+  return opacity === undefined || Number(opacity) > 100
+    ? undefined
+    : [rgb[0], rgb[1], rgb[2], (rgb[3] * Number(opacity)) / 100];
+}
+
+/** `bg-blue-600 text-white`: the fill and its text are both fixed, so no mode changes the contrast between them. */
+function hasOwnFixedText(run: FileRun, report: RecordedReport): boolean {
+  const { darkPairColors, nuxtUi } = run;
+  const {
+    classList,
+    paintClasses,
+    data: { className },
+  } = report;
+  if (!classList || !paintClasses || typeof className !== "string") return false;
+  const flagged = classColor(className, darkPairColors, nuxtUi);
+  if (!flagged?.raw || flagged.dark || flagged.utility !== "bg") return false;
+  for (const token of paintClasses) {
+    const isBackground = maySetBackgroundPaint(token, darkPairColors);
+    const color = classColor(token, darkPairColors, nuxtUi);
+    const utility = plainUtility(token);
+    if (!isBackground && color?.utility !== "text" && !/^(?:text-(?:\[|\()|\[color:)/.test(utility))
+      continue;
+    const paint = fixedPaint(run, token);
+    if (
+      !color?.raw ||
+      color.dark ||
+      !paint ||
+      (isBackground && (color.utility !== "bg" || paint[3] !== 1))
+    )
+      return false;
+  }
+  return classList.split(/\s+/).some((token) => {
+    const text = classColor(token, darkPairColors, nuxtUi);
+    return text?.utility === "text" && (!text.variants || text.variants === flagged.variants);
+  });
+}
+
+/** Whether the nearest opaque fill behind the element is a dark color that no mode changes. */
+function isOnFixedDarkPanel(run: FileRun, report: RecordedReport): boolean {
+  const { darkPairColors, nuxtUi } = run;
+  const {
+    paintClasses,
+    ancestorClasses,
+    data: { className },
+  } = report;
+  if (!paintClasses || !ancestorClasses || typeof className !== "string") return false;
+  const flagged = classColor(className, darkPairColors, nuxtUi);
+  const paint = fixedPaint(run, className);
+  if (!flagged?.raw || flagged.dark || !paint || (flagged.utility === "bg" && paint[3] === 1))
+    return false;
+  if (
+    paintClasses.some((token) => {
+      const other = classColor(token, darkPairColors, nuxtUi);
+      return other?.dark && other.utility === flagged.utility;
+    })
+  )
+    return false;
+  const tints: Rgb[] = [];
+  for (const [index, tokens] of [paintClasses, ...ancestorClasses].entries()) {
+    if (!tokens) return false;
+    let hasBase = false;
+    const fills: Rgb[] = [];
+    for (const token of tokens) {
+      if (!maySetBackgroundPaint(token, darkPairColors)) continue;
+      if (paletteColorClass.exec(plainUtility(token))?.[1] !== "bg") return false;
+      const fill = fixedPaint(run, token);
+      if (!fill) return false;
+      if (splitVariants(token).length === 1) hasBase = true;
+      fills.push(fill);
+    }
+    if (!fills.length) continue;
+    if (index === 0 && fills.every((fill) => fill[3] < 1)) {
+      tints.push(...fills);
+      continue;
+    }
+    return (
+      hasBase &&
+      fills.every(
+        (fill) =>
+          fill[3] === 1 &&
+          isDarkFill(fill) &&
+          tints.every((tint) =>
+            isDarkFill([
+              tint[0] * tint[3] + fill[0] * (1 - tint[3]),
+              tint[1] * tint[3] + fill[1] * (1 - tint[3]),
+              tint[2] * tint[3] + fill[2] * (1 - tint[3]),
+              1,
+            ]),
+          ),
+      )
+    );
+  }
+  return false;
 }
 
 function isCustomArbitraryUtility(token: string, tailwindMajor: number | undefined): boolean {
@@ -931,15 +1080,32 @@ const knownUnthemedProperties = new Set([
   "contain-intrinsic-size",
   "content-visibility",
   "grid-area",
-  "mask",
   "mask-clip",
   "mask-type",
   "overflow-anchor",
   "overflow-wrap",
+  "scrollbar-gutter",
   "scrollbar-width",
   "transform-box",
   "view-transition-name",
 ]);
+
+const maskProperty =
+  /^!?\[(?:-webkit-)?mask(?:-(?:image|size|position|repeat|origin|mode|composite))?:/;
+const maskUtility = /^(?:mask|mask-(?:image|size|position))$/;
+const neutralPaint = /^(?:black|white|transparent)$/i;
+
+// A mask only uses a color's alpha, so a gradient from black to transparent names no theme color.
+function isNeutralMask(token: string): boolean {
+  const base = baseUtility(token);
+  const parts = arbitraryUtility(token);
+  const value = maskProperty.test(base)
+    ? /^!?\[[^:]+:([^\]]+)\]!?$/.exec(base)?.[1]
+    : parts && !parts.negative && !parts.modifier && maskUtility.test(parts.utility)
+      ? parts.value
+      : undefined;
+  return value !== undefined && literalColors(value).every(({ text }) => neutralPaint.test(text));
+}
 
 function isKnownUnthemedProperty(token: string): boolean {
   const property = /^!?\[(--[\w-]+|[a-z][a-z-]*):/.exec(baseUtility(token))?.[1];
@@ -964,6 +1130,9 @@ const unscaledUtilities = new Set([
 const relativeValue =
   /\b(?:calc|env|min|max|clamp|var)\(|%|(?:^|[\s_,(])[+-]?(?:\d*\.\d+|\d+)(?:[dsl]?v(?:w|h|i|b|min|max)|r?lh|cq(?:w|h|i|b|min|max)|ch)(?=$|[\s_,)])/i;
 
+// An `em` follows the local font size, which no rem-based step does. The tracking scale uses `em`.
+const emValue = /(?:^|[\s_,(])[+-]?(?:\d*\.\d+|\d+)em(?=$|[\s_,)])/i;
+
 // CSS-wide keywords and system colors name no value a theme could hold: `rounded-[inherit]` says
 // "use the parent's", and `bg-[Canvas]` is whatever the browser's color scheme paints.
 const keywordValue =
@@ -980,13 +1149,14 @@ function isUnscaledUtility(token: string): boolean {
   const parts = arbitraryUtility(token);
   if (!parts || parts.modifier) return false;
   const { utility, value } = parts;
-  const unquoted = value.replace(
-    /\burl\((?:\\.|[^\\)])*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gi,
-    "",
-  );
   return (
-    (unscaledUtilities.has(utility) || relativeValue.test(unquoted)) && !hasLiteralColor(value)
+    (unscaledUtilities.has(utility) || relativeValue.test(unquotedCss(value))) &&
+    !hasLiteralColor(value)
   );
+}
+
+function unquotedCss(value: string): string {
+  return value.replace(/\burl\((?:\\.|[^\\)])*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gi, "");
 }
 
 const colorTransition =
