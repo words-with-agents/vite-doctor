@@ -7,7 +7,6 @@ import type { DoctorConfig, NuxtDoctorManifest, NuxtModuleSource } from "../../.
 import { doctorInternalDiagnostics } from "../../../core/internal-diagnostic-handles.js";
 import { autoRegisteredNuxtLayers } from "../../../core/internal/nuxt-config.js";
 import { nitroStorageInputs } from "../../../core/internal/nuxt-inventory.js";
-import { nuxtServerInventory } from "../../../core/internal/runtime-graph.js";
 import { parseScriptSync } from "../../../core/internal/script.js";
 import {
   mergeAutoImportEntries,
@@ -313,7 +312,13 @@ function routeRuleSection({ nuxt, evidence, rootDir }: ManifestContext) {
   };
 }
 
-function serverHandlerSection({ nuxt, evidence, rootDir }: ManifestContext) {
+function serverHandlerSection({ nuxt, evidence, rootDir, buildDir }: ManifestContext) {
+  const keepSnapshotPath = (file: string) => {
+    const fromBuild = relative(buildDir, file);
+    return (
+      fromBuild === ".." || fromBuild.startsWith("../") || isAbsolute(fromBuild) || existsSync(file)
+    );
+  };
   return {
     ssr: nuxt.options.ssr !== false,
     serverHandlers: toArray(nuxt.options.serverHandlers).map((handler) => ({
@@ -325,22 +330,19 @@ function serverHandlerSection({ nuxt, evidence, rootDir }: ManifestContext) {
     resolvedServerHandlers: evidence?.resolvedServerHandlers,
     nitroMajorVersion: evidence?.nitroMajorVersion,
     serverDispatchCaptured: evidence?.serverDispatchCaptured,
-    // Read at write time: Nuxt can clear the build directory, and the generated handlers in it,
-    // between Nitro's init and the last write of this manifest.
-    serverInventory: evidence?.serverDirectories
+    // Nuxt can clear its build directory after capture. Keep source evidence tied to the
+    // captured handlers and only drop missing paths inside the build directory.
+    serverInventory: evidence?.serverInventory
       ? Object.fromEntries(
-          evidence.serverDirectories.map((directory) => [
+          Object.entries(evidence.serverInventory).map(([directory, entries]) => [
             directory,
-            nuxtServerInventory(directory),
+            entries.filter((entry) => keepSnapshotPath(resolve(directory, entry))),
           ]),
         )
       : undefined,
-    serverHandlerMtimes: evidence?.resolvedServerHandlers
+    serverHandlerMtimes: evidence?.serverHandlerMtimes
       ? Object.fromEntries(
-          evidence.resolvedServerHandlers.flatMap((handler) => {
-            const file = resolve(rootDir, handler.file);
-            return existsSync(file) ? [[file, statSync(file).mtimeMs]] : [];
-          }),
+          Object.entries(evidence.serverHandlerMtimes).filter(([file]) => keepSnapshotPath(file)),
         )
       : undefined,
   };

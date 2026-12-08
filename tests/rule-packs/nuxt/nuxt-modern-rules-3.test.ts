@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { buildNuxt, defineNuxtModule, loadNuxt } from "nuxt/kit";
@@ -1526,6 +1526,53 @@ test("Nuxt 5 manifest stays current after the CLI clears generated handlers", as
     },
   );
 });
+
+test.each(["added", "removed", "modified"])(
+  "Nuxt manifest stays stale when a source handler is %s between capture and write",
+  async (change) => {
+    await withFixture(
+      {
+        "nuxt.config.ts": "export default defineNuxtConfig({})",
+        "server/api/account.ts": "export default defineEventHandler(() => ({}))",
+      },
+      {},
+      async (root) => {
+        const hooks = new Map<string, (payload?: any) => unknown>();
+        await nuxtDoctorModule({}, {
+          _version: "4.7.1",
+          options: { rootDir: root, srcDir: "app", buildDir: ".nuxt", modules: [] },
+          hook: (name: string, callback: (payload?: any) => unknown) => hooks.set(name, callback),
+          async callHook() {},
+        } as any);
+        const account = join(root, "server/api/account.ts");
+        await hooks.get("nitro:init")!({
+          options: { handlers: [] },
+          scannedHandlers: [{ handler: account, route: "/api/account" }],
+          hooks: { hook() {} },
+        });
+        const manifestPath = join(root, ".nuxt/doctor.manifest.json");
+        expect(isNuxtManifestCurrent(root, JSON.parse(readFileSync(manifestPath, "utf8")))).toBe(
+          true,
+        );
+
+        if (change === "added") {
+          writeFileSync(
+            join(root, "server/api/profile.ts"),
+            "export default defineEventHandler(() => ({}))",
+          );
+        } else if (change === "removed") {
+          rmSync(account);
+        } else {
+          utimesSync(account, 1, 1);
+        }
+        await hooks.get("builder:generateApp")!();
+        expect(isNuxtManifestCurrent(root, JSON.parse(readFileSync(manifestPath, "utf8")))).toBe(
+          false,
+        );
+      },
+    );
+  },
+);
 
 test("cached wildcard overlap respects route segment boundaries", async () => {
   await withFixture({}, {}, async (root) => {
