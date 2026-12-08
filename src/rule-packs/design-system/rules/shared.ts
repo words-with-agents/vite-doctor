@@ -51,6 +51,7 @@ import {
   parseRgb,
   samePaint,
   type Rgb,
+  tailwindPaletteName,
 } from "./paint.js";
 import { projectPaletteColor } from "./palette-theme.js";
 import { pluginThemeColors } from "./plugin-theme.js";
@@ -496,6 +497,32 @@ function declaredColorToken(run: FileRun, messageId: string | undefined, classNa
   };
 }
 
+/** The default Tailwind palette entry an arbitrary color repeats, when the project's theme keeps it. */
+function defaultPaletteColor(run: FileRun, messageId: string | undefined, className: unknown) {
+  if (messageId !== "arbitraryColorFar" || typeof className !== "string" || !run.themeFile)
+    return undefined;
+  const parts = arbitraryUtility(className);
+  if (!parts || parts.negative || (parts.hint && parts.hint !== "color")) return undefined;
+  const rgb = parseRgb(parts.value.replace(/(?<!\\)_/g, " "));
+  const name = rgb && tailwindPaletteName(rgb);
+  const color =
+    name && projectPaletteColor(run.ctx, run.themeFile, `${parts.utility}-${name}`, name);
+  if (!rgb || !name || !color || color.rgb[3] !== rgb[3]) return undefined;
+  if (
+    !rgb
+      .slice(0, 3)
+      .every(
+        (channel, index) =>
+          Math.abs(channel - Math.max(0, Math.min(255, color.rgb[index]))) <= color.tolerance,
+      )
+  )
+    return undefined;
+  return {
+    name,
+    file: relative(run.ctx.project.root, run.themeFile),
+  };
+}
+
 /** A `gray-*` palette class in a Nuxt UI 2 package, where `gray` follows the theme's `ui.gray`. */
 function isGrayAlias(run: FileRun, message: Linter.LintMessage, className: unknown): boolean {
   return (
@@ -571,6 +598,9 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
       : undefined;
   const grayAlias = isGrayAlias(run, message, className);
   const declaredColor = declaredColorToken(run, message.messageId, className);
+  const defaultPalette = declaredColor
+    ? undefined
+    : defaultPaletteColor(run, message.messageId, className);
   const editable =
     !partial &&
     !designDrift &&
@@ -589,6 +619,7 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
     darkMode,
     designDrift,
     declaredColor,
+    defaultPalette,
     grayAlias,
     attributeFix:
       options.rule === "no-raw-colors" && message.messageId?.startsWith("rawColorAttribute")
