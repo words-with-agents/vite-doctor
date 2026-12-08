@@ -98,9 +98,10 @@ function isConstant(ctx: RuleContext, input: Node | null | undefined): boolean {
 
 /**
  * What a catch whose only statement is `return <constant>` hands back, as written. `return;` gives
- * `undefined`. A catch that does anything else, such as logging or reading the error, gives none.
+ * `undefined`. A catch that does anything else, such as destructuring the error or logging, gives none.
  */
 export function constantCatchResult(ctx: RuleContext, handler: Catch): string | undefined {
+  if (handler.param && handler.param.type !== "Identifier") return undefined;
   const { body } = handler.body;
   if (body.length !== 1) return undefined;
   const [statement] = body;

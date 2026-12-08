@@ -194,9 +194,8 @@ export const ruleDocumentationMetadata = {
       {
         title: "Use a theme token instead of a palette class",
         language: "tsx",
-        invalid: '<button className="bg-pink-500 text-white">Delete account</button>',
-        valid:
-          '<button className="bg-destructive text-destructive-foreground">Delete account</button>',
+        invalid: '<button className="bg-pink-500">Delete account</button>',
+        valid: '<button className="bg-destructive">Delete account</button>',
       },
       {
         title: "Color a single-color SVG from a theme class",
@@ -244,6 +243,20 @@ export const ruleDocumentationMetadata = {
           '<script setup lang="ts">\nconst props = defineProps<{ tone: string }>()\nconst style = computed(() => ({ color: props.tone }))\n</script>\n\n<template>\n  <span :style="style">New</span>\n</template>',
         valid:
           "<script setup lang=\"ts\">\nconst props = defineProps<{ tone: string }>()\n</script>\n\n<template>\n  <span :class=\"props.tone === 'warn' ? 'text-warning' : 'text-primary'\">New</span>\n</template>",
+      },
+    ],
+  },
+  "design-system/no-raw-status-colors": {
+    why: "A red, amber or emerald class with a `dark:` pair already adapts to dark mode, and projects often write error, warning and success states that way when their theme declares one token or none. The pair does not follow a theme change, so the Rule runs in the strict preset only. The same classes without a dark pair stay in no-raw-colors.",
+    recommendedReplacement:
+      "Use the theme's error, warning and success tokens, which carry both modes in one class.",
+    examples: [
+      {
+        title: "Use a status token instead of a hand-paired palette color",
+        language: "vue",
+        invalid:
+          '<template>\n  <p class="text-red-600 dark:text-red-400">Upload failed</p>\n</template>',
+        valid: '<template>\n  <p class="text-error">Upload failed</p>\n</template>',
       },
     ],
   },
@@ -1054,7 +1067,7 @@ export const ruleDocumentationMetadata = {
   },
   "nuxt-image/require-alt": {
     description:
-      "Checks for missing alt on image elements. Missing alt is a warning when static template evidence shows that the rendered image is hidden from assistive technology or has a presentational role that is not overridden.",
+      'Checks for missing alt on image elements. It skips images hidden by explicit aria-hidden="true" on the image or a known rendered ancestor, unless the image can have tabindex. It also skips images whose bindings may supply alt. Missing alt is a warning when the image has a presentational role that is not overridden.',
     why: "An alt attribute gives an image a text alternative or explicitly marks it as decorative.",
     recommendedReplacement:
       'Describe meaningful images in alt. Add alt="" when an image is decorative or repeats a visible label.',
@@ -1464,7 +1477,7 @@ export const ruleDocumentationMetadata = {
   },
   "nuxt/fetch/require-stable-asyncdata-key": {
     description:
-      "Finds async-data keys built from Date.now(), Math.random(), crypto.randomUUID(), or new Date(), and keyless useAsyncData() or function-URL useFetch() calls inside reusable composables.",
+      "Finds async-data keys built from Date.now(), Math.random(), crypto.randomUUID(), or new Date(), and keyless useAsyncData(), useLazyAsyncData(), or function-URL useFetch() calls inside reusable composables.",
     why: "The server stores the fetched data in the payload under the key. If the key contains a random or time value, the browser computes a different key during hydration, finds nothing in the payload, and fetches again. Inside a shared composable, a generated key is based on the composable's source location, so every caller shares one entry even when they request different data.",
     recommendedReplacement:
       "Build the key from the values that identify the data, such as `order-${id}`.",
@@ -2171,7 +2184,7 @@ export const ruleDocumentationMetadata = {
   "nuxt/shared/no-vue-or-nitro-context-in-shared": {
     description:
       "Finds shared/ code that depends on Vue or Nitro context, uses Node APIs, or reads process.env. Doctor follows app imports to check for framework dependencies and allows type-only imports.",
-    why: "Nuxt makes shared/ code available to the app and the server. Node APIs and runtime process.env reads report as errors when Doctor finds an import path from a browser-capable Nuxt app entry. When no such path appears in the Doctor Run, the rule warns once about the server dependency.",
+    why: "Nuxt makes shared/ code available to the app and the server. Node APIs and runtime process.env reads report as errors when Doctor finds an import path from a browser-capable Nuxt app entry. When no such path appears in the Doctor Run, the rule warns once about the server dependency. Calls to useRuntimeConfig() warn unless Doctor finds an unconditional module-scope call to the Nuxt auto-import on a static runtime path from app.vue. A TypeScript import without a runtime reference does not establish that path because the compiler can remove it.",
     recommendedReplacement:
       "Keep shared/ code pure: pass context and configuration in as parameters. Move Vue composables to app/composables/, Nitro and Node code to server/utils/, and read configuration with useRuntimeConfig() on the side that needs it.",
     examples: [
@@ -3162,6 +3175,23 @@ export const ruleDocumentationMetadata = {
       },
     ],
   },
+  "vue/lifecycle/verify-cleanup": {
+    description:
+      "Flags browser resources whose teardown may release the handle but does not provably cover every acquisition.",
+    why: "Teardown may release the handle, but Doctor cannot prove that cleanup covers every path, a delayed acquisition, or a handle that a restart replaces. Because cleanup may already be sufficient, the Rule runs in the strict preset only.",
+    recommendedReplacement:
+      "Release the previous handle before acquiring a new one, and keep acquisition from running after teardown.",
+    examples: [
+      {
+        title: "Release the handle on every teardown",
+        language: "vue",
+        invalid:
+          '<script setup lang="ts">\nconst timer = setInterval(tick, 1000)\nonScopeDispose(() => {\n  if (isActive()) clearInterval(timer)\n})\n</script>',
+        valid:
+          '<script setup lang="ts">\nconst timer = setInterval(tick, 1000)\nonScopeDispose(() => clearInterval(timer))\n</script>',
+      },
+    ],
+  },
   "vue/lifecycle/prefer-use-event-listener": {
     description:
       "Finds listeners that VueUse can manage through the same component, composable, or watcher cleanup that currently removes them. Runs only when the project depends on @vueuse/core or @vueuse/nuxt.",
@@ -3673,6 +3703,23 @@ export const ruleDocumentationMetadata = {
           '<script setup lang="ts">\nwatch(query, () => {\n  const timer = setTimeout(search, 300)\n})\n</script>',
         valid:
           '<script setup lang="ts">\nwatch(query, (_, __, onCleanup) => {\n  const timer = setTimeout(search, 300)\n  onCleanup(() => clearTimeout(timer))\n})\n</script>',
+      },
+    ],
+  },
+  "vue/watch/verify-side-effect-cleanup": {
+    description:
+      "Flags watcher side effects whose teardown releases the resource but not provably every acquisition.",
+    why: "Teardown releases the resource, yet a rerun that replaces it before releasing it, or an acquisition made after teardown, would leak. Doctor cannot prove either path, and most of these watchers do release what they hold, so the Rule runs in the strict preset only.",
+    recommendedReplacement:
+      "For synchronous replacement with registered teardown, release the previous resource before replacing it. If acquisition follows an await, register cleanup before suspension and skip acquisition if the run has been invalidated.",
+    examples: [
+      {
+        title: "Register cleanup for the run that acquires the resource",
+        language: "vue",
+        invalid:
+          '<script setup lang="ts">\nlet timer: number | undefined\n\nwatch(source, async () => {\n  clearInterval(timer)\n  await ready()\n  timer = setInterval(tick, 1000)\n})\n\nonUnmounted(() => clearInterval(timer))\n</script>',
+        valid:
+          '<script setup lang="ts">\nwatch(source, async (_value, _old, onCleanup) => {\n  let invalidated = false\n  let timer: number | undefined\n  onCleanup(() => {\n    invalidated = true\n    clearInterval(timer)\n  })\n\n  await ready()\n  if (invalidated) return\n  timer = setInterval(tick, 1000)\n})\n</script>',
       },
     ],
   },

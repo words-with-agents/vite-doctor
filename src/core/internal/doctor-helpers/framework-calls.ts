@@ -49,6 +49,23 @@ export const FETCH_INTERCEPTORS = new Set([
   "onResponse",
   "onResponseError",
 ]);
+const RATE_LIMITER_ORIGINS = new Map([
+  ["debounce", /^lodash(?:-es)?$/],
+  ["throttle", /^lodash(?:-es)?$/],
+  ["useDebounceFn", /^@vueuse\/(?:core|shared)$/],
+  ["useThrottleFn", /^@vueuse\/(?:core|shared)$/],
+]);
+export const RATE_LIMITER_CALLEES: ReadonlySet<string> = new Set(RATE_LIMITER_ORIGINS.keys());
+
+export function isRateLimiterCall(call: CallExpression, nuxt?: NuxtProjectInfo): boolean {
+  for (const [api, origins] of RATE_LIMITER_ORIGINS) {
+    if (isFrameworkApiReference(call.callee, api, origins, nuxt)) return true;
+  }
+  const callee = unwrapExpression(call.callee, TYPE_AND_PARENS);
+  const source = namedImportSource(callee, "default");
+  return !!source && /^lodash(?:-es)?\/(?:debounce|throttle)(?:\.js)?$/.test(source);
+}
+
 export const TIMER_CALLBACK_CALLEES = new Set([
   "setTimeout",
   "setInterval",
@@ -87,9 +104,10 @@ export function namedImportSource(
             specifier.local.name === identifier.name &&
             (namespace
               ? specifier.type === "ImportNamespaceSpecifier"
-              : specifier.type === "ImportSpecifier" &&
-                specifier.importKind !== "type" &&
-                getNodeName(specifier.imported) === api),
+              : (specifier.type === "ImportDefaultSpecifier" && api === "default") ||
+                (specifier.type === "ImportSpecifier" &&
+                  specifier.importKind !== "type" &&
+                  getNodeName(specifier.imported) === api)),
         ),
     );
     return declaration?.source.value;

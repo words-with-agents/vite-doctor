@@ -1,4 +1,1 @@
-export const vueuseRecommendedRuleIds: string[] = [
-  "vueuse/ssr/require-init-on-mounted-storage",
-  "vueuse/prefer-useclipboard",
-];
+export const vueuseRecommendedRuleIds: string[] = ["vueuse/prefer-useclipboard"];

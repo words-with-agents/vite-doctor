@@ -1,5 +1,5 @@
 import type { Linter } from "eslint";
-import { baseUtility } from "./tailwind.js";
+import { baseUtility, splitVariants } from "./tailwind.js";
 
 // Template groups and upstream data can each be missing, so every key is optional.
 type MessageData = Partial<Record<string, string>>;
@@ -20,10 +20,14 @@ export type MessageCopy = FindingCopy | typeof suggestion;
 export const fixedColorConsequence =
   "The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.";
 const fixedColor: FindingCopy = { consequence: fixedColorConsequence };
+const darkScopedConsequence =
+  "The color applies only in dark mode and stays the same when the theme changes, so it can clash with the rest of the interface or lose contrast.";
 const darkModePairConsequence =
   "The color switches for dark mode only through its hand-written dark: pair, and no theme change reaches it, so it can clash with the rest of the interface or lose contrast.";
 const darkOnlyConsequence =
   "The color applies only in dark mode, and no theme change reaches it, so it can clash with the rest of the interface or lose contrast.";
+const grayAliasConsequence =
+  "Nuxt UI 2 points gray-* at the palette set in app.config ui.gray. By default, each shade stays the same in dark mode, so check that it has enough contrast in both modes.";
 const missingColor =
   "Tailwind generates no CSS for an undeclared color, so the element renders without it.";
 const offScale =
@@ -257,6 +261,9 @@ export function designSystemCopy(
   facts: {
     darkMode?: "pair" | "dark-only";
     designDrift?: { name: string; declared: string; baseColor: string };
+    declaredColor?: { name: string; declared: string; file: string };
+    defaultPalette?: { name: string; file: string };
+    grayAlias?: boolean;
     attributeFix?: string;
     unreadLayers?: string[];
   } = {},
@@ -279,6 +286,14 @@ export function designSystemCopy(
       ...copy,
       consequence: facts.darkMode === "pair" ? darkModePairConsequence : darkOnlyConsequence,
     };
+  if (rule === "no-raw-colors" && facts.grayAlias && id?.startsWith("paletteClass"))
+    copy = {
+      problem: (d) =>
+        `"${d.className}" uses Nuxt UI's gray alias without a detected dark-mode counterpart.`,
+      consequence: grayAliasConsequence,
+      fix: (d) =>
+        `If "${d.className}" has no dark-mode counterpart and needs more contrast, pair it with a dark: gray shade on the same utility.`,
+    };
   const drift = facts.designDrift;
   if (rule === "no-raw-colors" && drift && id?.startsWith("paletteClass"))
     copy = {
@@ -288,6 +303,31 @@ export function designSystemCopy(
       fix: () =>
         `Set --color-${drift.name}: ${drift.declared} in the theme stylesheet, or correct ${drift.name} in DESIGN.md if ${drift.baseColor} is intended.`,
     };
+  const declared = facts.declaredColor;
+  if (declared && id?.startsWith("arbitraryColor"))
+    copy = {
+      problem: (d) =>
+        `"${d.className}" repeats ${declared.declared}, the color ${declared.file} declares as ${declared.name}.`,
+      consequence: fixedColorConsequence,
+      fix: () =>
+        `Declare --color-${declared.name}: ${declared.declared} in the theme stylesheet if the token is missing. Replace the literal only if the theme's ${declared.name} utility matches the literal's color and opacity.`,
+    };
+  const palette = facts.defaultPalette;
+  if (palette && id === "arbitraryColorFar")
+    copy = {
+      problem: (d) =>
+        `"${d.className}" hardcodes a color. It is Tailwind's default ${palette.name}, which the theme in ${palette.file} includes.`,
+      consequence: fixedColorConsequence,
+      fix: () =>
+        `Use a project color token, or declare --color-<name> in ${palette.file} if you need a new token.`,
+    };
+  if (
+    rule === "no-arbitrary-values" &&
+    id?.startsWith("arbitraryColor") &&
+    typeof report?.data.className === "string" &&
+    splitVariants(report.data.className).slice(0, -1).includes("dark")
+  )
+    copy = { ...copy, consequence: darkScopedConsequence };
   const { attributeFix } = facts;
   if (rule === "no-raw-colors" && attributeFix && id?.startsWith("rawColorAttribute"))
     copy = { ...copy, fix: () => attributeFix };

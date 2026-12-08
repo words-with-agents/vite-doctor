@@ -88,7 +88,7 @@ export const noIndexKeyOnStatefulList = createRule({
             ctx,
             node,
             parent,
-            aliasIdentifier(vFor.forParseResult.value),
+            vFor,
             indexAlias,
             fromScript && sources.hasCharacterSlots(source),
           );

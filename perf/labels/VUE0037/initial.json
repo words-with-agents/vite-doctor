@@ -1,0 +1,55 @@
+{
+  "rule": "vue/props/no-unused-props",
+  "positives": [
+    {
+      "corpus": "vitehub",
+      "file": "packages/vite-hub/src/console/runtime/components/console-session-navbar.vue",
+      "line": 10,
+      "note": "prop cost appears only in its declaration"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/vite-hub/src/console/runtime/components/console-session-navbar.vue",
+      "line": 19,
+      "note": "prop tokens appears only in its declaration"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/vite-hub/src/console/runtime/components/console-session-navbar.vue",
+      "line": 10,
+      "note": "the same prop before the plan pin"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/docs/runtime/app/components/DocsCodePre.vue",
+      "line": 8,
+      "note": "prop highlights is declared as number[] and never read in the script or template; an array of numbers falls through as a readable attribute, not [object Object]"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/docs/runtime/app/components/DocsCodePre.vue",
+      "line": 9,
+      "note": "prop meta is declared and never read in the script or template"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "vitehub",
+      "file": "packages/docs/runtime/app/components/DocsCodePre.vue",
+      "line": 5,
+      "note": "prop code is read as props.code in the script"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/docs/runtime/app/components/DocsCodePre.vue",
+      "line": 7,
+      "note": "prop filename is read in the template"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "packages/docs/runtime/app/components/DocsCodePre.vue",
+      "line": 10,
+      "note": "prop class is read as $props.class in the template"
+    }
+  ]
+}

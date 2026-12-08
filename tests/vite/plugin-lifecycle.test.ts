@@ -472,7 +472,10 @@ test.each([
     await expect(
       build({
         ...config,
-        plugins: [vue(), doctor({ rules: rule, maxWarnings: 0, cache: false })],
+        plugins: [
+          vue(),
+          doctor({ rules: rule, extends: ["auto", "pinia/strict"], maxWarnings: 0, cache: false }),
+        ],
         build: { ...config.build, lib: { ...config.build.lib, entry } },
       }),
     ).rejects.toThrow(diagnostic);

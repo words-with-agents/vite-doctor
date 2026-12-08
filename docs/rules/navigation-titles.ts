@@ -197,6 +197,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "design-system/no-dynamic-inline-styles": "Dynamic styles",
   "design-system/limit-per-view": "Limits per view",
   "design-system/no-raw-colors": "Color tokens",
+  "design-system/no-raw-status-colors": "Status colors",
   "design-system/no-restyle": "Component restyling",
   "design-system/no-unknown-classes": "Unknown classes",
   "design-system/prefer-project-component": "Project components",
@@ -284,6 +285,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "vue/lifecycle/no-mutation-in-onupdated": "onUpdated writes",
   "vue/lifecycle/prefer-use-event-listener": "useEventListener",
   "vue/lifecycle/require-cleanup": "Lifecycle cleanup",
+  "vue/lifecycle/verify-cleanup": "Unverified cleanup",
   "vue/perf/prefer-stable-list-props": "Stable list props",
   "vue/props/no-unpassed-props": "Unpassed props",
   "vue/props/prefer-declared-prop-default": "Declare prop default",
@@ -332,4 +334,5 @@ export const ruleNavigationTitles: Record<string, string> = {
   "vue/watch/no-property-read-source": "Property sources",
   "vue/watch/require-post-flush-for-dom-read": "DOM reads",
   "vue/watch/require-side-effect-cleanup": "Watcher cleanup",
+  "vue/watch/verify-side-effect-cleanup": "Watcher teardown",
 };

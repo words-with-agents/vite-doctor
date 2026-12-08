@@ -1,0 +1,12 @@
+{
+  "rule": "nuxt/fetch/keyed-composable-registration-required",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "nuxt-devtools",
+      "file": "playgrounds/tab-timeline/composables/useApiData.ts",
+      "line": 2,
+      "note": "createUseFetch export under composables/ on Nuxt 5.0.0-<nightly>; Nuxt auto-keys it"
+    }
+  ]
+}

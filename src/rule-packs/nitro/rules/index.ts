@@ -61,11 +61,9 @@ const rules = [
   noV2Imports,
   noClientComposablesInServer,
   noBrowserApiInServer,
-  preferRouteMethodSuffix,
   requireDefaultHandler,
   noUnguardedAlsEnterWith,
   requireAbsoluteGeneratedPaths,
-  noProcessEnvInServer,
   preferNitroH3Import,
   declareNitroDependency,
   requireVariesForHeaderRead,
@@ -81,6 +79,8 @@ const strictOnlyRules = [
   preferServerUtils,
   noModuleScopeResponseCache,
   noUndeclaredStorageMount,
+  preferRouteMethodSuffix,
+  noProcessEnvInServer,
   noSwallowedHandlerError,
 ];
 

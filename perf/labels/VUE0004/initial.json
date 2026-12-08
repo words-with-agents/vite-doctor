@@ -1,0 +1,81 @@
+{
+  "rule": "vue/lifecycle/require-cleanup",
+  "positives": [
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-ant-design-vue/src/components/AppAccountForm/reset-password.vue",
+      "line": 47,
+      "note": "the timer clears at zero but not if the component unmounts first"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-antdv-next/src/components/AppAccountForm/reset-password.vue",
+      "line": 47,
+      "note": "the timer clears at zero but not if the component unmounts first"
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/components/app/spotlight/index.vue",
+      "line": 287,
+      "note": "the listener is removed when show becomes false but not if the component unmounts while shown"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/components/topic/detail/TocSection.vue",
+      "note": "adds a resize listener and removes it in onBeforeUnmount"
+    },
+    {
+      "corpus": "v3-admin-vite",
+      "file": "src/common/components/SearchMenu/Result.vue",
+      "note": "adds a resize listener and removes it with removeEventListener"
+    },
+    {
+      "corpus": "shadcn-vue-admin",
+      "file": "src/components/inspira-ui/glowing-effect.vue",
+      "note": "adds a scroll listener and removes it in teardown"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-ant-design-vue/src/components/AppBackToTop/index.vue",
+      "note": "adds a scroll listener and removes it in teardown"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/composables/useDragAndDrop.ts",
+      "line": 96,
+      "note": "drag listeners that the dragend and drop listeners remove"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/visualizers/projectm/index.ts",
+      "line": 100,
+      "note": "preset interval restarted by a watcher and cleared by the disposer init returns"
+    },
+    {
+      "corpus": "vue-vben-admin",
+      "file": "packages/@core/ui-kit/popup-ui/src/modal/use-modal-draggable.ts",
+      "line": 94,
+      "note": "mousemove listener that the mouseup listener removes"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/utils/beforeUnloadWarning.ts",
+      "line": 8,
+      "note": "beforeunload listener removed by the disposer the function returns"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/DialogV2.vue",
+      "line": 195,
+      "note": "keydown listener added once in onMounted and removed in onUnmounted behind a check of its own handler"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-ant-design-vue/src/App.vue",
+      "line": 43,
+      "note": "resize listener in the root component, which lives as long as the page"
+    }
+  ]
+}

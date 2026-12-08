@@ -50,10 +50,12 @@ export {
   preferUseTemplateRef,
   requireExplicitEmits,
   requireLifecycleCleanup,
+  verifyLifecycleCleanup,
   requirePostFlushForDomWatch,
   requireToggleInsideTransition,
   requireUsePrefix,
   requireVForKey,
   requireWatcherCleanup,
+  verifyWatcherCleanup,
   restrictVHtml,
 } from "./rules.js";

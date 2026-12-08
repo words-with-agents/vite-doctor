@@ -3,14 +3,23 @@ import { parse } from "@vue/compiler-sfc";
 import type { Expression } from "oxc-parser";
 import { relative, resolve } from "pathe";
 import type { ComponentUsageGraph, ImportGraph, RuleContext } from "../../../../core/index.js";
-import { isTransformedAppFile, runtimeReads } from "../../../../core/internal/auto-import-edges.js";
-import { analyzeScript, scopeDialect } from "../../../../core/internal/script-scope.js";
+import {
+  isTransformedAppFile,
+  runtimeReadFilter,
+  runtimeReads,
+} from "../../../../core/internal/auto-import-edges.js";
+import {
+  analyzeScript,
+  analyzeVueScriptBlocks,
+  scopeDialect,
+} from "../../../../core/internal/script-scope.js";
 import { scriptNodesOfType } from "../../../../core/internal/script-index.js";
-import { createVueScriptForParsing } from "../../../../core/internal/sfc.js";
+import { createVueScriptForParsing, templateUsedImports } from "../../../../core/internal/sfc.js";
 import {
   readStaticConfigOptions,
   staticOptionValue,
 } from "../../../nitro/rules/nitro-static-config.js";
+import { isNuxtAppSource } from "./nuxt-app-binding.js";
 import { excludesRuntime, scriptParents } from "./runtime-branches.js";
 import { NUXT_AUTO_IMPORTS, createRule, namePattern, report } from "./shared.js";
 import {
@@ -20,12 +29,20 @@ import {
   isTypeOnly,
   layerFor,
   resolveSpecifier,
+  rootLayer,
   sideOf,
   TEST_FILE,
   type BoundaryFile,
   type ImportNode,
 } from "./import-boundaries.js";
-import { parentOf, type Node, type NodeOf, staticString } from "../../../../core/ast.js";
+import {
+  parentOf,
+  type Node,
+  type NodeOf,
+  staticString,
+  TYPE_AND_PARENS,
+  unwrapExpression,
+} from "../../../../core/ast.js";
 
 const RULE_ID = "nuxt/shared/no-vue-or-nitro-context-in-shared";
 const RUNTIME_PACKAGES = new Set(["vue", "nuxt", "nuxt/app", "h3", "nitropack"]);
@@ -44,6 +61,7 @@ const POLYFILLED = new Set(
 const NODE_BUILTINS = new Set(builtinModules.filter((name) => !POLYFILLED.has(name)));
 
 type Problem = {
+  severity?: "warn" | "error";
   source: Node;
   message: string;
   suggestion: string;
@@ -70,22 +88,28 @@ export const noVueOrNitroContextInShared = createRule({
   },
   async create(ctx) {
     const importer = boundaryFile(ctx);
-    if (importer?.side !== "shared") return;
+    if (importer?.side !== "shared" || /\.d\.[cm]?ts$/.test(ctx.file.path)) return;
     const script = ctx.file.scriptAst;
     const hasNodeDependency =
       scriptNodesOfType(script, "MemberExpression").some(isProcessEnvMember) ||
       hasRuntimeImport(script, isNodeImport);
+    const hasConfigRead =
+      !ctx.file.path.endsWith(".vue") &&
+      scriptNodesOfType(script, "CallExpression").some(isRuntimeConfigCall) &&
+      hasAppConfigAutoImport(ctx, importer.file);
     const graph =
       hasNodeDependency ||
+      hasConfigRead ||
       hasRuntimeImport(script, (specifier) => isAppImport(ctx, specifier, importer))
         ? await ctx.inventory.importGraph()
         : undefined;
     const browserReachable =
       hasNodeDependency && graph && (await hasBrowserImporter(ctx, graph, importer));
+    const loadedByAppEntry = hasConfigRead && graph && isStaticAppDependency(ctx, graph, importer);
     const nodeProblems: Problem[] = [];
     const appImports: { source: Expression; specifier: string }[] = [];
-    const emit = ({ source, message, suggestion }: Problem) =>
-      report(ctx, source, RULE_ID, "error", "architecture", message, suggestion);
+    const emit = ({ source, message, suggestion, severity = "error" }: Problem) =>
+      report(ctx, source, RULE_ID, severity, "architecture", message, suggestion);
 
     const visitImport = (node: ImportNode) => {
       const source = importSource(node);
@@ -153,9 +177,18 @@ export const noVueOrNitroContextInShared = createRule({
     const visitCall = (node: NodeOf<"CallExpression" | "NewExpression">) => {
       const name = ctx.helpers.getCalleeName(node);
       if (!name || !NUXT_AUTO_IMPORTS.has(name)) return;
+      const eagerConfigRead =
+        loadedByAppEntry &&
+        node.type === "CallExpression" &&
+        isRuntimeConfigCall(node) &&
+        !ctx.helpers.hasLocalBinding(node.callee) &&
+        isModuleEvaluation(node);
       emit({
+        severity: name === "useRuntimeConfig" && !eagerConfigRead ? "warn" : "error",
         source: node,
-        message: "shared/ code should not call Nuxt app composables or Nitro context helpers.",
+        message: eagerConfigRead
+          ? "The Nuxt app statically imports this shared module, so useRuntimeConfig() runs before the client app exists."
+          : "shared/ code should not call Nuxt app composables or Nitro context helpers.",
         suggestion:
           "Move context-aware logic into app/ or server/ and keep shared/ utilities pure.",
       });
@@ -169,6 +202,135 @@ export const noVueOrNitroContextInShared = createRule({
     };
   },
 });
+
+function isRuntimeConfigCall(node: NodeOf<"CallExpression">) {
+  return (
+    !node.optional && node.callee.type === "Identifier" && node.callee.name === "useRuntimeConfig"
+  );
+}
+
+function hasAppConfigAutoImport(ctx: RuleContext, file: string) {
+  const nuxt = ctx.project.nuxt;
+  if (!nuxt || !isTransformedAppFile(file, nuxt) || appAutoImportsDisabled(ctx, nuxt)) return false;
+  if (/@(?:unimport|imports)-disable\b/.test(ctx.file.text)) return false;
+  const entry = nuxt.autoImports.get("useRuntimeConfig");
+  if (!entry) return !nuxt.autoImportsAuthoritative;
+  return (
+    !entry.type &&
+    entry.name === "useRuntimeConfig" &&
+    (isNuxtAppSource(entry.from, "nuxt") || (entry.from === "#imports" && entry.kind === "nuxt"))
+  );
+}
+
+function isStaticAppDependency(ctx: RuleContext, graph: ImportGraph, importer: BoundaryFile) {
+  const root = rootLayer(ctx);
+  const appDir = root.srcDir ?? root.root;
+  const entries = new Set([resolve(appDir, "app.vue"), resolve(appDir, "App.vue")]);
+  const paths = [importer.file];
+  const visited = new Set(paths);
+  for (const file of paths) {
+    for (const edge of graph.importersOf(file)) {
+      if (
+        (edge.kind !== "import" && edge.kind !== "re-export") ||
+        edge.typeOnly ||
+        edge.inlineTypeOnly ||
+        edge.clientReachable === false ||
+        visited.has(edge.from) ||
+        /\.(?:server|island)\.[^/]+$/.test(edge.from) ||
+        sideOf(edge.from, layerFor(ctx, edge.from, importer.layers)) === "server"
+      )
+        continue;
+      if (
+        edge.kind === "import" &&
+        (!edge.range || !retainedStaticImports(ctx, edge.from).has(edge.range.start))
+      )
+        continue;
+      if (entries.has(edge.from)) return true;
+      visited.add(edge.from);
+      paths.push(edge.from);
+    }
+  }
+  return false;
+}
+
+function retainedStaticImports(ctx: RuleContext, file: string): ReadonlySet<number> {
+  const key = `${RULE_ID}:retained-static-imports:${file}`;
+  const cached = ctx.cache.get<ReadonlySet<number>>(key);
+  if (cached) return cached;
+  const retained = new Set<number>();
+  ctx.cache.set(key, retained);
+  const text = ctx.fs.readText(file);
+  if (!text) return retained;
+  const descriptor = file.endsWith(".vue") ? parse(text, { filename: file }).descriptor : undefined;
+  const typescript = descriptor
+    ? [descriptor.script, descriptor.scriptSetup].some((block) => /^tsx?$/.test(block?.lang ?? ""))
+    : /\.[cm]?tsx?$/.test(file);
+  const scope = descriptor
+    ? analyzeVueScriptBlocks(descriptor, text)
+    : analyzeScript(text, scopeDialect(file));
+  if (!scope) return retained;
+  const moduleScope = scope.scopeManager.scopes.find((item) => item.type === "module");
+  const isRuntimeRead = runtimeReadFilter(scope);
+  const templateCandidates: { start: number; names: string[] }[] = [];
+  for (const node of scope.ast.body) {
+    if (node.type !== "ImportDeclaration" || node.importKind === "type") continue;
+    const names = node.specifiers
+      .filter(
+        (specifier) => specifier.type !== "ImportSpecifier" || specifier.importKind !== "type",
+      )
+      .map((specifier) => specifier.local.name);
+    if (
+      !node.specifiers.length ||
+      (!typescript && names.length > 0) ||
+      names.some((name) => moduleScope?.set.get(name)?.references.some(isRuntimeRead))
+    )
+      retained.add(node.start);
+    else if (descriptor && names.length) templateCandidates.push({ start: node.start, names });
+  }
+  if (descriptor && templateCandidates.length) {
+    const used = templateUsedImports({ file, descriptor }, [
+      ...new Set(templateCandidates.flatMap(({ names }) => names)),
+    ]);
+    for (const { start, names } of templateCandidates)
+      if (names.some((name) => used.has(name))) retained.add(start);
+  }
+  return retained;
+}
+
+function isModuleEvaluation(node: Node) {
+  for (let parent = parentOf(node); parent; node = parent, parent = parentOf(parent)) {
+    switch (parent.type) {
+      case "Program":
+        return true;
+      case "VariableDeclarator":
+        if (parent.init !== node) return false;
+        break;
+      case "LogicalExpression":
+        if (parent.left !== node) return false;
+        break;
+      case "ConditionalExpression":
+        if (parent.test !== node) return false;
+        break;
+      case "CallExpression":
+      case "MemberExpression":
+        if (parent.optional) return false;
+        break;
+      case "VariableDeclaration":
+      case "ExportNamedDeclaration":
+      case "ExportDefaultDeclaration":
+      case "ExpressionStatement":
+      case "AwaitExpression":
+      case "BinaryExpression":
+      case "UnaryExpression":
+      case "SequenceExpression":
+      case "TemplateLiteral":
+        break;
+      default:
+        if (unwrapExpression(parent, TYPE_AND_PARENS) === parent) return false;
+    }
+  }
+  return false;
+}
 
 function hasRuntimeImport(
   script: RuleContext["file"]["scriptAst"],
@@ -294,15 +456,7 @@ function needsFrameworkRuntime(ctx: RuleContext, graph: ImportGraph, root: strin
 function callsContextHelper(ctx: RuleContext, file: string): boolean {
   const nuxt = ctx.project.nuxt;
   if (!nuxt || !isTransformedAppFile(file, nuxt)) return false;
-  if (
-    nuxt.autoImportsAuthoritative
-      ? !nuxt.autoImportEnabled
-      : staticOptionValue(
-          readStaticConfigOptions(ctx, "nuxt"),
-          (path) => path.join(".") === "imports.autoImport",
-        ) === false
-  )
-    return false;
+  if (appAutoImportsDisabled(ctx, nuxt)) return false;
   const key = `${RULE_ID}:framework-auto-imports`;
   let names = ctx.cache.get<{ pattern: RegExp; values: Set<string> }>(key);
   if (!names) {
@@ -333,6 +487,18 @@ function callsContextHelper(ctx: RuleContext, file: string): boolean {
   return (
     !!scope && runtimeReads(scope).some((reference) => names.values.has(reference.identifier.name))
   );
+}
+
+function appAutoImportsDisabled(
+  ctx: RuleContext,
+  nuxt: NonNullable<RuleContext["project"]["nuxt"]>,
+) {
+  return nuxt.autoImportsAuthoritative
+    ? !nuxt.autoImportEnabled
+    : staticOptionValue(
+        readStaticConfigOptions(ctx, "nuxt"),
+        (path) => path.join(".") === "imports.autoImport",
+      ) === false;
 }
 
 function isRuntimePackage(specifier: string) {

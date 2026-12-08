@@ -1,4 +1,5 @@
 import colors from "tailwindcss/colors";
+import { list } from "postcss";
 import { isRecord } from "../../../core/internal/utils.js";
 
 /** An sRGB color with 0–255 channels and a 0–1 alpha. */
@@ -78,6 +79,159 @@ export function literalColors(arbitraryValue: string): Array<{ text: string; nes
     }
   }
   return found;
+}
+
+type ThemePaint = "theme" | "transparent" | undefined;
+const variable = /^var\(\s*--((?:[\w\p{L}\p{N}-]|\\.)+)\s*\)$/iu;
+const cssFunction = /^([a-z-]+)\((.+)\)$/i;
+const dimension =
+  /^(?:0|[+-]?(?:\d*\.\d+|\d+)(?:[eE][+-]?\d+)?(?:[a-z]+|%)|(?:calc|min|max|clamp)\(.+\))$/i;
+const percentage = /^(?:[+-]?(?:\d*\.\d+|\d+)%|(?:calc|min|max|clamp)\(.+\))$/i;
+const borderStyle = /^(?:none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/i;
+const borderWidth = /^(?:thin|medium|thick)$/i;
+
+function valueParts(value: string): string[] {
+  return list.split(value, ["_", " ", "\t", "\n"], false);
+}
+
+function combinePaint(operands: readonly ThemePaint[]): ThemePaint {
+  if (!operands.length || operands.includes(undefined)) return undefined;
+  return operands.includes("theme") ? "theme" : "transparent";
+}
+
+function colorPaint(value: string): ThemePaint {
+  if (variable.test(value)) return "theme";
+  if (/^transparent$/i.test(value)) return "transparent";
+  const fn = cssFunction.exec(value);
+  if (!fn) return undefined;
+  const name = fn[1].toLowerCase();
+  if (name === "color-mix") {
+    const [method, ...colors] = list.comma(fn[2]);
+    if (!/^in(?:_|\s)/i.test(method) || colors.length !== 2) return undefined;
+    return combinePaint(
+      colors.map((operand) => {
+        const parts = valueParts(operand);
+        if (percentage.test(parts[0])) parts.shift();
+        else if (parts.length === 2 && (percentage.test(parts[1]) || variable.test(parts[1])))
+          parts.pop();
+        return parts.length === 1 ? colorPaint(parts[0]) : undefined;
+      }),
+    );
+  }
+  const [first, origin, ...channels] = valueParts(fn[2]);
+  if (
+    /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)$/.test(name) &&
+    /^from$/i.test(first) &&
+    channels.length > 0
+  )
+    return colorPaint(origin);
+  if (/^(?:oklch|oklab|lch|lab)$/.test(name) && !origin && variable.test(first)) return "theme";
+  return undefined;
+}
+
+function isDeclaredColor(value: string, colorTokens: ReadonlySet<string> | null): boolean {
+  const name = variable.exec(value)?.[1];
+  return !!(name?.startsWith("color-") && colorTokens?.has(name.slice("color-".length)));
+}
+
+function shadowPaint(
+  value: string,
+  maxLengths: number,
+  colorTokens: ReadonlySet<string> | null,
+): ThemePaint {
+  const parts = valueParts(value).filter((part) => !/^inset$/i.test(part));
+  const lengths = parts.filter((part) => dimension.test(part));
+  const colors = parts.filter((part) => !dimension.test(part));
+  if (lengths.length < 2 || lengths.length > maxLengths || colors.length !== 1) return undefined;
+  if (
+    lengths.length !== maxLengths &&
+    variable.test(colors[0]) &&
+    !isDeclaredColor(colors[0], colorTokens)
+  )
+    return undefined;
+  return colorPaint(colors[0]);
+}
+
+function gradientPaint(value: string, colorTokens: ReadonlySet<string> | null): ThemePaint {
+  const fn = /^(?:repeating-)?(?:linear|radial|conic)-gradient\((.+)\)$/i.exec(value);
+  if (!fn) return undefined;
+  const stops = list.comma(fn[1]);
+  const first = valueParts(stops[0]);
+  if (
+    stops.length > 2 &&
+    (/^(?:to|circle|ellipse|at|closest-side|closest-corner|farthest-side|farthest-corner|from|in)$/i.test(
+      first[0],
+    ) ||
+      dimension.test(first[0]) ||
+      (first.length === 1 && variable.test(first[0]) && !isDeclaredColor(first[0], colorTokens)))
+  )
+    stops.shift();
+  if (stops.length < 2) return undefined;
+  return combinePaint(
+    stops.map((stop) => {
+      const [color, ...positions] = valueParts(stop);
+      return positions.length <= 2 &&
+        positions.every((part) => dimension.test(part) || variable.test(part))
+        ? colorPaint(color)
+        : undefined;
+    }),
+  );
+}
+
+/** Recognize variables in color slots, not in an unrelated dimension, style, channel or weight. */
+export function themeCompositePaint(
+  value: string,
+  kind: string,
+  colorTokens: ReadonlySet<string> | null,
+): boolean {
+  if (!/var\(/i.test(value)) return false;
+  const layers = list.comma(value);
+  if (layers.length === 1 && valueParts(value).length === 1 && colorPaint(value) === "theme")
+    return true;
+  if (/^(?:bg|background(?:-image)?)$/.test(kind))
+    return (
+      combinePaint(
+        layers.map((layer) =>
+          valueParts(layer).length === 1
+            ? (gradientPaint(layer, colorTokens) ?? colorPaint(layer))
+            : undefined,
+        ),
+      ) === "theme"
+    );
+  if (kind.endsWith("shadow"))
+    return (
+      combinePaint(
+        layers.map((layer) =>
+          shadowPaint(layer, /^(?:drop|text)-shadow$/.test(kind) ? 3 : 4, colorTokens),
+        ),
+      ) === "theme"
+    );
+  if (kind === "filter") {
+    const filters = valueParts(value);
+    const shadows = filters.filter((part) => /^drop-shadow\(/i.test(part));
+    return (
+      filters.every((part) =>
+        /^(?:blur|brightness|contrast|drop-shadow|grayscale|hue-rotate|invert|opacity|saturate|sepia)\(.+\)$/i.test(
+          part,
+        ),
+      ) &&
+      combinePaint(
+        shadows.map((part) => shadowPaint(part.slice("drop-shadow(".length, -1), 3, colorTokens)),
+      ) === "theme"
+    );
+  }
+  if (/^(?:border(?:-.+)?|outline)$/.test(kind) && !kind.endsWith("-color")) {
+    const parts = valueParts(value);
+    const widths = parts.filter((part) => dimension.test(part) || borderWidth.test(part));
+    const styles = parts.filter((part) => borderStyle.test(part));
+    const colors = parts.filter((part) => !widths.includes(part) && !styles.includes(part));
+    return (
+      colors.length === 1 &&
+      colorPaint(colors[0]) === "theme" &&
+      (!variable.test(colors[0]) || (widths.length === 1 && styles.length === 1))
+    );
+  }
+  return false;
 }
 
 export function parseRgb(text: string): Rgb | undefined {
@@ -212,10 +366,70 @@ export function tailwindPaletteColor(name: string): Rgb | undefined {
   return typeof value === "string" ? parseRgb(value) : undefined;
 }
 
+/** The default Tailwind v4 palette entry that paints this color, such as `amber-800` for `#973c00`. */
+export function tailwindPaletteName(rgb: Rgb): string | undefined {
+  if (rgb[3] !== 1) return undefined;
+  const hex = hexColor(rgb);
+  for (const [hue, shades] of Object.entries(colors)) {
+    if (typeof shades === "string") {
+      const shadeRgb = parseRgb(shades);
+      if (shadeRgb && hexColor(shadeRgb) === hex) return hue;
+    }
+    if (!isRecord(shades)) continue;
+    for (const [shade, value] of Object.entries(shades)) {
+      const shadeRgb = typeof value === "string" ? parseRgb(value) : undefined;
+      if (shadeRgb && hexColor(shadeRgb) === hex) return `${hue}-${shade}`;
+    }
+  }
+  return undefined;
+}
+
+/** A fill white text reads on at 7:1 or better, so no mode changes what sits on it. */
+export function isDarkFill([r, g, b]: Rgb): boolean {
+  const linear = (channel: number) => {
+    const value = channel / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b) <= 0.1;
+}
+
 export function hexColor(rgb: Rgb): string {
   const channel = (value: number) =>
     Math.round(Math.max(0, Math.min(255, value)))
       .toString(16)
       .padStart(2, "0");
   return `#${channel(rgb[0])}${channel(rgb[1])}${channel(rgb[2])}${rgb[3] === 1 ? "" : channel(rgb[3] * 255)}`;
+}
+
+// A gradient through three hues at least this far apart reads as a rainbow, not a themed surface.
+const hueSpread = 30;
+
+/** The HSL hue of a color in degrees, or undefined for a gray. */
+export function hueOf([r, g, b]: Rgb): number | undefined {
+  const max = Math.max(r, g, b);
+  const chroma = max - Math.min(r, g, b);
+  if (chroma < 40) return undefined;
+  const sector =
+    max === r
+      ? ((g - b) / chroma + 6) % 6
+      : max === g
+        ? (b - r) / chroma + 2
+        : (r - g) / chroma + 4;
+  return sector * 60;
+}
+
+/** For each starting hue, the next two earliest eligible hues leave the most room for the wraparound gap. */
+export function hasRainbowHues(hues: readonly number[]): boolean {
+  if (hues.length < 3) return false;
+  const sorted = hues.toSorted((left, right) => left - right);
+  let second = 1;
+  let third = 2;
+  for (const first of sorted) {
+    while (second < sorted.length && sorted[second] - first < hueSpread) second++;
+    if (second === sorted.length) return false;
+    while (third < sorted.length && sorted[third] - sorted[second] < hueSpread) third++;
+    if (third === sorted.length) return false;
+    if (360 - (sorted[third] - first) >= hueSpread) return true;
+  }
+  return false;
 }

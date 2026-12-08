@@ -218,6 +218,8 @@ test("CLI returns Nuxt diagnostic exit codes without throwing", async () => {
       const result = await runWithCapturedStdout(() =>
         main(
           [
+            "--extends",
+            "auto,nuxt/strict",
             "--rules",
             "nuxt/hydration/no-browser-global-in-universal-code",
             "--format",
@@ -320,6 +322,202 @@ const heading = computed(() => "Events");
       expect(auto.output).not.toContain("vue/reactivity/no-constant-computed");
       const strict = await runCli([".", "--extends", "auto,vue/strict"], root);
       expect(strict.output).toContain("vue/reactivity/no-constant-computed");
+    },
+  );
+});
+
+test("Vue presets distinguish missing cleanup from uncertain cleanup", async () => {
+  await withFixture(
+    {
+      "package.json": JSON.stringify({ dependencies: { vue: "^3.5.0" } }),
+      "src/Panel.vue": `<script setup>
+import { onUnmounted } from 'vue'
+let lost = setInterval(tick, 1000)
+lost = 0
+const maybe = setInterval(tick, 1000)
+onUnmounted(() => {
+  clearInterval(lost)
+  if (isActive()) clearInterval(maybe)
+})
+</script>`,
+    },
+    async (root) => {
+      const cleanup = async (preset: string) => {
+        const run = await runCli(
+          [".", "--no-cache", "--format", "json", "--extends", preset],
+          root,
+        );
+        const { diagnostics } = JSON.parse(run.output) as {
+          diagnostics: { code: string; location: { line: number } }[];
+        };
+        return diagnostics
+          .filter(({ code }) => code === "VUE0004" || code === "VUE0058")
+          .map(({ code, location }) => [location.line, code]);
+      };
+      expect(await cleanup("auto")).toEqual([]);
+      expect(await cleanup("auto,vue/strict")).toEqual([
+        [3, "VUE0004"],
+        [5, "VUE0058"],
+      ]);
+    },
+  );
+});
+
+test.each([
+  [
+    "an alias reset after a nested release",
+    `let timer = 0
+onMounted(() => { timer = setInterval(tick, 1000) })
+onUnmounted(() => {
+  let handle = timer
+  try { clearInterval(handle) } finally { console.log('stopped') }
+  handle = 0
+})`,
+    "VUE0058",
+  ],
+  [
+    "an alias reset before a nested release",
+    `let timer = 0
+onMounted(() => { timer = setInterval(tick, 1000) })
+onUnmounted(() => {
+  let handle = timer
+  handle = 0
+  try { clearInterval(handle) } finally { console.log('stopped') }
+})`,
+    "VUE0004",
+  ],
+  [
+    "a reset bypassed after acquiring the handle",
+    `let timer = 0
+onMounted(() => {
+  if (document.hasFocus()) {
+    timer = setInterval(tick, 1000)
+    return
+  }
+  timer = 0
+})
+onUnmounted(() => clearInterval(timer))`,
+    "VUE0058",
+  ],
+  [
+    "a reset reached after conditional acquisition",
+    `let timer = 0
+onMounted(() => {
+  if (document.hasFocus()) timer = setInterval(tick, 1000)
+  timer = 0
+})
+onUnmounted(() => clearInterval(timer))`,
+    "VUE0004",
+  ],
+  [
+    "a reset reached after a caught throw",
+    `let timer = 0
+onMounted(() => {
+  try {
+    timer = setInterval(tick, 1000)
+    if (document.hasFocus()) throw new Error('recoverable')
+  } catch { console.warn('handled') }
+  timer = 0
+})
+onUnmounted(() => clearInterval(timer))`,
+    "VUE0004",
+  ],
+  [
+    "a reset bypassed by breaking out of a switch case",
+    `let timer = 0
+onMounted(() => {
+  switch (location.hash) {
+    case '#start': {
+      try {
+        timer = setInterval(tick, 1000)
+        if (document.hasFocus()) throw new Error('recoverable')
+      } catch { break }
+      timer = 0
+      break
+    }
+  }
+})
+onUnmounted(() => clearInterval(timer))`,
+    "VUE0058",
+  ],
+  [
+    "a reset reached after breaking out of an inner switch",
+    `let timer = 0
+onMounted(() => {
+  try {
+    timer = setInterval(tick, 1000)
+    if (document.hasFocus()) throw new Error('recoverable')
+  } catch {
+    switch (location.hash) { case '#stop': break }
+  }
+  timer = 0
+})
+onUnmounted(() => clearInterval(timer))`,
+    "VUE0004",
+  ],
+  [
+    "a reset bypassed by a rethrow",
+    `let timer = 0
+onMounted(() => {
+  try {
+    timer = setInterval(tick, 1000)
+    if (document.hasFocus()) throw new Error('recoverable')
+  } catch (error) { throw error }
+  timer = 0
+})
+onUnmounted(() => clearInterval(timer))`,
+    "VUE0058",
+  ],
+  [
+    "a reset reached after an intervening caught throw",
+    `let timer = 0
+onMounted(() => {
+  timer = setInterval(tick, 1000)
+  try { if (document.hasFocus()) throw new Error('recoverable') }
+  catch { console.warn('handled') }
+  timer = 0
+})
+onUnmounted(() => clearInterval(timer))`,
+    "VUE0004",
+  ],
+  [
+    "sibling composables called from setup",
+    `let timer = 0
+function useStart() { onMounted(() => { timer = setInterval(tick, 1000) }) }
+function useStop() { onUnmounted(() => clearInterval(timer)) }
+useStart()
+useStop()`,
+    "VUE0058",
+  ],
+  [
+    "a teardown composable not called from setup",
+    `let timer = 0
+function useStart() { onMounted(() => { timer = setInterval(tick, 1000) }) }
+function useStop() { onUnmounted(() => clearInterval(timer)) }
+useStart()`,
+    "VUE0004",
+  ],
+])("Vue classifies cleanup evidence for %s", async (_name, setup, expected) => {
+  await withFixture(
+    {
+      "package.json": JSON.stringify({ dependencies: { vue: "^3.5.0" } }),
+      "src/Panel.vue": `<script setup>
+import { onMounted, onUnmounted } from 'vue'
+${setup}
+</script>`,
+    },
+    async (root) => {
+      const auto = await runCli([".", "--no-cache", "--format", "json"], root);
+      const strict = await runCli(
+        [".", "--no-cache", "--format", "json", "--extends", "auto,vue/strict"],
+        root,
+      );
+      const cleanupCodes = (output: string) => {
+        const { diagnostics } = JSON.parse(output) as { diagnostics: { code: string }[] };
+        return diagnostics.map(({ code }) => code).filter((code) => /^VUE00(04|58)$/.test(code));
+      };
+      expect(cleanupCodes(auto.output)).toEqual([]);
+      expect(cleanupCodes(strict.output)).toEqual([expected]);
     },
   );
 });

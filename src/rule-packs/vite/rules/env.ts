@@ -1,3 +1,4 @@
+import { parseEnv } from "node:util";
 import type { SFCDescriptor } from "@vue/compiler-sfc";
 import { basename, dirname, isAbsolute, relative, resolve } from "pathe";
 import { createRule, type RuleContext } from "../../../core/index.js";
@@ -96,17 +97,22 @@ export const noClientSecretPattern = createRule({
           exposure &&
           !exposure.hasObjectDefine &&
           !exposure.defineKeys.includes(name) &&
-          !exposure.prefixes.some((prefix) => name.startsWith(prefix))
+          (exposure.responseCodeKeys.includes(name) ||
+            !exposure.prefixes.some((prefix) => name.startsWith(prefix)))
         )
           return;
+        const codeList = !exposure && checkoutCodeList(ctx, name);
         ctx.report(
           diagnostics.VITE0009({
-            why: `import.meta.env.${name} has a secret-looking name. If ${name} matches envPrefix, Vite inlines its value into the client bundle.`,
+            why: codeList
+              ? `import.meta.env.${name} has a secret-looking name, but every dotenv file in the app's local checkout that assigns it holds a list of numeric codes, not a secret. A mode, env directory, or process environment override that a static scan cannot see may still expose a secret under this name.`
+              : `import.meta.env.${name} has a secret-looking name. If ${name} matches envPrefix, Vite inlines its value into the client bundle.`,
             fix: "Rename the variable so it does not match envPrefix, read it from process.env in server-only code, and call that code from the client.",
           }),
           {
             ruleId: "vite/env/no-client-secret-pattern",
-            severity: ctx.severity,
+            severity: codeList ? "info" : ctx.severity,
+            ...(codeList && { confidence: "heuristic-low" as const }),
             category: "security",
             file: ctx.file.path,
             range: ctx.range(node),
@@ -117,18 +123,50 @@ export const noClientSecretPattern = createRule({
   },
 });
 
+const CODE_LIST = /^[+-]?\d+(?:[ \t]*,[ \t]*[+-]?\d+)+$/;
+const DOTENV_FILE = /^\.env(?:\..+)?$/s;
+
+function checkoutCodeList(ctx: RuleContext, name: string): boolean {
+  if (!name.endsWith("_TOKEN_CODES")) return false;
+  const { fs, project } = ctx;
+  const owner = owningWorkspacePackage(ctx);
+  if (owner && owner.framework !== "vite" && owner.framework !== "vue") return false;
+  const root = resolve(project.root, owner?.root ?? ".");
+  const path = relative(root, ctx.file.path);
+  if (!path || path === ".." || path.startsWith("../") || isAbsolute(path)) return false;
+  for (let dir = dirname(resolve(root, path)); dir !== root; dir = dirname(dir)) {
+    if (fs.exists(resolve(dir, "package.json")) || findConfig(ctx, dir, VITE_CONFIG_FILES))
+      return false;
+  }
+  let assigned = false;
+  for (const entry of fs.readDir(root) ?? []) {
+    if (!DOTENV_FILE.test(entry.name) || entry.name === ".env.example" || entry.isDirectory())
+      continue;
+    const file = resolve(root, entry.name);
+    if (!fs.stat(file)?.isFile()) return false;
+    const text = fs.readText(file);
+    if (text === undefined) return false;
+    const value = parseEnv(text)[name];
+    if (value === undefined) continue;
+    if (!CODE_LIST.test(value.trim())) return false;
+    assigned = true;
+  }
+  return assigned;
+}
+
 interface EnvExposureEvidence {
   root: string;
   prefixes: string[];
   defineKeys: string[];
   hasObjectDefine: boolean;
+  responseCodeKeys: string[];
 }
 
 function envExposureEvidence(runtime: unknown, root: string): EnvExposureEvidence | undefined {
   if (!isRecord(runtime)) return;
   const evidence = runtime.envExposure;
   if (!isRecord(evidence)) return;
-  const { root: owner, prefixes, defineKeys, hasObjectDefine } = evidence;
+  const { root: owner, prefixes, defineKeys, hasObjectDefine, responseCodeKeys } = evidence;
   if (
     owner !== root ||
     !Array.isArray(prefixes) ||
@@ -138,7 +176,17 @@ function envExposureEvidence(runtime: unknown, root: string): EnvExposureEvidenc
     typeof hasObjectDefine !== "boolean"
   )
     return;
-  return { root, prefixes, defineKeys, hasObjectDefine };
+  return {
+    root,
+    prefixes,
+    defineKeys,
+    hasObjectDefine,
+    responseCodeKeys:
+      Array.isArray(responseCodeKeys) &&
+      [...responseCodeKeys].every((key) => typeof key === "string" && key.endsWith("_TOKEN_CODES"))
+        ? responseCodeKeys
+        : [],
+  };
 }
 
 export const preferDirectImportMetaEnvAccess = createRule({

@@ -1,0 +1,42 @@
+{
+  "rule": "design-system/no-inline-styles",
+  "positives": [
+    {
+      "corpus": "capgo",
+      "file": "src/pages/login.vue",
+      "line": 101,
+      "messagePrefix": "Inline style sets",
+      "note": "an all-static style binding still fires"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/package/InfoRow.vue",
+      "line": 94,
+      "messagePrefix": "Inline style sets margin-left",
+      "note": "style=\"margin-left: 0\" has no runtime key beside it; ml-0 names it"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "capgo",
+      "file": "src/components/BundlePreviewFrame.vue",
+      "line": 322,
+      "messagePrefix": "Inline style sets height",
+      "note": "height: '100%' sits beside a width computed from currentDevice, so the binding has to stay inline"
+    },
+    {
+      "corpus": "sink",
+      "file": "app/components/dashboard/analysis/metrics/Locations.vue",
+      "line": 190,
+      "messagePrefix": "Inline style sets width",
+      "note": "width: '100%' sits beside a height chosen by isMounted"
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/components/app/ContextMenu.vue",
+      "line": 5,
+      "messagePrefix": "Inline style sets z-index",
+      "note": "z-index: 100 sits in a template string whose top and left come from position"
+    }
+  ]
+}

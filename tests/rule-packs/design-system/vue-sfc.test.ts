@@ -325,6 +325,9 @@ const themed = [
   "@media not screen and (prefers-color-scheme: dark) { .card { color: #0b102c; } }",
   "@media ((prefers-color-scheme: dark) or (min-width: 768px)) and (color) { .card { color: #0b102d; } }",
   "@variant dark { .card { color: #fafaf9; } }",
+  ".vc-light .vc-pane-container { background: #f6f8fa; color: #010101; }",
+  ".vc-dark .vc-pane-container { background: #131316; color: #fefefe; }",
+  ".vc-lightbox .card { color: #0b102e; }",
   ".dark-gray { color: #111111; }",
   ".darkness .card { color: #222222; }",
   "</style>",
@@ -347,7 +350,7 @@ test("skips <style> colors that define a color scheme or theme variant", async (
     rules: [noRawColors],
     files,
   });
-  const reported = [...themed.matchAll(/#0b102[0-9a-d]/g)].map(([text]) => text);
+  const reported = [...themed.matchAll(/#0b102[0-9a-f]/g)].map(([text]) => text);
   expect(located(sites(result.diagnostics), files)).toEqual(
     [...reported, "#111111", "#222222", "#ffffff"].map((text) => [
       "DS0002",
@@ -1196,8 +1199,76 @@ test("DS0004 skips theme-variable and runtime inline styles and keeps constant o
     [9, "Custom property --background hardcodes"],
     [11, "Inline style sets color."],
     [12, "Inline style sets zIndex."],
-    [16, "Inline style sets margin."],
   ]);
+});
+
+test("DS0004 skips static keys that sit beside a runtime key and keeps all-static bindings", async () => {
+  const source = [
+    "<script setup>",
+    "const props = defineProps(['top', 'width'])",
+    "</script>",
+    "<template>",
+    "  <b :style=\"{ width: `${props.width}px`, height: '100%' }\" />",
+    "  <b :style=\"{ height: ready ? '100%' : 'auto', width: props.width }\" />",
+    '  <b :style="`top: ${props.top}px; z-index: 100;`" />',
+    "  <b :style=\"{ height: '100%', width: '100%' }\" />",
+    '  <b :style="`z-index: 100; margin: 4px`" />',
+    '  <b :style="{ marginLeft: 0 }" />',
+    "</template>",
+    "",
+  ].join("\n");
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    files: { "src/styles.css": theme, "src/Story.vue": source },
+  });
+  expect(sites(result.diagnostics).map((d) => d.range!.line)).toEqual([8, 8, 9, 9, 10]);
+});
+
+test("DS0004 classifies effective entries of spread style objects", async () => {
+  const source = [
+    '<script setup lang="ts">',
+    "const props = defineProps(['width', 'property'])",
+    "const base = { height: '100%' }",
+    "const mixed = { ...base, width: props.width }",
+    "</script>",
+    "<template>",
+    "  <b :style=\"{ ...{ width: '100%' }, height: '100%' }\" />",
+    "  <b :style=\"{ ...{ height: '100%' }, width: props.width }\" />",
+    '  <b :style="mixed" />',
+    "  <b :style=\"{ [props.property]: 1, height: '100%' }\" />",
+    "  <b :style=\"{ ...{ width: props.width }, width: '100%', height: '100%' }\" />",
+    "  <b :style=\"{ ...base, ['width']: '100%' }\" />",
+    '  <b v-bind="{ style: { ...base, width: props.width } }" />',
+    "  <b :style=\"{ ...props, height: '100%' }\" />",
+    "</template>",
+  ].join("\n");
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    files: { "src/styles.css": theme, "src/Story.vue": source },
+  });
+  expect(sites(result.diagnostics).map((d) => d.range!.line)).toEqual([3, 7, 7, 11, 11, 12]);
+});
+
+test("DS0004 ignores CSS comments when looking for runtime declarations", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    files: {
+      "src/styles.css": theme,
+      "src/Story.vue": [
+        "<template>",
+        '  <b :style="`height: 100%; /* ${id} */`" />',
+        "  <b :style=\"`height: 100%; content: '/* ${id} */'`\" />",
+        "</template>",
+      ].join("\n"),
+    },
+  });
+  expect(sites(result.diagnostics).map((d) => d.range!.line)).toEqual([2]);
 });
 
 test("DS0004 skips arithmetic over a theme variable or the element's own box", async () => {
@@ -1421,6 +1492,7 @@ test.each([
         '<b :style="{ color: props.color }" />',
         '<b style="color: var(--color-primary)" />',
         '<b style="color: #ff0000" />',
+        "<b :style=\"{ '--probe': '#0000' }\" />",
         "</template>",
       ].join("\n"),
     },
@@ -1543,4 +1615,71 @@ const { style } = ${call}()
   expect(sites(result.diagnostics).map(({ file }) => Number(/(\d)\.vue$/.exec(file)?.[1]))).toEqual(
     expected,
   );
+});
+
+test("DS0004 skips custom properties set to a transparent color and keeps painted ones", async () => {
+  const source = [
+    "<template>",
+    "  <i :style=\"{ '--vis-crosshair': '#0000', '--vis-edge': 'transparent', '--vis-tint': '#00000000' }\" />",
+    "  <i :style=\"{ '--vis-fill': '#ff0000' }\" />",
+    "  <i :style=\"{ '--vis-mix': 'color-mix(in srgb, #0000 50%, #ff0000)' }\" />",
+    '  <i style="--vis-line: #0000" />',
+    '  <i style="--vis-line: #0000; --vis-fill: #ff0000" />',
+    "  <i :style=\"{ '--vis-mix': '/* ) */ color-mix(in srgb, #0000, currentColor)' }\" />",
+    '  <i style="--vis-repeated: #0000; --vis-repeated: #ff0000" />',
+    "  <i :style=\"{ '--vis-line': 'rgb(255 0 0 / 0%)' }\" />",
+    "</template>",
+    "",
+  ].join("\n");
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    files: { "src/styles.css": theme, "src/Story.vue": source },
+  });
+  expect(
+    sites(result.diagnostics).map((d) => [d.range!.line, d.why.split(" ").slice(0, 3).join(" ")]),
+  ).toEqual([
+    [3, "Custom property --vis-fill"],
+    [4, "Custom property --vis-mix"],
+    [6, "Custom property --vis-fill"],
+    [7, "Custom property --vis-mix"],
+    [8, "Custom property --vis-repeated"],
+  ]);
+});
+
+test("DS0004 honors effective denies for transparent custom properties", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    config: {
+      rules: {
+        "design-system/no-inline-styles": [
+          "warn",
+          {
+            deny: ["--global"],
+            contracts: [
+              { pattern: "^Panel$", deny: ["--panel-*"] },
+              { pattern: "^Card$", message: "Use the card theme." },
+            ],
+          },
+        ],
+      },
+    },
+    files: {
+      "src/styles.css": theme,
+      "src/Box.vue": [
+        "<template>",
+        "<i :style=\"{ '--global': '#0000' }\" />",
+        "<Panel :style=\"{ '--panel-color': '#0000' }\" />",
+        "<Panel :style=\"{ '--global': '#0000' }\" />",
+        "<Card :style=\"{ '--probe': '#0000' }\" />",
+        "<Card :style=\"{ '--global': '#0000' }\" />",
+        "</template>",
+      ].join("\n"),
+    },
+  });
+  expect(sites(result.diagnostics).map(({ range }) => range?.line)).toEqual([2, 3, 6]);
+  expect(sites(result.diagnostics).at(-1)?.why).toContain("Use the card theme.");
 });

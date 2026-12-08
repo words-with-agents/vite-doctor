@@ -32,6 +32,7 @@ import {
   propertyName,
   scopeNode,
   scopeProgram,
+  staticString,
   type Node,
   type NodeOf,
 } from "../../../../core/ast.js";
@@ -154,21 +155,27 @@ export function resolveComponentFile(
 export function componentState(
   ctx: RuleContext,
   file: string,
+  positionalModels?: ReadonlySet<string>,
   seen: Set<string> = new Set(),
 ): ComponentState {
   // Both the remaining depth and cycle exclusions affect recursive conclusions.
-  const key = `vue/component-state:${JSON.stringify([file, [...seen].sort()])}`;
+  const key = `vue/component-state:${JSON.stringify([file, [...seen].sort(), [...(positionalModels ?? [])].sort()])}`;
   const cached = ctx.cache.get<ComponentState>(key);
   if (cached) return cached;
   if (seen.has(file) || seen.size >= MAX_DEPTH) return { kind: "stateless", file };
   seen.add(file);
-  const state = readComponentState(ctx, file, seen);
+  const state = readComponentState(ctx, file, seen, positionalModels);
   seen.delete(file);
   ctx.cache.set(key, state);
   return state;
 }
 
-function readComponentState(ctx: RuleContext, file: string, seen: Set<string>): ComponentState {
+function readComponentState(
+  ctx: RuleContext,
+  file: string,
+  seen: Set<string>,
+  positionalModels: ReadonlySet<string> | undefined,
+): ComponentState {
   const name = basename(file);
   const text = ctx.fs.readText(file);
   if (text === undefined)
@@ -196,7 +203,16 @@ function readComponentState(ctx: RuleContext, file: string, seen: Set<string>): 
     sourceType: "module",
     dialect: script.lang === "tsx" || script.lang === "jsx" ? script.lang : "ts",
   });
-  const scriptEvidence = scriptState(ctx, file, text, scope, descriptor, templateRefs, template);
+  const scriptEvidence = scriptState(
+    ctx,
+    file,
+    text,
+    scope,
+    descriptor,
+    templateRefs,
+    template,
+    positionalModels,
+  );
   if (scriptEvidence) return { kind: "stateful", file, evidence: scriptEvidence };
 
   let unknown: string | undefined;
@@ -224,7 +240,7 @@ function readComponentState(ctx: RuleContext, file: string, seen: Set<string>): 
           unknown ??= `<${node.tag}>, which Doctor could not read and whose name says it holds input or open state`;
         return;
       }
-      const state = componentState(ctx, child, seen);
+      const state = componentState(ctx, child, undefined, seen);
       if (state.kind === "stateful")
         stateful = `<${node.tag}>, which keeps it in ${state.evidence}`;
       else if (state.kind === "unknown") unknown ??= `<${node.tag}>: ${state.evidence}`;
@@ -242,6 +258,7 @@ function scriptState(
   descriptor: SFCDescriptor,
   templateRefs: Set<string>,
   template: TemplateRootNode | null,
+  positionalModels: ReadonlySet<string> | undefined,
 ): string | undefined {
   const setup = descriptor.scriptSetup?.loc;
   const inSetupBlock = (node: Node) =>
@@ -275,6 +292,15 @@ function scriptState(
       api &&
       (perInstance || inSetupBlock(node)) &&
       !isTemplateRef(node, parent, templateRefs, api) &&
+      !(
+        api === "defineModel" &&
+        inSetupBlock(node) &&
+        node.callee.type === "Identifier" &&
+        node.callee.name === "defineModel" &&
+        positionalModels?.has(
+          camelize(staticString(unwrapTs(node.arguments.at(0))) ?? "modelValue"),
+        )
+      ) &&
       !(
         api === "reactive" &&
         inSetupBlock(node) &&
