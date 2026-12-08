@@ -492,6 +492,39 @@ test("stays quiet in an app with ssr: false (sink app/components/dashboard/migra
   ).toEqual([]);
 });
 
+const layeredSpa = {
+  "nuxt.config.ts": "export default defineNuxtConfig({ ssr: false, extends: ['./layer'] })",
+  "layer/nuxt.config.ts": "export default defineNuxtConfig({})",
+  "app/pages/index.vue": "<script setup>router.replace('/login')</script>",
+  "layer/app/pages/from-layer.vue": "<script setup>router.replace('/login')</script>",
+};
+
+test.each([false, true])(
+  "uses resolved SSR settings in an app with an inherited layer (ssr: %s)",
+  async (ssr) => {
+    const result = await runRuleFixture({
+      framework: "nuxt",
+      rule: noRouterNavigationInSetup,
+      files: {
+        ...layeredSpa,
+        ".nuxt/doctor.manifest.json": layeredSpaManifest(ssr),
+      },
+    });
+    expect(result.diagnostics).toHaveLength(ssr ? 2 : 0);
+  },
+);
+
+function layeredSpaManifest(ssr: boolean) {
+  return JSON.stringify({
+    generatedAt: new Date(Date.now() + 60_000).toISOString(),
+    ssr,
+    layers: [
+      { root: ".", srcDir: "app", priority: 0 },
+      { root: "layer", srcDir: "app", priority: 1 },
+    ],
+  });
+}
+
 test("reports setup navigation in a nested SSR page under a SPA root", async () => {
   const result = await runRuleFixture({
     framework: "nuxt",
@@ -503,6 +536,22 @@ test("reports setup navigation in a nested SSR page under a SPA root", async () 
     },
   });
   expect(result.diagnostics).toHaveLength(1);
+});
+
+test("reports setup navigation in an independent SSR app alongside a layered SPA", async () => {
+  const result = await runRuleFixture({
+    framework: "nuxt",
+    rule: noRouterNavigationInSetup,
+    files: {
+      ...layeredSpa,
+      ".nuxt/doctor.manifest.json": layeredSpaManifest(false),
+      "demo/nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",
+      "demo/app/pages/index.vue": "<script setup>router.replace('/login')</script>",
+    },
+  });
+  expect(result.diagnostics.map(({ file }) => file)).toContainEqual(
+    expect.stringMatching(/(?:^|\/)demo\/app\/pages\/index\.vue$/),
+  );
 });
 
 test("reports setup navigation in a nested SPA component rendered by an SSR app", async () => {

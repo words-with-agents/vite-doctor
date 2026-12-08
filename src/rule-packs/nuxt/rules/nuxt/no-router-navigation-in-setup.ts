@@ -1,5 +1,5 @@
 import { classifyExecutionEvidence, createRule, isClientOnlyPath, report } from "./shared.js";
-import { nuxtAppSources } from "./file-classification.js";
+import { isSingleNuxtApp } from "./file-classification.js";
 import { isFunctionNode } from "./async-data.js";
 import { createNuxtRuntimeEvidence } from "./evidence.js";
 import { routingCalleeName, routingReferences } from "./routing-bindings.js";
@@ -32,7 +32,7 @@ export const noRouterNavigationInSetup = createRule({
     if (
       !evidence.isRuntimeAppFile() ||
       isClientOnlyPath(ctx.file.relativePath) ||
-      (ctx.project.nuxt?.ssrDisabled && nuxtAppSources(ctx).length === 1)
+      (ctx.project.nuxt?.ssrDisabled && isSingleNuxtApp(ctx))
     )
       return;
     const visit = (node: NodeOf<"CallExpression" | "NewExpression">) => {
