@@ -10,31 +10,30 @@ import {
   unwrapExpression,
   PARENS,
   TYPE_AND_PARENS,
+  TYPE_PARENS_CHAIN,
+  TYPE_PARENS_CHAIN_AWAIT,
   type Node,
   type NodeOf,
   memberName,
+  moduleExportName,
+  scopeNode,
 } from "../../../core/ast.js";
+import {
+  analyzeScript,
+  scopeDialect,
+  type ScopeVariable,
+} from "../../../core/internal/script-scope.js";
 
-/**
- * Methods of Puppeteer, Playwright, and the ViteHub Browser API that run a function they are given in the page, not in
- * the server. Its body may read `window` and `document`.
- */
-const IN_PAGE_METHODS: ReadonlySet<string> = new Set([
-  "$$eval",
-  "$eval",
-  "addInitScript",
-  "evaluate",
-  "evaluateHandle",
-  "evaluateOnNewDocument",
-  "waitForFunction",
-]);
+const PLAYWRIGHT_MODULES = new Set(["playwright", "playwright-core", "@playwright/test"]);
+const PLAYWRIGHT_ENGINES = new Set(["chromium", "firefox", "webkit"]);
+const PUPPETEER_MODULES = new Set(["puppeteer", "puppeteer-core"]);
 
 export const noBrowserApiInServer = createRule({
   meta: {
     id: "nitro/server/no-browser-api",
     title: "Do not use browser APIs in Nitro server files",
     description:
-      "Reports window, document, localStorage, sessionStorage, navigator, location, ResizeObserver, and IntersectionObserver used as globals in Nitro server files, unless a typeof x !== 'undefined' check guards the use. Skips a function passed to an in-page API such as page.evaluate, page.$eval, or page.addInitScript, which runs in the browser.",
+      "Reports window, document, localStorage, sessionStorage, navigator, location, ResizeObserver, and IntersectionObserver used as globals in Nitro server files, unless a typeof x !== 'undefined' check guards the use. Skips inline callbacks passed in the browser callback position of APIs such as page.evaluate or locator.evaluateAll when the receiver traces to a recognized browser library import.",
     why: "Nitro server code may run without browser APIs. Reading an absent global as an identifier throws a ReferenceError. Where navigator or storage APIs exist, they describe or belong to the server runtime, not the visitor's browser.",
     recommendedReplacement:
       "Read request data from the event: getRequestURL(event) for the URL, getRequestHeader(event, 'user-agent') for the browser's user agent, getCookie(event, name) instead of localStorage. Move DOM work to app code that runs in the browser.",
@@ -48,6 +47,11 @@ export const noBrowserApiInServer = createRule({
   },
   create(ctx) {
     if (!isNitroServerFile(ctx)) return;
+    let bindings: ReturnType<typeof scriptBindings> | undefined;
+    const bindingOf: BindingLookup = (node) => {
+      bindings ??= scriptBindings(ctx.file.text, ctx.file.path);
+      return bindings.get(node.start);
+    };
     return {
       Identifier(node) {
         if (!BROWSER_GLOBALS.has(node.name)) return;
@@ -65,7 +69,7 @@ export const noBrowserApiInServer = createRule({
           ctx.helpers.isTypeofOperand(expression) ||
           isObjectPropertyKey(node) ||
           ctx.helpers.hasLocalBinding(node) ||
-          isInPageFunction(node)
+          isInPageFunction(node, bindingOf)
         )
           return;
         const isSameGlobal = (identifier: Node | null | undefined) =>
@@ -104,23 +108,185 @@ export const noBrowserApiInServer = createRule({
   },
 });
 
-const transparent: ReadonlySet<string> = TYPE_AND_PARENS;
+function scriptBindings(text: string, path: string) {
+  const bindings = new Map<number, ScopeVariable>();
+  const scope = analyzeScript(text, scopeDialect(path));
+  if (scope)
+    for (const reference of scope.references.values()) {
+      if (reference.resolved) bindings.set(reference.identifier.range[0], reference.resolved);
+    }
+  return bindings;
+}
 
-function isInPageFunction(node: Node): boolean {
+type BindingLookup = (node: Node) => ScopeVariable | undefined;
+
+type BrowserLibrary = "playwright" | "puppeteer" | "vitehub";
+type Receiver = {
+  library: BrowserLibrary;
+  kind: "module" | "launcher" | "factory" | "browser" | "context" | "page" | "frame" | "locator";
+};
+
+function browserReceiver(
+  input: Node | null | undefined,
+  bindingOf: BindingLookup,
+  seen = new Set<ScopeVariable>(),
+): Receiver | undefined {
+  const node = unwrapExpression(input, TYPE_PARENS_CHAIN_AWAIT);
+  if (node?.type === "Identifier") {
+    const binding = bindingOf(node);
+    if (binding?.defs.length !== 1 || seen.has(binding)) return;
+    seen.add(binding);
+    const definition = binding.defs[0];
+    if (
+      definition.type === "Variable" &&
+      definition.parent.kind === "const" &&
+      definition.node.id.type === "Identifier" &&
+      !binding.references.some((reference) => !reference.init && reference.isWrite())
+    )
+      return browserReceiver(scopeNode(definition.node.init), bindingOf, seen);
+    if (
+      definition.type !== "ImportBinding" ||
+      definition.parent.type !== "ImportDeclaration" ||
+      definition.parent.importKind === "type"
+    )
+      return;
+    const source = String(definition.parent.source.value);
+    const specifier = scopeNode(definition.node);
+    if (specifier.type === "ImportSpecifier" && specifier.importKind !== "type")
+      return browserExport(source, moduleExportName(specifier.imported));
+    if (
+      specifier.type !== "ImportNamespaceSpecifier" &&
+      specifier.type !== "ImportDefaultSpecifier"
+    )
+      return;
+    if (
+      PLAYWRIGHT_MODULES.has(source) &&
+      (source !== "@playwright/test" || specifier.type === "ImportNamespaceSpecifier")
+    )
+      return { library: "playwright", kind: "module" };
+    if (PUPPETEER_MODULES.has(source)) return { library: "puppeteer", kind: "launcher" };
+    if (source === "vite-hub/browser" && specifier.type === "ImportNamespaceSpecifier")
+      return { library: "vitehub", kind: "module" };
+    return;
+  }
+  if (node?.type === "MemberExpression") {
+    const name = memberName(node, PARENS);
+    const receiver = browserReceiver(node.object, bindingOf, seen);
+    if (receiver?.kind === "module" && name) {
+      if (receiver.library === "playwright" && PLAYWRIGHT_ENGINES.has(name))
+        return { library: "playwright", kind: "launcher" };
+      if (receiver.library === "vitehub" && name === "useBrowser")
+        return { library: "vitehub", kind: "factory" };
+    }
+    return;
+  }
+  if (node?.type !== "CallExpression") return;
+  const callee = unwrapExpression(node.callee, TYPE_PARENS_CHAIN);
+  if (callee.type !== "MemberExpression") {
+    const factory = browserReceiver(callee, bindingOf, seen);
+    if (factory?.kind === "factory") return { library: factory.library, kind: "browser" };
+    return;
+  }
+  const receiver = browserReceiver(callee.object, bindingOf, seen);
+  if (!receiver) return;
+  const { library, kind } = receiver;
+  switch (memberName(callee, PARENS)) {
+    case "useBrowser":
+      if (kind === "module" && library === "vitehub") return { library, kind: "browser" };
+      break;
+    case "launch":
+    case "connect":
+      if (kind === "launcher") return { library, kind: "browser" };
+      break;
+    case "connectOverCDP":
+      if (kind === "launcher" && library === "playwright") return { library, kind: "browser" };
+      break;
+    case "launchPersistentContext":
+      if (kind === "launcher" && library === "playwright") return { library, kind: "context" };
+      break;
+    case "newContext":
+      if (kind === "browser" && library === "playwright") return { library, kind: "context" };
+      break;
+    case "createBrowserContext":
+      if (kind === "browser" && library === "puppeteer") return { library, kind: "context" };
+      break;
+    case "newPage":
+      if (kind === "browser" || kind === "context") return { library, kind: "page" };
+      break;
+    case "mainFrame":
+      if (kind === "page") return { library, kind: "frame" };
+      break;
+    case "frame":
+      if (kind === "page" && library === "playwright") return { library, kind: "frame" };
+      break;
+    case "locator":
+      if (library === "playwright" && (kind === "page" || kind === "frame" || kind === "locator"))
+        return { library, kind: "locator" };
+      break;
+  }
+}
+
+function browserExport(source: string, name: string): Receiver | undefined {
+  if (PLAYWRIGHT_MODULES.has(source) && PLAYWRIGHT_ENGINES.has(name))
+    return { library: "playwright", kind: "launcher" };
+  if (PUPPETEER_MODULES.has(source) && (name === "launch" || name === "connect"))
+    return { library: "puppeteer", kind: "factory" };
+  if (source === "vite-hub/browser" && name === "useBrowser")
+    return { library: "vitehub", kind: "factory" };
+}
+
+function callbackIndex(method: string | undefined, { kind, library }: Receiver) {
+  const pageOrFrame = kind === "page" || kind === "frame";
+  switch (method) {
+    case "evaluate":
+    case "evaluateHandle":
+      if (pageOrFrame || kind === "locator") return 0;
+      break;
+    case "$eval":
+    case "$$eval":
+      if (pageOrFrame) return 1;
+      break;
+    case "waitForFunction":
+      if (pageOrFrame) return 0;
+      break;
+    case "evaluateAll":
+      if (kind === "locator") return 0;
+      break;
+    case "addInitScript":
+      if (library !== "puppeteer" && (kind === "page" || kind === "context")) return 0;
+      break;
+    case "evaluateOnNewDocument":
+      if (library === "puppeteer" && kind === "page") return 0;
+      break;
+  }
+}
+
+const callbackWrappers: ReadonlySet<string> = TYPE_AND_PARENS;
+
+function isInPageFunction(node: Node, bindingOf: BindingLookup): boolean {
   for (let current = parentOf(node); current; current = parentOf(current)) {
     if (current.type !== "FunctionExpression" && current.type !== "ArrowFunctionExpression")
       continue;
     let argument: Node = current;
     for (
       let parent = parentOf(argument);
-      parent && transparent.has(parent.type);
+      parent && callbackWrappers.has(parent.type);
       parent = parentOf(argument)
     )
       argument = parent;
     const call = parentOf(argument);
-    if (call?.type !== "CallExpression" || !call.arguments.includes(argument as never)) continue;
-    const method = memberName(unwrapExpression(call.callee, TYPE_AND_PARENS), PARENS);
-    if (method !== undefined && IN_PAGE_METHODS.has(method)) return true;
+    if (call?.type !== "CallExpression") continue;
+    const index = call.arguments.findIndex((value) => value === argument);
+    if (
+      index < 0 ||
+      index > 1 ||
+      call.arguments.slice(0, index).some((value) => value.type === "SpreadElement")
+    )
+      continue;
+    const callee = unwrapExpression(call.callee, TYPE_PARENS_CHAIN);
+    if (callee.type !== "MemberExpression") continue;
+    const receiver = browserReceiver(callee.object, bindingOf);
+    if (receiver && callbackIndex(memberName(callee, PARENS), receiver) === index) return true;
   }
   return false;
 }
