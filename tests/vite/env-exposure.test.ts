@@ -160,12 +160,44 @@ test("keeps runs without host evidence conservative", async () => {
   });
 });
 
-test("accepts a resolved list of response codes, but not from a CLI scan", async () => {
+test("accepts a resolved list of response codes, and reports it at info from a CLI scan", async () => {
   await withProject(codeListKey, async (root) => {
     await writeFile(join(root, ".env"), `${codeListKey}=9999,9998,3333 # response codes\n`);
     await expect(hostBuild(root)).resolves.toBeDefined();
     const result = await runViteDoctor({ root, rules: rule, cache: false });
-    expect(result.diagnostics.map(({ code }) => code)).toEqual(["VITE0009"]);
+    expect(result.diagnostics.map(({ code, severity }) => [code, severity])).toEqual([
+      ["VITE0009", "info"],
+    ]);
+    expect(result.diagnostics[0]?.confidence).toBe("heuristic-low");
+    expect(result.diagnostics[0]?.message).toContain("not a secret");
+  });
+});
+
+test.each([
+  ["a non-list value", { ".env": `${codeListKey}=fixture-value\n` }],
+  ["a single code", { ".env": `${codeListKey}=1001\n` }],
+  [
+    "one file that is not a list",
+    { ".env": `${codeListKey}=1001,1002\n`, ".env.production": `${codeListKey}=fixture-value\n` },
+  ],
+  ["only an env template", { ".env.example": `${codeListKey}=1001,1002\n` }],
+  ["no dotenv value", { ".env": "VITE_OTHER=1\n" }],
+] as const)("keeps the CLI report at error severity with %s", async (_name, files) => {
+  await withProject(codeListKey, async (root) => {
+    for (const [file, text] of Object.entries(files)) await writeFile(join(root, file), text);
+    const result = await runViteDoctor({ root, rules: rule, cache: false });
+    expect(result.diagnostics.map(({ code, severity }) => [code, severity])).toEqual([
+      ["VITE0009", "error"],
+    ]);
+  });
+});
+
+test("reports a code list in every committed mode file at info from a CLI scan", async () => {
+  await withProject(codeListKey, async (root) => {
+    await writeFile(join(root, ".env"), `${codeListKey}=1001,1002\n`);
+    await writeFile(join(root, ".env.local"), `${codeListKey}="2001, 2002"\n`);
+    const result = await runViteDoctor({ root, rules: rule, cache: false });
+    expect(result.diagnostics.map(({ severity }) => severity)).toEqual(["info"]);
   });
 });
 
