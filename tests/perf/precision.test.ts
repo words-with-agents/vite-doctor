@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
-  cpSync,
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -84,10 +84,10 @@ describe("combined precision gate", () => {
   beforeEach(() => {
     lab = mkdtempSync(join(tmpdir(), "doctor-combined-"));
     const repo = fileURLToPath(new URL("../../", import.meta.url));
-    cpSync(join(repo, "perf"), join(lab, "perf"), { recursive: true });
+    mkdirSync(join(lab, "perf", "labels"), { recursive: true });
+    for (const file of ["inventory.mjs", "lab.mjs", "precision.mjs", "prepare.mjs", "verdicts.mjs"])
+      copyFileSync(join(repo, "perf", file), join(lab, "perf", file));
     symlinkSync(join(repo, "node_modules"), join(lab, "node_modules"), "junction");
-    rmSync(join(lab, "perf", "labels"), { recursive: true });
-    mkdirSync(join(lab, "perf", "labels"));
     const fixtureCorpora = new Set([
       "vitehub",
       "vitesse",
@@ -212,13 +212,13 @@ describe("combined precision gate", () => {
 
   it("keeps successful label results when another corpus fails", () => {
     writeLabels("TEST0001", {
-      positives: [{ corpus: "vitehub", file: "positive.ts" }],
+      positives: [{ corpus: "vitehub", file: "positive.ts", line: 1 }],
       controls: [
         { corpus: "vitehub", file: "control.ts" },
         { corpus: "vitesse", file: "clean.ts" },
       ],
     });
-    writeLabels("TEST0002", { positives: [{ corpus: "vitesse", file: "missing.ts" }] });
+    writeLabels("TEST0002", { positives: [{ corpus: "vitesse", file: "missing.ts", line: 1 }] });
     writeLabels("TEST0003", { controls: [{ corpus: "vitehub", file: "other.ts" }] });
     writeFileSync(join(lab, "fail-vitehub"), "");
     const { status, stderr, stdout } = run("precision", "--all", "--corpus", "vitehub,vitesse");
@@ -248,7 +248,11 @@ describe("combined precision gate", () => {
 
   it("reads every shape file of a code", () => {
     writeLabels("TEST0001", { controls: [{ corpus: "vitehub", file: "control.ts" }] });
-    writeLabels("TEST0001", { positives: [{ corpus: "vitesse", file: "missing.ts" }] }, "new");
+    writeLabels(
+      "TEST0001",
+      { positives: [{ corpus: "vitesse", file: "missing.ts", line: 1 }] },
+      "new",
+    );
     const { status, stdout } = run("precision", "--all", "--corpus", "vitehub,vitesse");
     expect(status).toBe(1);
     expect(stdout).toContain("| TEST0001 | test/TEST0001 | 0/1 | 0/1 | 0 | 0 | FAIL |");
