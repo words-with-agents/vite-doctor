@@ -298,6 +298,11 @@ const EDGE_DEPENDENCY = /cloudflare|wrangler|workerd|deno[-_]deploy|[-/]edge\b|n
 const EDGE_PRESET = /^(?:(?:cloudflare|deno)(?:-[\w-]+)?|[\w-]+-edge)$/;
 const CLOUDFLARE_CONFIGS = ["wrangler.toml", "wrangler.json", "wrangler.jsonc"];
 
+function isEdgePreset(name: string): boolean {
+  const preset = kebabPreset(name);
+  return preset !== "cloudflare-pages-static" && EDGE_PRESET.test(preset);
+}
+
 function hasEdgePreset(input: Node | undefined): boolean {
   const node = unwrapExpression(input, TYPE_AND_PARENS);
   if (node?.type === "ConditionalExpression")
@@ -305,7 +310,7 @@ function hasEdgePreset(input: Node | undefined): boolean {
   if (node?.type === "LogicalExpression")
     return (node.operator !== "&&" && hasEdgePreset(node.left)) || hasEdgePreset(node.right);
   const preset = staticString(node);
-  return preset !== undefined && EDGE_PRESET.test(kebabPreset(preset));
+  return preset !== undefined && isEdgePreset(preset);
 }
 
 function configHasEdgePreset(
@@ -333,7 +338,7 @@ function scriptHasEdgeEvidence(script: string, nuxtBuildEnvironments: Set<string
     const assignment = PRESET_ASSIGNMENT.exec(text);
     const preset =
       assignment && /^["']?([\w-]+)["']?(?=\s|$)/.exec(text.slice(assignment[0].length))?.[1];
-    if (preset && EDGE_PRESET.test(kebabPreset(preset))) return true;
+    if (preset && isEdgePreset(preset)) return true;
     if (
       /^(?:(?:npx|pnpm (?:dlx|exec)|bunx)\s+)?(?:wrangler\s+(?:pages\s+)?(?:deploy|publish)|deno\s+deploy|deployctl\s+deploy)(?:\s|$)/.test(
         text,
@@ -372,7 +377,7 @@ function scriptHasEdgeEvidence(script: string, nuxtBuildEnvironments: Set<string
       );
       if (!value || value.startsWith("-")) continue;
       if (flag === "--preset") {
-        if (EDGE_PRESET.test(kebabPreset(value))) hasEdgeBuildPreset = true;
+        if (isEdgePreset(value)) hasEdgeBuildPreset = true;
       } else {
         envName = value;
       }
@@ -410,12 +415,15 @@ function manifestHasEdgeEvidence(manifest: unknown, nuxtBuildEnvironments: Set<s
 
 /**
  * Whether the project shows edge deployment evidence: a resolved edge preset, a Wrangler config,
- * an edge dependency or deployment command, or an edge preset in a Nitro options object. A
- * resolved preset decides on its own.
+ * an edge dependency or deployment command, or an edge preset in a Nitro options object.
+ * The recorded production preset takes precedence over source evidence.
  */
 export function nitroHasEdgeEvidence(ctx: RuleContext): boolean {
+  const manifest = ctx.project.nuxt?.manifest;
+  if (manifest?.isCurrent && typeof manifest.nitroPreset === "string")
+    return isEdgePreset(manifest.nitroPreset);
   const preset = deployPresetEvidence(ctx);
-  if (typeof preset === "string") return EDGE_PRESET.test(kebabPreset(preset));
+  if (typeof preset === "string") return isEdgePreset(preset);
   const root = ctx.project.root;
   if (CLOUDFLARE_CONFIGS.some((file) => ctx.fs.exists(resolve(root, file)))) return true;
   const nuxtBuildEnvironments = new Set(["production"]);

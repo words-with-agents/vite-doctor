@@ -260,7 +260,58 @@ const proxyHandler = `export default defineCachedEventHandler(async (event) => {
   return $fetch(config.tmdb.apiKey)
 })`;
 
+function nitroManifest(nitroPreset: string, generatedAt = "2100-01-01T00:00:00.000Z") {
+  return JSON.stringify({ generatedAt, appDir: "app", autoImports: [], nitroPreset });
+}
+
 test.each([
+  [
+    "a recorded Cloudflare production preset with no source deployment hints",
+    { ".nuxt/doctor.manifest.json": nitroManifest("cloudflare-module") },
+    "warn",
+  ],
+  [
+    "a recorded Cloudflare production preset overriding a source Node preset",
+    {
+      ".nuxt/doctor.manifest.json": nitroManifest("cloudflare-module"),
+      "nuxt.config.ts": "export default defineNuxtConfig({ nitro: { preset: 'node-server' } })",
+    },
+    "warn",
+  ],
+  [
+    "a recorded Node production preset with a Wrangler config",
+    {
+      ".nuxt/doctor.manifest.json": nitroManifest("node-server"),
+      "wrangler.toml": "name = 'x'",
+    },
+    "quiet",
+  ],
+  [
+    "a stale recorded Node production preset with a source Cloudflare preset",
+    {
+      ".nuxt/doctor.manifest.json": nitroManifest("node-server", "2000-01-01T00:00:00.000Z"),
+      "nuxt.config.ts":
+        "export default defineNuxtConfig({ nitro: { preset: 'cloudflare-module' } })",
+    },
+    "warn",
+  ],
+  [
+    "a recorded static Cloudflare production preset with a Wrangler config",
+    {
+      ".nuxt/doctor.manifest.json": nitroManifest("cloudflare-pages-static"),
+      "wrangler.toml": "name = 'x'",
+    },
+    "quiet",
+  ],
+  [
+    "a static Cloudflare preset passed to a build command",
+    {
+      "package.json": JSON.stringify({
+        scripts: { build: "nuxt build --preset=cloudflarePagesStatic" },
+      }),
+    },
+    "quiet",
+  ],
   ["a vercel.json", { "vercel.json": "{}" }, "quiet"],
   [
     "a node-server preset",
