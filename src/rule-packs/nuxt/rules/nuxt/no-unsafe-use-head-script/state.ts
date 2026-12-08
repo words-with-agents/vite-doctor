@@ -86,33 +86,42 @@ function changes(
   deferred = false,
   live = false,
 ): Change[] {
+  const replay = deferred && (live || state.reactiveContainers.has(node));
   return (state.mutations.get(node) ?? []).flatMap((write) => {
-    const owner = nearestFunctionOrProgram(write.node);
-    let anchor = read;
-    let scope = nearestFunctionOrProgram(anchor);
-    for (let depth = 0; depth < state.captures.size && scope !== owner; depth++) {
-      const capture = scope && state.captures.get(scope);
-      if (!capture) break;
-      anchor = capture;
-      scope = nearestFunctionOrProgram(anchor);
-    }
-    const replay =
-      deferred &&
-      (state.phase.kind === "server" ||
-        ((state.phase.kind === "client-startup" || state.phase.kind === "client-update") &&
-          (live || state.reactiveContainers.has(node)))) &&
-      (anchor === read || scope !== owner);
-    if (
-      replay &&
-      state.phase.kind === "client-startup" &&
-      state.phase.before &&
-      owner === nearestFunctionOrProgram(state.call) &&
-      write.node.end > state.phase.before.start
-    )
-      return [];
-    const relation = writeRelation(write.node, anchor, state.call, replay);
+    const relation = reachingWrite(state, write.node, read, deferred, replay);
     return relation ? [{ ...write, definite: relation === "definite" }] : [];
   });
+}
+
+export function reachingWrite(
+  state: HeadScriptState,
+  write: Node,
+  read: Node,
+  deferred: boolean,
+  live: boolean,
+): ReturnType<typeof writeRelation> {
+  const owner = nearestFunctionOrProgram(write);
+  let anchor = read;
+  let scope = nearestFunctionOrProgram(anchor);
+  for (let depth = 0; depth < state.captures.size && scope !== owner; depth++) {
+    const capture = scope && state.captures.get(scope);
+    if (!capture) break;
+    anchor = capture;
+    scope = nearestFunctionOrProgram(anchor);
+  }
+  const replay =
+    deferred &&
+    (state.phase.kind === "server" || (state.phase.kind !== "registration" && live)) &&
+    (anchor === read || scope !== owner);
+  if (
+    replay &&
+    state.phase.kind === "client-startup" &&
+    state.phase.before &&
+    owner === nearestFunctionOrProgram(state.call) &&
+    write.end > state.phase.before.start
+  )
+    return;
+  return writeRelation(write, anchor, state.call, replay);
 }
 
 /** Only arrays get method writes, so an object's or a ref's changes are all property writes. */

@@ -848,6 +848,59 @@ test.each([
   [false, `useHead({ script: [{ src: \`\${config.public.umamiHost}/script.js\` }] })`],
   [
     false,
+    `useHead({ script: [{ src: config.public.umamiHost }] });
+     config.public.umamiHost = '/local.js'`,
+  ],
+  [
+    false,
+    `function replaceHost() { config.public.umamiHost = String(route.query.src) }
+     useHead({ script: [{ src: config.public.umamiHost }] })`,
+  ],
+  [
+    true,
+    `function replaceHost() { config.public.umamiHost = String(route.query.src) }
+     replaceHost();
+     useHead({ script: [{ src: config.public.umamiHost }] })`,
+  ],
+  [
+    false,
+    `const replaceHost = () => { config.public.umamiHost = String(route.query.src) };
+     useHead({ script: [{ src: config.public.umamiHost }] });
+     replaceHost()`,
+  ],
+  [
+    false,
+    `const src = config.public.umamiHost;
+     config.public.umamiHost = String(route.query.src);
+     useHead(() => ({ script: [{ src }] }))`,
+  ],
+  [
+    false,
+    `const readHost = () => \`\${config.public.umamiHost}/script.js\`;
+     const src = readHost();
+     config.public.umamiHost = String(route.query.src);
+     useHead({ script: [{ src }] })`,
+  ],
+  [
+    true,
+    `const readHost = () => \`\${config.public.umamiHost}/script.js\`;
+     useHead(() => ({ script: [{ src: readHost() }] }));
+     config.public.umamiHost = String(route.query.src)`,
+  ],
+  [
+    false,
+    `const src = computed(() => config.public.umamiHost);
+     useHead({ script: [{ src: src.value }] });
+     config.public.umamiHost = String(route.query.src)`,
+  ],
+  [
+    true,
+    `const src = computed(() => config.public.umamiHost);
+     useHead(() => ({ script: [{ src: src.value }] }));
+     config.public.umamiHost = String(route.query.src)`,
+  ],
+  [
+    false,
     `const id = computed(() => String(config.public.umamiId || '').trim());
      const src = computed(() => trackerSrc(config.public.umamiHost, id.value));
      useHead(() => ({ script: [{ src: src.value }] }))`,

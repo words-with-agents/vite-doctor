@@ -1,29 +1,62 @@
 import {
+  isFunctionNode,
+  parentOf,
   TYPE_AND_PARENS,
   unwrapExpression,
   type Node,
   type NodeOf,
 } from "../../../../../core/ast.js";
+import { isValueReference } from "../../../../../core/internal/doctor-helpers/client-context.js";
 import { rootOf } from "../../../../../core/internal/request-values-bindings.js";
 import {
   resolveLexicalBinding,
   staticMemberName,
 } from "../../../../../core/internal/request-values.js";
-import type { RuleContext } from "../../../../../core/index.js";
+import { nearestFunctionOrProgram, walkScriptLocal } from "../../../../../core/rule-authoring.js";
 import { calleeImportName } from "../module-scope-state.js";
 import { isNuxtAppSource } from "../nuxt-app-binding.js";
+import { reachingWrite, type HeadScriptState } from "./state.js";
 import { isConstant } from "./values.js";
 import { precedingWrites, type WriteOperation } from "./writes.js";
 
 type ConfigPath = (string | undefined)[];
+const functionUses = new WeakMap<Node, Map<Node, Node[]>>();
+
+function callableUses(program: Node, binding: Node): readonly Node[] {
+  let byBinding = functionUses.get(program);
+  if (!byBinding) {
+    byBinding = new Map();
+    const uses = byBinding;
+    walkScriptLocal(program, (node) => {
+      if (node.type !== "Identifier") return;
+      const parent = parentOf(node);
+      const invoked =
+        (parent?.type === "CallExpression" || parent?.type === "NewExpression") &&
+        parent.callee === node;
+      if (!invoked && !isValueReference(node)) return;
+      const binding = resolveLexicalBinding(node);
+      if (
+        binding?.type !== "FunctionDeclaration" &&
+        !(isConstant(binding) && binding.init && isFunctionNode(binding.init))
+      )
+        return;
+      const use = invoked ? parent : node;
+      const previous = uses.get(binding);
+      if (previous) previous.push(use);
+      else uses.set(binding, [use]);
+    });
+    functionUses.set(program, byBinding);
+  }
+  return byBinding.get(binding) ?? [];
+}
 
 export function createRuntimeConfigReadProof(
-  ctx: RuleContext,
-  call: NodeOf<"CallExpression">,
+  state: HeadScriptState,
   cache: WeakMap<object, WriteOperation[]>,
 ) {
+  const { ctx, call } = state;
   const program = rootOf(call);
-  let writtenPaths: ConfigPath[] | undefined;
+  let writtenPaths: { write: WriteOperation; path: ConfigPath }[] | undefined;
 
   function configPath(input: Node): ConfigPath | undefined {
     const path: ConfigPath = [];
@@ -51,6 +84,29 @@ export function createRuntimeConfigReadProof(
     }
   }
 
+  function canReach(write: Node, read: Node, deferred: boolean, seen = new Set<Node>()): boolean {
+    if (reachingWrite(state, write, read, deferred, true)) return true;
+    const owner = nearestFunctionOrProgram(write);
+    if (
+      !owner ||
+      owner.type === "Program" ||
+      seen.has(owner) ||
+      state.captures.has(owner) ||
+      (owner.start <= read.start && read.end <= owner.end) ||
+      (owner.start <= call.start && call.end <= owner.end)
+    )
+      return false;
+    seen.add(owner);
+    const parent = parentOf(owner);
+    if (parent?.type === "CallExpression" || parent?.type === "NewExpression")
+      return canReach(parent, read, deferred, seen);
+    if (owner.type === "FunctionDeclaration" && parent?.type !== "ExportNamedDeclaration")
+      return callableUses(program, owner).some((use) => canReach(use, read, deferred, seen));
+    if (parent?.type === "VariableDeclarator" && isConstant(parent))
+      return callableUses(program, parent).some((use) => canReach(use, read, deferred, seen));
+    return true;
+  }
+
   return (node: NodeOf<"MemberExpression">): boolean => {
     if (rootOf(node) !== program) return false;
     const path = configPath(node);
@@ -66,10 +122,15 @@ export function createRuntimeConfigReadProof(
       );
       if (target.type !== "MemberExpression") return [];
       const written = configPath(write.type === "CallExpression" ? target.object : target);
-      return written ? [written] : [];
+      return written ? [{ write, path: written }] : [];
     });
-    return !writtenPaths.some((written) =>
-      written.slice(0, path.length).every((key, index) => key === undefined || key === path[index]),
+    const deferred = state.at !== call;
+    return !writtenPaths.some(
+      ({ write, path: written }) =>
+        written
+          .slice(0, path.length)
+          .every((key, index) => key === undefined || key === path[index]) &&
+        canReach(write, node, deferred),
     );
   };
 }

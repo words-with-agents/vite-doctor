@@ -116,9 +116,10 @@ function hasDynamicHeadScript(
     seen: new Set(),
   };
   collectMutations(state, cache);
-  const isRuntimeConfigRead = createRuntimeConfigReadProof(ctx, call, cache);
+  const isRuntimeConfigRead = createRuntimeConfigReadProof(state, cache);
   const reader: ScriptReader = {
     staticSourceKind: createStaticSourceProof(ctx, cache, {
+      captures: state.captures,
       isRuntimeConfigRead,
       resolve: (input, matches) => resolve(state, input, matches),
     }),

@@ -108,6 +108,7 @@ export function createStaticSourceProof(
   ctx: RuleContext,
   writes: WeakMap<object, WriteOperation[]>,
   config: Pick<ValueReader, "resolve"> & {
+    captures: Map<Node, Node>;
     isRuntimeConfigRead: (node: NodeOf<"MemberExpression">) => boolean;
   },
 ) {
@@ -282,7 +283,12 @@ export function createStaticSourceProof(
 
   type Parameters = ReadonlyMap<Node, StaticKind>;
 
-  function helperKind(fn: FunctionNode, args: StaticKind[], depth: number): StaticKind | undefined {
+  function helperKind(
+    fn: FunctionNode,
+    args: StaticKind[],
+    depth: number,
+    call: NodeOf<"CallExpression">,
+  ): StaticKind | undefined {
     if (fn.async || fn.generator || args.length !== fn.params.length) return;
     if (fn.type === "FunctionDeclaration") {
       const root = rootOf(fn);
@@ -313,20 +319,27 @@ export function createStaticSourceProof(
       params.set(param, args[index]);
     }
     const inspect = (node: Node | null) => kindOf(node, depth + 1, undefined, params);
-    if (!fn.body || fn.body.type !== "BlockStatement") return inspect(fn.body);
-    const body = fn.body.body;
-    for (const statement of body.slice(0, -1)) {
-      if (
-        statement.type !== "VariableDeclaration" ||
-        statement.kind !== "const" ||
-        !statement.declarations.every(
-          ({ id, init }) => id.type === "Identifier" && isScalar(inspect(init)),
+    const previous = config.captures.get(fn);
+    config.captures.set(fn, call);
+    try {
+      if (!fn.body || fn.body.type !== "BlockStatement") return inspect(fn.body);
+      const body = fn.body.body;
+      for (const statement of body.slice(0, -1)) {
+        if (
+          statement.type !== "VariableDeclaration" ||
+          statement.kind !== "const" ||
+          !statement.declarations.every(
+            ({ id, init }) => id.type === "Identifier" && isScalar(inspect(init)),
+          )
         )
-      )
-        return;
+          return;
+      }
+      const last = body.at(-1);
+      if (last?.type === "ReturnStatement") return inspect(last.argument);
+    } finally {
+      if (previous) config.captures.set(fn, previous);
+      else config.captures.delete(fn);
     }
-    const last = body.at(-1);
-    if (last?.type === "ReturnStatement") return inspect(last.argument);
   }
 
   function kindOf(
@@ -455,7 +468,7 @@ export function createStaticSourceProof(
           if (!fn) return;
           const args = node.arguments.map(argumentKind);
           if (args.every((kind): kind is StaticKind => kind !== undefined && isScalar(kind)))
-            return helperKind(fn, args, depth + 1);
+            return helperKind(fn, args, depth + 1, node);
           return;
         }
         const method = staticMemberName(callee);
