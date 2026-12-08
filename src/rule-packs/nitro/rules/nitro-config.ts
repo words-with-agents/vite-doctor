@@ -288,19 +288,27 @@ function resolveDeployPreset(ctx: RuleContext): string | null | undefined {
   return presets.values().next().value;
 }
 
-const START_ENV_PRESET = /^(?:node(?:-|$)|bun$|vercel$|netlify$)/;
+const START_ENV_PRESET = /^(?:node(?:-|$)|bun$|(?:vercel|netlify)(?:-static)?$)/;
+const MANIFEST_EDGE_EVIDENCE = /cloudflare|wrangler|workerd|deno[-_]deploy|[-/]edge\b|nuxthub/i;
+const CONFIG_EDGE_EVIDENCE = /['"`](?:cloudflare[-_]|deno[-_]|[\w-]+-edge\b)/i;
 const CLOUDFLARE_CONFIGS = ["wrangler.toml", "wrangler.json", "wrangler.jsonc"];
 
 /**
  * Whether the deployment target reads process.env once at start, so config resolved at start
- * equals config resolved per request. Only fall back to vercel.json when no preset evidence
- * or Cloudflare config is present.
+ * equals config resolved per request. A preset Doctor reads decides. Otherwise the project counts
+ * as a start-time deployment unless it shows edge evidence: a wrangler config, or a Cloudflare,
+ * edge or NuxtHub name in package.json, or an edge preset name in a Nitro config file.
  */
 export function nitroReadsEnvAtStart(ctx: RuleContext): boolean {
   const preset = deployPresetEvidence(ctx);
-  if (preset !== undefined) return preset !== null && START_ENV_PRESET.test(preset);
-  const has = (file: string) => ctx.fs.exists(resolve(ctx.project.root, file));
-  return has("vercel.json") && !CLOUDFLARE_CONFIGS.some(has);
+  if (typeof preset === "string") return START_ENV_PRESET.test(preset);
+  const root = ctx.project.root;
+  if (CLOUDFLARE_CONFIGS.some((file) => ctx.fs.exists(resolve(root, file)))) return false;
+  if (MANIFEST_EDGE_EVIDENCE.test(ctx.fs.readText(resolve(root, "package.json")) ?? ""))
+    return false;
+  return !nitroConfigSources(ctx).some((source) =>
+    CONFIG_EDGE_EVIDENCE.test(ctx.fs.readText(source.file) ?? ""),
+  );
 }
 
 function kebabPreset(name: string) {

@@ -306,7 +306,28 @@ test.each([
     },
     "warn",
   ],
-  ["no deployment evidence", {}, "warn"],
+  ["no deployment evidence", {}, "info"],
+  [
+    "a Cloudflare dependency",
+    { "package.json": JSON.stringify({ devDependencies: { wrangler: "^4.0.0" } }) },
+    "warn",
+  ],
+  [
+    "a conditional preset with no edge target",
+    {
+      "nuxt.config.ts":
+        "export default defineNuxtConfig({ nitro: { preset: process.env.PREVIEW ? undefined : 'netlify-static' } })",
+    },
+    "info",
+  ],
+  [
+    "a conditional preset that names Cloudflare",
+    {
+      "nuxt.config.ts":
+        "export default defineNuxtConfig({ nitro: { preset: process.env.EDGE ? 'cloudflare-module' : 'node-server' } })",
+    },
+    "warn",
+  ],
 ] as const)(
   "reports useRuntimeConfig() without the event with %s",
   async (_name, files, severity) => {
