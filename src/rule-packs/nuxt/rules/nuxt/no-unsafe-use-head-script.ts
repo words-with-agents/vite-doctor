@@ -31,6 +31,7 @@ import {
   createStaticSourceProof,
   isImportMetaMember,
 } from "./no-unsafe-use-head-script/static-source.js";
+import { createRuntimeConfigReadProof } from "./no-unsafe-use-head-script/runtime-config.js";
 import {
   type HeadScriptState,
   ownProperties,
@@ -115,9 +116,13 @@ function hasDynamicHeadScript(
     seen: new Set(),
   };
   collectMutations(state, cache);
+  const isRuntimeConfigRead = createRuntimeConfigReadProof(ctx, call, cache);
   const reader: ScriptReader = {
-    staticSourceKind: createStaticSourceProof(ctx, cache),
-    isRuntimeConfigRead: (node) => isRuntimeConfigRead(ctx, node),
+    staticSourceKind: createStaticSourceProof(ctx, cache, {
+      isRuntimeConfigRead,
+      resolve: (input, matches) => resolve(state, input, matches),
+    }),
+    isRuntimeConfigRead,
     resolve: (input, matches) => resolve(state, input, matches),
     properties: (node, scriptEntry) => ownProperties(state, node, state.at, true, scriptEntry),
     elements: (node) => [
@@ -320,43 +325,8 @@ function isRuntimeSource(reader: ScriptReader, node: Value): boolean {
     case "LogicalExpression":
       return inspect(node.left) || inspect(node.right);
     case "CallExpression":
-      return reader.staticSourceKind(node) !== "string" && !derivesFromRuntimeConfig(reader, node);
+      return reader.staticSourceKind(node) !== "string";
     default:
       return true;
   }
-}
-
-function isRuntimeConfigRead(ctx: RuleContext, node: NodeOf<"MemberExpression">): boolean {
-  const rootOf = (input: Node) => {
-    let root = unwrapExpression(input, TYPE_AND_PARENS);
-    while (root.type === "MemberExpression") root = unwrapExpression(root.object, TYPE_AND_PARENS);
-    return root;
-  };
-  let root = rootOf(node);
-  if (root.type === "Identifier") {
-    const binding = resolveLexicalBinding(root);
-    if (!isConstant(binding) || !binding.init) return false;
-    root = rootOf(binding.init);
-  }
-  return root.type === "CallExpression" && ctx.helpers.isCall(root, "useRuntimeConfig");
-}
-
-function callInputs(node: NodeOf<"CallExpression">): Node[] {
-  const callee = unwrapExpression(node.callee, TYPE_AND_PARENS);
-  return callee.type === "MemberExpression" ? [callee.object, ...node.arguments] : node.arguments;
-}
-
-// A call over operator-set runtime config and nothing else yields operator-set text.
-function derivesFromRuntimeConfig(reader: ScriptReader, node: NodeOf<"CallExpression">): boolean {
-  const inputs = callInputs(node);
-  if (inputs.some((input) => input.type === "SpreadElement")) return false;
-  const usesConfig = (input: Value): boolean =>
-    reader.resolve(input, (part) => {
-      if (part.type === "MemberExpression") return reader.isRuntimeConfigRead(part);
-      if (part.type === "LogicalExpression") return usesConfig(part.left) || usesConfig(part.right);
-      if (part.type === "CallExpression") return callInputs(part).some(usesConfig);
-      return false;
-    });
-  const runtime = (input: Value) => reader.resolve(input, (part) => isRuntimeSource(reader, part));
-  return inputs.some(usesConfig) && !inputs.some(runtime);
 }

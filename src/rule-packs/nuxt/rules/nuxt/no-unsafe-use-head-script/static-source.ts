@@ -7,11 +7,12 @@ import {
   TYPE_AND_PARENS,
   unwrapExpression,
   walk,
+  type FunctionNode,
   type Node,
   type NodeOf,
 } from "../../../../../core/ast.js";
 import { appAliases, sourcePath } from "../../../../../core/internal/nuxt-import-paths.js";
-import { rootOf } from "../../../../../core/internal/request-values-bindings.js";
+import { localFunction, rootOf } from "../../../../../core/internal/request-values-bindings.js";
 import {
   resolveLexicalBinding,
   staticMemberName,
@@ -20,7 +21,7 @@ import type { RuleContext } from "../../../../../core/index.js";
 import { nearestFunctionOrProgram } from "../../../../../core/rule-authoring.js";
 import { nuxtAliasBase } from "../app-source-directory.js";
 import { readProjectModule } from "../composable-analysis/syntax.js";
-import { isConstant } from "./values.js";
+import { isConstant, type ValueReader } from "./values.js";
 import { precedingWrites, type WriteOperation } from "./writes.js";
 
 const STRING_METHODS = new Set([
@@ -106,6 +107,9 @@ function isLaterStatement(write: Node, read: Node, scope: Node): boolean {
 export function createStaticSourceProof(
   ctx: RuleContext,
   writes: WeakMap<object, WriteOperation[]>,
+  config: Pick<ValueReader, "resolve"> & {
+    isRuntimeConfigRead: (node: NodeOf<"MemberExpression">) => boolean;
+  },
 ) {
   const modulePaths = new WeakMap<Node, string>();
   const writtenValues = new WeakMap<
@@ -114,6 +118,8 @@ export function createStaticSourceProof(
   >();
   const nuxt = ctx.project.nuxt;
   const aliases = nuxt ? appAliases(nuxt) : [];
+  const reassignedFunctions = new WeakMap<Node, Set<Node>>();
+  let scriptRoot: Node;
   let work = 0;
 
   function hasMemberWrite(value: Node, read: Node | undefined): boolean {
@@ -171,13 +177,7 @@ export function createStaticSourceProof(
     );
   }
 
-  const importedKind = (
-    source: string,
-    name: string,
-    from: string,
-    depth: number,
-  ): StaticKind | undefined => {
-    if (depth > 32 || ++work > 1024) return;
+  function sourceModule(source: string, from: string) {
     const builtin = /^(~~?|@@?)\/(.*)$/.exec(source);
     const base = builtin ? nuxtAliasBase(ctx, from, builtin[1], nuxt) : undefined;
     const target = builtin
@@ -193,6 +193,18 @@ export function createStaticSourceProof(
         if (parent) setParent(node, parent);
       });
     }
+    return module;
+  }
+
+  const importedKind = (
+    source: string,
+    name: string,
+    from: string,
+    depth: number,
+  ): StaticKind | undefined => {
+    if (depth > 32 || ++work > 1024) return;
+    const module = sourceModule(source, from);
+    if (!module) return;
     for (const statement of module.program.body) {
       if (statement.type === "ExportDefaultDeclaration" && name === "default")
         return kindOf(statement.declaration, depth + 1);
@@ -232,14 +244,100 @@ export function createStaticSourceProof(
     }
   };
 
+  function helper(callee: Node): FunctionNode | null {
+    if (callee.type !== "Identifier") return null;
+    const binding = resolveLexicalBinding(callee);
+    const declaration = parentOf(binding);
+    if (binding?.type === "ImportSpecifier" && declaration?.type === "ImportDeclaration") {
+      if (binding.importKind === "type" || declaration.importKind === "type") return null;
+      const name = moduleExportName(binding.imported);
+      const entry =
+        declaration.source.value === "#imports" ? nuxt?.autoImports.get(name) : undefined;
+      if (entry?.type) return null;
+      return exportedHelper(entry?.from ?? declaration.source.value, entry?.name ?? name, callee);
+    }
+    if (!binding && rootOf(callee) === scriptRoot && nuxt?.autoImportEnabled) {
+      const entry = nuxt.autoImports.get(callee.name);
+      if (entry && !entry.type) return exportedHelper(entry.from, entry.name, callee);
+    }
+    return localFunction(callee);
+  }
+
+  function exportedHelper(source: string, name: string, callee: Node): FunctionNode | null {
+    const module = sourceModule(source, modulePaths.get(rootOf(callee)) ?? ctx.file.path);
+    for (const statement of module?.program.body ?? []) {
+      if (statement.type !== "ExportNamedDeclaration" || statement.exportKind === "type") continue;
+      const declaration = statement.declaration;
+      if (declaration?.type === "FunctionDeclaration" && declaration.id?.name === name)
+        return declaration;
+      if (declaration?.type === "VariableDeclaration" && declaration.kind === "const") {
+        for (const item of declaration.declarations) {
+          if (item.id.type === "Identifier" && item.id.name === name)
+            return localFunction(item.init);
+        }
+      }
+    }
+    return null;
+  }
+
+  type Parameters = ReadonlyMap<Node, StaticKind>;
+
+  function helperKind(fn: FunctionNode, args: StaticKind[], depth: number): StaticKind | undefined {
+    if (fn.async || fn.generator || args.length !== fn.params.length) return;
+    if (fn.type === "FunctionDeclaration") {
+      const root = rootOf(fn);
+      let reassigned = reassignedFunctions.get(root);
+      if (!reassigned) {
+        reassigned = new Set();
+        for (const write of precedingWrites(fn, writes)) {
+          const target =
+            write.type === "AssignmentExpression"
+              ? write.left
+              : write.type === "UpdateExpression"
+                ? write.argument
+                : undefined;
+          if (!target) continue;
+          walk(target, (node) => {
+            if (node.type !== "Identifier") return;
+            const binding = resolveLexicalBinding(node);
+            if (binding?.type === "FunctionDeclaration") reassigned?.add(binding);
+          });
+        }
+        reassignedFunctions.set(root, reassigned);
+      }
+      if (reassigned.has(fn)) return;
+    }
+    const params = new Map<Node, StaticKind>();
+    for (const [index, param] of fn.params.entries()) {
+      if (param.type !== "Identifier") return;
+      params.set(param, args[index]);
+    }
+    const inspect = (node: Node | null) => kindOf(node, depth + 1, undefined, params);
+    if (!fn.body || fn.body.type !== "BlockStatement") return inspect(fn.body);
+    const body = fn.body.body;
+    for (const statement of body.slice(0, -1)) {
+      if (
+        statement.type !== "VariableDeclaration" ||
+        statement.kind !== "const" ||
+        !statement.declarations.every(
+          ({ id, init }) => id.type === "Identifier" && isScalar(inspect(init)),
+        )
+      )
+        return;
+    }
+    const last = body.at(-1);
+    if (last?.type === "ReturnStatement") return inspect(last.argument);
+  }
+
   function kindOf(
     input: Node | null | undefined,
     depth: number,
     read?: Node,
+    params?: Parameters,
   ): StaticKind | undefined {
     if (!input || depth > 32 || ++work > 1024) return;
     const node = unwrapExpression(input, TYPE_AND_PARENS);
-    const inspect = (part: Node | null | undefined) => kindOf(part, depth + 1, read);
+    const inspect = (part: Node | null | undefined) => kindOf(part, depth + 1, read, params);
     switch (node.type) {
       case "Literal":
         if ("regex" in node) return "regexp";
@@ -247,6 +345,7 @@ export function createStaticSourceProof(
         return typeof node.value === "string" ? "string" : "scalar";
       case "Identifier": {
         const binding = resolveLexicalBinding(node);
+        if (binding && params?.has(binding)) return params.get(binding);
         if (isConstant(binding)) return inspect(binding.init);
         const declaration = parentOf(binding);
         if (declaration?.type !== "ImportDeclaration" || declaration.importKind === "type") return;
@@ -284,6 +383,12 @@ export function createStaticSourceProof(
         return ["!", "+", "-", "~"].includes(node.operator) && isScalar(inspect(node.argument))
           ? "scalar"
           : undefined;
+      case "LogicalExpression": {
+        const left = inspect(node.left);
+        const right = inspect(node.right);
+        if (isScalar(left) && isScalar(right)) return left === right ? left : "scalar";
+        return;
+      }
       case "ConditionalExpression": {
         if (!isScalar(inspect(node.test))) return;
         const consequent = inspect(node.consequent);
@@ -294,7 +399,7 @@ export function createStaticSourceProof(
         return;
       }
       case "MemberExpression":
-        return metaMemberKind(node);
+        return metaMemberKind(node) ?? (config.isRuntimeConfigRead(node) ? "scalar" : undefined);
       case "ArrayExpression":
         return !hasMemberWrite(node, read) &&
           node.elements.every((item) => item === null || isJsonData(inspect(item)))
@@ -317,7 +422,42 @@ export function createStaticSourceProof(
           : undefined;
       case "CallExpression": {
         const callee = unwrapExpression(node.callee, TYPE_AND_PARENS);
-        if (callee.type !== "MemberExpression") return;
+        const argumentKind = (argument: Node): StaticKind | undefined => {
+          const direct = inspect(argument);
+          if (
+            direct ||
+            params ||
+            rootOf(argument) !== scriptRoot ||
+            argument.type !== "MemberExpression"
+          )
+            return direct;
+          if (staticMemberName(argument) !== "value") return;
+          let found: StaticKind | undefined;
+          const unproven = config.resolve(argument, (value) => {
+            if (value === argument || !("start" in value)) return true;
+            const kind = inspect(value);
+            if (!isScalar(kind)) return true;
+            found = found && found !== kind ? "scalar" : kind;
+            return false;
+          });
+          return unproven ? undefined : found;
+        };
+        if (callee.type !== "MemberExpression") {
+          if (
+            callee.type === "Identifier" &&
+            callee.name === "String" &&
+            !resolveLexicalBinding(callee)
+          )
+            return node.arguments.length === 1 && isScalar(argumentKind(node.arguments[0]))
+              ? "string"
+              : undefined;
+          const fn = helper(callee);
+          if (!fn) return;
+          const args = node.arguments.map(argumentKind);
+          if (args.every((kind): kind is StaticKind => kind !== undefined && isScalar(kind)))
+            return helperKind(fn, args, depth + 1);
+          return;
+        }
         const method = staticMemberName(callee);
         if (!method) return;
         const receiver = unwrapExpression(callee.object, TYPE_AND_PARENS);
@@ -350,6 +490,7 @@ export function createStaticSourceProof(
   }
   return (node: Node) => {
     work = 0;
+    scriptRoot = rootOf(node);
     return kindOf(node, 0);
   };
 }

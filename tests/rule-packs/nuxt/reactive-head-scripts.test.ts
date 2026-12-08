@@ -855,12 +855,53 @@ test.each([
   [true, `useHead({ script: [{ src: trackerSrc(config.public.umamiHost, route.query.id) }] })`],
   [true, `useHead({ script: [{ src: trackerSrc() }] })`],
   [true, `useHead({ script: [{ src: route.query.src }] })`],
+  [
+    true,
+    `const fallback = (url: string) => route.query.src || url;
+          useHead({ script: [{ src: fallback(config.public.umamiHost) }] })`,
+  ],
+  [
+    true,
+    `function useRuntimeConfig() { return { public: { umamiHost: route.query.src } } }
+          useHead({ script: [{ src: config.public.umamiHost }] })`,
+  ],
+  [
+    true,
+    `config.public.umamiHost = String(route.query.src);
+          useHead({ script: [{ src: config.public.umamiHost }] })`,
+  ],
+  [
+    true,
+    `const publicConfig = config.public;
+          publicConfig.umamiHost = route.query.src;
+          useHead({ script: [{ src: useRuntimeConfig().public.umamiHost }] })`,
+  ],
+  [
+    true,
+    `config.public = { umamiHost: route.query.src };
+          useHead({ script: [{ src: config.public.umamiHost }] })`,
+  ],
+  [true, `useHead({ script: [{ src: config.public[route.query.key as string] }] })`],
+  [true, `useHead({ script: [{ src: opaqueSrc(config.public.umamiHost) }] })`],
+  [true, `useHead({ script: [{ src: capturedSrc(config.public.umamiHost) }] })`],
+  [
+    false,
+    `const publicConfig = nuxtRuntimeConfig().public;
+           publicConfig.umamiId = route.query.id;
+           useHead({ script: [{ src: publicConfig.umamiHost }] })`,
+  ],
 ])("treats runtime config as operator-set input (%s): %s", async (reports, source) => {
   const result = await nuxtProject.run({
     rule: noUnsafeUseHeadScript,
     files: {
+      "app/utils/tracker.ts": `export function trackerSrc(host: string, id: string) {
+        return \`\${host}/script.js?id=\${id}\`
+      }
+      export const capturedSrc = (fallback: string) => location.hash || fallback`,
       "app/app.vue": `<script setup lang="ts">
-      import { trackerSrc } from '~/utils/tracker'
+      import { trackerSrc, capturedSrc } from '~/utils/tracker'
+      import { opaqueSrc } from 'opaque-package'
+      import { useRuntimeConfig as nuxtRuntimeConfig } from '#app'
       const config = useRuntimeConfig()
       const route = useRoute()
       ${source}
@@ -868,4 +909,17 @@ test.each([
     },
   });
   expect(result.diagnostics.map(({ code }) => code)).toEqual(reports ? ["NUXT0055"] : []);
+});
+
+test("does not trust an unrelated import named useRuntimeConfig", async () => {
+  const result = await nuxtProject.run({
+    rule: noUnsafeUseHeadScript,
+    files: {
+      "app/app.vue": `<script setup lang="ts">
+        import { useRuntimeConfig } from 'opaque-package'
+        useHead({ script: [{ src: useRuntimeConfig().public.widgetUrl }] })
+      </script>`,
+    },
+  });
+  expect(result.diagnostics.map(({ code }) => code)).toEqual(["NUXT0055"]);
 });
