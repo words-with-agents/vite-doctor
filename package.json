@@ -114,6 +114,7 @@
     "unimport-nitro-v6": "catalog:prod",
     "unimport-nitro-v65": "catalog:prod",
     "vue-eslint-parser": "catalog:analysis",
+    "vue-router": "catalog:prod",
     "yaml": "catalog:prod"
   },
   "devDependencies": {
