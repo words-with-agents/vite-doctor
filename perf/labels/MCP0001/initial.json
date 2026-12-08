@@ -10,6 +10,7 @@
     {
       "corpus": "nuxt-ui-docs",
       "file": "server/mcp/tools/get-page.ts",
+      "line": 4,
       "note": "the tool has a top-level title but no annotations.title"
     }
   ],
