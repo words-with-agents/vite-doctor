@@ -63,23 +63,20 @@ jobs:
   # Verdicts and labels live in perf/ and are judged against rule output, so a pull request that
   # touches either must keep them valid. The three corpora are small public repositories.
   perf:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: read
-      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ inputs.ref || github.sha }}
+          ref: ${{ github.sha }}
+          fetch-depth: 2
       - id: changed
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
+        name: Compare the PR merge commit with its base
         run: |
-          if gh pr diff "$PR" --name-only --repo "$GITHUB_REPOSITORY" | grep -qE '^(perf/|src/rule-packs/|tests/perf/|\.github/workflows/ci\.yml$)'; then
+          changed=$(git diff --name-only --no-renames HEAD^1 HEAD -- perf/ src/rule-packs/ tests/perf/ .github/workflows/ci.yml)
+          if [ -n "$changed" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.changed.outputs.run

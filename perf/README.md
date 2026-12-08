@@ -158,9 +158,9 @@ checked. `--preset` also works with `--code`; a skipped code prints `SKIP` and e
 `perf/verdicts` with the validators `precision` and `audit` use, and exits 1 on the first malformed
 file, a label that names an unknown corpus, or a verdict in the wrong file. It needs no corpus,
 inventory or build. The `perf` job in `.github/workflows/ci.yml` runs it on pull requests that change
-`perf/`, `tests/perf/` or `src/rule-packs/`, followed by `precision --all --preset auto` on
-`calories`, `glosslint` and `loadsheet`, the small precision corpora, so a rule change that
-contradicts a label there fails the pull request.
+`perf/`, `tests/perf/`, `src/rule-packs/` or `.github/workflows/ci.yml`, followed by
+`precision --all --preset auto` on `calories`, `glosslint` and `loadsheet`, the small precision
+corpora, so a rule change that contradicts a label there fails the pull request.
 
 ### Verdicts
 

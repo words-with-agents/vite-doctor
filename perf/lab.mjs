@@ -673,11 +673,17 @@ function loadAllLabels() {
 }
 
 function checkLabelCorpora(loaded) {
-  for (const labels of loaded)
-    for (const label of [...(labels.positives ?? []), ...(labels.controls ?? [])]) {
-      if (!precisionCorpora.some((corpus) => corpus.name === label.corpus))
-        throw new Error(`Labels of ${labels.code} name unknown corpus ${label.corpus}`);
+  for (const labels of loaded) {
+    const names = [
+      ...labels.positives.map((label) => label.corpus),
+      ...labels.controls.map((label) => label.corpus),
+      ...Object.keys(labels.declarations ?? {}),
+    ];
+    for (const name of names) {
+      if (!precisionCorpora.some((corpus) => corpus.name === name))
+        throw new Error(`Labels of ${labels.code} name unknown corpus ${name}`);
     }
+  }
 }
 
 // Parses every label shape file and verdict line with the validators precision and audit use, so a
