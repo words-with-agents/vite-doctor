@@ -1,0 +1,119 @@
+{
+  "rule": "design-system/no-raw-colors",
+  "positives": [
+    {
+      "corpus": "capgo",
+      "file": "src/components/AppNotFoundModal.vue",
+      "line": 15,
+      "messagePrefix": "\"dark:bg-gray-900/60\"",
+      "note": "gray-900/60 beside DESIGN.md's slate neutrals; family drift stays reported"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/Banner.vue",
+      "line": 188,
+      "messagePrefix": "\"bg-gray-200\"",
+      "note": "gray-200 beside DESIGN.md's slate neutrals; family drift stays reported"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/changelog/ChangelogDigestCard.vue",
+      "line": 106,
+      "messagePrefix": "\"bg-violet-50\"",
+      "note": "violet is outside the declared palette and sits on a light surface"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/AppServingRegions.vue",
+      "line": 131,
+      "messagePrefix": "\"text-red-600\"",
+      "note": "text-red-600 stays fixed in dark mode on a surface that changes"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/PreviewDownloadPrompt.vue",
+      "line": 69,
+      "messagePrefix": "\"text-blue-400\"",
+      "note": "icon sits inside a panel painted dark in every mode (bg-slate-950)"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/AppDeleteDialogContent.vue",
+      "line": 134,
+      "messagePrefix": "\"bg-blue-600\"",
+      "note": "bg-blue-600 carries its own fixed text-white, so the fill and its text keep one contrast in every mode"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/AppOnboardingCliSteps.vue",
+      "line": 95,
+      "messagePrefix": "\"bg-emerald-500\"",
+      "note": "bg-emerald-500 carries its own fixed text-white, so the fill and its text keep one contrast in every mode"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/AppOnboardingHeader.vue",
+      "line": 55,
+      "messagePrefix": "\"bg-emerald-500\"",
+      "note": "bg-emerald-500 in a class conditional carries its own fixed text-white, so the fill and its text keep one contrast in every mode"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/assistant/AssistantChat.vue",
+      "line": 499,
+      "messagePrefix": "\"hover:bg-neutral-800\"",
+      "note": "hover state of a bg-black text-white button; carries its own fixed text-white, so the fill and its text keep one contrast in every mode"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/pages/onboarding/ai.vue",
+      "line": 491,
+      "messagePrefix": "\"bg-emerald-500\"",
+      "note": "bg-emerald-500 carries its own fixed text-white, so the fill and its text keep one contrast in every mode"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/pages/onboarding/organization.vue",
+      "line": 771,
+      "messagePrefix": "\"bg-emerald-500\"",
+      "note": "bg-emerald-500 carries its own fixed text-white, so the fill and its text keep one contrast in every mode"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/pages/settings/account/ManageTwoFactor.vue",
+      "line": 514,
+      "messagePrefix": "\"bg-blue-500\"",
+      "note": "bg-blue-500 carries its own fixed text-white, so the fill and its text keep one contrast in every mode"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/ChannelCreateOnboarding.vue",
+      "line": 381,
+      "messagePrefix": "\"bg-emerald-400/15\"",
+      "note": "glow sits inside a panel painted dark in every mode (bg-slate-950)"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/DropdownOrganization.vue",
+      "line": 507,
+      "messagePrefix": "\"border-gray-700\"",
+      "note": "border on bg-[#1a1d24], the always-dark navigation"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/pages/app/[app].bundle.[bundle].vue",
+      "line": 976,
+      "messagePrefix": "\"text-blue-300\"",
+      "note": "text sits inside a panel painted dark in every mode (bg-gray-900 dark:bg-gray-700 tooltip)"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/pages/onboarding/invitation.vue",
+      "line": 320,
+      "messagePrefix": "\"border-red-400/30\"",
+      "note": "alert sits inside a panel painted dark in every mode (bg-slate-950 page)"
+    }
+  ]
+}

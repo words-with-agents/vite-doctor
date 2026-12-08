@@ -1,4 +1,4 @@
-import type { ObjectProperty, TSTypeParameterInstantiation } from "oxc-parser";
+import type { TSTypeParameterInstantiation } from "oxc-parser";
 import { createRule } from "./shared.js";
 import {
   findDefaultNuxtModuleDefinition,
@@ -7,6 +7,7 @@ import {
 } from "./module-authoring.js";
 import { diagnostics } from "../../diagnostics.js";
 import {
+  type ObjectMember,
   unwrapExpression,
   TYPE_AND_PARENS,
   type Node,
@@ -76,7 +77,7 @@ export const moduleRequireMeta = createRule({
 });
 
 interface ModuleShape {
-  metaProperty?: ObjectProperty;
+  metaProperty?: ObjectMember;
   name?: string;
   takesOptions: boolean;
   has(key: string): boolean;

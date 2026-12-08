@@ -25,6 +25,7 @@ import { ownerUses } from "./inventory.js";
 import {
   isUnscaledWidth,
   isUnthemedStrokeWidth,
+  readEmScale,
   readScale,
   tailwindVersion,
   v4WidthTheme,
@@ -43,10 +44,12 @@ import {
   hasLiteralColor,
   hasRainbowHues,
   hexColor,
+  isDarkFill,
   literalColors,
   namedColorHex,
   parseRgb,
   samePaint,
+  type Rgb,
 } from "./paint.js";
 import { projectPaletteColor } from "./palette-theme.js";
 import { pluginThemeColors } from "./plugin-theme.js";
@@ -175,7 +178,7 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
       }
       const read =
         options.rule === "no-arbitrary-values"
-          ? linted.map((message) => rescaled(ctx, run.version, message, run.templates))
+          ? linted.map((message) => rescaled(run, message)).filter((message) => message !== null)
           : linted;
       const messages = read.filter(
         (message) => ownsFinding(run, message) && keepsFinding(run, message),
@@ -288,6 +291,12 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   )
     return false;
   if (report?.defaultRawColorPolicy && !documentedColor && isOnFixedSurface(report, run))
+    return false;
+  if (
+    report?.defaultRawColorPolicy &&
+    !documentedColor &&
+    (hasOwnFixedText(run, report) || isOnFixedDarkPanel(run, report))
+  )
     return false;
   if (
     isGrayAlias(run, message, className) &&
@@ -619,12 +628,8 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
 }
 
 /** The finding as Doctor reads the project's scale, which can differ from @shadcn/lint's reading. */
-function rescaled(
-  ctx: RuleContext,
-  version: ReturnType<typeof tailwindVersion>,
-  message: Linter.LintMessage,
-  templates: Record<string, string>,
-): Linter.LintMessage {
+function rescaled(run: FileRun, message: Linter.LintMessage): Linter.LintMessage | null {
+  const { ctx, version, templates, widthTheme } = run;
   const report = recordedReports.get(message);
   const proseOnly = () => {
     if (!message.suggestions?.some(({ messageId }) => messageId === "useScale")) return message;
@@ -633,7 +638,21 @@ function rescaled(
     return read;
   };
   if (!report) return proseOnly();
-  const reading = readScale(ctx, version, report.arbitraryValueKind, report.data);
+  const parts =
+    report.defaultArbitraryPolicy &&
+    report.arbitraryValueKind &&
+    typeof report.data.className === "string"
+      ? arbitraryUtility(report.data.className)
+      : undefined;
+  const emRelative =
+    parts &&
+    parts.utility !== "tracking" &&
+    emValue.test(unquotedCss(parts.value)) &&
+    !hasLiteralColor(parts.value);
+  const reading = emRelative
+    ? readEmScale(parts, widthTheme)
+    : readScale(ctx, version, report.arbitraryValueKind, report.data);
+  if (emRelative && !reading) return null;
   const template = reading && templates[reading.messageId];
   if (!reading || !template) return proseOnly();
   const { messageId, ...found } = reading;
@@ -891,6 +910,119 @@ function isOnFixedSurface(
   return literal !== undefined && parseRgb(literal)?.[3] === 1;
 }
 
+function fixedPaint(run: FileRun, token: string): Rgb | undefined {
+  const utility = plainUtility(token);
+  const value = paletteColorClass.exec(utility)?.[2];
+  if (!value) return undefined;
+  const rgb = value.startsWith("[")
+    ? parseRgb(
+        value
+          .slice(1, -1)
+          .replace(/(?<!\\)_/g, " ")
+          .replace(/^color:/, ""),
+      )
+    : run.themeFile && !run.layers?.unread.length && !(run.grayAlias && value.startsWith("gray-"))
+      ? projectPaletteColor(run.ctx, run.themeFile, utility, value)?.rgb
+      : undefined;
+  if (!rgb) return undefined;
+  const base = baseUtility(token).replace(/^!|!$/g, "");
+  if (base === utility) return rgb;
+  const opacity = /^\/(\d+(?:\.\d+)?)$/.exec(base.slice(utility.length))?.[1];
+  return opacity === undefined || Number(opacity) > 100
+    ? undefined
+    : [rgb[0], rgb[1], rgb[2], (rgb[3] * Number(opacity)) / 100];
+}
+
+/** `bg-blue-600 text-white`: the fill and its text are both fixed, so no mode changes the contrast between them. */
+function hasOwnFixedText(run: FileRun, report: RecordedReport): boolean {
+  const { darkPairColors, nuxtUi } = run;
+  const {
+    classList,
+    paintClasses,
+    data: { className },
+  } = report;
+  if (!classList || !paintClasses || typeof className !== "string") return false;
+  const flagged = classColor(className, darkPairColors, nuxtUi);
+  if (!flagged?.raw || flagged.dark || flagged.utility !== "bg") return false;
+  for (const token of paintClasses) {
+    const isBackground = maySetBackgroundPaint(token, darkPairColors);
+    const color = classColor(token, darkPairColors, nuxtUi);
+    const utility = plainUtility(token);
+    if (!isBackground && color?.utility !== "text" && !/^(?:text-(?:\[|\()|\[color:)/.test(utility))
+      continue;
+    const paint = fixedPaint(run, token);
+    if (
+      !color?.raw ||
+      color.dark ||
+      !paint ||
+      (isBackground && (color.utility !== "bg" || paint[3] !== 1))
+    )
+      return false;
+  }
+  return classList.split(/\s+/).some((token) => {
+    const text = classColor(token, darkPairColors, nuxtUi);
+    return text?.utility === "text" && (!text.variants || text.variants === flagged.variants);
+  });
+}
+
+/** Whether the nearest opaque fill behind the element is a dark color that no mode changes. */
+function isOnFixedDarkPanel(run: FileRun, report: RecordedReport): boolean {
+  const { darkPairColors, nuxtUi } = run;
+  const {
+    paintClasses,
+    ancestorClasses,
+    data: { className },
+  } = report;
+  if (!paintClasses || !ancestorClasses || typeof className !== "string") return false;
+  const flagged = classColor(className, darkPairColors, nuxtUi);
+  const paint = fixedPaint(run, className);
+  if (!flagged?.raw || flagged.dark || !paint || (flagged.utility === "bg" && paint[3] === 1))
+    return false;
+  if (
+    paintClasses.some((token) => {
+      const other = classColor(token, darkPairColors, nuxtUi);
+      return other?.dark && other.utility === flagged.utility;
+    })
+  )
+    return false;
+  const tints: Rgb[] = [];
+  for (const [index, tokens] of [paintClasses, ...ancestorClasses].entries()) {
+    if (!tokens) return false;
+    let hasBase = false;
+    const fills: Rgb[] = [];
+    for (const token of tokens) {
+      if (!maySetBackgroundPaint(token, darkPairColors)) continue;
+      if (paletteColorClass.exec(plainUtility(token))?.[1] !== "bg") return false;
+      const fill = fixedPaint(run, token);
+      if (!fill) return false;
+      if (splitVariants(token).length === 1) hasBase = true;
+      fills.push(fill);
+    }
+    if (!fills.length) continue;
+    if (index === 0 && fills.every((fill) => fill[3] < 1)) {
+      tints.push(...fills);
+      continue;
+    }
+    return (
+      hasBase &&
+      fills.every(
+        (fill) =>
+          fill[3] === 1 &&
+          isDarkFill(fill) &&
+          tints.every((tint) =>
+            isDarkFill([
+              tint[0] * tint[3] + fill[0] * (1 - tint[3]),
+              tint[1] * tint[3] + fill[1] * (1 - tint[3]),
+              tint[2] * tint[3] + fill[2] * (1 - tint[3]),
+              1,
+            ]),
+          ),
+      )
+    );
+  }
+  return false;
+}
+
 function isCustomArbitraryUtility(token: string, tailwindMajor: number | undefined): boolean {
   const match = /(?:^|:)!?(content|grid-cols|grid-rows|transition)-\[(.*)\]!?$/.exec(token);
   if (!match) return false;
@@ -968,6 +1100,9 @@ const unscaledUtilities = new Set([
 const relativeValue =
   /\b(?:calc|env|min|max|clamp|var)\(|%|(?:^|[\s_,(])[+-]?(?:\d*\.\d+|\d+)(?:[dsl]?v(?:w|h|i|b|min|max)|r?lh|cq(?:w|h|i|b|min|max)|ch)(?=$|[\s_,)])/i;
 
+// An `em` follows the local font size, which no rem-based step does. The tracking scale uses `em`.
+const emValue = /(?:^|[\s_,(])[+-]?(?:\d*\.\d+|\d+)em(?=$|[\s_,)])/i;
+
 // CSS-wide keywords and system colors name no value a theme could hold: `rounded-[inherit]` says
 // "use the parent's", and `bg-[Canvas]` is whatever the browser's color scheme paints.
 const keywordValue =
@@ -984,13 +1119,14 @@ function isUnscaledUtility(token: string): boolean {
   const parts = arbitraryUtility(token);
   if (!parts || parts.modifier) return false;
   const { utility, value } = parts;
-  const unquoted = value.replace(
-    /\burl\((?:\\.|[^\\)])*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gi,
-    "",
-  );
   return (
-    (unscaledUtilities.has(utility) || relativeValue.test(unquoted)) && !hasLiteralColor(value)
+    (unscaledUtilities.has(utility) || relativeValue.test(unquotedCss(value))) &&
+    !hasLiteralColor(value)
   );
+}
+
+function unquotedCss(value: string): string {
+  return value.replace(/\burl\((?:\\.|[^\\)])*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gi, "");
 }
 
 const colorTransition =

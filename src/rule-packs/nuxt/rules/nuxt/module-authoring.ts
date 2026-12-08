@@ -1,6 +1,6 @@
+import type { ObjectMember } from "../../../../core/ast.js";
 import { resolve } from "pathe";
 import type { NuxtModuleDefinition, RuleContext, RuleFileSystem } from "../../../../core/index.js";
-import type { ObjectProperty } from "oxc-parser";
 import { isNodeOf, propertyName } from "../../../../core/ast.js";
 import { toPosixPath } from "./shared.js";
 
@@ -61,7 +61,7 @@ export function pathExistsFrom(fs: RuleFileSystem, base: string, path: string): 
 }
 
 /** The property `name` of object `object`. */
-export function findProperty(object: unknown, name: string): ObjectProperty | undefined {
+export function findProperty(object: unknown, name: string): ObjectMember | undefined {
   if (!isNodeOf(object, "ObjectExpression")) return undefined;
   for (const property of object.properties)
     if (property.type === "Property" && propertyName(property) === name) return property;

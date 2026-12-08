@@ -1,3 +1,4 @@
+import type { ObjectMember } from "../../../../../core/ast.js";
 import type {
   ArrayPattern,
   BindingPattern,
@@ -8,7 +9,6 @@ import type {
   MemberExpression,
   ObjectExpression,
   ObjectPattern,
-  ObjectProperty,
   ParamPattern,
 } from "oxc-parser";
 import type { Node } from "../../../../../core/ast.js";
@@ -240,7 +240,7 @@ function entriesBindObjectPattern(
     const match =
       key !== undefined && value?.type === "ObjectExpression"
         ? entriesReadOptions(state, value).findLast(
-            (item): item is ObjectProperty =>
+            (item): item is ObjectMember =>
               item.type === "Property" && entriesKeyOf(state, item) === key,
           )
         : undefined;
@@ -369,7 +369,7 @@ function entriesReadObject(state: EntriesState, node: ObjectExpression): ConfigA
   const expanded = entriesExpandSpread(state, node);
   if (expanded) return entriesReadConfig(state, expanded);
   const option = entriesReadOptions(state, node).findLast(
-    (option): option is ObjectProperty =>
+    (option): option is ObjectMember =>
       option.type === "Property" && entriesKeyOf(state, option) === "define",
   );
   if (!option) return entriesEmpty();
@@ -399,7 +399,7 @@ function entriesReadObject(state: EntriesState, node: ObjectExpression): ConfigA
 
 function entriesReadDefineProperties(state: EntriesState, values: ObjectExpression): DefineEntry[] {
   const result: DefineEntry[] = [];
-  const properties = new Map<string, ObjectProperty>();
+  const properties = new Map<string, ObjectMember>();
   for (const property of entriesReadOptions(state, values)) {
     if (property.type !== "Property") continue;
     const key = entriesKeyOf(state, property);
