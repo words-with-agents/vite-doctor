@@ -852,6 +852,28 @@ test.each([
     { "src/styles.css": `${v4Theme}@utility scale-card { scale: 1.02; }` },
     "scale-[1.02]",
   ],
+  [
+    "a self-nested opacity utility",
+    { "src/styles.css": `${v4Theme}@utility opacity-card { & { opacity: .14; } }` },
+    "opacity-[0.14]",
+  ],
+  [
+    "a flex utility written as longhands",
+    {
+      "src/styles.css": `${v4Theme}@utility flex-card { flex-grow: 1; flex-shrink: 1; flex-basis: 12rem; }`,
+    },
+    "flex-[1_1_12rem]",
+  ],
+  [
+    "a uniform scale utility written in mixed units",
+    { "src/styles.css": `${v4Theme}@utility scale-card { scale: 1.02 102%; }` },
+    "scale-[1.02]",
+  ],
+  [
+    "a skew utility written as a direct transform",
+    { "src/styles.css": `${v4Theme}@utility skew-x-card { transform: skewX(12deg); }` },
+    "skew-x-[12deg]",
+  ],
 ] as const)("keeps DS0003 for a named step from %s", async (_, stylesheets, token) => {
   const result = await findings({
     ...stylesheets,
@@ -864,12 +886,16 @@ test("counts a static utility only as a step for the root it implements", async 
   const result = await findings({
     "src/styles.css": `${v4Theme}
       @utility flex-center { display: flex; align-items: center; justify-content: center; }
+      @utility flex-partial { flex-grow: 1; flex-basis: 12rem; }
+      @utility opacity-child { & { & > * { opacity: .14; } } }
       @utility scale-x-card { scale: 1.025 1; }
       @utility scale-y-card { scale: 1.025; }
+      @utility skew-x-wrong-axis { transform: skewY(12deg); }
+      @utility skew-x-compound { transform: skewX(12deg) translateX(1rem); }
       @utility grow-child { & > * { flex-grow: 2; } }
       @utility rotate-x-card { @apply rotate-x-[22deg]; }`,
     "src/Card.vue": `<template><div class="flex-[1_1_12rem] scale-[1.025] scale-x-[1.025]
-      scale-y-[1.025] grow-[2] rotate-[22deg] rotate-x-[22deg]" /></template>`,
+      scale-y-[1.025] opacity-[0.14] skew-x-[12deg] grow-[2] rotate-[22deg] rotate-x-[22deg]" /></template>`,
   });
   expect(result.map(({ className }) => className)).toEqual(["scale-x-[1.025]", "rotate-x-[22deg]"]);
 });

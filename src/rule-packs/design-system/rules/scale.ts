@@ -375,44 +375,67 @@ async function compileScaleTheme(ctx: RuleContext, file: string): Promise<ScaleT
   }
 }
 
+type CompiledUtilityNode = ReturnType<ScaleDesign["compileAstNodes"]>[number]["node"];
+
+function collectUtilityDeclarations(
+  nodes: readonly CompiledUtilityNode[],
+  declarations: Map<string, string>,
+) {
+  for (const node of nodes) {
+    if (node.kind === "declaration" && node.value) declarations.set(node.property, node.value);
+    if (node.kind === "rule" && node.selector.trim() === "&")
+      collectUtilityDeclarations(node.nodes, declarations);
+  }
+}
+
+function normalizeScaleFactor(value: string): number | string {
+  const factor = /^([+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?)(%)?$/i.exec(value);
+  return factor ? Number(factor[1]) / (factor[2] ? 100 : 1) : value;
+}
+
 function staticScaleStep(design: ScaleDesign, name: string, root: string): boolean {
   const candidate = design.theme.prefix ? `${design.theme.prefix}:${name}` : name;
   const declarations = new Map<string, string>();
   for (const parsed of design.parseCandidate(candidate)) {
     if (parsed.kind !== "static") continue;
     for (const { node } of design.compileAstNodes(parsed)) {
-      if (node.kind !== "rule") continue;
-      for (const child of node.nodes) {
-        if (child.kind === "declaration" && child.value)
-          declarations.set(child.property, child.value);
-      }
+      if (node.kind === "rule") collectUtilityDeclarations(node.nodes, declarations);
     }
   }
   if (root === "grow" || root === "shrink") return declarations.has(`flex-${root}`);
-  if (root === "flex" || root === "opacity" || root === "rotate") return declarations.has(root);
+  if (root === "flex")
+    return (
+      declarations.has("flex") ||
+      ["flex-grow", "flex-shrink", "flex-basis"].every((property) => declarations.has(property))
+    );
+  if (root === "opacity" || root === "rotate") return declarations.has(root);
 
   if (root === "scale" || root.startsWith("scale-")) {
     const scale = declarations.get("scale");
     if (!scale) return false;
     const axes = list.space(scale).map((value) => {
       const variable = /^var\((--tw-scale-[xyz])\)$/.exec(value)?.[1];
-      return variable ? declarations.get(variable) : value;
+      const factor = variable ? declarations.get(variable) : value;
+      return factor === undefined ? undefined : normalizeScaleFactor(factor);
     });
     if (root === "scale") return axes[0] !== undefined && axes.every((value) => value === axes[0]);
     const axis = "xyz".indexOf(root.slice(-1));
     return (
       axes.length > 1 &&
       axes[axis] !== undefined &&
-      axes.every(
-        (value, index) => index === axis || value === undefined || /^(?:1|100%)$/.test(value),
-      )
+      axes.every((value, index) => index === axis || value === undefined || value === 1)
     );
   }
 
-  if (!declarations.has("transform")) return false;
-  return root === "skew"
-    ? declarations.has("--tw-skew-x") && declarations.has("--tw-skew-y")
-    : declarations.has(`--tw-${root}`);
+  const transform = declarations.get("transform");
+  if (!transform) return false;
+  if (root === "skew") return declarations.has("--tw-skew-x") && declarations.has("--tw-skew-y");
+  if (declarations.has(`--tw-${root}`)) return true;
+  const axis =
+    /^skew([xy])\(\s*(?:0|[+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?(?:deg|grad|rad|turn))\s*\)$/i.exec(
+      transform,
+    )?.[1];
+  return axis !== undefined && root === `skew-${axis.toLowerCase()}`;
 }
 
 function resolveScaleConfig(ctx: RuleContext, id: string, base: string): string | undefined {
