@@ -496,6 +496,63 @@ describe("MCP tool output", () => {
     });
   });
 
+  test("credits a result helper that a call fills with a string, and still reports its data calls", async () => {
+    const helper =
+      "function result(data: any) { return { content: [{ type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data, null, 2) }] } }\n";
+    const annotations = "annotations: { title: 'T', readOnlyHint: true }";
+    const files = {
+      "src/message.ts":
+        helper +
+        tool(
+          `{ name: 'message', ${annotations}, handler: async ({ no }) => result(\`Updated slide \${no}.\`) }`,
+        ),
+      "src/literal.ts":
+        helper + tool(`{ name: 'literal', ${annotations}, handler: () => result('done') }`),
+      "src/empty.ts": helper + tool(`{ name: 'empty', ${annotations}, handler: () => result('') }`),
+      "src/trailing.ts":
+        "const render = (data: unknown, ...extra: unknown[]) => JSON.stringify(data, ['id'], 2)\n" +
+        tool(`{ name: 'trailing', ${annotations}, handler: () => render('done', ...items) }`),
+      "src/data.ts":
+        helper + tool(`{ name: 'data', ${annotations}, handler: () => result({ id: 1 }) }`),
+      "src/value.ts":
+        helper + tool(`{ name: 'value', ${annotations}, handler: ({ no }) => result(no) }`),
+    };
+    expect(await codes(files)).toEqual(["MCP0004 src/data.ts", "MCP0004 src/value.ts"]);
+  });
+
+  test.each([
+    [
+      "a reassigned parameter",
+      "function render(data: unknown) { data = { value: data }; return JSON.stringify(data, null, 2) }",
+      "render('done')",
+    ],
+    [
+      "a shadowed parameter",
+      "function render(data: unknown) { { const data = { status: 1 }; return JSON.stringify(data, null, 2) } }",
+      "render('done')",
+    ],
+    [
+      "a parameter after a spread argument",
+      "function render(label: string, data: unknown, suffix: string) { return JSON.stringify(data, null, 2) }",
+      "render(...['label', { status: 1 }], 'done')",
+    ],
+    [
+      "a root-transforming replacer",
+      "function render(data: unknown) { return JSON.stringify(data, (key, value) => key === '' ? { value } : value, 2) }",
+      "render('done')",
+    ],
+  ])("reports indented JSON with %s", async (_scenario, helper, call) => {
+    expect(
+      await codes({
+        "src/tool.ts":
+          `${helper}\n` +
+          tool(
+            `{ name: 'tool', annotations: { title: 'T', readOnlyHint: true }, handler: () => ${call} }`,
+          ),
+      }),
+    ).toEqual(["MCP0004 src/tool.ts"]);
+  });
+
   test("reports indented JSON that a tool returns as its text", async () => {
     expect(
       await codes({
