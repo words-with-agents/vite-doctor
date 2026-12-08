@@ -53,6 +53,7 @@ export interface NuxtProjectInventory {
   inlineRouteRules?: boolean;
   routeRulePagesCurrent?: boolean;
   nitroPreset?: string;
+  nitroBuildPreset?: string;
   nitroStorage?: NuxtDoctorManifest["nitroStorage"];
   pages: NonNullable<NuxtDoctorManifest["pages"]>;
   middleware?: NuxtResolvedMiddleware[];
@@ -168,6 +169,7 @@ export function createNuxtProjectInventory(
       ? routeRulePagesCurrent(root, manifest)
       : undefined,
     nitroPreset: manifest?.nitroPreset,
+    nitroBuildPreset: manifest?.nitroBuildPreset,
     nitroStorage:
       isCurrent && localExtensionsUnchanged(root, manifest) ? manifest?.nitroStorage : undefined,
     pages: manifest?.pages ?? [],

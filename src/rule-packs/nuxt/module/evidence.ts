@@ -98,6 +98,7 @@ export type ComponentDirs = Array<ComponentsOptions["dirs"][number] | null | und
 export type NuxtDoctorEvidence = {
   perfManifestNonce?: string;
   nitroOptions?: NitroOptions;
+  nitroBuildPreset?: string;
   nitroMajorVersion?: number;
   routeRulePageMtimes?: NuxtDoctorManifest["routeRulePageMtimes"];
   routeRulePageInventory?: NuxtDoctorManifest["routeRulePageInventory"];

@@ -416,12 +416,12 @@ function manifestHasEdgeEvidence(manifest: unknown, nuxtBuildEnvironments: Set<s
 /**
  * Whether the project shows edge deployment evidence: a resolved edge preset, a Wrangler config,
  * an edge dependency or deployment command, or an edge preset in a Nitro options object.
- * The recorded production preset takes precedence over source evidence.
+ * A compiled production preset takes precedence over source evidence.
  */
 export function nitroHasEdgeEvidence(ctx: RuleContext): boolean {
   const manifest = ctx.project.nuxt?.manifest;
-  if (manifest?.isCurrent && typeof manifest.nitroPreset === "string")
-    return isEdgePreset(manifest.nitroPreset);
+  if (manifest?.isCurrent && typeof manifest.nitroBuildPreset === "string")
+    return isEdgePreset(manifest.nitroBuildPreset);
   const preset = deployPresetEvidence(ctx);
   if (typeof preset === "string") return isEdgePreset(preset);
   const root = ctx.project.root;

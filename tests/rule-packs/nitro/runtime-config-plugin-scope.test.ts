@@ -1,6 +1,13 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { buildNuxt, loadNuxt } from "nuxt/kit";
+import { join } from "pathe";
 import { expect, test } from "vite-plus/test";
 import { runRuleFixture } from "../../../src/core/testkit.ts";
+import { runViteDoctor } from "../../../src/doctor.ts";
 import { requireEventRuntimeConfigInServer } from "../../../src/rule-packs/nitro/rules/require-event-runtime-config-in-server.ts";
+import nuxtDoctorModule from "../../../src/rule-packs/nuxt/module.ts";
 
 test.each([
   [
@@ -260,8 +267,64 @@ const proxyHandler = `export default defineCachedEventHandler(async (event) => {
   return $fetch(config.tmdb.apiKey)
 })`;
 
-function nitroManifest(nitroPreset: string, generatedAt = "2100-01-01T00:00:00.000Z") {
-  return JSON.stringify({ generatedAt, appDir: "app", autoImports: [], nitroPreset });
+test("a prepare-only Node preset does not override a Cloudflare build script", async () => {
+  const root = mkdtempSync(join(tmpdir(), "doctor-nitro-preset-"));
+  const cwd = process.cwd();
+  try {
+    symlinkSync(
+      fileURLToPath(new URL("../../../node_modules", import.meta.url)),
+      join(root, "node_modules"),
+      "junction",
+    );
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({
+        type: "module",
+        dependencies: { nuxt: "^4.0.0" },
+        scripts: { build: "nuxt build --preset=cloudflare-module" },
+      }),
+    );
+    mkdirSync(join(root, "app"));
+    writeFileSync(join(root, "app/app.vue"), "<template><div /></template>");
+    mkdirSync(join(root, "server/api"), { recursive: true });
+    writeFileSync(join(root, "server/api/proxy.ts"), proxyHandler);
+    process.chdir(root);
+    const nuxt = await loadNuxt({
+      cwd: root,
+      dev: false,
+      overrides: {
+        _prepare: true,
+        telemetry: false,
+        modules: [nuxtDoctorModule],
+      },
+    });
+    try {
+      await buildNuxt(nuxt);
+    } finally {
+      await nuxt.close();
+    }
+    const result = await runViteDoctor({
+      root,
+      framework: "nuxt",
+      rules: requireEventRuntimeConfigInServer.meta.id,
+      cache: false,
+    });
+    expect(result.project.nuxt?.manifest).toMatchObject({
+      isCurrent: true,
+      nitroPreset: "node-server",
+      nitroBuildPreset: undefined,
+    });
+    expect(result.diagnostics.map(({ code, severity }) => ({ code, severity }))).toEqual([
+      { code: "NITRO0008", severity: "warn" },
+    ]);
+  } finally {
+    process.chdir(cwd);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+function nitroManifest(nitroBuildPreset: string, generatedAt = "2100-01-01T00:00:00.000Z") {
+  return JSON.stringify({ generatedAt, appDir: "app", autoImports: [], nitroBuildPreset });
 }
 
 test.each([
