@@ -321,6 +321,78 @@ const stockStylesheets = new Map([
   ["tailwindcss/utilities.css", stockUtilities],
 ]);
 
+function readStylesheet(ctx: RuleContext, id: string, base: string) {
+  const stockPath =
+    id === "tailwindcss" ? "tailwindcss/index.css" : id.replace(/(?:\.css)?$/, ".css");
+  const stock = stockStylesheets.get(stockPath);
+  if (stock !== undefined) return { path: stockPath, base, content: stock };
+  if (!/^\.{1,2}\//.test(id)) return undefined;
+  const path = resolve(base, id);
+  const stylesheet = ctx.fs.stat(path)?.isFile() ? path : `${path}.css`;
+  const content = ctx.fs.readText(stylesheet);
+  if (content !== undefined) return { path: stylesheet, base: dirname(stylesheet), content };
+}
+
+export type CandidateEvidence = "present" | "missing" | "unknown";
+
+interface CompiledCandidate {
+  existence: CandidateEvidence;
+  colorProperties: ReadonlySet<string>;
+  complete: boolean;
+}
+
+const colorProperty = /^(?:color|[\w-]+-color|fill|stroke|--tw-gradient-(?:from|via|to))$/;
+
+export function v4CandidateEvidence(ctx: RuleContext, file: string) {
+  const key = `design-system:candidate-theme:${file}`;
+  let pending = ctx.cache.get<ReturnType<typeof compileCandidateTheme>>(key);
+  if (!pending) {
+    pending = compileCandidateTheme(ctx, file);
+    ctx.cache.set(key, pending);
+  }
+  return pending;
+}
+
+async function compileCandidateTheme(ctx: RuleContext, file: string) {
+  const css = ctx.fs.readText(file);
+  if (css === undefined) return undefined;
+  let incomplete = false;
+  try {
+    const { __unstable__loadDesignSystem } = await import("tailwindcss");
+    const design = await __unstable__loadDesignSystem(css, {
+      base: dirname(file),
+      async loadStylesheet(id, base) {
+        const sheet = readStylesheet(ctx, id, base);
+        if (sheet) return sheet;
+        incomplete = true;
+        return { path: resolve(base, id), base, content: "" };
+      },
+      async loadModule(id, base, kind) {
+        incomplete = true;
+        return { path: id, base, module: kind === "plugin" ? unreadPlugin : {} };
+      },
+    });
+    const candidates = new Map<string, CompiledCandidate>();
+    return (candidate: string): CompiledCandidate => {
+      const cached = candidates.get(candidate);
+      if (cached) return cached;
+      const generated = design.candidatesToCss([candidate])[0];
+      const existence = generated ? "present" : incomplete ? "unknown" : "missing";
+      const colorProperties = new Set<string>();
+      if (generated) {
+        parseCss(generated).walkDecls(colorProperty, ({ prop, parent }) => {
+          if (parent?.type !== "atrule" || parent.name !== "property") colorProperties.add(prop);
+        });
+      }
+      const evidence: CompiledCandidate = { existence, colorProperties, complete: !incomplete };
+      candidates.set(candidate, evidence);
+      return evidence;
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 export function v4ScaleTheme(ctx: RuleContext, file: string): Promise<ScaleTheme> {
   const key = `design-system:scale-theme:${file}`;
   let pending = ctx.cache.get<Promise<ScaleTheme>>(key);
@@ -341,19 +413,10 @@ async function compileScaleTheme(ctx: RuleContext, file: string): Promise<ScaleT
     const design = await __unstable__loadDesignSystem(css, {
       base: dirname(file),
       async loadStylesheet(id, base) {
-        const stockPath =
-          id === "tailwindcss" ? "tailwindcss/index.css" : id.replace(/(?:\.css)?$/, ".css");
-        const stock = stockStylesheets.get(stockPath);
-        if (stock !== undefined) return { path: stockPath, base, content: stock };
-        const path = resolve(base, id);
-        if (/^\.{1,2}\//.test(id)) {
-          const stylesheet = ctx.fs.stat(path)?.isFile() ? path : `${path}.css`;
-          const content = ctx.fs.readText(stylesheet);
-          if (content !== undefined)
-            return { path: stylesheet, base: dirname(stylesheet), content };
-        }
+        const sheet = readStylesheet(ctx, id, base);
+        if (sheet) return sheet;
         incomplete.widths = incomplete.namespaces = true;
-        return { path, base, content: "" };
+        return { path: resolve(base, id), base, content: "" };
       },
       async loadModule(id, base, kind) {
         if (kind === "config") {

@@ -187,7 +187,20 @@ export const ruleDocumentationMetadata = {
     ],
   },
   "design-system/no-raw-colors": {
-    why: "A palette class or literal color is fixed: it does not change when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast. A color class the theme does not declare produces no CSS at all. Doctor needs a readable Tailwind theme to check undeclared tokens and to suggest the nearest theme token; without one it still reports palette classes and literal SVG colors. SVGs with three or more colors, files named like a logo, and colors inside SVG masks are skipped.",
+    why: "A palette class that switches for dark mode only through a hand-written `dark:` pair does not follow the theme, so a theme change leaves it behind. A color class the theme does not declare produces no CSS at all, and a palette color that differs from DESIGN.md renders another color than the documented one. Doctor needs a readable Tailwind theme to check undeclared tokens and to suggest the nearest theme token. Palette classes with no `dark:` pair, SVG paint and `<style>` literals are in no-fixed-colors.",
+    recommendedReplacement:
+      "Use a theme token that carries both modes and preserves the color and opacity at the use site.",
+    examples: [
+      {
+        title: "Use a theme token instead of a hand-paired palette class",
+        language: "tsx",
+        invalid: '<div className="bg-gray-100 dark:bg-gray-800">Account settings</div>',
+        valid: '<div className="bg-muted">Account settings</div>',
+      },
+    ],
+  },
+  "design-system/no-fixed-colors": {
+    why: "A palette class with no `dark:` pair, or a literal color in SVG paint or a `<style>` block, does not change when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast. Whether it does depends on what paints behind it, often a fixed panel in another component that Doctor cannot follow, so the Rule runs in the strict preset only. SVGs with three or more colors, files named like a logo, colors inside SVG masks, fixed text on its own fixed fill, and fixed colors inside a fixed dark panel are skipped.",
     recommendedReplacement:
       "Use a theme token that preserves the color and opacity at the use site. Use currentColor with a theme color class only for a monochrome SVG; otherwise use a matching theme variable for each paint.",
     examples: [
@@ -247,7 +260,7 @@ export const ruleDocumentationMetadata = {
     ],
   },
   "design-system/no-raw-status-colors": {
-    why: "A red, amber or emerald class with a `dark:` pair already adapts to dark mode, and projects often write error, warning and success states that way when their theme declares one token or none. The pair does not follow a theme change, so the Rule runs in the strict preset only. The same classes without a dark pair stay in no-raw-colors.",
+    why: "A red, amber or emerald class with a `dark:` pair already adapts to dark mode, and projects often write error, warning and success states that way when their theme declares one token or none. The pair does not follow a theme change, so the Rule runs in the strict preset only. Unpaired palette classes are checked by the strict-only no-fixed-colors Rule.",
     recommendedReplacement:
       "Use the theme's error, warning and success tokens, which carry both modes in one class.",
     examples: [
@@ -2658,7 +2671,7 @@ export const ruleDocumentationMetadata = {
   "vite/env/no-client-secret-pattern": {
     description:
       "Reports import.meta.env reads of keys whose names look like secrets, such as import.meta.env.VITE_API_SECRET.",
-    why: "Vite replaces import.meta.env.KEY with the literal value at build time for every variable that matches envPrefix (VITE_ by default). A secret stored under that prefix is therefore written into the JavaScript bundle the browser downloads. Doctor matches the key name (SECRET, TOKEN, PASSWORD, PRIVATE, ACCESS_KEY, API_KEY). When the Vite plugin supplies the resolved envPrefix and define, Doctor skips keys Vite does not expose; from the CLI it reports every secret-looking key, including unprefixed ones that Vite leaves undefined.",
+    why: "Vite replaces import.meta.env.KEY with the literal value at build time for every variable that matches envPrefix (VITE_ by default). A secret stored under that prefix is therefore written into the JavaScript bundle the browser downloads. This Strict Preset rule matches the key name (SECRET, TOKEN, PASSWORD, PRIVATE, ACCESS_KEY, API_KEY). Doctor skips keys it can determine are unexposed from resolved Vite evidence or static config.",
     recommendedReplacement:
       "Rename the variable in .env so it no longer starts with an envPrefix (for example VITE_API_SECRET to API_SECRET), read it through process.env in server-only code, and have the client call that server endpoint. Rotate the secret if a build that contained it was deployed. If the value is a public key meant for the browser, give it a name that does not look like a secret.",
     examples: [
@@ -2686,7 +2699,7 @@ export const ruleDocumentationMetadata = {
     ],
   },
   "vite/env/no-unprefixed-client-env": {
-    why: "Vite exposes env variables matching envPrefix (VITE_ by default), built-in keys, and import.meta.env.* client defines. Doctor uses resolved Vite evidence when available. Otherwise it reads the owning project's default vite.config file in Vite's lookup order. In Nuxt app code, Doctor skips server-only branches and does not use a serial SSR build as evidence of client exposure. Without client build evidence, Doctor reads unambiguous vite options from nuxt.config and defers when layers, modules, or overrides can change those options. Doctor skips configurations it cannot resolve, including composed configs and known plugins or frameworks that manage env. Test, config, server and SSR entry files are skipped. Doctor also skips TEST, VITEST and the VITEST_* keys set for test-only branches when the owning package declares Vitest, has its own vitest.config file, configures tests through Vite+, or is selected by a static test.projects entry in the workspace root config. Secret-looking names are left to vite/env/no-client-secret-pattern unless the host config proves they are not exposed.",
+    why: "Vite exposes env variables matching envPrefix (VITE_ by default), built-in keys, and import.meta.env.* client defines. Doctor uses resolved Vite evidence when available. Otherwise it reads the owning project's default vite.config file in Vite's lookup order. In Nuxt app code, Doctor skips server-only branches and does not use a serial SSR build as evidence of client exposure. Without client build evidence, Doctor reads unambiguous vite options from nuxt.config and defers when layers, modules, or overrides can change those options. Doctor skips configurations it cannot resolve, including composed configs, plugins that may change the env config, and frameworks that manage env. Test, config, server and SSR entry files are skipped. Doctor also skips TEST, VITEST and the VITEST_* keys set for test-only branches when the owning package declares Vitest, has its own vitest.config file, configures tests through Vite+, or is selected by a static test.projects entry in the workspace root config. Unexposed keys with secret-looking names are reported with server-only remediation.",
     recommendedReplacement:
       "If the value is public and a prefix is configured, rename it with that prefix in both the .env file and the code. Keep secret values in server-only code.",
     examples: [
