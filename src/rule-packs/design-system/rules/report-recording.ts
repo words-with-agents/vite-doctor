@@ -468,7 +468,8 @@ function elementClasses(node: LintNode | undefined): string[] | undefined {
   return classes.filter(Boolean);
 }
 
-function vueClassArray(node: LintNode | undefined): string | undefined {
+function vueClassArray(reportNode: LintNode | undefined): string | undefined {
+  const node = reportNode?.type === "TemplateElement" ? reportNode.parent : reportNode;
   const array = node?.parent;
   if (
     (node?.type !== "Literal" &&

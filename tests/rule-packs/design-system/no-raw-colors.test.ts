@@ -2039,3 +2039,45 @@ test("counts the dark: class of a template literal binding as a dark-mode overri
     "text-gray-500",
   ]);
 });
+
+const daisyCustomTheme = `@import "tailwindcss";
+@plugin "daisyui" { themes: custom --default; }
+@plugin "daisyui/theme" { name: "custom"; default: true; --color-primary: #515271; }
+`;
+
+test("keeps a raw foreground with a daisyUI dark counterpart on a fixed background", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: { ...tailwind, daisyui: "^5.0.0" },
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": daisyCustomTheme,
+      "src/App.vue": `<template>
+  <div :class="\`bg-white text-gray-500 dark:text-primary\`" />
+  <div :class="\`bg-white text-slate-500\`" />
+</template>`,
+    },
+  });
+  expect(findingFor(result.diagnostics, "text-gray-500")).toMatchObject({
+    code: "DS0002",
+    why: expect.stringContaining("only through its hand-written dark: pair"),
+  });
+  expect(findingFor(result.diagnostics, "text-slate-500")).toBeUndefined();
+});
+
+test("routes a static template entry with a daisyUI dark counterpart in a Vue class array", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: { ...tailwind, daisyui: "^5.0.0" },
+    rules: [noRawColors, noRawStatusColors],
+    files: {
+      "src/styles.css": daisyCustomTheme,
+      "src/App.vue":
+        "<template><div :class=\"[`text-red-500`, 'dark:text-primary']\" /></template>",
+    },
+  });
+  expect(findingFor(result.diagnostics, "text-red-500")).toMatchObject({
+    code: "DS0011",
+    why: expect.stringContaining("only through its hand-written dark: pair"),
+  });
+});

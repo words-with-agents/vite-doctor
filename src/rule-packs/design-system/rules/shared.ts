@@ -287,11 +287,7 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     playsDocumentedRole(run.designDoc, className)
   )
     return false;
-  if (
-    report?.defaultRawColorPolicy &&
-    !documentedColor &&
-    isOnFixedSurface(report, run.semanticColors, run.nuxtUi)
-  )
+  if (report?.defaultRawColorPolicy && !documentedColor && isOnFixedSurface(report, run))
     return false;
   if (
     isGrayAlias(run, message, className) &&
@@ -870,8 +866,7 @@ function maySetBackgroundPaint(token: string, semanticColors: ReadonlySet<string
 
 function isOnFixedSurface(
   report: RecordedReport,
-  semanticColors: ReadonlySet<string>,
-  nuxtUi: ReturnType<typeof nuxtUiColors>,
+  { semanticColors, darkPairColors, nuxtUi }: FileRun,
 ): boolean {
   const className = report.data.className;
   const classList = report.classList;
@@ -879,7 +874,7 @@ function isOnFixedSurface(
   const flagged = classColor(className, semanticColors, nuxtUi);
   if (!flagged?.raw || flagged.dark) return false;
   if (!foregroundUtility.test(flagged.utility)) return false;
-  if (isPaired(classList, flagged, semanticColors, nuxtUi)) return false;
+  if (isPaired(classList, flagged, darkPairColors, nuxtUi)) return false;
   const backgrounds = new Set(
     classList.split(/\s+/).filter((token) => maySetBackgroundPaint(token, semanticColors)),
   );
