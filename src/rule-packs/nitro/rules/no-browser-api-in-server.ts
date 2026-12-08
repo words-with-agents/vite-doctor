@@ -9,17 +9,32 @@ import {
   parentOf,
   unwrapExpression,
   PARENS,
+  TYPE_AND_PARENS,
   type Node,
   type NodeOf,
   memberName,
 } from "../../../core/ast.js";
+
+/**
+ * Methods of Puppeteer, Playwright, and the ViteHub Browser API that run a function they are given in the page, not in
+ * the server. Its body may read `window` and `document`.
+ */
+const IN_PAGE_METHODS: ReadonlySet<string> = new Set([
+  "$$eval",
+  "$eval",
+  "addInitScript",
+  "evaluate",
+  "evaluateHandle",
+  "evaluateOnNewDocument",
+  "waitForFunction",
+]);
 
 export const noBrowserApiInServer = createRule({
   meta: {
     id: "nitro/server/no-browser-api",
     title: "Do not use browser APIs in Nitro server files",
     description:
-      "Reports window, document, localStorage, sessionStorage, navigator, location, ResizeObserver, and IntersectionObserver used as globals in Nitro server files, unless a typeof x !== 'undefined' check guards the use.",
+      "Reports window, document, localStorage, sessionStorage, navigator, location, ResizeObserver, and IntersectionObserver used as globals in Nitro server files, unless a typeof x !== 'undefined' check guards the use. Skips a function passed to an in-page API such as page.evaluate, page.$eval, or page.addInitScript, which runs in the browser.",
     why: "Nitro server code may run without browser APIs. Reading an absent global as an identifier throws a ReferenceError. Where navigator or storage APIs exist, they describe or belong to the server runtime, not the visitor's browser.",
     recommendedReplacement:
       "Read request data from the event: getRequestURL(event) for the URL, getRequestHeader(event, 'user-agent') for the browser's user agent, getCookie(event, name) instead of localStorage. Move DOM work to app code that runs in the browser.",
@@ -49,7 +64,8 @@ export const noBrowserApiInServer = createRule({
           ctx.helpers.isTypeOnlyContext(node) ||
           ctx.helpers.isTypeofOperand(expression) ||
           isObjectPropertyKey(node) ||
-          ctx.helpers.hasLocalBinding(node)
+          ctx.helpers.hasLocalBinding(node) ||
+          isInPageFunction(node)
         )
           return;
         const isSameGlobal = (identifier: Node | null | undefined) =>
@@ -87,6 +103,27 @@ export const noBrowserApiInServer = createRule({
     };
   },
 });
+
+const transparent: ReadonlySet<string> = TYPE_AND_PARENS;
+
+function isInPageFunction(node: Node): boolean {
+  for (let current = parentOf(node); current; current = parentOf(current)) {
+    if (current.type !== "FunctionExpression" && current.type !== "ArrowFunctionExpression")
+      continue;
+    let argument: Node = current;
+    for (
+      let parent = parentOf(argument);
+      parent && transparent.has(parent.type);
+      parent = parentOf(argument)
+    )
+      argument = parent;
+    const call = parentOf(argument);
+    if (call?.type !== "CallExpression" || !call.arguments.includes(argument as never)) continue;
+    const method = memberName(unwrapExpression(call.callee, TYPE_AND_PARENS), PARENS);
+    if (method !== undefined && IN_PAGE_METHODS.has(method)) return true;
+  }
+  return false;
+}
 
 function outerParentheses(node: Node): Node {
   for (
