@@ -342,17 +342,29 @@ function scriptHasEdgeEvidence(script: string, nuxtBuildEnvironments: Set<string
     )
       return true;
     const build =
-      /^(?:(?:npx|pnpm (?:dlx|exec)|bunx)\s+)?(nuxt|nuxi|nitro|nitropack)\s+(?:build|generate)(?=\s|$)/.exec(
+      /^(?:(?:npx|pnpm (?:dlx|exec)|bunx)\s+)?(nuxt|nuxi|nitro|nitropack)\s+(build|generate)(?=\s|$)/.exec(
         text,
       );
     if (!build) continue;
-    const args = text.slice(build[0].length).match(/(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s'"])+/g) ?? [];
     const isNuxt = build[1] === "nuxt" || build[1] === "nuxi";
+    if (isNuxt && build[2] === "generate") continue;
+    const args = text.slice(build[0].length).match(/(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s'"])+/g) ?? [];
     let envName: string | undefined;
+    let hasEdgeBuildPreset = false;
+    let prerender = false;
+    let noPrerender = false;
     for (const [index, arg] of args.entries()) {
       if (arg === "--") break;
       const equals = arg.indexOf("=");
       const flag = equals < 0 ? arg : arg.slice(0, equals);
+      if (isNuxt && flag === "--prerender") {
+        prerender = equals < 0 || arg.slice(equals + 1).replace(/^["']|["']$/g, "") !== "false";
+        continue;
+      }
+      if (isNuxt && arg === "--no-prerender") {
+        noPrerender = true;
+        continue;
+      }
       if (flag !== "--preset" && !(isNuxt && (flag === "--envName" || flag === "--env-name")))
         continue;
       const value = (equals < 0 ? args.at(index + 1) : arg.slice(equals + 1))?.replace(
@@ -361,11 +373,13 @@ function scriptHasEdgeEvidence(script: string, nuxtBuildEnvironments: Set<string
       );
       if (!value || value.startsWith("-")) continue;
       if (flag === "--preset") {
-        if (EDGE_PRESET.test(kebabPreset(value))) return true;
+        if (EDGE_PRESET.test(kebabPreset(value))) hasEdgeBuildPreset = true;
       } else {
         envName = value;
       }
     }
+    if (prerender && !noPrerender) continue;
+    if (hasEdgeBuildPreset) return true;
     if (envName) nuxtBuildEnvironments.add(envName);
   }
   return false;

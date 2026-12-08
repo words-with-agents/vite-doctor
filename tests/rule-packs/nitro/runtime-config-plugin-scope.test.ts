@@ -361,7 +361,13 @@ test.each([
   ...(
     [
       ["nuxt build --envName staging", "warn"],
-      ["pnpm exec nuxi generate --envName='staging'", "warn"],
+      ["pnpm exec nuxi generate --envName='staging'", "info"],
+      ["nuxt build --envName staging --prerender", "info"],
+      ["nuxt build --prerender=true --envName staging", "info"],
+      ["nuxt build --prerender=false --envName staging", "warn"],
+      ["nuxt build --prerender --no-prerender --envName staging", "warn"],
+      ["nuxt build --prerender --preset=cloudflare-module --envName staging", "info"],
+      ["nuxt generate --envName staging && nuxt build --envName staging", "warn"],
       ["nuxt build --env-name=staging", "warn"],
       ["nuxt build --envName production", "info"],
       ["echo 'nuxt build --envName staging' && nuxt build", "info"],
