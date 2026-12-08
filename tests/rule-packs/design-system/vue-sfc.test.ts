@@ -1199,8 +1199,31 @@ test("DS0004 skips theme-variable and runtime inline styles and keeps constant o
     [9, "Custom property --background hardcodes"],
     [11, "Inline style sets color."],
     [12, "Inline style sets zIndex."],
-    [16, "Inline style sets margin."],
   ]);
+});
+
+test("DS0004 skips static keys that sit beside a runtime key and keeps all-static bindings", async () => {
+  const source = [
+    "<script setup>",
+    "const props = defineProps(['top', 'width'])",
+    "</script>",
+    "<template>",
+    "  <b :style=\"{ width: `${props.width}px`, height: '100%' }\" />",
+    "  <b :style=\"{ height: ready ? '100%' : 'auto', width: props.width }\" />",
+    '  <b :style="`top: ${props.top}px; z-index: 100;`" />',
+    "  <b :style=\"{ height: '100%', width: '100%' }\" />",
+    '  <b :style="`z-index: 100; margin: 4px`" />',
+    '  <b :style="{ marginLeft: 0 }" />',
+    "</template>",
+    "",
+  ].join("\n");
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    files: { "src/styles.css": theme, "src/Story.vue": source },
+  });
+  expect(sites(result.diagnostics).map((d) => d.range!.line)).toEqual([8, 8, 9, 9, 10]);
 });
 
 test("DS0004 skips arithmetic over a theme variable or the element's own box", async () => {

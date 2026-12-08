@@ -508,6 +508,7 @@ function isExemptInlineStyle(
 ): boolean {
   if (!node) return false;
   const budget = { remaining: 128 };
+  if (besideRuntimeKey(source, node, budget)) return true;
   const value = resolveStyleBinding(source, node, budget);
   if (!value) return node.parent?.type === "Property";
   if (value.type !== "TemplateLiteral" && value.type !== "Literal" && value.type !== "VLiteral")
@@ -530,6 +531,7 @@ function isExemptInlineStyle(
           .join("")
       : value.value;
   if (typeof text !== "string") return false;
+  if (text.includes(interpolation)) return true;
   const exempt = (text: string) => {
     const value = text.replace(cssComment, " ").trim();
     return text.includes(interpolation) || themeVariable.test(value) || layoutMath.test(value);
@@ -725,6 +727,22 @@ function objectEntry(node: LintNode | undefined, key: string): LintNode | undefi
     if (name === key && property.type === "Property")
       return property.kind === "init" && !property.method ? property.value : undefined;
   }
+}
+
+/** `{ width: `${w}px`, height: '100%' }`: the binding stays inline for its runtime key, so its static keys stay beside it. */
+function besideRuntimeKey(
+  source: ScopeSource,
+  node: LintNode,
+  budget: { remaining: number },
+): boolean {
+  const entry = node.parent;
+  const object = entry?.parent;
+  if (entry?.type !== "Property" || object?.type !== "ObjectExpression") return false;
+  return object.properties.some((property) => {
+    if (property === entry) return false;
+    const value = property.type === "Property" ? property.value : property.argument;
+    return !isConstantValue(source, value, budget);
+  });
 }
 
 function isConstantValue(
