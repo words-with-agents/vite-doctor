@@ -306,7 +306,102 @@ test.each([
     },
     "warn",
   ],
-  ["no deployment evidence", {}, "warn"],
+  ["no deployment evidence", {}, "info"],
+  [
+    "a Cloudflare dependency",
+    { "package.json": JSON.stringify({ devDependencies: { wrangler: "^4.0.0" } }) },
+    "warn",
+  ],
+  [
+    "a Wrangler deployment command chained after a build",
+    {
+      "package.json": JSON.stringify({
+        scripts: { deploy: "nuxt build && pnpm dlx wrangler pages deploy" },
+      }),
+    },
+    "warn",
+  ],
+  [
+    "an edge preset passed to a build command",
+    { "package.json": JSON.stringify({ scripts: { build: "nuxt build --preset='vercelEdge'" } }) },
+    "warn",
+  ],
+  [
+    "a conditional preset with no edge target",
+    {
+      "nuxt.config.ts":
+        "export default defineNuxtConfig({ nitro: { preset: process.env.PREVIEW ? undefined : 'netlify-static' } })",
+    },
+    "info",
+  ],
+  [
+    "a conditional preset that names Cloudflare",
+    {
+      "nuxt.config.ts":
+        "export default defineNuxtConfig({ nitro: { preset: process.env.EDGE ? 'cloudflare-module' : 'node-server' } })",
+    },
+    "warn",
+  ],
+  [
+    "a conditional preset that uses Nitro's camel-case spelling",
+    {
+      "nuxt.config.ts":
+        "export default defineNuxtConfig({ nitro: { preset: process.env.EDGE ? 'cloudflareModule' : 'node-server' } })",
+    },
+    "warn",
+  ],
+  [
+    "an edge preset in a Nuxt production environment override",
+    {
+      "nuxt.config.ts":
+        "export default defineNuxtConfig({ nitro: { preset: 'node-server' }, $env: { production: { nitro: { preset: 'cloudflare-module' } } } })",
+    },
+    "warn",
+  ],
+  ...(
+    [
+      ["nuxt build --envName staging", "warn"],
+      ["pnpm exec nuxi generate --envName='staging'", "info"],
+      ["nuxt build --envName staging --prerender", "info"],
+      ["nuxt build --prerender=true --envName staging", "info"],
+      ["nuxt build --prerender=false --envName staging", "warn"],
+      ["nuxt build --prerender --no-prerender --envName staging", "warn"],
+      ["nuxt build --prerender --preset=cloudflare-module --envName staging", "info"],
+      ["nuxt generate --envName staging && nuxt build --envName staging", "warn"],
+      ["nuxt build --env-name=staging", "warn"],
+      ["nuxt build --envName production", "info"],
+      ["echo 'nuxt build --envName staging' && nuxt build", "info"],
+    ] as const
+  ).map(
+    ([build, severity]) =>
+      [
+        `a Nuxt staging edge override with the build script ${build}`,
+        {
+          "nuxt.config.ts":
+            "export default defineNuxtConfig({ nitro: { preset: 'node-server' }, $env: { staging: { nitro: { preset: 'cloudflare-module' } } } })",
+          "package.json": JSON.stringify({ scripts: { build } }),
+        },
+        severity,
+      ] as const,
+  ),
+  [
+    "a Cloudflare HTTP storage driver, not a deployment preset",
+    {
+      "nitro.config.ts":
+        "export default defineNitroConfig({ storage: { kv: { driver: 'cloudflare-kv-http' } } })",
+    },
+    "info",
+  ],
+  [
+    "Cloudflare mentioned in manifest prose, not deployment settings",
+    {
+      "package.json": JSON.stringify({
+        description: "Cloudflare API client",
+        scripts: { build: "nuxt build", docs: "echo 'wrangler deploy'" },
+      }),
+    },
+    "info",
+  ],
 ] as const)(
   "reports useRuntimeConfig() without the event with %s",
   async (_name, files, severity) => {
