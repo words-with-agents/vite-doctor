@@ -22,6 +22,10 @@ import { precedingWrites, type WriteOperation } from "./writes.js";
 type ConfigPath = (string | undefined)[];
 const functionUses = new WeakMap<Node, Map<Node, Node[]>>();
 
+function contains(outer: Node, inner: Node): boolean {
+  return outer.start <= inner.start && inner.end <= outer.end;
+}
+
 function callableUses(program: Node, binding: Node): readonly Node[] {
   let byBinding = functionUses.get(program);
   if (!byBinding) {
@@ -84,16 +88,81 @@ export function createRuntimeConfigReadProof(
     }
   }
 
+  function readAfterWrite(
+    write: Node,
+    read: Node,
+    deferred: boolean,
+    registration: Node = call,
+    seen = new Set<Node>(),
+  ): boolean {
+    const writer = nearestFunctionOrProgram(write);
+    const setup = nearestFunctionOrProgram(registration);
+    let readScope = nearestFunctionOrProgram(read);
+    for (let depth = 0; readScope && readScope !== writer && depth < state.captures.size; depth++) {
+      const capture = state.captures.get(readScope);
+      if (!capture) break;
+      readScope = nearestFunctionOrProgram(capture);
+    }
+    const reader =
+      deferred && setup && readScope && readScope !== writer && contains(setup, readScope)
+        ? setup
+        : readScope;
+    if (
+      !reader ||
+      reader.type === "Program" ||
+      !contains(reader, registration) ||
+      contains(reader, write)
+    )
+      return Boolean(reachingWrite(state, write, read, deferred, true, registration));
+
+    if (seen.has(reader)) return false;
+    seen.add(reader);
+    const parent = parentOf(reader);
+    const unknown = () => Boolean(writer && contains(writer, reader));
+    const invokes = (use: Node) => {
+      const atRegistration = reader === setup;
+      return readAfterWrite(
+        write,
+        use,
+        deferred && atRegistration,
+        atRegistration ? use : registration,
+        seen,
+      );
+    };
+    try {
+      if (
+        (parent?.type === "CallExpression" || parent?.type === "NewExpression") &&
+        parent.callee === reader
+      )
+        return invokes(parent);
+      const binding =
+        reader.type === "FunctionDeclaration" && parent?.type !== "ExportNamedDeclaration"
+          ? reader
+          : parent?.type === "VariableDeclarator" &&
+              isConstant(parent) &&
+              parentOf(parentOf(parent))?.type !== "ExportNamedDeclaration"
+            ? parent
+            : undefined;
+      return binding
+        ? callableUses(program, binding).some((use) =>
+            use.type === "Identifier" ? unknown() : invokes(use),
+          )
+        : unknown();
+    } finally {
+      seen.delete(reader);
+    }
+  }
+
   function canReach(write: Node, read: Node, deferred: boolean, seen = new Set<Node>()): boolean {
-    if (reachingWrite(state, write, read, deferred, true)) return true;
+    if (readAfterWrite(write, read, deferred)) return true;
     const owner = nearestFunctionOrProgram(write);
     if (
       !owner ||
       owner.type === "Program" ||
       seen.has(owner) ||
       state.captures.has(owner) ||
-      (owner.start <= read.start && read.end <= owner.end) ||
-      (owner.start <= call.start && call.end <= owner.end)
+      contains(owner, read) ||
+      contains(owner, call)
     )
       return false;
     seen.add(owner);

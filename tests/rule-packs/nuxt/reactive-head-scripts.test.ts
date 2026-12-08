@@ -925,6 +925,51 @@ test.each([
   ],
   [
     true,
+    `function registerHead() { useHead({ script: [{ src: config.public.umamiHost }] }) }
+     config.public.umamiHost = String(Date.now());
+     registerHead()`,
+  ],
+  [
+    true,
+    `const registerHead = () => useHead({ script: [{ src: config.public.umamiHost }] });
+     config.public.umamiHost = String(Date.now());
+     registerHead()`,
+  ],
+  [
+    false,
+    `registerHead();
+     config.public.umamiHost = String(Date.now());
+     function registerHead() { useHead({ script: [{ src: config.public.umamiHost }] }) }`,
+  ],
+  [
+    true,
+    `const registerHead = () => useHead({ script: [{ src: config.public.umamiHost }] });
+     function setupHead() { registerHead() }
+     setupHead();
+     config.public.umamiHost = String(Date.now());
+     setupHead()`,
+  ],
+  [
+    true,
+    `const registerHead = () => useHead({ script: [{ src: config.public.umamiHost }] });
+     scheduleRegistration(registerHead);
+     config.public.umamiHost = String(Date.now())`,
+  ],
+  [
+    true,
+    `const registerHead = () => useHead(() => ({ script: [{ src: config.public.umamiHost }] }));
+     registerHead();
+     config.public.umamiHost = String(Date.now())`,
+  ],
+  [
+    false,
+    `const registerHead = () => useHead({ script: [{ src: config.public.umamiHost }] });
+     function replaceHost() { config.public.umamiHost = String(Date.now()) }
+     registerHead();
+     replaceHost()`,
+  ],
+  [
+    true,
     `const publicConfig = config.public;
           publicConfig.umamiHost = route.query.src;
           useHead({ script: [{ src: useRuntimeConfig().public.umamiHost }] })`,

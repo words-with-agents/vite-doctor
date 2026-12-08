@@ -99,6 +99,7 @@ export function reachingWrite(
   read: Node,
   deferred: boolean,
   live: boolean,
+  registration: Node = state.call,
 ): ReturnType<typeof writeRelation> {
   const owner = nearestFunctionOrProgram(write);
   let anchor = read;
@@ -121,7 +122,7 @@ export function reachingWrite(
     write.end > state.phase.before.start
   )
     return;
-  return writeRelation(write, anchor, state.call, replay);
+  return writeRelation(write, anchor, registration, replay);
 }
 
 /** Only arrays get method writes, so an object's or a ref's changes are all property writes. */
