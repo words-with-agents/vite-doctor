@@ -473,6 +473,14 @@ export const preferCachedEventHandler = createRule({
 });
 
 const EXPENSIVE_CALLS = new Set(["$fetch", "queryCollection", "hubDatabase", "hubKV"]);
+const ROUTE_VALUE_READERS = new Set([
+  "getRouterParam",
+  "getRouterParams",
+  "getValidatedRouterParams",
+  "getQuery",
+  "getValidatedQuery",
+  "getRequestURL",
+]);
 const BODY_READERS = new Set([
   "readBody",
   "readValidatedBody",
@@ -552,6 +560,9 @@ function publicHandlerCalls(roots: FunctionNode[]): CallExpression[] | undefined
       return (
         personalRead(node, event) ||
         (name !== null && BODY_READERS.has(name)) ||
+        (name !== null &&
+          ROUTE_VALUE_READERS.has(name) &&
+          holdsRequestValue(node.arguments.at(0), event)) ||
         ((name === "setResponseHeader" || name === "setHeader") &&
           node.arguments.length >= 3 &&
           staticRequestString(node.arguments[1])?.toLowerCase() === "cache-control" &&
