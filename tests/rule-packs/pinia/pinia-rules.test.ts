@@ -450,8 +450,8 @@ describe("pinia rule pack", () => {
       "pinia/stores/unique-store-id",
       "pinia/stores/no-circular-setup-state-read",
       "pinia/state/no-store-destructure",
-      "pinia/stores/no-module-scope-store",
     ]);
+    expect(piniaRulePack.presets.recommended).not.toContain("pinia/stores/no-module-scope-store");
     expect(piniaRulePack.presets.strict?.toSorted()).toEqual([
       "pinia/state/no-action-bypass",
       "pinia/state/no-store-destructure",
@@ -566,7 +566,9 @@ describe("pinia rule pack", () => {
       expect.stringContaining(
         "pnpm vite-doctor . --rules pinia/stores/no-circular-setup-state-read",
       ),
-      expect.stringContaining("pnpm vite-doctor . --rules pinia/stores/no-module-scope-store"),
+      expect.stringContaining(
+        "pnpm vite-doctor . --extends auto,pinia/strict --rules pinia/stores/no-module-scope-store",
+      ),
       expect.stringContaining("pnpm vite-doctor . --rules pinia/state/no-store-destructure"),
       expect.stringContaining(
         "pnpm vite-doctor . --extends auto,pinia/strict --rules pinia/stores/no-unreturned-setup-state",

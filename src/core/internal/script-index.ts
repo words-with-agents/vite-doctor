@@ -117,7 +117,7 @@ export function findStatementBinding(scope: Node, name: string): Node | null {
   return bindings.get(name) ?? null;
 }
 
-function isErasedNamespaceBody(body: Node | null): boolean {
+function isErasedNamespaceBody(body: Node | null | undefined): boolean {
   if (body?.type === "TSModuleDeclaration") return isErasedNamespaceBody(body.body);
   if (body?.type !== "TSModuleBlock") return false;
   return body.body.every((statement) => {

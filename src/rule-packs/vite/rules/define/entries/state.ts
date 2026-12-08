@@ -1,10 +1,10 @@
+import type { ObjectMember } from "../../../../../core/ast.js";
 import type {
   ArrayExpression,
   BinaryExpression,
   ConditionalExpression,
   Expression,
   ObjectExpression,
-  ObjectProperty,
   ObjectPropertyKind,
   SpreadElement,
   UnaryExpression,
@@ -121,9 +121,9 @@ export function spreadNode(argument: Expression): SpreadElement {
 }
 
 /** `property` with another value, keeping its position. */
-export function propertyWithValue(property: ObjectProperty, value: Node): ObjectProperty {
+export function propertyWithValue(property: ObjectMember, value: Node): ObjectMember {
   // Boundary: define values put any node in a value; oxc types property values as expressions.
-  return { ...property, kind: "init", value } as ObjectProperty;
+  return { ...property, kind: "init", value } as ObjectMember;
 }
 
 /** Whether the value is the global `undefined` or `void ...`. */

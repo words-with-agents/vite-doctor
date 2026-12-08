@@ -181,6 +181,10 @@ const rules = [
 // Recommended only holds rules whose hits identify a specific defect; style, naming,
 // library-migration, and documentation rules need an explicit opt-in through Strict.
 const strictOnlyRules = [
+  requireLifecycleCleanup,
+  requirePostFlushForDomWatch,
+  requireWatcherCleanup,
+  noRandomOrLocalTimeRender,
   verifyLifecycleCleanup,
   verifyWatcherCleanup,
   noConstantComputed,

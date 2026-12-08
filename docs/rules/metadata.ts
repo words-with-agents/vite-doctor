@@ -194,9 +194,8 @@ export const ruleDocumentationMetadata = {
       {
         title: "Use a theme token instead of a palette class",
         language: "tsx",
-        invalid: '<button className="bg-pink-500 text-white">Delete account</button>',
-        valid:
-          '<button className="bg-destructive text-destructive-foreground">Delete account</button>',
+        invalid: '<button className="bg-pink-500">Delete account</button>',
+        valid: '<button className="bg-destructive">Delete account</button>',
       },
       {
         title: "Color a single-color SVG from a theme class",
@@ -1068,7 +1067,7 @@ export const ruleDocumentationMetadata = {
   },
   "nuxt-image/require-alt": {
     description:
-      "Checks for missing alt on image elements. Missing alt is a warning when static template evidence shows that the rendered image is hidden from assistive technology or has a presentational role that is not overridden.",
+      'Checks for missing alt on image elements. It skips images hidden by explicit aria-hidden="true" on the image or a known rendered ancestor, unless the image can have tabindex. It also skips images whose bindings may supply alt. Missing alt is a warning when the image has a presentational role that is not overridden.',
     why: "An alt attribute gives an image a text alternative or explicitly marks it as decorative.",
     recommendedReplacement:
       'Describe meaningful images in alt. Add alt="" when an image is decorative or repeats a visible label.',

@@ -1,5 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import { runRuleFixture } from "../../../src/core/testkit.ts";
+import { nitroRulePack } from "../../../src/rule-packs/nitro/index.ts";
 import { noProcessEnvInServer } from "../../../src/rule-packs/nitro/rules/no-process-env-in-server.ts";
 
 test("reports process.env reads in server routes", async () => {
@@ -367,4 +368,9 @@ test("allows Vercel runtime keys and the cron contract, not build metadata or co
     "process.env.CF_PAGES_COMMIT_SHA is read directly in Nitro server code.",
     "process.env.CF_PAGES_URL is read directly in Nitro server code.",
   ]);
+});
+
+test("is a Strict-only Nitro rule", () => {
+  expect(nitroRulePack.presets.strict).toContain(noProcessEnvInServer.meta.id);
+  expect(nitroRulePack.presets.recommended).not.toContain(noProcessEnvInServer.meta.id);
 });

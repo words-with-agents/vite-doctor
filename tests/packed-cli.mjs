@@ -532,7 +532,7 @@ const server = await createServer({
   customLogger: { info: log, warn: log, warnOnce: log, error: log, clearScreen() {}, hasErrorLogged: () => false, hasWarned: false },
   server: { port: 0, ws: false, watch: null },
   optimizeDeps: { noDiscovery: true },
-  plugins: [doctor({ run: "serve", mode: "warn", cache: false, extensions: mode === "main-thread" ? [{ name: "packed/main-thread", setup() {} }] : [] })],
+  plugins: [doctor({ run: "serve", mode: "warn", cache: false, extends: ["auto", "pinia/strict"], extensions: mode === "main-thread" ? [{ name: "packed/main-thread", setup() {} }] : [] })],
 });
 await server.listen();
 process.stdout.write(await reported);

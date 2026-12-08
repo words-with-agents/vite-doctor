@@ -1,5 +1,6 @@
+import type { ObjectMember } from "../../../core/ast.js";
 import type { SFCBlock } from "@vue/compiler-sfc";
-import type { CallExpression, Expression, ObjectExpression, ObjectProperty } from "oxc-parser";
+import type { CallExpression, Expression, ObjectExpression } from "oxc-parser";
 import { relative } from "pathe";
 import type { NuxtProjectInfo, RuleContext } from "../../../core/index.js";
 import {
@@ -415,10 +416,10 @@ export function returnedObject(
  * incomplete.
  */
 export function readProperties(node: Node | undefined): {
-  properties: Map<string, ObjectProperty>;
+  properties: Map<string, ObjectMember>;
   complete: boolean;
 } {
-  const properties = new Map<string, ObjectProperty>();
+  const properties = new Map<string, ObjectMember>();
   let complete = true;
   function collect(value: Node | undefined) {
     const object = unwrapExpression(value, TYPE_AND_PARENS);
