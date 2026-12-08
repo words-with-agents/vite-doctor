@@ -93,9 +93,14 @@ function readPaletteTheme(ctx: RuleContext, themeFile: string): PaletteTheme | n
         if (specialized) overrides.set(`--specialized-${specialized[1]}`, null);
         if (!decl.prop.startsWith("--color-") && decl.prop !== "--*") return;
         const parent = decl.parent;
-        const rootOverride =
-          parent?.type === "rule" && parent.selector === ":root" && parent.parent?.type === "root";
-        overrides.set(decl.prop, rootOverride && !overrides.has(decl.prop) ? decl.value : null);
+        const unconditional =
+          parent?.parent?.type === "root" &&
+          ((parent.type === "rule" && parent.selector === ":root") ||
+            (parent.type === "atrule" &&
+              parent.name === "theme" &&
+              (!parent.params ||
+                /^(?:inline|static)(?:\s+(?:inline|static))*$/.test(parent.params))));
+        overrides.set(decl.prop, unconditional && !overrides.has(decl.prop) ? decl.value : null);
       });
       css.walkRules((rule) => {
         if (!rule.selector.includes(".")) return;
