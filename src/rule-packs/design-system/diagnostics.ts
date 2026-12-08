@@ -12,6 +12,8 @@ export const designSystemDiagnosticEntries = [
   { code: "DS0009", ruleId: "design-system/unreadable-contract" },
   { code: "DS0010", ruleId: "design-system/no-dynamic-inline-styles" },
   { code: "DS0011", ruleId: "design-system/no-raw-status-colors" },
+  { code: "DS0012", ruleId: "design-system/no-fixed-colors" },
+  { code: "DS0013", ruleId: "design-system/no-hand-paired-colors" },
 ] as const;
 
 export const designSystemDiagnosticRegistry = defineDoctorDiagnostics(

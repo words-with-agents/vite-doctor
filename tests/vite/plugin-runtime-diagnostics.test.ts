@@ -74,7 +74,12 @@ async function withServer(
             });
           },
         },
-        doctor({ run: "serve", rules: "vite/env/no-client-secret-pattern", cache: false }),
+        doctor({
+          run: "serve",
+          extends: ["auto", "vite/strict"],
+          rules: "vite/env/no-client-secret-pattern",
+          cache: false,
+        }),
       ],
       server: { port: 0, watch: null, ...(captureReport && { middlewareMode: true, ws: false }) },
       optimizeDeps: { noDiscovery: true },

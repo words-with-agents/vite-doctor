@@ -27,7 +27,13 @@ test.each([
 ])("marks %s incomplete on cold and cached runs", async (_name, source, message) => {
   await withProject({ "src/App.vue": source }, async (root) => {
     for (let run = 0; run < 2; run++) {
-      const result = await runViteDoctor({ root, framework: "vite", rules: rule, cache: true });
+      const result = await runViteDoctor({
+        root,
+        framework: "vite",
+        extends: ["auto", "vite/strict"],
+        rules: rule,
+        cache: true,
+      });
       expect(reportStatus(result)).toBe("incomplete");
       expect(result.project.evidenceGaps).toEqual([
         {
@@ -50,7 +56,13 @@ test.each(["", " \n\t\n"])(
   async (source) => {
     await withProject({ "src/Empty.vue": source }, async (root) => {
       for (let run = 0; run < 2; run++) {
-        const result = await runViteDoctor({ root, framework: "vite", rules: rule, cache: true });
+        const result = await runViteDoctor({
+          root,
+          framework: "vite",
+          extends: ["auto", "vite/strict"],
+          rules: rule,
+          cache: true,
+        });
         expect(result.project.evidenceGaps ?? []).toEqual([]);
         expect(reportStatus(result)).toBe("findings");
         expect(result.diagnostics).toMatchObject([
@@ -70,7 +82,13 @@ test.each(["", " \n\t\n"])(
 test("retains findings from a recovered SFC and clears its evidence gap after repair", async () => {
   const script = "<script setup>console.info(import.meta.env.VITE_API_SECRET)</script>";
   await withProject({ "src/App.vue": `${script}<template><div></template>` }, async (root) => {
-    const options = { root, framework: "vite" as const, rules: rule, cache: true };
+    const options = {
+      root,
+      framework: "vite" as const,
+      extends: ["auto", "vite/strict"],
+      rules: rule,
+      cache: true,
+    };
     const broken = await runViteDoctor(options);
     expect(reportStatus(broken)).toBe("incomplete");
     expect(broken.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["VITE0009"]);
@@ -92,7 +110,13 @@ test.each([
   '<template lang="pug">div App</template>',
 ])("keeps compiler-valid SFC blocks complete: %s", async (source) => {
   await withProject({ "src/App.vue": source }, async (root) => {
-    const result = await runViteDoctor({ root, framework: "vite", rules: rule, cache: false });
+    const result = await runViteDoctor({
+      root,
+      framework: "vite",
+      extends: ["auto", "vite/strict"],
+      rules: rule,
+      cache: false,
+    });
     expect(reportStatus(result)).toBe("clean");
     expect(result.project.evidenceGaps ?? []).toEqual([]);
   });
@@ -105,6 +129,7 @@ test("does not add SFC parser gaps for excluded files", async () => {
       const result = await runViteDoctor({
         root,
         framework: "vite",
+        extends: ["auto", "vite/strict"],
         rules: rule,
         config: { exclude: ["ignored/**"] },
         cache: false,

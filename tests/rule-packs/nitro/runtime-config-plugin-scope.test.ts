@@ -1,6 +1,13 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { buildNuxt, loadNuxt } from "nuxt/kit";
+import { join } from "pathe";
 import { expect, test } from "vite-plus/test";
 import { runRuleFixture } from "../../../src/core/testkit.ts";
+import { runViteDoctor } from "../../../src/doctor.ts";
 import { requireEventRuntimeConfigInServer } from "../../../src/rule-packs/nitro/rules/require-event-runtime-config-in-server.ts";
+import nuxtDoctorModule from "../../../src/rule-packs/nuxt/module.ts";
 
 test.each([
   [
@@ -46,7 +53,7 @@ test.each([
   const result = await runRuleFixture({
     rule: requireEventRuntimeConfigInServer,
     framework: "nuxt",
-    files: { [file]: source },
+    files: { "wrangler.toml": "name = 'x'", [file]: source },
   });
   expect(result.diagnostics).toEqual([]);
 });
@@ -56,6 +63,7 @@ test("names the event binding in the runtime config suggestion", async () => {
     rule: requireEventRuntimeConfigInServer,
     framework: "nuxt",
     files: {
+      "wrangler.toml": "name = 'x'",
       "server/api/google-reviews.get.ts": `export default defineCachedEventHandler(
         (request) => fetchGoogleReviews(useRuntimeConfig().googleReviews),
         { maxAge: 3600 },
@@ -95,7 +103,7 @@ test.each([
   const result = await runRuleFixture({
     rule: requireEventRuntimeConfigInServer,
     framework: "nuxt",
-    files: { "server/api/config.ts": source },
+    files: { "wrangler.toml": "name = 'x'", "server/api/config.ts": source },
   });
   expect(result.diagnostics).toHaveLength(1);
   expect(result.diagnostics[0]?.suggestion).toContain(`useRuntimeConfig(${event})`);
@@ -126,7 +134,7 @@ test.each([
   const result = await runRuleFixture({
     rule: requireEventRuntimeConfigInServer,
     framework: "nuxt",
-    files: { [file]: source },
+    files: { "wrangler.toml": "name = 'x'", [file]: source },
   });
   expect(result.diagnostics).toEqual([]);
 });
@@ -143,7 +151,7 @@ test.each([
   const result = await runRuleFixture({
     rule: requireEventRuntimeConfigInServer,
     framework: "nitro",
-    files: { "server/plugins/config.ts": source },
+    files: { "wrangler.toml": "name = 'x'", "server/plugins/config.ts": source },
   });
   expect(result.diagnostics).toEqual([]);
 });
@@ -167,7 +175,7 @@ test.each([
   const result = await runRuleFixture({
     rule: requireEventRuntimeConfigInServer,
     framework: "nitro",
-    files: { [file]: source },
+    files: { "wrangler.toml": "name = 'x'", [file]: source },
   });
   expect(result.diagnostics.map((diagnostic) => diagnostic.ruleId)).toEqual([
     requireEventRuntimeConfigInServer.meta.id,
@@ -186,7 +194,7 @@ test.each([
     const result = await runRuleFixture({
       rule: requireEventRuntimeConfigInServer,
       framework,
-      files: { [file]: source },
+      files: { "wrangler.toml": "name = 'x'", [file]: source },
     });
     expect(result.diagnostics).toHaveLength(1);
     expect(result.diagnostics[0]!.range!.start).toBe(source.lastIndexOf("useRuntimeConfig()"));
@@ -211,7 +219,10 @@ test.each(["plugins/config.ts", "server/plugins/config.ts"])(
     const result = await runRuleFixture({
       rule: requireEventRuntimeConfigInServer,
       framework: "nitro",
-      files: { [file]: "export default function startup(app) { initialize(useRuntimeConfig()) }" },
+      files: {
+        "wrangler.toml": "name = 'x'",
+        [file]: "export default function startup(app) { initialize(useRuntimeConfig()) }",
+      },
     });
     expect(result.diagnostics).toEqual([]);
   },
@@ -224,6 +235,7 @@ test.each(["utils/config.ts", "server/utils/config.ts"])(
       rule: requireEventRuntimeConfigInServer,
       framework: "nitro",
       files: {
+        "wrangler.toml": "name = 'x'",
         [file]:
           "import type { H3Event as RequestEvent } from 'h3'; export function readConfig(request: RequestEvent) { return useRuntimeConfig() }",
       },
@@ -256,11 +268,152 @@ const proxyHandler = `export default defineCachedEventHandler(async (event) => {
 })`;
 
 test.each([
-  ["a vercel.json", { "vercel.json": "{}" }, "info"],
+  ["a prerender-only Cloudflare build overrides edge deployment hints", true],
+  ["prepare does not override a Cloudflare build script", false],
+])("%s", async (_title, prerender) => {
+  const root = mkdtempSync(join(tmpdir(), "doctor-nitro-preset-"));
+  const cwd = process.cwd();
+  try {
+    symlinkSync(
+      fileURLToPath(new URL("../../../node_modules", import.meta.url)),
+      join(root, "node_modules"),
+      "junction",
+    );
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({
+        type: "module",
+        dependencies: { nuxt: "^4.0.0" },
+        scripts: {
+          build: `nuxt build ${prerender ? "--prerender " : ""}--preset=cloudflare-module`,
+        },
+      }),
+    );
+    mkdirSync(join(root, "app"));
+    writeFileSync(join(root, "app/app.vue"), "<template><div /></template>");
+    mkdirSync(join(root, "server/api"), { recursive: true });
+    writeFileSync(join(root, "server/api/proxy.ts"), proxyHandler);
+    if (!prerender) process.chdir(root);
+    const nitro = { static: true, preset: "cloudflare-module" };
+    const nuxt = await loadNuxt({
+      cwd: root,
+      dev: false,
+      overrides: {
+        ...(prerender
+          ? {
+              _generate: true,
+              nitro,
+              compatibilityDate: "2025-01-01",
+              buildDir: join(root, ".nuxt"),
+              experimental: { buildCache: false },
+            }
+          : { _prepare: true }),
+        telemetry: false,
+        modules: [nuxtDoctorModule],
+      },
+    });
+    try {
+      await buildNuxt(nuxt);
+    } finally {
+      await nuxt.close();
+    }
+    if (prerender) {
+      expect(existsSync(join(root, ".output/public"))).toBe(true);
+      expect(existsSync(join(root, ".output/server"))).toBe(false);
+      writeFileSync(join(root, "wrangler.toml"), "name = 'x'");
+    }
+    const result = await runViteDoctor({
+      root,
+      framework: "nuxt",
+      rules: requireEventRuntimeConfigInServer.meta.id,
+      cache: false,
+    });
+    expect(result.project.nuxt?.manifest).toMatchObject({
+      isCurrent: true,
+      nitroPreset: prerender ? "cloudflare-module" : "node-server",
+      nitroBuildPreset: undefined,
+      nitroBuildStatic: prerender ? true : undefined,
+    });
+    expect(result.diagnostics.map(({ code, severity }) => ({ code, severity }))).toEqual(
+      prerender ? [] : [{ code: "NITRO0008", severity: "warn" }],
+    );
+  } finally {
+    process.chdir(cwd);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+function nitroManifest(nitroBuildPreset: string, generatedAt = "2100-01-01T00:00:00.000Z") {
+  return JSON.stringify({ generatedAt, appDir: "app", autoImports: [], nitroBuildPreset });
+}
+
+test.each([
+  [
+    "a recorded Cloudflare production preset with no source deployment hints",
+    { ".nuxt/doctor.manifest.json": nitroManifest("cloudflare-module") },
+    "warn",
+  ],
+  [
+    "a recorded Cloudflare production preset overriding a source Node preset",
+    {
+      ".nuxt/doctor.manifest.json": nitroManifest("cloudflare-module"),
+      "nuxt.config.ts": "export default defineNuxtConfig({ nitro: { preset: 'node-server' } })",
+    },
+    "warn",
+  ],
+  [
+    "a recorded Node production preset with a Wrangler config",
+    {
+      ".nuxt/doctor.manifest.json": nitroManifest("node-server"),
+      "wrangler.toml": "name = 'x'",
+    },
+    "quiet",
+  ],
+  [
+    "a stale recorded Node production preset with a source Cloudflare preset",
+    {
+      ".nuxt/doctor.manifest.json": nitroManifest("node-server", "2000-01-01T00:00:00.000Z"),
+      "nuxt.config.ts":
+        "export default defineNuxtConfig({ nitro: { preset: 'cloudflare-module' } })",
+    },
+    "warn",
+  ],
+  [
+    "a stale recorded static build with a source Cloudflare preset",
+    {
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: "2000-01-01T00:00:00.000Z",
+        appDir: "app",
+        autoImports: [],
+        nitroBuildStatic: true,
+      }),
+      "nuxt.config.ts":
+        "export default defineNuxtConfig({ nitro: { preset: 'cloudflare-module' } })",
+    },
+    "warn",
+  ],
+  [
+    "a recorded static Cloudflare production preset with a Wrangler config",
+    {
+      ".nuxt/doctor.manifest.json": nitroManifest("cloudflare-pages-static"),
+      "wrangler.toml": "name = 'x'",
+    },
+    "quiet",
+  ],
+  [
+    "a static Cloudflare preset passed to a build command",
+    {
+      "package.json": JSON.stringify({
+        scripts: { build: "nuxt build --preset=cloudflarePagesStatic" },
+      }),
+    },
+    "quiet",
+  ],
+  ["a vercel.json", { "vercel.json": "{}" }, "quiet"],
   [
     "a node-server preset",
     { "nuxt.config.ts": "export default defineNuxtConfig({ nitro: { preset: 'node-server' } })" },
-    "info",
+    "quiet",
   ],
   [
     "a vercel.json next to a wrangler.toml",
@@ -306,7 +459,7 @@ test.each([
     },
     "warn",
   ],
-  ["no deployment evidence", {}, "info"],
+  ["no deployment evidence", {}, "quiet"],
   [
     "a Cloudflare dependency",
     { "package.json": JSON.stringify({ devDependencies: { wrangler: "^4.0.0" } }) },
@@ -332,7 +485,7 @@ test.each([
       "nuxt.config.ts":
         "export default defineNuxtConfig({ nitro: { preset: process.env.PREVIEW ? undefined : 'netlify-static' } })",
     },
-    "info",
+    "quiet",
   ],
   [
     "a conditional preset that names Cloudflare",
@@ -361,16 +514,16 @@ test.each([
   ...(
     [
       ["nuxt build --envName staging", "warn"],
-      ["pnpm exec nuxi generate --envName='staging'", "info"],
-      ["nuxt build --envName staging --prerender", "info"],
-      ["nuxt build --prerender=true --envName staging", "info"],
+      ["pnpm exec nuxi generate --envName='staging'", "quiet"],
+      ["nuxt build --envName staging --prerender", "quiet"],
+      ["nuxt build --prerender=true --envName staging", "quiet"],
       ["nuxt build --prerender=false --envName staging", "warn"],
       ["nuxt build --prerender --no-prerender --envName staging", "warn"],
-      ["nuxt build --prerender --preset=cloudflare-module --envName staging", "info"],
+      ["nuxt build --prerender --preset=cloudflare-module --envName staging", "quiet"],
       ["nuxt generate --envName staging && nuxt build --envName staging", "warn"],
       ["nuxt build --env-name=staging", "warn"],
-      ["nuxt build --envName production", "info"],
-      ["echo 'nuxt build --envName staging' && nuxt build", "info"],
+      ["nuxt build --envName production", "quiet"],
+      ["echo 'nuxt build --envName staging' && nuxt build", "quiet"],
     ] as const
   ).map(
     ([build, severity]) =>
@@ -390,7 +543,7 @@ test.each([
       "nitro.config.ts":
         "export default defineNitroConfig({ storage: { kv: { driver: 'cloudflare-kv-http' } } })",
     },
-    "info",
+    "quiet",
   ],
   [
     "Cloudflare mentioned in manifest prose, not deployment settings",
@@ -400,16 +553,18 @@ test.each([
         scripts: { build: "nuxt build", docs: "echo 'wrangler deploy'" },
       }),
     },
-    "info",
+    "quiet",
   ],
 ] as const)(
-  "reports useRuntimeConfig() without the event with %s",
+  "handles useRuntimeConfig() without the event with %s",
   async (_name, files, severity) => {
     const result = await runRuleFixture({
       rule: requireEventRuntimeConfigInServer,
       framework: "nuxt",
       files: { ...files, "server/routes/tmdb/[...path].ts": proxyHandler },
     });
-    expect(result.diagnostics.map((item) => item.severity)).toEqual([severity]);
+    expect(result.diagnostics.map((item) => item.severity)).toEqual(
+      severity === "warn" ? ["warn"] : [],
+    );
   },
 );

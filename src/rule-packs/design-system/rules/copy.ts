@@ -259,13 +259,14 @@ export function designSystemCopy(
     baselineRestylePolicy?: "default" | "configured";
   },
   facts: {
-    darkMode?: "pair" | "dark-only";
+    darkMode?: "pair" | "possible-pair" | "dark-only";
     designDrift?: { name: string; declared: string; baseColor: string };
     declaredColor?: { name: string; declared: string; file: string };
     defaultPalette?: { name: string; file: string };
     grayAlias?: boolean;
     attributeFix?: string;
     unreadLayers?: string[];
+    unreadTheme?: boolean;
   } = {},
 ): { why: string; fix: string; problem: string } {
   const id = message.messageId;
@@ -284,7 +285,12 @@ export function designSystemCopy(
   if (rule === "no-raw-colors" && facts.darkMode && id?.startsWith("paletteClass"))
     copy = {
       ...copy,
-      consequence: facts.darkMode === "pair" ? darkModePairConsequence : darkOnlyConsequence,
+      consequence:
+        facts.darkMode === "pair"
+          ? darkModePairConsequence
+          : facts.darkMode === "possible-pair"
+            ? "Doctor found a hand-written dark: counterpart but could not verify it against the full Tailwind theme. The palette class does not follow theme changes."
+            : darkOnlyConsequence,
     };
   if (rule === "no-raw-colors" && facts.grayAlias && id?.startsWith("paletteClass"))
     copy = {
@@ -331,6 +337,13 @@ export function designSystemCopy(
   const { attributeFix } = facts;
   if (rule === "no-raw-colors" && attributeFix && id?.startsWith("rawColorAttribute"))
     copy = { ...copy, fix: () => attributeFix };
+  if (facts.unreadTheme) {
+    copy = {
+      problem: (data) => `Doctor could not find a declaration for "${data.className}".`,
+      consequence: "Evidence is partial: unread Tailwind theme inputs may declare this class.",
+      fix: () => "Check the full Tailwind theme before changing the class.",
+    };
+  }
   if (facts.unreadLayers) {
     const layers = facts.unreadLayers.map((layer) => `"${layer}"`).join(", ");
     copy = {
