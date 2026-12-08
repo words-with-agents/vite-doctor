@@ -327,6 +327,29 @@ test.each([
   expect(diagnostics.map(({ confidence }) => confidence)).toEqual(expected);
 });
 
+test.each([
+  ["re-emitted click", `@click="emit('click', $event)"`, []],
+  ["declared listener prop", `:onClick="local"`, []],
+  ["declared once listener", `@click.once="local"`, []],
+  ["different event", `@focus="local"`, ["proven"]],
+  ["case-sensitive native listener", `@Click="local"`, ["proven"]],
+  ["right click compiles to contextmenu", `@click.right="local"`, ["proven"]],
+  ["capture listener has its own key", `@click.capture="local"`, ["proven"]],
+  ["dynamic listener", `@[event]="local"`, ["proven"]],
+])("VUE0030 with a declared click and a %s", async (_name, listener, expected) => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noDuplicateAttrInheritance,
+    framework: "vue",
+    files: {
+      "app.vue": `<script setup>
+const emit = defineEmits(['click'])
+</script>
+<template><Transition><button v-bind="$attrs" ${listener} /></Transition></template>`,
+    },
+  });
+  expect(diagnostics.map(({ confidence }) => confidence)).toEqual(expected);
+});
+
 test.each(["Transition", "KeepAlive"])("VUE0030 reports under a replaced %s root", async (tag) => {
   const { diagnostics } = await runRuleFixture({
     rule: noDuplicateAttrInheritance,

@@ -6,6 +6,8 @@ import type {
   SourceRange,
   TemplateElementNode,
 } from "../../../../core/index.js";
+import { bindingVnodeKey } from "../../../../core/internal/component-facts-bindings.js";
+import { listenerKey } from "../../../../core/internal/component-facts-template.js";
 import {
   findTemplateAttribute,
   findTemplateDirective,
@@ -19,6 +21,7 @@ import {
   createRule,
   FORWARDING_ROOT_TAGS,
   fallthroughRoots,
+  isEmitListener,
   offsetFromLineColumn,
 } from "./shared.js";
 
@@ -43,7 +46,7 @@ function duplicatesAttrs(message: { line: number; column: number }, ctx: RuleCon
   const offset = offsetFromLineColumn(ctx.file.text, message.line, message.column);
   const root = rootAtOffset(offset, ctx);
   if (!root) return false;
-  if (bindsOnForwardedChild(root.element, offset)) return false;
+  if (bindsOnForwardedChild(root.element, offset, ctx.file.facts?.component?.emits)) return false;
   if (root.confidence === "proven") return true;
   const graph = graphs.get(ctx.file);
   if (!graph) return false;
@@ -62,7 +65,11 @@ function duplicatesAttrs(message: { line: number; column: number }, ctx: RuleCon
 
 // A root <Transition> or <KeepAlive> hands its fallthrough attrs to its one child, so a child that
 // binds $attrs itself receives them once unless it merges additional listeners.
-function bindsOnForwardedChild(root: TemplateElementNode, offset: number) {
+function bindsOnForwardedChild(
+  root: TemplateElementNode,
+  offset: number,
+  declaredEmits: readonly string[] | undefined,
+) {
   if (
     root.tagType !== 1 ||
     !FORWARDING_ROOT_TAGS.has(root.tag) ||
@@ -86,17 +93,25 @@ function bindsOnForwardedChild(root: TemplateElementNode, offset: number) {
   const binding = child.props.find(
     ({ loc }) => loc.start.offset <= offset && offset < loc.end.offset,
   );
-  return (
-    binding !== undefined &&
-    !child.props.some((prop) => {
-      if (prop === binding) return false;
-      if (prop.type === TemplateNodeType.ATTRIBUTE) return /^on[^a-z]/.test(prop.name);
-      return (
-        prop.name === "on" ||
-        (prop.name === "bind" && (!prop.arg?.isStatic || /^on[^a-z]/.test(prop.arg.content)))
-      );
-    })
-  );
+  if (!binding) return false;
+
+  const emits = new Set(declaredEmits);
+  return !child.props.some((prop) => {
+    if (prop === binding) return false;
+    let key: string;
+    if (prop.type === TemplateNodeType.ATTRIBUTE) {
+      key = prop.name;
+    } else {
+      if (prop.name !== "on" && prop.name !== "bind") return false;
+      if (!prop.arg?.isStatic) return true;
+      const modifiers = prop.modifiers.map(({ content }) => content);
+      key =
+        prop.name === "on"
+          ? listenerKey(prop.arg.content, modifiers, child.tagType === 0)
+          : bindingVnodeKey(prop.arg.content, modifiers);
+    }
+    return /^on[^a-z]/.test(key) && !isEmitListener(emits, key);
+  });
 }
 
 function rendersElementRoot(
