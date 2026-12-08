@@ -1,6 +1,6 @@
 import { parseSync, type Expression } from "oxc-parser";
 import { dirname, join, resolve } from "pathe";
-import { parse as parseCss } from "postcss";
+import { list, parse as parseCss } from "postcss";
 import { minVersion, satisfies, subset, validRange } from "semver";
 import stockIndex from "tailwindcss/index.css?raw";
 import tailwindPlugin from "tailwindcss/plugin";
@@ -277,6 +277,7 @@ const namespaceRoots = /^(?:opacity|(?:rotate|scale|skew)(?:-[xyz])?|flex|grow|s
 const nativeNamespaceRoots = ["opacity", "rotate", "scale", "skew"] as const;
 const unreadPlugin = tailwindPlugin.withOptions(() => () => {});
 type LoadDesignSystem = (typeof import("tailwindcss"))["__unstable__loadDesignSystem"];
+type ScaleDesign = Awaited<ReturnType<LoadDesignSystem>>;
 let stockDesign: ReturnType<LoadDesignSystem> | undefined;
 
 const stockStylesheets = new Map([
@@ -354,9 +355,12 @@ async function compileScaleTheme(ctx: RuleContext, file: string): Promise<ScaleT
     }
     for (const name of design.utilities.keys("static")) {
       if (stock.utilities.has(name, "static")) continue;
-      for (let split = name.indexOf("-"); split !== -1; split = name.indexOf("-", split + 1)) {
+      for (let split = name.lastIndexOf("-"); split > 0; split = name.lastIndexOf("-", split - 1)) {
         const root = name.slice(0, split);
-        if (namespaceRoots.test(root)) namespaceSteps.add(root);
+        if (!namespaceRoots.test(root)) continue;
+        if (!namespaceSteps.has(root) && staticScaleStep(design, name, root))
+          namespaceSteps.add(root);
+        break;
       }
     }
     return {
@@ -369,6 +373,46 @@ async function compileScaleTheme(ctx: RuleContext, file: string): Promise<ScaleT
   } catch {
     return unreadable;
   }
+}
+
+function staticScaleStep(design: ScaleDesign, name: string, root: string): boolean {
+  const candidate = design.theme.prefix ? `${design.theme.prefix}:${name}` : name;
+  const declarations = new Map<string, string>();
+  for (const parsed of design.parseCandidate(candidate)) {
+    if (parsed.kind !== "static") continue;
+    for (const { node } of design.compileAstNodes(parsed)) {
+      if (node.kind !== "rule") continue;
+      for (const child of node.nodes) {
+        if (child.kind === "declaration" && child.value)
+          declarations.set(child.property, child.value);
+      }
+    }
+  }
+  if (root === "grow" || root === "shrink") return declarations.has(`flex-${root}`);
+  if (root === "flex" || root === "opacity" || root === "rotate") return declarations.has(root);
+
+  if (root === "scale" || root.startsWith("scale-")) {
+    const scale = declarations.get("scale");
+    if (!scale) return false;
+    const axes = list.space(scale).map((value) => {
+      const variable = /^var\((--tw-scale-[xyz])\)$/.exec(value)?.[1];
+      return variable ? declarations.get(variable) : value;
+    });
+    if (root === "scale") return axes[0] !== undefined && axes.every((value) => value === axes[0]);
+    const axis = "xyz".indexOf(root.slice(-1));
+    return (
+      axes.length > 1 &&
+      axes[axis] !== undefined &&
+      axes.every(
+        (value, index) => index === axis || value === undefined || /^(?:1|100%)$/.test(value),
+      )
+    );
+  }
+
+  if (!declarations.has("transform")) return false;
+  return root === "skew"
+    ? declarations.has("--tw-skew-x") && declarations.has("--tw-skew-y")
+    : declarations.has(`--tw-${root}`);
 }
 
 function resolveScaleConfig(ctx: RuleContext, id: string, base: string): string | undefined {

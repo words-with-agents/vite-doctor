@@ -840,12 +840,38 @@ test.each([
     { "src/styles.css": `${v4Theme}@utility grow-card { flex-grow: 2; }` },
     "grow-[2]",
   ],
+  [
+    "a prefixed static utility",
+    {
+      "src/styles.css": '@import "tailwindcss" prefix(tw); @utility flex-card { flex: 1 1 12rem; }',
+    },
+    "tw:flex-[1_1_12rem]",
+  ],
+  [
+    "a uniform scale utility",
+    { "src/styles.css": `${v4Theme}@utility scale-card { scale: 1.02; }` },
+    "scale-[1.02]",
+  ],
 ] as const)("keeps DS0003 for a named step from %s", async (_, stylesheets, token) => {
   const result = await findings({
     ...stylesheets,
     "src/Card.vue": `<template><div class="${token}" /></template>`,
   });
   expect(result.map(({ className }) => className)).toEqual([token]);
+});
+
+test("counts a static utility only as a step for the root it implements", async () => {
+  const result = await findings({
+    "src/styles.css": `${v4Theme}
+      @utility flex-center { display: flex; align-items: center; justify-content: center; }
+      @utility scale-x-card { scale: 1.025 1; }
+      @utility scale-y-card { scale: 1.025; }
+      @utility grow-child { & > * { flex-grow: 2; } }
+      @utility rotate-x-card { @apply rotate-x-[22deg]; }`,
+    "src/Card.vue": `<template><div class="flex-[1_1_12rem] scale-[1.025] scale-x-[1.025]
+      scale-y-[1.025] grow-[2] rotate-[22deg] rotate-x-[22deg]" /></template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual(["scale-x-[1.025]", "rotate-x-[22deg]"]);
 });
 
 test.each(["@plugin './missing.js';", "@import './missing.css';", "@config './missing.js';"])(
