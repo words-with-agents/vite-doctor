@@ -1,4 +1,4 @@
-import { DecodingMode, EntityDecoder, htmlDecodeTree } from "entities/decode";
+import { DecodingMode, HtmlEntityDecoder } from "entities/decode";
 import type { SFCDescriptor, SFCTemplateBlock } from "@vue/compiler-sfc";
 import type {
   TemplateAstNode,
@@ -336,7 +336,7 @@ export function templateExpressionText(
 function decodedOffsets(raw: string, content: string, mode: DecodingMode): number[] | undefined {
   const offsets: number[] = [];
   let decoded = "";
-  const decoder = new EntityDecoder(htmlDecodeTree, (codePoint) => {
+  const decoder = new HtmlEntityDecoder((codePoint) => {
     decoded += String.fromCodePoint(codePoint);
   });
   let start = 0;

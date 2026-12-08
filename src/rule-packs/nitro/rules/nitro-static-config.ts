@@ -5,13 +5,13 @@ import {
   type CallExpression,
   type Node,
   type ObjectExpression,
-  type ObjectProperty,
   type ObjectPropertyKind,
   type Program,
 } from "oxc-parser";
 import { isAbsolute, resolve } from "pathe";
 import type { RuleContext, RuleFileSystem } from "../../../core/index.js";
 import {
+  type ObjectMember,
   defaultExportOf,
   moduleExportName,
   propertyKey,
@@ -193,9 +193,9 @@ function vitePropertyKey(property: ObjectPropertyKind): string | null {
   return propertyKey(property.key, false) ?? null;
 }
 
-function lastProperty(properties: ObjectPropertyKind[], name: string): ObjectProperty | undefined {
+function lastProperty(properties: ObjectPropertyKind[], name: string): ObjectMember | undefined {
   return properties.findLast(
-    (property): property is ObjectProperty =>
+    (property): property is ObjectMember =>
       property.type === "Property" && vitePropertyKey(property) === name,
   );
 }
@@ -291,7 +291,7 @@ function collectOptions(node: ObjectExpression, path: string[], options: StaticC
 
 /** Options read by their whole path; returns whether `path` was one of them. */
 function collectKnownOption(
-  property: ObjectProperty,
+  property: ObjectMember,
   path: string[],
   options: StaticConfigOption[],
 ): boolean {
@@ -327,7 +327,7 @@ function collectKnownOption(
 
 /** `imports.autoImport`, `imports.dirs`, `experimental.nitroAutoImports` and `dir.shared`. */
 function collectNestedFlags(
-  property: ObjectProperty,
+  property: ObjectMember,
   path: string[],
   key: "imports" | "experimental" | "dir",
   options: StaticConfigOption[],
@@ -351,7 +351,7 @@ function collectNestedFlags(
 }
 
 function collectOption(
-  property: ObjectProperty,
+  property: ObjectMember,
   path: string[],
   key: string,
   options: StaticConfigOption[],

@@ -6,7 +6,10 @@ import type {
   SourceRange,
   TemplateElementNode,
 } from "../../../../core/index.js";
+import { bindingVnodeKey } from "../../../../core/internal/component-facts-bindings.js";
+import { listenerKey } from "../../../../core/internal/component-facts-template.js";
 import {
+  findTemplateAttribute,
   findTemplateDirective,
   hasTemplateRenderGuard,
   slotHasSingleVNode,
@@ -16,7 +19,9 @@ import {
 import {
   createEslintVueRule,
   createRule,
+  FORWARDING_ROOT_TAGS,
   fallthroughRoots,
+  isEmitListener,
   offsetFromLineColumn,
 } from "./shared.js";
 
@@ -41,6 +46,7 @@ function duplicatesAttrs(message: { line: number; column: number }, ctx: RuleCon
   const offset = offsetFromLineColumn(ctx.file.text, message.line, message.column);
   const root = rootAtOffset(offset, ctx);
   if (!root) return false;
+  if (bindsOnForwardedChild(root.element, offset, ctx.file.facts?.component?.emits)) return false;
   if (root.confidence === "proven") return true;
   const graph = graphs.get(ctx.file);
   if (!graph) return false;
@@ -55,6 +61,57 @@ function duplicatesAttrs(message: { line: number; column: number }, ctx: RuleCon
     }) &&
     bindingRendersInSlot(graph, file, root.element, offset)
   );
+}
+
+// A root <Transition> or <KeepAlive> hands its fallthrough attrs to its one child, so a child that
+// binds $attrs itself receives them once unless it merges additional listeners.
+function bindsOnForwardedChild(
+  root: TemplateElementNode,
+  offset: number,
+  declaredEmits: readonly string[] | undefined,
+) {
+  if (
+    root.tagType !== 1 ||
+    !FORWARDING_ROOT_TAGS.has(root.tag) ||
+    findTemplateAttribute(root, "is")?.value?.content.startsWith("vue:")
+  )
+    return false;
+  const children = root.children.filter(
+    (child) =>
+      child.type === TemplateNodeType.ELEMENT ||
+      (child.type === TemplateNodeType.TEXT && child.content.trim()),
+  );
+  const [child] = children;
+  if (
+    children.length !== 1 ||
+    child.type !== TemplateNodeType.ELEMENT ||
+    child.tagType === 3 ||
+    findTemplateDirective(child, "for")
+  )
+    return false;
+
+  const binding = child.props.find(
+    ({ loc }) => loc.start.offset <= offset && offset < loc.end.offset,
+  );
+  if (!binding) return false;
+
+  const emits = new Set(declaredEmits);
+  return !child.props.some((prop) => {
+    if (prop === binding) return false;
+    let key: string;
+    if (prop.type === TemplateNodeType.ATTRIBUTE) {
+      key = prop.name;
+    } else {
+      if (prop.name !== "on" && prop.name !== "bind") return false;
+      if (!prop.arg?.isStatic) return true;
+      const modifiers = prop.modifiers.map(({ content }) => content);
+      key =
+        prop.name === "on"
+          ? listenerKey(prop.arg.content, modifiers, child.tagType === 0)
+          : bindingVnodeKey(prop.arg.content, modifiers);
+    }
+    return /^on[^a-z]/.test(key) && !isEmitListener(emits, key);
+  });
 }
 
 function rendersElementRoot(

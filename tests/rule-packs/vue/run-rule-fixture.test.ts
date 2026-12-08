@@ -1483,3 +1483,8 @@ test.each(nuxtI18nInactiveCases)(
     expect(result.diagnostics).toHaveLength(0);
   },
 );
+
+test("VUE0012 is part of the strict preset only", () => {
+  expect(vueRulePack.presets.recommended).not.toContain(noRandomOrLocalTimeRender.meta.id);
+  expect(vueRulePack.presets.strict).toContain(noRandomOrLocalTimeRender.meta.id);
+});

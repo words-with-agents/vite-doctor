@@ -92,6 +92,13 @@ jobs:
         run: pnpm install --frozen-lockfile
       - if: steps.changed.outputs.run
         run: pnpm perf validate
+      # Reports only: codes from the round 13 inventory are still over the 2 % false rate, and the
+      # fix pull requests land one by one. Once `audit` passes here, delete `continue-on-error` so a
+      # verdict or an inventory that drifts fails the pull request.
+      - if: steps.changed.outputs.run
+        continue-on-error: true
+        shell: bash
+        run: pnpm perf audit --inventory perf/inventory/r13-cb5719f.json.gz | tee -a "$GITHUB_STEP_SUMMARY"
       - if: steps.changed.outputs.run
         run: pnpm build
       - if: steps.changed.outputs.run

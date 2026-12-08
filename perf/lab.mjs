@@ -13,6 +13,7 @@ import {
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { gunzipSync } from "node:zlib";
 import {
   describePrepared,
   doctorBuild,
@@ -30,6 +31,7 @@ import {
 import { codeTable, findingSites, inventoryFinding, tallyCodes } from "./inventory.mjs";
 import {
   auditTable,
+  findingKey,
   joinVerdicts,
   mergeVerdicts,
   overMaxFalse,
@@ -718,7 +720,9 @@ function loadLabels(code) {
 
 function readInventory() {
   if (!values.inventory) throw new Error("Expected --inventory <file>. See perf/README.md.");
-  return JSON.parse(readFileSync(resolve(values.inventory), "utf8"));
+  const file = resolve(values.inventory);
+  const bytes = readFileSync(file);
+  return JSON.parse((file.endsWith(".gz") ? gunzipSync(bytes) : bytes).toString("utf8"));
 }
 
 // Every verdict line under perf/verdicts/<corpus>/<CODE>.jsonl.
@@ -739,6 +743,16 @@ function loadVerdicts() {
           }),
         );
     });
+}
+
+function partitionStaleVerdicts(inventory, stale) {
+  const complete = new Set(
+    inventory.corpora
+      .filter((entry) => !entry.error && entry.coverage === "complete")
+      .map((entry) => entry.name),
+  );
+  const byCoverage = Map.groupBy(stale, (verdict) => complete.has(verdict.corpus));
+  return { prunable: byCoverage.get(true) ?? [], retained: byCoverage.get(false) ?? [] };
 }
 
 // The false rate of every code an inventory reports, joined from the verdicts read on its findings.
@@ -770,9 +784,19 @@ async function audit() {
     );
   if (stale.length) {
     console.log(
-      `\n${stale.length} stale verdicts have no matching finding and evidence and count for nothing.${values.stale ? " Their lines:" : " List them with --stale."}`,
+      `\n${stale.length} stale verdicts have no matching finding and evidence and count for nothing.${values.stale ? "" : " List them with --stale."}`,
     );
-    if (values.stale) for (const verdict of stale) console.log(JSON.stringify(verdict));
+    if (values.stale) {
+      const { prunable, retained } = partitionStaleVerdicts(inventory, stale);
+      console.log(`Prune would remove ${prunable.length} stale verdicts:`);
+      for (const verdict of prunable) console.log(JSON.stringify(verdict));
+      if (retained.length) {
+        console.log(
+          `Prune would keep ${retained.length} stale verdicts without complete coverage:`,
+        );
+        for (const verdict of retained) console.log(JSON.stringify(verdict));
+      }
+    }
   }
   const failures = [];
   const over = overMaxFalse(rows, maxFalse);
@@ -805,7 +829,10 @@ async function verdicts() {
   const [action, file] = positionals;
   if (action === "todo") return verdictsTodo();
   if (action === "add") return verdictsAdd(file);
-  throw new Error("Expected perf verdicts todo or perf verdicts add. See perf/README.md.");
+  if (action === "prune") return verdictsPrune();
+  throw new Error(
+    "Expected perf verdicts todo, perf verdicts add or perf verdicts prune. See perf/README.md.",
+  );
 }
 
 function verdictsTodo() {
@@ -888,6 +915,26 @@ function verdictsAdd(file) {
   console.log(
     `Recorded ${added.length} verdicts in ${byFile.size} files${replaced ? `, replacing ${replaced}` : ""}.`,
   );
+}
+
+function verdictsPrune() {
+  const inventory = readInventory();
+  const { stale } = joinVerdicts(inventory, loadVerdicts());
+  const { prunable } = partitionStaleVerdicts(inventory, stale);
+  const files = Map.groupBy(prunable, ({ corpus, code }) => join(corpus, `${code}.jsonl`));
+  for (const [path, list] of files) {
+    const target = join(verdictsDir, path);
+    const [{ corpus, code }] = list;
+    const drop = new Set(list.map(findingKey));
+    const kept = parseVerdictFile(readFileSync(target, "utf8"), {
+      corpus,
+      code,
+      where: path,
+    }).filter((verdict) => !drop.has(findingKey(verdict)));
+    if (kept.length) writeFileSync(target, mergeVerdicts([], kept).text);
+    else rmSync(target);
+  }
+  console.log(`Pruned ${prunable.length} stale verdicts from ${files.size} files.`);
 }
 
 // Every finding of every code on the selected corpora, for labeling. Each corpus runs under a config
