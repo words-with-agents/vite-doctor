@@ -152,6 +152,16 @@ gate instead of failing it with `MISSED` positives. A label that names an
 `analysis` adds it to the config either way, because workspace analyses are opt-in, and is always
 checked. `--preset` also works with `--code`; a skipped code prints `SKIP` and exits 0.
 
+### Validate without corpora
+
+`pnpm perf validate` reads every shape file under `perf/labels` and every verdict line under
+`perf/verdicts` with the validators `precision` and `audit` use, and exits 1 on the first malformed
+file, a label that names an unknown corpus, or a verdict in the wrong file. It needs no corpus,
+inventory or build. The `perf` job in `.github/workflows/ci.yml` runs it on pull requests that change
+`perf/`, `tests/perf/`, `src/rule-packs/` or `.github/workflows/ci.yml`, followed by
+`precision --all --preset auto` on `calories`, `glosslint` and `loadsheet`, the small precision
+corpora, so a rule change that contradicts a label there fails the pull request.
+
 ### Verdicts
 
 A verdict records one read of one finding. Verdicts live in `perf/verdicts/<corpus>/<CODE>.jsonl`, one
