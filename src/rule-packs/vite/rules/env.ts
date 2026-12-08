@@ -101,6 +101,10 @@ export const noClientSecretPattern = createRule({
             !exposure.prefixes.some((prefix) => name.startsWith(prefix)))
         )
           return;
+        if (!exposure) {
+          const contract = clientEnvContract(ctx, node);
+          if (contract && !contract.exposes(name)) return;
+        }
         const codeList = !exposure && checkoutCodeList(ctx, name);
         ctx.report(
           diagnostics.VITE0009({
@@ -342,8 +346,6 @@ export const noUnprefixedClientEnv = createRule({
         const contract = clientEnvContract(ctx, node);
         if (!contract || contract.exposes(name)) return;
         if (vitestEnvKeys.has(name) && owningProjectUsesVitest(ctx)) return;
-        // Without host evidence VITE0009 reports secret-looking names as possibly exposed.
-        if (contract.source === "config" && looksLikeSecretName(name)) return;
         const prefixes =
           contract.prefixes.map((prefix) => `"${prefix}"`).join(", ") || "none configured";
         const serverOnly = `Read ${name} in server-only code.`;
@@ -370,7 +372,6 @@ export const noUnprefixedClientEnv = createRule({
 });
 
 interface ClientEnvContract {
-  source: "host" | "config";
   prefixes: string[];
   exposes(name: string): boolean;
 }
@@ -452,7 +453,6 @@ function fileClientEnvContract(ctx: RuleContext): ClientEnvContract | null {
   if (exposure) {
     if (exposure.hasObjectDefine) return null;
     return {
-      source: "host",
       prefixes: exposure.prefixes,
       exposes: (name) =>
         exposure.defineKeys.includes(name) ||
@@ -470,7 +470,6 @@ function fileClientEnvContract(ctx: RuleContext): ClientEnvContract | null {
   if (!facts) return null;
   const { prefixes, defineKeys } = facts;
   return {
-    source: "config",
     prefixes,
     exposes: (name) =>
       PLUGIN_ENV_KEYS.has(name) ||
@@ -752,6 +751,7 @@ function readStaticEnvFacts(
       : new Map<string, Node>()
     : exported;
   if (!config || config.has("root") || (nuxt && config.has("$client"))) return null;
+  if (config.has("plugins") && !pluginsPreserveEnvConfig(scope, config.get("plugins"))) return null;
   for (const node of scope.ast.body) {
     if (node.type === "ImportDeclaration" && String(node.source.value).startsWith(".")) {
       const local = readRelativeModule(ctx, configFile, String(node.source.value));
@@ -774,6 +774,22 @@ function readStaticEnvFacts(
     }
   }
   return { prefixes: [...new Set(prefixes)], defineKeys };
+}
+
+function pluginsPreserveEnvConfig(scope: ScriptScope, input: Node | null | undefined): boolean {
+  const plugin = resolveConst(scope, input);
+  if (plugin?.type === "ArrayExpression")
+    return plugin.elements.every((item) => item === null || pluginsPreserveEnvConfig(scope, item));
+  if (plugin?.type === "Literal" && !plugin.value) return true;
+  const properties = objectProperties(scope, plugin);
+  if (
+    !properties ||
+    ["config", "configEnvironment", "configResolved"].some((hook) => properties.has(hook))
+  )
+    return false;
+  if (!properties.has("apply")) return true;
+  const apply = staticString(resolveConst(scope, properties.get("apply")), TYPE_AND_PARENS);
+  return apply === "serve" || apply === "build";
 }
 
 function hasUnresolvedNuxtComposition(
