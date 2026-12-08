@@ -313,6 +313,20 @@ test.each([
     "warn",
   ],
   [
+    "a Wrangler deployment command chained after a build",
+    {
+      "package.json": JSON.stringify({
+        scripts: { deploy: "nuxt build && pnpm dlx wrangler pages deploy" },
+      }),
+    },
+    "warn",
+  ],
+  [
+    "an edge preset passed to a build command",
+    { "package.json": JSON.stringify({ scripts: { build: "nuxt build --preset='vercelEdge'" } }) },
+    "warn",
+  ],
+  [
     "a conditional preset with no edge target",
     {
       "nuxt.config.ts":
@@ -327,6 +341,40 @@ test.each([
         "export default defineNuxtConfig({ nitro: { preset: process.env.EDGE ? 'cloudflare-module' : 'node-server' } })",
     },
     "warn",
+  ],
+  [
+    "a conditional preset that uses Nitro's camel-case spelling",
+    {
+      "nuxt.config.ts":
+        "export default defineNuxtConfig({ nitro: { preset: process.env.EDGE ? 'cloudflareModule' : 'node-server' } })",
+    },
+    "warn",
+  ],
+  [
+    "an edge preset in a Nuxt production environment override",
+    {
+      "nuxt.config.ts":
+        "export default defineNuxtConfig({ nitro: { preset: 'node-server' }, $env: { production: { nitro: { preset: 'cloudflare-module' } } } })",
+    },
+    "warn",
+  ],
+  [
+    "a Cloudflare HTTP storage driver, not a deployment preset",
+    {
+      "nitro.config.ts":
+        "export default defineNitroConfig({ storage: { kv: { driver: 'cloudflare-kv-http' } } })",
+    },
+    "info",
+  ],
+  [
+    "Cloudflare mentioned in manifest prose, not deployment settings",
+    {
+      "package.json": JSON.stringify({
+        description: "Cloudflare API client",
+        scripts: { build: "nuxt build", docs: "echo 'wrangler deploy'" },
+      }),
+    },
+    "info",
   ],
 ] as const)(
   "reports useRuntimeConfig() without the event with %s",
