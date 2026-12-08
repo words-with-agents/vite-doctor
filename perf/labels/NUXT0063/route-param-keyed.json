@@ -1,0 +1,18 @@
+{
+  "rule": "nuxthub/prefer-cached-event-handler",
+  "positives": [
+    {
+      "corpus": "artsite",
+      "file": "server/api/link-clicks.get.ts",
+      "line": 65,
+      "note": "reads nothing from the request and aggregates DB rows per request"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "nuxt-com",
+      "file": "server/api/examples/code-explorer/[...path].get.ts",
+      "note": "reads getRouterParam(event, 'path'), so the response is keyed on the route and the message's reads-nothing claim is false"
+    }
+  ]
+}

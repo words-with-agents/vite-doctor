@@ -212,6 +212,33 @@ export function tailwindPaletteColor(name: string): Rgb | undefined {
   return typeof value === "string" ? parseRgb(value) : undefined;
 }
 
+/** The default Tailwind v4 palette entry that paints this color, such as `amber-800` for `#973c00`. */
+export function tailwindPaletteName(rgb: Rgb): string | undefined {
+  if (rgb[3] !== 1) return undefined;
+  const hex = hexColor(rgb);
+  for (const [hue, shades] of Object.entries(colors)) {
+    if (typeof shades === "string") {
+      const shadeRgb = parseRgb(shades);
+      if (shadeRgb && hexColor(shadeRgb) === hex) return hue;
+    }
+    if (!isRecord(shades)) continue;
+    for (const [shade, value] of Object.entries(shades)) {
+      const shadeRgb = typeof value === "string" ? parseRgb(value) : undefined;
+      if (shadeRgb && hexColor(shadeRgb) === hex) return `${hue}-${shade}`;
+    }
+  }
+  return undefined;
+}
+
+/** A fill white text reads on at 7:1 or better, so no mode changes what sits on it. */
+export function isDarkFill([r, g, b]: Rgb): boolean {
+  const linear = (channel: number) => {
+    const value = channel / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b) <= 0.1;
+}
+
 export function hexColor(rgb: Rgb): string {
   const channel = (value: number) =>
     Math.round(Math.max(0, Math.min(255, value)))

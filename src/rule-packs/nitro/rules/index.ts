@@ -59,7 +59,6 @@ const rules = [
   noV2Imports,
   noClientComposablesInServer,
   noBrowserApiInServer,
-  preferRouteMethodSuffix,
   requireDefaultHandler,
   noUnguardedAlsEnterWith,
   requireAbsoluteGeneratedPaths,
@@ -78,6 +77,7 @@ const strictOnlyRules = [
   preferServerUtils,
   noModuleScopeResponseCache,
   noUndeclaredStorageMount,
+  preferRouteMethodSuffix,
   noProcessEnvInServer,
 ];
 
