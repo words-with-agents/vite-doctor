@@ -7,6 +7,7 @@ import type {
   TemplateElementNode,
 } from "../../../../core/index.js";
 import {
+  findTemplateAttribute,
   findTemplateDirective,
   hasTemplateRenderGuard,
   slotHasSingleVNode,
@@ -60,21 +61,41 @@ function duplicatesAttrs(message: { line: number; column: number }, ctx: RuleCon
 }
 
 // A root <Transition> or <KeepAlive> hands its fallthrough attrs to its one child, so a child that
-// binds $attrs itself receives them once, merged.
+// binds $attrs itself receives them once unless it merges additional listeners.
 function bindsOnForwardedChild(root: TemplateElementNode, offset: number) {
-  if (root.tagType !== 1 || !FORWARDING_ROOT_TAGS.has(root.tag)) return false;
+  if (
+    root.tagType !== 1 ||
+    !FORWARDING_ROOT_TAGS.has(root.tag) ||
+    findTemplateAttribute(root, "is")?.value?.content.startsWith("vue:")
+  )
+    return false;
   const children = root.children.filter(
     (child) =>
       child.type === TemplateNodeType.ELEMENT ||
       (child.type === TemplateNodeType.TEXT && child.content.trim()),
   );
   const [child] = children;
+  if (
+    children.length !== 1 ||
+    child.type !== TemplateNodeType.ELEMENT ||
+    child.tagType === 3 ||
+    findTemplateDirective(child, "for")
+  )
+    return false;
+
+  const binding = child.props.find(
+    ({ loc }) => loc.start.offset <= offset && offset < loc.end.offset,
+  );
   return (
-    children.length === 1 &&
-    child.type === TemplateNodeType.ELEMENT &&
-    child.tagType !== 3 &&
-    !findTemplateDirective(child, "for") &&
-    child.props.some(({ loc }) => loc.start.offset <= offset && offset < loc.end.offset)
+    binding !== undefined &&
+    !child.props.some((prop) => {
+      if (prop === binding) return false;
+      if (prop.type === TemplateNodeType.ATTRIBUTE) return /^on[^a-z]/.test(prop.name);
+      return (
+        prop.name === "on" ||
+        (prop.name === "bind" && (!prop.arg?.isStatic || /^on[^a-z]/.test(prop.arg.content)))
+      );
+    })
   );
 }
 

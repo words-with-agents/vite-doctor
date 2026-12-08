@@ -308,6 +308,16 @@ test.each([
     `<Transition name="fade"><div v-if="open"><input v-bind="$attrs" /></div></Transition>`,
     ["proven"],
   ],
+  [
+    "still reports when the child merges a local listener",
+    `<Transition><button v-bind="$attrs" @click="local" /></Transition>`,
+    ["proven"],
+  ],
+  [
+    "still reports when the child binds a listener prop",
+    `<Transition><button v-bind="$attrs" :onClick="local" /></Transition>`,
+    ["proven"],
+  ],
 ])("VUE0030 under a Transition root %s", async (_name, root, expected) => {
   const { diagnostics } = await runRuleFixture({
     rule: noDuplicateAttrInheritance,
@@ -315,6 +325,21 @@ test.each([
     files: { "app.vue": `<template>\n  ${root}\n</template>` },
   });
   expect(diagnostics.map(({ confidence }) => confidence)).toEqual(expected);
+});
+
+test.each(["Transition", "KeepAlive"])("VUE0030 reports under a replaced %s root", async (tag) => {
+  const { diagnostics } = await runRuleFixture({
+    rule: noDuplicateAttrInheritance,
+    framework: "vue",
+    files: {
+      "app.vue": `<script setup>
+import Card from './Card.vue'
+</script>
+<template><${tag} is="vue:Card"><button v-bind="$attrs" /></${tag}></template>`,
+      "Card.vue": `<template><section><slot /></section></template>`,
+    },
+  });
+  expect(diagnostics.map(({ code }) => code)).toEqual(["VUE0030"]);
 });
 
 test.each([
