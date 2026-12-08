@@ -165,9 +165,11 @@ corpora, so a rule change that contradicts a label there fails the pull request.
 The same job runs `audit --inventory perf/inventory/r17-0de9348.json.gz` and copies the table to the
 job summary. That file is the round 17 inventory (main `0de9348`, 28 corpora, preset auto), gzipped;
 `--inventory` unzips a `.gz` file itself. The step fails the job on an unread finding, a code over
-2 % false or a corpus that failed in the inventory. After a rule change, run `perf inventory`, read
-the new findings, prune stale verdicts, `gzip -9n` the inventory and replace the committed file, so
-the audit reads the findings of the current build.
+2 % false or a corpus that failed in the inventory. CI audits this committed snapshot; it does not
+rerun the rules, so a rule change can pass CI against an inventory it no longer produces. After a
+rule change, run `pnpm build` and then `perf inventory` (it scans with `dist/`, whatever commit built
+it), read the new findings, prune stale verdicts, `gzip -9n` the inventory and replace the committed
+file, so the audit reads the findings of the current build.
 
 ### Verdicts
 
