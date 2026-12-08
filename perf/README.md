@@ -162,14 +162,12 @@ inventory or build. The `perf` job in `.github/workflows/ci.yml` runs it on pull
 `precision --all --preset auto` on `calories`, `glosslint` and `loadsheet`, the small precision
 corpora, so a rule change that contradicts a label there fails the pull request.
 
-The same job runs `audit --inventory perf/inventory/r13-cb5719f.json.gz` and copies the table to the
-job summary. That file is the round 13 inventory (main `cb5719f`, 28 corpora, preset auto), gzipped;
-`--inventory` unzips a `.gz` file itself. The step has `continue-on-error: true`, so it reports and
-does not fail the pull request: the codes over 2 % false at `cb5719f` are still being fixed or moved
-to `strict`. When the audit of the committed inventory passes, delete that line and the step fails
-on an unread finding, a code over the rate or a corpus that failed in the inventory. Replace the
-inventory with a newer one (`perf inventory`, then `gzip -9n`) after the fixes land, so the audit
-reads the findings of the current build.
+The same job runs `audit --inventory perf/inventory/r17-0de9348.json.gz` and copies the table to the
+job summary. That file is the round 17 inventory (main `0de9348`, 28 corpora, preset auto), gzipped;
+`--inventory` unzips a `.gz` file itself. The step fails the job on an unread finding, a code over
+2 % false or a corpus that failed in the inventory. After a rule change, run `perf inventory`, read
+the new findings, prune stale verdicts, `gzip -9n` the inventory and replace the committed file, so
+the audit reads the findings of the current build.
 
 ### Verdicts
 
