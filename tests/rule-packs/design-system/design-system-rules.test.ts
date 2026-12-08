@@ -3,8 +3,8 @@ import { afterEach, expect, test, vi } from "vite-plus/test";
 import {
   noArbitraryValues,
   noDynamicInlineStyles,
+  noFixedColors,
   noInlineStyles,
-  noRawColors,
   designSystemRulePack,
   designSystemRules,
 } from "../../../src/rule-packs/design-system/index.ts";
@@ -91,16 +91,16 @@ test("strict design-system Rules parse each file once and report only their own 
     ["design-system/no-restyle", "DS0001", "src/Card.tsx", 5, 27],
     ["design-system/no-restyle", "DS0001", "src/Card.tsx", 5, 27],
     ["design-system/no-restyle", "DS0001", "src/Card.tsx", 5, 64],
-    ["design-system/no-raw-colors", "DS0002", "src/Card.tsx", 4, 25],
-    ["design-system/no-raw-colors", "DS0002", "src/Card.tsx", 5, 27],
-    ["design-system/no-raw-colors", "DS0002", "src/Disabled.tsx", 3, 25],
-    ["design-system/no-raw-colors", "DS0002", "src/Inline.tsx", 2, 44],
     ["design-system/no-arbitrary-values", "DS0003", "src/Card.tsx", 4, 25],
     ["design-system/no-arbitrary-values", "DS0003", "src/Card.tsx", 4, 25],
     ["design-system/no-inline-styles", "DS0004", "src/Card.tsx", 4, 92],
     ["design-system/no-inline-styles", "DS0004", "src/Inline.tsx", 2, 78],
     ["design-system/require-static-classes", "DS0005", "src/Card.tsx", 6, 24],
     ["design-system/no-unknown-classes", "DS0006", "src/Card.tsx", 4, 25],
+    ["design-system/no-fixed-colors", "DS0012", "src/Card.tsx", 4, 25],
+    ["design-system/no-fixed-colors", "DS0012", "src/Card.tsx", 5, 27],
+    ["design-system/no-fixed-colors", "DS0012", "src/Disabled.tsx", 3, 25],
+    ["design-system/no-fixed-colors", "DS0012", "src/Inline.tsx", 2, 44],
   ]);
 });
 
@@ -140,9 +140,9 @@ test("design-system Rules share one ESLint verify per file when they run file by
   );
 
   // The first file teaches the run which design-system Rules are enabled; every later file is one verify.
-  // no-dynamic-inline-styles and no-raw-status-colors read the same upstream Rules as no-inline-styles
-  // and no-raw-colors, so they add no verify.
-  expect(verify).toHaveBeenCalledTimes(fileRules.length - 2 + files.length - 1);
+  // no-dynamic-inline-styles, no-raw-status-colors and no-fixed-colors read the same upstream Rules
+  // as no-inline-styles and no-raw-colors, so they add no verify.
+  expect(verify).toHaveBeenCalledTimes(fileRules.length - 3 + files.length - 1);
   expect(fileMajor).toHaveLength(ruleMajor.length);
   expect(fileMajor).toEqual(expect.arrayContaining(ruleMajor));
 });
@@ -154,7 +154,7 @@ test("design-system Rules skip the ESLint parse for files that cannot hold a cla
     dependencies: { tailwindcss: "^4.0.0" },
     rules: designSystemRules,
     config: {
-      rules: { "design-system/no-raw-colors": ["warn", { settings: { mergeFunctions: "tw" } }] },
+      rules: { "design-system/no-fixed-colors": ["warn", { settings: { mergeFunctions: "tw" } }] },
     },
     files: {
       "src/server.ts": "export const handler = () => new Response('ok');\n",
@@ -174,7 +174,7 @@ test("design-system Rules skip the ESLint parse for files that cannot hold a cla
   expect(new Set(parsed)).toEqual(new Set(["src/variants.ts", "src/Card.tsx", "src/Card.vue"]));
   expect(
     result.diagnostics
-      .filter((d) => d.ruleId === "design-system/no-raw-colors")
+      .filter((d) => d.ruleId === "design-system/no-fixed-colors")
       .map((d) => d.file.slice(d.file.indexOf("src/")))
       .sort(),
   ).toEqual(["src/Card.tsx", "src/Card.vue", "src/variants.ts"]);
@@ -203,8 +203,8 @@ test("design-system Rules parse files whose escapes or character references spel
   ).toEqual([
     "src/Bound.vue DS0004",
     "src/Spread.tsx DS0004",
-    "src/helper.ts DS0002",
     "src/helper.ts DS0003",
+    "src/helper.ts DS0012",
   ]);
 });
 
@@ -222,6 +222,7 @@ test("uses Tailwind and Nuxt UI package activation and composed presets", () => 
     "design-system/limit-per-view",
     "design-system/no-arbitrary-values",
     "design-system/no-dynamic-inline-styles",
+    "design-system/no-fixed-colors",
     "design-system/no-inline-styles",
     "design-system/no-raw-colors",
     "design-system/no-raw-status-colors",
@@ -436,7 +437,7 @@ test("a structured suggestion applies cleanly to BOM-prefixed JSX", async () => 
   const result = await runProjectFixture({
     framework: "vite",
     dependencies: { tailwindcss: "^4.0.0" },
-    rules: [noRawColors],
+    rules: [noFixedColors],
     files: {
       "src/styles.css": '@import "tailwindcss";\n@theme { --color-primary: #3b82f6; }',
       "src/Box.tsx": source,
@@ -507,7 +508,7 @@ test("reports JSX colors after a self-closing SVG mask", async () => {
       ].join("\n"),
     },
   });
-  expect(result.diagnostics.filter((d) => d.code === "DS0002").map((d) => d.range?.line)).toEqual([
+  expect(result.diagnostics.filter((d) => d.code === "DS0012").map((d) => d.range?.line)).toEqual([
     5,
   ]);
 });
@@ -538,7 +539,7 @@ test.each([
   });
   expect(
     result.diagnostics
-      .filter((finding) => finding.code === "DS0002")
+      .filter((finding) => finding.code === "DS0012")
       .map((finding) => finding.range?.line),
   ).toEqual(lines);
 });
@@ -598,7 +599,7 @@ test("reports a style binding Doctor cannot read as DS0010 under the strict pres
   expect((await run(designSystemRules)).diagnostics.map((d) => d.code)).toEqual(["DS0010"]);
 });
 
-test("reports hand-paired red, amber and emerald classes as DS0011 under the strict preset only", async () => {
+test("reports hand-paired status colors as DS0011 and fixed colors as DS0012 under the strict preset only", async () => {
   const files = {
     "DESIGN.md": '---\ncolors:\n  red-600: "#123456"\n---\n',
     "src/styles.css": '@import "tailwindcss";\n@theme { --color-primary: #3b82f6; }\n',
@@ -641,11 +642,10 @@ test("reports hand-paired red, amber and emerald classes as DS0011 under the str
   expect(new Set(before.diagnostics.map((d) => d.code))).toEqual(new Set(["DS0002"]));
   expect(classes(before, "DS0002").toSorted()).toEqual([
     "dark:text-blue-400",
-    "dark:text-red-300",
-    "text-amber-700",
     "text-blue-600",
     "text-red-600",
   ]);
+  expect(classes(strict, "DS0012").toSorted()).toEqual(["dark:text-red-300", "text-amber-700"]);
   expect(classes(strict, "DS0011").toSorted()).toEqual([
     "bg-emerald-50",
     "dark:bg-emerald-900",

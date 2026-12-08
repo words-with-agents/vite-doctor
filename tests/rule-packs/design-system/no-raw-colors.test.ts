@@ -2,7 +2,11 @@ import { symlink } from "node:fs/promises";
 import { join } from "pathe";
 import { expect, test } from "vite-plus/test";
 import { defineDoctorExtension, defineRulePack, runDoctor } from "../../../src/core/index.ts";
-import { noRawColors, noRawStatusColors } from "../../../src/rule-packs/design-system/index.ts";
+import {
+  noFixedColors,
+  noRawColors,
+  noRawStatusColors,
+} from "../../../src/rule-packs/design-system/index.ts";
 import { fixedColorConsequence } from "../../../src/rule-packs/design-system/rules/copy.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
 import { colorUtility } from "../../../src/rule-packs/design-system/rules/tailwind.ts";
@@ -17,7 +21,7 @@ test("keeps both suggestions but omits conflicting edits to one class literal", 
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles.css": theme,
       "src/App.vue": '<template><div class="text-blue-500 border border-blue-500" /></template>',
@@ -38,7 +42,7 @@ test.each([
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles.css": theme,
       "fixtures/theme.css": css,
@@ -59,7 +63,7 @@ test.each(['style="fill:#ff0000"', "", ':fill="paint"'])(
     const result = await runProjectFixture({
       framework: "vue",
       dependencies: tailwind,
-      rules: [noRawColors],
+      rules: [noRawColors, noFixedColors],
       files: {
         "src/styles.css": theme,
         "src/App.vue": `<template><svg><rect fill="#123456" /><rect ${attribute} /></svg></template>`,
@@ -75,7 +79,7 @@ test("recognizes declared color utilities, not size or width utilities, as dark 
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors, noRawStatusColors],
+    rules: [noRawColors, noRawStatusColors, noFixedColors],
     files: {
       "src/styles.css": `${theme}@theme { --text-mini: 10px; }`,
       "src/App.vue": `<template>
@@ -87,8 +91,8 @@ test("recognizes declared color utilities, not size or width utilities, as dark 
   });
   expect(sites(result.diagnostics)).toMatchObject([
     { code: "DS0011", why: expect.stringContaining("only through its hand-written dark: pair") },
-    { code: "DS0002", why: expect.stringContaining(fixedColorConsequence) },
-    { code: "DS0002", why: expect.stringContaining("The color applies only in dark mode") },
+    { code: "DS0012", why: expect.stringContaining(fixedColorConsequence) },
+    { code: "DS0012", why: expect.stringContaining("The color applies only in dark mode") },
   ]);
 });
 
@@ -96,7 +100,7 @@ test("keeps Nuxt UI dark counterparts on the same color utility", async () => {
   const result = await runProjectFixture({
     framework: "nuxt",
     dependencies: { ...tailwind, "@nuxt/ui": "^4.0.0" },
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "app/assets/theme.css": '@import "tailwindcss";',
       "app/Box.vue": `<template>
@@ -121,7 +125,7 @@ test.each([
     const result = await runProjectFixture({
       framework: "vue",
       dependencies: { tailwindcss: version },
-      rules: [noRawColors],
+      rules: [noRawColors, noFixedColors],
       files: {
         "src/styles.css": `${css}\n:root { --color-exact: #b3d4fc; }`,
         "src/App.vue": `<template><div /></template>
@@ -146,7 +150,7 @@ test("does not recommend a token available only in another selector", async () =
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles.css": `${theme}
 .unrelated { --color-local: #123456; }
@@ -195,7 +199,7 @@ const layeredApp = (
   runProjectFixture({
     framework: "nuxt",
     dependencies: { ...tailwind, "@nuxt/ui": "^4.0.0" },
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "nuxt.config.ts": config,
       "layers/core/app/assets/css/og-theme.css": theme,
@@ -269,7 +273,7 @@ test.each([
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles.css": theme,
       "src/App.vue": `<template><div class="${background} ${foreground}" /></template>`,
@@ -287,8 +291,8 @@ test.each([
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
-    config: { rules: { "design-system/no-raw-colors": ["warn", options] } },
+    rules: [noRawColors, noFixedColors],
+    config: { rules: { "design-system/no-fixed-colors": ["warn", options] } },
     files: {
       "src/styles.css": theme,
       "src/App.vue": '<template><div class="bg-white text-red-500" /></template>',
@@ -309,8 +313,8 @@ test.each([
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
-    config: { rules: { "design-system/no-raw-colors": ["warn", options] } },
+    rules: [noRawColors, noFixedColors],
+    config: { rules: { "design-system/no-fixed-colors": ["warn", options] } },
     files: {
       "src/styles.css": theme,
       "src/App.vue": '<template><div class="bg-slate-800" /></template>',
@@ -551,7 +555,7 @@ test.each([
     const result = await runProjectFixture({
       framework: config ? "nuxt" : "vue",
       dependencies: config ? { ...tailwind, "@nuxt/ui": "^4.0.0" } : tailwind,
-      rules: [noRawColors],
+      rules: [noRawColors, noFixedColors],
       files: {
         ...(config ? { "nuxt.config.ts": config } : {}),
         ...(script ? { [scriptFile]: script } : {}),
@@ -616,7 +620,7 @@ test.each([
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: { ...tailwind, "@nuxt/ui": "^4.0.0" },
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "vite.config.ts": viteUiConfig(plugin),
       "src/main.ts": entry,
@@ -645,7 +649,7 @@ test.each([
     const result = await runProjectFixture({
       framework: "nuxt",
       dependencies: { ...tailwind, "@nuxt/ui": "^4.0.0" },
-      rules: [noRawColors],
+      rules: [noRawColors, noFixedColors],
       files: {
         "nuxt.config.ts": nuxtUiConfig,
         "app/styles.css": theme,
@@ -664,7 +668,7 @@ test("asks for a matching theme variable in a <style> color fix and keeps opacit
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: { ...tailwind, "@nuxt/ui": "^4.0.0" },
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "app/assets/css/main.css":
         '@import "tailwindcss";\n@theme { --color-green-500: #00C16A; --color-green-950: #052E16; --color-glow: var(--glow); }\n:root { --glow: rgba(34, 211, 238, 0.6); }\n',
@@ -728,7 +732,7 @@ test("claims a dark: pair only when the class string sets the same color utility
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files,
   });
   const why = (className: string) => findingFor(result.diagnostics, className)!.why;
@@ -749,7 +753,7 @@ test("preserves small CSS and SVG alpha values", async () => {
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles.css": `${theme}\n:root { --color-ink: #003366; }`,
       "src/App.vue": `<template><svg><path fill="#00336680" /><path fill="#fff" /></svg></template>
@@ -795,7 +799,7 @@ const illustration = [
 test("keeps distinct colors in SVG attributes written as JSX expressions", async () => {
   const result = await runProjectFixture({
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles.css": theme,
       "src/Icon.tsx": `export const Icon = () => (
@@ -818,7 +822,7 @@ test("asks for matching SVG theme variables and keeps distinct paints", async ()
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files,
   });
   const unnamed =
@@ -860,7 +864,7 @@ test("skips SVG artwork and keeps themable icons", async () => {
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: Object.fromEntries([
       ["src/styles.css", theme],
       svg("deposit", '<path fill="#ff0000" /><path stroke="#00ff00" />'),
@@ -887,7 +891,7 @@ test("skips a border color on an element that sets no border width, and keeps ev
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles.css": theme,
       "src/Toggle.vue": `<template>
@@ -922,7 +926,7 @@ test("keeps border colors when the start tag cannot establish whether the border
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles.css": theme,
       "src/BaseCard.vue": '<template><div class="border" /></template>',
@@ -954,7 +958,7 @@ test("keeps border colors when arbitrary or logical utilities may paint the host
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles.css": theme,
       "src/App.vue": `<template>
@@ -987,7 +991,7 @@ test("skips black and white QR fills without exempting other SVGs in QR componen
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles.css": theme,
       "src/components/modal/qr-code/ModalQRCodeImage.vue": template(qr),
@@ -1023,7 +1027,7 @@ test("skips a wordmark component whose lettering follows the text color", async 
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles.css": theme,
       "src/components/Netlify.vue": `<template>${wordmark}</template>`,
@@ -1050,7 +1054,7 @@ test("keeps a raw Tailwind palette class inside artwork", async () => {
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles.css": theme,
       "src/brand-logo.vue":
@@ -1088,7 +1092,7 @@ test.each([
     const result = await runProjectFixture({
       framework: "vue",
       dependencies: tailwind,
-      rules: [noRawColors],
+      rules: [noRawColors, noFixedColors],
       files: {
         ...doc,
         "src/styles.css": theme,
@@ -1122,7 +1126,7 @@ test.each([
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "DESIGN.md": `---\ncolors:\n${colors}\n---\n`,
       "src/App.vue": `<template><div class="card" /></template>
@@ -1139,7 +1143,7 @@ test("still reports the literal inputs to a static color mix", async () => {
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "DESIGN.md": designDoc.replace('  accent: "{colors.ink}"', '  white: "#FFFFFF"'),
       "src/App.vue": `<template><div class="card" /></template>
@@ -1180,7 +1184,7 @@ test("counts colors declared in a daisyUI theme @plugin block, not colors declar
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles/style.css": `@import "tailwindcss";\n${daisyPlugin}\n${daisyTheme}
 @plugin "other-plugin" { --color-secondary: #123456; }`,
@@ -1201,7 +1205,7 @@ test("requires the main daisyUI plugin to register custom theme colors", async (
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles/style.css": `@import "tailwindcss";\n${daisyTheme}`,
       "src/App.vue": '<template><div class="border-primary" /></template>',
@@ -1252,7 +1256,7 @@ test.each([
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: { ...tailwind, daisyui: "^5.0.0" },
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles/style.css": '@import "tailwindcss";\n@import "./themes/custom.css";',
       "src/styles/themes/custom.css": `@config '../../../${file}';\n${daisyTheme}`,
@@ -1275,7 +1279,7 @@ test.each([
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles/style.css": `@import "tailwindcss";\n@import "${specifier}";\n${daisyPlugin}`,
       [`src/styles/${file}`]: daisyTheme,
@@ -1291,7 +1295,7 @@ test("a gradient through three or more hues is artwork, while a two-hue or gray 
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles.css": theme,
       "src/App.vue": `<template>
@@ -1337,7 +1341,7 @@ test.each([
 ] as const)("reports only non-artwork paint in %s", async (background, expected) => {
   const result = await runProjectFixture({
     framework: "vue",
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: { "src/App.vue": `<style>.sample { background: ${background}; }</style>` },
   });
   expect(
@@ -1376,7 +1380,7 @@ test.each([
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles.css": theme,
       "src/App.vue": `<template><div class="bg-linear-to-r ${stops}" /></template>`,
@@ -1400,7 +1404,7 @@ test("accepts palette classes whose name and value DESIGN.md declares, and names
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "DESIGN.md": `---
 colors:
@@ -1430,7 +1434,7 @@ test("stays quiet on the neutral family and focus ring hue DESIGN.md prose names
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "DESIGN.md": `---
 colors:
@@ -1479,8 +1483,8 @@ test.each([
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
-    config: { rules: { "design-system/no-raw-colors": ["warn", options] } },
+    rules: [noRawColors, noFixedColors],
+    config: { rules: { "design-system/no-fixed-colors": ["warn", options] } },
     files: {
       "DESIGN.md": "## Neutral\n\nConsole Slate is the neutral family.\n\nFocus: blue ring.",
       "src/styles.css": theme,
@@ -1514,7 +1518,7 @@ test.each([
     const result = await runProjectFixture({
       framework: "vue",
       dependencies: tailwind,
-      rules: [noRawColors],
+      rules: [noRawColors, noFixedColors],
       files: {
         "DESIGN.md": prose,
         "src/styles.css": theme,
@@ -1533,7 +1537,7 @@ test("keeps neutral headings scoped to their Markdown container", async () => {
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "DESIGN.md": `## Neutral
 
@@ -1571,7 +1575,7 @@ test.each([
     const result = await runProjectFixture({
       framework: "vue",
       dependencies: tailwind,
-      rules: [noRawColors],
+      rules: [noRawColors, noFixedColors],
       files: {
         "DESIGN.md": `## Neutral\n\n${prose}`,
         "src/styles.css": theme,
@@ -1586,7 +1590,7 @@ test("ignores neutral and focus sentences that forbid the color or sit outside t
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "DESIGN.md": `# Design
 
@@ -1610,7 +1614,7 @@ test("reports DESIGN.md drift once per declared name, with every other site rela
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "DESIGN.md": '---\ncolors:\n  slate-900: "#1e293b"\n---\n',
       "src/styles.css": theme,
@@ -1639,7 +1643,7 @@ test("groups by the resolved DESIGN.md declaration when workspace apps share a t
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       ...packages,
       "pnpm-workspace.yaml": "packages:\n  - apps/*\n",
@@ -1677,7 +1681,7 @@ test.each([
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "DESIGN.md": `---\ncolors:\n  slate-900: "${documented}"\n---\n`,
       "src/styles.css": `${theme}@import "./palette.css";`,
@@ -1694,7 +1698,7 @@ test("compares base-token alpha independently of the class opacity modifier", as
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "DESIGN.md": '---\ncolors:\n  slate-600: "#47556980"\n---\n',
       "src/styles.css": theme,
@@ -1713,7 +1717,7 @@ test.each([
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "DESIGN.md": '---\ncolors:\n  slate-600: "#475569"\n---\n',
       "src/styles.css": `@import 'tailwindcss' source(none);
@@ -1734,7 +1738,7 @@ test("a line suppression on one drifted use leaves the other uses reported", asy
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "DESIGN.md": '---\ncolors:\n  slate-900: "#1e293b"\n---\n',
       "src/styles.css": theme,
@@ -1754,7 +1758,7 @@ test("a fixed background with its own fixed text is not reported, and its other 
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles.css": theme,
       "src/App.vue": `<template>
@@ -1788,7 +1792,7 @@ test.each(["bg-cover", "dark:bg-center", "hover:bg-no-repeat!"])(
     const result = await runProjectFixture({
       framework: "vue",
       dependencies: tailwind,
-      rules: [noRawColors],
+      rules: [noRawColors, noFixedColors],
       files: {
         "src/styles.css": theme,
         "src/App.vue": `<template><div class="bg-slate-800 ${layout}" /></template>`,
@@ -1809,7 +1813,7 @@ test.each([
     const result = await runProjectFixture({
       framework: "nuxt",
       dependencies: { tailwindcss: "^3.4.0", [name]: version },
-      rules: [noRawColors],
+      rules: [noRawColors, noFixedColors],
       files: {
         "nuxt.config.ts": `export default defineNuxtConfig({ modules: [${name === "@nuxt/ui" ? '"@nuxt/ui"' : '["@nuxt/ui-pro", {}]'}] })`,
         "tailwind.config.ts":
@@ -1850,7 +1854,7 @@ test.each([
     const result = await runProjectFixture({
       framework: "nuxt",
       dependencies: { tailwindcss: "^3.4.0", "@nuxt/ui": version },
-      rules: [noRawColors],
+      rules: [noRawColors, noFixedColors],
       files: {
         "nuxt.config.ts": `export default defineNuxtConfig({ modules: ${modules} })`,
         "tailwind.config.ts":
@@ -1937,7 +1941,7 @@ test.each([
     const result = await runProjectFixture({
       framework: "nuxt",
       dependencies: { ...grayLayerDependencies, nuxt },
-      rules: [noRawColors],
+      rules: [noRawColors, noFixedColors],
       files: { ...grayLayerFixture, ...layers },
     });
     expect(sites(result.diagnostics).map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual(
@@ -1975,8 +1979,8 @@ test.skipIf(process.platform === "win32").each(["base", "shared"])(
                 defineRulePack({
                   name: "fixture",
                   version: "0.0.0",
-                  rules: [noRawColors],
-                  presets: { recommended: [noRawColors.meta.id] },
+                  rules: [noRawColors, noFixedColors],
+                  presets: { recommended: [noRawColors.meta.id, noFixedColors.meta.id] },
                 }),
               ],
             }),
@@ -1984,7 +1988,7 @@ test.skipIf(process.platform === "win32").each(["base", "shared"])(
         });
         expect(
           sites(diagnostics)
-            .filter(({ code }) => code === "DS0002")
+            .filter(({ code }) => code === "DS0002" || code === "DS0012")
             .map((d) => d.why.match(/^"([^"]+)"/)?.[1]),
         ).toEqual(
           owner === "base"
@@ -2000,7 +2004,7 @@ async function flaggedClasses(template: string, css = "") {
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: { "src/styles.css": theme + css, "src/App.vue": `<template>${template}</template>` },
   });
   return sites(result.diagnostics).map(({ why }) => why.match(/^"([^"]+)"/)?.[1]);
@@ -2137,7 +2141,7 @@ test("keeps JSX fills when their paint can be overridden", async () => {
   const result = await runProjectFixture({
     framework: "vite",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles.css": theme,
       "src/App.tsx": `export const App = ({ props, style }) => <>
@@ -2160,7 +2164,7 @@ test.each([
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: { tailwindcss: "^4.0.0", daisyui: "^5.0.0" },
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles.css": `@import "tailwindcss";
 @plugin "daisyui/index.js" { themes: light --default; prefix: "d-"; }
@@ -2180,7 +2184,7 @@ test("counts the dark: class of a template literal binding as a dark-mode overri
   const result = await runProjectFixture({
     framework: "nuxt",
     dependencies: grayLayerDependencies,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       ...grayLayerFixture,
       "nuxt.config.ts": 'export default defineNuxtConfig({ modules: ["@nuxt/ui"] })',
@@ -2202,7 +2206,7 @@ test("keeps daisyUI text overrides on otherwise fixed paint", async () => {
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: { ...tailwind, daisyui: "^5.0.0" },
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles.css": daisyCustomTheme,
       "src/App.vue": `<template>
@@ -2222,7 +2226,7 @@ test("keeps a raw foreground with a daisyUI dark counterpart on a fixed backgrou
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: { ...tailwind, daisyui: "^5.0.0" },
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles.css": daisyCustomTheme,
       "src/App.vue": `<template>
@@ -2242,7 +2246,7 @@ test("routes a static template entry with a daisyUI dark counterpart in a Vue cl
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: { ...tailwind, daisyui: "^5.0.0" },
-    rules: [noRawColors, noRawStatusColors],
+    rules: [noRawColors, noRawStatusColors, noFixedColors],
     files: {
       "src/styles.css": daisyCustomTheme,
       "src/App.vue":

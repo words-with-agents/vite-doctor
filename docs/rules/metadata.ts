@@ -187,7 +187,20 @@ export const ruleDocumentationMetadata = {
     ],
   },
   "design-system/no-raw-colors": {
-    why: "A palette class or literal color is fixed: it does not change when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast. A color class the theme does not declare produces no CSS at all. Doctor needs a readable Tailwind theme to check undeclared tokens and to suggest the nearest theme token; without one it still reports palette classes and literal SVG colors. SVGs with three or more colors, files named like a logo, and colors inside SVG masks are skipped.",
+    why: "A palette class that switches for dark mode only through a hand-written `dark:` pair does not follow the theme, so a theme change leaves it behind. A color class the theme does not declare produces no CSS at all, and a palette color that differs from DESIGN.md renders another color than the documented one. Doctor needs a readable Tailwind theme to check undeclared tokens and to suggest the nearest theme token. Palette classes with no `dark:` pair, SVG paint and `<style>` literals are in no-fixed-colors.",
+    recommendedReplacement:
+      "Use a theme token that carries both modes and preserves the color and opacity at the use site.",
+    examples: [
+      {
+        title: "Use a theme token instead of a hand-paired palette class",
+        language: "tsx",
+        invalid: '<div className="bg-gray-100 dark:bg-gray-800">Account settings</div>',
+        valid: '<div className="bg-muted">Account settings</div>',
+      },
+    ],
+  },
+  "design-system/no-fixed-colors": {
+    why: "A palette class with no `dark:` pair, or a literal color in SVG paint or a `<style>` block, does not change when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast. Whether it does depends on what paints behind it, often a fixed panel in another component that Doctor cannot follow, so the Rule runs in the strict preset only. SVGs with three or more colors, files named like a logo, colors inside SVG masks, fixed text on its own fixed fill, and fixed colors inside a fixed dark panel are skipped.",
     recommendedReplacement:
       "Use a theme token that preserves the color and opacity at the use site. Use currentColor with a theme color class only for a monochrome SVG; otherwise use a matching theme variable for each paint.",
     examples: [

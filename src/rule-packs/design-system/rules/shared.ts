@@ -96,8 +96,8 @@ interface DesignSystemRuleOptions {
   /** Keeps only the upstream messages this Rule owns when it shares an upstream Rule with another. */
   ownsMessage?: (messageId: string | undefined) => boolean;
   examples?: DoctorRule["meta"]["examples"];
-  /** Splits red, amber and emerald palette classes that have a `dark:` pair off the raw color Rule. */
-  statusPairs?: "only" | "except";
+  /** Which no-raw-colors findings this Rule reports, when the upstream Rule's findings are split. */
+  colors?: RawColorKind;
   /** Also reports color literals in Vue SFC `<style>` blocks. */
   styleBlocks?: boolean;
 }
@@ -257,20 +257,37 @@ async function fileRun(
 
 const statusHue = /^(?:red|amber|emerald)-\d+$/;
 
-function ownsFinding(run: FileRun, message: Linter.LintMessage): boolean {
-  const { statusPairs } = run.options;
-  if (!statusPairs) return true;
+/**
+ * - `status`: a red, amber or emerald palette class with a hand-written `dark:` pair.
+ * - `fixed`: a color no theme or dark-mode change reaches: a palette class with no `dark:` pair or
+ *   only a `dark:` variant, and a literal in an SVG paint attribute.
+ * - `theme`: every other color the theme does not supply: a palette class with a `dark:` pair, a
+ *   class the theme does not declare, and a palette color that differs from DESIGN.md.
+ */
+type RawColorKind = "status" | "fixed" | "theme";
+
+function rawColorKind(run: FileRun, message: Linter.LintMessage): RawColorKind {
   const report = recordedReports.get(message);
-  const className = report?.data.className;
-  if (typeof className !== "string" || !message.messageId?.startsWith("paletteClass"))
-    return statusPairs === "except";
+  // A custom `message` or `settings` option drops the messageId, so the report's data tells the kind.
+  const id = message.messageId;
+  const data = report?.data;
+  if (id ? id.startsWith("rawColorAttribute") : typeof data?.attribute === "string") return "fixed";
+  const className = data?.className;
+  if (typeof className !== "string") return "theme";
   const value = paletteColorClass.exec(plainUtility(className))?.[2];
-  const status =
-    !!value &&
+  if (!(id ? id.startsWith("paletteClass") : value) || designToken(run, className)) return "theme";
+  if (
+    value &&
     statusHue.test(value) &&
-    darkModeOf(report, run.darkPairColors, run.nuxtUi, report?.classArray) === "pair" &&
-    !designToken(run, className);
-  return status === (statusPairs === "only");
+    darkModeOf(report, run.darkPairColors, run.nuxtUi, report?.classArray) === "pair"
+  )
+    return "status";
+  return darkModeOf(report, run.darkPairColors, run.nuxtUi) === "pair" ? "theme" : "fixed";
+}
+
+function ownsFinding(run: FileRun, message: Linter.LintMessage): boolean {
+  const { colors } = run.options;
+  return !colors || rawColorKind(run, message) === colors;
 }
 
 function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
@@ -618,7 +635,7 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
     report,
     run.darkPairColors,
     run.nuxtUi,
-    options.statusPairs === "only" ? report?.classArray : undefined,
+    options.colors === "status" ? report?.classArray : undefined,
   );
   const copy = designSystemCopy(options.rule, message, templates, options.docsUrl, report, {
     unreadLayers: partial,

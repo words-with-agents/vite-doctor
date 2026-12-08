@@ -1,5 +1,5 @@
 {
-  "rule": "design-system/no-raw-colors",
+  "rule": "design-system/no-fixed-colors",
   "positives": [
     {
       "corpus": "koel",
