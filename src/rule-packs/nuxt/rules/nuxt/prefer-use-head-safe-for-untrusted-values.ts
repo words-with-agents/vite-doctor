@@ -1,4 +1,4 @@
-import type { BindingProperty, ObjectProperty } from "oxc-parser";
+import type { BindingProperty } from "oxc-parser";
 import type { RuleContext } from "../../../../core/index.js";
 import {
   resolveLexicalBinding,
@@ -11,6 +11,7 @@ import { createLocalEvidence } from "../../../typescript/rules/local-evidence.js
 import { calleeImportName } from "./module-scope-state.js";
 import { createRule, nearestFunctionOrProgram, report } from "./shared.js";
 import {
+  type ObjectMember,
   isFunctionNode,
   parentOf,
   patternNames,
@@ -405,7 +406,7 @@ function arrayVisitor(
 }
 
 function tagProperty(entry: NodeOf<"ObjectExpression">, name: string): Node | undefined {
-  return entry.properties.findLast((property): property is ObjectProperty => {
+  return entry.properties.findLast((property): property is ObjectMember => {
     if (property.type !== "Property") return false;
     const key = propertyName(property, TYPE_AND_PARENS);
     return name === "http-equiv"

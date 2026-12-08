@@ -384,12 +384,12 @@ export class DoctorCache implements SourceInventoryMemo {
     if (loaded && activeRuleKeys) this.keepInactiveResults(loaded, activeRuleKeys);
     if (!loaded) this.dirty = true;
     else if (
-      Object.keys(loaded.files).some((path) => !this.files[path]) ||
-      Object.keys(loaded.signatures).some((path) => !this.signatures[path]) ||
+      Object.keys(loaded.files).some((path) => !Object.hasOwn(this.files, path)) ||
+      Object.keys(loaded.signatures).some((path) => !Object.hasOwn(this.signatures, path)) ||
       Object.keys(loaded.runs).length !== Object.keys(this.runs).length ||
       Boolean(loaded.graph) !== Boolean(this.graphEntry) ||
-      Object.keys(loaded.walks ?? {}).some((key) => !this.walks[key]) ||
-      Object.keys(loaded.generated ?? {}).some((path) => !this.generated[path])
+      Object.keys(loaded.walks ?? {}).some((key) => !Object.hasOwn(this.walks, key)) ||
+      Object.keys(loaded.generated ?? {}).some((path) => !Object.hasOwn(this.generated, path))
     )
       this.dirty = true;
     if (this.dirty) this.write();

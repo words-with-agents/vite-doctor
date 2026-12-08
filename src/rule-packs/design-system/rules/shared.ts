@@ -25,6 +25,7 @@ import { ownerUses } from "./inventory.js";
 import {
   isUnscaledWidth,
   isUnthemedStrokeWidth,
+  readEmScale,
   readScale,
   tailwindVersion,
   v4WidthTheme,
@@ -177,7 +178,7 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
       }
       const read =
         options.rule === "no-arbitrary-values"
-          ? linted.map((message) => rescaled(ctx, run.version, message, run.templates))
+          ? linted.map((message) => rescaled(run, message)).filter((message) => message !== null)
           : linted;
       const messages = read.filter(
         (message) => ownsFinding(run, message) && keepsFinding(run, message),
@@ -627,12 +628,8 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
 }
 
 /** The finding as Doctor reads the project's scale, which can differ from @shadcn/lint's reading. */
-function rescaled(
-  ctx: RuleContext,
-  version: ReturnType<typeof tailwindVersion>,
-  message: Linter.LintMessage,
-  templates: Record<string, string>,
-): Linter.LintMessage {
+function rescaled(run: FileRun, message: Linter.LintMessage): Linter.LintMessage | null {
+  const { ctx, version, templates, widthTheme } = run;
   const report = recordedReports.get(message);
   const proseOnly = () => {
     if (!message.suggestions?.some(({ messageId }) => messageId === "useScale")) return message;
@@ -641,7 +638,21 @@ function rescaled(
     return read;
   };
   if (!report) return proseOnly();
-  const reading = readScale(ctx, version, report.arbitraryValueKind, report.data);
+  const parts =
+    report.defaultArbitraryPolicy &&
+    report.arbitraryValueKind &&
+    typeof report.data.className === "string"
+      ? arbitraryUtility(report.data.className)
+      : undefined;
+  const emRelative =
+    parts &&
+    parts.utility !== "tracking" &&
+    emValue.test(unquotedCss(parts.value)) &&
+    !hasLiteralColor(parts.value);
+  const reading = emRelative
+    ? readEmScale(parts, widthTheme)
+    : readScale(ctx, version, report.arbitraryValueKind, report.data);
+  if (emRelative && !reading) return null;
   const template = reading && templates[reading.messageId];
   if (!reading || !template) return proseOnly();
   const { messageId, ...found } = reading;
@@ -1089,6 +1100,9 @@ const unscaledUtilities = new Set([
 const relativeValue =
   /\b(?:calc|env|min|max|clamp|var)\(|%|(?:^|[\s_,(])[+-]?(?:\d*\.\d+|\d+)(?:[dsl]?v(?:w|h|i|b|min|max)|r?lh|cq(?:w|h|i|b|min|max)|ch)(?=$|[\s_,)])/i;
 
+// An `em` follows the local font size, which no rem-based step does. The tracking scale uses `em`.
+const emValue = /(?:^|[\s_,(])[+-]?(?:\d*\.\d+|\d+)em(?=$|[\s_,)])/i;
+
 // CSS-wide keywords and system colors name no value a theme could hold: `rounded-[inherit]` says
 // "use the parent's", and `bg-[Canvas]` is whatever the browser's color scheme paints.
 const keywordValue =
@@ -1105,13 +1119,14 @@ function isUnscaledUtility(token: string): boolean {
   const parts = arbitraryUtility(token);
   if (!parts || parts.modifier) return false;
   const { utility, value } = parts;
-  const unquoted = value.replace(
-    /\burl\((?:\\.|[^\\)])*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gi,
-    "",
-  );
   return (
-    (unscaledUtilities.has(utility) || relativeValue.test(unquoted)) && !hasLiteralColor(value)
+    (unscaledUtilities.has(utility) || relativeValue.test(unquotedCss(value))) &&
+    !hasLiteralColor(value)
   );
+}
+
+function unquotedCss(value: string): string {
+  return value.replace(/\burl\((?:\\.|[^\\)])*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gi, "");
 }
 
 const colorTransition =

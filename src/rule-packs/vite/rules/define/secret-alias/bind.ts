@@ -5,10 +5,9 @@ import type {
   Expression,
   Node,
   ObjectPattern,
-  ObjectProperty,
   ParamPattern,
 } from "oxc-parser";
-import { propertyKeyOrIndex, type NodeOf } from "../../../../../core/ast.js";
+import { type ObjectMember, propertyKeyOrIndex } from "../../../../../core/ast.js";
 import { visitReturnValues } from "../control-flow.js";
 import {
   secretChildren,
@@ -59,7 +58,7 @@ function secretPatternProperties(
   walk: SecretWalk,
   range: SecretRange | undefined,
   visited = new Set<number>(),
-): Array<{ node: ObjectProperty; offset: number }> {
+): Array<{ node: ObjectMember; offset: number }> {
   const resolved = secretPatternValue(alias, walk, range, visited);
   const { value, offset } = resolved;
   if (value?.type !== "ObjectExpression") return [];
@@ -78,7 +77,7 @@ function secretPatternProperties(
 function secretPatternKey(
   alias: SecretAlias,
   walk: SecretWalk,
-  property: NodeOf<"Property">,
+  property: Pick<ObjectMember, "key" | "computed">,
   offset: number,
 ): string | null {
   if (!property.computed) return propertyKeyOrIndex(property.key, false) ?? null;
