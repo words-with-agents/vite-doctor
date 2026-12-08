@@ -152,6 +152,16 @@ gate instead of failing it with `MISSED` positives. A label that names an
 `analysis` adds it to the config either way, because workspace analyses are opt-in, and is always
 checked. `--preset` also works with `--code`; a skipped code prints `SKIP` and exits 0.
 
+### Validate without corpora
+
+`pnpm perf validate` reads every shape file under `perf/labels` and every verdict line under
+`perf/verdicts` with the validators `precision` and `audit` use, and exits 1 on the first malformed
+file, a label that names an unknown corpus, or a verdict in the wrong file. It needs no corpus,
+inventory or build. The `perf` job in `.github/workflows/ci.yml` runs it on pull requests that change
+`perf/`, `tests/perf/`, `src/rule-packs/` or `.github/workflows/ci.yml`, followed by
+`precision --all --preset auto` on `calories`, `glosslint` and `loadsheet`, the small precision
+corpora, so a rule change that contradicts a label there fails the pull request.
+
 ### Verdicts
 
 A verdict records one read of one finding. Verdicts live in `perf/verdicts/<corpus>/<CODE>.jsonl`, one
@@ -210,6 +220,11 @@ verdict for the same finding, and keeps each file sorted by position. Never writ
 message alone, and never give a finding the verdict of a cluster you sampled: a finding nobody read
 stays unread.
 
+`pnpm perf verdicts prune --inventory <file>` deletes stale verdicts only from corpora with complete
+coverage and removes any verdict file it empties. Verdicts from corpora that failed, were not run,
+or lack complete coverage stay. Run `audit --inventory <file> --stale` first to see what prune would
+remove and what it would keep.
+
 ### Audit a code's false rate
 
 `pnpm perf audit --inventory .perf-lab/inventory/<label>.json [--max-false <pct>] [--allow-unread]
@@ -226,7 +241,7 @@ Every count comes from the join; nothing is typed by hand.
 - Incomplete corpora and their evidence gaps are listed, even when they produced no findings. A pass
   in this case applies only to the observed findings.
 - A verdict without a matching finding and evidence is stale and counts for nothing. The command
-  prints how many; `--stale` prints their lines.
+  prints how many; `--stale` lists them separately by whether prune would remove or keep them.
 
 ### Inventory
 

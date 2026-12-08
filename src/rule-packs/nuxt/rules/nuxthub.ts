@@ -10,7 +10,6 @@ import type {
   CallExpression,
   Expression,
   MemberExpression,
-  ObjectProperty,
   Program,
 } from "oxc-parser";
 import {
@@ -40,6 +39,7 @@ import { nitroFileRoutePath, nitroRouteFile } from "../../nitro/rules/server-lay
 import { readStaticConfigOptions } from "../../nitro/rules/nitro-static-config.js";
 import { diagnostics } from "../diagnostics.js";
 import {
+  type ObjectMember,
   isFunctionNode,
   isNode,
   parentOf,
@@ -368,7 +368,7 @@ function handlerFunction(call: CallExpression): MaybeNode {
   const argument = unwrapExpression(call.arguments.at(0), TYPE_AND_PARENS);
   if (argument?.type !== "ObjectExpression") return localValue(argument);
   const property = argument.properties.find(
-    (entry): entry is ObjectProperty =>
+    (entry): entry is ObjectMember =>
       entry.type === "Property" && propertyName(entry) === "handler",
   );
   return property ? localValue(property.value) : null;
@@ -485,7 +485,7 @@ function eventHandlerFunctions(call: CallExpression): FunctionNode[] | undefined
   const options = localValue(call.arguments.at(0));
   if (isFunctionNode(options)) return [options];
   if (options?.type !== "ObjectExpression") return;
-  const properties = new Map<string, ObjectProperty>();
+  const properties = new Map<string, ObjectMember>();
   for (const property of options.properties) {
     if (property.type !== "Property") return;
     const name = propertyName(property);
