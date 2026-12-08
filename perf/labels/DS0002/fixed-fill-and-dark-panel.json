@@ -1,28 +1,6 @@
 {
   "rule": "design-system/no-raw-colors",
-  "positives": [
-    {
-      "corpus": "capgo",
-      "file": "src/components/AppNotFoundModal.vue",
-      "line": 15,
-      "messagePrefix": "\"dark:bg-gray-900/60\"",
-      "note": "gray-900/60 beside DESIGN.md's slate neutrals; family drift stays reported"
-    },
-    {
-      "corpus": "capgo",
-      "file": "src/components/Banner.vue",
-      "line": 188,
-      "messagePrefix": "\"bg-gray-200\"",
-      "note": "gray-200 beside DESIGN.md's slate neutrals; family drift stays reported"
-    },
-    {
-      "corpus": "capgo",
-      "file": "src/components/changelog/ChangelogDigestCard.vue",
-      "line": 106,
-      "messagePrefix": "\"bg-violet-50\"",
-      "note": "violet is outside the declared palette and sits on a light surface"
-    }
-  ],
+  "positives": [],
   "controls": [
     {
       "corpus": "capgo",
