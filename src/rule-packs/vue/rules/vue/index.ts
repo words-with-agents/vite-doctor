@@ -183,6 +183,7 @@ const rules = [
 const strictOnlyRules = [
   requireLifecycleCleanup,
   requireWatcherCleanup,
+  noRandomOrLocalTimeRender,
   verifyLifecycleCleanup,
   verifyWatcherCleanup,
   noConstantComputed,
