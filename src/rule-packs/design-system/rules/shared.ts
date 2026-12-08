@@ -26,6 +26,7 @@ import {
   hasNoThemeNamespace,
   isUnscaledWidth,
   isUnthemedStrokeWidth,
+  readEmScale,
   readScale,
   tailwindVersion,
   v4ScaleTheme,
@@ -113,6 +114,8 @@ interface FileRun {
   /** Colors the theme stylesheet declares in `@plugin` blocks, which @shadcn/lint does not read. */
   pluginColors: ReadonlySet<string>;
   semanticColors: ReadonlySet<string>;
+  /** Colors a `dark:` class may name to count as a dark counterpart: the theme's, plus a plugin's own. */
+  darkPairColors: ReadonlySet<string>;
   designDoc: DesignDoc | undefined;
   /** DESIGN.md color names for v4 palette findings. */
   designTokens: DesignDoc["named"] | undefined;
@@ -174,7 +177,7 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
       }
       const read =
         options.rule === "no-arbitrary-values"
-          ? linted.map((message) => rescaled(ctx, run.version, message, run.templates))
+          ? linted.map((message) => rescaled(run, message)).filter((message) => message !== null)
           : linted;
       const messages = read.filter(
         (message) => ownsFinding(run, message) && keepsFinding(run, message),
@@ -213,6 +216,8 @@ async function fileRun(
   const doc = rawColors || arbitrary ? designDoc(ctx) : undefined;
   const themeFile = rawColors || arbitrary ? lint.themeFileFor(ctx.file.path) : null;
   const version = arbitrary ? tailwindVersion(ctx) : undefined;
+  const pluginColors =
+    rawColors && themeFile ? pluginThemeColors(ctx, themeFile) : new Set<string>();
   return {
     ctx,
     options,
@@ -224,10 +229,15 @@ async function fileRun(
     tailwindConfig,
     masks,
     layers,
-    pluginColors: rawColors && themeFile ? pluginThemeColors(ctx, themeFile) : new Set(),
+    pluginColors,
     semanticColors: rawColors
       ? new Set([...(lint.colorTokensFor(ctx.file.path) ?? []), ...(layers?.colors ?? [])])
       : new Set<string>(),
+    darkPairColors: new Set([
+      ...(lint.colorTokensFor(ctx.file.path) ?? []),
+      ...(layers?.colors ?? []),
+      ...pluginColors,
+    ]),
     designDoc: doc,
     designTokens:
       rawColors && doc?.named.size && tailwindVersion(ctx)?.major === 4 ? doc.named : undefined,
@@ -251,7 +261,7 @@ function ownsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   const status =
     !!value &&
     statusHue.test(value) &&
-    darkModeOf(report, run.semanticColors, run.nuxtUi, report?.classArray) === "pair" &&
+    darkModeOf(report, run.darkPairColors, run.nuxtUi, report?.classArray) === "pair" &&
     !designToken(run, className);
   return status === (statusPairs === "only");
 }
@@ -279,15 +289,11 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     playsDocumentedRole(run.designDoc, className)
   )
     return false;
-  if (
-    report?.defaultRawColorPolicy &&
-    !documentedColor &&
-    isOnFixedSurface(report, run.semanticColors, run.nuxtUi)
-  )
+  if (report?.defaultRawColorPolicy && !documentedColor && isOnFixedSurface(report, run))
     return false;
   if (
     isGrayAlias(run, message, className) &&
-    darkModeOf(report, run.semanticColors, run.nuxtUi, report?.classArray)
+    darkModeOf(report, run.darkPairColors, run.nuxtUi, report?.classArray)
   )
     return false;
   if (message.messageId?.startsWith("paletteClass") && isRainbowStop(report)) return false;
@@ -566,7 +572,7 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
     preservesSource(ctx, suggested.fix.range[0] + bomOffset, suggested.fix.range[1] + bomOffset);
   const darkMode = darkModeOf(
     report,
-    run.semanticColors,
+    run.darkPairColors,
     run.nuxtUi,
     options.statusPairs === "only" ? report?.classArray : undefined,
   );
@@ -626,12 +632,9 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
 }
 
 /** The finding as Doctor reads the project's scale, which can differ from @shadcn/lint's reading. */
-function rescaled(
-  ctx: RuleContext,
-  version: ReturnType<typeof tailwindVersion>,
-  message: Linter.LintMessage,
-  templates: Record<string, string>,
-): Linter.LintMessage {
+function rescaled(run: FileRun, message: Linter.LintMessage): Linter.LintMessage | null {
+  const { ctx, version, templates } = run;
+  const widthTheme = run.scaleTheme?.widths;
   const report = recordedReports.get(message);
   const proseOnly = () => {
     if (!message.suggestions?.some(({ messageId }) => messageId === "useScale")) return message;
@@ -640,7 +643,21 @@ function rescaled(
     return read;
   };
   if (!report) return proseOnly();
-  const reading = readScale(ctx, version, report.arbitraryValueKind, report.data);
+  const parts =
+    report.defaultArbitraryPolicy &&
+    report.arbitraryValueKind &&
+    typeof report.data.className === "string"
+      ? arbitraryUtility(report.data.className)
+      : undefined;
+  const emRelative =
+    parts &&
+    parts.utility !== "tracking" &&
+    emValue.test(unquotedCss(parts.value)) &&
+    !hasLiteralColor(parts.value);
+  const reading = emRelative
+    ? readEmScale(parts, widthTheme)
+    : readScale(ctx, version, report.arbitraryValueKind, report.data);
+  if (emRelative && !reading) return null;
   const template = reading && templates[reading.messageId];
   if (!reading || !template) return proseOnly();
   const { messageId, ...found } = reading;
@@ -873,8 +890,7 @@ function maySetBackgroundPaint(token: string, semanticColors: ReadonlySet<string
 
 function isOnFixedSurface(
   report: RecordedReport,
-  semanticColors: ReadonlySet<string>,
-  nuxtUi: ReturnType<typeof nuxtUiColors>,
+  { semanticColors, darkPairColors, nuxtUi }: FileRun,
 ): boolean {
   const className = report.data.className;
   const classList = report.classList;
@@ -882,7 +898,7 @@ function isOnFixedSurface(
   const flagged = classColor(className, semanticColors, nuxtUi);
   if (!flagged?.raw || flagged.dark) return false;
   if (!foregroundUtility.test(flagged.utility)) return false;
-  if (isPaired(classList, flagged, semanticColors, nuxtUi)) return false;
+  if (isPaired(classList, flagged, darkPairColors, nuxtUi)) return false;
   const backgrounds = new Set(
     classList.split(/\s+/).filter((token) => maySetBackgroundPaint(token, semanticColors)),
   );
@@ -993,6 +1009,9 @@ const unscaledUtilities = new Set([
 const relativeValue =
   /\b(?:calc|env|min|max|clamp|var)\(|%|(?:^|[\s_,(])[+-]?(?:\d*\.\d+|\d+)(?:[dsl]?v(?:w|h|i|b|min|max)|r?lh|cq(?:w|h|i|b|min|max)|ch)(?=$|[\s_,)])/i;
 
+// An `em` follows the local font size, which no rem-based step does. The tracking scale uses `em`.
+const emValue = /(?:^|[\s_,(])[+-]?(?:\d*\.\d+|\d+)em(?=$|[\s_,)])/i;
+
 // CSS-wide keywords and system colors name no value a theme could hold: `rounded-[inherit]` says
 // "use the parent's", and `bg-[Canvas]` is whatever the browser's color scheme paints.
 const keywordValue =
@@ -1009,13 +1028,14 @@ function isUnscaledUtility(token: string): boolean {
   const parts = arbitraryUtility(token);
   if (!parts || parts.modifier) return false;
   const { utility, value } = parts;
-  const unquoted = value.replace(
-    /\burl\((?:\\.|[^\\)])*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gi,
-    "",
-  );
   return (
-    (unscaledUtilities.has(utility) || relativeValue.test(unquoted)) && !hasLiteralColor(value)
+    (unscaledUtilities.has(utility) || relativeValue.test(unquotedCss(value))) &&
+    !hasLiteralColor(value)
   );
+}
+
+function unquotedCss(value: string): string {
+  return value.replace(/\burl\((?:\\.|[^\\)])*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gi, "");
 }
 
 const colorTransition =

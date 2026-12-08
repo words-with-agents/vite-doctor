@@ -1,5 +1,4 @@
-import type { ObjectProperty } from "oxc-parser";
-import { propertyName, type Node, type NodeOf } from "../../../../core/ast.js";
+import { type ObjectMember, propertyName, type Node, type NodeOf } from "../../../../core/ast.js";
 import { expression, type Binding } from "../local-evidence.js";
 import {
   callerArguments,
@@ -243,7 +242,7 @@ function literalField(
             : undefined
           : element?.type === "ObjectExpression"
             ? element.properties.find(
-                (property): property is ObjectProperty =>
+                (property): property is ObjectMember =>
                   property.type === "Property" &&
                   !property.computed &&
                   keySpelling(property.key) === field,
@@ -446,7 +445,7 @@ function stableFindRecord(state: InheritedKeyState, node: Node | null | undefine
   if (init.properties.some((property) => property.type !== "Property" || property.computed))
     return false;
   const properties = init.properties.filter(
-    (property): property is ObjectProperty =>
+    (property): property is ObjectMember =>
       property.type === "Property" && propertyName(property) === name,
   );
   if (properties.length !== 1 || properties[0]?.kind !== "init" || properties[0].method)

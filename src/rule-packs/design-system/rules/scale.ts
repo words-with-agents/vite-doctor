@@ -280,6 +280,40 @@ type LoadDesignSystem = (typeof import("tailwindcss"))["__unstable__loadDesignSy
 type ScaleDesign = Awaited<ReturnType<LoadDesignSystem>>;
 let stockDesign: ReturnType<LoadDesignSystem> | undefined;
 
+export function readEmScale(
+  parts: NonNullable<ReturnType<typeof arbitraryUtility>>,
+  theme: WidthTheme | undefined,
+): ScaleReading | undefined {
+  const { variants, leading, negative, utility, value, hint, modifier, trailing } = parts;
+  if (!theme || negative || (hint && hint !== "length") || (modifier && utility !== "text"))
+    return undefined;
+  const valueInEm = emAmount(value);
+  if (valueInEm === undefined) return undefined;
+  const prefix =
+    utility === "text"
+      ? "--text-"
+      : /^rounded(?:-(?:[setrbl]|[tb][rl]|[se][se]))?$/.test(utility)
+        ? "--radius-"
+        : undefined;
+  if (!prefix) return undefined;
+  for (const [name, step] of theme) {
+    if (!name.startsWith(prefix) || emAmount(step) !== valueInEm) continue;
+    const suffix = name.slice(prefix.length);
+    if (!/^[\w-]+$/.test(suffix) || suffix.includes("--")) continue;
+    return {
+      messageId: "arbitraryValueWithScale",
+      replacement: `${variants}${leading}${utility}-${suffix}${modifier}${trailing}`,
+      scaleBasis: "",
+    };
+  }
+  return undefined;
+}
+
+function emAmount(value: string): number | undefined {
+  const match = /^([+-]?(?:\d*\.\d+|\d+))em$/i.exec(value.trim());
+  return match ? Number(match[1]) : undefined;
+}
+
 const stockStylesheets = new Map([
   ["tailwindcss/index.css", stockIndex],
   ["tailwindcss/preflight.css", stockPreflight],

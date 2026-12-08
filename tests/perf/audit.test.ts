@@ -453,6 +453,73 @@ describe("audit and verdicts CLI", () => {
     expect(stdout).toContain(JSON.stringify({ ...record, file: "app/gone.vue" }));
   });
 
+  it("prunes stale verdicts, keeps the others and removes an emptied file", () => {
+    const record = { ...verdict, evidence: findingEvidence(verdict, pin) };
+    const dir = join(lab, "perf", "verdicts", "elk");
+    mkdirSync(dir, { recursive: true });
+    const write = (code: string, lines: object[]) =>
+      writeFileSync(
+        join(dir, `${code}.jsonl`),
+        lines.map((line) => `${JSON.stringify(line)}\n`).join(""),
+      );
+    write("VUE0036", [record, { ...record, file: "app/gone.vue" }]);
+    write("VUE0037", [{ ...record, code: "VUE0037" }]);
+    const pruned = run(["verdicts", "prune", "--inventory", inventory]);
+    expect(pruned.status, pruned.stderr).toBe(0);
+    expect(pruned.stdout).toContain("Pruned 2 stale verdicts from 2 files.");
+    expect(readFileSync(join(dir, "VUE0036.jsonl"), "utf8")).toBe(`${JSON.stringify(record)}\n`);
+    expect(existsSync(join(dir, "VUE0037.jsonl"))).toBe(false);
+    const audit = run(["audit", "--inventory", inventory, "--allow-unread"]);
+    expect(audit.stdout).not.toContain("stale");
+  });
+
+  it("previews and prunes unmatched verdicts only from corpora with complete coverage", () => {
+    const records = findings.map((finding) => ({
+      ...verdict,
+      ...finding,
+      evidence: findingEvidence(finding, pin),
+    }));
+    const stale = { ...records[0], corpus: "nuxt-com", file: "app/gone.vue" };
+    const added = run(
+      ["verdicts", "add"],
+      [...records, stale].map((record) => JSON.stringify(record)).join("\n"),
+    );
+    expect(added.status, added.stderr).toBe(0);
+    const complete = readFileSync(inventory, "utf8");
+    const original = JSON.parse(complete);
+    writeFileSync(
+      inventory,
+      JSON.stringify({
+        ...original,
+        corpora: [
+          { ...original.corpora[0], coverage: "incomplete", gaps: ["Nuxt evidence unavailable"] },
+          { ...corpus, name: "nuxt-com" },
+        ],
+        findings: [findings[0]],
+      }),
+    );
+    const elkFile = join(lab, "perf", "verdicts", "elk", "VUE0036.jsonl");
+    const elkBefore = readFileSync(elkFile, "utf8");
+    const staleFile = join(lab, "perf", "verdicts", "nuxt-com", "VUE0036.jsonl");
+    const preview = run(["audit", "--inventory", inventory, "--stale"]);
+    expect(preview.status, preview.stderr).toBe(0);
+    expect(preview.stdout).toContain(
+      `Prune would remove 1 stale verdicts:\n${readFileSync(staleFile, "utf8")}`,
+    );
+    expect(preview.stdout).toContain(
+      `Prune would keep 1 stale verdicts without complete coverage:\n${elkBefore.split("\n")[1]}`,
+    );
+    const pruned = run(["verdicts", "prune", "--inventory", inventory]);
+    expect(pruned.status, pruned.stderr).toBe(0);
+    expect(readFileSync(elkFile, "utf8")).toBe(elkBefore);
+    expect(pruned.stdout).toContain("Pruned 1 stale verdicts from 1 files.");
+    expect(existsSync(staleFile)).toBe(false);
+
+    writeFileSync(inventory, complete);
+    const audit = run(["audit", "--inventory", inventory]);
+    expect(audit.status, audit.stdout).toBe(0);
+  });
+
   it("qualifies a pass and lists evidence gaps even with no observed findings", () => {
     const original = JSON.parse(readFileSync(inventory, "utf8"));
     writeFileSync(
@@ -488,6 +555,57 @@ describe("audit and verdicts CLI", () => {
     expect(status).toBe(1);
     expect(stderr).toContain("elkk is not a precision corpus");
     expect(existsSync(join(lab, "perf", "verdicts"))).toBe(false);
+  });
+
+  it("validates every label shape and verdict file without corpora", () => {
+    rmSync(checkout, { recursive: true });
+    rmSync(inventory);
+    const labels = join(lab, "perf", "labels", "VUE0036");
+    mkdirSync(labels, { recursive: true });
+    writeFileSync(
+      join(labels, "initial.json"),
+      JSON.stringify({
+        rule: "vue/props/x",
+        positives: [
+          { corpus: "elk", file: "a.vue", line: 1 },
+          { corpus: "elk", file: "", messagePrefix: "Project finding" },
+        ],
+        controls: [{ corpus: "elk", file: "" }],
+        declarations: { elk: { guards: [] } },
+      }),
+    );
+    const valid = run(["validate"]);
+    expect(valid.status, valid.stderr).toBe(0);
+    expect(valid.stdout).toContain("1 labeled codes and 0 verdicts are valid.");
+
+    const verdicts = join(lab, "perf", "verdicts", "elk");
+    mkdirSync(verdicts, { recursive: true });
+    writeFileSync(join(verdicts, "VUE0036.jsonl"), '{"corpus":"elk",\n');
+    const malformed = run(["validate"]);
+    expect(malformed.status).toBe(1);
+    expect(malformed.stderr).toContain("VUE0036.jsonl:1: not a JSON object");
+  });
+
+  it.each([
+    [{ controls: [{ corpus: "elk" }] }, "controls[0].file must be a string"],
+    [
+      { positives: [{ corpus: "elk", file: "a.vue" }] },
+      "positives[0].line must be a positive integer",
+    ],
+    [{ controls: "not an array" }, "controls must be an array"],
+    [
+      { declarations: { elk: { guards: "not an array" } } },
+      "declarations.elk.guards must be an array",
+    ],
+    [{ positives: [{ corpus: "elkk", file: "a.vue", line: 1 }] }, "name unknown corpus elkk"],
+    [{ declarations: { elkk: { guards: [] } } }, "name unknown corpus elkk"],
+  ])("rejects malformed or unknown-corpus labels %j", (shape, message) => {
+    const labels = join(lab, "perf", "labels", "VUE0036");
+    mkdirSync(labels, { recursive: true });
+    writeFileSync(join(labels, "initial.json"), JSON.stringify({ rule: "vue/props/x", ...shape }));
+    const { status, stderr } = run(["validate"]);
+    expect(status).toBe(1);
+    expect(stderr).toContain(message);
   });
 
   it("requires an inventory", () => {
