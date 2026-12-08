@@ -16,13 +16,13 @@ import { expect, it } from "vite-plus/test";
 import { findingSites, inventoryFinding } from "../../perf/inventory.mjs";
 import { createReport } from "../../src/core/index.ts";
 import { runProjectFixture } from "../../src/core/testkit.ts";
-import { noRawColors } from "../../src/rule-packs/design-system/index.ts";
+import { noFixedColors, noRawColors } from "../../src/rule-packs/design-system/index.ts";
 
 it("keeps a grouped diagnostic as one finding with its sites, and ignores contextual related locations", async () => {
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: { tailwindcss: "^4.0.0" },
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles.css": '@import "tailwindcss";',
       "src/App.vue":
