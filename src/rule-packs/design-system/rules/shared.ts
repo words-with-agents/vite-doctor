@@ -121,6 +121,7 @@ interface FileRun {
   colorTokens: ReadonlySet<string> | null;
   /** Colors a `dark:` class may name to count as a dark counterpart: the theme's, plus a plugin's own. */
   darkPairColors: ReadonlySet<string>;
+  undeclaredColors: ReadonlySet<string>;
   designDoc: DesignDoc | undefined;
   /** DESIGN.md color names for v4 palette findings. */
   designTokens: DesignDoc["named"] | undefined;
@@ -172,7 +173,7 @@ export function createDesignSystemRule(options: DesignSystemRuleOptions): Doctor
           true,
       );
       if (!linted.length && !styleColors.length) return;
-      const run = await fileRun(ctx, options, nuxtUi, linted.length > 0);
+      const run = await fileRun(ctx, options, nuxtUi, linted);
       if (run.classEvidence === null) {
         addEvidenceGap(
           ctx,
@@ -202,9 +203,9 @@ async function fileRun(
   ctx: RuleContext,
   options: DesignSystemRuleOptions,
   nuxtUi: ReturnType<typeof nuxtUiColors>,
-  linted: boolean,
+  linted: readonly Linter.LintMessage[],
 ): Promise<FileRun> {
-  const unknownClasses = options.rule === "no-unknown-classes" && linted;
+  const unknownClasses = options.rule === "no-unknown-classes" && linted.length > 0;
   const classEvidence = unknownClasses ? await projectClassEvidence(ctx) : undefined;
   const tailwindConfig =
     unknownClasses && tailwindVersion(ctx)?.major === 3
@@ -224,6 +225,25 @@ async function fileRun(
   const version = arbitrary ? tailwindVersion(ctx) : undefined;
   const pluginColors =
     rawColors && themeFile ? pluginThemeColors(ctx, themeFile) : new Set<string>();
+  const undeclaredColors = new Set<string>();
+  if (rawColors && !layers?.unread.length) {
+    for (const message of linted) {
+      const data = recordedReports.get(message)?.data;
+      const className = data?.className;
+      if (typeof className !== "string") continue;
+      const id = message.messageId;
+      if (
+        id
+          ? !undeclaredIds.has(id)
+          : !data || !("tokens" in data) || isPaletteReport(id, className, data)
+      )
+        continue;
+      if (layers?.declares(className) || colorUtility(plainUtility(className), pluginColors))
+        continue;
+      if (nuxtUi && isNuxtUiColorClass(className, nuxtUi)) continue;
+      undeclaredColors.add(className);
+    }
+  }
   return {
     ctx,
     options,
@@ -245,6 +265,7 @@ async function fileRun(
       ...(layers?.colors ?? []),
       ...pluginColors,
     ]),
+    undeclaredColors,
     designDoc: doc,
     designTokens:
       rawColors && doc?.named.size && tailwindVersion(ctx)?.major === 4 ? doc.named : undefined,
@@ -275,7 +296,7 @@ function rawColorKind(run: FileRun, message: Linter.LintMessage): RawColorKind {
   const className = data?.className;
   if (typeof className !== "string") return "theme";
   if (!isPaletteReport(id, className, data) || designToken(run, className)) return "theme";
-  if (darkModeOf(report, run.darkPairColors, run.nuxtUi) !== "pair") return "fixed";
+  if (darkModeOf(report, run) !== "pair") return "fixed";
   const value = paletteColorClass.exec(plainUtility(className))?.[2];
   return value && statusHue.test(value) ? "status" : "theme";
 }
@@ -335,8 +356,7 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
       isOnFixedDarkPanel(run, report))
   )
     return false;
-  if (isGrayAlias(run, message, className) && darkModeOf(report, run.darkPairColors, run.nuxtUi))
-    return false;
+  if (isGrayAlias(run, message, className) && darkModeOf(report, run)) return false;
   if (message.messageId?.startsWith("paletteClass") && isRainbowStop(report)) return false;
   if (message.messageId?.startsWith("paletteClass") && paintsNoBorder(report, className))
     return false;
@@ -642,7 +662,7 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
     !grayAlias &&
     suggested &&
     preservesSource(ctx, suggested.fix.range[0] + bomOffset, suggested.fix.range[1] + bomOffset);
-  const darkMode = darkModeOf(report, run.darkPairColors, run.nuxtUi);
+  const darkMode = darkModeOf(report, run);
   const copy = designSystemCopy(options.rule, message, templates, options.docsUrl, report, {
     unreadLayers: partial,
     darkMode,
@@ -921,26 +941,25 @@ function classColor(
 /** A `border` width next to `dark:border-zinc-700` sets no color, so it is not a pair. */
 function darkModeOf(
   report: RecordedReport | undefined,
-  semanticColors: ReadonlySet<string>,
-  nuxtUi: ReturnType<typeof nuxtUiColors>,
+  run: FileRun,
 ): "pair" | "dark-only" | undefined {
   const classList = report?.classArray ?? report?.classList;
   const className = report?.data.className;
   if (!classList || typeof className !== "string") return undefined;
-  const flagged = classColor(className, semanticColors, nuxtUi);
+  const flagged = classColor(className, run.darkPairColors, run.nuxtUi);
   if (!flagged) return undefined;
-  if (isPaired(classList, flagged, semanticColors, nuxtUi)) return "pair";
+  if (isPaired(classList, flagged, run)) return "pair";
   return flagged.dark ? "dark-only" : undefined;
 }
 
 function isPaired(
   classList: string,
   flagged: NonNullable<ReturnType<typeof classColor>>,
-  semanticColors: ReadonlySet<string>,
-  nuxtUi: ReturnType<typeof nuxtUiColors>,
+  { darkPairColors, nuxtUi, undeclaredColors }: FileRun,
 ) {
   return classList.split(/\s+/).some((token) => {
-    const other = classColor(token, semanticColors, nuxtUi);
+    if (undeclaredColors.has(token)) return false;
+    const other = classColor(token, darkPairColors, nuxtUi);
     return other && other.dark !== flagged.dark && other.key === flagged.key;
   });
 }
@@ -956,17 +975,15 @@ function maySetBackgroundPaint(token: string, semanticColors: ReadonlySet<string
   return /^(?:bg(?:-|$)|\[background(?:-[\w-]+)?:)/i.test(plainUtility(token));
 }
 
-function isOnFixedSurface(
-  report: RecordedReport,
-  { semanticColors, darkPairColors, nuxtUi }: FileRun,
-): boolean {
+function isOnFixedSurface(report: RecordedReport, run: FileRun): boolean {
+  const { semanticColors, nuxtUi } = run;
   const className = report.data.className;
   const classList = report.classList;
   if (!classList || typeof className !== "string") return false;
   const flagged = classColor(className, semanticColors, nuxtUi);
   if (!flagged?.raw || flagged.dark) return false;
   if (!foregroundUtility.test(flagged.utility)) return false;
-  if (isPaired(report.classArray ?? classList, flagged, darkPairColors, nuxtUi)) return false;
+  if (isPaired(report.classArray ?? classList, flagged, run)) return false;
   const backgrounds = new Set(
     classList.split(/\s+/).filter((token) => maySetBackgroundPaint(token, semanticColors)),
   );
