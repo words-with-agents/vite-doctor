@@ -14,10 +14,10 @@ import type {
   Expression,
   Function as OxcFunction,
   ObjectExpression,
-  ObjectProperty,
   Program,
 } from "oxc-parser";
 import {
+  type ObjectMember,
   isNodeOf,
   type Node,
   type NodeOf,
@@ -376,9 +376,9 @@ export function resolveViteModule(
   return index && SCRIPT_FILE.test(index) ? index : undefined;
 }
 
-export function findProperty(object: ObjectExpression, key: string): ObjectProperty | undefined {
+export function findProperty(object: ObjectExpression, key: string): ObjectMember | undefined {
   return object.properties.find(
-    (item): item is ObjectProperty =>
+    (item): item is ObjectMember =>
       item.type === "Property" && !item.computed && propertyName(item) === key,
   );
 }

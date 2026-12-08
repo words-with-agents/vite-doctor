@@ -23,6 +23,10 @@ export type NodeOf<T extends NodeType> = Node extends infer N
 export type FunctionNode = NodeOf<
   "ArrowFunctionExpression" | "FunctionExpression" | "FunctionDeclaration"
 >;
+export type ObjectMember = Extract<
+  NodeOf<"ObjectExpression">["properties"][number],
+  { type: "Property" }
+>;
 
 export function isNode(value: unknown): value is Node {
   return (

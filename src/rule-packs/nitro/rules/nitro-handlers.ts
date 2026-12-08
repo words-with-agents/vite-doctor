@@ -1,6 +1,6 @@
-import type { ObjectProperty } from "oxc-parser";
 import type { ScopeVariable, ScriptScope } from "../../../core/internal/script-scope.js";
 import {
+  type ObjectMember,
   scopeProgram,
   propertyKey,
   scopeNode,
@@ -106,7 +106,7 @@ export function constInitializer(
   return undefined;
 }
 
-function isHandlerProperty(property: Node): property is ObjectProperty {
+function isHandlerProperty(property: Node): property is ObjectMember {
   return (
     property.type === "Property" &&
     !property.computed &&
