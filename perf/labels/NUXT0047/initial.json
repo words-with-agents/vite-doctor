@@ -6,12 +6,6 @@
       "file": "apps/web/app/pages/galgame/collection/[id].vue",
       "line": 19,
       "note": "router.replace() in an alias redirect page at setup"
-    },
-    {
-      "corpus": "sink",
-      "file": "app/components/dashboard/migrate/Index.vue",
-      "line": 61,
-      "note": "router.replace() in an immediate watch"
     }
   ],
   "controls": [
