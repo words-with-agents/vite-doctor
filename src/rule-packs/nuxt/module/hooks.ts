@@ -160,7 +160,10 @@ async function captureNitroInit(state: SetupState, nitro: NitroInstanceView) {
     });
   }
   nitro.hooks.hook("compiled", async () => {
-    if (!nitro.options.dev) evidence.nitroBuildPreset = nitro.options.preset;
+    if (!nitro.options.dev) {
+      evidence.nitroBuildStatic = nitro.options.static === true ? true : undefined;
+      evidence.nitroBuildPreset = evidence.nitroBuildStatic ? undefined : nitro.options.preset;
+    }
     await captureHandlers();
   });
 }

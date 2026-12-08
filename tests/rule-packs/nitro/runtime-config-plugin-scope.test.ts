@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { buildNuxt, loadNuxt } from "nuxt/kit";
@@ -267,7 +267,10 @@ const proxyHandler = `export default defineCachedEventHandler(async (event) => {
   return $fetch(config.tmdb.apiKey)
 })`;
 
-test("a prepare-only Node preset does not override a Cloudflare build script", async () => {
+test.each([
+  ["a prerender-only Cloudflare build overrides edge deployment hints", true],
+  ["prepare does not override a Cloudflare build script", false],
+])("%s", async (_title, prerender) => {
   const root = mkdtempSync(join(tmpdir(), "doctor-nitro-preset-"));
   const cwd = process.cwd();
   try {
@@ -281,19 +284,30 @@ test("a prepare-only Node preset does not override a Cloudflare build script", a
       JSON.stringify({
         type: "module",
         dependencies: { nuxt: "^4.0.0" },
-        scripts: { build: "nuxt build --preset=cloudflare-module" },
+        scripts: {
+          build: `nuxt build ${prerender ? "--prerender " : ""}--preset=cloudflare-module`,
+        },
       }),
     );
     mkdirSync(join(root, "app"));
     writeFileSync(join(root, "app/app.vue"), "<template><div /></template>");
     mkdirSync(join(root, "server/api"), { recursive: true });
     writeFileSync(join(root, "server/api/proxy.ts"), proxyHandler);
-    process.chdir(root);
+    if (!prerender) process.chdir(root);
+    const nitro = { static: true, preset: "cloudflare-module" };
     const nuxt = await loadNuxt({
       cwd: root,
       dev: false,
       overrides: {
-        _prepare: true,
+        ...(prerender
+          ? {
+              _generate: true,
+              nitro,
+              compatibilityDate: "2025-01-01",
+              buildDir: join(root, ".nuxt"),
+              experimental: { buildCache: false },
+            }
+          : { _prepare: true }),
         telemetry: false,
         modules: [nuxtDoctorModule],
       },
@@ -303,6 +317,11 @@ test("a prepare-only Node preset does not override a Cloudflare build script", a
     } finally {
       await nuxt.close();
     }
+    if (prerender) {
+      expect(existsSync(join(root, ".output/public"))).toBe(true);
+      expect(existsSync(join(root, ".output/server"))).toBe(false);
+      writeFileSync(join(root, "wrangler.toml"), "name = 'x'");
+    }
     const result = await runViteDoctor({
       root,
       framework: "nuxt",
@@ -311,12 +330,13 @@ test("a prepare-only Node preset does not override a Cloudflare build script", a
     });
     expect(result.project.nuxt?.manifest).toMatchObject({
       isCurrent: true,
-      nitroPreset: "node-server",
+      nitroPreset: prerender ? "cloudflare-module" : "node-server",
       nitroBuildPreset: undefined,
+      nitroBuildStatic: prerender ? true : undefined,
     });
-    expect(result.diagnostics.map(({ code, severity }) => ({ code, severity }))).toEqual([
-      { code: "NITRO0008", severity: "warn" },
-    ]);
+    expect(result.diagnostics.map(({ code, severity }) => ({ code, severity }))).toEqual(
+      prerender ? [] : [{ code: "NITRO0008", severity: "warn" }],
+    );
   } finally {
     process.chdir(cwd);
     rmSync(root, { recursive: true, force: true });
@@ -353,6 +373,20 @@ test.each([
     "a stale recorded Node production preset with a source Cloudflare preset",
     {
       ".nuxt/doctor.manifest.json": nitroManifest("node-server", "2000-01-01T00:00:00.000Z"),
+      "nuxt.config.ts":
+        "export default defineNuxtConfig({ nitro: { preset: 'cloudflare-module' } })",
+    },
+    "warn",
+  ],
+  [
+    "a stale recorded static build with a source Cloudflare preset",
+    {
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: "2000-01-01T00:00:00.000Z",
+        appDir: "app",
+        autoImports: [],
+        nitroBuildStatic: true,
+      }),
       "nuxt.config.ts":
         "export default defineNuxtConfig({ nitro: { preset: 'cloudflare-module' } })",
     },
