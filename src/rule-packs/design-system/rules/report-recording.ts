@@ -2,6 +2,7 @@ import type { Linter, SourceCode } from "eslint";
 import { parse as parseCss, type Declaration } from "postcss";
 import type { AST } from "vue-eslint-parser";
 import {
+  coercedPropertyKey,
   memberName,
   type Node,
   type NodeOf,
@@ -89,15 +90,15 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
               name === "no-inline-styles" ? inlineStyleDeny(context.options[0]) : undefined;
             // Boundary: ESLint's scope types name ESTree nodes; these scopes hold the parser's nodes.
             const source = context.sourceCode as ScopeSource;
-            let styleElement: AST.VElement | undefined;
+            let styleAttribute: StyleAttribute | undefined;
             const recording = Object.create(context, {
               sourceCode: {
                 value:
                   name === "no-inline-styles"
-                    ? trackingStyleElement(
+                    ? trackingVueStyleAttribute(
                         // Boundary: a JavaScript Rule's context holds a JavaScript SourceCode.
                         context.sourceCode as SourceCode,
-                        (element) => (styleElement = element),
+                        (attribute) => (styleAttribute = attribute),
                       )
                     : context.sourceCode,
               },
@@ -139,8 +140,13 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                         !deniesProperty(data.component, data.property) &&
                         (data.property.startsWith("--")
                           ? isTransparent(descriptor.node, data.property)
-                          : receivesSvgStyle(styleElement) ||
-                            isExemptInlineStyle(source, descriptor.node, data.property)),
+                          : receivesSvgStyle(styleAttribute) ||
+                            isExemptInlineStyle(
+                              source,
+                              descriptor.node,
+                              data.property,
+                              styleAttribute,
+                            )),
                       themePreview: defaultArbitraryPolicy && previewsTheme(descriptor.node),
                       classList: recordsClasses ? stringValue(descriptor.node) : undefined,
                       classArray: recordsClasses ? vueClassArray(descriptor.node) : undefined,
@@ -166,7 +172,22 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                 },
               },
             });
-            return rule.create(recording);
+            const visitors = rule.create(recording);
+            if (name === "no-inline-styles") {
+              for (const selector of ["JSXAttribute", "JSXSpreadAttribute"]) {
+                const visit = visitors[selector];
+                if (!visit) continue;
+                visitors[selector] = (node) => {
+                  styleAttribute = node as unknown as StyleAttribute;
+                  try {
+                    visit(node);
+                  } finally {
+                    styleAttribute = undefined;
+                  }
+                };
+              }
+            }
+            return visitors;
           },
         },
       ];
@@ -500,6 +521,7 @@ const themeVariable = /^var\(\s*--[\w-]+\s*\)$/i;
 // variable or over the element's own box, which no class holds.
 const layoutMath = /^(?:(?:calc|min|max|clamp)\(.*\bvar\(\s*--.*|calc\([\d.%\s()*/+-]*)\)$/is;
 const cssComment = /\/\*.*?\*\//gs;
+const cssStringOrComment = /"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\/\*.*?\*\//gs;
 const interpolation = "\ufffc";
 
 /**
@@ -510,8 +532,10 @@ function isExemptInlineStyle(
   source: ScopeSource,
   node: LintNode | undefined,
   property: string,
+  attribute: StyleAttribute | undefined,
 ): boolean {
   if (!node) return false;
+  if (besideRuntimeKey(source, attribute, node, property)) return true;
   const budget = { remaining: 128 };
   const value = resolveStyleBinding(source, node, budget);
   if (!value) return node.parent?.type === "Property";
@@ -535,9 +559,16 @@ function isExemptInlineStyle(
           .join("")
       : value.value;
   if (typeof text !== "string") return false;
+  if (
+    value.type === "TemplateLiteral" &&
+    text
+      .replace(cssStringOrComment, (token) => (token.startsWith("/*") ? " " : token))
+      .includes(interpolation)
+  )
+    return true;
   const exempt = (text: string) => {
     const value = text.replace(cssComment, " ").trim();
-    return text.includes(interpolation) || themeVariable.test(value) || layoutMath.test(value);
+    return themeVariable.test(value) || layoutMath.test(value);
   };
   if (node.parent?.type === "Property") return exempt(text);
   if (!text.includes(":")) return exempt(text);
@@ -611,18 +642,22 @@ function previewsTheme(node: LintNode | undefined): boolean {
 // What an `<svg>` draws is part of the drawing, such as a polygon's `fill` or a gradient sheet's
 // `position`, so no class or theme value stands in for it. The HTML inside a `<foreignObject>`
 // has the HTML namespace and is still checked.
-function receivesSvgStyle(element: AST.VElement | undefined): boolean {
-  return element?.namespace === svgNamespace;
+function receivesSvgStyle(attribute: StyleAttribute | undefined): boolean {
+  return attribute?.type === "VAttribute" && attribute.parent.parent.namespace === svgNamespace;
 }
+
+type StyleAttribute =
+  | AST.VAttribute
+  | AST.VDirective
+  | NodeOf<"JSXAttribute" | "JSXSpreadAttribute">;
 
 /**
  * The Rule reports a bound style object where it is written, which may be in `<script setup>`
- * far from the element that receives it. This reads the element from the template attribute the
- * Rule is visiting when it reports.
+ * far from the element that receives it. Track the attribute the Rule visits when it reports.
  */
-function trackingStyleElement(
+function trackingVueStyleAttribute(
   sourceCode: SourceCode,
-  visiting: (element: AST.VElement | undefined) => void,
+  visiting: (attribute: StyleAttribute | undefined) => void,
 ): SourceCode {
   const services = sourceCode.parserServices as {
     defineTemplateBodyVisitor?: (template: Record<string, unknown>, script?: unknown) => unknown;
@@ -640,9 +675,7 @@ function trackingStyleElement(
                 Object.entries(template).map(([selector, visit]) => [
                   selector,
                   (node: LintNode) => {
-                    let element = node as LintNode | null | undefined;
-                    while (element && element.type !== "VElement") element = element.parent;
-                    visiting(element as AST.VElement | undefined);
+                    visiting(node.type === "VAttribute" ? node : undefined);
                     try {
                       visit(node);
                     } finally {
@@ -730,6 +763,101 @@ function objectEntry(node: LintNode | undefined, key: string): LintNode | undefi
     if (name === key && property.type === "Property")
       return property.kind === "init" && !property.method ? property.value : undefined;
   }
+}
+
+function boundStyle(
+  source: ScopeSource,
+  attribute: StyleAttribute,
+  budget: { remaining: number },
+): LintNode | undefined {
+  let spread: LintNode;
+  if (attribute.type === "VAttribute") {
+    if (!attribute.directive || attribute.key.name.name !== "bind" || !attribute.value?.expression)
+      return;
+    const argument = attribute.key.argument;
+    if (argument)
+      return argument.type === "VIdentifier" && argument.name === "style"
+        ? attribute.value.expression
+        : undefined;
+    spread = attribute.value.expression;
+  } else if (attribute.type === "JSXAttribute") {
+    return attribute.name.type === "JSXIdentifier" &&
+      attribute.name.name === "style" &&
+      attribute.value?.type === "JSXExpressionContainer" &&
+      attribute.value.expression.type !== "JSXEmptyExpression"
+      ? attribute.value.expression
+      : undefined;
+  } else {
+    spread = attribute.argument;
+  }
+  const resolved = resolveStyleBinding(source, spread, budget);
+  if (resolved?.type === "ObjectExpression")
+    return styleObjectEntries(source, resolved, budget).values.get("style");
+}
+
+function styleObjectEntries(
+  source: ScopeSource,
+  object: LintNode & { type: "ObjectExpression" },
+  budget: { remaining: number },
+) {
+  const values = new Map<string | LintNode, LintNode>();
+  let runtimeKey = false;
+  const collect = (object: LintNode & { type: "ObjectExpression" }) => {
+    for (const entry of object.properties) {
+      if (entry.type === "SpreadElement") {
+        const spread = resolveStyleBinding(source, entry.argument, budget);
+        if (spread?.type === "ObjectExpression") collect(spread);
+        else if (!spread || !isConstantValue(source, spread, budget)) runtimeKey = true;
+      } else if (entry.type === "Property") {
+        const key =
+          coercedPropertyKey(entry.key as Node, entry.computed, TYPE_AND_PARENS) ??
+          (entry.computed
+            ? coercedPropertyKey(
+                resolveStyleBinding(source, entry.key, budget) as Node | undefined,
+                true,
+              )
+            : undefined);
+        if (key === undefined && !isConstantValue(source, entry.key, budget)) runtimeKey = true;
+        values.set(key ?? entry.key, entry.value);
+      } else {
+        runtimeKey = true;
+      }
+    }
+  };
+  collect(object);
+  return { values, runtimeKey };
+}
+
+function besideRuntimeKey(
+  source: ScopeSource,
+  attribute: StyleAttribute | undefined,
+  node: LintNode,
+  property: string,
+): boolean {
+  if (node.parent?.type !== "Property") return false;
+  const budget = { remaining: 128 };
+  const matches = (expression: LintNode): boolean | undefined => {
+    const resolved = resolveStyleBinding(source, expression, budget);
+    if (resolved?.type === "ConditionalExpression")
+      return matches(resolved.consequent) ?? matches(resolved.alternate);
+    if (resolved?.type === "LogicalExpression")
+      return (
+        matches(resolved.right) ?? (resolved.operator !== "&&" ? matches(resolved.left) : undefined)
+      );
+    if (resolved?.type !== "ObjectExpression") return;
+    const entries = styleObjectEntries(source, resolved, budget);
+    if (entries.values.get(property) !== node) return;
+    if (entries.runtimeKey) return true;
+    for (const value of entries.values.values()) {
+      if (value !== node && !isConstantValue(source, value, budget)) return true;
+    }
+    return false;
+  };
+  const binding = attribute && boundStyle(source, attribute, budget);
+  const result = binding && matches(binding);
+  if (result !== undefined) return result;
+  const object = node.parent.parent;
+  return object?.type === "ObjectExpression" && matches(object) === true;
 }
 
 function isConstantValue(
