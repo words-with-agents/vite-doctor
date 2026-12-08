@@ -161,21 +161,18 @@ export const requireImageAlt = createRule({
             hidden.add(node);
           }
           if (node.tag !== "img" && !isNuxtImageTag(node.tag)) return;
-          if (
-            ctx.helpers.hasVueAttribute(node, "alt") ||
-            ctx.helpers.hasVueDirective(node, "bind", "alt")
-          )
-            return;
+          if (maySetAttribute(node, (key) => key === "alt")) return;
           const nativeImage = node.tag === "img" && node.tagType === 0;
           const nuxtImg = isNuxtImgTag(node.tag);
           const standardNuxtImg = nuxtImg && !maySetAttribute(node, (key) => key === "custom");
           const nuxtPicture = isNuxtImageTag(node.tag) && !nuxtImg;
           const role = reliableLiteral(node, "role");
+          if ((nativeImage || standardNuxtImg || nuxtPicture) && (hiddenByParent || ariaHidden))
+            return;
           const decorative =
-            ((nativeImage || standardNuxtImg || nuxtPicture) && (hiddenByParent || ariaHidden)) ||
-            ((nativeImage || standardNuxtImg) &&
-              (role === "presentation" || role === "none") &&
-              !maySetAttribute(node, (key) => key === "tabindex" || key.startsWith("aria-")));
+            (nativeImage || standardNuxtImg) &&
+            (role === "presentation" || role === "none") &&
+            !maySetAttribute(node, (key) => key === "tabindex" || key.startsWith("aria-"));
           ctx.helpers.report(
             ctx,
             node,

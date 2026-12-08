@@ -1,0 +1,28 @@
+{
+  "rule": "nuxt-image/require-alt",
+  "positives": [
+    {
+      "corpus": "nuxt-com",
+      "file": "app/pages/deploy/[slug].vue",
+      "line": 102,
+      "note": "NuxtImg with no alt, no aria-hidden and no attribute spread, so the image has no accessible name"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "nuxt-movies",
+      "file": "app/components/photo/Modal.vue",
+      "note": "NuxtImg is aria-hidden, so assistive tech skips it and needs no alt"
+    },
+    {
+      "corpus": "nuxt-movies",
+      "file": "app/components/StarsRate.vue",
+      "note": "both star images are aria-hidden"
+    },
+    {
+      "corpus": "nuxt-ui-portfolio",
+      "file": "app/components/landing/Hero.vue",
+      "note": "v-bind=\"img\" spreads content entries that carry alt, and an opaque spread may set it"
+    }
+  ]
+}
