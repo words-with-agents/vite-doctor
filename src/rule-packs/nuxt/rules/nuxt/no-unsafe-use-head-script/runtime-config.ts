@@ -176,6 +176,17 @@ export function createRuntimeConfigReadProof(
     return true;
   }
 
+  function isDeferredRead(read: Node): boolean {
+    if (state.at === call) return false;
+    let scope = nearestFunctionOrProgram(read);
+    for (let depth = 0; scope && depth < state.captures.size; depth++) {
+      const capture = state.captures.get(scope);
+      if (!capture) break;
+      scope = nearestFunctionOrProgram(capture);
+    }
+    return Boolean(scope && !contains(scope, call));
+  }
+
   return (node: NodeOf<"MemberExpression">): boolean => {
     if (rootOf(node) !== program) return false;
     const path = configPath(node);
@@ -193,7 +204,7 @@ export function createRuntimeConfigReadProof(
       const written = configPath(write.type === "CallExpression" ? target.object : target);
       return written ? [{ write, path: written }] : [];
     });
-    const deferred = state.at !== call;
+    const deferred = isDeferredRead(node);
     return !writtenPaths.some(
       ({ write, path: written }) =>
         written

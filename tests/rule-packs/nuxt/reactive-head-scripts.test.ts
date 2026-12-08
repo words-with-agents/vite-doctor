@@ -963,6 +963,34 @@ test.each([
   ],
   [
     false,
+    `function registerHead() {
+       const src = config.public.umamiHost;
+       useHead(() => ({ script: [{ src }] }))
+     }
+     registerHead();
+     config.public.umamiHost = String(Date.now())`,
+  ],
+  [
+    true,
+    `function registerHead() {
+       const src = config.public.umamiHost;
+       useHead(() => ({ script: [{ src }] }))
+     }
+     config.public.umamiHost = String(Date.now());
+     registerHead()`,
+  ],
+  [
+    false,
+    `const readHost = () => String(config.public.umamiHost);
+     function registerHead() {
+       const src = readHost();
+       useHead(() => ({ script: [{ src }] }))
+     }
+     registerHead();
+     config.public.umamiHost = String(Date.now())`,
+  ],
+  [
+    false,
     `const registerHead = () => useHead({ script: [{ src: config.public.umamiHost }] });
      function replaceHost() { config.public.umamiHost = String(Date.now()) }
      registerHead();
