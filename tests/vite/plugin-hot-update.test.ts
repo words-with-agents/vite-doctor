@@ -105,7 +105,15 @@ async function startServer(
     configFile: false,
     customLogger: logger,
     resolve: { preserveSymlinks },
-    plugins: [doctor({ run: "serve", rules: secretRule, cache: false, ...options })],
+    plugins: [
+      doctor({
+        run: "serve",
+        extends: ["auto", "vite/strict"],
+        rules: secretRule,
+        cache: false,
+        ...options,
+      }),
+    ],
     server: { middlewareMode: true, ws: false, watch: null },
     optimizeDeps: { noDiscovery: true },
   });

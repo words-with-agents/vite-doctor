@@ -1,13 +1,6 @@
 {
   "rule": "nuxt/security/no-unsafe-usehead-script",
-  "positives": [
-    {
-      "corpus": "kun-galgame",
-      "file": "apps/web/app/app.vue",
-      "line": 23,
-      "note": "script src built from runtimeConfig.public values through a function call: debatable, still reported"
-    }
-  ],
+  "positives": [],
   "controls": [
     {
       "corpus": "elk",
