@@ -80,22 +80,52 @@ export function mergeLabels(code, files) {
     throw new Error(`perf/labels/${code}/${shape}.json: ${message}`);
   };
   const [first] = files;
-  const merged = { code, rule: first.labels.rule, positives: [], controls: [] };
-  const declarations = {};
+  const merged = { code, rule: first.labels?.rule, positives: [], controls: [] };
+  const declarations = new Map();
+  const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
   for (const { shape, labels } of files) {
-    if (typeof labels?.rule !== "string" || !labels.rule)
+    if (!isObject(labels)) fail(shape, "expected a label object");
+    if (typeof labels.rule !== "string" || !labels.rule)
       fail(shape, "rule must be the Rule id that reports the code");
     if (Object.hasOwn(labels, "code") || Object.hasOwn(labels, "audit"))
       fail(shape, "the directory names the code, and verdicts live in perf/verdicts");
     if (labels.rule !== merged.rule)
       fail(shape, `rule ${labels.rule} differs from ${first.shape}.json's ${merged.rule}`);
+    if (labels.analysis !== undefined && (typeof labels.analysis !== "string" || !labels.analysis))
+      fail(shape, "analysis must be a non-empty string");
     if (labels.analysis !== first.labels.analysis)
       fail(shape, `analysis differs from ${first.shape}.json`);
     if (labels.analysis) merged.analysis = labels.analysis;
-    merged.positives.push(...(labels.positives ?? []));
-    merged.controls.push(...(labels.controls ?? []));
+    for (const kind of ["positives", "controls"]) {
+      const entries = labels[kind];
+      if (entries === undefined) continue;
+      if (!Array.isArray(entries)) fail(shape, `${kind} must be an array`);
+      for (const [index, label] of entries.entries()) {
+        const key = `${kind}[${index}]`;
+        if (!isObject(label)) fail(shape, `${key} must be an object`);
+        if (typeof label.corpus !== "string" || !label.corpus)
+          fail(shape, `${key}.corpus must be a non-empty string`);
+        if (typeof label.file !== "string") fail(shape, `${key}.file must be a string`);
+        if (
+          (label.line !== undefined || (kind === "positives" && label.file !== "")) &&
+          (!Number.isInteger(label.line) || label.line < 1)
+        )
+          fail(shape, `${key}.line must be a positive integer`);
+        for (const field of ["messagePrefix", "note"])
+          if (label[field] !== undefined && typeof label[field] !== "string")
+            fail(shape, `${key}.${field} must be a string`);
+        merged[kind].push(label);
+      }
+    }
+    if (labels.declarations !== undefined && !isObject(labels.declarations))
+      fail(shape, "declarations must be an object");
     for (const [corpus, declaration] of Object.entries(labels.declarations ?? {})) {
-      const previous = (declarations[corpus] ??= {});
+      const key = `declarations.${corpus}`;
+      if (!isObject(declaration)) fail(shape, `${key} must be an object`);
+      if (declaration.guards !== undefined && !Array.isArray(declaration.guards))
+        fail(shape, `${key}.guards must be an array`);
+      const previous = declarations.get(corpus) ?? {};
+      declarations.set(corpus, previous);
       if (declaration.guards) previous.guards = [...(previous.guards ?? []), ...declaration.guards];
       if (declaration.options === undefined) continue;
       if (
@@ -106,7 +136,7 @@ export function mergeLabels(code, files) {
       previous.options = declaration.options;
     }
   }
-  if (Object.keys(declarations).length) merged.declarations = declarations;
+  if (declarations.size) merged.declarations = Object.fromEntries(declarations);
   return merged;
 }
 
