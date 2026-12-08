@@ -787,6 +787,30 @@ test("skips composites built only from theme variables, and keeps any literal co
   expect(result.map(({ className }) => className)).toEqual(loud.split(" "));
 });
 
+test("recognizes declared colors in ambiguous shadow and gradient operands", async () => {
+  const quiet = [
+    "shadow-[0_1px_4px_var(--color-primary)]",
+    "inset-shadow-[0_1px_4px_var(--color-primary)]",
+    "[box-shadow:0_1px_4px_var(--color-primary)]",
+    "drop-shadow-[0_1px_var(--color-primary)]",
+    "text-shadow-[0_1px_var(--color-primary)]",
+    "[filter:drop-shadow(0_1px_var(--color-primary))]",
+    "bg-[linear-gradient(var(--color-primary),transparent,transparent)]",
+    "[background-image:linear-gradient(var(--color-primary),transparent,transparent)]",
+  ];
+  const loud = [
+    "shadow-[0_1px_var(--blur-radius)]",
+    "shadow-[0_1px_var(--color-radius)]",
+    "bg-[linear-gradient(var(--angle),transparent,transparent)]",
+    "bg-[linear-gradient(var(--color-primary),red,transparent)]",
+  ];
+  const result = await findings({
+    "src/styles.css": `${v4Theme}:root { --blur-radius: 4px; --color-radius: 4px; --angle: 45deg; }`,
+    "src/Card.vue": `<template><div class="${[...quiet, ...loud].join(" ")}" /></template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual(loud);
+});
+
 test("keeps DS0003 when variables supply only non-paint components", async () => {
   const classes = [
     "[border:3.5px_var(--border-style)]",

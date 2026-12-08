@@ -113,6 +113,7 @@ interface FileRun {
   /** Colors the theme stylesheet declares in `@plugin` blocks, which @shadcn/lint does not read. */
   pluginColors: ReadonlySet<string>;
   semanticColors: ReadonlySet<string>;
+  colorTokens: ReadonlySet<string> | null;
   designDoc: DesignDoc | undefined;
   /** DESIGN.md color names for v4 palette findings. */
   designTokens: DesignDoc["named"] | undefined;
@@ -212,6 +213,7 @@ async function fileRun(
   const layers = rawColors ? packageLayers(ctx) : undefined;
   const doc = rawColors || arbitrary ? designDoc(ctx) : undefined;
   const themeFile = rawColors || arbitrary ? lint.themeFileFor(ctx.file.path) : null;
+  const colorTokens = rawColors || arbitrary ? lint.colorTokensFor(ctx.file.path) : null;
   const version = arbitrary ? tailwindVersion(ctx) : undefined;
   return {
     ctx,
@@ -226,8 +228,9 @@ async function fileRun(
     layers,
     pluginColors: rawColors && themeFile ? pluginThemeColors(ctx, themeFile) : new Set(),
     semanticColors: rawColors
-      ? new Set([...(lint.colorTokensFor(ctx.file.path) ?? []), ...(layers?.colors ?? [])])
+      ? new Set([...(colorTokens ?? []), ...(layers?.colors ?? [])])
       : new Set<string>(),
+    colorTokens,
     designDoc: doc,
     designTokens:
       rawColors && doc?.named.size && tailwindVersion(ctx)?.major === 4 ? doc.named : undefined,
@@ -311,7 +314,8 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     ((report.themePreview && isPreviewColor(className, report.messageKind)) ||
       isCustomArbitraryUtility(className, version?.major) ||
       isThemeVariableUtility(className) ||
-      (report.arbitraryValueKind !== "arbitraryValueWithScale" && isThemeComposite(className)) ||
+      (report.arbitraryValueKind !== "arbitraryValueWithScale" &&
+        isThemeComposite(className, run.colorTokens)) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" && isKeywordValue(className)) ||
       (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
       isKnownUnthemedProperty(className) ||
@@ -931,7 +935,7 @@ const paintProperty =
 
 // `shadow-[0_0_0_1px_var(--sidebar-border)]` and `bg-[oklch(from_var(--primary)_0.9_c_h)]` compose the
 // theme's own colors into a value no named step holds. A literal color anywhere in them still reports.
-function isThemeComposite(token: string): boolean {
+function isThemeComposite(token: string, colorTokens: ReadonlySet<string> | null): boolean {
   const parts = arbitraryUtility(token);
   const base = baseUtility(token);
   const property = /^!?\[([a-z][a-z-]*):([^\]]+)\]!?$/.exec(base);
@@ -942,9 +946,11 @@ function isThemeComposite(token: string): boolean {
     paintUtility.test(parts.utility) &&
     /^(?:color|image|)$/.test(parts.hint)
   )
-    return themeCompositePaint(parts.value, parts.utility);
+    return themeCompositePaint(parts.value, parts.utility, colorTokens);
   return (
-    !!property && paintProperty.test(property[1]) && themeCompositePaint(property[2], property[1])
+    !!property &&
+    paintProperty.test(property[1]) &&
+    themeCompositePaint(property[2], property[1], colorTokens)
   );
 }
 

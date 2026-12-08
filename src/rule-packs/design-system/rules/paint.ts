@@ -82,7 +82,7 @@ export function literalColors(arbitraryValue: string): Array<{ text: string; nes
 }
 
 type ThemePaint = "theme" | "transparent" | undefined;
-const variable = /^var\(\s*--(?:[\w\p{L}\p{N}-]|\\.)+\s*\)$/iu;
+const variable = /^var\(\s*--((?:[\w\p{L}\p{N}-]|\\.)+)\s*\)$/iu;
 const cssFunction = /^([a-z-]+)\((.+)\)$/i;
 const dimension =
   /^(?:0|[+-]?(?:\d*\.\d+|\d+)(?:[eE][+-]?\d+)?(?:[a-z]+|%)|(?:calc|min|max|clamp)\(.+\))$/i;
@@ -129,16 +129,30 @@ function colorPaint(value: string): ThemePaint {
   return undefined;
 }
 
-function shadowPaint(value: string, maxLengths: number): ThemePaint {
+function isDeclaredColor(value: string, colorTokens: ReadonlySet<string> | null): boolean {
+  const name = variable.exec(value)?.[1];
+  return !!(name?.startsWith("color-") && colorTokens?.has(name.slice("color-".length)));
+}
+
+function shadowPaint(
+  value: string,
+  maxLengths: number,
+  colorTokens: ReadonlySet<string> | null,
+): ThemePaint {
   const parts = valueParts(value).filter((part) => !/^inset$/i.test(part));
   const lengths = parts.filter((part) => dimension.test(part));
   const colors = parts.filter((part) => !dimension.test(part));
   if (lengths.length < 2 || lengths.length > maxLengths || colors.length !== 1) return undefined;
-  if (variable.test(colors[0]) && lengths.length !== maxLengths) return undefined;
+  if (
+    lengths.length !== maxLengths &&
+    variable.test(colors[0]) &&
+    !isDeclaredColor(colors[0], colorTokens)
+  )
+    return undefined;
   return colorPaint(colors[0]);
 }
 
-function gradientPaint(value: string): ThemePaint {
+function gradientPaint(value: string, colorTokens: ReadonlySet<string> | null): ThemePaint {
   const fn = /^(?:repeating-)?(?:linear|radial|conic)-gradient\((.+)\)$/i.exec(value);
   if (!fn) return undefined;
   const stops = list.comma(fn[1]);
@@ -149,7 +163,7 @@ function gradientPaint(value: string): ThemePaint {
       first[0],
     ) ||
       dimension.test(first[0]) ||
-      (first.length === 1 && variable.test(first[0])))
+      (first.length === 1 && variable.test(first[0]) && !isDeclaredColor(first[0], colorTokens)))
   )
     stops.shift();
   if (stops.length < 2) return undefined;
@@ -165,7 +179,11 @@ function gradientPaint(value: string): ThemePaint {
 }
 
 /** Recognize variables in color slots, not in an unrelated dimension, style, channel or weight. */
-export function themeCompositePaint(value: string, kind: string): boolean {
+export function themeCompositePaint(
+  value: string,
+  kind: string,
+  colorTokens: ReadonlySet<string> | null,
+): boolean {
   if (!/var\(/i.test(value)) return false;
   const layers = list.comma(value);
   if (layers.length === 1 && valueParts(value).length === 1 && colorPaint(value) === "theme")
@@ -174,14 +192,18 @@ export function themeCompositePaint(value: string, kind: string): boolean {
     return (
       combinePaint(
         layers.map((layer) =>
-          valueParts(layer).length === 1 ? (gradientPaint(layer) ?? colorPaint(layer)) : undefined,
+          valueParts(layer).length === 1
+            ? (gradientPaint(layer, colorTokens) ?? colorPaint(layer))
+            : undefined,
         ),
       ) === "theme"
     );
   if (kind.endsWith("shadow"))
     return (
       combinePaint(
-        layers.map((layer) => shadowPaint(layer, /^(?:drop|text)-shadow$/.test(kind) ? 3 : 4)),
+        layers.map((layer) =>
+          shadowPaint(layer, /^(?:drop|text)-shadow$/.test(kind) ? 3 : 4, colorTokens),
+        ),
       ) === "theme"
     );
   if (kind === "filter") {
@@ -193,8 +215,9 @@ export function themeCompositePaint(value: string, kind: string): boolean {
           part,
         ),
       ) &&
-      combinePaint(shadows.map((part) => shadowPaint(part.slice("drop-shadow(".length, -1), 3))) ===
-        "theme"
+      combinePaint(
+        shadows.map((part) => shadowPaint(part.slice("drop-shadow(".length, -1), 3, colorTokens)),
+      ) === "theme"
     );
   }
   if (/^(?:border(?:-.+)?|outline)$/.test(kind) && !kind.endsWith("-color")) {
