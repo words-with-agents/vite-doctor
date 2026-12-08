@@ -775,6 +775,25 @@ test("skips whole border widths and stroke numbers on Tailwind v4, where any who
   );
 });
 
+test("says a dark: color applies only in dark mode, and names the default palette color an arbitrary one repeats", async () => {
+  const card =
+    '<template><div class="dark:bg-[#121b3a] bg-[#121b3a] text-[#973C00] hover:text-[#973c00]/50" /></template>';
+  const result = await findings({ "src/styles.css": v4Theme, "src/Card.vue": card });
+  const [dark, light, palette, variant] = result;
+  expect(dark.why).toContain("applies only in dark mode and stays the same when the theme changes");
+  expect(light.why).toContain("stays the same when the theme or dark mode changes");
+  expect(palette.why).toContain("Tailwind's default amber-800");
+  expect(palette.fix).toContain('"text-amber-800"');
+  expect(variant.why).toContain("default amber-800");
+  expect(variant.fix).toContain('"hover:text-amber-800/50"');
+  const reset = await findings({
+    "src/styles.css": `${v4Theme}@theme { --color-*: initial; --color-primary: #3b82f6; }`,
+    "src/Card.vue": card,
+  });
+  expect(reset[2].why).toContain("no declared theme color is close to it");
+  expect(reset[2].why).not.toContain("amber-800");
+});
+
 test("reports hardcoded widths when Tailwind v4 declares a matching step", async () => {
   const result = await findings({
     "src/styles.css": `${v4Theme}@theme {

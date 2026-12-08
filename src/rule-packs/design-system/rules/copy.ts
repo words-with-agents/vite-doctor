@@ -1,5 +1,5 @@
 import type { Linter } from "eslint";
-import { baseUtility } from "./tailwind.js";
+import { baseUtility, splitVariants } from "./tailwind.js";
 
 // Template groups and upstream data can each be missing, so every key is optional.
 type MessageData = Partial<Record<string, string>>;
@@ -20,6 +20,8 @@ export type MessageCopy = FindingCopy | typeof suggestion;
 export const fixedColorConsequence =
   "The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.";
 const fixedColor: FindingCopy = { consequence: fixedColorConsequence };
+const darkScopedConsequence =
+  "The color applies only in dark mode and stays the same when the theme changes, so it can clash with the rest of the interface or lose contrast.";
 const darkModePairConsequence =
   "The color switches for dark mode only through its hand-written dark: pair, and no theme change reaches it, so it can clash with the rest of the interface or lose contrast.";
 const darkOnlyConsequence =
@@ -260,6 +262,7 @@ export function designSystemCopy(
     darkMode?: "pair" | "dark-only";
     designDrift?: { name: string; declared: string; baseColor: string };
     declaredColor?: { name: string; declared: string; file: string };
+    defaultPalette?: { name: string; replacement: string; file: string };
     grayAlias?: boolean;
     attributeFix?: string;
     unreadLayers?: string[];
@@ -309,6 +312,22 @@ export function designSystemCopy(
       fix: () =>
         `Declare --color-${declared.name}: ${declared.declared} in the theme stylesheet if the token is missing. Replace the literal only if the theme's ${declared.name} utility matches the literal's color and opacity.`,
     };
+  const palette = facts.defaultPalette;
+  if (palette && id === "arbitraryColorFar")
+    copy = {
+      problem: (d) =>
+        `"${d.className}" hardcodes a color. It is Tailwind's default ${palette.name}, which the theme in ${palette.file} includes.`,
+      consequence: fixedColorConsequence,
+      fix: (d) =>
+        `Replace "${d.className}" with "${palette.replacement}", or declare --color-<name> in ${palette.file} for a new color.`,
+    };
+  if (
+    rule === "no-arbitrary-values" &&
+    id?.startsWith("arbitraryColor") &&
+    typeof report?.data.className === "string" &&
+    splitVariants(report.data.className).slice(0, -1).includes("dark")
+  )
+    copy = { ...copy, consequence: darkScopedConsequence };
   const { attributeFix } = facts;
   if (rule === "no-raw-colors" && attributeFix && id?.startsWith("rawColorAttribute"))
     copy = { ...copy, fix: () => attributeFix };

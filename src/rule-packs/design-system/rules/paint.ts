@@ -212,6 +212,20 @@ export function tailwindPaletteColor(name: string): Rgb | undefined {
   return typeof value === "string" ? parseRgb(value) : undefined;
 }
 
+/** The default Tailwind v4 palette entry that paints this color, such as `amber-800` for `#973c00`. */
+export function tailwindPaletteName(rgb: Rgb): string | undefined {
+  if (rgb[3] !== 1) return undefined;
+  const hex = hexColor(rgb);
+  for (const [hue, shades] of Object.entries(colors)) {
+    if (!isRecord(shades)) continue;
+    for (const [shade, value] of Object.entries(shades)) {
+      const shadeRgb = typeof value === "string" ? parseRgb(value) : undefined;
+      if (shadeRgb && hexColor(shadeRgb) === hex) return `${hue}-${shade}`;
+    }
+  }
+  return undefined;
+}
+
 export function hexColor(rgb: Rgb): string {
   const channel = (value: number) =>
     Math.round(Math.max(0, Math.min(255, value)))
