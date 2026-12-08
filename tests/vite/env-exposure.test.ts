@@ -180,6 +180,17 @@ test.each([
     "one file that is not a list",
     { ".env": `${codeListKey}=1001,1002\n`, ".env.production": `${codeListKey}=fixture-value\n` },
   ],
+  [
+    "a mode-local override",
+    {
+      ".env": `${codeListKey}=1001,1002\n`,
+      ".env.production.local": `${codeListKey}=fixture-value\n`,
+    },
+  ],
+  [
+    "assignment-like text in a multiline value",
+    { ".env": `${codeListKey}=fixture-value\nVITE_BANNER="hello\n${codeListKey}=1001,1002\n"\n` },
+  ],
   ["only an env template", { ".env.example": `${codeListKey}=1001,1002\n` }],
   ["no dotenv value", { ".env": "VITE_OTHER=1\n" }],
 ] as const)("keeps the CLI report at error severity with %s", async (_name, files) => {
@@ -192,14 +203,64 @@ test.each([
   });
 });
 
-test("reports a code list in every committed mode file at info from a CLI scan", async () => {
+test("parses duplicate assignments, comments, and quoted values in checkout dotenv files", async () => {
   await withProject(codeListKey, async (root) => {
-    await writeFile(join(root, ".env"), `${codeListKey}=1001,1002\n`);
+    await writeFile(
+      join(root, ".env"),
+      `${codeListKey}=fixture-value\n${codeListKey}=1001,1002# codes\n`,
+    );
     await writeFile(join(root, ".env.local"), `${codeListKey}="2001, 2002"\n`);
     const result = await runViteDoctor({ root, rules: rule, cache: false });
     expect(result.diagnostics.map(({ severity }) => severity)).toEqual(["info"]);
+    expect(result.diagnostics[0]?.message).toContain("local checkout");
   });
 });
+
+test("does not borrow the scan root's dotenv files for an unlisted nested app", async () => {
+  await withProject(codeListKey, async (root) => {
+    const app = join(root, "nested-app");
+    await mkdir(app);
+    await writeFile(join(root, "entry.ts"), "export {};\n");
+    await writeFile(join(root, ".env"), `${codeListKey}=1001,1002\n`);
+    await writeFile(join(app, "package.json"), '{"devDependencies":{"vite":"*"}}');
+    await writeFile(
+      join(app, "entry.ts"),
+      `export const exposed = import.meta.env.${codeListKey};\n`,
+    );
+    const result = await runViteDoctor({ root, rules: rule, cache: false });
+    expect(result.diagnostics.map(({ severity }) => severity)).toEqual(["error"]);
+  });
+});
+
+test.each([
+  ["1001,1002", "fixture-value", "error"],
+  ["1001,1002", undefined, "error"],
+  ["fixture-value", "1001,1002", "info"],
+] as const)(
+  "uses the owning Vite app's dotenv files (%s at root, %s in app)",
+  async (parent, value, severity) => {
+    await withProject(codeListKey, async (root) => {
+      const app = join(root, "apps", "web");
+      await mkdir(app, { recursive: true });
+      await writeFile(join(root, "package.json"), JSON.stringify({ workspaces: ["apps/*"] }));
+      await writeFile(join(root, "entry.ts"), "export {};\n");
+      await writeFile(join(root, ".env"), `${codeListKey}=${parent}\n`);
+      await writeFile(
+        join(app, "package.json"),
+        JSON.stringify({ devDependencies: { vite: "*" } }),
+      );
+      await writeFile(
+        join(app, "entry.ts"),
+        `export const exposed = import.meta.env.${codeListKey};\n`,
+      );
+      if (value !== undefined) await writeFile(join(app, ".env"), `${codeListKey}=${value}\n`);
+      for (const scanRoot of [root, app]) {
+        const result = await runViteDoctor({ root: scanRoot, rules: rule, cache: false });
+        expect(result.diagnostics.map(({ severity }) => severity)).toEqual([severity]);
+      }
+    });
+  },
+);
 
 test.each([
   ["VITE_ADMIN_PASSWORD", "123456"],

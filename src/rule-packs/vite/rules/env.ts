@@ -1,6 +1,7 @@
+import { parseEnv } from "node:util";
 import type { SFCDescriptor } from "@vue/compiler-sfc";
 import { basename, dirname, isAbsolute, relative, resolve } from "pathe";
-import { createRule, type RuleContext, type RuleFileSystem } from "../../../core/index.js";
+import { createRule, type RuleContext } from "../../../core/index.js";
 import { autoRegisteredNuxtLayers } from "../../../core/internal/nuxt-config.js";
 import {
   analyzeScript,
@@ -9,7 +10,7 @@ import {
   scriptScope,
   type ScriptScope,
 } from "../../../core/internal/script-scope.js";
-import { escapeRegExp, isRecord } from "../../../core/internal/utils.js";
+import { isRecord } from "../../../core/internal/utils.js";
 import { VITE_CONFIG_FILES } from "../../../core/internal/vite-config-file.js";
 import { diagnostics } from "../../../diagnostics.js";
 import {
@@ -100,11 +101,11 @@ export const noClientSecretPattern = createRule({
             !exposure.prefixes.some((prefix) => name.startsWith(prefix)))
         )
           return;
-        const codeList = !exposure && committedCodeList(ctx.fs, name);
+        const codeList = !exposure && checkoutCodeList(ctx, name);
         ctx.report(
           diagnostics.VITE0009({
             why: codeList
-              ? `import.meta.env.${name} has a secret-looking name, but every committed dotenv file that assigns it holds a list of numeric codes, not a secret. A mode or process environment override that a static scan cannot see may still expose a secret under this name.`
+              ? `import.meta.env.${name} has a secret-looking name, but every dotenv file in the app's local checkout that assigns it holds a list of numeric codes, not a secret. A mode, env directory, or process environment override that a static scan cannot see may still expose a secret under this name.`
               : `import.meta.env.${name} has a secret-looking name. If ${name} matches envPrefix, Vite inlines its value into the client bundle.`,
             fix: "Rename the variable so it does not match envPrefix, read it from process.env in server-only code, and call that code from the client.",
           }),
@@ -123,28 +124,34 @@ export const noClientSecretPattern = createRule({
 });
 
 const CODE_LIST = /^[+-]?\d+(?:[ \t]*,[ \t]*[+-]?\d+)+$/;
-const COMMITTED_DOTENV = /^\.env(?:\.[\w-]+)?$/;
+const DOTENV_FILE = /^\.env(?:\..+)?$/s;
 
-/**
- * Whether every committed dotenv file at the project root that assigns `name` ends with a list of
- * integers. `.env.example` is a template and never counts. A key no file assigns is not a list.
- */
-function committedCodeList(fs: RuleFileSystem, name: string): boolean {
+function checkoutCodeList(ctx: RuleContext, name: string): boolean {
   if (!name.endsWith("_TOKEN_CODES")) return false;
-  const assignment = new RegExp(`^\\s*(?:export\\s+)?${escapeRegExp(name)}\\s*=(.*)$`, "gm");
-  let assigned = 0;
-  for (const { name: file } of fs.readDir(".") ?? []) {
-    if (!COMMITTED_DOTENV.test(file) || file === ".env.example") continue;
-    const last = [...(fs.readText(file) ?? "").matchAll(assignment)].at(-1)?.[1];
-    if (last === undefined) continue;
-    const value = last
-      .replace(/\s+#.*$/, "")
-      .trim()
-      .replace(/^(["'])(.*)\1$/, "$2");
-    if (!CODE_LIST.test(value.trim())) return false;
-    assigned++;
+  const { fs, project } = ctx;
+  const owner = owningWorkspacePackage(ctx);
+  if (owner && owner.framework !== "vite" && owner.framework !== "vue") return false;
+  const root = resolve(project.root, owner?.root ?? ".");
+  const path = relative(root, ctx.file.path);
+  if (!path || path === ".." || path.startsWith("../") || isAbsolute(path)) return false;
+  for (let dir = dirname(resolve(root, path)); dir !== root; dir = dirname(dir)) {
+    if (fs.exists(resolve(dir, "package.json")) || findConfig(ctx, dir, VITE_CONFIG_FILES))
+      return false;
   }
-  return assigned > 0;
+  let assigned = false;
+  for (const entry of fs.readDir(root) ?? []) {
+    if (!DOTENV_FILE.test(entry.name) || entry.name === ".env.example" || entry.isDirectory())
+      continue;
+    const file = resolve(root, entry.name);
+    if (!fs.stat(file)?.isFile()) return false;
+    const text = fs.readText(file);
+    if (text === undefined) return false;
+    const value = parseEnv(text)[name];
+    if (value === undefined) continue;
+    if (!CODE_LIST.test(value.trim())) return false;
+    assigned = true;
+  }
+  return assigned;
 }
 
 interface EnvExposureEvidence {
