@@ -1,0 +1,27 @@
+{
+  "rule": "design-system/no-raw-colors",
+  "positives": [
+    {
+      "corpus": "agency-os",
+      "file": "components/base/VBreadcrumbs.vue",
+      "line": 19,
+      "messagePrefix": "\"text-gray-500\"",
+      "note": "text-gray-500 with no dark: class on the element still reports that it has no dark-mode counterpart"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/Banner.vue",
+      "line": 188,
+      "messagePrefix": "\"bg-gray-200\"",
+      "note": "bg-gray-200 with a dark:bg-gray-800/90 pair still reports as a hand-written pair"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "agency-os",
+      "file": "pages/projects.vue",
+      "line": 97,
+      "note": "dark:border-gray-700 in a template-literal :class is the dark override itself, so it cannot lack one"
+    }
+  ]
+}
