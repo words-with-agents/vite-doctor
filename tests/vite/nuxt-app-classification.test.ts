@@ -318,7 +318,12 @@ test("integration-only projects execute Nuxt security rules", async () => {
       "import { useHead } from '#imports'; useHead({ script: [{ innerHTML: useRoute().query.code }] })",
   });
   const rule = "nuxt/security/no-unsafe-usehead-script";
-  const result = await runViteDoctor({ root, cache: false, rules: rule });
+  const result = await runViteDoctor({
+    root,
+    cache: false,
+    rules: rule,
+    extends: ["auto", "nuxt/strict"],
+  });
   expect(result.diagnostics.some((item) => item.ruleId === rule)).toBe(true);
 });
 

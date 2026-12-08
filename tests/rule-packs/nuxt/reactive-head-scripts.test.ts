@@ -1,5 +1,6 @@
 import { afterAll, expect, test } from "vite-plus/test";
 import { createProjectFixture, runProjectFixture } from "../../../src/core/testkit.ts";
+import { nuxtRulePacks } from "../../../src/rule-packs/nuxt/rules/index.ts";
 import { noUnsafeUseHeadScript } from "../../../src/rule-packs/nuxt/rules/nuxt/no-unsafe-use-head-script.ts";
 
 const nuxtProject = createProjectFixture({ framework: "nuxt", files: { "app/.gitkeep": "" } });
@@ -1048,4 +1049,10 @@ test("does not trust an unrelated import named useRuntimeConfig", async () => {
     },
   });
   expect(result.diagnostics.map(({ code }) => code)).toEqual(["NUXT0055"]);
+});
+
+test("NUXT0055 is part of the strict preset only", () => {
+  const nuxtPack = nuxtRulePacks().find((pack) => pack.name === "vite-doctor/nuxt");
+  expect(nuxtPack?.presets.recommended).not.toContain(noUnsafeUseHeadScript.meta.id);
+  expect(nuxtPack?.presets.strict).toContain(noUnsafeUseHeadScript.meta.id);
 });
