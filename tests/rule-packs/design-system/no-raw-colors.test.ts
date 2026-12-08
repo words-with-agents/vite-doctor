@@ -305,7 +305,7 @@ test.each([
     /Use an approved color for bg-slate-800/,
   ],
   [{ settings: { note: "See DESIGN.md." } }, /See DESIGN\.md\./],
-])("keeps the fixed-surface exemption with custom wording (%j)", async (options, wording) => {
+])("keeps custom wording on a fixed fill (%j)", async (options, wording) => {
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
@@ -313,7 +313,7 @@ test.each([
     config: { rules: { "design-system/no-raw-colors": ["warn", options] } },
     files: {
       "src/styles.css": theme,
-      "src/App.vue": '<template><div class="bg-slate-800 text-red-500" /></template>',
+      "src/App.vue": '<template><div class="bg-slate-800" /></template>',
     },
   });
   expect(result.diagnostics.map(({ why }) => why)).toEqual([expect.stringMatching(wording)]);
@@ -1750,7 +1750,7 @@ test("a line suppression on one drifted use leaves the other uses reported", asy
   ]);
 });
 
-test("text on a fixed background in the same class list keeps its contrast, so only the background is reported", async () => {
+test("a fixed background with its own fixed text is not reported, and its other paints are", async () => {
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
@@ -1771,23 +1771,19 @@ test("text on a fixed background in the same class list keeps its contrast, so o
     },
   });
   expect(sites(result.diagnostics).map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual([
-    "bg-slate-800",
     "bg-slate-900",
     "dark:bg-slate-100",
     "text-gray-50",
-    "bg-gray-950/50",
     "text-gray-100",
-    "hover:bg-gray-900",
+    "bg-gray-950/50",
     "text-gray-300",
     "bg-gray-900",
-    "border-gray-700",
-    "hover:bg-slate-800",
     "text-blue-500",
   ]);
 });
 
 test.each(["bg-cover", "dark:bg-center", "hover:bg-no-repeat!"])(
-  "keeps the fixed-surface exemption with the background layout utility %s",
+  "keeps reporting a fixed fill that carries the background layout utility %s",
   async (layout) => {
     const result = await runProjectFixture({
       framework: "vue",
@@ -1795,7 +1791,7 @@ test.each(["bg-cover", "dark:bg-center", "hover:bg-no-repeat!"])(
       rules: [noRawColors],
       files: {
         "src/styles.css": theme,
-        "src/App.vue": `<template><div class="bg-slate-800 ${layout} text-gray-100" /></template>`,
+        "src/App.vue": `<template><div class="bg-slate-800 ${layout}" /></template>`,
       },
     });
     expect(sites(result.diagnostics).map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual([
@@ -2000,6 +1996,163 @@ test.skipIf(process.platform === "win32").each(["base", "shared"])(
   },
 );
 
+async function flaggedClasses(template: string, css = "") {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: { "src/styles.css": theme + css, "src/App.vue": `<template>${template}</template>` },
+  });
+  return sites(result.diagnostics).map(({ why }) => why.match(/^"([^"]+)"/)?.[1]);
+}
+
+test.each([
+  '<span class="bg-emerald-500 text-white" />',
+  '<span :class="`bg-emerald-500 text-white`" />',
+  `<span :class="done ? 'bg-emerald-500 text-white' : 'dark:text-slate-400'" />`,
+  '<span class="inline-flex h-6 w-6 text-xs font-bold text-white bg-red-500 rounded-full border-2 border-white dark:border-gray-900" />',
+  '<button class="bg-black px-5 text-sm text-white hover:bg-neutral-800" />',
+])("does not report a fill that carries its own fixed text (%s)", async (template) => {
+  expect(await flaggedClasses(template)).not.toContainEqual(
+    expect.stringMatching(/^(?:hover:)?bg-(?:emerald|red|neutral)/),
+  );
+});
+
+test.each([
+  ["bg-emerald-500", "bg-emerald-500 text-sm"],
+  ["bg-emerald-500", "bg-emerald-500 text-white dark:text-slate-900"],
+  ["bg-emerald-500", "bg-emerald-500 text-primary"],
+  ["bg-emerald-500/20", "bg-emerald-500/20 text-white"],
+])("keeps a fill whose contrast can change (%s in %s)", async (flagged, classes) => {
+  expect(await flaggedClasses(`<span class="${classes}" />`)).toContain(flagged);
+});
+
+test.each([
+  ['<div class="bg-slate-950"><p class="text-sky-200" /></div>', "text-sky-200"],
+  [
+    '<div class="bg-slate-950 text-white"><div><i class="bg-emerald-400/15" /></div></div>',
+    "bg-emerald-400/15",
+  ],
+  [
+    '<div class="bg-slate-950"><p class="border border-red-400/30 bg-red-500/10" /></div>',
+    "border-red-400/30",
+  ],
+  ['<div class="bg-gray-900 dark:bg-gray-700"><p class="text-blue-300" /></div>', "text-blue-300"],
+  [
+    '<summary class="border border-gray-700 text-white bg-[#1a1d24] hover:bg-gray-700" />',
+    "border-gray-700",
+  ],
+])(
+  "does not report a color inside a panel that is dark in every mode (%s)",
+  async (template, flagged) => {
+    expect(await flaggedClasses(template)).not.toContain(flagged);
+  },
+);
+
+test.each([
+  [
+    `<span class="bg-emerald-500 text-white" :class="{ 'dark:text-black': enabled }" />`,
+    "bg-emerald-500",
+  ],
+  [`<span :class="['bg-emerald-500 text-white', extra]" />`, "bg-emerald-500"],
+  [
+    `<span class="dark:text-black" :class="done ? 'bg-emerald-500 text-white' : ''" />`,
+    "bg-emerald-500",
+  ],
+  ['<div class="bg-slate-950"><p class="text-sky-600" :style="paint" /></div>', "text-sky-600"],
+  ['<div class="bg-slate-950"><p class="text-sky-600" v-bind="attrs" /></div>', "text-sky-600"],
+  [
+    '<div class="bg-slate-950"><button class="bg-emerald-500 text-primary" /></div>',
+    "bg-emerald-500",
+  ],
+  ['<span class="bg-emerald-500 text-white dark:hover:bg-white" />', "bg-emerald-500"],
+  [
+    '<div class="bg-slate-950"><p class="text-sky-600 dark:hover:text-white" /></div>',
+    "text-sky-600",
+  ],
+  ['<div class="bg-slate-950 hover:bg-white"><p class="text-sky-600" /></div>', "text-sky-600"],
+  [
+    '<div class="bg-slate-950"><div class="bg-white/95"><p class="text-sky-600" /></div></div>',
+    "text-sky-600",
+  ],
+  [
+    '<div class="bg-slate-950"><teleport to="body"><p class="text-sky-600" /></teleport></div>',
+    "text-sky-600",
+  ],
+  ['<div class="bg-white"><p class="text-sky-600" /></div>', "text-sky-600"],
+  ['<div class="bg-slate-950 dark:bg-white"><p class="text-sky-600" /></div>', "text-sky-600"],
+  ['<div class="bg-slate-950 md:bg-white"><p class="text-sky-600" /></div>', "text-sky-600"],
+  ['<div class="bg-slate-950/50"><p class="text-sky-600" /></div>', "text-sky-600"],
+  [
+    '<div class="bg-slate-950"><section :class="surface"><p class="text-sky-600" /></section></div>',
+    "text-sky-600",
+  ],
+  ['<div class="bg-slate-950"><Card><p class="text-sky-600" /></Card></div>', "text-sky-600"],
+  ['<div class="bg-slate-950"><IconSmartphone class="text-sky-600" /></div>', "text-sky-600"],
+  ['<div class="bg-slate-950"><p class="text-sky-600 dark:text-sky-400" /></div>', "text-sky-600"],
+  ['<div><p class="text-sky-600" /></div>', "text-sky-600"],
+])("keeps a color on a surface that can change (%s)", async (template, flagged) => {
+  expect(await flaggedClasses(template)).toContain(flagged);
+});
+
+test.each([
+  [":root { --color-slate-950: white } .dark { --color-slate-950: black }", true],
+  [":root { --color-slate-950: white }", true],
+  [":root { --color-slate-950: #101010 }", false],
+  ["@theme { --color-slate-950: #101010 }", false],
+  ["@theme { --color-slate-950: #101010 } .dark { --color-slate-950: white }", true],
+])("reads project panel paint (%s)", async (css, flagged) => {
+  const classes = await flaggedClasses(
+    '<div class="bg-slate-950"><p class="text-sky-600" /></div>',
+    css,
+  );
+  expect(classes.includes("text-sky-600")).toBe(flagged);
+});
+
+test.each([
+  ["@theme { --color-white: #ffffff }", false],
+  ["@theme static { --color-white: #ffffff }", false],
+  ["@theme inline { --color-white: #ffffff }", false],
+  ["@theme inline { --color-white: var(--app-white) }", true],
+  ["@theme { --color-white: #ffffff } .dark { --color-white: black }", true],
+  ["@media (prefers-color-scheme: dark) { @theme { --color-white: #ffffff } }", true],
+])("requires unconditional literal project text paint (%s)", async (css, flagged) => {
+  const classes = await flaggedClasses('<div class="bg-blue-600 text-white" />', css);
+  expect(classes.includes("bg-blue-600")).toBe(flagged);
+});
+
+test.each(["emerald-500", "white"])(
+  "keeps a fixed pair when %s changes with the theme",
+  async (name) => {
+    expect(
+      await flaggedClasses(
+        '<p class="bg-emerald-500 text-white" />',
+        `.dark { --color-${name}: black }`,
+      ),
+    ).toContain("bg-emerald-500");
+  },
+);
+
+test("keeps JSX fills when their paint can be overridden", async () => {
+  const result = await runProjectFixture({
+    framework: "vite",
+    dependencies: tailwind,
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": theme,
+      "src/App.tsx": `export const App = ({ props, style }) => <>
+        <button className="bg-emerald-500 text-white" />
+        <button className="bg-red-500 text-white" style={style} />
+        <button className="bg-blue-500 text-white" {...props} />
+      </>`,
+    },
+  });
+  expect(sites(result.diagnostics).map(({ why }) => why.match(/^"([^"]+)"/)?.[1])).toEqual([
+    "bg-red-500",
+    "bg-blue-500",
+  ]);
+});
+
 test.each([
   ["bg-gray-200", "dark:bg-base-200"],
   ["text-slate-700", "dark:text-primary"],
@@ -2044,6 +2197,26 @@ const daisyCustomTheme = `@import "tailwindcss";
 @plugin "daisyui" { themes: custom --default; }
 @plugin "daisyui/theme" { name: "custom"; default: true; --color-primary: #515271; }
 `;
+
+test("keeps daisyUI text overrides on otherwise fixed paint", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: { ...tailwind, daisyui: "^5.0.0" },
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": daisyCustomTheme,
+      "src/App.vue": `<template>
+  <button class="bg-emerald-500 text-white dark:text-primary" />
+  <section class="bg-slate-950"><p class="text-sky-600 dark:text-primary" /></section>
+</template>`,
+    },
+  });
+  expect(findingFor(result.diagnostics, "bg-emerald-500")).toBeDefined();
+  expect(findingFor(result.diagnostics, "text-sky-600")).toMatchObject({
+    code: "DS0002",
+    why: expect.stringContaining("only through its hand-written dark: pair"),
+  });
+});
 
 test("keeps a raw foreground with a daisyUI dark counterpart on a fixed background", async () => {
   const result = await runProjectFixture({

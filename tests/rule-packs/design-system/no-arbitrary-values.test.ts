@@ -87,7 +87,7 @@ test("does not treat a rounded third or a v4 whole-element scale as equivalent",
     "src/Card.vue":
       '<template><div class="scale-[1.05] hover:scale-y-75 w-[33.333%]" /></template>',
   });
-  expect(result.map(({ fix }) => fix)).toEqual([generic]);
+  expect(result.map(({ fix }) => fix)).toEqual([]);
 });
 
 test.each([
@@ -203,10 +203,7 @@ test("nurRiyad/nuxt-blog app/components/category/card.vue:26", async () => {
     "",
   ].join("\n");
   const v4 = await findings({ "src/styles.css": v4Theme, "src/card.vue": card });
-  expect(v4.map(({ className, fix }) => [className, fix])).toEqual([
-    ["hover:scale-[1.05]", generic],
-    ["active:scale-[0.98]", generic],
-  ]);
+  expect(v4).toEqual([]);
   // Tailwind v3 has no scale-98.
   const v3 = await findings({ "src/card.vue": card }, { tailwindcss: "^3.4.0" });
   expect(v3.slice(0, 2).map(({ fix }) => fix)).toEqual([
@@ -840,6 +837,156 @@ test("skips text and decoration colors derived from theme paint", async () => {
   });
   expect(result).toEqual([]);
 });
+
+test("skips Tailwind v4 utilities with no theme namespace, and keeps ones the project declares", async () => {
+  const quiet =
+    "opacity-[0.14] dark:opacity-[0.2] -rotate-[22deg] hover:scale-[1.02] flex-[1_1_12rem] [scrollbar-gutter:stable] [mask-image:radial-gradient(circle_at_center,black_40%,transparent_82%)]";
+  const files = { "src/Card.vue": `<template><div class="${quiet} text-[#c62be8]" /></template>` };
+  const v4 = await findings({ ...files, "src/styles.css": v4Theme });
+  expect(v4.map(({ className }) => className)).toEqual(["text-[#c62be8]"]);
+  const masked = await findings({
+    "src/styles.css": v4Theme,
+    "src/Card.vue":
+      '<template><div class="[mask-image:linear-gradient(black,#ff0000)] mask-[linear-gradient(red,transparent)] [mask:linear-gradient(red,transparent)] [mask:linear-gradient(white,transparent)]" /></template>',
+  });
+  expect(masked.map(({ className }) => className)).toEqual([
+    "[mask-image:linear-gradient(black,#ff0000)]",
+    "mask-[linear-gradient(red,transparent)]",
+    "[mask:linear-gradient(red,transparent)]",
+  ]);
+  const declared = await findings({
+    ...files,
+    "src/styles.css": `${v4Theme}@theme { --opacity-faint: 0.14; --scale-lift: 1.02; }`,
+  });
+  expect(declared.map(({ className }) => className)).toEqual([
+    "opacity-[0.14]",
+    "dark:opacity-[0.2]",
+    "hover:scale-[1.02]",
+    "text-[#c62be8]",
+  ]);
+  const v3 = await findings(files, { tailwindcss: "^3.4.0" });
+  expect(v3.map(({ className }) => className)).toEqual(
+    expect.arrayContaining(["opacity-[0.14]", "-rotate-[22deg]"]),
+  );
+});
+
+test.each([
+  [
+    "a prefixed theme",
+    { "src/styles.css": '@import "tailwindcss" prefix(tw); @theme { --opacity-faint: .125; }' },
+    "tw:opacity-[0.125]",
+  ],
+  [
+    "a literal config",
+    {
+      "src/styles.css": `${v4Theme}@config './theme.js';`,
+      "src/theme.js": "export default { theme: { extend: { opacity: { faint: 0.125 } } } };",
+    },
+    "opacity-[0.125]",
+  ],
+  [
+    "imported tokens alongside a plugin",
+    {
+      "src/styles.css": `${v4Theme}@import './tokens.css'; @plugin './theme.js' { foo: true; }`,
+      "src/tokens.css": "@theme { --opacity-faint: .125; }",
+      "src/theme.js": "throw new Error('Do not execute the plugin');",
+    },
+    "opacity-[0.125]",
+  ],
+  [
+    "a custom functional utility",
+    {
+      "src/styles.css": `${v4Theme}@theme { --flex-card: 1 1 12rem; }
+        @utility flex-* { flex: --value(--flex-*); }`,
+    },
+    "flex-[1_1_12rem]",
+  ],
+  [
+    "a custom static utility",
+    { "src/styles.css": `${v4Theme}@utility grow-card { flex-grow: 2; }` },
+    "grow-[2]",
+  ],
+  [
+    "a prefixed static utility",
+    {
+      "src/styles.css": '@import "tailwindcss" prefix(tw); @utility flex-card { flex: 1 1 12rem; }',
+    },
+    "tw:flex-[1_1_12rem]",
+  ],
+  [
+    "a uniform scale utility",
+    { "src/styles.css": `${v4Theme}@utility scale-card { scale: 1.02; }` },
+    "scale-[1.02]",
+  ],
+  [
+    "a self-nested opacity utility",
+    { "src/styles.css": `${v4Theme}@utility opacity-card { & { opacity: .14; } }` },
+    "opacity-[0.14]",
+  ],
+  [
+    "a flex utility written as longhands",
+    {
+      "src/styles.css": `${v4Theme}@utility flex-card { flex-grow: 1; flex-shrink: 1; flex-basis: 12rem; }`,
+    },
+    "flex-[1_1_12rem]",
+  ],
+  [
+    "a uniform scale utility written in mixed units",
+    { "src/styles.css": `${v4Theme}@utility scale-card { scale: 1.02 102%; }` },
+    "scale-[1.02]",
+  ],
+  [
+    "a skew utility written as a direct transform",
+    { "src/styles.css": `${v4Theme}@utility skew-x-card { transform: skewX(12deg); }` },
+    "skew-x-[12deg]",
+  ],
+] as const)("keeps DS0003 for a named step from %s", async (_, stylesheets, token) => {
+  const result = await findings({
+    ...stylesheets,
+    "src/Card.vue": `<template><div class="${token}" /></template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual([token]);
+});
+
+test("counts a static utility only as a step for the root it implements", async () => {
+  const result = await findings({
+    "src/styles.css": `${v4Theme}
+      @utility flex-center { display: flex; align-items: center; justify-content: center; }
+      @utility flex-partial { flex-grow: 1; flex-basis: 12rem; }
+      @utility opacity-child { & { & > * { opacity: .14; } } }
+      @utility scale-x-card { scale: 1.025 1; }
+      @utility scale-y-card { scale: 1.025; }
+      @utility skew-x-wrong-axis { transform: skewY(12deg); }
+      @utility skew-x-compound { transform: skewX(12deg) translateX(1rem); }
+      @utility grow-child { & > * { flex-grow: 2; } }
+      @utility rotate-x-card { @apply rotate-x-[22deg]; }`,
+    "src/Card.vue": `<template><div class="flex-[1_1_12rem] scale-[1.025] scale-x-[1.025]
+      scale-y-[1.025] opacity-[0.14] skew-x-[12deg] grow-[2] rotate-[22deg] rotate-x-[22deg]" /></template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual(["scale-x-[1.025]", "rotate-x-[22deg]"]);
+});
+
+test.each(["@plugin './missing.js';", "@import './missing.css';", "@config './missing.js';"])(
+  "records partial namespace evidence for %s without treating resets as steps",
+  async (directive) => {
+    const { diagnostics, project } = await runProjectFixture({
+      framework: "vue",
+      dependencies: { tailwindcss: "^4.0.0" },
+      rules: [noArbitraryValues],
+      files: {
+        "src/styles.css": `${v4Theme}${directive}@theme { --opacity-faint: .125; }
+        @theme { --opacity-*: initial; --flex-card: 1 1 12rem; }`,
+        "src/Card.vue": '<template><div class="opacity-[0.125] flex-[1_1_12rem]" /></template>',
+      },
+    });
+    expect(diagnostics).toEqual([]);
+    expect(project.evidenceGaps).toContainEqual({
+      source: "vite-doctor/design-system",
+      message: expect.stringContaining("verify named steps"),
+      files: ["src/Card.vue"],
+    });
+  },
+);
 
 test("skips em values, which follow the element's font, and keeps tracking and literal colors", async () => {
   const result = await findings({

@@ -1128,6 +1128,61 @@ test("Docus content links report missing internal to targets", async () => {
   );
 });
 
+test.each([
+  {
+    source: "page files",
+    files: {
+      "app/pages/about.vue": "<template />",
+      "app/pages/users/[id].vue": "<template />",
+      "app/pages/archive/[[year]].vue": "<template />",
+      "app/pages/help/[...topic].vue": "<template />",
+      "app/pages/[...slug].vue": "<template />",
+    },
+    owned: ["/ABOUT/", "/users/alice", "/archive", "/archive/2026", "/help/install/linux"],
+    missing: "/users/alice/extra",
+  },
+  {
+    source: "manifest routes",
+    routes: [
+      { path: "/users/:id()", alias: ["/members/:id()"] },
+      { path: "/orders/:id(\\d+)" },
+      { path: "/assets/:part+" },
+      { path: "/:slug(.*)*" },
+    ],
+    owned: ["/users/alice", "/members/alice", "/orders/42", "/assets/a/b"],
+    missing: "/orders/not-a-number",
+  },
+])("Docus content links recognize targets owned by $source", async (fixture) => {
+  await withFixture(
+    {
+      ...fixture.files,
+      "content/index.md": [...fixture.owned, fixture.missing]
+        .map((path) => `:u-button{to="${path}"}`)
+        .join("\n"),
+    },
+    { docus: "^5.8.0", "@nuxt/content": "^3.0.0" },
+    async (root) => {
+      if (fixture.routes) {
+        await writeFileManifest(root, [], {
+          generatedAt: new Date().toISOString(),
+          routes: fixture.routes,
+        });
+      }
+      const result = await runDoctor({
+        root,
+        framework: "nuxt",
+        runtimeTarget: { nuxt: "4.0.0" },
+        extensions: [defineDoctorExtension({ name: "fixture", rulePacks: [docusRulePack] })],
+      });
+
+      expect(result.diagnostics.map(({ ruleId }) => ruleId)).toEqual([
+        "nuxt-content/links/no-broken-internal-to-link",
+      ]);
+      expect(result.diagnostics[0]?.message).toContain(fixture.missing);
+    },
+  );
+});
+
 test("Docus app.vue shadow rule reports empty local app shell only", async () => {
   await withFixture(
     {

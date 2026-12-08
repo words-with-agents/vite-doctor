@@ -1,5 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import { createProjectFixture } from "../../../src/core/testkit.ts";
+import { nuxtRulePacks } from "../../../src/rule-packs/nuxt/rules/index.ts";
 import { runNuxtAppRuleFixture } from "../../rule-fixtures.ts";
 import { preferUseHeadSafeForUntrustedValues as rule } from "../../../src/rule-packs/nuxt/rules/nuxt/prefer-use-head-safe-for-untrusted-values.ts";
 
@@ -423,4 +424,10 @@ test.each([
 ])("accepts runtime title and meta content that Unhead escapes in %s", async (_case, source) => {
   const result = await runNuxtAppRuleFixture(rule, `<script setup lang="ts">${source}</script>`);
   expect(result.diagnostics).toEqual([]);
+});
+
+test("NUXT0056 is part of the strict preset only", () => {
+  const nuxtPack = nuxtRulePacks().find((pack) => pack.name === "vite-doctor/nuxt");
+  expect(nuxtPack?.presets.recommended).not.toContain(rule.meta.id);
+  expect(nuxtPack?.presets.strict).toContain(rule.meta.id);
 });

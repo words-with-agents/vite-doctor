@@ -59,7 +59,6 @@ const rules = [
   noV2Imports,
   noClientComposablesInServer,
   noBrowserApiInServer,
-  preferRouteMethodSuffix,
   requireDefaultHandler,
   noUnguardedAlsEnterWith,
   requireAbsoluteGeneratedPaths,
@@ -75,7 +74,12 @@ const rules = [
   requireDeclaredGuard,
 ];
 
-const strictOnlyRules = [preferServerUtils, noModuleScopeResponseCache, noUndeclaredStorageMount];
+const strictOnlyRules = [
+  preferServerUtils,
+  noModuleScopeResponseCache,
+  noUndeclaredStorageMount,
+  preferRouteMethodSuffix,
+];
 
 const nitroRulePack = defineRulePack({
   name: "vite-doctor/nitro",

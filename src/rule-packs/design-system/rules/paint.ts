@@ -366,6 +366,15 @@ export function tailwindPaletteColor(name: string): Rgb | undefined {
   return typeof value === "string" ? parseRgb(value) : undefined;
 }
 
+/** A fill white text reads on at 7:1 or better, so no mode changes what sits on it. */
+export function isDarkFill([r, g, b]: Rgb): boolean {
+  const linear = (channel: number) => {
+    const value = channel / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b) <= 0.1;
+}
+
 export function hexColor(rgb: Rgb): string {
   const channel = (value: number) =>
     Math.round(Math.max(0, Math.min(255, value)))
