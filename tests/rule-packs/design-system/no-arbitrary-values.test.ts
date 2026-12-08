@@ -777,13 +777,27 @@ test("skips whole border widths and stroke numbers on Tailwind v4, where any who
 test("skips em values, which follow the element's font, and keeps tracking and literal colors", async () => {
   const result = await findings({
     "src/styles.css": v4Theme,
-    "src/Card.vue":
-      '<template><div class="w-[1em] h-[1em] text-[0.85em] before:top-[0.6em] min-h-[1.5em] size-[1.15em] tracking-[0.18em] p-[13px] shadow-[0_0_0.5em_#ff0000]" /></template>',
+    "src/Card.vue": `<template><div class="w-[1em] h-[1em] text-[0.85em] text-[1em] rounded-[1em]
+        text-[0.85em]/6 before:top-[0.6em] min-h-[1.5em] size-[1.15em] tracking-[0.18em]
+        p-[13px] shadow-[0_0_0.5em_#ff0000] bg-[url(/icons/logo_1em_dark.svg)] font-['foo_1em_bar']" /></template>`,
   });
   expect(result.map(({ className }) => className)).toEqual([
     "tracking-[0.18em]",
     "p-[13px]",
     "shadow-[0_0_0.5em_#ff0000]",
+    "bg-[url(/icons/logo_1em_dark.svg)]",
+    "font-['foo_1em_bar']",
+  ]);
+});
+
+test("reports em values that match an active theme step without changing units", async () => {
+  const result = await findings({
+    "src/styles.css": `${v4Theme}@theme { --text-caption: 1em; --radius-card: 1em; }`,
+    "src/Card.vue": '<template><div class="text-[1em]/6 rounded-[1em] text-[0.85em]" /></template>',
+  });
+  expect(result.map(({ className, fix }) => [className, fix])).toEqual([
+    ["text-[1em]/6", expect.stringContaining("text-caption/6")],
+    ["rounded-[1em]", expect.stringContaining("rounded-card")],
   ]);
 });
 
