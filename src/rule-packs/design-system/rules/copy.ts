@@ -262,7 +262,7 @@ export function designSystemCopy(
     darkMode?: "pair" | "dark-only";
     designDrift?: { name: string; declared: string; baseColor: string };
     declaredColor?: { name: string; declared: string; file: string };
-    defaultPalette?: { name: string; replacement: string; file: string };
+    defaultPalette?: { name: string; file: string };
     grayAlias?: boolean;
     attributeFix?: string;
     unreadLayers?: string[];
@@ -318,8 +318,8 @@ export function designSystemCopy(
       problem: (d) =>
         `"${d.className}" hardcodes a color. It is Tailwind's default ${palette.name}, which the theme in ${palette.file} includes.`,
       consequence: fixedColorConsequence,
-      fix: (d) =>
-        `Replace "${d.className}" with "${palette.replacement}", or declare --color-<name> in ${palette.file} for a new color.`,
+      fix: () =>
+        `Use a project color token, or declare --color-<name> in ${palette.file} if you need a new token.`,
     };
   if (
     rule === "no-arbitrary-values" &&

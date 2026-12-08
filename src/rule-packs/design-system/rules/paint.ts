@@ -217,6 +217,10 @@ export function tailwindPaletteName(rgb: Rgb): string | undefined {
   if (rgb[3] !== 1) return undefined;
   const hex = hexColor(rgb);
   for (const [hue, shades] of Object.entries(colors)) {
+    if (typeof shades === "string") {
+      const shadeRgb = parseRgb(shades);
+      if (shadeRgb && hexColor(shadeRgb) === hex) return hue;
+    }
     if (!isRecord(shades)) continue;
     for (const [shade, value] of Object.entries(shades)) {
       const shadeRgb = typeof value === "string" ? parseRgb(value) : undefined;

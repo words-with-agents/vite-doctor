@@ -477,11 +477,11 @@ function defaultPaletteColor(run: FileRun, messageId: string | undefined, classN
     return undefined;
   const parts = arbitraryUtility(className);
   if (!parts || parts.negative || (parts.hint && parts.hint !== "color")) return undefined;
-  const rgb = parseRgb(parts.value);
+  const rgb = parseRgb(parts.value.replace(/(?<!\\)_/g, " "));
   const name = rgb && tailwindPaletteName(rgb);
   const color =
     name && projectPaletteColor(run.ctx, run.themeFile, `${parts.utility}-${name}`, name);
-  if (!rgb || !name || !color) return undefined;
+  if (!rgb || !name || !color || color.rgb[3] !== rgb[3]) return undefined;
   if (
     !rgb
       .slice(0, 3)
@@ -493,7 +493,6 @@ function defaultPaletteColor(run: FileRun, messageId: string | undefined, classN
     return undefined;
   return {
     name,
-    replacement: `${parts.variants}${parts.leading}${parts.utility}-${name}${parts.modifier}${parts.trailing}`,
     file: relative(run.ctx.project.root, run.themeFile),
   };
 }
@@ -573,7 +572,9 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
       : undefined;
   const grayAlias = isGrayAlias(run, message, className);
   const declaredColor = declaredColorToken(run, message.messageId, className);
-  const defaultPalette = defaultPaletteColor(run, message.messageId, className);
+  const defaultPalette = declaredColor
+    ? undefined
+    : defaultPaletteColor(run, message.messageId, className);
   const editable =
     !partial &&
     !designDrift &&
