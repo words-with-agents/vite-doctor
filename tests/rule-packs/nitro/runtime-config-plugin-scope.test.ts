@@ -358,6 +358,26 @@ test.each([
     },
     "warn",
   ],
+  ...(
+    [
+      ["nuxt build --envName staging", "warn"],
+      ["pnpm exec nuxi generate --envName='staging'", "warn"],
+      ["nuxt build --env-name=staging", "warn"],
+      ["nuxt build --envName production", "info"],
+      ["echo 'nuxt build --envName staging' && nuxt build", "info"],
+    ] as const
+  ).map(
+    ([build, severity]) =>
+      [
+        `a Nuxt staging edge override with the build script ${build}`,
+        {
+          "nuxt.config.ts":
+            "export default defineNuxtConfig({ nitro: { preset: 'node-server' }, $env: { staging: { nitro: { preset: 'cloudflare-module' } } } })",
+          "package.json": JSON.stringify({ scripts: { build } }),
+        },
+        severity,
+      ] as const,
+  ),
   [
     "a Cloudflare HTTP storage driver, not a deployment preset",
     {

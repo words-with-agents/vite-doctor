@@ -309,23 +309,26 @@ function hasEdgePreset(input: Node | undefined): boolean {
   return preset !== undefined && EDGE_PRESET.test(kebabPreset(preset));
 }
 
-function configHasEdgePreset({ nitro, nuxt }: NitroConfigSource): boolean {
+function configHasEdgePreset(
+  { nitro, nuxt }: NitroConfigSource,
+  nuxtBuildEnvironments: ReadonlySet<string>,
+): boolean {
   return (
     hasEdgePreset(findProperty(nitro, "preset")) ||
-    [nitro, nuxt].some((options) =>
-      [
-        findProperty(options, "$production"),
-        findProperty(findProperty(options, "$env"), "production"),
-      ].some((override) =>
-        hasEdgePreset(
-          findProperty(options === nuxt ? findProperty(override, "nitro") : override, "preset"),
+    hasEdgePreset(findProperty(findProperty(nitro, "$production"), "preset")) ||
+    hasEdgePreset(
+      findProperty(findProperty(findProperty(nitro, "$env"), "production"), "preset"),
+    ) ||
+    (nuxt != null &&
+      [...nuxtBuildEnvironments].some((envName) =>
+        [findProperty(nuxt, `$${envName}`), findProperty(findProperty(nuxt, "$env"), envName)].some(
+          (override) => hasEdgePreset(findProperty(findProperty(override, "nitro"), "preset")),
         ),
-      ),
-    )
+      ))
   );
 }
 
-function scriptHasEdgeEvidence(script: string): boolean {
+function scriptHasEdgeEvidence(script: string, nuxtBuildEnvironments: Set<string>): boolean {
   for (const [command] of script.matchAll(/(?:"(?:\\.|[^"\\])*"|'[^']*'|[^'";&|\n])+/g)) {
     const text = command.trim();
     const assignment = PRESET_ASSIGNMENT.exec(text);
@@ -339,30 +342,36 @@ function scriptHasEdgeEvidence(script: string): boolean {
     )
       return true;
     const build =
-      /^(?:(?:npx|pnpm (?:dlx|exec)|bunx)\s+)?(?:nuxt|nuxi|nitro|nitropack)\s+(?:build|generate)\b/.exec(
+      /^(?:(?:npx|pnpm (?:dlx|exec)|bunx)\s+)?(nuxt|nuxi|nitro|nitropack)\s+(?:build|generate)(?=\s|$)/.exec(
         text,
       );
     if (!build) continue;
     const args = text.slice(build[0].length).match(/(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s'"])+/g) ?? [];
-    if (
-      args.some((arg, index) => {
-        const value =
-          arg === "--preset"
-            ? args[index + 1]
-            : arg.startsWith("--preset=")
-              ? arg.slice(9)
-              : undefined;
-        return (
-          value !== undefined && EDGE_PRESET.test(kebabPreset(value.replace(/^["']|["']$/g, "")))
-        );
-      })
-    )
-      return true;
+    const isNuxt = build[1] === "nuxt" || build[1] === "nuxi";
+    let envName: string | undefined;
+    for (const [index, arg] of args.entries()) {
+      if (arg === "--") break;
+      const equals = arg.indexOf("=");
+      const flag = equals < 0 ? arg : arg.slice(0, equals);
+      if (flag !== "--preset" && !(isNuxt && (flag === "--envName" || flag === "--env-name")))
+        continue;
+      const value = (equals < 0 ? args.at(index + 1) : arg.slice(equals + 1))?.replace(
+        /^["']|["']$/g,
+        "",
+      );
+      if (!value || value.startsWith("-")) continue;
+      if (flag === "--preset") {
+        if (EDGE_PRESET.test(kebabPreset(value))) return true;
+      } else {
+        envName = value;
+      }
+    }
+    if (envName) nuxtBuildEnvironments.add(envName);
   }
   return false;
 }
 
-function manifestHasEdgeEvidence(manifest: unknown): boolean {
+function manifestHasEdgeEvidence(manifest: unknown, nuxtBuildEnvironments: Set<string>): boolean {
   if (!isRecord(manifest)) return false;
   for (const field of [
     "dependencies",
@@ -380,7 +389,8 @@ function manifestHasEdgeEvidence(manifest: unknown): boolean {
   return (
     isRecord(manifest.scripts) &&
     Object.values(manifest.scripts).some(
-      (script) => typeof script === "string" && scriptHasEdgeEvidence(script),
+      (script) =>
+        typeof script === "string" && scriptHasEdgeEvidence(script, nuxtBuildEnvironments),
     )
   );
 }
@@ -396,8 +406,14 @@ export function nitroReadsEnvAtStart(ctx: RuleContext): boolean {
   if (typeof preset === "string") return START_ENV_PRESET.test(preset);
   const root = ctx.project.root;
   if (CLOUDFLARE_CONFIGS.some((file) => ctx.fs.exists(resolve(root, file)))) return false;
-  if (manifestHasEdgeEvidence(ctx.fs.readJson(resolve(root, "package.json")))) return false;
-  return !nitroConfigSources(ctx).some(configHasEdgePreset);
+  const nuxtBuildEnvironments = new Set(["production"]);
+  if (
+    manifestHasEdgeEvidence(ctx.fs.readJson(resolve(root, "package.json")), nuxtBuildEnvironments)
+  )
+    return false;
+  return !nitroConfigSources(ctx).some((source) =>
+    configHasEdgePreset(source, nuxtBuildEnvironments),
+  );
 }
 
 function kebabPreset(name: string) {
