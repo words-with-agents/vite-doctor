@@ -453,6 +453,26 @@ describe("audit and verdicts CLI", () => {
     expect(stdout).toContain(JSON.stringify({ ...record, file: "app/gone.vue" }));
   });
 
+  it("prunes stale verdicts, keeps the others and removes an emptied file", () => {
+    const record = { ...verdict, evidence: findingEvidence(verdict, pin) };
+    const dir = join(lab, "perf", "verdicts", "elk");
+    mkdirSync(dir, { recursive: true });
+    const write = (code: string, lines: object[]) =>
+      writeFileSync(
+        join(dir, `${code}.jsonl`),
+        lines.map((line) => `${JSON.stringify(line)}\n`).join(""),
+      );
+    write("VUE0036", [record, { ...record, file: "app/gone.vue" }]);
+    write("VUE0037", [{ ...record, code: "VUE0037" }]);
+    const pruned = run(["verdicts", "prune", "--inventory", inventory]);
+    expect(pruned.status, pruned.stderr).toBe(0);
+    expect(pruned.stdout).toContain("Pruned 2 stale verdicts from 2 files.");
+    expect(readFileSync(join(dir, "VUE0036.jsonl"), "utf8")).toBe(`${JSON.stringify(record)}\n`);
+    expect(existsSync(join(dir, "VUE0037.jsonl"))).toBe(false);
+    const audit = run(["audit", "--inventory", inventory, "--allow-unread"]);
+    expect(audit.stdout).not.toContain("stale");
+  });
+
   it("qualifies a pass and lists evidence gaps even with no observed findings", () => {
     const original = JSON.parse(readFileSync(inventory, "utf8"));
     writeFileSync(

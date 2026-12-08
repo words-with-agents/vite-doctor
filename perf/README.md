@@ -210,6 +210,10 @@ verdict for the same finding, and keeps each file sorted by position. Never writ
 message alone, and never give a finding the verdict of a cluster you sampled: a finding nobody read
 stays unread.
 
+`pnpm perf verdicts prune --inventory <file>` deletes the verdicts that `audit` counts as stale for that inventory (no
+matching finding and evidence, in a corpus the inventory ran) and removes a file it empties. Verdicts of
+a corpus that failed in the inventory stay. Run `audit --inventory <file> --stale` first to read what goes.
+
 ### Audit a code's false rate
 
 `pnpm perf audit --inventory .perf-lab/inventory/<label>.json [--max-false <pct>] [--allow-unread]

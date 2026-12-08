@@ -30,6 +30,7 @@ import {
 import { codeTable, findingSites, inventoryFinding, tallyCodes } from "./inventory.mjs";
 import {
   auditTable,
+  findingKey,
   joinVerdicts,
   mergeVerdicts,
   overMaxFalse,
@@ -776,7 +777,10 @@ async function verdicts() {
   const [action, file] = positionals;
   if (action === "todo") return verdictsTodo();
   if (action === "add") return verdictsAdd(file);
-  throw new Error("Expected perf verdicts todo or perf verdicts add. See perf/README.md.");
+  if (action === "prune") return verdictsPrune();
+  throw new Error(
+    "Expected perf verdicts todo, perf verdicts add or perf verdicts prune. See perf/README.md.",
+  );
 }
 
 function verdictsTodo() {
@@ -859,6 +863,25 @@ function verdictsAdd(file) {
   console.log(
     `Recorded ${added.length} verdicts in ${byFile.size} files${replaced ? `, replacing ${replaced}` : ""}.`,
   );
+}
+
+function verdictsPrune() {
+  const { stale } = joinVerdicts(readInventory(), loadVerdicts());
+  const drop = new Set(stale.map(findingKey));
+  const files = new Set(stale.map(({ corpus, code }) => join(corpus, `${code}.jsonl`)));
+  for (const path of files) {
+    const target = join(verdictsDir, path);
+    const [corpus, file] = path.split("/");
+    const code = file.slice(0, -".jsonl".length);
+    const kept = parseVerdictFile(readFileSync(target, "utf8"), {
+      corpus,
+      code,
+      where: path,
+    }).filter((verdict) => !drop.has(findingKey(verdict)));
+    if (kept.length) writeFileSync(target, mergeVerdicts([], kept).text);
+    else rmSync(target);
+  }
+  console.log(`Pruned ${stale.length} stale verdicts from ${files.size} files.`);
 }
 
 // Every finding of every code on the selected corpora, for labeling. Each corpus runs under a config
