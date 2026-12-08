@@ -1,1 +1,0 @@
-{"corpus":"nuxt-com","code":"NUXT0029","file":"app/app.vue","line":51,"column":28,"message":"document is browser-only, and app/app.vue:58 calls markdownLink() while Nuxt renders on the server.","verdict":"false","cluster":"browser global in a lazy callback","reason":"read before round 10 in a fully read false cluster","reader":"audit-before-r10","doctor":"70d676f99"}
