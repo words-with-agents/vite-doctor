@@ -65,7 +65,10 @@ test.each(["api/index.ts", "routes/index.ts", "server/api/index.ts"])(
     const result = await runRuleFixture({
       rule: requireEventRuntimeConfigInServer,
       framework: "nitro",
-      files: { [file]: "export default defineEventHandler((event) => useRuntimeConfig())" },
+      files: {
+        "wrangler.toml": "name = 'x'",
+        [file]: "export default defineEventHandler((event) => useRuntimeConfig())",
+      },
     });
     expect(result.diagnostics.map((diagnostic) => diagnostic.ruleId)).toEqual([
       requireEventRuntimeConfigInServer.meta.id,

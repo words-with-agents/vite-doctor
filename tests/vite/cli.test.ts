@@ -1607,6 +1607,7 @@ test("installed Nitro 2 and H3 v1 activate only their generation of runtime conf
   await withFixture(
     {
       ...nuxtRuntimeFixture({ nuxt: "4.2.0", nitro: "2.12.0", h3: "1.15.4" }),
+      "wrangler.toml": "name = 'x'",
       "server/api/config.ts":
         'import { defineConfig } from "nitropack"\nimport { useBase } from "h3"\nexport default defineEventHandler(() => useRuntimeConfig())\n',
     },

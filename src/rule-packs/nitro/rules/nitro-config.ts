@@ -294,7 +294,6 @@ function resolveDeployPreset(ctx: RuleContext): string | null | undefined {
   return presets.values().next().value;
 }
 
-const START_ENV_PRESET = /^(?:node(?:-|$)|bun$|(?:vercel|netlify)(?:-static)?$)/;
 const EDGE_DEPENDENCY = /cloudflare|wrangler|workerd|deno[-_]deploy|[-/]edge\b|nuxthub/i;
 const EDGE_PRESET = /^(?:(?:cloudflare|deno)(?:-[\w-]+)?|[\w-]+-edge)$/;
 const CLOUDFLARE_CONFIGS = ["wrangler.toml", "wrangler.json", "wrangler.jsonc"];
@@ -410,23 +409,22 @@ function manifestHasEdgeEvidence(manifest: unknown, nuxtBuildEnvironments: Set<s
 }
 
 /**
- * Whether the deployment target reads process.env once at start, so config resolved at start
- * equals config resolved per request. A preset Doctor reads decides. Otherwise the project counts
- * as a start-time deployment unless it shows edge evidence: a Wrangler config, an edge
- * dependency or deployment command, or an edge preset in a Nitro options object.
+ * Whether the project shows edge deployment evidence: a resolved edge preset, a Wrangler config,
+ * an edge dependency or deployment command, or an edge preset in a Nitro options object. A
+ * resolved preset decides on its own.
  */
-export function nitroReadsEnvAtStart(ctx: RuleContext): boolean {
+export function nitroHasEdgeEvidence(ctx: RuleContext): boolean {
   const preset = deployPresetEvidence(ctx);
-  if (typeof preset === "string") return START_ENV_PRESET.test(preset);
+  if (typeof preset === "string") return EDGE_PRESET.test(kebabPreset(preset));
   const root = ctx.project.root;
-  if (CLOUDFLARE_CONFIGS.some((file) => ctx.fs.exists(resolve(root, file)))) return false;
+  if (CLOUDFLARE_CONFIGS.some((file) => ctx.fs.exists(resolve(root, file)))) return true;
   const nuxtBuildEnvironments = new Set(["production"]);
-  if (
-    manifestHasEdgeEvidence(ctx.fs.readJson(resolve(root, "package.json")), nuxtBuildEnvironments)
-  )
-    return false;
-  return !nitroConfigSources(ctx).some((source) =>
-    configHasEdgePreset(source, nuxtBuildEnvironments),
+  return (
+    manifestHasEdgeEvidence(
+      ctx.fs.readJson(resolve(root, "package.json")),
+      nuxtBuildEnvironments,
+    ) ||
+    nitroConfigSources(ctx).some((source) => configHasEdgePreset(source, nuxtBuildEnvironments))
   );
 }
 

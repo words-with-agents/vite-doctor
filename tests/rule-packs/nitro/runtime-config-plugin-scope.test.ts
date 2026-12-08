@@ -46,7 +46,7 @@ test.each([
   const result = await runRuleFixture({
     rule: requireEventRuntimeConfigInServer,
     framework: "nuxt",
-    files: { [file]: source },
+    files: { "wrangler.toml": "name = 'x'", [file]: source },
   });
   expect(result.diagnostics).toEqual([]);
 });
@@ -56,6 +56,7 @@ test("names the event binding in the runtime config suggestion", async () => {
     rule: requireEventRuntimeConfigInServer,
     framework: "nuxt",
     files: {
+      "wrangler.toml": "name = 'x'",
       "server/api/google-reviews.get.ts": `export default defineCachedEventHandler(
         (request) => fetchGoogleReviews(useRuntimeConfig().googleReviews),
         { maxAge: 3600 },
@@ -95,7 +96,7 @@ test.each([
   const result = await runRuleFixture({
     rule: requireEventRuntimeConfigInServer,
     framework: "nuxt",
-    files: { "server/api/config.ts": source },
+    files: { "wrangler.toml": "name = 'x'", "server/api/config.ts": source },
   });
   expect(result.diagnostics).toHaveLength(1);
   expect(result.diagnostics[0]?.suggestion).toContain(`useRuntimeConfig(${event})`);
@@ -126,7 +127,7 @@ test.each([
   const result = await runRuleFixture({
     rule: requireEventRuntimeConfigInServer,
     framework: "nuxt",
-    files: { [file]: source },
+    files: { "wrangler.toml": "name = 'x'", [file]: source },
   });
   expect(result.diagnostics).toEqual([]);
 });
@@ -143,7 +144,7 @@ test.each([
   const result = await runRuleFixture({
     rule: requireEventRuntimeConfigInServer,
     framework: "nitro",
-    files: { "server/plugins/config.ts": source },
+    files: { "wrangler.toml": "name = 'x'", "server/plugins/config.ts": source },
   });
   expect(result.diagnostics).toEqual([]);
 });
@@ -167,7 +168,7 @@ test.each([
   const result = await runRuleFixture({
     rule: requireEventRuntimeConfigInServer,
     framework: "nitro",
-    files: { [file]: source },
+    files: { "wrangler.toml": "name = 'x'", [file]: source },
   });
   expect(result.diagnostics.map((diagnostic) => diagnostic.ruleId)).toEqual([
     requireEventRuntimeConfigInServer.meta.id,
@@ -186,7 +187,7 @@ test.each([
     const result = await runRuleFixture({
       rule: requireEventRuntimeConfigInServer,
       framework,
-      files: { [file]: source },
+      files: { "wrangler.toml": "name = 'x'", [file]: source },
     });
     expect(result.diagnostics).toHaveLength(1);
     expect(result.diagnostics[0]!.range!.start).toBe(source.lastIndexOf("useRuntimeConfig()"));
@@ -211,7 +212,10 @@ test.each(["plugins/config.ts", "server/plugins/config.ts"])(
     const result = await runRuleFixture({
       rule: requireEventRuntimeConfigInServer,
       framework: "nitro",
-      files: { [file]: "export default function startup(app) { initialize(useRuntimeConfig()) }" },
+      files: {
+        "wrangler.toml": "name = 'x'",
+        [file]: "export default function startup(app) { initialize(useRuntimeConfig()) }",
+      },
     });
     expect(result.diagnostics).toEqual([]);
   },
@@ -224,6 +228,7 @@ test.each(["utils/config.ts", "server/utils/config.ts"])(
       rule: requireEventRuntimeConfigInServer,
       framework: "nitro",
       files: {
+        "wrangler.toml": "name = 'x'",
         [file]:
           "import type { H3Event as RequestEvent } from 'h3'; export function readConfig(request: RequestEvent) { return useRuntimeConfig() }",
       },
@@ -256,11 +261,11 @@ const proxyHandler = `export default defineCachedEventHandler(async (event) => {
 })`;
 
 test.each([
-  ["a vercel.json", { "vercel.json": "{}" }, "info"],
+  ["a vercel.json", { "vercel.json": "{}" }, "quiet"],
   [
     "a node-server preset",
     { "nuxt.config.ts": "export default defineNuxtConfig({ nitro: { preset: 'node-server' } })" },
-    "info",
+    "quiet",
   ],
   [
     "a vercel.json next to a wrangler.toml",
@@ -306,7 +311,7 @@ test.each([
     },
     "warn",
   ],
-  ["no deployment evidence", {}, "info"],
+  ["no deployment evidence", {}, "quiet"],
   [
     "a Cloudflare dependency",
     { "package.json": JSON.stringify({ devDependencies: { wrangler: "^4.0.0" } }) },
@@ -332,7 +337,7 @@ test.each([
       "nuxt.config.ts":
         "export default defineNuxtConfig({ nitro: { preset: process.env.PREVIEW ? undefined : 'netlify-static' } })",
     },
-    "info",
+    "quiet",
   ],
   [
     "a conditional preset that names Cloudflare",
@@ -361,16 +366,16 @@ test.each([
   ...(
     [
       ["nuxt build --envName staging", "warn"],
-      ["pnpm exec nuxi generate --envName='staging'", "info"],
-      ["nuxt build --envName staging --prerender", "info"],
-      ["nuxt build --prerender=true --envName staging", "info"],
+      ["pnpm exec nuxi generate --envName='staging'", "quiet"],
+      ["nuxt build --envName staging --prerender", "quiet"],
+      ["nuxt build --prerender=true --envName staging", "quiet"],
       ["nuxt build --prerender=false --envName staging", "warn"],
       ["nuxt build --prerender --no-prerender --envName staging", "warn"],
-      ["nuxt build --prerender --preset=cloudflare-module --envName staging", "info"],
+      ["nuxt build --prerender --preset=cloudflare-module --envName staging", "quiet"],
       ["nuxt generate --envName staging && nuxt build --envName staging", "warn"],
       ["nuxt build --env-name=staging", "warn"],
-      ["nuxt build --envName production", "info"],
-      ["echo 'nuxt build --envName staging' && nuxt build", "info"],
+      ["nuxt build --envName production", "quiet"],
+      ["echo 'nuxt build --envName staging' && nuxt build", "quiet"],
     ] as const
   ).map(
     ([build, severity]) =>
@@ -390,7 +395,7 @@ test.each([
       "nitro.config.ts":
         "export default defineNitroConfig({ storage: { kv: { driver: 'cloudflare-kv-http' } } })",
     },
-    "info",
+    "quiet",
   ],
   [
     "Cloudflare mentioned in manifest prose, not deployment settings",
@@ -400,16 +405,18 @@ test.each([
         scripts: { build: "nuxt build", docs: "echo 'wrangler deploy'" },
       }),
     },
-    "info",
+    "quiet",
   ],
 ] as const)(
-  "reports useRuntimeConfig() without the event with %s",
+  "handles useRuntimeConfig() without the event with %s",
   async (_name, files, severity) => {
     const result = await runRuleFixture({
       rule: requireEventRuntimeConfigInServer,
       framework: "nuxt",
       files: { ...files, "server/routes/tmdb/[...path].ts": proxyHandler },
     });
-    expect(result.diagnostics.map((item) => item.severity)).toEqual([severity]);
+    expect(result.diagnostics.map((item) => item.severity)).toEqual(
+      severity === "warn" ? ["warn"] : [],
+    );
   },
 );

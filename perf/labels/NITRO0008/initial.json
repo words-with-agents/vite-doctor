@@ -1,37 +1,6 @@
 {
   "rule": "nitro/runtime/require-event-runtime-config-in-server",
-  "positives": [
-    {
-      "corpus": "elk",
-      "file": "server/api/[server]/clear.ts",
-      "line": 8,
-      "note": "useRuntimeConfig() in an event handler that has the request event"
-    },
-    {
-      "corpus": "activist",
-      "file": "server/api/auth/[...path].ts",
-      "line": 4,
-      "note": "handler reads config without passing event"
-    },
-    {
-      "corpus": "activist",
-      "file": "server/api/session/login.ts",
-      "line": 14,
-      "note": "same in a login handler"
-    },
-    {
-      "corpus": "kun-galgame",
-      "file": "apps/web/server/utils/kunOgRedirect.ts",
-      "line": 13,
-      "note": "util takes an H3Event and does not pass it"
-    },
-    {
-      "corpus": "agency-os",
-      "file": "server/api/proxy/[...].ts",
-      "line": 4,
-      "note": "proxy handler reads config without event"
-    }
-  ],
+  "positives": [],
   "controls": [
     {
       "corpus": "kun-galgame",
