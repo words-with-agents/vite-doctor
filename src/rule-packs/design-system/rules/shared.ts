@@ -310,6 +310,7 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     ((report.themePreview && isPreviewColor(className, report.messageKind)) ||
       isCustomArbitraryUtility(className, version?.major) ||
       isThemeVariableUtility(className) ||
+      (report.arbitraryValueKind !== "arbitraryValueWithScale" && isThemeComposite(className)) ||
       (report.arbitraryValueKind !== "arbitraryValueWithScale" && isKeywordValue(className)) ||
       (report.arbitraryValueKind === "arbitraryValue" && isUnscaledUtility(className)) ||
       isKnownUnthemedProperty(className) ||
@@ -920,6 +921,38 @@ function isThemeVariableUtility(token: string): boolean {
   const base = baseUtility(token);
   const withoutVariables = base.replace(variableReference, "");
   return withoutVariables !== base && !/[[\]]/.test(withoutVariables);
+}
+
+const paintUtility =
+  /^(?:bg|shadow|inset-shadow|text-shadow|drop-shadow|border(?:-[xytrblse]|-b[se])?|ring|ring-offset|inset-ring|outline|divide|decoration|accent|caret|fill|stroke|from|via|to|placeholder)$/;
+const paintProperty =
+  /^(?:background(?:-image|-color)?|box-shadow|text-shadow|filter|border(?:-[a-z]+)?|outline(?:-color)?|color|fill|stroke)$/;
+
+// `hsl(var(--x))` stays out: it is invalid when the theme variable holds an oklch value.
+const themeDerivedColor = /^(?:[a-z]+\(\s*from\s+var\(|(?:oklch|oklab|lch|lab)\(\s*var\()/i;
+
+// `shadow-[0_0_0_1px_var(--sidebar-border)]` and `bg-[oklch(from_var(--primary)_0.9_c_h)]` compose the
+// theme's own colors into a value no named step holds. A literal color anywhere in them still reports.
+function isThemeComposite(token: string): boolean {
+  const parts = arbitraryUtility(token);
+  const base = baseUtility(token);
+  const property = /^!?\[([a-z][a-z-]*):([^\]]+)\]!?$/.exec(base);
+  const value =
+    parts &&
+    !parts.negative &&
+    paintUtility.test(parts.utility) &&
+    /^(?:color|image|)$/.test(parts.hint)
+      ? parts.value
+      : property && paintProperty.test(property[1])
+        ? property[2]
+        : undefined;
+  return (
+    value !== undefined &&
+    value.includes("var(") &&
+    literalColors(value).every(
+      ({ text }) => themeDerivedColor.test(text) || /^transparent$/i.test(text),
+    )
+  );
 }
 
 const knownUnthemedProperties = new Set([

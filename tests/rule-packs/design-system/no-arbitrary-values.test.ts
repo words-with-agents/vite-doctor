@@ -775,6 +775,18 @@ test("skips whole border widths and stroke numbers on Tailwind v4, where any who
   );
 });
 
+test("skips composites built only from theme variables, and keeps any literal color", async () => {
+  const quiet =
+    "shadow-[0_0_0_1px_var(--sidebar-border)] bg-[oklch(from_var(--primary)_0.88_calc(c*0.5)_h)] [background-image:linear-gradient(90deg,var(--a),var(--b))] [background:color-mix(in_srgb,var(--accent)_12%,transparent)] drop-shadow-[0_1px_4px_var(--k-bg-50)]";
+  const loud =
+    "shadow-[0_0_0_1px_#ff0000] shadow-[0_0_0_1px_var(--sidebar-border),0_2px_4px_rgba(0,0,0,0.2)] [background:color-mix(in_srgb,var(--accent)_12%,#fff)] bg-[oklch(from_var(--primary)_0.88_calc(c*0.5)_h)_linear-gradient(red,blue)] shadow-[0_0_0_1px_hsl(var(--sidebar-border))]";
+  const result = await findings({
+    "src/styles.css": v4Theme,
+    "src/Card.vue": `<template><div class="${quiet}" /><div class="${loud}" /></template>`,
+  });
+  expect(result.map(({ className }) => className)).toEqual(loud.split(" "));
+});
+
 test("reports hardcoded widths when Tailwind v4 declares a matching step", async () => {
   const result = await findings({
     "src/styles.css": `${v4Theme}@theme {
