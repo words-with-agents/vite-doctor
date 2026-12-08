@@ -118,7 +118,7 @@ export function findIndentedJsonOutput(
     position: OutputPosition,
     depth: number,
     anchor?: Node,
-    strings: ReadonlySet<string> = NO_STRINGS,
+    strings: ReadonlySet<number> = NO_STRINGS,
   ) {
     const node = unwrapExpression(expression, TYPE_AND_PARENS);
     const read = (child: Node | null | undefined, next = position) =>
@@ -158,9 +158,11 @@ export function findIndentedJsonOutput(
 
     if (node?.type !== "CallExpression") return;
     if (isJsonStringify(current, node.callee)) {
-      const subject = unwrapExpression(node.arguments.at(0), TYPE_AND_PARENS);
-      const passesString = subject?.type === "Identifier" && strings.has(subject.name);
-      if ((position === "text" || position === "result") && hasLiteralIndent(node) && !passesString)
+      if (
+        (position === "text" || position === "result") &&
+        hasLiteralIndent(node) &&
+        !stringifiesIncomingString(current, node, strings)
+      )
         found.push({ anchor: anchor ?? node, module: current, node, source: "stringify" });
       return;
     }
@@ -524,20 +526,45 @@ function isNitroToolResult(module: ParsedModule, callee: Node, nuxtToolkit: bool
   });
 }
 
-const NO_STRINGS: ReadonlySet<string> = new Set();
+const NO_STRINGS: ReadonlySet<number> = new Set();
 
-/** Parameters a call fills with a string, which `JSON.stringify()` quotes without indenting. */
-function stringParameters(fn: FunctionNode, args: readonly Node[]): ReadonlySet<string> {
-  const names = new Set<string>();
-  fn.params.forEach((param, index) => {
-    const argument = unwrapExpression(args.at(index), TYPE_AND_PARENS);
+function stringParameters(fn: FunctionNode, args: readonly Node[]): ReadonlySet<number> {
+  if (!args.length) return NO_STRINGS;
+  const bindings = new Set<number>();
+  for (const [index, param] of fn.params.entries()) {
+    const arg = args.at(index);
+    if (!arg || arg.type === "SpreadElement") break;
+    const argument = unwrapExpression(arg, TYPE_AND_PARENS);
     if (
       param.type === "Identifier" &&
-      (argument?.type === "TemplateLiteral" || staticString(argument))
+      (argument.type === "TemplateLiteral" || staticString(argument) !== undefined)
     )
-      names.add(param.name);
-  });
-  return names;
+      bindings.add(param.start);
+  }
+  return bindings;
+}
+
+function stringifiesIncomingString(
+  module: ParsedModule,
+  call: CallExpression,
+  strings: ReadonlySet<number>,
+): boolean {
+  if (!strings.size) return false;
+  const subject = unwrapExpression(call.arguments.at(0), TYPE_AND_PARENS);
+  if (subject?.type !== "Identifier") return false;
+  const binding = module.references.get(subject.start)?.resolved;
+  const definition = binding?.defs[0];
+  if (
+    !binding ||
+    binding.defs.length !== 1 ||
+    definition?.type !== "Parameter" ||
+    !strings.has(definition.name.range[0]) ||
+    binding.references.some((reference) => reference.isWrite())
+  )
+    return false;
+
+  const replacer = unwrapExpression(call.arguments.at(1), TYPE_AND_PARENS);
+  return replacer?.type === "Literal" || replacer?.type === "ArrayExpression";
 }
 
 function hasLiteralIndent(call: CallExpression): boolean {
