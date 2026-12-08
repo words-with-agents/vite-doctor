@@ -442,6 +442,10 @@ function stringValue(node: LintNode | undefined): string | undefined {
       return typeof node.value === "string" ? node.value : undefined;
     case "TemplateLiteral":
       return node.quasis.map(({ value }) => value.cooked ?? "").join(" ");
+    case "TemplateElement":
+      return node.parent?.type === "TemplateLiteral" && !node.parent.expressions.length
+        ? (node.value.cooked ?? undefined)
+        : undefined;
     default:
       return undefined;
   }
@@ -484,7 +488,9 @@ function isPaintContainer(element: AST.VElement): boolean {
   );
 }
 
-function paintClasses(node: LintNode | undefined): string[] | undefined {
+function paintClasses(reportNode: LintNode | undefined): string[] | undefined {
+  const node =
+    reportNode?.type === "TemplateElement" ? (reportNode.parent ?? undefined) : reportNode;
   if (node?.parent?.type === "JSXAttribute") {
     const attribute = node.parent;
     const tag = attribute.parent;
@@ -552,7 +558,8 @@ function ancestorClasses(node: LintNode | undefined): Array<string[] | undefined
   return chain;
 }
 
-function vueClassArray(node: LintNode | undefined): string | undefined {
+function vueClassArray(reportNode: LintNode | undefined): string | undefined {
+  const node = reportNode?.type === "TemplateElement" ? reportNode.parent : reportNode;
   const array = node?.parent;
   if (
     (node?.type !== "Literal" &&

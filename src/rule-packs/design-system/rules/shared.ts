@@ -114,6 +114,8 @@ interface FileRun {
   /** Colors the theme stylesheet declares in `@plugin` blocks, which @shadcn/lint does not read. */
   pluginColors: ReadonlySet<string>;
   semanticColors: ReadonlySet<string>;
+  /** Colors a `dark:` class may name to count as a dark counterpart: the theme's, plus a plugin's own. */
+  darkPairColors: ReadonlySet<string>;
   designDoc: DesignDoc | undefined;
   /** DESIGN.md color names for v4 palette findings. */
   designTokens: DesignDoc["named"] | undefined;
@@ -214,6 +216,8 @@ async function fileRun(
   const doc = rawColors || arbitrary ? designDoc(ctx) : undefined;
   const themeFile = rawColors || arbitrary ? lint.themeFileFor(ctx.file.path) : null;
   const version = arbitrary ? tailwindVersion(ctx) : undefined;
+  const pluginColors =
+    rawColors && themeFile ? pluginThemeColors(ctx, themeFile) : new Set<string>();
   return {
     ctx,
     options,
@@ -225,10 +229,15 @@ async function fileRun(
     tailwindConfig,
     masks,
     layers,
-    pluginColors: rawColors && themeFile ? pluginThemeColors(ctx, themeFile) : new Set(),
+    pluginColors,
     semanticColors: rawColors
       ? new Set([...(lint.colorTokensFor(ctx.file.path) ?? []), ...(layers?.colors ?? [])])
       : new Set<string>(),
+    darkPairColors: new Set([
+      ...(lint.colorTokensFor(ctx.file.path) ?? []),
+      ...(layers?.colors ?? []),
+      ...pluginColors,
+    ]),
     designDoc: doc,
     designTokens:
       rawColors && doc?.named.size && tailwindVersion(ctx)?.major === 4 ? doc.named : undefined,
@@ -252,7 +261,7 @@ function ownsFinding(run: FileRun, message: Linter.LintMessage): boolean {
   const status =
     !!value &&
     statusHue.test(value) &&
-    darkModeOf(report, run.semanticColors, run.nuxtUi, report?.classArray) === "pair" &&
+    darkModeOf(report, run.darkPairColors, run.nuxtUi, report?.classArray) === "pair" &&
     !designToken(run, className);
   return status === (statusPairs === "only");
 }
@@ -280,11 +289,7 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     playsDocumentedRole(run.designDoc, className)
   )
     return false;
-  if (
-    report?.defaultRawColorPolicy &&
-    !documentedColor &&
-    isOnFixedSurface(report, run.semanticColors, run.nuxtUi)
-  )
+  if (report?.defaultRawColorPolicy && !documentedColor && isOnFixedSurface(report, run))
     return false;
   if (
     report?.defaultRawColorPolicy &&
@@ -294,7 +299,7 @@ function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
     return false;
   if (
     isGrayAlias(run, message, className) &&
-    darkModeOf(report, run.semanticColors, run.nuxtUi, report?.classArray)
+    darkModeOf(report, run.darkPairColors, run.nuxtUi, report?.classArray)
   )
     return false;
   if (message.messageId?.startsWith("paletteClass") && isRainbowStop(report)) return false;
@@ -562,7 +567,7 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
     preservesSource(ctx, suggested.fix.range[0] + bomOffset, suggested.fix.range[1] + bomOffset);
   const darkMode = darkModeOf(
     report,
-    run.semanticColors,
+    run.darkPairColors,
     run.nuxtUi,
     options.statusPairs === "only" ? report?.classArray : undefined,
   );
@@ -869,8 +874,7 @@ function maySetBackgroundPaint(token: string, semanticColors: ReadonlySet<string
 
 function isOnFixedSurface(
   report: RecordedReport,
-  semanticColors: ReadonlySet<string>,
-  nuxtUi: ReturnType<typeof nuxtUiColors>,
+  { semanticColors, darkPairColors, nuxtUi }: FileRun,
 ): boolean {
   const className = report.data.className;
   const classList = report.classList;
@@ -878,7 +882,7 @@ function isOnFixedSurface(
   const flagged = classColor(className, semanticColors, nuxtUi);
   if (!flagged?.raw || flagged.dark) return false;
   if (!foregroundUtility.test(flagged.utility)) return false;
-  if (isPaired(classList, flagged, semanticColors, nuxtUi)) return false;
+  if (isPaired(classList, flagged, darkPairColors, nuxtUi)) return false;
   const backgrounds = new Set(
     classList.split(/\s+/).filter((token) => maySetBackgroundPaint(token, semanticColors)),
   );
@@ -920,18 +924,18 @@ function fixedPaint(run: FileRun, token: string): Rgb | undefined {
 
 /** `bg-blue-600 text-white`: the fill and its text are both fixed, so no mode changes the contrast between them. */
 function hasOwnFixedText(run: FileRun, report: RecordedReport): boolean {
-  const { semanticColors, nuxtUi } = run;
+  const { darkPairColors, nuxtUi } = run;
   const {
     classList,
     paintClasses,
     data: { className },
   } = report;
   if (!classList || !paintClasses || typeof className !== "string") return false;
-  const flagged = classColor(className, semanticColors, nuxtUi);
+  const flagged = classColor(className, darkPairColors, nuxtUi);
   if (!flagged?.raw || flagged.dark || flagged.utility !== "bg") return false;
   for (const token of paintClasses) {
-    const isBackground = maySetBackgroundPaint(token, semanticColors);
-    const color = classColor(token, semanticColors, nuxtUi);
+    const isBackground = maySetBackgroundPaint(token, darkPairColors);
+    const color = classColor(token, darkPairColors, nuxtUi);
     const utility = plainUtility(token);
     if (!isBackground && color?.utility !== "text" && !/^(?:text-(?:\[|\()|\[color:)/.test(utility))
       continue;
@@ -945,27 +949,27 @@ function hasOwnFixedText(run: FileRun, report: RecordedReport): boolean {
       return false;
   }
   return classList.split(/\s+/).some((token) => {
-    const text = classColor(token, semanticColors, nuxtUi);
+    const text = classColor(token, darkPairColors, nuxtUi);
     return text?.utility === "text" && (!text.variants || text.variants === flagged.variants);
   });
 }
 
 /** Whether the nearest opaque fill behind the element is a dark color that no mode changes. */
 function isOnFixedDarkPanel(run: FileRun, report: RecordedReport): boolean {
-  const { semanticColors, nuxtUi } = run;
+  const { darkPairColors, nuxtUi } = run;
   const {
     paintClasses,
     ancestorClasses,
     data: { className },
   } = report;
   if (!paintClasses || !ancestorClasses || typeof className !== "string") return false;
-  const flagged = classColor(className, semanticColors, nuxtUi);
+  const flagged = classColor(className, darkPairColors, nuxtUi);
   const paint = fixedPaint(run, className);
   if (!flagged?.raw || flagged.dark || !paint || (flagged.utility === "bg" && paint[3] === 1))
     return false;
   if (
     paintClasses.some((token) => {
-      const other = classColor(token, semanticColors, nuxtUi);
+      const other = classColor(token, darkPairColors, nuxtUi);
       return other?.dark && other.utility === flagged.utility;
     })
   )
@@ -976,7 +980,7 @@ function isOnFixedDarkPanel(run: FileRun, report: RecordedReport): boolean {
     let hasBase = false;
     const fills: Rgb[] = [];
     for (const token of tokens) {
-      if (!maySetBackgroundPaint(token, semanticColors)) continue;
+      if (!maySetBackgroundPaint(token, darkPairColors)) continue;
       if (paletteColorClass.exec(plainUtility(token))?.[1] !== "bg") return false;
       const fill = fixedPaint(run, token);
       if (!fill) return false;

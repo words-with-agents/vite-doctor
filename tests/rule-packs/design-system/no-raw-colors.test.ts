@@ -2008,6 +2008,7 @@ async function flaggedClasses(template: string, css = "") {
 
 test.each([
   '<span class="bg-emerald-500 text-white" />',
+  '<span :class="`bg-emerald-500 text-white`" />',
   `<span :class="done ? 'bg-emerald-500 text-white' : 'dark:text-slate-400'" />`,
   '<span class="inline-flex h-6 w-6 text-xs font-bold text-white bg-red-500 rounded-full border-2 border-white dark:border-gray-900" />',
   '<button class="bg-black px-5 text-sm text-white hover:bg-neutral-800" />',
@@ -2087,6 +2088,7 @@ test.each([
     "text-sky-600",
   ],
   ['<div class="bg-slate-950"><Card><p class="text-sky-600" /></Card></div>', "text-sky-600"],
+  ['<div class="bg-slate-950"><IconSmartphone class="text-sky-600" /></div>', "text-sky-600"],
   ['<div class="bg-slate-950"><p class="text-sky-600 dark:text-sky-400" /></div>', "text-sky-600"],
   ['<div><p class="text-sky-600" /></div>', "text-sky-600"],
 ])("keeps a color on a surface that can change (%s)", async (template, flagged) => {
@@ -2097,12 +2099,26 @@ test.each([
   [":root { --color-slate-950: white } .dark { --color-slate-950: black }", true],
   [":root { --color-slate-950: white }", true],
   [":root { --color-slate-950: #101010 }", false],
+  ["@theme { --color-slate-950: #101010 }", false],
+  ["@theme { --color-slate-950: #101010 } .dark { --color-slate-950: white }", true],
 ])("reads project panel paint (%s)", async (css, flagged) => {
   const classes = await flaggedClasses(
     '<div class="bg-slate-950"><p class="text-sky-600" /></div>',
     css,
   );
   expect(classes.includes("text-sky-600")).toBe(flagged);
+});
+
+test.each([
+  ["@theme { --color-white: #ffffff }", false],
+  ["@theme static { --color-white: #ffffff }", false],
+  ["@theme inline { --color-white: #ffffff }", false],
+  ["@theme inline { --color-white: var(--app-white) }", true],
+  ["@theme { --color-white: #ffffff } .dark { --color-white: black }", true],
+  ["@media (prefers-color-scheme: dark) { @theme { --color-white: #ffffff } }", true],
+])("requires unconditional literal project text paint (%s)", async (css, flagged) => {
+  const classes = await flaggedClasses('<div class="bg-blue-600 text-white" />', css);
+  expect(classes.includes("bg-blue-600")).toBe(flagged);
 });
 
 test.each(["emerald-500", "white"])(
@@ -2135,4 +2151,106 @@ test("keeps JSX fills when their paint can be overridden", async () => {
     "bg-red-500",
     "bg-blue-500",
   ]);
+});
+
+test.each([
+  ["bg-gray-200", "dark:bg-base-200"],
+  ["text-slate-700", "dark:text-primary"],
+])("counts a dark: daisyUI token as the dark counterpart of %s", async (flagged, dark) => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: { tailwindcss: "^4.0.0", daisyui: "^5.0.0" },
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": `@import "tailwindcss";
+@plugin "daisyui/index.js" { themes: light --default; prefix: "d-"; }
+@plugin "daisyui/theme" { name: "light"; default: true; --color-primary: #515271; --color-base-200: #f8fafc; }
+`,
+      "src/App.vue": `<template><div class="${flagged} ${dark}" /><div class="${flagged}" /></template>`,
+    },
+  });
+  const [paired, alone] = result.diagnostics
+    .flatMap(({ why, related }) => [why, ...(related ?? []).map(({ message }) => message)])
+    .filter((why) => why.startsWith(`"${flagged}"`));
+  expect(paired).toContain("only through its hand-written dark: pair");
+  expect(alone).toContain("stays the same");
+});
+
+test("counts the dark: class of a template literal binding as a dark-mode override", async () => {
+  const result = await runProjectFixture({
+    framework: "nuxt",
+    dependencies: grayLayerDependencies,
+    rules: [noRawColors],
+    files: {
+      ...grayLayerFixture,
+      "nuxt.config.ts": 'export default defineNuxtConfig({ modules: ["@nuxt/ui"] })',
+      "components/Quote.vue":
+        '<template><NuxtLink :class="`block border dark:border-gray-700`" /><span class="text-gray-500" /></template>',
+    },
+  });
+  expect(sites(result.diagnostics).map((d) => d.why.match(/^"([^"]+)"/)?.[1])).toEqual([
+    "text-gray-500",
+  ]);
+});
+
+const daisyCustomTheme = `@import "tailwindcss";
+@plugin "daisyui" { themes: custom --default; }
+@plugin "daisyui/theme" { name: "custom"; default: true; --color-primary: #515271; }
+`;
+
+test("keeps daisyUI text overrides on otherwise fixed paint", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: { ...tailwind, daisyui: "^5.0.0" },
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": daisyCustomTheme,
+      "src/App.vue": `<template>
+  <button class="bg-emerald-500 text-white dark:text-primary" />
+  <section class="bg-slate-950"><p class="text-sky-600 dark:text-primary" /></section>
+</template>`,
+    },
+  });
+  expect(findingFor(result.diagnostics, "bg-emerald-500")).toBeDefined();
+  expect(findingFor(result.diagnostics, "text-sky-600")).toMatchObject({
+    code: "DS0002",
+    why: expect.stringContaining("only through its hand-written dark: pair"),
+  });
+});
+
+test("keeps a raw foreground with a daisyUI dark counterpart on a fixed background", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: { ...tailwind, daisyui: "^5.0.0" },
+    rules: [noRawColors],
+    files: {
+      "src/styles.css": daisyCustomTheme,
+      "src/App.vue": `<template>
+  <div :class="\`bg-white text-gray-500 dark:text-primary\`" />
+  <div :class="\`bg-white text-slate-500\`" />
+</template>`,
+    },
+  });
+  expect(findingFor(result.diagnostics, "text-gray-500")).toMatchObject({
+    code: "DS0002",
+    why: expect.stringContaining("only through its hand-written dark: pair"),
+  });
+  expect(findingFor(result.diagnostics, "text-slate-500")).toBeUndefined();
+});
+
+test("routes a static template entry with a daisyUI dark counterpart in a Vue class array", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: { ...tailwind, daisyui: "^5.0.0" },
+    rules: [noRawColors, noRawStatusColors],
+    files: {
+      "src/styles.css": daisyCustomTheme,
+      "src/App.vue":
+        "<template><div :class=\"[`text-red-500`, 'dark:text-primary']\" /></template>",
+    },
+  });
+  expect(findingFor(result.diagnostics, "text-red-500")).toMatchObject({
+    code: "DS0011",
+    why: expect.stringContaining("only through its hand-written dark: pair"),
+  });
 });

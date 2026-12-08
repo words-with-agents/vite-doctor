@@ -28,6 +28,13 @@
       "line": 131,
       "messagePrefix": "\"text-red-600\"",
       "note": "text-red-600 stays fixed in dark mode on a surface that changes"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/PreviewDownloadPrompt.vue",
+      "line": 69,
+      "messagePrefix": "\"text-blue-400\"",
+      "note": "icon sits inside a panel painted dark in every mode (bg-slate-950)"
     }
   ],
   "controls": [
@@ -86,13 +93,6 @@
       "line": 381,
       "messagePrefix": "\"bg-emerald-400/15\"",
       "note": "glow sits inside a panel painted dark in every mode (bg-slate-950)"
-    },
-    {
-      "corpus": "capgo",
-      "file": "src/components/PreviewDownloadPrompt.vue",
-      "line": 69,
-      "messagePrefix": "\"text-blue-400\"",
-      "note": "icon sits inside a panel painted dark in every mode (bg-slate-950)"
     },
     {
       "corpus": "capgo",

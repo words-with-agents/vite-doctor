@@ -490,6 +490,57 @@ describe("audit and verdicts CLI", () => {
     expect(existsSync(join(lab, "perf", "verdicts"))).toBe(false);
   });
 
+  it("validates every label shape and verdict file without corpora", () => {
+    rmSync(checkout, { recursive: true });
+    rmSync(inventory);
+    const labels = join(lab, "perf", "labels", "VUE0036");
+    mkdirSync(labels, { recursive: true });
+    writeFileSync(
+      join(labels, "initial.json"),
+      JSON.stringify({
+        rule: "vue/props/x",
+        positives: [
+          { corpus: "elk", file: "a.vue", line: 1 },
+          { corpus: "elk", file: "", messagePrefix: "Project finding" },
+        ],
+        controls: [{ corpus: "elk", file: "" }],
+        declarations: { elk: { guards: [] } },
+      }),
+    );
+    const valid = run(["validate"]);
+    expect(valid.status, valid.stderr).toBe(0);
+    expect(valid.stdout).toContain("1 labeled codes and 0 verdicts are valid.");
+
+    const verdicts = join(lab, "perf", "verdicts", "elk");
+    mkdirSync(verdicts, { recursive: true });
+    writeFileSync(join(verdicts, "VUE0036.jsonl"), '{"corpus":"elk",\n');
+    const malformed = run(["validate"]);
+    expect(malformed.status).toBe(1);
+    expect(malformed.stderr).toContain("VUE0036.jsonl:1: not a JSON object");
+  });
+
+  it.each([
+    [{ controls: [{ corpus: "elk" }] }, "controls[0].file must be a string"],
+    [
+      { positives: [{ corpus: "elk", file: "a.vue" }] },
+      "positives[0].line must be a positive integer",
+    ],
+    [{ controls: "not an array" }, "controls must be an array"],
+    [
+      { declarations: { elk: { guards: "not an array" } } },
+      "declarations.elk.guards must be an array",
+    ],
+    [{ positives: [{ corpus: "elkk", file: "a.vue", line: 1 }] }, "name unknown corpus elkk"],
+    [{ declarations: { elkk: { guards: [] } } }, "name unknown corpus elkk"],
+  ])("rejects malformed or unknown-corpus labels %j", (shape, message) => {
+    const labels = join(lab, "perf", "labels", "VUE0036");
+    mkdirSync(labels, { recursive: true });
+    writeFileSync(join(labels, "initial.json"), JSON.stringify({ rule: "vue/props/x", ...shape }));
+    const { status, stderr } = run(["validate"]);
+    expect(status).toBe(1);
+    expect(stderr).toContain(message);
+  });
+
   it("requires an inventory", () => {
     const { status, stderr } = run(["audit"]);
     expect(status).toBe(1);

@@ -10,6 +10,7 @@
     {
       "corpus": "nuxt-com",
       "file": "server/mcp/tools/admin/start-template-checks.ts",
+      "line": 13,
       "note": "upserts check records but explicitly sets both readOnlyHint and destructiveHint to false"
     },
     {
