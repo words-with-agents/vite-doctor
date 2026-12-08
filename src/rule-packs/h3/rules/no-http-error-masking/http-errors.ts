@@ -1,6 +1,7 @@
 import type { IdentifierName, ObjectProperty } from "oxc-parser";
 import type { RuleContext } from "../../../../core/index.js";
 import {
+  type ObjectMember,
   parentOf,
   unwrapExpression,
   TYPE_AND_PARENS,
@@ -25,7 +26,13 @@ type Call = NodeOf<"CallExpression" | "NewExpression">;
 type ObjectExpression = NodeOf<"ObjectExpression">;
 
 /** The key an object property spells: the known value of a computed key, else its name or value. */
-export function objectPropertyKey(property: ObjectProperty, path: Path): unknown {
+const statusWrites = new WeakSet<ObjectMember>();
+
+export function isStatusWrite(property: ObjectMember): boolean {
+  return statusWrites.has(property);
+}
+
+export function objectPropertyKey(property: ObjectMember, path: Path): unknown {
   return property.computed ? knownLiteral(property.key, path) : literalKeyValue(property.key);
 }
 
@@ -220,25 +227,19 @@ export function moduleBindings(
       const object = objects.get(binding);
       const key = memberKeyValue(expression.left, modulePath);
       if (object && (key === "statusCode" || key === "status")) {
-        if (expression.operator === "=")
-          objects.set(binding, {
-            ...object,
-            properties: [
-              ...object.properties,
-              // `kind` is not "init", as the property this stands for had none, so calls through
-              // it are not resolved.
-              synthetic<ObjectProperty>({
-                type: "Property",
-                kind: "get",
-                key: synthetic<IdentifierName>({ type: "Identifier", name: key }),
-                value: expression.right,
-                method: false,
-                shorthand: false,
-                computed: false,
-              }),
-            ],
+        if (expression.operator === "=") {
+          const property = synthetic<ObjectProperty>({
+            type: "Property",
+            kind: "init",
+            key: synthetic<IdentifierName>({ type: "Identifier", name: key }),
+            value: expression.right,
+            method: false,
+            shorthand: false,
+            computed: false,
           });
-        else objects.delete(binding);
+          statusWrites.add(property);
+          objects.set(binding, { ...object, properties: [...object.properties, property] });
+        } else objects.delete(binding);
       } else if (object && key === undefined) objects.delete(binding);
     }
     const declarationStatement =
