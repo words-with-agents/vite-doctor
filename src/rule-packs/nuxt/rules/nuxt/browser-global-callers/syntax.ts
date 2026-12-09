@@ -2,6 +2,7 @@ import type { Program } from "oxc-parser";
 import { expression } from "../../../../typescript/rules/local-evidence.js";
 import { createLocalEvidence } from "../../../../typescript/rules/local-evidence.js";
 import { nearestFunctionOrProgram } from "../../../../../core/rule-authoring.js";
+import { ITERATION_METHODS } from "../execution-evidence/callbacks.js";
 import {
   isFunctionNode,
   memberName,
@@ -180,7 +181,10 @@ export function reach(
         isLiteralArray(source, callee.object)
       )
         return storedReceiver(source, callee.object, consumers, null, seen);
-      return path?.length === 0 && isFunctionValue(source, current) ? "called" : "unknown";
+      return path?.length === 0 &&
+        (isFunctionValue(source, current) || isSynchronousCallback(current))
+        ? "called"
+        : "unknown";
     }
     case "VariableDeclarator": {
       if (parent.init !== current) return "unknown";
@@ -212,6 +216,25 @@ function isFunctionValue(source: Source, node: Node): boolean {
   if (isFunctionNode(value)) return true;
   const binding = localEvidence(source.program).binding(value);
   return binding?.kind === "const" && isFunctionNode(expression(binding.init, true));
+}
+
+/** The callback of an array method or `Array.from()`, which calls it before returning. */
+export function isSynchronousCallback(node: Node): boolean {
+  const call = parentOf(node);
+  const callee = call?.type === "CallExpression" ? expression(call.callee, true) : null;
+  if (call?.type !== "CallExpression" || callee?.type !== "MemberExpression") return false;
+  const method = memberName(callee);
+  if (method === "from")
+    return (
+      callee.object.type === "Identifier" &&
+      callee.object.name === "Array" &&
+      call.arguments[1] === node
+    );
+  return (
+    call.arguments[0] === node &&
+    method !== undefined &&
+    (method === "forEach" || ITERATION_METHODS.includes(method))
+  );
 }
 
 function storedReceiver(

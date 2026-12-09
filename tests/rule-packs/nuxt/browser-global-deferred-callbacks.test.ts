@@ -353,6 +353,21 @@ test.each([
   ],
   ["a template argument", "", "{{ Boolean(makeReader().read) }}", 0],
   [
+    "a synchronous array callback in setup",
+    "const widths = [1].map(makeReader().read)",
+    "{{ widths }}",
+    1,
+  ],
+  ["a synchronous array callback in the template", "", "{{ [1].map(makeReader().read) }}", 1],
+  [
+    "a stored synchronous array callback in the template",
+    "const api = makeReader()",
+    "{{ [1].map(api.read) }}",
+    1,
+  ],
+  ["a promise callback", "Promise.resolve(1).then(makeReader().read)", "{{ 1 }}", 0],
+  ["a timer callback", "setTimeout(makeReader().read)", "{{ 1 }}", 0],
+  [
     "a setup argument",
     "declare function register(fn: () => number): void\nregister(makeReader().read)",
     "{{ 1 }}",
