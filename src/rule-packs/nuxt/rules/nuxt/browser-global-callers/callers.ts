@@ -4,7 +4,10 @@ import type {
   SourceRange,
   RuleContext,
 } from "../../../../../core/index.js";
-import { isFrameworkApiReference } from "../../../../../core/internal/doctor-helpers/framework-calls.js";
+import {
+  isFrameworkApiReference,
+  isVueCompositionCall,
+} from "../../../../../core/internal/doctor-helpers/framework-calls.js";
 import { expression } from "../../../../typescript/rules/local-evidence.js";
 import { isClientOnlyPath, isClientPluginRegistration } from "../client-only-files.js";
 import { isExplicitPlugin, isNuxtSsrEntryPath, isNuxtStoryPath } from "../file-classification.js";
@@ -45,12 +48,13 @@ import {
   functionOwner,
   isComposableName,
   isReference,
-  isStoredFunction,
   localEvidence,
+  onlyStored,
   outermostFunction,
   pluginProperty,
   topLevelBinding,
 } from "./syntax.js";
+import { templateUses } from "./template-uses.js";
 import { usesOf } from "./uses.js";
 
 /** A call that runs the function holding a browser global while Nuxt renders on the server. */
@@ -86,7 +90,7 @@ export function browserGlobalSsrCaller(
     inner && inner.type !== "Program";
     inner = nearestFunctionOrProgram(parentOf(inner))
   )
-    if (isStoredFunction(source, inner)) return null;
+    if (isStoredFunction(ctx, source, inner)) return null;
   const entry = clientPluginEntryOwner(ctx, source, fn);
   const owner = entry ?? functionOwner(fn);
   if (
@@ -97,6 +101,70 @@ export function browserGlobalSsrCaller(
     return undefined;
   const caller = findSsrCaller(ctx, source, owner, new Set(), 0, initialRender, graph);
   return entry ? (caller ?? null) : caller;
+}
+
+export function isStoredFunction(ctx: RuleContext, source: Source, fn: FunctionNode): boolean {
+  let depth = 0;
+  const consumers = {
+    returned(source: Source, factory: FunctionNode): boolean {
+      if (depth >= MAX_DEPTH) return false;
+      depth++;
+      try {
+        const computed = computedFor(source, factory);
+        if (computed) return onlyStored(source, computed, consumers);
+        const owner = functionOwner(factory);
+        if (!owner) return false;
+        const trace: Trace = { ctx, seen: new Set(), hops: 0, storage: "factory" };
+        const onlyStoresResult = (use: Use) => {
+          if (use.rendered) return false;
+          const computed = use.passed && computedFor(use.source, use.node);
+          return computed
+            ? onlyStored(use.source, computed, consumers)
+            : !use.passed && onlyStored(use.source, use.node, consumers);
+        };
+        if (!usesOf(trace, source, owner.name, owner.target).every(onlyStoresResult)) return false;
+        for (const consumer of exportedFunctionConsumers(ctx, source, owner, true)) {
+          if (consumer.reexported || consumer.untraced) return false;
+          for (const name of consumer.locals)
+            if (!usesOf(trace, consumer.source, name).every(onlyStoresResult)) return false;
+        }
+        return true;
+      } finally {
+        depth--;
+      }
+    },
+    template(source: Source, name: string) {
+      if (!depth) return false;
+      if (!source.template) return true;
+      const uses: Use[] = [];
+      templateUses(
+        { ctx, seen: new Set(), hops: 0, storage: "result" },
+        source,
+        source.template.children,
+        [{ name, path: [] }],
+        false,
+        uses,
+      );
+      return !uses.length;
+    },
+  };
+  return onlyStored(source, fn, consumers);
+
+  function computedFor(source: Source, getter: Node) {
+    let value = getter;
+    for (
+      let parent = parentOf(value);
+      parent && expression(parent, true) === getter;
+      parent = parentOf(value)
+    )
+      value = parent;
+    const call = parentOf(value);
+    return call?.type === "CallExpression" &&
+      call.arguments[0] === value &&
+      isVueCompositionCall(call, "computed", callerNuxt(ctx, source.file))
+      ? call
+      : null;
+  }
 }
 
 export function provenBrowserGlobalSsrCaller(ctx: RuleContext, node: Node, graph?: ImportGraph) {

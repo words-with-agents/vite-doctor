@@ -83,6 +83,10 @@ export function valueUses(trace: Trace, source: Source, expression: Node, root: 
       continue;
     }
     if (parent?.type !== "MemberExpression" || parent.object !== value) break;
+    if (trace.storage === "result" && !path.length) {
+      value = parent;
+      continue;
+    }
     if (!path.length || memberName(parent) !== path[0]) return;
     value = parent;
     path = path.slice(1);
@@ -120,13 +124,17 @@ export function valueUses(trace: Trace, source: Source, expression: Node, root: 
   if (parent?.type === "VariableDeclarator" && parent.init === value) {
     const declaration = parentOf(parent);
     if (parent.id.type === "Identifier") {
-      if (declaration?.type === "VariableDeclaration" && declaration.kind === "const")
+      if (declaration?.type === "VariableDeclaration" && declaration.kind === "const") {
         bindingUses(trace, source, { name: parent.id.name, path }, parent.id, uses);
-      return;
+        return;
+      }
+    } else {
+      const local = destructured(parent.id, path[0]);
+      if (local) {
+        bindingUses(trace, source, { name: local.name, path: path.slice(1) }, local, uses);
+        return;
+      }
     }
-    const local = destructured(parent.id, path[0]);
-    if (local) bindingUses(trace, source, { name: local.name, path: path.slice(1) }, local, uses);
-    return;
   }
   const object = parentOf(parent);
   if (
@@ -136,8 +144,13 @@ export function valueUses(trace: Trace, source: Source, expression: Node, root: 
     object?.type === "ObjectExpression"
   ) {
     const key = propertyName(parent);
-    if (key) valueUses(trace, source, object, { name: root.name, path: [key, ...path] }, uses);
+    if (key) {
+      valueUses(trace, source, object, { name: root.name, path: [key, ...path] }, uses);
+      return;
+    }
   }
+  if (trace.storage === "factory")
+    uses.push({ source, node: value, callee: root.name, passed: true });
 }
 
 /** `inject(key)` calls that receive what `provide(key, value)` provides. */

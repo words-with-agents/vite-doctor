@@ -1,4 +1,5 @@
 import type { Program } from "oxc-parser";
+import { expression } from "../../../../typescript/rules/local-evidence.js";
 import { createLocalEvidence } from "../../../../typescript/rules/local-evidence.js";
 import { nearestFunctionOrProgram } from "../../../../../core/rule-authoring.js";
 import {
@@ -18,39 +19,99 @@ import { type Owner, type Source } from "./sources.js";
 const STORING_METHODS: ReadonlySet<string> = new Set(["push", "unshift"]);
 const VALUE_WRAPPERS: ReadonlySet<string> = TYPE_AND_PARENS;
 
-/**
- * The code around `fn` only creates it and keeps or hands back the value: in an object literal or
- * array that it returns, pushes, assigns to a property, or binds to a local whose every use does
- * the same. `fn` then runs when whoever receives it calls it, not while that code runs. A value
- * passed to any other call, exported, read through a property, or bound at the top of a component
- * script, whose template Doctor does not follow here, is not stored.
- */
-export function isStoredFunction(source: Source, fn: FunctionNode): boolean {
-  return onlyStored(source, fn, new Set());
+export interface StorageConsumers {
+  returned(source: Source, fn: FunctionNode): boolean;
+  template(source: Source, name: string): boolean;
 }
 
-function onlyStored(source: Source, value: Node, seen: Set<Node>): boolean {
+export function onlyStored(
+  source: Source,
+  value: Node,
+  consumers: StorageConsumers,
+  seen = new Set<Node>(),
+): boolean {
   let current = value;
   for (let next = holdingValue(current); next; next = holdingValue(current)) current = next;
   const parent = parentOf(current);
   switch (parent?.type) {
-    case "ReturnStatement":
-      return true;
+    case "ReturnStatement": {
+      const fn = nearestFunctionOrProgram(parent);
+      return !!fn && fn.type !== "Program" && consumers.returned(source, fn);
+    }
     case "ArrowFunctionExpression":
-      return parent.body === current;
+      return parent.body === current && consumers.returned(source, parent);
     case "AssignmentExpression":
-      return parent.right === current && parent.left.type === "MemberExpression";
-    case "CallExpression":
-      return parent.callee !== current && STORING_METHODS.has(memberName(parent.callee) ?? "");
+      return (
+        parent.right === current &&
+        parentOf(parent)?.type === "ExpressionStatement" &&
+        parent.left.type === "MemberExpression" &&
+        parent.operator === "=" &&
+        !!plainObjectReceiver(source, parent.left) &&
+        storedReceiver(source, parent.left.object, consumers, seen)
+      );
+    case "CallExpression": {
+      const callee = expression(parent.callee, true);
+      return (
+        parent.arguments.some((argument) => argument === current) &&
+        callee.type === "MemberExpression" &&
+        STORING_METHODS.has(memberName(callee) ?? "") &&
+        isLiteralArray(source, callee.object) &&
+        storedReceiver(source, callee.object, consumers, seen)
+      );
+    }
     case "VariableDeclarator":
       return (
         parent.init === current &&
         parent.id.type === "Identifier" &&
-        storedBinding(source, parent.id, parentOf(parent), seen)
+        storedBinding(source, parent.id, consumers, seen)
       );
     default:
       return false;
   }
+}
+
+function storedReceiver(
+  source: Source,
+  receiver: Node,
+  consumers: StorageConsumers,
+  seen: Set<Node>,
+) {
+  const value = expression(receiver, true);
+  if (value.type === "ArrayExpression") return true;
+  const binding = localEvidence(source.program).binding(value);
+  return !!binding && storedBinding(source, binding.node, consumers, seen);
+}
+
+function isLiteralArray(source: Source, receiver: Node): boolean {
+  const value = expression(receiver, true);
+  if (value.type === "ArrayExpression") return true;
+  const evidence = localEvidence(source.program);
+  const binding = evidence.binding(value);
+  return (
+    binding?.kind === "const" &&
+    !binding.written &&
+    !evidence.memberWritten(value) &&
+    expression(binding.init, true)?.type === "ArrayExpression"
+  );
+}
+
+function plainObjectReceiver(source: Source, member: NodeOf<"MemberExpression">) {
+  const name = memberName(member);
+  if (!name || name === "__proto__") return null;
+  const binding = localEvidence(source.program).binding(expression(member.object, true));
+  const init = expression(binding?.init, true);
+  return binding?.kind === "const" &&
+    !binding.written &&
+    init?.type === "ObjectExpression" &&
+    init.properties.every(
+      (prop) =>
+        prop.type === "Property" &&
+        prop.kind === "init" &&
+        !prop.computed &&
+        propertyName(prop) !== "__proto__",
+    )
+    ? binding
+    : null;
 }
 
 /** The expression whose value holds `value`: its object, array, wrapper or branch. */
@@ -72,44 +133,58 @@ function holdingValue(value: Node): Node | undefined {
 function storedBinding(
   source: Source,
   id: NodeOf<"Identifier">,
-  declaration: Node | undefined,
+  consumers: StorageConsumers,
   seen: Set<Node>,
 ): boolean {
+  const declaration = parentOf(parentOf(id));
   if (
     seen.has(id) ||
     declaration?.type !== "VariableDeclaration" ||
     declaration.kind !== "const" ||
     parentOf(declaration)?.type === "ExportNamedDeclaration" ||
-    (!source.isModule && parentOf(declaration)?.type === "Program")
+    (!source.isModule &&
+      parentOf(declaration)?.type === "Program" &&
+      !consumers.template(source, id.name))
   )
     return false;
   seen.add(id);
-  for (const reference of localEvidence(source.program).references(id)) {
-    let value: Node = reference;
-    for (
-      let parent = parentOf(value);
-      parent && VALUE_WRAPPERS.has(parent.type);
-      parent = parentOf(value)
-    )
-      value = parent;
-    const parent = parentOf(value);
-    if (parent?.type === "TSTypeQuery") continue;
-    if (parent?.type === "MemberExpression" && parent.object === value) {
-      const name = memberName(parent);
-      const call = parentOf(parent);
-      if (
-        name === "length" ||
-        (name &&
-          STORING_METHODS.has(name) &&
-          call?.type === "CallExpression" &&
-          call.callee === parent)
-      )
-        continue;
-      return false;
-    }
-    if (!onlyStored(source, value, seen)) return false;
+  try {
+    return localEvidence(source.program)
+      .references(id)
+      .every((reference) => {
+        let value: Node = reference;
+        for (
+          let parent = parentOf(value);
+          parent && VALUE_WRAPPERS.has(parent.type);
+          parent = parentOf(value)
+        )
+          value = parent;
+        const parent = parentOf(value);
+        if (parent?.type === "TSTypeQuery") return true;
+        if (parent?.type === "MemberExpression" && parent.object === value) {
+          const name = memberName(parent);
+          const usage = parentOf(parent);
+          if (
+            usage?.type === "AssignmentExpression" &&
+            usage.left === parent &&
+            usage.operator === "="
+          )
+            return !!plainObjectReceiver(source, parent);
+          return (
+            isLiteralArray(source, value) &&
+            ((name === "length" &&
+              !(usage?.type === "CallExpression" && usage.callee === parent)) ||
+              (!!name &&
+                STORING_METHODS.has(name) &&
+                usage?.type === "CallExpression" &&
+                usage.callee === parent))
+          );
+        }
+        return onlyStored(source, value, consumers, seen);
+      });
+  } finally {
+    seen.delete(id);
   }
-  return true;
 }
 
 export function outermostFunction(node: Node): FunctionNode | null {

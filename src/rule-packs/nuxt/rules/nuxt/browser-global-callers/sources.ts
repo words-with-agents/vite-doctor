@@ -72,6 +72,7 @@ export interface Trace {
   hops: number;
   registrationReferences?: Set<Node>;
   positive?: boolean;
+  storage?: "factory" | "result";
 }
 
 export interface Owner {

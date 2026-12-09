@@ -23,6 +23,7 @@ import {
 import {
   clientPluginEntryOwner,
   findSsrCaller,
+  isStoredFunction,
   requiresNuxtSsrProof,
   type SsrCaller,
   ssrImportPath,
@@ -32,7 +33,6 @@ import { stateEmptyOnServer } from "./state.js";
 import {
   functionOwner,
   isComposableName,
-  isStoredFunction,
   localEvidence,
   objectHolding,
   pluginProperty,
@@ -116,7 +116,7 @@ export function ssrCallSite(
     if (positive && fn.generator) return undefined;
     if (isRouterScrollBehavior(source, fn)) return null;
     if (isVueUseClientCallbackRegistration(ctx, source, fn)) return null;
-    if (!positive && isStoredFunction(source, fn)) return null;
+    if (!positive && isStoredFunction(ctx, source, fn)) return null;
     if (positive && isClientOnlyNuxtHookCallback(fn, nuxt)) return null;
     const pluginEntry = clientPluginEntryOwner(ctx, source, fn);
     if (pluginEntry) {

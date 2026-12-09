@@ -136,6 +136,10 @@ function expressionUses(
         continue;
       }
       if (parent?.type !== "MemberExpression" || parent.object !== value) break;
+      if (trace.storage === "result" && !path.length) {
+        value = parent;
+        continue;
+      }
       if (!path.length || memberName(parent) !== path[0]) {
         value = null;
         break;
@@ -306,6 +310,7 @@ function propUses(
 ) {
   if (reusableTemplateUses(trace, source, element, key, path, bound, uses)) return;
   const child = resolveComponent(trace.ctx, source, element.tag);
+  if (!child && trace.storage) return;
   const kebab = key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
   if (
     !child ||

@@ -167,3 +167,107 @@ const height = viewport().height
     "app/utils/size.ts:7",
   ]);
 });
+
+test.each([
+  ["a returned member", "return { read: () => window.innerWidth }", "makeReader().read()"],
+  ["a returned closure", "return () => window.innerWidth", "makeReader()()"],
+  [
+    "an inserted array callback",
+    "const readers = []; readers.push(() => window.innerWidth); return readers[0]()",
+    "makeReader()",
+  ],
+  [
+    "an assigned member",
+    "const api = {}; api.read = () => window.innerWidth; return api.read()",
+    "makeReader()",
+  ],
+  [
+    "a custom push",
+    "const sink = { push: fn => fn() }; return sink.push(() => window.innerWidth)",
+    "makeReader()",
+  ],
+  [
+    "a reassigned array method",
+    "const sink = []; sink.push = fn => fn(); return sink.push(() => window.innerWidth)",
+    "makeReader()",
+  ],
+  [
+    "a method named length",
+    "const api = { length: () => window.innerWidth }; return api.length()",
+    "makeReader()",
+  ],
+])("reports an eager call to %s", async (_label, body, call) => {
+  expect(
+    await reported({
+      "app/utils/reader.ts": `export function makeReader() { ${body} }`,
+      "app/pages/index.vue": `<script setup lang="ts">
+import { makeReader } from '~/utils/reader'
+const width = ${call}
+</script>
+<template><span>{{ width }}</span></template>`,
+    }),
+  ).toEqual(["app/utils/reader.ts:1"]);
+});
+
+test("reports a computed callback the template calls, including a separate helper", async () => {
+  expect(
+    await reported({
+      "app/utils/reader.ts": `export function readWidth() { return window.innerWidth }`,
+      "app/pages/index.vue": `<script setup lang="ts">
+import { readWidth } from '~/utils/reader'
+const api = computed(() => ({ read: () => readWidth(), name: () => window.name }))
+</script>
+<template><span>{{ api.read() }} {{ api.name() }}</span></template>`,
+    }),
+  ).toEqual(["app/pages/index.vue:3", "app/utils/reader.ts:1"]);
+});
+
+test("a callback can appear twice in the same deferred options object", async () => {
+  expect(
+    await reported({
+      "app/pages/index.vue": `<script setup lang="ts">
+function makeOptions() {
+  const read = () => window.innerWidth
+  const options = { onOpen: read, onClose: read }
+  return options
+}
+const options = makeOptions()
+</script>
+<template><Chart :options="options" /></template>`,
+    }),
+  ).toEqual([]);
+});
+
+test("reports a stored callback invoked by a local component during SSR", async () => {
+  expect(
+    await reported({
+      "app/utils/reader.ts": `export function makeReader() { return { read: () => window.innerWidth } }`,
+      "app/pages/index.vue": `<script setup lang="ts">
+import ReadWidth from '../components/ReadWidth.vue'
+import { makeReader } from '~/utils/reader'
+const api = makeReader()
+</script>
+<template><ReadWidth :api="api" /></template>`,
+      "app/components/ReadWidth.vue": `<script setup lang="ts">
+const props = defineProps<{ api: { read(): number } }>()
+</script>
+<template><span>{{ props.api.read() }}</span></template>`,
+    }),
+  ).toEqual(["app/utils/reader.ts:1"]);
+});
+
+test("a callback assigned to a plain object that is only stored remains deferred", async () => {
+  expect(
+    await reported({
+      "app/pages/index.vue": `<script setup lang="ts">
+function makeOptions() {
+  const options = { onOpen: () => 0 }
+  options.onOpen = () => window.innerWidth
+  return options
+}
+const options = makeOptions()
+</script>
+<template><Chart :options="options" /></template>`,
+    }),
+  ).toEqual([]);
+});
