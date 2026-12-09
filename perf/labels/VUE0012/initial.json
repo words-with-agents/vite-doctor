@@ -1,0 +1,26 @@
+{
+  "rule": "vue/ssr/no-random-or-local-time-render",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "fantastic-admin",
+      "file": "packages/components/src/basic/icon/_examples/_image.vue",
+      "note": "Math.random() inside a click handler, not render"
+    },
+    {
+      "corpus": "nuxt-ui-docs",
+      "file": "app/components/content/StarsBg.vue",
+      "note": "Math.random() inside a generator function called after mount"
+    },
+    {
+      "corpus": "vue-vben-admin",
+      "file": "docs/src/demos/vben-tiptap/image-upload/index.vue",
+      "note": "Date.now() in an upload callback stored in an options object"
+    },
+    {
+      "corpus": "vue-vben-admin",
+      "file": "packages/effects/common-ui/src/components/captcha/slider-rotate-captcha/index.vue",
+      "note": "Math.random() in a computed that only a component event handler reads"
+    }
+  ]
+}

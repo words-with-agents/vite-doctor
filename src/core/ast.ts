@@ -23,6 +23,10 @@ export type NodeOf<T extends NodeType> = Node extends infer N
 export type FunctionNode = NodeOf<
   "ArrowFunctionExpression" | "FunctionExpression" | "FunctionDeclaration"
 >;
+export type ObjectMember = Extract<
+  NodeOf<"ObjectExpression">["properties"][number],
+  { type: "Property" }
+>;
 
 export function isNode(value: unknown): value is Node {
   return (
@@ -364,4 +368,15 @@ export function isUndefined(node: Node | null | undefined, isGlobal: IsGlobal): 
 /** `null`, or a value `isUndefined` accepts. */
 export function isNullish(node: Node | null | undefined, isGlobal: IsGlobal): boolean {
   return (node?.type === "Literal" && node.value === null) || isUndefined(node, isGlobal);
+}
+
+export function memberPath(input: unknown): string | null {
+  if (!isNode(input)) return null;
+  const node = unwrapExpression(input, TYPE_AND_PARENS);
+  if (node.type === "Identifier") return node.name;
+  if (node.type === "MetaProperty") return `${node.meta.name}.${node.property.name}`;
+  if (node.type !== "MemberExpression") return null;
+  const object = memberPath(node.object);
+  const property = propertyKeyOrIndex(node.property, node.computed, TYPE_AND_PARENS);
+  return object && property ? `${object}.${property}` : null;
 }

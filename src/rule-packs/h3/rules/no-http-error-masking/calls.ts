@@ -18,6 +18,7 @@ import {
   httpErrorFactory,
   memberKeyValue,
   numericStatus,
+  isStatusWrite,
   objectPropertyKey,
   resolvedObject,
 } from "./http-errors.js";
@@ -119,7 +120,7 @@ export function callOutcomes(evaluation: Evaluation): Path[] {
         )
     ) {
       const property = properties[index];
-      if (property.type === "Property" && property.kind === "init")
+      if (property.type === "Property" && property.kind === "init" && !isStatusWrite(property))
         callee = unwrapExpression(property.value, TYPE_AND_PARENS);
       if (callee.type === "Identifier") callee = path.functions?.get(path.resolveBinding(callee));
     }

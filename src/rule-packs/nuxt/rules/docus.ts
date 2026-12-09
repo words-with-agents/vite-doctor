@@ -128,7 +128,7 @@ const noUnknownAppConfigKey = createRule({
           node,
           diagnostics.NUXT0001({
             why: `Docus does not read app.config.${key}.`,
-            fix: "Remove this key or move it under a Docus-supported app.config section.",
+            fix: "Rename it to the Docus key you meant. Keep it only if your own components read it with useAppConfig().",
           }),
           {
             ruleId: "docus/appconfig/no-unknown-key",

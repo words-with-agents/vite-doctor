@@ -276,7 +276,9 @@ function readOptions(
   }
   facts.inheritAttrs =
     inherit === "absent"
-      ? true
+      ? delegated
+        ? undefined
+        : true
       : inherit !== "unknown" &&
           inherit.value.type === "Literal" &&
           typeof inherit.value.value === "boolean"

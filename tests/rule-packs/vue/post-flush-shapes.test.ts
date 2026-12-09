@@ -1,3 +1,4 @@
+import { vueRulePack } from "../../../src/rule-packs/vue/index.ts";
 import { expect, test } from "vite-plus/test";
 import { runVueSfcRuleFixture } from "../../rule-fixtures.ts";
 import { requirePostFlushForDomWatch } from "../../../src/rule-packs/vue/rules/vue/require-post-flush-for-dom-watch/index.ts";
@@ -166,6 +167,27 @@ test.each([
 ] as const)("%s", async (_name, script, expected) => {
   expect(await messages(script)).toEqual(expected);
 });
+
+test("a VueUse source that controls a template ref", async () => {
+  expect(
+    await messages(
+      "import { useWindowSize } from '@vueuse/core'; const { width } = useWindowSize(); const box = ref(null); watch(width, () => box.value?.offsetWidth)",
+      '<div v-if="width &lt; 600" ref="box" />',
+    ),
+  ).toEqual([BOX]);
+});
+
+test.each(["querySelector", "querySelectorAll"])(
+  "a document-root query followed by %s for a Vue descendant",
+  async (query) => {
+    expect(
+      await messages(
+        `const open = ref(false); watch(open, () => document.querySelector('body')?.${query}('#panel'))`,
+        '<div v-if="open" id="panel" />',
+      ),
+    ).toEqual([DOM]);
+  },
+);
 
 test.each([
   [
@@ -340,4 +362,41 @@ test.each([
   ],
 ] as const)("%s", async (_name, script, expected) => {
   expect(await messages(`const el = ref(); const other = ref(); ${script}`)).toEqual(expected);
+});
+
+test.each([
+  ["an explicit pre flush", "watch(count, () => el.value.offsetWidth, { flush: 'pre' })", []],
+  ["an explicit sync flush", "watch(count, () => el.value.offsetWidth, { flush: 'sync' })", []],
+  [
+    "a flush option a spread may override",
+    "watch(count, () => el.value.offsetWidth, { flush: 'pre', ...options })",
+    [DOM],
+  ],
+  [
+    "a layout read triggered by a VueUse scroll position",
+    "import { useWindowScroll } from '@vueuse/core'; const { y } = useWindowScroll(); watch(y, () => document.documentElement.scrollHeight)",
+    [DOM],
+  ],
+  [
+    "a state ref that a template reads",
+    "const y = ref(0); watch(y, () => document.documentElement.scrollHeight)",
+    [DOM],
+  ],
+  [
+    "a VueUse source that only changes the html element's class",
+    "import { useWindowScroll } from '@vueuse/core'; const { y } = useWindowScroll(); watch(y, () => { document.querySelector('html')!.classList.toggle('dark') })",
+    [],
+  ],
+  [
+    "an app element queried by selector",
+    "watch(count, () => { document.querySelector('#app')!.classList.toggle('dark') })",
+    [DOM],
+  ],
+] as const)("%s", async (_name, script, expected) => {
+  expect(await messages(script)).toEqual(expected);
+});
+
+test("VUE0020 is part of the strict preset only", () => {
+  expect(vueRulePack.presets.recommended).not.toContain(requirePostFlushForDomWatch.meta.id);
+  expect(vueRulePack.presets.strict).toContain(requirePostFlushForDomWatch.meta.id);
 });

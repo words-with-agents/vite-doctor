@@ -10,18 +10,22 @@ test.each([
   '<script setup generic="T extends Record<string, unknown>" lang="ts">',
   '<script setup data-example="x > y" lang="ts">',
 ])("activates TypeScript from the actual %s block", async (opening) => {
-  await withProject(`${opening}\nconst user = input as object as User\n</script>`, async (root) => {
-    const result = await runViteDoctor({
-      root,
-      framework: "vue",
-      runtimeTarget: { vue: "3.5.0" },
-      cache: false,
-    });
-    expect(result.diagnostics.map((diagnostic) => diagnostic.ruleId)).toContain(
-      "typescript/evidence/no-chained-type-assertions",
-    );
-    expect(result.project.languages).toEqual(["typescript"]);
-  });
+  await withProject(
+    `${opening}\nconst user = JSON.parse(text) as User\n</script>`,
+    async (root) => {
+      const result = await runViteDoctor({
+        root,
+        framework: "vue",
+        runtimeTarget: { vue: "3.5.0" },
+        extends: "strict",
+        cache: false,
+      });
+      expect(result.diagnostics.map((diagnostic) => diagnostic.ruleId)).toContain(
+        "typescript/boundaries/no-unvalidated-deserialization",
+      );
+      expect(result.project.languages).toEqual(["typescript"]);
+    },
+  );
 });
 
 test.each([

@@ -7,7 +7,7 @@ import { type Analysis, visitorChildNodes, vueFunction } from "./analysis.js";
 import { measuresAcrossFlush } from "./dom-reads.js";
 import { scan } from "./flush-scan.js";
 import { templateRefsUnderVIf } from "./template-refs.js";
-import { collectSource, hasPostFlush } from "./watch-sources.js";
+import { collectSource, setsFlush } from "./watch-sources.js";
 
 const WATCH_NAMES = namePattern(["watch"]);
 
@@ -15,6 +15,17 @@ export const requirePostFlushForDomWatch = createRule({
   meta: {
     id: "vue/watch/require-post-flush-for-dom-read",
     title: "Use post-flush watchers for DOM reads",
+    examples: [
+      {
+        title: "Read the DOM after Vue has patched it",
+        language: "vue",
+        filename: "app/components/Panel.vue",
+        invalid:
+          '<script setup lang="ts">\nconst open = ref(false)\nconst panel = ref<HTMLElement>()\nconst height = ref(0)\n\nwatch(open, () => {\n  height.value = panel.value?.getBoundingClientRect().height ?? 0\n})\n</script>',
+        valid:
+          "<script setup lang=\"ts\">\nconst open = ref(false)\nconst panel = ref<HTMLElement>()\nconst height = ref(0)\n\nwatch(open, () => {\n  height.value = panel.value?.getBoundingClientRect().height ?? 0\n}, { flush: 'post' })\n</script>",
+      },
+    ],
     category: "watchers",
     severity: "warn",
     confidence: "heuristic-medium",
@@ -90,7 +101,7 @@ function watchersWithEarlyDomReads(ctx: RuleContext): Map<number, EarlyRead> {
           // Scans any callback with a body: a function or a class.
           (isFunctionNode(callback) || callback?.type === "ClassExpression") &&
           callback.body &&
-          !hasPostFlush(options) &&
+          !setsFlush(options) &&
           scan(analysis, callback.body).found &&
           (analysis.earlyTemplateRef || !measuresAcrossFlush(analysis, callback.body))
         )

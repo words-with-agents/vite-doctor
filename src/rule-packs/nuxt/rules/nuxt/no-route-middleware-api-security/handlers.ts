@@ -4,7 +4,7 @@ import { calleeName, memberName, propertyName, type Node } from "../../../../../
 import { parseScriptSync } from "../../../../../core/internal/script.js";
 import { toPosixPath, walkScriptLocal } from "../shared.js";
 import { autoRegisteredNuxtLayers } from "../../../../../core/internal/nuxt-config.js";
-import { isAuthProviderHandler } from "./auth-provider.js";
+import { isAuthProviderHandler, isOAuthLoginHandler } from "./auth-provider.js";
 import { hasGuardOrPublicMarker } from "./routes.js";
 import { CALLER_HEADER, CALLER_READER, isCredentialRead } from "./identity.js";
 import {
@@ -129,6 +129,7 @@ export function unguardedSensitiveHandlers(
         .filter(
           (handler) =>
             ctx.fs.exists(handler.file) &&
+            (handler.route !== undefined || !DEPENDENCY_FILE.test(handler.file)) &&
             (isSensitive(
               handler.file,
               resolvedHandlers
@@ -140,6 +141,7 @@ export function unguardedSensitiveHandlers(
             ) ||
               isSensitive(handler.file, handler.route ?? "", handler.method, handler.route)) &&
             !isAuthProviderHandler(ctx, handler.file, handler.route) &&
+            !isOAuthLoginHandler(ctx, handler.file) &&
             !middleware.some((guard) => middlewareCoversHandler(guard, handler)) &&
             !hasGuardOrPublicMarker(ctx, handler.file, { route: true }),
         )
@@ -147,6 +149,8 @@ export function unguardedSensitiveHandlers(
     ),
   ];
 }
+
+const DEPENDENCY_FILE = /(?:^|[\\/])node_modules[\\/]/;
 
 const RESTRICTED_SEGMENT =
   /(?:^|\/)(?:auth|sessions?|admin|accounts?|me|profiles?|private|billing|settings)(?:[./]|$)/i;

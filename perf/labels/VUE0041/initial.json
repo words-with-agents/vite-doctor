@@ -1,0 +1,21 @@
+{
+  "rule": "vue/reactivity/no-constant-computed",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "elk",
+      "file": "app/composables/users.ts",
+      "note": "computed reading a ref"
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/pages/realtime/mqtt.vue",
+      "note": "computed reading a ref"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/remote/components/Scanner.vue",
+      "note": "computed reading a ref"
+    }
+  ]
+}

@@ -28,6 +28,21 @@ export const noUnusedTranslations = createRule({
   meta: {
     id: "vue/i18n/no-unused-translations",
     title: "Disallow unused translations",
+    examples: [
+      {
+        title: "Delete the message nothing reads",
+        language: "json",
+        filename: "locales/en.json",
+        files: {
+          "app/components/Welcome.vue": "<template>\n  <h1>{{ $t('welcome') }}</h1>\n</template>",
+        },
+        dependencies: {
+          "vue-i18n": "^11.0.0",
+        },
+        invalid: '{\n  "welcome": "Welcome back",\n  "legacyBanner": "Our old banner"\n}',
+        valid: '{\n  "welcome": "Welcome back"\n}',
+      },
+    ],
     category: "i18n",
     severity: "warn",
     confidence: "heuristic-medium",
@@ -136,6 +151,18 @@ export const noUntranslatedText = createRule({
   meta: {
     id: "vue/i18n/no-untranslated-text",
     title: "Disallow untranslated visible text",
+    examples: [
+      {
+        title: "Translate the visible text",
+        language: "vue",
+        filename: "app/components/Welcome.vue",
+        dependencies: {
+          "vue-i18n": "^11.0.0",
+        },
+        invalid: "<template>\n  <h1>Welcome back</h1>\n</template>",
+        valid: "<template>\n  <h1>{{ $t('welcome') }}</h1>\n</template>",
+      },
+    ],
     category: "i18n",
     severity: "warn",
     confidence: "heuristic-medium",
@@ -173,7 +200,7 @@ export const noUntranslatedText = createRule({
           if (!isUserFacingText(value)) return;
           reportText(
             node,
-            `Visible text "${truncate(value)}" should come from Vue i18n.`,
+            `"${truncate(value)}" is hardcoded in the template, so it stays in this language when the user switches locale.`,
             "Replace the hardcoded text with t(), $t(), or <i18n-t>.",
           );
         },
@@ -183,7 +210,7 @@ export const noUntranslatedText = createRule({
           if (!isUserFacingText(value)) return;
           reportText(
             node,
-            `Attribute "${node.name}" contains untranslated text "${truncate(value)}".`,
+            `Attribute "${node.name}" has hardcoded text "${truncate(value)}", so it stays in this language when the user switches locale.`,
             "Bind the attribute to t() or $t().",
           );
         },

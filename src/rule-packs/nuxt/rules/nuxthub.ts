@@ -10,7 +10,6 @@ import type {
   CallExpression,
   Expression,
   MemberExpression,
-  ObjectProperty,
   Program,
 } from "oxc-parser";
 import {
@@ -40,6 +39,7 @@ import { nitroFileRoutePath, nitroRouteFile } from "../../nitro/rules/server-lay
 import { readStaticConfigOptions } from "../../nitro/rules/nitro-static-config.js";
 import { diagnostics } from "../diagnostics.js";
 import {
+  type ObjectMember,
   isFunctionNode,
   isNode,
   parentOf,
@@ -210,6 +210,17 @@ export const noPersonalizedCachedHandler = createRule({
   meta: {
     id: "nuxthub/no-personalized-cached-handler",
     title: "Do not cache personalized handlers without varying",
+    examples: [
+      {
+        title: "Keep personalized responses out of the cache",
+        language: "ts",
+        filename: "server/api/me.get.ts",
+        invalid:
+          "export default defineCachedEventHandler(async (event) => {\n  const session = getCookie(event, 'session')\n  return await loadProfile(session)\n}, { maxAge: 60 })",
+        valid:
+          "export default defineEventHandler(async (event) => {\n  const session = getCookie(event, 'session')\n  return await loadProfile(session)\n})",
+      },
+    ],
     category: "cache",
     severity: "error",
     confidence: "heuristic-medium",
@@ -357,7 +368,7 @@ function handlerFunction(call: CallExpression): MaybeNode {
   const argument = unwrapExpression(call.arguments.at(0), TYPE_AND_PARENS);
   if (argument?.type !== "ObjectExpression") return localValue(argument);
   const property = argument.properties.find(
-    (entry): entry is ObjectProperty =>
+    (entry): entry is ObjectMember =>
       entry.type === "Property" && propertyName(entry) === "handler",
   );
   return property ? localValue(property.value) : null;
@@ -397,6 +408,17 @@ export const preferCachedEventHandler = createRule({
   meta: {
     id: "nuxthub/prefer-cached-event-handler",
     title: "Cache expensive public server handlers",
+    examples: [
+      {
+        title: "Cache a public handler that does expensive work",
+        language: "ts",
+        filename: "server/api/posts.get.ts",
+        invalid:
+          "export default defineEventHandler(async () => {\n  return await $fetch('https://api.example.com/posts')\n})",
+        valid:
+          "export default defineCachedEventHandler(async () => {\n  return await $fetch('https://api.example.com/posts')\n}, { maxAge: 60 * 10 })",
+      },
+    ],
     category: "cache",
     severity: "info",
     confidence: "heuristic-low",
@@ -436,8 +458,8 @@ export const preferCachedEventHandler = createRule({
           ctx,
           call,
           diagnostics.NUXT0063({
-            why: "This public-looking server handler does expensive work and may be cacheable.",
-            fix: "Consider cachedEventHandler() with route rules when the response is public.",
+            why: "This handler queries content, a database, KV, or an upstream API on every request and reads nothing from the request, so its response may be the same for every visitor.",
+            fix: "If the response is shared across visitors, wrap it in cachedEventHandler(handler, { maxAge }) or add a cache route rule.",
           }),
           {
             ruleId: "nuxthub/prefer-cached-event-handler",
@@ -451,6 +473,14 @@ export const preferCachedEventHandler = createRule({
 });
 
 const EXPENSIVE_CALLS = new Set(["$fetch", "queryCollection", "hubDatabase", "hubKV"]);
+const ROUTE_VALUE_READERS = new Set([
+  "getRouterParam",
+  "getRouterParams",
+  "getValidatedRouterParams",
+  "getQuery",
+  "getValidatedQuery",
+  "getRequestURL",
+]);
 const BODY_READERS = new Set([
   "readBody",
   "readValidatedBody",
@@ -463,7 +493,7 @@ function eventHandlerFunctions(call: CallExpression): FunctionNode[] | undefined
   const options = localValue(call.arguments.at(0));
   if (isFunctionNode(options)) return [options];
   if (options?.type !== "ObjectExpression") return;
-  const properties = new Map<string, ObjectProperty>();
+  const properties = new Map<string, ObjectMember>();
   for (const property of options.properties) {
     if (property.type !== "Property") return;
     const name = propertyName(property);
@@ -530,6 +560,9 @@ function publicHandlerCalls(roots: FunctionNode[]): CallExpression[] | undefined
       return (
         personalRead(node, event) ||
         (name !== null && BODY_READERS.has(name)) ||
+        (name !== null &&
+          ROUTE_VALUE_READERS.has(name) &&
+          holdsRequestValue(node.arguments.at(0), event)) ||
         ((name === "setResponseHeader" || name === "setHeader") &&
           node.arguments.length >= 3 &&
           staticRequestString(node.arguments[1])?.toLowerCase() === "cache-control" &&

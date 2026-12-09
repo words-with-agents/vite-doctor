@@ -1,4 +1,8 @@
 import { isPostMountBranch } from "./first-render.js";
+import { hasNonForwardedTemplateUse, templateComponentBindings } from "./template-reads.js";
+import { computedReachesRender, isInScriptSetup } from "./unrendered-computed.js";
+import { constBinding, indexedScript, unwrapTs, valueParent, vueApiCall } from "./vue-api.js";
+import type { RuleContext } from "../../../../core/index.js";
 import { createRule, nearestFunctionAncestor, report } from "./shared.js";
 import { vueSsrEvidence } from "./ssr-evidence.js";
 import { createSsrValueTracer, type SsrValue } from "./ssr-values/index.js";
@@ -15,6 +19,7 @@ import {
 } from "../../../../core/ast.js";
 
 const RULE_ID = "vue/ssr/no-random-or-local-time-render";
+const COMPUTED_API = new Set(["computed"]);
 type Call = NodeOf<"CallExpression">;
 
 /**
@@ -26,6 +31,19 @@ export const noRandomOrLocalTimeRender = createRule({
   meta: {
     id: RULE_ID,
     title: "Avoid random, current-time, or locale-dependent SSR render values",
+    examples: [
+      {
+        title: "Render a value the server and client agree on",
+        language: "vue",
+        framework: "vue",
+        dependencies: { "@vue/server-renderer": "^3.5.0" },
+        filename: "app/components/Greeting.vue",
+        invalid:
+          '<script setup lang="ts">\nconst greeting = `Rendered at ${new Date().toLocaleTimeString()}`\n</script>\n\n<template>\n  <p>{{ greeting }}</p>\n</template>',
+        valid:
+          '<script setup lang="ts">\nimport { computed } from "vue"\n\nconst props = defineProps<{ renderedAt: string }>()\nconst greeting = computed(() => `Rendered at ${props.renderedAt}`)\n</script>\n\n<template>\n  <p>{{ greeting }}</p>\n</template>',
+      },
+    ],
     category: "ssr",
     severity: "warn",
     confidence: "heuristic-medium",
@@ -43,6 +61,8 @@ export const noRandomOrLocalTimeRender = createRule({
       if (isPostMountBranch(ctx, node)) return;
       const rendered = isRenderContext(node);
       if (!ctx.file.isVueSfc && !rendered) return;
+      if (!rendered && (isDeferredObjectCallback(ctx, node) || isUnrenderedComputed(ctx, node)))
+        return;
       const label = tracer.direct(node);
       // Helpers count where their result reaches the template: render code, or SFC setup state.
       const value: SsrValue | undefined = label
@@ -80,6 +100,56 @@ function isSfcSetupValue(node: Call): boolean {
     call.arguments[0] === fn &&
     calleeIdentifier(call) === "computed" &&
     !nearestFunctionAncestor(call)
+  );
+}
+
+/** A callback in an object that setup never reads and the parent template at most forwards. */
+function isDeferredObjectCallback(ctx: RuleContext, node: Node): boolean {
+  if (!isInScriptSetup(ctx, node)) return false;
+  for (let fn = nearestFunctionAncestor(node); fn; fn = nearestFunctionAncestor(fn)) {
+    const property = parentOf(fn);
+    const owner = parentOf(property);
+    const declaration = parentOf(owner);
+    if (
+      property?.type !== "Property" ||
+      property.kind !== "init" ||
+      property.value !== fn ||
+      owner?.type !== "ObjectExpression" ||
+      declaration?.type !== "VariableDeclarator" ||
+      declaration.init !== owner ||
+      declaration.id.type !== "Identifier"
+    )
+      continue;
+    const script = indexedScript(ctx);
+    const indexed = script?.nodeAt("VariableDeclarator", declaration.start);
+    const variable = script && indexed && constBinding(script, indexed);
+    if (
+      variable &&
+      !variable.references.some((ref) => ref.isRead()) &&
+      !hasNonForwardedTemplateUse(ctx, declaration.id.name)
+    )
+      return true;
+  }
+  return false;
+}
+
+/** A `computed()` getter whose value neither the template nor server-run script reads. */
+function isUnrenderedComputed(ctx: RuleContext, node: Node): boolean {
+  const getter = nearestFunctionAncestor(node);
+  const call = parentOf(getter);
+  if (call?.type !== "CallExpression") return false;
+  const script = indexedScript(ctx);
+  const indexed = script?.nodeAt("CallExpression", call.start);
+  if (!script || !indexed || !vueApiCall(script, indexed.callee, COMPUTED_API)) return false;
+  const argument = indexed.arguments.at(0);
+  if (!argument || unwrapTs(argument).start !== getter?.start) return false;
+  const [parent, value] = valueParent(script, indexed);
+  return (
+    parent?.type === "VariableDeclarator" &&
+    parent.init === value &&
+    parent.id.type === "Identifier" &&
+    !(isInScriptSetup(ctx, call) && templateComponentBindings(ctx).has(parent.id.name)) &&
+    !computedReachesRender(ctx, script, call, parent)
   );
 }
 

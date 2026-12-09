@@ -28,14 +28,14 @@ export function sourceAutoImportScan(ctx: RuleContext, root: string, sources: Nu
       const config = configAt(ctx, source.root);
       const imports = property(config, "imports");
       const shared = literal(property(property(config, "dir"), "shared"));
+      const sharedDir = resolve(source.root, String(shared || "shared"));
       return {
         ...source,
         config,
         imports,
         scans: literal(property(imports, "scan")) !== false,
-        sharedDirs: ["utils", "types"].map((dir) =>
-          resolve(source.root, String(shared || "shared"), dir),
-        ),
+        sharedDir,
+        sharedDirs: ["utils", "types"].map((dir) => join(sharedDir, dir)),
       };
     })
     .sort((left, right) => right.root.length - left.root.length);
@@ -108,11 +108,23 @@ export function sourceAutoImportScan(ctx: RuleContext, root: string, sources: Nu
     staticSettings(config, ["nitro"]) &&
     !["dirs", "imports", "presets", "resolveId"].some((key) => property(nitroImports, key));
   const appDisabled = stableConfig && literal(property(imports, "autoImport")) === false;
+  const dirs = property(imports, "dirs");
+  const appRegistryKnown =
+    appKnown &&
+    ["imports", "presets", "addons", "resolveId"].every((key) => {
+      const option = property(imports, key);
+      return !option || (option.type === "ArrayExpression" && option.elements.length === 0);
+    }) &&
+    (!dirs ||
+      (dirs.type === "ArrayExpression" &&
+        dirs.elements.length === strings(dirs).length &&
+        !property(config, "alias")));
   const effectiveNitroImports = property(property(config, "nitro"), "imports", unknownSetting);
   const nitroAutoImport = property(effectiveNitroImports, "autoImport", unknownSetting);
+  const nitroRegistryDisabled = stableConfig && literal(effectiveNitroImports) === false;
   const nitroDisabled =
     stableConfig &&
-    (literal(effectiveNitroImports) === false ||
+    (nitroRegistryDisabled ||
       literal(nitroAutoImport) === false ||
       (appDisabled &&
         (!nitroAutoImport ||
@@ -120,6 +132,10 @@ export function sourceAutoImportScan(ctx: RuleContext, root: string, sources: Nu
   const nitroInclude = nitroPatterns(root, property(nitroImports, "include"));
   return {
     appKnown,
+    appRegistryKnown,
+    appSharedAliasDir:
+      appRegistryKnown && hasBuiltinSharedAlias(config) ? configs[0]?.sharedDir : undefined,
+    appIncludeGlobs: positive,
     nitroKnown,
     appScanEnabled: scan,
     appDisabled,
@@ -128,6 +144,7 @@ export function sourceAutoImportScan(ctx: RuleContext, root: string, sources: Nu
       include: regexPatterns(property(property(imports, "transform"), "include")),
       exclude: regexPatterns(property(property(imports, "transform"), "exclude")),
     },
+    nitroRegistryDisabled,
     nitroDisabled,
     nitroTransform: {
       include: nitroInclude?.length
@@ -151,6 +168,20 @@ export function sourceAutoImportScan(ctx: RuleContext, root: string, sources: Nu
       );
     },
   };
+}
+
+function hasBuiltinSharedAlias(config: Setting) {
+  if (property(config, "rootDir")) return false;
+  const aliases = property(config, "alias");
+  return (
+    !aliases ||
+    (aliases.type === "ObjectExpression" &&
+      aliases.properties.every((entry) => {
+        if (entry.type !== "Property" || entry.computed) return false;
+        const key = propertyName(entry)?.replace(/\/$/, "");
+        return key !== undefined && key !== "#shared" && !key.startsWith("#shared/");
+      }))
+  );
 }
 
 function regexPatterns(node: Node | undefined): RegexPattern[] {

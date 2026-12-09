@@ -163,14 +163,19 @@ function reactiveWatchDepth(options: Node | undefined, multi: boolean, shallow: 
   return depth;
 }
 
-export function hasPostFlush(options: Node | undefined): boolean {
+/** Whether the options name a `flush` timing: `'post'` asks for the DOM, and `'pre'` or `'sync'` is a choice. */
+export function setsFlush(options: Node | undefined): boolean {
   if (options?.type !== "ObjectExpression") return false;
-  let post = false;
+  let explicit = false;
   for (const property of options.properties) {
-    if (property.type === "SpreadElement") post = false;
+    if (property.type === "SpreadElement") explicit = false;
     else if (literalKey(property) === "flush")
-      post = property.value.type === "Literal" && property.value.value === "post";
-    else if (property.computed && property.key.type !== "Literal") post = false;
+      explicit =
+        property.value.type === "Literal" &&
+        (property.value.value === "post" ||
+          property.value.value === "pre" ||
+          property.value.value === "sync");
+    else if (property.computed && property.key.type !== "Literal") explicit = false;
   }
-  return post;
+  return explicit;
 }

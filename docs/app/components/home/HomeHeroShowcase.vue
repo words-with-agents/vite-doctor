@@ -22,11 +22,12 @@ function focusTab(offset: number) {
 
 const cliFindings = [
   {
-    path: "app/components/IssuePanel.vue:14:15",
+    path: "app/components/IssuePanel.vue:17:1",
     severity: "error",
-    code: "NUXT0029",
-    message: "window is browser-only and this file can run during SSR.",
-    fix: "Use <ClientOnly>, onMounted(), or a .client plugin for browser-only DOM work.",
+    code: "NUXT0030",
+    message:
+      "localStorage.setItem is a browser-only side effect in universal code. Move it to onMounted() or a client-only plugin.",
+    fix: "Move localStorage.setItem into onMounted(), a client-only plugin, or a client-only execution branch.",
   },
   {
     path: "nuxt.config.ts:11:7",
@@ -44,18 +45,18 @@ const agentReport = `{
   "budget": { "maxChars": 8000, "hidden": { "groups": 28, "rows": 37, "detail": 45 } },
   "groups": [
     {
-      "code": "NUXT0029",
-      "rule": "nuxt/hydration/no-browser-global-in-universal-code",
-      "title": "Avoid browser globals in universal code",
+      "code": "NUXT0030",
+      "rule": "nuxt/hydration/no-browser-side-effects-in-setup",
+      "title": "Avoid browser side effects in universal setup",
       "severity": "error",
       "count": 3,
-      "docs": "https://vite-doctor.onmax.me/diagnostics/NUXT0029",
-      "more": ["--rules", "nuxt/hydration/no-browser-global-in-universal-code"],
+      "docs": "https://vite-doctor.onmax.me/diagnostics/NUXT0030",
+      "more": ["--rules", "nuxt/hydration/no-browser-side-effects-in-setup"],
       "rowsHidden": 2,
       "diagnostics": [
         {
-          "location": { "path": "app/components/IssuePanel.vue", "line": 14, "column": 15 },
-          "message": "window is browser-only and this file can run during SSR."
+          "location": { "path": "app/components/IssuePanel.vue", "line": 17, "column": 1 },
+          "message": "localStorage.setItem is a browser-only side effect in universal code. Move it to onMounted() or a client-only plugin."
         }
       ]
     }

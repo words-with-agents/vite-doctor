@@ -90,10 +90,8 @@ export function baselineOwner(root: string, packageRoots: readonly string[], fil
 }
 
 /**
- * Reads a baseline file, a Doctor JSON report, or a list of fingerprints. A missing file reads as
- * undefined. Older baseline formats are only read during explicit updates, which still
- * validate their entries and check for added fingerprints. `args` are the run's baseline flags,
- * used in recovery instructions.
+ * Reads a baseline file or a Doctor JSON report. Only a missing file reads as undefined.
+ * `args` are the run's baseline flags, used in recovery instructions.
  */
 export function readBaseline(
   root: string,
@@ -117,8 +115,8 @@ export function readBaseline(
   } catch {
     throw invalid("The file is not valid JSON.");
   }
-  const { current: currentHeader, report, entries } = baselineShape(json, invalid);
-  const current = currentHeader && !entries.some((entry) => typeof entry === "string");
+  const rewrite = `Rewrite it with: vite-doctor . ${args ?? baselineArguments({ baseline })} --update-baseline.`;
+  const { current, report, entries } = baselineShape(json, invalid);
   let projectRoot = root;
   if (!report && isRecord(json) && "projectRoot" in json) {
     if (typeof json.projectRoot !== "string" || !json.projectRoot || isAbsolute(json.projectRoot))
@@ -128,9 +126,9 @@ export function readBaseline(
   const recorded = new Map<string, BaselineEntry>();
   for (const [index, entry] of entries.entries()) {
     const object = isRecord(entry) ? entry : {};
-    const fingerprint = "fingerprint" in object ? object.fingerprint : entry;
+    const fingerprint = object.fingerprint;
     if (typeof fingerprint !== "string" || !fingerprint.length)
-      throw invalid(`Entry ${index + 1} must contain a non-empty string fingerprint.`);
+      throw invalid(`Entry ${index + 1} must be an object with a non-empty string fingerprint.`);
     if (recorded.has(fingerprint)) continue;
     const location = object.location;
     const reportPath =
@@ -157,7 +155,7 @@ export function readBaseline(
   }
   if (!current && !update) {
     throw invalid(
-      `It is in a baseline format this Doctor no longer reads. Rewrite it with: vite-doctor . ${args ?? baselineArguments({ baseline })} --update-baseline. Changed fingerprints can count as new entries even when findings are unchanged. If the update is refused, review the listed Diagnostic Codes and rerun with --allow-raise for the approved codes.`,
+      `Its fingerprint scheme is not ${FINGERPRINT_SCHEME}. ${rewrite} Changed fingerprints can count as new entries even when findings are unchanged. If the update is refused, review the listed Diagnostic Codes and rerun with --allow-raise for the approved codes.`,
     );
   }
   return {
@@ -169,44 +167,27 @@ export function readBaseline(
   };
 }
 
-const unversionedKeys = new Set(["diagnostics", "suppressedDiagnostics"]);
-
 function baselineShape(
   json: unknown,
   invalid: (reason: string) => Error,
 ): { current: boolean; report: boolean; entries: unknown[] } {
-  if (Array.isArray(json)) return { current: false, report: false, entries: json };
   if (!isRecord(json) || !Array.isArray(json.diagnostics))
-    throw invalid('Expected an array or an object containing a "diagnostics" array.');
+    throw invalid('Expected an object containing a "diagnostics" array.');
   const scheme = json.fingerprintScheme;
   if (scheme !== undefined && typeof scheme !== "number")
     throw invalid('Expected "fingerprintScheme" to be a number.');
   const report = "reportVersion" in json;
-  if (report && json.reportVersion !== 3 && json.reportVersion !== 4)
-    throw invalid("Expected Doctor JSON report version 3 or 4.");
-  const version = json.version;
-  if (
-    !report &&
-    "version" in json &&
-    version !== 1 &&
-    version !== 2 &&
-    version !== BASELINE_VERSION
-  )
-    throw invalid(`Expected baseline version 1, 2, or ${BASELINE_VERSION}.`);
-  if (!report && (version === 2 || version === BASELINE_VERSION) && scheme === undefined)
-    throw invalid(`Baseline version ${version} requires "fingerprintScheme".`);
-  // An unversioned baseline holds nothing else, so an object with other keys is not one.
-  if (!report && !("version" in json) && Object.keys(json).some((key) => !unversionedKeys.has(key)))
+  if (report ? json.reportVersion !== 4 : json.version !== BASELINE_VERSION)
     throw invalid(
-      'Expected an unversioned baseline to hold only "diagnostics" and "suppressedDiagnostics".',
+      `Expected baseline version ${BASELINE_VERSION} or a Doctor JSON report version 4. Move the file aside or select a different baseline path before running --update-baseline.`,
     );
+  if (!report && scheme === undefined)
+    throw invalid(`Baseline version ${BASELINE_VERSION} requires "fingerprintScheme".`);
   const suppressed = json.suppressedDiagnostics;
   if (suppressed !== undefined && !Array.isArray(suppressed))
     throw invalid('Expected a "suppressedDiagnostics" array.');
   return {
-    current:
-      (report ? json.reportVersion === 4 : version === BASELINE_VERSION) &&
-      scheme === FINGERPRINT_SCHEME,
+    current: scheme === FINGERPRINT_SCHEME,
     report,
     entries: [...json.diagnostics, ...(suppressed ?? [])],
   };

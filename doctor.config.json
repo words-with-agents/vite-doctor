@@ -22,7 +22,7 @@
       "reason": "Severity badges use fixed status colors in the Rule explorer."
     },
     {
-      "ruleId": "design-system/no-raw-colors",
+      "ruleId": "design-system/no-fixed-colors",
       "file": "docs/app/components/home/HomeCopyCommand.vue",
       "reason": "The homepage copy control uses fixed success and focus colors."
     },
@@ -32,12 +32,22 @@
       "reason": "The showcase reproduces syntax highlighting and diagnostic status colors."
     },
     {
+      "ruleId": "design-system/no-fixed-colors",
+      "file": "docs/app/components/home/HomeHeroShowcase.vue",
+      "reason": "The showcase uses fixed focus and syntax highlighting colors."
+    },
+    {
       "ruleId": "design-system/no-raw-colors",
       "file": "docs/app/components/home/HomeQuickStart.vue",
       "reason": "The quick-start tabs and copy control use fixed selection and success colors."
     },
     {
-      "ruleId": "design-system/no-raw-colors",
+      "ruleId": "design-system/no-fixed-colors",
+      "file": "docs/app/components/home/HomeQuickStart.vue",
+      "reason": "The quick-start controls use fixed focus colors."
+    },
+    {
+      "ruleId": "design-system/no-fixed-colors",
       "file": "docs/app/pages/index.vue",
       "reason": "The homepage uses fixed diagnostic severity colors in its product illustrations."
     },

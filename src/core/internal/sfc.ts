@@ -5,7 +5,7 @@ import { lineColumnAt } from "./line-index.js";
 import { parseScriptResult, type ScriptParseLang } from "./script.js";
 import type { ScriptProgram } from "../syntax-types.js";
 import { SFC_TEMPLATE_PARSE_OPTIONS, templateAstFromDescriptor } from "./template.js";
-import { sha256 } from "./utils.js";
+import { isRecord, sha256 } from "./utils.js";
 
 // Boundary: a dynamic `import()` of a computed specifier is typed `any`; callers name the module type.
 export const optionalImport = <T>(specifier: string) =>
@@ -48,8 +48,67 @@ export function sfcSetupBindings(file: string, source: string, fs: RuleFileSyste
   }
 }
 
+export function compileDottedTemplateReads(sfc: SfcHandle | undefined, fs: RuleFileSystem) {
+  if (!sfc) return;
+  const descriptor = sfc.descriptor as SFCDescriptor;
+  const template = descriptor.template;
+  if (
+    !descriptor.scriptSetup ||
+    !template ||
+    template.src ||
+    (template.lang && template.lang !== "html")
+  )
+    return;
+  try {
+    const bindingMetadata = compileBindings(descriptor, sfc.file, fs);
+    if (!bindingMetadata) return;
+    const { compileTemplate } = loadVueCompilerSfc();
+    const options = {
+      filename: sfc.file,
+      source: template.content,
+      id: sfc.file,
+      isProd: true,
+    };
+    const { ast, errors } = compileTemplate({
+      ...options,
+      compilerOptions: { bindingMetadata },
+    });
+    if (errors.length) return;
+    const separateReads = new Set<string>();
+    const seen = new Set<object>();
+    visit(ast?.codegenNode);
+    if (!separateReads.size) return;
+    const inline = compileTemplate({
+      ...options,
+      compilerOptions: { bindingMetadata, inline: true },
+    });
+    if (!inline.errors.length) {
+      const preamble = `${inline.preamble ?? ""}\n;\n`;
+      return {
+        inlineSource: `${preamble}(${[...separateReads].join(", ")}) => (\n${inline.code}\n);`,
+        setupOffset: preamble.length,
+      };
+    }
+
+    function visit(node: unknown) {
+      if (!node || typeof node !== "object" || seen.has(node)) return;
+      seen.add(node);
+      if (isRecord(node) && node.type === 13 && node.isComponent && typeof node.tag === "string") {
+        const name = /^\$setup\["([^"]+)"\]\./.exec(node.tag)?.[1];
+        if (name !== undefined) separateReads.add(name);
+      }
+      for (const [key, child] of Object.entries(node)) if (key !== "loc") visit(child);
+    }
+  } catch {
+    return undefined;
+  }
+}
+
 /** Use Vue's import retention check without compiling the author's script or resolving its types. */
-export function templateUsedImports(sfc: SfcHandle | undefined, names: readonly string[]) {
+export function templateUsedImports(
+  sfc: Pick<SfcHandle, "file" | "descriptor"> | undefined,
+  names: readonly string[],
+) {
   const used = new Set<string>();
   if (!sfc || !names.length) return used;
   // Boundary: `SfcHandle.descriptor` is `unknown`; `parseSfcFile` builds it with compiler-sfc.

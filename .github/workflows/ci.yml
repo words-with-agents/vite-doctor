@@ -28,7 +28,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           run_install: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -46,7 +46,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           run_install: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -59,6 +59,46 @@ jobs:
       - run: node dist/cli.mjs . --no-cache --max-warnings 0 --format text
       - run: pnpm --dir docs test -- --run
       - run: pnpm docs:build
+
+  # Verdicts and labels live in perf/ and are judged against rule output, so a pull request that
+  # touches either must keep them valid. The three corpora are small public repositories.
+  perf:
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+      - id: changed
+        name: Compare the PR merge commit with its base
+        run: |
+          changed=$(git diff --name-only --no-renames HEAD^1 HEAD -- perf/ src/rule-packs/ tests/perf/ .github/workflows/ci.yml)
+          if [ -n "$changed" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changed.outputs.run
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+      - if: steps.changed.outputs.run
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - if: steps.changed.outputs.run
+        run: pnpm install --frozen-lockfile
+      - if: steps.changed.outputs.run
+        run: pnpm perf validate
+      - if: steps.changed.outputs.run
+        shell: bash
+        run: pnpm perf audit --inventory perf/inventory/r17-0de9348.json.gz | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: steps.changed.outputs.run
+        run: pnpm build
+      - if: steps.changed.outputs.run
+        run: pnpm perf precision --all --preset auto --corpus calories,glosslint,loadsheet
 
   compatibility:
     if: inputs.compatibility

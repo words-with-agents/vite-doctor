@@ -165,7 +165,11 @@ function componentFacts(value: unknown): boolean {
     ) &&
     facts(
       value.slotOutlets,
-      (item) => (item.name === null || typeof item.name === "string") && placement(item),
+      (item) =>
+        (item.name === null || typeof item.name === "string") &&
+        (item.unguardedInRoot === undefined || item.unguardedInRoot === true) &&
+        (item.builtInHostsForwardSlot === undefined || item.builtInHostsForwardSlot === true) &&
+        placement(item),
     ) &&
     isStringArray(value.bindingReferences) &&
     (value.doctorOption === undefined ||
@@ -181,7 +185,12 @@ function componentFacts(value: unknown): boolean {
       (render) =>
         componentWrappers(render.wrappers) &&
         optionalString(render.binding) &&
-        optionalString(render.name),
+        optionalString(render.name) &&
+        (render.boundKeys === undefined || isStringArray(render.boundKeys)) &&
+        (render.loop === undefined ||
+          (isRecord(render.loop) &&
+            typeof render.loop.list === "string" &&
+            optionalString(render.loop.member))),
     ) &&
     (value.localComponents === undefined || isStringArray(value.localComponents)) &&
     typeof value.localComponentLookupKnown === "boolean" &&
@@ -209,6 +218,7 @@ function placement(item: Record<string, unknown>): boolean {
     (item.host === undefined ||
       (isRecord(item.host) &&
         integer(item.host.usage) &&
+        (item.host.singleVNode === undefined || item.host.singleVNode === true) &&
         (item.host.slot === null || typeof item.host.slot === "string")))
   );
 }

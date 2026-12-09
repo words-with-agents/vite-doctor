@@ -1,0 +1,69 @@
+{
+  "rule": "design-system/no-arbitrary-values",
+  "positives": [
+    {
+      "corpus": "capgo",
+      "file": "src/pages/login.vue",
+      "line": 869,
+      "note": "dark:bg-[linear-gradient(...rgba(15,23,42,0.98)...)] paints literal colors, so it still reports"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/DeploymentBanner.vue",
+      "line": 472,
+      "note": "dark:bg-[#121b3a] is a literal color"
+    },
+    {
+      "corpus": "shadcn-vue-admin",
+      "file": "src/components/ui/sidebar/index.ts",
+      "line": 45,
+      "note": "shadow-[0_0_0_1px_hsl(var(--sidebar-border))] stays: hsl() over an oklch theme variable is invalid CSS, so it is not read as a theme color"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "sink",
+      "file": "app/components/ui/sidebar/index.ts",
+      "line": 44,
+      "note": "shadow-[0_0_0_1px_var(--sidebar-border)]: the only color is the theme's own variable"
+    },
+    {
+      "corpus": "sink",
+      "file": "app/components/ui/bubble/index.ts",
+      "line": 17,
+      "note": "bg-[oklch(from_var(--primary)_0.88_calc(c*0.5)_h)]: derived from a theme variable"
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/components/aichat/Message.vue",
+      "line": 64,
+      "note": "[background-image:linear-gradient(90deg,var(--a),var(--b),var(--a))]: every stop is a theme variable",
+      "messagePrefix": "\"[background-image:"
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/components/aichat/Assistant.vue",
+      "line": 205,
+      "note": "[background:color-mix(in_srgb,var(--accent-color)_12%,var(--primary-light-color))]"
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/components/aichat/Assistant.vue",
+      "line": 345,
+      "note": "box-shadow offsets over a color-mix of the theme's accent and transparent"
+    },
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/components/ui/album-artist/AlbumOrArtistCardThumbnail.vue",
+      "line": 18,
+      "note": "drop-shadow-[0_1px_4px_var(--k-bg-50)]"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/templates/TemplatesPreview.vue",
+      "line": 281,
+      "note": "bg-[radial-gradient(var(--ui-border)_1px,transparent_1px)]",
+      "messagePrefix": "\"bg-[radial-gradient(var("
+    }
+  ]
+}

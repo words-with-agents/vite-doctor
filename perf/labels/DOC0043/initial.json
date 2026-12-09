@@ -1,0 +1,27 @@
+{
+  "rule": "workspace/dead-code/unused-export-binding",
+  "analysis": "dead-code",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "calories",
+      "file": "app/utils/meal.ts",
+      "note": "getMealTitle is called from a component template through Nuxt auto-import, groupMealsByDay only from a test"
+    },
+    {
+      "corpus": "loadsheet",
+      "file": "packages/loadsheet/src/github.ts",
+      "note": "readCache and batchQuery are called inside the file and imported by test/github.test.ts"
+    },
+    {
+      "corpus": "glosslint",
+      "file": "docs/app/glossary-viewer/share.ts",
+      "note": "pack and unpack are imported by GlossaryUrlViewer.vue, a file the export index cannot read"
+    },
+    {
+      "corpus": "doctor",
+      "file": "docs/app/utils/home-copy.ts",
+      "note": "homeTitle and homeDescription are imported by docs/app/pages/index.vue"
+    }
+  ]
+}

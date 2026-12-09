@@ -103,7 +103,7 @@ test.each([
   "await new Promise(r => setTimeout(r => r(), 50)); console.log(el.value.offsetWidth)",
   "await new Promise((resolve, reject, early = resolve()) => setTimeout(resolve, 50)); console.log(el.value.offsetWidth)",
 ])("VUE0020 still reports DOM reads not behind a timer: %s", async (body) => {
-  const result = await vue0020(`watch(count, async () => { ${body} }, { flush: 'sync' })`);
+  const result = await vue0020(`watch(count, async () => { ${body} })`);
   expect(result.diagnostics).toHaveLength(1);
 });
 

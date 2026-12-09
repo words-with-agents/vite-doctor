@@ -4,18 +4,19 @@ import type {
   ConditionalExpression,
   Expression,
   ObjectExpression,
-  ObjectProperty,
   ObjectPropertyKind,
+  ObjectMethodProperty,
 } from "oxc-parser";
 import {
+  type ObjectMember,
   TYPE_AND_PARENS,
   unwrapExpression,
   propertyKey,
   propertyKeyOrIndex,
   type Node,
   type NodeOf,
+  memberPath,
 } from "../../../../../core/ast.js";
-import { memberPath } from "../../shared.js";
 import { visitReturnValues } from "../control-flow.js";
 import {
   type DefineEntry,
@@ -36,7 +37,7 @@ import {
   withBranches,
 } from "./state.js";
 
-type GetterProperty = ObjectProperty & { kind: "get"; value: NodeOf<"FunctionExpression"> };
+type GetterProperty = ObjectMethodProperty & { kind: "get"; value: NodeOf<"FunctionExpression"> };
 
 /** An object property `get name() {}`. */
 export function isGetter(property: ObjectPropertyKind): property is GetterProperty {
@@ -50,7 +51,7 @@ export function isGetter(property: ObjectPropertyKind): property is GetterProper
 /** A getter's return values, resolved; `receiver` becomes its `this`. */
 export function entriesPropertyValues(
   state: EntriesState,
-  property: ObjectProperty,
+  property: ObjectMember,
   receiver?: Node,
 ): Node[] {
   if (!isGetter(property)) return [property.value];
@@ -66,10 +67,7 @@ export function entriesPropertyValues(
 }
 
 /** A getter as the plain property its return values add up to; any other property as it is. */
-export function entriesEffectiveProperty(
-  state: EntriesState,
-  property: ObjectProperty,
-): ObjectProperty;
+export function entriesEffectiveProperty(state: EntriesState, property: ObjectMember): ObjectMember;
 export function entriesEffectiveProperty(
   state: EntriesState,
   property: ObjectPropertyKind,

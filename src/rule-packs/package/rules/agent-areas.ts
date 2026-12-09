@@ -53,7 +53,7 @@ export const agentAreas = createRule({
     id: RULE_ID,
     title: "Give each project area a doc and a fast check",
     description:
-      "Check a configured area map: each area needs files, a doc that exists and a check script that exists. Does nothing until `areas` is configured.",
+      "Check a configured area map: each area's `paths` must match at least one file, its `doc` must exist, and when `check` is a script name or a `pnpm run` / `npm run` command, a package.json in the repository must define that script. Other commands are not checked. Does nothing until `areas` is configured.",
     why: "An agent that changes one area needs to know which doc describes it and which fast command checks it, without running the whole suite. A map that names a doc or script that was deleted sends the agent to a missing file, or to a check that no longer runs.",
     recommendedReplacement:
       'Configure the map with `["warn", { "areas": [{ "name": "core", "paths": ["src/core/**"], "doc": "docs/core.md", "check": "test:core" }] }]`. Fix an area whose doc or check script is gone, or delete the area.',

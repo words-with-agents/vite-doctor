@@ -1,0 +1,11 @@
+{
+  "rule": "vite/worker/no-node-api-in-worker",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "doctor",
+      "file": "src/rule-packs/vite/rules/worker.ts",
+      "note": "imports node:module, but its only worker URL is inside the Rule's own fix message, so it is no worker entry"
+    }
+  ]
+}

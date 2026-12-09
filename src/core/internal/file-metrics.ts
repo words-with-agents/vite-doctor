@@ -23,13 +23,11 @@ export function collectFileMetrics(program: ScriptProgram, text: string): FileMe
         any++;
         break;
       case "TSAsExpression":
-        if (
-          !(
-            node.typeAnnotation.type === "TSTypeReference" &&
-            node.typeAnnotation.typeName.type === "Identifier" &&
-            node.typeAnnotation.typeName.name === "const"
-          )
-        )
+        if (!(
+          node.typeAnnotation.type === "TSTypeReference" &&
+          node.typeAnnotation.typeName.type === "Identifier" &&
+          node.typeAnnotation.typeName.name === "const"
+        ))
           assertions++;
         break;
       case "TSTypeAssertion":

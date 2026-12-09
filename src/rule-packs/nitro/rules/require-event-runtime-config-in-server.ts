@@ -11,6 +11,7 @@ import {
   resolvesToImport,
   resolvedVariable,
 } from "./nitro-handlers.js";
+import { nitroHasEdgeEvidence } from "./nitro-config.js";
 import { createRule, isNitroRouteFile, isNitroServerFile, report } from "./shared.js";
 import {
   scopeProgram,
@@ -30,10 +31,12 @@ import type { ParamPattern } from "oxc-parser";
 export const requireEventRuntimeConfigInServer = createRule({
   meta: {
     id: "nitro/runtime/require-event-runtime-config-in-server",
-    title: "Pass event to useRuntimeConfig in server handlers",
-    description: "Read runtime config with the Nitro event inside server handlers.",
-    why: "Passing the event lets Nitro resolve request-aware runtime config consistently in server code.",
-    recommendedReplacement: "Use useRuntimeConfig(event).",
+    title: "Pass event to useRuntimeConfig in Nitro 2 handlers",
+    description:
+      "Nitro 2 only. Reports, when the project shows edge deployment evidence (an edge preset, a Wrangler config, or a Cloudflare or NuxtHub dependency), useRuntimeConfig() called without the event inside a route or middleware handler, a Nitro plugin request hook, or a function with an H3Event parameter.",
+    why: "In Nitro 2, useRuntimeConfig() without an argument returns the config resolved once when the server started. useRuntimeConfig(event) re-applies the NITRO_/NUXT_ environment overrides for that request and caches the result on the event. On runtimes that only expose environment values during a request, such as Cloudflare Workers bindings, the no-argument call can miss runtime overrides. On a deployment that reads process.env once at start, such as Node, Vercel or Netlify, no per-request override exists, so the Rule stays quiet unless the project shows edge evidence. Module scope and helpers with no event can only use the no-argument form and are not reported. Nitro 3 removed the argument; see nitro/runtime/no-event-runtime-config-in-server.",
+    recommendedReplacement:
+      "Pass the handler's event: useRuntimeConfig(event). If the handler has no parameter, add one.",
     category: "runtime-config",
     severity: "warn",
     confidence: "heuristic-high",
@@ -58,14 +61,14 @@ export const requireEventRuntimeConfigInServer = createRule({
         if (node.callee.type !== "Identifier" || node.arguments.length) return;
         requestScope ??= collectRequestScope(ctx, isRouteOrMiddleware);
         const advice = requestScope.get(node.callee.start);
-        if (!advice) return;
+        if (!advice || !nitroHasEdgeEvidence(ctx)) return;
         report(
           ctx,
           node,
           "nitro/runtime/require-event-runtime-config-in-server",
           "warn",
           "runtime-config",
-          "Server handlers should read runtime config with the request event.",
+          "useRuntimeConfig() without the event returns the config resolved at server start, so runtime environment overrides that are only available per request are not applied.",
           advice,
         );
       },

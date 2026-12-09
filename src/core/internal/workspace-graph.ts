@@ -43,6 +43,7 @@ import {
 import { reportUnusedExports } from "./workspace-unused-exports.js";
 import { createGraphIndex, createVirtualRoots, type GraphIndex } from "./workspace-graph-index.js";
 import { projectNuxtInventories } from "./workspace-nuxt.js";
+import { owningWorkspacePackage } from "./workspace-packages.js";
 
 const graphIndexes = new WeakMap<WorkspaceGraph, GraphIndex>();
 
@@ -178,24 +179,38 @@ export function runStructuralGraphRules(session: ScanSession, graph: WorkspaceGr
 function runDeadCodeRules(session: ScanSession, graph: WorkspaceGraph, index: GraphIndex) {
   const live = reachableFiles(graph);
   const packageDeps = index.packageDeps();
+  const workspacePackages = session.project.workspacePackages ?? [];
+  const packageNames = new Map(workspacePackages.map(({ root, name }) => [root, name]));
   const importedPackages = new Set<string>();
 
   for (const fact of session.facts) {
     for (const item of [...fact.imports, ...fact.exports, ...fact.dynamicImports]) {
       if (!item.source) continue;
+      const targetId = index.resolveImport(fact, item.source);
       if (
         !item.source.startsWith(".") &&
         !item.source.startsWith("~/") &&
         !item.source.startsWith("@/") &&
         !item.source.startsWith("~~/") &&
         !isNodeBuiltin(item.source)
-      )
-        importedPackages.add(packageNameFromSpecifier(item.source));
+      ) {
+        const name = packageNameFromSpecifier(item.source);
+        if (targetId === undefined) {
+          importedPackages.add(name);
+        } else if (packageDeps.runtime.has(name)) {
+          const target = graph.files.get(targetId);
+          if (target) {
+            const owner = owningWorkspacePackage(workspacePackages, target.relativePath);
+            if (packageNames.get(owner) === name) importedPackages.add(name);
+          }
+        }
+      }
       if (
         isLocalSpecifier(item.source) &&
         !isGeneratedOrAssetImport(item.source) &&
         !isLikelyForeignFrameworkFile(session, fact.relativePath, packageDeps) &&
-        index.resolveImport(fact, item.source) === undefined
+        targetId === undefined &&
+        !index.aliasUnreadable(fact, item.source)
       ) {
         reportWorkspaceDiagnostic(session, {
           ruleId: "workspace/dead-code/unresolved-import",
@@ -442,6 +457,7 @@ function sessionImportGraph(session: ScanSession, index?: GraphIndex): ImportGra
           range: edge.range,
         })),
       restrictedSourceSelection,
+      (from, specifier) => resolver.resolveManifestAlias(from, specifier),
     );
     importGraphs.set(session, graph);
   }
