@@ -345,6 +345,19 @@ test.each([
   ["a template call", "", "{{ makeReader().read() }}", 1],
   ["an unreassigned let", "let api = makeReader()\nconst width = api.read()", "{{ width }}", 1],
   ["a destructured sibling field", "const { label } = makeReader()", "{{ label }}", 0],
+  [
+    "a handler passed to withModifiers",
+    "import { withModifiers } from 'vue'",
+    `<button :onClick="withModifiers(makeReader().read, ['stop'])"></button>`,
+    0,
+  ],
+  ["a template argument", "", "{{ Boolean(makeReader().read) }}", 0],
+  [
+    "a setup argument",
+    "declare function register(fn: () => number): void\nregister(makeReader().read)",
+    "{{ 1 }}",
+    0,
+  ],
 ])("traces %s of a factory result", async (_label, setup, template, count) => {
   expect(
     await reported({
@@ -356,4 +369,17 @@ ${setup}
 <template><span>${template}</span></template>`,
     }),
   ).toEqual(count ? ["app/utils/reader.ts:1"] : []);
+});
+
+test("does not count a sibling method call in the template as a call of the stored callback", async () => {
+  expect(
+    await reported({
+      "app/utils/reader.ts": `export function makeReader() { return { label: () => 'Width', read: () => window.innerWidth } }`,
+      "app/pages/index.vue": `<script setup lang="ts">
+import { makeReader } from '~/utils/reader'
+const api = makeReader()
+</script>
+<template><span>{{ api.label() }}</span></template>`,
+    }),
+  ).toEqual([]);
 });

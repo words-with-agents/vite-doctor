@@ -3,6 +3,7 @@ import { expression } from "../../../../typescript/rules/local-evidence.js";
 import { createLocalEvidence } from "../../../../typescript/rules/local-evidence.js";
 import { nearestFunctionOrProgram } from "../../../../../core/rule-authoring.js";
 import {
+  isFunctionNode,
   memberName,
   propertyKeyOrIndex,
   moduleExportName,
@@ -179,8 +180,7 @@ export function reach(
         isLiteralArray(source, callee.object)
       )
         return storedReceiver(source, callee.object, consumers, null, seen);
-      // The function itself passed to a call counts as used there, as for any other function.
-      return path?.length === 0 ? "called" : "unknown";
+      return path?.length === 0 && isFunctionValue(source, current) ? "called" : "unknown";
     }
     case "VariableDeclarator": {
       if (parent.init !== current) return "unknown";
@@ -200,6 +200,18 @@ export function reach(
     default:
       return "unknown";
   }
+}
+
+/**
+ * A function literal, or a `const` naming one, passed to a call counts as used there, as any
+ * other function does. A callback reached through stored data or a factory result is only
+ * handed on: `withModifiers(api.read)` builds a handler without calling `read`.
+ */
+function isFunctionValue(source: Source, node: Node): boolean {
+  const value = expression(node, true);
+  if (isFunctionNode(value)) return true;
+  const binding = localEvidence(source.program).binding(value);
+  return binding?.kind === "const" && isFunctionNode(expression(binding.init, true));
 }
 
 function storedReceiver(

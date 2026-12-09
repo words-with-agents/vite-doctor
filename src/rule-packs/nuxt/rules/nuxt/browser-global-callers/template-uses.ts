@@ -30,7 +30,7 @@ import {
 } from "./components.js";
 import { type Root, type Source, type TemplateSpan, type Trace, type Use } from "./sources.js";
 import { destructured } from "./syntax.js";
-import { bindingUses, consumerHop } from "./uses.js";
+import { bindingUses, callsThrough, consumerHop } from "./uses.js";
 
 const CLIENT_ONLY_TAGS = new Set(["ClientOnly", "client-only"]);
 
@@ -143,22 +143,14 @@ function expressionUses(
       }
       if (parent?.type !== "MemberExpression" || parent.object !== value) break;
       if (trace.storage === "result" && !path.length) {
-        value = parent;
-        continue;
+        value = callsThrough(parent, parents.get(parent)) ? parent : null;
+        break;
       }
       const key =
         trace.storage === "result"
           ? propertyKeyOrIndex(parent.property, parent.computed)
           : memberName(parent);
       if (!path.length || (key !== path[0] && (key !== undefined || trace.storage !== "result"))) {
-        if (trace.storage === "result") {
-          const call = parents.get(parent);
-          if (call?.type === "CallExpression" && call.callee === parent) {
-            value = parent;
-            path = [];
-            break;
-          }
-        }
         value = null;
         break;
       }

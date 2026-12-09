@@ -7,6 +7,7 @@ import { isVueUseClientCallbackRegistration } from "../vueuse-callback-evidence.
 import {
   parentOf,
   type Node,
+  type NodeOf,
   calleeName,
   propertyName,
   memberName,
@@ -84,8 +85,9 @@ export function valueUses(trace: Trace, source: Source, expression: Node, root: 
     }
     if (parent?.type !== "MemberExpression" || parent.object !== value) break;
     if (trace.storage === "result" && !path.length) {
+      if (!callsThrough(parent, parentOf(parent))) return;
       value = parent;
-      continue;
+      break;
     }
     if (!path.length || memberName(parent) !== path[0]) return;
     value = parent;
@@ -232,4 +234,14 @@ export function consumerHop(trace: Trace): boolean {
   if (trace.hops >= MAX_DEPTH) return false;
   trace.hops++;
   return true;
+}
+
+/** `read.call()` and `read.apply()` call `read`; `read.bind()` and other members don't. */
+export function callsThrough(member: NodeOf<"MemberExpression">, usage: Node | undefined): boolean {
+  const key = memberName(member);
+  return (
+    (key === "call" || key === "apply") &&
+    usage?.type === "CallExpression" &&
+    usage.callee === member
+  );
 }
