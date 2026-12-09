@@ -88,8 +88,9 @@ test.each([
   async (browserImport, defineBrowser, parameter, browser, pageBinding, page) => {
     const source = `${browserImport}
 export default ${defineBrowser}({
-  async handler(input: { url: string }, ${parameter}) {
-    const session = await ${browser}.open()
+  async run(input: { url: string }, ${parameter}) {
+    const [openError, session] = await ${browser}.open()
+    if (openError) throw openError
     ${pageBinding}
     await ${page}.addInitScript(() => localStorage.clear())
     await ${page}.goto(input.url)
@@ -108,36 +109,106 @@ test.each([
   [
     "a lookalike definition",
     "localDefinition",
-    "handler",
+    "run",
     "input, { browser }",
-    "await browser.open()",
+    "const [, session] = await browser.open()",
   ],
-  ["another callback", "defineBrowser", "other", "input, { browser }", "await browser.open()"],
+  [
+    "another callback",
+    "defineBrowser",
+    "other",
+    "input, { browser }",
+    "const [, session] = await browser.open()",
+  ],
   [
     "the input parameter",
     "defineBrowser",
-    "handler",
+    "run",
     "{ browser }, context",
-    "await browser.open()",
+    "const [, session] = await browser.open()",
   ],
   [
     "a lookalike browser",
     "defineBrowser",
-    "handler",
+    "run",
     "input, { browser }",
-    "await localBrowser.open()",
+    "const [, session] = await localBrowser.open()",
   ],
-  ["an unawaited open call", "defineBrowser", "handler", "input, { browser }", "browser.open()"],
+  [
+    "an unawaited open call",
+    "defineBrowser",
+    "run",
+    "input, { browser }",
+    "const [, session] = browser.open()",
+  ],
+  [
+    "the error of the open result",
+    "defineBrowser",
+    "run",
+    "input, { browser }",
+    "const [session] = await browser.open()",
+  ],
+  [
+    "the open result itself",
+    "defineBrowser",
+    "run",
+    "input, { browser }",
+    "const session = await browser.open()",
+  ],
 ])("does not infer a ViteHub page from %s", async (_name, factory, method, parameters, session) => {
   const source = `import { defineBrowser } from 'vite-hub/browser'
 export default ${factory}({
   async ${method}(${parameters}) {
-    const session = ${session}
+    ${session}
     return session.page.evaluate(() => document.title)
   },
 })`;
   const result = await checkBrowserDefinition(source);
   expect(result.diagnostics.map((diagnostic) => diagnostic.range?.start)).toEqual([
+    source.indexOf("document"),
+  ]);
+});
+
+const createBrowserSource = (imports: string, controller: string, page: string) => `${imports}
+import { localBrowser } from '@vite-hub/browser/drivers/local'
+export default defineEventHandler(async () => {
+  const [openError, session] = await createBrowser({ driver: localBrowser() }).open()
+  if (openError) throw openError
+  const [attachError, control] = await session.attach(${controller})
+  if (attachError) throw attachError
+  ${page}
+  await page.addInitScript(() => localStorage.clear())
+  return await page.evaluate(() => document.title)
+})`;
+
+test.each([
+  [
+    "import { createBrowser } from '@vite-hub/browser'\nimport { playwright } from '@vite-hub/browser/controllers/playwright'",
+    "playwright()",
+    "const page = control.client.page",
+  ],
+  [
+    "import { createBrowser } from 'vite-hub/browser'\nimport * as controllers from 'vite-hub/browser/controllers/playwright'",
+    "controllers.playwright()",
+    "const { client } = control; const { page } = client",
+  ],
+])("traces the page of a createBrowser() session: %s", async (imports, controller, page) => {
+  const result = await check(createBrowserSource(imports, controller, page));
+  expect(result.diagnostics).toEqual([]);
+});
+
+test.each([
+  ["a CDP controller", "import { cdp as playwright } from '@vite-hub/browser/controllers/cdp'"],
+  ["a lookalike controller", "const playwright = () => ({})"],
+])("does not infer a createBrowser() page from %s", async (_name, controllerImport) => {
+  const source = createBrowserSource(
+    `import { createBrowser } from '@vite-hub/browser'\n${controllerImport}`,
+    "playwright()",
+    "const page = control.client.page",
+  );
+  const result = await check(source);
+  expect(result.diagnostics.map((diagnostic) => diagnostic.range?.start)).toEqual([
+    source.indexOf("localStorage"),
     source.indexOf("document"),
   ]);
 });

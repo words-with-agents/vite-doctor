@@ -30,6 +30,10 @@ const PLAYWRIGHT_MODULES = new Set(["playwright", "playwright-core", "@playwrigh
 const PLAYWRIGHT_ENGINES = new Set(["chromium", "firefox", "webkit"]);
 const PUPPETEER_MODULES = new Set(["puppeteer", "puppeteer-core"]);
 const VITEHUB_BROWSER_MODULES = new Set(["vite-hub/browser", "@vite-hub/browser"]);
+const VITEHUB_PLAYWRIGHT_MODULES = new Set([
+  "vite-hub/browser/controllers/playwright",
+  "@vite-hub/browser/controllers/playwright",
+]);
 
 export const noBrowserApiInServer = createRule({
   meta: {
@@ -120,7 +124,10 @@ function scriptBindings(text: string, path: string) {
   }
   if (
     scope.ast.body.some(
-      (node) => node.type === "ImportDeclaration" && VITEHUB_BROWSER_MODULES.has(node.source.value),
+      (node) =>
+        node.type === "ImportDeclaration" &&
+        (VITEHUB_BROWSER_MODULES.has(node.source.value) ||
+          VITEHUB_PLAYWRIGHT_MODULES.has(node.source.value)),
     )
   )
     walk(scope.ast, (node, parent) => {
@@ -132,22 +139,34 @@ function scriptBindings(text: string, path: string) {
 type BindingLookup = (node: Node) => ScopeVariable | undefined;
 
 type BrowserLibrary = "playwright" | "puppeteer" | "vitehub";
-type Receiver = {
-  library: BrowserLibrary;
-  kind:
-    | "module"
-    | "launcher"
-    | "factory"
-    | "definition"
-    | "handlerContext"
-    | "browser"
-    | "sessionPromise"
-    | "session"
-    | "context"
-    | "page"
-    | "frame"
-    | "locator";
-};
+type Receiver =
+  | {
+      library: BrowserLibrary;
+      kind:
+        | "module"
+        | "launcher"
+        | "factory"
+        | "definition"
+        | "handlerContext"
+        | "browser"
+        | "client"
+        | "pageSession"
+        | "clientSession"
+        | "controllerModule"
+        | "controllerFactory"
+        | "controller"
+        | "control"
+        | "controllerClient"
+        | "context"
+        | "page"
+        | "frame"
+        | "locator";
+    }
+  | { library: "vitehub"; kind: "result"; data: Receiver; pending: boolean };
+
+function viteHubResult(data: Receiver): Receiver {
+  return { library: "vitehub", kind: "result", data, pending: true };
+}
 
 function viteHubHandlerContext(
   parameter: Node,
@@ -165,7 +184,7 @@ function viteHubHandlerContext(
     property?.type !== "Property" ||
     property.kind !== "init" ||
     property.value !== handler ||
-    propertyName(property, PARENS) !== "handler"
+    propertyName(property, PARENS) !== "run"
   )
     return;
   const options = parentOf(property);
@@ -183,7 +202,27 @@ function viteHubMember(
   if (receiver?.library !== "vitehub") return;
   if (receiver.kind === "handlerContext" && name === "browser")
     return { library: "vitehub", kind: "browser" };
-  if (receiver.kind === "session" && name === "page") return { library: "vitehub", kind: "page" };
+  if (receiver.kind === "pageSession" && name === "page")
+    return { library: "vitehub", kind: "page" };
+  if (receiver.kind === "control" && name === "client")
+    return { library: "vitehub", kind: "controllerClient" };
+  if (
+    receiver.kind === "controllerClient" &&
+    (name === "browser" || name === "context" || name === "page")
+  )
+    return { library: "playwright", kind: name };
+  if (receiver.kind === "controllerModule" && name === "playwright")
+    return { library: "vitehub", kind: "controllerFactory" };
+}
+
+function destructuredElement(name: Node, pattern: Node, init: Receiver | undefined) {
+  if (
+    pattern.type === "ArrayPattern" &&
+    pattern.elements[1] === name &&
+    init?.kind === "result" &&
+    !init.pending
+  )
+    return init.data;
 }
 
 function destructuredMember(name: Node, pattern: Node): string | undefined {
@@ -205,7 +244,7 @@ function browserReceiver(
   const node = unwrapExpression(input, TYPE_PARENS_CHAIN);
   if (node?.type === "AwaitExpression") {
     const result = browserReceiver(node.argument, bindingOf, seen);
-    if (result?.kind === "sessionPromise") return { library: "vitehub", kind: "session" };
+    if (result?.kind === "result") return { ...result, pending: false };
     return result;
   }
   if (node?.type === "Identifier") {
@@ -238,7 +277,7 @@ function browserReceiver(
       if (pattern.type === "Identifier") return browserReceiver(init, bindingOf, seen);
       const member = destructuredMember(name, pattern);
       if (member) return viteHubMember(browserReceiver(init, bindingOf, seen), member);
-      return;
+      return destructuredElement(name, pattern, browserReceiver(init, bindingOf, seen));
     }
     if (
       definition.type !== "ImportBinding" ||
@@ -261,34 +300,39 @@ function browserReceiver(
     )
       return { library: "playwright", kind: "module" };
     if (PUPPETEER_MODULES.has(source)) return { library: "puppeteer", kind: "launcher" };
-    if (VITEHUB_BROWSER_MODULES.has(source) && specifier.type === "ImportNamespaceSpecifier")
-      return { library: "vitehub", kind: "module" };
+    if (specifier.type !== "ImportNamespaceSpecifier") return;
+    if (VITEHUB_BROWSER_MODULES.has(source)) return { library: "vitehub", kind: "module" };
+    if (VITEHUB_PLAYWRIGHT_MODULES.has(source))
+      return { library: "vitehub", kind: "controllerModule" };
     return;
   }
-  if (node?.type === "MemberExpression") {
-    const name = memberName(node, PARENS);
-    const receiver = browserReceiver(node.object, bindingOf, seen);
-    if (receiver?.kind === "module" && name) {
-      if (receiver.library === "playwright" && PLAYWRIGHT_ENGINES.has(name))
-        return { library: "playwright", kind: "launcher" };
-      if (receiver.library === "vitehub" && name === "defineBrowser")
-        return { library: "vitehub", kind: "definition" };
-    }
-    return viteHubMember(receiver, name);
-  }
+  if (node?.type === "MemberExpression")
+    return moduleMember(browserReceiver(node.object, bindingOf, seen), memberName(node, PARENS));
   if (node?.type !== "CallExpression") return;
   const callee = unwrapExpression(node.callee, TYPE_PARENS_CHAIN);
-  if (callee.type !== "MemberExpression") {
-    const factory = browserReceiver(callee, bindingOf, seen);
-    if (factory?.kind === "factory") return { library: factory.library, kind: "browser" };
-    return;
-  }
+  if (callee.type !== "MemberExpression")
+    return factoryCall(browserReceiver(callee, bindingOf, seen));
   const receiver = browserReceiver(callee.object, bindingOf, seen);
   if (!receiver) return;
+  const method = memberName(callee, PARENS);
+  const created = factoryCall(moduleMember(receiver, method));
+  if (created) return created;
   const { library, kind } = receiver;
-  switch (memberName(callee, PARENS)) {
+  switch (method) {
     case "open":
-      if (kind === "browser" && library === "vitehub") return { library, kind: "sessionPromise" };
+      if (kind === "browser" && library === "vitehub")
+        return viteHubResult({ library, kind: "pageSession" });
+      if (kind === "client") return viteHubResult({ library: "vitehub", kind: "clientSession" });
+      break;
+    case "claim":
+      if (kind === "client") return viteHubResult({ library: "vitehub", kind: "clientSession" });
+      break;
+    case "attach":
+      if (
+        kind === "clientSession" &&
+        browserReceiver(node.arguments[0], bindingOf, seen)?.kind === "controller"
+      )
+        return viteHubResult({ library: "vitehub", kind: "control" });
       break;
     case "launch":
     case "connect":
@@ -323,6 +367,27 @@ function browserReceiver(
   }
 }
 
+function moduleMember(
+  receiver: Receiver | undefined,
+  name: string | undefined,
+): Receiver | undefined {
+  if (receiver?.kind === "module" && name) {
+    if (receiver.library === "playwright" && PLAYWRIGHT_ENGINES.has(name))
+      return { library: "playwright", kind: "launcher" };
+    if (receiver.library === "vitehub" && name === "defineBrowser")
+      return { library: "vitehub", kind: "definition" };
+    if (receiver.library === "vitehub" && name === "createBrowser")
+      return { library: "vitehub", kind: "factory" };
+  }
+  return viteHubMember(receiver, name);
+}
+
+function factoryCall(factory: Receiver | undefined): Receiver | undefined {
+  if (factory?.kind === "factory")
+    return { library: factory.library, kind: factory.library === "vitehub" ? "client" : "browser" };
+  if (factory?.kind === "controllerFactory") return { library: "vitehub", kind: "controller" };
+}
+
 function browserExport(source: string, name: string): Receiver | undefined {
   if (PLAYWRIGHT_MODULES.has(source) && PLAYWRIGHT_ENGINES.has(name))
     return { library: "playwright", kind: "launcher" };
@@ -330,6 +395,10 @@ function browserExport(source: string, name: string): Receiver | undefined {
     return { library: "puppeteer", kind: "factory" };
   if (VITEHUB_BROWSER_MODULES.has(source) && name === "defineBrowser")
     return { library: "vitehub", kind: "definition" };
+  if (VITEHUB_BROWSER_MODULES.has(source) && name === "createBrowser")
+    return { library: "vitehub", kind: "factory" };
+  if (VITEHUB_PLAYWRIGHT_MODULES.has(source) && name === "playwright")
+    return { library: "vitehub", kind: "controllerFactory" };
 }
 
 function callbackIndex(method: string | undefined, { kind, library }: Receiver) {
