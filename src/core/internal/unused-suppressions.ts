@@ -25,14 +25,14 @@ import { hasFileRuleReplacement, ruleInScope, type ScanSession } from "./scan-se
 import { owningWorkspacePackage } from "./workspace-packages.js";
 import { readFileSyncIfExists } from "./utils.js";
 
-// Doctor's reports of `doctor-disable` directives and config `suppressions` entries that matched
-// nothing in a full Doctor Run.
+// Doctor's reports of `doctor-disable` directives that have no reason or matched nothing, and of
+// config `suppressions` entries that matched nothing in a full Doctor Run.
 
 // A Rule ID is proven stale on a file only when the Rule ran there and reported nothing the
 // directive covers. Rules that did not run (turned off, outside the selected Presets or Rules, an
 // inactive Rule Pack, a file the Rule cannot read) leave the directive alone, so partial runs stay
 // quiet. Changed-file runs drop reports outside the change through report eligibility afterwards.
-export function reportUnusedInlineSuppressions(session: ScanSession): void {
+export function reportInlineSuppressions(session: ScanSession): void {
   if (!session.fileRuleRuns.size) return;
   const index = new InlineSuppressionIndex((file) => session.handlesByPath.get(file)?.text);
   const used = new Map<InlineSuppression, Set<string>>();
@@ -58,13 +58,33 @@ export function reportUnusedInlineSuppressions(session: ScanSession): void {
   );
   const reported = session.diagnostics.length;
   for (const [file, ran] of session.fileRuleRuns) {
-    if (unproven.has(file)) continue;
     const handle = session.handlesByPath.get(file);
     if (!handle) continue;
     const directives = index.directives(file);
+    for (const directive of directives) {
+      if (directive.reason !== undefined) continue;
+      const text = handle.text.slice(directive.start, directive.list.end);
+      pushDiagnostic(session, {
+        ruleId: "doctor/inline/missing-suppression-reason",
+        severity: "warn",
+        category: "suppression",
+        file,
+        range: {
+          start: directive.start,
+          end: directive.end,
+          ...lineColumnAt(handle.text, directive.start),
+        },
+        why: `The directive "${text}" has no reason after " -- ", so it suppresses nothing.`,
+        suggestion: `Write why the Diagnostic does not apply after the Rule IDs: "${text} -- <reason>". List several Rule IDs with commas and no spaces.`,
+        confidence: "proven",
+        analysisPhase: "file",
+      });
+    }
+    if (unproven.has(file)) continue;
     const sameLineCount = directives.filter((directive) => !directive.nextLine).length;
     for (const directive of directives) {
-      if (directive.rules.some((rule) => rule.id === "*")) continue;
+      if (directive.reason === undefined || directive.rules.some((rule) => rule.id === "*"))
+        continue;
       const matched = used.get(directive);
       const unused: string[] = [];
       const unknown: Array<{ id: string; owner?: string }> = [];
@@ -202,7 +222,7 @@ function inlineSuppressionFix(
       message: `Keep only ${kept.join(", ")} in the directive.`,
       edits: [{ range: directive.list, text: kept.join(",") }],
     };
-  if (directive.reasonRange && SAFETY_NOTE.test(directive.reason))
+  if (directive.reason && directive.reasonRange && SAFETY_NOTE.test(directive.reason))
     return {
       kind:
         directive.shadowing || directive.reason.includes("doctor-disable") ? "suggestion" : "safe",

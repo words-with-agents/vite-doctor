@@ -22,10 +22,7 @@ import {
 import { hasRuleSourceCoverage, isTestFileHandle } from "./facts.js";
 import { collectExternalGitChanges } from "./git-change-ranges.js";
 import { isPathInside } from "./fix-application.js";
-import {
-  reportUnusedConfigSuppressions,
-  reportUnusedInlineSuppressions,
-} from "./unused-suppressions.js";
+import { reportUnusedConfigSuppressions, reportInlineSuppressions } from "./unused-suppressions.js";
 import {
   analyzesTestFiles,
   fileRuleConfig,
@@ -63,7 +60,7 @@ export async function applyPolicyFilters(session: ScanSession): Promise<number |
     const fingerprint = createDiagnosticFingerprint(projectRoot, diagnostic, source);
     return entry ? sha256(`${fingerprint}:${entry.occurrence}`) : fingerprint;
   };
-  reportUnusedInlineSuppressions(session);
+  reportInlineSuppressions(session);
   reportUnusedConfigSuppressions(session);
   reportDefaultDeclarativeConfig(session);
   const budgetDiagnostics = session.diagnostics;

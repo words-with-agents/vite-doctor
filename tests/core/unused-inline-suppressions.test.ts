@@ -566,14 +566,14 @@ test("--fix preserves the boundary between JSX text children", async () => {
 });
 
 test.each([
-  `/* doctor-disable-next-line ${secret} */ /* doctor-disable-next-line ${untyped} */`,
+  `/* doctor-disable-next-line ${secret} -- one */ /* doctor-disable-next-line ${untyped} -- two */`,
   [
-    `console.log(import.meta.env.VITE_FIRST); // doctor-disable ${untyped}`,
+    `console.log(import.meta.env.VITE_FIRST); // doctor-disable ${untyped} -- typed later`,
     "/*",
     " *",
     " *",
     " *",
-    ` * doctor-disable-next-line ${secret}`,
+    ` * doctor-disable-next-line ${secret} -- read on the server`,
     " */",
   ].join("\n"),
 ])("--fix does not expand another directive's coverage: %s", async (comment) => {
@@ -651,7 +651,7 @@ test("a line comment keeps a literal block terminator in its Rule ID", async () 
     framework: "vite",
     rules,
     files: {
-      "src/main.ts": `// doctor-disable-next-line ${untyped}*/\nconsole.log(import.meta.env.VITE_UNDECLARED);\n`,
+      "src/main.ts": `// doctor-disable-next-line ${untyped}*/ -- typed later\nconsole.log(import.meta.env.VITE_UNDECLARED);\n`,
     },
   });
   expect(result.diagnostics.some((diagnostic) => diagnostic.ruleId === untyped)).toBe(true);
@@ -713,3 +713,47 @@ async function fixtureRoot(files: Record<string, string>): Promise<string> {
   }
   return root;
 }
+
+test.each([
+  ["no reason", `// doctor-disable-next-line ${secret}`],
+  ["a reason without --", `// doctor-disable-next-line ${secret} Read only in the server build.`],
+  ["a blank reason", `// doctor-disable-next-line ${secret} -- `],
+  ["a Rule list with a space", `// doctor-disable-next-line ${untyped}, ${secret} -- Server only.`],
+])("a directive with %s reports DOC0045 and suppresses nothing", async (_name, directive) => {
+  const result = await runProjectFixture({
+    framework: "vite",
+    rules,
+    files: {
+      "src/main.ts": [directive, "console.log(import.meta.env.VITE_SECRET);", ""].join("\n"),
+    },
+    config: { rules: { [untyped]: "off" } },
+  });
+  const missing = result.diagnostics.filter((diagnostic) => diagnostic.code === "DOC0045");
+  expect(missing).toMatchObject([
+    {
+      ruleId: "doctor/inline/missing-suppression-reason",
+      severity: "warn",
+      range: { line: 1 },
+    },
+  ]);
+  expect(missing[0]?.fix).toBeUndefined();
+  expect(result.diagnostics.some((diagnostic) => diagnostic.ruleId === secret)).toBe(true);
+  expect(inline(result.diagnostics)).toEqual([]);
+  expect(result.suppressedDiagnostics).toEqual([]);
+});
+
+test("a * directive does not hide DOC0045 for a directive on the same line", async () => {
+  const result = await runProjectFixture({
+    framework: "vite",
+    rules,
+    files: {
+      "src/main.ts": [
+        "// doctor-disable-next-line * -- Generated file.",
+        `console.log(import.meta.env.VITE_SECRET); // doctor-disable ${secret}`,
+        "",
+      ].join("\n"),
+    },
+    config: { rules: { [untyped]: "off" } },
+  });
+  expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["DOC0045"]);
+});

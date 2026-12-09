@@ -57,7 +57,8 @@ export interface InlineSuppression {
   line: number;
   nextLine: boolean;
   rules: InlineSuppressionRule[];
-  reason: string;
+  /** The text after ` -- `. A directive without one suppresses nothing. */
+  reason?: string;
   /** Source offsets of the directive, from `doctor-disable` through its reason. */
   start: number;
   end: number;
@@ -100,6 +101,7 @@ export class InlineSuppressionIndex {
     if (!directives.all.length) return [];
     const line = diagnostic.range.line;
     const applies = (inline: InlineSuppression) =>
+      inline.reason !== undefined &&
       inline.rules.some((rule) => rule.id === diagnostic.ruleId || rule.id === "*");
     const matches: InlineSuppression[] = [];
     const start = Math.max(0, line - 3);
@@ -477,8 +479,8 @@ function addInlineSuppression(
     if (id) rules.push({ id, start: ruleStart, end: ruleStart + item.length });
     ruleStart += item.length + 1;
   }
-  const written = match.at(3) ?? match.at(4);
-  const reason = written?.trim() || "missing suppression reason";
+  const written = match.at(3);
+  const reason = written?.trim() || undefined;
   const end = offset + match.index + match[0].length;
   const directive: InlineSuppression = {
     line,
@@ -488,7 +490,7 @@ function addInlineSuppression(
     start,
     end,
     list: { start: listStart, end: listStart + match[2].length },
-    reasonRange: written?.trim() ? { start: end - written.length, end } : undefined,
+    reasonRange: written && reason ? { start: end - written.length, end } : undefined,
   };
   directives.set(line, directive);
   return directive;
