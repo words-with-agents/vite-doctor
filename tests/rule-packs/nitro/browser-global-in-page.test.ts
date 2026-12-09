@@ -72,7 +72,8 @@ test.each([
     "defineCapture",
     "{ browser }",
     "browser",
-    "const page = session.page",
+    "",
+    "session.page",
   ],
   [
     "import * as capture from '@vite-hub/browser'",
@@ -80,19 +81,19 @@ test.each([
     "context",
     "context.browser",
     "const { page } = session",
+    "page",
   ],
 ])(
   "traces ViteHub session pages from %s",
-  async (browserImport, defineBrowser, parameter, browser, pageBinding) => {
+  async (browserImport, defineBrowser, parameter, browser, pageBinding, page) => {
     const source = `${browserImport}
 export default ${defineBrowser}({
   async handler(input: { url: string }, ${parameter}) {
-    const [error, session] = await ${browser}.open()
-    if (error) throw error
+    const session = await ${browser}.open()
     ${pageBinding}
-    await page.addInitScript(() => localStorage.clear())
-    await page.goto(input.url)
-    const title = await page.evaluate(() => document.title)
+    await ${page}.addInitScript(() => localStorage.clear())
+    await ${page}.goto(input.url)
+    const title = await ${page}.evaluate(() => document.title)
     return title + window.location.href
   },
 })`;
@@ -109,43 +110,37 @@ test.each([
     "localDefinition",
     "handler",
     "input, { browser }",
-    "[, session]",
-    "browser",
+    "await browser.open()",
   ],
-  ["another callback", "defineBrowser", "other", "input, { browser }", "[, session]", "browser"],
+  ["another callback", "defineBrowser", "other", "input, { browser }", "await browser.open()"],
   [
     "the input parameter",
     "defineBrowser",
     "handler",
     "{ browser }, context",
-    "[, session]",
-    "browser",
+    "await browser.open()",
   ],
   [
     "a lookalike browser",
     "defineBrowser",
     "handler",
     "input, { browser }",
-    "[, session]",
-    "localBrowser",
+    "await localBrowser.open()",
   ],
-  ["the error slot", "defineBrowser", "handler", "input, { browser }", "[session]", "browser"],
-])(
-  "does not infer a ViteHub page from %s",
-  async (_name, factory, method, parameters, pattern, browser) => {
-    const source = `import { defineBrowser } from 'vite-hub/browser'
+  ["an unawaited open call", "defineBrowser", "handler", "input, { browser }", "browser.open()"],
+])("does not infer a ViteHub page from %s", async (_name, factory, method, parameters, session) => {
+  const source = `import { defineBrowser } from 'vite-hub/browser'
 export default ${factory}({
   async ${method}(${parameters}) {
-    const ${pattern} = await ${browser}.open()
+    const session = ${session}
     return session.page.evaluate(() => document.title)
   },
 })`;
-    const result = await checkBrowserDefinition(source);
-    expect(result.diagnostics.map((diagnostic) => diagnostic.range?.start)).toEqual([
-      source.indexOf("document"),
-    ]);
-  },
-);
+  const result = await checkBrowserDefinition(source);
+  expect(result.diagnostics.map((diagnostic) => diagnostic.range?.start)).toEqual([
+    source.indexOf("document"),
+  ]);
+});
 
 test.each([
   [

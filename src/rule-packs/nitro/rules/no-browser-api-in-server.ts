@@ -11,7 +11,6 @@ import {
   PARENS,
   TYPE_AND_PARENS,
   TYPE_PARENS_CHAIN,
-  TYPE_PARENS_CHAIN_AWAIT,
   type Node,
   type NodeOf,
   memberName,
@@ -142,7 +141,7 @@ type Receiver = {
     | "definition"
     | "handlerContext"
     | "browser"
-    | "openResult"
+    | "sessionPromise"
     | "session"
     | "context"
     | "page"
@@ -203,7 +202,12 @@ function browserReceiver(
   bindingOf: BindingLookup,
   seen = new Set<ScopeVariable>(),
 ): Receiver | undefined {
-  const node = unwrapExpression(input, TYPE_PARENS_CHAIN_AWAIT);
+  const node = unwrapExpression(input, TYPE_PARENS_CHAIN);
+  if (node?.type === "AwaitExpression") {
+    const result = browserReceiver(node.argument, bindingOf, seen);
+    if (result?.kind === "sessionPromise") return { library: "vitehub", kind: "session" };
+    return result;
+  }
   if (node?.type === "Identifier") {
     const binding = bindingOf(node);
     if (binding?.defs.length !== 1 || seen.has(binding)) return;
@@ -232,10 +236,6 @@ function browserReceiver(
       const name = scopeNode(definition.name);
       const init = scopeNode(definition.node.init);
       if (pattern.type === "Identifier") return browserReceiver(init, bindingOf, seen);
-      if (pattern.type === "ArrayPattern" && pattern.elements[1] === name) {
-        const result = browserReceiver(init, bindingOf, seen);
-        if (result?.kind === "openResult") return { library: "vitehub", kind: "session" };
-      }
       const member = destructuredMember(name, pattern);
       if (member) return viteHubMember(browserReceiver(init, bindingOf, seen), member);
       return;
@@ -288,7 +288,7 @@ function browserReceiver(
   const { library, kind } = receiver;
   switch (memberName(callee, PARENS)) {
     case "open":
-      if (kind === "browser" && library === "vitehub") return { library, kind: "openResult" };
+      if (kind === "browser" && library === "vitehub") return { library, kind: "sessionPromise" };
       break;
     case "launch":
     case "connect":
