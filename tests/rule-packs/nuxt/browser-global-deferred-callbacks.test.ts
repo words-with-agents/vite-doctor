@@ -334,3 +334,26 @@ const options = makeOptions()
     }),
   ).toEqual([]);
 });
+
+test.each([
+  [
+    "a destructured callback",
+    "const { read } = makeReader()\nconst width = read()",
+    "{{ width }}",
+    1,
+  ],
+  ["a template call", "", "{{ makeReader().read() }}", 1],
+  ["an unreassigned let", "let api = makeReader()\nconst width = api.read()", "{{ width }}", 1],
+  ["a destructured sibling field", "const { label } = makeReader()", "{{ label }}", 0],
+])("traces %s of a factory result", async (_label, setup, template, count) => {
+  expect(
+    await reported({
+      "app/utils/reader.ts": `export function makeReader() { return { label: 'Width', read: () => window.innerWidth } }`,
+      "app/pages/index.vue": `<script setup lang="ts">
+import { makeReader } from '~/utils/reader'
+${setup}
+</script>
+<template><span>${template}</span></template>`,
+    }),
+  ).toEqual(count ? ["app/utils/reader.ts:1"] : []);
+});

@@ -129,7 +129,11 @@ export function isStoredFunction(
         const resultReach = (use: Use | null): Reach => {
           if (!use) return "unknown";
           if (isClientOnlyPath(use.source.file)) return "stored";
-          if (use.rendered) return "unknown";
+          // A factory call the template renders runs during SSR; follow its result from there.
+          if (use.rendered)
+            return "type" in use.node && use.node.type === "CallExpression"
+              ? reach(use.source, use.node, consumers, path)
+              : "unknown";
           if (consumers.clientOnly(use.source, use.node)) return "stored";
           const computed = use.passed && computedFor(use.source, use.node);
           if (computed) return reach(use.source, computed, consumers, path, true);

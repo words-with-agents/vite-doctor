@@ -182,10 +182,21 @@ export function reach(
       // The function itself passed to a call counts as used there, as for any other function.
       return path?.length === 0 ? "called" : "unknown";
     }
-    case "VariableDeclarator":
-      return parent.init === current && parent.id.type === "Identifier"
-        ? storedBinding(source, parent.id, consumers, path, computed, seen)
+    case "VariableDeclarator": {
+      if (parent.init !== current) return "unknown";
+      if (parent.id.type === "Identifier")
+        return storedBinding(source, parent.id, consumers, path, computed, seen);
+      if (computed || !path?.length || parent.id.type !== "ObjectPattern") return "unknown";
+      const local = destructured(parent.id, path[0]);
+      if (local) return storedBinding(source, local, consumers, path.slice(1), false, seen);
+      // Only named fields other than the function's key leave it behind.
+      return parent.id.properties.every((prop) => {
+        const key = prop.type === "Property" && !prop.computed ? propertyName(prop) : undefined;
+        return key !== undefined && key !== path[0];
+      })
+        ? "stored"
         : "unknown";
+    }
     default:
       return "unknown";
   }
@@ -260,17 +271,24 @@ function storedBinding(
   computed: boolean,
   seen: Set<Node>,
 ): Reach {
-  const declaration = parentOf(parentOf(id));
   if (seen.has(id)) return "stored";
+  const evidence = localEvidence(source.program);
+  const binding = evidence.binding(id);
+  let declaration = parentOf(id);
+  while (declaration && declaration.type !== "VariableDeclaration")
+    declaration = parentOf(declaration);
   if (
-    declaration?.type !== "VariableDeclaration" ||
-    declaration.kind !== "const" ||
+    binding?.node !== id ||
+    // A `let` nothing reassigns holds its first value, as a `const` does.
+    (binding.kind !== "const" &&
+      (binding.kind !== "let" || evidence.bindingWrites(binding).length)) ||
+    !declaration ||
     parentOf(declaration)?.type === "ExportNamedDeclaration"
   )
     return "unknown";
   seen.add(id);
   try {
-    const references = joinReach(localEvidence(source.program).references(id), (reference) =>
+    const references = joinReach(evidence.references(id), (reference) =>
       reach(source, reference, consumers, path, computed, seen),
     );
     return references === "called" || source.isModule || parentOf(declaration)?.type !== "Program"
