@@ -378,6 +378,22 @@ test.each([
   expect(result.diagnostics).toEqual([]);
 });
 
+test.each([
+  [
+    "a type query",
+    "function readMeta() { return document.title }\ntype Title = ReturnType<typeof readMeta>",
+    "const title: Title = await session.page.evaluate(readMeta); return title",
+  ],
+  [
+    "an overload signature",
+    "function readMeta(prefix: string): string;\nfunction readMeta(prefix: string) { return prefix + document.title }",
+    "return session.page.evaluate(readMeta, 'title: ')",
+  ],
+])("allows a named page function with %s", async (_name, helper, call) => {
+  const result = await checkBrowserDefinition(viteHubRun(helper, call));
+  expect(result.diagnostics).toEqual([]);
+});
+
 test("allows a named function passed to a Playwright page", async () => {
   const source = `import { chromium } from 'playwright'
 function readMeta() { return document.title }
@@ -415,6 +431,11 @@ test.each([
     "return session.page.evaluate(readMeta)",
   ],
   [
+    "an overloaded function exported by name",
+    "function readMeta(prefix: string): string;\nfunction readMeta(prefix: string) { return prefix + document.title }\nexport { readMeta }",
+    "return session.page.evaluate(readMeta, 'title: ')",
+  ],
+  [
     "a let binding that can change",
     "let readMeta = () => document.title",
     "return session.page.evaluate(readMeta)",
@@ -430,6 +451,16 @@ test.each([
     "return session.page.$eval(readMeta, () => 1)",
   ],
   ["a function that nothing uses", "function readMeta() { return document.title }", "return 1"],
+  [
+    "a function used only in a type query",
+    "function readMeta() { return document.title }\ntype Title = ReturnType<typeof readMeta>",
+    "return 'title' satisfies Title",
+  ],
+  [
+    "a reassigned function with a type query",
+    "function readMeta() { return document.title }\ntype Title = ReturnType<typeof readMeta>",
+    "readMeta = (): Title => 'title'; return session.page.evaluate(readMeta)",
+  ],
 ])("still reports %s", async (_name, helper, call) => {
   const source = viteHubRun(helper, call);
   const result = await checkBrowserDefinition(source);

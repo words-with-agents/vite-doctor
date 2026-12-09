@@ -46,7 +46,7 @@ export const noBrowserApiInServer = createRule({
     id: "nitro/server/no-browser-api",
     title: "Do not use browser APIs in Nitro server files",
     description:
-      "Reports window, document, localStorage, sessionStorage, navigator, location, ResizeObserver, and IntersectionObserver used as globals in Nitro server files, unless a typeof x !== 'undefined' check guards the use. Skips functions passed in the browser callback position of APIs such as page.evaluate or locator.evaluateAll when the receiver traces to a recognized browser library import. A named function declared in the same file counts when every use passes it to such an API and the file does not export it. An imported function is checked in its own file, where its server callers are not known.",
+      "Reports window, document, localStorage, sessionStorage, navigator, location, ResizeObserver, and IntersectionObserver used as globals in Nitro server files, unless a typeof x !== 'undefined' check guards the use. Skips functions passed in the browser callback position of APIs such as page.evaluate or locator.evaluateAll when the receiver traces to a recognized browser library import. A named function declared in the same file counts when every runtime use passes it to such an API and the file does not export it. An imported function is checked in its own file, where its server callers are not known.",
     why: "Nitro server code may run without browser APIs. Reading an absent global as an identifier throws a ReferenceError. Where navigator or storage APIs exist, they describe or belong to the server runtime, not the visitor's browser.",
     recommendedReplacement:
       "Read request data from the event: getRequestURL(event) for the URL, getRequestHeader(event, 'user-agent') for the browser's user agent, getCookie(event, name) instead of localStorage. Move DOM work to app code that runs in the browser.",
@@ -480,20 +480,44 @@ function isInPageFunction(node: Node, bindingOf: BindingLookup): boolean {
 
 /** A local function that the file never exports or calls and only passes to an in-page API. */
 function namedInPageFunction(name: Node, declaration: Node, bindingOf: BindingLookup): boolean {
-  const exported = parentOf(declaration)?.type;
-  if (exported === "ExportNamedDeclaration" || exported === "ExportDefaultDeclaration")
-    return false;
+  if (isDirectlyExported(declaration)) return false;
   const binding = bindingOf(name);
-  if (binding?.defs.length !== 1) return false;
-  const uses = binding.references.filter((reference) => !reference.init);
-  return (
-    uses.length > 0 &&
-    uses.every(
-      (reference) =>
-        reference.isReadOnly() &&
-        isPageCallback(outerWrappers(scopeNode(reference.identifier)), bindingOf),
-    )
-  );
+  if (!binding) return false;
+  const definitions = binding.defs.filter((definition) => {
+    const node = scopeNode(definition.node);
+    return (
+      declaration.type !== "FunctionDeclaration" ||
+      node.type !== "TSDeclareFunction" ||
+      isDirectlyExported(node)
+    );
+  });
+  if (definitions.length !== 1) return false;
+
+  let hasPageCallback = false;
+  for (const reference of binding.references) {
+    if (reference.init) continue;
+    if (!reference.isReadOnly()) return false;
+    const identifier = scopeNode(reference.identifier);
+    if (isTypeQueryReference(identifier)) continue;
+    if (!isPageCallback(outerWrappers(identifier), bindingOf)) return false;
+    hasPageCallback = true;
+  }
+  return hasPageCallback;
+}
+
+function isDirectlyExported(declaration: Node): boolean {
+  const parent = parentOf(declaration);
+  return parent?.type === "ExportNamedDeclaration" || parent?.type === "ExportDefaultDeclaration";
+}
+
+function isTypeQueryReference(identifier: Node): boolean {
+  let name = identifier;
+  let parent = parentOf(name);
+  while (parent?.type === "TSQualifiedName") {
+    name = parent;
+    parent = parentOf(name);
+  }
+  return parent?.type === "TSTypeQuery" && parent.exprName === name;
 }
 
 function outerWrappers(node: Node): Node {
