@@ -1,0 +1,210 @@
+import { expect, test } from "vite-plus/test";
+import { runRuleFixture } from "../../../src/core/testkit.ts";
+import { noBrowserApiInServer } from "../../../src/rule-packs/nitro/rules/no-browser-api-in-server.ts";
+
+const playwright = `import { chromium as engine } from 'playwright'
+export default defineEventHandler(async () => {
+  const browser = await engine.launch()
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  const frame = page.mainFrame()
+  const locator = frame.locator('a')
+  `;
+
+const puppeteer = `import puppeteer from 'puppeteer'
+export default defineEventHandler(async () => {
+  const page = await (await puppeteer.launch()).newPage()
+  `;
+
+async function check(source: string) {
+  return await runRuleFixture({
+    framework: "nitro",
+    rule: noBrowserApiInServer,
+    files: {
+      "server/api/capture.ts": source,
+    },
+  });
+}
+
+test.each([
+  "return await page.evaluate(() => document.title)",
+  "return await page.evaluate(function () { return window.location.href })",
+  "return await page.evaluate((selector) => document.querySelector(selector)?.textContent, 'h1')",
+  "return await page.evaluate(async () => { await new Promise((resolve) => requestAnimationFrame(resolve)); return window.scrollY })",
+  "return await page.evaluate(() => { const read = () => localStorage.getItem('token'); return read() })",
+  "return await page.evaluateHandle(() => document.body)",
+  "return await page.$eval('h1', (element) => element.ownerDocument.title + location.hash)",
+  "return await page.$$eval('a', (links) => links.map((link) => link.href + window.origin))",
+  "await page.addInitScript(() => { window.__ready = true })",
+  "await page.waitForFunction(() => document.readyState === 'complete')",
+  "await page.waitForFunction(() => window.ready === true, { timeout: 5000 })",
+  "return await page?.evaluate(() => document.title)",
+  "return await page['evaluate'](() => document.title)",
+  "return await frame.evaluate(() => sessionStorage.length)",
+  "return await locator.evaluate((element) => element.ownerDocument.defaultView === window)",
+  "return await locator.evaluateAll((rows) => rows.length + document.title)",
+  "return await page.evaluate((() => document.title) as () => string)",
+  "const alias = page; return await (alias as typeof page).evaluate(() => document.title)",
+])("allows a browser global in a function that runs in the page: %s", async (statement) => {
+  const result = await check(`${playwright}${statement}\n})`);
+  expect(result.diagnostics).toEqual([]);
+});
+
+test.each([
+  "return await page.evaluate(() => document.title)",
+  "await page.evaluateOnNewDocument(() => { navigator.serviceWorker.register('/sw.js') })",
+  "return await page.$eval('main', (element) => element.innerHTML + document.title)",
+])("allows browser globals in Puppeteer callbacks: %s", async (statement) => {
+  expect((await check(`${puppeteer}${statement}\n})`)).diagnostics).toEqual([]);
+});
+
+async function checkBrowserDefinition(source: string) {
+  return await runRuleFixture({
+    framework: "nuxt",
+    rule: noBrowserApiInServer,
+    files: { "server/browsers/capture.ts": source },
+  });
+}
+
+test.each([
+  [
+    "import { defineBrowser as defineCapture } from 'vite-hub/browser'",
+    "defineCapture",
+    "{ browser }",
+    "browser",
+    "",
+    "session.page",
+  ],
+  [
+    "import * as capture from '@vite-hub/browser'",
+    "capture.defineBrowser",
+    "context",
+    "context.browser",
+    "const { page } = session",
+    "page",
+  ],
+])(
+  "traces ViteHub session pages from %s",
+  async (browserImport, defineBrowser, parameter, browser, pageBinding, page) => {
+    const source = `${browserImport}
+export default ${defineBrowser}({
+  async handler(input: { url: string }, ${parameter}) {
+    const session = await ${browser}.open()
+    ${pageBinding}
+    await ${page}.addInitScript(() => localStorage.clear())
+    await ${page}.goto(input.url)
+    const title = await ${page}.evaluate(() => document.title)
+    return title + window.location.href
+  },
+})`;
+    const result = await checkBrowserDefinition(source);
+    expect(result.diagnostics.map((diagnostic) => diagnostic.range?.start)).toEqual([
+      source.indexOf("window"),
+    ]);
+  },
+);
+
+test.each([
+  [
+    "a lookalike definition",
+    "localDefinition",
+    "handler",
+    "input, { browser }",
+    "await browser.open()",
+  ],
+  ["another callback", "defineBrowser", "other", "input, { browser }", "await browser.open()"],
+  [
+    "the input parameter",
+    "defineBrowser",
+    "handler",
+    "{ browser }, context",
+    "await browser.open()",
+  ],
+  [
+    "a lookalike browser",
+    "defineBrowser",
+    "handler",
+    "input, { browser }",
+    "await localBrowser.open()",
+  ],
+  ["an unawaited open call", "defineBrowser", "handler", "input, { browser }", "browser.open()"],
+])("does not infer a ViteHub page from %s", async (_name, factory, method, parameters, session) => {
+  const source = `import { defineBrowser } from 'vite-hub/browser'
+export default ${factory}({
+  async ${method}(${parameters}) {
+    const session = ${session}
+    return session.page.evaluate(() => document.title)
+  },
+})`;
+  const result = await checkBrowserDefinition(source);
+  expect(result.diagnostics.map((diagnostic) => diagnostic.range?.start)).toEqual([
+    source.indexOf("document"),
+  ]);
+});
+
+test.each([
+  [
+    "a local server evaluator",
+    "const evaluator = { evaluate(run: () => string) { return run() } }; return evaluator.evaluate(() => document.title)",
+    "document",
+  ],
+  ["a plain call of the same name", "return await evaluate(() => document.title)", "document"],
+  ["an unknown receiver", "return await remotePage.evaluate(() => document.title)", "document"],
+  [
+    "a shadowed page binding",
+    "return ((page) => page.evaluate(() => document.title))(localEvaluator)",
+    "document",
+  ],
+  [
+    "a callback in the wrong position",
+    "return await page.evaluate(() => 1, () => document.title)",
+    "document",
+  ],
+  [
+    "a callback passed as a selector",
+    "return await page.$eval(() => document.title, () => 1)",
+    "document",
+  ],
+  [
+    "a browser API that does not run its callback in the page",
+    "return await page.waitForRequest(() => window.location.href)",
+    "window",
+  ],
+  [
+    "a result from a browser API that returns user data",
+    "const data = await page.evaluate(() => ({})); return data.evaluate(() => document.title)",
+    "document",
+  ],
+  [
+    "code next to an in-page function",
+    "await page.evaluate(() => 1); return document.title",
+    "document",
+  ],
+  ["the argument that is not a function", "return await page.evaluate(window.fn)", "window"],
+  [
+    "a function that only runs on the server",
+    "const read = () => document.title; await page.evaluate(read); return read()",
+    "document",
+  ],
+  [
+    "a name that only looks like an in-page API",
+    "return await page.evaluates(() => document.title)",
+    "document",
+  ],
+  ["a function that the call does not take", "return [1].map(() => document.title)", "document"],
+])("still reports a browser global in %s", async (_name, statement, global) => {
+  const source = `${playwright}${statement}\n})`;
+  const result = await check(source);
+  expect(result.diagnostics).toHaveLength(1);
+  expect(result.diagnostics[0]?.range?.start).toBe(source.lastIndexOf(global));
+});
+
+test("reports a browser global outside the in-page function and skips the one inside", async () => {
+  const source = `${playwright}const title = await page.evaluate(() => document.title)
+  return title + window.location.href
+})`;
+  const result = await check(source);
+  expect(result.diagnostics.map((diagnostic) => diagnostic.range?.start)).toEqual([
+    source.indexOf("window"),
+  ]);
+});
