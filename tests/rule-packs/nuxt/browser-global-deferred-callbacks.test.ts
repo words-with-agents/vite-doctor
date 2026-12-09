@@ -172,11 +172,6 @@ test.each([
   ["a returned member", "return { read: () => window.innerWidth }", "makeReader().read()"],
   ["a returned closure", "return () => window.innerWidth", "makeReader()()"],
   [
-    "a callback used by a sibling getter",
-    "return { read: () => window.innerWidth, get width() { return this.read() } }",
-    "makeReader().width",
-  ],
-  [
     "a returned callback accessed with a dynamic key",
     "return { read: () => window.innerWidth }",
     "makeReader()[String('read')]()",

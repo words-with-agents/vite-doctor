@@ -49,10 +49,13 @@ import {
   isComposableName,
   isReference,
   localEvidence,
-  onlyStored,
+  isHeldFunction,
+  joinReach,
+  type Reach,
+  reach,
+  type StorageConsumers,
   outermostFunction,
   pluginProperty,
-  type StoragePath,
   topLevelBinding,
 } from "./syntax.js";
 import { templateUses } from "./template-uses.js";
@@ -73,8 +76,8 @@ export interface SsrCaller {
  * call does, or `undefined` when the global is not inside such a function. A function passed as an
  * argument or bound to a component prop counts as used there; one stored in an object, exposed, or
  * provided is not SSR evidence, because Doctor cannot resolve who calls it. A global inside a
- * function the surrounding code only stores or returns, such as a menu item's `action`, has no SSR
- * caller: calling the code that creates the function does not run it.
+ * function the surrounding code stores or returns, such as a menu item's `action`, has an SSR
+ * caller only when Doctor traces a call of that function: creating it does not run it.
  */
 export function browserGlobalSsrCaller(
   ctx: RuleContext,
@@ -110,56 +113,66 @@ export function isStoredFunction(
   fn: FunctionNode,
   initialRender: boolean,
 ): boolean {
+  if (!isHeldFunction(source, fn)) return false;
   let depth = 0;
-  const consumers = {
-    returned(source: Source, factory: FunctionNode, path: StoragePath): boolean {
-      if (depth >= MAX_DEPTH) return false;
+  const consumers: StorageConsumers = {
+    returned(source, factory, path) {
+      if (depth >= MAX_DEPTH) return "unknown";
       depth++;
       try {
         const computed = computedFor(source, factory);
-        if (computed) return onlyStored(source, computed, consumers, path, true);
+        if (computed) return reach(source, computed, consumers, path, true);
         const owner = functionOwner(factory);
-        if (!owner) return false;
+        if (!owner) return "unknown";
         const trace: Trace = { ctx, seen: new Set(), hops: 0, storage: "factory" };
-        const onlyStoresResult = (use: Use) => {
-          if (isClientOnlyPath(use.source.file)) return true;
-          if (use.rendered) return false;
-          if (consumers.clientOnly(use.source, use.node)) return true;
+        // A use is a call of the factory, so its result holds the function at `path`.
+        const resultReach = (use: Use | null): Reach => {
+          if (!use) return "unknown";
+          if (isClientOnlyPath(use.source.file)) return "stored";
+          if (use.rendered) return "unknown";
+          if (consumers.clientOnly(use.source, use.node)) return "stored";
           const computed = use.passed && computedFor(use.source, use.node);
-          return computed
-            ? onlyStored(use.source, computed, consumers, path, true)
-            : !use.passed && onlyStored(use.source, use.node, consumers, path);
+          if (computed) return reach(use.source, computed, consumers, path, true);
+          return use.passed ? "unknown" : reach(use.source, use.node, consumers, path);
         };
-        if (!usesOf(trace, source, owner.name, owner.target).every(onlyStoresResult)) return false;
-        for (const consumer of exportedFunctionConsumers(ctx, source, owner, true)) {
-          if (consumer.reexported || consumer.untraced) return false;
-          for (const name of consumer.locals)
-            if (!usesOf(trace, consumer.source, name).every(onlyStoresResult)) return false;
-        }
-        return true;
+        const uses = function* (): Generator<Use | null> {
+          yield* usesOf(trace, source, owner.name, owner.target);
+          for (const consumer of exportedFunctionConsumers(ctx, source, owner, true)) {
+            if (consumer.reexported || consumer.untraced) yield null;
+            else for (const name of consumer.locals) yield* usesOf(trace, consumer.source, name);
+          }
+        };
+        return joinReach(uses(), resultReach);
       } finally {
         depth--;
       }
     },
-    template(source: Source, name: string, path: StoragePath) {
-      if (!depth) return false;
-      if (!source.template) return true;
+    template(source, name, path) {
+      if (!source.template) return "stored";
+      // The template trace follows named paths only; a spread lost where the function sits.
+      if (!path) return "unknown";
       const uses: Use[] = [];
       templateUses(
         { ctx, seen: new Set(), hops: 0, storage: "result" },
         source,
         source.template.children,
-        [{ name, path: path ?? [] }],
+        [{ name, path }],
         false,
         uses,
       );
-      return !uses.length;
+      // A call node is a call of the stored function; anything else hands it on untraced.
+      return joinReach(uses, (use): Reach => {
+        if (isClientOnlyPath(use.source.file)) return "stored";
+        if (!("type" in use.node) || use.node.type !== "CallExpression" || use.passed)
+          return "unknown";
+        return !use.rendered && consumers.clientOnly(use.source, use.node) ? "stored" : "called";
+      });
     },
-    clientOnly(source: Source, node: Node) {
+    clientOnly(source, node) {
       return isClientOnlyCallSite(ctx, source, node, initialRender);
     },
   };
-  return onlyStored(source, fn, consumers);
+  return reach(source, fn, consumers) !== "called";
 
   function computedFor(source: Source, getter: Node) {
     let value = getter;

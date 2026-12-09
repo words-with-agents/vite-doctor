@@ -22,21 +22,80 @@ const VALUE_WRAPPERS: ReadonlySet<string> = TYPE_AND_PARENS;
 
 export type StoragePath = string[] | null;
 
+/**
+ * Where a stored function value ends up: only kept (`stored`), called (`called`), or handed to
+ * code Doctor does not follow (`unknown`). Only `called` is SSR evidence: a false positive costs
+ * more than a missing diagnostic.
+ */
+export type Reach = "stored" | "called" | "unknown";
+
 export interface StorageConsumers {
-  returned(source: Source, fn: FunctionNode, path: StoragePath): boolean;
-  template(source: Source, name: string, path: StoragePath): boolean;
+  returned(source: Source, fn: FunctionNode, path: StoragePath): Reach;
+  template(source: Source, name: string, path: StoragePath): Reach;
   clientOnly(source: Source, node: Node): boolean;
 }
 
-export function onlyStored(
+/** `called` as soon as one item reaches a call, else `unknown` if one does, else `stored`. */
+export function joinReach<T>(items: Iterable<T>, reachOf: (item: T) => Reach): Reach {
+  let result: Reach = "stored";
+  for (const item of items) {
+    const reach = reachOf(item);
+    if (reach === "called") return reach;
+    if (reach === "unknown") result = reach;
+  }
+  return result;
+}
+
+/**
+ * Whether the code around `fn` keeps it as a value: returns it, holds it in a literal it returns,
+ * pushes or assigns it, or binds it to a local const. A function passed to a call, a getter, a
+ * function a top-level const names, or an exported value is traced through its callers instead.
+ */
+export function isHeldFunction(source: Source, fn: FunctionNode): boolean {
+  let current: Node = fn;
+  for (let next = holdingValue(current); next; next = holdingValue(current)) current = next;
+  const parent = parentOf(current);
+  switch (parent?.type) {
+    case "ExpressionStatement":
+    case "ReturnStatement":
+    case "TSTypeQuery":
+      return true;
+    case "UnaryExpression":
+      return parent.operator === "void";
+    case "ArrowFunctionExpression":
+      return parent.body === current;
+    case "AssignmentExpression":
+      return parent.right === current && parent.left.type === "MemberExpression";
+    case "CallExpression": {
+      const callee = expression(parent.callee, true);
+      return (
+        parent.arguments.some((argument) => argument === current) &&
+        callee.type === "MemberExpression" &&
+        STORING_METHODS.has(memberName(callee) ?? "") &&
+        isLiteralArray(source, callee.object)
+      );
+    }
+    case "VariableDeclarator": {
+      const scope = parentOf(parentOf(parent));
+      return (
+        scope?.type !== "ExportNamedDeclaration" && (current !== fn || scope?.type !== "Program")
+      );
+    }
+    default:
+      return false;
+  }
+}
+
+/** Where `value`, which holds the traced function at `path`, ends up; see {@link Reach}. */
+export function reach(
   source: Source,
   value: Node,
   consumers: StorageConsumers,
   path: StoragePath = [],
   computed = false,
   seen = new Set<Node>(),
-): boolean {
-  if (consumers.clientOnly(source, value)) return true;
+): Reach {
+  if (consumers.clientOnly(source, value)) return "stored";
   let current = value;
   for (let next = holdingValue(current); next; next = holdingValue(current)) {
     if (next.type === "ObjectExpression") {
@@ -59,75 +118,76 @@ export function onlyStored(
       path = null;
     }
     if (computed && (next.type === "ObjectExpression" || next.type === "ArrayExpression"))
-      return false;
+      return "unknown";
     current = next;
   }
   const parent = parentOf(current);
   switch (parent?.type) {
     case "ExpressionStatement":
-      return true;
     case "UnaryExpression":
-      return parent.operator === "void";
+    case "TSTypeQuery":
+      return "stored";
     case "MemberExpression": {
-      if (parent.object !== current) return false;
+      if (parent.object !== current) return "unknown";
       const key = propertyKeyOrIndex(parent.property, parent.computed, TYPE_AND_PARENS);
-      if (computed)
-        return key === "value" && onlyStored(source, parent, consumers, path, false, seen);
       const usage = parentOf(parent);
-      if (usage?.type === "AssignmentExpression" && usage.left === parent && usage.operator === "=")
-        return !!plainObjectReceiver(source, parent);
+      const called = usage?.type === "CallExpression" && usage.callee === parent;
+      if (computed)
+        return key === "value" ? reach(source, parent, consumers, path, false, seen) : "unknown";
+      if (usage?.type === "AssignmentExpression" && usage.left === parent) return "stored";
       if (
         isLiteralArray(source, current) &&
-        ((key === "length" && !(usage?.type === "CallExpression" && usage.callee === parent)) ||
-          (key !== undefined &&
-            STORING_METHODS.has(key) &&
-            usage?.type === "CallExpression" &&
-            usage.callee === parent))
+        ((key === "length" && !called) || (key !== undefined && STORING_METHODS.has(key) && called))
       )
-        return true;
-      if (!path?.length) return false;
-      if (key !== undefined && key !== path[0])
-        return !(usage?.type === "CallExpression" && usage.callee === parent);
-      return onlyStored(source, parent, consumers, path.slice(1), false, seen);
+        return "stored";
+      // Somewhere in an array: an index read may be the function, a method call is not followed.
+      if (!path)
+        return key === undefined || /^\d+$/.test(key)
+          ? reach(source, parent, consumers, [], false, seen)
+          : "unknown";
+      if (!path.length) return called && (key === "call" || key === "apply") ? "called" : "stored";
+      if (key !== undefined && key !== path[0]) return called ? "unknown" : "stored";
+      return reach(source, parent, consumers, path.slice(1), false, seen);
     }
     case "ReturnStatement": {
       const fn = nearestFunctionOrProgram(parent);
-      return !computed && !!fn && fn.type !== "Program" && consumers.returned(source, fn, path);
+      return !computed && fn && fn.type !== "Program"
+        ? consumers.returned(source, fn, path)
+        : "unknown";
     }
     case "ArrowFunctionExpression":
-      return !computed && parent.body === current && consumers.returned(source, parent, path);
+      return !computed && parent.body === current
+        ? consumers.returned(source, parent, path)
+        : "unknown";
     case "AssignmentExpression": {
       const key = memberName(parent.left);
-      return (
-        parent.right === current &&
+      return parent.right === current &&
         parentOf(parent)?.type === "ExpressionStatement" &&
         parent.left.type === "MemberExpression" &&
         parent.operator === "=" &&
         key !== undefined &&
-        !!plainObjectReceiver(source, parent.left) &&
-        storedReceiver(source, parent.left.object, consumers, path ? [key, ...path] : null, seen)
-      );
+        plainObjectReceiver(source, parent.left)
+        ? storedReceiver(source, parent.left.object, consumers, path ? [key, ...path] : null, seen)
+        : "unknown";
     }
     case "CallExpression": {
+      if (parent.callee === current) return path?.length === 0 ? "called" : "unknown";
       const callee = expression(parent.callee, true);
-      return (
-        parent.arguments.some((argument) => argument === current) &&
+      if (
         callee.type === "MemberExpression" &&
         STORING_METHODS.has(memberName(callee) ?? "") &&
-        isLiteralArray(source, callee.object) &&
-        storedReceiver(source, callee.object, consumers, null, seen)
-      );
+        isLiteralArray(source, callee.object)
+      )
+        return storedReceiver(source, callee.object, consumers, null, seen);
+      // The function itself passed to a call counts as used there, as for any other function.
+      return path?.length === 0 ? "called" : "unknown";
     }
     case "VariableDeclarator":
-      return (
-        parent.init === current &&
-        parent.id.type === "Identifier" &&
-        storedBinding(source, parent.id, consumers, path, computed, seen)
-      );
-    case "TSTypeQuery":
-      return true;
+      return parent.init === current && parent.id.type === "Identifier"
+        ? storedBinding(source, parent.id, consumers, path, computed, seen)
+        : "unknown";
     default:
-      return false;
+      return "unknown";
   }
 }
 
@@ -137,11 +197,11 @@ function storedReceiver(
   consumers: StorageConsumers,
   path: StoragePath,
   seen: Set<Node>,
-) {
+): Reach {
   const value = expression(receiver, true);
-  if (value.type === "ArrayExpression") return true;
+  if (value.type === "ArrayExpression") return "stored";
   const binding = localEvidence(source.program).binding(value);
-  return !!binding && storedBinding(source, binding.node, consumers, path, false, seen);
+  return binding ? storedBinding(source, binding.node, consumers, path, false, seen) : "unknown";
 }
 
 function isLiteralArray(source: Source, receiver: Node): boolean {
@@ -199,23 +259,23 @@ function storedBinding(
   path: StoragePath,
   computed: boolean,
   seen: Set<Node>,
-): boolean {
+): Reach {
   const declaration = parentOf(parentOf(id));
+  if (seen.has(id)) return "stored";
   if (
-    seen.has(id) ||
     declaration?.type !== "VariableDeclaration" ||
     declaration.kind !== "const" ||
-    parentOf(declaration)?.type === "ExportNamedDeclaration" ||
-    (!source.isModule &&
-      parentOf(declaration)?.type === "Program" &&
-      !consumers.template(source, id.name, path))
+    parentOf(declaration)?.type === "ExportNamedDeclaration"
   )
-    return false;
+    return "unknown";
   seen.add(id);
   try {
-    return localEvidence(source.program)
-      .references(id)
-      .every((reference) => onlyStored(source, reference, consumers, path, computed, seen));
+    const references = joinReach(localEvidence(source.program).references(id), (reference) =>
+      reach(source, reference, consumers, path, computed, seen),
+    );
+    return references === "called" || source.isModule || parentOf(declaration)?.type !== "Program"
+      ? references
+      : joinReach([references, consumers.template(source, id.name, path)], (item) => item);
   } finally {
     seen.delete(id);
   }
