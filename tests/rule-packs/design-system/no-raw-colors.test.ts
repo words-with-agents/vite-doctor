@@ -1024,7 +1024,7 @@ test("requires geometry as well as fixed fills for two-color brand marks", async
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noFixedColors],
     files: Object.fromEntries([
       ["src/styles.css", theme],
       svg("AlertIcon", '<circle fill="#dc2626" /><path fill="#fff" d="M30 8v16m0 8v2" />'),
@@ -1091,7 +1091,7 @@ test("recognizes the compact Nuxt outline signature with four separately painted
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noFixedColors],
     files: {
       "src/styles.css": theme,
       "src/components/IndexExample.vue": `<template><div>${wordmark}</div></template>`,
