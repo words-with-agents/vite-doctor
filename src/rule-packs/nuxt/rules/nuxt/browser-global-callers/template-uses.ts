@@ -1,4 +1,10 @@
-import { calleeName, propertyName, memberName, walk } from "../../../../../core/ast.js";
+import {
+  calleeName,
+  propertyName,
+  memberName,
+  propertyKeyOrIndex,
+  walk,
+} from "../../../../../core/ast.js";
 import type { Node, NodeOf } from "../../../../../core/ast.js";
 import type {
   TemplateAstNode,
@@ -140,7 +146,19 @@ function expressionUses(
         value = parent;
         continue;
       }
-      if (!path.length || memberName(parent) !== path[0]) {
+      const key =
+        trace.storage === "result"
+          ? propertyKeyOrIndex(parent.property, parent.computed)
+          : memberName(parent);
+      if (!path.length || (key !== path[0] && (key !== undefined || trace.storage !== "result"))) {
+        if (trace.storage === "result") {
+          const call = parents.get(parent);
+          if (call?.type === "CallExpression" && call.callee === parent) {
+            value = parent;
+            path = [];
+            break;
+          }
+        }
         value = null;
         break;
       }

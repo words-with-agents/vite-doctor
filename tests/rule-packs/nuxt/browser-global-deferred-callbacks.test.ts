@@ -172,6 +172,16 @@ test.each([
   ["a returned member", "return { read: () => window.innerWidth }", "makeReader().read()"],
   ["a returned closure", "return () => window.innerWidth", "makeReader()()"],
   [
+    "a callback used by a sibling getter",
+    "return { read: () => window.innerWidth, get width() { return this.read() } }",
+    "makeReader().width",
+  ],
+  [
+    "a returned callback accessed with a dynamic key",
+    "return { read: () => window.innerWidth }",
+    "makeReader()[String('read')]()",
+  ],
+  [
     "an inserted array callback",
     "const readers = []; readers.push(() => window.innerWidth); return readers[0]()",
     "makeReader()",
@@ -220,6 +230,64 @@ const api = computed(() => ({ read: () => readWidth(), name: () => window.name }
 <template><span>{{ api.read() }} {{ api.name() }}</span></template>`,
     }),
   ).toEqual(["app/pages/index.vue:3", "app/utils/reader.ts:1"]);
+});
+
+test.each([
+  ["a sibling field", "const api = makeReader(); const width = api.label", "{{ width }}"],
+  ["a discarded result", "makeReader()", ""],
+  ["a separate mounted call", "makeReader(); onMounted(() => makeReader().read())", ""],
+  [
+    "a mounted consumer of a setup result",
+    "const api = makeReader(); onMounted(() => api.read())",
+    "",
+  ],
+  [
+    "a sibling field in a template call",
+    "const api = makeReader(); const format = (label) => label",
+    "{{ format(api.label) }}",
+  ],
+  [
+    "an uncalled callback reference",
+    "const api = makeReader(); const reader = api.read; void reader",
+    "",
+  ],
+])("does not report a callback when setup uses %s", async (_label, setup, template) => {
+  expect(
+    await reported({
+      "app/utils/reader.ts": `export function makeReader() {
+  return { label: 'Width', read: () => window.innerWidth }
+}`,
+      "app/pages/index.vue": `<script setup lang="ts">
+import { onMounted } from 'vue'
+import { makeReader } from '~/utils/reader'
+${setup}
+</script>
+<template><span>${template}</span></template>`,
+    }),
+  ).toEqual([]);
+});
+
+test.each([
+  ["setup reads a sibling field", "const label = api.value.label", "{{ label }}", []],
+  [
+    "setup calls the callback",
+    "const width = api.value.reader.read()",
+    "{{ width }}",
+    ["app/pages/index.vue:3"],
+  ],
+  ["the template reads a sibling field", "", "{{ String(api.reader.label) }}", []],
+  ["the template calls the callback", "", "{{ api.reader.read() }}", ["app/pages/index.vue:3"]],
+])("traces nested computed fields: %s", async (_label, setup, template, expected) => {
+  expect(
+    await reported({
+      "app/pages/index.vue": `<script setup lang="ts">
+import { computed } from 'vue'
+const api = computed(() => ({ label: 'Width', reader: { label: 'Width', read: () => window.innerWidth } }))
+${setup}
+</script>
+<template><span>${template}</span></template>`,
+    }),
+  ).toEqual(expected);
 });
 
 test("a callback can appear twice in the same deferred options object", async () => {

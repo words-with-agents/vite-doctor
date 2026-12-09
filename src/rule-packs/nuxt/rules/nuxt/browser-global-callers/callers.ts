@@ -21,7 +21,7 @@ import {
   propertyName,
   walk,
 } from "../../../../../core/ast.js";
-import { ssrCallSite } from "./call-sites.js";
+import { isClientOnlyCallSite, ssrCallSite } from "./call-sites.js";
 import {
   autoImportNames,
   hasNamespaceReference,
@@ -52,6 +52,7 @@ import {
   onlyStored,
   outermostFunction,
   pluginProperty,
+  type StoragePath,
   topLevelBinding,
 } from "./syntax.js";
 import { templateUses } from "./template-uses.js";
@@ -90,7 +91,7 @@ export function browserGlobalSsrCaller(
     inner && inner.type !== "Program";
     inner = nearestFunctionOrProgram(parentOf(inner))
   )
-    if (isStoredFunction(ctx, source, inner)) return null;
+    if (isStoredFunction(ctx, source, inner, initialRender)) return null;
   const entry = clientPluginEntryOwner(ctx, source, fn);
   const owner = entry ?? functionOwner(fn);
   if (
@@ -103,24 +104,31 @@ export function browserGlobalSsrCaller(
   return entry ? (caller ?? null) : caller;
 }
 
-export function isStoredFunction(ctx: RuleContext, source: Source, fn: FunctionNode): boolean {
+export function isStoredFunction(
+  ctx: RuleContext,
+  source: Source,
+  fn: FunctionNode,
+  initialRender: boolean,
+): boolean {
   let depth = 0;
   const consumers = {
-    returned(source: Source, factory: FunctionNode): boolean {
+    returned(source: Source, factory: FunctionNode, path: StoragePath): boolean {
       if (depth >= MAX_DEPTH) return false;
       depth++;
       try {
         const computed = computedFor(source, factory);
-        if (computed) return onlyStored(source, computed, consumers);
+        if (computed) return onlyStored(source, computed, consumers, path, true);
         const owner = functionOwner(factory);
         if (!owner) return false;
         const trace: Trace = { ctx, seen: new Set(), hops: 0, storage: "factory" };
         const onlyStoresResult = (use: Use) => {
+          if (isClientOnlyPath(use.source.file)) return true;
           if (use.rendered) return false;
+          if (consumers.clientOnly(use.source, use.node)) return true;
           const computed = use.passed && computedFor(use.source, use.node);
           return computed
-            ? onlyStored(use.source, computed, consumers)
-            : !use.passed && onlyStored(use.source, use.node, consumers);
+            ? onlyStored(use.source, computed, consumers, path, true)
+            : !use.passed && onlyStored(use.source, use.node, consumers, path);
         };
         if (!usesOf(trace, source, owner.name, owner.target).every(onlyStoresResult)) return false;
         for (const consumer of exportedFunctionConsumers(ctx, source, owner, true)) {
@@ -133,7 +141,7 @@ export function isStoredFunction(ctx: RuleContext, source: Source, fn: FunctionN
         depth--;
       }
     },
-    template(source: Source, name: string) {
+    template(source: Source, name: string, path: StoragePath) {
       if (!depth) return false;
       if (!source.template) return true;
       const uses: Use[] = [];
@@ -141,11 +149,14 @@ export function isStoredFunction(ctx: RuleContext, source: Source, fn: FunctionN
         { ctx, seen: new Set(), hops: 0, storage: "result" },
         source,
         source.template.children,
-        [{ name, path: [] }],
+        [{ name, path: path ?? [] }],
         false,
         uses,
       );
       return !uses.length;
+    },
+    clientOnly(source: Source, node: Node) {
+      return isClientOnlyCallSite(ctx, source, node, initialRender);
     },
   };
   return onlyStored(source, fn, consumers);
