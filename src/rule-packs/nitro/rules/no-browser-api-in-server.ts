@@ -140,7 +140,7 @@ type Receiver = {
     | "launcher"
     | "factory"
     | "definition"
-    | "runContext"
+    | "handlerContext"
     | "browser"
     | "openResult"
     | "session"
@@ -150,23 +150,23 @@ type Receiver = {
     | "locator";
 };
 
-function viteHubRunContext(
+function viteHubHandlerContext(
   parameter: Node,
   bindingOf: BindingLookup,
   seen: Set<ScopeVariable>,
 ): Receiver | undefined {
-  const run = parentOf(parameter);
+  const handler = parentOf(parameter);
   if (
-    (run?.type !== "FunctionExpression" && run?.type !== "ArrowFunctionExpression") ||
-    run.params[0] !== parameter
+    (handler?.type !== "FunctionExpression" && handler?.type !== "ArrowFunctionExpression") ||
+    handler.params[1] !== parameter
   )
     return;
-  const property = parentOf(run);
+  const property = parentOf(handler);
   if (
     property?.type !== "Property" ||
     property.kind !== "init" ||
-    property.value !== run ||
-    propertyName(property, PARENS) !== "run"
+    property.value !== handler ||
+    propertyName(property, PARENS) !== "handler"
   )
     return;
   const options = parentOf(property);
@@ -174,7 +174,7 @@ function viteHubRunContext(
   const call = parentOf(options);
   if (call?.type !== "CallExpression" || call.arguments[0] !== options) return;
   if (browserReceiver(call.callee, bindingOf, seen)?.kind === "definition")
-    return { library: "vitehub", kind: "runContext" };
+    return { library: "vitehub", kind: "handlerContext" };
 }
 
 function viteHubMember(
@@ -182,7 +182,7 @@ function viteHubMember(
   name: string | undefined,
 ): Receiver | undefined {
   if (receiver?.library !== "vitehub") return;
-  if (receiver.kind === "runContext" && name === "browser")
+  if (receiver.kind === "handlerContext" && name === "browser")
     return { library: "vitehub", kind: "browser" };
   if (receiver.kind === "session" && name === "page") return { library: "vitehub", kind: "page" };
 }
@@ -217,11 +217,11 @@ function browserReceiver(
         const pattern = parentOf(property);
         if (pattern?.type === "ObjectPattern")
           return viteHubMember(
-            viteHubRunContext(pattern, bindingOf, seen),
+            viteHubHandlerContext(pattern, bindingOf, seen),
             propertyName(property, PARENS),
           );
       }
-      return viteHubRunContext(name, bindingOf, seen);
+      return viteHubHandlerContext(name, bindingOf, seen);
     }
     if (
       definition.type === "Variable" &&

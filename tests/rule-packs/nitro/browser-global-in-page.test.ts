@@ -86,11 +86,12 @@ test.each([
   async (browserImport, defineBrowser, parameter, browser, pageBinding) => {
     const source = `${browserImport}
 export default ${defineBrowser}({
-  async run(${parameter}) {
+  async handler(input: { url: string }, ${parameter}) {
     const [error, session] = await ${browser}.open()
     if (error) throw error
     ${pageBinding}
     await page.addInitScript(() => localStorage.clear())
+    await page.goto(input.url)
     const title = await page.evaluate(() => document.title)
     return title + window.location.href
   },
@@ -103,23 +104,48 @@ export default ${defineBrowser}({
 );
 
 test.each([
-  ["a lookalike definition", "localDefinition", "run", "[, session]", "browser"],
-  ["a non-run callback", "defineBrowser", "other", "[, session]", "browser"],
-  ["a lookalike browser", "defineBrowser", "run", "[, session]", "localBrowser"],
-  ["the error slot", "defineBrowser", "run", "[session]", "browser"],
-])("does not infer a ViteHub page from %s", async (_name, factory, method, pattern, browser) => {
-  const source = `import { defineBrowser } from 'vite-hub/browser'
+  [
+    "a lookalike definition",
+    "localDefinition",
+    "handler",
+    "input, { browser }",
+    "[, session]",
+    "browser",
+  ],
+  ["another callback", "defineBrowser", "other", "input, { browser }", "[, session]", "browser"],
+  [
+    "the input parameter",
+    "defineBrowser",
+    "handler",
+    "{ browser }, context",
+    "[, session]",
+    "browser",
+  ],
+  [
+    "a lookalike browser",
+    "defineBrowser",
+    "handler",
+    "input, { browser }",
+    "[, session]",
+    "localBrowser",
+  ],
+  ["the error slot", "defineBrowser", "handler", "input, { browser }", "[session]", "browser"],
+])(
+  "does not infer a ViteHub page from %s",
+  async (_name, factory, method, parameters, pattern, browser) => {
+    const source = `import { defineBrowser } from 'vite-hub/browser'
 export default ${factory}({
-  async ${method}({ browser }) {
+  async ${method}(${parameters}) {
     const ${pattern} = await ${browser}.open()
     return session.page.evaluate(() => document.title)
   },
 })`;
-  const result = await checkBrowserDefinition(source);
-  expect(result.diagnostics.map((diagnostic) => diagnostic.range?.start)).toEqual([
-    source.indexOf("document"),
-  ]);
-});
+    const result = await checkBrowserDefinition(source);
+    expect(result.diagnostics.map((diagnostic) => diagnostic.range?.start)).toEqual([
+      source.indexOf("document"),
+    ]);
+  },
+);
 
 test.each([
   [
