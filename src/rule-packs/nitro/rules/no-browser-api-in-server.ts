@@ -139,6 +139,7 @@ function scriptBindings(text: string, path: string) {
 type BindingLookup = (node: Node) => ScopeVariable | undefined;
 
 type BrowserLibrary = "playwright" | "puppeteer" | "vitehub";
+type ReturnShape = "direct" | "tuple";
 type Receiver =
   | {
       library: BrowserLibrary;
@@ -147,11 +148,9 @@ type Receiver =
         | "launcher"
         | "factory"
         | "definition"
-        | "handlerContext"
         | "browser"
         | "client"
         | "pageSession"
-        | "clientSession"
         | "controllerModule"
         | "controllerFactory"
         | "controller"
@@ -162,10 +161,19 @@ type Receiver =
         | "frame"
         | "locator";
     }
-  | { library: "vitehub"; kind: "result"; data: Receiver; pending: boolean };
+  | {
+      library: "vitehub";
+      kind: "handlerContext" | "definitionBrowser" | "clientSession";
+      returnShape: ReturnShape;
+    }
+  | { library: "vitehub"; kind: "result"; direct?: Receiver; tuple?: Receiver; pending: boolean };
 
-function viteHubResult(data: Receiver): Receiver {
-  return { library: "vitehub", kind: "result", data, pending: true };
+function viteHubResult(shape: ReturnShape, data: Receiver): Receiver {
+  return { library: "vitehub", kind: "result", [shape]: data, pending: true };
+}
+
+function directReceiver(receiver: Receiver | undefined): Receiver | undefined {
+  return receiver?.kind === "result" ? (receiver.pending ? undefined : receiver.direct) : receiver;
 }
 
 function viteHubHandlerContext(
@@ -180,19 +188,20 @@ function viteHubHandlerContext(
   )
     return;
   const property = parentOf(handler);
-  if (
-    property?.type !== "Property" ||
-    property.kind !== "init" ||
-    property.value !== handler ||
-    propertyName(property, PARENS) !== "run"
-  )
+  if (property?.type !== "Property" || property.kind !== "init" || property.value !== handler)
     return;
+  const method = propertyName(property, PARENS);
+  if (method !== "handler" && method !== "run") return;
   const options = parentOf(property);
   if (options?.type !== "ObjectExpression") return;
   const call = parentOf(options);
   if (call?.type !== "CallExpression" || call.arguments[0] !== options) return;
   if (browserReceiver(call.callee, bindingOf, seen)?.kind === "definition")
-    return { library: "vitehub", kind: "handlerContext" };
+    return {
+      library: "vitehub",
+      kind: "handlerContext",
+      returnShape: method === "handler" ? "direct" : "tuple",
+    };
 }
 
 function viteHubMember(
@@ -201,7 +210,7 @@ function viteHubMember(
 ): Receiver | undefined {
   if (receiver?.library !== "vitehub") return;
   if (receiver.kind === "handlerContext" && name === "browser")
-    return { library: "vitehub", kind: "browser" };
+    return { ...receiver, kind: "definitionBrowser" };
   if (receiver.kind === "pageSession" && name === "page")
     return { library: "vitehub", kind: "page" };
   if (receiver.kind === "control" && name === "client")
@@ -222,7 +231,7 @@ function destructuredElement(name: Node, pattern: Node, init: Receiver | undefin
     init?.kind === "result" &&
     !init.pending
   )
-    return init.data;
+    return init.tuple;
 }
 
 function destructuredMember(name: Node, pattern: Node): string | undefined {
@@ -276,7 +285,8 @@ function browserReceiver(
       const init = scopeNode(definition.node.init);
       if (pattern.type === "Identifier") return browserReceiver(init, bindingOf, seen);
       const member = destructuredMember(name, pattern);
-      if (member) return viteHubMember(browserReceiver(init, bindingOf, seen), member);
+      if (member)
+        return viteHubMember(directReceiver(browserReceiver(init, bindingOf, seen)), member);
       return destructuredElement(name, pattern, browserReceiver(init, bindingOf, seen));
     }
     if (
@@ -307,32 +317,40 @@ function browserReceiver(
     return;
   }
   if (node?.type === "MemberExpression")
-    return moduleMember(browserReceiver(node.object, bindingOf, seen), memberName(node, PARENS));
+    return moduleMember(
+      directReceiver(browserReceiver(node.object, bindingOf, seen)),
+      memberName(node, PARENS),
+    );
   if (node?.type !== "CallExpression") return;
   const callee = unwrapExpression(node.callee, TYPE_PARENS_CHAIN);
   if (callee.type !== "MemberExpression")
     return factoryCall(browserReceiver(callee, bindingOf, seen));
-  const receiver = browserReceiver(callee.object, bindingOf, seen);
+  const receiver = directReceiver(browserReceiver(callee.object, bindingOf, seen));
   if (!receiver) return;
   const method = memberName(callee, PARENS);
   const created = factoryCall(moduleMember(receiver, method));
   if (created) return created;
   const { library, kind } = receiver;
+  if (kind === "definitionBrowser" && method === "open")
+    return viteHubResult(receiver.returnShape, { library, kind: "pageSession" });
   switch (method) {
     case "open":
-      if (kind === "browser" && library === "vitehub")
-        return viteHubResult({ library, kind: "pageSession" });
-      if (kind === "client") return viteHubResult({ library: "vitehub", kind: "clientSession" });
-      break;
     case "claim":
-      if (kind === "client") return viteHubResult({ library: "vitehub", kind: "clientSession" });
+      if (kind === "client")
+        return {
+          library: "vitehub",
+          kind: "result",
+          direct: { library: "vitehub", kind: "clientSession", returnShape: "direct" },
+          tuple: { library: "vitehub", kind: "clientSession", returnShape: "tuple" },
+          pending: true,
+        };
       break;
     case "attach":
       if (
         kind === "clientSession" &&
         browserReceiver(node.arguments[0], bindingOf, seen)?.kind === "controller"
       )
-        return viteHubResult({ library: "vitehub", kind: "control" });
+        return viteHubResult(receiver.returnShape, { library, kind: "control" });
       break;
     case "launch":
     case "connect":

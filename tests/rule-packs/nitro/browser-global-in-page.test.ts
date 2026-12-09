@@ -66,6 +66,21 @@ async function checkBrowserDefinition(source: string) {
   });
 }
 
+test("traces a ViteHub handler's directly returned session page", async () => {
+  const source = `import { defineBrowser } from 'vite-hub/browser'
+export default defineBrowser({
+  async handler(input, { browser }) {
+    const { page } = await browser.open()
+    await page.addInitScript(() => localStorage.clear())
+    return await page.evaluate(() => document.title) + window.location.href
+  },
+})`;
+  const result = await checkBrowserDefinition(source);
+  expect(result.diagnostics.map((diagnostic) => diagnostic.range?.start)).toEqual([
+    source.indexOf("window"),
+  ]);
+});
+
 test.each([
   [
     "import { defineBrowser as defineCapture } from 'vite-hub/browser'",
@@ -155,6 +170,20 @@ test.each([
     "input, { browser }",
     "const session = await browser.open()",
   ],
+  [
+    "an unawaited direct session",
+    "defineBrowser",
+    "handler",
+    "input, { browser }",
+    "const session = browser.open()",
+  ],
+  [
+    "a direct session destructured as a tuple",
+    "defineBrowser",
+    "handler",
+    "input, { browser }",
+    "const [, session] = await browser.open()",
+  ],
 ])("does not infer a ViteHub page from %s", async (_name, factory, method, parameters, session) => {
   const source = `import { defineBrowser } from 'vite-hub/browser'
 export default ${factory}({
@@ -180,6 +209,36 @@ export default defineEventHandler(async () => {
   await page.addInitScript(() => localStorage.clear())
   return await page.evaluate(() => document.title)
 })`;
+
+test("traces the direct createBrowser().open() Playwright flow", async () => {
+  const source = `import { createBrowser } from '@vite-hub/browser'
+import { localBrowser } from '@vite-hub/browser/providers/local'
+import { playwright } from '@vite-hub/browser/controllers/playwright'
+export default defineEventHandler(async () => {
+  const session = await createBrowser({ provider: localBrowser() }).open()
+  const control = await session.attach(playwright())
+  await control.client.page.addInitScript(() => localStorage.clear())
+  return await control.client.page.evaluate(() => document.title) + window.location.href
+})`;
+  const result = await check(source);
+  expect(result.diagnostics.map((diagnostic) => diagnostic.range?.start)).toEqual([
+    source.indexOf("window"),
+  ]);
+});
+
+test("does not infer a direct Playwright control from a tuple-style session", async () => {
+  const source = `import { createBrowser } from 'vite-hub/browser'
+import { playwright } from 'vite-hub/browser/controllers/playwright'
+export default defineEventHandler(async () => {
+  const [, session] = await createBrowser({ driver }).claim(leaseId)
+  const control = await session.attach(playwright())
+  return control.client.page.evaluate(() => document.title)
+})`;
+  const result = await check(source);
+  expect(result.diagnostics.map((diagnostic) => diagnostic.range?.start)).toEqual([
+    source.indexOf("document"),
+  ]);
+});
 
 test.each([
   [
