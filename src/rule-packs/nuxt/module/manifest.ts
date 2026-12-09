@@ -312,7 +312,13 @@ function routeRuleSection({ nuxt, evidence, rootDir }: ManifestContext) {
   };
 }
 
-function serverHandlerSection({ nuxt, evidence, rootDir }: ManifestContext) {
+function serverHandlerSection({ nuxt, evidence, rootDir, buildDir }: ManifestContext) {
+  const keepSnapshotPath = (file: string) => {
+    const fromBuild = relative(buildDir, file);
+    return (
+      fromBuild === ".." || fromBuild.startsWith("../") || isAbsolute(fromBuild) || existsSync(file)
+    );
+  };
   return {
     ssr: nuxt.options.ssr !== false,
     serverHandlers: toArray(nuxt.options.serverHandlers).map((handler) => ({
@@ -324,8 +330,21 @@ function serverHandlerSection({ nuxt, evidence, rootDir }: ManifestContext) {
     resolvedServerHandlers: evidence?.resolvedServerHandlers,
     nitroMajorVersion: evidence?.nitroMajorVersion,
     serverDispatchCaptured: evidence?.serverDispatchCaptured,
-    serverInventory: evidence?.serverInventory,
-    serverHandlerMtimes: evidence?.serverHandlerMtimes,
+    // Nuxt can clear its build directory after capture. Keep source evidence tied to the
+    // captured handlers and only drop missing paths inside the build directory.
+    serverInventory: evidence?.serverInventory
+      ? Object.fromEntries(
+          Object.entries(evidence.serverInventory).map(([directory, entries]) => [
+            directory,
+            entries.filter((entry) => keepSnapshotPath(resolve(directory, entry))),
+          ]),
+        )
+      : undefined,
+    serverHandlerMtimes: evidence?.serverHandlerMtimes
+      ? Object.fromEntries(
+          Object.entries(evidence.serverHandlerMtimes).filter(([file]) => keepSnapshotPath(file)),
+        )
+      : undefined,
   };
 }
 
