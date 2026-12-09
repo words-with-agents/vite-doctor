@@ -2,7 +2,6 @@
 import type { NuxtProjectInfo } from "../../primitives.js";
 import {
   isFunctionNode,
-  type Node,
   type NodeOf,
   parentOf,
   TYPE_AND_PARENS,
@@ -10,7 +9,6 @@ import {
 } from "../../ast.js";
 import {
   type CallExpression,
-  getCalleeName,
   getNodeName,
   hasLocalBinding,
   type MaybeNode,
@@ -18,7 +16,7 @@ import {
 } from "./scope.js";
 import { getDoctorParents } from "./guard-context.js";
 
-const CLIENT_LIFECYCLE_CALLEES = new Set([
+export const CLIENT_LIFECYCLE_CALLEES = new Set([
   "onMounted",
   "onBeforeMount",
   "onUnmounted",
@@ -26,24 +24,6 @@ const CLIENT_LIFECYCLE_CALLEES = new Set([
   "onNuxtReady",
   "onPrehydrate",
 ]);
-
-export function isClientLifecycleCallbackArgument(node: Node): boolean {
-  if (!isFunctionNode(node) && node.type !== "Identifier" && node.type !== "MemberExpression")
-    return false;
-  let value: Node = node;
-  for (
-    let parent = parentOf(value);
-    parent && unwrapExpression(parent, TYPE_AND_PARENS) === node;
-    parent = parentOf(value)
-  )
-    value = parent;
-  const call = parentOf(value);
-  return (
-    call?.type === "CallExpression" &&
-    call.arguments[0] === value &&
-    CLIENT_LIFECYCLE_CALLEES.has(getCalleeName(call) ?? "")
-  );
-}
 
 export const CLIENT_EVENT_CALLEES = new Set([
   "addEventListener",

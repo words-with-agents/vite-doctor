@@ -24,7 +24,7 @@ import {
 } from "./scope.js";
 import {
   CLIENT_EVENT_CALLEES,
-  isClientLifecycleCallbackArgument,
+  CLIENT_LIFECYCLE_CALLEES,
   namedImportSource,
 } from "./framework-calls.js";
 import {
@@ -37,12 +37,11 @@ import {
 import { isValueReference } from "./client-context.js";
 
 export function isClientOnlyCallback(functionNode: FunctionNode, source: string): boolean {
-  if (isClientLifecycleCallbackArgument(functionNode)) return true;
   const parent = parentOf(functionNode);
   if (parent?.type !== "CallExpression") return false;
   const callee = getCalleeName(parent);
   if (!callee) return false;
-  if (CLIENT_EVENT_CALLEES.has(callee)) return true;
+  if (CLIENT_LIFECYCLE_CALLEES.has(callee) || CLIENT_EVENT_CALLEES.has(callee)) return true;
   if (callee.endsWith(".addEventListener")) return true;
   const before = source.slice(Math.max(0, parent.start - 80), parent.start);
   return /@[\w:-]+\s*=|v-on:[\w:-]+\s*=/.test(before);
