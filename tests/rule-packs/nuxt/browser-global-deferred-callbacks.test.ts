@@ -1,0 +1,169 @@
+import { expect, test } from "vite-plus/test";
+import { noBrowserGlobalInUniversalCode } from "../../../src/rule-packs/nuxt/rules/nuxt.ts";
+import { runRuleFixture } from "../../../src/core/testkit.ts";
+
+async function reported(files: Record<string, string>) {
+  const result = await runRuleFixture({
+    rule: noBrowserGlobalInUniversalCode,
+    framework: "nuxt",
+    files,
+  });
+  return result.diagnostics
+    .map((item) => `${item.file?.replace(/^.*?\/app\//, "app/")}:${item.range?.line}`)
+    .sort();
+}
+
+const gridMenus = `export function createExcelExportMenuItems(params: { node?: { data?: Record<string, string> } }, exportAction: () => void) {
+  const items = [{ name: 'Export', action: exportAction }]
+  const sku = params.node?.data?.sku
+  if (sku) {
+    items.push({
+      name: 'Copy SKU',
+      action: () => navigator.clipboard.writeText(sku),
+    })
+  }
+  return items
+}
+
+export function productContextMenuItems(product: (params: { node: unknown }) => { name: string, sku?: string } | undefined) {
+  return (params: { node: unknown, defaultItems?: string[] }) => {
+    const target = product(params)
+    const productItems = target?.sku
+      ? [
+          { name: 'Copy name', action: () => navigator.clipboard.writeText(target.name) },
+          { name: 'Copy SKU', action: () => navigator.clipboard.writeText(target.sku!) },
+        ]
+      : []
+    return [...productItems, ...(params.defaultItems ?? [])]
+  }
+}
+`;
+
+test("AG Grid menu actions that a column definition built during setup holds are not reported (Quiver Portal app/utils/aggrid.ts:64)", async () => {
+  expect(
+    await reported({
+      "app/utils/aggrid.ts": gridMenus,
+      "app/components/SkuTable.vue": `<script setup lang="ts">
+import { productContextMenuItems } from '~/utils/aggrid'
+function productColumns(colId: string) {
+  const productOf = ({ node }: { node: unknown }) => node ? { name: colId, sku: colId } : undefined
+  return [{ colId, contextMenuItems: productContextMenuItems(productOf) }]
+}
+const columnDefs = computed(() => [...productColumns('replaced'), ...productColumns('replacing')])
+</script>
+<template><AgGridVue :column-defs="columnDefs" /></template>`,
+    }),
+  ).toEqual([]);
+});
+
+test("a menu action pushed into the items a grid callback returns is not reported (Quiver Portal app/utils/aggrid.ts:41)", async () => {
+  expect(
+    await reported({
+      "app/utils/aggrid.ts": gridMenus,
+      "app/components/DashboardTable.vue": `<script setup lang="ts">
+import { createExcelExportMenuItems } from '~/utils/aggrid'
+function getContextMenuItems(params: { node?: { data?: Record<string, string> }, api: { exportDataAsExcel(): void } }) {
+  return createExcelExportMenuItems(params, () => params.api.exportDataAsExcel())
+}
+</script>
+<template><AgGridVue :get-context-menu-items="getContextMenuItems" /></template>`,
+    }),
+  ).toEqual([]);
+});
+
+test("helpers that only Chart.js scriptable options and legend callbacks call are not reported (Quiver Portal InventoryChart.vue:181, chartLegendMarker.ts:15)", async () => {
+  expect(
+    await reported({
+      "app/utils/chartLegendMarker.ts": `const markers: Record<string, HTMLImageElement> = {}
+export function getLegendMarker(fill: string) {
+  if (!markers[fill]) {
+    const ratio = window.devicePixelRatio || 1
+    const canvas = document.createElement('canvas')
+    canvas.width = 16 * ratio
+    markers[fill] = new Image(16, 16)
+  }
+  return markers[fill]
+}
+`,
+      "app/components/InventoryChart.vue": `<script setup lang="ts">
+import { getLegendMarker } from '~/utils/chartLegendMarker'
+const props = defineProps<{ points: { x: string, y: number }[] }>()
+function createPattern(context: CanvasRenderingContext2D, color: string) {
+  const tile = document.createElement('canvas')
+  return context.createPattern(tile, 'repeat') ?? color
+}
+function getPattern(ctx: { chart: { ctx: CanvasRenderingContext2D } }, hover = false) {
+  return createPattern(ctx.chart.ctx, hover ? 'red' : 'blue')
+}
+function overdueDataset(points: { x: string, y: number }[]) {
+  if (!points.length)
+    return []
+  return [{
+    type: 'bar' as const,
+    backgroundColor: getPattern,
+    hoverBackgroundColor: (ctx: { chart: { ctx: CanvasRenderingContext2D } }) => getPattern(ctx, true),
+    data: points,
+  }]
+}
+const chartData = computed(() => ({ datasets: [{ data: props.points }, ...overdueDataset(props.points)] }))
+const chartOptions = computed(() => ({
+  plugins: {
+    legend: {
+      labels: {
+        generateLabels: (chart: { data: { datasets: unknown[] } }) => chart.data.datasets.map(() => ({ pointStyle: getLegendMarker('transparent') })),
+      },
+    },
+  },
+}))
+</script>
+<template><Bar :data="chartData" :options="chartOptions" /></template>`,
+    }),
+  ).toEqual([]);
+});
+
+test("a helper whose own code runs the global while a page sets up is still reported", async () => {
+  expect(
+    await reported({
+      "app/utils/size.ts": `export function readWidth() {
+  const read = () => window.innerWidth
+  return read()
+}
+
+export function readHeights(rows: number[]) {
+  return rows.map(() => window.innerHeight)
+}
+
+export function menuWidth() {
+  return {
+    width: window.innerWidth,
+    onSelect: () => navigator.clipboard.writeText('x'),
+  }
+}
+
+export function readName() {
+  const api = { load: () => window.name }
+  return api.load()
+}
+
+export function viewport() {
+  return { get height() { return window.innerHeight } }
+}
+`,
+      "app/pages/index.vue": `<script setup lang="ts">
+import { menuWidth, readHeights, readName, readWidth, viewport } from '~/utils/size'
+const width = readWidth()
+const heights = readHeights([1])
+const menu = menuWidth()
+const name = readName()
+const height = viewport().height
+</script>
+<template><span>{{ width }} {{ heights }} {{ menu.width }} {{ name }} {{ height }}</span></template>`,
+    }),
+  ).toEqual([
+    "app/utils/size.ts:12",
+    "app/utils/size.ts:18",
+    "app/utils/size.ts:2",
+    "app/utils/size.ts:23",
+    "app/utils/size.ts:7",
+  ]);
+});

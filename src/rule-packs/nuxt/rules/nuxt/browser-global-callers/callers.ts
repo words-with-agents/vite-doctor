@@ -9,6 +9,7 @@ import { expression } from "../../../../typescript/rules/local-evidence.js";
 import { isClientOnlyPath, isClientPluginRegistration } from "../client-only-files.js";
 import { isExplicitPlugin, isNuxtSsrEntryPath, isNuxtStoryPath } from "../file-classification.js";
 import { escapeRegExp } from "../../../../../core/internal/utils.js";
+import { nearestFunctionOrProgram } from "../../../../../core/rule-authoring.js";
 import {
   defaultExportOf,
   parentOf,
@@ -44,6 +45,7 @@ import {
   functionOwner,
   isComposableName,
   isReference,
+  isStoredFunction,
   localEvidence,
   outermostFunction,
   pluginProperty,
@@ -65,7 +67,9 @@ export interface SsrCaller {
  * The call that runs the plain function holding this browser global during SSR, `null` when no
  * call does, or `undefined` when the global is not inside such a function. A function passed as an
  * argument or bound to a component prop counts as used there; one stored in an object, exposed, or
- * provided is not SSR evidence, because Doctor cannot resolve who calls it.
+ * provided is not SSR evidence, because Doctor cannot resolve who calls it. A global inside a
+ * function the surrounding code only stores or returns, such as a menu item's `action`, has no SSR
+ * caller: calling the code that creates the function does not run it.
  */
 export function browserGlobalSsrCaller(
   ctx: RuleContext,
@@ -77,6 +81,12 @@ export function browserGlobalSsrCaller(
   if (!source) return undefined;
   const fn = outermostFunction(node);
   if (!fn) return undefined;
+  for (
+    let inner = nearestFunctionOrProgram(node);
+    inner && inner.type !== "Program";
+    inner = nearestFunctionOrProgram(parentOf(inner))
+  )
+    if (isStoredFunction(source, inner)) return null;
   const entry = clientPluginEntryOwner(ctx, source, fn);
   const owner = entry ?? functionOwner(fn);
   if (

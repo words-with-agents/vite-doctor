@@ -2,15 +2,115 @@ import type { Program } from "oxc-parser";
 import { createLocalEvidence } from "../../../../typescript/rules/local-evidence.js";
 import { nearestFunctionOrProgram } from "../../../../../core/rule-authoring.js";
 import {
+  memberName,
   moduleExportName,
   parentOf,
   propertyName,
+  TYPE_AND_PARENS,
   walk,
   type FunctionNode,
   type Node,
   type NodeOf,
 } from "../../../../../core/ast.js";
-import { type Owner } from "./sources.js";
+import { type Owner, type Source } from "./sources.js";
+
+// Array methods that keep their argument without calling it.
+const STORING_METHODS: ReadonlySet<string> = new Set(["push", "unshift"]);
+const VALUE_WRAPPERS: ReadonlySet<string> = TYPE_AND_PARENS;
+
+/**
+ * The code around `fn` only creates it and keeps or hands back the value: in an object literal or
+ * array that it returns, pushes, assigns to a property, or binds to a local whose every use does
+ * the same. `fn` then runs when whoever receives it calls it, not while that code runs. A value
+ * passed to any other call, exported, read through a property, or bound at the top of a component
+ * script, whose template Doctor does not follow here, is not stored.
+ */
+export function isStoredFunction(source: Source, fn: FunctionNode): boolean {
+  return onlyStored(source, fn, new Set());
+}
+
+function onlyStored(source: Source, value: Node, seen: Set<Node>): boolean {
+  let current = value;
+  for (let next = holdingValue(current); next; next = holdingValue(current)) current = next;
+  const parent = parentOf(current);
+  switch (parent?.type) {
+    case "ReturnStatement":
+      return true;
+    case "ArrowFunctionExpression":
+      return parent.body === current;
+    case "AssignmentExpression":
+      return parent.right === current && parent.left.type === "MemberExpression";
+    case "CallExpression":
+      return parent.callee !== current && STORING_METHODS.has(memberName(parent.callee) ?? "");
+    case "VariableDeclarator":
+      return (
+        parent.init === current &&
+        parent.id.type === "Identifier" &&
+        storedBinding(source, parent.id, parentOf(parent), seen)
+      );
+    default:
+      return false;
+  }
+}
+
+/** The expression whose value holds `value`: its object, array, wrapper or branch. */
+function holdingValue(value: Node): Node | undefined {
+  const parent = parentOf(value);
+  if (parent?.type === "Property")
+    return parent.kind === "init" && parent.value === value ? parentOf(parent) : undefined;
+  if (
+    (parent && VALUE_WRAPPERS.has(parent.type)) ||
+    parent?.type === "ArrayExpression" ||
+    parent?.type === "SpreadElement" ||
+    parent?.type === "LogicalExpression" ||
+    (parent?.type === "ConditionalExpression" && parent.test !== value)
+  )
+    return parent;
+  return undefined;
+}
+
+function storedBinding(
+  source: Source,
+  id: NodeOf<"Identifier">,
+  declaration: Node | undefined,
+  seen: Set<Node>,
+): boolean {
+  if (
+    seen.has(id) ||
+    declaration?.type !== "VariableDeclaration" ||
+    declaration.kind !== "const" ||
+    parentOf(declaration)?.type === "ExportNamedDeclaration" ||
+    (!source.isModule && parentOf(declaration)?.type === "Program")
+  )
+    return false;
+  seen.add(id);
+  for (const reference of localEvidence(source.program).references(id)) {
+    let value: Node = reference;
+    for (
+      let parent = parentOf(value);
+      parent && VALUE_WRAPPERS.has(parent.type);
+      parent = parentOf(value)
+    )
+      value = parent;
+    const parent = parentOf(value);
+    if (parent?.type === "TSTypeQuery") continue;
+    if (parent?.type === "MemberExpression" && parent.object === value) {
+      const name = memberName(parent);
+      const call = parentOf(parent);
+      if (
+        name === "length" ||
+        (name &&
+          STORING_METHODS.has(name) &&
+          call?.type === "CallExpression" &&
+          call.callee === parent)
+      )
+        continue;
+      return false;
+    }
+    if (!onlyStored(source, value, seen)) return false;
+  }
+  return true;
+}
 
 export function outermostFunction(node: Node): FunctionNode | null {
   let fn = nearestFunctionOrProgram(node);
