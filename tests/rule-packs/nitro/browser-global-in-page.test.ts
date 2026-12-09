@@ -338,3 +338,149 @@ test("reports a browser global outside the in-page function and skips the one in
     source.indexOf("window"),
   ]);
 });
+
+const viteHubRun = (
+  helper: string,
+  call: string,
+) => `import { defineBrowser } from 'vite-hub/browser'
+${helper}
+export default defineBrowser({
+  async run(input: { url: string }, { browser }) {
+    const [openError, session] = await browser.open()
+    if (openError) throw openError
+    ${call}
+  },
+})`;
+
+test.each([
+  ["a function declaration", "function readMeta() { return document.title }"],
+  ["a const arrow", "const readMeta = () => document.title"],
+  ["a const function expression", "const readMeta = function () { return window.location.href }"],
+  ["a typed const arrow", "const readMeta = (() => document.title) as () => string"],
+])("allows %s that only runs in a ViteHub page", async (_name, helper) => {
+  const result = await checkBrowserDefinition(
+    viteHubRun(helper, "return session.page.evaluate(readMeta)"),
+  );
+  expect(result.diagnostics).toEqual([]);
+});
+
+test.each([
+  ["evaluateHandle", "return session.page.evaluateHandle(readMeta)"],
+  ["$eval", "return session.page.$eval('h1', readMeta)"],
+  [
+    "two in-page calls",
+    "await session.page.addInitScript(readMeta); return session.page.evaluate(readMeta)",
+  ],
+])("allows a named function passed to %s", async (_name, call) => {
+  const result = await checkBrowserDefinition(
+    viteHubRun("function readMeta() { return document.title }", call),
+  );
+  expect(result.diagnostics).toEqual([]);
+});
+
+test.each([
+  [
+    "a type query",
+    "function readMeta() { return document.title }\ntype Title = ReturnType<typeof readMeta>",
+    "const title: Title = await session.page.evaluate(readMeta); return title",
+  ],
+  [
+    "an overload signature",
+    "function readMeta(prefix: string): string;\nfunction readMeta(prefix: string) { return prefix + document.title }",
+    "return session.page.evaluate(readMeta, 'title: ')",
+  ],
+])("allows a named page function with %s", async (_name, helper, call) => {
+  const result = await checkBrowserDefinition(viteHubRun(helper, call));
+  expect(result.diagnostics).toEqual([]);
+});
+
+test("allows a named function passed to a Playwright page", async () => {
+  const source = `import { chromium } from 'playwright'
+function readMeta() { return document.title }
+export default defineEventHandler(async () => {
+  const page = await (await chromium.launch()).newPage()
+  return await page.evaluate(readMeta)
+})`;
+  expect((await check(source)).diagnostics).toEqual([]);
+});
+
+test.each([
+  [
+    "a function that is also called on the server",
+    "function readMeta() { return document.title }",
+    "readMeta(); return session.page.evaluate(readMeta)",
+  ],
+  [
+    "a function that is also passed to a server API",
+    "function readMeta() { return document.title }",
+    "setTimeout(readMeta); return session.page.evaluate(readMeta)",
+  ],
+  [
+    "an exported function",
+    "export function readMeta() { return document.title }",
+    "return session.page.evaluate(readMeta)",
+  ],
+  [
+    "an exported const arrow",
+    "export const readMeta = () => document.title",
+    "return session.page.evaluate(readMeta)",
+  ],
+  [
+    "a function exported by name",
+    "function readMeta() { return document.title }\nexport { readMeta }",
+    "return session.page.evaluate(readMeta)",
+  ],
+  [
+    "an overloaded function exported by name",
+    "function readMeta(prefix: string): string;\nfunction readMeta(prefix: string) { return prefix + document.title }\nexport { readMeta }",
+    "return session.page.evaluate(readMeta, 'title: ')",
+  ],
+  [
+    "a let binding that can change",
+    "let readMeta = () => document.title",
+    "return session.page.evaluate(readMeta)",
+  ],
+  [
+    "a function passed to an unknown page",
+    "function readMeta() { return document.title }",
+    "return remotePage.evaluate(readMeta)",
+  ],
+  [
+    "a function passed in the selector position",
+    "function readMeta() { return document.title }",
+    "return session.page.$eval(readMeta, () => 1)",
+  ],
+  ["a function that nothing uses", "function readMeta() { return document.title }", "return 1"],
+  [
+    "a function used only in a type query",
+    "function readMeta() { return document.title }\ntype Title = ReturnType<typeof readMeta>",
+    "return 'title' satisfies Title",
+  ],
+  [
+    "a reassigned function with a type query",
+    "function readMeta() { return document.title }\ntype Title = ReturnType<typeof readMeta>",
+    "readMeta = (): Title => 'title'; return session.page.evaluate(readMeta)",
+  ],
+])("still reports %s", async (_name, helper, call) => {
+  const source = viteHubRun(helper, call);
+  const result = await checkBrowserDefinition(source);
+  expect(result.diagnostics.map((diagnostic) => diagnostic.range?.start)).toEqual([
+    source.indexOf("document"),
+  ]);
+});
+
+test("checks an imported in-page function in the file that defines it", async () => {
+  const result = await runRuleFixture({
+    framework: "nuxt",
+    rule: noBrowserApiInServer,
+    files: {
+      "server/browsers/capture.ts": viteHubRun(
+        "import { readMeta } from '../utils/read-meta'",
+        "return session.page.evaluate(readMeta)",
+      ),
+      "server/utils/read-meta.ts": "export function readMeta() { return document.title }\n",
+    },
+  });
+  expect(result.diagnostics).toHaveLength(1);
+  expect(result.diagnostics[0]?.file).toMatch(/server\/utils\/read-meta\.ts$/);
+});

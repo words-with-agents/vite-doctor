@@ -34,13 +34,19 @@ const VITEHUB_PLAYWRIGHT_MODULES = new Set([
   "vite-hub/browser/controllers/playwright",
   "@vite-hub/browser/controllers/playwright",
 ]);
+const BROWSER_MODULES: ReadonlySet<string> = new Set([
+  ...PLAYWRIGHT_MODULES,
+  ...PUPPETEER_MODULES,
+  ...VITEHUB_BROWSER_MODULES,
+  ...VITEHUB_PLAYWRIGHT_MODULES,
+]);
 
 export const noBrowserApiInServer = createRule({
   meta: {
     id: "nitro/server/no-browser-api",
     title: "Do not use browser APIs in Nitro server files",
     description:
-      "Reports window, document, localStorage, sessionStorage, navigator, location, ResizeObserver, and IntersectionObserver used as globals in Nitro server files, unless a typeof x !== 'undefined' check guards the use. Skips inline callbacks passed in the browser callback position of APIs such as page.evaluate or locator.evaluateAll when the receiver traces to a recognized browser library import.",
+      "Reports window, document, localStorage, sessionStorage, navigator, location, ResizeObserver, and IntersectionObserver used as globals in Nitro server files, unless a typeof x !== 'undefined' check guards the use. Skips functions passed in the browser callback position of APIs such as page.evaluate or locator.evaluateAll when the receiver traces to a recognized browser library import. A named function declared in the same file counts when every runtime use passes it to such an API and the file does not export it. An imported function is checked in its own file, where its server callers are not known.",
     why: "Nitro server code may run without browser APIs. Reading an absent global as an identifier throws a ReferenceError. Where navigator or storage APIs exist, they describe or belong to the server runtime, not the visitor's browser.",
     recommendedReplacement:
       "Read request data from the event: getRequestURL(event) for the URL, getRequestHeader(event, 'user-agent') for the browser's user agent, getCookie(event, name) instead of localStorage. Move DOM work to app code that runs in the browser.",
@@ -122,12 +128,12 @@ function scriptBindings(text: string, path: string) {
   for (const reference of scope.references.values()) {
     if (reference.resolved) bindings.set(reference.identifier.range[0], reference.resolved);
   }
+  for (const variable of scope.scopeManager.scopes.flatMap((item) => item.variables)) {
+    for (const definition of variable.defs) bindings.set(definition.name.range[0], variable);
+  }
   if (
     scope.ast.body.some(
-      (node) =>
-        node.type === "ImportDeclaration" &&
-        (VITEHUB_BROWSER_MODULES.has(node.source.value) ||
-          VITEHUB_PLAYWRIGHT_MODULES.has(node.source.value)),
+      (node) => node.type === "ImportDeclaration" && BROWSER_MODULES.has(node.source.value),
     )
   )
     walk(scope.ast, (node, parent) => {
@@ -449,30 +455,95 @@ const callbackWrappers: ReadonlySet<string> = TYPE_AND_PARENS;
 
 function isInPageFunction(node: Node, bindingOf: BindingLookup): boolean {
   for (let current = parentOf(node); current; current = parentOf(current)) {
+    if (current.type === "FunctionDeclaration") {
+      if (current.id && namedInPageFunction(current.id, current, bindingOf)) return true;
+      continue;
+    }
     if (current.type !== "FunctionExpression" && current.type !== "ArrowFunctionExpression")
       continue;
-    let argument: Node = current;
-    for (
-      let parent = parentOf(argument);
-      parent && callbackWrappers.has(parent.type);
-      parent = parentOf(argument)
-    )
-      argument = parent;
-    const call = parentOf(argument);
-    if (call?.type !== "CallExpression") continue;
-    const index = call.arguments.findIndex((value) => value === argument);
+    const argument = outerWrappers(current);
+    if (isPageCallback(argument, bindingOf)) return true;
+    const declarator = parentOf(argument);
+    const declaration = declarator && parentOf(declarator);
     if (
-      index < 0 ||
-      index > 1 ||
-      call.arguments.slice(0, index).some((value) => value.type === "SpreadElement")
+      declarator?.type === "VariableDeclarator" &&
+      declarator.init === argument &&
+      declarator.id.type === "Identifier" &&
+      declaration?.type === "VariableDeclaration" &&
+      declaration.kind === "const" &&
+      namedInPageFunction(declarator.id, declaration, bindingOf)
     )
-      continue;
-    const callee = unwrapExpression(call.callee, TYPE_PARENS_CHAIN);
-    if (callee.type !== "MemberExpression") continue;
-    const receiver = browserReceiver(callee.object, bindingOf);
-    if (receiver && callbackIndex(memberName(callee, PARENS), receiver) === index) return true;
+      return true;
   }
   return false;
+}
+
+/** A local function that the file never exports or calls and only passes to an in-page API. */
+function namedInPageFunction(name: Node, declaration: Node, bindingOf: BindingLookup): boolean {
+  if (isDirectlyExported(declaration)) return false;
+  const binding = bindingOf(name);
+  if (!binding) return false;
+  const definitions = binding.defs.filter((definition) => {
+    const node = scopeNode(definition.node);
+    return (
+      declaration.type !== "FunctionDeclaration" ||
+      node.type !== "TSDeclareFunction" ||
+      isDirectlyExported(node)
+    );
+  });
+  if (definitions.length !== 1) return false;
+
+  let hasPageCallback = false;
+  for (const reference of binding.references) {
+    if (reference.init) continue;
+    if (!reference.isReadOnly()) return false;
+    const identifier = scopeNode(reference.identifier);
+    if (isTypeQueryReference(identifier)) continue;
+    if (!isPageCallback(outerWrappers(identifier), bindingOf)) return false;
+    hasPageCallback = true;
+  }
+  return hasPageCallback;
+}
+
+function isDirectlyExported(declaration: Node): boolean {
+  const parent = parentOf(declaration);
+  return parent?.type === "ExportNamedDeclaration" || parent?.type === "ExportDefaultDeclaration";
+}
+
+function isTypeQueryReference(identifier: Node): boolean {
+  let name = identifier;
+  let parent = parentOf(name);
+  while (parent?.type === "TSQualifiedName") {
+    name = parent;
+    parent = parentOf(name);
+  }
+  return parent?.type === "TSTypeQuery" && parent.exprName === name;
+}
+
+function outerWrappers(node: Node): Node {
+  for (
+    let parent = parentOf(node);
+    parent && callbackWrappers.has(parent.type);
+    parent = parentOf(node)
+  )
+    node = parent;
+  return node;
+}
+
+function isPageCallback(argument: Node, bindingOf: BindingLookup): boolean {
+  const call = parentOf(argument);
+  if (call?.type !== "CallExpression") return false;
+  const index = call.arguments.findIndex((value) => value === argument);
+  if (
+    index < 0 ||
+    index > 1 ||
+    call.arguments.slice(0, index).some((value) => value.type === "SpreadElement")
+  )
+    return false;
+  const callee = unwrapExpression(call.callee, TYPE_PARENS_CHAIN);
+  if (callee.type !== "MemberExpression") return false;
+  const receiver = browserReceiver(callee.object, bindingOf);
+  return receiver !== undefined && callbackIndex(memberName(callee, PARENS), receiver) === index;
 }
 
 function outerParentheses(node: Node): Node {
