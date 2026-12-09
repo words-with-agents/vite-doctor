@@ -12,6 +12,11 @@ on:
         required: false
         type: boolean
         default: true
+      skip-macos:
+        description: Leave macOS out of the package matrix
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -105,3 +110,4 @@ jobs:
     uses: ./.github/workflows/package-compatibility.yml
     with:
       ref: ${{ inputs.ref || github.sha }}
+      skip-macos: ${{ inputs.skip-macos }}
