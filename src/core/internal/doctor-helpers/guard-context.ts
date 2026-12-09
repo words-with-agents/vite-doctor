@@ -18,11 +18,7 @@ import {
   type MaybeNode,
   bodyStatements,
 } from "./scope.js";
-import {
-  CLIENT_EVENT_CALLEES,
-  CLIENT_LIFECYCLE_CALLEES,
-  FETCH_INTERCEPTORS,
-} from "./framework-calls.js";
+import { CLIENT_EVENT_CALLEES, FETCH_INTERCEPTORS } from "./framework-calls.js";
 import {
   computedSetterInvocations,
   guardAvailabilityCheck,
@@ -76,12 +72,7 @@ export function isClientOnlyExecutionContext(
   if (
     parents.some((parent) => {
       const callee = getCalleeName(parent);
-      return (
-        !!callee &&
-        (CLIENT_LIFECYCLE_CALLEES.has(callee) ||
-          CLIENT_EVENT_CALLEES.has(callee) ||
-          callee.endsWith(".addEventListener"))
-      );
+      return !!callee && (CLIENT_EVENT_CALLEES.has(callee) || callee.endsWith(".addEventListener"));
     })
   )
     return true;

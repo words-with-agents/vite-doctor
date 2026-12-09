@@ -3,7 +3,10 @@ import type { ImportGraph, RuleContext, NuxtProjectInfo } from "../../../../../c
 import { isClientGuardedExecution } from "../../../../../core/internal/doctor-helpers/guard-context.js";
 import { isClientOnlyNuxtHookCallback } from "../../../../../core/internal/doctor-helpers/nuxt-hooks.js";
 import { isDeferredVueUseWatcherCallback } from "../../../../../core/internal/doctor-helpers/watchers.js";
-import { isFrameworkApiReference } from "../../../../../core/internal/doctor-helpers/framework-calls.js";
+import {
+  isClientLifecycleCallbackArgument,
+  isFrameworkApiReference,
+} from "../../../../../core/internal/doctor-helpers/framework-calls.js";
 import { expression } from "../../../../typescript/rules/local-evidence.js";
 import { nearestFunctionOrProgram } from "../../../../../core/rule-authoring.js";
 import { isClientOnlyPath, isClientPluginRegistration } from "../client-only-files.js";
@@ -53,6 +56,7 @@ export function isClientOnlyCallSite(
   node: Node,
   initialRender: boolean,
 ) {
+  if (isClientLifecycleCallbackArgument(node)) return true;
   return ctx.helpers.isClientOnlyExecutionContext(node, source.text, {
     initialRender,
     vueSfc: !source.isModule,

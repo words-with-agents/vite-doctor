@@ -268,6 +268,28 @@ ${setup}
 });
 
 test.each([
+  ["a plain factory result", "const api = makeReader()", "api.createHook"],
+  ["a computed factory result", "const api = computed(makeReader)", "api.value.createHook"],
+])("distinguishes eager and deferred hook construction from %s", async (_label, binding, hook) => {
+  const run = (argument: string) =>
+    reported({
+      "app/utils/reader.ts": `export function makeReader() {
+  return { createHook: () => { const width = window.innerWidth; return () => width } }
+}`,
+      "app/pages/index.vue": `<script setup lang="ts">
+import { computed, onMounted } from 'vue'
+import { makeReader } from '~/utils/reader'
+${binding}
+onMounted(${argument})
+</script>
+<template><span /></template>`,
+    });
+  expect(await run(`${hook}()`)).toEqual(["app/utils/reader.ts:2"]);
+  expect(await run(`() => ${hook}()`)).toEqual([]);
+  expect(await run(hook)).toEqual([]);
+});
+
+test.each([
   ["setup reads a sibling field", "const label = api.value.label", "{{ label }}", []],
   [
     "setup calls the callback",
