@@ -62,19 +62,31 @@ export function reportInlineSuppressions(session: ScanSession): void {
     if (!ran && session.scopedReport && !entry.reportEligibility) continue;
     const handle = session.handlesByPath.get(file);
     if (!handle) continue;
-    const directives = index.directives(file);
-    for (const directive of directives) {
-      if (directive.reason !== undefined) continue;
+    const reasonless = session.cache.reasonlessDirectives(file, () =>
+      index.directives(file).flatMap((directive) =>
+        directive.reason === undefined
+          ? [
+              {
+                nextLine: directive.nextLine,
+                range: {
+                  start: directive.start,
+                  end: directive.end,
+                  ...lineColumnAt(handle.text, directive.start),
+                },
+                fingerprintAnchor: handle.text.slice(directive.start, directive.end),
+              },
+            ]
+          : [],
+      ),
+    );
+    for (const directive of reasonless) {
       pushDiagnostic(session, {
         ruleId: "doctor/inline/missing-suppression-reason",
         severity: "warn",
         category: "suppression",
         file,
-        range: {
-          start: directive.start,
-          end: directive.end,
-          ...lineColumnAt(handle.text, directive.start),
-        },
+        range: { ...directive.range },
+        fingerprintAnchor: directive.fingerprintAnchor,
         why: 'This directive has no valid reason after " -- ", so it suppresses nothing.',
         suggestion: `Use "doctor-disable${directive.nextLine ? "-next-line" : ""} <rule-ids> -- <reason>". Separate Rule IDs with commas and no spaces, and explain why the Diagnostic does not apply.`,
         confidence: "proven",
@@ -82,6 +94,7 @@ export function reportInlineSuppressions(session: ScanSession): void {
       });
     }
     if (!ran || unproven.has(file)) continue;
+    const directives = index.directives(file);
     const sameLineCount = directives.filter((directive) => !directive.nextLine).length;
     for (const directive of directives) {
       if (directive.reason === undefined || directive.rules.some((rule) => rule.id === "*"))

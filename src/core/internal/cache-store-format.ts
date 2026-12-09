@@ -37,6 +37,12 @@ export interface StoredRuleResult {
   i?: number[];
 }
 
+export interface ReasonlessDirective {
+  range: { start: number; end: number; line: number; column: number };
+  nextLine: boolean;
+  fingerprintAnchor: string;
+}
+
 export interface StoredFile {
   hash: string;
   /** Inventory identity: display path, source kind, and module name. */
@@ -44,6 +50,7 @@ export interface StoredFile {
   /** Bit 1: SFC, bit 2: script AST, bit 4: template AST. */
   shape: number;
   gaps?: EvidenceGap[];
+  reasonlessDirectives?: ReasonlessDirective[];
   /** Index into `ruleSets`: Rules that reported nothing and read no other input. */
   rs?: number;
   /** Rule key index to a result with Diagnostics or Rule inputs. */
@@ -195,6 +202,9 @@ function isStoredFile(
     typeof value.entry === "string" &&
     finite(value.shape) &&
     (value.gaps === undefined || isEvidenceGaps(value.gaps)) &&
+    (value.reasonlessDirectives === undefined ||
+      (Array.isArray(value.reasonlessDirectives) &&
+        value.reasonlessDirectives.every(isReasonlessDirective))) &&
     (value.rs === undefined ||
       (typeof value.rs === "number" &&
         Number.isInteger(value.rs) &&
@@ -209,6 +219,19 @@ function isStoredFile(
             Number(index) < ruleCount &&
             isStoredRuleResult(result, inputCount),
         )))
+  );
+}
+
+function isReasonlessDirective(value: unknown): value is ReasonlessDirective {
+  return (
+    isRecord(value) &&
+    typeof value.nextLine === "boolean" &&
+    typeof value.fingerprintAnchor === "string" &&
+    isRecord(value.range) &&
+    finite(value.range.start) &&
+    finite(value.range.end) &&
+    finite(value.range.line) &&
+    finite(value.range.column)
   );
 }
 

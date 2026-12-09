@@ -50,7 +50,10 @@ export async function applyPolicyFilters(session: ScanSession): Promise<number |
   session.diagnostics = settleDiagnosticIdentity(session.diagnostics, occurrences);
   const fingerprintAt: BaselineFingerprint = (diagnostic, projectRoot) => {
     if (projectRoot === session.root || !diagnostic.fingerprint) return diagnostic.fingerprint;
-    const source = sourceTextFor(session, diagnostic.file);
+    const source =
+      (diagnostic as AnchoredDiagnostic).fingerprintAnchor === undefined
+        ? sourceTextFor(session, diagnostic.file)
+        : null;
     const entry = occurrences.get(diagnostic.fingerprint);
     if (
       (entry?.fingerprint ?? diagnostic.fingerprint) !==
@@ -779,7 +782,7 @@ export function configuredDiagnosticSeverity(
 
 export function pushDiagnostic(
   session: ScanSession,
-  diagnostic: Partial<Diagnostic> &
+  diagnostic: Partial<AnchoredDiagnostic> &
     ScopedReportLocations & {
       ruleId: string;
       severity: Diagnostic["severity"];
@@ -805,7 +808,7 @@ export function pushDiagnostic(
       createDiagnosticFingerprint(
         session.root,
         normalized,
-        sourceTextFor(session, normalized.file),
+        diagnostic.fingerprintAnchor === undefined ? sourceTextFor(session, normalized.file) : null,
       ),
   });
 }
