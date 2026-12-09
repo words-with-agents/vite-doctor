@@ -58,22 +58,67 @@ test.each([
   expect((await check(`${puppeteer}${statement}\n})`)).diagnostics).toEqual([]);
 });
 
-test("allows browser globals in the in-page function of the ViteHub Browser API", async () => {
-  const result = await runRuleFixture({
-    framework: "nitro",
+async function checkBrowserDefinition(source: string) {
+  return await runRuleFixture({
+    framework: "nuxt",
     rule: noBrowserApiInServer,
-    files: {
-      "server/api/title.ts": `import { useBrowser } from "vite-hub/browser"
-
-export default defineEventHandler(async () => {
-  const browser = await useBrowser()
-  const page = await browser.newPage()
-  await page.addInitScript(() => { window.__captured = true })
-  return await page.evaluate(() => document.title)
-})`,
-    },
+    files: { "server/browsers/capture.ts": source },
   });
-  expect(result.diagnostics).toEqual([]);
+}
+
+test.each([
+  [
+    "import { defineBrowser as defineCapture } from 'vite-hub/browser'",
+    "defineCapture",
+    "{ browser }",
+    "browser",
+    "const page = session.page",
+  ],
+  [
+    "import * as capture from '@vite-hub/browser'",
+    "capture.defineBrowser",
+    "context",
+    "context.browser",
+    "const { page } = session",
+  ],
+])(
+  "traces ViteHub session pages from %s",
+  async (browserImport, defineBrowser, parameter, browser, pageBinding) => {
+    const source = `${browserImport}
+export default ${defineBrowser}({
+  async run(${parameter}) {
+    const [error, session] = await ${browser}.open()
+    if (error) throw error
+    ${pageBinding}
+    await page.addInitScript(() => localStorage.clear())
+    const title = await page.evaluate(() => document.title)
+    return title + window.location.href
+  },
+})`;
+    const result = await checkBrowserDefinition(source);
+    expect(result.diagnostics.map((diagnostic) => diagnostic.range?.start)).toEqual([
+      source.indexOf("window"),
+    ]);
+  },
+);
+
+test.each([
+  ["a lookalike definition", "localDefinition", "run", "[, session]", "browser"],
+  ["a non-run callback", "defineBrowser", "other", "[, session]", "browser"],
+  ["a lookalike browser", "defineBrowser", "run", "[, session]", "localBrowser"],
+  ["the error slot", "defineBrowser", "run", "[session]", "browser"],
+])("does not infer a ViteHub page from %s", async (_name, factory, method, pattern, browser) => {
+  const source = `import { defineBrowser } from 'vite-hub/browser'
+export default ${factory}({
+  async ${method}({ browser }) {
+    const ${pattern} = await ${browser}.open()
+    return session.page.evaluate(() => document.title)
+  },
+})`;
+  const result = await checkBrowserDefinition(source);
+  expect(result.diagnostics.map((diagnostic) => diagnostic.range?.start)).toEqual([
+    source.indexOf("document"),
+  ]);
 });
 
 test.each([
