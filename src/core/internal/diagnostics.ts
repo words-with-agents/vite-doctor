@@ -17,6 +17,7 @@ import { pruneBaselineEntries, type Baseline, type BaselineEntry } from "./basel
 import {
   applyDiagnosticPolicy,
   settleDiagnosticIdentity,
+  type DiagnosticOccurrences,
   type DiagnosticPolicyResult,
 } from "./diagnostic-policy.js";
 import { hasRuleSourceCoverage, isTestFileHandle } from "./facts.js";
@@ -46,7 +47,7 @@ type ScopedReportLocations = {
 export type AnchoredDiagnostic = Diagnostic & { fingerprintAnchor?: string };
 
 export async function applyPolicyFilters(session: ScanSession): Promise<number | undefined> {
-  const occurrences = new Map<string, { fingerprint: string; occurrence: number }>();
+  const occurrences: DiagnosticOccurrences = new Map();
   session.diagnostics = settleDiagnosticIdentity(session.diagnostics, occurrences);
   const fingerprintAt: BaselineFingerprint = (diagnostic, projectRoot) => {
     if (projectRoot === session.root || !diagnostic.fingerprint) return diagnostic.fingerprint;
@@ -63,7 +64,7 @@ export async function applyPolicyFilters(session: ScanSession): Promise<number |
     const fingerprint = createDiagnosticFingerprint(projectRoot, diagnostic, source);
     return entry ? sha256(`${fingerprint}:${entry.occurrence}`) : fingerprint;
   };
-  reportInlineSuppressions(session);
+  reportInlineSuppressions(session, occurrences);
   reportUnusedConfigSuppressions(session);
   reportDefaultDeclarativeConfig(session);
   const budgetDiagnostics = session.diagnostics;

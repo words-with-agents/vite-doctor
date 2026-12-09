@@ -237,13 +237,15 @@ export function diagnosticOccurrenceKey(diagnostic: Diagnostic): string {
   ].join("\0");
 }
 
+export type DiagnosticOccurrences = Map<string, { fingerprint: string; occurrence: number }>;
+
 // Duplicates are keyed by start offset because overlapping passes can report one finding with
 // different end offsets, such as a call and its callee. The first occurrence keeps the anchor
 // fingerprint so existing baselines and suppressions still match. This runs before scope and
 // severity filters so occurrence indexes never depend on which Diagnostics a run reports.
 export function settleDiagnosticIdentity(
   diagnostics: Diagnostic[],
-  occurrences?: Map<string, { fingerprint: string; occurrence: number }>,
+  occurrences?: DiagnosticOccurrences,
 ): Diagnostic[] {
   const seen = new Set<string>();
   const unique = diagnostics.filter((diagnostic) => {

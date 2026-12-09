@@ -12,6 +12,7 @@ import {
   matchesSuppressionFile,
   settleDiagnosticIdentity,
   unusedConfigSuppressionEntries,
+  type DiagnosticOccurrences,
   type InlineSuppression,
 } from "./diagnostic-policy.js";
 import {
@@ -32,7 +33,10 @@ import { readFileSyncIfExists } from "./utils.js";
 // directive covers. Rules that did not run (turned off, outside the selected Presets or Rules, an
 // inactive Rule Pack, a file the Rule cannot read) leave the directive alone, so partial runs stay
 // quiet. Changed-file runs drop reports outside the change through report eligibility afterwards.
-export function reportInlineSuppressions(session: ScanSession): void {
+export function reportInlineSuppressions(
+  session: ScanSession,
+  occurrences: DiagnosticOccurrences,
+): void {
   const index = new InlineSuppressionIndex((file) => session.handlesByPath.get(file)?.text);
   const used = new Map<InlineSuppression, Set<string>>();
   const byFile = new Map<string, Diagnostic[]>();
@@ -175,7 +179,7 @@ export function reportInlineSuppressions(session: ScanSession): void {
   }
   session.diagnostics = [
     ...session.diagnostics.slice(0, reported),
-    ...settleDiagnosticIdentity(session.diagnostics.slice(reported)),
+    ...settleDiagnosticIdentity(session.diagnostics.slice(reported), occurrences),
   ];
 }
 
