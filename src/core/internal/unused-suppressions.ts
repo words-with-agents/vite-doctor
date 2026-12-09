@@ -33,7 +33,6 @@ import { readFileSyncIfExists } from "./utils.js";
 // inactive Rule Pack, a file the Rule cannot read) leave the directive alone, so partial runs stay
 // quiet. Changed-file runs drop reports outside the change through report eligibility afterwards.
 export function reportInlineSuppressions(session: ScanSession): void {
-  if (!session.fileRuleRuns.size) return;
   const index = new InlineSuppressionIndex((file) => session.handlesByPath.get(file)?.text);
   const used = new Map<InlineSuppression, Set<string>>();
   const byFile = new Map<string, Diagnostic[]>();
@@ -57,13 +56,15 @@ export function reportInlineSuppressions(session: ScanSession): void {
     ),
   );
   const reported = session.diagnostics.length;
-  for (const [file, ran] of session.fileRuleRuns) {
+  for (const entry of [...session.files, ...session.testFiles]) {
+    const file = entry.path;
+    const ran = session.fileRuleRuns.get(file);
+    if (!ran && session.scopedReport && !entry.reportEligibility) continue;
     const handle = session.handlesByPath.get(file);
     if (!handle) continue;
     const directives = index.directives(file);
     for (const directive of directives) {
       if (directive.reason !== undefined) continue;
-      const text = handle.text.slice(directive.start, directive.list.end);
       pushDiagnostic(session, {
         ruleId: "doctor/inline/missing-suppression-reason",
         severity: "warn",
@@ -74,13 +75,13 @@ export function reportInlineSuppressions(session: ScanSession): void {
           end: directive.end,
           ...lineColumnAt(handle.text, directive.start),
         },
-        why: `The directive "${text}" has no reason after " -- ", so it suppresses nothing.`,
-        suggestion: `Write why the Diagnostic does not apply after the Rule IDs: "${text} -- <reason>". List several Rule IDs with commas and no spaces.`,
+        why: 'This directive has no valid reason after " -- ", so it suppresses nothing.',
+        suggestion: `Use "doctor-disable${directive.nextLine ? "-next-line" : ""} <rule-ids> -- <reason>". Separate Rule IDs with commas and no spaces, and explain why the Diagnostic does not apply.`,
         confidence: "proven",
         analysisPhase: "file",
       });
     }
-    if (unproven.has(file)) continue;
+    if (!ran || unproven.has(file)) continue;
     const sameLineCount = directives.filter((directive) => !directive.nextLine).length;
     for (const directive of directives) {
       if (directive.reason === undefined || directive.rules.some((rule) => rule.id === "*"))

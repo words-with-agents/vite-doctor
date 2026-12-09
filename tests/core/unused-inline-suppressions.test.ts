@@ -7,7 +7,7 @@ import { defineDoctorExtension, defineRulePack, runDoctor } from "../../src/core
 import type { Diagnostic, DoctorRule } from "../../src/core/index.ts";
 import { runProjectFixture } from "../../src/core/testkit.ts";
 import { requireSafetyCommentForTypeAssertion } from "../../src/rule-packs/typescript/rules/require-safety-comment-for-type-assertion.ts";
-import { noClientSecretPattern, noUntypedEnv } from "../../src/rules.ts";
+import { noClientSecretPattern, noEmptyEnvPrefix, noUntypedEnv } from "../../src/rules.ts";
 
 const secret = noClientSecretPattern.meta.id;
 const untyped = noUntypedEnv.meta.id;
@@ -740,6 +740,40 @@ test.each([
   expect(result.diagnostics.some((diagnostic) => diagnostic.ruleId === secret)).toBe(true);
   expect(inline(result.diagnostics)).toEqual([]);
   expect(result.suppressedDiagnostics).toEqual([]);
+});
+
+test("workspace-only runs report reasonless directives and honor valid reasons", async () => {
+  const directive = `// doctor-disable-next-line ${noEmptyEnvPrefix.meta.id}`;
+  const run = (reason: string) =>
+    runProjectFixture({
+      framework: "vite",
+      rules: [noEmptyEnvPrefix],
+      files: { "vite.config.ts": `${directive}${reason}\nexport default { envPrefix: "" };\n` },
+    });
+
+  const invalid = await run("");
+  expect(invalid.diagnostics.map(({ code }) => code)).toEqual(
+    expect.arrayContaining(["VITE0010", "DOC0045"]),
+  );
+  expect(invalid.diagnostics).toHaveLength(2);
+  expect(invalid.suppressedDiagnostics).toEqual([]);
+
+  const valid = await run(" -- Fixture deliberately uses an empty prefix.");
+  expect(valid.diagnostics).toEqual([]);
+  expect(valid.suppressedDiagnostics).toHaveLength(1);
+});
+
+test("a malformed Rule list gets syntax guidance without a truncated replacement", async () => {
+  const result = await runProjectFixture({
+    framework: "vite",
+    rules,
+    files: {
+      "src/main.ts": "// doctor-disable-next-line a,b, c -- Fixture\nconsole.log(1);\n",
+    },
+  });
+  const report = result.diagnostics.find(({ code }) => code === "DOC0045");
+  expect(report?.suggestion).toContain(" -- <reason>");
+  expect(report?.suggestion).not.toContain("a,b,");
 });
 
 test("a * directive does not hide DOC0045 for a directive on the same line", async () => {
