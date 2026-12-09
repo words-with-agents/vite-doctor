@@ -15,7 +15,6 @@ import { escapeRegExp } from "../../../../../core/internal/utils.js";
 import { nearestFunctionOrProgram } from "../../../../../core/rule-authoring.js";
 import {
   defaultExportOf,
-  isFunctionNode,
   parentOf,
   type FunctionNode,
   type Node,
@@ -51,7 +50,6 @@ import {
   isReference,
   localEvidence,
   isHeldFunction,
-  isSynchronousCallback,
   joinReach,
   type Reach,
   reach,
@@ -169,12 +167,8 @@ export function isStoredFunction(
       // A call node is a call of the stored function; anything else hands it on untraced.
       return joinReach(uses, (use): Reach => {
         if (isClientOnlyPath(use.source.file)) return "stored";
-        if (!("type" in use.node) || use.passed) return "unknown";
-        // A rendered reference handed to `map()` and the like runs during SSR as well.
-        if (use.node.type !== "CallExpression")
-          return use.rendered && !isFunctionNode(use.node) && isSynchronousCallback(use.node)
-            ? "called"
-            : "unknown";
+        if (!("type" in use.node) || use.node.type !== "CallExpression" || use.passed)
+          return "unknown";
         return !use.rendered && consumers.clientOnly(use.source, use.node) ? "stored" : "called";
       });
     },

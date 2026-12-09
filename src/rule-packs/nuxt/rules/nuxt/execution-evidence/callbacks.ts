@@ -31,7 +31,7 @@ import { isOneOf } from "../../../../../core/internal/utils.js";
 type CallNode = NodeOf<"CallExpression">;
 
 // The array methods that call their callback for every element of a non-empty array.
-export const ITERATION_METHODS = [
+const ITERATION_METHODS = [
   "map",
   "flatMap",
   "sort",
