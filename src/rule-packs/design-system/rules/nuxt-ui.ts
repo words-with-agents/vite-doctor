@@ -1,8 +1,22 @@
-import { resolve } from "pathe";
+import { isAbsolute, resolve } from "pathe";
 import type { Node, Program } from "oxc-parser";
+import { subset, validRange } from "semver";
 import type { RuleContext } from "../../../core/index.js";
 import { parseScriptSync } from "../../../core/internal/script.js";
+import {
+  evaluateRuntimeRange,
+  projectWorkspacePackages,
+} from "../../../core/internal/applicability.js";
+import {
+  autoRegisteredNuxtLayers,
+  nuxtConfigLayerSources,
+  readExportedNuxtOption,
+} from "../../../core/internal/nuxt-config.js";
+import { workspaceProjectView } from "../../../core/internal/workspace-nuxt.js";
+import { isInsideOrSame } from "../../../core/project-paths.js";
+import { readNuxtConfigFile } from "../../nuxt/rules/nuxt/app-source-directory.js";
 import { ownerRoot, ownerUses } from "./inventory.js";
+import { rangeInMajor } from "./scale.js";
 import { unwrapExpression, TYPE_WRAPPERS, staticString } from "../../../core/ast.js";
 
 const nuxtUiPackages = ["@nuxt/ui", "@nuxt/ui-pro"];
@@ -14,23 +28,40 @@ const alwaysColors = ["primary", "neutral"];
 const shades = ["50", "100", "200", "300", "400", "500", "600", "700", "800", "900", "950"];
 
 const borderTokens = ["default", "muted", "accented", "inverted", "bg"];
-// The `@theme` Nuxt UI generates into `#build/ui.css`, by Tailwind color namespace.
+// The `@theme` Nuxt UI generates into `#build/ui.css`, by the Tailwind theme namespace it fills.
 const semanticTokens: Record<string, readonly string[]> = {
-  text: ["dimmed", "muted", "toned", "default", "highlighted", "inverted"],
-  background: ["default", "muted", "elevated", "accented", "inverted", "border"],
-  border: borderTokens,
-  ring: borderTokens,
-  "ring-offset": borderTokens,
-  divide: borderTokens,
-  outline: ["default", "inverted"],
+  "text-color": ["dimmed", "muted", "toned", "default", "highlighted", "inverted"],
+  "background-color": ["default", "muted", "elevated", "accented", "inverted", "border"],
+  "border-color": borderTokens,
+  "ring-color": borderTokens,
+  "ring-offset-color": borderTokens,
+  "divide-color": borderTokens,
+  "outline-color": ["default", "inverted"],
   stroke: ["bg", "default", "inverted"],
   fill: ["bg", "default", "inverted"],
 };
 
+// The namespaces Tailwind v4 reads for a color utility, ahead of `--color-*` (tailwindcss 4.3.5,
+// each `themeKeys` or `valueThemeKeys`). Gradient stops read `--background-color-*`, `divide-`
+// also reads `--border-color-*`, and `inset-ring-` reads `--ring-color-*`.
+const colorNamespaces: Record<string, readonly string[]> = {
+  bg: ["background-color"],
+  from: ["background-color"],
+  via: ["background-color"],
+  to: ["background-color"],
+  text: ["text-color"],
+  border: ["border-color"],
+  ring: ["ring-color"],
+  "inset-ring": ["ring-color"],
+  "ring-offset": ["ring-offset-color"],
+  divide: ["divide-color", "border-color"],
+  outline: ["outline-color"],
+  fill: ["fill"],
+  stroke: ["stroke"],
+};
+
 const colorUtility =
   /^(ring-offset|inset-ring|inset-shadow|border-[xytrblse]|bg|text|border|ring|divide|outline|decoration|accent|caret|fill|stroke|shadow|from|via|to|placeholder)-(.+)$/;
-
-const namespaceOf: Record<string, string> = { bg: "background", "inset-ring": "ring" };
 
 /**
  * Nuxt UI's theme color names for the file's workspace package, or undefined when the package does
@@ -47,6 +78,97 @@ export function nuxtUiColors(ctx: RuleContext): ReadonlySet<string> | undefined 
     : null;
   ctx.cache.set(key, colors);
   return colors ?? undefined;
+}
+
+/**
+ * Whether the owning app registers Nuxt UI 2 (or Nuxt UI Pro 1 on top of it). Its Tailwind preset
+ * replaces `gray-*` with `rgb(var(--color-gray-N))`, filled from `appConfig.ui.gray`.
+ */
+export function usesNuxtUiGrayAlias(ctx: RuleContext): boolean {
+  const root = ownerRoot(ctx);
+  const packages = projectWorkspacePackages(ctx.project);
+  const owner = packages.find((item) => item.root === root)?.packages ?? {};
+  const workspace = packages.find((item) => item.root === ".")?.packages ?? {};
+  const legacy = nuxtUiPackages.filter((name) => {
+    const version = name in owner ? owner[name] : workspace[name];
+    return rangeInMajor(version)?.major === (name === "@nuxt/ui" ? 2 : 1);
+  });
+  if (!legacy.length) return false;
+
+  const key = `design-system:nuxt-ui-gray-alias:${root}`;
+  const cached = ctx.cache.get<boolean>(key);
+  if (cached !== undefined) return cached;
+  const app = resolve(ctx.project.root, root);
+  const autoLayersRange = ">=3.12.0";
+  const runtime = evaluateRuntimeRange(
+    workspaceProjectView(ctx.project, root),
+    "nuxt",
+    autoLayersRange,
+  );
+  const declared = validRange("nuxt" in owner ? owner.nuxt : workspace.nuxt);
+  const autoLayers =
+    runtime.state === "active" ||
+    (runtime.state === "unknown" && declared !== null && subset(declared, autoLayersRange));
+  const registered = registersNuxtUi(ctx, app, legacy, autoLayers);
+  ctx.cache.set(key, registered);
+  return registered;
+}
+
+function registersNuxtUi(
+  ctx: RuleContext,
+  app: string,
+  legacy: readonly string[],
+  autoLayers: boolean,
+): boolean {
+  const project = ctx.fs.realpath(ctx.project.root) ?? ctx.project.root;
+  const visited = new Set<string>();
+  const roots = [app];
+  const appPath = ctx.fs.realpath(app) ?? app;
+  if (!isInsideOrSame(appPath, project)) return false;
+  if (autoLayers) {
+    for (const name of autoRegisteredNuxtLayers(app, ctx.fs)) {
+      if (!name.startsWith(".")) roots.push(resolve(app, "layers", name));
+    }
+  }
+  const pending = roots.map((path) => ({ path, ancestors: new Set<string>() }));
+  while (pending.length) {
+    const { path, ancestors } = pending.pop()!;
+    const canonical = ctx.fs.realpath(path);
+    if (
+      !canonical ||
+      !isInsideOrSame(canonical, project) ||
+      ancestors.has(canonical) ||
+      visited.has(path)
+    )
+      continue;
+    if (!ctx.fs.stat(path)?.isDirectory()) continue;
+    visited.add(path);
+    const config = readNuxtConfigFile(ctx, path);
+    if (!config || !isInsideOrSame(ctx.fs.realpath(config.file) ?? config.file, project)) continue;
+
+    const modules = readExportedNuxtOption(config.file, config.text, "modules", undefined, true);
+    if (hasNuxtUiModule(modules, legacy)) return true;
+    const lineage = new Set(ancestors).add(canonical);
+    for (const source of nuxtConfigLayerSources(config) ?? []) {
+      if (source.startsWith("//")) continue;
+      if (isAbsolute(source) || /^\.{1,2}(?:\/|$)/.test(source)) {
+        pending.push({ path: resolve(path, source), ancestors: lineage });
+      }
+    }
+  }
+  return false;
+}
+
+function hasNuxtUiModule(modules: Node | null | undefined, legacy: readonly string[]): boolean {
+  if (modules?.type !== "ArrayExpression") return false;
+  return modules.elements.some((entry) => {
+    if (!entry || entry.type === "SpreadElement") return false;
+    const item = unwrapExpression(entry, TYPE_WRAPPERS);
+    const specifier = item.type === "ArrayExpression" ? item.elements[0] : item;
+    if (!specifier || specifier.type === "SpreadElement") return false;
+    const name = staticString(specifier, TYPE_WRAPPERS);
+    return name !== undefined && legacy.includes(name);
+  });
 }
 
 /** A call whose result a dynamic style reads; `source` is unset for an unbound identifier. */
@@ -175,6 +297,8 @@ export function nuxtUiColorUtility(
   if (colors.has(value)) return prefix;
   const shade = /^(.+)-(\d+)$/.exec(value);
   if (shade && colors.has(shade[1]) && shades.includes(shade[2])) return prefix;
-  const namespace = namespaceOf[prefix] ?? prefix.replace(/-[xytrblse]$/, "");
-  return semanticTokens[namespace]?.includes(value) ? prefix : undefined;
+  const namespaces = colorNamespaces[prefix.replace(/^border-[xytrblse]$/, "border")] ?? [];
+  return namespaces.some((namespace) => semanticTokens[namespace]?.includes(value))
+    ? prefix
+    : undefined;
 }

@@ -29,7 +29,7 @@ The required default preset in every rule pack.
 _Avoid_: Default group
 
 **Strict Preset**:
-An optional preset that enables every rule in a rule pack except opt-in policy rules, including noisy, migration-oriented, or opinionated rules. An opt-in policy rule, such as a ban on comments, runs only when Surface Configuration names it in `rules`.
+An optional preset that enables noisy, migration-oriented, and opinionated rules alongside the Recommended Preset. Every rule in the pack runs except opt-in rules, such as a ban on comments, which run only when Surface Configuration names them in `rules`.
 _Avoid_: Full group
 
 **Surface Configuration**:
@@ -75,6 +75,24 @@ _Avoid_: Formatter, reporter
 **Project Inventory**:
 The discovered facts about a target project that rules use during analysis.
 _Avoid_: Project metadata, scan data
+
+**Declared Guard**:
+A route glob, the guard function that must run for it, and optionally the HTTP methods, declared under `guards` in Doctor config. Doctor copies the list into **Project Inventory** so every Rule reads the same declaration; Nitro Rules prove the guard runs before the route reads data.
+_Avoid_: Auth rule, guard option
+
+**Import Migration**:
+A package the project replaced with another in at least three files over at least two commits, read from Git history in `--changed` and `--since` runs. Rules read it from **Project Inventory**; it is never cached, and a new import of the old package is a **Diagnostic**.
+
+**Chokepoint**:
+The one module a project lets import a package or another module directly, declared in the `package/chokepoints` Rule options as `{ protects, through }`. Every other import of the protected module is a bypass.
+_Avoid_: Gateway, wrapper rule
+
+**Design Doc**:
+A project's `DESIGN.md`, in the DESIGN.md format Google Stitch exports, with its optional `DESIGN.json` sidecar. Doctor reads the tokens it declares into **Project Inventory** for design-system Rules.
+_Avoid_: Style guide, design spec
+**Boundary**:
+A direction a project allows between two of its areas, declared in the `package/boundaries` Rule options: `areas` names groups of files by glob, and `allow` lists which areas each may import. Every other import between two areas crosses a boundary.
+_Avoid_: Layer (a Nuxt layer is a different thing), module boundary
 
 **Component Contract**:
 What a component promises the design system, declared statically so Rules can enforce it at call sites. A project component declares it in `<script setup>` as `defineOptions({ doctor: { replaces: "button" } })`; a component the project does not own gets the same object in a design-system Rule's `contracts` option. It holds `replaces`, the raw HTML elements call sites should render the component instead of, and `limits`, how many matching usages one **View** may render.
@@ -164,6 +182,8 @@ _Avoid_: Agent surface
 - A **Rule** reads **Project Inventory** and **Runtime Evidence**.
 - A component declares at most one **Component Contract**; Doctor reads it statically from the SFC into **Project Inventory**, and only literal values count.
 - Design-system **Rules** enforce **Component Contracts** at call sites; a contract Doctor cannot read is itself a **Diagnostic**.
+- A **Chokepoint** is checked over **Project Inventory**: the import graph, auto-imports and component usage; a **Chokepoint** that matches nothing is itself a **Diagnostic**.
+- **Boundaries** are checked over **Project Inventory**: the import graph, auto-imports and component usage; an area that matches no file is itself a **Diagnostic**.
 - A **Component Contract** can limit how many of its usages one **View** renders; Doctor builds **Views** only for Nuxt routes it can read statically.
 - A **Doctor** can be exposed through **CLI Surfaces** and **Plugin Surfaces**.
 - A **Plugin Surface** can contribute **Project Inventory** and **Runtime Evidence**.
@@ -176,6 +196,7 @@ _Avoid_: Agent surface
 - A **Rule Catalog** documents **Rule Packs** and **Rules**.
 - A **Diagnostic Reference** documents **Diagnostic Codes**.
 - An **Agent Consumer** runs Doctor or consumes Doctor reports; it is not a Doctor surface.
+- `vite-doctor hook` is a **CLI Surface** command that an **Agent Consumer**'s host calls on edit, stop, and session-start events; it runs the same **Doctor Run** and is not a separate surface.
 - Text and agent reports are **Progressive Reports** under a **Report Budget**; JSON and SARIF reports are always complete, and a **Report Budget** never changes a **Doctor Run**.
 - The **Report Reader** picks the default format and **Report Budget**: an agent gets the agent report, CI gets the complete text report, and a terminal or pipe gets the budgeted text report.
 

@@ -7,7 +7,7 @@ export const noHttpErrorInTool = createRule({
     id: "mcp/tools/no-http-error-in-tool",
     title: "Report MCP tool failures as tool results, not h3 HTTP errors",
     description:
-      "Report `throw createError()` and `throw new HTTPError()` in an h3-mcp tool handler, outside a `try` that catches them.",
+      "Reports `throw createError()` and `throw new HTTPError()` in an h3-mcp tool handler, outside a `try` that catches them. Tools defined with nitro-mcp-toolkit or @nuxtjs/mcp-toolkit are not reported; those toolkits convert the error themselves.",
     why: "h3-mcp (okmcp) turns a plain thrown `Error` into an `isError` tool result the model can read and react to, but it lets an h3 `HTTPError` through as a JSON-RPC protocol error. Clients treat that as a broken server rather than a failed tool call, and on the 2026-07-28 revision h3-mcp answers HTTP 500 with `-32603 Internal error` and drops the message. nitro-mcp-toolkit and @nuxtjs/mcp-toolkit convert `HTTPError` themselves, so this applies to h3-mcp only.",
     recommendedReplacement:
       "Throw a plain `Error` with the message the model should see, or return `{ content: [...], isError: true }`.",
@@ -15,10 +15,11 @@ export const noHttpErrorInTool = createRule({
       {
         title: "Return the failure as a tool result",
         language: "ts",
+        filename: "server/mcp/tools/get_order.ts",
         invalid:
-          "defineTool({\n  name: 'get_order',\n  inputSchema,\n  handler: async ({ id }) => {\n    const order = await findOrder(id)\n    if (!order) throw createError({ status: 404, message: `Order ${id} not found` })\n    return orderResult(order)\n  },\n})",
+          "import { createError } from 'h3'\nimport { defineTool } from 'h3-mcp'\n\ndefineTool({\n  name: 'get_order',\n  inputSchema,\n  handler: async ({ id }) => {\n    const order = await findOrder(id)\n    if (!order) throw createError({ status: 404, message: `Order ${id} not found` })\n    return orderResult(order)\n  },\n})",
         valid:
-          "defineTool({\n  name: 'get_order',\n  inputSchema,\n  handler: async ({ id }) => {\n    const order = await findOrder(id)\n    if (!order) throw new Error(`Order ${id} not found`)\n    return orderResult(order)\n  },\n})",
+          "import { defineTool } from 'h3-mcp'\n\ndefineTool({\n  name: 'get_order',\n  inputSchema,\n  handler: async ({ id }) => {\n    const order = await findOrder(id)\n    if (!order) throw new Error(`Order ${id} not found`)\n    return orderResult(order)\n  },\n})",
       },
     ],
     category: "tools",

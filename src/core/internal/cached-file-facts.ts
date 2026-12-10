@@ -21,7 +21,15 @@ export function isCachedFileFacts(value: unknown): value is FileFacts {
     facts(
       value.imports,
       (item) =>
-        typeof item.source === "string" && isStringArray(item.specifiers) && factKind(item.kind),
+        typeof item.source === "string" &&
+        isStringArray(item.specifiers) &&
+        factKind(item.kind) &&
+        ((value.lang !== "vue" && item.runtimeImportedNames === undefined) ||
+          (Array.isArray(item.runtimeImportedNames) &&
+            item.runtimeImportedNames.every(
+              (name) => name === null || typeof name === "string",
+            ))) &&
+        (item.inlineTypeOnly === undefined || item.inlineTypeOnly === true),
     ) &&
     facts(
       value.exports,
@@ -33,7 +41,10 @@ export function isCachedFileFacts(value: unknown): value is FileFacts {
     ) &&
     facts(
       value.reExports,
-      (item) => typeof item.source === "string" && typeof item.typeOnly === "boolean",
+      (item) =>
+        typeof item.source === "string" &&
+        typeof item.typeOnly === "boolean" &&
+        (item.inlineTypeOnly === undefined || item.inlineTypeOnly === true),
     ) &&
     facts(
       value.dynamicImports,
@@ -47,7 +58,24 @@ export function isCachedFileFacts(value: unknown): value is FileFacts {
     facts(value.macros, named) &&
     facts(value.templateRefs, (item) => named(item) && optionalString(item.value)) &&
     isStringArray(value.diagnosticsHints) &&
-    (value.component === undefined || componentFacts(value.component))
+    (value.component === undefined || componentFacts(value.component)) &&
+    (value.metrics === undefined || fileMetrics(value.metrics))
+  );
+}
+
+function fileMetrics(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const longest = value.longestFunction;
+  return (
+    [value.any, value.assertions, value.nonNull, value.constantCatches].every(
+      (count) => count === undefined || integer(count),
+    ) &&
+    (longest === undefined ||
+      (isRecord(longest) &&
+        integer(longest.lines) &&
+        integer(longest.line, 1) &&
+        typeof longest.name === "string")) &&
+    (value.bodyHashes === undefined || isStringArray(value.bodyHashes))
   );
 }
 
@@ -137,7 +165,11 @@ function componentFacts(value: unknown): boolean {
     ) &&
     facts(
       value.slotOutlets,
-      (item) => (item.name === null || typeof item.name === "string") && placement(item),
+      (item) =>
+        (item.name === null || typeof item.name === "string") &&
+        (item.unguardedInRoot === undefined || item.unguardedInRoot === true) &&
+        (item.builtInHostsForwardSlot === undefined || item.builtInHostsForwardSlot === true) &&
+        placement(item),
     ) &&
     isStringArray(value.bindingReferences) &&
     (value.doctorOption === undefined ||
@@ -153,7 +185,12 @@ function componentFacts(value: unknown): boolean {
       (render) =>
         componentWrappers(render.wrappers) &&
         optionalString(render.binding) &&
-        optionalString(render.name),
+        optionalString(render.name) &&
+        (render.boundKeys === undefined || isStringArray(render.boundKeys)) &&
+        (render.loop === undefined ||
+          (isRecord(render.loop) &&
+            typeof render.loop.list === "string" &&
+            optionalString(render.loop.member))),
     ) &&
     (value.localComponents === undefined || isStringArray(value.localComponents)) &&
     typeof value.localComponentLookupKnown === "boolean" &&
@@ -181,6 +218,7 @@ function placement(item: Record<string, unknown>): boolean {
     (item.host === undefined ||
       (isRecord(item.host) &&
         integer(item.host.usage) &&
+        (item.host.singleVNode === undefined || item.host.singleVNode === true) &&
         (item.host.slot === null || typeof item.host.slot === "string")))
   );
 }

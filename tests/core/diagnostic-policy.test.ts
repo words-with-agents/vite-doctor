@@ -387,7 +387,7 @@ test("Vue script next-line suppression applies to the following source line", ()
   expect(result.suppressedDiagnostics).toMatchObject([{ suppressionReason: "next line" }]);
 });
 
-test("a suppression without a reason does not consume the next source line as its reason", () => {
+test("a suppression without a reason suppresses nothing", () => {
   const { root, file } = fixture("// doctor-disable-next-line test/example\nconst ignored = 2;");
   const result = applyDiagnosticPolicy({
     root,
@@ -395,9 +395,8 @@ test("a suppression without a reason does not consume the next source line as it
     options: {},
     diagnostics: [finding(file, 2)],
   });
-  expect(result.suppressedDiagnostics).toMatchObject([
-    { suppressionReason: "missing suppression reason" },
-  ]);
+  expect(result.suppressedDiagnostics).toEqual([]);
+  expect(result.diagnostics).toHaveLength(1);
 });
 
 test("removing a suppression is reflected in the next Doctor policy pass", () => {

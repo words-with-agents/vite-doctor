@@ -1,16 +1,25 @@
+import { vueRulePack } from "../../../src/rule-packs/vue/index.ts";
 import { expect, test } from "vite-plus/test";
 import { runProjectFixture } from "../../../src/core/testkit.js";
 import {
   preferUseEventListener,
   requireLifecycleCleanup,
+  verifyLifecycleCleanup,
   requireWatcherCleanup,
+  verifyWatcherCleanup,
 } from "../../../src/rule-packs/vue/rules/vue/index.js";
 
 async function diagnose(files: Record<string, string>, framework: "vue" | "nuxt" = "nuxt") {
   const result = await runProjectFixture({
     framework,
     dependencies: { "@vueuse/core": "^14.0.0" },
-    rules: [requireLifecycleCleanup, requireWatcherCleanup, preferUseEventListener],
+    rules: [
+      requireLifecycleCleanup,
+      verifyLifecycleCleanup,
+      requireWatcherCleanup,
+      verifyWatcherCleanup,
+      preferUseEventListener,
+    ],
     files,
   });
   return result.diagnostics.map(({ code }) => code).sort();
@@ -19,7 +28,7 @@ async function diagnose(files: Record<string, string>, framework: "vue" | "nuxt"
 test("lissy93/dashy src/utils/InitServiceWorker.js:107 and src/main.js:50, tranxuanthang/lrcget src/main.js:51", async () => {
   const files = {
     "src/main.js": `import { createApp } from 'vue'
-import App from './App.vue'
+import App from './Panel.vue'
 import serviceWorker from './utils/InitServiceWorker.js'
 const app = createApp(App)
 app.mount('#app')
@@ -45,7 +54,7 @@ serviceWorker()`,
     await diagnose(
       {
         ...files,
-        "src/App.vue": `<script setup>
+        "src/Panel.vue": `<script setup>
 window.addEventListener('unhandledrejection', (event) => {
   ErrorHandler('Unhandled promise rejection', event.reason)
 })
@@ -126,7 +135,7 @@ onMounted(() => {
 onBeforeUnmount(() => ro && ro.disconnect())
 </script>`;
   expect(await diagnose({ [path]: source })).toEqual([]);
-  expect(await diagnose({ [path]: source.replace("ro &&", "skip &&") })).toEqual(["VUE0004"]);
+  expect(await diagnose({ [path]: source.replace("ro &&", "skip &&") })).toEqual(["VUE0058"]);
 });
 
 test("noracast/podcastfreaks.com components/global-player.vue:797 and pages/index.vue:1453", async () => {
@@ -238,7 +247,7 @@ test("yeonjulee1005/dewdew_v5 app/composables/ui/useOffline.ts:14 and Ojansen/co
       [offlinePath]: offline.replace("    onUnmounted", "    if (skip) return\n    onUnmounted"),
       [timerPath]: timer.replace("if (import.meta.client) {", "if (skip) {"),
     }),
-  ).toEqual(["VUE0004", "VUE0004", "VUE0021"]);
+  ).toEqual(["VUE0021", "VUE0058", "VUE0058"]);
 });
 
 const dialogPath = "app/composables/useDialogHistory.ts";
@@ -305,7 +314,7 @@ onBeforeUnmount(() => clearInterval(timer))
   expect(await diagnose({ [path]: source })).toEqual([]);
   expect(
     await diagnose({ [path]: source.replace("  onCleanup", "  if (skip) return\n  onCleanup") }),
-  ).toEqual(["VUE0004", "VUE0021"]);
+  ).toEqual(["VUE0021", "VUE0058"]);
 });
 
 test("directus/docs app/components/HomeHeroShader.vue:306 agrees with dewdew_v5 useOffline.ts:14 and portfolio-nuxt useDialogHistory.ts:48", async () => {
@@ -437,12 +446,12 @@ export function usePresence() {
         "export function usePresence() {\n  const disconnect = () => {}",
       ),
     }),
-  ).toEqual(["VUE0004"]);
+  ).toEqual(["VUE0058"]);
   expect(
     await diagnose({
       [path]: source.replace("subscribers += 1", "subscribers += 2"),
     }),
-  ).toEqual(["VUE0004", "VUE0004"]);
+  ).toEqual(["VUE0058", "VUE0058"]);
   expect(
     await diagnose({
       [path]: source
@@ -486,7 +495,7 @@ ${hook}(async () => { ${body} })
 onUnmounted(() => ${remove})
 </script>`;
     expect(await diagnose({ [path]: source })).toEqual(
-      hook === "watchEffect" ? ["VUE0004", "VUE0021"] : ["VUE0004"],
+      hook === "watchEffect" ? ["VUE0058", "VUE0059"] : ["VUE0058"],
     );
     expect(await diagnose({ [path]: source.replace("await ready; ", "") })).toEqual(
       hook === "onMounted" ? ["VUE0025"] : [],
@@ -501,12 +510,12 @@ let timer
 watch(source, () => { clearInterval(timer); timer = setInterval(tick, 1000) }, { immediate: true })
 if (import.meta.client) onBeforeUnmount(() => clearInterval(timer))
 </script>`;
-  expect(await diagnose({ [path]: source })).toEqual(["VUE0004", "VUE0021"]);
+  expect(await diagnose({ [path]: source })).toEqual(["VUE0021", "VUE0058"]);
   expect(
     await diagnose({
       [path]: source.replace("if (import.meta.client) onBeforeUnmount", "onBeforeUnmount"),
     }),
-  ).toEqual(["VUE0004", "VUE0021"]);
+  ).toEqual(["VUE0021", "VUE0058"]);
   expect(
     await diagnose({
       [path]: source.replace("watch(source", "if (import.meta.client) watch(source"),
@@ -532,7 +541,7 @@ if (!import.meta['server']) {
 onBeforeUnmount(() => clearInterval(timer))
 </script>`,
     }),
-  ).toEqual(["VUE0004", "VUE0021"]);
+  ).toEqual(["VUE0021", "VUE0058"]);
 });
 
 test("Nuxt client component registration does not cover real-path imports", async () => {
@@ -645,7 +654,7 @@ if (import.meta.client) {
   if (timer) onBeforeUnmount(() => clearInterval(timer))
 }
 </script>`;
-  expect(await diagnose({ [path]: source })).toEqual(["VUE0004", "VUE0021"]);
+  expect(await diagnose({ [path]: source })).toEqual(["VUE0058", "VUE0059"]);
   expect(
     await diagnose({
       [path]: source.replace(
@@ -665,7 +674,7 @@ export const app = make({
   beforeUnmount() { clearInterval(this.timer) },
 })`;
     expect(await diagnose({ "src/App.ts": source }, "vue")).toEqual(
-      factory === "createApp" ? [] : ["VUE0004"],
+      factory === "createApp" ? [] : ["VUE0058"],
     );
   },
 );
@@ -680,7 +689,7 @@ export default {
   beforeUnmount() { clearInterval(this.timer) },
 }
 </script>`;
-    expect(await diagnose({ [path]: source })).toEqual(["VUE0004"]);
+    expect(await diagnose({ [path]: source })).toEqual(["VUE0058"]);
     expect(
       await diagnose({
         [path]: source.replace("this.timer =", "if (import.meta.client) this.timer ="),
@@ -690,7 +699,7 @@ export default {
 );
 
 test.each(["beforeDestroy", "destroyed"])("Vue 3 does not call %s", async (hook) => {
-  const path = "src/App.vue";
+  const path = "src/Panel.vue";
   const source = `<script>
 export default {
   mounted() { window.addEventListener('resize', this.handle) },
@@ -729,7 +738,7 @@ test("VueUse advice preserves explicit listener removal points", async () => {
     dependencies: { "@vueuse/core": "^14.0.0" },
     rules: [preferUseEventListener],
     files: {
-      "src/App.vue": `<script setup>
+      "src/Panel.vue": `<script setup>
 const handler = () => {}
 window.addEventListener('resize', handler)
 const detach = () => window.removeEventListener('resize', handler)
@@ -741,4 +750,9 @@ onBeforeUnmount(() => { detach(); window.dispatchEvent(new Event('resize')) })
   expect(result.diagnostics[0]?.suggestion).toContain(
     "call its returned stop handle at the original removal point, including in lifecycle hooks",
   );
+});
+
+test("VUE0021 is part of the strict preset only", () => {
+  expect(vueRulePack.presets.recommended).not.toContain(requireWatcherCleanup.meta.id);
+  expect(vueRulePack.presets.strict).toContain(requireWatcherCleanup.meta.id);
 });

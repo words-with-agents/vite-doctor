@@ -3,7 +3,7 @@ import type { NuxtProjectInfo, RuleContext } from "../../../../core/index.js";
 import { projectWorkspacePackages } from "../../../../core/internal/applicability.js";
 import { owningWorkspacePackage } from "../../../../core/internal/workspace-packages.js";
 import { projectNuxtInventories } from "../../../../core/internal/workspace-nuxt.js";
-import { isInside } from "../../../../core/project-paths.js";
+import { isInside, isInsideOrSame } from "../../../../core/project-paths.js";
 
 /**
  * Why Doctor treats the Rule's file as Vue code that renders on a server, or `undefined` when it
@@ -27,7 +27,7 @@ export function vueSsrEvidence(
   if (option === false) return undefined;
   if (option === true) return "the Rule option ssr is true";
   if (owner?.ssr) return owner.ssr;
-  // Legacy inventories may have no owner. An inventoried package without SSR evidence
+  // A file outside every inventoried package has no owner. An inventoried package without SSR evidence
   // can be a proven browser app, so never reintroduce the run-level evidence for it.
   if (!owner && ctx.project.framework !== "nuxt" && ctx.project.ssr)
     return "the project renders on the server";
@@ -96,12 +96,21 @@ function owningPackage(ctx: RuleContext, relativePath: string) {
 }
 
 /**
- * Whether the Doctor Run itself is a Vue SSR project outside Nuxt. Rules that report any browser
- * global or random id in a file, not only render values, keep to this narrower evidence: in a
- * library they cannot tell whether a helper ever runs during a server render.
+ * Why Doctor treats the Rule's file as part of a Vue app that renders on a server outside Nuxt, or
+ * `undefined` without that evidence. Rules that report any browser global or random id in a file,
+ * not only render values, keep to this narrower evidence: the file's own workspace package must
+ * render on the server, because in a library they cannot tell whether a helper ever runs during a
+ * server render.
  */
-export function isVueSsrRun(ctx: RuleContext): boolean {
-  return ctx.project.framework !== "nuxt" && ctx.project.ssr;
+export function vueServerRenderEvidence(ctx: RuleContext): string | undefined {
+  if (ctx.project.framework === "nuxt" || !ctx.project.ssr) return undefined;
+  // A ProjectInfo built without Project Inventory only has the run-level evidence.
+  if (!ctx.project.workspacePackages) return "the project renders on the server";
+  const render = owningPackage(ctx, ctx.file.relativePath)?.serverRender;
+  if (!render) return undefined;
+  const file = ctx.file.relativePath;
+  if (render.directories?.every((dir) => !isInsideOrSame(file, dir))) return undefined;
+  return render.reason;
 }
 
 /**

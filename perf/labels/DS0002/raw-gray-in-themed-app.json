@@ -1,0 +1,21 @@
+{
+  "rule": "design-system/no-raw-colors",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/components/ui/form/Btn.vue",
+      "note": "inset black-alpha hover shadows on a button; main stays quiet"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/tools/PromptCard.vue",
+      "note": "bg-default, text-dimmed and border-default are Nuxt UI tokens"
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/components/aichat/Assistant.vue",
+      "note": "uses the project's own tokens and CSS variables, no raw palette class"
+    }
+  ]
+}

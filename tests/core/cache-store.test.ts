@@ -1,4 +1,6 @@
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import {
   existsSync,
   mkdirSync,
@@ -55,6 +57,42 @@ const storedPaths = (root: string) =>
 // Signatures recorded within one timestamp tick of a write are not trusted, so tests that
 // exercise the signature precheck wait past that window first.
 const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
+
+test("warm graph-only runs report missing reasons without reading source files", async () => {
+  const extraFiles = {
+    "src/reasonless.ts": "// doctor-disable-next-line *\nexport const reasonless = true;\n",
+    "src/justified.ts":
+      "// doctor-disable-next-line * -- Fixture\nexport const justified = true;\n",
+  };
+  await withProject(async (root) => {
+    const graphOnly = { ...options(root), analyses: "graph" };
+    await settle();
+    const cold = await runDoctor(graphOnly);
+    expect(cold.diagnostics.filter(({ code }) => code === "DOC0045")).toHaveLength(1);
+
+    const reads = vi.spyOn(fs, "readFileSync");
+    syncBuiltinESMExports();
+    try {
+      const warm = await runDoctor(graphOnly);
+      expect(warm.diagnostics).toEqual(cold.diagnostics);
+      expect(
+        reads.mock.calls
+          .map(([path]) => path)
+          .filter((path) => typeof path === "string" && path.startsWith(join(root, "src") + "/")),
+      ).toEqual([]);
+    } finally {
+      reads.mockRestore();
+      syncBuiltinESMExports();
+    }
+
+    writeFileSync(
+      join(root, "src/reasonless.ts"),
+      extraFiles["src/reasonless.ts"].replace("*\n", "* -- Fixture\n"),
+    );
+    const changed = await runDoctor(graphOnly);
+    expect(changed.diagnostics.some(({ code }) => code === "DOC0045")).toBe(false);
+  }, extraFiles);
+});
 
 test("Doctor keeps the cache for a run in one store file", async () => {
   await withProject(async (root) => {

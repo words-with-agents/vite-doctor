@@ -16,12 +16,17 @@ export const noCrossRealmWebInstanceof = createRule({
       "Use a realm-safe intrinsic or a tag shared by the implementations you support where applicable. A member check only narrows to the capabilities it verifies, not the full class. If you need full class semantics, validate or normalize the value at the integration boundary.",
     examples: [
       {
-        title: "Brand-check values from host callbacks",
+        title: "Read the byte length of an ArrayBuffer from another realm",
         language: "ts",
+        filename: "src/index.ts",
+        files: {
+          "tsconfig.json": "{}",
+          "package.json": '{ "name": "library", "type": "module", "exports": "./dist/index.mjs" }',
+        },
         invalid:
-          "export function toResponse(value: unknown): Response {\n  if (value instanceof Response) return value\n  return Response.json(value)\n}",
+          "// src/index.ts of a published library\nexport function bufferByteLength(value: unknown): number | undefined {\n  if (value instanceof ArrayBuffer) return value.byteLength\n  return undefined\n}",
         valid:
-          "function isResponse(value: unknown): value is Response {\n  return Object.prototype.toString.call(value) === '[object Response]'\n}\n\nexport function toResponse(value: unknown): Response {\n  if (isResponse(value)) return value\n  return Response.json(value)\n}",
+          "// src/index.ts of a published library\nconst getByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')!.get!\n\nexport function bufferByteLength(value: unknown): number | undefined {\n  try {\n    return getByteLength.call(value)\n  } catch {\n    return undefined\n  }\n}",
       },
     ],
     category: "boundaries",

@@ -1,0 +1,12 @@
+{
+  "rule": "nuxt/security/no-unsafe-usehead-script",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "elk",
+      "file": "app/plugins/setup-head-script.server.ts",
+      "line": 10,
+      "note": "inline script built from imported constants, import.meta.dev and JSON.stringify of an imported map"
+    }
+  ]
+}

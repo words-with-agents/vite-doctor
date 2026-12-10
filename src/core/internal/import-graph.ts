@@ -12,6 +12,8 @@ export function buildImportGraph(
   facts: readonly FileFacts[],
   resolveImport: (from: FileFacts, specifier: string) => number | undefined,
   autoImports: readonly ImportGraphEdge[] = [],
+  restrictedSourceSelection = false,
+  resolveManifestAlias?: (from: FileFacts, specifier: string) => number | undefined,
 ): ImportGraph {
   const pathsById = new Map(facts.map((fact) => [fact.fileId, fact.path]));
   const edges: ImportGraphEdge[] = [];
@@ -25,6 +27,7 @@ export function buildImportGraph(
         specifier: item.source,
         kind: "import",
         typeOnly: item.kind === "type",
+        ...(item.inlineTypeOnly && { inlineTypeOnly: true }),
         range: item.range,
       });
     }
@@ -33,6 +36,7 @@ export function buildImportGraph(
         specifier: item.source,
         kind: "re-export",
         typeOnly: item.typeOnly,
+        ...(item.inlineTypeOnly && { inlineTypeOnly: true }),
         range: item.range,
       });
     }
@@ -51,9 +55,12 @@ export function buildImportGraph(
     for (const declaration of declarations) {
       const target = resolveImport(fact, declaration.specifier);
       const to = target === undefined ? undefined : pathsById.get(target);
+      const alias = resolveManifestAlias?.(fact, declaration.specifier);
+      const manifestAliasTarget = alias === undefined ? undefined : pathsById.get(alias);
       const edge: ImportGraphEdge = {
         from: fact.path,
         ...(to ? { to } : {}),
+        ...(manifestAliasTarget ? { manifestAliasTarget } : {}),
         ...declaration,
       };
       edges.push(edge);
@@ -71,6 +78,7 @@ export function buildImportGraph(
   const files = facts.map((fact) => fact.path);
   return {
     files,
+    restrictedSourceSelection,
     edges,
     importsOf: (file) => importsByFile.get(resolve(root, file)) ?? [],
     importersOf: (file) => importersByFile.get(resolve(root, file)) ?? [],

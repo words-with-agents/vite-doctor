@@ -750,3 +750,305 @@ export default defineComponent({ setup() {
     "vue/ssr/no-setup-state-from-browser-read:packages/ui/src/initial.ts:7",
   ]);
 });
+
+test("reports a clock or random value only where it can reach the server render", async () => {
+  const root = libraryWorkspace({
+    "packages/ui/src/Upload.vue": `<script setup lang="ts">
+const options = {
+  upload: async () => \`https://example.test/\${Date.now()}.png\`,
+};
+</script>
+<template><Uploader :options="options" /></template>`,
+    "packages/ui/src/Captcha.vue": `<script setup lang="ts">
+import { computed as derive } from 'vue';
+const factor = derive(() => Math.random() + 1);
+function move(x: number) { return x * factor.value }
+</script>
+<template><Slider @move="move" /></template>`,
+    "packages/ui/src/Rendered.vue": `<script setup lang="ts">
+import { computed } from 'vue';
+const token = computed(() => Math.random());
+const unused = computed(() => Math.random());
+const viaScript = computed(() => Date.now());
+const label = computed(() => String(viaScript.value));
+</script>
+<template><p :title="label">{{ token }}</p></template>`,
+    "packages/ui/src/Initial.vue": `<script setup lang="ts">
+const stamp = { at: Date.now() };
+</script>
+<template><p>{{ stamp.at }}</p></template>`,
+  });
+  expect(
+    (await ssrDiagnostics(root)).filter((item) => item.includes("no-random-or-local-time-render")),
+  ).toEqual([
+    "vue/ssr/no-random-or-local-time-render:packages/ui/src/Initial.vue:2",
+    "vue/ssr/no-random-or-local-time-render:packages/ui/src/Rendered.vue:3",
+    "vue/ssr/no-random-or-local-time-render:packages/ui/src/Rendered.vue:5",
+  ]);
+});
+
+test.each([
+  [
+    "property getter",
+    `<script setup>
+const clock = { get stamp() { return Math.random() } };
+</script><template>{{ clock.stamp }}</template>`,
+  ],
+  [
+    "setup method call",
+    `<script setup>
+const clock = { stamp() { return Math.random() } };
+const stamp = clock.stamp();
+</script><template>{{ stamp }}</template>`,
+  ],
+  [
+    "template method call",
+    `<script setup>
+const clock = { stamp: () => Math.random() };
+</script><template>{{ clock.stamp() }}</template>`,
+  ],
+  [
+    "Vue setup option",
+    `<script>
+import { defineComponent } from 'vue';
+const options = { setup() { return { stamp: Math.random() } } };
+export default defineComponent(options);
+</script><template>{{ stamp }}</template>`,
+  ],
+  [
+    "shadowed computed",
+    `<script setup>
+function computed(read) { return read() }
+let stamp;
+const unused = computed(() => { stamp = Math.random() });
+</script><template>{{ stamp }}</template>`,
+  ],
+  [
+    "computed destructuring",
+    `<script setup>
+import { computed } from 'vue';
+const { value: stamp } = computed(() => Math.random());
+</script><template>{{ stamp }}</template>`,
+  ],
+  [
+    "computed component tag",
+    `<script setup>
+import { computed } from 'vue';
+const RenderChoice = computed(() => Math.random() > 0.5 ? 'div' : 'span');
+</script><template><render-choice /></template>`,
+  ],
+])("reports a random value evaluated during SSR: %s", async (_scenario, source) => {
+  const root = libraryWorkspace({ "packages/ui/src/Render.vue": source });
+  expect(
+    (await ssrDiagnostics(root)).filter((item) => item.includes("no-random-or-local-time-render")),
+  ).toHaveLength(1);
+});
+
+const browserSetup = `<script setup>
+const width = window.innerWidth
+const id = \`field-\${Math.random()}\`
+</script>
+<template><label :for="id">{{ width }}</label></template>
+`;
+const clientEntry = `import { createApp } from "vue";
+import App from "./App.vue";
+createApp(App).mount("#app");
+`;
+
+async function setupFindings(root: string) {
+  const result = await runViteDoctor({ root, cache: false, extends: ["vite-doctor/vue/strict"] });
+  return result.diagnostics
+    .filter((item) =>
+      /^vue\/ssr\/(no-browser-api-in-setup|use-id-for-stable-ids)$/.test(item.ruleId),
+    )
+    .map((item) => `${item.ruleId}:${item.file.slice(root.length + 1)}`)
+    .sort();
+}
+
+test("a renderer devDependency that only tests use leaves a browser app client-rendered", async () => {
+  const root = fixture({
+    "package.json": JSON.stringify({
+      name: "spa",
+      dependencies: { vue: "^3.5.0" },
+      devDependencies: { "@vue/server-renderer": "^3.5.0" },
+    }),
+    "src/main.ts": clientEntry,
+    "src/App.vue": browserSetup,
+    "tests/render.test.ts": `import { renderToString } from "@vue/server-renderer";
+export const html = renderToString({});
+`,
+  });
+
+  expect((await detectProject(root)).ssr).toBe(false);
+  expect(await setupFindings(root)).toEqual([]);
+});
+
+test.each([false, true])(
+  "a VitePress site stays scoped beside an SPA (renders directly: %s)",
+  async (rendersDirectly) => {
+    const root = fixture({
+      "package.json": JSON.stringify({
+        name: "spa",
+        dependencies: { vue: "^3.5.0" },
+        devDependencies: { "@vue/server-renderer": "^3.5.0", vitepress: "^1.6.0" },
+      }),
+      "src/main.ts": clientEntry,
+      "src/App.vue": browserSetup,
+      "docs/.vitepress/config.ts": rendersDirectly
+        ? `import { renderBanner } from "../render";
+export default { transformHtml: () => renderBanner() };`
+        : "export default {}\n",
+      ...(rendersDirectly && {
+        "docs/render.ts": `import { h } from "vue";
+import { renderToString } from "@vue/server-renderer";
+import Banner from "./components/Banner.vue";
+export const renderBanner = () => renderToString(h(Banner));`,
+      }),
+      "docs/components/Banner.vue": browserSetup,
+    });
+
+    expect(await setupFindings(root)).toEqual([
+      "vue/ssr/no-browser-api-in-setup:docs/components/Banner.vue",
+      "vue/ssr/use-id-for-stable-ids:docs/components/Banner.vue",
+    ]);
+    const result = await runViteDoctor({ root, cache: false, extends: ["vite-doctor/vue/strict"] });
+    expect(
+      result.diagnostics.find((item) => item.ruleId === "vue/ssr/no-browser-api-in-setup")?.why,
+    ).toContain("server-rendered because it sits in a vitepress site");
+  },
+);
+
+test("a Nitro mock server beside a browser app leaves the app client-rendered", async () => {
+  const root = fixture({
+    "package.json": JSON.stringify({ name: "workspace", private: true }),
+    "pnpm-workspace.yaml": 'packages:\n  - "apps/*"\n',
+    "apps/web/package.json": JSON.stringify({ name: "web", dependencies: { vue: "^3.5.0" } }),
+    "apps/web/src/main.ts": clientEntry,
+    "apps/web/src/App.vue": browserSetup,
+    "apps/mock/package.json": JSON.stringify({
+      name: "mock",
+      dependencies: { nitropack: "^2.0.0" },
+    }),
+    "apps/mock/routes/user.ts": "export default defineEventHandler(() => ({ name: 'Ada' }))\n",
+    "apps/site/package.json": JSON.stringify({
+      name: "site",
+      dependencies: { vue: "^3.5.0", "vite-ssg": "^27.0.0" },
+    }),
+    "apps/site/src/App.vue": browserSetup,
+  });
+
+  const project = await detectProject(root);
+  expect(project.framework).toBe("nitro");
+  expect(await setupFindings(root)).toEqual([
+    "vue/ssr/no-browser-api-in-setup:apps/site/src/App.vue",
+    "vue/ssr/use-id-for-stable-ids:apps/site/src/App.vue",
+  ]);
+});
+
+test("a Nitro app can render Vue without a direct renderer dependency", async () => {
+  const root = fixture({
+    "package.json": JSON.stringify({ workspaces: ["apps/*"] }),
+    "apps/web/package.json": JSON.stringify({ dependencies: { vue: "^3.5.0" } }),
+    "apps/web/src/main.ts": clientEntry,
+    "apps/web/src/App.vue": browserSetup,
+    "apps/mock/package.json": JSON.stringify({ dependencies: { nitropack: "^2.0.0" } }),
+    "apps/mock/routes/test.spec.ts": `import { renderToString } from "vue/server-renderer";
+export const html = renderToString({});`,
+    "apps/mock/routes/index.ts": `export const renderToString = (value: string) => value;
+export const html = renderToString("mock");`,
+    "apps/mock/App.vue": browserSetup,
+    "apps/site/package.json": JSON.stringify({
+      dependencies: { vue: "^3.5.0", nitropack: "^2.0.0" },
+      scripts: { "docs:build": "vitepress build docs" },
+    }),
+    "apps/site/main.ts": clientEntry,
+    "apps/site/docs/render.ts": `import { renderToString } from "vue/server-renderer";
+export const renderDocs = () => renderToString({});`,
+    "apps/site/routes/index.ts": `import { createSSRApp } from "vue";
+import { renderToString as render } from "vue/server-renderer";
+import App from "../App.vue";
+export default defineEventHandler(() => render(createSSRApp(App)));`,
+    "apps/site/App.vue": browserSetup,
+  });
+
+  expect((await detectProject(root)).ssr).toBe(true);
+  expect(await setupFindings(root)).toEqual([
+    "vue/ssr/no-browser-api-in-setup:apps/site/App.vue",
+    "vue/ssr/use-id-for-stable-ids:apps/site/App.vue",
+  ]);
+});
+
+test("a docs build script identifies a configless VitePress site beside an SPA", async () => {
+  const root = fixture({
+    "package.json": JSON.stringify({
+      dependencies: { vue: "^3.5.0" },
+      scripts: { "docs:build": 'vitepress build "docs site"' },
+    }),
+    "src/main.ts": clientEntry,
+    "src/App.vue": browserSetup,
+    "docs site/Banner.vue": browserSetup,
+  });
+
+  expect(await setupFindings(root)).toEqual([
+    "vue/ssr/no-browser-api-in-setup:docs site/Banner.vue",
+    "vue/ssr/use-id-for-stable-ids:docs site/Banner.vue",
+  ]);
+});
+
+test.each(["DOCS_DIR=docs; vitepress build ./$DOCS_DIR", 'vitepress build "./docs"-en'])(
+  "an unsupported docs build target supplies no site scope: %s",
+  async (script) => {
+    const root = fixture({
+      "package.json": JSON.stringify({
+        dependencies: { vue: "^3.5.0" },
+        scripts: { "docs:build": script },
+      }),
+      "src/main.ts": clientEntry,
+      "src/App.vue": browserSetup,
+      "docs/Banner.vue": browserSetup,
+    });
+
+    expect(await setupFindings(root)).toEqual([]);
+  },
+);
+
+test("a workspace bracket path does not hide a sibling docs site", async () => {
+  const root = fixture({
+    "package.json": JSON.stringify({
+      workspaces: ["packages/*"],
+      dependencies: { vue: "^3.5.0" },
+      devDependencies: { vitepress: "^1.6.0" },
+    }),
+    "src/main.ts": clientEntry,
+    "src/App.vue": browserSetup,
+    "packages/site[1]/package.json": "{}",
+    "packages/site[1]/.vitepress/config.ts": "export default {}\n",
+    "packages/site1/.vitepress/config.ts": "export default {}\n",
+    "packages/site1/Banner.vue": browserSetup,
+  });
+
+  expect((await detectProject(root)).workspacePackages?.[0].serverRender?.directories).toEqual([
+    "packages/site1",
+  ]);
+  expect(await setupFindings(root)).toEqual([
+    "vue/ssr/no-browser-api-in-setup:packages/site1/Banner.vue",
+    "vue/ssr/use-id-for-stable-ids:packages/site1/Banner.vue",
+  ]);
+});
+
+test("a library's test-only Nuxt dependency is not direct rendering evidence", async () => {
+  const root = fixture({
+    "package.json": JSON.stringify({ workspaces: ["packages/*"] }),
+    "packages/ui/package.json": JSON.stringify({
+      exports: { "./nuxt": "./dist/nuxt.js" },
+      peerDependencies: { vue: "^3.5.0" },
+      devDependencies: { vue: "^3.5.0", nuxt: "^4.0.0" },
+    }),
+    "packages/ui/src/Banner.vue": browserSetup,
+  });
+
+  const project = await detectProject(root);
+  expect(project.workspacePackages?.[1].ssr).toContain("exports ./nuxt");
+  expect(project.ssr).toBe(false);
+  expect(await setupFindings(root)).toEqual([]);
+});

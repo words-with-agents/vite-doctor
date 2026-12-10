@@ -136,7 +136,6 @@ const rules = [
 
 const recommended = [
   noSecretDefine,
-  noClientSecretPattern,
   noEmptyEnvPrefix,
   noBroadEnvPrefix,
   noPublicSrcImport,

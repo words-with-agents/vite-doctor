@@ -18,10 +18,31 @@ export const noSetupPropsDestructure = createRule({
   meta: {
     id: "vue/reactivity/no-setup-props-destructure",
     title: "Do not destructure setup props",
-    description: "Classic setup(props) props lose reactivity when destructured directly.",
-    why: "The props proxy is reactive, but local destructured bindings are snapshots.",
+    description:
+      "Reports destructuring the `props` argument of a `setup(props)` function, in the parameter list or in the function body. `<script setup>` with `defineProps()` is not reported: Vue 3.5 keeps destructured `defineProps()` bindings reactive.",
+    why: "`setup()` receives `props` as a reactive object. Destructuring it copies each current value into a plain local variable, so a `computed()`, watcher, or render function that reads the variable never sees a later prop update.",
     recommendedReplacement:
-      "Use props.foo, toRefs(props), or <script setup> reactive props destructuring.",
+      "Read `props.count` where the value is needed, or use `toRefs(props)` / `toRef(props, 'count')` when a ref has to be passed on.",
+    examples: [
+      {
+        title: "Keep setup props reactive",
+        language: "vue",
+        filename: "app/components/Title.vue",
+        invalid:
+          "<script lang=\"ts\">\nexport default defineComponent({\n  props: { title: String },\n  setup({ title }) {\n    return () => h('h1', title)\n  },\n})\n</script>",
+        valid:
+          "<script lang=\"ts\">\nexport default defineComponent({\n  props: { title: String },\n  setup(props) {\n    return () => h('h1', props.title)\n  },\n})\n</script>",
+      },
+      {
+        title: "Read props through the props parameter in setup()",
+        language: "ts",
+        filename: "src/Counter.ts",
+        invalid:
+          "export default defineComponent({\n  props: { count: { type: Number, required: true } },\n  setup({ count }) {\n    const double = computed(() => count * 2)\n    return { double }\n  },\n})",
+        valid:
+          "export default defineComponent({\n  props: { count: { type: Number, required: true } },\n  setup(props) {\n    const double = computed(() => props.count * 2)\n    return { double }\n  },\n})",
+      },
+    ],
     category: "reactivity",
     severity: "error",
     confidence: "proven",

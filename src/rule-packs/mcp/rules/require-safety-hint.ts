@@ -28,17 +28,18 @@ export const requireSafetyHint = createRule({
     title: "Declare whether an MCP tool reads or changes data",
     description:
       "Report MCP tools whose annotations set neither `readOnlyHint` nor `destructiveHint` to true.",
-    why: "Clients decide from these hints whether a tool may run without asking. MCP's defaults are `readOnlyHint: false` and `destructiveHint: true`, so a tool that declares neither is treated as one that may destroy data. Claude prompts before every call to such a tool, and Anthropic's Connectors Directory flags it at submission.",
+    why: "Clients decide from these hints whether a tool may run without asking. MCP's defaults are `readOnlyHint: false` and `destructiveHint: true`, so a tool that sets neither is treated as one that may destroy data and Claude asks before every call. Anthropic's Connectors Directory review asks each tool to set `readOnlyHint: true` or `destructiveHint: true`. A tool that sets both to `false` (it writes but only adds) is valid MCP and is still reported, because the directory review does not accept it; turn the rule off for that tool if you do not publish to the directory.",
     recommendedReplacement:
       "Set `readOnlyHint: true` on a tool that only reads, or `destructiveHint: true` on one that changes or deletes data.",
     examples: [
       {
         title: "Mark a read-only tool",
         language: "ts",
+        filename: "server/mcp/tools/list_drops.ts",
         invalid:
-          "export default defineMcpTool({\n  name: 'list_drops',\n  title: 'List drops',\n  annotations: { title: 'List drops' },\n  handler: () => listDrops(),\n})",
+          "import { defineMcpTool } from 'nitro-mcp-toolkit'\n\nexport default defineMcpTool({\n  name: 'list_drops',\n  title: 'List drops',\n  annotations: { title: 'List drops' },\n  handler: () => listDrops(),\n})",
         valid:
-          "export default defineMcpTool({\n  name: 'list_drops',\n  title: 'List drops',\n  annotations: { title: 'List drops', readOnlyHint: true },\n  handler: () => listDrops(),\n})",
+          "import { defineMcpTool } from 'nitro-mcp-toolkit'\n\nexport default defineMcpTool({\n  name: 'list_drops',\n  title: 'List drops',\n  annotations: { title: 'List drops', readOnlyHint: true },\n  handler: () => listDrops(),\n})",
       },
     ],
     category: "tools",

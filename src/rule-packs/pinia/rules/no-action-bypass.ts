@@ -56,7 +56,7 @@ export const noActionBypass = createRule({
     id: RULE_ID,
     title: "Write store state through the action that already writes it",
     description:
-      "Report Pinia state that the store's own action writes, yet two or more other files write directly.",
+      "Report Pinia state that the store's own action writes, yet two or more other files write directly. One file writing directly is not reported.",
     why: "Pinia lets any component write store state, but an action that already writes a property shows that the store author meant changes to go through it. When several components write the same property directly, the changes are scattered across files and skip whatever the action enforces, such as validation, derived bookkeeping, or persistence.",
     recommendedReplacement:
       "Call the store's existing action from the components, or add an action for a change it does not cover yet, such as a reset. Keep the property in the store's state; do not copy it into components.",
@@ -64,10 +64,19 @@ export const noActionBypass = createRule({
       {
         title: "Change state through the store's action",
         language: "vue",
+        filename: "app/components/AddButton.vue",
+        files: {
+          "package.json":
+            '{ "type": "module", "dependencies": { "vue": "^3.5.0", "pinia": "^3.0.0" } }',
+          "app/components/ClearButton.vue":
+            '<script setup lang="ts">\nimport { useCartStore } from \'~/stores/cart\'\n\nconst cart = useCartStore()\n</script>\n\n<template>\n  <button @click="cart.items = []">Clear</button>\n</template>',
+          "app/stores/cart.ts":
+            "import { defineStore } from 'pinia'\nimport { ref } from 'vue'\n\nexport const useCartStore = defineStore('cart', () => {\n  const items = ref<string[]>([])\n  function addItem(item: string) {\n    items.value.push(item)\n  }\n  return { items, addItem }\n})\n",
+        },
         invalid:
-          '<!-- stores/cart.ts -->\nexport const useCartStore = defineStore(\'cart\', () => {\n  const items = ref<string[]>([])\n  function addItem(item: string) {\n    items.value.push(item)\n  }\n  return { items, addItem }\n})\n\n<!-- AddButton.vue and ClearButton.vue -->\n<script setup lang="ts">\nconst cart = useCartStore()\n</script>\n\n<template>\n  <button @click="cart.items.push(\'apple\')">Add</button>\n  <button @click="cart.items = []">Clear</button>\n</template>',
+          "<script setup lang=\"ts\">\nimport { useCartStore } from '~/stores/cart'\n\nconst cart = useCartStore()\n</script>\n\n<template>\n  <button @click=\"cart.items.push('apple')\">Add</button>\n</template>",
         valid:
-          '<!-- stores/cart.ts -->\nexport const useCartStore = defineStore(\'cart\', () => {\n  const items = ref<string[]>([])\n  function addItem(item: string) {\n    items.value.push(item)\n  }\n  function clear() {\n    items.value = []\n  }\n  return { items, addItem, clear }\n})\n\n<!-- AddButton.vue and ClearButton.vue -->\n<script setup lang="ts">\nconst cart = useCartStore()\n</script>\n\n<template>\n  <button @click="cart.addItem(\'apple\')">Add</button>\n  <button @click="cart.clear()">Clear</button>\n</template>',
+          "<script setup lang=\"ts\">\nimport { useCartStore } from '~/stores/cart'\n\nconst cart = useCartStore()\n</script>\n\n<template>\n  <button @click=\"cart.addItem('apple')\">Add</button>\n</template>",
       },
     ],
     category: "state",

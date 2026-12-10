@@ -11,17 +11,23 @@ export const maxModuleMocks = createRule({
     id: ruleId,
     title: "Cap the module mocks in one test file",
     description:
-      "Report a test file whose `vi.mock` and `vitest.mock` calls exceed `max` (default 10), whatever module they replace. Opt-in: no Preset turns it on.",
+      "Reports a test file with more than `max` (default 10) `vi.mock` or `vitest.mock` calls, whatever module they replace. `vi.doMock` and `mockNuxtImport` calls are not counted. Opt-in: no Preset turns it on.",
     why: "Every module mock is a place where the test no longer runs the code that ships. A file that mocks many modules is usually testing wiring against a model of its neighbors. The count includes mocks of external packages, so a file cannot stay under the ceiling by mocking Node built-ins.",
     recommendedReplacement:
       "Split the file along the seams its mocks cut, or replace mocks with fakes passed as arguments. Lower `max` as the count falls, so it cannot grow again.",
     examples: [
       {
-        title: "Fake one dependency instead of mocking many modules",
+        title: "Pass fakes instead of mocking each module (with max set to 2)",
         language: "ts",
+        filename: "tests/checkout.test.ts",
+        files: {
+          "package.json": '{ "type": "module", "devDependencies": { "vitest": "^3.0.0" } }',
+        },
+        options: { max: 2 },
         invalid:
-          "vi.mock('./auth')\nvi.mock('./billing')\nvi.mock('./email')\n// ... more mock calls than `max`",
-        valid: "const fakes = { auth, billing, email }\nrun(input, fakes)",
+          "import { expect, test, vi } from 'vitest'\n\nvi.mock('./auth')\nvi.mock('./billing')\nvi.mock('./email')\n\ntest('checkout sends a receipt', async () => {\n  await checkout(order)\n  expect(sendEmail).toHaveBeenCalled()\n})",
+        valid:
+          "import { expect, test } from 'vitest'\n\ntest('checkout sends a receipt', async () => {\n  const sent: Receipt[] = []\n  await checkout(order, {\n    auth: { currentUser: () => user },\n    billing: { charge: async () => ({ ok: true }) },\n    email: { send: async (receipt) => { sent.push(receipt) } },\n  })\n  expect(sent).toHaveLength(1)\n})",
       },
     ],
     category: "mocks",

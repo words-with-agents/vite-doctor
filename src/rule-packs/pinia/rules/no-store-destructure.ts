@@ -43,17 +43,24 @@ export const noStoreDestructure = createRule({
     title: "Destructure store state and getters through storeToRefs()",
     description:
       "Report state and getters destructured straight from a Pinia store during setup when the captured value can go stale.",
-    why: "Destructuring reads the store property once. Replacing it leaves the local holding the previous value. In-place changes to a reactive object still reach readers of its properties. A getter that returns a function without reading reactive state can keep reading state when the function is called.",
+    why: "Destructuring reads each store property once, during setup. When Pinia later replaces the property or re-evaluates the getter, the local variable still holds the old value, so the template and watchers never update. Doctor does not report state that holds an object or array the project only mutates in place and never reassigns, because the local then points at the same reactive object. It does not report an option-store getter that only returns a function, because that function reads the state each time it is called.",
     recommendedReplacement:
       "Destructure state and getters from storeToRefs(store), which returns a ref for each of them, and keep destructuring actions from the store itself. Or read store.key where the value is used.",
     examples: [
       {
         title: "Extract state and getters with storeToRefs()",
         language: "vue",
+        filename: "app/components/Counter.vue",
+        files: {
+          "package.json":
+            '{ "type": "module", "dependencies": { "vue": "^3.5.0", "pinia": "^3.0.0" } }',
+          "app/stores/counter.ts":
+            "import { defineStore } from 'pinia'\nimport { computed, ref } from 'vue'\n\nexport const useCounterStore = defineStore('counter', () => {\n  const count = ref(0)\n  const doubleCount = computed(() => count.value * 2)\n  function increment() {\n    count.value++\n  }\n  return { count, doubleCount, increment }\n})\n",
+        },
         invalid:
-          '<script setup lang="ts">\nconst store = useCounterStore()\nconst { count, doubleCount, increment } = store\n</script>',
+          "<script setup lang=\"ts\">\nimport { useCounterStore } from '~/stores/counter'\n\nconst store = useCounterStore()\nconst { count, doubleCount, increment } = store\n</script>",
         valid:
-          "<script setup lang=\"ts\">\nimport { storeToRefs } from 'pinia'\n\nconst store = useCounterStore()\nconst { count, doubleCount } = storeToRefs(store)\nconst { increment } = store\n</script>",
+          "<script setup lang=\"ts\">\nimport { storeToRefs } from 'pinia'\nimport { useCounterStore } from '~/stores/counter'\n\nconst store = useCounterStore()\nconst { count, doubleCount } = storeToRefs(store)\nconst { increment } = store\n</script>",
       },
     ],
     category: "state",

@@ -43,25 +43,27 @@ export const noIndentedJsonOutput = createRule({
     title: "Return compact JSON from MCP tools",
     description:
       "Report MCP tools that return indented JSON as their text: `JSON.stringify(value, replacer, indent)` with an indent, or, with nitro-mcp-toolkit or @nuxtjs/mcp-toolkit, a plain object or array, or 0.x `jsonResult(data)`, which the toolkit indents.",
-    why: "The model reads a tool's text result as tokens in its context window. Indentation adds a newline and spaces before every key and item, which carries no data: in the Quiver Portal MCP it was about a third of each answer's characters. Claude Code replaces a result over 50,000 characters with the path of a file that holds it, so padding pushes a large answer past that limit sooner.",
+    why: "The model reads a tool's text result as tokens in its context window. Indenting with 2 spaces adds a newline and leading spaces before every key and array item, adding tokens without adding data. Claude Code replaces a result over 50,000 characters with the path of a file that holds it, so padding pushes a large answer past that limit sooner.",
     recommendedReplacement:
       "Remove only the third argument of `JSON.stringify(value, replacer, indent)`; keep the replacer. With nitro-mcp-toolkit or @nuxtjs/mcp-toolkit, serialize only plain data with `JSON.stringify(data)`, or pass `false` to 0.x `jsonResult()`, leaving strings and MCP result envelopes unchanged.",
     examples: [
       {
         title: "Return compact JSON",
         language: "ts",
+        filename: "server/mcp/tools/list_drops.ts",
         invalid:
-          "export default defineMcpTool({\n  handler: async () => ({\n    content: [{ type: 'text', text: JSON.stringify(await listDrops(), ['id'], 2) }],\n  }),\n})",
+          "import { defineMcpTool } from 'nitro-mcp-toolkit'\n\nexport default defineMcpTool({\n  handler: async () => ({\n    content: [{ type: 'text', text: JSON.stringify(await listDrops(), ['id'], 2) }],\n  }),\n})",
         valid:
-          "export default defineMcpTool({\n  handler: async () => ({\n    content: [{ type: 'text', text: JSON.stringify(await listDrops(), ['id']) }],\n  }),\n})",
+          "import { defineMcpTool } from 'nitro-mcp-toolkit'\n\nexport default defineMcpTool({\n  handler: async () => ({\n    content: [{ type: 'text', text: JSON.stringify(await listDrops(), ['id']) }],\n  }),\n})",
       },
       {
-        title: "Return compact JSON from @nuxtjs/mcp-toolkit",
+        title: "Serialize plain data yourself with nitro-mcp-toolkit or @nuxtjs/mcp-toolkit",
         language: "ts",
+        filename: "server/mcp/tools/list_drops.ts",
         invalid:
-          "export default defineMcpTool({\n  handler: async () => ({ drops: await listDrops() }),\n})",
+          "import { defineMcpTool } from '#imports'\n\nexport default defineMcpTool({\n  handler: async () => ({ drops: await listDrops() }),\n})",
         valid:
-          "export default defineMcpTool({\n  handler: async () => JSON.stringify({ drops: await listDrops() }),\n})",
+          "import { defineMcpTool } from '#imports'\n\nexport default defineMcpTool({\n  handler: async () => JSON.stringify({ drops: await listDrops() }),\n})",
       },
     ],
     category: "tools",

@@ -5,10 +5,10 @@ export const noNavigateToInNitro = createRule({
     id: "nitro/context/no-navigateto-in-nitro",
     title: "Do not use navigateTo in Nitro routes",
     description:
-      "Nitro handlers should redirect with server response utilities instead of Nuxt app navigation.",
-    why: "navigateTo() is a Nuxt app navigation helper. Nitro handlers need to write an HTTP redirect response for the current request event.",
+      "Reports navigateTo() calls in Nitro server files (routes, middleware, plugins, utils).",
+    why: "navigateTo() is a Nuxt app composable: it needs the Nuxt app instance and is not auto-imported into Nitro server code, so the call fails at runtime. A server handler redirects by returning an HTTP redirect response.",
     recommendedReplacement:
-      "Return the redirect response supported by the installed H3 runtime from the Nitro handler.",
+      "With h3 v1 (Nitro 2, Nuxt 4): return sendRedirect(event, '/login', 302). With h3 v2 (Nitro 3): return redirect('/login', 302).",
     category: "server",
     severity: "error",
     confidence: "heuristic-high",

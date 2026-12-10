@@ -1,5 +1,5 @@
 import type { AtRule, Declaration, Node, Root, Rule } from "postcss";
-import { alphaOf } from "./paint.js";
+import { alphaOf, hasRainbowHues, hueOf, parseRgb } from "./paint.js";
 
 export interface StyleColor {
   /** SFC offsets of the color literal. */
@@ -7,10 +7,13 @@ export interface StyleColor {
   end: number;
   text: string;
   property: string;
+  nested: boolean;
   /** Opacity from 0 to 1 when the literal sets one, such as `rgba(0, 0, 0, 0.3)` or `#0000004d`. */
   alpha?: number;
   /** Identifies the rule the declaration belongs to, so colors of one rule can be matched. */
   rule: number;
+  /** A `.dark` rule of the same block can override this declaration. */
+  darkOverride: boolean;
 }
 
 interface StyleBlock {
@@ -60,15 +63,19 @@ const groupingAtRules = new Set([
   "starting-style",
   "variant",
 ]);
-const themeClass = /\.(?:dark|light)(?:-mode|-theme)?(?![\w\u0080-\uFFFF-])/;
+// `.vc-light` and `.vc-dark` are the theme classes v-calendar puts on its root.
+const themeClass = /\.(?:vc-)?(?:dark|light)(?:-mode|-theme)?(?![\w\u0080-\uFFFF-])/;
 const themeAttribute =
   /^\[\s*(?:data-(?:theme|mode|color-scheme|color-mode|bs-theme)|theme|color-scheme)\s*=\s*(?:"(?:dark|light)"|'(?:dark|light)'|dark|light)\s*\]$/i;
+const darkClassSelector = /^(?:html|:root)?\.dark\s+(\S[\s\S]*)$/;
+const vueScopeEscape = /:(?:deep|global|slotted|v-deep|v-global|v-slotted)\b|>>>|\/deep\//;
 // A mask reads only the alpha of its colors, so they never reach the screen.
 const maskProperty = /^(?:-webkit-)?mask(?:-|$)/i;
 // Dynamic parts that make a color function depend on a variable or the current color.
 const dynamicArgument = /var\(|v-bind\(|env\(|attr\(|[$@]|#\{|\bcurrentcolor\b/i;
 // A relative color, such as `rgb(from currentColor r g b / 50%)`, follows its origin color.
 const relativeColor = /^\s*from\s+/i;
+const gradientFunction = /^(?:-webkit-|-moz-|-o-)?(?:repeating-)?(?:linear|radial|conic)-gradient$/;
 
 /**
  * Hardcoded color literals in an SFC's `<style>` blocks: hex colors and color functions with
@@ -91,7 +98,8 @@ export async function styleBlockColors(
   const parse = await loadPostcss();
   const ruleIds = new Map<Declaration["parent"], number>();
   for (const block of blocks) {
-    const mode = block.scoped ? "scoped" : block.module ? "module" : "plain";
+    const isModule = block.module !== undefined && block.module !== false;
+    const mode = block.scoped ? "scoped" : isModule ? "module" : "plain";
     const css = withoutLineComments(block.content, block.lang);
     let root: Root;
     try {
@@ -100,13 +108,15 @@ export async function styleBlockColors(
       unparsed++;
       continue;
     }
+    const darkOverrides = darkClassOverrides(root, isModule);
     root.walkDecls((decl) => {
       if (/^(?:--|\$|@)/.test(decl.prop) || maskProperty.test(decl.prop)) return;
       if (insideDefiningAtRule(decl) || insideThemeScope(decl, mode, block.lang)) return;
       const start = valueOffset(decl);
       if (start === undefined) return;
       const value = decl.raws.value?.raw ?? decl.value;
-      for (const literal of colorLiterals(value, css.slice(start, start + value.length))) {
+      const literals = colorLiterals(value, css.slice(start, start + value.length));
+      for (const literal of literals) {
         const text = block.content.slice(start + literal.start, start + literal.end);
         const alpha = alphaOf(text);
         if (alpha === 0) continue;
@@ -115,13 +125,49 @@ export async function styleBlockColors(
           end: block.loc.start.offset + start + literal.end,
           text,
           property: decl.prop,
+          nested: literal.nested,
           rule: ruleIds.get(decl.parent) ?? ruleIds.set(decl.parent, ruleIds.size).size - 1,
           alpha,
+          darkOverride: hasDarkOverride(darkOverrides, decl),
         });
       }
     });
   }
   return { colors, unparsed };
+}
+
+type DarkOverrides = Map<Node | undefined, Map<string, boolean>>;
+
+/** Index compiled-safe `.dark` pairs and whether they include an important declaration. */
+function darkClassOverrides(root: Root, isModule: boolean): DarkOverrides {
+  const overrides: DarkOverrides = new Map();
+  if (isModule) return overrides;
+  root.walkRules((rule) => {
+    if (vueScopeEscape.test(rule.selector)) return;
+    for (let parent: Node | undefined = rule.parent; parent; parent = parent.parent) {
+      if (parent.type === "rule") return;
+    }
+    const overridden = rule.selectors.map((selector) => darkClassSelector.exec(selector)?.[1]);
+    if (!overridden.every(Boolean)) return;
+    const selector = overridden.join(",");
+    let keys = overrides.get(rule.parent);
+    if (!keys) overrides.set(rule.parent, (keys = new Map()));
+    const declarations = keys;
+    rule.each((node) => {
+      if (node.type !== "decl") return;
+      const key = `${selector}\0${node.prop.toLowerCase()}`;
+      declarations.set(key, !!node.important || declarations.get(key) === true);
+    });
+  });
+  return overrides;
+}
+
+function hasDarkOverride(overrides: DarkOverrides, decl: Declaration): boolean {
+  const rule = decl.parent;
+  if (!rule || !isRule(rule)) return false;
+  const selector = rule.selectors.join(",");
+  const important = overrides.get(rule.parent)?.get(`${selector}\0${decl.prop.toLowerCase()}`);
+  return important !== undefined && (!decl.important || important);
 }
 
 function loadPostcss(): Promise<Parse> {
@@ -233,10 +279,19 @@ function valueOffset(decl: Declaration): number | undefined {
 }
 
 /** Color literals in one declaration value, with offsets into the value. */
-function colorLiterals(value: string, source: string): Array<{ start: number; end: number }> {
-  const found: Array<{ start: number; end: number }> = [];
+function colorLiterals(value: string, source: string) {
+  type Literal = { start: number; end: number; nested: boolean };
+  const found: Literal[] = [];
+  const functions: Array<{ end: number; stops?: Literal[] }> = [];
+  const gradients: Literal[][] = [];
+  function record(start: number, end: number) {
+    const literal = { start, end, nested: functions.length > 0 };
+    found.push(literal);
+    functions.at(-1)?.stops?.push(literal);
+  }
   let index = 0;
   while (index < value.length) {
+    while (functions.length && index >= functions[functions.length - 1].end) functions.pop();
     const char = value[index];
     if (char === '"' || char === "'") {
       index = skipString(value, index);
@@ -251,7 +306,7 @@ function colorLiterals(value: string, source: string): Array<{ start: number; en
       const hex = /^#([\da-f]+)(?![\w-])/i.exec(value.slice(index));
       const before = value[index - 1];
       if (hex && [3, 4, 6, 8].includes(hex[1].length) && !(before && /[\w-]/.test(before)))
-        found.push({ start: index, end: index + hex[0].length });
+        record(index, index + hex[0].length);
       index += hex ? hex[0].length : 1;
       continue;
     }
@@ -266,8 +321,7 @@ function colorLiterals(value: string, source: string): Array<{ start: number; en
       }
       const args = source.slice(open + 1, close - 1).replace(/\/\*[\s\S]*?\*\//g, " ");
       if (colorFunctions.has(lower)) {
-        if (!dynamicArgument.test(args) && !relativeColor.test(args))
-          found.push({ start: index, end: close });
+        if (!dynamicArgument.test(args) && !relativeColor.test(args)) record(index, close);
         index = close;
         continue;
       }
@@ -276,12 +330,24 @@ function colorLiterals(value: string, source: string): Array<{ start: number; en
         index = close;
         continue;
       }
+      const stops = gradientFunction.test(lower) ? [] : undefined;
+      if (stops) gradients.push(stops);
+      functions.push({ end: close, stops });
       index = open + 1;
       continue;
     }
     index++;
   }
-  return found;
+  const artwork = new Set<Literal>();
+  for (const stops of gradients) {
+    const hues = stops.flatMap(({ start, end }) => {
+      const rgb = parseRgb(source.slice(start, end).replace(/\/\*[\s\S]*?\*\//g, " "));
+      const hue = rgb && rgb[3] > 0 ? hueOf(rgb) : undefined;
+      return hue === undefined ? [] : [hue];
+    });
+    if (hasRainbowHues(hues)) for (const stop of stops) artwork.add(stop);
+  }
+  return artwork.size ? found.filter((literal) => !artwork.has(literal)) : found;
 }
 
 function skipString(value: string, start: number): number {

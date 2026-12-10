@@ -3,6 +3,10 @@ import {
   runtimeFrameworkDiagnosticMetadata,
   workspaceDiagnosticMetadata,
 } from "../../../src/core/diagnostic-metadata.js";
+import {
+  diagnosticDocumentationMetadata,
+  type DiagnosticDocumentationOverride,
+} from "../metadata.js";
 import { githubSourceUrl } from "./repo.js";
 import type { DiagnosticDocument, RuleDocument, RuleFix } from "./types.js";
 
@@ -27,29 +31,35 @@ function coreDiagnostic({ fixable = "no", ...diagnostic }: CoreDiagnostic): Diag
 }
 
 function ruleDiagnosticDocuments(rules: readonly RuleDocument[]): DiagnosticDocument[] {
+  const overrides: Partial<Record<string, DiagnosticDocumentationOverride>> =
+    diagnosticDocumentationMetadata;
   return rules.flatMap((rule) =>
-    rule.diagnosticCodes.map((code) => {
+    rule.diagnosticCodes.flatMap((code) => {
+      const override = overrides[code];
+      if (override?.omitPage) return [];
       const path = `/diagnostics/${code}`;
-      return {
-        code,
-        title: `${code}: ${rule.title}`,
-        description: rule.description,
-        why: rule.why,
-        fix: rule.recommendedReplacement,
-        docsUrl: rule.docsUrl,
-        ruleId: rule.id,
-        pack: rule.pack,
-        severity: rule.severity,
-        category: rule.category,
-        framework: rule.framework,
-        source: rule.source,
-        sourceUrl: rule.sourceUrl,
-        rulePath: rule.path,
-        fixable: rule.fixable,
-        examples: rule.examples,
-        path,
-        key: `${path.slice(1)}.md`,
-      };
+      return [
+        {
+          code,
+          title: `${code}: ${override?.title ?? rule.title}`,
+          description: override?.description ?? rule.description,
+          why: override?.why ?? rule.why,
+          fix: override?.fix ?? rule.recommendedReplacement,
+          docsUrl: rule.docsUrl,
+          ruleId: rule.id,
+          pack: rule.pack,
+          severity: override?.severity ?? rule.severity,
+          category: rule.category,
+          framework: rule.framework,
+          source: rule.source,
+          sourceUrl: rule.sourceUrl,
+          rulePath: rule.path,
+          fixable: rule.fixable,
+          examples: override?.examples ?? rule.examples,
+          path,
+          key: `${path.slice(1)}.md`,
+        },
+      ];
     }),
   );
 }
@@ -95,7 +105,7 @@ const coreDiagnosticDocuments: DiagnosticDocument[] = [
     title: "Remove unused config suppressions",
     description:
       "A `suppressions` entry in the Doctor config matched no Diagnostic during a full Doctor Run.",
-    why: "A suppression that matches nothing no longer hides a finding, but it still hides any future Diagnostic that matches its Rule, file, or fingerprint. Doctor reports it only for full runs of the suppressed Rule: changed-file runs, Rule selections, analyses-only runs, and disabled or inactive Rules never report this Diagnostic. Entries whose `file` Doctor did not analyze, because it is excluded or could not be parsed, are reported only when that exact path no longer exists. Entries without a `ruleId` are reported only for `auto` runs that turn no Rule off, and they never hide this Diagnostic.",
+    why: "A suppression that matches nothing hides no finding, but it still hides any future Diagnostic that matches its Rule, file, or fingerprint. Doctor reports it only for full runs of the suppressed Rule: changed-file runs, Rule selections, analyses-only runs, and disabled or inactive Rules never report this Diagnostic. Entries whose `file` Doctor did not analyze, because it is excluded or could not be parsed, are reported only when that exact path no longer exists. Entries without a `ruleId` are reported only for `auto` runs that turn no Rule off, and they never hide this Diagnostic.",
     fix: "Delete the reported entry from `suppressions` in `doctor.config.*`, `nuxt.config.ts`, or the Vite plugin options.",
     docsUrl: "https://vite-doctor.onmax.me/cli",
     ruleId: "doctor/config/unused-suppression",
@@ -156,6 +166,19 @@ const coreDiagnosticDocuments: DiagnosticDocument[] = [
     category: "suppression",
     source: "src/core/internal/unused-suppressions.ts",
     fixable: "safe",
+  }),
+  coreDiagnostic({
+    code: "DOC0045",
+    title: "Give each inline suppression a reason",
+    description:
+      "An inline `doctor-disable` or `doctor-disable-next-line` directive has no reason after ` -- `.",
+    why: "A reason tells the next reader, and the agent that fixes the code, why the Diagnostic does not apply. Doctor ignores a directive without one, so the Diagnostics it names are still reported. Text after the Rule IDs without ` -- ` is not a reason, and neither is a Rule list with spaces after its commas.",
+    fix: "Write the reason after the Rule IDs, as in `doctor-disable-next-line nitro/server/no-browser-api -- runs in the page`. Separate several Rule IDs with commas and no spaces.",
+    docsUrl: "https://vite-doctor.onmax.me/cli",
+    ruleId: "doctor/inline/missing-suppression-reason",
+    severity: "warn",
+    category: "suppression",
+    source: "src/core/internal/unused-suppressions.ts",
   }),
 ];
 

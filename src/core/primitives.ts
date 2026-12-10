@@ -3,6 +3,7 @@ import { assertExtensionDiagnosticCode, type DoctorDiagnosticRegistry } from "./
 import { doctorInternalDiagnostics } from "./internal-diagnostic-handles.js";
 export { RESERVED_DIAGNOSTIC_CODE_PREFIXES } from "./diagnostic-constants.js";
 import type {
+  DeclaredGuard,
   NuxtProjectInfo,
   ProjectInfo,
   RulePackActivation,
@@ -16,6 +17,7 @@ import type {
   ImportGraph,
   ImportGraphEdge,
 } from "./file-facts.js";
+import type { ImportMigrations } from "./internal/import-migrations.js";
 import type {
   ScriptAstNode,
   ScriptProgram,
@@ -65,6 +67,11 @@ export interface DoctorSerializableConfig {
   suppressions?: Array<{ ruleId?: string; fingerprint?: string; file?: string; reason: string }>;
   cache?: { dir?: string; strategy?: "content-hash" };
   score?: { weights?: Partial<Record<"blocker" | "error" | "warn" | "info", number>> };
+  /**
+   * Declared Guards: route globs that must run a named guard first, such as
+   * `{ routes: "/api/admin/**", guard: "requireAdmin" }`. Rules read them from Project Inventory.
+   */
+  guards?: DeclaredGuard[];
 }
 export type FixSafety = "safe" | "unsafe" | "suggestion" | "structural-review";
 export type DoctorFramework = "vue" | "nuxt" | "vite" | "nitro";
@@ -125,7 +132,13 @@ export interface Diagnostic {
   range?: SourceRange;
   suggestion?: string;
   fix?: Fix | null;
-  related?: Array<{ file: string; range?: SourceRange; message: string }>;
+  related?: Array<{
+    file: string;
+    range?: SourceRange;
+    message: string;
+    /** Marks another reported occurrence of this finding, not contextual evidence. */
+    groupedSite?: true;
+  }>;
   tags?: string[];
   fingerprint?: string;
   /** Distinguishes findings with identical text and source locations. */
@@ -152,6 +165,13 @@ export interface Diagnostic {
    */
   origin?: DiagnosticOrigin;
   fixGroupId?: string;
+  /**
+   * Reports one finding for many sites. After suppressions, baselines, and changed-line scoping,
+   * which still read each site, Diagnostics with the same `key` become one: the first site in file
+   * and offset order stays, and the others move to `related` with their `label`. The finding keeps
+   * an edit plan only when all sites have compatible edits of the same kind in the same file.
+   */
+  siteGroup?: { key: string; label: string };
   analysisPhase?: ExecutionKind;
   cacheHit?: boolean;
 }
@@ -291,6 +311,12 @@ interface RuleInventory {
   exportUsage(): Promise<ExportUsageIndex>;
   /** Authored files selected by the run. Uncached cross-file Rules may request HTML paths. */
   sourcePaths(kind?: "html"): Promise<readonly string[]>;
+  /**
+   * Module swaps found in the last 300 commits, read only in `--changed` and `--since` runs.
+   * Undefined in a full run, and where Git history is missing or shallow. Workspace and manifest
+   * Rules only; never cached.
+   */
+  importMigrations(): Promise<ImportMigrations | undefined>;
 }
 
 export interface GraphEdge {
@@ -487,6 +513,18 @@ export interface RuleContext {
 interface RuleExample {
   title?: string;
   language?: string;
+  /** Project path the snippet is written to when `runRuleExamples` runs it. Defaults to a name for `language`. */
+  filename?: string;
+  /** Framework the snippet's project runs, for a Rule that reads one `runRuleExamples` does not default to, such as Vue SSR Rules that skip Nuxt. */
+  framework?: "vue" | "nuxt" | "vite" | "nitro";
+  /** Dependencies the snippet's project declares, which also set the runtime versions Rules read, such as `h3`. */
+  dependencies?: Record<string, string>;
+  /** Other project files `runRuleExamples` writes next to the snippet, such as an installed package or a sibling module. */
+  files?: Record<string, string>;
+  /** Rule options `runRuleExamples` runs the snippet with, for a Rule that does nothing until configured. */
+  options?: unknown;
+  /** Doctor config `runRuleExamples` runs the snippet with, for a Rule that reads top-level config such as `guards`. */
+  config?: DoctorSerializableConfig;
   invalid?: string;
   valid?: string;
 }
@@ -541,6 +579,40 @@ export interface RulePack {
         runtimes?: RuntimePackageName[];
         nuxt?: string;
       };
+}
+
+/**
+ * How much of the analyzed code a count read. `partial` means a file the count reads did not
+ * parse. `none` means the run did not read what the count needs, and its `value` is `null`.
+ */
+export type MetricCoverage = "complete" | "partial" | "none";
+
+/** A raw count, with the scope mode and evidence coverage of the run that measured it. */
+export interface Metric {
+  value: number | null;
+  scope: DoctorRunResult["scope"]["mode"];
+  coverage: MetricCoverage;
+  /** Where the longest function starts. */
+  at?: { path: string; line: number; name: string };
+}
+
+export interface PackageMetrics {
+  /** Path relative to the Doctor Run root; `.` is the workspace root. */
+  root: string;
+  name?: string;
+  /** Source files the package's counts read. */
+  files: number;
+  any: Metric;
+  assertions: Metric;
+  nonNull: Metric;
+  constantCatches: Metric;
+  cloneCopies: Metric;
+  moduleMocks: Metric;
+  longestFunction: Metric;
+}
+
+export interface DoctorMetrics {
+  packages: PackageMetrics[];
 }
 
 export interface BaselineSummary {
@@ -601,6 +673,8 @@ export interface DoctorRunResult {
   phases?: Record<string, number>;
   ruleTimings?: Array<{ rule: string; ms: number; files: number }>;
   workspacePackages?: WorkspacePackageActivation[];
+  /** Raw counts per workspace package, comparable between runs with the same scope and evidence. */
+  metrics?: DoctorMetrics;
   rulePacks?: RulePackActivation[];
   /** Evidence Sources the run read because it was given an input for them. */
   evidenceSources?: EvidenceSourceRun[];

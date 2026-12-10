@@ -41,10 +41,21 @@ export interface AutoImportEdge {
 
 const edgesBySession = new WeakMap<ScanSession, Promise<readonly AutoImportEdge[]>>();
 const completedEdges = new WeakMap<ScanSession, readonly AutoImportEdge[]>();
+const completedBundles = new WeakMap<ScanSession, AutoImportBundles>();
+
+/** The project-owned bindings each registry auto-imports. */
+export interface AutoImportBundles {
+  providers: Array<{ name: string; file: number; bundle: "nuxt" | "nitro" }>;
+}
 
 /** Auto-import edges collected for this run, or none when nothing asked for them. */
 export function sessionAutoImportEdges(session: ScanSession): readonly AutoImportEdge[] {
   return completedEdges.get(session) ?? [];
+}
+
+/** The registries the edge collection read for this run, once it finished. */
+export function sessionAutoImportBundles(session: ScanSession): AutoImportBundles | undefined {
+  return completedBundles.get(session);
 }
 
 /**
@@ -131,6 +142,15 @@ async function collect(
       ...(session.project.evidenceGaps ?? []),
       ...state.gaps.values(),
     ];
+  completedBundles.set(session, {
+    providers: [...state.registries].flatMap(([key, registry]) =>
+      [...registry.owned].map(([name, { file }]) => ({
+        name,
+        file,
+        bundle: key.endsWith(":nitro") ? ("nitro" as const) : ("nuxt" as const),
+      })),
+    ),
+  });
   const order = new Map(session.facts.map((fact, position) => [fact.fileId, position]));
   // Every edge starts at a file of `session.facts`.
   return state.edges.sort((left, right) => order.get(left.from)! - order.get(right.from)!);
@@ -407,7 +427,7 @@ function writtenImports(
   owned: ReadonlyMap<string, OwnedAutoImport>,
 ): WrittenImport[] {
   const moduleScope = scope.scopeManager.scopes.find((item) => item.type === "module");
-  const typeQueries = typeQueryRanges(scope);
+  const isRuntimeRead = runtimeReadFilter(scope);
   const imports: WrittenImport[] = [];
   for (const node of scope.ast.body) {
     if (
@@ -423,9 +443,7 @@ function writtenImports(
       if (!owned.has(name)) continue;
       const local = specifier.local.name;
       const binding = moduleScope?.set.get(local);
-      const elidable =
-        typescript &&
-        !binding?.references.some((reference) => isRuntimeRead(reference, typeQueries));
+      const elidable = typescript && !binding?.references.some(isRuntimeRead);
       imports.push({ name, local, start: imported.start, end: imported.end, elidable });
     }
   }
@@ -488,26 +506,20 @@ function recordTransformGap(state: Collection, key: string, file: string): void 
  */
 export function runtimeReads(scope: ScriptScope, setup?: [number, number]): ScopeReference[] {
   const references = unresolvedScriptReferences(scope, setup);
-  const typeQueries = typeQueryRanges(scope);
   return references
-    .filter((reference) => isRuntimeRead(reference, typeQueries))
+    .filter(runtimeReadFilter(scope))
     .sort((left, right) => left.identifier.range[0] - right.identifier.range[0]);
 }
 
-function typeQueryRanges(scope: ScriptScope): Array<[number, number]> {
+export function runtimeReadFilter(scope: ScriptScope): (reference: ScopeReference) => boolean {
   const ranges: Array<[number, number]> = [];
   walkAstFacts(scope.ast, (node) => {
     if (node.type === "TSTypeQuery") ranges.push([node.start, node.end]);
   });
-  return ranges;
-}
-
-function isRuntimeRead(reference: ScopeReference, typeQueries: Array<[number, number]>) {
-  return (
+  return (reference) =>
     reference.isValueReference &&
     reference.isRead() &&
-    !typeQueries.some((range) => within(reference.identifier.range[0], range))
-  );
+    !ranges.some((range) => within(reference.identifier.range[0], range));
 }
 
 function within(offset: number, [start, end]: readonly [number, number]): boolean {

@@ -547,6 +547,7 @@ describe("presets", () => {
         .filter(
           (id) =>
             id !== ruleId &&
+            id !== "typescript/evidence/no-chained-type-assertions" &&
             id !== "typescript/strict/max-lines" &&
             id !== "typescript/strict/no-repeated-safety-reason",
         ),

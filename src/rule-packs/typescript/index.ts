@@ -18,8 +18,10 @@ export {
   noNeverUnderSafety,
   noObjectParameters,
   noRepeatedSafetyReason,
+  noRestatedUnion,
   noUnknownTypeAliases,
   noUnvalidatedDeserialization,
+  noUnvalidatedFileDeserialization,
   requireSafetyCommentForTypeAssertion,
   safetyWitnessRunsFirst,
 } from "./rules/index.js";

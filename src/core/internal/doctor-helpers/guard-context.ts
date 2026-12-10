@@ -18,11 +18,7 @@ import {
   type MaybeNode,
   bodyStatements,
 } from "./scope.js";
-import {
-  CLIENT_EVENT_CALLEES,
-  CLIENT_LIFECYCLE_CALLEES,
-  FETCH_INTERCEPTORS,
-} from "./framework-calls.js";
+import { CLIENT_EVENT_CALLEES, FETCH_INTERCEPTORS } from "./framework-calls.js";
 import {
   computedSetterInvocations,
   guardAvailabilityCheck,
@@ -34,8 +30,8 @@ import {
   getFunctionLikeName,
   isClientOnlyComponentOption,
   isOnlyCalledFromClientOnlyContext,
-  isTemplateEventHandlerReference,
   propertyKeyName,
+  boundFunctionName,
 } from "./client-context.js";
 import { isDeferredCallback, isReturnedComposableFunction } from "./watchers.js";
 
@@ -68,7 +64,7 @@ export function guardSfc(program: Node | undefined, context: GuardContext) {
 export function isClientOnlyExecutionContext(
   node: Node,
   context: GuardContext,
-  seenCallChain = new Set<string>(),
+  seenCallChain: ReadonlySet<Node> = new Set(),
 ): boolean {
   const { source } = context;
   const parents = getDoctorParents(node);
@@ -76,12 +72,7 @@ export function isClientOnlyExecutionContext(
   if (
     parents.some((parent) => {
       const callee = getCalleeName(parent);
-      return (
-        !!callee &&
-        (CLIENT_LIFECYCLE_CALLEES.has(callee) ||
-          CLIENT_EVENT_CALLEES.has(callee) ||
-          callee.endsWith(".addEventListener"))
-      );
+      return !!callee && (CLIENT_EVENT_CALLEES.has(callee) || callee.endsWith(".addEventListener"));
     })
   )
     return true;
@@ -102,11 +93,11 @@ export function isClientOnlyExecutionContext(
     const propertyName = propertyKeyName(parentOf(functionAncestor));
     if (propertyName && /^on[A-Z]/.test(propertyName) && !FETCH_INTERCEPTORS.has(propertyName))
       return true;
-    const name = getFunctionLikeName(functionAncestor);
+    const name =
+      getFunctionLikeName(functionAncestor) ?? boundFunctionName(functionAncestor, context.nuxt);
     return (
       !!name &&
-      (isTemplateEventHandlerReference(source, name) ||
-        isReturnedComposableFunction(functionAncestor) ||
+      (isReturnedComposableFunction(functionAncestor) ||
         isOnlyCalledFromClientOnlyContext(
           name,
           functionAncestor,

@@ -1,0 +1,34 @@
+{
+  "rule": "design-system/no-arbitrary-values",
+  "positives": [
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/DeploymentBanner.vue",
+      "line": 472,
+      "messagePrefix": "\"dark:bg-[#121b3a]\" hardcodes a color. The color applies only in dark mode",
+      "note": "a dark: literal still reports, and its message no longer says the color stays the same when dark mode changes"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/TrialBanner.vue",
+      "line": 211,
+      "messagePrefix": "\"dark:via-[#112244]\" hardcodes a color. The color applies only in dark mode",
+      "note": "dark:via-[#112244], same wording"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/pages/settings/account/ChangePassword.vue",
+      "line": 388,
+      "messagePrefix": "\"text-[#973C00]\" hardcodes a color. It is Tailwind's default amber-800",
+      "note": "#973C00 is amber-800, which capgo's @import 'tailwindcss' provides, so no declared color is not the case"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/pages/settings/account/ChangePassword.vue",
+      "line": 394,
+      "messagePrefix": "\"text-[#973C00]\" hardcodes a color. It is Tailwind's default amber-800",
+      "note": "same as line 388"
+    }
+  ],
+  "controls": []
+}

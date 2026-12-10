@@ -1,11 +1,24 @@
 import type { NodeOf } from "../../../../core/ast.js";
 import { createRule, report } from "./shared.js";
-import { isVueSsrRun } from "./ssr-evidence.js";
+import { vueServerRenderEvidence } from "./ssr-evidence.js";
 
 export const preferUseIdForStableIds = createRule({
   meta: {
     id: "vue/ssr/use-id-for-stable-ids",
     title: "Use useId for SSR-stable ids",
+    examples: [
+      {
+        title: "Take the id from useId",
+        language: "vue",
+        framework: "vue",
+        dependencies: { "@vue/server-renderer": "^3.5.0" },
+        filename: "app/components/TextField.vue",
+        invalid:
+          '<script setup lang="ts">\nconst id = `field-${Math.random()}`\n</script>\n\n<template>\n  <label :for="id">Name</label>\n  <input :id="id">\n</template>',
+        valid:
+          '<script setup lang="ts">\nimport { useId } from "vue"\n\nconst id = useId()\n</script>\n\n<template>\n  <label :for="id">Name</label>\n  <input :id="id">\n</template>',
+      },
+    ],
     category: "ssr",
     severity: "warn",
     confidence: "heuristic-medium",
@@ -14,7 +27,8 @@ export const preferUseIdForStableIds = createRule({
     requires: { script: true, vue: true },
   },
   create(ctx) {
-    if (!isVueSsrRun(ctx)) return;
+    const evidence = vueServerRenderEvidence(ctx);
+    if (!evidence) return;
     const visit = (node: NodeOf<"CallExpression" | "NewExpression">) => {
       const name = ctx.helpers.getCalleeName(node);
       if (name !== "Math.random" && name !== "Date.now") return;
@@ -26,8 +40,8 @@ export const preferUseIdForStableIds = createRule({
         "vue/ssr/use-id-for-stable-ids",
         "warn",
         "ssr",
-        "Generated ids rendered during SSR must match during hydration.",
-        "Use Vue's useId() for stable SSR-safe ids.",
+        `${name}() is used near an id, for, or aria- attribute. If this value becomes an element id, the server and client can generate different ids and cause a hydration mismatch. Doctor treats this file as server-rendered because ${evidence}.`,
+        "Use useId() (Vue 3.5+) for ids that are rendered.",
       );
     };
     return { CallExpression: visit, NewExpression: visit };

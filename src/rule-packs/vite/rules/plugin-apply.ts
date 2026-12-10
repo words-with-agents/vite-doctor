@@ -17,7 +17,7 @@ import {
   simpleReturn,
   staticConfig,
   VITE_MODULES,
-} from "./static-config.js";
+} from "../../../core/internal/static-config.js";
 
 // Vite calls these only from the dev or preview server, and both resolve config with the serve
 // command, which drops plugins whose apply is "build".

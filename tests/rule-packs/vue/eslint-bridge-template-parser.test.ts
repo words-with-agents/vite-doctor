@@ -34,7 +34,7 @@ const doubled = count + 1
     },
   });
 
-  // The bridge's <script> parse is the only one; the core template parse no longer uses TypeScript.
+  // The bridge's <script> parse is the only one; the core template parse does not use TypeScript.
   expect(tsParses.count).toBe(1);
   expect(
     result.diagnostics.map((diagnostic) => [diagnostic.ruleId, diagnostic.range?.line]),

@@ -13,17 +13,18 @@ export const requireAnnotationTitle = createRule({
     id: "mcp/tools/require-annotation-title",
     title: "Give every MCP tool an annotations.title",
     description: "Report MCP tools whose annotations have no human-readable title.",
-    why: "Clients show a tool by its title, and MCP has carried it in `annotations.title` since the 2025-03-26 revision. The top-level `title` only arrived in 2025-06-18, so older clients never see it, and some newer client surfaces still ignore it: Claude Code's transcript shows the bare tool name. Anthropic's Connectors Directory review asks every tool for a `title` and hint annotations, and its portal has flagged tools that set only the top-level `title`. Both MCP toolkits fill the top-level `title` from the file name and pass `annotations` through as written, so a file-discovered tool ships without one unless you add it.",
+    why: "MCP has carried a tool's display name in `annotations.title` since the 2025-03-26 revision; the top-level `title` arrived in 2025-06-18, so clients on the older revision never see it. Anthropic's Connectors Directory review asks every tool for a title and hint annotations. nitro-mcp-toolkit and @nuxtjs/mcp-toolkit fill the top-level `title` from the file name and pass `annotations` through as written, so a file-discovered tool ships without `annotations.title` unless you add it.",
     recommendedReplacement:
       "Set `annotations.title` to the same human-readable name as the top-level `title`.",
     examples: [
       {
         title: "Name the tool in its annotations",
         language: "ts",
+        filename: "server/mcp/tools/get_kpis.ts",
         invalid:
-          "export default defineMcpTool({\n  name: 'get_kpis',\n  title: 'Get KPIs',\n  annotations: { readOnlyHint: true },\n  handler: () => kpis(),\n})",
+          "import { defineMcpTool } from 'nitro-mcp-toolkit'\n\nexport default defineMcpTool({\n  name: 'get_kpis',\n  title: 'Get KPIs',\n  annotations: { readOnlyHint: true },\n  handler: () => kpis(),\n})",
         valid:
-          "export default defineMcpTool({\n  name: 'get_kpis',\n  title: 'Get KPIs',\n  annotations: { title: 'Get KPIs', readOnlyHint: true },\n  handler: () => kpis(),\n})",
+          "import { defineMcpTool } from 'nitro-mcp-toolkit'\n\nexport default defineMcpTool({\n  name: 'get_kpis',\n  title: 'Get KPIs',\n  annotations: { title: 'Get KPIs', readOnlyHint: true },\n  handler: () => kpis(),\n})",
       },
     ],
     category: "tools",
@@ -76,14 +77,14 @@ function titleAdvice(tool: McpToolDefinition) {
   const topLevel = tool.title
     ? tool.title.source === "file"
       ? ` Its top-level title "${tool.title.value}" comes from the file name, and the toolkit doesn't copy it into the annotations.`
-      : ` It has a top-level title "${tool.title.value}", which some client surfaces ignore: Claude Code's transcript, for example, shows the bare name${tool.name ? ` \`${tool.name.value}\`` : ""}, and clients on the 2025-03-26 revision know only \`annotations.title\`.`
-    : " Clients show only the bare tool name.";
+      : ` It has a top-level title "${tool.title.value}", which clients on the 2025-03-26 revision do not read because they only know \`annotations.title\`.`
+    : " Clients that read `annotations.title` show only the bare tool name.";
   const suggested = tool.title?.value ?? "<Human-readable name>";
   return {
-    why: `MCP tool ${toolLabel(tool)} has no non-empty string in \`annotations.title\`.${topLevel} Anthropic's Connectors Directory review asks every tool for a \`title\` and hint annotations, and its portal flags tools missing them${tool.title ? "; it has flagged tools that set only the top-level `title`" : ""}.`,
+    why: `MCP tool ${toolLabel(tool)} has no non-empty string in \`annotations.title\`.${topLevel} Anthropic's Connectors Directory review asks every tool for a \`title\` and hint annotations.`,
     fix:
       tool.annotations.state === "absent"
-        ? `Add \`annotations: { title: ${JSON.stringify(suggested)}, readOnlyHint: true }\` (or \`destructiveHint: true\` for a tool that changes data).`
+        ? `Add \`annotations: { title: ${JSON.stringify(suggested)} }\`. Then set \`readOnlyHint: true\` if the tool only reads, or \`destructiveHint: true\` if it changes or deletes data (mcp/tools/require-safety-hint reports a tool with neither).`
         : `Add \`title: ${JSON.stringify(suggested)}\` to the tool's annotations.`,
     brief: `no annotations.title; add title: ${JSON.stringify(suggested)}`,
   };

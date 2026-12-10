@@ -1,0 +1,16 @@
+{
+  "rule": "nuxt/routing/no-router-navigation-in-setup",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "sink",
+      "file": "app/components/dashboard/migrate/Index.vue",
+      "note": "sink sets ssr: false, so the immediate watcher only canonicalises the tab query in the browser"
+    },
+    {
+      "corpus": "sink",
+      "file": "app/pages/dashboard/link.vue",
+      "note": "router.replace sits in an onLinkUpdate callback of a Pinia store that registers it on a createEventHook, so it runs later"
+    }
+  ]
+}

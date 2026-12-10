@@ -22,6 +22,7 @@ import { noRuntimeConfigInResponse } from "./no-runtime-config-in-response.js";
 import { requireWaitUntilForBackgroundWork } from "./require-waituntil-for-background-work.js";
 import { noUndeclaredStorageMount } from "./no-undeclared-storage-mount.js";
 import { noRequestDataInModuleState } from "./no-request-data-in-module-state.js";
+import { requireDeclaredGuard } from "./require-declared-guard.js";
 
 export {
   noUseNuxtAppInNitro,
@@ -47,6 +48,7 @@ export {
   requireWaitUntilForBackgroundWork,
   noUndeclaredStorageMount,
   noRequestDataInModuleState,
+  requireDeclaredGuard,
 };
 
 const rules = [
@@ -57,11 +59,9 @@ const rules = [
   noV2Imports,
   noClientComposablesInServer,
   noBrowserApiInServer,
-  preferRouteMethodSuffix,
   requireDefaultHandler,
   noUnguardedAlsEnterWith,
   requireAbsoluteGeneratedPaths,
-  noProcessEnvInServer,
   preferNitroH3Import,
   declareNitroDependency,
   requireVariesForHeaderRead,
@@ -70,9 +70,16 @@ const rules = [
   noRuntimeConfigInResponse,
   requireWaitUntilForBackgroundWork,
   noRequestDataInModuleState,
+  requireDeclaredGuard,
 ];
 
-const strictOnlyRules = [preferServerUtils, noModuleScopeResponseCache, noUndeclaredStorageMount];
+const strictOnlyRules = [
+  preferServerUtils,
+  noModuleScopeResponseCache,
+  noUndeclaredStorageMount,
+  preferRouteMethodSuffix,
+  noProcessEnvInServer,
+];
 
 const nitroRulePack = defineRulePack({
   name: "vite-doctor/nitro",

@@ -57,10 +57,12 @@ export const doctorInternalDiagnostics = defineDiagnostics({
     DOC0020: {
       why: (params: { ruleId: string; reason?: string }) =>
         `Invalid config for rule "${params.ruleId}"${params.reason ? `: ${params.reason}` : "."}`,
-      fix: (params: { ruleId: string; doctorRuleIds?: string }) =>
+      fix: (params: { ruleId: string; doctorRuleIds?: string; unknownRule?: boolean }) =>
         params.doctorRuleIds
           ? `Remove "${params.ruleId}" from the config. Doctor Rule IDs that config can set are ${params.doctorRuleIds}, and they take "off" or a severity string.`
-          : 'Use "off", a severity string, or a [severity, options] tuple.',
+          : params.unknownRule
+            ? `Remove "${params.ruleId}" or register a Rule with that ID.`
+            : 'Use "off", a severity string, or a [severity, options] tuple.',
     },
     DOC0021: {
       why: (params: { ruleId: string; code?: string }) =>
@@ -121,12 +123,14 @@ export const doctorInternalDiagnostics = defineDiagnostics({
       fix: "Make the entry module's default export a Doctor Extension, rebuild the package that registers it, and regenerate host inventory (for Nuxt, run nuxt prepare) before retrying the Doctor Run.",
     },
     DOC0035: {
-      why: (params: { index?: number; reason: string; field?: "analyses" }) =>
+      why: (params: { index?: number; reason: string; field?: "analyses" | "guards" }) =>
         `Invalid Doctor config at ${params.field ?? "overrides"}${params.index === undefined ? "" : `[${params.index}]`}: ${params.reason}`,
-      fix: (params: { field?: "analyses" }) =>
+      fix: (params: { field?: "analyses" | "guards" }) =>
         params.field === "analyses"
           ? 'List analyses by name, such as { "analyses": ["dead-code"] }.'
-          : 'Give each override a non-empty `files` array of globs and optional `rules` and `extends`, such as { "files": ["playground/**"], "rules": { "vue/props/no-unused-props": "off" } }.',
+          : params.field === "guards"
+            ? 'Give each guard a route glob and the guard function\'s name, such as { "guards": [{ "routes": "/api/admin/**", "guard": "requireAdmin" }] }, with optional "methods" such as ["POST"].'
+            : 'Give each override a non-empty `files` array of globs and optional `rules` and `extends`, such as { "files": ["playground/**"], "rules": { "vue/props/no-unused-props": "off" } }.',
     },
     DOC0042: {
       why: (params: { pack: string; key: string; keys: string }) =>
@@ -162,10 +166,6 @@ interface UnknownRuleHook {
 
 function unknownRuleHookFix(params: UnknownRuleHook): string {
   switch (params.reason) {
-    case "removed-script-node":
-      return 'The catch-all ScriptNode hook was removed. Move its body into visitors for the node types it checked: `ScriptNode(node) { if (node.type !== "CallExpression") return; ... }` becomes `CallExpression(node) { ... }`.';
-    case "removed-template-node":
-      return "The catch-all TemplateNode hook was removed. Move its body into template visitors keyed by node kind, such as `template: { element(node) {} }`.";
     case "lifecycle-on-file":
       return 'Lifecycle hooks run only on workspace and manifest Rules. Set meta.execution to "workspace" or "manifest", or do the work in create() and node visitors.';
     case "node-on-lifecycle":

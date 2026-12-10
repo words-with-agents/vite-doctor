@@ -6,7 +6,10 @@ import type { SourceFileHandle, SourceRange } from "./primitives.js";
 export interface ImportFact {
   source: string;
   specifiers: string[];
+  /** Vue script runtime import names; null represents a namespace import. */
+  runtimeImportedNames?: Array<string | null>;
   kind: "value" | "type" | "mixed";
+  inlineTypeOnly?: true;
   range?: SourceRange;
 }
 
@@ -21,6 +24,7 @@ export interface ExportFact {
 export interface ReExportFact {
   source: string;
   typeOnly: boolean;
+  inlineTypeOnly?: true;
   range?: SourceRange;
 }
 
@@ -51,6 +55,17 @@ export interface TemplateFact {
   range?: SourceRange;
 }
 
+/** What one file adds to the report's `metrics`. Counts the file has none of are left out. */
+export interface FileMetrics {
+  any?: number;
+  assertions?: number;
+  nonNull?: number;
+  constantCatches?: number;
+  longestFunction?: { lines: number; line: number; name: string };
+  /** Body hashes of named function definitions, for clone copies. */
+  bodyHashes?: string[];
+}
+
 export interface FileFacts {
   fileId: number;
   path: string;
@@ -71,6 +86,8 @@ export interface FileFacts {
   diagnosticsHints: string[];
   /** Component facts of a Vue SFC with a script or template. */
   component?: ComponentFacts;
+  /** Set for a file with a script. */
+  metrics?: FileMetrics;
 }
 
 /** A component a Vue SFC template renders, and what the template passes to it. */
@@ -160,6 +177,8 @@ export interface ComponentSlotHost {
   usage: number;
   /** The slot name, such as `default` or `footer`; null when the name is dynamic. */
   slot: string | null;
+  /** The slot supplies one element or component VNode without expanding an outlet. */
+  singleVNode?: true;
 }
 
 /** A `<slot>` outlet in a Vue SFC template. */
@@ -168,12 +187,16 @@ export interface ComponentSlotOutletFact {
   name: string | null;
   /** Whether the outlet or an ancestor may not render, as for `ComponentUsageFact.conditional`. */
   conditional: boolean;
+  /** The outlet is not guarded by a nested branch or by slot fallback within its root branch. */
+  unguardedInRoot?: true;
   /** Whether the outlet or an ancestor has `v-for`. */
   inFor: boolean;
   /** The nearest enclosing component usage in the same template, as for `ComponentUsageFact.host`. */
   host?: ComponentSlotHost;
   /** Vue built-in components that enclose it in the same template, as written. */
   builtInHosts: string[];
+  /** All enclosing built-ins forward the outlet when it supplies one VNode. */
+  builtInHostsForwardSlot?: true;
   range: SourceRange;
 }
 
@@ -212,9 +235,13 @@ export interface ComponentFacts {
   /** A Nuxt inline route rule might disable SSR. */
   inlineRouteRulesMayDisableSsr: boolean;
   dynamicRenders: Array<{
+    offset: number;
     wrappers: ComponentUsageFact["wrappers"];
     binding?: string;
     name?: string;
+    /** Camelized keys of the object literals `v-bind="{ ... }"` passes to whatever renders. */
+    boundKeys?: string[];
+    loop?: { list: string; member?: string };
   }>;
   /** Script lookup calls whose result is only used as a dynamic template component. */
   templateOnlyDynamicLookups?: Array<{ binding: string; offset: number }>;
@@ -331,10 +358,18 @@ export interface ComponentNode {
   callers: ComponentUsageEdge[];
   /** Resolved dynamic renders, separate from static usages and their prop contracts. */
   dynamicRenders?: Array<
-    Pick<ComponentUsageEdge, "clientOnlySlot" | "unknownSsrSlot" | "nuxtMode"> & { target: string }
+    Pick<ComponentUsageEdge, "clientOnlySlot" | "unknownSsrSlot" | "nuxtMode"> & {
+      target: string;
+      offset: number;
+      boundKeys?: string[];
+    }
   >;
   /** A dynamic component outside a recognized client-only default slot may render other SFCs. */
   hasUnresolvedDynamicRender?: true;
+  /** Object-bind keys of dynamic renders that reach this SFC. */
+  boundContractKeys?: Set<string>;
+  /** Object-bind keys of a dynamic render whose registry entry Doctor cannot tie to the rendered list. */
+  unlinkedContractKeys?: Set<string>;
   unresolvedDynamicNames?: string[];
   /** A reference can render this SFC on the server outside the tracked static and dynamic usages. */
   hasUntrackedImporter?: true;
@@ -350,6 +385,7 @@ export interface ComponentNode {
 export interface ComponentUsageGraph {
   /** Every Vue SFC in the Doctor Run with component facts, keyed by absolute path. */
   components: ReadonlyMap<string, ComponentNode>;
+  nuxtImports?: Array<{ from: string; to: string; name: string; range: SourceRange }>;
   /**
    * Usages Doctor cannot resolve to an SFC in the run: globally registered or auto-imported
    * components without a known registry entry, package components, and namespaced tags.
@@ -366,6 +402,8 @@ export interface ImportGraphEdge {
   from: string;
   /** The imported file, when the specifier resolves to a source file in the Doctor Run. */
   to?: string;
+  /** Alias target backed by the current Nuxt manifest, not by a conventional directory guess. */
+  manifestAliasTarget?: string;
   /**
    * The specifier as written, such as `./b` or `~/utils/format`. For an `auto-import` edge, the
    * auto-imported identifier, such as `useCart`.
@@ -384,6 +422,8 @@ export interface ImportGraphEdge {
   requiresVerbatimModuleSyntax?: boolean;
   /** Whether TypeScript erases the dependency: `import type` or `export type ... from`. */
   typeOnly: boolean;
+  /** All specifiers are marked `type` inline. TS can retain an empty import or re-export. */
+  inlineTypeOnly?: true;
   /**
    * The import or re-export declaration, the `import()` call, or the file's first
    * unshadowed reference to the auto-imported identifier (or its imported name in `#imports`).
@@ -473,6 +513,8 @@ export interface ExportUsageIndex {
 export interface ImportGraph {
   /** Every source file in the Doctor Run with File Facts, as absolute paths. */
   files: readonly string[];
+  /** Whether configured source filters can leave imports out of the graph. */
+  restrictedSourceSelection: boolean;
   /**
    * Every import, re-export, literal dynamic import, and project-owned Nuxt auto-import. Each
    * file's written edges come in source order, followed by its auto-import edges.

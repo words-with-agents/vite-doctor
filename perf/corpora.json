@@ -76,5 +76,274 @@
     "sha": "ad980b1c0a785bf091895ee70aeb524c92f3e6d4",
     "precision": true,
     "optIn": true
+  },
+  {
+    "name": "elk",
+    "description": "Nuxt 3 Mastodon client, UnoCSS, Pinia, @nuxtjs/i18n",
+    "repo": "https://github.com/elk-zone/elk",
+    "sha": "8b6ffc779891afa4282fd50545e90719a5e575b7",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "nuxt-com",
+    "description": "Nuxt site, Nuxt UI v4, Tailwind v4, Nitro routes, i18n",
+    "repo": "https://github.com/nuxt/nuxt.com",
+    "sha": "027dd2dc23a1eb128308517a72a4ace8797ebc1b",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "nuxt-ui-dashboard",
+    "description": "Nuxt UI v4 dashboard template, Tailwind v4",
+    "repo": "https://github.com/nuxt-ui-templates/dashboard",
+    "sha": "65379edff099a11de819940fe593bf2140790d8f",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "nuxt-ui-landing",
+    "description": "Nuxt UI v4 landing template, Tailwind v4",
+    "repo": "https://github.com/nuxt-ui-templates/landing",
+    "sha": "180cdd3fe07f844042f6ea72df455adc09c32975",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "nuxt-ui-docs",
+    "description": "Nuxt UI v4 docs template, Nuxt Content",
+    "repo": "https://github.com/nuxt-ui-templates/docs",
+    "sha": "b71d1fcd277aeaf8435aa39998337ef8eedd9af6",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "nuxt-ui-chat",
+    "description": "Nuxt UI v4 chat template, Nitro server routes",
+    "repo": "https://github.com/nuxt-ui-templates/chat",
+    "sha": "b9404c010084352687f0876d16b3cd083c6b15ba",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "nuxt-ui-portfolio",
+    "description": "Nuxt UI v4 portfolio template, Nuxt Content",
+    "repo": "https://github.com/nuxt-ui-templates/portfolio",
+    "sha": "bf5b592eae58641461f3759203b36f931380a2ce",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "vitesse",
+    "description": "Vite + Vue SPA, UnoCSS, vue-i18n, Pinia",
+    "repo": "https://github.com/antfu-collective/vitesse",
+    "sha": "a8785264f83c2ebe1b3cf689296775a4949957c8",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "slidev",
+    "description": "Vite + Vue monorepo, UnoCSS, VitePress docs",
+    "repo": "https://github.com/slidevjs/slidev",
+    "sha": "dd05e1d93e4fd1aa23ff68714f25886abac92be2",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "nuxt-devtools",
+    "description": "Nuxt DevTools monorepo, UnoCSS, Nitro, VitePress docs",
+    "repo": "https://github.com/nuxt/devtools",
+    "sha": "ee09f7dd0354112c97eb8f2d95a8471f30dac2b1",
+    "precision": true,
+    "optIn": true,
+    "campaign": true,
+    "prepareCommands": [
+      ["pnpm", "-r", "--filter", "./packages/*", "run", "stub"],
+      [
+        "pnpm",
+        "-C",
+        "playgrounds-ecosystem/modules",
+        "install",
+        "--frozen-lockfile",
+        "--ignore-scripts"
+      ]
+    ]
+  },
+  {
+    "name": "vue-vben-admin",
+    "description": "Large Vue 3 admin monorepo, Tailwind, Pinia, vue-i18n",
+    "repo": "https://github.com/vbenjs/vue-vben-admin",
+    "sha": "1b46346fd1fad2aeabae9d379341471821eb753f",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "soybean-admin",
+    "description": "Vite + Vue admin SPA, UnoCSS, Pinia, vue-i18n",
+    "repo": "https://github.com/soybeanjs/soybean-admin",
+    "sha": "61f2e7ff52de4448696f5d0b5ecaf38f171bc2f5",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "hoppscotch",
+    "description": "Large Vue 3 monorepo, Tailwind v3, vue-i18n",
+    "repo": "https://github.com/hoppscotch/hoppscotch",
+    "sha": "f690151d3f262c97305f87ddf141c6c39699b21e",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "koel",
+    "description": "Laravel + Vue 3 SPA, Vite, Tailwind",
+    "repo": "https://github.com/koel/koel",
+    "sha": "b5a0069bcc20c67ba6aff429e7c59b4db7f8c73e",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "capgo",
+    "description": "Vue 3 + Vite web app, Tailwind, Pinia, vue-i18n",
+    "repo": "https://github.com/Cap-go/capgo.app",
+    "sha": "a4a9685ee828e179c4cd3352da43bbed9fb67d82",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "nuxt-movies",
+    "description": "Nuxt app, Tailwind, Nitro server routes",
+    "repo": "https://github.com/nuxt/movies",
+    "sha": "0922223bb4111a4ed317115ee9dbca792760bea8",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "atidone",
+    "description": "Nuxt UI app, NuxtHub, Nitro server routes",
+    "repo": "https://github.com/atinux/atidone",
+    "sha": "315fd7abcd7390ae28c9c1bcfde26b874294c9e3",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "sink",
+    "description": "Nuxt + shadcn-vue, Tailwind, Nitro server routes",
+    "repo": "https://github.com/miantiao-me/Sink",
+    "sha": "ca157b2f2b9960a882734c5c50cd9888044c5695",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "activist",
+    "description": "Nuxt app, Tailwind, Pinia, @nuxtjs/i18n",
+    "repo": "https://github.com/activist-org/activist",
+    "sha": "83eeda1bf4a171461f799c67216908f50d8adf11",
+    "precision": true,
+    "optIn": true,
+    "campaign": true,
+    "root": "frontend"
+  },
+  {
+    "name": "v3-admin-vite",
+    "description": "Vite + Vue admin SPA, UnoCSS, Pinia",
+    "repo": "https://github.com/un-pany/v3-admin-vite",
+    "sha": "9d781ad3765b91561eec904a3d7258c9e57e025e",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "shadcn-vue-admin",
+    "description": "Vite + Vue admin, shadcn-vue, Tailwind v4, Pinia",
+    "repo": "https://github.com/Whbbit1999/shadcn-vue-admin",
+    "sha": "52942ca56fc592e111402bef8003139a6b3b17c0",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "kun-galgame",
+    "description": "Nuxt forum, Tailwind, Pinia, Nitro server routes",
+    "repo": "https://github.com/KunMoe/kun-galgame-forum",
+    "sha": "27bb9dc834ba21b03b0cc330fb0d6b0dfe5af38b",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "vuesion",
+    "description": "Nuxt + Vue starter, Tailwind, Pinia, vue-i18n",
+    "repo": "https://github.com/vuesion/vuesion",
+    "sha": "db9789acecd539bf4363f015ea8037b9d69a7147",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "artsite",
+    "description": "Nuxt portfolio site, Tailwind v4, Nitro server routes, i18n",
+    "repo": "https://github.com/ArthurDanjou/artsite",
+    "sha": "bc2ea5fd55592331e9e44a791c6a53cdc01fc746",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "agency-os",
+    "description": "Nuxt 3 + Directus, Tailwind v3, Nuxt UI",
+    "repo": "https://github.com/directus-labs/agency-os",
+    "sha": "9201dd07dd61b4e79a58c42865af2db94a8e45f2",
+    "precision": true,
+    "optIn": true,
+    "campaign": true,
+    "root": "nuxt"
+  },
+  {
+    "name": "fantastic-admin",
+    "description": "Vue 3 admin framework, UnoCSS, Pinia",
+    "repo": "https://github.com/fantastic-admin/basic",
+    "sha": "d5632daf0c6796681be65b1385bea20687cbca7c",
+    "precision": true,
+    "optIn": true,
+    "campaign": true
+  },
+  {
+    "name": "vueuse",
+    "description": "Vue monorepo with VitePress site, UnoCSS",
+    "repo": "https://github.com/vueuse/vueuse",
+    "sha": "6680e578f1499c2071dcbf2c8e94dd0aa235745c",
+    "precision": true,
+    "optIn": true,
+    "campaign": true,
+    "installTimeout": 30,
+    "prepareCommands": [
+      ["pnpm", "exec", "turbo", "run", "update", "-F", "@vueuse/metadata"],
+      ["pnpm", "exec", "turbo", "run", "build", "-F", "@vueuse/nuxt..."]
+    ]
+  },
+  {
+    "name": "vitest",
+    "description": "Large monorepo with VitePress docs and Vue UI",
+    "repo": "https://github.com/vitest-dev/vitest",
+    "sha": "fa8530230d0b7845c71b148954c171e1fd03cc85",
+    "precision": true,
+    "campaign": true
   }
 ]

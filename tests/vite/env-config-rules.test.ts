@@ -344,16 +344,39 @@ export default { environments: {
     ).toEqual([]);
   });
 
-  test("leaves secret-looking names to VITE0009 and untyped hints to the unexposed check", async () => {
+  test.each([
+    "[{ name: 'local-env', config: { handler() {} } }]",
+    "[[false, { name: 'local-env', configEnvironment() {} }]]",
+    "[{ name: 'local-env', configResolved() {} }]",
+    "[{ name: 'local-env', apply() { return true } }]",
+    "[makePlugin()]",
+  ])("leaves env exposure unknown for plugins: %s", async (plugins) => {
+    expect(
+      await run([noUnprefixedClientEnv, noClientSecretPattern], {
+        "vite.config.ts": config(`{ plugins: ${plugins} }`),
+        "src/main.ts": "console.log(import.meta.env.APP_TOKEN)",
+      }),
+    ).toEqual([expect.stringMatching(/^VITE0009: import\.meta\.env\.APP_TOKEN/)]);
+  });
+
+  test.each([
+    "{}",
+    "{ plugins: [false, [{ name: 'transform-only', apply: 'build', transform() {} }]] }",
+  ])("reports unexposed keys without secret-pattern or typing diagnostics: %s", async (body) => {
     expect(
       await run([noUnprefixedClientEnv, noClientSecretPattern, noUntypedEnv], {
-        "vite.config.ts": config("{}"),
+        "vite.config.ts": config(body),
         "src/main.ts": "console.log(import.meta.env.API_URL, import.meta.env.DB_PASSWORD)",
       }),
     ).toEqual([
-      "VITE0009: import.meta.env.DB_PASSWORD looks like a secret and may be exposed to the browser.",
       expect.stringMatching(/^VITE0030: import\.meta\.env\.API_URL is undefined/),
+      expect.stringMatching(/^VITE0030: import\.meta\.env\.DB_PASSWORD is undefined/),
     ]);
+  });
+
+  test("VITE0009 is Strict-only", () => {
+    expect(viteRulePack.presets?.recommended).not.toContain(noClientSecretPattern.meta.id);
+    expect(viteRulePack.presets?.strict).toContain(noClientSecretPattern.meta.id);
   });
 
   test("VITE0011 still reports untyped keys Vite exposes", async () => {
@@ -403,7 +426,7 @@ export default defineConfig(({ mode }) => {
 })`,
       }),
     ).toEqual([
-      'VITE0004: Vite define "__FLAGS__" uses a non-primitive replacement value.',
+      'VITE0004: Vite define "__FLAGS__" is neither a literal nor a JSON.stringify(...) call. If it evaluates to a string, Vite inserts that string into the code as an expression.',
       expect.stringMatching(/^VITE0031: Vite define "process\.env" receives every variable/),
     ]);
   });

@@ -1,12 +1,7 @@
 import type { SFCDescriptor } from "@vue/compiler-sfc";
 import type { Program } from "oxc-parser";
-import type {
-  DoctorRule,
-  RuleContext,
-  TemplateChildNode,
-  TemplateElementNode,
-} from "../../../../core/index.js";
-import { findTemplateDirective, TemplateNodeType } from "../../../../core/rule-authoring.js";
+import type { DoctorRule, RuleContext, TemplateElementNode } from "../../../../core/index.js";
+import { TemplateNodeType } from "../../../../core/rule-authoring.js";
 import { camelize } from "../../../../core/internal/component-facts.js";
 import {
   moduleExportName,
@@ -17,10 +12,9 @@ import {
   type NodeOf,
   type WrapperSet,
 } from "../../../../core/ast.js";
-import { createEslintVueRule, createRule } from "./shared.js";
+import { createEslintVueRule, createRule, fallthroughRoots } from "./shared.js";
 
 const RULE_ID = "vue/props/no-unused-props";
-const NON_INHERITING_ROOT_TAGS = new Set(["Teleport", "teleport", "Suspense", "suspense"]);
 
 const PROPS_HELPERS_ESLINT_FOLLOWS = new Set(["toRefs", "toRef"]);
 
@@ -32,7 +26,18 @@ export const noUnusedProps = withCompleteReferences(
     templateReferences: true,
     keepMessage: (message, ctx) => {
       const name = /^'([^']+)'/.exec(message.message)?.[1];
-      return !name || !propsKeptOffRoot(ctx).has(name);
+      return (
+        !name ||
+        (!propsKeptOffRoot(ctx).has(name) &&
+          !boundContracts.get(ctx.file)?.bound?.has(camelize(name)))
+      );
+    },
+    // A render function's slot Doctor could not link by type may still pass this prop.
+    messageConfidence: (message, ctx) => {
+      const name = /^'([^']+)'/.exec(message.message)?.[1];
+      return name && boundContracts.get(ctx.file)?.unlinked?.has(camelize(name))
+        ? "heuristic-medium"
+        : undefined;
     },
     meta: {
       id: RULE_ID,
@@ -42,7 +47,8 @@ export const noUnusedProps = withCompleteReferences(
       confidence: "heuristic-high",
       fixable: false,
       docsUrl: "https://eslint.vuejs.org/rules/no-unused-properties.html",
-      requires: { sfc: true, vue: true },
+      cacheScope: "none",
+      requires: { sfc: true, vue: true, crossFile: true },
     },
   }),
 );
@@ -55,7 +61,7 @@ export const noUnusedProps = withCompleteReferences(
 function withCompleteReferences(rule: DoctorRule): DoctorRule {
   return createRule({
     meta: rule.meta,
-    create(ctx) {
+    async create(ctx) {
       if (rendersMarkdown(ctx.file.relativePath)) return;
       // Boundary: the SFC handle types its descriptor `unknown`; it is the compiler-sfc descriptor.
       const template = (ctx.file.sfc?.descriptor as SFCDescriptor | undefined)?.template;
@@ -63,10 +69,21 @@ function withCompleteReferences(rule: DoctorRule): DoctorRule {
       const propsNames = propsObjectNames(ctx);
       if (propsNames === null) return;
       if (templateUsesWholeProps(template?.content ?? "", propsNames)) return;
+      const graph = await ctx.inventory.componentUsage();
+      const node = graph.components.get(ctx.file.path);
+      boundContracts.set(ctx.file, {
+        bound: node?.boundContractKeys,
+        unlinked: node?.unlinkedContractKeys,
+      });
       return rule.create(ctx);
     },
   });
 }
+
+const boundContracts = new WeakMap<
+  object,
+  { bound: Set<string> | undefined; unlinked: Set<string> | undefined }
+>();
 
 function mergedProgram(ctx: RuleContext): Program | undefined {
   return ctx.file.sfc?.getScriptAst("merged") ?? undefined;
@@ -207,36 +224,13 @@ function propsKeptOffRoot(ctx: RuleContext): Set<string> {
   const program = mergedProgram(ctx);
   const template = ctx.file.sfc?.getTemplateAst();
   if (!template || inheritsNoAttrs(program)) return kept;
-  const root = singleRoot(template.children)?.filter(
-    (element) => element.tagType !== 1 || !NON_INHERITING_ROOT_TAGS.has(element.tag),
-  );
-  if (!root?.length) return kept;
+  const root = fallthroughRoots(template.children).map(({ element }) => element);
+  if (!root.length) return kept;
   const nativeRootsOnly = root.every((element) => element.tagType === 0);
   for (const [name, structured] of declaredProps(program, nativeRootsOnly)) {
     if (structured || isRootAttribute(name, root)) kept.add(name);
   }
   return kept;
-}
-
-/** The root tags attrs fall through to, one per `v-if` branch, or `undefined` for a fragment. */
-function singleRoot(children: TemplateChildNode[]): TemplateElementNode[] | undefined {
-  const groups: TemplateElementNode[][] = [];
-  for (const child of children) {
-    if (child.type === TemplateNodeType.COMMENT) continue;
-    if (child.type === TemplateNodeType.TEXT && !child.content.trim()) continue;
-    if (child.type !== TemplateNodeType.ELEMENT) return undefined;
-    const chained = findTemplateDirective(child, "else-if") || findTemplateDirective(child, "else");
-    const last = groups.at(-1);
-    if (chained && last) last.push(child);
-    else groups.push([child]);
-  }
-  const root = groups.at(0);
-  if (groups.length !== 1 || !root) return undefined;
-  const fallsThrough = root.every(
-    (element) =>
-      (element.tagType === 0 || element.tagType === 1) && !findTemplateDirective(element, "for"),
-  );
-  return fallsThrough ? root : undefined;
 }
 
 function isRootAttribute(prop: string, root: TemplateElementNode[]): boolean {

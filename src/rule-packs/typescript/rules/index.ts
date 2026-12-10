@@ -14,10 +14,14 @@ export { noFallbackAfterProof } from "./no-fallback-after-proof.js";
 export { noIdentityHelperAssertion } from "./no-identity-helper-assertion.js";
 export { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
 export { noNeverUnderSafety } from "./no-never-under-safety.js";
+export { noRestatedUnion } from "./no-restated-union.js";
 export { noObjectParameters } from "./no-object-parameters.js";
 export { noRepeatedSafetyReason } from "./no-repeated-safety-reason.js";
 export { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
-export { noUnvalidatedDeserialization } from "./no-unvalidated-deserialization.js";
+export {
+  noUnvalidatedDeserialization,
+  noUnvalidatedFileDeserialization,
+} from "./no-unvalidated-deserialization.js";
 export { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
 export { safetyWitnessRunsFirst } from "./safety-witness-runs-first.js";
 
@@ -33,10 +37,14 @@ import { noFallbackAfterProof } from "./no-fallback-after-proof.js";
 import { noIdentityHelperAssertion } from "./no-identity-helper-assertion.js";
 import { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
 import { noNeverUnderSafety } from "./no-never-under-safety.js";
+import { noRestatedUnion } from "./no-restated-union.js";
 import { noObjectParameters } from "./no-object-parameters.js";
 import { noRepeatedSafetyReason } from "./no-repeated-safety-reason.js";
 import { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
-import { noUnvalidatedDeserialization } from "./no-unvalidated-deserialization.js";
+import {
+  noUnvalidatedDeserialization,
+  noUnvalidatedFileDeserialization,
+} from "./no-unvalidated-deserialization.js";
 import { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
 import { safetyWitnessRunsFirst } from "./safety-witness-runs-first.js";
 
@@ -46,15 +54,14 @@ import { noKnownValueWidening } from "./no-known-value-widening.js";
 import { noWidenThenAssert } from "./no-widen-then-assert.js";
 import { noReduceAccumulatorCopy } from "./no-reduce-accumulator-copy.js";
 
-const recommendedRules = [noChainedTypeAssertions, noUnvalidatedDeserialization];
-
 const strictRules = [
   noArrayFilterMap,
   noKnownValueWidening,
   noWidenThenAssert,
   noReduceAccumulatorCopy,
   noCallerChosenResultType,
-  ...recommendedRules,
+  noUnvalidatedDeserialization,
+  noUnvalidatedFileDeserialization,
   noCrossRealmWebInstanceof,
   noCrossRealmBuiltinInstanceof,
   noCrossRealmPrototypeIdentity,
@@ -63,15 +70,14 @@ const strictRules = [
   noInheritedKeyLookup,
   noNeverUnderSafety,
   noObjectParameters,
+  noRestatedUnion,
   noUnknownTypeAliases,
   noAnyTypeAliases,
   requireSafetyCommentForTypeAssertion,
   safetyWitnessRunsFirst,
 ];
 
-// Opt-in policy Rules: only a `rules` entry turns them on, so `--strict` stays a set of findings
-// to fix rather than a house style to adopt.
-const optInRules = [noComments, maxLines, noRepeatedSafetyReason];
+const optInRules = [noChainedTypeAssertions, noComments, maxLines, noRepeatedSafetyReason];
 
 const typescriptRulePack = defineRulePack({
   name: "vite-doctor/typescript",
@@ -81,7 +87,7 @@ const typescriptRulePack = defineRulePack({
   },
   rules: [...strictRules, ...optInRules],
   presets: {
-    recommended: recommendedRules.map((rule) => rule.meta.id),
+    recommended: [],
     strict: strictRules.map((rule) => rule.meta.id),
   },
 });

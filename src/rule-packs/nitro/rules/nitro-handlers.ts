@@ -1,12 +1,13 @@
-import type { ObjectProperty } from "oxc-parser";
 import type { ScopeVariable, ScriptScope } from "../../../core/internal/script-scope.js";
 import {
+  type ObjectMember,
   scopeProgram,
   propertyKey,
   scopeNode,
   unwrapExpression,
   TYPE_PARENS_CHAIN,
   type Node,
+  type NodeOf,
   walk,
   type FunctionNode,
   isFunctionNode,
@@ -105,7 +106,7 @@ export function constInitializer(
   return undefined;
 }
 
-function isHandlerProperty(property: Node): property is ObjectProperty {
+function isHandlerProperty(property: Node): property is ObjectMember {
   return (
     property.type === "Property" &&
     !property.computed &&
@@ -146,10 +147,7 @@ export function nitroHandlerFunction(
   return resolveHandler(expression);
 }
 
-/**
- * Follow a registered file's default export to its function or factory callback.
- */
-export function nitroHandlerFunctions(scope: ScriptScope): FunctionNode[] {
+function nitroDefaultExport(scope: ScriptScope): Node | undefined {
   for (const statement of scopeProgram(scope).body) {
     const exported =
       statement.type === "ExportDefaultDeclaration"
@@ -159,12 +157,34 @@ export function nitroHandlerFunctions(scope: ScriptScope): FunctionNode[] {
               (specifier) => propertyKey(specifier.exported, false) === "default",
             )?.local
           : undefined;
-    if (exported) {
-      const handler = nitroHandlerFunction(scope, exported);
-      return handler ? [handler] : [];
-    }
+    if (exported) return exported;
   }
-  return [];
+  return undefined;
+}
+
+/** Follow a registered file's default export to its function or factory callback. */
+export function nitroHandlerFunctions(scope: ScriptScope): FunctionNode[] {
+  const handler = nitroHandlerFunction(scope, nitroDefaultExport(scope));
+  return handler ? [handler] : [];
+}
+
+export function nitroHandlerOptions(scope: ScriptScope): NodeOf<"ObjectExpression"> | undefined {
+  let node = unwrapExpression(nitroDefaultExport(scope), TYPE_PARENS_CHAIN);
+  const seen = new Set<Node>();
+  while (node?.type === "Identifier" && !seen.has(node)) {
+    seen.add(node);
+    node = unwrapExpression(constInitializer(scope, node), TYPE_PARENS_CHAIN);
+  }
+  if (node?.type !== "CallExpression" || node.optional) return undefined;
+  const callee = unwrapExpression(node.callee, TYPE_PARENS_CHAIN);
+  if (
+    !["defineEventHandler", "eventHandler"].some((name) =>
+      resolvesToImport(scope, callee, name, HANDLER_MODULES),
+    )
+  )
+    return undefined;
+  const options = unwrapExpression(node.arguments.at(0), TYPE_PARENS_CHAIN);
+  return options?.type === "ObjectExpression" ? options : undefined;
 }
 
 /**

@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
 import { glob } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve } from "pathe";
+import { dirname, isAbsolute, join, relative, resolve } from "pathe";
+import { isInsideOrSame } from "../project-paths.js";
+import { projectRootPaths } from "./root-paths.js";
 import type {
   AutoImportEntry,
   DoctorFramework,
@@ -14,7 +16,6 @@ import type {
 import {
   addConsumerSsrEvidence,
   detectWorkspacePackages,
-  manifestSsrEvidence,
   nuxtInventoryOwner,
   owningWorkspacePackage,
   runtimeGraphPackage,
@@ -41,15 +42,17 @@ import {
   readNuxtConfigGranularCachedData,
   readNuxtConfigHydrationSsr,
   readNuxtConfigImportResolver,
+  readNuxtConfigLayerSources,
   readNuxtConfigSsr,
 } from "./nuxt-config.js";
 import { detectProjectSource } from "./project-source.js";
 
 export async function detectProject(
-  root: string,
+  directory: string,
   requested: "auto" | DoctorFramework = "auto",
   runtimeTarget?: RuntimeTarget,
 ): Promise<ProjectInfo> {
+  const { root } = projectRootPaths(directory);
   const packageJson = readJson<{
     name?: string;
     scripts?: Record<string, string>;
@@ -75,12 +78,7 @@ export async function detectProject(
     framework !== "nuxt"
       ? undefined
       : (detectedOwner?.root ?? (requested === "nuxt" ? "." : undefined));
-  const ssr =
-    framework === "nuxt" ||
-    framework === "nitro" ||
-    manifestSsrEvidence(
-      packageJson ? { ...packageJson, exports: undefined, peerDependencies: undefined } : null,
-    ) !== undefined;
+  const ssr = framework === "nuxt" || workspacePackages.some((item) => item.serverRender);
   const isMonorepo =
     workspacePackages.length > 1 ||
     existsSync(join(root, "pnpm-workspace.yaml")) ||
@@ -280,6 +278,7 @@ async function detectNuxt(
     resolvedAppDir:
       manifestCurrent && manifest?.appDir ? resolve(root, manifest.appDir) : undefined,
     appRoots: [...new Set(appRoots)].sort(),
+    clientOnlyAppRoots: clientOnlyAppRoots(root, detectedAppRoots, manifest?.layers, configs),
     autoImportEnabled: manifest
       ? manifest.autoImportEnabled === true
       : builtinImports?.autoImport !== false,
@@ -437,6 +436,38 @@ function missingNuxtManifestGaps(
       files: [manifest],
     },
   ];
+}
+
+function clientOnlyAppRoots(
+  root: string,
+  appRoots: readonly string[],
+  layers: ReadonlyArray<{ root: string }> | undefined,
+  configs: NuxtConfigCache,
+): string[] {
+  const candidates = appRoots.filter(
+    (dir) => dir !== root && readNuxtConfigHydrationSsr(dir, configs) === false,
+  );
+  if (!candidates.length) return [];
+  const layerRoots = new Set((layers ?? []).map((layer) => resolve(root, layer.root)));
+  const consumers = new Set([root, ...appRoots, ...layerRoots]);
+  for (const consumer of consumers) {
+    const sources = readNuxtConfigLayerSources(consumer, configs);
+    if (!sources) return [];
+    for (const source of sources) {
+      const path = resolve(consumer, source);
+      const layer = /(?:^|\/)nuxt\.config\.[cm]?[jt]s$/.test(path) ? dirname(path) : path;
+      layerRoots.add(layer);
+      if (isInsideOrSame(layer, root)) consumers.add(layer);
+    }
+    for (const name of autoRegisteredNuxtLayers(consumer)) {
+      const layer = join(consumer, "layers", name);
+      layerRoots.add(layer);
+      consumers.add(layer);
+    }
+  }
+  return candidates.filter(
+    (dir) => !layerRoots.has(dir) && !isInsideOrSame(dir, join(root, "layers")),
+  );
 }
 
 function isNuxtLayerAppRoot(

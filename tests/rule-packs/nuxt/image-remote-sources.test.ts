@@ -1,6 +1,11 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "pathe";
 import { expect, test } from "vite-plus/test";
+import { runViteDoctor } from "../../../src/doctor.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
 import {
+  nuxtImageRulePack,
   preferNuxtImg,
   preferNuxtPictureForFormats,
 } from "../../../src/rule-packs/nuxt/rules/nuxt-image.ts";
@@ -204,4 +209,37 @@ const mixed = { icon: '/logo.svg' }
 </template>`,
     }),
   ).toEqual(["NUXT0006:8", "NUXT0006:9"]);
+});
+
+test("format advice for a single pinned format is reported by the strict preset only", async () => {
+  const root = mkdtempSync(join(tmpdir(), "vite-doctor-nuxt-image-"));
+  try {
+    const files = {
+      "package.json": JSON.stringify({
+        type: "module",
+        dependencies: { nuxt: "^4.0.0", "@nuxt/image": "^2.0.0" },
+      }),
+      "nuxt.config.ts": "export default defineNuxtConfig({ modules: ['@nuxt/image'] })",
+      "app/components/Card.vue": `<template>
+<NuxtImg src="/poster.png" format="webp" alt="" width="200" height="300" />
+</template>`,
+    };
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), text);
+    }
+    const codes = async (extend: string[]) =>
+      (await runViteDoctor({ root, framework: "nuxt", extends: extend, cache: false })).diagnostics
+        .map((item) => item.code)
+        .filter((code) => code === "NUXT0007");
+    expect(await codes(["auto"])).toEqual([]);
+    expect(await codes(["auto", "nuxt-image/strict"])).toEqual(["NUXT0007"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("NUXT0006 is part of the strict preset only", () => {
+  expect(nuxtImageRulePack.presets.recommended).not.toContain(preferNuxtImg.meta.id);
+  expect(nuxtImageRulePack.presets.strict).toContain(preferNuxtImg.meta.id);
 });

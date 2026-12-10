@@ -21,6 +21,8 @@ export interface NuxtProjectInfo {
   appDir: string;
   resolvedAppDir?: string;
   appRoots: string[];
+  /** Nested Nuxt apps that build on their own with `ssr: false`. */
+  clientOnlyAppRoots?: string[];
   autoImportEnabled: boolean;
   autoImportHasResolver?: boolean;
   autoImportHasConfiguredResolver?: boolean;
@@ -78,7 +80,7 @@ export interface NuxtProjectInfo {
     priority: number;
   }>;
   localLayerAliases?: boolean;
-  /** Production-resolved `experimental.buildCache`; unset for development or old manifests. */
+  /** Production-resolved `experimental.buildCache`; unset in development or without a current manifest. */
   productionBuildCache?: boolean;
   asyncContext?: boolean;
   /**
@@ -134,18 +136,21 @@ export interface NuxtProjectInfo {
     isCurrent: boolean;
     serverHandlers?: NuxtDoctorManifest["serverHandlers"];
     resolvedServerHandlers?: NuxtDoctorManifest["serverHandlers"];
+    nitroMajorVersion?: number;
     serverDispatchCaptured?: boolean;
     nitroRegistrationResolutionIncomplete?: boolean;
     resolvedRouteRules?: Record<string, unknown>;
     inlineRouteRules?: boolean;
     routeRulePagesCurrent?: boolean;
     nitroPreset?: string;
+    nitroBuildPreset?: string;
+    nitroBuildStatic?: boolean;
     /** Set only when the manifest is current. */
     nitroStorage?: NuxtNitroStorage;
     resolvedApp?: NuxtDoctorManifest["resolvedApp"];
     resolvedAppCurrent?: Record<NuxtAppInventoryKind, boolean>;
     pages?: NuxtDoctorManifest["pages"];
-    /** Route middleware Nuxt resolved, with absolute paths. Absent in manifests that predate it. */
+    /** Route middleware Nuxt resolved, with absolute paths. Absent without a Doctor manifest. */
     middleware?: NuxtResolvedMiddleware[];
     /** Page routes Nuxt resolved, with absolute files. Absent unless `scanPageMeta` is on. */
     routes?: NuxtResolvedRoute[];
@@ -351,6 +356,10 @@ export interface NuxtDoctorManifest {
   routeRulePageMtimes?: Record<string, number | null>;
   routeRulePageInventory?: Record<string, string[]>;
   nitroPreset?: string;
+  /** Resolved preset from a compiled production Nitro server build. */
+  nitroBuildPreset?: string;
+  /** Whether Nitro completed a static-only production build. */
+  nitroBuildStatic?: boolean;
   /**
    * Storage mount bases in Nitro's resolved options, after every module and layer ran. `storage`
    * holds Nitro 3's `kv`, which Nitro aliases to `storage`.
@@ -365,6 +374,7 @@ export interface NuxtDoctorManifest {
     synthetic?: boolean;
   }>;
   resolvedServerHandlers?: NuxtDoctorManifest["serverHandlers"];
+  nitroMajorVersion?: number;
   /** Resolved handlers cover the active router, apart from rows marked synthetic. */
   serverDispatchCaptured?: boolean;
   serverInventory?: Record<string, string[]>;
@@ -453,11 +463,28 @@ export interface ProjectInfo {
   nuxtModuleDefinitions?: NuxtModuleDefinition[];
   runtimeGraph?: RuntimeGraph;
   nuxtCompatibility?: NuxtCompatibilityInfo;
+  /** @internal Absolute roots of packages whose migration plan replaces nitropack. */
+  nitropackReplacementRoots?: ReadonlySet<string>;
   evidenceGaps?: Array<{ source: string; message: string; files: string[]; instanceKey?: string }>;
   /** Runtime Evidence the run read, so a clean report shows what it covered. */
   evidenceUsed?: Array<{ source: string; message: string }>;
   inventory?: Record<string, unknown>;
   runtimeEvidence?: Record<string, unknown>;
+  /** Declared Guards from Doctor config, so any Rule can read them. */
+  guards?: DeclaredGuard[];
+}
+
+/**
+ * Routes that must run a named guard before they read the request body or storage. Doctor config
+ * declares them under `guards`.
+ */
+export interface DeclaredGuard {
+  /** Route globs, such as `/api/admin/**`. */
+  routes: string | string[];
+  /** The function that guards, such as `requireAdmin`. */
+  guard: string;
+  /** HTTP methods the declaration covers. Unset covers every method. */
+  methods?: string[];
 }
 
 /**
@@ -498,6 +525,13 @@ export interface WorkspacePackage {
    * Project Inventory says whether they render on the server, and for packages without evidence.
    */
   ssr?: string;
+  /**
+   * Why the package renders Vue on a server itself, such as an SSR renderer or framework in its
+   * own manifest, unlike `ssr`, which also counts the packages that render it. `directories`, root
+   * relative, limits it to the VitePress or VuePress sites of a package that mounts a browser app.
+   * Unset for Nuxt packages, libraries, and browser apps.
+   */
+  serverRender?: { reason: string; directories?: string[] };
 }
 
 export interface WorkspaceNuxtInventory extends Pick<

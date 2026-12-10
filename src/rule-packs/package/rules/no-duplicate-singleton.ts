@@ -12,16 +12,23 @@ export const noDuplicateSingleton = createRule({
     id: RULE_ID,
     title: "Install one copy of each singleton package",
     description:
-      "Read pnpm-lock.yaml and find workspace packages and apps whose install reaches two versions of the same major of a package the app must load once, such as vue, nuxt, nitro, h3, vite, react or drizzle-orm. Add packages with the singletons option.",
-    why: "Two versions of a singleton are two module instances. Vue, Pinia, Nuxt and React keep their state per instance, so code from one copy cannot see the other's injections, stores or app context, and h3 and Drizzle reject objects created by the other copy. A lockfile resolves the second copy when one package pins a version or a range that excludes the app's.",
+      "Read pnpm-lock.yaml and find workspace packages and apps whose install reaches two versions of the same major of a package the app must load once, such as vue, nuxt, nitro, h3, vite, react or drizzle-orm. Add packages with the singletons option. Only pnpm lockfiles are read; projects installed with npm, Yarn, or Bun are not checked.",
+    why: "Two versions of a singleton are two module instances. Two copies of Vue, Pinia, Nuxt, or React each keep their own app context, so `inject()`, stores, and composables called from one copy find nothing the other provided. A lockfile resolves the second copy when one package pins a version or a range that excludes the app's.",
     recommendedReplacement:
       "Update the package that resolves the extra version so it accepts the version the rest of the install uses, ideally as a peer, or add a pnpm override for that version and run pnpm install. Doctor reports each duplicate where it enters the workspace, at the package.json entry that leads to it.",
     examples: [
       {
-        title: "Override a transitive pin to the app's Vue",
+        title: "Resolve one version of Vue for the whole install",
         language: "yaml",
-        invalid: "# pnpm-lock.yaml resolves vue 3.5.44 and, through old-ui, vue 3.4.0",
-        valid: "# pnpm-workspace.yaml\noverrides:\n  vue: 3.5.44",
+        filename: "pnpm-lock.yaml",
+        files: {
+          "package.json":
+            '{ "name": "app", "private": true, "dependencies": { "old-ui": "1.0.0", "vue": "^3.5.0" } }',
+        },
+        invalid:
+          "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      old-ui:\n        specifier: 1.0.0\n        version: 1.0.0(vue@3.4.0)\n      vue:\n        specifier: ^3.5.0\n        version: 3.5.44\n\nsnapshots:\n\n  old-ui@1.0.0(vue@3.4.0):\n    dependencies:\n      vue: 3.4.0\n\n  vue@3.5.44: {}\n\n  vue@3.4.0: {}\n",
+        valid:
+          "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      old-ui:\n        specifier: 1.0.0\n        version: 1.0.0(vue@3.5.44)\n      vue:\n        specifier: ^3.5.0\n        version: 3.5.44\n\nsnapshots:\n\n  old-ui@1.0.0(vue@3.5.44):\n    dependencies:\n      vue: 3.5.44\n\n  vue@3.5.44: {}\n\n  vue@3.4.0: {}\n",
       },
     ],
     category: "dependencies",

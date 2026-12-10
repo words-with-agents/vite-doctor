@@ -54,6 +54,7 @@ try {
   verifyServeRunWorker();
   verifyDoctorProcess();
   verifyStdoutOwnership();
+  if (process.platform === "win32") verifyWindowsCodexHook();
   writeFileSync(
     join(fixture, "package.json"),
     `${JSON.stringify({ private: true, dependencies: { nuxt: nuxtVersion } }, null, 2)}\n`,
@@ -71,6 +72,8 @@ try {
   );
   const findingArgs = [
     fixture,
+    "--extends",
+    "auto,nuxt/strict",
     "--rules",
     "nuxt/hydration/no-browser-global-in-universal-code",
     "--format",
@@ -140,6 +143,37 @@ try {
   );
 } finally {
   rmSync(temporary, { recursive: true, force: true });
+}
+
+function verifyWindowsCodexHook() {
+  const args = ["exec", "vite-doctor", "hook", "--print-config", "codex"];
+  const config = execFileSync(pnpmCommand, pnpmArgs(args), {
+    cwd: temporary,
+    env,
+    encoding: "utf8",
+  });
+  const { commandWindows } = JSON.parse(config).hooks.SessionStart[0].hooks[0];
+  assert.ok(commandWindows, "Codex config has no Windows command.");
+  const run = spawnSync(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-Command", commandWindows],
+    {
+      cwd: fixture,
+      env,
+      input: JSON.stringify({
+        cwd: fixture,
+        session_id: "nested",
+        hook_event_name: "SessionStart",
+      }),
+      encoding: "utf8",
+    },
+  );
+  if (run.error) throw run.error;
+  assert.equal(run.status, 0, `PowerShell hook: ${run.stdout}\n${run.stderr}`);
+  const { additionalContext } = JSON.parse(run.stdout).hookSpecificOutput;
+  assert.ok(
+    additionalContext.startsWith(`Project Inventory of ${temporary.replaceAll("\\", "/")}\n`),
+  );
 }
 
 // Start a worker after the report to exercise late stdout without racing an unref'ed worker's exit.
@@ -498,7 +532,7 @@ const server = await createServer({
   customLogger: { info: log, warn: log, warnOnce: log, error: log, clearScreen() {}, hasErrorLogged: () => false, hasWarned: false },
   server: { port: 0, ws: false, watch: null },
   optimizeDeps: { noDiscovery: true },
-  plugins: [doctor({ run: "serve", mode: "warn", cache: false, extensions: mode === "main-thread" ? [{ name: "packed/main-thread", setup() {} }] : [] })],
+  plugins: [doctor({ run: "serve", mode: "warn", cache: false, extends: ["auto", "pinia/strict"], extensions: mode === "main-thread" ? [{ name: "packed/main-thread", setup() {} }] : [] })],
 });
 await server.listen();
 process.stdout.write(await reported);

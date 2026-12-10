@@ -44,6 +44,7 @@ export type NitroHandler = {
 // The Nitro options Doctor reads. Nitro 2 and 3 both fit, so this does not name either version.
 export type NitroOptions = {
   dev?: boolean;
+  static?: boolean;
   preset?: string;
   baseURL?: string;
   buildDir?: string;
@@ -75,7 +76,7 @@ type NitroRollupConfig = {
 
 // The part of the `nitro:init` instance Doctor reads. `unimport` is only on Nitro 2.
 export type NitroInstanceView = {
-  meta?: { majorVersion?: number };
+  meta?: { majorVersion?: number; version?: string };
   options: NitroOptions;
   scannedHandlers: Array<Partial<NitroHandler>>;
   hooks: {
@@ -96,7 +97,11 @@ export type NitroUnimport = {
 export type ComponentDirs = Array<ComponentsOptions["dirs"][number] | null | undefined>;
 
 export type NuxtDoctorEvidence = {
+  perfManifestNonce?: string;
   nitroOptions?: NitroOptions;
+  nitroBuildPreset?: string;
+  nitroBuildStatic?: boolean;
+  nitroMajorVersion?: number;
   routeRulePageMtimes?: NuxtDoctorManifest["routeRulePageMtimes"];
   routeRulePageInventory?: NuxtDoctorManifest["routeRulePageInventory"];
   appRegistration?: NuxtDoctorManifest["appRegistration"];
