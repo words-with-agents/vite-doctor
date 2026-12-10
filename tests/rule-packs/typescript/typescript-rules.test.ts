@@ -38,6 +38,7 @@ describe("TypeScript rule pack", () => {
       "typescript/evidence/no-chained-type-assertions",
       "typescript/strict/no-comments",
       "typescript/strict/max-lines",
+      "typescript/strict/no-repeated-safety-reason",
     ]);
     expect(typescriptRulePack.presets.strict).toEqual(
       typescriptRulePack.rules.map((rule) => rule.meta.id).filter((id) => !optIn.has(id)),
