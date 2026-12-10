@@ -8,6 +8,7 @@ export {
   noReduceAccumulatorCopy,
   noCallerChosenResultType,
   noChainedTypeAssertions,
+  noClonedFunctions,
   noComments,
   noCrossRealmBuiltinInstanceof,
   noCrossRealmPrototypeIdentity,
