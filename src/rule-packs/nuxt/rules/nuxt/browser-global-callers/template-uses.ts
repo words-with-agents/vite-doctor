@@ -1,4 +1,10 @@
-import { calleeName, propertyName, memberName, walk } from "../../../../../core/ast.js";
+import {
+  calleeName,
+  propertyName,
+  memberName,
+  propertyKeyOrIndex,
+  walk,
+} from "../../../../../core/ast.js";
 import type { Node, NodeOf } from "../../../../../core/ast.js";
 import type {
   TemplateAstNode,
@@ -24,7 +30,7 @@ import {
 } from "./components.js";
 import { type Root, type Source, type TemplateSpan, type Trace, type Use } from "./sources.js";
 import { destructured } from "./syntax.js";
-import { bindingUses, consumerHop } from "./uses.js";
+import { bindingUses, callsThrough, consumerHop } from "./uses.js";
 
 const CLIENT_ONLY_TAGS = new Set(["ClientOnly", "client-only"]);
 
@@ -40,7 +46,12 @@ const NO_LOCALS: ReadonlySet<string> = new Set();
 export function walkTemplate(
   nodes: TemplateAstNode[],
   clientOnly: boolean,
-  visit: (node: TemplateAstNode, clientOnly: boolean) => boolean | void,
+  visit: (
+    node: TemplateAstNode,
+    clientOnly: boolean,
+    outer: ReadonlySet<string>,
+    loop: ReadonlySet<string>,
+  ) => boolean | void,
   serverSkips?: (element: TemplateElementNode, locals: ReadonlySet<string>) => boolean,
   locals = NO_LOCALS,
 ) {
@@ -48,15 +59,13 @@ export function walkTemplate(
     const skipped =
       clientOnly ||
       (node.type === TemplateNodeType.ELEMENT && serverSkips?.(node, locals) === true);
-    if (visit(node, skipped) === false) continue;
-    if (node.type !== TemplateNodeType.ELEMENT) continue;
-    const bindings =
-      serverSkips && !skipped
-        ? node.props.flatMap((prop) =>
-            prop.type === TemplateNodeType.DIRECTIVE ? templateDirectiveBindings(prop) : [],
-          )
-        : [];
-    const childLocals = bindings.length ? new Set([...locals, ...bindings]) : locals;
+    if (node.type !== TemplateNodeType.ELEMENT) {
+      visit(node, skipped, locals, locals);
+      continue;
+    }
+    const loop = directiveLocals(node, "for", locals);
+    if (visit(node, skipped, locals, loop) === false) continue;
+    const childLocals = directiveLocals(node, "slot", loop);
     if (CLIENT_ONLY_TAGS.has(node.tag)) {
       for (const child of node.children)
         walkTemplate(
@@ -70,6 +79,19 @@ export function walkTemplate(
   }
 }
 
+function directiveLocals(
+  node: TemplateElementNode,
+  directive: string,
+  inherited: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const bindings = node.props.flatMap((prop) =>
+    prop.type === TemplateNodeType.DIRECTIVE && prop.name === directive
+      ? templateDirectiveBindings(prop)
+      : [],
+  );
+  return bindings.length ? new Set([...inherited, ...bindings]) : inherited;
+}
+
 /** Template expressions that run the traced function during SSR or hand it on. */
 export function templateUses(
   trace: Trace,
@@ -79,10 +101,10 @@ export function templateUses(
   clientOnly: boolean,
   uses: Use[],
 ) {
-  walkTemplate(nodes, clientOnly, (node, skipped) => {
+  walkTemplate(nodes, clientOnly, (node, skipped, outer, loop) => {
     if (skipped) return;
     if (node.type === TemplateNodeType.INTERPOLATION)
-      expressionUses(trace, source, node.content, roots, null, uses);
+      expressionUses(trace, source, node.content, roots, outer, null, uses);
     if (node.type !== TemplateNodeType.ELEMENT) return;
     for (const prop of node.props) {
       if (prop.type !== TemplateNodeType.DIRECTIVE) continue;
@@ -93,7 +115,7 @@ export function templateUses(
         !arg.isStatic &&
         (prop.name !== "on" || node.tagType === COMPONENT)
       )
-        expressionUses(trace, source, arg, roots, null, uses);
+        expressionUses(trace, source, arg, roots, loop, null, uses);
       if (prop.name === "slot" || (prop.name === "on" && (arg || node.tagType !== COMPONENT)))
         continue;
       const expression = prop.name === "for" ? prop.forParseResult?.source : prop.exp;
@@ -103,6 +125,7 @@ export function templateUses(
           source,
           expression,
           roots,
+          prop.name === "for" || prop.name === "if" || prop.name === "else-if" ? outer : loop,
           prop.name === "bind" ? { node, prop } : null,
           uses,
         );
@@ -115,6 +138,7 @@ function expressionUses(
   source: Source,
   expression: TemplateExpressionNode,
   roots: Root[],
+  locals: ReadonlySet<string>,
   binding: TemplateBinding | null,
   uses: Use[],
 ) {
@@ -125,8 +149,17 @@ function expressionUses(
     if (parent) parents.set(node, parent);
   });
   for (const { id } of templateExpressionReferences(parsed)) {
+    if (locals.has(id.name)) continue;
     const root = roots.find((item) => item.name === id.name);
     if (!root) continue;
+    if (
+      trace.renderedResult &&
+      !outermostTemplateFunction(id, parents) &&
+      trace.renderedResult(source, id, root.path)
+    ) {
+      uses.push({ source, node: id, callee: root.name, rendered: true, invokedResult: true });
+      continue;
+    }
     let value: Node | null = id;
     let path = root.path;
     for (;;) {
@@ -136,7 +169,15 @@ function expressionUses(
         continue;
       }
       if (parent?.type !== "MemberExpression" || parent.object !== value) break;
-      if (!path.length || memberName(parent) !== path[0]) {
+      if (trace.storage === "result" && !path.length) {
+        value = callsThrough(parent, parents.get(parent)) ? parent : null;
+        break;
+      }
+      const key =
+        trace.storage === "result"
+          ? propertyKeyOrIndex(parent.property, parent.computed)
+          : memberName(parent);
+      if (!path.length || (key !== path[0] && (key !== undefined || trace.storage !== "result"))) {
         value = null;
         break;
       }
@@ -306,6 +347,7 @@ function propUses(
 ) {
   if (reusableTemplateUses(trace, source, element, key, path, bound, uses)) return;
   const child = resolveComponent(trace.ctx, source, element.tag);
+  if (!child && trace.storage) return;
   const kebab = key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
   if (
     !child ||
