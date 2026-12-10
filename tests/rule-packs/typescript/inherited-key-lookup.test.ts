@@ -488,6 +488,10 @@ test.each([
     "export function f(values: Record<string, string>, key: string) { if (!Object.hasOwn(values, key)) return; return values[key] }",
   ],
   [
+    "an ownership guard after an assertion-wrapped key assignment",
+    "export function f(values: Record<string, string>, key: string, next: string) { (key as string) = next; if (!Object.hasOwn(values, key)) return; return values[key] }",
+  ],
+  [
     "an early-return guard followed by literal declarations",
     "export function f(values: Record<string, string>, key: string) { if (!Object.hasOwn(values, key)) return; const first = ''; const fallback = false, other = 0; return values[key] ?? (fallback ? other : first) }",
   ],

@@ -81,6 +81,8 @@ export interface RuleExamplesOptions {
   framework?: FixtureFramework;
   /** Added to the fixture manifest's dependencies, with example dependencies taking precedence. */
   dependencies?: Record<string, string>;
+  /** Rule whose Diagnostics the example exercises through a workspace companion. */
+  forwardedRule?: DoctorRule;
 }
 
 const EXAMPLE_FILENAMES: Record<string, string> = {
@@ -100,6 +102,8 @@ export async function runRuleExamples(
   options: RuleExamplesOptions = {},
 ): Promise<number> {
   const failures: string[] = [];
+  const reportedRuleId = options.forwardedRule?.meta.id ?? rule.meta.id;
+  const rules = options.forwardedRule ? [rule, options.forwardedRule] : [rule];
   let ran = 0;
   for (const [index, example] of (rule.meta.examples ?? []).entries()) {
     const language = example.language ?? "ts";
@@ -127,7 +131,7 @@ export async function runRuleExamples(
       ran++;
       const setting = example.config?.rules?.[rule.meta.id];
       const result = await runProjectFixture({
-        rules: [rule],
+        rules,
         framework: example.framework ?? options.framework ?? "nuxt",
         dependencies,
         files,
@@ -146,7 +150,7 @@ export async function runRuleExamples(
               },
       });
       const reported = result.diagnostics.filter(
-        (diagnostic) => diagnostic.ruleId === rule.meta.id,
+        (diagnostic) => diagnostic.ruleId === reportedRuleId,
       );
       if (kind === "invalid" && reported.length === 0) {
         failures.push(`${label}: the invalid snippet in ${filename} reported nothing`);

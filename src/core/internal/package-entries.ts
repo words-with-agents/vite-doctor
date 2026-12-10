@@ -29,7 +29,10 @@ export function packageEntryCoverage(
       if (!isRecord(manifest)) break;
       return {
         entry: publishes(dir, manifest, file) ? "entry" : "internal",
-        deepImportsPossible: manifest.private !== true && manifest.exports == null,
+        deepImportsPossible:
+          typeof manifest.name === "string" &&
+          manifest.private !== true &&
+          manifest.exports == null,
       };
     }
     if (dir === root) break;
@@ -38,8 +41,71 @@ export function packageEntryCoverage(
   return { entry: "unknown", deepImportsPossible: false };
 }
 
+/**
+ * Whether an enclosing package publishes `file`. A build output can identify a possible
+ * entry, but cannot prove an unmatched source file is internal.
+ */
+export function packageEntryStatus(
+  fs: RuleFileSystem,
+  projectRoot: string,
+  file: string,
+): PackageEntryStatus {
+  const root = resolve(projectRoot);
+  let internal = false;
+  let unknown = false;
+  for (let dir = dirname(file); dir === root || dir.startsWith(`${root}/`); dir = dirname(dir)) {
+    const manifestPath = join(dir, "package.json");
+    if (fs.stat(manifestPath)?.isFile()) {
+      const manifest = fs.readJson(manifestPath);
+      if (!isRecord(manifest)) unknown = true;
+      else {
+        const targets = packageEntryTargets(manifest, true);
+        if (isRecord(manifest.publishConfig)) {
+          targets.push(...packageEntryTargets(manifest.publishConfig, true));
+          if (typeof manifest.publishConfig.directory === "string") unknown = true;
+        }
+        for (const { target, pattern } of targets) {
+          if (target === null) continue;
+          const decoded = decodeEntryTarget(target);
+          if (
+            decoded &&
+            entrySourceCandidates(dir, decoded).some(
+              (candidate) => matchesEntry(candidate, file, pattern).matched,
+            )
+          )
+            return "entry";
+          if (!decoded || !isDirectSourceTarget(fs, dir, decoded, pattern)) unknown = true;
+        }
+        internal = true;
+      }
+    }
+    if (dir === root) break;
+  }
+  return internal && !unknown ? "internal" : "unknown";
+}
+
+function decodeEntryTarget(target: string): string | undefined {
+  try {
+    return decodeURIComponent(target);
+  } catch {
+    return undefined;
+  }
+}
+
+function isDirectSourceTarget(fs: RuleFileSystem, dir: string, target: string, pattern: boolean) {
+  const path = resolve(dir, target);
+  return (
+    !pattern &&
+    path.startsWith(`${dir}/`) &&
+    !/^(?:dist|lib|build|out|esm|cjs|es)\//.test(relative(dir, path)) &&
+    (/\.(?:[cm]?ts|tsx)$/.test(path) || /^src\/.*\.[cm]?jsx?$/.test(relative(dir, path))) &&
+    !/\.d\.[cm]?ts$/.test(path) &&
+    fs.stat(path)?.isFile() === true
+  );
+}
+
 function publishes(dir: string, manifest: Record<string, unknown>, file: string): boolean {
-  const entries = packageEntryTargets(manifest);
+  const entries = packageEntryTargets(manifest, false);
   return entries.some((entry) => {
     if (!entry.target) return false;
     for (const candidate of entrySourceCandidates(dir, entry.target)) {
@@ -61,6 +127,7 @@ function publishes(dir: string, manifest: Record<string, unknown>, file: string)
 
 function packageEntryTargets(
   manifest: Record<string, unknown>,
+  forCallerCoverage: boolean,
 ): Array<{ key: string | null; target: string | null; pattern: boolean }> {
   const targets: Array<{ key: string | null; target: string | null; pattern: boolean }> = [];
   const collect = (value: unknown, key: string | null, pattern: boolean) => {
@@ -70,12 +137,13 @@ function packageEntryTargets(
       for (const item of value) {
         const before = targets.length;
         collect(item, key, pattern);
-        if (targets.slice(before).some((entry) => entry.target !== null)) break;
+        if (!forCallerCoverage && targets.slice(before).some((entry) => entry.target !== null))
+          break;
       }
     } else if (value && typeof value === "object") {
       for (const [condition, target] of Object.entries(value)) {
         collect(target, key, pattern);
-        if (condition === "default") break;
+        if (!forCallerCoverage && condition === "default") break;
       }
     }
   };

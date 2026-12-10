@@ -125,6 +125,81 @@ async function usageOf(
 
 const target = "export function fn(a?: string) { return a }\nexport function other() {}\n";
 
+test.each([
+  { main: "./dist/index.js", files: ["dist"] },
+  { exports: [{ require: "./compat.cjs" }, "./dist/lib.js"] },
+])("keeps externally importable modules open (%j)", async (fields) => {
+  const [usage] = await usageOf(
+    {
+      "package.json": pkg({ ...fields, private: false }),
+      "src/lib.ts": target,
+      "src/a.ts": "import { fn } from './lib'; fn('x')",
+    },
+    [["src/lib.ts", "fn"]],
+  );
+  expect(usage.calls).toEqual(["src/a.ts:1"]);
+  expect(usage.open).toContain(fields.exports ? "public-entry" : "unknown-package");
+});
+
+test.each([
+  [
+    "a nested type manifest",
+    "src/lib.ts",
+    "./src/lib.ts",
+    { "src/package.json": '{"type":"module"}' },
+  ],
+  ["an output retaining the src directory", "src/lib.ts", "./dist/src/lib.js", {}],
+  ["an unmapped output", "src/lib.ts", "./bundled.js", {}],
+  [
+    "an existing output in a custom directory",
+    "src/lib.ts",
+    "./custom/bundle.js",
+    {
+      "custom/bundle.js": "export function fn() {}",
+    },
+  ],
+  [
+    "a partially shadowed wildcard",
+    "src/lib.js",
+    { "./*.js": "./src/*.js", "./lib*.js": null },
+    {},
+  ],
+  ["a wildcard with a fixed target", "src/lib.ts", { "./*": "./src/lib.ts", "./": null }, {}],
+  ["a URL-escaped target", "src/my lib.ts", "./src/my%20lib.ts", {}],
+] satisfies Array<[string, string, unknown, Record<string, string>]>)(
+  "keeps exports open for %s",
+  async (_label, file, exports, extra) => {
+    const [usage] = await usageOf(
+      {
+        "package.json": pkg({ private: false, exports }),
+        [file]: target,
+        ...extra,
+      },
+      [[file, "fn"]],
+    );
+    expect(usage.open).toContain(usage.entry === "entry" ? "public-entry" : "unknown-package");
+  },
+);
+
+test.each([
+  ["explicit declaration", "export function fn() {}"],
+  ["named re-export", "export { fn } from './other'"],
+  ["ambiguous stars", "export * from './other'"],
+])("does not attribute a barrel's call to a hidden star export (%s)", async (kind, statement) => {
+  const [usage] = await usageOf(
+    {
+      "src/lib.ts": target,
+      "src/other.ts": target,
+      "src/barrel.ts": `export * from './lib'; ${statement}`,
+      "src/a.ts": "import { fn } from './barrel'; fn()",
+    },
+    [["src/lib.ts", "fn"]],
+  );
+  expect(usage.calls).toEqual([]);
+  expect(usage.reExports).toEqual([]);
+  expect(usage.open).toEqual(kind === "ambiguous stars" ? ["unseen-importer"] : []);
+});
+
 test("lists the importers and calls of one binding, not of its siblings", async () => {
   const [fn, other] = await usageOf(
     {
@@ -459,4 +534,19 @@ test("keeps an export open when a module registers its file by path string", asy
   );
   expect(registered.open).toContain("auto-import-path");
   expect(other.open).not.toContain("auto-import-path");
+});
+
+test("keeps an export open when the Nuxt registry exposes it under another name", async () => {
+  const [usage] = await usageOf(
+    {
+      "app/lib/plain.ts": "export function fn() {}",
+      "app/pages/index.ts": "import { renamed } from '#imports'; renamed()",
+    },
+    [["app/lib/plain.ts", "fn"]],
+    {
+      ...nuxtPackage,
+      registry: [["fn", "app/lib/plain.ts", "renamed"]],
+    },
+  );
+  expect(usage.open).toContain("auto-import-path");
 });

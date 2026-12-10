@@ -15,10 +15,15 @@ export { noCrossRealmWebInstanceof } from "./no-cross-realm-web-instanceof.js";
 export { noFallbackAfterProof } from "./no-fallback-after-proof.js";
 export { noIdentityHelperAssertion } from "./no-identity-helper-assertion.js";
 export { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
+export { traceExportedCallers } from "./exported-callers.js";
+export { noCallerProvenGuard } from "./no-caller-proven-guard.js";
 export { noDeadParameterDefault, noUnpassedParameter } from "./no-dead-parameter-default.js";
-export { noNeverUnderSafety } from "./no-never-under-safety.js";
 export { noRestatedUnion } from "./no-restated-union.js";
 export { noObjectParameters } from "./no-object-parameters.js";
+export { noProbeOnOwnedValue } from "./no-probe-on-owned-value.js";
+export { noDuplicateRecognizers } from "./no-duplicate-recognizers.js";
+export { noRealmProbeOnJson } from "./no-realm-probe-on-json.js";
+export { noNeverUnderSafety } from "./no-never-under-safety.js";
 export { noRepeatedSafetyReason } from "./no-repeated-safety-reason.js";
 export { noTryThatCannotThrow } from "./no-try-that-cannot-throw.js";
 export { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
@@ -43,10 +48,15 @@ import { noCrossRealmWebInstanceof } from "./no-cross-realm-web-instanceof.js";
 import { noFallbackAfterProof } from "./no-fallback-after-proof.js";
 import { noIdentityHelperAssertion } from "./no-identity-helper-assertion.js";
 import { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
+import { traceExportedCallers } from "./exported-callers.js";
+import { noCallerProvenGuard } from "./no-caller-proven-guard.js";
 import { noDeadParameterDefault, noUnpassedParameter } from "./no-dead-parameter-default.js";
-import { noNeverUnderSafety } from "./no-never-under-safety.js";
 import { noRestatedUnion } from "./no-restated-union.js";
 import { noObjectParameters } from "./no-object-parameters.js";
+import { noProbeOnOwnedValue } from "./no-probe-on-owned-value.js";
+import { noDuplicateRecognizers } from "./no-duplicate-recognizers.js";
+import { noRealmProbeOnJson } from "./no-realm-probe-on-json.js";
+import { noNeverUnderSafety } from "./no-never-under-safety.js";
 import { noRepeatedSafetyReason } from "./no-repeated-safety-reason.js";
 import { noTryThatCannotThrow } from "./no-try-that-cannot-throw.js";
 import { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
@@ -85,6 +95,10 @@ const strictRules = [
   noAnyTypeAliases,
   noDeadParameterDefault,
   noUnpassedParameter,
+  noCallerProvenGuard,
+  noProbeOnOwnedValue,
+  noRealmProbeOnJson,
+  traceExportedCallers,
   noTryThatCannotThrow,
   requireSafetyCommentForTypeAssertion,
 ];
@@ -96,6 +110,7 @@ const optInRules = [
   noRepeatedSafetyReason,
   noClonedFunctions,
   noDivergentGuards,
+  noDuplicateRecognizers,
   noWideConstantCatch,
   requireCatchReason,
 ];
