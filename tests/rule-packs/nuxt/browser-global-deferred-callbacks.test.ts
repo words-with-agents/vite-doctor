@@ -390,7 +390,43 @@ test.each([
   ],
   ["an eager array consumer in the template", "", "{{ [1].map(makeReader().read) }}", 1],
   ["an eager consumer of a stored alias", "const api = makeReader()", "{{ [1].map(api.read) }}", 1],
+  [
+    "a shadowing loop alias",
+    "const api = makeReader(); const rows = [{ read: () => 0 }]",
+    '<i v-for="api in rows">{{ [1].map(api.read) }}</i>',
+    0,
+  ],
+  [
+    "a loop source evaluated outside the alias scope",
+    "const api = makeReader()",
+    '<i v-for="api in [api.read()]">{{ api }}</i>',
+    1,
+  ],
+  [
+    "a shadowing scoped slot alias",
+    "const api = makeReader()",
+    '<List v-slot="{ api }">{{ [1].map(api.read) }}</List>',
+    0,
+  ],
+  [
+    "a condition evaluated before its loop alias is bound",
+    "const api = makeReader(); const rows = []",
+    '<i v-for="api in rows" v-if="api.read()">{{ api }}</i>',
+    1,
+  ],
   ["an eager local helper", "const invoke = fn => fn(); invoke(makeReader().read)", "", 1],
+  [
+    "an overwritten property in a local helper",
+    "const run = fn => { const api = { fn }; api.fn = () => 0; return api.fn() }; run(makeReader().read)",
+    "",
+    0,
+  ],
+  [
+    "an untouched property in a local helper",
+    "const run = fn => { const api = { fn, label: '' }; api.label = 'Width'; return api.fn() }; run(makeReader().read)",
+    "",
+    1,
+  ],
   ["a lazy local helper", "const wrap = fn => () => fn(); wrap(makeReader().read)", "", 0],
   ["a sparse map", "[,].map(makeReader().read)", "", 0],
   ["a singleton reduce", "[1].reduce(makeReader().read)", "", 0],
@@ -438,19 +474,28 @@ ${setup}
 });
 
 test.each([
-  ["api.width", ["app/utils/reader.ts:1"]],
-  ["api.label", []],
-])("traces getter calls only when the template reads them: %s", async (expression, expected) => {
+  ["api.width", "", 1],
+  ["api.label", "", 0],
+  ["api.width", "api.read = () => 0", 0],
+  ["api.width", "Object.defineProperty(api, 'width', { value: 0 })", 0],
+  ["api.width", "const alias = api; alias.read = () => 0", 0],
+  ["api.width", "api.label = 'Other'", 1],
+  ["api.width", "onMounted(() => { api.read = () => 0 })", 1],
+  ["width", "api.read = () => 0; const width = api.width", 0],
+  ["width", "const width = api.width; api.read = () => 0", 1],
+])("traces getter calls for %s after %s", async (expression, setup, count) => {
   expect(
     await reported({
       "app/utils/reader.ts": `export function makeReader() { return { label: 'Width', read: () => window.innerWidth, get width() { return this.read() } } }`,
       "app/pages/index.vue": `<script setup lang="ts">
 import { makeReader } from '~/utils/reader'
+import { onMounted } from 'vue'
 const api = makeReader()
+${setup}
 </script>
 <template><span>{{ ${expression} }}</span></template>`,
     }),
-  ).toEqual(expected);
+  ).toEqual(count ? ["app/utils/reader.ts:1"] : []);
 });
 
 test("does not count a sibling method call in the template as a call of the stored callback", async () => {

@@ -6,6 +6,7 @@ import {
   isFunctionNode,
   memberName,
   propertyKeyOrIndex,
+  staticString,
   moduleExportName,
   parentOf,
   propertyName,
@@ -35,7 +36,8 @@ export type Reach = "stored" | "called" | "unknown";
 export interface StorageConsumers {
   returned(source: Source, fn: FunctionNode, path: StoragePath): Reach;
   template(source: Source, name: string, path: StoragePath): Reach;
-  clientOnly(source: Source, node: Node): boolean;
+  clientOnly(this: void, source: Source, node: Node): boolean;
+  deferredWrite?(this: void, source: Source, node: Node): boolean;
 }
 
 /** `called` as soon as one item reaches a call, else `unknown` if one does, else `stored`. */
@@ -184,7 +186,14 @@ export function reach(
         parent.operator === "=" &&
         key !== undefined &&
         plainObjectReceiver(source, parent.left)
-        ? storedReceiver(source, parent.left.object, consumers, path ? [key, ...path] : null, seen)
+        ? storedReceiver(
+            source,
+            parent.left.object,
+            consumers,
+            path ? [key, ...path] : null,
+            seen,
+            parent.left,
+          )
         : "unknown";
     }
     case "CallExpression": {
@@ -260,7 +269,7 @@ function siblingGetterReach(
     return key !== undefined &&
       joinReach(receivers, (receiver) => reach(source, receiver, consumers, path, false, seen)) ===
         "called"
-      ? reach(source, object, consumers, [key, GETTER_READ], false, seen)
+      ? reach(source, object, consumers, [key, GETTER_READ, ...(path ?? [])], false, seen)
       : "stored";
   });
 }
@@ -299,6 +308,7 @@ function invokesLocalParameter(
   const direct: StorageConsumers = {
     returned: () => "stored",
     template: () => "stored",
+    deferredWrite: consumers.deferredWrite ?? consumers.clientOnly,
     clientOnly: (source, node) =>
       nearestFunctionOrProgram(node) !== fn || consumers.clientOnly(source, node),
   };
@@ -332,11 +342,14 @@ function storedReceiver(
   consumers: StorageConsumers,
   path: StoragePath,
   seen: Set<Node>,
+  initialWrite?: Node,
 ): Reach {
   const value = expression(receiver, true);
   if (value.type === "ArrayExpression") return "stored";
   const binding = localEvidence(source.program).binding(value);
-  return binding ? storedBinding(source, binding.node, consumers, path, false, seen) : "unknown";
+  return binding
+    ? storedBinding(source, binding.node, consumers, path, false, seen, initialWrite)
+    : "unknown";
 }
 
 function isLiteralArray(source: Source, receiver: Node): boolean {
@@ -394,6 +407,7 @@ function storedBinding(
   path: StoragePath,
   computed: boolean,
   seen: Set<Node>,
+  initialWrite?: Node,
 ): Reach {
   if (seen.has(id)) return "stored";
   const evidence = localEvidence(source.program);
@@ -412,15 +426,130 @@ function storedBinding(
     return "unknown";
   seen.add(id);
   try {
-    const references = joinReach(evidence.references(id), (reference) =>
-      reach(source, reference, consumers, path, computed, seen),
+    const refs = evidence.references(id);
+    const scriptPath = path && computed ? ["value", ...path] : path;
+    const getter = scriptPath?.indexOf(GETTER_READ) ?? -1;
+    const accessPath = getter < 0 ? scriptPath : scriptPath?.slice(0, getter);
+    const callbackPath =
+      scriptPath && getter > 0
+        ? [...scriptPath.slice(0, getter - 1), ...scriptPath.slice(getter + 1)]
+        : null;
+    const writes = accessPath?.length
+      ? [...receiverWrites(evidence, id)].filter(
+          ({ target, keys }) =>
+            target !== initialWrite &&
+            (replacesPath(keys, accessPath) ||
+              (callbackPath && replacesPath(keys, callbackPath))) &&
+            !(consumers.deferredWrite ?? consumers.clientOnly)(source, target),
+        )
+      : [];
+    const references = joinReach(refs, (reference) =>
+      writes.length &&
+      (!accessPath ||
+        !readsPath(reference, accessPath) ||
+        writes.some(({ target }) => !inEarlierStatement(reference, target)))
+        ? "unknown"
+        : reach(source, reference, consumers, path, computed, seen),
     );
     return references === "called" || source.isModule || parentOf(declaration)?.type !== "Program"
       ? references
-      : joinReach([references, consumers.template(source, id.name, path)], (item) => item);
+      : joinReach(
+          [references, writes.length ? "unknown" : consumers.template(source, id.name, path)],
+          (item) => item,
+        );
   } finally {
     seen.delete(id);
   }
+}
+
+type ReceiverKey = string | undefined;
+
+function memberUse(value: Node) {
+  let current = value;
+  while (VALUE_WRAPPERS.has(parentOf(current)?.type ?? "")) current = parentOf(current)!;
+  const parent = parentOf(current);
+  return { current, parent };
+}
+
+function* receiverWrites(
+  evidence: ReturnType<typeof localEvidence>,
+  id: NodeOf<"Identifier">,
+  prefix: ReceiverKey[] = [],
+  seen = new Set<Node>(),
+): Generator<{ target: Node; keys: ReceiverKey[] }> {
+  if (seen.has(id)) return;
+  seen.add(id);
+  for (const reference of evidence.references(id)) {
+    const keys = [...prefix];
+    let { current, parent } = memberUse(reference);
+    while (parent?.type === "MemberExpression" && parent.object === current) {
+      keys.push(propertyKeyOrIndex(parent.property, parent.computed, TYPE_PARENS_CHAIN));
+      if (evidence.written(parent)) yield { target: parent, keys: [...keys] };
+      ({ current, parent } = memberUse(parent));
+    }
+    if (
+      parent?.type === "VariableDeclarator" &&
+      parent.init === current &&
+      parent.id.type === "Identifier"
+    ) {
+      yield* receiverWrites(evidence, parent.id, keys, seen);
+    } else if (parent?.type === "CallExpression" && parent.arguments[0] === current) {
+      const callee = expression(parent.callee, true);
+      if (callee.type !== "MemberExpression") continue;
+      const receiver = expression(callee.object, true);
+      if (receiver.type !== "Identifier" || evidence.binding(receiver)) continue;
+      const method = memberName(callee);
+      if (
+        ((receiver.name === "Object" || receiver.name === "Reflect") &&
+          method === "defineProperty") ||
+        (receiver.name === "Reflect" && (method === "set" || method === "deleteProperty"))
+      ) {
+        yield { target: parent, keys: [...keys, staticString(parent.arguments[1])] };
+      } else if (
+        receiver.name === "Object" &&
+        (method === "assign" || method === "defineProperties")
+      ) {
+        yield { target: parent, keys };
+      }
+    }
+  }
+  seen.delete(id);
+}
+
+function replacesPath(write: ReceiverKey[], path: StoragePath) {
+  return (
+    path &&
+    write.length <= path.length &&
+    write.every((key, index) => key === undefined || key === path[index])
+  );
+}
+
+function readsPath(reference: Node, path: NonNullable<StoragePath>) {
+  let { current, parent } = memberUse(reference);
+  for (const key of path) {
+    if (
+      parent?.type !== "MemberExpression" ||
+      parent.object !== current ||
+      propertyKeyOrIndex(parent.property, parent.computed, TYPE_PARENS_CHAIN) !== key
+    )
+      return false;
+    ({ current, parent } = memberUse(parent));
+  }
+  return true;
+}
+
+function inEarlierStatement(read: Node, write: Node) {
+  const owner = nearestFunctionOrProgram(read);
+  if (!owner || nearestFunctionOrProgram(write) !== owner) return false;
+  const block = owner.type === "Program" ? owner : owner.body;
+  if (block?.type !== "Program" && block?.type !== "BlockStatement") return false;
+  function statement(node: Node) {
+    while (parentOf(node) && parentOf(node) !== block) node = parentOf(node)!;
+    return parentOf(node) === block ? node : null;
+  }
+  const first = statement(read);
+  const second = statement(write);
+  return first !== null && second !== null && first !== second && first.start < second.start;
 }
 
 export function outermostFunction(node: Node): FunctionNode | null {

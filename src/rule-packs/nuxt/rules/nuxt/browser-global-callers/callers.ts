@@ -156,7 +156,8 @@ export function isStoredFunction(
       if (!source.template) return "stored";
       // The template trace follows named paths only; a spread lost where the function sits.
       if (!path) return "unknown";
-      const getter = path.includes(GETTER_READ);
+      const marker = path.indexOf(GETTER_READ);
+      const getter = marker !== -1;
       const uses: Use[] = [];
       templateUses(
         {
@@ -169,7 +170,12 @@ export function isStoredFunction(
         },
         source,
         source.template.children,
-        [{ name, path: path.filter((key) => key !== GETTER_READ) }],
+        [
+          {
+            name,
+            path: (getter ? path.slice(0, marker) : path).filter((key) => key !== GETTER_READ),
+          },
+        ],
         false,
         uses,
       );
