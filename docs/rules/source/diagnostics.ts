@@ -167,6 +167,19 @@ const coreDiagnosticDocuments: DiagnosticDocument[] = [
     source: "src/core/internal/unused-suppressions.ts",
     fixable: "safe",
   }),
+  coreDiagnostic({
+    code: "DOC0045",
+    title: "Give each inline suppression a reason",
+    description:
+      "An inline `doctor-disable` or `doctor-disable-next-line` directive has no reason after ` -- `.",
+    why: "A reason tells the next reader, and the agent that fixes the code, why the Diagnostic does not apply. Doctor ignores a directive without one, so the Diagnostics it names are still reported. Text after the Rule IDs without ` -- ` is not a reason, and neither is a Rule list with spaces after its commas.",
+    fix: "Write the reason after the Rule IDs, as in `doctor-disable-next-line nitro/server/no-browser-api -- runs in the page`. Separate several Rule IDs with commas and no spaces.",
+    docsUrl: "https://vite-doctor.onmax.me/cli",
+    ruleId: "doctor/inline/missing-suppression-reason",
+    severity: "warn",
+    category: "suppression",
+    source: "src/core/internal/unused-suppressions.ts",
+  }),
 ];
 
 export function collectDiagnosticDocuments(rules: readonly RuleDocument[]): DiagnosticDocument[] {

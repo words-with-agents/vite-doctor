@@ -174,7 +174,6 @@ const rules = [
   keyedComposableRegistrationRequired,
   noSsrRefetchOfSharedKey,
   preferSeoComposables,
-  noUnsafeUseHeadScript,
   noServerUtilsInApp,
   noAppCodeInServer,
   noComposableInUtils,
@@ -189,6 +188,7 @@ const rules = [
 ];
 
 const strictOnlyRules = [
+  noUnsafeUseHeadScript,
   preferUseHeadSafeForUntrustedValues,
   noRouteMiddlewareApiSecurity,
   moduleRequireMeta,

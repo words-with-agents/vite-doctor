@@ -14,6 +14,8 @@ export {
   limitPerView,
   noArbitraryValues,
   noDynamicInlineStyles,
+  noFixedColors,
+  noHandPairedColors,
   noInlineStyles,
   noRawColors,
   noRawStatusColors,

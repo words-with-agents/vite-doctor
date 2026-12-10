@@ -1,5 +1,4 @@
 {
-  "code": "TS0033",
   "rule": "typescript/strict/require-catch-reason",
   "positives": [
     {

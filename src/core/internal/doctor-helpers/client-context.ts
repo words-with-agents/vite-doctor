@@ -28,6 +28,7 @@ import {
   type MaybeNode,
 } from "./scope.js";
 import {
+  isClientLifecycleCallbackArgument,
   isFrameworkApiReference,
   isRateLimiterCall,
   TIMER_CALLBACK_CALLEES,
@@ -148,6 +149,7 @@ export function isOnlyCalledFromClientOnlyContext(
   if (!externalCalls.length)
     return hasTemplate && isTemplateEventHandlerReference(context.source, name);
   return externalCalls.every((call) => {
+    if (isClientLifecycleCallbackArgument(call)) return true;
     if (call.type === "Identifier" && isDeferredCallback(call, context)) return true;
     if (isRemovedListener(call)) return true;
     if (isClientOnlyExecutionContext(call, context, chain)) return true;

@@ -1,31 +1,6 @@
 {
   "rule": "design-system/no-raw-colors",
-  "positives": [
-    {
-      "corpus": "koel",
-      "file": "resources/assets/js/components/ui/form/CheckBox.vue",
-      "line": 5,
-      "note": "bg-gray-400 is the unchecked toggle track in an app whose controls use k-* tokens, so it ignores the theme"
-    },
-    {
-      "corpus": "hoppscotch",
-      "file": "packages/hoppscotch-agent/src/pages/otp.vue",
-      "line": 18,
-      "note": "text-gray-400 muted text in an app that uses secondary tokens about 900 times and raw grays 26 times"
-    },
-    {
-      "corpus": "hoppscotch",
-      "file": "packages/hoppscotch-sh-admin/src/components/dashboard/MetricsCard.vue",
-      "line": 11,
-      "note": "text-gray-400 label where text-secondaryLight is the project's muted text"
-    },
-    {
-      "corpus": "nuxt-com",
-      "file": "app/components/content/Sandbox.vue",
-      "line": 8,
-      "note": "bg-gray-100 dark:bg-gray-800 on the frame where Nuxt UI's bg-muted switches with the theme"
-    }
-  ],
+  "positives": [],
   "controls": [
     {
       "corpus": "koel",

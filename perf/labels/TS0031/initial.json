@@ -1,5 +1,4 @@
 {
-  "code": "TS0031",
   "rule": "typescript/strict/no-wide-constant-catch",
   "positives": [
     {
