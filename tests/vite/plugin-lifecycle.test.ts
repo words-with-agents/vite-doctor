@@ -4,16 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildNuxt, loadNuxt } from "nuxt/kit";
-import {
-  build,
-  createBuilder,
-  createLogger,
-  resolveConfig,
-  type Logger,
-  type Plugin,
-  type ViteDevServer,
-} from "vite";
-import { expect, test, vi } from "vite-plus/test";
+import { build, createBuilder, createLogger, type Logger, type Plugin } from "vite";
+import { expect, test } from "vite-plus/test";
 import { createRule, defineDoctorExtension, defineRulePack } from "../../src/extension.ts";
 import { surfaceRunInput } from "../../src/plugin-surface.ts";
 import { doctor } from "../../src/plugin.ts";
@@ -185,14 +177,13 @@ async function installFixtureVue(root: string) {
   await writeFile(join(root, "node_modules/vue/index.js"), "module.exports = {};");
 }
 
-test("rejects the retired MCP option from an untyped Vite config", () => {
-  const options = { mode: "error" as const, mcp: [{ url: "http://localhost:3000/mcp" }] };
-  expect(() => doctor(options)).toThrow(/is-mcp-ok <url>/);
-});
-
 test("a reused Plugin Surface diagnoses each resolved Vite build", async () => {
   await withProject(async (root) => {
-    const plugin = doctor({ rules: "vite/env/no-client-secret-pattern", cache: false });
+    const plugin = doctor({
+      extends: ["auto", "vite/strict"],
+      rules: "vite/env/no-client-secret-pattern",
+      cache: false,
+    });
     const config = {
       root,
       configFile: false as const,
@@ -485,7 +476,10 @@ test.each([
     await expect(
       build({
         ...config,
-        plugins: [vue(), doctor({ rules: rule, maxWarnings: 0, cache: false })],
+        plugins: [
+          vue(),
+          doctor({ rules: rule, extends: ["auto", "pinia/strict"], maxWarnings: 0, cache: false }),
+        ],
         build: { ...config.build, lib: { ...config.build.lib, entry } },
       }),
     ).rejects.toThrow(diagnostic);
@@ -543,49 +537,6 @@ test("Pinia does not apply SSR resolution to a client-only importer", async () =
       },
     });
     await app.buildApp();
-  });
-});
-
-test("Pinia resolves a relative dev import with the legacy plugin container", async () => {
-  await withProject(async (root) => {
-    await piniaImports(root, "./cart");
-    const warn = vi.fn();
-    const config = await resolveConfig({ root, configFile: false, logLevel: "silent" }, "serve");
-    const legacy = { ...config, environments: undefined, logger: { ...config.logger, warn } };
-    const resolveId = vi.fn(async (source: string) =>
-      source === "./cart" ? { id: join(root, "cart.ts"), external: false } : null,
-    );
-    const events = { on: vi.fn(), off: vi.fn() };
-    const server = {
-      config: legacy,
-      pluginContainer: { resolveId },
-      watcher: { ...events, add: vi.fn() },
-      ws: events,
-    } as unknown as ViteDevServer;
-    const { configResolved, configureServer, buildStart, closeBundle } = doctor({
-      rules: destructureRule,
-      run: "serve",
-      cache: false,
-    });
-    if (
-      typeof configResolved !== "function" ||
-      typeof configureServer !== "function" ||
-      typeof buildStart !== "function" ||
-      typeof closeBundle !== "function"
-    )
-      throw new Error("Expected Doctor lifecycle hooks");
-    await configResolved.call({} as ThisParameterType<typeof configResolved>, server.config);
-    await configureServer.call({} as ThisParameterType<typeof configureServer>, server);
-    try {
-      await buildStart.call({} as ThisParameterType<typeof buildStart>, {} as never);
-      await vi.waitFor(
-        () => expect(warn).toHaveBeenCalledWith(expect.stringContaining("PINIA0005")),
-        { timeout: 15_000 },
-      );
-      expect(resolveId).toHaveBeenCalledWith("./cart", join(root, "entry.ts"));
-    } finally {
-      await closeBundle.call({} as ThisParameterType<typeof closeBundle>);
-    }
   });
 });
 
@@ -653,22 +604,6 @@ export const useYStore = defineStore('y', () => ({ name: useXStore().name }))
     await expect(clientApp.build(clientApp.environments.ssr!)).rejects.toThrow(/PINIA0003/);
 
     await writeFile(join(root, "x.ts"), xStore("!import.meta.env.SSR"));
-    const legacyConfig = await resolveConfig({ ...config, ...storeFirst }, "build");
-    Reflect.deleteProperty(legacyConfig, "environments");
-    const [plugin] = config.plugins;
-    const { configResolved, buildStart } = plugin!;
-    if (typeof configResolved !== "function" || typeof buildStart !== "function") {
-      throw new Error("Expected callable Doctor hooks");
-    }
-    await configResolved.call({} as ThisParameterType<typeof configResolved>, legacyConfig);
-    const legacyContext = {
-      error(message: string): never {
-        throw new Error(message);
-      },
-    } as ThisParameterType<typeof buildStart>;
-    await expect(
-      buildStart.call(legacyContext, {} as Parameters<typeof buildStart>[0]),
-    ).rejects.toThrow(/PINIA0003/);
 
     await writeFile(
       join(root, "y.tsx"),

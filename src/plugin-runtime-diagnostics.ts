@@ -25,6 +25,7 @@ export class RuntimeDiagnosticReports {
 
   constructor(
     private readonly server: ViteDevServer,
+    private readonly resolveFile: (file: string) => string,
     private readonly reported: (report: RuntimeFrameworkDiagnostic) => void,
   ) {}
 
@@ -43,12 +44,16 @@ export class RuntimeDiagnosticReports {
 
   /** Drops reports located in `file`, since the saved code may no longer report them. */
   forget(file: string): boolean {
-    for (const module of clientGraph(this.server).getModulesByFile(file) ?? []) {
-      if (module.transformResult) this.invalidatedTransforms.add(module.transformResult);
+    const source = this.resolveFile(file);
+    const graph = this.server.environments.client.moduleGraph;
+    for (const path of file === source ? [file] : [file, source]) {
+      for (const module of graph.getModulesByFile(path) ?? []) {
+        if (module.transformResult) this.invalidatedTransforms.add(module.transformResult);
+      }
     }
     let forgot = false;
     for (const [key, report] of this.reports) {
-      if (report.location?.file !== file) continue;
+      if (report.location?.file !== source) continue;
       this.reports.delete(key);
       forgot = true;
     }
@@ -63,6 +68,7 @@ export class RuntimeDiagnosticReports {
       ...(await locate(this.server, parsed.sources, this.invalidatedTransforms)),
     };
     if (this.closed) return;
+    if (report.location) report.location.file = this.resolveFile(report.location.file);
     const where = report.location?.line
       ? [report.location.file, report.location.line, report.location.column]
       : [report.location?.file, runtimeCallSiteKey(report.sources[0])];
@@ -113,7 +119,7 @@ async function locate(
   const [, at, line, column] = RUNTIME_CALL_SITE.exec(source) ?? [];
   const url = at && servedUrl(at, server.config.base);
   if (!url) return { locationGap: unmapped };
-  const module = await clientGraph(server)
+  const module = await server.environments.client.moduleGraph
     .getModuleByUrl(url)
     .catch(() => undefined);
   const file = module?.file;
@@ -157,15 +163,6 @@ async function locate(
     return partial(`Doctor could not read the dev server's source map for ${source}.`);
   }
   return partial(notMapped);
-}
-
-/** Vite before 6 has no dev server environments, only the mixed module graph. */
-function clientGraph(
-  server: Pick<ViteDevServer, "moduleGraph"> & {
-    environments?: Partial<ViteDevServer["environments"]>;
-  },
-) {
-  return server.environments?.client?.moduleGraph ?? server.moduleGraph;
 }
 
 /** The dev server URL of a reported call site, without the origin and the Vite `base`. */

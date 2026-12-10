@@ -1,0 +1,18 @@
+{
+  "rule": "design-system/no-raw-colors",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "activist",
+      "file": "app/components/form/dateTime/FormDateTimeCalendar.vue",
+      "line": 64,
+      "note": "color set inside a mode-specific selector: The rule is scoped to .vc-light and a matching .vc-dark block defines the dark values."
+    },
+    {
+      "corpus": "activist",
+      "file": "app/components/media/MediaCalendar.vue",
+      "line": 68,
+      "note": "color set inside a mode-specific selector: The rule is scoped to .vc-light and a matching .vc-dark block defines the dark values."
+    }
+  ]
+}

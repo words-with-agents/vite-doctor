@@ -1,0 +1,31 @@
+{
+  "rule": "typescript/boundaries/no-unvalidated-file-deserialization",
+  "positives": [
+    {
+      "corpus": "capgo",
+      "file": "cli/src/app/info.ts",
+      "line": 78,
+      "note": "the project's package.json read with readFileSync and asserted to a field shape with no check"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "modules/l10n-negotiation.ts",
+      "line": 59,
+      "note": "a Vercel config file read with readFile and asserted to { routes: VercelRoute[] }"
+    },
+    {
+      "corpus": "vitest",
+      "file": "packages/vitest/src/node/cache/results.ts",
+      "line": 132,
+      "note": "a results cache file read from disk and destructured as SerializedResults"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "vitest",
+      "file": "packages/coverage-v8/src/index.ts",
+      "line": 86,
+      "note": "the coverage file content comes from a readFile inside a map callback, so Doctor cannot prove the file read and TS0005 keeps it"
+    }
+  ]
+}

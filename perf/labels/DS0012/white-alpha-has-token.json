@@ -1,0 +1,18 @@
+{
+  "rule": "design-system/no-fixed-colors",
+  "positives": [
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/components/album/AlbumTrackList.vue",
+      "line": 49,
+      "note": "rgba(255,255,255,0.05) zebra striping equals the existing --k-fg-5 token, which follows the theme"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "koel",
+      "file": "resources/assets/js/components/ui/form/Btn.vue",
+      "note": "black-alpha shadows have no token to point at; main stays quiet"
+    }
+  ]
+}

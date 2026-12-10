@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
 import { describe, expect, test } from "vite-plus/test";
 import { runViteDoctor } from "../../../src/doctor.ts";
+import type { DoctorRunOptions } from "../../../src/core/index.ts";
 import { explainRule } from "../../../src/core/reports.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
 import { getDiagnosticDocuments } from "../../../docs/rules/source.ts";
@@ -13,11 +14,12 @@ import {
   noObjectParameters,
   noUnknownTypeAliases,
   noUnvalidatedDeserialization,
+  noUnvalidatedFileDeserialization,
   requireSafetyCommentForTypeAssertion,
   typescriptRulePack,
 } from "../../../src/rule-packs/typescript/index.ts";
 
-const recommendedRules = [noChainedTypeAssertions, noUnvalidatedDeserialization];
+const warningRules = [noChainedTypeAssertions, noUnvalidatedDeserialization];
 
 const evidenceRules = [
   noCallerChosenResultType,
@@ -31,16 +33,17 @@ describe("TypeScript rule pack", () => {
   test("exports conservative recommended and opt-in strict presets", () => {
     expect(typescriptRulePack.name).toBe("vite-doctor/typescript");
     expect(typescriptRulePack.activation).toEqual({ languages: ["typescript"] });
-    expect(typescriptRulePack.presets.recommended.toSorted()).toEqual(
-      recommendedRules.map((rule) => rule.meta.id).toSorted(),
-    );
+    expect(typescriptRulePack.presets.recommended).toEqual([]);
+    const optIn = new Set([
+      "typescript/evidence/no-chained-type-assertions",
+      "typescript/strict/no-cloned-functions",
+      "typescript/strict/no-comments",
+      "typescript/strict/no-divergent-guards",
+      "typescript/strict/max-lines",
+      "typescript/strict/no-repeated-safety-reason",
+    ]);
     expect(typescriptRulePack.presets.strict).toEqual(
-      expect.arrayContaining([
-        "typescript/evidence/no-caller-chosen-result-type",
-        "typescript/evidence/no-object-parameters",
-        "typescript/evidence/no-unknown-type-aliases",
-        "typescript/strict/require-safety-comment-for-type-assertion",
-      ]),
+      typescriptRulePack.rules.map((rule) => rule.meta.id).filter((id) => !optIn.has(id)),
     );
   });
 
@@ -52,10 +55,10 @@ describe("TypeScript rule pack", () => {
     },
   );
 
-  test("reports recommended syntax-only evidence as warnings", async () => {
+  test("reports syntax-only assertion and parse evidence as warnings", async () => {
     const result = await runProjectFixture({
       framework: "vite",
-      rules: recommendedRules,
+      rules: warningRules,
       files: {
         "src/index.ts": `const driver = (await import("driver")) as unknown as Driver
 const user = JSON.parse(text) as User
@@ -86,7 +89,6 @@ console.log(save, parse, claimed, user)`,
     });
 
     expect(result.diagnostics.map((item) => item.ruleId).sort()).toEqual([
-      "typescript/boundaries/no-unvalidated-deserialization",
       "typescript/boundaries/no-unvalidated-deserialization",
       "typescript/evidence/no-caller-chosen-result-type",
       "typescript/evidence/no-chained-type-assertions",
@@ -409,6 +411,80 @@ console.log(clone, qualified, parse)`,
     ]);
   });
 
+  test("moves JSON read from local files to the strict-only TS0037", async () => {
+    const result = await runProjectFixture({
+      framework: "vite",
+      rules: [noUnvalidatedDeserialization, noUnvalidatedFileDeserialization],
+      files: {
+        "scripts/sync.ts": `import { readFileSync } from "node:fs"
+import fs from "node:fs"
+import { readFile } from "fs/promises"
+const pkg = JSON.parse(readFileSync("package.json", "utf8")) as Pkg
+const raw = await readFile("progress.json")
+const progress: Progress = JSON.parse(raw.toString())
+const cache = JSON.parse(String(await fs.promises.readFile(".cache"))) as Cache
+const remote = JSON.parse(await response.text()) as Pkg
+function shadowed(readFileSync: (path: string) => string) {
+  return JSON.parse(readFileSync("x")) as Pkg
+}
+console.log(pkg, progress, cache, remote, shadowed)`,
+      },
+    });
+
+    expect(result.diagnostics.map((item) => [item.code, item.range?.line])).toEqual([
+      ["TS0005", 8],
+      ["TS0005", 10],
+      ["TS0037", 4],
+      ["TS0037", 6],
+      ["TS0037", 7],
+    ]);
+    expect(typescriptRulePack.presets.recommended).not.toContain(
+      noUnvalidatedFileDeserialization.meta.id,
+    );
+    expect(typescriptRulePack.presets.strict).toContain(noUnvalidatedFileDeserialization.meta.id);
+  });
+
+  test("only moves JSON claims with proven file-read provenance", async () => {
+    const result = await runProjectFixture({
+      framework: "vite",
+      rules: [noUnvalidatedDeserialization, noUnvalidatedFileDeserialization],
+      files: {
+        "scripts/inputs.ts": `import { readFileSync, readFileSync as String, promises as files } from "node:fs"
+function parse(raw = readFileSync("config.json", "utf8")) {
+  return JSON.parse(raw) as Config
+}
+let raw = readFileSync("config.json", "utf8")
+function setRaw(value: string) { raw = value }
+setRaw(await response.text())
+const replaced = JSON.parse(raw) as Config
+function convert(String: (value: Buffer) => string) {
+  return JSON.parse(String(readFileSync("config.json"))) as Config
+}
+const fromAlias = JSON.parse(String("config.json", "utf8")) as Config
+const fromPromises = JSON.parse(await files.readFile("config.json", "utf8")) as Config
+let unchanged = readFileSync("config.json", "utf8")
+const fromBinding = JSON.parse(unchanged) as Config
+const guarded = JSON.parse(readFileSync("config.json", "utf8")) as { port?: number }
+if (typeof guarded?.port === "number") console.log(guarded.port)
+console.log(parse, replaced, convert, fromAlias, fromPromises, fromBinding)`,
+        "scripts/replaced-reader.ts": `import fs from "node:fs"
+const text = await response.text()
+fs.readFileSync = () => text
+console.log(JSON.parse(fs.readFileSync("config.json", "utf8")) as Config)`,
+      },
+    });
+
+    expect(result.diagnostics.map((item) => [item.code, item.range?.line])).toEqual([
+      ["TS0005", 3],
+      ["TS0005", 8],
+      ["TS0005", 10],
+      ["TS0005", 4],
+      ["TS0037", 12],
+      ["TS0037", 13],
+      ["TS0037", 15],
+    ]);
+  });
+
   test("recognizes qualified global deserializers without flagging shadowed roots", async () => {
     const result = await runProjectFixture({
       framework: "vite",
@@ -464,7 +540,6 @@ export async function loadGlobal(url: string) {
     });
 
     expect(result.diagnostics.map((item) => [item.ruleId, item.range?.line])).toEqual([
-      ["typescript/boundaries/no-unvalidated-deserialization", 2],
       ["typescript/boundaries/no-unvalidated-deserialization", 6],
       ["typescript/boundaries/no-unvalidated-deserialization", 9],
       ["typescript/boundaries/no-unvalidated-deserialization", 13],
@@ -588,7 +663,7 @@ console.log(scalar, names, labels, user, token, manifest, fake, read)`,
       },
     });
 
-    expect(result.diagnostics.map((item) => item.range?.line)).toEqual([4, 5, 6, 7, 8, 9, 10, 12]);
+    expect(result.diagnostics.map((item) => item.range?.line)).toEqual([4, 5, 6, 7, 8, 9, 10]);
   });
 
   test("preserves alias constraints, lexical bindings, recursion and promise contracts", async () => {
@@ -625,7 +700,7 @@ export type Mixed = unknown[] | { id: string }`,
       },
     });
     expect(result.diagnostics.map((item) => item.range?.line)).toEqual([
-      8, 10, 11, 12, 13, 14, 15, 19, 22,
+      8, 10, 11, 13, 14, 15, 19, 22,
     ]);
   });
 
@@ -817,16 +892,25 @@ console.log(userId, safeUserId)`,
     ]);
   });
 
-  test("activates recommended rules automatically for TypeScript only", async () => {
-    const typescriptResult = await runBuiltinFixture({
-      "src/index.ts": "export const user = input as object as User",
+  test("activates strict rules for TypeScript only, and none by default", async () => {
+    const strict = { extends: "strict" } as const;
+    const typescriptResult = await runBuiltinFixture(
+      { "src/index.ts": "export const user = JSON.parse(text) as User" },
+      strict,
+    );
+    const defaultResult = await runBuiltinFixture({
+      "src/index.ts": "export const user = JSON.parse(text) as User",
     });
-    const javascriptResult = await runBuiltinFixture({
-      "src/index.js": "export function save(value) { return value }",
-    });
+    const javascriptResult = await runBuiltinFixture(
+      { "src/index.js": "export function save(value) { return value }" },
+      strict,
+    );
 
+    expect(defaultResult.diagnostics.map((item) => item.ruleId)).not.toContain(
+      "typescript/boundaries/no-unvalidated-deserialization",
+    );
     expect(typescriptResult.diagnostics.map((item) => item.ruleId)).toContain(
-      "typescript/evidence/no-chained-type-assertions",
+      "typescript/boundaries/no-unvalidated-deserialization",
     );
     expect(javascriptResult.diagnostics.some((item) => item.ruleId.startsWith("typescript/"))).toBe(
       false,
@@ -836,12 +920,13 @@ console.log(userId, safeUserId)`,
   test.each(["mts", "cts"])(
     "scans TypeScript .%s files after automatic activation",
     async (ext) => {
-      const result = await runBuiltinFixture({
-        [`src/index.${ext}`]: "export const user = input as object as User",
-      });
+      const result = await runBuiltinFixture(
+        { [`src/index.${ext}`]: "export const user = JSON.parse(text) as User" },
+        { extends: "strict" },
+      );
 
       expect(result.diagnostics.map((item) => item.ruleId)).toContain(
-        "typescript/evidence/no-chained-type-assertions",
+        "typescript/boundaries/no-unvalidated-deserialization",
       );
     },
   );
@@ -850,16 +935,32 @@ console.log(userId, safeUserId)`,
     const result = await runBuiltinFixture(
       {
         "app.vue": `<script setup lang="ts">
-const user = input as object as User
+const user = JSON.parse(text) as User
 </script>`,
       },
-      undefined,
-      "vue",
+      { framework: "vue", extends: "strict" },
     );
 
     expect(result.diagnostics.map((item) => item.ruleId)).toContain(
-      "typescript/evidence/no-chained-type-assertions",
+      "typescript/boundaries/no-unvalidated-deserialization",
     );
+  });
+
+  test("reports assertion chains only when the rule is explicitly enabled", async () => {
+    const files = { "src/index.ts": "export const user = input as object as User" };
+    const auto = await runBuiltinFixture(files);
+    const strict = await runBuiltinFixture(files, { extends: "strict" });
+    const packStrict = await runBuiltinFixture(files, {
+      extends: ["auto", "vite-doctor/typescript/strict"],
+    });
+    const explicit = await runBuiltinFixture(files, {
+      config: { rules: { [noChainedTypeAssertions.meta.id]: "warn" } },
+    });
+
+    for (const result of [auto, strict, packStrict]) {
+      expect(result.diagnostics.map((item) => item.code)).not.toContain("TS0001");
+    }
+    expect(explicit.diagnostics.map((item) => item.code)).toContain("TS0001");
   });
 
   test("lets explicit presets compose with automatic activation", async () => {
@@ -867,7 +968,7 @@ const user = input as object as User
       {
         "src/index.ts": "export const userId = value as UserId",
       },
-      ["auto", "vite-doctor/typescript/strict"],
+      { extends: ["auto", "vite-doctor/typescript/strict"] },
     );
 
     expect(result.diagnostics.map((item) => item.ruleId)).toContain(
@@ -878,8 +979,11 @@ const user = input as object as User
 
 async function runBuiltinFixture(
   files: Record<string, string>,
-  extend?: string[],
-  framework: "vite" | "vue" = "vite",
+  {
+    extends: extend,
+    config,
+    framework = "vite",
+  }: Pick<DoctorRunOptions, "extends" | "config" | "framework"> = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), "vite-doctor-typescript-"));
   try {
@@ -894,7 +998,7 @@ async function runBuiltinFixture(
       await mkdir(dirname(join(root, file)), { recursive: true });
       await writeFile(join(root, file), source);
     }
-    return await runViteDoctor({ root, cache: false, framework, extends: extend });
+    return await runViteDoctor({ root, cache: false, framework, extends: extend, config });
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { buildNuxt, defineNuxtModule, loadNuxt } from "nuxt/kit";
@@ -19,6 +19,7 @@ import { runRuleFixture } from "../../../src/core/testkit.ts";
 import nuxtDoctorModule, { writeManifest } from "../../../src/rule-packs/nuxt/module.ts";
 import { noUndeclaredStorageMount } from "../../../src/rule-packs/nitro/index.ts";
 import { runViteDoctor } from "../../../src/doctor.ts";
+import { isNuxtManifestCurrent } from "../../../src/core/internal/runtime-graph.ts";
 import { createRulesReport, createTextReport, explainRule } from "../../../src/core/index.ts";
 import { nuxtDoctorExtensions, nuxtRulePacks } from "../../../src/rule-packs/nuxt/rules/index.ts";
 import { createNuxtRuntimeEvidence } from "../../../src/rule-packs/nuxt/rules/nuxt/evidence.ts";
@@ -333,7 +334,13 @@ test("vite-doctor exits 1 for Nuxt errors and 0 for warnings unless max warnings
     {},
     async (root) => {
       expect(
-        await main([root, "--rules", "nuxt/hydration/no-browser-global-in-universal-code"]),
+        await main([
+          root,
+          "--extends",
+          "auto,nuxt/strict",
+          "--rules",
+          "nuxt/hydration/no-browser-global-in-universal-code",
+        ]),
       ).toBe(1);
       expect(
         await main([root, "--rules", "nuxt/hydration/prefer-usecookie-for-initial-client-state"]),
@@ -833,10 +840,10 @@ test.each([
         hooks: { hook: (name: string, callback: () => unknown) => nitroHooks.set(name, callback) },
       };
       await hooks.get("nitro:init")!(nitro);
-      const readHandlers = () =>
-        JSON.parse(readFileSync(join(root, ".nuxt/doctor.manifest.json"), "utf8"))
-          .resolvedServerHandlers;
-      expect(readHandlers()).toEqual([
+      const readManifest = () =>
+        JSON.parse(readFileSync(join(root, ".nuxt/doctor.manifest.json"), "utf8"));
+      expect(readManifest().nitroBuildPreset).toBeUndefined();
+      expect(readManifest().resolvedServerHandlers).toEqual([
         { file: "layer/profile.ts", route: "/api/profile", method: "get" },
         { file: "layer/guard.ts", middleware: true },
         { file: "custom/account.ts", route: "/api/account" },
@@ -844,11 +851,14 @@ test.each([
       nitro.scannedHandlers = [];
       await nitroHooks.get("compiled")!();
       await hooks.get("prepare:types")!();
-      expect(readHandlers()).toEqual([{ file: "custom/account.ts", route: "/api/account" }]);
+      expect(readManifest().nitroBuildPreset).toBe("node-server");
+      expect(readManifest().resolvedServerHandlers).toEqual([
+        { file: "custom/account.ts", route: "/api/account" },
+      ]);
       nitro.options.handlers = [];
       expect(nitroHooks.has(otherHook)).toBe(false);
       await nitroHooks.get(buildHook)!();
-      expect(readHandlers()).toEqual([]);
+      expect(readManifest().resolvedServerHandlers).toEqual([]);
     });
   },
 );
@@ -1005,6 +1015,30 @@ test("NUXT0037 uses root middleware when a layer app directory has no effective 
     },
   });
   expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "NUXT0037")).toHaveLength(1);
+});
+
+test("NUXT0037 does not report a handler a layer ships in node_modules without a resolved route", async () => {
+  const handler = "export default defineEventHandler(() => ({ private: true }))";
+  const result = await runRuleFixture({
+    rule: noRouteMiddlewareApiSecurity,
+    framework: "nuxt",
+    files: {
+      "app/middleware/auth.ts":
+        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+      "server/api/account.get.ts": handler,
+      "node_modules/auth-kit/server/api/session.get.ts": handler,
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: "2100-01-01T00:00:00.000Z",
+        layers: [
+          { root: ".", priority: 0 },
+          { root: "node_modules/auth-kit", priority: 1 },
+        ],
+      }),
+    },
+  });
+  expect(result.diagnostics.map((diagnostic) => diagnostic.file)).toEqual([
+    expect.stringContaining("server/api/account.get.ts"),
+  ]);
 });
 
 test("NUXT0037 ignores unrelated middleware options without a manifest", async () => {
@@ -1447,6 +1481,99 @@ test("Nuxt inventories registered handlers outside server directories", async ()
   );
 });
 
+// `nuxt prepare` and `nuxt build` load Nuxt, which runs `nitro:init`, then clear the build
+// directory, which deletes handlers a module generated there, then build.
+test("Nuxt 5 manifest stays current after the CLI clears generated handlers", async () => {
+  await withFixture(
+    {
+      "nuxt.config.ts": "export default defineNuxtConfig({})",
+      "server/api/account.ts": "export default defineEventHandler(() => ({}))",
+      ".nuxt/vitehub/agent/http-route.ts": "export default defineEventHandler(() => ({}))",
+    },
+    {},
+    async (root) => {
+      const hooks = new Map<string, (payload?: any) => unknown>();
+      await nuxtDoctorModule({}, {
+        _version: "5.0.0-2612020132-5616c73",
+        options: { rootDir: root, srcDir: "app", buildDir: ".nuxt", modules: [] },
+        hook: (name: string, callback: (payload?: any) => unknown) => hooks.set(name, callback),
+        async callHook() {},
+      } as any);
+      const account = join(root, "server/api/account.ts");
+      await hooks.get("nitro:init")!({
+        meta: { majorVersion: 3 },
+        options: {
+          handlers: [
+            { handler: account, route: "/api/account" },
+            { handler: join(root, ".nuxt/vitehub/agent/http-route.ts"), route: "/_vitehub/chat" },
+          ],
+        },
+        scannedHandlers: [],
+        hooks: { hook() {} },
+      });
+      rmSync(join(root, ".nuxt"), { recursive: true, force: true });
+      await hooks.get("builder:generateApp")!();
+      const manifestPath = join(root, ".nuxt/doctor.manifest.json");
+      const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+      expect(manifest.resolvedServerHandlers).toHaveLength(2);
+      expect(isNuxtManifestCurrent(root, manifest)).toBe(true);
+
+      writeFileSync(
+        join(root, "server/api/profile.ts"),
+        "export default defineEventHandler(() => ({}))",
+      );
+      expect(isNuxtManifestCurrent(root, manifest)).toBe(false);
+    },
+  );
+});
+
+test.each(["added", "removed", "modified"])(
+  "Nuxt manifest stays stale when a source handler is %s between capture and write",
+  async (change) => {
+    await withFixture(
+      {
+        "nuxt.config.ts": "export default defineNuxtConfig({})",
+        "server/api/account.ts": "export default defineEventHandler(() => ({}))",
+      },
+      {},
+      async (root) => {
+        const hooks = new Map<string, (payload?: any) => unknown>();
+        await nuxtDoctorModule({}, {
+          _version: "4.7.1",
+          options: { rootDir: root, srcDir: "app", buildDir: ".nuxt", modules: [] },
+          hook: (name: string, callback: (payload?: any) => unknown) => hooks.set(name, callback),
+          async callHook() {},
+        } as any);
+        const account = join(root, "server/api/account.ts");
+        await hooks.get("nitro:init")!({
+          options: { handlers: [] },
+          scannedHandlers: [{ handler: account, route: "/api/account" }],
+          hooks: { hook() {} },
+        });
+        const manifestPath = join(root, ".nuxt/doctor.manifest.json");
+        expect(isNuxtManifestCurrent(root, JSON.parse(readFileSync(manifestPath, "utf8")))).toBe(
+          true,
+        );
+
+        if (change === "added") {
+          writeFileSync(
+            join(root, "server/api/profile.ts"),
+            "export default defineEventHandler(() => ({}))",
+          );
+        } else if (change === "removed") {
+          rmSync(account);
+        } else {
+          utimesSync(account, 1, 1);
+        }
+        await hooks.get("builder:generateApp")!();
+        expect(isNuxtManifestCurrent(root, JSON.parse(readFileSync(manifestPath, "utf8")))).toBe(
+          false,
+        );
+      },
+    );
+  },
+);
+
 test("cached wildcard overlap respects route segment boundaries", async () => {
   await withFixture({}, {}, async (root) => {
     const hooks = new Map<string, (payload?: any) => unknown>();
@@ -1527,3 +1654,9 @@ test.each(["changed", "since"])(
     );
   },
 );
+
+test("NUXT0037 is part of the strict preset only", () => {
+  const nuxtPack = nuxtRulePacks().find((pack) => pack.name === "vite-doctor/nuxt");
+  expect(nuxtPack?.presets.recommended).not.toContain(noRouteMiddlewareApiSecurity.meta.id);
+  expect(nuxtPack?.presets.strict).toContain(noRouteMiddlewareApiSecurity.meta.id);
+});

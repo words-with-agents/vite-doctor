@@ -1,0 +1,18 @@
+{
+  "rule": "vue/attrs/no-duplicate-attr-inheritance",
+  "positives": [
+    {
+      "corpus": "nuxt-devtools",
+      "file": "packages/devtools/client/components/ServerRouteDetails.vue",
+      "line": 614,
+      "note": "attrs fall through to the root and are also bound on an inner element"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "nuxt-devtools",
+      "file": "packages/devtools-ui-kit/src/components/NDrawer.vue",
+      "note": "the root <Transition> forwards attrs to the one div that binds $attrs, so they land on a single element and Vue merges the identical listener"
+    }
+  ]
+}

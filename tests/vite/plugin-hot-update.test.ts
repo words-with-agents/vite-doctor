@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { createServer, type Logger, type ViteDevServer } from "vite";
@@ -94,12 +94,26 @@ function gatedInventory() {
   };
 }
 
-async function startServer(root: string, logger: Logger, options: ViteDoctorSurfaceOptions = {}) {
+async function startServer(
+  root: string,
+  logger: Logger,
+  options: ViteDoctorSurfaceOptions = {},
+  preserveSymlinks = false,
+) {
   return createServer({
     root,
     configFile: false,
     customLogger: logger,
-    plugins: [doctor({ run: "serve", rules: secretRule, cache: false, ...options })],
+    resolve: { preserveSymlinks },
+    plugins: [
+      doctor({
+        run: "serve",
+        extends: ["auto", "vite/strict"],
+        rules: secretRule,
+        cache: false,
+        ...options,
+      }),
+    ],
     server: { middlewareMode: true, ws: false, watch: null },
     optimizeDeps: { noDiscovery: true },
   });
@@ -174,6 +188,38 @@ test("a save logs only the Diagnostics it introduced or resolved", async () => {
       expect(reports()).toHaveLength(1);
     } finally {
       await server.close();
+    }
+  });
+});
+
+test("watcher events through a root alias resolve Diagnostics on saves and removals", async () => {
+  await withProject(async (root) => {
+    const link = `${root}-link`;
+    const entry = join(link, "entry.ts");
+    const { logger, logs } = captureLogger();
+    await symlink(root, link, "junction");
+    try {
+      await writeFile(entry, secret);
+      const server = await startServer(link, logger, {}, true);
+      try {
+        await initialReport();
+        await save(server, entry, clean);
+        await settled();
+        expect(logs.info.at(-1)).toContain("1 resolved after changes to entry.ts");
+
+        await save(server, entry, secret);
+        await settled();
+        expect(logs.error.at(-1)).toContain("1 new Diagnostic after changes to entry.ts");
+
+        await rm(entry);
+        server.watcher.emit("unlink", entry);
+        await settled();
+        expect(logs.info.at(-1)).toContain("1 resolved after changes to entry.ts");
+      } finally {
+        await server.close();
+      }
+    } finally {
+      await rm(link, { force: true });
     }
   });
 });

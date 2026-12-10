@@ -1,0 +1,21 @@
+{
+  "rule": "vite/env/no-client-secret-pattern",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "capgo",
+      "file": "src/services/console.ts",
+      "note": "VITE_ variable that is a flag"
+    },
+    {
+      "corpus": "fantastic-admin",
+      "file": "apps/core-naive-ui/src/api/index.ts",
+      "note": "VITE_ variable that is a flag"
+    },
+    {
+      "corpus": "soybean-admin",
+      "file": "src/utils/storage.ts",
+      "note": "VITE_ variable that is a prefix"
+    }
+  ]
+}

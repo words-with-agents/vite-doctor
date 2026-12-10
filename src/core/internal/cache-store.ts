@@ -29,6 +29,7 @@ import {
   readStore,
   ruleInputValue,
   textDigest,
+  type ReasonlessDirective,
   type Signature,
   type StoredFile,
   type StoredRuleResult,
@@ -249,6 +250,7 @@ export class DoctorCache implements SourceInventoryMemo {
       entry,
       shape: stored.shape,
       ...(stored.gaps ? { gaps: stored.gaps } : {}),
+      ...(stored.reasonlessDirectives ? { reasonlessDirectives: stored.reasonlessDirectives } : {}),
     };
     return {
       shape: stored.shape,
@@ -282,6 +284,17 @@ export class DoctorCache implements SourceInventoryMemo {
       : stored;
     this.dirty = true;
     this.factsDirty = true;
+  }
+
+  reasonlessDirectives(path: string, compute: () => ReasonlessDirective[]): ReasonlessDirective[] {
+    const file = ownValue(this.files, path);
+    if (file?.reasonlessDirectives !== undefined) return file.reasonlessDirectives;
+    const directives = compute();
+    if (file) {
+      file.reasonlessDirectives = directives;
+      this.dirty = true;
+    }
+    return directives;
   }
 
   /**
@@ -384,12 +397,12 @@ export class DoctorCache implements SourceInventoryMemo {
     if (loaded && activeRuleKeys) this.keepInactiveResults(loaded, activeRuleKeys);
     if (!loaded) this.dirty = true;
     else if (
-      Object.keys(loaded.files).some((path) => !this.files[path]) ||
-      Object.keys(loaded.signatures).some((path) => !this.signatures[path]) ||
+      Object.keys(loaded.files).some((path) => !Object.hasOwn(this.files, path)) ||
+      Object.keys(loaded.signatures).some((path) => !Object.hasOwn(this.signatures, path)) ||
       Object.keys(loaded.runs).length !== Object.keys(this.runs).length ||
       Boolean(loaded.graph) !== Boolean(this.graphEntry) ||
-      Object.keys(loaded.walks ?? {}).some((key) => !this.walks[key]) ||
-      Object.keys(loaded.generated ?? {}).some((path) => !this.generated[path])
+      Object.keys(loaded.walks ?? {}).some((key) => !Object.hasOwn(this.walks, key)) ||
+      Object.keys(loaded.generated ?? {}).some((path) => !Object.hasOwn(this.generated, path))
     )
       this.dirty = true;
     if (this.dirty) this.write();

@@ -76,6 +76,7 @@ export default defineConfig({
     cache: true,
   },
   test: {
+    css: { include: [/\/tailwindcss\/(?:index|preflight|theme|utilities)\.css\?raw$/] },
     // Nuxt test utils must register hooks with the same Vitest instance as Vite+.
     alias: [
       { find: /^vitest$/, replacement: fileURLToPath(import.meta.resolve("vite-plus/test")) },

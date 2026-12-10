@@ -43,8 +43,11 @@ export const noComposableAfterAwait = createRule({
     const evidence = createNuxtRuntimeEvidence(ctx);
     const clientFile = isClientOnlyPath(ctx.file.relativePath) || !rendersOnServer(ctx);
     const nativeAsyncContext = ctx.project.nuxt?.asyncContext === true;
+    const entryFile = /(?:^|\/)(?:plugins|middleware)\//.test(ctx.file.relativePath);
     const hasNativeSetupContext =
-      nativeAsyncContext && !clientFile ? await nativeSetupContext(ctx) : () => false;
+      (nativeAsyncContext || entryFile) && !clientFile
+        ? await nativeSetupContext(ctx, !nativeAsyncContext)
+        : () => false;
     const composables = new Set([...NUXT_AUTO_IMPORTS, "useSeoMeta", "useHead", "useHeadSafe"]);
     const visit = (node: NodeOf<"CallExpression" | "NewExpression">) => {
       const name = resolveLocalCalleeName(ctx, node);

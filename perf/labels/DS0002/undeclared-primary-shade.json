@@ -1,0 +1,18 @@
+{
+  "rule": "design-system/no-raw-colors",
+  "positives": [
+    {
+      "corpus": "capgo",
+      "file": "src/components/McpConnectCard.vue",
+      "line": 55,
+      "note": "style.css declares only --color-primary-500, so dark:text-primary-400 generates no CSS"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/pages/ApiKeys.vue",
+      "line": 1780,
+      "note": "the same undeclared primary-400 shade on the dark link"
+    }
+  ],
+  "controls": []
+}

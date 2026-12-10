@@ -1,0 +1,12 @@
+{
+  "rule": "design-system/no-raw-colors",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "agency-os",
+      "file": "pages/projects.vue",
+      "line": 97,
+      "note": "dark:border-gray-700 in a template-literal :class is the dark override itself, so it cannot lack one"
+    }
+  ]
+}

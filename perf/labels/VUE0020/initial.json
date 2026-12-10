@@ -1,0 +1,36 @@
+{
+  "rule": "vue/watch/require-post-flush-for-dom-read",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "capgo",
+      "file": "src/pages/dashboard.vue",
+      "note": "watch with flush: 'post'"
+    },
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/components/realtime/Log.vue",
+      "note": "watch with flush: 'post'"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/composables/topic/useTopicTOC.ts",
+      "note": "watch with flush: 'post'"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/pages/modules/index.vue",
+      "note": "watch sets flush: 'pre' on purpose"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/pages/nuxters/index.vue",
+      "note": "watch sets flush: 'pre' on purpose"
+    },
+    {
+      "corpus": "slidev",
+      "file": "packages/client/logic/dark.ts",
+      "note": "reads document.querySelector('html'), a node Vue does not render"
+    }
+  ]
+}

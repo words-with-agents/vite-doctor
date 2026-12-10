@@ -284,7 +284,9 @@ export function isHydratingStateValue(node: Node) {
       (current) =>
         current.type === "CallExpression" &&
         current.callee.type === "Identifier" &&
-        (current.callee.name === "useState" || current.callee.name === "useAsyncData"),
+        (current.callee.name === "useState" ||
+          current.callee.name === "useAsyncData" ||
+          current.callee.name === "useLazyAsyncData"),
     ) !== null
   );
 }

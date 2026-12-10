@@ -1,5 +1,10 @@
-import type { ObjectProperty } from "oxc-parser";
-import { isNodeOf, type Node, type NodeOf, memberPath } from "../../../../core/ast.js";
+import {
+  type ObjectMember,
+  isNodeOf,
+  type Node,
+  type NodeOf,
+  memberPath,
+} from "../../../../core/ast.js";
 import { unwrapResourceExpression } from "./scope.js";
 import type { Environment, InterpreterState, Value } from "./state.js";
 import { identifier, unknownElements, withObject } from "./synthetic.js";
@@ -56,7 +61,7 @@ export function memberKeyAt(
 
 export function definitionKey(
   state: InterpreterState,
-  node: ObjectProperty,
+  node: ObjectMember,
   environment: Environment = state.values,
 ): string | undefined {
   if (!node.computed) return keyText(keyValue(node.key));
@@ -65,7 +70,7 @@ export function definitionKey(
 }
 
 type EffectiveProperty = {
-  property: ObjectProperty;
+  property: ObjectMember;
   receiver: NodeOf<"ObjectExpression">;
   accessor: boolean;
 };

@@ -17,6 +17,7 @@ import type {
   ImportGraph,
   ImportGraphEdge,
 } from "./file-facts.js";
+import type { ImportMigrations } from "./internal/import-migrations.js";
 import type {
   ScriptAstNode,
   ScriptProgram,
@@ -131,7 +132,13 @@ export interface Diagnostic {
   range?: SourceRange;
   suggestion?: string;
   fix?: Fix | null;
-  related?: Array<{ file: string; range?: SourceRange; message: string }>;
+  related?: Array<{
+    file: string;
+    range?: SourceRange;
+    message: string;
+    /** Marks another reported occurrence of this finding, not contextual evidence. */
+    groupedSite?: true;
+  }>;
   tags?: string[];
   fingerprint?: string;
   /** Distinguishes findings with identical text and source locations. */
@@ -158,6 +165,13 @@ export interface Diagnostic {
    */
   origin?: DiagnosticOrigin;
   fixGroupId?: string;
+  /**
+   * Reports one finding for many sites. After suppressions, baselines, and changed-line scoping,
+   * which still read each site, Diagnostics with the same `key` become one: the first site in file
+   * and offset order stays, and the others move to `related` with their `label`. The finding keeps
+   * an edit plan only when all sites have compatible edits of the same kind in the same file.
+   */
+  siteGroup?: { key: string; label: string };
   analysisPhase?: ExecutionKind;
   cacheHit?: boolean;
 }
@@ -297,6 +311,12 @@ interface RuleInventory {
   exportUsage(): Promise<ExportUsageIndex>;
   /** Authored files selected by the run. Uncached cross-file Rules may request HTML paths. */
   sourcePaths(kind?: "html"): Promise<readonly string[]>;
+  /**
+   * Module swaps found in the last 300 commits, read only in `--changed` and `--since` runs.
+   * Undefined in a full run, and where Git history is missing or shallow. Workspace and manifest
+   * Rules only; never cached.
+   */
+  importMigrations(): Promise<ImportMigrations | undefined>;
 }
 
 export interface GraphEdge {
@@ -561,6 +581,63 @@ export interface RulePack {
       };
 }
 
+/**
+ * How much of the analyzed code a count read. `partial` means a file the count reads did not
+ * parse. `none` means the run did not read what the count needs, and its `value` is `null`.
+ */
+export type MetricCoverage = "complete" | "partial" | "none";
+
+/** A raw count, with the scope mode and evidence coverage of the run that measured it. */
+export interface Metric {
+  value: number | null;
+  scope: DoctorRunResult["scope"]["mode"];
+  coverage: MetricCoverage;
+  /** Where the longest function starts. */
+  at?: { path: string; line: number; name: string };
+}
+
+export interface PackageMetrics {
+  /** Path relative to the Doctor Run root; `.` is the workspace root. */
+  root: string;
+  name?: string;
+  /** Source files the package's counts read. */
+  files: number;
+  any: Metric;
+  assertions: Metric;
+  nonNull: Metric;
+  constantCatches: Metric;
+  cloneCopies: Metric;
+  moduleMocks: Metric;
+  longestFunction: Metric;
+}
+
+export interface DoctorMetrics {
+  packages: PackageMetrics[];
+}
+
+/** One count in a run, the same count in a saved report, and the limit the run gates it on. */
+export interface ComparisonRow {
+  kind: "code" | "metric";
+  /** A Diagnostic Code or a metric name. */
+  name: string;
+  /** Path of the workspace package relative to the Doctor Run root; `.` is the workspace root. */
+  package: string;
+  value: number | null;
+  /** `null` when the saved report did not count it. */
+  previous: number | null;
+  /** `null` when no configured limit applies to the count. */
+  threshold: number | null;
+}
+
+/** A run set against a saved JSON report with the same preset, scope and evidence. */
+export interface ReportComparison {
+  /** The saved report as the caller named it. */
+  against: string;
+  rows: ComparisonRow[];
+  /** Warnings against `--max-warnings`, the only configured limit. */
+  warnings: { value: number; previous: number | null; threshold: number | null };
+}
+
 export interface BaselineSummary {
   /** Entries the baseline file held before this run. */
   recorded: number;
@@ -578,6 +655,8 @@ export interface DoctorRunResult {
   version: string;
   reportVersion?: 4;
   extends?: DoctorSerializableConfig["extends"];
+  /** Digest of the Rule selection and filters that determine which Diagnostics are counted. */
+  diagnosticSelection?: string;
   /** The workspace root's own framework. `workspacePackages` lists each package's framework. */
   framework: DoctorFramework;
   root: string;
@@ -619,6 +698,10 @@ export interface DoctorRunResult {
   phases?: Record<string, number>;
   ruleTimings?: Array<{ rule: string; ms: number; files: number }>;
   workspacePackages?: WorkspacePackageActivation[];
+  /** Raw counts per workspace package, comparable between runs with the same scope and evidence. */
+  metrics?: DoctorMetrics;
+  /** Set by `--compare`, and only after the run. */
+  comparison?: ReportComparison;
   rulePacks?: RulePackActivation[];
   /** Evidence Sources the run read because it was given an input for them. */
   evidenceSources?: EvidenceSourceRun[];

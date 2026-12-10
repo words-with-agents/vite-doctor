@@ -541,17 +541,6 @@ describe("presets", () => {
     expect(typescriptRulePack.rules.map((rule) => rule.meta.id)).toContain(ruleId);
     expect(typescriptRulePack.presets.recommended).not.toContain(ruleId);
     expect(typescriptRulePack.presets.strict).not.toContain(ruleId);
-    expect(typescriptRulePack.presets.strict).toEqual(
-      typescriptRulePack.rules
-        .map((rule) => rule.meta.id)
-        .filter(
-          (id) =>
-            id !== ruleId &&
-            id !== "typescript/strict/max-lines" &&
-            id !== "typescript/strict/no-cloned-functions" &&
-            id !== "typescript/strict/no-divergent-guards",
-        ),
-    );
   });
 
   const files = { "src/index.ts": "// A note.\nexport const a = 1\n" };

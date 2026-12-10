@@ -16,11 +16,11 @@ export function supportsNuxtDataFactories(ctx: RuleContext): boolean {
   const nuxt = ctx.project.nuxt;
   const runtime = ctx.project.runtimeGraph?.packages.nuxt;
   if (runtime?.state === "resolved" && runtime.version)
-    return satisfies(runtime.version, ">=4.4.0");
+    return satisfies(runtime.version, ">=4.4.0", { includePrerelease: true });
   const preparedVersion = nuxt?.manifest?.isCurrent && valid(nuxt.version);
   const declaredRange = runtime?.declaration && validRange(runtime.declaration);
   const version = preparedVersion || (declaredRange && minVersion(declaredRange));
-  return !!version && satisfies(version, ">=4.4.0");
+  return !!version && satisfies(version, ">=4.4.0", { includePrerelease: true });
 }
 
 export function nuxtDataCallBinding(

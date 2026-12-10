@@ -32,7 +32,11 @@ async function fixture(run: (root: string, parent: string) => Promise<void>) {
   }
 }
 
-const options = { rules: "vite/env/no-client-secret-pattern", cache: true };
+const options = {
+  extends: ["auto", "vite/strict"],
+  rules: "vite/env/no-client-secret-pattern",
+  cache: true,
+};
 
 test("rebuilding an invalid hardlinked cache entry preserves the other file", async () => {
   await fixture(async (root, parent) => {

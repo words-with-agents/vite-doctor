@@ -21,7 +21,7 @@ export const preferNuxtPageOverRouterView = createRule({
           if (node.tag !== "RouterView" || !routed) return;
           ctx.report(
             diagnostics.NUXT0051({
-              why: "<RouterView> bypasses NuxtPage behavior. Use <NuxtPage> in Nuxt app shells.",
+              why: "<RouterView> skips Nuxt's page transitions, keep-alive, <Suspense> wrapper for async setup, and page key handling.",
               fix: "Replace <RouterView> with <NuxtPage>.",
             }),
             {

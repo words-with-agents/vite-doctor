@@ -56,10 +56,7 @@ export type HookContext<Name extends keyof Plugin> = ThisParameterType<Hook<Name
 export type HookParameters<Name extends keyof Plugin> = Parameters<Hook<Name>>;
 
 function sessionPlugin(state: PluginState, resolved: HookConfig) {
-  return (
-    resolved.environments &&
-    resolved.plugins?.find((candidate) => state.warningBudgets.has(candidate))
-  );
+  return resolved.plugins?.find((candidate) => state.warningBudgets.has(candidate));
 }
 
 async function runBuild(
@@ -145,13 +142,7 @@ export async function configResolved(state: PluginState, resolved: HookConfig, p
   ) {
     trackWorkerQueries(plugins);
   }
-  if (
-    resolved.command !== "build" ||
-    options.maxWarnings === undefined ||
-    !resolved.environments ||
-    !plugins
-  )
-    return;
+  if (resolved.command !== "build" || options.maxWarnings === undefined || !plugins) return;
   const index = plugins.indexOf(plugin);
   if (index < 0) return;
   const session: Plugin = { ...plugin };
@@ -179,7 +170,11 @@ export async function buildStart(state: PluginState, context: HookContext<"build
   if (!watch && (target ? state.checkedTargets.has(target) : state.ran)) return;
   const outcome = await runBuild(state, resolved, target ? [target] : undefined);
   if (outcome.needsHostImportResolution && typeof context.getModuleInfo === "function") {
-    state.buildImports.set(target ?? resolved, new Map());
+    state.buildImports.set(target ?? resolved, {
+      static: new Map(),
+      dynamic: new Map(),
+      shared: new Map(),
+    });
   } else {
     reportBuild(state, resolved, outcome, (message) => context.error(message), watch?.warnings);
   }

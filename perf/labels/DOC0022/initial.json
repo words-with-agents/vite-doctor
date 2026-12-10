@@ -1,0 +1,5 @@
+{
+  "rule": "doctor/inventory/unresolved-runtime",
+  "positives": [],
+  "controls": []
+}

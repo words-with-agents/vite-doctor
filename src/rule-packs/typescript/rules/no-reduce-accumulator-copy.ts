@@ -15,23 +15,24 @@ export const noReduceAccumulatorCopy = createRule({
     id: "typescript/performance/no-reduce-accumulator-copy",
     title: "Avoid copying growing reducer accumulators",
     description: "Detect repeated accumulator copies in inline reduce and reduceRight callbacks.",
-    why: "Copying accumulated state on every iteration can cause quadratic work as the accumulator grows. This rule covers Object.assign, Array.from, and array copy methods with local array evidence. It does not prove receiver types or accumulator growth; bounded copies may be intentional. Spreads and named callbacks are outside its scope.",
+    why: "A reducer that returns `acc.concat(x)`, `acc.slice()`, `Array.from(acc)`, or `Object.assign({}, acc, x)` copies everything collected so far on each item, so n items cost about n^2/2 copies. Spread copies (`[...acc, x]`, `{ ...acc, k: v }`) and named callbacks are not reported. The rule relies on local array evidence and does not prove accumulator growth; bounded copies may be intentional.",
     recommendedReplacement:
       "Use a fresh, locally owned accumulator and update it in place after reviewing ownership. Do not mutate shared initial state.",
     examples: [
       {
-        title: "Avoid copying growing reducer accumulators",
+        title: "Push into the accumulator",
         language: "ts",
-        invalid: "items.reduce((acc, item) => acc.concat([item]), [])",
-        valid: "items.reduce((acc, item) => { acc.push(item); return acc }, [])",
+        invalid:
+          "const ids = orders.reduce((all, order) => all.concat(order.itemIds), [] as string[])",
+        valid:
+          "const ids = orders.reduce((all, order) => {\n  all.push(...order.itemIds)\n  return all\n}, [] as string[])",
       },
     ],
     category: "performance",
     severity: "warn",
     confidence: "heuristic-high",
     fixable: "structural-review",
-    docsUrl:
-      "https://github.com/dmmulroy/anti-slop/tree/c44ef22ca116d0ba62a3ff663a0bd13a3f3fa40b#rules",
+    docsUrl: "https://vite-doctor.onmax.me/typescript",
     requires: { script: true },
     aiGeneratedCodeRisk: "high",
   },

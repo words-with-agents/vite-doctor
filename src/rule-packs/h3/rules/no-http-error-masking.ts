@@ -25,18 +25,20 @@ const ruleId = "h3/errors/no-http-error-masking";
 export const noHttpErrorMasking = createRule({
   meta: {
     id: "h3/errors/no-http-error-masking",
-    description: "Report local intentional 4xx H3 errors replaced by HTTP 500 in a catch.",
-    why: "Replacing an intentional client error with HTTP 500 hides the response contract from callers.",
-    recommendedReplacement: "Rethrow H3 errors before converting unexpected failures to HTTP 500.",
+    description:
+      "Flags a catch block that answers with HTTP 500 when the try block itself throws a 4xx H3 error, so the 4xx never reaches the client.",
+    why: "The try block throws a 4xx on purpose (not found, unauthorized), but the catch replaces every error with a 500. The client cannot tell a missing record from a crash, and monitoring counts a normal 404 as a server fault.",
+    recommendedReplacement:
+      "In the catch, rethrow H3 errors first: if (isError(error)) throw error on H3 v1, or if (HTTPError.isError(error)) throw error on H3 v2. Convert only the rest to 500.",
     examples: [
       {
-        title: "Preserve intentional H3 errors",
+        title: "Preserve intentional H3 v1 errors",
         language: "ts",
         filename: "server/api/account.ts",
         invalid:
-          "export default defineEventHandler(async (event) => {\n  try {\n    if (!getHeader(event, 'authorization')) throw createError({ statusCode: 401 })\n    return await loadAccount(event)\n  } catch {\n    throw createError({ statusCode: 500 })\n  }\n})",
+          'import { createError, defineEventHandler, getRouterParam } from "h3"\n\nexport default defineEventHandler(async (event) => {\n  try {\n    const user = await findUser(getRouterParam(event, "id"))\n    if (!user) throw createError({ statusCode: 404, statusMessage: "User not found" })\n    return user\n  } catch {\n    throw createError({ statusCode: 500, statusMessage: "Lookup failed" })\n  }\n})',
         valid:
-          "export default defineEventHandler(async (event) => {\n  try {\n    if (!getHeader(event, 'authorization')) throw createError({ statusCode: 401 })\n    return await loadAccount(event)\n  } catch (error) {\n    if (isError(error)) throw error\n    throw createError({ statusCode: 500 })\n  }\n})",
+          'import { createError, defineEventHandler, getRouterParam, isError } from "h3"\n\nexport default defineEventHandler(async (event) => {\n  try {\n    const user = await findUser(getRouterParam(event, "id"))\n    if (!user) throw createError({ statusCode: 404, statusMessage: "User not found" })\n    return user\n  } catch (error) {\n    if (isError(error)) throw error\n    throw createError({ statusCode: 500, statusMessage: "Lookup failed" })\n  }\n})',
       },
       {
         title: "Preserve intentional H3 v2 errors",
@@ -44,13 +46,13 @@ export const noHttpErrorMasking = createRule({
         dependencies: { h3: "2.0.8" },
         filename: "server/api/account.ts",
         invalid:
-          "import { defineHandler, getRequestHeader, HTTPError } from 'h3'\n\nexport default defineHandler(async (event) => {\n  try {\n    if (!getRequestHeader(event, 'authorization')) throw new HTTPError({ status: 401 })\n    return await loadAccount(event)\n  } catch {\n    throw new HTTPError({ status: 500 })\n  }\n})",
+          'import { defineHandler, getRouterParam, HTTPError } from "h3"\n\nexport default defineHandler(async (event) => {\n  try {\n    const user = await findUser(getRouterParam(event, "id"))\n    if (!user) throw new HTTPError({ status: 404, message: "User not found" })\n    return user\n  } catch {\n    throw new HTTPError({ status: 500, message: "Lookup failed" })\n  }\n})',
         valid:
-          "import { defineHandler, getRequestHeader, HTTPError } from 'h3'\n\nexport default defineHandler(async (event) => {\n  try {\n    if (!getRequestHeader(event, 'authorization')) throw new HTTPError({ status: 401 })\n    return await loadAccount(event)\n  } catch (error) {\n    if (HTTPError.isError(error)) throw error\n    throw new HTTPError({ status: 500 })\n  }\n})",
+          'import { defineHandler, getRouterParam, HTTPError } from "h3"\n\nexport default defineHandler(async (event) => {\n  try {\n    const user = await findUser(getRouterParam(event, "id"))\n    if (!user) throw new HTTPError({ status: 404, message: "User not found" })\n    return user\n  } catch (error) {\n    if (HTTPError.isError(error)) throw error\n    throw new HTTPError({ status: 500, message: "Lookup failed" })\n  }\n})',
       },
     ],
     title: "Preserve intentional HTTP errors in h3 handlers",
-    category: "request",
+    category: "errors",
     severity: "warn",
     confidence: "heuristic-high",
     fixable: "suggestion",
@@ -130,7 +132,7 @@ export const noHttpErrorMasking = createRule({
           handler,
           ruleId,
           "warn",
-          "request",
+          "errors",
           `This catch turns an intentional HTTP ${status} error into a generic server failure.`,
           h3Major === undefined
             ? "Preserve H3 errors before converting unexpected failures to HTTP 500."

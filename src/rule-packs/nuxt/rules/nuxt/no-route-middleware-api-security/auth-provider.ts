@@ -1,16 +1,180 @@
 import type { RuleContext } from "../../../../../core/primitives.js";
 import type { Directive, Program, Statement } from "oxc-parser";
-import { dirname, join } from "pathe";
+import { basename, dirname, join, resolve } from "pathe";
 import {
   defaultExportOf,
   isNode,
   moduleExportName,
+  staticString,
   type Node,
   type NodeOf,
 } from "../../../../../core/ast.js";
+import { isTransformedNitroFile } from "../../../../../core/internal/auto-import-edges.js";
+import { readExportedNuxtOption } from "../../../../../core/internal/nuxt-config.js";
 import { parseScriptSync } from "../../../../../core/internal/script.js";
+import { configFiles } from "../../../../nitro/rules/nitro-static-config.js";
+import { nuxtAppSources, nuxtInventoryRoot } from "../file-classification.js";
+import { sourceAutoImportScan } from "../nested-auto-import-scan.js";
 import { toPosixPath } from "../shared.js";
-import { bindsName, isCurrentRequest, readProjectFile, resolveProjectModule } from "./modules.js";
+import {
+  bindsName,
+  isCurrentRequest,
+  readProjectFile,
+  resolveProjectModule,
+  scriptReferences,
+} from "./modules.js";
+
+const OAUTH_FACTORY = /^defineOAuth\w+EventHandler$/;
+const AUTH_UTILS = "nuxt-auth-utils";
+
+// nuxt-auth-utils' `defineOAuth<Provider>EventHandler(...)` is the login and callback endpoint of an
+// OAuth flow, so it has to be reachable without a session.
+export function isOAuthLoginHandler(ctx: RuleContext, file: string): boolean {
+  const text = readProjectFile(ctx.fs, file);
+  const parsed = parseScriptSync(file, text, {
+    astType: "ts",
+    range: true,
+  });
+  if (parsed.errors.length) return false;
+  const factory = defaultExportOf(parsed.program);
+  if (factory?.type !== "CallExpression" || factory.callee.type !== "Identifier") return false;
+  const reference = scriptReferences(parsed.program).get(factory.callee);
+  if (!reference) return false;
+  const explicit = !!reference.resolved;
+  let name = factory.callee.name;
+  if (reference.resolved) {
+    const binding = reference.resolved.defs.at(0);
+    if (
+      binding?.type !== "ImportBinding" ||
+      binding.node.type !== "ImportSpecifier" ||
+      binding.node.importKind === "type" ||
+      binding.parent.type !== "ImportDeclaration" ||
+      binding.parent.importKind === "type"
+    )
+      return false;
+    const imported = binding.node.imported;
+    name = imported.type === "Identifier" ? imported.name : imported.value;
+    const source = binding.parent.source.value;
+    if (source === AUTH_UTILS || source === "#auth-utils") return OAUTH_FACTORY.test(name);
+    if (source !== "#imports") return false;
+  }
+
+  const nitro = ctx.project.nuxt?.nitroAutoImports;
+  if (nitro?.authoritative) {
+    const entry = nitro.entries?.find((entry) => !entry.type && (entry.as ?? entry.name) === name);
+    return Boolean(
+      (explicit || nitro.enabled) &&
+      entry &&
+      OAUTH_FACTORY.test(entry.name) &&
+      (entry.from === AUTH_UTILS ||
+        entry.from.startsWith(`${AUTH_UTILS}/`) ||
+        /(?:^|\/)node_modules\/nuxt-auth-utils\//.test(toPosixPath(entry.from))) &&
+      (explicit ||
+        !nitro.transform ||
+        isTransformedNitroFile(resolve(ctx.project.root, file), text, nitro.transform)),
+    );
+  }
+  if (!OAUTH_FACTORY.test(name)) return false;
+  const fallback = staticOAuthImports(ctx);
+  return (
+    !!fallback &&
+    !fallback.shadowed.has(name) &&
+    (explicit ||
+      (!fallback.injectionDisabled &&
+        isTransformedNitroFile(resolve(ctx.project.root, file), text, fallback.transform)))
+  );
+}
+
+function staticOAuthImports(ctx: RuleContext) {
+  const root = nuxtInventoryRoot(ctx);
+  const key = `nuxt:static-oauth-imports:${root}`;
+  const cached = ctx.cache.get<ReturnType<typeof readStaticOAuthImports> | null>(key);
+  if (cached !== undefined) return cached;
+  const fallback = readStaticOAuthImports(ctx, root) ?? null;
+  ctx.cache.set(key, fallback);
+  return fallback;
+}
+
+function readStaticOAuthImports(ctx: RuleContext, root: string) {
+  const sources = nuxtAppSources(ctx).filter(({ root: sourceRoot }) => sourceRoot === root);
+  const scan = sourceAutoImportScan(ctx, root, sources);
+  if (
+    !scan.nitroKnown ||
+    scan.nitroRegistryDisabled ||
+    ctx.fs.readDir(join(root, "layers"))?.length
+  )
+    return;
+  const configured = configFiles("nuxt.config").some((file) => {
+    const path = join(root, file);
+    const text = ctx.fs.readText(path);
+    if (text === undefined) return false;
+    const modules = readExportedNuxtOption(path, text, "modules");
+    return (
+      modules?.type === "ArrayExpression" &&
+      modules.elements.some(
+        (entry) =>
+          staticString(entry?.type === "ArrayExpression" ? entry.elements[0] : entry) ===
+          AUTH_UTILS,
+      )
+    );
+  });
+  if (!configured) return;
+  const shadowed = new Set<string>();
+  const seen = new Set<string>();
+  for (const file of ctx.fs.glob("**/*.{ts,js,mts,mjs,cts,cjs,tsx,jsx}", {
+    cwd: root,
+    exclude: ["**/node_modules/**", "**/.*/**"],
+  })) {
+    if (
+      !(scan.nitroScans(file) || file.startsWith(`${join(root, "app/server/utils")}/`)) ||
+      /\.d\.[cm]?ts$/.test(file)
+    )
+      continue;
+    if (!collectOAuthExports(ctx, file, shadowed, seen)) return;
+  }
+  return { shadowed, injectionDisabled: scan.nitroDisabled, transform: scan.nitroTransform };
+}
+
+function collectOAuthExports(
+  ctx: RuleContext,
+  file: string,
+  shadowed: Set<string>,
+  seen: Set<string>,
+): boolean {
+  if (seen.has(file) || /\.d\.[cm]?ts$/.test(file)) return true;
+  seen.add(file);
+  const text = ctx.fs.readText(file);
+  if (text === undefined) return false;
+  const parsed = parseScriptSync(file, text);
+  if (parsed.errors.length) return false;
+  for (const { entries } of parsed.module.staticExports) {
+    for (const entry of entries) {
+      if (entry.isType) continue;
+      let name = entry.exportName.name;
+      if (entry.importName.kind === "AllButDefault" && !name) {
+        const source = entry.moduleRequest?.value;
+        const target = source?.startsWith(".") && resolve(dirname(file), source);
+        if (!target) return false;
+        const resolved = [
+          ...["mts", "cts", "ts", "tsx", "mjs", "cjs", "js", "jsx"].flatMap((extension) => [
+            `${target}.${extension}`,
+            join(target, `index.${extension}`),
+          ]),
+          target,
+        ].find((candidate) => ctx.fs.stat(candidate)?.isFile());
+        if (!resolved || !collectOAuthExports(ctx, resolved, shadowed, seen)) return false;
+      } else if (entry.exportName.kind === "Default") {
+        const stem = basename(file).replace(/\.[^.]+$/, "");
+        name = (stem === "index" ? basename(dirname(file)) : stem).replace(
+          /[-_.](\w)/g,
+          (_, letter: string) => letter.toUpperCase(),
+        );
+      }
+      if (name && OAUTH_FACTORY.test(name)) shadowed.add(name);
+    }
+  }
+  return true;
+}
 
 export function isAuthProviderHandler(ctx: RuleContext, file: string, route?: string): boolean {
   if (

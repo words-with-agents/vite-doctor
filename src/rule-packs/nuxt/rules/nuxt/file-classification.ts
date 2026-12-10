@@ -139,7 +139,18 @@ export function isNuxtRuntimeFile(ctx: RuleContext) {
  * pages Doctor maps to routes use route rules.
  */
 export function rendersOnServer(ctx: RuleContext, file = ctx.file.path) {
-  return !ctx.project.nuxt?.ssrDisabled && !pageNeverRendersOnServer(ctx.project, file);
+  return (
+    !ctx.project.nuxt?.ssrDisabled &&
+    !belongsToNestedClientOnlyApp(ctx, file) &&
+    !pageNeverRendersOnServer(ctx.project, file)
+  );
+}
+
+export function belongsToNestedClientOnlyApp(ctx: RuleContext, file = ctx.file.path) {
+  const roots = ctx.project.nuxt?.clientOnlyAppRoots;
+  if (!roots?.length) return false;
+  const owner = owningNuxtAppSource(ctx, file);
+  return owner !== undefined && roots.includes(owner.root);
 }
 
 export function isNuxtSsrEntryPath(ctx: RuleContext, file: string) {
@@ -309,6 +320,19 @@ function owningNuxtAppSource(ctx: RuleContext, file: string) {
 export function nuxtInventoryRoot(ctx: RuleContext): string {
   const primaryLayer = ctx.project.nuxt?.layers.find((layer) => layer.priority === 0);
   return toPosixPath(resolve(ctx.project.root, primaryLayer?.root ?? "."));
+}
+
+export function isSingleNuxtApp(ctx: RuleContext): boolean {
+  const nuxt = ctx.project.nuxt;
+  const sources = nuxtAppSources(ctx);
+  if (!nuxt?.manifest?.isCurrent) return sources.length === 1;
+  const inheritedRoots = new Set(
+    nuxt.layers
+      .filter((layer) => layer.priority > 0)
+      .map((layer) => toPosixPath(resolve(ctx.project.root, layer.root))),
+  );
+  const primaryRoot = nuxtInventoryRoot(ctx);
+  return sources.every(({ root }) => root === primaryRoot || inheritedRoots.has(root));
 }
 
 // Nuxt roots come from manifest layers or every detected nuxt.config, so nested apps such as

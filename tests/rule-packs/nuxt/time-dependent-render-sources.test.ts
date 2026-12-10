@@ -232,3 +232,131 @@ const at = Date.now()
     expect(lines).toEqual([3]);
   },
 );
+
+test("nuxt-ui-dashboard HomeSales.vue: a useAsyncData handler reads the clock once on the server", async () => {
+  expect(
+    await reportedLines(`<script setup lang="ts">
+const { data } = await useAsyncData('sales', async () => {
+  const now = new Date()
+  return { at: now.getTime(), id: Date.now() }
+})
+</script><template><p>{{ data?.at }}</p></template>`),
+  ).toEqual([]);
+});
+
+test("agency-os layers/portal projects/[id].vue: a Math.random() async data key never renders", async () => {
+  expect(
+    await reportedLines(`<script setup lang="ts">
+const { data } = await useAsyncData('project-' + Math.random(), () => $fetch('/api/p'))
+</script><template><p>{{ data }}</p></template>`),
+  ).toEqual([]);
+});
+
+test.each(["useAsyncData", "useLazyAsyncData"])(
+  "%s exempts inline handlers only when the options preserve payload reuse",
+  async (composable) => {
+    for (const [args, lines] of [
+      ["'clock', async () => Date.now()", []],
+      ["async () => Date.now(), { lazy: true }", []],
+      ["'clock', async () => Date.now(), { serialize: true, getCachedData: null }", []],
+      ["'clock', async () => Date.now(), { ['getCachedData']: () => undefined }", [2]],
+      ["async () => Date.now(), { serialize: false }", [2]],
+      ["'clock', async () => Date.now(), { ...options }", [2]],
+      ["'clock', async () => Date.now(), options", [2]],
+    ] as const) {
+      expect(
+        await reportedLines(`<script setup lang="ts">
+const { data } = await ${composable}(${args})
+</script><template><p>{{ data }}</p></template>`),
+        args,
+      ).toEqual(lines);
+    }
+  },
+);
+
+test.each(["useAsyncData", "useLazyAsyncData"])(
+  "%s exempts transforms only when the options preserve payload reuse",
+  async (composable) => {
+    for (const [args, lines] of [
+      [
+        "'sales', async () => ({ total: 3 }), { transform: result => ({ ...result, at: Date.now() }) }",
+        [],
+      ],
+      [
+        "async () => ({ total: 3 }), { ['transform'](result) { return { ...result, at: Date.now() } } }",
+        [],
+      ],
+      [
+        "'sales', async () => ({}), { getCachedData: () => undefined, transform: () => ({ at: Date.now() }) }",
+        [2],
+      ],
+      ["async () => ({}), { serialize: false, transform: () => ({ at: Date.now() }) }", [2]],
+      ["'sales', async () => ({}), { transform: makeTransform(Date.now()) }", [2]],
+    ] as const) {
+      expect(
+        await reportedLines(`<script setup lang="ts">
+const { data } = await ${composable}(${args})
+</script><template><p>{{ data?.at }}</p></template>`),
+        args,
+      ).toEqual(lines);
+    }
+  },
+);
+
+test.each([
+  ["transform", "stamp.value = Date.now(); return result"],
+  ["transform", "const now = Date.now(); stamp.value = now; return result"],
+  ["transform", "await Promise.resolve(); stamp.value = Date.now(); return result"],
+  ["handler", "stamp.value = Date.now(); return { total: 3 }"],
+])("reports rendered setup writes in an async-data %s: %s", async (callback, body) => {
+  for (const composable of ["useAsyncData", "useLazyAsyncData"]) {
+    const args =
+      callback === "handler"
+        ? `async () => { ${body} }`
+        : `async () => ({ total: 3 }), { transform: async result => { ${body} } }`;
+    expect(
+      await reportedLines(`<script setup lang="ts">
+const stamp = ref(0)
+const { data } = await ${composable}('sales', ${args})
+</script><template><p>{{ stamp }} {{ data?.total }}</p></template>`),
+      composable,
+    ).toEqual([3]);
+  }
+});
+
+test.each([
+  ["an unrendered ref", "", "stamp.value = Date.now()", "data?.total"],
+  ["a shadowed ref", "", "const stamp = ref(0); stamp.value = Date.now()", "stamp"],
+  ["server fetching disabled", "server: false,", "stamp.value = Date.now()", "stamp"],
+  ["initial fetching disabled", "immediate: false,", "stamp.value = Date.now()", "stamp"],
+])("ignores a payload-backed transform with %s", async (_name, options, body, rendered) => {
+  expect(
+    await reportedLines(`<script setup lang="ts">
+const stamp = ref(0)
+const { data } = await useAsyncData('sales', async () => ({ total: 3 }), {
+  ${options} transform: result => { ${body}; return result }
+})
+</script><template><p>{{ ${rendered} }}</p></template>`),
+  ).toEqual([]);
+});
+
+test.each([
+  ["a footer year", "const year = new Date().getFullYear()", "{{ year }}", [2]],
+  ["a rendered date", "const now = new Date()", "{{ now.toISOString() }}", [2]],
+  ["a rendered timestamp", "const year = new Date().getTime()", "{{ year }}", [2]],
+])("%s", async (_name, script, template, lines) => {
+  expect(
+    await reportedLines(`<script setup lang="ts">
+${script}
+</script><template><p>${template}</p></template>`),
+  ).toEqual(lines);
+});
+
+test("a time value outside the async data handler still reports", async () => {
+  expect(
+    await reportedLines(`<script setup lang="ts">
+const stamp = Date.now()
+const { data } = await useAsyncData('sales', async () => new Date().getTime())
+</script><template><p>{{ stamp }}</p></template>`),
+  ).toEqual([2]);
+});
