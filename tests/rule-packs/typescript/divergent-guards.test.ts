@@ -107,6 +107,33 @@ describe("divergent guards", () => {
     expect(found).toEqual([]);
   });
 
+  test.each([
+    [
+      `export function isPresent(value: string) { return value !== undefined; }`,
+      `export function isPresent(value?: string) { return value != null && value; }`,
+    ],
+    [
+      `export function isPresent<T extends object>(value: T) { return value !== null; }`,
+      `export function isPresent<T extends string>(value: T) { return value !== undefined && value; }`,
+    ],
+  ])("does not compare different parameter declarations (%s vs %s)", async (left, right) => {
+    expect(await run({ "src/a.ts": left, "test/other.test.ts": right })).toEqual([]);
+  });
+
+  test.each([
+    [': "a b" | object): value is object', ': "ab" | object): value is object'],
+    [': unknown): value is { "a b"?: unknown }', ': unknown): value is { "ab"?: unknown }'],
+  ])("does not erase whitespace inside signature literals (%s vs %s)", async (left, right) => {
+    const signature = (guard: string, annotation: string) =>
+      guard.replace(": unknown): value is Record<string, unknown>", annotation);
+    expect(
+      await run({
+        "src/object.ts": signature(shared, left),
+        "test/replies.test.ts": signature(looseRecord, right),
+      }),
+    ).toEqual([]);
+  });
+
   test("reports both guards of a two-guard tie as having no majority, with no import advice", async () => {
     const found = await run({ "src/a.ts": shared, "src/b.ts": looseRecord });
     expect(found.map((item) => item.file.split("/").slice(-2).join("/")).toSorted()).toEqual([

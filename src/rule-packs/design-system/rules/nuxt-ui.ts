@@ -14,23 +14,40 @@ const alwaysColors = ["primary", "neutral"];
 const shades = ["50", "100", "200", "300", "400", "500", "600", "700", "800", "900", "950"];
 
 const borderTokens = ["default", "muted", "accented", "inverted", "bg"];
-// The `@theme` Nuxt UI generates into `#build/ui.css`, by Tailwind color namespace.
+// The `@theme` Nuxt UI generates into `#build/ui.css`, by the Tailwind theme namespace it fills.
 const semanticTokens: Record<string, readonly string[]> = {
-  text: ["dimmed", "muted", "toned", "default", "highlighted", "inverted"],
-  background: ["default", "muted", "elevated", "accented", "inverted", "border"],
-  border: borderTokens,
-  ring: borderTokens,
-  "ring-offset": borderTokens,
-  divide: borderTokens,
-  outline: ["default", "inverted"],
+  "text-color": ["dimmed", "muted", "toned", "default", "highlighted", "inverted"],
+  "background-color": ["default", "muted", "elevated", "accented", "inverted", "border"],
+  "border-color": borderTokens,
+  "ring-color": borderTokens,
+  "ring-offset-color": borderTokens,
+  "divide-color": borderTokens,
+  "outline-color": ["default", "inverted"],
   stroke: ["bg", "default", "inverted"],
   fill: ["bg", "default", "inverted"],
 };
 
+// The namespaces Tailwind v4 reads for a color utility, ahead of `--color-*` (tailwindcss 4.3.5,
+// each `themeKeys` or `valueThemeKeys`). Gradient stops read `--background-color-*`, `divide-`
+// also reads `--border-color-*`, and `inset-ring-` reads `--ring-color-*`.
+const colorNamespaces: Record<string, readonly string[]> = {
+  bg: ["background-color"],
+  from: ["background-color"],
+  via: ["background-color"],
+  to: ["background-color"],
+  text: ["text-color"],
+  border: ["border-color"],
+  ring: ["ring-color"],
+  "inset-ring": ["ring-color"],
+  "ring-offset": ["ring-offset-color"],
+  divide: ["divide-color", "border-color"],
+  outline: ["outline-color"],
+  fill: ["fill"],
+  stroke: ["stroke"],
+};
+
 const colorUtility =
   /^(ring-offset|inset-ring|inset-shadow|border-[xytrblse]|bg|text|border|ring|divide|outline|decoration|accent|caret|fill|stroke|shadow|from|via|to|placeholder)-(.+)$/;
-
-const namespaceOf: Record<string, string> = { bg: "background", "inset-ring": "ring" };
 
 /**
  * Nuxt UI's theme color names for the file's workspace package, or undefined when the package does
@@ -175,6 +192,8 @@ export function nuxtUiColorUtility(
   if (colors.has(value)) return prefix;
   const shade = /^(.+)-(\d+)$/.exec(value);
   if (shade && colors.has(shade[1]) && shades.includes(shade[2])) return prefix;
-  const namespace = namespaceOf[prefix] ?? prefix.replace(/-[xytrblse]$/, "");
-  return semanticTokens[namespace]?.includes(value) ? prefix : undefined;
+  const namespaces = colorNamespaces[prefix.replace(/^border-[xytrblse]$/, "border")] ?? [];
+  return namespaces.some((namespace) => semanticTokens[namespace]?.includes(value))
+    ? prefix
+    : undefined;
 }

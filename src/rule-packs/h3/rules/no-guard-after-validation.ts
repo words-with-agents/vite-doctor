@@ -6,6 +6,7 @@ import {
   type NodeOf,
 } from "../../../core/ast.js";
 import type { RuleContext } from "../../../core/index.js";
+import { declaredGuardNames } from "../../../core/internal/declared-guards.js";
 import {
   createRule,
   h3ExportName,
@@ -86,6 +87,7 @@ export const noGuardAfterValidation = createRule({
         : undefined;
     const guards = new Set([
       ...builtInGuards,
+      ...declaredGuardNames(ctx.project),
       ...(Array.isArray(configured) ? configured.filter((name) => typeof name === "string") : []),
     ]);
 

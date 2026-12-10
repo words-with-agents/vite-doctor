@@ -3,7 +3,8 @@
   "workspaces": {
     ".": {
       "entry": ["tests/**/*.test.ts", "perf/*.mjs"],
-      "project": ["src/**/*.ts", "!src/**/*.d.ts"]
+      "project": ["src/**/*.ts", "!src/**/*.d.ts"],
+      "ignore": ["tests/fixtures/apps/**"]
     },
     "docs": {
       "entry": ["rules/**/*.ts", "app/**/*.test.ts"],

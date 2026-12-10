@@ -128,11 +128,7 @@ function scriptSetupPropSurface(
       .map(([name]) => camelize(name)),
   );
   // A local model ref can replace the prop's entry in compileScript's bindings.
-  for (const model of models) {
-    const name = modelPropName(model);
-    props.add(camelize(name));
-    props.add(camelize(name === "modelValue" ? "modelModifiers" : `${name}Modifiers`));
-  }
+  for (const model of models) props.add(camelize(modelPropName(model)));
   return surfaceOf(props.size, setup.loc.start.offset, macro);
 }
 

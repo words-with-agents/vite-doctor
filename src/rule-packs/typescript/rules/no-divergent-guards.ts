@@ -3,7 +3,6 @@ import { dirname, join } from "pathe";
 import { createRule, type RuleContext } from "../../../core/index.js";
 import {
   TYPE_AND_PARENS,
-  isNode,
   isNodeOf,
   staticString,
   unwrapExpression,
@@ -47,7 +46,7 @@ interface Guard {
   file: string;
   relativePath: string;
   name: string;
-  /** Parameter and return type text: guards with different signatures are different functions. */
+  /** Parameter and return type syntax: guards with different signatures are different functions. */
   signature: string;
   checks: Check[];
   accepted: number;
@@ -358,7 +357,7 @@ function readGuards(file: string, root: string, text: string): Guard[] {
         file,
         relativePath,
         name: id.name,
-        signature: signatureOf(text, fn, parameter),
+        signature: signatureOf(fn, parameter),
         checks,
         accepted: checks.reduce((accepted, check) => accepted & check.accepted, allInputs),
         namedExport: statement.type === "ExportNamedDeclaration",
@@ -389,19 +388,24 @@ function declaredFunctions(
   );
 }
 
-function signatureOf(text: string, fn: FunctionLike, parameter: NodeOf<"Identifier">): string {
-  const annotation = Reflect.get(parameter, "typeAnnotation");
+function signatureOf(fn: FunctionLike, parameter: NodeOf<"Identifier">): string {
+  const annotation: unknown = Reflect.get(parameter, "typeAnnotation");
+  const optional = Boolean(Reflect.get(parameter, "optional"));
   const returnType = fn.returnType;
-  const slice = (node: unknown) =>
-    isNode(node) ? text.slice(node.start, node.end).replaceAll(/\s+/g, "") : "";
   const predicate = returnType?.typeAnnotation;
   const result =
     predicate?.type === "TSTypePredicate" &&
     predicate.parameterName.type === "Identifier" &&
     predicate.parameterName.name === parameter.name
-      ? `${predicate.asserts ? "asserts:" : "is:"}${slice(predicate.typeAnnotation)}`
-      : slice(returnType);
-  return `${slice(annotation)}=>${result}`;
+      ? [predicate.asserts ? "asserts" : "is", predicate.typeAnnotation]
+      : returnType;
+  return JSON.stringify(
+    [optional, annotation, fn.typeParameters, result],
+    (key, value: unknown) => {
+      if (key === "start" || key === "end" || key === "range" || key === "loc") return undefined;
+      return typeof value === "bigint" ? value.toString() : value;
+    },
+  );
 }
 
 function returnedExpression(fn: FunctionLike): Node | undefined {

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { relative, resolve } from "pathe";
 import type { DoctorConfig } from "../config.js";
 import type {
@@ -11,13 +11,12 @@ import type {
 } from "../primitives.js";
 import { unresolvedRuntimeInventory } from "./runtime-packages.js";
 import type { GraphSummary } from "./cache-store.js";
-import { FINGERPRINT_SCHEME } from "../diagnostic-constants.js";
 import { defaultConfigDiagnosticMetadata } from "../diagnostic-metadata.js";
+import { pruneBaselineEntries, type Baseline, type BaselineEntry } from "./baseline.js";
 import {
   applyDiagnosticPolicy,
   settleDiagnosticIdentity,
-  type BaselineEntry,
-  type StaleBaseline,
+  type DiagnosticPolicyResult,
 } from "./diagnostic-policy.js";
 import { hasRuleSourceCoverage, isTestFileHandle } from "./facts.js";
 import { collectExternalGitChanges } from "./git-change-ranges.js";
@@ -34,7 +33,7 @@ import {
 } from "./scan-session.js";
 import { GitChangeUnavailableError, type ScanFileEntry } from "./source-inventory.js";
 import { scoreDiagnostics } from "./scoring.js";
-import { VERSION, isRecord, sha256, shellArgument, readFileSyncIfExists } from "./utils.js";
+import { VERSION, isRecord, sha256, readFileSyncIfExists } from "./utils.js";
 import { allDiagnosticCodesByRuleId, allDiagnostics } from "../diagnostic-code-map.js";
 import { codeForRuleId, diagnosticForCode } from "../diagnostics.js";
 import { doctorInternalDiagnostics } from "../internal-diagnostic-handles.js";
@@ -46,30 +45,76 @@ type ScopedReportLocations = {
   [scopedReportLocations]?: readonly { file: string; range: SourceRange }[];
 };
 
-export async function applyPolicyFilters(session: ScanSession): Promise<void> {
-  session.diagnostics = settleDiagnosticIdentity(session.diagnostics);
+export type AnchoredDiagnostic = Diagnostic & { fingerprintAnchor?: string };
+
+export async function applyPolicyFilters(session: ScanSession): Promise<number | undefined> {
+  const occurrences = new Map<string, { fingerprint: string; occurrence: number }>();
+  session.diagnostics = settleDiagnosticIdentity(session.diagnostics, occurrences);
+  const fingerprintAt: BaselineFingerprint = (diagnostic, projectRoot) => {
+    if (projectRoot === session.root || !diagnostic.fingerprint) return diagnostic.fingerprint;
+    const source = sourceTextFor(session, diagnostic.file);
+    const entry = occurrences.get(diagnostic.fingerprint);
+    if (
+      (entry?.fingerprint ?? diagnostic.fingerprint) !==
+      createDiagnosticFingerprint(session.root, diagnostic, source)
+    )
+      return diagnostic.fingerprint;
+    const fingerprint = createDiagnosticFingerprint(projectRoot, diagnostic, source);
+    return entry ? sha256(`${fingerprint}:${entry.occurrence}`) : fingerprint;
+  };
   reportUnusedInlineSuppressions(session);
   reportUnusedConfigSuppressions(session);
   reportDefaultDeclarativeConfig(session);
-  await applyReportEligibility(session);
+  const budgetDiagnostics = session.diagnostics;
+  const affectedFileCount = await applyReportEligibility(session);
   applySeverityFilter(session);
   const beforeOverlapSelection = session.diagnostics;
-  const result = applyDiagnosticPolicy(session, (eligible, passesBaseline) => {
-    const baselineDiagnostics = preferModuleStateDiagnostics(eligible);
-    return {
-      baselineDiagnostics,
-      reportDiagnostics: preferFunctionCloneDiagnostics(
-        session.root,
+  const result = applyDiagnosticPolicy(
+    {
+      root: session.root,
+      config: session.config,
+      options: session.options,
+      diagnostics: beforeOverlapSelection,
+      budgetDiagnostics,
+      packageRoots: baselinePackageRoots(session),
+      completeRun: isCompleteRun(session),
+      fingerprintAt,
+      deferBaselineWrite: session.deferBaselineWrite,
+    },
+    (eligible, passesBaseline) => {
+      const baselineDiagnostics = preferModuleStateDiagnostics(eligible);
+      return {
         baselineDiagnostics,
-        passesBaseline,
-      ),
-    };
-  });
+        reportDiagnostics: preferFunctionCloneDiagnostics(
+          session.root,
+          baselineDiagnostics,
+          passesBaseline,
+        ),
+      };
+    },
+  );
   session.diagnostics = result.diagnostics;
   session.suppressedDiagnostics = result.suppressedDiagnostics;
-  if (result.staleBaseline) reportStaleBaseline(session, result.staleBaseline);
-  if (result.baseline)
-    reportResolvedBaselineEntries(session, result.baseline, beforeOverlapSelection);
+  if (session.options.baseline)
+    settleBaselineTotals(session, result, beforeOverlapSelection, fingerprintAt);
+  for (const baseline of result.currentBaselines)
+    reportResolvedBaselineEntries(
+      session,
+      baseline,
+      beforeOverlapSelection,
+      fingerprintAt,
+      result.matchedBudgets,
+    );
+  for (const diagnostic of [...session.diagnostics, ...session.suppressedDiagnostics])
+    delete (diagnostic as AnchoredDiagnostic).fingerprintAnchor;
+  return affectedFileCount;
+}
+
+type BaselineFingerprint = (diagnostic: Diagnostic, projectRoot: string) => string | undefined;
+
+function baselinePackageRoots(session: ScanSession): string[] {
+  if (!session.options.baselinePerPackage) return [];
+  return (session.project.workspacePackages ?? []).map((item) => item.root);
 }
 
 const moduleStateReplacements = new Map([
@@ -150,68 +195,126 @@ function preferFunctionCloneDiagnostics(
   });
 }
 
-function reportStaleBaseline(session: ScanSession, baseline: StaleBaseline): void {
-  const ruleId = "doctor/baseline/stale-fingerprint-scheme";
-  const severity = configuredDiagnosticSeverity(session, ruleId, baseline.file, "warn");
-  if (!severity || !meetsMinimumSeverity(session, severity)) return;
-  const path = relative(session.root, baseline.file) || baseline.file;
-  const writer =
-    baseline.fingerprintScheme === undefined
-      ? "does not record the fingerprint scheme it was written with"
-      : `was written with fingerprint scheme ${baseline.fingerprintScheme}`;
-  const warning = normalizeDiagnosticFromRuleCode({
-    ruleId,
-    severity,
-    category: "baseline",
-    file: baseline.file,
-    why: `Baseline "${path}"${baseline.doctorVersion ? ` (Doctor ${baseline.doctorVersion})` : ""} ${writer}, but this Doctor uses fingerprint scheme ${FINGERPRINT_SCHEME}. Recorded findings whose fingerprints changed are reported as new by --new-only.`,
-    suggestion: `Regenerate the baseline with a full Doctor Run, without --changed, --since, or --rules: vite-doctor . --baseline ${shellArgument(path)} --update-baseline. Then commit the updated baseline.`,
-    confidence: "proven",
-    analysisPhase: "manifest",
-  });
-  pushBaselineDiagnostic(session, warning);
+// Whether a Diagnostic the run does not report is proof that its finding is gone. A threshold
+// above info drops findings before the baseline sees them, so resolution is unproven there too.
+function isCompleteRun(session: ScanSession): boolean {
+  const { options } = session;
+  return (
+    !session.scopedReport &&
+    !options.rules &&
+    !options.analyses &&
+    meetsMinimumSeverity(session, "info")
+  );
 }
+
+type ResolvedBaselineEntry = BaselineEntry & { ruleId: string; file: string };
 
 // A missing fingerprint only proves resolution when a full run covered the recorded file,
 // or proved that the file or required syntax is gone. For Rules that execute or report across
-// files, the baseline location alone does not identify the inputs needed to reproduce the finding.
-function reportResolvedBaselineEntries(
+// files, the baseline location alone does not identify the inputs needed to reproduce the finding,
+// so only count their entries when the run has no known gaps in project coverage.
+function resolvedBaselineEntries(
   session: ScanSession,
-  baseline: { file: string; entries: BaselineEntry[] },
+  baseline: Baseline,
   emittedDiagnostics: Diagnostic[],
-): void {
-  const { options, root } = session;
-  if (session.scopedReport || options.rules || options.analyses) return;
-  // A threshold above info drops findings before the baseline sees them, so resolution is unproven.
-  if (!meetsMinimumSeverity(session, "info")) return;
-  const ruleId = "doctor/baseline/resolved-entries";
-  const severity = configuredDiagnosticSeverity(session, ruleId, baseline.file, "info");
-  if (!severity) return;
-  const reported = new Set(emittedDiagnostics.map((diagnostic) => diagnostic.fingerprint));
-  const coverage = ruleCoverage(session);
-  const fileRules = new Map(
-    session.enabledRules
-      .filter(
-        (rule) => (rule.meta.execution ?? "file") === "file" && rule.meta.reportScope !== "project",
-      )
-      .map((rule) => [rule.meta.id, rule] as const),
+  projectScoped: boolean,
+  fingerprintAt: BaselineFingerprint,
+  matchedBudgets: ReadonlySet<string>,
+): ResolvedBaselineEntry[] {
+  const { root } = session;
+  const { projectRoot } = baseline;
+  const reported = new Set(
+    emittedDiagnostics.map((diagnostic) => fingerprintAt(diagnostic, projectRoot)),
   );
-  const resolved = baseline.entries.filter((entry): entry is Required<BaselineEntry> => {
+  const coverage = ruleCoverage(session);
+  const coversProjectInputs =
+    projectScoped &&
+    root === projectRoot &&
+    session.config.include === undefined &&
+    !session.config.exclude?.length &&
+    !session.hasGitIgnoredSources &&
+    !session.project.evidenceGaps?.length;
+  const rules = new Map(session.enabledRules.map((rule) => [rule.meta.id, rule] as const));
+  return baseline.entries.filter((entry): entry is ResolvedBaselineEntry => {
     const { fingerprint, ruleId, file } = entry;
-    if (reported.has(fingerprint) || !ruleId || !file) return false;
-    const rule = fileRules.get(ruleId);
+    if (
+      (entry.budget?.group === undefined && reported.has(fingerprint)) ||
+      matchedBudgets.has(fingerprint) ||
+      !ruleId ||
+      !file
+    )
+      return false;
+    const rule = rules.get(ruleId);
     if (!rule || coverage.partial.has(ruleId) || !topLevelRuleConfig(session, ruleId).enabled)
       return false;
-    const path = resolve(root, file);
+    const crossFile =
+      (rule.meta.execution ?? "file") !== "file" || rule.meta.reportScope === "project";
+    const path = resolve(projectRoot, file);
     if (
+      (projectRoot !== root && !isPathInside(root, path)) ||
       coverage.unproven.has(relative(root, path)) ||
       !fileRuleConfig(session, ruleId, path).enabled
     )
       return false;
+    if (crossFile) return coversProjectInputs;
     const handle = session.handlesByPath.get(path);
     if (handle && isTestFileHandle(handle) && !analyzesTestFiles(rule)) return false;
     return handle ? hasRuleSourceCoverage(rule, handle) : !existsSync(path);
   });
+}
+
+function settleBaselineTotals(
+  session: ScanSession,
+  result: DiagnosticPolicyResult,
+  emittedDiagnostics: Diagnostic[],
+  fingerprintAt: BaselineFingerprint,
+): void {
+  const { recorded } = result;
+  const provable = isCompleteRun(session) && recorded.every((baseline) => baseline.current);
+  const resolved = recorded.map((baseline) =>
+    provable
+      ? resolvedBaselineEntries(
+          session,
+          baseline,
+          emittedDiagnostics,
+          true,
+          fingerprintAt,
+          result.matchedBudgets,
+        )
+      : [],
+  );
+  session.baselineSummary = {
+    recorded: recorded.reduce((sum, baseline) => sum + baseline.entries.length, 0),
+    ...(provable ? { resolved: resolved.reduce((sum, entries) => sum + entries.length, 0) } : {}),
+    added: result.diagnostics.filter(
+      (diagnostic) => diagnostic.code !== "DOC0039" && !result.isRecorded(diagnostic),
+    ).length,
+  };
+  if (session.options.pruneBaseline && !session.deferBaselineWrite)
+    for (const [index, baseline] of recorded.entries())
+      pruneBaselineEntries(baseline, resolved[index]);
+}
+
+function reportResolvedBaselineEntries(
+  session: ScanSession,
+  baseline: Baseline,
+  emittedDiagnostics: Diagnostic[],
+  fingerprintAt: BaselineFingerprint,
+  moved: ReadonlySet<string>,
+): void {
+  const { root } = session;
+  if (!isCompleteRun(session)) return;
+  const ruleId = "doctor/baseline/resolved-entries";
+  const severity = configuredDiagnosticSeverity(session, ruleId, baseline.file, "info");
+  if (!severity) return;
+  const resolved = resolvedBaselineEntries(
+    session,
+    baseline,
+    emittedDiagnostics,
+    false,
+    fingerprintAt,
+    moved,
+  );
   if (!resolved.length) return;
   const path = relative(root, baseline.file) || baseline.file;
   const findings = resolved.length === 1 ? "1 finding" : `${resolved.length} findings`;
@@ -227,7 +330,7 @@ function reportResolvedBaselineEntries(
     evidence: resolved.map((entry) => ({
       kind: "manifest" as const,
       summary: `${entry.ruleId} no longer reports fingerprint ${entry.fingerprint} in ${entry.file}.`,
-      file: resolve(root, entry.file),
+      file: resolve(baseline.projectRoot, entry.file),
     })),
   });
   pushBaselineDiagnostic(session, diagnostic);
@@ -246,6 +349,7 @@ function pushBaselineDiagnostic(session: ScanSession, diagnostic: Diagnostic): v
     config: session.config,
     options: { ...session.options, updateBaseline: false },
     diagnostics: [diagnostic],
+    packageRoots: baselinePackageRoots(session),
   });
   session.diagnostics.push(...result.diagnostics);
   session.suppressedDiagnostics.push(...result.suppressedDiagnostics);
@@ -340,7 +444,7 @@ function selectsOnlyDefaults(value: unknown): boolean {
   });
 }
 
-async function applyReportEligibility(session: ScanSession): Promise<void> {
+async function applyReportEligibility(session: ScanSession): Promise<number | undefined> {
   if (!session.scopedReport) return;
   const eligibility = new Map<string, ScanFileEntry["reportEligibility"]>(
     [...session.files, ...session.testFiles].map(
@@ -352,6 +456,13 @@ async function applyReportEligibility(session: ScanSession): Promise<void> {
   const affected =
     session.options.affectedFiles &&
     new Set(session.options.affectedFiles.map((file) => resolve(session.root, file)));
+  if (!session.gitChanges) {
+    for (const path of affected ?? []) {
+      if (!eligibility.has(path) && statSync(path, { throwIfNoEntry: false })?.isFile()) {
+        eligibility.set(path, { kind: "file" });
+      }
+    }
+  }
   for (const change of session.gitChanges?.files ?? []) {
     if (!change.path) continue;
     const path = resolve(session.root, change.path);
@@ -460,6 +571,9 @@ async function applyReportEligibility(session: ScanSession): Promise<void> {
       );
     },
   );
+  if (!session.gitChanges) {
+    return [...eligibility.values()].filter((entry) => entry?.kind === "file").length;
+  }
 }
 
 function readTextOrUndefined(file: string): string | undefined {
@@ -535,10 +649,12 @@ function rootFramework(project: ProjectInfo): DoctorFramework {
 
 export function createDiagnosticFingerprint(
   root: string,
-  diagnostic: Diagnostic,
+  diagnostic: AnchoredDiagnostic,
   source: string | null,
 ): string {
   const rel = relative(root, diagnostic.file);
+  if (diagnostic.fingerprintAnchor !== undefined)
+    return sha256(`${diagnostic.ruleId}\0${rel}\0${diagnostic.fingerprintAnchor}`);
   const anchor = nearestAnchor(source ?? "", diagnostic.range?.start ?? 0);
   const message = diagnostic.why.replace(/\s+/g, " ");
   return sha256(`${diagnostic.ruleId}:${rel}:${anchor}:${message}`);

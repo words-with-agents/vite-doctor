@@ -1,5 +1,7 @@
 export {
   default as typescriptRulePack,
+  maxLines,
+  noAnyTypeAliases,
   noArrayFilterMap,
   noKnownValueWidening,
   noWidenThenAssert,
@@ -12,6 +14,8 @@ export {
   noCrossRealmBuiltinInstanceof,
   noCrossRealmPrototypeIdentity,
   noCrossRealmWebInstanceof,
+  noFallbackAfterProof,
+  noIdentityHelperAssertion,
   noInheritedKeyLookup,
   noObjectParameters,
   noUnknownTypeAliases,

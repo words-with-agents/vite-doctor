@@ -1,5 +1,5 @@
 import { relative, resolve } from "pathe";
-import { patternNames, propertyName, walk, type Node } from "../ast.js";
+import { PARENS, patternNames, propertyName, unwrapExpression, walk, type Node } from "../ast.js";
 import type {
   Diagnostic,
   ExportFact,
@@ -11,12 +11,14 @@ import type {
   SourceFileHandle,
   WorkspaceGraph,
 } from "../primitives.js";
+import { selectedAnalyses } from "./analyses.js";
 import { fileRuleConfig, type ScanSession } from "./scan-session.js";
 import { nativeMatch, sha256 } from "./utils.js";
 import { pushDiagnostic, scopedReportLocations } from "./diagnostics.js";
 import { loadSourceFile, sourceFacts } from "./facts.js";
 import { functionComplexities } from "./function-complexity.js";
 import { complexityRuleId, readComplexityOptions } from "./workspace-rule-options.js";
+import { parseScriptResult } from "./script.js";
 import {
   buildImportGraph,
   computeSccs,
@@ -37,8 +39,13 @@ import {
   isNodeBuiltin,
   isTypeSurfaceFile,
   packageNameFromSpecifier,
+  readUnusedDevDependencies,
+  type PackageDependencyFacts,
 } from "./workspace-dependencies.js";
+import { reportUnusedExports } from "./workspace-unused-exports.js";
 import { createGraphIndex, createVirtualRoots, type GraphIndex } from "./workspace-graph-index.js";
+import { projectNuxtInventories } from "./workspace-nuxt.js";
+import { owningWorkspacePackage } from "./workspace-packages.js";
 
 const graphIndexes = new WeakMap<WorkspaceGraph, GraphIndex>();
 
@@ -174,24 +181,38 @@ export function runStructuralGraphRules(session: ScanSession, graph: WorkspaceGr
 function runDeadCodeRules(session: ScanSession, graph: WorkspaceGraph, index: GraphIndex) {
   const live = reachableFiles(graph);
   const packageDeps = index.packageDeps();
+  const workspacePackages = session.project.workspacePackages ?? [];
+  const packageNames = new Map(workspacePackages.map(({ root, name }) => [root, name]));
   const importedPackages = new Set<string>();
 
   for (const fact of session.facts) {
     for (const item of [...fact.imports, ...fact.exports, ...fact.dynamicImports]) {
       if (!item.source) continue;
+      const targetId = index.resolveImport(fact, item.source);
       if (
         !item.source.startsWith(".") &&
         !item.source.startsWith("~/") &&
         !item.source.startsWith("@/") &&
         !item.source.startsWith("~~/") &&
         !isNodeBuiltin(item.source)
-      )
-        importedPackages.add(packageNameFromSpecifier(item.source));
+      ) {
+        const name = packageNameFromSpecifier(item.source);
+        if (targetId === undefined) {
+          importedPackages.add(name);
+        } else if (packageDeps.runtime.has(name)) {
+          const target = graph.files.get(targetId);
+          if (target) {
+            const owner = owningWorkspacePackage(workspacePackages, target.relativePath);
+            if (packageNames.get(owner) === name) importedPackages.add(name);
+          }
+        }
+      }
       if (
         isLocalSpecifier(item.source) &&
         !isGeneratedOrAssetImport(item.source) &&
         !isLikelyForeignFrameworkFile(session, fact.relativePath, packageDeps) &&
-        index.resolveImport(fact, item.source) === undefined
+        targetId === undefined &&
+        !index.aliasUnreadable(fact, item.source)
       ) {
         reportWorkspaceDiagnostic(session, {
           ruleId: "workspace/dead-code/unresolved-import",
@@ -255,6 +276,8 @@ function runDeadCodeRules(session: ScanSession, graph: WorkspaceGraph, index: Gr
     }
   }
 
+  reportUnusedBindings(session, graph, index, live, packageDeps);
+
   for (const dep of packageDeps.runtime) {
     if (!importedPackages.has(dep) && !isIgnoredDependencyForUnusedReport(dep)) {
       reportWorkspaceDiagnostic(session, {
@@ -290,6 +313,84 @@ function runDeadCodeRules(session: ScanSession, graph: WorkspaceGraph, index: Gr
       });
     }
   }
+}
+
+function reportUnusedBindings(
+  session: ScanSession,
+  graph: WorkspaceGraph,
+  index: GraphIndex,
+  live: ReadonlySet<number>,
+  packageDeps: PackageDependencyFacts,
+) {
+  const report = (diagnostic: Parameters<typeof pushDiagnostic>[1]) =>
+    reportWorkspaceDiagnostic(session, diagnostic);
+  reportUnusedExports(
+    session,
+    graph,
+    sessionImportGraph(session, index),
+    index,
+    live,
+    packageDeps,
+    report,
+  );
+  const fs = session.ruleInputs.frame().fs;
+  const locations = new Map<string, ReturnType<typeof devDependencyLocations>>();
+  for (const dependency of readUnusedDevDependencies(session.root, fs)) {
+    let location = locations.get(dependency.manifest);
+    if (!location) {
+      location = devDependencyLocations(
+        dependency.manifest,
+        fs.readText(dependency.manifest) ?? "",
+      );
+      locations.set(dependency.manifest, location);
+    }
+    const key = location.keys.get(dependency.name);
+    report({
+      ruleId: "workspace/dead-code/unused-dev-dependency",
+      severity: "info",
+      category: "dead-code",
+      message: `devDependency "${dependency.name}" is not used by any file of the project.`,
+      suggestion: `Check for implicit consumers before removing "${dependency.name}" from devDependencies. If a tool still needs it, keep it and suppress this Diagnostic with the consumer Doctor cannot read.`,
+      file: dependency.manifest,
+      range:
+        key &&
+        session.helpers.rangeFromOffsets(
+          dependency.manifest,
+          location.text,
+          key.start - 1,
+          key.end - 1,
+        ),
+      confidence: "manifest-backed",
+      evidence: [
+        {
+          kind: "manifest",
+          summary:
+            "No source, script, workflow or config file of the project names the package or one of its installed binaries, and no installed dependency lists it as a peer.",
+        },
+      ],
+      analysisPhase: "graph",
+    });
+  }
+}
+
+function devDependencyLocations(file: string, text: string) {
+  const keys = new Map<string, { start: number; end: number }>();
+  const { ast, errors } = parseScriptResult(file, `(${text})`, "js");
+  const statement = ast?.body[0];
+  if (!errors.length && statement?.type === "ExpressionStatement") {
+    const manifest = unwrapExpression(statement.expression, PARENS);
+    const dev =
+      manifest.type === "ObjectExpression"
+        ? manifest.properties.findLast((property) => propertyName(property) === "devDependencies")
+        : undefined;
+    if (dev?.type === "Property" && dev.value.type === "ObjectExpression") {
+      for (const property of dev.value.properties) {
+        const name = propertyName(property);
+        if (name !== undefined && property.type === "Property") keys.set(name, property.key);
+      }
+    }
+  }
+  return { text, keys };
 }
 
 function runtimeSccs(nodes: number[], edges: GraphEdge[]): number[][] {
@@ -333,6 +434,12 @@ function sessionImportGraph(session: ScanSession, index?: GraphIndex): ImportGra
   if (!graph) {
     const resolver = index ?? createGraphIndex(session, session.ruleInputs.frame().fs);
     const paths = new Map(session.facts.map((fact) => [fact.fileId, fact.path]));
+    const restrictedSourceSelection =
+      session.config.include !== undefined ||
+      !!session.config.exclude?.length ||
+      projectNuxtInventories(session.project).some((nuxt) =>
+        nuxt.moduleSources?.some((source) => source.include?.length || source.exclude?.length),
+      );
     graph = buildImportGraph(
       session.root,
       session.facts,
@@ -351,6 +458,7 @@ function sessionImportGraph(session: ScanSession, index?: GraphIndex): ImportGra
           typeOnly: false,
           range: edge.range,
         })),
+      restrictedSourceSelection,
     );
     importGraphs.set(session, graph);
   }
@@ -731,14 +839,6 @@ function tokenWindows(
     });
   }
   return windows;
-}
-
-function selectedAnalyses(session: ScanSession): Set<string> {
-  const requested = session.options.analyses
-    ?.split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-  return new Set(requested ?? []);
 }
 
 function reachableFiles(graph: WorkspaceGraph): Set<number> {

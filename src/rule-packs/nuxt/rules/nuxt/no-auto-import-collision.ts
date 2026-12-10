@@ -5,6 +5,17 @@ export const noAutoImportCollision = createRule({
   meta: {
     id: "nuxt/imports/no-auto-import-collision",
     title: "Avoid auto-import name collisions",
+    examples: [
+      {
+        title: "Give each auto-import its own name",
+        language: "json",
+        filename: ".nuxt/doctor.manifest.json",
+        invalid:
+          '{\n  "generatedAt": "2100-01-01T00:00:00.000Z",\n  "appDir": "app",\n  "autoImportEnabled": true,\n  "autoImports": [\n    {\n      "name": "useAuth",\n      "from": "~/composables/useAuth"\n    },\n    {\n      "name": "useAuth",\n      "from": "nuxt-auth-utils/runtime"\n    }\n  ]\n}',
+        valid:
+          '{\n  "generatedAt": "2100-01-01T00:00:00.000Z",\n  "appDir": "app",\n  "autoImportEnabled": true,\n  "autoImports": [\n    {\n      "name": "useAuth",\n      "from": "~/composables/useAuth"\n    },\n    {\n      "name": "useAuth",\n      "as": "useAuthSession",\n      "from": "nuxt-auth-utils/runtime"\n    }\n  ]\n}',
+      },
+    ],
     category: "imports",
     severity: "warn",
     confidence: "manifest-backed",

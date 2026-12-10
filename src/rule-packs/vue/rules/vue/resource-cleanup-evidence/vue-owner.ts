@@ -146,6 +146,7 @@ export function acquiresBeforeTeardown(
   node: Node,
   seen = new Set<Node>(),
 ): boolean {
+  if (state.ignoreAcquisitionTiming) return true;
   if (!runsSynchronously(state, node)) return false;
   const scope = owner(state, node, false);
   if (seen.has(scope)) return false;

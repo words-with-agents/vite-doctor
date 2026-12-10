@@ -35,6 +35,8 @@ export { noLoadEnvAllInDefine } from "./loadenv-define.js";
 export { noUnreachableHook } from "./plugin-apply.js";
 
 export { noNodeBuiltinInClientChunk } from "./build.js";
+
+export { noDeadResolvedConfigGuard } from "./dead-resolved-config-guard.js";
 export {
   requireDisposeForSideEffects,
   requirePluginName,
@@ -79,6 +81,8 @@ import { noLoadEnvAllInDefine } from "./loadenv-define.js";
 import { noUnreachableHook } from "./plugin-apply.js";
 
 import { noNodeBuiltinInClientChunk } from "./build.js";
+
+import { noDeadResolvedConfigGuard } from "./dead-resolved-config-guard.js";
 import {
   requireDisposeForSideEffects,
   requirePluginName,
@@ -126,6 +130,8 @@ const rules = [
   noUnreachableHook,
 
   noNodeBuiltinInClientChunk,
+
+  noDeadResolvedConfigGuard,
 ];
 
 const recommended = [

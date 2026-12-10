@@ -23,6 +23,7 @@ import {
   createResult,
   reportRuntimeInventoryUnknown,
 } from "./internal/diagnostics.js";
+import { assertBaselineOptions, assertPrunableRun } from "./internal/baseline.js";
 import { applyRequestedFixes } from "./internal/fix-application.js";
 import { reportRuntimeFrameworkDiagnostics } from "./internal/runtime-diagnostics.js";
 
@@ -40,11 +41,12 @@ export { detectProject } from "./internal/project.js";
 export { FRAMEWORK_DIAGNOSTICS_EVIDENCE } from "./internal/runtime-diagnostics.js";
 
 export async function runDoctor(options: DoctorRunOptions = {}): Promise<DoctorRunResult> {
+  assertBaselineOptions(options);
+  assertPrunableRun(options);
   const requestedFixes = Boolean(options.fix || options.unsafeFix || options.structuralReview);
-  const initial = await executeDoctorRun(
-    requestedFixes && options.updateBaseline ? { ...options, updateBaseline: false } : options,
-  );
-  if (!requestedFixes || (!initial.fixes?.edits && !options.updateBaseline)) return initial;
+  const writesBaseline = Boolean(options.updateBaseline || options.pruneBaseline);
+  const initial = await executeDoctorRun(options, requestedFixes && writesBaseline);
+  if (!requestedFixes || (!initial.fixes?.edits && !writesBaseline)) return initial;
 
   const verified = await executeDoctorRun({
     ...options,
@@ -55,8 +57,13 @@ export async function runDoctor(options: DoctorRunOptions = {}): Promise<DoctorR
   return { ...verified, fixes: initial.fixes };
 }
 
-async function executeDoctorRun(input: DoctorRunOptions): Promise<DoctorRunResult> {
+// The first fix pass reads the baseline; only the verification pass updates or prunes it.
+async function executeDoctorRun(
+  input: DoctorRunOptions,
+  deferBaselineWrite = false,
+): Promise<DoctorRunResult> {
   const session = await createScanSession(input);
+  session.deferBaselineWrite = deferBaselineWrite;
   const { options } = session;
   reportRuntimeInventoryUnknown(session);
   reportRuntimeFrameworkDiagnostics(session);
@@ -73,7 +80,7 @@ async function executeDoctorRun(input: DoctorRunOptions): Promise<DoctorRunResul
   await runPhase(session, "graphRules", () => runGraphRules(session));
   await runPhase(session, "duplication", () => runDuplicationPhase(session));
   await runPhase(session, "health", () => runHealthPhase(session));
-  await applyPolicyFilters(session);
+  const affectedFileCount = await applyPolicyFilters(session);
   let fixes: ReturnType<typeof applyRequestedFixes> = undefined;
   await runPhase(session, "fixPlanning", () => {
     fixes = applyRequestedFixes(session);
@@ -99,10 +106,11 @@ async function executeDoctorRun(input: DoctorRunOptions): Promise<DoctorRunResul
           deletedFiles: session.gitChanges.files.filter((file) => file.kind === "deleted").length,
         }
       : options.affectedFiles
-        ? { mode: "affected", files: analyzed.filter((file) => file.reportEligibility).length }
+        ? { mode: "affected", files: affectedFileCount ?? 0 }
         : { mode: "all", files: analyzed.length },
   );
   result.fixes = fixes;
+  if (session.baselineSummary) result.summary.baseline = session.baselineSummary;
   result.extends = options.extends ?? session.config.extends;
   result.workspacePackages = session.workspaceActivations;
   result.rulePacks = session.rulePacks;

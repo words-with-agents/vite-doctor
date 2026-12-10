@@ -177,6 +177,28 @@ export const workspaceDiagnosticMetadata = [
     category: "health",
     analysis: "health",
   },
+  {
+    code: "DOC0043",
+    title: "Review an unused export",
+    description: "A named value export of a reachable file has no importer and no call in the run.",
+    why: "Doctor found no import, re-export, call or type reference that needs this export. A barrel that forwards it counts even if nothing imports the forwarded name. Doctor reports nothing for an export whose uses it cannot list: a published package entry, a file Nuxt or Nitro auto-imports, a path an `addImports` hook names, a dynamic import, a template-only use, an importer Doctor could not read, or a test file that names the module. Default exports, re-exports, types, and files that frameworks load by convention (entries, `pages/`, `server/`, config files) are skipped. Where a Nuxt project has no current `.nuxt/doctor.manifest.json`, every export of its files stays open.",
+    fix: "Remove the `export` keyword, and the declaration too when nothing else in the file uses it. If the export is meant for consumers outside the run, expose its file through the package's entry points or add a scoped suppression.",
+    ruleId: "workspace/dead-code/unused-export-binding",
+    severity: "info",
+    category: "dead-code",
+    analysis: "dead-code",
+  },
+  {
+    code: "DOC0044",
+    title: "Review an unused devDependency",
+    description: "No file of the project uses one of a package manifest's devDependencies.",
+    why: "Doctor looked for the package name and its installed binaries in the project's source, config, scripts, workflows and non-dependency manifest fields. It skips packages loaded by name (`eslint-plugin-*`, `@types/*`), peers of installed dependencies, and known implicit tools such as `wrangler` in Nuxt or Nitro workspaces and `drizzle-kit` in NuxtHub workspaces. It skips a package.json when a required dependency is not installed, because the binaries and peer dependencies are then unknown.",
+    fix: "Check the scripts, hooks and tool config that run the package, then remove it from devDependencies in that package.json. If a tool loads it implicitly, keep it and add a scoped suppression that names the consumer.",
+    ruleId: "workspace/dead-code/unused-dev-dependency",
+    severity: "info",
+    category: "dead-code",
+    analysis: "dead-code",
+  },
 ] as const satisfies readonly WorkspaceDiagnosticMetadata[];
 
 const explainableMetadata: Array<DiagnosticMetadata & { analysis?: WorkspaceDiagnosticAnalysis }> =

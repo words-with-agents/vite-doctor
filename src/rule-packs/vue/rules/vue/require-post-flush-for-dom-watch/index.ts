@@ -15,6 +15,17 @@ export const requirePostFlushForDomWatch = createRule({
   meta: {
     id: "vue/watch/require-post-flush-for-dom-read",
     title: "Use post-flush watchers for DOM reads",
+    examples: [
+      {
+        title: "Read the DOM after Vue has patched it",
+        language: "vue",
+        filename: "app/components/Panel.vue",
+        invalid:
+          '<script setup lang="ts">\nconst open = ref(false)\nconst panel = ref<HTMLElement>()\nconst height = ref(0)\n\nwatch(open, () => {\n  height.value = panel.value?.getBoundingClientRect().height ?? 0\n})\n</script>',
+        valid:
+          "<script setup lang=\"ts\">\nconst open = ref(false)\nconst panel = ref<HTMLElement>()\nconst height = ref(0)\n\nwatch(open, () => {\n  height.value = panel.value?.getBoundingClientRect().height ?? 0\n}, { flush: 'post' })\n</script>",
+      },
+    ],
     category: "watchers",
     severity: "warn",
     confidence: "heuristic-medium",

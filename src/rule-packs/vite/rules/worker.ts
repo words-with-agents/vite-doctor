@@ -1,18 +1,24 @@
 import { dirname, isAbsolute, relative, resolve } from "pathe";
 import { createRule, type RuleContext } from "../../../core/index.js";
-import { analyzeScript } from "../../../core/internal/script-scope.js";
+import { hostImportResolvers } from "../../../core/internal/host-imports.js";
+import {
+  analyzeScript,
+  analyzeVueScriptBlocks,
+  scopeDialect,
+} from "../../../core/internal/script-scope.js";
+import { parseSfcFile } from "../../../core/internal/sfc.js";
+import { isRecord } from "../../../core/internal/utils.js";
 import { VITE_CONFIG_FILES } from "../../../core/internal/vite-config-file.js";
 import { owningWorkspacePackage } from "../../../core/internal/workspace-packages.js";
-import { resolveConst, staticConfig } from "./static-config.js";
+import { resolveConst, staticConfig } from "../../../core/internal/static-config.js";
 import {
   globalReferenceStarts,
   isFixturePath,
   isIdentifierNamed,
   isServerSidePath,
-  memberPath,
   readProjectSources,
 } from "./shared.js";
-import { staticString, TYPE_AND_PARENS, type Node } from "../../../core/ast.js";
+import { staticString, TYPE_AND_PARENS, walk, type Node, memberPath } from "../../../core/ast.js";
 import { diagnostics } from "../../../diagnostics.js";
 import { isNodeBuiltin } from "../../../core/internal/workspace-dependencies.js";
 
@@ -58,6 +64,17 @@ export const noDynamicWorkerUrl = createRule({
   meta: {
     id: "vite/worker/no-dynamic-worker-url",
     title: "Keep Vite worker URLs static",
+    examples: [
+      {
+        title: "Spell the worker path out",
+        language: "ts",
+        filename: "src/workers.ts",
+        invalid:
+          "export function startWorker(name: string) {\n  return new Worker(new URL(`./workers/${name}.ts`, import.meta.url), { type: 'module' })\n}",
+        valid:
+          "export function startWorker() {\n  return new Worker(new URL('./workers/search.ts', import.meta.url), { type: 'module' })\n}",
+      },
+    ],
     category: "workers",
     severity: "warn",
     confidence: "heuristic-high",
@@ -98,7 +115,8 @@ export const noNodeApiInWorker = createRule({
     severity: "error",
     confidence: "heuristic-medium",
     docsUrl: "https://vite.dev/guide/features.html#web-workers",
-    requires: { script: true },
+    requires: { script: true, crossFile: true },
+    cacheScope: "none",
   },
   async create(ctx) {
     if (isServerSidePath(ctx.file.relativePath)) return;
@@ -274,23 +292,90 @@ function isExplicitWorkerEntry(path: string): boolean {
   return /\.worker\.[cm]?[jt]sx?$/.test(path) || /(?:^|\/)workers?\/.+\.[cm]?[jt]sx?$/.test(path);
 }
 
-async function browserWorkerEntries(ctx: RuleContext) {
+function browserWorkerEntries(ctx: RuleContext) {
   const cacheKey = "vite:browser-worker-entries";
-  const cached = ctx.cache.get<Set<string>>(cacheKey);
+  const cached = ctx.cache.get<Promise<Set<string>>>(cacheKey);
   if (cached) return cached;
-  const entries = new Set<string>();
-  for (const source of await readProjectSources(ctx)) {
-    if (isServerSidePath(source.file)) continue;
-    for (const match of source.text.matchAll(
-      /new\s+(?:Shared)?Worker\s*\(\s*new\s+URL\s*\(\s*["'`]([^"'`]+)["'`]\s*,\s*import\.meta\.url\s*\)/g,
-    )) {
-      entries.add(resolve(dirname(source.file), match[1]));
-    }
-    for (const match of source.text.matchAll(/from\s+["'`]([^"'`?]+)\?([^"'`]*)["'`]/g)) {
-      if (!/(?:^|&)(?:worker|sharedworker)(?:&|$)/.test(match[2])) continue;
-      entries.add(resolve(dirname(source.file), match[1]));
-    }
-  }
+  const entries = collectBrowserWorkerEntries(ctx);
   ctx.cache.set(cacheKey, entries);
   return entries;
+}
+
+async function collectBrowserWorkerEntries(ctx: RuleContext) {
+  const vite = ctx.project.runtimeEvidence?.vite;
+  const inventory = ctx.project.inventory?.vite;
+  const resolveTransformedImport =
+    isRecord(vite) && isRecord(inventory) && inventory.command === "build"
+      ? hostImportResolvers.get(vite)
+      : undefined;
+  const entries = new Set<string>();
+  const pending: Array<Promise<void>> = [];
+  for (const { file, text } of await readProjectSources(ctx)) {
+    if (isServerSidePath(file) || !/worker/i.test(text)) continue;
+    const scope = file.endsWith(".vue")
+      ? analyzeVueScriptBlocks((await parseSfcFile(file, text)).descriptor, text)
+      : analyzeScript(text, scopeDialect(file));
+    if (!scope) continue;
+    walk(scope.ast, (node) => {
+      if (node.type === "NewExpression" && isWorkerConstructor(node)) {
+        if (scope.references.get(node.callee)?.resolved) return;
+        const url = node.arguments.at(0);
+        if (url?.type !== "NewExpression" || !isStaticNewUrlWithImportMeta(url)) return;
+        if (scope.references.get(url.callee)?.resolved) return;
+        const path = staticString(url.arguments.at(0), TYPE_AND_PARENS);
+        if (path) entries.add(resolve(dirname(file), path));
+      } else {
+        const source = runtimeModuleSource(node);
+        if (!source) return;
+        const [path, query] = splitQuery(source);
+        if (!workerQuery.test(query)) return;
+        if (!isInlineTypeOnly(node)) {
+          entries.add(resolve(dirname(file), path));
+          return;
+        }
+        if (!resolveTransformedImport) return;
+        pending.push(
+          resolveTransformedImport(source, file, "worker").then((id) => {
+            if (!id) return;
+            const [target, query] = splitQuery(id);
+            if (isAbsolute(target) && workerQuery.test(query)) entries.add(target);
+          }),
+        );
+      }
+    });
+  }
+  await Promise.all(pending);
+  return entries;
+}
+
+function runtimeModuleSource(node: Node): string | undefined {
+  switch (node.type) {
+    case "ImportDeclaration":
+      return node.importKind === "type" ? undefined : node.source.value;
+    case "ExportNamedDeclaration":
+      return node.exportKind === "type" ? undefined : node.source?.value;
+    case "ExportAllDeclaration":
+      return node.exportKind === "type" ? undefined : node.source.value;
+  }
+}
+
+function isInlineTypeOnly(node: Node): boolean {
+  if (node.type === "ImportDeclaration") {
+    return (
+      node.specifiers.length > 0 &&
+      node.specifiers.every((item) => item.type === "ImportSpecifier" && item.importKind === "type")
+    );
+  }
+  return (
+    node.type === "ExportNamedDeclaration" &&
+    node.specifiers.length > 0 &&
+    node.specifiers.every((item) => item.exportKind === "type")
+  );
+}
+
+const workerQuery = /(?:^|&)(?:worker|sharedworker)(?:&|$)/;
+
+function splitQuery(source: string): [path: string, query: string] {
+  const index = source.indexOf("?");
+  return index === -1 ? [source, ""] : [source.slice(0, index), source.slice(index + 1)];
 }

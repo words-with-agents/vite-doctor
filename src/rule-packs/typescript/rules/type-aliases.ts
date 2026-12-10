@@ -1,5 +1,8 @@
+import type { SFCScriptBlock } from "@vue/compiler-sfc";
 import type { TSType } from "oxc-parser";
 import { importedName, isNode, type Node, type NodeOf } from "../../../core/ast.js";
+import type { RuleContext } from "../../../core/index.js";
+import { parseScriptResult } from "../../../core/internal/script.js";
 import { getNodeVisitorKeys } from "../../../core/internal/visitor-keys.js";
 import { type Namespace, typeParameters } from "./shared.js";
 
@@ -14,21 +17,92 @@ type ResolverState = {
   namespaces: WeakMap<Scope, Map<string, Scope>>;
 };
 
-export function createTypeAliasResolver(program: Node) {
+export function createTypeAliasResolver(program: Node, ctx?: Pick<RuleContext, "file" | "sfc">) {
   const state: ResolverState = {
     scopes: new WeakMap(),
     aliases: [],
     importSources: new WeakMap(),
     namespaces: new WeakMap(),
   };
-  collect(state, program, { bindings: new Map() });
+  const root: Scope = { bindings: new Map() };
+  const ambient = /\.d\.[cm]?ts$/i.test(ctx?.file.relativePath ?? "");
+  const descriptor = (ctx?.sfc ?? ctx?.file.sfc)?.descriptor as
+    | { scriptSetup?: SFCScriptBlock }
+    | undefined;
+  const setup = descriptor?.scriptSetup;
+  if (setup && program.type === "Program") {
+    const setupScope = createSetupScope(root, setup);
+    state.scopes.set(program, root);
+    for (const statement of program.body) {
+      const isSetupLocal =
+        statement.start >= setup.loc.start.offset &&
+        statement.end <= setup.loc.end.offset &&
+        statement.type !== "ImportDeclaration";
+      collect(state, statement, isSetupLocal ? setupScope : root);
+    }
+  } else {
+    collect(state, program, root, undefined, ambient);
+  }
   return {
     aliases: state.aliases,
     resolvesToKeyword: (node: TSType | null | undefined, keyword: string) =>
       resolvesToKeyword(state, node, keyword),
     rootBinding: (node: Node, name: string, namespace: boolean) =>
       rootBinding(state, node, name, namespace),
+    sameSimpleReference: (left: TSType, right: TSType): boolean => {
+      if (
+        left.type !== "TSTypeReference" ||
+        right.type !== "TSTypeReference" ||
+        left.typeArguments ||
+        right.typeArguments ||
+        left.typeName.type !== "Identifier" ||
+        right.typeName.type !== "Identifier" ||
+        left.typeName.name !== right.typeName.name
+      )
+        return false;
+      const leftScope = state.scopes.get(left);
+      const rightScope = state.scopes.get(right);
+      if (!leftScope || !rightScope) return false;
+      const leftBindings = simpleBindings(leftScope, left.typeName.name);
+      const rightBindings = simpleBindings(rightScope, right.typeName.name);
+      return (
+        (!leftBindings && !rightBindings) ||
+        (leftBindings?.length === 1 &&
+          rightBindings?.length === 1 &&
+          leftBindings[0] === rightBindings[0])
+      );
+    },
+    /** The type a non-generic local alias names, or null. */
+    aliasTarget: (node: TSType): TSType | null => {
+      if (node.type !== "TSTypeReference" || node.typeArguments) return null;
+      const target = binding(state, node);
+      return target?.type === "TSTypeAliasDeclaration" && !target.typeParameters
+        ? target.typeAnnotation
+        : null;
+    },
   };
+}
+
+function createSetupScope(root: Scope, setup: SFCScriptBlock): Scope {
+  const scope: Scope = { bindings: new Map() };
+  if (!Object.hasOwn(setup.attrs, "generic")) {
+    scope.parent = root;
+    return scope;
+  }
+  const generic = setup.attrs.generic;
+  if (typeof generic !== "string") return scope;
+  const parsed = parseScriptResult("setup.ts", `function setup<${generic}>() {}`, "ts", {
+    astType: "ts",
+  });
+  const body = parsed.ast?.body;
+  const signature = body?.at(0);
+  if (parsed.errors.length || body?.length !== 1 || signature?.type !== "FunctionDeclaration")
+    return scope;
+  const parameters = typeParameters(signature);
+  if (!parameters.length) return scope;
+  for (const parameter of parameters) bind(scope, parameter.name.name, parameter);
+  scope.parent = root;
+  return scope;
 }
 
 function bind(scope: Scope, name: string, node: Declaration) {
@@ -42,13 +116,16 @@ function collectNamespace(
   node: Namespace,
   outer: Scope,
   exports?: Scope,
+  ambient = false,
 ): boolean {
+  ambient ||= node.declare;
   if (node.id.type === "TSQualifiedName") {
     collectNamespace(
       state,
       { ...node, id: node.id.left, body: { ...node, id: node.id.right } },
       outer,
       exports,
+      ambient,
     );
     return true;
   }
@@ -67,25 +144,38 @@ function collectNamespace(
   state.scopes.set(node, outer);
   state.scopes.set(node.body, local);
   if (node.body.type === "TSModuleDeclaration") {
-    collectNamespace(state, node.body, local, shared);
+    collectNamespace(state, node.body, local, shared, ambient);
     return true;
   }
-  for (const statement of node.body.body) {
+  const statements = node.body.body;
+  const implicitExports =
+    ambient &&
+    !statements.some(
+      (statement) =>
+        (statement.type === "ExportNamedDeclaration" && !statement.declaration) ||
+        statement.type === "ExportAllDeclaration" ||
+        statement.type === "TSExportAssignment",
+    );
+  for (const statement of statements) {
     if (statement.type === "ExportNamedDeclaration" && statement.declaration) {
       state.scopes.set(statement, local);
-      collect(state, statement.declaration, local, shared);
+      collect(state, statement.declaration, local, shared, ambient);
     } else {
-      collect(state, statement, local);
+      const exported = implicitExports && statement.type !== "TSImportEqualsDeclaration";
+      collect(state, statement, local, exported ? shared : undefined, ambient);
     }
   }
   return true;
 }
 
-function collect(state: ResolverState, node: Node, outer: Scope, exports?: Scope) {
+function collect(state: ResolverState, node: Node, outer: Scope, exports?: Scope, ambient = false) {
   if (node.type === "ImportDeclaration") {
     for (const specifier of node.specifiers) state.importSources.set(specifier, node.source.value);
   }
-  if (node.type === "TSModuleDeclaration" && collectNamespace(state, node, outer, exports)) return;
+  if (node.type === "TSModuleDeclaration") {
+    ambient ||= node.declare;
+    if (collectNamespace(state, node, outer, exports, ambient)) return;
+  }
   if (
     (node.type === "TSTypeAliasDeclaration" ||
       node.type === "TSInterfaceDeclaration" ||
@@ -120,7 +210,7 @@ function collect(state: ResolverState, node: Node, outer: Scope, exports?: Scope
   for (const key of getNodeVisitorKeys(node)) {
     const value: unknown = Reflect.get(node, key);
     for (const child of Array.isArray(value) ? value : [value]) {
-      if (isNode(child)) collect(state, child, scope);
+      if (isNode(child)) collect(state, child, scope, undefined, ambient);
     }
   }
 }
@@ -165,14 +255,19 @@ function binding(state: ResolverState, node: NodeOf<"TSTypeReference">): Declara
       ?.filter((declaration) => declaration.type !== "TSModuleDeclaration");
     return found?.length === 1 ? found[0] : null;
   }
-  for (let scope = state.scopes.get(node); scope; scope = scope.parent) {
+  const found = simpleBindings(state.scopes.get(node), name.name);
+  return found?.length === 1 ? found[0] : null;
+}
+
+function simpleBindings(start: Scope | undefined, name: string): Declaration[] | undefined {
+  for (let scope = start; scope; scope = scope.parent) {
     // Namespaces occupy the namespace/value spaces, not the bare type space.
     const found = scope.bindings
-      .get(name.name)
+      .get(name)
       ?.filter((declaration) => declaration.type !== "TSModuleDeclaration");
-    if (found?.length) return found.length === 1 ? found[0] : null;
+    if (found?.length) return found;
   }
-  return null;
+  return undefined;
 }
 
 function resolvesToKeyword(
