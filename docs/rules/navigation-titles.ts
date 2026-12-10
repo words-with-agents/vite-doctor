@@ -37,6 +37,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "nitro/dependencies/declare-nitro": "nitro dependency",
   "nitro/h3/prefer-nitro-h3": "nitro/h3 imports",
   "nitro/handler/require-waituntil-for-background-work": "Background work",
+  "nitro/handler/no-swallowed-error": "Swallowed errors",
   "nitro/middleware/no-implicit-response": "Middleware returns",
   "nitro/migration/no-v2-imports": "Nitro 2 imports",
   "nitro/request/prefer-route-method-suffix": "Method suffixes",
@@ -79,6 +80,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "nuxt/fetch/create-usefetch-must-be-exported-in-scanned-dir": "Factory directories",
   "nuxt/fetch/forward-auth-headers-ssr": "SSR auth headers",
   "nuxt/fetch/handler-must-return": "Handler returns",
+  "nuxt/fetch/no-swallowed-async-data-error": "Swallowed errors",
   "nuxt/fetch/keyed-composable-registration-required": "Keyed composables",
   "nuxt/fetch/no-await-inside-custom-wrapper": "Await in wrappers",
   "nuxt/fetch/no-raw-fetch-in-setup": "Raw fetch in setup",
@@ -271,6 +273,7 @@ export const ruleNavigationTitles: Record<string, string> = {
 
   "vite/plugin/no-dead-resolved-config-guard": "Dead config guards",
   "vite/plugin/no-unreachable-hook": "Unreachable hooks",
+  "vite/plugin/no-swallowed-hook-error": "Swallowed hook",
   "vite/plugin/prefer-transform-filter": "Transform filters",
   "vite/plugin/require-name": "Plugin names",
   "vite/server/no-broad-fs-allow": "server.fs.allow",

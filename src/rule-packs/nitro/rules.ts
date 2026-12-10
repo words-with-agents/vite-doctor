@@ -11,6 +11,7 @@ export {
   noRequestDataInModuleState,
   noRuntimeConfigInResponse,
   noShadowedFileHandler,
+  noSwallowedHandlerError,
   noUndeclaredStorageMount,
   noUnguardedAlsEnterWith,
   noUseNuxtAppInNitro,

@@ -121,7 +121,7 @@ function getAsyncDataOptions(name: string, call: CallNode): ObjectExpression | n
   return objectExpression(call.arguments.at(2));
 }
 
-function getAsyncDataHandler(name: string, call: CallNode): FunctionNode | null {
+export function getAsyncDataHandler(name: string, call: CallNode): FunctionNode | null {
   if (FETCH_ASYNC_DATA_COMPOSABLES.has(name)) return null;
   const first = unwrapExpression(call.arguments.at(0), TYPE_PARENS_CHAIN);
   if (isFunction(first)) return first;
