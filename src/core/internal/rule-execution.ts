@@ -29,7 +29,7 @@ import { isScriptVisitorKey, runVisitors } from "./rule-runner.js";
 import { canMatchPrefilter } from "./rule-prefilter.js";
 import { workspaceNuxtRoots, workspaceProjectView, workspaceViewRoot } from "./workspace-nuxt.js";
 import { nuxtInventoryOwner, owningWorkspacePackage } from "./workspace-packages.js";
-import { collectAutoImportEdges } from "./auto-import-edges.js";
+import { collectAutoImportEdges, sessionAutoImportBundles } from "./auto-import-edges.js";
 import { exportUsageInventory } from "./export-usage.js";
 import {
   buildWorkspaceGraph,
@@ -600,10 +600,14 @@ function createRuleRun(
         : fileRuleConfig(session, input.ruleId, input.file);
       if (diagnosticConfig.enabled === false) return;
       if (input.file !== file.path) frame.log.push(`t:${resolve(session.root, input.file)}`);
+      const companion = rule.meta.runsWith?.includes(input.ruleId);
       const severity =
         diagnosticConfig.severity ??
-        (input.ruleId === rule.meta.id ? undefined : currentRuleConfig.severity) ??
+        (companion || input.ruleId === rule.meta.id ? undefined : currentRuleConfig.severity) ??
         metadata.severity ??
+        (companion
+          ? session.registry.rules.find((item) => item.meta.id === input.ruleId)?.meta.severity
+          : undefined) ??
         rule.meta.severity;
       const next: AnchoredDiagnostic = {
         ...input,
@@ -669,6 +673,28 @@ function createRuleRun(
           );
         readsInventory = true;
         return exportUsageInventory(session, await importGraphInventory(session));
+      },
+      async autoImportProviders() {
+        if (phase === "file" && (!rule.meta.requires?.crossFile || rule.meta.cacheScope !== "none"))
+          throw new Error(
+            `Rule ${rule.meta.id} must use workspace execution or declare uncached cross-file execution to read auto-import providers.`,
+          );
+        readsInventory = true;
+        await importGraphInventory(session);
+        const paths = new Map(session.facts.map((fact) => [fact.fileId, fact.path]));
+        const consumerPaths = new Map<ReadonlySet<number>, ReadonlySet<string>>();
+        return (sessionAutoImportBundles(session)?.providers ?? []).flatMap(
+          ({ file, consumers, ...provider }) => {
+            const path = paths.get(file);
+            if (path === undefined) return [];
+            let resolved = consumerPaths.get(consumers);
+            if (!resolved) {
+              resolved = new Set([...consumers].flatMap((id) => paths.get(id) ?? []));
+              consumerPaths.set(consumers, resolved);
+            }
+            return [{ ...provider, file: path, consumers: resolved }];
+          },
+        );
       },
     },
     helpers: session.helpers,

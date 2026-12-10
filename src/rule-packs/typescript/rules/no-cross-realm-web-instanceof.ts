@@ -13,7 +13,7 @@ export const noCrossRealmWebInstanceof = createRule({
       "Report instanceof checks against web platform and binary data classes, such as Response, Request, Blob, URL, ArrayBuffer and Uint8Array, on values that may come from another JavaScript realm or another copy of the class.",
     why: "Response, Request, Headers, Blob, URL, ArrayBuffer, Uint8Array and the other web platform classes have one constructor per realm, and often more than one per process: a second copy of undici such as Miniflare's, the Blob and URL of a Vitest DOM environment, a node:vm context or an iframe. A value built by any of them fails instanceof against this realm's class, so the check takes the wrong branch. A foreign value only reaches the shipped source of a published library, which consumers may call from another runtime, or a file that brings another copy itself through node:vm, another window, a ShadowRealm, miniflare, wrangler or undici; app code sees one copy of each class and is not reported. In those files the rule reports values that crossed a boundary: parameters typed unknown or any, results of calling a parameter, and module namespaces from import() or ssrLoadModule(). A parameter of a function that the file neither exports nor passes around is skipped when every call passes a value proven local, such as a literal or an object constructed with an unshadowed built-in. Catching an error does not establish its origin. JavaScript built-ins such as Error and Date are reported by typescript/boundaries/no-cross-realm-builtin-instanceof.",
     recommendedReplacement:
-      "Use a realm-safe intrinsic or a tag shared by the implementations you support where applicable. A member check only narrows to the capabilities it verifies, not the full class. If you need full class semantics, validate or normalize the value at the integration boundary.",
+      "Import the project's one recognizer for the class (TS0030 reports a second one), written to verify the members you use, or use a realm-safe intrinsic where one exists. A member check only narrows to the capabilities it verifies, not the full class. If you need full class semantics, validate or normalize the value at the integration boundary.",
     examples: [
       {
         title: "Read the byte length of an ArrayBuffer from another realm",
@@ -22,11 +22,13 @@ export const noCrossRealmWebInstanceof = createRule({
         files: {
           "tsconfig.json": "{}",
           "package.json": '{ "name": "library", "type": "module", "exports": "./dist/index.mjs" }',
+          "src/guards.ts":
+            "const getByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')!.get!\n\nexport function readArrayBufferByteLength(value: unknown): number | undefined {\n  try {\n    return getByteLength.call(value)\n  } catch {\n    return undefined\n  }\n}",
         },
         invalid:
           "// src/index.ts of a published library\nexport function bufferByteLength(value: unknown): number | undefined {\n  if (value instanceof ArrayBuffer) return value.byteLength\n  return undefined\n}",
         valid:
-          "// src/index.ts of a published library\nconst getByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')!.get!\n\nexport function bufferByteLength(value: unknown): number | undefined {\n  try {\n    return getByteLength.call(value)\n  } catch {\n    return undefined\n  }\n}",
+          "import { readArrayBufferByteLength } from './guards.js'\n\nexport function bufferByteLength(value: unknown): number | undefined {\n  return readArrayBufferByteLength(value)\n}",
       },
     ],
     category: "boundaries",

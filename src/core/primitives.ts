@@ -231,6 +231,8 @@ export interface RuleMeta {
    * after workspace Activation and file overrides. Unknown ids are ignored.
    */
   supersedes?: string[];
+  /** Select this workspace Rule alongside any of these Diagnostic Rules unless it is turned off. */
+  runsWith?: readonly string[];
   version?: string;
   requiresContext?: Array<"manifest" | "cross-file" | "template" | "script">;
   frameworkVersions?: {
@@ -309,6 +311,11 @@ interface RuleInventory {
   importGraph(): Promise<ImportGraph>;
   /** How each export of the run's source files is used. Available wherever `importGraph` is. */
   exportUsage(): Promise<ExportUsageIndex>;
+  /**
+   * The project-owned bindings Nuxt and Nitro auto-import, from a registry Doctor checked against
+   * the source files. Empty when the manifest is missing or stale. Available wherever `importGraph` is.
+   */
+  autoImportProviders(): Promise<readonly AutoImportProvider[]>;
   /** Authored files selected by the run. Uncached cross-file Rules may request HTML paths. */
   sourcePaths(kind?: "html"): Promise<readonly string[]>;
   /**
@@ -317,6 +324,20 @@ interface RuleInventory {
    * Rules only; never cached.
    */
   importMigrations(): Promise<ImportMigrations | undefined>;
+}
+
+/** A project file's export that a Nuxt or Nitro registry auto-imports. */
+export interface AutoImportProvider {
+  /** The identifier files use, which is the alias when the registry renames the export. */
+  name: string;
+  /** The export's name in `file`. */
+  sourceName: string;
+  /** Absolute path of the providing file. */
+  file: string;
+  /** `nuxt` for app code, `nitro` for server code. */
+  bundle: NonNullable<ImportGraphEdge["autoImportBundle"]>;
+  /** Absolute paths of the files in the registry's project that the bundle transforms. */
+  consumers: ReadonlySet<string>;
 }
 
 export interface GraphEdge {

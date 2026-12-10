@@ -1,4 +1,5 @@
-import { basename, dirname, extname, join, relative, resolve } from "pathe";
+import { createRequire, isBuiltin } from "node:module";
+import { dirname, isAbsolute, join, relative, resolve } from "pathe";
 import {
   importedName,
   memberName,
@@ -18,11 +19,15 @@ import type {
   ExportUsageIndex,
   ExportUsageOpenReason,
   ImportGraph,
+  RuleFileSystem,
   NuxtProjectInfo,
 } from "../primitives.js";
 import { projectOwnedAutoImports } from "./auto-import-edges.js";
 import { appAliases } from "./nuxt-import-paths.js";
-import { packageEntryCoverage } from "./package-entries.js";
+import { loadTypeScript } from "./lazy-parsers.js";
+import { VITE_CONFIG_FILES } from "./vite-config-file.js";
+import { isRecord } from "./utils.js";
+import { packageEntryCoverage, packageEntryStatus } from "./package-entries.js";
 import type { ScanSession } from "./scan-session.js";
 import { analyzeScript, scopeDialect, type ScriptScope } from "./script-scope.js";
 import { createGraphIndex } from "./workspace-graph-index.js";
@@ -38,8 +43,16 @@ type Call = NodeOf<"CallExpression">;
 type Identifier = NodeOf<"Identifier">;
 
 const SCRIPT_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
-const LOADER = /import\.meta\.glob|\brequire\s*\(/;
-const LITERAL_REQUIRE = /\brequire\s*\(\s*(["'])([^"'`]+)\1\s*\)/g;
+const POSSIBLE_LOADER =
+  /\b(?:import|export|meta|require|mock|unmock|doMock|doUnmock|importActual|importMock|importOriginal|requireActual|requireMock|createMockFromModule|setMock|deepUnmock|dontMock)\b|\\u/;
+const ASSET =
+  /\.(?:css|scss|sass|less|styl|stylus|json|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|wasm)$/i;
+
+function nonCodeImport(specifier: string): boolean {
+  if (!/^(?:\.\.?\/|\/)/.test(specifier)) return false;
+  const [path, query] = specifier.split("?", 2);
+  return query === "raw" || query === "url" || (!query && ASSET.test(path));
+}
 // Doctor leaves test files out of the graph, so a test that names a module counts as an importer it
 // cannot read: `import`, `vi.mock` and `require` all take a module specifier.
 const TEST_FILES = [
@@ -70,10 +83,21 @@ const REGISTERS_IMPORTS =
   /\baddImports(?:Dir|Sources)?\b|["'`]imports:(?:extend|dirs|sources)["'`]/;
 const STRING_LITERAL = /["'`]([^"'`\n$]+)["'`]/g;
 
-const indexes = new WeakMap<ScanSession, ExportUsageIndex>();
+interface IndexedExportUsage extends ExportUsage {
+  hasTestTypeReference: boolean;
+}
+
+interface InternalExportUsageIndex extends ExportUsageIndex {
+  of(file: string, name: string): IndexedExportUsage;
+}
+
+const indexes = new WeakMap<ScanSession, InternalExportUsageIndex>();
 
 /** How the run's exports are used, built once from the import graph and the importers' source. */
-export function exportUsageInventory(session: ScanSession, graph: ImportGraph): ExportUsageIndex {
+export function exportUsageInventory(
+  session: ScanSession,
+  graph: ImportGraph,
+): InternalExportUsageIndex {
   let index = indexes.get(session);
   if (!index) indexes.set(session, (index = createIndex(session, graph)));
   return index;
@@ -92,23 +116,29 @@ interface Slot {
 function visitTestImports(
   file: string,
   text: string,
-  readSpecifier: (specifier: string) => void,
+  readSpecifier: (specifier: string, typeOnly: boolean) => void,
   markOpen: () => void,
+  mode: "test" | "tracked" | "untracked",
 ) {
   const parsed = analyzeScript(text, scopeDialect(file));
   if (!parsed) return markOpen();
-  const readSource = (node: Node | null | undefined) => {
+  const readSource = (node: Node | null | undefined, typeOnly = false) => {
     const source = staticString(node);
-    if (source !== undefined) readSpecifier(source);
+    if (source !== undefined) readSpecifier(source, typeOnly);
     else markOpen();
   };
   walk(parsed.ast, (node) => {
     if (node.type === "ImportDeclaration" || node.type === "ExportAllDeclaration") {
-      readSpecifier(node.source.value);
+      const kind = node.type === "ImportDeclaration" ? node.importKind : node.exportKind;
+      if (mode === "test" || (mode === "untracked" && kind !== "type"))
+        readSpecifier(node.source.value, kind === "type");
     } else if (node.type === "ExportNamedDeclaration" && node.source) {
-      readSpecifier(node.source.value);
-    } else if (node.type === "ImportExpression" || node.type === "TSImportType") {
-      readSource(node.source);
+      if (mode === "test" || (mode === "untracked" && node.exportKind !== "type"))
+        readSpecifier(node.source.value, node.exportKind === "type");
+    } else if (node.type === "ImportExpression") {
+      if (mode !== "tracked") readSource(node.source);
+    } else if (node.type === "TSImportType") {
+      if (mode === "test") readSource(node.source, true);
     } else if (node.type === "TSExternalModuleReference") {
       readSource(node.expression);
     } else if (node.type === "CallExpression") {
@@ -141,41 +171,34 @@ function visitTestImports(
   });
 }
 
-function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex {
+function createIndex(session: ScanSession, graph: ImportGraph): InternalExportUsageIndex {
   const fs = session.ruleInputs.frame().fs;
-  const unresolvedSegments = new Set<string>();
-  const openPackages = new Set<string>();
   const registered = { paths: [] as string[], segments: new Set<string>() };
-  const packageRoots = new Map<string, string>();
   const parsed = new Map<string, ParsedImporter | null>();
   const testImported = new Set<string>();
+  const testTypeImported = new Set<string>();
+  let hasUnseenTestTypeReference = false;
   const fileReasons = new Map<string, ExportUsageOpenReason[]>();
   const entries = new Map<string, ExportUsage["entry"]>();
-  const usages = new Map<string, ExportUsage>();
+  const usages = new Map<string, IndexedExportUsage>();
   const facts = new Map(session.facts.map((fact) => [fact.path, fact]));
   const { registryByProject, registeredSlots } = autoImportBindings(session);
 
-  const packageRoot = (file: string): string => {
-    const start = dirname(file);
-    const known = packageRoots.get(start);
-    if (known !== undefined) return known;
-    const root = resolve(session.root);
-    let dir = start;
-    while (dir.startsWith(root) && !fs.stat(join(dir, "package.json"))?.isFile()) {
-      const parent = dirname(dir);
-      if (parent === dir) break;
-      dir = parent;
-    }
-    packageRoots.set(start, dir);
-    return dir;
+  const { external, runtimeKnown } = externalImportLookup(resolve(session.root), fs);
+  const tracked = new Set(graph.files);
+  let hasUnseenImporter =
+    session.facts.some((fact) => fact.dynamicImports.some((item) => item.source === null)) ||
+    graph.edges.some(
+      (edge) =>
+        !edge.typeOnly &&
+        edge.kind !== "auto-import" &&
+        !(edge.to && /^\.\.?\//.test(edge.specifier) && runtimeKnown(edge.from, edge.specifier)) &&
+        !(nonCodeImport(edge.specifier) && runtimeKnown(edge.from, edge.specifier)) &&
+        !external(edge.from, edge.specifier),
+    );
+  const markUnseenImporter = () => {
+    hasUnseenImporter = true;
   };
-
-  for (const edge of graph.edges)
-    if (!edge.to && !edge.typeOnly && edge.kind !== "auto-import")
-      unresolvedSegments.add(lastSegment(edge.specifier));
-  for (const fact of session.facts)
-    if (fact.dynamicImports.some((item) => item.source === null))
-      openPackages.add(packageRoot(fact.path));
   const testFiles = new Set(
     TEST_FILES.flatMap((pattern) => fs.glob(pattern, { exclude: ["**/node_modules/**"] })),
   );
@@ -183,11 +206,19 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
   const graphIndex = createGraphIndex(session, fs);
   const factsById = new Map(session.facts.map((fact) => [fact.fileId, fact.path]));
   // A specifier that names a project file marks that file as imported; one that resolves to
-  // nothing Doctor can see and is no dependency could be any file, so it opens the test's package.
-  const readTestSpecifier = (file: string, specifier: string) => {
+  // nothing Doctor can see and is no dependency could be any file, even in another package.
+  const readTestSpecifier = (file: string, specifier: string, typeOnly: boolean) => {
+    const markUnresolved = () => {
+      if (typeOnly) hasUnseenTestTypeReference = true;
+      else markUnseenImporter();
+    };
+    if (!runtimeKnown(file, specifier)) {
+      markUnresolved();
+      return;
+    }
     const target = graphIndex.resolveImport({ path: file }, specifier);
     if (target !== undefined) {
-      testImported.add(factsById.get(target)!);
+      (typeOnly ? testTypeImported : testImported).add(factsById.get(target)!);
       return;
     }
     if (isLocalSpecifier(specifier)) {
@@ -196,27 +227,66 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
         return;
     } else {
       const name = packageNameFromSpecifier(specifier);
-      if (isNodeBuiltin(name) || graphIndex.packageDeps().all.has(name)) return;
+      if (isNodeBuiltin(name)) return;
     }
-    unresolvedSegments.add(lastSegment(specifier));
-    openPackages.add(packageRoot(file));
+    if (runtimeKnown(file, specifier) && nonCodeImport(specifier)) return;
+    if (!external(file, specifier)) markUnresolved();
   };
   for (const file of new Set([...graph.files, ...testFiles])) {
-    if (!SCRIPT_FILE.test(file)) continue;
     const text = session.handlesByPath.get(file)?.text ?? fs.readText(file);
     if (text && REGISTERS_IMPORTS.test(text)) registerPaths(registered, file, text);
     if (testFiles.has(file)) {
-      const markOpen = () => openPackages.add(packageRoot(file));
-      if (text === undefined) markOpen();
+      if (text === undefined) markUnseenImporter();
       else if (text)
-        visitTestImports(file, text, (source) => readTestSpecifier(file, source), markOpen);
+        visitTestImports(
+          file,
+          text,
+          (source, typeOnly) => readTestSpecifier(file, source, typeOnly),
+          markUnseenImporter,
+          "test",
+        );
       continue;
     }
-    if (!text || !LOADER.test(text)) continue;
-    // A literal `require("./x")` names its target; anything else could load any file in the package.
-    for (const literal of text.matchAll(LITERAL_REQUIRE))
-      unresolvedSegments.add(lastSegment(literal[2]));
-    if (LOADER.test(text.replace(LITERAL_REQUIRE, ""))) openPackages.add(packageRoot(file));
+    if (!SCRIPT_FILE.test(file) || !text || !POSSIBLE_LOADER.test(text)) continue;
+    visitTestImports(
+      file,
+      text,
+      (source) => {
+        if (!external(file, source)) hasUnseenImporter = true;
+      },
+      markUnseenImporter,
+      "tracked",
+    );
+  }
+  if (!hasUnseenImporter) {
+    for (const file of fs.glob("**/*.{vue,html,ts,tsx,mts,cts,js,jsx,mjs,cjs}", {
+      exclude: ["**/node_modules/**", "**/dist/**", "**/coverage/**"],
+    })) {
+      if (tracked.has(file) || testFiles.has(file) || /\.d\.[cm]?ts$/.test(file)) continue;
+      const source = fs.readText(file);
+      if (
+        source !== undefined &&
+        !POSSIBLE_LOADER.test(source) &&
+        !/<script\b[^>]*\bsrc\s*=/i.test(source)
+      )
+        continue;
+      if (source === undefined || !SCRIPT_FILE.test(file)) hasUnseenImporter = true;
+      else
+        visitTestImports(
+          file,
+          source,
+          (specifier) => {
+            if (
+              !(runtimeKnown(file, specifier) && nonCodeImport(specifier)) &&
+              !external(file, specifier)
+            )
+              hasUnseenImporter = true;
+          },
+          markUnseenImporter,
+          "untracked",
+        );
+      if (hasUnseenImporter) break;
+    }
   }
 
   const parse = (file: string): ParsedImporter | undefined => {
@@ -242,18 +312,14 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
     if (reasons) return reasons;
     reasons = [];
     const coverage = packageEntryCoverage(fs, session.root, file);
-    entries.set(file, coverage.entry);
-    if (coverage.entry === "entry") reasons.push("public-entry");
-    else if (coverage.deepImportsPossible) reasons.push("public-subpath");
-    else if (coverage.entry === "unknown") reasons.push("unknown-package");
-    const name = basename(file, extname(file));
-    if (
-      graph.restrictedSourceSelection ||
-      openPackages.has(packageRoot(file)) ||
-      testImported.has(file) ||
-      unresolvedSegments.has(name) ||
-      (name === "index" && unresolvedSegments.has(basename(dirname(file))))
-    )
+    const status = packageEntryStatus(fs, session.root, file);
+    entries.set(file, status === "entry" ? status : coverage.entry);
+    if (coverage.entry === "entry" || status === "entry") reasons.push("public-entry");
+    else {
+      if (coverage.deepImportsPossible) reasons.push("public-subpath");
+      if (status === "unknown") reasons.push("unknown-package");
+    }
+    if (graph.restrictedSourceSelection || testImported.has(file) || hasUnseenImporter)
       reasons.push("unseen-importer");
     reasons.push(...autoImportReasons(session, file, registered));
     fileReasons.set(file, reasons);
@@ -377,13 +443,14 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
     },
   };
 
-  function collectUsage(start: Slot): ExportUsage {
+  function collectUsage(start: Slot): IndexedExportUsage {
     const importers: ExportImporter[] = [];
     const calls: ExportCall[] = [];
     const reExports: Array<{ file: string; name: string }> = [];
     const open = new Set<ExportUsageOpenReason>();
     const seen = new Set<string>();
     const pending: Slot[] = [start];
+    let hasTestTypeReference = hasUnseenTestTypeReference;
     seen.add(slotKey(start));
     const visit = (slot: Slot) => {
       const key = slotKey(slot);
@@ -393,11 +460,12 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
       pending.push(slot);
     };
     for (let slot = pending.shift(); slot; slot = pending.shift()) {
+      if (testTypeImported.has(slot.file)) hasTestTypeReference = true;
       for (const reason of reasonsOfFile(slot.file)) open.add(reason);
       if (registeredSlots.has(slotKey(slot))) open.add("auto-import-path");
       const specifiersByImporter = new Map<string, Set<string>>();
       for (const edge of graph.importersOf(slot.file)) {
-        if (edge.typeOnly || edge.from === slot.file) continue;
+        if (edge.typeOnly) continue;
         if (edge.kind === "auto-import") {
           const nuxt = session.handlesByPath.get(edge.from)?.project.nuxt;
           const registry = nuxt && registryByProject.get(nuxt);
@@ -467,6 +535,7 @@ function createIndex(session: ScanSession, graph: ImportGraph): ExportUsageIndex
       calls,
       reExports,
       open: [...open],
+      hasTestTypeReference,
     };
   }
 }
@@ -522,6 +591,114 @@ function autoImportBindings(session: ScanSession) {
     }
   }
   return { registryByProject, registeredSlots };
+}
+
+function isEmptyViteConfig(file: string, fs: RuleFileSystem): boolean {
+  const text = fs.readText(file);
+  const program = text === undefined ? undefined : analyzeScript(text, scopeDialect(file))?.ast;
+  const statement = program?.body[0];
+  return (
+    program?.body.length === 1 &&
+    statement?.type === "ExportDefaultDeclaration" &&
+    statement.declaration.type === "ObjectExpression" &&
+    statement.declaration.properties.length === 0
+  );
+}
+
+function externalImportLookup(root: string, fs: RuleFileSystem) {
+  const configFiles = [
+    ...VITE_CONFIG_FILES,
+    ...VITE_CONFIG_FILES.map((name) => name.replace(/^vite/, "vitest")),
+    ...VITE_CONFIG_FILES.map((name) => name.replace(/^vite/, "nuxt")),
+  ];
+  const directoryAliases = new Map<string, readonly string[] | null>();
+  const aliasesIn = (directory: string): readonly string[] | null => {
+    const cached = directoryAliases.get(directory);
+    if (cached !== undefined) return cached;
+    let aliases: string[] | null = [];
+    const manifest = fs.readJson(join(directory, "package.json"));
+    if (
+      configFiles.some((name) => {
+        const file = resolve(directory, name);
+        return (
+          fs.exists(file) &&
+          (!VITE_CONFIG_FILES.some((vite) => vite === name) || !isEmptyViteConfig(file, fs))
+        );
+      }) ||
+      (isRecord(manifest) && isRecord(manifest.browser))
+    )
+      aliases = null;
+    else {
+      for (const path of fs.glob("{tsconfig,jsconfig}*.json", { cwd: directory })) {
+        const ts = loadTypeScript();
+        const config = ts.readConfigFile(path, (file) => fs.readText(file));
+        if (config.error) {
+          aliases = null;
+          break;
+        }
+        const parsed = ts.parseJsonConfigFileContent(
+          config.config,
+          {
+            useCaseSensitiveFileNames: true,
+            readDirectory: () => [],
+            fileExists: (file) => fs.stat(file)?.isFile() ?? false,
+            readFile: (file) => fs.readText(file),
+          },
+          directory,
+          undefined,
+          path,
+        );
+        if (
+          parsed.options.baseUrl ||
+          parsed.errors.some((item) => item.code !== 18002 && item.code !== 18003)
+        ) {
+          aliases = null;
+          break;
+        }
+        aliases.push(...Object.keys(parsed.options.paths ?? {}));
+      }
+    }
+    directoryAliases.set(directory, aliases);
+    return aliases;
+  };
+
+  const runtimeKnown = (file: string, specifier: string) => {
+    let directory = dirname(file);
+    while (directory === root || directory.startsWith(`${root}/`)) {
+      const aliases = aliasesIn(directory);
+      if (
+        !aliases ||
+        aliases.some((alias) => {
+          const star = alias.indexOf("*");
+          if (star === -1) return alias === specifier;
+          const prefix = alias.slice(0, star);
+          const suffix = alias.slice(star + 1);
+          return (
+            specifier.length >= prefix.length + suffix.length &&
+            specifier.startsWith(prefix) &&
+            specifier.endsWith(suffix)
+          );
+        })
+      )
+        return false;
+      if (directory === root) break;
+      directory = dirname(directory);
+    }
+    return true;
+  };
+  const external = (file: string, specifier: string) => {
+    if (!runtimeKnown(file, specifier)) return false;
+    if (specifier.startsWith("node:") && isBuiltin(specifier)) return true;
+    if (!/^(?:@[\w.-]+\/)?[\w][\w.-]*(?:\/[\w.-]+)*$/.test(specifier)) return false;
+    try {
+      const target = createRequire(file).resolve(specifier);
+      const real = isAbsolute(target) ? fs.realpath(target) : undefined;
+      return real !== undefined && real.split("/").includes("node_modules");
+    } catch {
+      return false;
+    }
+  };
+  return { external, runtimeKnown };
 }
 
 function lastSegment(specifier: string): string {

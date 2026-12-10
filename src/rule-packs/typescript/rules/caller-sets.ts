@@ -1,11 +1,23 @@
-import { isFunctionNode, walk, type Node, type NodeOf } from "../../../core/ast.js";
-import type { RuleContext } from "../../../core/index.js";
-import { createLocalEvidence, expression, type LocalEvidence } from "./local-evidence.js";
+import {
+  isFunctionNode,
+  memberName,
+  propertyName,
+  walk,
+  type Node,
+  type NodeOf,
+} from "../../../core/ast.js";
+import type { ExportUsage, RuleContext } from "../../../core/index.js";
+import {
+  bindingWritten,
+  createLocalEvidence,
+  expression,
+  type Binding,
+  type LocalEvidence,
+} from "./local-evidence.js";
 import type { FunctionNode } from "./shared.js";
 
 type Call = NodeOf<"CallExpression">;
 type Identifier = NodeOf<"Identifier">;
-type Argument = Call["arguments"][number];
 
 /** Why Doctor cannot list every call of a function. */
 type OpenReason =
@@ -17,35 +29,45 @@ type OpenReason =
 
 /**
  * Every call a function can receive, or the reason Doctor cannot know them. A set is closed only
- * when the function is a named, never reassigned binding that no module exports, is never read
- * except as the callee of a call, has no spread call, and has a call that can run. Anything else
- * could add a caller Doctor cannot see, so the set stays open and a Rule must not conclude
- * anything from it.
+ * when the function is a named, never reassigned binding that is not exported, or whose export
+ * Doctor traced to every importer, is never read except as the callee of a call, has no spread
+ * call, and has a call that can run. Anything else could add a caller Doctor cannot see, so the
+ * set stays open and a Rule must not conclude anything from it.
  */
 type CallerSet =
-  | { closed: true; name: string; calls: readonly Call[] }
+  | { closed: true; name: string; calls: readonly Call[]; exported: boolean }
   | { closed: false; reason: OpenReason };
 
-/** What Doctor can prove about a value without running the program. */
+/**
+ * What Doctor can prove about a value from syntax. `owned` is a project-constructed object.
+ * `inlineOrigin` describes only the argument expression itself, not a binding or its initializer.
+ */
 interface ValueFacts {
   notUndefined: boolean;
   notNull: boolean;
   truthy: boolean;
+  owned: boolean;
+  inlineOrigin?: "literal" | "decoded";
 }
 
-const UNKNOWN: ValueFacts = { notUndefined: false, notNull: false, truthy: false };
-const DEFINED: ValueFacts = { notUndefined: true, notNull: true, truthy: false };
-const TRUTHY: ValueFacts = { notUndefined: true, notNull: true, truthy: true };
+const UNKNOWN: ValueFacts = { notUndefined: false, notNull: false, truthy: false, owned: false };
+const DEFINED: ValueFacts = { ...UNKNOWN, notUndefined: true, notNull: true };
+const TRUTHY: ValueFacts = { ...DEFINED, truthy: true };
+const OWNED: ValueFacts = { ...TRUTHY, owned: true };
+
+/** The uses of the export `name` of the file the callers are listed for. */
+type ExportedUsage = (name: string) => ExportUsage;
 
 export interface CallerSets {
-  /** The calls of `fn`, which are the calls in this program only. */
+  /** The calls of `fn`: those in this program, and for an export, those of the files importing it. */
   of(fn: FunctionNode): CallerSet;
-  /** The argument `call` passes at `index`, or undefined when the call passes none there. */
-  argument(call: Call, index: number): Argument | undefined;
+  /**
+   * What the argument `call` passes at `index` holds, from the syntax of the file that makes the
+   * call, or undefined when the call passes none there.
+   */
+  passed(call: Call, index: number): ValueFacts | undefined;
   /** What `fn`'s parameter at `index` holds on entry from `call`: the argument, else its default. */
   valueOnEntry(fn: FunctionNode, call: Call, index: number): ValueFacts;
-  /** What Doctor can prove about `value`. A binding counts only if nothing reassigns it. */
-  facts(value: Node): ValueFacts;
 }
 
 /** The binding a parameter declares, or undefined for a destructuring pattern or rest element. */
@@ -61,11 +83,18 @@ export function isOptionalParameter(parameter: Node | undefined): boolean {
   );
 }
 
-/** Callers in `program`, which `evidence` was created from. */
-function createCallerSets(program: NodeOf<"Program">, evidence: LocalEvidence): CallerSets {
-  type Analysis = { name: string; escapes?: OpenReason; calls: Call[] };
+/** Callers in `program`, which `evidence` was created from, and in the importers of its exports. */
+function createCallerSets(
+  program: NodeOf<"Program">,
+  evidence: LocalEvidence,
+  usageOf?: ExportedUsage,
+): CallerSets {
+  type Analysis = { name: string; escapes?: OpenReason; calls: Call[]; exported: boolean };
   const analyses = new WeakMap<FunctionNode, Analysis>();
   const reachable = new Set<FunctionNode>();
+  const localFacts = createFacts(evidence, () => scan().module);
+  const foreignFacts = new WeakMap<Call, (value: Node) => ValueFacts>();
+  const importerFacts = new Map<NodeOf<"Program">, (value: Node) => ValueFacts>();
   let scanned: { jsxNames: Set<string>; declaredNames: Set<string>; module: boolean } | undefined;
 
   function scan() {
@@ -108,17 +137,30 @@ function createCallerSets(program: NodeOf<"Program">, evidence: LocalEvidence): 
       : undefined;
   }
 
-  function isExported(fn: FunctionNode): boolean {
+  /** The name `fn`'s own declaration exports, `default` for the default export. */
+  function declaredExport(fn: FunctionNode, id: Identifier): string | undefined {
     let declaration: Node | undefined = evidence.parent(fn);
     if (fn.type !== "FunctionDeclaration") {
       const declarator = initializerDeclarator(fn);
       declaration = declarator ? evidence.parent(declarator) : undefined;
       if (declaration?.type === "VariableDeclaration") declaration = evidence.parent(declaration);
     }
-    return (
-      declaration?.type === "ExportNamedDeclaration" ||
-      declaration?.type === "ExportDefaultDeclaration"
-    );
+    if (declaration?.type === "ExportDefaultDeclaration") return "default";
+    return declaration?.type === "ExportNamedDeclaration" ? id.name : undefined;
+  }
+
+  /**
+   * The name a reference that is no call exports, or null when it exports under a name Doctor
+   * cannot follow, or undefined when the reference does not export.
+   */
+  function exportedAs(reference: Identifier): string | null | undefined {
+    const parent = evidence.parent(reference);
+    if (parent?.type === "ExportSpecifier" && parent.local === reference) {
+      const { exported } = parent;
+      return exported.type === "Identifier" ? exported.name : String(exported.value);
+    }
+    if (parent?.type === "ExportDefaultDeclaration") return "default";
+    return parent?.type === "TSExportAssignment" ? null : undefined;
   }
 
   /** The call whose callee is `reference`, looking through parentheses and `!`. */
@@ -136,7 +178,7 @@ function createCallerSets(program: NodeOf<"Program">, evidence: LocalEvidence): 
     const cached = analyses.get(fn);
     if (cached) return cached;
     const id = declarationId(fn);
-    const analysis: Analysis = { name: id?.name ?? "", calls: [] };
+    const analysis: Analysis = { name: id?.name ?? "", calls: [], exported: false };
     analyses.set(fn, analysis);
     const target = id && evidence.binding(id);
     // A TypeScript `this: T` parameter sits in `params` but takes no argument, so indexes shift.
@@ -146,9 +188,12 @@ function createCallerSets(program: NodeOf<"Program">, evidence: LocalEvidence): 
       return analysis;
     }
     const { declaredNames, jsxNames, module } = scan();
-    if (isExported(fn)) analysis.escapes = "exported";
+    const exportedNames = new Set<string>();
+    let unfollowed = false;
+    const own = declaredExport(fn, id);
+    if (own) exportedNames.add(own);
     // A script file's top-level functions are globals other scripts can call.
-    else if (!module && target.owner === program) analysis.escapes = "unsupported";
+    if (!module && target.owner === program) analysis.escapes = "unsupported";
     else if (declaredNames.has(id.name) || jsxNames.has(id.name))
       analysis.escapes = "used-as-value";
     for (const reference of evidence.references(id)) {
@@ -156,19 +201,46 @@ function createCallerSets(program: NodeOf<"Program">, evidence: LocalEvidence): 
       if (parent?.type === "TSTypeQuery") continue;
       const call = evidence.written(reference) ? undefined : calledAs(reference);
       if (!call) {
-        analysis.escapes ??=
-          parent?.type === "ExportSpecifier" ||
-          parent?.type === "ExportDefaultDeclaration" ||
-          parent?.type === "TSExportAssignment"
-            ? "exported"
-            : "used-as-value";
+        const name = evidence.written(reference) ? undefined : exportedAs(reference);
+        if (name === undefined) analysis.escapes ??= "used-as-value";
+        else if (name === null) unfollowed = true;
+        else exportedNames.add(name);
         continue;
       }
       analysis.calls.push(call);
       if (call.arguments.some((argument) => argument.type === "SpreadElement"))
         analysis.escapes ??= "spread-call";
     }
+    if (unfollowed || (exportedNames.size > 0 && !usageOf)) analysis.escapes = "exported";
+    else if (usageOf && exportedNames.size > 0) {
+      const calls = new Set<Call>();
+      for (const name of exportedNames) {
+        const usage = usageOf(name);
+        if (usage.open.length > 0) analysis.escapes = "exported";
+        for (const used of usage.calls) {
+          calls.add(used.call);
+          if (!foreignFacts.has(used.call)) foreignFacts.set(used.call, factsIn(used.program));
+          if (used.call.arguments.some((argument) => argument.type === "SpreadElement"))
+            analysis.escapes ??= "spread-call";
+        }
+      }
+      analysis.exported = true;
+      analysis.calls.push(...calls);
+    }
     return analysis;
+  }
+
+  /** Facts from the syntax of an importer's program, which Doctor reads once per file. */
+  function factsIn(importer: NodeOf<"Program">): (value: Node) => ValueFacts {
+    let facts = importerFacts.get(importer);
+    if (!facts) {
+      facts = createFacts(
+        createLocalEvidence(importer, { unwrapWriteAssertions: true }),
+        () => importer.sourceType === "module",
+      );
+      importerFacts.set(importer, facts);
+    }
+    return facts;
   }
 
   function enclosingFunction(node: Node): FunctionNode | undefined {
@@ -179,7 +251,8 @@ function createCallerSets(program: NodeOf<"Program">, evidence: LocalEvidence): 
 
   /**
    * Whether `fn` can run: it is reachable from the module, or from a function that is. A function
-   * Doctor cannot follow, such as a callback or a method, counts as reachable.
+   * Doctor cannot follow, such as a callback, a method, or a caller in another file, counts as
+   * reachable.
    */
   function canRun(fn: FunctionNode, visiting: Set<FunctionNode>): boolean {
     if (reachable.has(fn)) return true;
@@ -207,21 +280,33 @@ function createCallerSets(program: NodeOf<"Program">, evidence: LocalEvidence): 
       return !caller || canRun(caller, new Set([fn]));
     });
     return running
-      ? { closed: true, name: analysis.name, calls: analysis.calls }
+      ? { closed: true, name: analysis.name, calls: analysis.calls, exported: analysis.exported }
       : { closed: false, reason: "no-reachable-call" };
   }
 
-  function argument(call: Call, index: number): Argument | undefined {
-    return call.arguments[index];
+  function passed(call: Call, index: number): ValueFacts | undefined {
+    const argument = call.arguments.at(index);
+    if (!argument) return undefined;
+    return argument.type === "SpreadElement"
+      ? UNKNOWN
+      : (foreignFacts.get(call) ?? localFacts)(argument);
   }
 
   function valueOnEntry(fn: FunctionNode, call: Call, index: number): ValueFacts {
-    const passed = argument(call, index);
-    if (passed) return passed.type === "SpreadElement" ? UNKNOWN : facts(passed);
+    const value = passed(call, index);
+    if (value) return value;
     const parameter = fn.params.at(index);
-    return parameter?.type === "AssignmentPattern" ? facts(parameter.right) : UNKNOWN;
+    return parameter?.type === "AssignmentPattern" ? localFacts(parameter.right) : UNKNOWN;
   }
 
+  return { of, passed, valueOnEntry };
+}
+
+/** What Doctor can prove about a value in the program `evidence` was created from. */
+function createFacts(
+  evidence: LocalEvidence,
+  isModule: () => boolean,
+): (value: Node) => ValueFacts {
   function facts(value: Node, seen = new Set<Node>()): ValueFacts {
     const node = expression(value, true);
     switch (node.type) {
@@ -237,7 +322,9 @@ function createCallerSets(program: NodeOf<"Program">, evidence: LocalEvidence): 
       case "FunctionExpression":
       case "ClassExpression":
       case "NewExpression":
-        return TRUTHY;
+        return OWNED;
+      case "CallExpression":
+        return callFacts(node, seen);
       case "BinaryExpression":
         return DEFINED;
       case "UnaryExpression":
@@ -245,9 +332,13 @@ function createCallerSets(program: NodeOf<"Program">, evidence: LocalEvidence): 
       case "ConditionalExpression":
         return both(facts(node.consequent, seen), facts(node.alternate, seen));
       case "LogicalExpression": {
-        // `a ?? b` and `a || b` are `b` whenever `a` is nullish or falsy, and a defined value otherwise.
-        if (node.operator !== "&&") return { ...facts(node.right, seen), truthy: false };
-        return { ...both(facts(node.left, seen), facts(node.right, seen)), truthy: false };
+        const left = facts(node.left, seen);
+        const right = facts(node.right, seen);
+        // `a ?? b` and `a || b` are `b` whenever `a` is nullish or falsy, and `a` otherwise.
+        if (node.operator !== "&&")
+          return { ...right, owned: both(left, right).owned, truthy: false };
+        // `a && b` is `a` itself when `a` is falsy, so only the value kinds of `b` could hold.
+        return { ...both(left, right), owned: false, truthy: false };
       }
       case "Identifier":
         return identifierFacts(node, seen);
@@ -256,10 +347,49 @@ function createCallerSets(program: NodeOf<"Program">, evidence: LocalEvidence): 
     }
   }
 
+  /** A call to a function of this file that returns an owned object on every path. */
+  function callFacts(call: Call, seen: Set<Node>): ValueFacts {
+    const callee = expression(call.callee, true);
+    if (call.optional || call.arguments.some((argument) => argument.type === "SpreadElement"))
+      return UNKNOWN;
+    const target = callee.type === "Identifier" ? evidence.binding(callee) : null;
+    if (!target || seen.has(target.node)) return UNKNOWN;
+    const fn = localFunction(target);
+    if (!fn || fn.async || fn.generator || !fn.body) return UNKNOWN;
+    seen = new Set(seen).add(target.node);
+    const results: Node[] = [];
+    if (fn.body.type !== "BlockStatement") results.push(fn.body);
+    else {
+      const last = fn.body.body.at(-1);
+      if (last?.type !== "ReturnStatement" && last?.type !== "ThrowStatement") return UNKNOWN;
+      walk(fn.body, (node) => {
+        if (node !== fn.body && isFunctionNode(node)) return false;
+        if (node.type === "ReturnStatement") results.push(node.argument ?? node);
+      });
+    }
+    const owned = results.length > 0 && results.every((node) => facts(node, seen).owned);
+    return owned ? OWNED : UNKNOWN;
+  }
+
+  /** The function a never reassigned binding declares: `function f() {}` or `const f = () => {}`. */
+  function localFunction(target: Binding) {
+    if (target.kind === "ambiguous" || bindingWritten(evidence, target)) return undefined;
+    if (target.kind === "other") {
+      const declaration = evidence.parent(target.node);
+      return declaration?.type === "FunctionDeclaration" && declaration.id === target.node
+        ? declaration
+        : undefined;
+    }
+    const init = target.kind === "const" ? expression(target.init, true) : undefined;
+    return init?.type === "ArrowFunctionExpression" || init?.type === "FunctionExpression"
+      ? init
+      : undefined;
+  }
+
   function identifierFacts(reference: Identifier, seen: Set<Node>): ValueFacts {
     const target = evidence.binding(reference);
     if (!target || target.kind === "ambiguous" || seen.has(target.node)) return UNKNOWN;
-    if (evidence.references(target.node).some((use) => evidence.written(use))) return UNKNOWN;
+    if (bindingWritten(evidence, target)) return UNKNOWN;
     seen = new Set(seen).add(target.node);
     if (target.kind === "parameter") {
       return target.init
@@ -274,17 +404,52 @@ function createCallerSets(program: NodeOf<"Program">, evidence: LocalEvidence): 
     return { ...facts(target.init, seen), truthy: false };
   }
 
+  function withOrigin(value: Node): ValueFacts {
+    const result = facts(value);
+    const inlineOrigin = originOf(expression(value, true));
+    return inlineOrigin ? { ...result, inlineOrigin } : result;
+  }
+
+  function originOf(node: Node): ValueFacts["inlineOrigin"] {
+    if (
+      node.type === "ArrayExpression" ||
+      (node.type === "ObjectExpression" &&
+        node.properties.every((property) => {
+          const key = propertyName(property);
+          return key !== undefined && key !== "__proto__";
+        })) ||
+      (node.type === "Literal" && !("regex" in node))
+    )
+      return "literal";
+    if (
+      node.type !== "CallExpression" ||
+      node.optional ||
+      node.arguments.length !== 1 ||
+      node.arguments[0].type === "SpreadElement"
+    )
+      return undefined;
+    const callee = expression(node.callee, true);
+    if (callee.type !== "MemberExpression" || callee.optional || memberName(callee) !== "parse")
+      return undefined;
+    const object = expression(callee.object, true);
+    return object.type === "Identifier" &&
+      object.name === "JSON" &&
+      !evidence.binding(object) &&
+      !evidence.propertyWritten("JSON", "parse")
+      ? "decoded"
+      : undefined;
+  }
   function canHaveUntrackedWrites(identifier: Node, kind: "const" | "let"): boolean {
     const declarator = evidence.parent(identifier);
     const declaration = declarator && evidence.parent(declarator);
     const container = declaration && evidence.parent(declaration);
     return (
       container?.type === "ExportNamedDeclaration" ||
-      (kind === "let" && container?.type === "Program" && !scan().module)
+      (kind === "let" && container?.type === "Program" && !isModule())
     );
   }
 
-  return { of, argument, valueOnEntry, facts: (value) => facts(value) };
+  return withOrigin;
 }
 
 function both(left: ValueFacts, right: ValueFacts): ValueFacts {
@@ -292,31 +457,81 @@ function both(left: ValueFacts, right: ValueFacts): ValueFacts {
     notUndefined: left.notUndefined && right.notUndefined,
     notNull: left.notNull && right.notNull,
     truthy: left.truthy && right.truthy,
+    owned: left.owned && right.owned,
   };
 }
 
 export type ClosedCallerSet = Extract<CallerSet, { closed: true }>;
 
+/** How a message names the calls of a closed set: "the one call to `f`" or "all 3 calls to `f`". */
+export function callsTo(set: ClosedCallerSet): string {
+  return set.calls.length === 1
+    ? `the one call to \`${set.name}\``
+    : `all ${set.calls.length} calls to \`${set.name}\``;
+}
+
+/** One finding of a Rule about the callers of a function: where, why, and the fix. */
+export type CallerSetReport = (node: Node, why: string, fix: string) => void;
+
+/** A Rule that reads the calls of the functions it `wanted`, whose callers Doctor can list. */
+export interface CallerSetCheck {
+  ruleId: string;
+  /** Text a file must contain for the check to run, so most files skip it before parsing. */
+  prefilter?: string;
+  wanted(fn: FunctionNode): boolean;
+  visit(
+    fn: FunctionNode,
+    set: ClosedCallerSet,
+    sets: CallerSets,
+    evidence: LocalEvidence,
+    text: string,
+    report: CallerSetReport,
+  ): void;
+}
+
 /**
- * Calls `visit` for each function in `program` that `wanted` accepts and whose callers Doctor
- * can list. Vue SFC scripts are skipped: the template calls their bindings, out of this AST.
+ * Calls `visit` for each function in `program` that `wanted` accepts and whose callers Doctor can
+ * list. With `usageOf`, an export counts as closed when Doctor lists every importer; without it, an
+ * export stays open.
  */
-export function eachClosedFunction(
-  ctx: RuleContext,
+export function closedFunctions(
   program: NodeOf<"Program">,
   wanted: (fn: FunctionNode) => boolean,
-  visit: (fn: FunctionNode, set: ClosedCallerSet, sets: CallerSets) => void,
+  visit: (
+    fn: FunctionNode,
+    set: ClosedCallerSet,
+    sets: CallerSets,
+    evidence: LocalEvidence,
+  ) => void,
+  usageOf?: ExportedUsage,
 ): void {
-  if (ctx.file.isVueSfc) return;
   const candidates: FunctionNode[] = [];
   walk(program, (node) => {
     if (isFunctionNode(node) && node.body && wanted(node)) candidates.push(node);
   });
   if (candidates.length === 0) return;
-  const evidence = createLocalEvidence(program);
-  const sets = createCallerSets(program, evidence);
+  const evidence = createLocalEvidence(program, { unwrapWriteAssertions: true });
+  const sets = createCallerSets(program, evidence, usageOf);
   for (const fn of candidates) {
     const set = sets.of(fn);
-    if (set.closed) visit(fn, set, sets);
+    if (set.closed) visit(fn, set, sets, evidence);
   }
+}
+
+/**
+ * Runs `check` on the functions of `program` that no module exports. Vue SFC scripts are skipped:
+ * the template calls their bindings, out of this AST.
+ */
+export function eachClosedFunction(
+  ctx: RuleContext,
+  program: NodeOf<"Program">,
+  check: CallerSetCheck,
+  report: CallerSetReport,
+): void {
+  if (ctx.file.isVueSfc || (check.prefilter && !ctx.file.text.includes(check.prefilter))) return;
+  closedFunctions(
+    program,
+    (fn) => check.wanted(fn),
+    (fn, set, sets, evidence) => check.visit(fn, set, sets, evidence, ctx.file.text, report),
+  );
 }
