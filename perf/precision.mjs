@@ -68,6 +68,79 @@ export function sampleFindings(findings, seed, limit = sampleSize) {
 }
 
 /**
+ * One code's labels from its shape files (`perf/labels/<CODE>/<shape>.json`), so a change that
+ * labels a new shape adds a file instead of editing a shared one. Every file names the same Rule
+ * and analysis; declarations for one corpus join their guards and must agree on options.
+ * @param {string} code
+ * @param {{ shape: string, labels: any }[]} files
+ */
+export function mergeLabels(code, files) {
+  if (!files.length) throw new Error(`${code} has no shape files.`);
+  const fail = (shape, message) => {
+    throw new Error(`perf/labels/${code}/${shape}.json: ${message}`);
+  };
+  const [first] = files;
+  const merged = { code, rule: first.labels?.rule, positives: [], controls: [] };
+  const declarations = new Map();
+  const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  for (const { shape, labels } of files) {
+    if (!isObject(labels)) fail(shape, "expected a label object");
+    if (typeof labels.rule !== "string" || !labels.rule)
+      fail(shape, "rule must be the Rule id that reports the code");
+    if (Object.hasOwn(labels, "code") || Object.hasOwn(labels, "audit"))
+      fail(shape, "the directory names the code, and verdicts live in perf/verdicts");
+    if (labels.rule !== merged.rule)
+      fail(shape, `rule ${labels.rule} differs from ${first.shape}.json's ${merged.rule}`);
+    if (labels.analysis !== undefined && (typeof labels.analysis !== "string" || !labels.analysis))
+      fail(shape, "analysis must be a non-empty string");
+    if (labels.analysis !== first.labels.analysis)
+      fail(shape, `analysis differs from ${first.shape}.json`);
+    if (labels.analysis) merged.analysis = labels.analysis;
+    for (const kind of ["positives", "controls"]) {
+      const entries = labels[kind];
+      if (entries === undefined) continue;
+      if (!Array.isArray(entries)) fail(shape, `${kind} must be an array`);
+      for (const [index, label] of entries.entries()) {
+        const key = `${kind}[${index}]`;
+        if (!isObject(label)) fail(shape, `${key} must be an object`);
+        if (typeof label.corpus !== "string" || !label.corpus)
+          fail(shape, `${key}.corpus must be a non-empty string`);
+        if (typeof label.file !== "string") fail(shape, `${key}.file must be a string`);
+        if (
+          (label.line !== undefined || (kind === "positives" && label.file !== "")) &&
+          (!Number.isInteger(label.line) || label.line < 1)
+        )
+          fail(shape, `${key}.line must be a positive integer`);
+        for (const field of ["messagePrefix", "note"])
+          if (label[field] !== undefined && typeof label[field] !== "string")
+            fail(shape, `${key}.${field} must be a string`);
+        merged[kind].push(label);
+      }
+    }
+    if (labels.declarations !== undefined && !isObject(labels.declarations))
+      fail(shape, "declarations must be an object");
+    for (const [corpus, declaration] of Object.entries(labels.declarations ?? {})) {
+      const key = `declarations.${corpus}`;
+      if (!isObject(declaration)) fail(shape, `${key} must be an object`);
+      if (declaration.guards !== undefined && !Array.isArray(declaration.guards))
+        fail(shape, `${key}.guards must be an array`);
+      const previous = declarations.get(corpus) ?? {};
+      declarations.set(corpus, previous);
+      if (declaration.guards) previous.guards = [...(previous.guards ?? []), ...declaration.guards];
+      if (declaration.options === undefined) continue;
+      if (
+        previous.options !== undefined &&
+        !isDeepStrictEqual(previous.options, declaration.options)
+      )
+        fail(shape, `declarations.${corpus}.options differ from another shape file`);
+      previous.options = declaration.options;
+    }
+  }
+  if (declarations.size) merged.declarations = Object.fromEntries(declarations);
+  return merged;
+}
+
+/**
  * The config one Doctor run uses for these labels. Without a preset, every labeled Rule is forced to
  * `warn` on top of `strict`, so an opt-in Rule runs and a control stays reported after its code moves
  * to `strict`. With a preset, the config only extends it: a code the preset dropped stops firing.
@@ -166,19 +239,13 @@ export function precisionTable(results) {
  * Splits labels by whether a preset turns their Rule on, read from the Rule Packs a Doctor build
  * ships. Global presets cannot activate explicit-only packs, and `strict` falls back to a pack's
  * recommended list. A Rule no pack ships (a workspace analysis) runs whenever its analysis is named,
- * so precision includes its labels by default. Audit checks only the build's enabled Rules.
+ * so precision includes its labels.
  * @template {{ rule: string }} L
  * @param {L[]} labelsList
  * @param {{ rules: { meta: { id: string } }[], presets: Record<string, string[] | undefined>, activation?: unknown }[]} packs
  * @param {"auto" | "strict"} preset
- * @param {{ includeWorkspaceAnalyses?: boolean }} [options]
  */
-export function labelsInPreset(
-  labelsList,
-  packs,
-  preset,
-  { includeWorkspaceAnalyses = true } = {},
-) {
+export function labelsInPreset(labelsList, packs, preset) {
   const shipped = new Set(packs.flatMap((pack) => pack.rules.map((rule) => rule.meta.id)));
   const enabled = new Set(
     packs
@@ -190,7 +257,7 @@ export function labelsInPreset(
       ),
   );
   const checked = labelsList.filter(
-    (labels) => enabled.has(labels.rule) || (includeWorkspaceAnalyses && !shipped.has(labels.rule)),
+    (labels) => enabled.has(labels.rule) || !shipped.has(labels.rule),
   );
   return { checked, skipped: labelsList.filter((labels) => !checked.includes(labels)) };
 }

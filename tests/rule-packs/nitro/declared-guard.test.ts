@@ -600,3 +600,172 @@ test("path checks inside prefix-mounted middleware see the path after the mount"
     ]),
   ).toEqual(["NITRO0039"]);
 });
+
+test.each([
+  [
+    "a helper that calls it",
+    "export async function authenticate(event) { await requireAdmin(event) }",
+    "NITRO0039",
+    "heuristic-medium",
+  ],
+  [
+    "a helper that calls one that does",
+    "export async function authenticate(event) { await inner(event) }\nasync function inner(event) { await requireAdmin(event) }",
+    "NITRO0039",
+    "heuristic-medium",
+  ],
+  [
+    "a helper that never reaches it",
+    "export async function authenticate(event) { return event.context.user }",
+    "NITRO0038",
+    "proven",
+  ],
+  [
+    "a helper with a guard in a default parameter",
+    "export function authenticate(event, user = requireAdmin(event)) { return user }",
+    "NITRO0039",
+    "heuristic-medium",
+  ],
+  [
+    "a helper exposed through a re-export",
+    "export { authenticate } from '../auth'",
+    "NITRO0039",
+    "heuristic-medium",
+    "import { authenticate } from '../utils/session'; export default defineEventHandler(event => authenticate(event))",
+  ],
+  [
+    "a server auto-import renamed by the middleware",
+    "export function authenticate(event) { requireAdmin(event) }",
+    "NITRO0039",
+    "heuristic-medium",
+    "import { authenticate as auth } from '#imports'; export default defineEventHandler(event => auth(event))",
+  ],
+  [
+    "a renamed server auto-import that never reaches it",
+    "export function authenticate(event) { return event.context.user }",
+    "NITRO0038",
+    "proven",
+    "import { authenticate as auth } from '#imports'; export default defineEventHandler(event => auth(event))",
+  ],
+  [
+    "a helper from an onRequest hook",
+    "export function authenticate(event) { requireAdmin(event) }",
+    "NITRO0039",
+    "heuristic-medium",
+    "export default defineEventHandler({ onRequest: [authenticate], handler: () => {} })",
+  ],
+])(
+  "middleware that never names the guard but calls %s",
+  async (_name, helper, code, confidence, middleware?) => {
+    const result = await runProjectFixture({
+      framework: "nitro",
+      dependencies: { nitropack: "2.12.0" },
+      files: {
+        "nitro.config.ts": "export default defineNitroConfig({ srcDir: 'server' })",
+        "server/utils/session.ts": helper,
+        "server/auth.ts": "export function authenticate(event) { requireAdmin(event) }",
+        "server/middleware/auth.ts":
+          middleware ??
+          "export default defineEventHandler(async (event) => { await authenticate(event) })",
+        "server/api/admin/users.post.ts":
+          "export default defineEventHandler(async (event) => readBody(event))",
+      },
+      rules: [requireDeclaredGuard],
+      config: { guards: [{ routes: "/api/admin/**", guard: "requireAdmin" }] },
+    });
+    expect(result.diagnostics.map((item) => [item.code, item.confidence])).toEqual([
+      [code, confidence],
+    ]);
+  },
+);
+
+test.each([
+  [
+    "middleware handler",
+    "export default defineEventHandler(({ user = requireAdmin() }) => user)",
+    "NITRO0039",
+    "heuristic-medium",
+  ],
+  [
+    "onRequest callback",
+    "export default defineEventHandler({ onRequest: (event = requireAdmin()) => event, handler: () => {} })",
+    "NITRO0039",
+    "heuristic-medium",
+  ],
+  [
+    "uncalled function stored by a default parameter",
+    "export default defineEventHandler((event, callback = () => requireAdmin(event)) => {})",
+    "NITRO0038",
+    "proven",
+  ],
+])("checks parameter evaluation in a %s", async (_name, middleware, code, confidence) => {
+  const result = await runProjectFixture({
+    framework: "nitro",
+    dependencies: { nitropack: "2.12.0" },
+    files: {
+      "nitro.config.ts": "export default defineNitroConfig({ srcDir: 'server' })",
+      "server/middleware/auth.ts": middleware,
+      "server/api/admin/users.post.ts": "export default defineEventHandler(() => {})",
+    },
+    rules: [requireDeclaredGuard],
+    config: { guards: [{ routes: "/api/admin/**", guard: "requireAdmin" }] },
+  });
+  expect(result.diagnostics.map(({ code, confidence }) => [code, confidence])).toEqual([
+    [code, confidence],
+  ]);
+});
+
+test.each([
+  [
+    "a synchronous guard",
+    "export function requireAdmin(event) { if (!event.context.user) throw createError({ statusCode: 401 }) }",
+    [],
+  ],
+  [
+    "an async guard",
+    "export async function requireAdmin(event) { if (!event.context.user) throw createError({ statusCode: 401 }) }",
+    ["NITRO0039"],
+  ],
+  [
+    "a guard that returns a promise",
+    "export function requireAdmin(event) { return check(event) }",
+    ["NITRO0039"],
+  ],
+  [
+    "an explicitly imported async guard with a synchronous auto-import of the same name",
+    "export function requireAdmin(event) {}",
+    ["NITRO0039"],
+    "import { requireAdmin } from '../../utils/explicit';",
+  ],
+  [
+    "an async auto-import with a nested synchronous function of the same name",
+    "export async function requireAdmin(event) {} function other() { function requireAdmin() {} }",
+    ["NITRO0039"],
+  ],
+])("an unawaited call to %s", async (_name, definition, codes, imports = "") => {
+  const result = await runProjectFixture({
+    framework: "nuxt",
+    dependencies: { nuxt: "4.0.0" },
+    files: {
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: new Date(Date.now() + 10_000).toISOString(),
+        nuxtVersion: "4.5.2",
+        appDir: "app",
+        components: [],
+        layers: [],
+        nitroAutoImportEnabled: true,
+        nitroAutoImports: [{ name: "requireAdmin", from: "server/utils/auth.ts" }],
+        resolvedServerHandlers: [
+          { file: "server/api/admin/users.post.ts", route: "/api/admin/users", method: "post" },
+        ],
+      }),
+      "server/utils/auth.ts": definition,
+      "server/utils/explicit.ts": "export async function requireAdmin(event) {}",
+      "server/api/admin/users.post.ts": `${imports}
+        export default defineEventHandler(async (event) => { requireAdmin(event); return readBody(event) })`,
+    },
+    rules: [requireDeclaredGuard],
+    config: { guards: [{ routes: "/api/admin/**", guard: "requireAdmin" }] },
+  });
+  expect(result.diagnostics.map(({ code }) => code)).toEqual(codes);
+});

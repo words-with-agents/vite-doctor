@@ -1,0 +1,18 @@
+{
+  "rule": "nuxt/fetch/require-stable-asyncdata-key",
+  "positives": [
+    {
+      "corpus": "nuxt-com",
+      "file": "app/composables/useHostingProviders.ts",
+      "line": 4,
+      "note": "useAsyncData without key in a shared composable"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "layers/portal/pages/portal/projects/[id].vue",
+      "line": 8,
+      "note": "Math.random() as the async data key"
+    }
+  ],
+  "controls": []
+}

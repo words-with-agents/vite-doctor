@@ -47,6 +47,31 @@ const ITERATION_METHODS = [
   "reduceRight",
 ];
 
+export function invokesLiteralArrayCallback(call: CallNode, argument: Node): boolean {
+  if (call.arguments[0] !== argument) return false;
+  const callee = unwrapExpression(call.callee, VALUE_WRAPPERS);
+  if (callee.type !== "MemberExpression") return false;
+  const method = memberName(callee);
+  if (!method || !(ITERATION_METHODS.includes(method) || method === "forEach")) return false;
+  if (method === "sort" || method === "toSorted") return false;
+  if (call.arguments.at(1)?.type === "SpreadElement") return false;
+  const receiver = unwrapExpression(callee.object, VALUE_WRAPPERS);
+  if (receiver.type !== "ArrayExpression") return false;
+  const count = arrayElementCount(receiver, visitsArrayHoles(method));
+  return Number.isFinite(count) && count >= minimumArrayElements(call, method);
+}
+
+function minimumArrayElements(call: CallNode, method: string): number {
+  return isOneOf(method, ["sort", "toSorted"]) ||
+    (isOneOf(method, ["reduce", "reduceRight"]) && call.arguments.length < 2)
+    ? 2
+    : 1;
+}
+
+function visitsArrayHoles(method: string): boolean {
+  return ["find", "findIndex", "findLast", "findLastIndex"].includes(method);
+}
+
 export function resultCallbackCall(
   fn: FunctionNode,
   parents: Parents,
@@ -120,13 +145,8 @@ function arrayIterationCall(
     );
   }
   if (value?.type !== "ArrayExpression") return null;
-  const minimum =
-    isOneOf(method, ["sort", "toSorted"]) ||
-    (isOneOf(method, ["reduce", "reduceRight"]) && call.arguments.length < 2)
-      ? 2
-      : 1;
   const count = arrayLiteralCount(value, call, method, scope, parents);
-  if (count < minimum) return null;
+  if (count < minimumArrayElements(call, method)) return null;
   return iterationMethodReplaced(bindings, method, call, scope, parents) ? null : call;
 }
 
@@ -171,7 +191,7 @@ function arrayLiteralCount(
   scope: Node,
   parents: Parents,
 ): number {
-  const visitsHoles = ["find", "findIndex", "findLast", "findLastIndex"].includes(method);
+  const visitsHoles = visitsArrayHoles(method);
   let length = 0;
   let occupied: Set<number> | null = new Set();
   for (const element of value.elements) {

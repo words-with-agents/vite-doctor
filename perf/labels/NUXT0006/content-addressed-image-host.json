@@ -1,0 +1,12 @@
+{
+  "rule": "nuxt-image/prefer-nuxtimg",
+  "positives": [
+    {
+      "corpus": "nuxt-ui-portfolio",
+      "file": "app/pages/projects.vue",
+      "line": 103,
+      "note": "read before round 10 in a fully read correct cluster"
+    }
+  ],
+  "controls": []
+}

@@ -2,6 +2,7 @@
 import type { NuxtProjectInfo } from "../../primitives.js";
 import {
   isFunctionNode,
+  type Node,
   type NodeOf,
   parentOf,
   TYPE_AND_PARENS,
@@ -9,6 +10,7 @@ import {
 } from "../../ast.js";
 import {
   type CallExpression,
+  getCalleeName,
   getNodeName,
   hasLocalBinding,
   type MaybeNode,
@@ -16,7 +18,7 @@ import {
 } from "./scope.js";
 import { getDoctorParents } from "./guard-context.js";
 
-export const CLIENT_LIFECYCLE_CALLEES = new Set([
+const CLIENT_LIFECYCLE_CALLEES = new Set([
   "onMounted",
   "onBeforeMount",
   "onUnmounted",
@@ -24,6 +26,26 @@ export const CLIENT_LIFECYCLE_CALLEES = new Set([
   "onNuxtReady",
   "onPrehydrate",
 ]);
+
+export function isClientLifecycleCallbackArgument(node: Node): boolean {
+  if (!isFunctionNode(node) && node.type !== "Identifier" && node.type !== "MemberExpression")
+    return false;
+  let value: Node = node;
+  let parent = parentOf(value);
+  while (
+    parent &&
+    (unwrapExpression(parent, TYPE_AND_PARENS) === value ||
+      (parent.type === "ConditionalExpression" && parent.test !== value))
+  ) {
+    value = parent;
+    parent = parentOf(value);
+  }
+  return (
+    parent?.type === "CallExpression" &&
+    parent.arguments[0] === value &&
+    CLIENT_LIFECYCLE_CALLEES.has(getCalleeName(parent) ?? "")
+  );
+}
 
 export const CLIENT_EVENT_CALLEES = new Set([
   "addEventListener",
@@ -49,6 +71,23 @@ export const FETCH_INTERCEPTORS = new Set([
   "onResponse",
   "onResponseError",
 ]);
+const RATE_LIMITER_ORIGINS = new Map([
+  ["debounce", /^lodash(?:-es)?$/],
+  ["throttle", /^lodash(?:-es)?$/],
+  ["useDebounceFn", /^@vueuse\/(?:core|shared)$/],
+  ["useThrottleFn", /^@vueuse\/(?:core|shared)$/],
+]);
+export const RATE_LIMITER_CALLEES: ReadonlySet<string> = new Set(RATE_LIMITER_ORIGINS.keys());
+
+export function isRateLimiterCall(call: CallExpression, nuxt?: NuxtProjectInfo): boolean {
+  for (const [api, origins] of RATE_LIMITER_ORIGINS) {
+    if (isFrameworkApiReference(call.callee, api, origins, nuxt)) return true;
+  }
+  const callee = unwrapExpression(call.callee, TYPE_AND_PARENS);
+  const source = namedImportSource(callee, "default");
+  return !!source && /^lodash(?:-es)?\/(?:debounce|throttle)(?:\.js)?$/.test(source);
+}
+
 export const TIMER_CALLBACK_CALLEES = new Set([
   "setTimeout",
   "setInterval",
@@ -87,9 +126,10 @@ export function namedImportSource(
             specifier.local.name === identifier.name &&
             (namespace
               ? specifier.type === "ImportNamespaceSpecifier"
-              : specifier.type === "ImportSpecifier" &&
-                specifier.importKind !== "type" &&
-                getNodeName(specifier.imported) === api),
+              : (specifier.type === "ImportDefaultSpecifier" && api === "default") ||
+                (specifier.type === "ImportSpecifier" &&
+                  specifier.importKind !== "type" &&
+                  getNodeName(specifier.imported) === api)),
         ),
     );
     return declaration?.source.value;

@@ -1,0 +1,18 @@
+{
+  "rule": "nuxt/config/no-runtime-env-in-build-options",
+  "positives": [
+    {
+      "corpus": "agency-os",
+      "file": "nuxt.config.ts",
+      "line": 54,
+      "note": "nuxtBaseUrl reads process.env at config load"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "agency-os",
+      "file": "layers/portal/nuxt.config.ts",
+      "note": "no env read"
+    }
+  ]
+}

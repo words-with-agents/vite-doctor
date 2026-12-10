@@ -322,6 +322,19 @@ export function nuxtInventoryRoot(ctx: RuleContext): string {
   return toPosixPath(resolve(ctx.project.root, primaryLayer?.root ?? "."));
 }
 
+export function isSingleNuxtApp(ctx: RuleContext): boolean {
+  const nuxt = ctx.project.nuxt;
+  const sources = nuxtAppSources(ctx);
+  if (!nuxt?.manifest?.isCurrent) return sources.length === 1;
+  const inheritedRoots = new Set(
+    nuxt.layers
+      .filter((layer) => layer.priority > 0)
+      .map((layer) => toPosixPath(resolve(ctx.project.root, layer.root))),
+  );
+  const primaryRoot = nuxtInventoryRoot(ctx);
+  return sources.every(({ root }) => root === primaryRoot || inheritedRoots.has(root));
+}
+
 // Nuxt roots come from manifest layers or every detected nuxt.config, so nested apps such as
 // docs/ each get their own srcDir instead of treating the whole app root as app code.
 export function nuxtAppSources(ctx: RuleContext): NuxtAppSource[] {

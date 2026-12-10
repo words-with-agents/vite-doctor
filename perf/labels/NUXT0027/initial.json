@@ -1,0 +1,5 @@
+{
+  "rule": "nuxt/fetch/prefer-create-use-fetch",
+  "positives": [],
+  "controls": []
+}

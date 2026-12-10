@@ -1,0 +1,56 @@
+{
+  "rule": "design-system/no-arbitrary-values",
+  "positives": [
+    {
+      "corpus": "capgo",
+      "file": "src/pages/login.vue",
+      "line": 886,
+      "messagePrefix": "\"tracking-[0.18em]\"",
+      "note": "tracking-[0.18em] keeps reporting: the tracking scale is in em, so a named step exists to compare with"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/DeploymentBanner.vue",
+      "line": 472,
+      "note": "dark:bg-[#121b3a] is a literal color, which a theme token could hold"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/AppSetting.vue",
+      "line": 1658,
+      "note": "w-[1em] h-[1em]: an icon that sizes with its label; every spacing step is in rem"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/AppSetting.vue",
+      "line": 1714,
+      "note": "w-[1em] h-[1em], same icon sizing"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/forms/FormField.vue",
+      "line": 100,
+      "note": "h-[1em] w-[1em]"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/forms/FormField.vue",
+      "line": 115,
+      "note": "min-h-[1.5em]: sized by the field's font"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/changelog/ChangelogItemText.vue",
+      "line": 34,
+      "note": "text-[0.85em]: inline code that follows the prose font; no type step is relative"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/changelog/ChangelogReleaseList.vue",
+      "line": 89,
+      "note": "before:top-[0.6em]: a bullet aligned to the text"
+    }
+  ]
+}

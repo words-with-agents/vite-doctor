@@ -21,6 +21,7 @@ const reportedDoctorDiagnosticEntries = [
   { code: "DOC0033", ruleId: "doctor/inventory/empty-sfc" },
   { code: "DOC0036", ruleId: "doctor/inline/unused-suppression" },
   { code: "DOC0037", ruleId: "doctor/inline/unknown-suppression-rule" },
+  { code: "DOC0045", ruleId: "doctor/inline/missing-suppression-reason" },
   codeEntryOf(defaultConfigDiagnosticMetadata),
   codeEntryOf(runtimeFrameworkDiagnosticMetadata),
 ] as const;

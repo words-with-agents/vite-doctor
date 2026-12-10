@@ -14,8 +14,10 @@ export { noCrossRealmWebInstanceof } from "./no-cross-realm-web-instanceof.js";
 export { noFallbackAfterProof } from "./no-fallback-after-proof.js";
 export { noIdentityHelperAssertion } from "./no-identity-helper-assertion.js";
 export { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
+export { noNeverUnderSafety } from "./no-never-under-safety.js";
 export { noRestatedUnion } from "./no-restated-union.js";
 export { noObjectParameters } from "./no-object-parameters.js";
+export { noRepeatedSafetyReason } from "./no-repeated-safety-reason.js";
 export { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 export {
   noUnvalidatedDeserialization,
@@ -35,8 +37,10 @@ import { noCrossRealmWebInstanceof } from "./no-cross-realm-web-instanceof.js";
 import { noFallbackAfterProof } from "./no-fallback-after-proof.js";
 import { noIdentityHelperAssertion } from "./no-identity-helper-assertion.js";
 import { noInheritedKeyLookup } from "./no-inherited-key-lookup.js";
+import { noNeverUnderSafety } from "./no-never-under-safety.js";
 import { noRestatedUnion } from "./no-restated-union.js";
 import { noObjectParameters } from "./no-object-parameters.js";
+import { noRepeatedSafetyReason } from "./no-repeated-safety-reason.js";
 import { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 import {
   noUnvalidatedDeserialization,
@@ -50,15 +54,13 @@ import { noKnownValueWidening } from "./no-known-value-widening.js";
 import { noWidenThenAssert } from "./no-widen-then-assert.js";
 import { noReduceAccumulatorCopy } from "./no-reduce-accumulator-copy.js";
 
-const recommendedRules = [noUnvalidatedDeserialization];
-
 const strictRules = [
   noArrayFilterMap,
   noKnownValueWidening,
   noWidenThenAssert,
   noReduceAccumulatorCopy,
   noCallerChosenResultType,
-  ...recommendedRules,
+  noUnvalidatedDeserialization,
   noUnvalidatedFileDeserialization,
   noCrossRealmWebInstanceof,
   noCrossRealmBuiltinInstanceof,
@@ -66,6 +68,7 @@ const strictRules = [
   noFallbackAfterProof,
   noIdentityHelperAssertion,
   noInheritedKeyLookup,
+  noNeverUnderSafety,
   noObjectParameters,
   noRestatedUnion,
   noUnknownTypeAliases,
@@ -73,7 +76,13 @@ const strictRules = [
   requireSafetyCommentForTypeAssertion,
 ];
 
-const optInRules = [noChainedTypeAssertions, noComments, maxLines, noClonedFunctions];
+const optInRules = [
+  noChainedTypeAssertions,
+  noComments,
+  maxLines,
+  noClonedFunctions,
+  noRepeatedSafetyReason,
+];
 
 const typescriptRulePack = defineRulePack({
   name: "vite-doctor/typescript",
@@ -83,7 +92,7 @@ const typescriptRulePack = defineRulePack({
   },
   rules: [...strictRules, ...optInRules],
   presets: {
-    recommended: recommendedRules.map((rule) => rule.meta.id),
+    recommended: [],
     strict: strictRules.map((rule) => rule.meta.id),
   },
 });

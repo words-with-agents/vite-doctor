@@ -1,7 +1,10 @@
 import { createRequire } from "node:module";
 import { afterEach, expect, test, vi } from "vite-plus/test";
-import { runRuleFixture } from "../../../src/core/testkit.ts";
-import { requireWatcherCleanup } from "../../../src/rule-packs/vue/rules/vue/index.ts";
+import { runProjectFixture } from "../../../src/core/testkit.ts";
+import {
+  requireWatcherCleanup,
+  verifyWatcherCleanup,
+} from "../../../src/rule-packs/vue/rules/vue/index.ts";
 
 const require = createRequire(new URL("../../../docs/package.json", import.meta.url));
 const { effectScope, onScopeDispose, onWatcherCleanup, ref, watchEffect } = require("vue");
@@ -9,8 +12,8 @@ const { effectScope, onScopeDispose, onWatcherCleanup, ref, watchEffect } = requ
 afterEach(() => vi.useRealTimers());
 
 async function diagnose(source: string) {
-  return runRuleFixture({
-    rule: requireWatcherCleanup,
+  return runProjectFixture({
+    rules: [requireWatcherCleanup, verifyWatcherCleanup],
     framework: "vue",
     files: { "src/Component.vue": `<script setup lang="ts">${source}</script>` },
   });
@@ -20,6 +23,11 @@ test.each([
   `watchEffect(() => { const timer = setInterval(() => {}, 1000); dialog.close() })`,
   `watchEffect((onCleanup) => { const timer = setInterval(() => {}, 1000); onCleanup(() => clearInterval(other)) })`,
   `watchEffect(() => { const timer = setInterval(() => {}, 1000); onScopeDispose(() => clearInterval(timer)) })`,
+  `let timer; watch(source, () => { timer = setInterval(tick, 1000); onUnmounted(() => clearInterval(timer)) })`,
+  `let timer; watch(source, () => { timer = setInterval(tick, 1000) }); function register() { onUnmounted(() => clearInterval(timer)) }`,
+  `let timer; watch(source, () => { timer = setInterval(tick, 1000) }); if (false) onUnmounted(() => clearInterval(timer))`,
+  `let timer; watch(source, () => { timer = setInterval(tick, 1000) }); onUnmounted(() => { if (false) clearInterval(timer) })`,
+  `let timer; let saved = timer; watch(source, () => { timer = setInterval(tick, 1000) }); onUnmounted(() => clearInterval(saved))`,
   `watchEffect(() => { const timer = setInterval(() => {}, 1000); return () => clearInterval(timer) })`,
   `watchEffect(() => { const timer = setInterval(() => {}, 1000); function onCleanup(callback) {}; onCleanup(() => clearInterval(timer)) })`,
   `watchEffect((onCleanup) => { const timer = setInterval(() => {}, 1000); { const onCleanup = (fn) => {}; onCleanup(() => clearInterval(timer)) } })`,
@@ -197,7 +205,7 @@ test.each([
   async (source) => {
     const result = await diagnose(source);
     expect(result.diagnostics).toHaveLength(1);
-    expect(result.diagnostics[0]?.code).toBe("VUE0021");
+    expect(["VUE0021", "VUE0059"]).toContain(result.diagnostics[0]?.code);
   },
 );
 
@@ -230,6 +238,7 @@ test("watcher reports the acquisition that a later write in the same run overwri
   const source = `let timer; watch(status, () => { clearTimeout(timer); timer = setTimeout(() => {}, 1); timer = setTimeout(() => {}, 2) }); onBeforeUnmount(() => clearTimeout(timer))`;
   const result = await diagnose(source);
   expect(result.diagnostics).toHaveLength(1);
+  expect(result.diagnostics[0]?.code).toBe("VUE0021");
   const offset = '<script setup lang="ts">'.length + source.indexOf("setTimeout(() => {}, 1)");
   expect(result.diagnostics[0]?.range?.start).toBe(offset);
 });
@@ -259,7 +268,7 @@ test.each([
 ])("watcher still reports a handle teardown or reuse cannot reach: %s", async (source) => {
   const result = await diagnose(source);
   expect(result.diagnostics).toHaveLength(1);
-  expect(result.diagnostics[0]?.code).toBe("VUE0021");
+  expect(["VUE0021", "VUE0059"]).toContain(result.diagnostics[0]?.code);
 });
 
 test.each([
@@ -267,8 +276,8 @@ test.each([
   `watch(status, async (current, previous) => { if (current === 'connected') clearTimeout(timer); else if (previous === 'connected') { await gate(); timer = setTimeout(() => {}, 60000) } })`,
   `function update(current, previous) { if (current === 'connected') clearTimeout(timer); else if (previous === 'connected') timer = setTimeout(() => {}, 60000) }; watch(a, update); watch(b, update)`,
 ])("rejects unsafe watcher no-reuse proofs: %s", async (source) => {
-  const result = await runRuleFixture({
-    rule: requireWatcherCleanup,
+  const result = await runProjectFixture({
+    rules: [requireWatcherCleanup, verifyWatcherCleanup],
     framework: "vue",
     files: {
       "src/Component.vue": `<script setup>let timer; ${source}; onScopeDispose(() => { clearInterval(timer); clearTimeout(timer) })</script>`,
@@ -276,3 +285,62 @@ test.each([
   });
   expect(result.diagnostics.length).toBeGreaterThan(0);
 });
+
+async function codes(source: string) {
+  return (await diagnose(source)).diagnostics.map((diagnostic) => diagnostic.code);
+}
+
+test("watcher reports a teardown-released restart as unverified, not as missing cleanup", async () => {
+  expect(
+    await codes(
+      `let timer; watch(source, async () => { clearInterval(timer); await ready(); timer = setInterval(() => {}, 1000) }); onUnmounted(() => clearInterval(timer))`,
+    ),
+  ).toEqual(["VUE0059"]);
+});
+
+test("called teardown registration can release a saved handle after it is overwritten", async () => {
+  expect(
+    await codes(
+      `let timer, saved; watch(source, () => { timer = setInterval(tick, 1000); saved = timer; timer = undefined }); function register() { onUnmounted(() => clearInterval(saved)) }; register()`,
+    ),
+  ).toEqual(["VUE0059"]);
+});
+
+test.each([
+  `let timer; function useTimer() { watch(source, () => { timer = setInterval(tick, 1000) }) }; useTimer(); onUnmounted(() => clearInterval(timer))`,
+  `let timer; const scope = effectScope(); scope.run(() => { watch(source, () => { timer = setInterval(tick, 1000) }); onScopeDispose(() => clearInterval(timer)) })`,
+  `let timer; const scope = effectScope(); scope.run(() => watch(source, () => { timer = setInterval(tick, 1000) })); scope.run(() => onScopeDispose(() => clearInterval(timer)))`,
+  `let timer; function start() { const scope = effectScope(); scope.run(() => watch(source, () => { timer = setInterval(tick, 1000) })); scope.run(() => onScopeDispose(() => clearInterval(timer))) }; start()`,
+  `let timer; const scope = effectScope(); function register() { scope.run(() => onScopeDispose(() => clearInterval(timer))) }; register(); register(); scope.run(() => watch(source, () => { timer = setInterval(tick, 1000) }))`,
+  `let timer; effectScope().run(() => watch(source, () => { timer = setInterval(tick, 1000) })); onUnmounted(() => clearInterval(timer))`,
+  `let timer; watch(source, () => { timer = setInterval(tick, 1000) }); effectScope().run(() => onUnmounted(() => clearInterval(timer)))`,
+  `let timer; effectScope().run(() => { function useTimer() { watch(source, () => { timer = setInterval(tick, 1000) }) }; useTimer(); onScopeDispose(() => clearInterval(timer)) })`,
+])("credits teardown in the watcher's live scope: %s", async (source) => {
+  expect(await codes(source)).toEqual(["VUE0059"]);
+});
+
+test.each([
+  `let timer; function useTimer() { watch(source, () => { timer = setInterval(tick, 1000) }) }; onMounted(async () => { await ready(); useTimer() }); onUnmounted(() => clearInterval(timer))`,
+  `let timer; watch(source, () => { timer = setInterval(tick, 1000) }); function useTeardown() { onUnmounted(() => clearInterval(timer)) }; if (false) useTeardown()`,
+  `let timer; function useTimer() { watch(source, () => { timer = setInterval(tick, 1000) }) }; useTimer(); effectScope(true).run(() => useTimer()); onScopeDispose(() => clearInterval(timer))`,
+  `let timer; effectScope().run(() => watch(source, () => { timer = setInterval(tick, 1000) })); effectScope().run(() => onScopeDispose(() => clearInterval(timer)))`,
+  `let timer; const source = ref(0); function startScope(watching: boolean) { const scope = effectScope(true); if (watching) scope.run(() => watch(source, () => { timer = setInterval(tick, 1000) }, { immediate: true })); else scope.run(() => onScopeDispose(() => clearInterval(timer))); return scope }; startScope(false).stop(); startScope(true).stop()`,
+  `let timer; const source = ref(0); for (const watching of [false, true]) { const scope = effectScope(true); if (watching) scope.run(() => watch(source, () => { timer = setInterval(tick, 1000) }, { immediate: true })); else scope.run(() => onScopeDispose(() => clearInterval(timer))); scope.stop() }`,
+  `let timer; const source = ref(0); function startScope(watching: boolean) { const scope = effectScope(true); if (watching) scope.run(() => watch(source, () => { timer = setInterval(tick, 1000) }, { immediate: true })); else scope.run(() => onScopeDispose(() => clearInterval(timer))); scope.stop() }; for (const watching of [false, true]) startScope(watching)`,
+  `let timer; const scope = effectScope(); if (false) scope.run(() => onScopeDispose(() => clearInterval(timer))); scope.run(() => watch(source, () => { timer = setInterval(tick, 1000) }))`,
+  `let timer; watch(source, () => { timer = setInterval(tick, 1000) }); effectScope().run(async () => { await ready(); onUnmounted(() => clearInterval(timer)) })`,
+  `let timer; effectScope().run(async () => { watch(source, () => { timer = setInterval(tick, 1000) }); await ready(); onScopeDispose(() => clearInterval(timer)) })`,
+  `let timer; const scope = { run: (fn) => queueMicrotask(fn) }; scope.run(() => { watch(source, () => { timer = setInterval(tick, 1000) }); onScopeDispose(() => clearInterval(timer)) })`,
+])("does not credit teardown without a shared live scope: %s", async (source) => {
+  expect(await codes(source)).toEqual(["VUE0021"]);
+});
+
+test.each([
+  `watch(source, () => { setInterval(() => {}, 1000) })`,
+  `let handler = () => {}; watch(show, (open) => { if (open) window.addEventListener('keydown', handler); else window.removeEventListener('keydown', handler) })`,
+])(
+  "watcher still reports an acquisition with no teardown release as missing cleanup: %s",
+  async (source) => {
+    expect(await codes(source)).toEqual(["VUE0021"]);
+  },
+);

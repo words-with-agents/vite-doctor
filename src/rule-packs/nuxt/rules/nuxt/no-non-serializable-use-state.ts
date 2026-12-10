@@ -1,7 +1,8 @@
-import type { FunctionBody, ObjectProperty } from "oxc-parser";
+import type { FunctionBody } from "oxc-parser";
 import { createRule, report } from "./shared.js";
 import { createNuxtRuntimeEvidence } from "./evidence.js";
 import {
+  type ObjectMember,
   propertyKey,
   unwrapExpression,
   type Node,
@@ -205,7 +206,7 @@ function payloadProperties(node: NodeOf<"ObjectExpression">): Map<unknown, Paylo
 }
 
 /** The body of a getter, whose value is always a function expression. */
-function getterBody(property: ObjectProperty): FunctionBody | null | undefined {
+function getterBody(property: ObjectMember): FunctionBody | null | undefined {
   return property.value.type === "FunctionExpression" ? property.value.body : undefined;
 }
 

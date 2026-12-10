@@ -6,15 +6,22 @@ import { dirname, join } from "pathe";
 import { expect, test } from "vite-plus/test";
 import { defineDoctorExtension, defineRulePack, runDoctor } from "../../../src/core/index.ts";
 import nuxtDoctorModule from "../../../src/rule-packs/nuxt/module.ts";
-import { requireLifecycleCleanup } from "../../../src/rule-packs/vue/rules/vue/index.js";
+import {
+  requireLifecycleCleanup,
+  verifyLifecycleCleanup,
+} from "../../../src/rule-packs/vue/rules/vue/index.js";
 import {
   noBrowserGlobalInUniversalCode,
   preferUseCookieForInitialClientState,
 } from "../../../src/rule-packs/nuxt/rules/nuxt.ts";
-import { runRuleFixture } from "../../../src/core/testkit.ts";
+import { runProjectFixture } from "../../../src/core/testkit.ts";
 
 async function reported(rule: any, files: Record<string, string>) {
-  const result = await runRuleFixture({ rule, framework: "nuxt", files });
+  const result = await runProjectFixture({
+    rules: Array.isArray(rule) ? rule : [rule],
+    framework: "nuxt",
+    files,
+  });
   return result.diagnostics
     .map((item) => `${item.file?.replace(/^.*?\/app\//, "app/")}:${item.range?.line}`)
     .sort();
@@ -198,7 +205,7 @@ test.each([
     const source = demoWidget.replace("</script>", "onBeforeUnmount(stopWatching)\n</script>");
     const line = source.slice(0, source.indexOf("poller = setInterval")).split("\n").length;
     const lines = await reported(
-      requireLifecycleCleanup,
+      [requireLifecycleCleanup, verifyLifecycleCleanup],
       feedlog(onboarding(initial, setup), { [widget]: source }),
     );
     expect(lines.includes(`${widget}:${line}`)).toBe(leaks);
@@ -218,7 +225,7 @@ test.each([
   "VUE0004 traces writable computed assignments before an immediate watcher (%s)",
   async (setup, leaks) => {
     const file = "app/components/Poller.vue";
-    const lines = await reported(requireLifecycleCleanup, {
+    const lines = await reported([requireLifecycleCleanup, verifyLifecycleCleanup], {
       [file]: `<script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, watch } from "vue"
 const ready = useState('polling-ready', () => false)

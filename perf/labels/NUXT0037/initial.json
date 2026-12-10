@@ -1,0 +1,16 @@
+{
+  "rule": "nuxt/middleware/no-route-middleware-api-security",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "atidone",
+      "file": "server/api/auth/github.get.ts",
+      "note": "defineOAuthGitHubEventHandler is the public OAuth login and callback endpoint"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/server/routes/rss/user/[user]/[feed].ts",
+      "note": "public RSS feed; a user path segment alone is not an auth signal"
+    }
+  ]
+}

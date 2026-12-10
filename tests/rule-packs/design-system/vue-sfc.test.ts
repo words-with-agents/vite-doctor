@@ -4,6 +4,7 @@ import {
   designSystemRules,
   noArbitraryValues,
   noDynamicInlineStyles,
+  noFixedColors,
   noInlineStyles,
   noRawColors,
 } from "../../../src/rule-packs/design-system/index.ts";
@@ -74,7 +75,7 @@ test("reports template classes and styles of a Vue SFC at their template positio
     ["DS0003", ...at(card, classes), classes],
     ["DS0003", ...at(card, classes), classes],
     ["DS0004", ...at(card, '"color:#21201c"'), '"color:#21201c"'],
-    ["DS0002", ...at(card, "'text-red-500'"), "'text-red-500'"],
+    ["DS0012", ...at(card, "'text-red-500'"), "'text-red-500'"],
     ["DS0003", ...at(card, "'m-[7px]'"), "'m-[7px]'"],
     ["DS0003", ...at(card, "'bg-[#123456]'"), "'bg-[#123456]'"],
     ["DS0004", ...at(card, "'#ff0000'"), "'#ff0000'"],
@@ -112,8 +113,8 @@ test("reports a template-only Vue SFC", async () => {
   });
   const classes = '"text-red-500 p-[13px]"';
   expect(located(sites(result.diagnostics), files)).toEqual([
-    ["DS0002", ...at(source, classes), classes],
     ["DS0003", ...at(source, classes), classes],
+    ["DS0012", ...at(source, classes), classes],
   ]);
 });
 
@@ -155,7 +156,7 @@ test("the same classes are undeclared tokens in a project without Nuxt UI", asyn
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files,
   });
   expect(sites(result.diagnostics).length).toBeGreaterThan(0);
@@ -195,8 +196,8 @@ test("Nuxt UI projects still report raw palette classes, arbitrary colors, and u
       .toSorted(byText),
   ).toEqual([
     ["DS0002", '"text-elevated"'],
-    ["DS0002", '"text-red-500"'],
     ["DS0003", '"bg-[#123456]"'],
+    ["DS0012", '"text-red-500"'],
   ]);
 });
 
@@ -212,7 +213,7 @@ test("Nuxt UI gradient stops read the background color tokens, and still report 
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: { ...tailwind, "@nuxt/ui": "^4.0.0" },
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files,
   });
   // `dimmed` is a --text-color token and `bg` a --border-color one, so neither feeds a gradient.
@@ -268,22 +269,22 @@ const styled = [
   "",
 ].join("\n");
 
-test("reports color literals in <style> blocks under DS0002 at their SFC positions", async () => {
+test("reports color literals in <style> blocks under DS0012 at their SFC positions", async () => {
   const files = { "src/Styled.vue": styled };
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files,
   });
   expect(located(sites(result.diagnostics), files)).toEqual([
-    ["DS0002", ...at(styled, "#21201c"), "#21201c"],
-    ["DS0002", ...at(styled, "rgb(0 0 0 / 50%)"), "rgb(0 0 0 / 50%)"],
-    ["DS0002", ...at(styled, "OKLCH(0.7 0.1 200)"), "OKLCH(0.7 0.1 200)"],
-    ["DS0002", ...at(styled, "#abc;"), "#abc"],
+    ["DS0012", ...at(styled, "#21201c"), "#21201c"],
+    ["DS0012", ...at(styled, "rgb(0 0 0 / 50%)"), "rgb(0 0 0 / 50%)"],
+    ["DS0012", ...at(styled, "OKLCH(0.7 0.1 200)"), "OKLCH(0.7 0.1 200)"],
+    ["DS0012", ...at(styled, "#abc;"), "#abc"],
   ]);
   const [first] = sites(result.diagnostics);
-  expect(first?.ruleId).toBe("design-system/no-raw-colors");
+  expect(first?.ruleId).toBe("design-system/no-fixed-colors");
   expect(first?.why).toBe(
     'The <style> block hardcodes the color #21201c in "color". The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.',
   );
@@ -325,6 +326,9 @@ const themed = [
   "@media not screen and (prefers-color-scheme: dark) { .card { color: #0b102c; } }",
   "@media ((prefers-color-scheme: dark) or (min-width: 768px)) and (color) { .card { color: #0b102d; } }",
   "@variant dark { .card { color: #fafaf9; } }",
+  ".vc-light .vc-pane-container { background: #f6f8fa; color: #010101; }",
+  ".vc-dark .vc-pane-container { background: #131316; color: #fefefe; }",
+  ".vc-lightbox .card { color: #0b102e; }",
   ".dark-gray { color: #111111; }",
   ".darkness .card { color: #222222; }",
   "</style>",
@@ -344,13 +348,13 @@ test("skips <style> colors that define a color scheme or theme variant", async (
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files,
   });
-  const reported = [...themed.matchAll(/#0b102[0-9a-d]/g)].map(([text]) => text);
+  const reported = [...themed.matchAll(/#0b102[0-9a-f]/g)].map(([text]) => text);
   expect(located(sites(result.diagnostics), files)).toEqual(
     [...reported, "#111111", "#222222", "#ffffff"].map((text) => [
-      "DS0002",
+      "DS0012",
       ...at(themed, text),
       text,
     ]),
@@ -374,12 +378,12 @@ test("uses the theme condition that survives Vue's scoped global selector rewrit
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files,
   });
   expect(located(sites(result.diagnostics), files)).toEqual(
     ["#123456", "#234567", "#567890", "#678901"].map((text) => [
-      "DS0002",
+      "DS0012",
       ...at(source, text),
       text,
     ]),
@@ -403,11 +407,11 @@ test.each(["module", 'module="theme"'])(
     const result = await runProjectFixture({
       framework: "vue",
       dependencies: tailwind,
-      rules: [noRawColors],
+      rules: [noRawColors, noFixedColors],
       files,
     });
     expect(located(sites(result.diagnostics), files)).toEqual(
-      ["#234567", "#456789", "#567890"].map((text) => ["DS0002", ...at(source, text), text]),
+      ["#234567", "#456789", "#567890"].map((text) => ["DS0012", ...at(source, text), text]),
     );
   },
 );
@@ -442,12 +446,12 @@ test("does not inherit a CSS Module theme from an enclosing selector alone", asy
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files,
   });
   expect(located(sites(result.diagnostics), files)).toEqual(
     ["#123456", "#234567", "#345678", "#623456"].map((text) => [
-      "DS0002",
+      "DS0012",
       ...at(source, text),
       text,
     ]),
@@ -459,7 +463,7 @@ test("does not name a Nuxt UI color variable of another color in a <style> fix",
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: { ...tailwind, "@nuxt/ui": "^4.0.0" },
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: { "src/Box.vue": source },
   });
   expect(sites(result.diagnostics).map((d) => d.suggestion)).toEqual([
@@ -472,7 +476,7 @@ test("skips <style> blocks of the design system's own components", async () => {
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: { "src/components/ui/button/Button.vue": source },
   });
   expect(result.diagnostics).toEqual([]);
@@ -492,11 +496,11 @@ test("skips colors inside an SVG mask, which set luminance rather than paint", a
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files,
   });
   expect(located(sites(result.diagnostics), files).map(([code, line]) => [code, line])).toEqual([
-    ["DS0002", 4],
+    ["DS0012", 4],
   ]);
 });
 
@@ -590,11 +594,11 @@ test("skips gradient stops that only an SVG mask references", async () => {
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files,
   });
   expect(located(sites(result.diagnostics), files).map(([code, line]) => [code, line])).toEqual([
-    ["DS0002", 5],
+    ["DS0012", 5],
   ]);
 });
 
@@ -614,10 +618,10 @@ test.each([
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: { "src/styles.css": theme, "src/Motion.vue": source },
   });
-  expect(sites(result.diagnostics).map((d) => d.code)).toEqual(["DS0002"]);
+  expect(sites(result.diagnostics).map((d) => d.code)).toEqual(["DS0012"]);
 });
 
 test("accepts arbitrary content values, which Tailwind has no scale for", async () => {
@@ -846,11 +850,11 @@ test.each(["tsx", "jsx"])(
     const result = await runProjectFixture({
       framework: "vue",
       dependencies: tailwind,
-      rules: [noRawColors],
+      rules: [noRawColors, noFixedColors],
       files,
     });
     expect(located(sites(result.diagnostics), files)).toEqual([
-      ["DS0002", ...at(source, '"text-red-500"'), '"text-red-500"'],
+      ["DS0012", ...at(source, '"text-red-500"'), '"text-red-500"'],
     ]);
     expect(result.project.evidenceGaps ?? []).toEqual([]);
   },
@@ -869,7 +873,7 @@ test("reports an evidence gap when ESLint cannot parse an SFC that Doctor parsed
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "src/styles.css": theme,
       "src/Parsed.vue": '<template>\n  <div class="text-red-500" />\n</template>\n',
@@ -886,7 +890,7 @@ test("adds no second evidence gap for an SFC script Doctor could not parse eithe
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: { "src/styles.css": theme, "src/Broken.vue": source },
   });
   expect(result.project.evidenceGaps?.map((gap) => gap.source)).toEqual(["script-parser"]);
@@ -901,7 +905,7 @@ test("an edit for a Vue template class applies and compiles, including in a BOM-
     const result = await runProjectFixture({
       framework: "vue",
       dependencies: tailwind,
-      rules: [noRawColors],
+      rules: [noRawColors, noFixedColors],
       files: { "src/styles.css": theme, "src/Box.vue": source },
     });
     const fixed = applied(source, sites(result.diagnostics)[0]);
@@ -923,10 +927,10 @@ test("offers no edit when the template attribute encodes characters the edit wou
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: { "src/styles.css": theme, "src/Quote.vue": source },
   });
-  expect(sites(result.diagnostics).map((d) => [d.code, d.fix ?? null])).toEqual([["DS0002", null]]);
+  expect(sites(result.diagnostics).map((d) => [d.code, d.fix ?? null])).toEqual([["DS0012", null]]);
   expect(sites(result.diagnostics)[0]?.suggestion).toContain("bg-primary");
 });
 
@@ -940,10 +944,11 @@ test("Nuxt UI tokens stay exempt when a custom message or settings note rewrites
     const result = await runProjectFixture({
       framework: "vue",
       dependencies: { ...tailwind, "@nuxt/ui": "^4.0.0" },
-      rules: [noRawColors, noArbitraryValues],
+      rules: [noRawColors, noFixedColors, noArbitraryValues],
       config: {
         rules: {
           "design-system/no-raw-colors": ["warn", options],
+          "design-system/no-fixed-colors": ["warn", options],
           "design-system/no-arbitrary-values": ["warn", options],
         },
       },
@@ -985,7 +990,7 @@ test.each([
     const result = await runProjectFixture({
       framework: "vue",
       dependencies: { ...tailwind, "@nuxt/ui": "^4.0.0" },
-      rules: [noRawColors],
+      rules: [noRawColors, noFixedColors],
       files,
     });
     expect(
@@ -1000,7 +1005,7 @@ test("reads the theme of the imported Nuxt UI Vite plugin, not an unrelated ui c
   const result = await runProjectFixture({
     framework: "vite",
     dependencies: { ...tailwind, "@nuxt/ui": "^4.0.0" },
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files: {
       "vite.config.ts": [
         "import { defineConfig } from 'vite'",
@@ -1036,12 +1041,12 @@ test("reports colors after a self-closing or commented-out SVG mask", async () =
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files,
   });
   expect(located(sites(result.diagnostics), files).map(([code, line]) => [code, line])).toEqual([
-    ["DS0002", 4],
-    ["DS0002", 6],
+    ["DS0012", 4],
+    ["DS0012", 6],
   ]);
 });
 
@@ -1093,17 +1098,17 @@ test("reads relative colors, color-mix, comments, and preprocessor interpolation
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,
-    rules: [noRawColors],
+    rules: [noRawColors, noFixedColors],
     files,
   });
   expect(located(sites(result.diagnostics), files)).toEqual([
-    ["DS0002", ...at(scanned, "rgb(/**"), "rgb(/** ) */255 0 0)"],
-    ["DS0002", ...at(scanned, "rgb(255"), "rgb(255 0 0 /* currentColor */)"],
-    ["DS0002", ...at(scanned, "#123456"), "#123456"],
-    ["DS0002", ...at(scanned, "#fedcba"), "#fedcba"],
-    ["DS0002", ...at(scanned, "rgb(1 //"), "rgb(1 // var(--unused)\n  2 3)"],
-    ["DS0002", ...at(scanned, "#00ff00"), "#00ff00"],
-    ["DS0002", ...at(scanned, "#0000ff"), "#0000ff"],
+    ["DS0012", ...at(scanned, "rgb(/**"), "rgb(/** ) */255 0 0)"],
+    ["DS0012", ...at(scanned, "rgb(255"), "rgb(255 0 0 /* currentColor */)"],
+    ["DS0012", ...at(scanned, "#123456"), "#123456"],
+    ["DS0012", ...at(scanned, "#fedcba"), "#fedcba"],
+    ["DS0012", ...at(scanned, "rgb(1 //"), "rgb(1 // var(--unused)\n  2 3)"],
+    ["DS0012", ...at(scanned, "#00ff00"), "#00ff00"],
+    ["DS0012", ...at(scanned, "#0000ff"), "#0000ff"],
   ]);
 });
 
@@ -1196,8 +1201,76 @@ test("DS0004 skips theme-variable and runtime inline styles and keeps constant o
     [9, "Custom property --background hardcodes"],
     [11, "Inline style sets color."],
     [12, "Inline style sets zIndex."],
-    [16, "Inline style sets margin."],
   ]);
+});
+
+test("DS0004 skips static keys that sit beside a runtime key and keeps all-static bindings", async () => {
+  const source = [
+    "<script setup>",
+    "const props = defineProps(['top', 'width'])",
+    "</script>",
+    "<template>",
+    "  <b :style=\"{ width: `${props.width}px`, height: '100%' }\" />",
+    "  <b :style=\"{ height: ready ? '100%' : 'auto', width: props.width }\" />",
+    '  <b :style="`top: ${props.top}px; z-index: 100;`" />',
+    "  <b :style=\"{ height: '100%', width: '100%' }\" />",
+    '  <b :style="`z-index: 100; margin: 4px`" />',
+    '  <b :style="{ marginLeft: 0 }" />',
+    "</template>",
+    "",
+  ].join("\n");
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    files: { "src/styles.css": theme, "src/Story.vue": source },
+  });
+  expect(sites(result.diagnostics).map((d) => d.range!.line)).toEqual([8, 8, 9, 9, 10]);
+});
+
+test("DS0004 classifies effective entries of spread style objects", async () => {
+  const source = [
+    '<script setup lang="ts">',
+    "const props = defineProps(['width', 'property'])",
+    "const base = { height: '100%' }",
+    "const mixed = { ...base, width: props.width }",
+    "</script>",
+    "<template>",
+    "  <b :style=\"{ ...{ width: '100%' }, height: '100%' }\" />",
+    "  <b :style=\"{ ...{ height: '100%' }, width: props.width }\" />",
+    '  <b :style="mixed" />',
+    "  <b :style=\"{ [props.property]: 1, height: '100%' }\" />",
+    "  <b :style=\"{ ...{ width: props.width }, width: '100%', height: '100%' }\" />",
+    "  <b :style=\"{ ...base, ['width']: '100%' }\" />",
+    '  <b v-bind="{ style: { ...base, width: props.width } }" />',
+    "  <b :style=\"{ ...props, height: '100%' }\" />",
+    "</template>",
+  ].join("\n");
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    files: { "src/styles.css": theme, "src/Story.vue": source },
+  });
+  expect(sites(result.diagnostics).map((d) => d.range!.line)).toEqual([3, 7, 7, 11, 11, 12]);
+});
+
+test("DS0004 ignores CSS comments when looking for runtime declarations", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    files: {
+      "src/styles.css": theme,
+      "src/Story.vue": [
+        "<template>",
+        '  <b :style="`height: 100%; /* ${id} */`" />',
+        "  <b :style=\"`height: 100%; content: '/* ${id} */'`\" />",
+        "</template>",
+      ].join("\n"),
+    },
+  });
+  expect(sites(result.diagnostics).map((d) => d.range!.line)).toEqual([2]);
 });
 
 test("DS0004 skips arithmetic over a theme variable or the element's own box", async () => {
@@ -1398,40 +1471,44 @@ test("DS0004 honors effective property denies before default exemptions", async 
 test.each([
   [{ settings: { note: "See DESIGN.md." } }, "See DESIGN.md."],
   [{ message: "Use the design system." }, "Use the design system."],
-])("wording does not change DS0002–DS0004 exemptions (%j)", async (options, wording) => {
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noRawColors, noArbitraryValues, noInlineStyles],
-    config: {
-      rules: {
-        "design-system/no-raw-colors": ["warn", options],
-        "design-system/no-arbitrary-values": ["warn", options],
-        "design-system/no-inline-styles": ["warn", options],
+])(
+  "wording does not change DS0003, DS0004 and DS0012 exemptions (%j)",
+  async (options, wording) => {
+    const result = await runProjectFixture({
+      framework: "vue",
+      dependencies: tailwind,
+      rules: [noRawColors, noFixedColors, noArbitraryValues, noInlineStyles],
+      config: {
+        rules: {
+          "design-system/no-fixed-colors": ["warn", options],
+          "design-system/no-arbitrary-values": ["warn", options],
+          "design-system/no-inline-styles": ["warn", options],
+        },
       },
-    },
-    files: {
-      "src/styles.css": theme,
-      "src/BrandLogo.vue": [
-        "<template>",
-        '<svg><path fill="#ff0000" /></svg>',
-        '<b class="bg-red-500" />',
-        '<b class="w-[calc(100%_-_2rem)]" />',
-        '<b class="top-[50%]" />',
-        '<b :style="{ color: props.color }" />',
-        '<b style="color: var(--color-primary)" />',
-        '<b style="color: #ff0000" />',
-        "</template>",
-      ].join("\n"),
-    },
-  });
-  expect(sites(result.diagnostics).map(({ code, range }) => [code, range?.line])).toEqual([
-    ["DS0002", 3],
-    ["DS0003", 5],
-    ["DS0004", 8],
-  ]);
-  for (const diagnostic of result.diagnostics) expect(diagnostic.why).toContain(wording);
-});
+      files: {
+        "src/styles.css": theme,
+        "src/BrandLogo.vue": [
+          "<template>",
+          '<svg><path fill="#ff0000" /></svg>',
+          '<b class="bg-red-500" />',
+          '<b class="w-[calc(100%_-_2rem)]" />',
+          '<b class="top-[50%]" />',
+          '<b :style="{ color: props.color }" />',
+          '<b style="color: var(--color-primary)" />',
+          '<b style="color: #ff0000" />',
+          "<b :style=\"{ '--probe': '#0000' }\" />",
+          "</template>",
+        ].join("\n"),
+      },
+    });
+    expect(sites(result.diagnostics).map(({ code, range }) => [code, range?.line])).toEqual([
+      ["DS0012", 3],
+      ["DS0003", 5],
+      ["DS0004", 8],
+    ]);
+    for (const diagnostic of result.diagnostics) expect(diagnostic.why).toContain(wording);
+  },
+);
 
 test("directus/docs app/components/DocsSearchPalette.vue:759 binds the scroll mask Nuxt UI computes", async () => {
   const source = [
@@ -1543,4 +1620,71 @@ const { style } = ${call}()
   expect(sites(result.diagnostics).map(({ file }) => Number(/(\d)\.vue$/.exec(file)?.[1]))).toEqual(
     expected,
   );
+});
+
+test("DS0004 skips custom properties set to a transparent color and keeps painted ones", async () => {
+  const source = [
+    "<template>",
+    "  <i :style=\"{ '--vis-crosshair': '#0000', '--vis-edge': 'transparent', '--vis-tint': '#00000000' }\" />",
+    "  <i :style=\"{ '--vis-fill': '#ff0000' }\" />",
+    "  <i :style=\"{ '--vis-mix': 'color-mix(in srgb, #0000 50%, #ff0000)' }\" />",
+    '  <i style="--vis-line: #0000" />',
+    '  <i style="--vis-line: #0000; --vis-fill: #ff0000" />',
+    "  <i :style=\"{ '--vis-mix': '/* ) */ color-mix(in srgb, #0000, currentColor)' }\" />",
+    '  <i style="--vis-repeated: #0000; --vis-repeated: #ff0000" />',
+    "  <i :style=\"{ '--vis-line': 'rgb(255 0 0 / 0%)' }\" />",
+    "</template>",
+    "",
+  ].join("\n");
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    files: { "src/styles.css": theme, "src/Story.vue": source },
+  });
+  expect(
+    sites(result.diagnostics).map((d) => [d.range!.line, d.why.split(" ").slice(0, 3).join(" ")]),
+  ).toEqual([
+    [3, "Custom property --vis-fill"],
+    [4, "Custom property --vis-mix"],
+    [6, "Custom property --vis-fill"],
+    [7, "Custom property --vis-mix"],
+    [8, "Custom property --vis-repeated"],
+  ]);
+});
+
+test("DS0004 honors effective denies for transparent custom properties", async () => {
+  const result = await runProjectFixture({
+    framework: "vue",
+    dependencies: tailwind,
+    rules: [noInlineStyles],
+    config: {
+      rules: {
+        "design-system/no-inline-styles": [
+          "warn",
+          {
+            deny: ["--global"],
+            contracts: [
+              { pattern: "^Panel$", deny: ["--panel-*"] },
+              { pattern: "^Card$", message: "Use the card theme." },
+            ],
+          },
+        ],
+      },
+    },
+    files: {
+      "src/styles.css": theme,
+      "src/Box.vue": [
+        "<template>",
+        "<i :style=\"{ '--global': '#0000' }\" />",
+        "<Panel :style=\"{ '--panel-color': '#0000' }\" />",
+        "<Panel :style=\"{ '--global': '#0000' }\" />",
+        "<Card :style=\"{ '--probe': '#0000' }\" />",
+        "<Card :style=\"{ '--global': '#0000' }\" />",
+        "</template>",
+      ].join("\n"),
+    },
+  });
+  expect(sites(result.diagnostics).map(({ range }) => range?.line)).toEqual([2, 3, 6]);
+  expect(sites(result.diagnostics).at(-1)?.why).toContain("Use the card theme.");
 });

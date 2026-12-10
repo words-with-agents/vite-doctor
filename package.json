@@ -1,6 +1,6 @@
 {
   "name": "vite-doctor",
-  "version": "0.5.0",
+  "version": "0.8.0",
   "description": "Small Vite Doctor CLI for project diagnostics.",
   "keywords": [
     "cli",
@@ -114,6 +114,7 @@
     "unimport-nitro-v6": "catalog:prod",
     "unimport-nitro-v65": "catalog:prod",
     "vue-eslint-parser": "catalog:analysis",
+    "vue-router": "catalog:prod",
     "yaml": "catalog:prod"
   },
   "devDependencies": {

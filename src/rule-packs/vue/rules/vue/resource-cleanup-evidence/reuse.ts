@@ -10,6 +10,7 @@ import {
   alwaysExits,
   exclusiveBranches,
   executes,
+  executesBeforeFollowingStatement,
   suspendsBefore,
   within,
 } from "./control-flow.js";
@@ -251,7 +252,7 @@ function empties(state: ResourceState, expression: Node): boolean {
 }
 
 // Whether every path from the start of `region` to `target` releases the resource first.
-function releasedOnPathTo(
+export function releasedOnPathTo(
   state: ResourceState,
   target: Node,
   region: Node | undefined,
@@ -267,12 +268,11 @@ function releasedOnPathTo(
       for (const statement of current.body) {
         if (statement === child) break;
         if (
-          executes(
+          executesBeforeFollowingStatement(
             state,
             statement,
             (node) => after(node) && releasesThrough(state, node, resource),
             resource,
-            alwaysExits,
           )
         )
           return true;
