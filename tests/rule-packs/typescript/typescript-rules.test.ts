@@ -38,6 +38,7 @@ describe("TypeScript rule pack", () => {
       "typescript/evidence/no-chained-type-assertions",
       "typescript/strict/no-comments",
       "typescript/strict/max-lines",
+      "typescript/strict/no-repeated-safety-reason",
       "typescript/strict/no-wide-constant-catch",
       "typescript/strict/require-catch-reason",
     ]);

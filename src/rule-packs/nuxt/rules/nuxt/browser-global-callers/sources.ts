@@ -50,6 +50,7 @@ interface RenderedUse {
   node: Node | TemplateSpan;
   callee: string;
   rendered: true;
+  invokedResult?: true;
   passed?: undefined;
 }
 
@@ -72,6 +73,8 @@ export interface Trace {
   hops: number;
   registrationReferences?: Set<Node>;
   positive?: boolean;
+  storage?: "factory" | "result";
+  renderedResult?: (source: Source, value: Node, path: string[]) => boolean;
 }
 
 export interface Owner {
