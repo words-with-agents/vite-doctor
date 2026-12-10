@@ -29,6 +29,7 @@ import {
   readStore,
   ruleInputValue,
   textDigest,
+  type ReasonlessDirective,
   type Signature,
   type StoredFile,
   type StoredRuleResult,
@@ -249,6 +250,7 @@ export class DoctorCache implements SourceInventoryMemo {
       entry,
       shape: stored.shape,
       ...(stored.gaps ? { gaps: stored.gaps } : {}),
+      ...(stored.reasonlessDirectives ? { reasonlessDirectives: stored.reasonlessDirectives } : {}),
     };
     return {
       shape: stored.shape,
@@ -282,6 +284,17 @@ export class DoctorCache implements SourceInventoryMemo {
       : stored;
     this.dirty = true;
     this.factsDirty = true;
+  }
+
+  reasonlessDirectives(path: string, compute: () => ReasonlessDirective[]): ReasonlessDirective[] {
+    const file = ownValue(this.files, path);
+    if (file?.reasonlessDirectives !== undefined) return file.reasonlessDirectives;
+    const directives = compute();
+    if (file) {
+      file.reasonlessDirectives = directives;
+      this.dirty = true;
+    }
+    return directives;
   }
 
   /**

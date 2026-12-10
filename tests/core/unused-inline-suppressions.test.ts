@@ -7,7 +7,7 @@ import { defineDoctorExtension, defineRulePack, runDoctor } from "../../src/core
 import type { Diagnostic, DoctorRule } from "../../src/core/index.ts";
 import { runProjectFixture } from "../../src/core/testkit.ts";
 import { requireSafetyCommentForTypeAssertion } from "../../src/rule-packs/typescript/rules/require-safety-comment-for-type-assertion.ts";
-import { noClientSecretPattern, noUntypedEnv } from "../../src/rules.ts";
+import { noClientSecretPattern, noEmptyEnvPrefix, noUntypedEnv } from "../../src/rules.ts";
 
 const secret = noClientSecretPattern.meta.id;
 const untyped = noUntypedEnv.meta.id;
@@ -566,14 +566,14 @@ test("--fix preserves the boundary between JSX text children", async () => {
 });
 
 test.each([
-  `/* doctor-disable-next-line ${secret} */ /* doctor-disable-next-line ${untyped} */`,
+  `/* doctor-disable-next-line ${secret} -- one */ /* doctor-disable-next-line ${untyped} -- two */`,
   [
-    `console.log(import.meta.env.VITE_FIRST); // doctor-disable ${untyped}`,
+    `console.log(import.meta.env.VITE_FIRST); // doctor-disable ${untyped} -- typed later`,
     "/*",
     " *",
     " *",
     " *",
-    ` * doctor-disable-next-line ${secret}`,
+    ` * doctor-disable-next-line ${secret} -- read on the server`,
     " */",
   ].join("\n"),
 ])("--fix does not expand another directive's coverage: %s", async (comment) => {
@@ -651,7 +651,7 @@ test("a line comment keeps a literal block terminator in its Rule ID", async () 
     framework: "vite",
     rules,
     files: {
-      "src/main.ts": `// doctor-disable-next-line ${untyped}*/\nconsole.log(import.meta.env.VITE_UNDECLARED);\n`,
+      "src/main.ts": `// doctor-disable-next-line ${untyped}*/ -- typed later\nconsole.log(import.meta.env.VITE_UNDECLARED);\n`,
     },
   });
   expect(result.diagnostics.some((diagnostic) => diagnostic.ruleId === untyped)).toBe(true);
@@ -713,3 +713,81 @@ async function fixtureRoot(files: Record<string, string>): Promise<string> {
   }
   return root;
 }
+
+test.each([
+  ["no reason", `// doctor-disable-next-line ${secret}`],
+  ["a reason without --", `// doctor-disable-next-line ${secret} Read only in the server build.`],
+  ["a blank reason", `// doctor-disable-next-line ${secret} -- `],
+  ["a Rule list with a space", `// doctor-disable-next-line ${untyped}, ${secret} -- Server only.`],
+])("a directive with %s reports DOC0045 and suppresses nothing", async (_name, directive) => {
+  const result = await runProjectFixture({
+    framework: "vite",
+    rules,
+    files: {
+      "src/main.ts": [directive, "console.log(import.meta.env.VITE_SECRET);", ""].join("\n"),
+    },
+    config: { rules: { [untyped]: "off" } },
+  });
+  const missing = result.diagnostics.filter((diagnostic) => diagnostic.code === "DOC0045");
+  expect(missing).toMatchObject([
+    {
+      ruleId: "doctor/inline/missing-suppression-reason",
+      severity: "warn",
+      range: { line: 1 },
+    },
+  ]);
+  expect(missing[0]?.fix).toBeUndefined();
+  expect(result.diagnostics.some((diagnostic) => diagnostic.ruleId === secret)).toBe(true);
+  expect(inline(result.diagnostics)).toEqual([]);
+  expect(result.suppressedDiagnostics).toEqual([]);
+});
+
+test("workspace-only runs report reasonless directives and honor valid reasons", async () => {
+  const directive = `// doctor-disable-next-line ${noEmptyEnvPrefix.meta.id}`;
+  const run = (reason: string) =>
+    runProjectFixture({
+      framework: "vite",
+      rules: [noEmptyEnvPrefix],
+      files: { "vite.config.ts": `${directive}${reason}\nexport default { envPrefix: "" };\n` },
+    });
+
+  const invalid = await run("");
+  expect(invalid.diagnostics.map(({ code }) => code)).toEqual(
+    expect.arrayContaining(["VITE0010", "DOC0045"]),
+  );
+  expect(invalid.diagnostics).toHaveLength(2);
+  expect(invalid.suppressedDiagnostics).toEqual([]);
+
+  const valid = await run(" -- Fixture deliberately uses an empty prefix.");
+  expect(valid.diagnostics).toEqual([]);
+  expect(valid.suppressedDiagnostics).toHaveLength(1);
+});
+
+test("a malformed Rule list gets syntax guidance without a truncated replacement", async () => {
+  const result = await runProjectFixture({
+    framework: "vite",
+    rules,
+    files: {
+      "src/main.ts": "// doctor-disable-next-line a,b, c -- Fixture\nconsole.log(1);\n",
+    },
+  });
+  const report = result.diagnostics.find(({ code }) => code === "DOC0045");
+  expect(report?.suggestion).toContain(" -- <reason>");
+  expect(report?.suggestion).not.toContain("a,b,");
+});
+
+test("a * directive does not hide DOC0045 for a directive on the same line", async () => {
+  const result = await runProjectFixture({
+    framework: "vite",
+    rules,
+    files: {
+      "src/main.ts": [
+        "// doctor-disable-next-line * -- Generated file.",
+        `console.log(import.meta.env.VITE_SECRET); // doctor-disable ${secret}`,
+        "",
+      ].join("\n"),
+    },
+    config: { rules: { [untyped]: "off" } },
+  });
+  expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["DOC0045"]);
+});

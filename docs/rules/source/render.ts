@@ -18,6 +18,8 @@ const optInSetup: Record<string, string> = {
     'This opt-in rule is in no preset, `strict` included. Turn it on with `"rules": { "typescript/strict/max-lines": ["warn", { "maxLines": 1000 }] }` in `doctor.config.json`. The `--rules` flag narrows the run; it does not enable the rule. See the [TypeScript guide](/typescript#cap-file-length) for adopting it with a baseline.',
   "typescript/strict/no-cloned-functions":
     'This opt-in rule is in no preset, `strict` included. Turn it on with `"rules": { "typescript/strict/no-cloned-functions": "warn" }` in `doctor.config.json`. See the [TypeScript guide](/typescript#keep-one-copy-of-a-function) for how Doctor compares functions and what its options do.',
+  "typescript/strict/no-repeated-safety-reason":
+    'This opt-in rule is in no preset, `strict` included. Turn it on with `"rules": { "typescript/strict/no-repeated-safety-reason": "warn" }` in `doctor.config.json`, or pass `["warn", { "max": 3 }]` to allow a reason up to three times per file. See the [TypeScript guide](/typescript#write-a-safety-reason-for-each-assertion).',
   "package/agent-areas":
     'This opt-in rule is in no preset, `strict` included, and does nothing until you configure the area map. Turn it on with `"rules": { "package/agent-areas": ["warn", { "areas": [{ "name": "core", "paths": ["src/core/**"], "doc": "docs/core.md", "check": "test:core" }] }] }` in `doctor.config.json`. See the [Package guide](/package#agent-docs) for the fields.',
   "package/chokepoints":

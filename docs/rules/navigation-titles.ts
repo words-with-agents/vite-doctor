@@ -216,6 +216,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "typescript/evidence/no-identity-helper-assertion": "Identity helpers",
   "typescript/evidence/no-restated-union": "Restated unions",
   "typescript/evidence/no-known-value-widening": "Value widening",
+  "typescript/evidence/no-never-under-safety": "never under SAFETY",
   "typescript/evidence/no-object-parameters": "object parameters",
   "typescript/evidence/no-unknown-type-aliases": "unknown aliases",
   "typescript/evidence/no-any-type-aliases": "any aliases",
@@ -225,6 +226,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "typescript/strict/max-lines": "File length",
   "typescript/strict/no-cloned-functions": "Cloned functions",
   "typescript/strict/no-comments": "Comments",
+  "typescript/strict/no-repeated-safety-reason": "Repeated SAFETY",
   "typescript/strict/require-safety-comment-for-type-assertion": "Assertion notes",
 
   "vite/assets/no-dynamic-new-url": "Dynamic new URL",
