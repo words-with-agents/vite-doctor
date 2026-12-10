@@ -1,5 +1,4 @@
 {
-  "code": "TS0023",
   "rule": "typescript/strict/no-cloned-functions",
   "positives": [
     {

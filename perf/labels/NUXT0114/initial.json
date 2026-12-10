@@ -1,5 +1,4 @@
 {
-  "code": "NUXT0114",
   "rule": "nuxt/imports/no-restated-auto-import",
   "positives": [],
   "controls": []

@@ -84,8 +84,8 @@ const optInRules = [
   noChainedTypeAssertions,
   noComments,
   maxLines,
-  noClonedFunctions,
   noRepeatedSafetyReason,
+  noClonedFunctions,
 ];
 
 const typescriptRulePack = defineRulePack({
