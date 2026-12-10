@@ -3,6 +3,7 @@ import { relative, resolve } from "pathe";
 import type { DoctorConfig } from "../config.js";
 import type {
   Diagnostic,
+  FixEdit,
   DoctorRunResult,
   DoctorSeverity,
   DoctorFramework,
@@ -16,15 +17,13 @@ import { pruneBaselineEntries, type Baseline, type BaselineEntry } from "./basel
 import {
   applyDiagnosticPolicy,
   settleDiagnosticIdentity,
+  type DiagnosticOccurrences,
   type DiagnosticPolicyResult,
 } from "./diagnostic-policy.js";
 import { hasRuleSourceCoverage, isTestFileHandle } from "./facts.js";
 import { collectExternalGitChanges } from "./git-change-ranges.js";
 import { isPathInside } from "./fix-application.js";
-import {
-  reportUnusedConfigSuppressions,
-  reportUnusedInlineSuppressions,
-} from "./unused-suppressions.js";
+import { reportUnusedConfigSuppressions, reportInlineSuppressions } from "./unused-suppressions.js";
 import {
   analyzesTestFiles,
   fileRuleConfig,
@@ -47,12 +46,17 @@ type ScopedReportLocations = {
 
 export type AnchoredDiagnostic = Diagnostic & { fingerprintAnchor?: string };
 
-export async function applyPolicyFilters(session: ScanSession): Promise<number | undefined> {
-  const occurrences = new Map<string, { fingerprint: string; occurrence: number }>();
+export async function applyPolicyFilters(
+  session: ScanSession,
+): Promise<{ affectedFileCount: number | undefined; baselineSelection: string | undefined }> {
+  const occurrences: DiagnosticOccurrences = new Map();
   session.diagnostics = settleDiagnosticIdentity(session.diagnostics, occurrences);
   const fingerprintAt: BaselineFingerprint = (diagnostic, projectRoot) => {
     if (projectRoot === session.root || !diagnostic.fingerprint) return diagnostic.fingerprint;
-    const source = sourceTextFor(session, diagnostic.file);
+    const source =
+      (diagnostic as AnchoredDiagnostic).fingerprintAnchor === undefined
+        ? sourceTextFor(session, diagnostic.file)
+        : null;
     const entry = occurrences.get(diagnostic.fingerprint);
     if (
       (entry?.fingerprint ?? diagnostic.fingerprint) !==
@@ -62,7 +66,7 @@ export async function applyPolicyFilters(session: ScanSession): Promise<number |
     const fingerprint = createDiagnosticFingerprint(projectRoot, diagnostic, source);
     return entry ? sha256(`${fingerprint}:${entry.occurrence}`) : fingerprint;
   };
-  reportUnusedInlineSuppressions(session);
+  reportInlineSuppressions(session, occurrences);
   reportUnusedConfigSuppressions(session);
   reportDefaultDeclarativeConfig(session);
   const budgetDiagnostics = session.diagnostics;
@@ -93,7 +97,7 @@ export async function applyPolicyFilters(session: ScanSession): Promise<number |
       };
     },
   );
-  session.diagnostics = result.diagnostics;
+  session.diagnostics = groupSites(result.diagnostics);
   session.suppressedDiagnostics = result.suppressedDiagnostics;
   if (session.options.baseline)
     settleBaselineTotals(session, result, beforeOverlapSelection, fingerprintAt);
@@ -107,10 +111,87 @@ export async function applyPolicyFilters(session: ScanSession): Promise<number |
     );
   for (const diagnostic of [...session.diagnostics, ...session.suppressedDiagnostics])
     delete (diagnostic as AnchoredDiagnostic).fingerprintAnchor;
-  return affectedFileCount;
+  return { affectedFileCount, baselineSelection: result.baselineSelection };
 }
 
 type BaselineFingerprint = (diagnostic: Diagnostic, projectRoot: string) => string | undefined;
+
+function groupSites(diagnostics: Diagnostic[]): Diagnostic[] {
+  const groups = new Map<string, Diagnostic[]>();
+  for (const diagnostic of diagnostics) {
+    if (!diagnostic.siteGroup) continue;
+    const key = JSON.stringify([
+      diagnostic.ruleId,
+      diagnostic.siteGroup.key,
+      diagnostic.severity,
+      diagnostic.confidence,
+    ]);
+    const group = groups.get(key);
+    if (group) group.push(diagnostic);
+    else groups.set(key, [diagnostic]);
+  }
+  const merged = new Map<Diagnostic, Diagnostic | null>();
+  for (const group of groups.values()) {
+    group.sort(
+      (a, b) => a.file.localeCompare(b.file) || (a.range?.start ?? -1) - (b.range?.start ?? -1),
+    );
+    const [first, ...rest] = group;
+    for (const site of rest) merged.set(site, null);
+    if (!rest.length) continue;
+    merged.set(first, {
+      ...first,
+      fix: groupedFix(first, group),
+      related: [
+        ...(first.related ?? []),
+        ...rest.map((site) => ({
+          file: site.file,
+          range: site.range,
+          groupedSite: true as const,
+          message:
+            !site.suggestion || site.suggestion === first.suggestion
+              ? site.siteGroup!.label
+              : `${site.siteGroup!.label} ${site.suggestion}`,
+        })),
+      ],
+    });
+  }
+  if (!merged.size) return diagnostics;
+  return diagnostics.flatMap((diagnostic) => {
+    const next = merged.get(diagnostic);
+    return next === undefined ? [diagnostic] : next ? [next] : [];
+  });
+}
+
+function groupedFix(first: Diagnostic, group: Diagnostic[]): Diagnostic["fix"] {
+  const kind = first.fix?.kind;
+  if (!kind) return null;
+  const edits: FixEdit[] = [];
+  for (const site of group) {
+    if (site.file !== first.file || site.fix?.kind !== kind || !site.fix.edits.length) return null;
+    for (const edit of site.fix.edits) edits.push(edit);
+  }
+  edits.sort((a, b) => a.range.start - b.range.start || a.range.end - b.range.end);
+  const combined: FixEdit[] = [];
+  for (const edit of edits) {
+    const previous = combined.at(-1);
+    if (previous) {
+      if (
+        edit.range.start === previous.range.start &&
+        edit.range.end === previous.range.end &&
+        edit.text === previous.text
+      )
+        continue;
+      if (edit.range.start === previous.range.start || edit.range.start < previous.range.end)
+        return null;
+    }
+    combined.push(edit);
+  }
+  return {
+    kind,
+    message: `Apply the edit at each of the ${group.length} sites.`,
+    edits: combined,
+  };
+}
 
 function baselinePackageRoots(session: ScanSession): string[] {
   if (!session.options.baselinePerPackage) return [];
@@ -760,7 +841,7 @@ export function configuredDiagnosticSeverity(
 
 export function pushDiagnostic(
   session: ScanSession,
-  diagnostic: Partial<Diagnostic> &
+  diagnostic: Partial<AnchoredDiagnostic> &
     ScopedReportLocations & {
       ruleId: string;
       severity: Diagnostic["severity"];
@@ -786,7 +867,7 @@ export function pushDiagnostic(
       createDiagnosticFingerprint(
         session.root,
         normalized,
-        sourceTextFor(session, normalized.file),
+        diagnostic.fingerprintAnchor === undefined ? sourceTextFor(session, normalized.file) : null,
       ),
   });
 }

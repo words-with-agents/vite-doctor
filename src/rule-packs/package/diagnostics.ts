@@ -15,6 +15,9 @@ export const packageDiagnosticEntries = [
   { code: "PKG0013", ruleId: "package/agent-areas" },
   { code: "PKG0014", ruleId: "package/chokepoints" },
   { code: "PKG0015", ruleId: "package/chokepoints" },
+  { code: "PKG0016", ruleId: "package/boundaries" },
+  { code: "PKG0017", ruleId: "package/boundaries" },
+  { code: "PKG0018", ruleId: "package/no-migrated-import" },
 ] as const;
 
 const packageDiagnosticRegistry = defineDoctorDiagnostics(packageDiagnosticEntries);

@@ -3,7 +3,7 @@ import type { AST } from "vue-eslint-parser";
 import { isNode, isNodeOf, type NodeOf } from "../../../core/ast.js";
 import type { RuleContext } from "../../../core/index.js";
 import { TemplateNodeType, walkTemplate } from "../../../core/internal/template.js";
-import { parseRgb, samePaint } from "./paint.js";
+import { namedColorHex, parseRgb, samePaint } from "./paint.js";
 import type { LintNode } from "./shadcn-lint.js";
 
 const svgPaint = /^(?:fill|stroke|color|stop-?color|flood-?color|lighting-?color)$/i;
@@ -64,16 +64,19 @@ function lineAt(text: string, offset: number): number {
   return line;
 }
 
-type SvgPaint = SourceSpan & { value: string };
+type SvgPaint = SourceSpan & { name: string; value: string };
 export interface SvgPaintEvidence {
   paints: SvgPaint[];
   values: Set<string>;
   unknown: boolean;
+  twoColorMark: boolean;
+  wordmark: boolean;
 }
 const svgPaintCache = new WeakMap<object, SvgPaintEvidence>();
 const fillableSvgTag = /^(?:circle|ellipse|path|polygon|polyline|rect|text|textpath|tspan)$/i;
 const svgContainerTag =
   /^(?:svg|g|a|switch|line|defs|mask|clippath|title|desc|metadata|lineargradient|radialgradient|stop)$/i;
+const fixedFillTag = /^(?:svg|g|path|title|desc)$/i;
 
 type SvgAttribute =
   | AST.VAttribute
@@ -140,31 +143,71 @@ export function svgPaintsOf(
   if (!svg) return undefined;
   const cached = svgPaintCache.get(svg);
   if (cached) return cached;
-  const evidence: SvgPaintEvidence = { paints: [], values: new Set(), unknown: false };
+  const evidence: SvgPaintEvidence = {
+    paints: [],
+    values: new Set(),
+    unknown: false,
+    twoColorMark: false,
+    wordmark: false,
+  };
+  const wordmarkCandidate = isWideComponentRoot(svg);
+  const wordmark = { localColor: false, letteringContours: 0 };
+  const mark = { fixedFills: true, shapes: [] as { fill: string; path?: string }[] };
   const addPaint = (value: string) => {
     if (!noPaint.test(value) && parseRgb(value)?.[3] !== 0) evidence.values.add(value);
   };
-  const visit = (child: LintNode | null | undefined, inheritedFill: string): void => {
+  const visit = (
+    child: LintNode | null | undefined,
+    inheritedFill: string,
+    drawn: boolean,
+  ): void => {
     if (!child) return;
     const element = tagName(child);
-    if (element === "mask") return;
+    if (element === "mask") {
+      mark.fixedFills = false;
+      return;
+    }
+    drawn &&= element !== "defs" && element !== "clippath";
     let fill = inheritedFill;
     if (child.type === "VElement" || child.type === "JSXElement") {
+      let pathData: string | undefined;
       if (!element || (!fillableSvgTag.test(element) && !svgContainerTag.test(element)))
         evidence.unknown = true;
+      if (!element || !fixedFillTag.test(element)) mark.fixedFills = false;
       const attrs: SvgAttribute[] =
         child.type === "VElement" ? child.startTag.attributes : child.openingElement.attributes;
       for (const attr of attrs) {
         const name = attributeName(attr);
         if (typeof name !== "string") {
-          if (name === undefined) evidence.unknown = true;
+          if (name === undefined) {
+            evidence.unknown = true;
+            mark.fixedFills = false;
+            wordmark.localColor = true;
+          }
           continue;
         }
-        if (/^(?:style|class|classname)$/i.test(name)) evidence.unknown = true;
+        if (/^(?:style|class|classname)$/i.test(name)) {
+          evidence.unknown = true;
+          if (/^style$/i.test(name) || !paintlessClass(attributeValue(attr)))
+            mark.fixedFills = false;
+        }
+        const literal = isLiteralAttribute(attr);
+        if (
+          /^(?:opacity|fill-?opacity|stroke-?opacity|transform|mask|clip-?path|filter)$/i.test(name)
+        )
+          mark.fixedFills = false;
+        if (!literal && /^(?:class|classname|d)$/i.test(name)) mark.fixedFills = false;
+        if (/^(?:color|style)$/i.test(name)) wordmark.localColor = true;
+        if ((wordmarkCandidate || mark.fixedFills) && drawn && element === "path" && name === "d")
+          pathData = attributeValue(attr);
         if (!svgPaint.test(name)) continue;
         const value = attributeValue(attr)?.trim();
+        if (!literal || (!/^fill$/i.test(name) && !(/^stroke$/i.test(name) && value === "none")))
+          mark.fixedFills = false;
         if (!value || /^(?:url\(|var\(|initial$|unset$|revert)/i.test(value)) {
           evidence.unknown = true;
+          mark.fixedFills = false;
+          if (name.toLowerCase() === "fill") fill = "";
           continue;
         }
         if (value.toLowerCase() === "inherit") continue;
@@ -172,46 +215,171 @@ export function svgPaintsOf(
         else addPaint(value);
         if (!noPaint.test(value) && parseRgb(value)?.[3] !== 0) {
           const [start, end] = rangeOf(attr);
-          evidence.paints.push({ start, end, value });
+          evidence.paints.push({ start, end, name: name.toLowerCase(), value });
         }
       }
-      if (element && fillableSvgTag.test(element)) addPaint(fill);
-      for (const nested of child.children) visit(nested, fill);
+      if (fill && element && fillableSvgTag.test(element)) {
+        addPaint(fill);
+        if (mark.fixedFills && drawn && !/^none$/i.test(fill))
+          mark.shapes.push({ fill, path: pathData });
+      }
+      if (pathData && fill.toLowerCase() === "currentcolor")
+        wordmark.letteringContours += (pathData.match(/[Mm]\s*[+\-.\d]/g) ?? []).length;
+      for (const nested of child.children) visit(nested, fill, drawn);
       return;
     }
-    if (child.type === "JSXExpressionContainer" || child.type === "VExpressionContainer")
+    if (child.type === "JSXExpressionContainer" || child.type === "VExpressionContainer") {
       evidence.unknown = true;
+      mark.fixedFills = false;
+    }
     // The parser's keys can leave out node types it does not produce.
     const keys = Object.hasOwn(visitorKeys, child.type) ? visitorKeys[child.type] : [];
     for (const key of keys) {
       const children: unknown = Reflect.get(child, key);
       for (const nested of Array.isArray(children) ? children : [children])
-        visit(isLintNode(nested) ? nested : undefined, fill);
+        visit(isLintNode(nested) ? nested : undefined, fill, drawn);
     }
   };
-  visit(svg, "black");
+  visit(svg, "black", true);
+  evidence.wordmark = wordmarkCandidate && !wordmark.localColor && wordmark.letteringContours >= 4;
+  evidence.twoColorMark = mark.fixedFills && isTwoColorMark(svg, mark.shapes);
   svgPaintCache.set(svg, evidence);
   return evidence;
+}
+
+const paintClass = /(?:^|[\s:!])-?(?:fill|stroke|text|bg|color|accent|from|via|to|opacity|\[)/;
+
+function paintlessClass(value: string | undefined): boolean {
+  return value !== undefined && !paintClass.test(value);
+}
+
+function isWideComponentRoot(svg: LintNode): boolean {
+  if (svg.type !== "VElement") return false;
+  const template = svg.parent;
+  const isComponentRoot =
+    template.type === "VElement" &&
+    template.name === "template" &&
+    template.parent.type === "VDocumentFragment" &&
+    template.children.every(
+      (child) => child === svg || (child.type === "VText" && !child.value.trim()),
+    );
+  if (!isComponentRoot) return false;
+  const bounds = viewBoxOf(svg, false);
+  if (!bounds) return false;
+  const [, , width, height] = bounds;
+  return height > 0 && width >= 2 * height;
+}
+
+function isLiteralAttribute(attr: SvgAttribute): boolean {
+  return (
+    (attr.type === "VAttribute" && !attr.directive) ||
+    (attr.type === "JSXAttribute" && attr.value?.type === "Literal")
+  );
+}
+
+function viewBoxOf(svg: LintNode, literalOnly: boolean): number[] | undefined {
+  const attrs =
+    svg.type === "VElement"
+      ? svg.startTag.attributes
+      : svg.type === "JSXElement"
+        ? svg.openingElement.attributes
+        : [];
+  const viewBox = attrs.find((attr) => attributeName(attr)?.toLowerCase() === "viewbox");
+  if (!viewBox || (literalOnly && !isLiteralAttribute(viewBox))) return undefined;
+  const bounds = attributeValue(viewBox)
+    ?.trim()
+    .split(/[\s,]+/)
+    .map(Number);
+  return bounds?.length === 4 && bounds.every(Number.isFinite) ? bounds : undefined;
 }
 
 // A themable icon paints one or two colors. Among the 19 Nimiq Pay files with raw paint attributes,
 // every icon paints at most two literal colors and the multi-color illustrations paint three or more.
 const artworkColors = 3;
 const logoFile = /(?:^|[-_.])[Ll]ogo(?=$|[-_.A-Z])|[a-z\d]Logo(?![a-z])/;
+// A QR code scans only as dark modules on a light quiet zone, so no theme may recolor it.
+const qrCodeFile = /(?:^|[-_./])[Qq][Rr][-_]?[Cc]ode(?=$|[-_./A-Z])|[a-z\d]QR[-_]?Code(?![a-z])/;
+
+function hasQrCodePaints(paints: SvgPaint[]): boolean {
+  let black = false;
+  let white = false;
+  for (const { name, value } of paints) {
+    const rgb = parseRgb(value);
+    if (name !== "fill" || !rgb || rgb[3] !== 1) return false;
+    const [red, green, blue] = rgb;
+    if (red === 0 && green === 0 && blue === 0) black = true;
+    else if (red === 255 && green === 255 && blue === 255) white = true;
+    else return false;
+  }
+  return black && white;
+}
+
+function isTwoColorMark(svg: LintNode, shapes: { fill: string; path?: string }[]): boolean {
+  let chromatic: { key: string; path: string } | undefined;
+  const whitePaths: string[] = [];
+  for (const { fill, path } of shapes) {
+    const rgb = parseRgb(namedColorHex(fill) ?? fill);
+    if (!rgb || rgb[3] !== 1 || !path) return false;
+    const key = rgb.slice(0, 3).join();
+    if (key === "0,220,130" || key === "255,0,0") {
+      if (chromatic) return false;
+      chromatic = { key, path: svgPathTokens(path) };
+    } else if (key === "255,255,255") {
+      whitePaths.push(svgPathTokens(path));
+    } else return false;
+  }
+  if (!chromatic || !whitePaths.length) return false;
+  const bounds = viewBoxOf(svg, true);
+  if (!bounds) return false;
+  const [, , width, height] = bounds;
+  return (
+    (chromatic.key === "0,220,130" &&
+      height > 0 &&
+      width >= 2 * height &&
+      nuxtMountains.test(chromatic.path) &&
+      whitePaths.reduce((sum, path) => sum + (path.match(/\b[Mm] /g) ?? []).length, 0) === 4) ||
+    (chromatic.key === "255,0,0" &&
+      bounds.join() === "0,0,68,48" &&
+      youtubePlayPlate.test(chromatic.path) &&
+      whitePaths.length === 1 &&
+      youtubePlayTriangle.test(whitePaths[0]))
+  );
+}
+
+function svgPathTokens(path: string): string {
+  return (
+    path
+      .match(/[a-z]|[+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?|[^\s,]/gi)
+      ?.map((token) => (Number.isFinite(Number(token)) ? String(Number(token)) : token))
+      .join(" ") ?? ""
+  );
+}
+
+const nuxtMountains =
+  /^M (?:23\.307 27\.4454 H 38\.2314 C 38\.7076|24\.7203 29\.704 H 41\.1008 C 41\.6211|168\.303 200 h 111\.522 c 3\.543|103\.405 120\.261 h 68\.52 c 2\.177) /;
+const youtubePlayPlate =
+  /^M 66\.52 7\.74 (?:c -0\.78 -2\.93|a 8(?:\.\d+)? 8(?:\.\d+)? 0 0 0 -5\.\d+ -5\.\d+) .* 34 (?:0(?:\.\d+)?|1) .* 34 (?:47(?:\.\d+)?|48(?:\.\d+)?) .* [Zz]$/;
+const youtubePlayTriangle =
+  /^(?:[Mm] 45 24 (?:(?:L )?27 14 (?:L )?27 34|27 14 v 20)|[Mm] 27 34 l 18 -10 -18 -10)(?: [Zz])?$/;
 
 /**
  * Whether the `<svg>` is brand or illustration artwork, whose colors are part of the drawing rather
- * than a theme: it paints several literal colors, or lives in a logo component.
+ * than a theme: it paints several literal colors, matches a known two-color mark, lives in a logo
+ * component, uses fixed black and white fills in a QR code path, or has evidence of a standalone
+ * wordmark.
  */
 export function isSvgArtwork(evidence: SvgPaintEvidence, relativePath: string): boolean {
   if (logoFile.test(relativePath.slice(relativePath.lastIndexOf("/") + 1))) return true;
+  if (qrCodeFile.test(relativePath) && hasQrCodePaints(evidence.paints)) return true;
   const colors = new Set<string>();
   for (const { value } of evidence.paints) {
     const rgb = parseRgb(value);
-    if (rgb) colors.add(rgb.slice(0, 3).map(Math.round).join());
-    else if (value.toLowerCase() !== "currentcolor") colors.add(value.toLowerCase());
+    if (rgb) {
+      if (evidence.wordmark) return true;
+      colors.add(rgb.slice(0, 3).map(Math.round).join());
+    } else if (value.toLowerCase() !== "currentcolor") colors.add(value.toLowerCase());
   }
-  return colors.size >= artworkColors;
+  return colors.size >= artworkColors || evidence.twoColorMark;
 }
 
 export interface SourceSpan {

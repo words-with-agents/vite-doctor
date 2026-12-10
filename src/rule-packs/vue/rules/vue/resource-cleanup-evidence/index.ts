@@ -16,6 +16,7 @@ import {
 } from "../../../../../core/internal/script-scope.js";
 import { stateEmptyOnServer } from "../../../../nuxt/rules/nuxt/browser-global-callers.js";
 import { namePattern } from "../shared.js";
+import { livesWithApp } from "./app-lifetime.js";
 import { cleans, transfers } from "./cleanup.js";
 import { isNuxtClientComponent } from "./nuxt-client.js";
 import {
@@ -37,6 +38,7 @@ import {
 } from "./state.js";
 import { acquiresBeforeTeardown, canUseEventListener, hasVueOwner } from "./vue-owner.js";
 import { cleansWatcher } from "./watchers.js";
+import { releasePath } from "./release-paths.js";
 
 const RESOURCE_NAMES = namePattern([
   "setInterval",
@@ -51,7 +53,7 @@ const WATCHER_NAMES = namePattern(["watch"]);
 
 export function uncleanedLifecycleResources(
   ctx: RuleContext,
-): Array<{ start: number; end: number; cleanupDependsOnAcquisitionTiming: boolean }> {
+): Array<{ start: number; end: number; cleanup: "none" | "timing" | "unverified" }> {
   if (!fileMayAcquireResource(ctx)) return [];
   const evidence = resourceEvidence(ctx);
   return evidence.resources
@@ -60,20 +62,30 @@ export function uncleanedLifecycleResources(
         resource.kind !== "timeout" &&
         (!resource.event || resource.event.browser) &&
         evidence.hasVueOwner(resource) &&
+        !evidence.livesWithApp(resource) &&
         !evidence.transfers(resource) &&
         !evidence.cleans(resource) &&
         !evidence.cleansWatcher(resource),
     )
-    .map((resource) => ({
-      start: resource.node.start,
-      end: resource.node.end,
-      cleanupDependsOnAcquisitionTiming: evidence.cleansIfAcquiredInTime(resource),
-    }));
+    .flatMap((resource) => {
+      const path = evidence.cleansIfAcquiredInTime(resource)
+        ? "timing"
+        : evidence.releasePath(resource);
+      if (path === "self") return [];
+      const cleanup = path === "teardown" ? "unverified" : (path ?? "none");
+      return [{ start: resource.node.start, end: resource.node.end, cleanup }];
+    });
 }
 
-export async function uncleanedWatcherResources(
-  ctx: RuleContext,
-): Promise<Array<{ start: number; end: number }>> {
+export async function uncleanedWatcherResources(ctx: RuleContext): Promise<
+  Array<{
+    start: number;
+    end: number;
+    kind: ResourceKind;
+    apiName: string;
+    cleanup: "none" | "unverified";
+  }>
+> {
   if (!scriptMayName(ctx, WATCHER_NAMES) || !fileMayAcquireResource(ctx)) return [];
   const evidence = resourceEvidence(ctx, await isNuxtClientComponent(ctx));
   return evidence.watcherResources
@@ -81,7 +93,42 @@ export async function uncleanedWatcherResources(
       (resource) =>
         (!resource.event || resource.event.browser) && !evidence.cleansWatcher(resource),
     )
-    .map((resource) => ({ start: resource.node.start, end: resource.node.end }));
+    .flatMap((resource) => {
+      const path = evidence.watcherReleasePath(resource);
+      if (path === "self") return [];
+      return [
+        {
+          start: resource.node.start,
+          end: resource.node.end,
+          kind: resource.kind,
+          apiName: resourceApiName(resource),
+          cleanup: path ? ("unverified" as const) : ("none" as const),
+        },
+      ];
+    });
+}
+
+function resourceApiName(resource: Resource): string {
+  const callee = unwrapExpression(resource.node.callee, RESOURCE_WRAPPERS);
+  const name =
+    callee.type === "Identifier"
+      ? callee.name
+      : callee.type === "MemberExpression"
+        ? memberName(callee)
+        : undefined;
+  if (name) return resource.node.type === "NewExpression" ? `new ${name}()` : `${name}()`;
+  switch (resource.kind) {
+    case "timeout":
+      return "setTimeout()";
+    case "interval":
+      return "setInterval()";
+    case "listener":
+      return "addEventListener()";
+    case "socket":
+      return "new WebSocket()";
+    case "observer":
+      return "an observer";
+  }
 }
 
 export function replaceableEventListeners(ctx: RuleContext): Array<{ start: number; end: number }> {
@@ -274,8 +321,11 @@ function createResourceEvidence(ctx: RuleContext, clientComponent: boolean) {
       }
     },
     cleansWatcher: (resource: Resource) => cleansWatcher(state, resource),
+    releasePath: (resource: Resource) => releasePath(state, resource),
+    watcherReleasePath: (resource: Resource) => releasePath(state, resource, "watcher"),
     transfers: (resource: Resource) => transfers(state, resource),
     hasVueOwner: (resource: Resource) => hasVueOwner(state, resource),
+    livesWithApp: (resource: Resource) => livesWithApp(state, resource),
     canUseEventListener: (resource: Resource) => canUseEventListener(state, resource),
   };
 }

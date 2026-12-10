@@ -11,9 +11,16 @@ import { namedColorHex, parseRgb, type Rgb } from "./rules/paint.js";
  * `DESIGN.json` sidecar can add each color's canonical value under `extensions.colorMeta`.
  */
 export interface DesignDoc {
+  path: string;
   colors: Rgb[];
   /** Arbitrary-value classes the prose tells you to write, keyed by utility and value. */
   arbitraryClasses: string[];
+  /** Top-level color tokens by name, such as `slate-600`, with their raw and parsed values. */
+  named: ReadonlyMap<string, { text: string; rgb: Rgb }>;
+  /** Palette families the prose names under its Neutral heading, such as `slate`. */
+  neutralFamilies: ReadonlySet<string>;
+  /** Palette hues the prose gives a focus ring, such as `blue` for "Azure/blue ring with offset". */
+  focusHues: ReadonlySet<string>;
 }
 
 /** The design doc of the file's workspace package, or else of the project root. */
@@ -31,24 +38,36 @@ export function designDoc(ctx: RuleContext): DesignDoc | undefined {
 }
 
 function readDesignDoc(ctx: RuleContext, dir: string): DesignDoc | undefined {
-  const markdown = ctx.fs.readText(join(dir, "DESIGN.md"));
+  const path = join(dir, "DESIGN.md");
+  const markdown = ctx.fs.readText(path);
   if (markdown === undefined) return undefined;
   const tokens = frontmatter(markdown)?.colors;
   const values = colorLeaves(tokens);
+  const named = new Map<string, { text: string; rgb: Rgb }>();
+  if (isRecord(tokens))
+    for (const [name, text] of Object.entries(tokens)) {
+      const rgb = typeof text === "string" ? colorRgb(text) : undefined;
+      if (typeof text === "string" && rgb) named.set(name, { text, rgb });
+    }
   const sidecar = ctx.fs.readJson(join(dir, "DESIGN.json"));
   const extensions = isRecord(sidecar) ? sidecar.extensions : undefined;
   const meta = isRecord(extensions) ? extensions.colorMeta : undefined;
   if (isRecord(meta))
     for (const entry of Object.values(meta)) if (isRecord(entry)) values.push(entry.canonical);
+  const prose = proseUnits(markdown.replace(yamlFrontmatter, ""));
   return {
-    arbitraryClasses: prescribedArbitraryClasses(markdown.replace(yamlFrontmatter, "")),
+    path,
+    arbitraryClasses: prescribedArbitraryClasses(prose),
+    ...documentedRoles(prose),
     colors: values
-      .map((value) => {
-        if (typeof value !== "string") return undefined;
-        return parseRgb(namedColorHex(value) ?? value);
-      })
+      .map((value) => (typeof value === "string" ? colorRgb(value) : undefined))
       .filter((rgb): rgb is Rgb => rgb !== undefined),
+    named,
   };
+}
+
+function colorRgb(value: string): Rgb | undefined {
+  return parseRgb(namedColorHex(value) ?? value);
 }
 
 function colorLeaves(tokens: unknown): unknown[] {
@@ -91,35 +110,38 @@ function inlineProse(nodes: InlineNode[], code: string[]): string {
     .join("");
 }
 
+interface ProseUnit {
+  /** The nearest heading's text. */
+  section: string;
+  text: string;
+  code: string[];
+}
+
 /**
- * A code span such as `bg-[#0D102C]` in a sentence or table row that calls it an arbitrary value
- * to use, outside fenced code and outside a Don'ts section and its subsections. A sentence that
- * forbids it does not count.
+ * The sentences and table rows of the prose outside fenced code and outside a Don'ts section and
+ * its subsections, with each inline code span swapped for a `\uFFFC<n>\uFFFC` placeholder.
  */
-function prescribedArbitraryClasses(markdown: string): string[] {
-  const found: string[] = [];
-  const read = (nodes: InlineNode[], row = false) => {
+function proseUnits(markdown: string): ProseUnit[] {
+  const units: ProseUnit[] = [];
+  const read = (nodes: InlineNode[], section: string, row = false) => {
     const code: string[] = [];
     const prose = inlineProse(nodes, code).replace(/\s+/g, " ");
-    for (const unit of row ? [prose] : prose.split(/(?<!\be\.g\.|\bi\.e\.)(?<=[.!?])\s+/i)) {
-      if (!/\barbitrary\b/i.test(unit) || prohibition.test(unit)) continue;
-      for (const [, index] of unit.matchAll(/\uFFFC(\d+)\uFFFC/g)) {
-        const span = code[Number(index)];
-        if (span && arbitraryClass.test(span)) found.push(arbitraryClassKey(span));
-      }
-    }
+    for (const text of row ? [prose] : prose.split(/(?<!\be\.g\.|\bi\.e\.)(?<=[.!?])\s+/i))
+      units.push({ section, text, code });
   };
-  const visit = (blocks: MarkdownBlock[]) => {
+  const visit = (blocks: MarkdownBlock[], inheritedSection = "") => {
+    let section = inheritedSection;
     let avoidedLevel = 0;
     for (const block of blocks) {
       if (block.type === "heading") {
         if (avoidedLevel && block.depth <= avoidedLevel) avoidedLevel = 0;
-        if (!avoidedLevel && avoidHeading.test(inlineProse(block.children, [])))
-          avoidedLevel = block.depth;
+        const title = inlineProse(block.children, []);
+        if (!avoidedLevel && avoidHeading.test(title)) avoidedLevel = block.depth;
+        section = title;
       } else if (avoidedLevel) continue;
-      else if (block.type === "blockquote") visit(block.children);
+      else if (block.type === "blockquote") visit(block.children, section);
       else if (block.type === "list") {
-        for (const item of block.children) visit(item.children);
+        for (const item of block.children) visit(item.children, section);
       } else if (block.type === "paragraph") {
         const lines = markdown
           .slice(block.position?.start.offset, block.position?.end.offset)
@@ -129,14 +151,88 @@ function prescribedArbitraryClasses(markdown: string): string[] {
         if (header?.includes("|") && delimiter?.includes("|") && tableDelimiter.test(delimiter)) {
           for (const line of [header, ...lines.slice(2)]) {
             const row = fromMarkdown(line).children.at(0);
-            if (row?.type === "paragraph") read(row.children, true);
+            if (row?.type === "paragraph") read(row.children, section, true);
           }
-        } else read(block.children);
+        } else read(block.children, section);
       }
     }
   };
   visit(fromMarkdown(markdown).children);
+  return units;
+}
+
+/**
+ * A code span such as `bg-[#0D102C]` in a sentence or table row that calls it an arbitrary value
+ * to use. A sentence that forbids it does not count.
+ */
+function prescribedArbitraryClasses(units: ProseUnit[]): string[] {
+  const found: string[] = [];
+  for (const { text, code } of units) {
+    if (!/\barbitrary\b/i.test(text) || prohibition.test(text)) continue;
+    for (const [, index] of text.matchAll(/\uFFFC(\d+)\uFFFC/g)) {
+      const span = code[Number(index)];
+      if (span && arbitraryClass.test(span)) found.push(arbitraryClassKey(span));
+    }
+  }
   return found;
+}
+
+const neutralHeading = /^neutrals?\b/i;
+const neutralFamily = /\b(slate|gray|grey|zinc|stone)\b/gi;
+const tailwindNeutral = /\btailwind(?:['’]s)?\s+neutral\s+(?:family|palette)\b/i;
+const focusState = String.raw`focus(?:[ -](?:visible|within))?`;
+const focusLabel = new RegExp(String.raw`^\W*${focusState}(?:\s*[:–—]|\s+-\s)\s*`, "i");
+const indicator = String.raw`(?:rings?|outlines?)`;
+const huePhrase = String.raw`(?<hues>[a-z]+(?:\s*\/\s*[a-z]+)*)`;
+const assignment = String.raw`(?:\s*:\s*|\s+(?:in|is|should\s+be)\s+)`;
+const clauseTail = String.raw`(?=\s*(?:$|[.,;!?|)])|\s+(?:on|with|for|around|when)\b)`;
+const labelStart = String.raw`^(?:(?:use|draw|show|apply|provide)\s+)?(?:(?:a|an|the)\s+)?`;
+const explicitIndicator = String.raw`${focusState}\s+${indicator}`;
+const labeledIndicator = String.raw`(?:${focusState}\s+)?${indicator}`;
+const focusColors = [
+  new RegExp(String.raw`(?<![\w/-])${huePhrase}\s+${explicitIndicator}${clauseTail}`, "gi"),
+  new RegExp(String.raw`\b${explicitIndicator}${assignment}${huePhrase}${clauseTail}`, "gi"),
+];
+const labeledFocusColors = [
+  new RegExp(String.raw`${labelStart}${huePhrase}\s+${labeledIndicator}${clauseTail}`, "gi"),
+  new RegExp(
+    String.raw`${labelStart}${labeledIndicator}${assignment}${huePhrase}${clauseTail}`,
+    "gi",
+  ),
+];
+const focusHue =
+  /^(?:red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)$/i;
+
+function collectFocusHues(hues: Set<string>, text: string, patterns: RegExp[]) {
+  for (const pattern of patterns) {
+    for (const { groups } of text.matchAll(pattern)) {
+      for (const hue of groups?.hues.split(/\s*\/\s*/) ?? []) {
+        if (focusHue.test(hue)) hues.add(hue.toLowerCase());
+      }
+    }
+  }
+}
+
+/** The neutral family and the focus ring hue the prose assigns, where it does not forbid them. */
+function documentedRoles(units: ProseUnit[]) {
+  const neutralFamilies = new Set<string>();
+  const focusHues = new Set<string>();
+  for (const { section, text, code } of units) {
+    if (prohibition.test(text)) continue;
+    if (neutralHeading.test(section)) {
+      for (const [, family] of text.matchAll(neutralFamily))
+        neutralFamilies.add(family.toLowerCase().replace("grey", "gray"));
+      if (tailwindNeutral.test(text)) neutralFamilies.add("neutral");
+      for (const [, index] of text.matchAll(/\uFFFC(\d+)\uFFFC\s+(?:family|palette)\b/gi)) {
+        if (code[Number(index)] === "neutral") neutralFamilies.add("neutral");
+      }
+    }
+    if (/\bnot\b/i.test(text)) continue;
+    collectFocusHues(focusHues, text, focusColors);
+    const label = focusLabel.exec(text);
+    if (label) collectFocusHues(focusHues, text.slice(label[0].length), labeledFocusColors);
+  }
+  return { neutralFamilies, focusHues };
 }
 
 const yamlFrontmatter = /^﻿?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;

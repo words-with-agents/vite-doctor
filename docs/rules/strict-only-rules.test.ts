@@ -12,6 +12,24 @@ import {
   rulesCollectionSource,
 } from "./source.js";
 
+test("TS0001 run and verify instructions show opt-in config before the CLI filter", async () => {
+  const ruleId = "typescript/evidence/no-chained-type-assertions";
+  const rule = getRuleDocuments().find((item) => item.id === ruleId)!;
+  const diagnostic = getDiagnosticDocuments().find((item) => item.code === "TS0001")!;
+  const pages = [
+    await rulesCollectionSource.getItem(rule.key),
+    await diagnosticsCollectionSource.getItem(diagnostic.key),
+  ];
+  const command = `pnpm vite-doctor . --rules ${ruleId}`;
+  for (const page of pages) {
+    expect(page).toContain(command);
+    const setup = page.split(command)[0];
+    expect(setup).toContain(`"${ruleId}": "warn"`);
+    expect(setup).toContain("doctor.config.json");
+    expect(setup).toContain("does not enable");
+  }
+});
+
 test("Vitest run and verify instructions show opt-in config before the CLI filter", async () => {
   const rules = getRuleDocuments().filter(
     (rule) => rule.framework === "vitest" && rule.id.startsWith("vitest/mocks/"),
@@ -66,6 +84,20 @@ test("Strict-only Nuxt rule commands survive combined preset discovery", async (
       `pnpm nuxt doctor --extends auto,nuxt/strict --rules ${rule.id}`,
     );
   }
+});
+
+test("NUXT0006 run and verify commands enable the Nuxt Image Strict Preset", async () => {
+  const ruleId = "nuxt-image/prefer-nuxtimg";
+  const rule = getRuleDocuments().find((item) => item.id === ruleId)!;
+  const diagnostic = getDiagnosticDocuments().find((item) => item.code === "NUXT0006")!;
+  const command = `pnpm vite-doctor . --extends auto,nuxt-image/strict --rules ${ruleId}`;
+
+  expect((await rulesCollectionSource.getItem(rule.key)).split("## Run this rule")[1]).toContain(
+    command,
+  );
+  expect(
+    (await diagnosticsCollectionSource.getItem(diagnostic.key)).split("## Verify the fix")[1],
+  ).toContain(command);
 });
 
 test.each([

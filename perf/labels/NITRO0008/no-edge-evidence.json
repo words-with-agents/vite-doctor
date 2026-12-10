@@ -1,0 +1,108 @@
+{
+  "rule": "nitro/runtime/require-event-runtime-config-in-server",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "elk",
+      "file": "server/api/[server]/clear.ts",
+      "line": 8,
+      "note": "useRuntimeConfig() in a project with no edge deployment evidence"
+    },
+    {
+      "corpus": "nuxt-movies",
+      "file": "proxy/routes/tmdb/[...path].ts",
+      "line": 21,
+      "note": "useRuntimeConfig() in a project with no edge deployment evidence"
+    },
+    {
+      "corpus": "activist",
+      "file": "server/api/auth/[...path].ts",
+      "line": 4,
+      "note": "useRuntimeConfig() in a project with no edge deployment evidence"
+    },
+    {
+      "corpus": "activist",
+      "file": "server/api/images/[image].ts",
+      "line": 4,
+      "note": "useRuntimeConfig() in a project with no edge deployment evidence"
+    },
+    {
+      "corpus": "activist",
+      "file": "server/api/session/[code]/verifyEmailPasswordReset.ts",
+      "line": 11,
+      "note": "useRuntimeConfig() in a project with no edge deployment evidence"
+    },
+    {
+      "corpus": "activist",
+      "file": "server/api/session/[code]/verifyEmailSignUp.ts",
+      "line": 5,
+      "note": "useRuntimeConfig() in a project with no edge deployment evidence"
+    },
+    {
+      "corpus": "activist",
+      "file": "server/api/session/login.ts",
+      "line": 14,
+      "note": "useRuntimeConfig() in a project with no edge deployment evidence"
+    },
+    {
+      "corpus": "activist",
+      "file": "server/api/session/logout.ts",
+      "line": 5,
+      "note": "useRuntimeConfig() in a project with no edge deployment evidence"
+    },
+    {
+      "corpus": "activist",
+      "file": "server/api/session/passwordReset.ts",
+      "line": 11,
+      "note": "useRuntimeConfig() in a project with no edge deployment evidence"
+    },
+    {
+      "corpus": "activist",
+      "file": "server/api/session/signUp.ts",
+      "line": 14,
+      "note": "useRuntimeConfig() in a project with no edge deployment evidence"
+    },
+    {
+      "corpus": "activist",
+      "file": "server/middleware/auth.ts",
+      "line": 42,
+      "note": "useRuntimeConfig() in a project with no edge deployment evidence"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/server/api/__sitemap__/urls.ts",
+      "line": 5,
+      "note": "useRuntimeConfig() in a project with no edge deployment evidence"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/server/middleware/legacy-collection.ts",
+      "line": 19,
+      "note": "useRuntimeConfig() in a project with no edge deployment evidence"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/server/middleware/legacy-taxonomy.ts",
+      "line": 50,
+      "note": "useRuntimeConfig() in a project with no edge deployment evidence"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/server/utils/kunFeedRoute.ts",
+      "line": 32,
+      "note": "useRuntimeConfig() in a project with no edge deployment evidence"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/server/utils/kunOgRedirect.ts",
+      "line": 13,
+      "note": "useRuntimeConfig() in a project with no edge deployment evidence"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "server/api/proxy/[...].ts",
+      "line": 4,
+      "note": "useRuntimeConfig() in a project with no edge deployment evidence"
+    }
+  ]
+}

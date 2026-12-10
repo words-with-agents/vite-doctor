@@ -52,7 +52,7 @@ test.each(designSystemRulePack.rules)("documents helper-authored $meta.id", asyn
 });
 
 test.each(designSystemRulePack.rules)(
-  "the documented replacement clears $meta.id without a theme",
+  "the documented replacement clears $meta.id",
   async (rule) => {
     const document = getRuleDocuments().find((entry) => entry.id === rule.meta.id)!;
     const componentRule = [
@@ -76,6 +76,10 @@ test.each(designSystemRulePack.rules)(
           ...(vue && { dependencies: { "@nuxt/ui": "^4.0.0" } }),
           files: {
             [perView ? "app/pages/index.vue" : vue ? "src/Example.vue" : "src/Example.tsx"]: source,
+            // An undeclared color class needs a theme to be undeclared in.
+            ...(rule.meta.id === "design-system/no-raw-colors" && {
+              "src/styles.css": '@import "tailwindcss";\n@theme { --color-primary: #3b82f6; }\n',
+            }),
           },
         });
       const before = await diagnose(example.invalid);

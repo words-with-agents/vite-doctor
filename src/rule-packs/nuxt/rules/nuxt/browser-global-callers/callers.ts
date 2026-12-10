@@ -4,11 +4,15 @@ import type {
   SourceRange,
   RuleContext,
 } from "../../../../../core/index.js";
-import { isFrameworkApiReference } from "../../../../../core/internal/doctor-helpers/framework-calls.js";
+import {
+  isFrameworkApiReference,
+  isVueCompositionCall,
+} from "../../../../../core/internal/doctor-helpers/framework-calls.js";
 import { expression } from "../../../../typescript/rules/local-evidence.js";
 import { isClientOnlyPath, isClientPluginRegistration } from "../client-only-files.js";
 import { isExplicitPlugin, isNuxtSsrEntryPath, isNuxtStoryPath } from "../file-classification.js";
 import { escapeRegExp } from "../../../../../core/internal/utils.js";
+import { nearestFunctionOrProgram } from "../../../../../core/rule-authoring.js";
 import {
   defaultExportOf,
   parentOf,
@@ -17,7 +21,7 @@ import {
   propertyName,
   walk,
 } from "../../../../../core/ast.js";
-import { ssrCallSite } from "./call-sites.js";
+import { isClientOnlyCallSite, ssrCallSite } from "./call-sites.js";
 import {
   autoImportNames,
   hasNamespaceReference,
@@ -41,14 +45,21 @@ import {
 } from "./sources.js";
 import {
   declares,
+  GETTER_READ,
   functionOwner,
   isComposableName,
   isReference,
   localEvidence,
+  isHeldFunction,
+  joinReach,
+  type Reach,
+  reach,
+  type StorageConsumers,
   outermostFunction,
   pluginProperty,
   topLevelBinding,
 } from "./syntax.js";
+import { templateUses } from "./template-uses.js";
 import { usesOf } from "./uses.js";
 
 /** A call that runs the function holding a browser global while Nuxt renders on the server. */
@@ -65,7 +76,9 @@ export interface SsrCaller {
  * The call that runs the plain function holding this browser global during SSR, `null` when no
  * call does, or `undefined` when the global is not inside such a function. A function passed as an
  * argument or bound to a component prop counts as used there; one stored in an object, exposed, or
- * provided is not SSR evidence, because Doctor cannot resolve who calls it.
+ * provided is not SSR evidence, because Doctor cannot resolve who calls it. A global inside a
+ * function the surrounding code stores or returns, such as a menu item's `action`, has an SSR
+ * caller only when Doctor traces a call of that function: creating it does not run it.
  */
 export function browserGlobalSsrCaller(
   ctx: RuleContext,
@@ -77,6 +90,12 @@ export function browserGlobalSsrCaller(
   if (!source) return undefined;
   const fn = outermostFunction(node);
   if (!fn) return undefined;
+  for (
+    let inner = nearestFunctionOrProgram(node);
+    inner && inner.type !== "Program";
+    inner = nearestFunctionOrProgram(parentOf(inner))
+  )
+    if (isStoredFunction(ctx, source, inner, initialRender)) return null;
   const entry = clientPluginEntryOwner(ctx, source, fn);
   const owner = entry ?? functionOwner(fn);
   if (
@@ -87,6 +106,110 @@ export function browserGlobalSsrCaller(
     return undefined;
   const caller = findSsrCaller(ctx, source, owner, new Set(), 0, initialRender, graph);
   return entry ? (caller ?? null) : caller;
+}
+
+export function isStoredFunction(
+  ctx: RuleContext,
+  source: Source,
+  fn: FunctionNode,
+  initialRender: boolean,
+): boolean {
+  if (!isHeldFunction(source, fn)) return false;
+  let depth = 0;
+  const consumers: StorageConsumers = {
+    returned(source, factory, path) {
+      if (depth >= MAX_DEPTH) return "unknown";
+      depth++;
+      try {
+        const computed = computedFor(source, factory);
+        if (computed) return reach(source, computed, consumers, path, true);
+        const owner = functionOwner(factory);
+        if (!owner) return "unknown";
+        const trace: Trace = { ctx, seen: new Set(), hops: 0, storage: "factory" };
+        // A use is a call of the factory, so its result holds the function at `path`.
+        const resultReach = (use: Use | null): Reach => {
+          if (!use) return "unknown";
+          if (isClientOnlyPath(use.source.file)) return "stored";
+          // A factory call the template renders runs during SSR; follow its result from there.
+          if (use.rendered)
+            return "type" in use.node && use.node.type === "CallExpression"
+              ? reach(use.source, use.node, consumers, path)
+              : "unknown";
+          if (consumers.clientOnly(use.source, use.node)) return "stored";
+          const computed = use.passed && computedFor(use.source, use.node);
+          if (computed) return reach(use.source, computed, consumers, path, true);
+          return use.passed ? "unknown" : reach(use.source, use.node, consumers, path);
+        };
+        const uses = function* (): Generator<Use | null> {
+          yield* usesOf(trace, source, owner.name, owner.target);
+          for (const consumer of exportedFunctionConsumers(ctx, source, owner, true)) {
+            if (consumer.reexported || consumer.untraced) yield null;
+            else for (const name of consumer.locals) yield* usesOf(trace, consumer.source, name);
+          }
+        };
+        return joinReach(uses(), resultReach);
+      } finally {
+        depth--;
+      }
+    },
+    template(source, name, path) {
+      if (!source.template) return "stored";
+      // The template trace follows named paths only; a spread lost where the function sits.
+      if (!path) return "unknown";
+      const marker = path.indexOf(GETTER_READ);
+      const getter = marker !== -1;
+      const uses: Use[] = [];
+      templateUses(
+        {
+          ctx,
+          seen: new Set(),
+          hops: 0,
+          storage: "result",
+          renderedResult: (source, value, keys) =>
+            reach(source, value, consumers, getter ? [...keys, GETTER_READ] : keys) === "called",
+        },
+        source,
+        source.template.children,
+        [
+          {
+            name,
+            path: (getter ? path.slice(0, marker) : path).filter((key) => key !== GETTER_READ),
+          },
+        ],
+        false,
+        uses,
+      );
+      // A call node is a call of the stored function; anything else hands it on untraced.
+      return joinReach(uses, (use): Reach => {
+        if (isClientOnlyPath(use.source.file)) return "stored";
+        if (use.rendered && use.invokedResult) return "called";
+        if (getter) return "unknown";
+        if (!("type" in use.node) || use.node.type !== "CallExpression" || use.passed)
+          return "unknown";
+        return !use.rendered && consumers.clientOnly(use.source, use.node) ? "stored" : "called";
+      });
+    },
+    clientOnly(source, node) {
+      return isClientOnlyCallSite(ctx, source, node, initialRender);
+    },
+  };
+  return reach(source, fn, consumers) !== "called";
+
+  function computedFor(source: Source, getter: Node) {
+    let value = getter;
+    for (
+      let parent = parentOf(value);
+      parent && expression(parent, true) === getter;
+      parent = parentOf(value)
+    )
+      value = parent;
+    const call = parentOf(value);
+    return call?.type === "CallExpression" &&
+      call.arguments[0] === value &&
+      isVueCompositionCall(call, "computed", callerNuxt(ctx, source.file))
+      ? call
+      : null;
+  }
 }
 
 export function provenBrowserGlobalSsrCaller(ctx: RuleContext, node: Node, graph?: ImportGraph) {

@@ -65,6 +65,16 @@ test.each([
   expect((await diagnose(source)).diagnostics.map(({ code }) => code)).toEqual(["VITE0018"]);
 });
 
+test("explains SSR globals without assuming the read throws", async () => {
+  const member = await diagnose("export const render = () => globalThis.window");
+  expect(member.diagnostics[0]?.why).toContain("this property read returns undefined");
+
+  const navigator = await diagnose("export const render = () => navigator.userAgent");
+  expect(navigator.diagnostics[0]?.why).toContain(
+    "Where navigator exists, it describes the server runtime, not the visitor's browser.",
+  );
+});
+
 test.each(["ts", "tsx"])(
   "keeps SSR diagnostics when lexical parsing fails: %s",
   async (extension) => {

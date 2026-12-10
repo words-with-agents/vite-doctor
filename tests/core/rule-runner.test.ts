@@ -325,12 +325,9 @@ test("visitor keys type their node parameter", () => {
       };
     },
   });
-  // @ts-expect-error ScriptNode was removed in favor of node type visitors.
-  const legacy: RuleVisitor = { ScriptNode() {} };
-  expect(legacy).toBeDefined();
-  // @ts-expect-error TemplateNode was removed in favor of template visitors.
-  const legacyTemplate: RuleVisitor = { TemplateNode() {} };
-  expect(legacyTemplate).toBeDefined();
+  // @ts-expect-error A visitor key must be a node type, a lifecycle hook, or template.
+  const unknown: RuleVisitor = { NotAHook() {} };
+  expect(unknown).toBeDefined();
 });
 
 test("template visitor keys type their node and parent parameters", () => {

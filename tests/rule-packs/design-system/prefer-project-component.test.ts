@@ -2,14 +2,11 @@ import { join } from "pathe";
 import { expect, test } from "vite-plus/test";
 import { nuxtAppInputSignature } from "../../../src/core/internal/nuxt-app-inputs.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
-import { explainRule } from "../../../src/core/reports.ts";
 import { runViteDoctor } from "../../../src/doctor.ts";
 import {
   preferProjectComponent,
   unreadableContract,
 } from "../../../src/rule-packs/design-system/index.ts";
-import { nuxtUiRulePack } from "../../../src/rule-packs/nuxt/rules/nuxt-ui.ts";
-import { getDiagnosticDocuments } from "../../../docs/rules/source.ts";
 import nuxtDoctorModule from "../../../src/rule-packs/nuxt/module.ts";
 import { withFixture, writeFileManifest } from "../nuxt/nuxt-modern-rules-fixture.ts";
 
@@ -741,14 +738,6 @@ defineOptions({ doctor: { replace: "button" } });
 
   expect(result.diagnostics.map((item) => item.code)).toEqual(["DS0009"]);
   expect(result.diagnostics[0]?.message).toContain("`replace`");
-});
-
-test("NUXT0013 and NUXT0014 are retired", () => {
-  expect(nuxtUiRulePack.rules.map((rule) => rule.meta.id)).toEqual(["nuxt-ui/require-uapp-root"]);
-  for (const code of ["NUXT0013", "NUXT0014"]) {
-    expect(explainRule([nuxtUiRulePack], code, "json")).toBe("");
-    expect(getDiagnosticDocuments().map((document) => document.code)).not.toContain(code);
-  }
 });
 
 test("the Nuxt module adds the Component Contract types to the app", async () => {

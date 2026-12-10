@@ -13,25 +13,26 @@ export const noArrayFilterMap = createRule({
   meta: {
     id: "typescript/performance/no-array-filter-map",
     title: "Review adjacent eager array transformations",
-    description: "Detect adjacent filter/map or map/filter passes on locally evidenced arrays.",
+    description:
+      "Report `.filter().map()` and `.map().filter()` called back to back on a value the file proves is an array.",
     why: "Adjacent eager passes allocate an intermediate array. This optional policy reports only array literals, direct array annotations, immutable aliases, and supported array-preserving calls. Imported factories, property types, and generic aliases are not inferred. Iterator helpers are not guaranteed faster.",
     recommendedReplacement:
-      "Review a single transformation or supported iterator helpers, preserving callback order, indexes, thisArg, and sparse-array behavior. Check target runtime support before using iterator helpers.",
+      "Do both steps in one pass with `flatMap`, `reduce`, or a `for...of` loop that pushes into a result array. Keep the callback order, and keep index or `thisArg` use correct. On small arrays the extra allocation does not matter; leave the code as it is and suppress the Diagnostic.",
     examples: [
       {
-        title: "Review adjacent eager array transformations",
+        title: "Filter and map in one pass",
         language: "ts",
-        invalid: "const values = [1, 2, 3].filter(value => value > 1).map(value => value * 2)",
+        invalid:
+          "const users: User[] = loadUsers()\nconst emails = users.filter((user) => user.active).map((user) => user.email)",
         valid:
-          "const values = [1, 2, 3].values().filter(value => value > 1).map(value => value * 2).toArray()",
+          "const users: User[] = loadUsers()\nconst emails = users.flatMap((user) => (user.active ? [user.email] : []))",
       },
     ],
     category: "performance",
     severity: "info",
     confidence: "proven",
     fixable: "structural-review",
-    docsUrl:
-      "https://github.com/dmmulroy/anti-slop/tree/c44ef22ca116d0ba62a3ff663a0bd13a3f3fa40b#rules",
+    docsUrl: "https://vite-doctor.onmax.me/typescript",
     requires: { script: true },
     aiGeneratedCodeRisk: "high",
   },

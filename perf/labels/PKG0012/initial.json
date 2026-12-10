@@ -1,0 +1,26 @@
+{
+  "rule": "package/no-stale-agent-docs",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "loadsheet",
+      "file": "AGENTS.md",
+      "note": "scoped package names such as `@loadsheet/core`, `origin/main`, `owner/repo` and the route `/report/usage` look like paths and are not; `pnpm --filter @loadsheet/site check:doctor` runs a script that exists in apps/site"
+    },
+    {
+      "corpus": "glosslint",
+      "file": "AGENTS.md",
+      "note": "`node_modules/case-police`, `glosslint/presets/tech` and `@nuxt/kit` are installed packages and package subpaths, not files in the repository"
+    },
+    {
+      "corpus": "doctor",
+      "file": "AGENTS.md",
+      "note": "`rules/shared.ts` is a pack-relative example whose first directory does not exist at the root; `src/core/ast.ts` and `pnpm build && pnpm test:pack` resolve"
+    },
+    {
+      "corpus": "vitehub",
+      "file": "AGENTS.md",
+      "note": "`temporal-polyfill/global` and `vitehub/no-comments` are package subpaths and a lint rule name"
+    }
+  ]
+}

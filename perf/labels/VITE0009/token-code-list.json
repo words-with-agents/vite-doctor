@@ -1,0 +1,18 @@
+{
+  "rule": "vite/env/no-client-secret-pattern",
+  "positives": [
+    {
+      "corpus": "hoppscotch",
+      "file": "packages/hoppscotch-common/src/platform/std/kernel-interceptors/proxy/store.ts",
+      "line": 36,
+      "note": "secret-looking VITE_PROXYSCOTCH_ACCESS_TOKEN read in client code; a reader judged it intended because .env.example documents it, but the name still reports at error"
+    },
+    {
+      "corpus": "soybean-admin",
+      "file": "src/service/request/index.ts",
+      "line": 88,
+      "note": "VITE_SERVICE_EXPIRED_TOKEN_CODES is a committed list of codes (.env: 9999,9998,3333); still reported, at info with heuristic-low confidence, because a mode or process override is not visible to the CLI"
+    }
+  ],
+  "controls": []
+}

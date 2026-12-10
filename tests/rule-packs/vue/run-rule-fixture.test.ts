@@ -919,8 +919,8 @@ test("i18n untranslated text reports visible template text and static attributes
   });
 
   expect(result.diagnostics.map((item) => item.message)).toEqual([
-    'Visible text "Email" should come from Vue i18n.',
-    'Attribute "placeholder" contains untranslated text "Email address".',
+    '"Email" is hardcoded in the template, so it stays in this language when the user switches locale.',
+    'Attribute "placeholder" has hardcoded text "Email address", so it stays in this language when the user switches locale.',
   ]);
 });
 
@@ -939,7 +939,7 @@ test("i18n untranslated text ignores literal URLs and domains", async () => {
   });
 
   expect(result.diagnostics.map((item) => item.message)).toEqual([
-    'Visible text "Email" should come from Vue i18n.',
+    '"Email" is hardcoded in the template, so it stays in this language when the user switches locale.',
   ]);
 });
 
@@ -960,7 +960,7 @@ test("i18n untranslated text ignores i18n-t slot content and code fragments", as
   });
 
   expect(result.diagnostics.map((item) => item.message)).toEqual([
-    'Visible text "Email" should come from Vue i18n.',
+    '"Email" is hardcoded in the template, so it stays in this language when the user switches locale.',
   ]);
 });
 
@@ -1290,9 +1290,9 @@ test("sfxcode/nuxt-ui-formkit playground/app/pages/form/input-editor.vue:62 keep
   });
 
   expect(result.diagnostics.map(({ message }) => message)).toEqual([
-    'Visible text "converts between the edited form data and a real FormKit ..." should come from Vue i18n.',
-    'Visible text "builds the property-editor form itself." should come from Vue i18n.',
-    'Attribute "title" contains untranslated text "Example command".',
+    '"converts between the edited form data and a real FormKit ..." is hardcoded in the template, so it stays in this language when the user switches locale.',
+    '"builds the property-editor form itself." is hardcoded in the template, so it stays in this language when the user switches locale.',
+    'Attribute "title" has hardcoded text "Example command", so it stays in this language when the user switches locale.',
   ]);
 });
 
@@ -1335,10 +1335,10 @@ test("Mokkapps/nuxt-email-renderer playground/emails/StackOverflowNewsletter.vue
 
   expect(withoutModule.diagnostics).toHaveLength(0);
   expect(withModule.diagnostics.map(({ message }) => message)).toEqual([
-    'Visible text "Searching for solutions" should come from Vue i18n.',
+    '"Searching for solutions" is hardcoded in the template, so it stays in this language when the user switches locale.',
   ]);
   expect(withVueEntry.diagnostics.map(({ message }) => message)).toEqual([
-    'Visible text "Searching for solutions" should come from Vue i18n.',
+    '"Searching for solutions" is hardcoded in the template, so it stays in this language when the user switches locale.',
   ]);
 });
 
@@ -1410,7 +1410,7 @@ test.each(nuxtI18nActivationCases)("i18n recognizes Nuxt activation in %j", asyn
     },
   });
   expect(result.diagnostics.map(({ message }) => message)).toEqual([
-    'Visible text "Hardcoded title" should come from Vue i18n.',
+    '"Hardcoded title" is hardcoded in the template, so it stays in this language when the user switches locale.',
   ]);
 });
 
@@ -1483,3 +1483,8 @@ test.each(nuxtI18nInactiveCases)(
     expect(result.diagnostics).toHaveLength(0);
   },
 );
+
+test("VUE0012 is part of the strict preset only", () => {
+  expect(vueRulePack.presets.recommended).not.toContain(noRandomOrLocalTimeRender.meta.id);
+  expect(vueRulePack.presets.strict).toContain(noRandomOrLocalTimeRender.meta.id);
+});

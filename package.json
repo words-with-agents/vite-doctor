@@ -1,6 +1,6 @@
 {
   "name": "vite-doctor",
-  "version": "0.5.0",
+  "version": "0.8.0",
   "description": "Small Vite Doctor CLI for project diagnostics.",
   "keywords": [
     "cli",
@@ -114,6 +114,7 @@
     "unimport-nitro-v6": "catalog:prod",
     "unimport-nitro-v65": "catalog:prod",
     "vue-eslint-parser": "catalog:analysis",
+    "vue-router": "catalog:prod",
     "yaml": "catalog:prod"
   },
   "devDependencies": {
@@ -133,7 +134,7 @@
   },
   "peerDependencies": {
     "nuxt": ">=4.1.0",
-    "vite": "*"
+    "vite": ">=6.0.0"
   },
   "peerDependenciesMeta": {
     "nuxt": {
@@ -146,5 +147,8 @@
   "engines": {
     "node": ">=22.20.0"
   },
-  "packageManager": "pnpm@11.20.0"
+  "packageManager": "pnpm@11.20.0",
+  "inlinedDependencies": {
+    "tailwindcss": "4.3.5"
+  }
 }

@@ -1,6 +1,6 @@
 import type { NodeOf } from "../../../core/ast.js";
 import { createRule } from "../../../core/index.js";
-import { hasSafetyComment, isVuePropTypeAssertion } from "./safety-comment.js";
+import { isVuePropTypeAssertion, safetyNoteOf } from "./safety-comment.js";
 import { isConstAssertion, isTypeAssertion, report } from "./shared.js";
 
 const ruleId = "typescript/strict/require-safety-comment-for-type-assertion";
@@ -27,26 +27,22 @@ export const requireSafetyCommentForTypeAssertion = createRule({
     severity: "warn",
     confidence: "proven",
     fixable: "suggestion",
-    docsUrl: "https://github.com/dmmulroy/anti-slop#require-safety-comment-for-type-assertion",
+    docsUrl: "https://vite-doctor.onmax.me/typescript",
     requires: { script: true },
     aiGeneratedCodeRisk: "high",
   },
   create(ctx) {
     const visit = (node: NodeOf<"TSAsExpression" | "TSTypeAssertion">) => {
-      if (
-        !isTypeAssertion(node) ||
-        isConstAssertion(node) ||
-        isVuePropTypeAssertion(ctx, node) ||
-        hasSafetyComment(ctx, node)
-      ) {
+      if (!isTypeAssertion(node) || isConstAssertion(node) || isVuePropTypeAssertion(ctx, node)) {
         return;
       }
+      if (safetyNoteOf(ctx, node)) return;
       report(
         ctx,
         node,
         ruleId,
         "This type assertion does not state the invariant that makes it safe.",
-        "Remove the assertion or add a specific SAFETY comment immediately before the statement.",
+        "Remove the assertion or write a SAFETY comment immediately before the statement that names the check or invariant at this site.",
       );
     };
     return { TSAsExpression: visit, TSTypeAssertion: visit };
