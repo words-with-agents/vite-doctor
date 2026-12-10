@@ -17,8 +17,12 @@ export {
   noFallbackAfterProof,
   noIdentityHelperAssertion,
   noInheritedKeyLookup,
+  noCallerProvenGuard,
+  noDuplicateRecognizers,
   noNeverUnderSafety,
   noObjectParameters,
+  noProbeOnOwnedValue,
+  noRealmProbeOnJson,
   noRepeatedSafetyReason,
   noRestatedUnion,
   noTryThatCannotThrow,
@@ -30,4 +34,5 @@ export {
   requireCatchReason,
   requireSafetyCommentForTypeAssertion,
   safetyWitnessRunsFirst,
+  traceExportedCallers,
 } from "./rules/index.js";

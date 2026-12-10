@@ -183,15 +183,23 @@ function renderMdcComponent(name: string, props: Record<string, string>) {
 
 function renderExample(example: RuleExample, index: number) {
   const language = example.language || "ts";
+  const snippet = example.filename ? `${language} [${example.filename}]` : language;
   const lines = [];
   lines.push(`### ${example.title || `Alternative ${index + 1}`}`, "");
+  if (example.files?.length) {
+    lines.push("Files shared by both versions:", "");
+    for (const [filename, contents] of example.files) {
+      const extension = filename.split("/").at(-1)?.split(".").slice(1).at(-1) ?? "text";
+      lines.push(`\`\`\`${extension} [${filename}]`, trimCode(contents), "```", "");
+    }
+  }
   if (example.invalid) {
     lines.push("Before", "");
-    lines.push(`\`\`\`${language}`, trimCode(example.invalid), "```", "");
+    lines.push(`\`\`\`${snippet}`, trimCode(example.invalid), "```", "");
   }
   if (example.valid) {
     lines.push("After", "");
-    lines.push(`\`\`\`${language}`, trimCode(example.valid), "```", "");
+    lines.push(`\`\`\`${snippet}`, trimCode(example.valid), "```", "");
   }
   return lines;
 }

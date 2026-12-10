@@ -231,6 +231,8 @@ export interface RuleMeta {
    * after workspace Activation and file overrides. Unknown ids are ignored.
    */
   supersedes?: string[];
+  /** Select this workspace Rule alongside any of these Diagnostic Rules unless it is turned off. */
+  runsWith?: readonly string[];
   version?: string;
   requiresContext?: Array<"manifest" | "cross-file" | "template" | "script">;
   frameworkVersions?: {

@@ -48,6 +48,11 @@ async function diagnostics(
 
 const main = "import { used } from './lib'\nconsole.log(used)\n";
 const lib = "export const used = 1\nexport const CACHE_STORE_FILE = 'cache.json'\n";
+const installedVitest = {
+  "package.json": pkg({ devDependencies: { vitest: "4.0.0" } }),
+  "node_modules/vitest/package.json": JSON.stringify({ name: "vitest", main: "index.js" }),
+  "node_modules/vitest/index.js": "module.exports = {}",
+};
 
 test("reports an export no file imports and keeps its sibling", async () => {
   expect(await findings({ "src/main.ts": main, "src/lib.ts": lib }, EXPORT_RULE)).toEqual([
@@ -183,7 +188,7 @@ test("keeps an export a test imports through an alias or an unresolved path", as
         ...files,
         "tests/helper.ts": "export const helper = 1\n",
         "tests/a.test.ts": "import { helper } from './helper'\nimport { it } from 'vitest'\n",
-        "package.json": pkg({ devDependencies: { vitest: "4.0.0" } }),
+        ...installedVitest,
       },
       EXPORT_RULE,
     ),
@@ -199,6 +204,8 @@ test.each([
   "vi.mock(/* fixture */ '../src/lib')",
   "vi.mock(import(/* fixture */ '../src/lib'))",
   "jest.requireActual(/* fixture */ '../src/lib')",
+  "import type { Model } from /* fixture */ '../src/lib'",
+  "export type { Model } from /* fixture */ '../src/lib'",
   "type Model = import(/* fixture */ '../src/lib').Model",
 ])("keeps exports referenced by test syntax: %s", async (testSource) => {
   expect(
@@ -240,7 +247,7 @@ test.each([
   expect(
     await findings(
       {
-        "package.json": pkg({ devDependencies: { vitest: "4.0.0" } }),
+        ...installedVitest,
         "src/main.ts": "import './lib'\n",
         "src/lib.ts": "export const spare = 1\n",
         "tests/lib.test.ts": `import { vi } from 'vitest'\n${testSource}\n`,
