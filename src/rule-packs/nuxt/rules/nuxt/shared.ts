@@ -42,6 +42,7 @@ export {
 } from "../../../../core/rule-authoring.js";
 export {
   classifyNuxtFile,
+  classifyNuxtPath,
   isConfigBuildFile,
   isContentDocsFile,
   isExplicitPlugin,

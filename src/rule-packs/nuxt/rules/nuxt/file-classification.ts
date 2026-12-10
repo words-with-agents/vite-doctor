@@ -45,7 +45,7 @@ export function classifyNuxtFile(ctx: RuleContext, includeStories = false): Nuxt
   return classifyNuxtPath(ctx, ctx.file.path, ctx.file.sourceKind, includeStories);
 }
 
-function classifyNuxtPath(
+export function classifyNuxtPath(
   ctx: RuleContext,
   path: string,
   sourceKind?: RuleContext["file"]["sourceKind"],
