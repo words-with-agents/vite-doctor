@@ -11,6 +11,18 @@ import {
 } from "../../src/rule-packs/vue/rules/vue/i18n.js";
 import { diagnostics } from "../../src/rule-packs/vue/diagnostics.js";
 
+test("the exported caller Rule example shows the complete project", async () => {
+  const document = getRuleDocuments().find(
+    ({ id }) => id === "typescript/evidence/trace-exported-callers",
+  );
+  const markdown = await rulesCollectionSource.getItem(document!.key);
+  expect(markdown).toContain("```json [package.json]");
+  expect(markdown).toContain(
+    "```ts [src/a.ts]\nimport { clone } from './lib'\nclone({}, new WeakMap())",
+  );
+  expect(markdown?.match(/```ts \[src\/lib\.ts\]/g)).toHaveLength(2);
+});
+
 test.each([
   [noUntranslatedText, "VUE0001"],
   [noUnusedTranslations, "VUE0002"],
