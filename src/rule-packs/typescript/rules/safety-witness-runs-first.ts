@@ -136,10 +136,18 @@ export const safetyWitnessRunsFirst = createRule({
       {
         title: "Check, then assert",
         language: "ts",
-        invalid:
-          "// SAFETY: Number.isInteger above guarantees a finite integer.\nconst count = input.count as number\nif (!Number.isInteger(input.count)) throw new Error('count')",
-        valid:
-          "if (!Number.isInteger(input.count)) throw new Error('count')\n// SAFETY: Number.isInteger above guarantees a finite integer.\nconst count = input.count as number",
+        invalid: `function readCount(input: { count: unknown }) {
+  // SAFETY: Number.isInteger above guarantees a finite integer.
+  const count = input.count as number
+  if (!Number.isInteger(input.count)) throw new Error('count')
+  return count
+}`,
+        valid: `function readCount(input: { count: unknown }) {
+  if (!Number.isInteger(input.count)) throw new Error('count')
+  // SAFETY: Number.isInteger above guarantees a finite integer.
+  const count = input.count as number
+  return count
+}`,
       },
     ],
     category: "evidence",
