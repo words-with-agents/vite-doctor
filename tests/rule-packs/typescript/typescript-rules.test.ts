@@ -39,6 +39,7 @@ describe("TypeScript rule pack", () => {
       "typescript/evidence/no-duplicate-recognizers",
       "typescript/strict/no-cloned-functions",
       "typescript/strict/no-comments",
+      "typescript/strict/no-divergent-guards",
       "typescript/strict/max-lines",
       "typescript/strict/no-repeated-safety-reason",
       "typescript/strict/no-wide-constant-catch",
