@@ -4,7 +4,12 @@ import { dirname, join } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { runViteDoctor } from "../../src/doctor.js";
 import { explainRule } from "../../src/core/reports.js";
-import { diagnosticsCollectionSource, getDiagnosticDocuments } from "./source.js";
+import {
+  diagnosticsCollectionSource,
+  getDiagnosticDocuments,
+  getRuleDocuments,
+  rulesCollectionSource,
+} from "./source.js";
 
 const repeated = Array.from({ length: 12 }, (_, index) => `console.log(${index});`).join("\n");
 
@@ -14,6 +19,27 @@ test("TS0017 verification explains how to enable the opt-in rule", async () => {
   const verification = markdown!.split("## Verify the fix")[1];
   expect(verification).toContain('"rules": { "typescript/strict/no-comments": "warn" }');
   expect(verification).toContain("--rules typescript/strict/no-comments");
+});
+
+test.each([
+  {
+    code: "TS0023",
+    ruleId: "typescript/strict/no-cloned-functions",
+    setup: '"rules": { "typescript/strict/no-cloned-functions": "warn" }',
+  },
+  {
+    code: "PKG0013",
+    ruleId: "package/agent-areas",
+    setup: '"rules": { "package/agent-areas": ["warn", { "areas":',
+  },
+])("documents $ruleId setup on both reference pages", async ({ code, ruleId, setup }) => {
+  const diagnostic = getDiagnosticDocuments().find((document) => document.code === code);
+  const rule = getRuleDocuments().find((document) => document.id === ruleId);
+  const diagnosticMarkdown = await diagnosticsCollectionSource.getItem(diagnostic!.key);
+  const ruleMarkdown = await rulesCollectionSource.getItem(rule!.key);
+
+  expect(diagnosticMarkdown!.split("## Verify the fix")[1]).toContain(setup);
+  expect(ruleMarkdown!.split("## Run this rule")[0]).toContain(setup);
 });
 
 const cases = [

@@ -6,6 +6,7 @@ export { noReduceAccumulatorCopy } from "./no-reduce-accumulator-copy.js";
 export { noCallerChosenResultType } from "./no-caller-chosen-result-type.js";
 export { noChainedTypeAssertions } from "./no-chained-type-assertions.js";
 export { maxLines } from "./max-lines.js";
+export { noClonedFunctions } from "./no-cloned-functions.js";
 export { noComments } from "./no-comments.js";
 export { noCrossRealmBuiltinInstanceof } from "./no-cross-realm-builtin-instanceof.js";
 export { noCrossRealmPrototypeIdentity } from "./no-cross-realm-prototype-identity.js";
@@ -18,11 +19,14 @@ export { noNeverUnderSafety } from "./no-never-under-safety.js";
 export { noRestatedUnion } from "./no-restated-union.js";
 export { noObjectParameters } from "./no-object-parameters.js";
 export { noRepeatedSafetyReason } from "./no-repeated-safety-reason.js";
+export { noTryThatCannotThrow } from "./no-try-that-cannot-throw.js";
 export { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 export {
   noUnvalidatedDeserialization,
   noUnvalidatedFileDeserialization,
 } from "./no-unvalidated-deserialization.js";
+export { noWideConstantCatch } from "./no-wide-constant-catch.js";
+export { requireCatchReason } from "./require-catch-reason.js";
 export { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
 export { safetyWitnessRunsFirst } from "./safety-witness-runs-first.js";
 
@@ -30,6 +34,7 @@ import { defineRulePack } from "../../../core/index.js";
 import { noCallerChosenResultType } from "./no-caller-chosen-result-type.js";
 import { noChainedTypeAssertions } from "./no-chained-type-assertions.js";
 import { maxLines } from "./max-lines.js";
+import { noClonedFunctions } from "./no-cloned-functions.js";
 import { noComments } from "./no-comments.js";
 import { noCrossRealmBuiltinInstanceof } from "./no-cross-realm-builtin-instanceof.js";
 import { noCrossRealmPrototypeIdentity } from "./no-cross-realm-prototype-identity.js";
@@ -42,11 +47,14 @@ import { noNeverUnderSafety } from "./no-never-under-safety.js";
 import { noRestatedUnion } from "./no-restated-union.js";
 import { noObjectParameters } from "./no-object-parameters.js";
 import { noRepeatedSafetyReason } from "./no-repeated-safety-reason.js";
+import { noTryThatCannotThrow } from "./no-try-that-cannot-throw.js";
 import { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 import {
   noUnvalidatedDeserialization,
   noUnvalidatedFileDeserialization,
 } from "./no-unvalidated-deserialization.js";
+import { noWideConstantCatch } from "./no-wide-constant-catch.js";
+import { requireCatchReason } from "./require-catch-reason.js";
 import { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
 import { safetyWitnessRunsFirst } from "./safety-witness-runs-first.js";
 
@@ -77,11 +85,20 @@ const strictRules = [
   noAnyTypeAliases,
   noDeadParameterDefault,
   noUnpassedParameter,
+  noTryThatCannotThrow,
   requireSafetyCommentForTypeAssertion,
   safetyWitnessRunsFirst,
 ];
 
-const optInRules = [noChainedTypeAssertions, noComments, maxLines, noRepeatedSafetyReason];
+const optInRules = [
+  noChainedTypeAssertions,
+  noComments,
+  maxLines,
+  noRepeatedSafetyReason,
+  noClonedFunctions,
+  noWideConstantCatch,
+  requireCatchReason,
+];
 
 const typescriptRulePack = defineRulePack({
   name: "vite-doctor/typescript",

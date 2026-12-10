@@ -36,9 +36,12 @@ describe("TypeScript rule pack", () => {
     expect(typescriptRulePack.presets.recommended).toEqual([]);
     const optIn = new Set([
       "typescript/evidence/no-chained-type-assertions",
+      "typescript/strict/no-cloned-functions",
       "typescript/strict/no-comments",
       "typescript/strict/max-lines",
       "typescript/strict/no-repeated-safety-reason",
+      "typescript/strict/no-wide-constant-catch",
+      "typescript/strict/require-catch-reason",
     ]);
     expect(typescriptRulePack.presets.strict).toEqual(
       typescriptRulePack.rules.map((rule) => rule.meta.id).filter((id) => !optIn.has(id)),

@@ -1,0 +1,40 @@
+{
+  "rule": "typescript/strict/require-catch-reason",
+  "positives": [
+    {
+      "corpus": "vitehub-before",
+      "file": "docs/scripts/parity.mjs",
+      "line": 262,
+      "note": "empty catch with no comment"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/agent/src/invocation/failure-cancellation.ts",
+      "line": 38,
+      "note": "empty catch with no comment"
+    },
+    {
+      "corpus": "doctor",
+      "file": "perf/lab.mjs",
+      "line": 65,
+      "note": "empty catch with no comment"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/blob/src/runtime/operations.ts",
+      "note": "empty catch followed by a comment on the same line"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "packages/agent/src/papercut-reporter.ts",
+      "note": "empty catch with a reason in the block"
+    },
+    {
+      "corpus": "vitehub-before",
+      "file": "docs/scripts/og-images.mjs",
+      "note": "empty catch with a comment on the next line"
+    }
+  ]
+}
