@@ -9,6 +9,7 @@ import {
   parentOf,
   propertyName,
   unwrapExpression,
+  walk,
 } from "../../../../core/ast.js";
 import { isFixturePath, isViteConfigFile } from "../shared.js";
 import { isFunctionNode, resourceBindings } from "./scope.js";
@@ -55,10 +56,11 @@ export function isPluginObject(
   node: Node | undefined,
   origin: PluginSource,
   program: Program,
+  requireConfigPosition = false,
 ): boolean {
   if (node?.type !== "ObjectExpression") return false;
   if (!node.properties.some(isPluginHookProperty)) return false;
-  if (origin === "path") return true;
+  if (origin === "path") return !requireConfigPosition || isPluginPosition(node, program, true);
   // A plugin-typed position is enough evidence even when a hook comes from another module.
   if (isPluginPosition(node, program)) return true;
   return (
@@ -95,7 +97,12 @@ function passesValue(parent: Node, current: Node): boolean {
   );
 }
 
-function isPluginPosition(node: Node, program: Program): boolean {
+function isPluginPosition(
+  node: Node,
+  program: Program,
+  configFile = false,
+  registrationOnly = false,
+): boolean {
   let current = node;
   for (let parent = parentOf(current); parent; parent = parentOf(current)) {
     if (
@@ -103,19 +110,28 @@ function isPluginPosition(node: Node, program: Program): boolean {
       parent.type === "TSSatisfiesExpression" ||
       parent.type === "TSTypeAssertion"
     )
-      return isVitePluginType(parent.typeAnnotation, program);
+      return !registrationOnly && isVitePluginType(parent.typeAnnotation, program);
     if (parent.type === "VariableDeclarator")
-      return parent.init === current && isVitePluginType(parent.id.typeAnnotation, program);
+      return (
+        !registrationOnly &&
+        parent.init === current &&
+        (isVitePluginType(parent.id.typeAnnotation, program) ||
+          (configFile && node === current && isRegisteredConstant(parent, program)))
+      );
     if (parent.type === "ReturnStatement")
-      return isVitePluginType(returnTypeAround(parent), program);
+      return !registrationOnly && isVitePluginType(returnTypeAround(parent), program);
     if (parent.type === "ArrowFunctionExpression")
-      return parent.body === current && isVitePluginType(parent.returnType, program);
+      return (
+        !registrationOnly && parent.body === current && isVitePluginType(parent.returnType, program)
+      );
     if (parent.type === "Property") {
       if (current.type !== "ArrayExpression" || parent.value !== current) return false;
-      if (keyName(parent) !== "plugins") return false;
+      if ((configFile ? propertyName(parent, TYPE_AND_PARENS) : keyName(parent)) !== "plugins")
+        return false;
       const configObject = parentOf(parent);
       return (
-        configObject?.type === "ObjectExpression" && isViteConfigPosition(configObject, program)
+        configObject?.type === "ObjectExpression" &&
+        isViteConfigPosition(configObject, program, configFile)
       );
     }
     if (
@@ -129,9 +145,10 @@ function isPluginPosition(node: Node, program: Program): boolean {
   return false;
 }
 
-function isViteConfigPosition(node: Node, program: Program): boolean {
+function isViteConfigPosition(node: Node, program: Program, configFile: boolean): boolean {
   let current = node;
   for (let parent = parentOf(current); parent; parent = parentOf(current)) {
+    if (configFile && parent.type === "ExportDefaultDeclaration") return true;
     if (
       parent.type === "TSAsExpression" ||
       parent.type === "TSSatisfiesExpression" ||
@@ -141,32 +158,69 @@ function isViteConfigPosition(node: Node, program: Program): boolean {
     if (parent.type === "VariableDeclarator")
       return parent.init === current && isViteConfigType(parent.id.typeAnnotation, program);
     if (parent.type === "ReturnStatement")
-      return isViteConfigType(returnTypeAround(parent), program);
+      return (
+        isViteConfigType(returnTypeAround(parent), program) ||
+        (configFile && isConfigFactory(functionAround(parent), program))
+      );
     if (parent.type === "ArrowFunctionExpression")
-      return parent.body === current && isViteConfigType(parent.returnType, program);
-    if (parent.type === "CallExpression") {
-      const callee = parent.callee;
-      if (
-        callee.type === "Identifier" &&
-        callee.name === "defineConfig" &&
-        isImportedFromVite(callee, "defineConfig", program)
-      )
-        return true;
-      if (
-        callee.type === "MemberExpression" &&
-        !callee.computed &&
-        callee.property.type === "Identifier" &&
-        callee.property.name === "defineConfig" &&
-        callee.object.type === "Identifier" &&
-        isImportedFromVite(callee.object, "*", program)
-      )
-        return true;
-    }
+      return (
+        parent.body === current &&
+        (isViteConfigType(parent.returnType, program) ||
+          (configFile && isConfigFactory(parent, program)))
+      );
+    if (parent.type === "CallExpression" && parent.arguments[0] === current)
+      if (isDefineConfigCall(parent, program)) return true;
     if (parent.type !== "TSNonNullExpression" && !passesValue(parent, current)) return false;
     current = parent;
   }
   return false;
 }
+
+function isDefineConfigCall(call: NodeOf<"CallExpression">, program: Program): boolean {
+  const { callee } = call;
+  if (callee.type === "Identifier") return isImportedFromVite(callee, "defineConfig", program);
+  return (
+    callee.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.property.type === "Identifier" &&
+    callee.property.name === "defineConfig" &&
+    callee.object.type === "Identifier" &&
+    isImportedFromVite(callee.object, "*", program)
+  );
+}
+
+/** Vite calls a function that is exported as the config or passed to `defineConfig`. */
+function isConfigFactory(fn: FunctionNode | undefined, program: Program): boolean {
+  const parent = fn && parentOf(fn);
+  if (parent?.type === "ExportDefaultDeclaration") return true;
+  return (
+    parent?.type === "CallExpression" &&
+    parent.arguments[0] === fn &&
+    isDefineConfigCall(parent, program)
+  );
+}
+
+/** Whether a `const` plugin object is listed in the `plugins` of a Vite config in the same file. */
+function isRegisteredConstant(declarator: NodeOf<"VariableDeclarator">, program: Program): boolean {
+  const { id } = declarator;
+  const declaration = parentOf(declarator);
+  if (id.type !== "Identifier" || declaration?.type !== "VariableDeclaration") return false;
+  if (declaration.kind !== "const") return false;
+  let registered = registeredPluginBindings.get(program);
+  if (!registered) {
+    const bindings = new Set<Node>();
+    const resolve = bindingResolver(program);
+    walk(program, (node) => {
+      if (node.type !== "Identifier" || !isPluginPosition(node, program, true, true)) return;
+      const binding = resolve(node);
+      if (binding) bindings.add(binding);
+    });
+    registeredPluginBindings.set(program, (registered = bindings));
+  }
+  return registered.has(id);
+}
+
+const registeredPluginBindings = new WeakMap<Program, Set<Node>>();
 
 function isViteConfigType(
   node: Node | null | undefined,
@@ -215,7 +269,7 @@ function isImportedFromVite(
   imported: string,
   program: Program,
 ): boolean {
-  const binding = resourceBindings(program)(identifier);
+  const binding = bindingResolver(program)(identifier);
   if (!binding) return false;
   let declaration = parentOf(binding);
   while (declaration && declaration.type !== "ImportDeclaration")
@@ -233,11 +287,15 @@ function importedNameOrStar(specifier: Node): string | undefined {
     : undefined;
 }
 
-/** The declared return type of the function a `return` statement belongs to. */
-function returnTypeAround(node: NodeOf<"ReturnStatement">) {
+function functionAround(node: NodeOf<"ReturnStatement">): FunctionNode | undefined {
   let current = parentOf(node);
   while (current && !isFunctionNode(current)) current = parentOf(current);
-  return current?.returnType;
+  return current;
+}
+
+/** The declared return type of the function a `return` statement belongs to. */
+function returnTypeAround(node: NodeOf<"ReturnStatement">) {
+  return functionAround(node)?.returnType;
 }
 
 const PLUGIN_TYPE_SOURCES = /^(?:vite|rollup|rolldown)$/;
@@ -360,14 +418,18 @@ export function hookFunction(
 
 const bindingResolvers = new WeakMap<Program, ReturnType<typeof resourceBindings>>();
 
+function bindingResolver(program: Program) {
+  let resolve = bindingResolvers.get(program);
+  if (!resolve) bindingResolvers.set(program, (resolve = resourceBindings(program)));
+  return resolve;
+}
+
 // Shorthand hooks such as `{ name, transform }` count when the binding is a local function.
 function localFunction(
   identifier: NodeOf<"Identifier">,
   program: Program,
 ): FunctionNode | undefined {
-  let resolve = bindingResolvers.get(program);
-  if (!resolve) bindingResolvers.set(program, (resolve = resourceBindings(program)));
-  const binding = resolve(identifier);
+  const binding = bindingResolver(program)(identifier);
   const parent = parentOf(binding);
   if (isFunctionNode(parent) && parent.type === "FunctionDeclaration" && parent.id === binding)
     return parent;

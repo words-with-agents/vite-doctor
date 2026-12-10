@@ -22,6 +22,7 @@ import { noRuntimeConfigInResponse } from "./no-runtime-config-in-response.js";
 import { requireWaitUntilForBackgroundWork } from "./require-waituntil-for-background-work.js";
 import { noUndeclaredStorageMount } from "./no-undeclared-storage-mount.js";
 import { noRequestDataInModuleState } from "./no-request-data-in-module-state.js";
+import { noSwallowedHandlerError } from "./no-swallowed-handler-error.js";
 import { requireDeclaredGuard } from "./require-declared-guard.js";
 
 export {
@@ -48,6 +49,7 @@ export {
   requireWaitUntilForBackgroundWork,
   noUndeclaredStorageMount,
   noRequestDataInModuleState,
+  noSwallowedHandlerError,
   requireDeclaredGuard,
 };
 
@@ -79,6 +81,7 @@ const strictOnlyRules = [
   noUndeclaredStorageMount,
   preferRouteMethodSuffix,
   noProcessEnvInServer,
+  noSwallowedHandlerError,
 ];
 
 const nitroRulePack = defineRulePack({
