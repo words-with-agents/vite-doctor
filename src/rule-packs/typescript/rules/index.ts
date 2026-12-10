@@ -24,11 +24,14 @@ export { noDuplicateRecognizers } from "./no-duplicate-recognizers.js";
 export { noRealmProbeOnJson } from "./no-realm-probe-on-json.js";
 export { noNeverUnderSafety } from "./no-never-under-safety.js";
 export { noRepeatedSafetyReason } from "./no-repeated-safety-reason.js";
+export { noTryThatCannotThrow } from "./no-try-that-cannot-throw.js";
 export { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 export {
   noUnvalidatedDeserialization,
   noUnvalidatedFileDeserialization,
 } from "./no-unvalidated-deserialization.js";
+export { noWideConstantCatch } from "./no-wide-constant-catch.js";
+export { requireCatchReason } from "./require-catch-reason.js";
 export { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
 
 import { defineRulePack } from "../../../core/index.js";
@@ -53,11 +56,14 @@ import { noDuplicateRecognizers } from "./no-duplicate-recognizers.js";
 import { noRealmProbeOnJson } from "./no-realm-probe-on-json.js";
 import { noNeverUnderSafety } from "./no-never-under-safety.js";
 import { noRepeatedSafetyReason } from "./no-repeated-safety-reason.js";
+import { noTryThatCannotThrow } from "./no-try-that-cannot-throw.js";
 import { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 import {
   noUnvalidatedDeserialization,
   noUnvalidatedFileDeserialization,
 } from "./no-unvalidated-deserialization.js";
+import { noWideConstantCatch } from "./no-wide-constant-catch.js";
+import { requireCatchReason } from "./require-catch-reason.js";
 import { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
 
 import { noAnyTypeAliases } from "./no-any-type-aliases.js";
@@ -91,6 +97,7 @@ const strictRules = [
   noProbeOnOwnedValue,
   noRealmProbeOnJson,
   traceExportedCallers,
+  noTryThatCannotThrow,
   requireSafetyCommentForTypeAssertion,
 ];
 
@@ -101,6 +108,8 @@ const optInRules = [
   noRepeatedSafetyReason,
   noClonedFunctions,
   noDuplicateRecognizers,
+  noWideConstantCatch,
+  requireCatchReason,
 ];
 
 const typescriptRulePack = defineRulePack({

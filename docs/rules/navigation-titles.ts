@@ -226,6 +226,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "typescript/evidence/no-unpassed-parameter": "Unpassed parameters",
   "typescript/evidence/no-unknown-type-aliases": "unknown aliases",
   "typescript/evidence/no-any-type-aliases": "any aliases",
+  "typescript/evidence/no-try-that-cannot-throw": "Try cannot throw",
   "typescript/evidence/no-widen-then-assert": "Widen then assert",
   "typescript/evidence/trace-exported-callers": "Exported callers",
   "typescript/performance/no-array-filter-map": "filter().map()",
@@ -234,6 +235,8 @@ export const ruleNavigationTitles: Record<string, string> = {
   "typescript/strict/no-cloned-functions": "Cloned functions",
   "typescript/strict/no-comments": "Comments",
   "typescript/strict/no-repeated-safety-reason": "Repeated SAFETY",
+  "typescript/strict/no-wide-constant-catch": "Wide constant catch",
+  "typescript/strict/require-catch-reason": "Catch reasons",
   "typescript/strict/require-safety-comment-for-type-assertion": "Assertion notes",
 
   "vite/assets/no-dynamic-new-url": "Dynamic new URL",

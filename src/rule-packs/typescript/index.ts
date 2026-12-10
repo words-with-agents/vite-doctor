@@ -25,10 +25,13 @@ export {
   noRealmProbeOnJson,
   noRepeatedSafetyReason,
   noRestatedUnion,
+  noTryThatCannotThrow,
   noUnpassedParameter,
   noUnknownTypeAliases,
   noUnvalidatedDeserialization,
   noUnvalidatedFileDeserialization,
+  noWideConstantCatch,
+  requireCatchReason,
   requireSafetyCommentForTypeAssertion,
   traceExportedCallers,
 } from "./rules/index.js";
