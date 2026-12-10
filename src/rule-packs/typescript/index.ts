@@ -34,5 +34,6 @@ export {
   noWideConstantCatch,
   requireCatchReason,
   requireSafetyCommentForTypeAssertion,
+  safetyWitnessRunsFirst,
   traceExportedCallers,
 } from "./rules/index.js";

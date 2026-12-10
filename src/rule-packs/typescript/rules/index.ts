@@ -34,6 +34,7 @@ export {
 export { noWideConstantCatch } from "./no-wide-constant-catch.js";
 export { requireCatchReason } from "./require-catch-reason.js";
 export { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
+export { safetyWitnessRunsFirst } from "./safety-witness-runs-first.js";
 
 import { defineRulePack } from "../../../core/index.js";
 import { noCallerChosenResultType } from "./no-caller-chosen-result-type.js";
@@ -67,6 +68,7 @@ import {
 import { noWideConstantCatch } from "./no-wide-constant-catch.js";
 import { requireCatchReason } from "./require-catch-reason.js";
 import { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
+import { safetyWitnessRunsFirst } from "./safety-witness-runs-first.js";
 
 import { noAnyTypeAliases } from "./no-any-type-aliases.js";
 import { noArrayFilterMap } from "./no-array-filter-map.js";
@@ -101,6 +103,7 @@ const strictRules = [
   traceExportedCallers,
   noTryThatCannotThrow,
   requireSafetyCommentForTypeAssertion,
+  safetyWitnessRunsFirst,
 ];
 
 const optInRules = [

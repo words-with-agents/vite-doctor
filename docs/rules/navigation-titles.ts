@@ -231,6 +231,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "typescript/evidence/no-any-type-aliases": "any aliases",
   "typescript/evidence/no-try-that-cannot-throw": "Try cannot throw",
   "typescript/evidence/no-widen-then-assert": "Widen then assert",
+  "typescript/evidence/safety-witness-runs-first": "SAFETY check order",
   "typescript/evidence/trace-exported-callers": "Exported callers",
   "typescript/performance/no-array-filter-map": "filter().map()",
   "typescript/performance/no-reduce-accumulator-copy": "Reducer copies",
