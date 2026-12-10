@@ -3,7 +3,10 @@ import type { ImportGraph, RuleContext, NuxtProjectInfo } from "../../../../../c
 import { isClientGuardedExecution } from "../../../../../core/internal/doctor-helpers/guard-context.js";
 import { isClientOnlyNuxtHookCallback } from "../../../../../core/internal/doctor-helpers/nuxt-hooks.js";
 import { isDeferredVueUseWatcherCallback } from "../../../../../core/internal/doctor-helpers/watchers.js";
-import { isFrameworkApiReference } from "../../../../../core/internal/doctor-helpers/framework-calls.js";
+import {
+  isClientLifecycleCallbackArgument,
+  isFrameworkApiReference,
+} from "../../../../../core/internal/doctor-helpers/framework-calls.js";
 import { expression } from "../../../../typescript/rules/local-evidence.js";
 import { nearestFunctionOrProgram } from "../../../../../core/rule-authoring.js";
 import { isClientOnlyPath, isClientPluginRegistration } from "../client-only-files.js";
@@ -23,6 +26,7 @@ import {
 import {
   clientPluginEntryOwner,
   findSsrCaller,
+  isStoredFunction,
   requiresNuxtSsrProof,
   type SsrCaller,
   ssrImportPath,
@@ -45,6 +49,21 @@ const TYPE_WRAPPERS: ReadonlySet<string> = new Set([
 
 // Nuxt runs these callbacks while it renders a request on the server.
 const SSR_CALLBACK_CALLEES = new Set(["defineNuxtPlugin", "defineNuxtRouteMiddleware"]);
+
+export function isClientOnlyCallSite(
+  ctx: RuleContext,
+  source: Source,
+  node: Node,
+  initialRender: boolean,
+) {
+  if (isClientLifecycleCallbackArgument(node)) return true;
+  return ctx.helpers.isClientOnlyExecutionContext(node, source.text, {
+    initialRender,
+    vueSfc: !source.isModule,
+    nuxt: callerNuxt(ctx, source.file),
+    emptyOnServer: stateEmptyOnServer(ctx, source.file),
+  });
+}
 
 export function ssrCallSite(
   ctx: RuleContext,
@@ -99,22 +118,14 @@ export function ssrCallSite(
     isDeferredVueUseWatcherCallback(node, source.text, nuxt)
   )
     return null;
-  if (
-    !positive &&
-    ctx.helpers.isClientOnlyExecutionContext(node, source.text, {
-      initialRender,
-      vueSfc: !source.isModule,
-      nuxt,
-      emptyOnServer: stateEmptyOnServer(ctx, source.file),
-    })
-  )
-    return null;
+  if (!positive && isClientOnlyCallSite(ctx, source, node, initialRender)) return null;
   let fn = nearestFunctionOrProgram(parentOf(node));
   if (prefetchRegistration && source.isModule && fn?.type === "Program") return undefined;
   while (fn && fn.type !== "Program") {
     if (positive && fn.generator) return undefined;
     if (isRouterScrollBehavior(source, fn)) return null;
     if (isVueUseClientCallbackRegistration(ctx, source, fn)) return null;
+    if (!positive && isStoredFunction(ctx, source, fn, initialRender)) return null;
     if (positive && isClientOnlyNuxtHookCallback(fn, nuxt)) return null;
     const pluginEntry = clientPluginEntryOwner(ctx, source, fn);
     if (pluginEntry) {
