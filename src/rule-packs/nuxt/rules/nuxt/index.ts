@@ -48,6 +48,7 @@ import { noExplicitAutoImport } from "./no-explicit-auto-import.js";
 import { preferAliasOverRelativeParent } from "./prefer-alias-over-relative-parent.js";
 import { noConflictingUseFetchImport } from "./no-conflicting-use-fetch-import.js";
 import { noAutoImportCollision } from "./no-auto-import-collision.js";
+import { noRestatedAutoImport } from "./no-restated-auto-import.js";
 import { noRawFetchInSetup } from "./no-raw-fetch-in-setup.js";
 import { asyncDataNoMutationMethods } from "./async-data-no-mutation-methods.js";
 import { noManualActionUseFetch } from "./no-manual-action-usefetch.js";
@@ -203,6 +204,7 @@ const strictOnlyRules = [
   requireClientOnlyFallback,
   noUpwardLayerImport,
   noSwallowedAsyncDataError,
+  noRestatedAutoImport,
 ];
 
 const nuxtRulePack = defineRulePack({

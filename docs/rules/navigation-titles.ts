@@ -93,6 +93,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "nuxt/hydration/prefer-usecookie-for-initial-client-state": "useCookie state",
   "nuxt/hydration/require-clientonly-fallback": "ClientOnly fallback",
   "nuxt/imports/no-auto-import-collision": "Name collisions",
+  "nuxt/imports/no-restated-auto-import": "Copied auto-imports",
   "nuxt/imports/no-conflicting-usefetch-import": "Shadowed useFetch",
   "nuxt/imports/prefer-alias-over-relative-parent": "Deep relative paths",
   "nuxt/imports/no-explicit-auto-import": "Redundant imports",
