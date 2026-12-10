@@ -2,7 +2,7 @@ import type { ComponentFacts, ComponentUsageEdge, SourceRange } from "../../../.
 import { diagnostics } from "../../diagnostics.js";
 import { camelize } from "../../../../core/internal/component-facts.js";
 import { displayName } from "./component-usage.js";
-import { createRule } from "./shared.js";
+import { createRule, isEmitListener } from "./shared.js";
 
 const RULE_ID = "vue/attrs/no-multi-root-fallthrough";
 const NUXT_LAZY_HYDRATION_EMITS = new Set(["hydrated"]);
@@ -130,14 +130,4 @@ function fallthroughAttributes(
     dropped.push({ name, range, listener });
   }
   return dropped.sort((a, b) => a.range.start - b.range.start);
-}
-
-function isEmitListener(emits: Set<string>, key: string): boolean {
-  const handler = key.slice(2);
-  const name = handler === "Once" ? handler : handler.replace(/Once$/, "");
-  return (
-    emits.has(name.charAt(0).toLowerCase() + name.slice(1)) ||
-    emits.has(name.replace(/\B([A-Z])/g, "-$1").toLowerCase()) ||
-    emits.has(name)
-  );
 }

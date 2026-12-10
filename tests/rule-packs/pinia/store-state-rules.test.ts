@@ -157,6 +157,7 @@ test.each(serverPluginCases)(
           root,
           framework: "nuxt",
           cache: false,
+          extends: ["auto", "pinia/strict"],
           rules: pinia.noModuleScopeStore.meta.id,
         });
         return result.diagnostics.map((item) => relative(root, item.file!)).sort();

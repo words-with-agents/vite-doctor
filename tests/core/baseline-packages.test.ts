@@ -264,6 +264,34 @@ test("a workspace recognizes a baseline first written from a package", async () 
   expect(result.summary.baseline).toEqual({ recorded: 1, resolved: 0, added: 1 });
 });
 
+test("a workspace recognizes repeated reasonless directives baselined from a package", async () => {
+  const { root, put, run } = workspace([]);
+  put(
+    "packages/a/src/live.ts",
+    [
+      "export function first() {",
+      "  // doctor-disable-next-line *",
+      "  return 1;",
+      "}",
+      "export function second() {",
+      "  // doctor-disable-next-line *",
+      "  return 2;",
+      "}",
+    ].join("\n"),
+  );
+  const recorded = await run({
+    root: join(root, "packages/a"),
+    analyses: "graph",
+    updateBaseline: true,
+  });
+  expect(recorded.diagnostics.map(({ code }) => code)).toEqual(["DOC0045", "DOC0045"]);
+
+  const filtered = await run({ analyses: "graph", newOnly: true });
+  expect(filtered.diagnostics).toEqual([]);
+  expect(filtered.suppressedDiagnostics?.map(({ code }) => code)).toEqual(["DOC0045", "DOC0045"]);
+  expect(filtered.summary.baseline).toEqual({ recorded: 2, added: 0 });
+});
+
 test.each(["ordinary source", "Nuxt module source"])(
   "workspace and package-local runs agree on comment fingerprints for %s",
   async (sourceKind) => {

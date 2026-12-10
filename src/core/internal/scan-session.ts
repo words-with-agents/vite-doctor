@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { matchesGlob } from "node:path";
-import { relative, resolve } from "pathe";
+import { isAbsolute, relative, resolve } from "pathe";
 import type { DoctorConfig, DoctorRunOptions } from "../config.js";
 import {
   defineRulePack,
@@ -51,6 +51,7 @@ import { sha256 } from "./utils.js";
 import { owningWorkspacePackage } from "./workspace-packages.js";
 import { doctorInternalDiagnostics } from "../internal-diagnostic-handles.js";
 import { projectWorkspacePackages } from "./applicability.js";
+import { projectRootPaths } from "./root-paths.js";
 import {
   collectRuleReplacements,
   loadInactiveRuleIds,
@@ -91,6 +92,7 @@ export interface ScanSession {
    * Only those Rules run on it; Project Inventory, graphs, and analyses never see it.
    */
   testFiles: ScanFileEntry[];
+  unselectedTestFiles: ScanFileEntry[];
   gitChanges?: AvailableGitChangeInventory;
   /**
    * Set when the run reports only some files (`changed`, `since`, or `affectedFiles`), so it can
@@ -156,9 +158,17 @@ export interface ResolvedRuleOverride {
 }
 
 export async function createScanSession(
-  options: DoctorRunOptions & { [loadInactiveRuleIds]?: () => Promise<ReadonlySet<string>> },
+  input: DoctorRunOptions & { [loadInactiveRuleIds]?: () => Promise<ReadonlySet<string>> },
 ): Promise<ScanSession> {
-  const root = resolve(options.root ?? options.project?.root ?? process.cwd());
+  // Nuxt manifests, Vite module ids and the shell's working directory all name real paths.
+  const { root, resolvePath } = projectRootPaths(
+    input.root ?? input.project?.root ?? process.cwd(),
+  );
+  const options = {
+    ...input,
+    affectedFiles: input.affectedFiles?.map(resolvePath),
+    declarativeConfigFile: input.declarativeConfigFile && resolvePath(input.declarativeConfigFile),
+  };
   const timings: Record<string, number> = {};
   const phases: Record<string, number> = {};
 
@@ -172,11 +182,15 @@ export async function createScanSession(
   started = performance.now();
   // Runs reassign `inventory` and `evidenceGaps` on the project, so a shared inventory is copied first.
   const project = options.project
-    ? { ...options.project }
+    ? { ...options.project, root }
     : await detectProject(root, options.framework ?? "auto", options.runtimeTarget);
   validateConfigAnalyses(project.nuxt?.doctorConfig?.analyses, project.nuxt?.manifestPath);
   validateConfigGuards(project.nuxt?.doctorConfig?.guards, project.nuxt?.manifestPath);
   config = resolveProjectDoctorConfig(project, options.config);
+  const configuredCache = config.cache?.dir;
+  if (configuredCache && isAbsolute(configuredCache)) {
+    config = { ...config, cache: { ...config.cache, dir: resolvePath(configuredCache) } };
+  }
   sessionBase.config = config;
   if (config.guards) project.guards = config.guards;
   const fromConfig = config.extensions === options.config?.extensions;
@@ -261,6 +275,7 @@ export async function createScanSession(
     evidenceSources,
     files,
     testFiles: sourceInventory.testFiles,
+    unselectedTestFiles: [],
     hasGitIgnoredSources: sourceInventory.hasGitIgnoredSources,
     gitChanges: sourceInventory.git,
     scopedReport: Boolean(sourceInventory.git || options.affectedFiles),
@@ -296,12 +311,13 @@ export async function createScanSession(
     ruleTimings: new Map(),
     fileRuleRuns: new Map(),
   };
-  // Only opted-in Rules read test files, so a test file none of them runs on stays unparsed and
-  // uncounted, the same as an excluded file.
+  // Keep the unparsed tests separate so metrics can report the gap without running Rules on them.
   const testRules = selection.rules.filter(analyzesTestFiles);
-  session.testFiles = session.testFiles.filter((file) =>
-    testRules.some((rule) => runsRuleOnTestFile(session, rule, file)),
-  );
+  session.testFiles = session.testFiles.filter((file) => {
+    if (testRules.some((rule) => runsRuleOnTestFile(session, rule, file))) return true;
+    session.unselectedTestFiles.push(file);
+    return false;
+  });
   return session;
 }
 

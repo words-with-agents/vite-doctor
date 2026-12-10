@@ -28,7 +28,7 @@ export const noCrossRealmBuiltinInstanceof = createRule({
         invalid:
           "// src/index.ts of a published library\nexport function toSandboxError(error: unknown): Error {\n  if (error instanceof Error) return error\n  return new Error(String(error))\n}",
         valid:
-          "import { isError } from './guards'\n\nexport function toSandboxError(error: unknown): Error {\n  if (isError(error)) return error\n  return new Error(String(error))\n}",
+          "import { isError } from './guards.js'\n\nexport function toSandboxError(error: unknown): Error {\n  if (isError(error)) return error\n  return new Error(String(error))\n}",
       },
     ],
     category: "boundaries",

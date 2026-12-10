@@ -28,7 +28,7 @@ export const noCrossRealmWebInstanceof = createRule({
         invalid:
           "// src/index.ts of a published library\nexport function bufferByteLength(value: unknown): number | undefined {\n  if (value instanceof ArrayBuffer) return value.byteLength\n  return undefined\n}",
         valid:
-          "import { readArrayBufferByteLength } from './guards'\n\nexport function bufferByteLength(value: unknown): number | undefined {\n  return readArrayBufferByteLength(value)\n}",
+          "import { readArrayBufferByteLength } from './guards.js'\n\nexport function bufferByteLength(value: unknown): number | undefined {\n  return readArrayBufferByteLength(value)\n}",
       },
     ],
     category: "boundaries",

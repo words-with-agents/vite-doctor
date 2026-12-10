@@ -129,6 +129,7 @@ export function unguardedSensitiveHandlers(
         .filter(
           (handler) =>
             ctx.fs.exists(handler.file) &&
+            (handler.route !== undefined || !DEPENDENCY_FILE.test(handler.file)) &&
             (isSensitive(
               handler.file,
               resolvedHandlers
@@ -148,6 +149,8 @@ export function unguardedSensitiveHandlers(
     ),
   ];
 }
+
+const DEPENDENCY_FILE = /(?:^|[\\/])node_modules[\\/]/;
 
 const RESTRICTED_SEGMENT =
   /(?:^|\/)(?:auth|sessions?|admin|accounts?|me|profiles?|private|billing|settings)(?:[./]|$)/i;

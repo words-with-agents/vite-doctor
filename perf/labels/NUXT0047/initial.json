@@ -1,0 +1,30 @@
+{
+  "rule": "nuxt/routing/no-router-navigation-in-setup",
+  "positives": [
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/pages/galgame/collection/[id].vue",
+      "line": 19,
+      "note": "router.replace() in an alias redirect page at setup"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "sink",
+      "file": "app/middleware/auth.global.ts",
+      "note": "navigateTo in middleware"
+    },
+    {
+      "corpus": "nuxt-devtools",
+      "file": "packages/devtools/client/components/StorageDetails.vue",
+      "line": 34,
+      "note": "inside a nuxtApp.hook callback"
+    },
+    {
+      "corpus": "sink",
+      "file": "app/pages/dashboard/link.vue",
+      "line": 82,
+      "note": "router.replace inside a store onLinkUpdate callback"
+    }
+  ]
+}

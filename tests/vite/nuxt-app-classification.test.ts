@@ -298,7 +298,12 @@ test("nuxt/kit modules with only a Nuxt devDependency retain module diagnostics"
     "src/module.ts":
       "import { defineNuxtModule } from 'nuxt/kit'; export default defineNuxtModule({ setup() {} })",
   });
-  const result = await runViteDoctor({ root, cache: false, rules: "nuxt/module/require-meta" });
+  const result = await runViteDoctor({
+    root,
+    cache: false,
+    rules: "nuxt/module/require-meta",
+    extends: ["auto", "nuxt/strict"],
+  });
   expect(result.diagnostics.some((item) => item.ruleId === "nuxt/module/require-meta")).toBe(true);
 });
 
@@ -313,7 +318,12 @@ test("integration-only projects execute Nuxt security rules", async () => {
       "import { useHead } from '#imports'; useHead({ script: [{ innerHTML: useRoute().query.code }] })",
   });
   const rule = "nuxt/security/no-unsafe-usehead-script";
-  const result = await runViteDoctor({ root, cache: false, rules: rule });
+  const result = await runViteDoctor({
+    root,
+    cache: false,
+    rules: rule,
+    extends: ["auto", "nuxt/strict"],
+  });
   expect(result.diagnostics.some((item) => item.ruleId === rule)).toBe(true);
 });
 

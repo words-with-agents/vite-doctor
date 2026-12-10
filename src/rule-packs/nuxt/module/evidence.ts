@@ -44,6 +44,7 @@ export type NitroHandler = {
 // The Nitro options Doctor reads. Nitro 2 and 3 both fit, so this does not name either version.
 export type NitroOptions = {
   dev?: boolean;
+  static?: boolean;
   preset?: string;
   baseURL?: string;
   buildDir?: string;
@@ -98,6 +99,8 @@ export type ComponentDirs = Array<ComponentsOptions["dirs"][number] | null | und
 export type NuxtDoctorEvidence = {
   perfManifestNonce?: string;
   nitroOptions?: NitroOptions;
+  nitroBuildPreset?: string;
+  nitroBuildStatic?: boolean;
   nitroMajorVersion?: number;
   routeRulePageMtimes?: NuxtDoctorManifest["routeRulePageMtimes"];
   routeRulePageInventory?: NuxtDoctorManifest["routeRulePageInventory"];

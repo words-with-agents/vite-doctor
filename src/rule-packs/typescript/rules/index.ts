@@ -21,6 +21,8 @@ export { noObjectParameters } from "./no-object-parameters.js";
 export { noProbeOnOwnedValue } from "./no-probe-on-owned-value.js";
 export { noDuplicateRecognizers } from "./no-duplicate-recognizers.js";
 export { noRealmProbeOnJson } from "./no-realm-probe-on-json.js";
+export { noNeverUnderSafety } from "./no-never-under-safety.js";
+export { noRepeatedSafetyReason } from "./no-repeated-safety-reason.js";
 export { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 export {
   noUnvalidatedDeserialization,
@@ -47,6 +49,8 @@ import { noObjectParameters } from "./no-object-parameters.js";
 import { noProbeOnOwnedValue } from "./no-probe-on-owned-value.js";
 import { noDuplicateRecognizers } from "./no-duplicate-recognizers.js";
 import { noRealmProbeOnJson } from "./no-realm-probe-on-json.js";
+import { noNeverUnderSafety } from "./no-never-under-safety.js";
+import { noRepeatedSafetyReason } from "./no-repeated-safety-reason.js";
 import { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 import {
   noUnvalidatedDeserialization,
@@ -60,15 +64,13 @@ import { noKnownValueWidening } from "./no-known-value-widening.js";
 import { noWidenThenAssert } from "./no-widen-then-assert.js";
 import { noReduceAccumulatorCopy } from "./no-reduce-accumulator-copy.js";
 
-const recommendedRules = [noUnvalidatedDeserialization];
-
 const strictRules = [
   noArrayFilterMap,
   noKnownValueWidening,
   noWidenThenAssert,
   noReduceAccumulatorCopy,
   noCallerChosenResultType,
-  ...recommendedRules,
+  noUnvalidatedDeserialization,
   noUnvalidatedFileDeserialization,
   noCrossRealmWebInstanceof,
   noCrossRealmBuiltinInstanceof,
@@ -76,6 +78,7 @@ const strictRules = [
   noFallbackAfterProof,
   noIdentityHelperAssertion,
   noInheritedKeyLookup,
+  noNeverUnderSafety,
   noObjectParameters,
   noRestatedUnion,
   noUnknownTypeAliases,
@@ -89,7 +92,13 @@ const strictRules = [
   requireSafetyCommentForTypeAssertion,
 ];
 
-const optInRules = [noChainedTypeAssertions, noComments, maxLines, noDuplicateRecognizers];
+const optInRules = [
+  noChainedTypeAssertions,
+  noComments,
+  maxLines,
+  noRepeatedSafetyReason,
+  noDuplicateRecognizers,
+];
 
 const typescriptRulePack = defineRulePack({
   name: "vite-doctor/typescript",
@@ -99,7 +108,7 @@ const typescriptRulePack = defineRulePack({
   },
   rules: [...strictRules, ...optInRules],
   presets: {
-    recommended: recommendedRules.map((rule) => rule.meta.id),
+    recommended: [],
     strict: strictRules.map((rule) => rule.meta.id),
   },
 });

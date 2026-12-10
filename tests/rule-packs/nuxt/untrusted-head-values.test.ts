@@ -1,5 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import { createProjectFixture } from "../../../src/core/testkit.ts";
+import { nuxtRulePacks } from "../../../src/rule-packs/nuxt/rules/index.ts";
 import { runNuxtAppRuleFixture } from "../../rule-fixtures.ts";
 import { preferUseHeadSafeForUntrustedValues as rule } from "../../../src/rule-packs/nuxt/rules/nuxt/prefer-use-head-safe-for-untrusted-values.ts";
 
@@ -278,6 +279,43 @@ test.each([
 });
 
 test.each([
+  "link: [{ rel: 'canonical', href: computed(() => `https://sink.cool${route.path}`) }]",
+  "link: [{ rel: 'canonical', href: 'https://sink.cool' + route.path }]",
+  "link: [{ rel: 'canonical', href: `https://sink.cool/${section}` }]",
+  "link: [{ rel: 'canonical', href: 'https://sink.cool/' + section }]",
+  "link: [{ rel: 'canonical', href: `https://sink.cool${route.path}/${section}` }]",
+])("sink app/app.vue: keeps a canonical on a fixed origin quiet: %s", async (field) => {
+  const result = await runNuxtAppRuleFixture(
+    rule,
+    `<script setup lang="ts">
+      const route = useRoute()
+      const section = route.path.split('/')[1]
+      useHead(() => ({ ${field} }))
+    </script>`,
+  );
+  expect(result.diagnostics).toEqual([]);
+});
+
+test.each([
+  "link: [{ rel: 'canonical', href: `${route.query.origin}${route.path}` }]",
+  "link: [{ rel: 'canonical', href: `https://sink.cool${route.query.next}` }]",
+  "link: [{ rel: 'canonical', href: `https://${route.path}` }]",
+  "link: [{ rel: 'canonical', href: `https://docs-${section}.example.com/` }]",
+  "link: [{ rel: 'canonical', href: 'https://docs-' + section + '.example.com/' }]",
+  "link: [{ rel: 'canonical', href: `https://sink.cool${section}${route.path}` }]",
+])("reports a canonical whose origin or query part is untrusted: %s", async (field) => {
+  const result = await runNuxtAppRuleFixture(
+    rule,
+    `<script setup lang="ts">
+      const route = useRoute()
+      const section = route.path.split('/')[1]
+      useHead(() => ({ ${field} }))
+    </script>`,
+  );
+  expect(result.diagnostics.map(({ code }) => code)).toEqual(["NUXT0056"]);
+});
+
+test.each([
   `const seo = { path: useRoute().path, head: { link: [{ rel: 'canonical', href: (): string => seo.path }] } }
    useHead(seo.head)`,
   `const metadata = { link: [{ rel: 'canonical', href: useRoute().query.url }] }
@@ -386,4 +424,10 @@ test.each([
 ])("accepts runtime title and meta content that Unhead escapes in %s", async (_case, source) => {
   const result = await runNuxtAppRuleFixture(rule, `<script setup lang="ts">${source}</script>`);
   expect(result.diagnostics).toEqual([]);
+});
+
+test("NUXT0056 is part of the strict preset only", () => {
+  const nuxtPack = nuxtRulePacks().find((pack) => pack.name === "vite-doctor/nuxt");
+  expect(nuxtPack?.presets.recommended).not.toContain(rule.meta.id);
+  expect(nuxtPack?.presets.strict).toContain(rule.meta.id);
 });

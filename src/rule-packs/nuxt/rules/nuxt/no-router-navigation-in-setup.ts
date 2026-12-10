@@ -1,7 +1,9 @@
 import { classifyExecutionEvidence, createRule, isClientOnlyPath, report } from "./shared.js";
+import { isSingleNuxtApp } from "./file-classification.js";
 import { isFunctionNode } from "./async-data.js";
 import { createNuxtRuntimeEvidence } from "./evidence.js";
 import { routingCalleeName, routingReferences } from "./routing-bindings.js";
+import { storeListener } from "./routing-store-listeners.js";
 import type { RuleContext } from "../../../../core/index.js";
 import {
   parentOf,
@@ -27,7 +29,12 @@ export const noRouterNavigationInSetup = createRule({
   },
   create(ctx) {
     const evidence = createNuxtRuntimeEvidence(ctx);
-    if (!evidence.isRuntimeAppFile() || isClientOnlyPath(ctx.file.relativePath)) return;
+    if (
+      !evidence.isRuntimeAppFile() ||
+      isClientOnlyPath(ctx.file.relativePath) ||
+      (ctx.project.nuxt?.ssrDisabled && isSingleNuxtApp(ctx))
+    )
+      return;
     const visit = (node: NodeOf<"CallExpression" | "NewExpression">) => {
       if (!["router.push", "router.replace"].includes(ctx.helpers.getCalleeName(node) ?? ""))
         return;
@@ -51,7 +58,7 @@ export const noRouterNavigationInSetup = createRule({
           "warn",
           "routing",
           later
-            ? `${callee}() is inside a callback that ${later.callee}() may run later; Doctor could not confirm that ${later.callee} is the VueUse function, so this may not run during setup.`
+            ? `${callee}() is inside a callback that ${later.callee}() may run later; Doctor could not confirm ${later.evidence}, so this may not run during setup.`
             : `${callee}() appears to run during setup. Trigger navigation from a client event/lifecycle guard, route middleware, or use navigateTo() in universal contexts.`,
           "Move navigation into a client event, lifecycle guard, route middleware, or navigateTo().",
           later ? "heuristic-low" : undefined,
@@ -108,8 +115,8 @@ function isNuxtAppReceiver(ctx: RuleContext, input: Node): boolean {
 function laterCallback(
   ctx: RuleContext,
   node: Node,
-): "registered" | { callee: string } | undefined {
-  let unresolved: { callee: string } | undefined;
+): "registered" | { callee: string; evidence: string } | undefined {
+  let unresolved: { callee: string; evidence: string } | undefined;
   for (let child = node, parent = parentOf(node); parent;) {
     if (
       parent.type === "CallExpression" &&
@@ -125,6 +132,15 @@ function laterCallback(
         isNuxtAppReceiver(ctx, callee.object)
       )
         return "registered";
+      if (args.some((arg) => arg === child) && callee.type === "MemberExpression") {
+        const listener = storeListener(ctx, callee, args.length === 1 && args[0] === child);
+        if (listener?.verified) return "registered";
+        if (listener)
+          unresolved ??= {
+            callee: listener.method,
+            evidence: "that the store defers the callback",
+          };
+      }
       if (args[0] === child || args[1] === child) {
         const name = routingCalleeName(ctx, parent.callee, VUEUSE_IMPORT_SOURCES);
         const named = name ?? (callee.type === "Identifier" ? callee.name : undefined);
@@ -138,7 +154,7 @@ function laterCallback(
               optionIsDisabled(args.at(2), "immediate"));
           if (deferred) {
             if (name) return "registered";
-            unresolved ??= { callee: named };
+            unresolved ??= { callee: named, evidence: `that ${named} is the VueUse function` };
           }
         }
       }

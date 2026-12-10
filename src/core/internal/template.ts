@@ -1,8 +1,9 @@
-import { DecodingMode, EntityDecoder, htmlDecodeTree } from "entities/decode";
+import { DecodingMode, HtmlEntityDecoder } from "entities/decode";
 import type { SFCDescriptor, SFCTemplateBlock } from "@vue/compiler-sfc";
 import type {
   TemplateAstNode,
   TemplateAttributeNode,
+  TemplateChildNode,
   TemplateCommentNode,
   TemplateDirectiveNode,
   TemplateElementNode,
@@ -335,7 +336,7 @@ export function templateExpressionText(
 function decodedOffsets(raw: string, content: string, mode: DecodingMode): number[] | undefined {
   const offsets: number[] = [];
   let decoded = "";
-  const decoder = new EntityDecoder(htmlDecodeTree, (codePoint) => {
+  const decoder = new HtmlEntityDecoder((codePoint) => {
     decoded += String.fromCodePoint(codePoint);
   });
   let start = 0;
@@ -422,6 +423,91 @@ export function findTemplateDirective(
       return prop;
   }
   return undefined;
+}
+
+/** The direct child on a Transition's default-slot path; an outlet may still expand. */
+export function transitionDefaultChild(
+  element: TemplateElementNode,
+): TemplateElementNode | undefined {
+  if (
+    element.tagType !== 1 ||
+    (element.tag !== "Transition" && element.tag !== "transition") ||
+    findTemplateAttribute(element, "is")?.value?.content.startsWith("vue:") ||
+    findTemplateDirective(element, "bind", "is")
+  )
+    return undefined;
+  return singleSlotChildren(element)?.get("default")?.child;
+}
+
+/** Whether a slot supplies one element or component VNode without expanding an outlet. */
+export function slotHasSingleVNode(element: TemplateElementNode, name: string): boolean {
+  const content = singleSlotChildren(element)?.get(name)?.content;
+  return content?.tagType === 0 || content?.tagType === 1;
+}
+
+function staticSlotName(slot: TemplateDirectiveNode | undefined) {
+  if (!slot?.arg) return "default";
+  return slot.arg.isStatic ? slot.arg.content : undefined;
+}
+
+interface SingleSlotChild {
+  child: TemplateElementNode;
+  content: TemplateElementNode;
+}
+
+/** Slots whose top-level content is known to be one element, component, or outlet. */
+export function singleSlotChildren(element: TemplateElementNode) {
+  const ownSlot = findTemplateDirective(element, "slot");
+  const implicitName = staticSlotName(ownSlot);
+  if (implicitName === undefined) return undefined;
+  const slots = new Map<string, SingleSlotChild | undefined>();
+  for (const child of element.children) {
+    if (ignorableSlotChild(child)) continue;
+    let name = implicitName;
+    let single: SingleSlotChild | undefined;
+    if (child.type === TemplateNodeType.ELEMENT && child.tagType === 3) {
+      const slot = findTemplateDirective(child, "slot");
+      if (slot) {
+        const explicitName = staticSlotName(slot);
+        if (ownSlot || explicitName === undefined) return undefined;
+        name = explicitName;
+        const children = child.children.filter((content) => !ignorableSlotChild(content));
+        const [content] = children;
+        if (
+          children.length === 1 &&
+          isSingleSlotElement(content) &&
+          !child.props.some((prop) => prop.type === TemplateNodeType.DIRECTIVE && prop !== slot)
+        )
+          single = { child, content };
+      }
+    } else if (isSingleSlotElement(child)) single = { child, content: child };
+    slots.set(name, slots.has(name) ? undefined : single);
+  }
+  return slots;
+}
+
+function ignorableSlotChild(child: TemplateChildNode) {
+  return (
+    child.type === TemplateNodeType.COMMENT ||
+    (child.type === TemplateNodeType.TEXT && !child.content.trim())
+  );
+}
+
+function isSingleSlotElement(child: TemplateChildNode): child is TemplateElementNode {
+  return (
+    child.type === TemplateNodeType.ELEMENT && child.tagType !== 3 && !hasTemplateRenderGuard(child)
+  );
+}
+
+export function hasTemplateRenderGuard(element: TemplateElementNode): boolean {
+  return element.props.some(
+    (prop) =>
+      prop.type === TemplateNodeType.DIRECTIVE &&
+      (prop.name === "if" ||
+        prop.name === "else-if" ||
+        prop.name === "else" ||
+        prop.name === "for"),
+  );
 }
 
 const directiveBindings = new WeakMap<TemplateDirectiveNode, string[]>();

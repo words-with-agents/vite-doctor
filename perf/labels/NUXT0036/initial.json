@@ -1,0 +1,5 @@
+{
+  "rule": "nuxt/imports/no-explicit-auto-import",
+  "positives": [],
+  "controls": []
+}

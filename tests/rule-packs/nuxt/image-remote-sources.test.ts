@@ -5,6 +5,7 @@ import { expect, test } from "vite-plus/test";
 import { runViteDoctor } from "../../../src/doctor.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
 import {
+  nuxtImageRulePack,
   preferNuxtImg,
   preferNuxtPictureForFormats,
 } from "../../../src/rule-packs/nuxt/rules/nuxt-image.ts";
@@ -236,4 +237,9 @@ test("format advice for a single pinned format is reported by the strict preset 
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("NUXT0006 is part of the strict preset only", () => {
+  expect(nuxtImageRulePack.presets.recommended).not.toContain(preferNuxtImg.meta.id);
+  expect(nuxtImageRulePack.presets.strict).toContain(preferNuxtImg.meta.id);
 });

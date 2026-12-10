@@ -24,9 +24,11 @@ import {
   findTemplateDirective,
   parseTemplateExpression,
   parseTemplateParameter,
+  singleSlotChildren,
   TemplateNodeType,
   templateDirectiveBindings,
   templateRoots,
+  transitionDefaultChild,
 } from "./template.js";
 
 const BUILT_IN_COMPONENTS = new Set([
@@ -66,9 +68,11 @@ interface WalkPlace {
   loopTargets: LoopTarget[];
   inFor: boolean;
   conditional: boolean;
+  guarded: boolean;
   parent: ComponentUsageFact["parent"];
   host?: ComponentSlotHost;
   builtInHosts: string[];
+  blockedByBuiltIn?: boolean;
   wrappers: ComponentUsageFact["wrappers"];
 }
 
@@ -110,15 +114,21 @@ export function walkComponentTemplate(
   }
   facts.rootNodes = facts.roots.length;
   for (const child of root.children)
-    walkChild(walk, child, {
-      scope: [],
-      loopTargets: [],
-      inFor: false,
-      conditional: false,
-      parent: undefined,
-      builtInHosts: [],
-      wrappers: [],
-    });
+    walkChild(
+      walk,
+      child,
+      {
+        scope: [],
+        loopTargets: [],
+        inFor: false,
+        conditional: false,
+        guarded: false,
+        parent: undefined,
+        builtInHosts: [],
+        wrappers: [],
+      },
+      true,
+    );
 }
 
 function rootBranch(element: TemplateElementNode, rangeOf: RangeOf): ComponentRootBranch {
@@ -133,7 +143,12 @@ function locRange(rangeOf: RangeOf, node: TemplateChildNode): SourceRange {
   return rangeOf(node.loc.start.offset, node.loc.end.offset);
 }
 
-function walkChild(walk: TemplateWalk, node: TemplateChildNode, place: WalkPlace): void {
+function walkChild(
+  walk: TemplateWalk,
+  node: TemplateChildNode,
+  place: WalkPlace,
+  atRoot = false,
+): void {
   if (node.type === TemplateNodeType.TEXT) {
     if (node.content.trim()) walk.facts.ownMarkup = true;
     return;
@@ -144,13 +159,26 @@ function walkChild(walk: TemplateWalk, node: TemplateChildNode, place: WalkPlace
     return;
   }
   if (node.type !== TemplateNodeType.ELEMENT) return;
-  walkElement(walk, node, place);
+  walkElement(walk, node, place, atRoot);
 }
 
-function walkElement(walk: TemplateWalk, element: TemplateElementNode, place: WalkPlace): void {
+function walkElement(
+  walk: TemplateWalk,
+  element: TemplateElementNode,
+  place: WalkPlace,
+  atRoot: boolean,
+): void {
   const { parent, wrappers } = place;
   const own = elementPlace(element, place);
   const kind = elementKind(element);
+  const guarded =
+    place.guarded ||
+    (!atRoot &&
+      element.props.some(
+        (prop) =>
+          prop.type === TemplateNodeType.DIRECTIVE &&
+          (prop.name === "if" || prop.name === "else-if" || prop.name === "else"),
+      ));
   if (kind === "markup") walk.facts.ownMarkup = true;
   const dynamic = readDynamicRender(walk, element, own, wrappers);
   const here = {
@@ -167,6 +195,9 @@ function walkElement(walk: TemplateWalk, element: TemplateElementNode, place: Wa
     walk.facts.slotOutlets.push({
       name: slotOutletName(element),
       ...here,
+      ...(own.conditional && !guarded && { unguardedInRoot: true as const }),
+      ...(place.builtInHosts.length > 0 &&
+        !place.blockedByBuiltIn && { builtInHostsForwardSlot: true as const }),
       range: locRange(walk.rangeOf, element),
     });
   for (const prop of element.props) readProp(walk, { element, kind, usage, dynamic }, prop);
@@ -179,6 +210,7 @@ function walkElement(walk: TemplateWalk, element: TemplateElementNode, place: Wa
     inFor: own.inFor,
     // Fallback content of a <slot> renders only when the caller passes nothing.
     conditional: own.conditional || kind === "slot",
+    guarded: guarded || kind === "slot",
     parent:
       element.tagType === 3
         ? parent
@@ -190,20 +222,33 @@ function walkElement(walk: TemplateWalk, element: TemplateElementNode, place: Wa
     wrappers: childWrappers(walk, element, own.scope, place),
     ...(place.host && { host: place.host }),
     builtInHosts: builtIn ? [...place.builtInHosts, element.tag] : place.builtInHosts,
+    blockedByBuiltIn: place.blockedByBuiltIn,
   };
   const ownSlot = slotName(findTemplateDirective(element, "slot"));
+  const forwardedChild = builtIn ? transitionDefaultChild(element) : undefined;
+  const singleChildren = usage ? singleSlotChildren(element) : undefined;
   for (const child of element.children) {
     const slot = child.type === TemplateNodeType.ELEMENT ? slotTemplateName(child) : undefined;
-    if (usage)
+    if (usage) {
+      const name = slot === undefined ? (ownSlot === undefined ? "default" : ownSlot) : slot;
+      const single = name === null ? undefined : singleChildren?.get(name);
       walkChild(walk, child, {
         ...childPlace,
         host: {
           usage: usageIndex,
-          slot: slot === undefined ? (ownSlot === undefined ? "default" : ownSlot) : slot,
+          slot: name,
+          ...(single?.child === child &&
+            (single.content.tagType === 0 || single.content.tagType === 1) && {
+              singleVNode: true as const,
+            }),
         },
       });
-    else if (builtIn && slot !== undefined && slot !== "default")
-      walkChild(walk, child, { ...childPlace, conditional: true });
+    } else if (builtIn && child !== forwardedChild)
+      walkChild(walk, child, {
+        ...childPlace,
+        blockedByBuiltIn: true,
+        conditional: childPlace.conditional || (slot !== undefined && slot !== "default"),
+      });
     else walkChild(walk, child, childPlace);
   }
 }
@@ -562,9 +607,17 @@ function readUsageDirective(
   usage.directives.push(prop.name);
 }
 
-function listenerKey(event: string, modifiers: string[]): string {
+export function listenerKey(
+  event: string,
+  modifiers: readonly string[],
+  nativeElement = false,
+): string {
   const name = event.startsWith("vue:") ? `vnode-${event.slice(4)}` : event;
-  let key = name ? `on${capitalize(camelize(name))}` : "";
+  let key = !name
+    ? ""
+    : nativeElement && !name.startsWith("vnode") && /[A-Z]/.test(name)
+      ? `on:${name}`
+      : `on${capitalize(camelize(name))}`;
   if (key.toLowerCase() === "onclick") {
     if (modifiers.includes("right")) key = "onContextmenu";
     else if (modifiers.includes("middle")) key = "onMouseup";

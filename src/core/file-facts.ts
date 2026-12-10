@@ -55,6 +55,17 @@ export interface TemplateFact {
   range?: SourceRange;
 }
 
+/** What one file adds to the report's `metrics`. Counts the file has none of are left out. */
+export interface FileMetrics {
+  any?: number;
+  assertions?: number;
+  nonNull?: number;
+  constantCatches?: number;
+  longestFunction?: { lines: number; line: number; name: string };
+  /** Body hashes of named function definitions, for clone copies. */
+  bodyHashes?: string[];
+}
+
 export interface FileFacts {
   fileId: number;
   path: string;
@@ -75,6 +86,8 @@ export interface FileFacts {
   diagnosticsHints: string[];
   /** Component facts of a Vue SFC with a script or template. */
   component?: ComponentFacts;
+  /** Set for a file with a script. */
+  metrics?: FileMetrics;
 }
 
 /** A component a Vue SFC template renders, and what the template passes to it. */
@@ -164,6 +177,8 @@ export interface ComponentSlotHost {
   usage: number;
   /** The slot name, such as `default` or `footer`; null when the name is dynamic. */
   slot: string | null;
+  /** The slot supplies one element or component VNode without expanding an outlet. */
+  singleVNode?: true;
 }
 
 /** A `<slot>` outlet in a Vue SFC template. */
@@ -172,12 +187,16 @@ export interface ComponentSlotOutletFact {
   name: string | null;
   /** Whether the outlet or an ancestor may not render, as for `ComponentUsageFact.conditional`. */
   conditional: boolean;
+  /** The outlet is not guarded by a nested branch or by slot fallback within its root branch. */
+  unguardedInRoot?: true;
   /** Whether the outlet or an ancestor has `v-for`. */
   inFor: boolean;
   /** The nearest enclosing component usage in the same template, as for `ComponentUsageFact.host`. */
   host?: ComponentSlotHost;
   /** Vue built-in components that enclose it in the same template, as written. */
   builtInHosts: string[];
+  /** All enclosing built-ins forward the outlet when it supplies one VNode. */
+  builtInHostsForwardSlot?: true;
   range: SourceRange;
 }
 

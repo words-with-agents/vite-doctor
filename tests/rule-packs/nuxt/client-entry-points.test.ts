@@ -231,7 +231,11 @@ test("warm cache follows plugin mode edits without changing plugin files", async
     const {
       project: { root },
     } = await fixture.run({});
-    const options = { root, rules: noBrowserGlobalInUniversalCode.meta.id };
+    const options = {
+      root,
+      extends: ["auto", "nuxt/strict"],
+      rules: noBrowserGlobalInUniversalCode.meta.id,
+    };
     const run = async (cache: boolean) =>
       (await runViteDoctor({ ...options, cache })).diagnostics
         .filter(({ code }) => code === "NUXT0029")
