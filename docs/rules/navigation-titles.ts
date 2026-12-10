@@ -229,6 +229,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "typescript/performance/no-array-filter-map": "filter().map()",
   "typescript/performance/no-reduce-accumulator-copy": "Reducer copies",
   "typescript/strict/max-lines": "File length",
+  "typescript/strict/no-cloned-functions": "Cloned functions",
   "typescript/strict/no-comments": "Comments",
   "typescript/strict/no-repeated-safety-reason": "Repeated SAFETY",
   "typescript/strict/no-wide-constant-catch": "Wide constant catch",
