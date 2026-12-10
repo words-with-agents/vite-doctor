@@ -237,6 +237,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "typescript/strict/max-lines": "File length",
   "typescript/strict/no-cloned-functions": "Cloned functions",
   "typescript/strict/no-comments": "Comments",
+  "typescript/strict/no-divergent-guards": "Divergent guards",
   "typescript/strict/no-repeated-safety-reason": "Repeated SAFETY",
   "typescript/strict/no-wide-constant-catch": "Wide constant catch",
   "typescript/strict/require-catch-reason": "Catch reasons",

@@ -26,6 +26,7 @@ export const typescriptDiagnosticEntries = [
   { code: "TS0021", ruleId: "typescript/evidence/no-identity-helper-assertion" },
   { code: "TS0022", ruleId: "typescript/evidence/no-any-type-aliases" },
   { code: "TS0023", ruleId: "typescript/strict/no-cloned-functions" },
+  { code: "TS0024", ruleId: "typescript/strict/no-divergent-guards" },
   { code: "TS0025", ruleId: "typescript/evidence/no-dead-parameter-default" },
   { code: "TS0026", ruleId: "typescript/evidence/no-unpassed-parameter" },
   { code: "TS0027", ruleId: "typescript/evidence/no-caller-proven-guard" },
