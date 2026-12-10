@@ -92,6 +92,7 @@ export interface ScanSession {
    * Only those Rules run on it; Project Inventory, graphs, and analyses never see it.
    */
   testFiles: ScanFileEntry[];
+  unselectedTestFiles: ScanFileEntry[];
   gitChanges?: AvailableGitChangeInventory;
   /**
    * Set when the run reports only some files (`changed`, `since`, or `affectedFiles`), so it can
@@ -274,6 +275,7 @@ export async function createScanSession(
     evidenceSources,
     files,
     testFiles: sourceInventory.testFiles,
+    unselectedTestFiles: [],
     hasGitIgnoredSources: sourceInventory.hasGitIgnoredSources,
     gitChanges: sourceInventory.git,
     scopedReport: Boolean(sourceInventory.git || options.affectedFiles),
@@ -309,12 +311,13 @@ export async function createScanSession(
     ruleTimings: new Map(),
     fileRuleRuns: new Map(),
   };
-  // Only opted-in Rules read test files, so a test file none of them runs on stays unparsed and
-  // uncounted, the same as an excluded file.
+  // Keep the unparsed tests separate so metrics can report the gap without running Rules on them.
   const testRules = selection.rules.filter(analyzesTestFiles);
-  session.testFiles = session.testFiles.filter((file) =>
-    testRules.some((rule) => runsRuleOnTestFile(session, rule, file)),
-  );
+  session.testFiles = session.testFiles.filter((file) => {
+    if (testRules.some((rule) => runsRuleOnTestFile(session, rule, file))) return true;
+    session.unselectedTestFiles.push(file);
+    return false;
+  });
   return session;
 }
 
