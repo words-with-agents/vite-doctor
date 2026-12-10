@@ -26,6 +26,8 @@ export const typescriptDiagnosticEntries = [
   // The gaps before TS0034 belong to rules in open pull requests.
   { code: "TS0021", ruleId: "typescript/evidence/no-identity-helper-assertion" },
   { code: "TS0022", ruleId: "typescript/evidence/no-any-type-aliases" },
+  { code: "TS0025", ruleId: "typescript/evidence/no-dead-parameter-default" },
+  { code: "TS0026", ruleId: "typescript/evidence/no-unpassed-parameter" },
   { code: "TS0034", ruleId: "typescript/evidence/no-fallback-after-proof" },
   { code: "TS0035", ruleId: "typescript/strict/max-lines" },
   { code: "TS0036", ruleId: "typescript/evidence/no-restated-union" },

@@ -46,7 +46,9 @@ type ScopedReportLocations = {
 
 export type AnchoredDiagnostic = Diagnostic & { fingerprintAnchor?: string };
 
-export async function applyPolicyFilters(session: ScanSession): Promise<number | undefined> {
+export async function applyPolicyFilters(
+  session: ScanSession,
+): Promise<{ affectedFileCount: number | undefined; baselineSelection: string | undefined }> {
   const occurrences: DiagnosticOccurrences = new Map();
   session.diagnostics = settleDiagnosticIdentity(session.diagnostics, occurrences);
   const fingerprintAt: BaselineFingerprint = (diagnostic, projectRoot) => {
@@ -99,7 +101,7 @@ export async function applyPolicyFilters(session: ScanSession): Promise<number |
     );
   for (const diagnostic of [...session.diagnostics, ...session.suppressedDiagnostics])
     delete (diagnostic as AnchoredDiagnostic).fingerprintAnchor;
-  return affectedFileCount;
+  return { affectedFileCount, baselineSelection: result.baselineSelection };
 }
 
 type BaselineFingerprint = (diagnostic: Diagnostic, projectRoot: string) => string | undefined;
