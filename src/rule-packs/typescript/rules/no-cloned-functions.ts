@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { dirname, join, resolve, isAbsolute, relative } from "pathe";
+import { dirname, join, normalize, resolve, isAbsolute, relative } from "pathe";
 import { createRule, type RuleContext } from "../../../core/index.js";
+import { invalidRuleOptions } from "../../../core/internal-diagnostic-handles.js";
 import type { ImportGraphEdge } from "../../../core/file-facts.js";
 import { diagnostics } from "../diagnostics.js";
 import {
@@ -53,7 +54,9 @@ export const gitRecords = (values: unknown[]) => values.filter(isRecord)`,
     cost: "large",
     aiGeneratedCodeRisk: "high",
   },
+  validateOptions: readOptions,
   create(ctx) {
+    const { canonical } = readOptions(ctx.options);
     return {
       async onWorkspaceEnd() {
         const root = ctx.project.root;
@@ -70,16 +73,25 @@ export const gitRecords = (values: unknown[]) => values.filter(isRecord)`,
         const files = new Set(paths);
         const packages = new PackageIndex(ctx, files, (from) => graph.importsOf(from));
         for (const group of groups) {
-          const owner = chooseOwner(group, packages);
+          const named = canonical.find((entry) =>
+            group.some((candidate) => isCanonical(entry, candidate)),
+          );
+          const owner = named
+            ? group.find((candidate) => isCanonical(named, candidate))!
+            : chooseOwner(group, packages);
           for (const copy of group) {
             if (copy === owner) continue;
-            reportCopy(ctx, copy, owner, packages, group);
+            reportCopy(ctx, copy, owner, packages, group, named?.import);
           }
         }
       },
     };
   },
 });
+
+function isCanonical(entry: CanonicalHelper, candidate: FunctionCandidate): boolean {
+  return entry.name === candidate.name && entry.file === candidate.relativePath;
+}
 
 function chooseOwner(
   group: readonly FunctionCandidate[],
@@ -90,14 +102,61 @@ function chooseOwner(
   return group.reduce((best, candidate) => (rank(candidate) > rank(best) ? candidate : best));
 }
 
+interface CanonicalHelper {
+  name: string;
+  /** Project-relative path of the file that defines it. */
+  file: string;
+  /** What the copies import it from, when that is not the package name or a relative path. */
+  import?: string;
+}
+
+interface Options {
+  canonical: CanonicalHelper[];
+}
+
+function readOptions(options: unknown): Options {
+  if (options === undefined) return { canonical: [] };
+  const invalid = invalidRuleOptions(ruleId);
+  if (!options || typeof options !== "object" || Array.isArray(options))
+    throw invalid("options must be an object with `canonical`");
+  const { canonical = [], ...unknown } = options as Record<string, unknown>;
+  const extra = Object.keys(unknown);
+  if (extra.length) throw invalid(`unknown option ${extra.map((key) => `\`${key}\``).join(", ")}`);
+  if (!Array.isArray(canonical)) throw invalid("`canonical` must be an array");
+  return {
+    canonical: canonical.map((entry: unknown, index) => {
+      const where = `canonical[${index}]`;
+      if (!entry || typeof entry !== "object" || Array.isArray(entry))
+        throw invalid(`\`${where}\` must be an object with \`name\` and \`file\``);
+      const { name, file, import: source, ...rest } = entry as Record<string, unknown>;
+      const keys = Object.keys(rest);
+      if (keys.length)
+        throw invalid(
+          `\`${where}\` has unknown option ${keys.map((key) => `\`${key}\``).join(", ")}`,
+        );
+      if (typeof name !== "string" || !name)
+        throw invalid(`\`${where}.name\` must be a function name`);
+      if (typeof file !== "string" || !file || isAbsolute(file) || /^[a-z]:/i.test(file))
+        throw invalid(`\`${where}.file\` must be a path relative to the project root`);
+      const path = normalize(file);
+      if (path === "." || path === ".." || path.startsWith("../") || /^(?:\/|[a-z]:)/i.test(path))
+        throw invalid(`\`${where}.file\` must be a path relative to the project root`);
+      if (source !== undefined && (typeof source !== "string" || !source))
+        throw invalid(`\`${where}.import\` must be a module specifier`);
+      return { name, file: path, import: source };
+    }),
+  };
+}
+
 function reportCopy(
   ctx: RuleContext,
   copy: FunctionCandidate,
   owner: FunctionCandidate,
   packages: PackageIndex,
   group: readonly FunctionCandidate[],
+  importFrom: string | undefined,
 ): void {
-  const advice = packages.advice(copy, owner);
+  const advice = packages.advice(copy, owner, importFrom);
   const location = (candidate: FunctionCandidate) =>
     ctx.helpers.rangeFromOffsets(
       candidate.file,
@@ -243,11 +302,13 @@ class PackageIndex {
     return { root, name, dependencies, entries };
   }
 
-  publicExport(candidate: FunctionCandidate): PublicExport | undefined {
-    if (this.exposure.has(candidate)) return this.exposure.get(candidate);
+  publicExport(candidate: FunctionCandidate, preferred?: string): PublicExport | undefined {
+    if (preferred === undefined && this.exposure.has(candidate))
+      return this.exposure.get(candidate);
     const entries = this.packageOf(candidate.file)?.entries ?? [];
     let exposed: PublicExport | undefined;
     for (const { specifier, file } of entries) {
+      if (preferred !== undefined && specifier !== preferred) continue;
       const name =
         file === candidate.file ? candidate.exportNames[0] : this.reExportName(file, candidate);
       if (name !== undefined) {
@@ -255,7 +316,7 @@ class PackageIndex {
         break;
       }
     }
-    this.exposure.set(candidate, exposed);
+    if (preferred === undefined) this.exposure.set(candidate, exposed);
     return exposed;
   }
 
@@ -299,7 +360,7 @@ class PackageIndex {
     }
   }
 
-  advice(copy: FunctionCandidate, owner: FunctionCandidate): Advice {
+  advice(copy: FunctionCandidate, owner: FunctionCandidate, importFrom?: string): Advice {
     if (copy.file === owner.file) {
       if (!owner.hoisted && owner.start > copy.start) {
         return {
@@ -311,8 +372,20 @@ class PackageIndex {
     }
     const from = this.packageOf(copy.file);
     const to = this.packageOf(owner.file);
+    const configuredExport =
+      importFrom === undefined ? undefined : this.publicExport(owner, importFrom);
     if (from?.root === to?.root) {
       const name = owner.exportNames.at(0);
+      if (importFrom !== undefined) {
+        const exportFirst =
+          name === undefined
+            ? `Export \`${owner.name}\` from ${owner.relativePath}, then delete`
+            : "Delete";
+        const reuse = configuredExport
+          ? `${importAdvice(configuredExport.name)} from "${importFrom}"`
+          : unverifiedImportAdvice(importFrom);
+        return { action: "import", fix: `${exportFirst} this copy and ${reuse}.` };
+      }
       return {
         action: "import",
         fix:
@@ -330,7 +403,7 @@ class PackageIndex {
       return move(
         `The package of ${copy.relativePath} does not declare ${to?.name ?? "the owner's package"} as a dependency.`,
       );
-    const exposed = this.publicExport(owner);
+    const exposed = configuredExport ?? this.publicExport(owner);
     if (!exposed) return move(`${to.name} does not export \`${owner.name}\` from a package entry.`);
     if (!this.sameRuntime(from.root, to.root))
       return move(
@@ -338,7 +411,10 @@ class PackageIndex {
       );
     return {
       action: "import",
-      fix: `Delete this copy and ${importAdvice(exposed.name)} from "${exposed.specifier}", an entry of a package this package already depends on.`,
+      fix:
+        importFrom !== undefined && !configuredExport
+          ? `Delete this copy and ${unverifiedImportAdvice(importFrom)}.`
+          : `Delete this copy and ${importAdvice(exposed.name)} from "${exposed.specifier}", an entry of a package this package already depends on.`,
     };
   }
 
@@ -358,4 +434,8 @@ class PackageIndex {
 
 function importAdvice(name: string): string {
   return name === "default" ? "use the default import" : `import \`${name}\``;
+}
+
+function unverifiedImportAdvice(specifier: string): string {
+  return `import the kept helper from "${specifier}" after verifying how that specifier exports it`;
 }
