@@ -37,6 +37,7 @@ describe("TypeScript rule pack", () => {
     const optIn = new Set([
       "typescript/evidence/no-chained-type-assertions",
       "typescript/evidence/no-duplicate-recognizers",
+      "typescript/strict/no-cloned-functions",
       "typescript/strict/no-comments",
       "typescript/strict/max-lines",
       "typescript/strict/no-repeated-safety-reason",

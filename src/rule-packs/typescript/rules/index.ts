@@ -6,6 +6,7 @@ export { noReduceAccumulatorCopy } from "./no-reduce-accumulator-copy.js";
 export { noCallerChosenResultType } from "./no-caller-chosen-result-type.js";
 export { noChainedTypeAssertions } from "./no-chained-type-assertions.js";
 export { maxLines } from "./max-lines.js";
+export { noClonedFunctions } from "./no-cloned-functions.js";
 export { noComments } from "./no-comments.js";
 export { noCrossRealmBuiltinInstanceof } from "./no-cross-realm-builtin-instanceof.js";
 export { noCrossRealmPrototypeIdentity } from "./no-cross-realm-prototype-identity.js";
@@ -34,6 +35,7 @@ import { defineRulePack } from "../../../core/index.js";
 import { noCallerChosenResultType } from "./no-caller-chosen-result-type.js";
 import { noChainedTypeAssertions } from "./no-chained-type-assertions.js";
 import { maxLines } from "./max-lines.js";
+import { noClonedFunctions } from "./no-cloned-functions.js";
 import { noComments } from "./no-comments.js";
 import { noCrossRealmBuiltinInstanceof } from "./no-cross-realm-builtin-instanceof.js";
 import { noCrossRealmPrototypeIdentity } from "./no-cross-realm-prototype-identity.js";
@@ -97,6 +99,7 @@ const optInRules = [
   noComments,
   maxLines,
   noRepeatedSafetyReason,
+  noClonedFunctions,
   noDuplicateRecognizers,
 ];
 
