@@ -103,14 +103,18 @@ function matchTsconfigPaths(paths: TsconfigPaths, specifier: string): string[] |
  * paths to try in order, `undefined` when neither names it, and `null` when a config Doctor can't
  * read statically may name it.
  */
-export function projectAliases(fs: RuleFileSystem, root: string): PathLookup {
-  const vite = readStaticViteResolution(fs, root);
+export function projectAliases(
+  fs: RuleFileSystem,
+  viteRoot: string,
+  tsconfigRoot: string,
+): PathLookup {
+  const vite = readStaticViteResolution(fs, viteRoot);
   let tsconfig: PathLookup | undefined;
   return (importer, specifier) => {
     const alias = matchViteAlias(vite.aliases, specifier);
     // Vite resolves an alias before any tsconfig plugin, and an unreadable entry may be the match.
     if (alias) return alias.path === undefined ? null : [alias.path];
-    tsconfig ??= readTsconfigPaths(fs, root);
+    tsconfig ??= readTsconfigPaths(fs, tsconfigRoot);
     const targets = tsconfig(importer, specifier);
     return targets && !vite.tsconfigPaths ? null : targets;
   };

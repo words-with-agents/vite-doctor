@@ -14,6 +14,8 @@ test.each([
   ["H30001", "H3"],
   ["NITRO0001", "NITRO"],
   ["TS0017", "TS"],
+  ["TS0018", "TS"],
+  ["TS0019", "TS"],
   ["VITEST0001", "VITEST"],
   ["DOC9999", "DOC"],
   ["ACME0001", "ACME"],

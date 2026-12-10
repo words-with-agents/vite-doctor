@@ -19,12 +19,6 @@ export const preferSameNamePropShorthand = createRule({
         invalid: '<template>\n  <MyCmp :my-prop="myProp" />\n</template>',
         valid: "<template>\n  <MyCmp :my-prop />\n</template>",
       },
-      {
-        title: "Keep explicit bindings when names differ",
-        language: "vue",
-        invalid: '<template>\n  <MyCmp :my-prop="myProp" />\n</template>',
-        valid: '<template>\n  <MyCmp :my-prop="selectedValue" />\n</template>',
-      },
     ],
     category: "template",
     severity: "info",
@@ -52,7 +46,7 @@ export const preferSameNamePropShorthand = createRule({
 
           ctx.report(
             diagnostics.VUE0023({
-              why: `Use Vue's same-name prop shorthand for ${argumentName}.`,
+              why: `\`${ctx.file.text.slice(start, attributeEnd)}\` repeats the name. Vue 3.4+ accepts \`${ctx.file.text.slice(start, keyEnd)}\` for a binding whose value has the same logical name.`,
               fix: `Use ${ctx.file.text.slice(start, keyEnd)}.`,
             }),
             {

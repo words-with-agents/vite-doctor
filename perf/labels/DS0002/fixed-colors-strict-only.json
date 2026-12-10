@@ -1,0 +1,53 @@
+{
+  "rule": "design-system/no-raw-colors",
+  "positives": [
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/DropdownOrganization.vue",
+      "line": 560,
+      "note": "bg-slate-800 differs from the slate DESIGN.md declares, so the DESIGN.md drift finding stays in DS0002 under the auto preset"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "agency-os",
+      "file": "components/base/VGallery.vue",
+      "line": 105,
+      "messagePrefix": "\"bg-gray-900\"",
+      "note": "fixed dark surface with white text: a color with no dark: pair reports as strict-only DS0012"
+    },
+    {
+      "corpus": "agency-os",
+      "file": "layers/portal/pages/portal.vue",
+      "line": 63,
+      "messagePrefix": "\"bg-gray-900\"",
+      "note": "fixed dark surface with white text: a color with no dark: pair reports as strict-only DS0012"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/PreviewDownloadPrompt.vue",
+      "line": 69,
+      "messagePrefix": "\"text-blue-400\"",
+      "note": "fixed color inside a fixed dark panel now reports as strict-only DS0012"
+    },
+    {
+      "corpus": "capgo",
+      "file": "src/components/dashboard/CiCdSetupGuide.vue",
+      "line": 995,
+      "messagePrefix": "\"text-sky-200\"",
+      "note": "fixed color inside a fixed dark panel now reports as strict-only DS0012"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/content/scripts/YoutubeDemo.vue",
+      "line": 30,
+      "note": "the YouTube play button's brand fill now reports as strict-only DS0012"
+    },
+    {
+      "corpus": "nuxt-com",
+      "file": "app/components/content/VideoAccordion.vue",
+      "line": 21,
+      "note": "the YouTube play button's brand fill now reports as strict-only DS0012"
+    }
+  ]
+}

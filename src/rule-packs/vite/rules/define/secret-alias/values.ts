@@ -1,9 +1,9 @@
+import type { ObjectMember } from "../../../../../core/ast.js";
 import type {
   Expression,
   IdentifierReference,
   Node,
   ObjectExpression,
-  ObjectProperty,
   SpreadElement,
 } from "oxc-parser";
 import {
@@ -25,7 +25,7 @@ export type SecretValue = { node: Expression; offset: number };
 
 /** An entry of an object literal after spreads are expanded; `key` is null when it is unknown. */
 export type SecretProperty = {
-  node: ObjectProperty | SpreadElement;
+  node: ObjectMember | SpreadElement;
   offset: number;
   key: string | null;
 };
@@ -171,6 +171,6 @@ export function secretSerializedProperties(
 }
 
 /** The value a spread entry or property contributes. */
-export function secretPropertyValue(property: ObjectProperty | SpreadElement): Expression {
+export function secretPropertyValue(property: ObjectMember | SpreadElement): Expression {
   return property.type === "Property" ? property.value : property.argument;
 }

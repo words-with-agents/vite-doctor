@@ -1,18 +1,14 @@
-import type { SFCDescriptor } from "@vue/compiler-sfc";
 import type { RuleContext } from "../../../../core/index.js";
 import { createRule, report } from "./shared.js";
-import { renderTemplateReads } from "./template-reads.js";
+import { computedReachesRender, isInScriptSetup } from "./unrendered-computed.js";
 import { indexedScript, valueParent, vueApiCall } from "./vue-api.js";
 import { vueSsrEvidence } from "./ssr-evidence.js";
 import { createSsrValueTracer, type SsrValue } from "./ssr-values/index.js";
 import { SSR_WRAPPERS } from "./ssr-values/syntax.js";
 import {
-  declaredVariables,
   isFunctionNode,
-  isNode,
   parentOf,
   propertyName,
-  scopeNode,
   unwrapExpression,
   type FunctionNode,
   type Node,
@@ -45,7 +41,6 @@ export const noSetupStateFromBrowserRead = createRule({
     const script = indexedScript(ctx);
     if (!script) return;
     const tracer = createSsrValueTracer(ctx, "browser");
-    let templateReads: Set<string> | undefined;
     return {
       CallExpression(node) {
         const indexed = script.nodeAt("CallExpression", node.start);
@@ -60,28 +55,11 @@ export const noSetupStateFromBrowserRead = createRule({
         if (getter) {
           const [parent] = valueParent(script, indexed);
           if (parent?.type === "ExpressionStatement") return;
-          if (parent?.type === "VariableDeclarator") {
-            const variable = declaredVariables(script, parent).find((item) =>
-              item.identifiers.some((identifier) => scopeNode(identifier) === parent.id),
-            );
-            const readInScript = variable?.references.some(
-              (ref) =>
-                ref.isRead() &&
-                !ctx.helpers.isClientOnlyExecutionContext(
-                  originalNode(node, ref.identifier.range[0]),
-                  ctx.file.text,
-                ),
-            );
-            if (!readInScript) {
-              templateReads ??= renderTemplateReads(ctx);
-              if (
-                !isInScriptSetup(ctx, node) ||
-                parent.id.type !== "Identifier" ||
-                !templateReads.has(parent.id.name)
-              )
-                return;
-            }
-          }
+          if (
+            parent?.type === "VariableDeclarator" &&
+            !computedReachesRender(ctx, script, node, parent)
+          )
+            return;
         }
         // An unguarded read throws during the server render instead of rendering differently.
         const value = (getter ? tracer.returned(getter) : tracer.expression(initial)).find(
@@ -95,7 +73,7 @@ export const noSetupStateFromBrowserRead = createRule({
           "warn",
           "ssr",
           `${describe(value)} while setup creates this ${api}() state. The server cannot read it, so it renders the fallback while the first client render uses the browser value, and Vue logs a hydration mismatch. Doctor treats this code as server-rendered because ${evidence}.`,
-          "Initialize the state to a value the server can compute too, such as the prop default, and apply the browser value in onMounted(). In a Nuxt app, keep state the server must render in useState() or useCookie(), or render the subtree in <ClientOnly>.",
+          "Initialize the state to a value the server can compute too, such as the prop default, and apply the browser value in onMounted(). If a Nuxt app consumes this component, it can also render it inside <ClientOnly>.",
         );
       },
     };
@@ -121,13 +99,6 @@ function isSetupScope(ctx: RuleContext, node: Node): boolean {
   return isSetupOption(fn);
 }
 
-function isInScriptSetup(ctx: RuleContext, node: Node): boolean {
-  // Boundary: the SFC handle types its descriptor `unknown`; it is the compiler-sfc descriptor.
-  const block = (ctx.file.sfc?.descriptor as SFCDescriptor | undefined)?.scriptSetup;
-  if (!ctx.file.isVueSfc || !block) return false;
-  return node.start >= block.loc.start.offset && node.end <= block.loc.end.offset;
-}
-
 function isComposable(fn: FunctionNode): boolean {
   const parent = parentOf(fn);
   const name =
@@ -149,23 +120,4 @@ function isSetupOption(fn: FunctionNode): boolean {
   const callee =
     owner?.type === "CallExpression" ? unwrapExpression(owner.callee, SSR_WRAPPERS) : undefined;
   return callee?.type === "Identifier" && /^define(Component|NuxtComponent)$/.test(callee.name);
-}
-
-/** The identifier starting at `start` in the visitor AST that holds `node`. */
-function originalNode(node: Node, start: number): Node | undefined {
-  let root = node;
-  for (let parent = parentOf(root); parent; parent = parentOf(root)) root = parent;
-  function visit(current: unknown): Node | undefined {
-    if (!isNode(current)) return undefined;
-    if (current.type === "Identifier" && current.start === start) return current;
-    for (const [key, value] of Object.entries(current)) {
-      if (key === "parent") continue;
-      for (const child of Array.isArray(value) ? value : [value]) {
-        const found = visit(child);
-        if (found) return found;
-      }
-    }
-    return undefined;
-  }
-  return visit(root);
 }

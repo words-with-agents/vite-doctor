@@ -1,3 +1,4 @@
+import { parseEnv } from "node:util";
 import type { SFCDescriptor } from "@vue/compiler-sfc";
 import { basename, dirname, isAbsolute, relative, resolve } from "pathe";
 import { createRule, type RuleContext } from "../../../core/index.js";
@@ -96,17 +97,26 @@ export const noClientSecretPattern = createRule({
           exposure &&
           !exposure.hasObjectDefine &&
           !exposure.defineKeys.includes(name) &&
-          !exposure.prefixes.some((prefix) => name.startsWith(prefix))
+          (exposure.responseCodeKeys.includes(name) ||
+            !exposure.prefixes.some((prefix) => name.startsWith(prefix)))
         )
           return;
+        if (!exposure) {
+          const contract = clientEnvContract(ctx, node);
+          if (contract && !contract.exposes(name)) return;
+        }
+        const codeList = !exposure && checkoutCodeList(ctx, name);
         ctx.report(
           diagnostics.VITE0009({
-            why: `import.meta.env.${name} looks like a secret and may be exposed to the browser.`,
-            fix: "Read secrets only in server-only code and expose deliberate public values.",
+            why: codeList
+              ? `import.meta.env.${name} has a secret-looking name, but every dotenv file in the app's local checkout that assigns it holds a list of numeric codes, not a secret. A mode, env directory, or process environment override that a static scan cannot see may still expose a secret under this name.`
+              : `import.meta.env.${name} has a secret-looking name. If ${name} matches envPrefix, Vite inlines its value into the client bundle.`,
+            fix: "Rename the variable so it does not match envPrefix, read it from process.env in server-only code, and call that code from the client.",
           }),
           {
             ruleId: "vite/env/no-client-secret-pattern",
-            severity: ctx.severity,
+            severity: codeList ? "info" : ctx.severity,
+            ...(codeList && { confidence: "heuristic-low" as const }),
             category: "security",
             file: ctx.file.path,
             range: ctx.range(node),
@@ -117,18 +127,50 @@ export const noClientSecretPattern = createRule({
   },
 });
 
+const CODE_LIST = /^[+-]?\d+(?:[ \t]*,[ \t]*[+-]?\d+)+$/;
+const DOTENV_FILE = /^\.env(?:\..+)?$/s;
+
+function checkoutCodeList(ctx: RuleContext, name: string): boolean {
+  if (!name.endsWith("_TOKEN_CODES")) return false;
+  const { fs, project } = ctx;
+  const owner = owningWorkspacePackage(ctx);
+  if (owner && owner.framework !== "vite" && owner.framework !== "vue") return false;
+  const root = resolve(project.root, owner?.root ?? ".");
+  const path = relative(root, ctx.file.path);
+  if (!path || path === ".." || path.startsWith("../") || isAbsolute(path)) return false;
+  for (let dir = dirname(resolve(root, path)); dir !== root; dir = dirname(dir)) {
+    if (fs.exists(resolve(dir, "package.json")) || findConfig(ctx, dir, VITE_CONFIG_FILES))
+      return false;
+  }
+  let assigned = false;
+  for (const entry of fs.readDir(root) ?? []) {
+    if (!DOTENV_FILE.test(entry.name) || entry.name === ".env.example" || entry.isDirectory())
+      continue;
+    const file = resolve(root, entry.name);
+    if (!fs.stat(file)?.isFile()) return false;
+    const text = fs.readText(file);
+    if (text === undefined) return false;
+    const value = parseEnv(text)[name];
+    if (value === undefined) continue;
+    if (!CODE_LIST.test(value.trim())) return false;
+    assigned = true;
+  }
+  return assigned;
+}
+
 interface EnvExposureEvidence {
   root: string;
   prefixes: string[];
   defineKeys: string[];
   hasObjectDefine: boolean;
+  responseCodeKeys: string[];
 }
 
 function envExposureEvidence(runtime: unknown, root: string): EnvExposureEvidence | undefined {
   if (!isRecord(runtime)) return;
   const evidence = runtime.envExposure;
   if (!isRecord(evidence)) return;
-  const { root: owner, prefixes, defineKeys, hasObjectDefine } = evidence;
+  const { root: owner, prefixes, defineKeys, hasObjectDefine, responseCodeKeys } = evidence;
   if (
     owner !== root ||
     !Array.isArray(prefixes) ||
@@ -138,7 +180,17 @@ function envExposureEvidence(runtime: unknown, root: string): EnvExposureEvidenc
     typeof hasObjectDefine !== "boolean"
   )
     return;
-  return { root, prefixes, defineKeys, hasObjectDefine };
+  return {
+    root,
+    prefixes,
+    defineKeys,
+    hasObjectDefine,
+    responseCodeKeys:
+      Array.isArray(responseCodeKeys) &&
+      [...responseCodeKeys].every((key) => typeof key === "string" && key.endsWith("_TOKEN_CODES"))
+        ? responseCodeKeys
+        : [],
+  };
 }
 
 export const preferDirectImportMetaEnvAccess = createRule({
@@ -158,7 +210,7 @@ export const preferDirectImportMetaEnvAccess = createRule({
         if (memberPath(node.init) !== "import.meta.env") return;
         ctx.report(
           diagnostics.VITE0012({
-            why: "Destructuring import.meta.env hides individual compile-time env reads.",
+            why: "Destructuring import.meta.env makes Vite inline the whole env object here instead of replacing each key with its value.",
             fix: "Read Vite env values directly as import.meta.env.VITE_NAME.",
           }),
           {
@@ -217,7 +269,8 @@ export const noBroadEnvPrefix = createRule({
   meta: {
     id: "vite/env/no-broad-env-prefix",
     title: "Avoid broad Vite env prefixes",
-    description: "Keep Vite client env prefixes narrow enough to avoid accidental exposure.",
+    description:
+      "Reports envPrefix values short or generic enough to match variables that were never meant for the browser: a single character, APP_, or PUBLIC_.",
     category: "security",
     severity: "warn",
     confidence: "heuristic-medium",
@@ -234,8 +287,8 @@ export const noBroadEnvPrefix = createRule({
             if (prefix.value === "" || !isBroadPrefix(prefix.value)) continue;
             ctx.report(
               diagnostics.VITE0008({
-                why: `Vite envPrefix "${prefix.value}" is broad enough to expose unrelated variables.`,
-                fix: "Use a narrow public prefix and keep secret names outside client env prefixes.",
+                why: `envPrefix "${prefix.value}" matches any variable that starts with it, including server-only names such as ${prefix.value}SECRET, and Vite exposes all of them to client code.`,
+                fix: "Use a prefix that marks the value as public, such as VITE_ or APP_PUBLIC_, and rename the variables the client reads.",
               }),
               {
                 ruleId: "vite/env/no-broad-env-prefix",
@@ -293,8 +346,6 @@ export const noUnprefixedClientEnv = createRule({
         const contract = clientEnvContract(ctx, node);
         if (!contract || contract.exposes(name)) return;
         if (vitestEnvKeys.has(name) && owningProjectUsesVitest(ctx)) return;
-        // Without host evidence VITE0009 reports secret-looking names as possibly exposed.
-        if (contract.source === "config" && looksLikeSecretName(name)) return;
         const prefixes =
           contract.prefixes.map((prefix) => `"${prefix}"`).join(", ") || "none configured";
         const serverOnly = `Read ${name} in server-only code.`;
@@ -321,7 +372,6 @@ export const noUnprefixedClientEnv = createRule({
 });
 
 interface ClientEnvContract {
-  source: "host" | "config";
   prefixes: string[];
   exposes(name: string): boolean;
 }
@@ -403,7 +453,6 @@ function fileClientEnvContract(ctx: RuleContext): ClientEnvContract | null {
   if (exposure) {
     if (exposure.hasObjectDefine) return null;
     return {
-      source: "host",
       prefixes: exposure.prefixes,
       exposes: (name) =>
         exposure.defineKeys.includes(name) ||
@@ -421,7 +470,6 @@ function fileClientEnvContract(ctx: RuleContext): ClientEnvContract | null {
   if (!facts) return null;
   const { prefixes, defineKeys } = facts;
   return {
-    source: "config",
     prefixes,
     exposes: (name) =>
       PLUGIN_ENV_KEYS.has(name) ||
@@ -703,6 +751,7 @@ function readStaticEnvFacts(
       : new Map<string, Node>()
     : exported;
   if (!config || config.has("root") || (nuxt && config.has("$client"))) return null;
+  if (config.has("plugins") && !pluginsPreserveEnvConfig(scope, config.get("plugins"))) return null;
   for (const node of scope.ast.body) {
     if (node.type === "ImportDeclaration" && String(node.source.value).startsWith(".")) {
       const local = readRelativeModule(ctx, configFile, String(node.source.value));
@@ -725,6 +774,22 @@ function readStaticEnvFacts(
     }
   }
   return { prefixes: [...new Set(prefixes)], defineKeys };
+}
+
+function pluginsPreserveEnvConfig(scope: ScriptScope, input: Node | null | undefined): boolean {
+  const plugin = resolveConst(scope, input);
+  if (plugin?.type === "ArrayExpression")
+    return plugin.elements.every((item) => item === null || pluginsPreserveEnvConfig(scope, item));
+  if (plugin?.type === "Literal" && !plugin.value) return true;
+  const properties = objectProperties(scope, plugin);
+  if (
+    !properties ||
+    ["config", "configEnvironment", "configResolved"].some((hook) => properties.has(hook))
+  )
+    return false;
+  if (!properties.has("apply")) return true;
+  const apply = staticString(resolveConst(scope, properties.get("apply")), TYPE_AND_PARENS);
+  return apply === "serve" || apply === "build";
 }
 
 function hasUnresolvedNuxtComposition(

@@ -58,7 +58,24 @@ export function isCachedFileFacts(value: unknown): value is FileFacts {
     facts(value.macros, named) &&
     facts(value.templateRefs, (item) => named(item) && optionalString(item.value)) &&
     isStringArray(value.diagnosticsHints) &&
-    (value.component === undefined || componentFacts(value.component))
+    (value.component === undefined || componentFacts(value.component)) &&
+    (value.metrics === undefined || fileMetrics(value.metrics))
+  );
+}
+
+function fileMetrics(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const longest = value.longestFunction;
+  return (
+    [value.any, value.assertions, value.nonNull, value.constantCatches].every(
+      (count) => count === undefined || integer(count),
+    ) &&
+    (longest === undefined ||
+      (isRecord(longest) &&
+        integer(longest.lines) &&
+        integer(longest.line, 1) &&
+        typeof longest.name === "string")) &&
+    (value.bodyHashes === undefined || isStringArray(value.bodyHashes))
   );
 }
 
@@ -148,7 +165,11 @@ function componentFacts(value: unknown): boolean {
     ) &&
     facts(
       value.slotOutlets,
-      (item) => (item.name === null || typeof item.name === "string") && placement(item),
+      (item) =>
+        (item.name === null || typeof item.name === "string") &&
+        (item.unguardedInRoot === undefined || item.unguardedInRoot === true) &&
+        (item.builtInHostsForwardSlot === undefined || item.builtInHostsForwardSlot === true) &&
+        placement(item),
     ) &&
     isStringArray(value.bindingReferences) &&
     (value.doctorOption === undefined ||
@@ -197,6 +218,7 @@ function placement(item: Record<string, unknown>): boolean {
     (item.host === undefined ||
       (isRecord(item.host) &&
         integer(item.host.usage) &&
+        (item.host.singleVNode === undefined || item.host.singleVNode === true) &&
         (item.host.slot === null || typeof item.host.slot === "string")))
   );
 }

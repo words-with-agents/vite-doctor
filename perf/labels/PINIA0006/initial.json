@@ -1,0 +1,21 @@
+{
+  "rule": "pinia/stores/no-module-scope-store",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "capgo",
+      "file": "src/components/FailedCard.vue",
+      "note": "store called inside setup"
+    },
+    {
+      "corpus": "kun-galgame",
+      "file": "apps/web/app/components/agent/Settings.vue",
+      "note": "store called inside setup"
+    },
+    {
+      "corpus": "sink",
+      "file": "app/pages/dashboard/analysis.vue",
+      "note": "store called inside setup"
+    }
+  ]
+}

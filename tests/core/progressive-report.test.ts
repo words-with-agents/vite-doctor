@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { createReport, type DoctorRunOptions, type DoctorRunResult } from "../../src/core/index.ts";
+import { runProjectFixture } from "../../src/core/testkit.ts";
 import { runViteDoctor } from "../../src/doctor.ts";
+import { noFixedColors, noRawColors } from "../../src/rule-packs/design-system/index.ts";
 import { writeMcpToolProject } from "../report-reader-env.ts";
 
 let root: string;
@@ -248,7 +250,7 @@ describe("an agent report counts design-system findings per Rule", () => {
       const rows = Array.from(
         { length: 11 },
         (_, row) =>
-          `    <div class="bg-red-${(row % 9) + 1}00${file < 5 && row === 0 ? " p-[13px]" : ""}">x</div>`,
+          `    <div class="bg-sky-${(row % 9) + 1}00 dark:bg-sky-950${file < 5 && row === 0 ? " p-[13px]" : ""}">x</div>`,
       );
       writeFileSync(
         join(styleRoot, `app/components/Card${file}.vue`),
@@ -264,7 +266,7 @@ describe("an agent report counts design-system findings per Rule", () => {
         '<template><div><a href="/about">about</a>{{ Math.random() }}</div></template>',
       ].join("\n"),
     );
-    styleOptions = { root: styleRoot, cache: false };
+    styleOptions = { root: styleRoot, cache: false, extends: ["auto", "design-system/strict"] };
     style = await runViteDoctor(styleOptions);
   }, 60_000);
 
@@ -275,8 +277,42 @@ describe("an agent report counts design-system findings per Rule", () => {
   const styleCount = (rule: string) =>
     style.diagnostics.filter((diagnostic) => diagnostic.ruleId === rule).length;
 
+  test("a counted drift finding includes files of grouped sites, not related evidence", async () => {
+    const drift = await runProjectFixture({
+      framework: "vue",
+      dependencies: { tailwindcss: "^4.0.0" },
+      rules: [noRawColors, noFixedColors],
+      files: {
+        "DESIGN.md": '---\ncolors:\n  slate-900: "#1e293b"\n---\n',
+        "src/theme.css": '@import "tailwindcss";',
+        ...Object.fromEntries(
+          Array.from({ length: 50 }, (_, index) => [
+            `src/Card${index}.vue`,
+            '<template><p class="bg-slate-900 text-slate-900" /></template>',
+          ]),
+        ),
+      },
+    });
+    expect(drift.diagnostics).toHaveLength(1);
+    const [finding] = drift.diagnostics;
+    finding.related?.push({ file: join(drift.root, "theme.css"), message: "Theme context" });
+    const framework = style.diagnostics.find((item) => item.ruleId.startsWith("nuxt/"))!;
+    const output = report(
+      "agent",
+      8000,
+      {
+        ...drift,
+        diagnostics: [finding, { ...framework, file: join(drift.root, "src/Index.vue") }],
+      },
+      { root: drift.root },
+    );
+    expect(JSON.parse(output).groups).toContainEqual(
+      expect.objectContaining({ code: "DS0002", count: 1, files: 50, diagnostics: [] }),
+    );
+  });
+
   test("framework findings come first, then one count line per design-system Rule", () => {
-    expect(styleCount("design-system/no-raw-colors")).toBe(407);
+    expect(styleCount("design-system/no-hand-paired-colors")).toBe(37);
     expect(styleCount("design-system/no-arbitrary-values")).toBe(5);
     const nuxt = style.diagnostics.filter((diagnostic) => diagnostic.ruleId.startsWith("nuxt/"));
     expect(nuxt.map((diagnostic) => diagnostic.severity)).toEqual(["warn", "warn", "warn"]);
@@ -293,17 +329,6 @@ describe("an agent report counts design-system findings per Rule", () => {
 
     expect(agent.groups.slice(firstStyle)).toEqual([
       {
-        code: "DS0002",
-        rule: "design-system/no-raw-colors",
-        title: expect.any(String),
-        severity: "warn",
-        count: 407,
-        files: 37,
-        more: ["--rules", "design-system/no-raw-colors"],
-        rowsHidden: 407,
-        diagnostics: [],
-      },
-      {
         code: "DS0003",
         rule: "design-system/no-arbitrary-values",
         title: expect.any(String),
@@ -314,9 +339,20 @@ describe("an agent report counts design-system findings per Rule", () => {
         rowsHidden: 5,
         diagnostics: [],
       },
+      {
+        code: "DS0013",
+        rule: "design-system/no-hand-paired-colors",
+        title: expect.any(String),
+        severity: "warn",
+        count: 37,
+        files: 37,
+        more: ["--rules", "design-system/no-hand-paired-colors"],
+        rowsHidden: 37,
+        diagnostics: [],
+      },
     ]);
-    expect(agent.codes).toMatchObject({ DS0002: 407, DS0003: 5 });
-    expect(agent.budget.hidden.rows).toBeGreaterThanOrEqual(412);
+    expect(agent.codes).toMatchObject({ DS0013: 37, DS0003: 5 });
+    expect(agent.budget.hidden.rows).toBeGreaterThanOrEqual(42);
   });
 
   test("a tight Report Budget can omit design-system count entries", () => {
@@ -387,27 +423,27 @@ describe("an agent report counts design-system findings per Rule", () => {
   test("JSON, text, CI and --full reports still list every design-system finding", () => {
     const json = JSON.parse(createReport(style, "json", { runOptions: styleOptions }));
     expect(json.diagnostics.filter((item: { rule: string }) => isStyle(item.rule))).toHaveLength(
-      412,
+      42,
     );
     const text = textGroups(createReport(style, "text", { runOptions: styleOptions }));
-    expect(text.find((group) => group.code === "DS0002")!.rows).toBeGreaterThan(0);
+    expect(text.find((group) => group.code === "DS0013")!.rows).toBeGreaterThan(0);
     const ci = createReport(style, "text", { runOptions: styleOptions, reader: "ci" });
-    expect(textGroups(ci).find((group) => group.code === "DS0002")).toMatchObject({
-      count: 407,
-      rows: 407,
+    expect(textGroups(ci).find((group) => group.code === "DS0013")).toMatchObject({
+      count: 37,
+      rows: 37,
       detail: true,
     });
     const full = JSON.parse(
       createReport(style, "agent", { runOptions: { ...styleOptions, maxChars: Infinity } }),
     );
-    expect(full.groups.find((group: { code: string }) => group.code === "DS0002")).toMatchObject({
-      count: 407,
+    expect(full.groups.find((group: { code: string }) => group.code === "DS0013")).toMatchObject({
+      count: 37,
       diagnostics: expect.arrayContaining([
         expect.objectContaining({ fingerprint: expect.any(String) }),
       ]),
     });
     expect(
-      full.groups.find((group: { code: string }) => group.code === "DS0002").diagnostics,
-    ).toHaveLength(407);
+      full.groups.find((group: { code: string }) => group.code === "DS0013").diagnostics,
+    ).toHaveLength(37);
   });
 });

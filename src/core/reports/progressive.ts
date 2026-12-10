@@ -161,7 +161,12 @@ function countedRules(
     title: group.title,
     severity: group.severity,
     count: diagnostics.length,
-    files: new Set(diagnostics.map((diagnostic) => diagnostic.file)).size,
+    files: new Set(
+      diagnostics.flatMap(({ file, related }) => [
+        file,
+        ...(related ?? []).filter((item) => item.groupedSite).map((item) => item.file),
+      ]),
+    ).size,
     hint: hint(group),
   }));
 }

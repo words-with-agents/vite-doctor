@@ -226,7 +226,7 @@ function constraintsAt(evidence: LocalEvidence, use: Node, subject: Subject): Co
 export const noFallbackAfterProof = createRule({
   meta: {
     id: ruleId,
-    title: "Do not add a fallback after a check that proves the value exists",
+    title: "Do not add a fallback to an oxc AST field that is always an array",
     description:
       "Report `node.arguments ?? []`, `node.params || []` and `node.body?.length` when a tag check proves the field is populated on a fresh oxc AST node.",
     why: "The eager oxc parser gives `CallExpression.arguments` an array even for `f()`. The rule traces a local `const` directly to a two-argument `parseSync` call imported from `oxc-parser`, through `program` and known AST child paths. It requires a dominating tag check in the same execution context, such as an `if`, early exit, short-circuit expression, conditional or `switch`. A TypeScript annotation or a matching tag alone is not parser evidence. The rule skips nodes with unknown parser options or other uses that could expose or change the node.",
@@ -237,9 +237,9 @@ export const noFallbackAfterProof = createRule({
         title: "Trust the field after the node type check",
         language: "ts",
         invalid:
-          'import { parseSync } from "oxc-parser"\nconst node = parseSync("input.js", source).program.body[0].expression\nif (node.type === "CallExpression") use((node.arguments ?? [])[0])',
+          'import { parseSync } from "oxc-parser"\n\nconst first = parseSync("input.js", source).program.body[0]\nif (first.type === "FunctionDeclaration") report((first.params ?? []).length)',
         valid:
-          'import { parseSync } from "oxc-parser"\nconst node = parseSync("input.js", source).program.body[0].expression\nif (node.type === "CallExpression") use(node.arguments[0])',
+          'import { parseSync } from "oxc-parser"\n\nconst first = parseSync("input.js", source).program.body[0]\nif (first.type === "FunctionDeclaration") report(first.params.length)',
       },
     ],
     category: "evidence",

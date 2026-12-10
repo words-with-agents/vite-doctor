@@ -14,6 +14,7 @@ export function createJsonReport(result: DoctorRunResult): string {
       root: result.root,
       scope: result.scope,
       summary: result.summary,
+      diagnosticSelection: result.diagnosticSelection,
       diagnostics: result.diagnostics.map((diagnostic) => serializeDiagnostic(result, diagnostic)),
       suppressedDiagnostics: result.suppressedDiagnostics?.map((diagnostic) =>
         serializeDiagnostic(result, diagnostic),
@@ -33,6 +34,8 @@ export function createJsonReport(result: DoctorRunResult): string {
         targets,
       })),
       workspacePackages: result.workspacePackages,
+      metrics: result.metrics,
+      comparison: result.comparison,
       evidenceGaps: result.project.evidenceGaps,
       evidenceUsed: result.project.evidenceUsed,
       runtimeGraph: result.project.runtimeGraph,
@@ -75,6 +78,7 @@ function serializeDiagnostic(result: DoctorRunResult, diagnostic: Diagnostic) {
       path: relative(result.root, item.file),
       range: item.range,
       message: item.message,
+      groupedSite: item.groupedSite,
     })),
     suppression: diagnostic.suppressed
       ? { suppressed: true, reason: diagnostic.suppressionReason }

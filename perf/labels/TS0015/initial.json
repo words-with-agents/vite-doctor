@@ -1,0 +1,19 @@
+{
+  "rule": "typescript/boundaries/no-inherited-key-lookup",
+  "positives": [
+    {
+      "corpus": "vitehub",
+      "file": "packages/vite-hub/src/console/runtime/client/schema-form.ts",
+      "line": 12,
+      "note": "grouped[key] ??= [] where key comes from issue data at runtime, so a key such as constructor reaches an inherited function"
+    }
+  ],
+  "controls": [
+    {
+      "corpus": "vitehub",
+      "file": "packages/ui/src/workspace/file-icons.ts",
+      "line": 64,
+      "note": "symbolIds[type] where type comes from Object.keys(glyphs) of a literal table plus the literal \"vue\", so it is never an inherited key"
+    }
+  ]
+}

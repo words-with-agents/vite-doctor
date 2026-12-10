@@ -195,6 +195,31 @@ onReady(() => router.replace('/login'))`,
     [3],
   ],
   [
+    "a synchronous member callback",
+    `const store = { onReady(callback: () => void) { callback() } }
+store.onReady(() => router.replace('/login'))`,
+    [3],
+  ],
+  [
+    "a subscription with an initial emission",
+    `import { BehaviorSubject } from 'rxjs'
+new BehaviorSubject(false).subscribe(() => router.replace('/login'))`,
+    [3],
+  ],
+  [
+    "a hook from a shadowed useNuxtApp",
+    `function useNuxtApp() { return { hook(name: string, callback: () => void) { callback() } } }
+const nuxtApp = useNuxtApp()
+nuxtApp.hook('ready', () => router.replace('/login'))`,
+    [4],
+  ],
+  [
+    "a hook on a shadowed Nuxt app binding",
+    `const nuxtApp = useNuxtApp()
+watchEffect((nuxtApp) => nuxtApp.hook('ready', () => router.replace('/login')))`,
+    [3],
+  ],
+  [
     "onServerPrefetch",
     `const router = useRouter()
 onServerPrefetch(() => { router.replace('/login') })`,
@@ -203,4 +228,371 @@ onServerPrefetch(() => { router.replace('/login') })`,
   ["top-level setup code", `const router = useRouter()\nawait router.replace({ query: {} })`, [3]],
 ])("reports navigation inside %s", async (_name, script, lines) => {
   expect(await reportedLines(script)).toEqual(lines);
+});
+
+test.each([
+  [
+    "a Nuxt app hook with an explicit aliased import",
+    `import { useNuxtApp as getApp } from '#app'
+getApp().hook('app:mounted', () => router.replace('/login'))`,
+  ],
+  [
+    "an unresolved inner watcher inside a verified outer VueUse watcher",
+    `import { watchDebounced as later } from '@vueuse/core'
+function watchDebounced(source: unknown, callback: () => void) { callback() }
+later(query, () => watchDebounced(query, () => router.replace('/login')))`,
+  ],
+  [
+    "a Nuxt hook after an await (nuxt-devtools StorageDetails.vue:34)",
+    `const router = useRouter()
+const nuxtApp = useNuxtApp()
+nuxtApp.hook('storage:key:update', async (key: string) => {
+  await refresh()
+  return router.replace({ query: { storage: key } })
+})`,
+  ],
+])("does not report navigation inside %s", async (_name, script) => {
+  expect(await reportedLines(script)).toEqual([]);
+});
+
+test("lowers confidence when a VueUse-named watcher cannot be resolved (nuxt-com app/pages/updates.vue:47)", async () => {
+  const result = await runRuleFixture({
+    framework: "nuxt",
+    rule: noRouterNavigationInSetup,
+    files: {
+      "nuxt.config.ts": "export default defineNuxtConfig({ modules: ['@vueuse/nuxt'] })",
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: new Date(Date.now() + 60_000).toISOString(),
+        autoImportEnabled: true,
+        autoImportHasResolver: true,
+      }),
+      "app/components/Search.vue": `<script setup lang="ts">
+const router = useRouter()
+watchDebounced(query, (q) => { router.replace({ query: { q } }) }, { debounce: 250 })
+</script>`,
+    },
+  });
+  expect(result.diagnostics).toHaveLength(1);
+  expect(result.diagnostics[0]).toMatchObject({ confidence: "heuristic-low" });
+  expect(result.diagnostics[0]?.message).toContain("could not confirm that watchDebounced");
+});
+
+test("reports navigation passed to a call that is not a registration", async () => {
+  expect(
+    await reportedLines(`const router = useRouter()
+const run = (cb: () => void) => cb()
+run(() => router.replace('/login'))`),
+  ).toEqual([4]);
+});
+
+test("reports a store callback fired by an immediate watcher", async () => {
+  expect(
+    await reportedLines(`import { defineStore } from 'pinia'
+const useSession = defineStore('session', () => ({
+  onReady(cb: () => void) { watch(ready, () => cb(), { immediate: true }) },
+}))
+const store = useSession()
+store.onReady(() => router.replace('/login'))`),
+  ).toEqual([7]);
+});
+
+const sinkRegistration = `const router = useRouter()
+const linksStore = useDashboardLinksStore()
+linksStore.onLinkUpdate((slug: string) => {
+  void router.replace({ query: { slug } })
+})
+const links = computed(() => linksStore.links)`;
+
+const sinkStore = `import { defineStore, createEventHook, tryOnScopeDispose } from '#imports'
+
+export const useDashboardLinksStore = defineStore('dashboard-links', () => {
+  const linkUpdateHook = createEventHook<string>()
+  function onLinkUpdate(callback: (slug: string) => void) {
+    const { off } = linkUpdateHook.on(callback)
+    tryOnScopeDispose(off)
+    return off
+  }
+  function notifyLinkUpdate(slug: string) {
+    return linkUpdateHook.trigger(slug)
+  }
+  return { onLinkUpdate, notifyLinkUpdate }
+})`;
+
+const synchronousHook = "() => ({ on(cb: () => void) { cb() } })";
+
+const sinkTypeBarrel = {
+  "app/types/index.ts": "export * from './links'\nexport * from '#shared/types/links'",
+  "app/types/links.ts": "export interface Link { slug: string }\nexport type LinkId = string",
+  "shared/types/links.ts": "export * from './link-id'",
+  "shared/types/link-id.ts": "export type SharedLinkId = string",
+};
+
+const bareImportOverrides: Record<string, string>[] = [
+  {
+    "nuxt.config.ts": `export default defineNuxtConfig({
+      imports: { imports: [{ name: 'useSyncLinks', as: 'useDashboardLinksStore', from: '~/runtime/sync-links', priority: 100 }] },
+    })`,
+    "app/runtime/sync-links.ts": `import { defineStore } from 'pinia'
+      export const useSyncLinks = defineStore('sync-links', () => ({ onLinkUpdate(cb) { cb('now') } }))`,
+  },
+  { "app/utils/create-event-hook.ts": `export default ${synchronousHook}` },
+  {
+    "nuxt.config.ts": "export default defineNuxtConfig({ imports: { dirs: ['stores'] } })",
+    "app/stores/hooks.ts": `export const createEventHook = ${synchronousHook}`,
+  },
+  {
+    "app/types/index.ts": "export * from '../runtime/hooks'",
+    "app/runtime/hooks/index.ts": "export * from './sync'",
+    "app/runtime/hooks/sync.ts": `export const createEventHook = ${synchronousHook}`,
+  },
+  {
+    "app/types/index.ts": "export * from '../runtime/create-event-hook'",
+    "app/runtime/create-event-hook.ts": `export default ${synchronousHook}`,
+  },
+  { "app/types/index.ts": "export * as createEventHook from '../runtime/hooks'" },
+  { "app/types/index.ts": "export * from '@unknown/hooks'" },
+  { "app/types/index.ts": "export * from '#shared/types/missing'" },
+  { "shared/types/links/index.ts": "export type Ambiguous = string" },
+  { "shared/types/link-id.ts": `export const createEventHook = ${synchronousHook}` },
+  {
+    "nuxt.config.ts": "export default defineNuxtConfig({ alias: { '#shared': './runtime' } })",
+    "runtime/types/links.ts": `export const createEventHook = ${synchronousHook}`,
+  },
+];
+
+test.each(bareImportOverrides)(
+  "reports when a bare auto-import can be overridden (%#)",
+  async (files) => {
+    expect(
+      await reportedLines(sinkRegistration, {
+        "app/composables/links.ts": sinkStore,
+        ...sinkTypeBarrel,
+        ...files,
+      }),
+    ).toEqual([5]);
+  },
+);
+
+test("ignores a barrel that cannot supply the queried auto-imports", async () => {
+  expect(
+    await reportedLines(sinkRegistration, {
+      "app/composables/links.ts": sinkStore,
+      "app/types/index.ts": "export * from '../runtime/helpers'",
+      "app/runtime/helpers.ts": "export const unrelated = 1",
+    }),
+  ).toEqual([]);
+});
+
+test("resolves #shared from the configured shared directory, not srcDir", async () => {
+  expect(
+    await reportedLines(sinkRegistration, {
+      "nuxt.config.ts":
+        "export default defineNuxtConfig({ srcDir: 'app', dir: { shared: 'common' } })",
+      "app/composables/links.ts": sinkStore,
+      "app/types/index.ts": "export * from '#shared/types/links'",
+      "common/types/links.ts": "export type SharedLinkId = string",
+    }),
+  ).toEqual([]);
+});
+
+test.each([
+  { body: "return event.on(cb)", lines: [] },
+  {
+    body: "const stop = watch(ready, cb, { immediate: true }); return event.on(cb)",
+    lines: [4],
+  },
+])("checks the whole registration action (%#)", async ({ body, lines }) => {
+  expect(
+    await reportedLines(
+      `import { useSession } from './session'
+const store = useSession()
+store.onReady(() => router.replace('/login'))`,
+      {
+        "app/components/session.ts": `import { defineStore } from 'pinia'
+import { createEventHook } from '@vueuse/core'
+export const useSession = defineStore('session', () => {
+  const event = createEventHook()
+  return { onReady(cb) { ${body} } }
+})`,
+      },
+    ),
+  ).toEqual(lines);
+});
+
+test.each([false, true])(
+  "verifies the Sink listener with a prepared manifest: %s",
+  async (prepared) => {
+    const imports = [
+      { name: "defineStore", from: "pinia" },
+      { name: "createEventHook", from: "@vueuse/core" },
+      { name: "tryOnScopeDispose", from: "@vueuse/core" },
+      { name: "useDashboardLinksStore", from: "./app/composables/links" },
+    ];
+    const manifest: Record<string, string> = prepared
+      ? {
+          ".nuxt/doctor.manifest.json": JSON.stringify({
+            generatedAt: new Date(Date.now() + 60_000).toISOString(),
+            autoImportEnabled: true,
+            autoImports: imports,
+            runtimeAutoImports: imports,
+          }),
+        }
+      : {};
+    const files = { ...manifest, ...sinkTypeBarrel, "app/composables/links.ts": sinkStore };
+    expect(await reportedLines(sinkRegistration, files)).toEqual([]);
+    expect(
+      await reportedLines(
+        `watch(query, () => router.replace('/login'), { immediate: true })\n${sinkRegistration}`,
+        files,
+      ),
+    ).toEqual([2]);
+    expect(
+      await reportedLines(
+        sinkRegistration.replace(
+          "linksStore.onLinkUpdate(",
+          "linksStore.onLinkUpdate = cb => cb('now')\nlinksStore.onLinkUpdate(",
+        ),
+        files,
+      ),
+    ).toEqual([6]);
+  },
+);
+
+test("verifies a store whose defineStore auto-import comes from @pinia/nuxt (sink app/pages/dashboard/link.vue:68)", async () => {
+  const imports = [
+    {
+      name: "defineStore",
+      from: "/app/node_modules/.pnpm/@pinia+nuxt@0.11.3/node_modules/@pinia/nuxt/dist/runtime/composables",
+    },
+    { name: "createEventHook", from: "@vueuse/core" },
+    { name: "tryOnScopeDispose", from: "@vueuse/core" },
+    { name: "useDashboardLinksStore", from: "./app/composables/links" },
+  ];
+  expect(
+    await reportedLines(sinkRegistration, {
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: new Date(Date.now() + 60_000).toISOString(),
+        autoImportEnabled: true,
+        autoImports: imports,
+        runtimeAutoImports: imports,
+      }),
+      ...sinkTypeBarrel,
+      "app/composables/links.ts": sinkStore,
+    }),
+  ).toEqual([]);
+});
+
+test("stays quiet in an app with ssr: false (sink app/components/dashboard/migrate/Index.vue:61)", async () => {
+  const watcher = "watch(() => route.query.tab, () => router.replace('/x'), { immediate: true })";
+  expect(await reportedLines(watcher)).toEqual([2]);
+  expect(
+    await reportedLines(watcher, {
+      "nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
+    }),
+  ).toEqual([]);
+});
+
+const layeredSpa = {
+  "nuxt.config.ts": "export default defineNuxtConfig({ ssr: false, extends: ['./layer'] })",
+  "layer/nuxt.config.ts": "export default defineNuxtConfig({})",
+  "app/pages/index.vue": "<script setup>router.replace('/login')</script>",
+  "layer/app/pages/from-layer.vue": "<script setup>router.replace('/login')</script>",
+};
+
+test.each([false, true])(
+  "uses resolved SSR settings in an app with an inherited layer (ssr: %s)",
+  async (ssr) => {
+    const result = await runRuleFixture({
+      framework: "nuxt",
+      rule: noRouterNavigationInSetup,
+      files: {
+        ...layeredSpa,
+        ".nuxt/doctor.manifest.json": layeredSpaManifest(ssr),
+      },
+    });
+    expect(result.diagnostics).toHaveLength(ssr ? 2 : 0);
+  },
+);
+
+function layeredSpaManifest(ssr: boolean) {
+  return JSON.stringify({
+    generatedAt: new Date(Date.now() + 60_000).toISOString(),
+    ssr,
+    layers: [
+      { root: ".", srcDir: "app", priority: 0 },
+      { root: "layer", srcDir: "app", priority: 1 },
+    ],
+  });
+}
+
+test("reports setup navigation in a nested SSR page under a SPA root", async () => {
+  const result = await runRuleFixture({
+    framework: "nuxt",
+    rule: noRouterNavigationInSetup,
+    files: {
+      "nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
+      "demo/nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",
+      "demo/app/pages/index.vue": "<script setup>router.replace('/login')</script>",
+    },
+  });
+  expect(result.diagnostics).toHaveLength(1);
+});
+
+test("reports setup navigation in an independent SSR app alongside a layered SPA", async () => {
+  const result = await runRuleFixture({
+    framework: "nuxt",
+    rule: noRouterNavigationInSetup,
+    files: {
+      ...layeredSpa,
+      ".nuxt/doctor.manifest.json": layeredSpaManifest(false),
+      "demo/nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",
+      "demo/app/pages/index.vue": "<script setup>router.replace('/login')</script>",
+    },
+  });
+  expect(result.diagnostics.map(({ file }) => file)).toContainEqual(
+    expect.stringMatching(/(?:^|\/)demo\/app\/pages\/index\.vue$/),
+  );
+});
+
+test("reports setup navigation in a nested SPA component rendered by an SSR app", async () => {
+  const result = await runRuleFixture({
+    framework: "nuxt",
+    rule: noRouterNavigationInSetup,
+    files: {
+      "nuxt.config.ts": "export default defineNuxtConfig({ ssr: true })",
+      "app/pages/index.vue": `<script setup>
+import Redirect from '../../demo/app/components/Redirect.vue'
+</script>
+<template><Redirect /></template>`,
+      "demo/nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
+      "demo/app/components/Redirect.vue": "<script setup>router.replace('/login')</script>",
+    },
+  });
+  expect(result.diagnostics).toHaveLength(1);
+});
+
+test("keeps reporting when an on* callback cannot be verified", async () => {
+  expect(await reportedLines(sinkRegistration)).toEqual([5]);
+  expect(
+    await reportedLines(sinkRegistration, {
+      "app/composables/links.ts": sinkStore.replace("tryOnScopeDispose(off)", "callback('now')"),
+    }),
+  ).toEqual([5]);
+  expect(
+    await reportedLines(sinkRegistration, {
+      "app/composables/links.ts": sinkStore,
+      "app/utils/hooks.ts": "export const createEventHook = () => ({ on(cb) { cb() } })",
+    }),
+  ).toEqual([5]);
+  expect(
+    await reportedLines(`const useSession = () => ({ onReady(cb) { cb() } })
+const store = useSession()
+store.onReady(() => router.replace('/login'))`),
+  ).toEqual([4]);
+  expect(
+    await reportedLines(`const useSession = () => ({ onReady(cb) { cb() } })
+let store = useSession()
+store = useSession()
+store.onReady(() => router.replace('/login'))`),
+  ).toEqual([5]);
 });

@@ -86,6 +86,56 @@ test.each(["auto", "explicit"])(
   },
 );
 
+test.each([false, true])("CLI reports unexposed env keys with strict=%s", async (strict) => {
+  await withFixture(
+    {
+      "package.json": JSON.stringify({ devDependencies: { vite: "^7.0.0" } }),
+      "vite.config.ts": "export default {}",
+      "src/main.js":
+        "console.log(import.meta.env.API_URL, import.meta.env.DB_PASSWORD, import.meta.env.VITE_PUBLIC_TOKEN)",
+    },
+    async (root) => {
+      const preset = strict ? ["--extends", "auto,vite/strict"] : [];
+      const result = await runCli([".", "--no-cache", "--format", "json", ...preset], root);
+      const { diagnostics } = JSON.parse(result.output);
+      expect(diagnostics.filter(({ code }: { code: string }) => code === "VITE0030")).toEqual([
+        expect.objectContaining({ message: expect.stringContaining("import.meta.env.API_URL") }),
+        expect.objectContaining({
+          message: expect.stringContaining("import.meta.env.DB_PASSWORD"),
+          remediation: "Read DB_PASSWORD in server-only code.",
+        }),
+      ]);
+      expect(diagnostics.filter(({ code }: { code: string }) => code === "VITE0009")).toEqual(
+        strict
+          ? [expect.objectContaining({ message: expect.stringContaining("VITE_PUBLIC_TOKEN") })]
+          : [],
+      );
+    },
+  );
+});
+
+test.each([false, true])("CLI leaves plugin-managed env unknown with strict=%s", async (strict) => {
+  await withFixture(
+    {
+      "package.json": JSON.stringify({ devDependencies: { vite: "^7.0.0" } }),
+      "vite.config.ts": `export default {
+        plugins: [{ name: 'custom-env', config: () => ({ envPrefix: ['VITE_', 'APP_'] }) }],
+      }`,
+      ".env": "APP_TOKEN=fixture-value\n",
+      "src/main.js": "console.log(import.meta.env.APP_TOKEN)",
+    },
+    async (root) => {
+      const preset = strict ? ["--extends", "auto,vite/strict"] : [];
+      const result = await runCli([".", "--no-cache", "--format", "json", ...preset], root);
+      const { diagnostics } = JSON.parse(result.output);
+      expect(diagnostics.filter(({ code }: { code: string }) => code === "VITE0030")).toEqual([]);
+      expect(diagnostics.filter(({ code }: { code: string }) => code === "VITE0009")).toEqual(
+        strict ? [expect.objectContaining({ message: expect.stringContaining("APP_TOKEN") })] : [],
+      );
+    },
+  );
+});
+
 test("package installs the TypeScript runtime required by its parsers", () => {
   expect(publicPackageJson.dependencies?.["@typescript-eslint/parser"]).toBeTruthy();
   expect(publicPackageJson.dependencies?.typescript).toBeTruthy();
@@ -218,6 +268,8 @@ test("CLI returns Nuxt diagnostic exit codes without throwing", async () => {
       const result = await runWithCapturedStdout(() =>
         main(
           [
+            "--extends",
+            "auto,nuxt/strict",
             "--rules",
             "nuxt/hydration/no-browser-global-in-universal-code",
             "--format",
@@ -273,6 +325,253 @@ test("smart scan applies Vite rules and skips Nuxt-only rules in Vite projects",
   });
 });
 
+test("v-html bindings are reported by the strict preset or explicit rule config", async () => {
+  await withFixture(
+    {
+      "package.json": JSON.stringify({ dependencies: { vue: "^3.5.0" } }),
+      "src/App.vue": `<template><div v-html="html" /></template>
+<script setup lang="ts">
+import { useRoute } from "vue-router";
+const html = String(useRoute().query.html ?? "");
+</script>
+`,
+    },
+    async (root) => {
+      const rule = "vue/security/restrict-v-html";
+      const auto = await runCli(["."], root);
+      expect(auto.output).not.toContain("vue/security/restrict-v-html");
+      const recommended = await runCli([".", "--extends", "vue/recommended"], root);
+      expect(recommended.output).not.toContain(rule);
+      const strict = await runCli([".", "--extends", "auto,vue/strict"], root);
+      expect(strict.output).toContain("vue/security/restrict-v-html");
+
+      writeFileSync(
+        join(root, "doctor.config.json"),
+        JSON.stringify({ rules: { [rule]: "error" } }),
+      );
+      const configured = await runCli(["."], root);
+      expect(configured.code).toBe(1);
+      expect(configured.output).toContain(rule);
+    },
+  );
+});
+
+test("constant computed values are reported by the strict preset only", async () => {
+  await withFixture(
+    {
+      "package.json": JSON.stringify({ dependencies: { vue: "^3.5.0" } }),
+      "src/App.vue": `<template><h1>{{ heading }}</h1></template>
+<script setup lang="ts">
+import { computed } from "vue";
+const heading = computed(() => "Events");
+</script>
+`,
+    },
+    async (root) => {
+      const auto = await runCli(["."], root);
+      expect(auto.output).not.toContain("vue/reactivity/no-constant-computed");
+      const strict = await runCli([".", "--extends", "auto,vue/strict"], root);
+      expect(strict.output).toContain("vue/reactivity/no-constant-computed");
+    },
+  );
+});
+
+test("Vue presets distinguish missing cleanup from uncertain cleanup", async () => {
+  await withFixture(
+    {
+      "package.json": JSON.stringify({ dependencies: { vue: "^3.5.0" } }),
+      "src/Panel.vue": `<script setup>
+import { onUnmounted } from 'vue'
+let lost = setInterval(tick, 1000)
+lost = 0
+const maybe = setInterval(tick, 1000)
+onUnmounted(() => {
+  clearInterval(lost)
+  if (isActive()) clearInterval(maybe)
+})
+</script>`,
+    },
+    async (root) => {
+      const cleanup = async (preset: string) => {
+        const run = await runCli(
+          [".", "--no-cache", "--format", "json", "--extends", preset],
+          root,
+        );
+        const { diagnostics } = JSON.parse(run.output) as {
+          diagnostics: { code: string; location: { line: number } }[];
+        };
+        return diagnostics
+          .filter(({ code }) => code === "VUE0004" || code === "VUE0058")
+          .map(({ code, location }) => [location.line, code]);
+      };
+      expect(await cleanup("auto")).toEqual([]);
+      expect(await cleanup("auto,vue/strict")).toEqual([
+        [3, "VUE0004"],
+        [5, "VUE0058"],
+      ]);
+    },
+  );
+});
+
+test.each([
+  [
+    "an alias reset after a nested release",
+    `let timer = 0
+onMounted(() => { timer = setInterval(tick, 1000) })
+onUnmounted(() => {
+  let handle = timer
+  try { clearInterval(handle) } finally { console.log('stopped') }
+  handle = 0
+})`,
+    "VUE0058",
+  ],
+  [
+    "an alias reset before a nested release",
+    `let timer = 0
+onMounted(() => { timer = setInterval(tick, 1000) })
+onUnmounted(() => {
+  let handle = timer
+  handle = 0
+  try { clearInterval(handle) } finally { console.log('stopped') }
+})`,
+    "VUE0004",
+  ],
+  [
+    "a reset bypassed after acquiring the handle",
+    `let timer = 0
+onMounted(() => {
+  if (document.hasFocus()) {
+    timer = setInterval(tick, 1000)
+    return
+  }
+  timer = 0
+})
+onUnmounted(() => clearInterval(timer))`,
+    "VUE0058",
+  ],
+  [
+    "a reset reached after conditional acquisition",
+    `let timer = 0
+onMounted(() => {
+  if (document.hasFocus()) timer = setInterval(tick, 1000)
+  timer = 0
+})
+onUnmounted(() => clearInterval(timer))`,
+    "VUE0004",
+  ],
+  [
+    "a reset reached after a caught throw",
+    `let timer = 0
+onMounted(() => {
+  try {
+    timer = setInterval(tick, 1000)
+    if (document.hasFocus()) throw new Error('recoverable')
+  } catch { console.warn('handled') }
+  timer = 0
+})
+onUnmounted(() => clearInterval(timer))`,
+    "VUE0004",
+  ],
+  [
+    "a reset bypassed by breaking out of a switch case",
+    `let timer = 0
+onMounted(() => {
+  switch (location.hash) {
+    case '#start': {
+      try {
+        timer = setInterval(tick, 1000)
+        if (document.hasFocus()) throw new Error('recoverable')
+      } catch { break }
+      timer = 0
+      break
+    }
+  }
+})
+onUnmounted(() => clearInterval(timer))`,
+    "VUE0058",
+  ],
+  [
+    "a reset reached after breaking out of an inner switch",
+    `let timer = 0
+onMounted(() => {
+  try {
+    timer = setInterval(tick, 1000)
+    if (document.hasFocus()) throw new Error('recoverable')
+  } catch {
+    switch (location.hash) { case '#stop': break }
+  }
+  timer = 0
+})
+onUnmounted(() => clearInterval(timer))`,
+    "VUE0004",
+  ],
+  [
+    "a reset bypassed by a rethrow",
+    `let timer = 0
+onMounted(() => {
+  try {
+    timer = setInterval(tick, 1000)
+    if (document.hasFocus()) throw new Error('recoverable')
+  } catch (error) { throw error }
+  timer = 0
+})
+onUnmounted(() => clearInterval(timer))`,
+    "VUE0058",
+  ],
+  [
+    "a reset reached after an intervening caught throw",
+    `let timer = 0
+onMounted(() => {
+  timer = setInterval(tick, 1000)
+  try { if (document.hasFocus()) throw new Error('recoverable') }
+  catch { console.warn('handled') }
+  timer = 0
+})
+onUnmounted(() => clearInterval(timer))`,
+    "VUE0004",
+  ],
+  [
+    "sibling composables called from setup",
+    `let timer = 0
+function useStart() { onMounted(() => { timer = setInterval(tick, 1000) }) }
+function useStop() { onUnmounted(() => clearInterval(timer)) }
+useStart()
+useStop()`,
+    "VUE0058",
+  ],
+  [
+    "a teardown composable not called from setup",
+    `let timer = 0
+function useStart() { onMounted(() => { timer = setInterval(tick, 1000) }) }
+function useStop() { onUnmounted(() => clearInterval(timer)) }
+useStart()`,
+    "VUE0004",
+  ],
+])("Vue classifies cleanup evidence for %s", async (_name, setup, expected) => {
+  await withFixture(
+    {
+      "package.json": JSON.stringify({ dependencies: { vue: "^3.5.0" } }),
+      "src/Panel.vue": `<script setup>
+import { onMounted, onUnmounted } from 'vue'
+${setup}
+</script>`,
+    },
+    async (root) => {
+      const auto = await runCli([".", "--no-cache", "--format", "json"], root);
+      const strict = await runCli(
+        [".", "--no-cache", "--format", "json", "--extends", "auto,vue/strict"],
+        root,
+      );
+      const cleanupCodes = (output: string) => {
+        const { diagnostics } = JSON.parse(output) as { diagnostics: { code: string }[] };
+        return diagnostics.map(({ code }) => code).filter((code) => /^VUE00(04|58)$/.test(code));
+      };
+      expect(cleanupCodes(auto.output)).toEqual([]);
+      expect(cleanupCodes(strict.output)).toEqual([expected]);
+    },
+  );
+});
+
 test("smart scan activates Vue rules from Vue project signals", async () => {
   await withFixture(
     {
@@ -285,7 +584,10 @@ const html = String(useRoute().query.html ?? "");
 `,
     },
     async (root) => {
-      const result = await runCli([".", "--rules", "vue/security/restrict-v-html"], root);
+      const result = await runCli(
+        [".", "--extends", "auto,vue/strict", "--rules", "vue/security/restrict-v-html"],
+        root,
+      );
       expect(result.code).toBe(1);
       expect(result.output).toContain("Detected: Vue");
       expect(result.output).toContain("vue/security/restrict-v-html");
@@ -414,7 +716,15 @@ const html = String(useRoute().query.html ?? "");
     },
     async (root) => {
       const result = await runCli(
-        [".", "--framework", "vue", "--rules", "vue/security/restrict-v-html"],
+        [
+          ".",
+          "--framework",
+          "vue",
+          "--extends",
+          "auto,vue/strict",
+          "--rules",
+          "vue/security/restrict-v-html",
+        ],
         root,
       );
       expect(result.code).toBe(1);
@@ -1008,7 +1318,16 @@ test("baseline recovery keeps the full Rule coverage that produced DOC0039", asy
       }),
     },
     async (root) => {
-      const args = [".", "--framework", "vite", "--baseline", "baseline.json", "--new-only"];
+      const args = [
+        ".",
+        "--framework",
+        "vite",
+        "--extends",
+        "auto,vite/strict",
+        "--baseline",
+        "baseline.json",
+        "--new-only",
+      ];
       const text = await runCli([...args, "--format", "text", "--max-chars", "3900"], root);
       expect(text.output).toContain("more: use Everything below");
       const full = /^Everything: vite-doctor (.*)$/m.exec(text.output)![1]!;
@@ -1347,6 +1666,7 @@ test("installed Nitro 2 and H3 v1 activate only their generation of runtime conf
   await withFixture(
     {
       ...nuxtRuntimeFixture({ nuxt: "4.2.0", nitro: "2.12.0", h3: "1.15.4" }),
+      "wrangler.toml": "name = 'x'",
       "server/api/config.ts":
         'import { defineConfig } from "nitropack"\nimport { useBase } from "h3"\nexport default defineEventHandler(() => useRuntimeConfig())\n',
     },
@@ -1614,6 +1934,61 @@ test("migrate accepts an explicit standalone Nitro target", async () => {
         report.stages[1].diagnostics.find((item: { code: string }) => item.code === "NITRO0014")
           .fix,
       ).toContain("Replace defineNitroConfig with defineConfig");
+    },
+  );
+});
+
+test("migrate reports source changes when replacing a nitropack peer", async () => {
+  await withFixture(
+    {
+      ...nitroRuntimeFixture({ nitro: "2.12.0", h3: "1.15.4" }),
+      "package.json": JSON.stringify({
+        peerDependencies: { nitropack: "^2.12.0" },
+        workspaces: ["packages/*"],
+      }),
+      "nitro.config.ts": 'import { defineNitroConfig } from "nitropack/config"\n',
+      "packages/compat/package.json": JSON.stringify({
+        peerDependencies: { nitropack: "^2.12.0" },
+        devDependencies: { nitro: "3.0.0-beta.1" },
+      }),
+      "packages/compat/node_modules/nitro/package.json": JSON.stringify({
+        name: "nitro",
+        version: "3.0.0-beta.1",
+      }),
+      "packages/compat/src/index.ts":
+        'export { defineNitroConfig } from "nitropack/config"\nexport * from "nitro/rollup"\n',
+    },
+    async (root) => {
+      const result = await runCli(["migrate", ".", "--to", "nitro@3", "--format", "json"], root);
+      const report = JSON.parse(result.output);
+      const stage = report.stages[1];
+
+      expect(stage.changes).toContainEqual(
+        expect.objectContaining({
+          to: "nitro@3",
+          instruction: "Update nitropack from 2.12.0 to nitro@3.",
+        }),
+      );
+      expect(stage.diagnostics).toContainEqual(
+        expect.objectContaining({ code: "NITRO0014", file: "nitro.config.ts" }),
+      );
+      expect(stage.changes).not.toContainEqual(
+        expect.objectContaining({ file: "packages/compat/package.json", to: "nitro@3" }),
+      );
+      expect(report.stages[0].diagnostics).toContainEqual(
+        expect.objectContaining({
+          code: "NITRO0014",
+          file: "packages/compat/src/index.ts",
+          range: expect.objectContaining({ line: 2 }),
+        }),
+      );
+      expect([...report.stages[0].diagnostics, ...stage.diagnostics]).not.toContainEqual(
+        expect.objectContaining({
+          code: "NITRO0014",
+          file: "packages/compat/src/index.ts",
+          range: expect.objectContaining({ line: 1 }),
+        }),
+      );
     },
   );
 });
@@ -2379,7 +2754,18 @@ test("CLI can record and refresh a baseline while retaining new-only findings", 
     },
     async (root) => {
       const baseline = "reports/known findings.json";
-      const args = [".", "--baseline", baseline, "--format", "json", "--no-cache"];
+      const args = [
+        ".",
+        "--baseline",
+        baseline,
+        "--format",
+        "json",
+        "--no-cache",
+        "--extends",
+        "auto,vite/strict",
+        "--rules",
+        "vite/env/no-client-secret-pattern",
+      ];
       const record = await runCli([...args, "--update-baseline"], root);
       expect(record.code).toBe(1);
       const first = JSON.parse(record.output);
@@ -2437,7 +2823,7 @@ test("CLI can record and refresh a baseline while retaining new-only findings", 
   );
 });
 
-test("CLI keeps known findings suppressed while migrating a v2 baseline with --new-only", async () => {
+test("CLI does not read or overwrite an unsupported baseline", async () => {
   await withFixture(
     {
       "package.json": JSON.stringify({ dependencies: { vite: "^8.0.0" } }),
@@ -2446,34 +2832,39 @@ test("CLI keeps known findings suppressed while migrating a v2 baseline with --n
     async (root) => {
       const baseline = "baseline.json";
       const path = join(root, baseline);
-      const args = [".", "--baseline", baseline, "--format", "json", "--no-cache"];
+      const args = [
+        ".",
+        "--baseline",
+        baseline,
+        "--format",
+        "json",
+        "--no-cache",
+        "--extends",
+        "auto,vite/strict",
+        "--rules",
+        "vite/env/no-client-secret-pattern",
+      ];
       const original = await runCli([...args, "--update-baseline"], root);
       expect(original.code).toBe(1);
       const { diagnostics } = JSON.parse(original.output);
       expect(diagnostics).toMatchObject([{ code: "VITE0009" }]);
       const { fingerprint } = diagnostics[0];
-      const legacy = JSON.stringify({
+      const unsupported = JSON.stringify({
         version: 2,
         fingerprintScheme: FINGERPRINT_SCHEME,
         diagnostics: [{ fingerprint }],
       });
-      writeFileSync(path, legacy);
+      writeFileSync(path, unsupported);
 
       const readOnly = await runCli([...args, "--new-only"], root);
       expect(readOnly.code).toBe(2);
       expect(readOnly.output).toContain("DOC0025");
-      expect(readFileSync(path, "utf8")).toBe(legacy);
+      expect(readFileSync(path, "utf8")).toBe(unsupported);
 
-      const migrated = await runCli([...args, "--new-only", "--update-baseline"], root);
-      expect(migrated.code).toBe(0);
-      expect(JSON.parse(migrated.output)).toMatchObject({
-        diagnostics: [],
-        suppressedDiagnostics: [{ code: "VITE0009", fingerprint }],
-      });
-      expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({
-        version: 3,
-        diagnostics: [{ code: "VITE0009", fingerprint }],
-      });
+      const update = await runCli([...args, "--new-only", "--update-baseline"], root);
+      expect(update.code).toBe(2);
+      expect(update.output).toContain("DOC0025");
+      expect(readFileSync(path, "utf8")).toBe(unsupported);
     },
   );
 });
@@ -2637,6 +3028,180 @@ test("CLI baseline updates require an explicit output path", async () => {
       error: { kind: "invocation", message: "--update-baseline requires --baseline <file>." },
     });
   });
+});
+
+test("--compare sets a run against a saved report and refuses one from another preset", async () => {
+  await withFixture(viteWarningFixture(), async (root) => {
+    const base = [".", "--framework", "vite", "--no-cache", "--format", "json"];
+    const saved = await runCli(base, root);
+    writeFileSync(join(root, "before.json"), saved.output);
+
+    const same = await runCli([...base, "--compare", "before.json"], root);
+    const report = JSON.parse(same.output);
+    expect(report.comparison.against).toBe("before.json");
+    expect(report.comparison.warnings).toMatchObject({
+      value: report.summary.warn,
+      threshold: null,
+    });
+    expect(report.comparison.rows).toContainEqual(
+      expect.objectContaining({ kind: "code", previous: expect.any(Number), threshold: null }),
+    );
+
+    const text = await runCli(
+      [".", "--framework", "vite", "--no-cache", "--compare", "before.json"],
+      root,
+    );
+    expect(text.output).toMatch(/Compared with before\.json\n {2}warnings: \d+ \(was \d+\)/);
+
+    const strict = await runCli([...base, "--strict", "--compare", "before.json"], root);
+    expect(strict.code).toBe(2);
+    expect(JSON.parse(strict.output).error.message).toMatch(
+      /^Cannot compare with before\.json: preset differs \(saved report: "auto"; this run: "strict"\)\.$/,
+    );
+
+    expect(JSON.parse(saved.output).summary.warn).toBe(1);
+    for (const flags of [
+      ["--severity", "error"],
+      ["--rules", "vite/define/no-secret-define"],
+      ["--new-only", "--baseline", "before.json"],
+    ]) {
+      const filtered = await runCli([...base, "--compare", "before.json", ...flags], root);
+      expect(filtered.code).toBe(2);
+      expect(JSON.parse(filtered.output).error.message).toContain("Diagnostic selection differs");
+    }
+
+    const baseline = join(root, "baseline.json");
+    const updated = await runCli(
+      [
+        ...base,
+        "--strict",
+        "--compare",
+        "before.json",
+        "--baseline",
+        "baseline.json",
+        "--update-baseline",
+      ],
+      root,
+    );
+    expect(updated.code).toBe(2);
+    expect(JSON.parse(updated.output).error.message).toContain("--compare cannot be combined");
+    expect(existsSync(baseline)).toBe(false);
+
+    const recorded = await runCli(
+      [...base, "--baseline", "baseline.json", "--update-baseline"],
+      root,
+    );
+    expect(recorded.code).toBe(0);
+    const baselineData = JSON.parse(readFileSync(baseline, "utf8"));
+    const entry = baselineData.diagnostics.find(
+      (entry: { code: string }) => entry.code === "VITE0008",
+    );
+    const originalFingerprint = entry.fingerprint;
+    entry.fingerprint = "not-in-this-run";
+    const baselineBeforePrune = JSON.stringify(baselineData);
+    writeFileSync(baseline, baselineBeforePrune);
+    const prune = await runCli(
+      [...base, "--compare", "before.json", "--baseline", "baseline.json", "--prune-baseline"],
+      root,
+    );
+    expect(prune.code).toBe(2);
+    expect(JSON.parse(prune.output).error.message).toMatch(
+      /--compare cannot be combined.*--prune-baseline/,
+    );
+    expect(readFileSync(baseline, "utf8")).toBe(baselineBeforePrune);
+
+    const newOnly = [...base, "--new-only", "--baseline", "baseline.json"];
+    const filtered = await runCli(newOnly, root);
+    expect(filtered.code).toBe(0);
+    writeFileSync(join(root, "filtered.json"), filtered.output);
+    writeFileSync(baseline, JSON.stringify(baselineData, null, 2));
+    const reformattedBaseline = await runCli([...newOnly, "--compare", "filtered.json"], root);
+    expect(reformattedBaseline.code).toBe(0);
+    expect(JSON.parse(reformattedBaseline.output).comparison.warnings.previous).toBe(1);
+    entry.fingerprint = originalFingerprint;
+    writeFileSync(baseline, JSON.stringify(baselineData));
+    const changedBaseline = await runCli([...newOnly, "--compare", "filtered.json"], root);
+    expect(changedBaseline.code).toBe(2);
+    expect(JSON.parse(changedBaseline.output).error.message).toContain(
+      "Diagnostic selection differs",
+    );
+
+    const missing = await runCli([...base, "--compare", "nope.json"], root);
+    expect(missing.code).toBe(2);
+    expect(JSON.parse(missing.output).error.message).toContain(
+      "Cannot read the saved report nope.json",
+    );
+
+    const sarif = await runCli([".", "--format", "sarif", "--compare", "before.json"], root);
+    expect(sarif.code).toBe(2);
+  });
+});
+
+test("--compare refuses different configured analyses unless the CLI overrides them", async () => {
+  await withFixture(viteWarningFixture(), async (root) => {
+    const base = [".", "--framework", "vite", "--no-cache", "--format", "json"];
+    const override = [...base, "--analyses", "health"];
+    for (const [file, args] of [
+      ["before.json", base],
+      ["override.json", override],
+    ] as const) {
+      const saved = await runCli(args, root);
+      expect(saved.code).toBe(0);
+      writeFileSync(join(root, file), saved.output);
+    }
+    writeFileSync(join(root, "doctor.config.json"), JSON.stringify({ analyses: ["dead-code"] }));
+
+    const changed = await runCli([...base, "--compare", "before.json"], root);
+    expect(changed.code).toBe(2);
+    expect(JSON.parse(changed.output).error.message).toContain("Diagnostic selection differs");
+
+    const unchanged = await runCli([...override, "--compare", "override.json"], root);
+    expect(unchanged.code).toBe(0);
+  });
+});
+
+test("--compare keeps metrics available when Rule options cannot be fingerprinted", async () => {
+  await withFixture(
+    {
+      ...viteWarningFixture(),
+      "src/example.ts": "export const value = { count: 1 } as unknown as string;\n",
+      "doctor.config.mjs": `
+export default {
+  rules: { 'fixture/bigint': ['warn', 1n] },
+  extensions: [{ name: 'fixture', rulePacks: [{
+    name: 'fixture', version: '0.0.0', activation: { frameworks: ['vite'] },
+    rules: [{
+      meta: { id: 'fixture/bigint', title: 'BigInt', category: 'fixture', severity: 'warn' },
+      validateOptions(value) { if (typeof value !== 'bigint') throw new Error('Expected BigInt'); },
+      create() {},
+    }],
+    presets: { recommended: ['fixture/bigint'] },
+  }] }],
+};
+`,
+    },
+    async (root) => {
+      const base = [".", "--framework", "vite", "--no-cache", "--format", "json"];
+      const saved = await runCli(base, root);
+      expect(saved.code).toBe(0);
+      writeFileSync(join(root, "before.json"), saved.output);
+      const config = [...base, "--config", "doctor.config.mjs"];
+      const ordinary = await runCli(config, root);
+      expect(ordinary.code).toBe(0);
+      const report = JSON.parse(ordinary.output);
+      expect(report).not.toHaveProperty("diagnosticSelection");
+
+      const compared = await runCli([...config, "--compare", "before.json"], root);
+      expect(compared.code).toBe(0);
+      expect(JSON.parse(compared.output).comparison).toMatchObject({
+        warnings: { value: report.summary.warn, previous: null },
+        rows: expect.arrayContaining([
+          expect.objectContaining({ kind: "code", name: "VITE0008", previous: null }),
+          expect.objectContaining({ kind: "metric", name: "assertions", previous: 2, value: 2 }),
+        ]),
+      });
+    },
+  );
 });
 
 async function withFixture(

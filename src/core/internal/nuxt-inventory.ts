@@ -53,6 +53,8 @@ export interface NuxtProjectInventory {
   inlineRouteRules?: boolean;
   routeRulePagesCurrent?: boolean;
   nitroPreset?: string;
+  nitroBuildPreset?: string;
+  nitroBuildStatic?: boolean;
   nitroStorage?: NuxtDoctorManifest["nitroStorage"];
   pages: NonNullable<NuxtDoctorManifest["pages"]>;
   middleware?: NuxtResolvedMiddleware[];
@@ -168,6 +170,8 @@ export function createNuxtProjectInventory(
       ? routeRulePagesCurrent(root, manifest)
       : undefined,
     nitroPreset: manifest?.nitroPreset,
+    nitroBuildPreset: manifest?.nitroBuildPreset,
+    nitroBuildStatic: manifest?.nitroBuildStatic,
     nitroStorage:
       isCurrent && localExtensionsUnchanged(root, manifest) ? manifest?.nitroStorage : undefined,
     pages: manifest?.pages ?? [],
@@ -275,15 +279,10 @@ function registrationIsCurrent(
 
 const IDENTIFIER_RE = /^[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*$/u;
 
-// Manifests written before keyed composables were serialized by name hold "[object Object]",
-// and later ones hold bare names without the source Nuxt matched them by.
 function keyedComposables(root: string, entries: unknown[] = []): NuxtKeyedComposable[] {
   return entries.flatMap((entry) => {
-    const { name, source } =
-      typeof entry === "string"
-        ? { name: entry, source: undefined }
-        : // Boundary: manifest JSON; both fields are checked below.
-          ((entry ?? {}) as { name?: unknown; source?: unknown });
+    // Boundary: manifest JSON; both fields are checked below.
+    const { name, source } = (entry ?? {}) as { name?: unknown; source?: unknown };
     if (typeof name !== "string" || !IDENTIFIER_RE.test(name)) return [];
     return typeof source === "string" ? [{ name, source: resolve(root, source) }] : [{ name }];
   });

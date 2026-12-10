@@ -499,11 +499,9 @@ test("reads component options", () => {
         "localComponentLookupKnown": false,
       },
       "extendsOption": {
-        "inheritAttrs": true,
         "localComponentLookupKnown": false,
       },
       "mixins": {
-        "inheritAttrs": true,
         "localComponentLookupKnown": false,
       },
       "nonNull": {
@@ -1201,6 +1199,7 @@ test("reads dynamic component renders", () => {
         "dynamicRenders": [
           {
             "binding": "Foo",
+            "offset": 73,
             "wrappers": [],
           },
         ],
@@ -1208,6 +1207,7 @@ test("reads dynamic component renders", () => {
       "expression": {
         "dynamicRenders": [
           {
+            "offset": 73,
             "wrappers": [],
           },
         ],
@@ -1216,6 +1216,7 @@ test("reads dynamic component renders", () => {
         "dynamicRenders": [
           {
             "name": "bar",
+            "offset": 73,
             "wrappers": [],
           },
         ],
@@ -1224,6 +1225,7 @@ test("reads dynamic component renders", () => {
         "dynamicRenders": [
           {
             "binding": "Dyn",
+            "offset": 108,
             "wrappers": [],
           },
         ],
@@ -1238,6 +1240,7 @@ test("reads dynamic component renders", () => {
         "dynamicRenders": [
           {
             "binding": "Dyn",
+            "offset": 108,
             "wrappers": [],
           },
         ],
@@ -1248,6 +1251,7 @@ test("reads dynamic component renders", () => {
       "scoped": {
         "dynamicRenders": [
           {
+            "offset": 101,
             "wrappers": [],
           },
         ],
@@ -1256,6 +1260,7 @@ test("reads dynamic component renders", () => {
         "dynamicRenders": [
           {
             "binding": "is",
+            "offset": 73,
             "wrappers": [],
           },
         ],
@@ -1264,6 +1269,7 @@ test("reads dynamic component renders", () => {
         "dynamicRenders": [
           {
             "name": "Foo",
+            "offset": 73,
             "wrappers": [],
           },
         ],
@@ -1271,6 +1277,7 @@ test("reads dynamic component renders", () => {
       "template": {
         "dynamicRenders": [
           {
+            "offset": 73,
             "wrappers": [],
           },
         ],
@@ -1279,6 +1286,7 @@ test("reads dynamic component renders", () => {
         "dynamicRenders": [
           {
             "binding": "Foo",
+            "offset": 73,
             "wrappers": [],
           },
         ],
@@ -2211,6 +2219,7 @@ test("tracks slot hosts, scope and wrappers", () => {
           "builtInHosts": [],
           "hasSlotContent": false,
           "host": {
+            "singleVNode": true,
             "slot": "default",
             "usage": 0,
           },
@@ -2247,6 +2256,7 @@ test("tracks slot hosts, scope and wrappers", () => {
           "builtInHosts": [],
           "hasSlotContent": false,
           "host": {
+            "singleVNode": true,
             "slot": "default",
             "usage": 0,
           },
@@ -2338,6 +2348,7 @@ test("tracks slot hosts, scope and wrappers", () => {
           "builtInHosts": [],
           "hasSlotContent": false,
           "host": {
+            "singleVNode": true,
             "slot": "default",
             "usage": 0,
           },
@@ -2456,6 +2467,7 @@ test("tracks slot hosts, scope and wrappers", () => {
           "builtInHosts": [],
           "hasSlotContent": true,
           "host": {
+            "singleVNode": true,
             "slot": "default",
             "usage": 0,
           },
@@ -2480,6 +2492,7 @@ test("tracks slot hosts, scope and wrappers", () => {
           "builtInHosts": [],
           "hasSlotContent": false,
           "host": {
+            "singleVNode": true,
             "slot": "default",
             "usage": 1,
           },
@@ -2521,6 +2534,7 @@ test("tracks slot hosts, scope and wrappers", () => {
           "builtInHosts": [],
           "hasSlotContent": false,
           "host": {
+            "singleVNode": true,
             "slot": "other",
             "usage": 0,
           },
@@ -2557,6 +2571,7 @@ test("tracks slot hosts, scope and wrappers", () => {
           "builtInHosts": [],
           "hasSlotContent": false,
           "host": {
+            "singleVNode": true,
             "slot": "default",
             "usage": 0,
           },
@@ -2625,6 +2640,7 @@ test("tracks slot hosts, scope and wrappers", () => {
           "builtInHosts": [],
           "hasSlotContent": false,
           "host": {
+            "singleVNode": true,
             "slot": "default",
             "usage": 0,
           },

@@ -39,7 +39,7 @@ export const preferDeclaredPropDefault = createRule({
           RULE_ID,
           ctx.severity,
           "props",
-          `The prop "${prop}" is optional and its type excludes null, so \`?? ${literal}\` only fills in undefined, which a declared default covers. Written here, the fallback applies in script only: the template reads the bare prop and a reader of the type sees no default.`,
+          `The prop "${prop}" is optional and its type excludes null, so \`?? ${literal}\` only fills in undefined, which a declared default covers. Written here, the fallback applies in script only: a template read of the prop gets no fallback and a reader of the type sees no default.`,
           `Declare the default with the prop: add ${JSON.stringify(prop)}: ${literal} to the withDefaults object, or set a default in the props destructuring on Vue 3.5. Keep \`??\` if a caller can pass null at runtime, because a default does not replace null. Doctor reads the declared type, not the callers.`,
         );
       },
