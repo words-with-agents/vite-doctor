@@ -4,9 +4,9 @@ import { createLocalEvidence } from "../../../../typescript/rules/local-evidence
 import { nearestFunctionOrProgram } from "../../../../../core/rule-authoring.js";
 import {
   isFunctionNode,
+  coercedPropertyKey,
   memberName,
   propertyKeyOrIndex,
-  staticString,
   moduleExportName,
   parentOf,
   propertyName,
@@ -479,12 +479,15 @@ function* receiverWrites(
 ): Generator<{ target: Node; keys: ReceiverKey[] }> {
   if (seen.has(id)) return;
   seen.add(id);
+  const rebound = freshReceiverReassignment(evidence, id);
   for (const reference of evidence.references(id)) {
     const keys = [...prefix];
+    const detached = rebound !== null && inEarlierStatement(rebound, reference);
     let { current, parent } = memberUse(reference);
     while (parent?.type === "MemberExpression" && parent.object === current) {
       keys.push(propertyKeyOrIndex(parent.property, parent.computed, TYPE_PARENS_CHAIN));
-      if (evidence.written(parent)) yield { target: parent, keys: [...keys] };
+      if (evidence.written(parent) && (!detached || keys.length !== prefix.length + 1))
+        yield { target: parent, keys: [...keys] };
       ({ current, parent } = memberUse(parent));
     }
     if (
@@ -494,6 +497,7 @@ function* receiverWrites(
     ) {
       yield* receiverWrites(evidence, parent.id, keys, seen);
     } else if (parent?.type === "CallExpression" && parent.arguments[0] === current) {
+      if (detached && keys.length === prefix.length) continue;
       const callee = expression(parent.callee, true);
       if (callee.type !== "MemberExpression") continue;
       const receiver = expression(callee.object, true);
@@ -504,16 +508,52 @@ function* receiverWrites(
           method === "defineProperty") ||
         (receiver.name === "Reflect" && (method === "set" || method === "deleteProperty"))
       ) {
-        yield { target: parent, keys: [...keys, staticString(parent.arguments[1])] };
+        yield {
+          target: parent,
+          keys: [...keys, coercedPropertyKey(parent.arguments[1], true, TYPE_PARENS_CHAIN)],
+        };
       } else if (
         receiver.name === "Object" &&
         (method === "assign" || method === "defineProperties")
       ) {
-        yield { target: parent, keys };
+        for (const argument of parent.arguments.slice(1)) {
+          const source = expression(argument, true);
+          if (source.type !== "ObjectExpression") {
+            yield { target: parent, keys: [...keys, undefined] };
+            continue;
+          }
+          for (const property of source.properties) {
+            const key =
+              property.type === "Property"
+                ? coercedPropertyKey(property.key, property.computed, TYPE_PARENS_CHAIN)
+                : undefined;
+            yield { target: parent, keys: [...keys, key] };
+          }
+        }
       }
     }
   }
   seen.delete(id);
+}
+
+function freshReceiverReassignment(
+  evidence: ReturnType<typeof localEvidence>,
+  id: NodeOf<"Identifier">,
+): Node | null {
+  const binding = evidence.binding(id);
+  if (binding?.kind !== "let") return null;
+  const writes = evidence.bindingWrites(binding);
+  if (writes.length !== 1) return null;
+  const assignment = parentOf(writes[0]);
+  if (assignment?.type !== "AssignmentExpression" || assignment.operator !== "=") return null;
+  const value = expression(assignment.right, true);
+  if (value.type !== "ObjectExpression" && value.type !== "ArrayExpression") return null;
+  const statement = parentOf(assignment);
+  if (statement?.type !== "ExpressionStatement") return null;
+  const owner = nearestFunctionOrProgram(statement);
+  return owner && parentOf(statement) === (owner.type === "Program" ? owner : owner.body)
+    ? statement
+    : null;
 }
 
 function replacesPath(write: ReceiverKey[], path: StoragePath) {
@@ -526,7 +566,15 @@ function replacesPath(write: ReceiverKey[], path: StoragePath) {
 
 function readsPath(reference: Node, path: NonNullable<StoragePath>) {
   let { current, parent } = memberUse(reference);
-  for (const key of path) {
+  for (const [index, key] of path.entries()) {
+    if (
+      index === path.length - 1 &&
+      typeof key === "string" &&
+      parent?.type === "VariableDeclarator" &&
+      parent.init === current &&
+      destructured(parent.id, key)
+    )
+      return true;
     if (
       parent?.type !== "MemberExpression" ||
       parent.object !== current ||
