@@ -4,7 +4,7 @@ import type { DoctorRunOptions } from "../config.js";
 import type { Diagnostic } from "../primitives.js";
 import { doctorInternalDiagnostics } from "../internal-diagnostic-handles.js";
 import { writeFileAtomic, type AtomicWriteOptions } from "./atomic-write.js";
-import { errorCode, isRecord, shellArgument } from "./utils.js";
+import { errorCode, isRecord, sha256, shellArgument } from "./utils.js";
 import { owningWorkspacePackage } from "./workspace-packages.js";
 import { viteDoctorVersion } from "../../version.js";
 import { FINGERPRINT_SCHEME } from "../diagnostic-constants.js";
@@ -28,6 +28,20 @@ export interface Baseline {
   current: boolean;
   fingerprints: Set<string>;
   entries: BaselineEntry[];
+}
+
+export function baselineSelectionDigest(
+  root: string,
+  baselines: readonly Baseline[],
+): string | undefined {
+  const selection = baselines
+    .filter(({ entries }) => entries.length > 0)
+    .map(({ file, projectRoot, entries }) => [
+      relative(root, file),
+      relative(root, projectRoot),
+      entries,
+    ]);
+  return selection.length ? sha256(JSON.stringify([FINGERPRINT_SCHEME, selection])) : undefined;
 }
 
 /** The flags that select a run's baseline files, as a command line writes them. */
