@@ -458,7 +458,7 @@ export async function runGraphRules(session: ScanSession): Promise<void> {
 export async function runDuplicationPhase(session: ScanSession): Promise<void> {
   if (!selectedAnalyses(session).has("dupes")) return;
   session.facts = await sourceFacts(session);
-  runDuplicationRules(session);
+  await runDuplicationRules(session);
 }
 
 export async function runHealthPhase(session: ScanSession): Promise<void> {

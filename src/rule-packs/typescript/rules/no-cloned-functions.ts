@@ -138,7 +138,12 @@ function reportCopy(
         name: copy.name,
         keep: { file: owner.relativePath, name: owner.name },
         action: advice.action,
-        members: group.map(({ relativePath, start, end }) => ({ file: relativePath, start, end })),
+        members: group.map(({ relativePath, start, end, nameStart }) => ({
+          file: relativePath,
+          start,
+          end,
+          nameStart,
+        })),
       },
       evidence: [
         {

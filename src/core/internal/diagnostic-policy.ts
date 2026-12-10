@@ -136,7 +136,10 @@ export class InlineSuppressionIndex {
 
 export function applyDiagnosticPolicy(
   input: DiagnosticPolicyInput,
-  selectOverlappingDiagnostics?: (diagnostics: Diagnostic[]) => Diagnostic[],
+  selectOverlappingDiagnostics?: (
+    diagnostics: Diagnostic[],
+    passesBaseline: (diagnostic: Diagnostic) => boolean,
+  ) => { reportDiagnostics: Diagnostic[]; baselineDiagnostics: Diagnostic[] },
 ): DiagnosticPolicyResult {
   const suppressed: Diagnostic[] = [];
   const inline = new InlineSuppressionIndex();
@@ -179,11 +182,13 @@ export function applyDiagnosticPolicy(
     suppressed.push({ ...diagnostic, suppressed: true, suppressionReason: suppression });
     return false;
   });
-  const selected = selectOverlappingDiagnostics?.(eligible) ?? eligible;
+  const passesBaseline = (diagnostic: Diagnostic) => !options.newOnly || !isRecorded(diagnostic);
+  const selection = selectOverlappingDiagnostics?.(eligible, passesBaseline);
+  const selected = selection?.reportDiagnostics ?? eligible;
 
   if (options.updateBaseline && options.baseline && !input.deferBaselineWrite) {
     const byOwner = new Map<string, Diagnostic[]>();
-    for (const diagnostic of [...selected, ...suppressed]) {
+    for (const diagnostic of [...(selection?.baselineDiagnostics ?? eligible), ...suppressed]) {
       const owner = baselineOwner(root, [...files.keys()], diagnostic.file);
       byOwner.set(owner, [...(byOwner.get(owner) ?? []), diagnostic]);
     }
@@ -207,9 +212,9 @@ export function applyDiagnosticPolicy(
     for (const [owner, file] of writes) writeBaseline(root, file, byOwner.get(owner) ?? []);
   }
 
-  const nextDiagnostics = input.options.newOnly
+  const nextDiagnostics = options.newOnly
     ? selected.filter((diagnostic) => {
-        if (!isRecorded(diagnostic)) return true;
+        if (passesBaseline(diagnostic)) return true;
         suppressed.push({ ...diagnostic, suppressed: true, suppressionReason: "baseline" });
         return false;
       })

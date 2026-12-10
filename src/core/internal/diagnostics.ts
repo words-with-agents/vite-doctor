@@ -85,7 +85,17 @@ export async function applyPolicyFilters(
       fingerprintAt,
       deferBaselineWrite: session.deferBaselineWrite,
     },
-    preferModuleStateDiagnostics,
+    (eligible, passesBaseline) => {
+      const baselineDiagnostics = preferModuleStateDiagnostics(eligible);
+      return {
+        baselineDiagnostics,
+        reportDiagnostics: preferFunctionCloneDiagnostics(
+          session.root,
+          baselineDiagnostics,
+          passesBaseline,
+        ),
+      };
+    },
   );
   session.diagnostics = groupSites(result.diagnostics);
   session.suppressedDiagnostics = result.suppressedDiagnostics;
@@ -217,6 +227,52 @@ function preferModuleStateDiagnostics(diagnostics: Diagnostic[]): Diagnostic[] {
   return diagnostics.filter((diagnostic) => {
     const key = overlapKey(diagnostic);
     return !key || winners.get(key)?.code === diagnostic.code;
+  });
+}
+
+function preferFunctionCloneDiagnostics(
+  root: string,
+  diagnostics: Diagnostic[],
+  passesBaseline: (diagnostic: Diagnostic) => boolean,
+): Diagnostic[] {
+  if (!diagnostics.some(({ code }) => code === "DOC0009")) return diagnostics;
+  interface Member {
+    file: string;
+    start: number;
+    end: number;
+    nameStart: number;
+  }
+  const byFile = new Map<string, Map<number, Member & { owner: string }>>();
+  for (const diagnostic of diagnostics) {
+    if (diagnostic.code !== "TS0023" || !passesBaseline(diagnostic)) continue;
+    const canonical = diagnostic.related?.[0];
+    const members: unknown = diagnostic.data?.members;
+    if (!canonical?.range || !Array.isArray(members)) continue;
+    const owner = `${canonical.file}\0${canonical.range.start}`;
+    for (const location of [diagnostic, canonical]) {
+      const range = location.range;
+      if (!range) continue;
+      const member = (members as Member[]).find(
+        ({ file, nameStart }) => range.start === nameStart && resolve(root, file) === location.file,
+      );
+      if (!member) continue;
+      const extents = byFile.get(location.file) ?? new Map();
+      extents.set(member.start, { ...member, owner });
+      byFile.set(location.file, extents);
+    }
+  }
+  const ownersOf = ({ file, range }: { file: string; range?: SourceRange }) => {
+    const owners = new Set<string>();
+    if (range)
+      for (const extent of byFile.get(file)?.values() ?? [])
+        if (range.start >= extent.start && range.end <= extent.end) owners.add(extent.owner);
+    return owners;
+  };
+  return diagnostics.filter((diagnostic) => {
+    if (diagnostic.code !== "DOC0009" || !diagnostic.related?.length) return true;
+    const primaryOwners = ownersOf(diagnostic);
+    const relatedOwners = diagnostic.related.map(ownersOf);
+    return ![...primaryOwners].some((owner) => relatedOwners.every((owners) => owners.has(owner)));
   });
 }
 

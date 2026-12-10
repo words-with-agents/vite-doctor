@@ -12,6 +12,7 @@ import type {
 } from "../primitives.js";
 import { workspaceProjectView, workspaceViewRoots } from "./workspace-nuxt.js";
 import { isRecord, nativeMatch } from "./utils.js";
+import { validateWorkspaceRuleOptions } from "./workspace-rule-options.js";
 import { packageFrameworks } from "./workspace-packages.js";
 import { doctorInternalDiagnostics } from "../internal-diagnostic-handles.js";
 import { reportedDoctorRuleIds } from "../diagnostic-registry.js";
@@ -407,6 +408,7 @@ export function resolveRuleConfigs(
         unknownRule: true,
       });
     rule?.validateOptions?.(options);
+    validateWorkspaceRuleOptions(ruleId, options);
     resolved.set(ruleId, { enabled: true, severity, options });
   }
   return resolved;
