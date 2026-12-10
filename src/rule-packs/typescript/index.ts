@@ -21,9 +21,12 @@ export {
   noObjectParameters,
   noRepeatedSafetyReason,
   noRestatedUnion,
+  noTryThatCannotThrow,
   noUnpassedParameter,
   noUnknownTypeAliases,
   noUnvalidatedDeserialization,
   noUnvalidatedFileDeserialization,
+  noWideConstantCatch,
+  requireCatchReason,
   requireSafetyCommentForTypeAssertion,
 } from "./rules/index.js";

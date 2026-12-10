@@ -19,11 +19,14 @@ export { noNeverUnderSafety } from "./no-never-under-safety.js";
 export { noRestatedUnion } from "./no-restated-union.js";
 export { noObjectParameters } from "./no-object-parameters.js";
 export { noRepeatedSafetyReason } from "./no-repeated-safety-reason.js";
+export { noTryThatCannotThrow } from "./no-try-that-cannot-throw.js";
 export { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 export {
   noUnvalidatedDeserialization,
   noUnvalidatedFileDeserialization,
 } from "./no-unvalidated-deserialization.js";
+export { noWideConstantCatch } from "./no-wide-constant-catch.js";
+export { requireCatchReason } from "./require-catch-reason.js";
 export { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
 
 import { defineRulePack } from "../../../core/index.js";
@@ -43,11 +46,14 @@ import { noNeverUnderSafety } from "./no-never-under-safety.js";
 import { noRestatedUnion } from "./no-restated-union.js";
 import { noObjectParameters } from "./no-object-parameters.js";
 import { noRepeatedSafetyReason } from "./no-repeated-safety-reason.js";
+import { noTryThatCannotThrow } from "./no-try-that-cannot-throw.js";
 import { noUnknownTypeAliases } from "./no-unknown-type-aliases.js";
 import {
   noUnvalidatedDeserialization,
   noUnvalidatedFileDeserialization,
 } from "./no-unvalidated-deserialization.js";
+import { noWideConstantCatch } from "./no-wide-constant-catch.js";
+import { requireCatchReason } from "./require-catch-reason.js";
 import { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-for-type-assertion.js";
 
 import { noAnyTypeAliases } from "./no-any-type-aliases.js";
@@ -77,6 +83,7 @@ const strictRules = [
   noAnyTypeAliases,
   noDeadParameterDefault,
   noUnpassedParameter,
+  noTryThatCannotThrow,
   requireSafetyCommentForTypeAssertion,
 ];
 
@@ -86,6 +93,8 @@ const optInRules = [
   maxLines,
   noRepeatedSafetyReason,
   noClonedFunctions,
+  noWideConstantCatch,
+  requireCatchReason,
 ];
 
 const typescriptRulePack = defineRulePack({
