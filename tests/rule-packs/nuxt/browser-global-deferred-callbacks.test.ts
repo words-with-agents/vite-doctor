@@ -172,6 +172,11 @@ test.each([
   ["a returned member", "return { read: () => window.innerWidth }", "makeReader().read()"],
   ["a returned closure", "return () => window.innerWidth", "makeReader()()"],
   [
+    "a callback used by a sibling getter",
+    "return { read: () => window.innerWidth, get width() { return this.read() } }",
+    "makeReader().width",
+  ],
+  [
     "a returned callback accessed with a dynamic key",
     "return { read: () => window.innerWidth }",
     "makeReader()[String('read')]()",
@@ -265,6 +270,18 @@ ${setup}
 test.each([
   ["setup reads a sibling field", "const label = api.value.label", "{{ label }}", []],
   [
+    "setup maps a computed callback",
+    ";[1].map(api.value.reader.read)",
+    "",
+    ["app/pages/index.vue:3"],
+  ],
+  [
+    "the template maps a computed callback",
+    "",
+    "{{ [1].map(api.reader.read) }}",
+    ["app/pages/index.vue:3"],
+  ],
+  [
     "setup calls the callback",
     "const width = api.value.reader.read()",
     "{{ width }}",
@@ -343,6 +360,54 @@ test.each([
     1,
   ],
   ["a template call", "", "{{ makeReader().read() }}", 1],
+  ["an immediately called bound callback", "makeReader().read.bind(null)()", "", 1],
+  ["a bound alias", "const read = makeReader().read.bind(null); read()", "", 1],
+  ["an uncalled bound callback", "const read = makeReader().read.bind(null)", "", 0],
+  [
+    "eager construction of a mounted callback",
+    "const api = makeReader(); onMounted(api.read())",
+    "",
+    1,
+  ],
+  [
+    "eager construction in a conditional branch",
+    "const api = makeReader(); onMounted(enabled ? api.read() : () => {})",
+    "",
+    1,
+  ],
+  [
+    "a conditionally registered callback",
+    "const api = makeReader(); onMounted(enabled ? api.read : () => {})",
+    "",
+    0,
+  ],
+  ["an eager array consumer in setup", "[1].map(makeReader().read)", "", 1],
+  [
+    "a conditionally registered inline callback",
+    "onMounted(enabled ? () => window.innerWidth : () => {})",
+    "",
+    0,
+  ],
+  ["an eager array consumer in the template", "", "{{ [1].map(makeReader().read) }}", 1],
+  ["an eager consumer of a stored alias", "const api = makeReader()", "{{ [1].map(api.read) }}", 1],
+  ["an eager local helper", "const invoke = fn => fn(); invoke(makeReader().read)", "", 1],
+  ["a lazy local helper", "const wrap = fn => () => fn(); wrap(makeReader().read)", "", 0],
+  ["a sparse map", "[,].map(makeReader().read)", "", 0],
+  ["a singleton reduce", "[1].reduce(makeReader().read)", "", 0],
+  ["an empty Array.from", "Array.from([], makeReader().read)", "", 0],
+  [
+    "a shadowed Array",
+    "const Array = { from: (_, fn) => fn }; Array.from([1], makeReader().read)",
+    "",
+    0,
+  ],
+  ["an empty template map", "", "{{ [].map(makeReader().read) }}", 0],
+  [
+    "a custom template map",
+    "const lazy = { map: fn => ({ run: fn }) }",
+    "{{ lazy.map(makeReader().read) }}",
+    0,
+  ],
   ["an unreassigned let", "let api = makeReader()\nconst width = api.read()", "{{ width }}", 1],
   ["a destructured sibling field", "const { label } = makeReader()", "{{ label }}", 0],
   [
@@ -364,11 +429,28 @@ test.each([
       "app/utils/reader.ts": `export function makeReader() { return { label: 'Width', read: () => window.innerWidth } }`,
       "app/pages/index.vue": `<script setup lang="ts">
 import { makeReader } from '~/utils/reader'
+import { onMounted } from 'vue'
 ${setup}
 </script>
 <template><span>${template}</span></template>`,
     }),
   ).toEqual(count ? ["app/utils/reader.ts:1"] : []);
+});
+
+test.each([
+  ["api.width", ["app/utils/reader.ts:1"]],
+  ["api.label", []],
+])("traces getter calls only when the template reads them: %s", async (expression, expected) => {
+  expect(
+    await reported({
+      "app/utils/reader.ts": `export function makeReader() { return { label: 'Width', read: () => window.innerWidth, get width() { return this.read() } } }`,
+      "app/pages/index.vue": `<script setup lang="ts">
+import { makeReader } from '~/utils/reader'
+const api = makeReader()
+</script>
+<template><span>{{ ${expression} }}</span></template>`,
+    }),
+  ).toEqual(expected);
 });
 
 test("does not count a sibling method call in the template as a call of the stored callback", async () => {

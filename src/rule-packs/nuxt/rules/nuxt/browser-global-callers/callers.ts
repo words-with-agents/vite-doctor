@@ -45,6 +45,7 @@ import {
 } from "./sources.js";
 import {
   declares,
+  GETTER_READ,
   functionOwner,
   isComposableName,
   isReference,
@@ -155,18 +156,28 @@ export function isStoredFunction(
       if (!source.template) return "stored";
       // The template trace follows named paths only; a spread lost where the function sits.
       if (!path) return "unknown";
+      const getter = path.includes(GETTER_READ);
       const uses: Use[] = [];
       templateUses(
-        { ctx, seen: new Set(), hops: 0, storage: "result" },
+        {
+          ctx,
+          seen: new Set(),
+          hops: 0,
+          storage: "result",
+          renderedResult: (source, value, keys) =>
+            reach(source, value, consumers, getter ? [...keys, GETTER_READ] : keys) === "called",
+        },
         source,
         source.template.children,
-        [{ name, path }],
+        [{ name, path: path.filter((key) => key !== GETTER_READ) }],
         false,
         uses,
       );
       // A call node is a call of the stored function; anything else hands it on untraced.
       return joinReach(uses, (use): Reach => {
         if (isClientOnlyPath(use.source.file)) return "stored";
+        if (use.rendered && use.invokedResult) return "called";
+        if (getter) return "unknown";
         if (!("type" in use.node) || use.node.type !== "CallExpression" || use.passed)
           return "unknown";
         return !use.rendered && consumers.clientOnly(use.source, use.node) ? "stored" : "called";

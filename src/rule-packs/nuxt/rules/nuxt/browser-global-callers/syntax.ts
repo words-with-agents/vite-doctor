@@ -9,19 +9,21 @@ import {
   moduleExportName,
   parentOf,
   propertyName,
-  TYPE_AND_PARENS,
+  TYPE_PARENS_CHAIN,
   walk,
   type FunctionNode,
   type Node,
   type NodeOf,
 } from "../../../../../core/ast.js";
+import { invokesLiteralArrayCallback } from "../execution-evidence/callbacks.js";
 import { type Owner, type Source } from "./sources.js";
 
 // Array methods that keep their argument without calling it.
 const STORING_METHODS: ReadonlySet<string> = new Set(["push", "unshift"]);
-const VALUE_WRAPPERS: ReadonlySet<string> = TYPE_AND_PARENS;
+const VALUE_WRAPPERS: ReadonlySet<string> = TYPE_PARENS_CHAIN;
 
-export type StoragePath = string[] | null;
+export const GETTER_READ = Symbol("getter read");
+export type StoragePath = (string | typeof GETTER_READ)[] | null;
 
 /**
  * Where a stored function value ends up: only kept (`stored`), called (`called`), or handed to
@@ -101,12 +103,14 @@ export function reach(
   for (let next = holdingValue(current); next; next = holdingValue(current)) {
     if (next.type === "ObjectExpression") {
       const key = propertyName(parentOf(current));
-      path =
-        key !== undefined &&
+      path = key !== undefined && path ? [key, ...path] : null;
+      if (
         path &&
-        !next.properties.some((prop) => prop.type === "Property" && prop.kind !== "init")
-          ? [key, ...path]
-          : null;
+        !computed &&
+        !path.includes(GETTER_READ) &&
+        siblingGetterReach(source, next, consumers, path, seen) === "called"
+      )
+        return "called";
     } else if (next.type === "ArrayExpression") {
       const index = next.elements.findIndex((element) => element === current);
       path =
@@ -130,15 +134,23 @@ export function reach(
       return "stored";
     case "MemberExpression": {
       if (parent.object !== current) return "unknown";
-      const key = propertyKeyOrIndex(parent.property, parent.computed, TYPE_AND_PARENS);
-      const usage = parentOf(parent);
-      const called = usage?.type === "CallExpression" && usage.callee === parent;
+      const key = propertyKeyOrIndex(parent.property, parent.computed, TYPE_PARENS_CHAIN);
+      let member: Node = parent;
+      for (
+        let wrapper = parentOf(member);
+        wrapper && VALUE_WRAPPERS.has(wrapper.type);
+        wrapper = parentOf(member)
+      )
+        member = wrapper;
+      const usage = parentOf(member);
+      const call = usage?.type === "CallExpression" && usage.callee === member ? usage : null;
       if (computed)
         return key === "value" ? reach(source, parent, consumers, path, false, seen) : "unknown";
-      if (usage?.type === "AssignmentExpression" && usage.left === parent) return "stored";
+      if (usage?.type === "AssignmentExpression" && usage.left === member && usage.operator === "=")
+        return "stored";
       if (
         isLiteralArray(source, current) &&
-        ((key === "length" && !called) || (key !== undefined && STORING_METHODS.has(key) && called))
+        ((key === "length" && !call) || (key !== undefined && STORING_METHODS.has(key) && call))
       )
         return "stored";
       // Somewhere in an array: an index read may be the function, a method call is not followed.
@@ -146,8 +158,12 @@ export function reach(
         return key === undefined || /^\d+$/.test(key)
           ? reach(source, parent, consumers, [], false, seen)
           : "unknown";
-      if (!path.length) return called && (key === "call" || key === "apply") ? "called" : "stored";
-      if (key !== undefined && key !== path[0]) return called ? "unknown" : "stored";
+      if (!path.length) {
+        if (call && (key === "call" || key === "apply")) return "called";
+        return call && key === "bind" ? reach(source, call, consumers, [], false, seen) : "stored";
+      }
+      if (path[1] === GETTER_READ) return key === path[0] ? "called" : "stored";
+      if (key !== undefined && key !== path[0]) return call ? "unknown" : "stored";
       return reach(source, parent, consumers, path.slice(1), false, seen);
     }
     case "ReturnStatement": {
@@ -180,15 +196,29 @@ export function reach(
         isLiteralArray(source, callee.object)
       )
         return storedReceiver(source, callee.object, consumers, null, seen);
-      return path?.length === 0 && isFunctionValue(source, current) ? "called" : "unknown";
+      if (path?.length !== 0 || computed) return "unknown";
+      return invokesLiteralArrayCallback(parent, current) ||
+        invokesLocalParameter(source, parent, current, consumers, seen) ||
+        isFunctionValue(source, current)
+        ? "called"
+        : "unknown";
     }
     case "VariableDeclarator": {
       if (parent.init !== current) return "unknown";
       if (parent.id.type === "Identifier")
         return storedBinding(source, parent.id, consumers, path, computed, seen);
-      if (computed || !path?.length || parent.id.type !== "ObjectPattern") return "unknown";
+      if (
+        computed ||
+        !path?.length ||
+        typeof path[0] !== "string" ||
+        parent.id.type !== "ObjectPattern"
+      )
+        return "unknown";
       const local = destructured(parent.id, path[0]);
-      if (local) return storedBinding(source, local, consumers, path.slice(1), false, seen);
+      if (local)
+        return path[1] === GETTER_READ
+          ? "called"
+          : storedBinding(source, local, consumers, path.slice(1), false, seen);
       // Only named fields other than the function's key leave it behind.
       return parent.id.properties.every((prop) => {
         const key = prop.type === "Property" && !prop.computed ? propertyName(prop) : undefined;
@@ -199,6 +229,88 @@ export function reach(
     }
     default:
       return "unknown";
+  }
+}
+
+function siblingGetterReach(
+  source: Source,
+  object: NodeOf<"ObjectExpression">,
+  consumers: StorageConsumers,
+  path: StoragePath,
+  seen: Set<Node>,
+): Reach {
+  const keys = new Set<string>();
+  for (const prop of object.properties) {
+    const key = propertyName(prop);
+    if (key === undefined || keys.has(key) || key === "__proto__") return "unknown";
+    keys.add(key);
+  }
+  return joinReach(object.properties, (prop) => {
+    if (prop.type !== "Property" || prop.kind !== "get" || !isFunctionNode(prop.value))
+      return "stored";
+    const getter = prop.value;
+    const body = getter.body;
+    if (!body) return "stored";
+    const receivers: Node[] = [];
+    walk(body, (node) => {
+      if (node.type === "ThisExpression" && nearestFunctionOrProgram(node) === getter)
+        receivers.push(node);
+    });
+    const key = propertyName(prop);
+    return key !== undefined &&
+      joinReach(receivers, (receiver) => reach(source, receiver, consumers, path, false, seen)) ===
+        "called"
+      ? reach(source, object, consumers, [key, GETTER_READ], false, seen)
+      : "stored";
+  });
+}
+
+function invokesLocalParameter(
+  source: Source,
+  call: NodeOf<"CallExpression">,
+  argument: Node,
+  consumers: StorageConsumers,
+  seen: Set<Node>,
+): boolean {
+  const index = call.arguments.findIndex((item) => item === argument);
+  if (index < 0 || call.arguments.slice(0, index).some((item) => item.type === "SpreadElement"))
+    return false;
+  const callee = expression(call.callee, true);
+  const evidence = localEvidence(source.program);
+  const binding = evidence.binding(callee);
+  const declaration = parentOf(binding?.node);
+  const fn = isFunctionNode(callee)
+    ? callee
+    : binding && !evidence.bindingWrites(binding).length
+      ? declaration?.type === "FunctionDeclaration"
+        ? declaration
+        : expression(binding.init, true)
+      : null;
+  if (!isFunctionNode(fn) || fn.generator) return false;
+  const param = fn.params.at(index);
+  const target = evidence.binding(param);
+  if (
+    param?.type !== "Identifier" ||
+    !target ||
+    evidence.bindingWrites(target).length ||
+    seen.has(param)
+  )
+    return false;
+  const direct: StorageConsumers = {
+    returned: () => "stored",
+    template: () => "stored",
+    clientOnly: (source, node) =>
+      nearestFunctionOrProgram(node) !== fn || consumers.clientOnly(source, node),
+  };
+  seen.add(param);
+  try {
+    return (
+      joinReach(evidence.references(param), (ref) =>
+        reach(source, ref, direct, [], false, seen),
+      ) === "called"
+    );
+  } finally {
+    seen.delete(param);
   }
 }
 

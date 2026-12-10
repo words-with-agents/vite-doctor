@@ -133,6 +133,14 @@ function expressionUses(
   for (const { id } of templateExpressionReferences(parsed)) {
     const root = roots.find((item) => item.name === id.name);
     if (!root) continue;
+    if (
+      trace.renderedResult &&
+      !outermostTemplateFunction(id, parents) &&
+      trace.renderedResult(source, id, root.path)
+    ) {
+      uses.push({ source, node: id, callee: root.name, rendered: true, invokedResult: true });
+      continue;
+    }
     let value: Node | null = id;
     let path = root.path;
     for (;;) {
