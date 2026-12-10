@@ -1,0 +1,11 @@
+{
+  "rule": "typescript/evidence/no-try-that-cannot-throw",
+  "positives": [],
+  "controls": [
+    {
+      "corpus": "doctor",
+      "file": "src/doctor-process/protocol.ts",
+      "note": "readDoctorProcessState wraps a read and a parse in a try; the syntax does not prove them safe"
+    }
+  ]
+}
