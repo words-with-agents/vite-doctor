@@ -108,6 +108,19 @@ describe("divergent guards", () => {
   });
 
   test.each([
+    [
+      `export function isPresent(value: string) { return value !== undefined; }`,
+      `export function isPresent(value?: string) { return value != null && value; }`,
+    ],
+    [
+      `export function isPresent<T extends object>(value: T) { return value !== null; }`,
+      `export function isPresent<T extends string>(value: T) { return value !== undefined && value; }`,
+    ],
+  ])("does not compare different parameter declarations (%s vs %s)", async (left, right) => {
+    expect(await run({ "src/a.ts": left, "test/other.test.ts": right })).toEqual([]);
+  });
+
+  test.each([
     [': "a b" | object): value is object', ': "ab" | object): value is object'],
     [': unknown): value is { "a b"?: unknown }', ': unknown): value is { "ab"?: unknown }'],
   ])("does not erase whitespace inside signature literals (%s vs %s)", async (left, right) => {

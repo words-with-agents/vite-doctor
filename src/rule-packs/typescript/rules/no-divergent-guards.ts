@@ -390,6 +390,7 @@ function declaredFunctions(
 
 function signatureOf(fn: FunctionLike, parameter: NodeOf<"Identifier">): string {
   const annotation: unknown = Reflect.get(parameter, "typeAnnotation");
+  const optional = Boolean(Reflect.get(parameter, "optional"));
   const returnType = fn.returnType;
   const predicate = returnType?.typeAnnotation;
   const result =
@@ -398,10 +399,13 @@ function signatureOf(fn: FunctionLike, parameter: NodeOf<"Identifier">): string 
     predicate.parameterName.name === parameter.name
       ? [predicate.asserts ? "asserts" : "is", predicate.typeAnnotation]
       : returnType;
-  return JSON.stringify([annotation, result], (key, value: unknown) => {
-    if (key === "start" || key === "end" || key === "range" || key === "loc") return undefined;
-    return typeof value === "bigint" ? value.toString() : value;
-  });
+  return JSON.stringify(
+    [optional, annotation, fn.typeParameters, result],
+    (key, value: unknown) => {
+      if (key === "start" || key === "end" || key === "range" || key === "loc") return undefined;
+      return typeof value === "bigint" ? value.toString() : value;
+    },
+  );
 }
 
 function returnedExpression(fn: FunctionLike): Node | undefined {
