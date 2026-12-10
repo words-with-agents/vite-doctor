@@ -28,6 +28,11 @@ test.each([
     setup: '"rules": { "typescript/strict/no-cloned-functions": "warn" }',
   },
   {
+    code: "TS0024",
+    ruleId: "typescript/strict/no-divergent-guards",
+    setup: '"rules": { "typescript/strict/no-divergent-guards": "warn" }',
+  },
+  {
     code: "PKG0013",
     ruleId: "package/agent-areas",
     setup: '"rules": { "package/agent-areas": ["warn", { "areas":',
