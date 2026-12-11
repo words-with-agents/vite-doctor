@@ -39,15 +39,17 @@ None. The founder decided not to ask users for quotes (2026-12-01).
 
 ## Numbers
 
-| Number   | What it counts                                                                                              | Source                                                   | Date                     |
-| -------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------ |
-| 19,000   | npm downloads of `vite-doctor` per week (part is CI: say "downloads", not "users")                          | api.npmjs.org                                            | 2026-11-23 to 2026-11-29 |
-| 72,000   | npm downloads per month                                                                                     | api.npmjs.org                                            | 2026-10-31 to 2026-11-29 |
-| 273      | rules a Nuxt project turns on (v0.3.1)                                                                      | `vite-doctor rules --framework nuxt`                     | 2026-12-01               |
-| 13 s     | median full scan of a real project, 38 projects                                                             | `doctorSec` per repo in `benchmark/results/summary.json` | 2026-12-01               |
-| 10 of 19 | apps with VueUse that call `navigator.clipboard` by hand (23 files); 5 of them use `useClipboard` elsewhere | `benchmark/api-check.md`                                 | 2026-12-01               |
+Maxi, 2026-12-11: the page shows no dates and no numbers someone has to update. Downloads and the rule count are live, from one stats API that the site refreshes every 24 h; the benchmark numbers stay fixed and undated.
 
-Not on the page: 36 GitHub stars (founder, 2026-12-01: next to 19,000 downloads it takes away more than it adds). Benchmark rates (60.5% with an error, 71% style) stay internal.
+| Number   | What it counts                                                                                                                | Source                                                                                  | Date                              |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------- |
+| live     | npm downloads of `vite-doctor` in the last 7 days (part is CI: say "downloads", not "users"); 56,196 on 2026-12-11            | api.npmjs.org `point/last-week`, through the site's one stats API, refreshed every 24 h | never shown: the page has no date |
+| live     | npm downloads in the last 30 days; 122,568 on 2026-12-11                                                                      | api.npmjs.org `point/last-month`, same API                                              | never shown                       |
+| live     | rules in the catalog for Nuxt projects (many need a package or Preset, so a project turns on fewer); 306 in vite-doctor 0.8.0 | the docs rule catalog at build time (`vite-doctor rules --framework nuxt`)              | never shown                       |
+| 13 s     | median scan of a real project, 38 projects (six runs incomplete, so not "full scan")                                          | `doctorSec` per repo in `benchmark/results/summary.json`                                | 2026-12-01                        |
+| 10 of 19 | apps with VueUse that call `navigator.clipboard` by hand (23 files); 5 of them use `useClipboard` elsewhere                   | `benchmark/api-check.md`                                                                | 2026-12-01                        |
+
+Not on the page: 36 GitHub stars (founder, 2026-12-01: next to the download count it takes away more than it adds). Benchmark rates (60.5% with an error, 71% style) stay internal.
 
 ## Founder story
 

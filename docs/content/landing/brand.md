@@ -15,6 +15,10 @@ colors:
   accent: "#47bfff"
   dark: "#101017"
   code-dim: "#7c7c8c"
+  blocker: "#ff5555"
+  error: "#ff805c"
+  warn: "#e2aa53"
+  info: "#969ab0"
 typography:
   display:
     fontFamily: Inter
@@ -94,7 +98,7 @@ components:
 
 # Vite Doctor brand
 
-Source: a new style. Research: 10 Landingfolio heroes, 21 dev tool homepages, then the Vite family (vite.dev, vitest.dev, oxc.rs, voidzero.dev, nuxt.com), with colors read from screenshot pixels and from `vite.dev/logo.svg`. Maxi picked direction 1, "Spark", of `content/landing/brand/directions.html` and asked for a canvas in the background; after seven rounds of heartbeat backgrounds Maxi picked a patient monitor whose beats are diagnostics, with severity rows ("Severidad", Q-596). Confirmed on the hero of `content/landing/pages/homepage/wireframe.html`, rendered in `content/landing/brand/hero.html`.
+Source: a new style. Research: 10 Landingfolio heroes, 21 dev tool homepages, then the Vite family (vite.dev, vitest.dev, oxc.rs, voidzero.dev, nuxt.com), with colors read from screenshot pixels and from `vite.dev/logo.svg`. Maxi picked direction 1, "Spark", of `content/landing/brand/directions.html` and asked for a canvas in the background; after seven rounds of heartbeat backgrounds Maxi picked a patient monitor whose beats are diagnostics, with severity rows ("Severidad", Q-596), then a build that fails with hundreds of diagnostics and a `--watch` run that fixes them (Q-596 rounds 12 to 14). Confirmed on the hero of `content/landing/pages/homepage/wireframe.html`, rendered in `content/landing/brand/hero.html`.
 
 ## Overview
 
@@ -103,6 +107,7 @@ Vite Doctor talks to developers who leave a coding agent working on a Vite, Vue 
 ## Colors
 
 - **primary / main-action / accent** `#47bfff`: the blue of the Vite logo. The main button, the highlighted words of a headline, the active tab, added lines in a diff, the diagnostic code badge, and the heartbeat monitor once the run is clean. Nothing else.
+- **blocker** `#ff5555`, **error** `#ff805c`, **warn** `#e2aa53`, **info** `#969ab0`: severity colors, only for diagnostic codes in the terminal and for the beats and rows of the heartbeat monitor while diagnostics are open.
 - **on-main-action** `#08060d`: text on blue buttons and badges.
 - **ink** `#f0f0f4`: headlines and body text.
 - **muted** `#a3a3b2`: the subhead, nav links, captions, the trust line.
@@ -137,12 +142,13 @@ Flat. Depth comes from light, not shadows: the terminal in the hero has a soft b
 
 ### Background canvas
 
-Behind the hero, a `<canvas>` draws a dot grid in the `grid` color, 24px apart, aligned to the frame, and a patient monitor in the space under the terminal. The terminal plays a real `npx vite-doctor . --watch` session, and the monitor beats in time with it:
+Behind the hero, a `<canvas>` draws a dot grid in the `grid` color, 24px apart, aligned to the frame, and a patient monitor in the space under the terminal. The terminal plays a real `npx vite build` that Doctor's plugin fails, then a real `npx vite-doctor . --watch` session that fixes it, and the monitor beats in time with both:
 
-- **The main trace:** one tall line, the width of the terminal. Its dot stays at the same place on the right and only moves up and down; the line scrolls to the left behind it, like paper under an ECG pen. Each abnormal beat is one diagnostic of the first report, with its code (VUE0033, TS0005, VITE0030) written above it, and it repeats until the rerun after its file is saved no longer reports it.
-- **Four small rows under it:** blockers, errors, warnings and info. Each row beats only with the diagnostics of its severity, and its count sits at the right edge of the terminal, next to a large count of all diagnostics. The counts follow the last report in the terminal: 3, then 2, 1 and 0.
-- **Colors:** grey (`code-dim`) while diagnostics are open. When the rerun reports 0 blockers, 0 errors, 0 warnings and 0 info, the beats turn regular and the lines, dots and counts turn blue.
-- **Text:** every line in the terminal and on the canvas is real Doctor output. The lines and dots fade out under the headline and text, so the copy always sits on a plain background.
+- **The build:** the terminal starts empty and the trace flat. `npx vite build` is typed and the plugin's report comes out code by code, 335 diagnostics from Vite, Vue, TypeScript, Pinia and the design system. Each code beats once as it comes out, in its severity color, and then joins the rotation, so the trace races. Beats are never closer than 320ms.
+- **Doctor:** `npx vite-doctor . --watch` is typed under the build without clearing. The build report dims, the command glows, and a marker rides the trace. Each rerun after a save prints in place of the last, and the codes it fixed leave the trace, the report and the Codes line.
+- **Four small rows under the trace:** blockers, errors, warnings and info. Each row beats only with the diagnostics of its severity. Their counts and the large count of all diagnostics appear with Doctor's first summary (348: Doctor finds 13 the build did not print), never during the build, then follow the last summary in the terminal down to 0.
+- **Colors:** each beat in its severity color while diagnostics are open. When the rerun reports 0 blockers, 0 errors, 0 warnings and 0 info, the beats turn regular and the lines, dots and counts turn blue.
+- **Text:** every line in the terminal and on the canvas is real Doctor output, from the vite-doctor 0.4.0 captures. The lines and dots fade out under the headline and text, so the copy always sits on a plain background.
 
 With `prefers-reduced-motion`, it draws one still frame of the clean state. It stops when the hero is off screen. Only the hero has the monitor; later sections use the still grid lines.
 
@@ -156,7 +162,7 @@ Pill buttons (`rounded.full`), like the Vite family. Cards, terminals and the Co
 - **button-secondary:** transparent pill with a `line` border and ink text, for example "Get started".
 - **The line next to the button:** 13.5px in muted, under the Copy prompt box.
 - **Copy prompt box:** a `surface` card with two tabs (Copy prompt, Terminal); the active tab has a 2px blue underline; the command is in code type with the blue button on the right.
-- **Terminal:** `dark` panel, code type, a dim command line, the diagnostic code as a blue badge, and a diff under a `line` divider with added lines in blue and removed lines in code-dim. In the hero, it plays a real `vite-doctor --watch` session in time with the monitor under it.
+- **Terminal:** `dark` panel, code type, a dim command line, the diagnostic code as a blue badge, and a diff under a `line` divider with added lines in blue and removed lines in code-dim. In the hero, it plays a real failed `vite build` and the `vite-doctor --watch` session that fixes it, in time with the monitor under it.
 - **Cards:** `surface` with a `line` border, an h3 and body text, no icons in circles.
 - **Section labels:** 13px uppercase in muted, 0.08em letter spacing.
 - **Icons:** thin line icons (1.5px stroke) in muted; blue only when active.
@@ -235,4 +241,4 @@ Pill buttons (`rounded.full`), like the Vite family. Cards, terminals and the Co
 
 ### Prompt for any agent
 
-> Vite Doctor's page is a dark, calm, technical sibling of vite.dev and vitest.dev: a `#14141c` page framed by thin `#24242c` grid lines, Inter at weight 300 for headlines, JetBrains Mono for code, pill buttons and one accent, the light blue `#47bfff` from the Vite logo. Blue is only for the main button, highlighted words, active states, diff additions and the diagnostic badge; there is no second accent. Text is `#f0f0f4`, secondary text `#a3a3b2`, cards `#1b1b25` with `#2c2c38` borders and 10px corners, terminals `#101017` with a soft blue glow. The hero has a faint canvas dot grid and, under the terminal, a heartbeat monitor: a tall trace whose abnormal beats are the diagnostics of a real Doctor run, four small rows for blockers, errors, warnings and info, grey while diagnostics are open and blue once the run is clean. Nothing sits behind the text. Show real Vite Doctor output, never illustrations or stock photos, and never use the purple, green or teal of the other Vite family tools.
+> Vite Doctor's page is a dark, calm, technical sibling of vite.dev and vitest.dev: a `#14141c` page framed by thin `#24242c` grid lines, Inter at weight 300 for headlines, JetBrains Mono for code, pill buttons and one accent, the light blue `#47bfff` from the Vite logo. Blue is only for the main button, highlighted words, active states, diff additions and the diagnostic badge; there is no second accent, and the four severity colors (`#ff5555`, `#ff805c`, `#e2aa53`, `#969ab0`) live only in the terminal and the monitor. Text is `#f0f0f4`, secondary text `#a3a3b2`, cards `#1b1b25` with `#2c2c38` borders and 10px corners, terminals `#101017` with a soft blue glow. The hero has a faint canvas dot grid and, under the terminal, a heartbeat monitor: a tall trace whose abnormal beats are the diagnostics of a real failed build and the Doctor run that fixes it, four small rows for blockers, errors, warnings and info, in severity colors while diagnostics are open and blue once the run is clean. Nothing sits behind the text. Show real Vite Doctor output, never illustrations or stock photos, and never use the purple, green or teal of the other Vite family tools.

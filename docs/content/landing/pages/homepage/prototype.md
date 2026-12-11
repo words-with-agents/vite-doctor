@@ -30,7 +30,7 @@ Based on: `pages/homepage/brief.md`, `product.md`, `features.md`, `story.md`, `r
   - Free and MIT (`product.md`: Offer)
   - No install, no config (`product.md`: Offer, `features.md`: One-command run)
   - Read-only unless you pass the fix flag (`product.md`: Offer, `features.md`: Safe fixes)
-  - Works inside Claude Code, Cursor and Codex (`brief.md`: For, `features.md`: Agent report)
+  - Works in Claude Code, Cursor and Codex (`brief.md`: For, `features.md`: Agent report)
   - Runs next to ESLint and also finds what ESLint misses (`proof.md`: claims 1, 6)
 - **Left out:** Testimonials: none exist, by choice (no customer quotes collected).
 - **Added:** none
@@ -50,10 +50,10 @@ Based on: `pages/homepage/brief.md`, `product.md`, `features.md`, `story.md`, `r
 <!-- Layout: split -->
 
 **Headline:** "Stop telling your agent which API your stack uses."
-**Subhead:** "Paste one prompt into Claude Code, Cursor or Codex and leave it working. Your agent runs Vite Doctor on your Vite, Vue or Nuxt repo, looks up remediation and docs to update the code, and reruns."
+**Subhead:** "Paste one prompt into Claude Code, Cursor or Codex. Your agent checks your Vite, Vue or Nuxt repo, fixes what it finds, and reruns."
 
 **CTA Primary:** `Copy prompt` → copies a prompt for your coding agent that runs `npx vite-doctor .`, fixes what it reports and reruns; a 'Terminal' tab in the same box shows `pnpm dlx vite-doctor .` for pnpm, npm, bun and yarn
-**Next to the button:** "Free and MIT. The Terminal command doesn't edit source; the copied prompt asks your agent to make changes."
+**Next to the button:** "Free and MIT. Terminal is read-only. The prompt asks your agent to edit."
 **CTA Secondary:** `Get started` → Get started page for manual install
 
 > **Visual:** NUXT0026 CLI text report with a separate route-keyed before/after diff (`captures/hero-nuxt0026.png`).
@@ -64,7 +64,7 @@ Based on: `pages/homepage/brief.md`, `product.md`, `features.md`, `story.md`, `r
 
 <!-- Layout: strip -->
 
-**Body:** "19,000 npm downloads a week, Nov 23 to 29, 2026."
+**Body:** "{npm.week} npm downloads in the last 7 days."
 
 ---
 
@@ -72,31 +72,25 @@ Based on: `pages/homepage/brief.md`, `product.md`, `features.md`, `story.md`, `r
 
 <!-- Layout: cards -->
 
-**Headline:** "You left the agent alone, and now you're back in the diff."
+**Headline:** "You hand off the task, then fix the diff yourself."
 
-### Your agent ignores the APIs you already installed
+### It skips the APIs you installed
 
-VueUse is right there in `package.json`, and the agent still writes `navigator.clipboard` by hand instead of `useClipboard`. On SSR pages it calls `$fetch` instead of `useAsyncData` or `useFetch`, and drops an `<a>` four lines above a `<NuxtLink>` in the same component.
-
-> **Visual:** Diff writing `navigator.clipboard` in an app with VueUse (NUXT0070 requires the VueUse Strict Preset)
+VueUse is in `package.json`, and it still writes `navigator.clipboard` instead of `useClipboard`, `$fetch` instead of `useFetch`, and `<a>` instead of `<NuxtLink>`.
 
 ### Rules in CLAUDE.md don't stick
 
-You catch a bad diff and add another "use X, not Y" rule to `CLAUDE.md` or `AGENTS.md`. A few prompts later the agent goes right back to the generic API, and you're in chat repeating yourself.
+You add "use X, not Y" to `CLAUDE.md` or `AGENTS.md`. A few prompts later, you're repeating it in chat.
 
-> **Visual:** Growing `CLAUDE.md` list of repeated API rules
+### Diffs that look right, then break
 
-### Diffs that look right, then break for users
+It compiles and passes review, then hits users with hydration mismatches, double fetches, or full-app reloads.
 
-The code compiles and looks plausible in review, even when `useLocalStorage` is missing `{ initOnMounted: true }` or `new Date()` freezes at build time. You merge it, and users hit a hydration mismatch, a page that fetches twice, or a logo link that reloads the whole app.
+### Back to reviewing every line
 
-> **Visual:** Anonymous diff missing `initOnMounted` on a `useLocalStorage` panel
+A few missed bugs and you're back to checking every diff by hand, fixing it or rolling it back.
 
-### Checking every agent change by hand
-
-Once a few stack bugs slip past review, you go back to checking every change by hand, fixing it yourself, or rolling it back to try again. You stop leaving the agent alone, and the speed you wanted is gone.
-
-> **Visual:** Revert and manual fix commits after an agent PR
+> **Visual:** Growing `CLAUDE.md` list of repeated API rules, built in HTML
 
 ---
 
@@ -104,10 +98,10 @@ Once a few stack bugs slip past review, you go back to checking every change by 
 
 <!-- Layout: statement -->
 
-**Headline:** "Vite Doctor points your agent to the APIs you already installed."
-**Body:** "It checks your code against the Nuxt, Vue, Vite, Nitro and H3 versions in your repo, then gives your agent a report with remediation and docs for visible groups. You can review what the change does instead of hunting down wrong API calls."
+**Headline:** "Vite Doctor points your agent to the APIs in your repo."
+**Body:** "It checks against the Nuxt, Vue, Vite, Nitro and H3 versions installed in your repo, then gives your agent a fix and docs link for each finding."
 
-> **Visual:** Wide view of an agent fixing a NUXT0026 report (file: captures/agent-fix.png)
+> **Visual:** Agent terminal fixing NUXT0026 and NUXT0050, built in HTML (file: captures/agent-fix.txt)
 
 ---
 
@@ -115,25 +109,25 @@ Once a few stack bugs slip past review, you go back to checking every change by 
 
 <!-- Layout: cards -->
 
-**Headline:** "One prompt, then your agent checks its own code"
+**Headline:** "One prompt, and your agent checks its own code"
 
-### Copy the prompt for your agent
+### Paste the prompt
 
-Paste it into Claude Code, Cursor or Codex with no install and no config file. If you'd rather use the terminal, switch to the 'Terminal' tab and run `pnpm dlx vite-doctor .`.
+Paste into Claude Code, Cursor or Codex. No install, no config. Or run `pnpm dlx vite-doctor .` from the Terminal tab.
 
-**Prompt:** Run `npx vite-doctor . --format agent`. If the report hides finding details, follow its `more` or `full` instructions before editing. Review the remediation and docs, fix the applicable findings, and rerun the original command to verify the changes.
+**Prompt:** Run `npx vite-doctor . --format agent`. Follow any `more` or `full` instructions if details are hidden, fix the applicable findings using the remediation and docs, then rerun to verify.
 
 > **Visual:** Prompt box with 'Copy prompt' and 'Terminal' tabs
 
 ### Let the agent fix and rerun
 
-In the benchmark, the median run took 13 s across 38 sampled Nuxt 4 projects, including six incomplete runs. The compact report includes remediation and docs links for visible groups. Your agent edits the code and runs Vite Doctor again to check its work.
+Median scan is 13 s across 38 Nuxt projects. Your agent reads the fixes and docs, edits the code, and reruns.
 
 > **Visual:** Agent terminal applying a fix and rerunning Vite Doctor (file: captures/agent-rerun.png)
 
 ### Keep it in the loop or CI
 
-Run it in your agent loop, or add `vite-doctor . --max-warnings 0` to CI so every PR gets the same stack check before merge.
+Keep it in your agent loop, or run `vite-doctor . --max-warnings 0` in CI to check every PR before merge.
 
 > **Visual:** Diff-scoped CI demo passing on `vite-doctor . --since main --max-warnings 0` (file: captures/ci-pass.png)
 
@@ -151,7 +145,7 @@ Run it in your agent loop, or add `vite-doctor . --max-warnings 0` to CI so ever
 
 ### Read-only unless you pass the fix flag
 
-### Works inside Claude Code, Cursor and Codex
+### Works in Claude Code, Cursor and Codex
 
 ### Runs next to ESLint and also finds what ESLint misses
 
@@ -163,40 +157,40 @@ Run it in your agent loop, or add `vite-doctor . --max-warnings 0` to CI so ever
 
 <!-- Layout: bento -->
 
-**Headline:** "What Vite Doctor checks after your agent finishes"
+**Headline:** "Stack checks built for agent loops"
 
 ### Rule Packs
 
-Covers Nuxt, Vue, Vite, Nitro, H3, Pinia, TypeScript, MCP source rules, packages and design systems. The v0.3.1 Nuxt catalog lists 273 available rules; defaults depend on the project and applicable Presets. Each finding has a framework code like `NUXT0026`, `NUXT0085` or `VITE0005` and links to a docs page showing why it broke and how to fix it.
+Nuxt, Vue, Vite, Nitro, H3, Pinia and TypeScript. Every finding has a code like `NUXT0026` or `VITE0005` and links to its docs and fix.
 
 > **Visual:** Rule Pack list showing Nuxt, Vue, Vite, Nitro, H3 (file: captures/rule-packs.png)
 
 ### Framework detection
 
-Reads your dependencies and resolves the runtime graph Nuxt loads across `nuxt`, `nitropack` and `h3`. The checks match the versions installed in your repo, so you don't have a config file to maintain when you upgrade.
+Resolves the `nuxt`, `nitropack` and `h3` versions your repo loads. Rules follow your upgrades with no config file to maintain.
 
 > **Visual:** CLI output resolving installed Nuxt, Nitro and H3 versions (file: captures/framework-detection.png)
 
 ### Agent report
 
-Inside Claude Code, Cursor or Codex, Vite Doctor switches to `--format agent` and prints a compact report with remediation and docs URLs for visible groups, plus a shared verification template. Follow its `more` or `full` instructions to get hidden details. Your agent works straight from that output instead of a growing `CLAUDE.md`.
+Inside Claude Code, Cursor or Codex, it switches to `--format agent` and prints a compact report with fixes, docs links and verify commands.
 
 > **Visual:** Excerpt from `--format agent` showing remediation and docs (see the [capture notes](captures/README.md) for focused verification) (file: captures/agent-report.png)
 
 ### Findings tied to the diff
 
-Pass `--changed` or `--since origin/main` to report findings tied to the diff. A finding can be anchored to unchanged code if its supporting evidence, such as a lockfile resolution, changed.
+Use `--since origin/main` for a branch diff or `--changed` for staged, unstaged, and untracked changes against `HEAD`. Findings can also point to unchanged code when its supporting evidence, such as a lockfile resolution, changed.
 
 > **Visual:** Filtered output from `vite-doctor . --since main` (local ref) (file: captures/since-origin-main.png)
 
 ### CI gate
 
-Add `vite-doctor . --max-warnings 0` as a package script so CI exits 1 on errors or warnings, or output JSON and SARIF for code scanning. Use `nuxt doctor` to run diagnostics explicitly with the `vite-doctor/nuxt` module, which supplies inventory. The `doctor()` Vite plugin can run diagnostics during dev and build.
+Fail CI on warnings with `vite-doctor . --max-warnings 0`, or output JSON and SARIF. Also ships as `vite-doctor/nuxt` with `nuxt doctor` and the `doctor()` Vite plugin.
 
 > **Visual:** Diff-scoped CI demo failing on a NUXT0026 warning (`vite-doctor . --since main --max-warnings 0`) (file: captures/ci-fail.png)
 
 **CTA Primary:** `Copy prompt` → copies a prompt for your coding agent that runs `npx vite-doctor .`, fixes what it reports and reruns
-**Next to the button:** "Runs in one command. No config file."
+**Next to the button:** "One command. No config."
 
 ---
 
@@ -204,44 +198,44 @@ Add `vite-doctor . --max-warnings 0` as a package script so CI exits 1 on errors
 
 <!-- Layout: before-after -->
 
-**Headline:** "Four real bugs from agent-written Nuxt 4 apps"
-**Subhead:** "Found in public Nuxt 4 repos written with agents. Repo names are left out on purpose."
+**Headline:** "Four real bugs from agent-written Nuxt apps"
+**Subhead:** "Found in public repos written with agents. Repo names left out on purpose."
 
 ### Hydration mismatch on a saved filter panel
 
-Before: `useLocalStorage("graph-filters-expanded", false)` read browser state during setup on an SSR page. For anyone who left the filter panel open, the server rendered it closed and the client hydrated it open. Every visit to `/graph` hit a hydration mismatch.
+Before: The server rendered the panel closed on `/graph`. During client setup, `useLocalStorage("graph-filters-expanded", false)` read the saved open state, so hydration didn't match the server HTML.
 
-After: `useLocalStorage("graph-filters-expanded", false, { initOnMounted: true })` waits until mount to read storage so server and client HTML match.
+After: `useLocalStorage("graph-filters-expanded", false, { initOnMounted: true })` waits for mount so HTML matches.
 
 Rule NUXT0085.
 
 > **Visual:** Before/after code card for NUXT0085 adding `initOnMounted: true` (file: captures/case-1-nuxt0085.png)
 
-### Stale date frozen at build time
+### Date frozen at build time
 
-Before: `const date = new Date().toDateString()` ran during prerendering on a static site. From the day after each deploy, visitors hit a hydration mismatch and saw the date jump from the deploy day to today.
+Before: `const date = new Date().toDateString()` ran at prerender time. A day after deploy, visitors hit a hydration mismatch and a jumping date.
 
-After: render `new Date().toDateString()` inside `<ClientOnly>` so the static HTML does not freeze the build date.
+After: Wrap `new Date().toDateString()` in `<ClientOnly>` so static HTML doesn't freeze the build date.
 
 Rule NUXT0032.
 
 > **Visual:** Before/after code card for NUXT0032 wrapping date in `<ClientOnly>` (file: captures/case-2-nuxt0032.png)
 
-### Double fetch on every SSR page load
+### Double fetch on every SSR load
 
-Before: top-level `await $fetch(...)` on an SSR page ran on the server and again in the browser because nothing passed through the Nuxt payload. Hydration had to wait for the second request.
+Before: Top-level `await $fetch(...)` ran twice. SSR waited for the server request, and hydration waited for the repeated request in the browser.
 
-After: wrap the request in `await useAsyncData(...)` so the server result travels in the payload and the browser does not fetch twice.
+After: Wrap it in `await useAsyncData(...)` so the server result travels in the Nuxt payload.
 
 Rule NUXT0026.
 
 > **Visual:** Before/after code card for NUXT0026 (`captures/case-3-nuxt0026.png`). The [route-keyed example](../../proof/benchmark/api-check.md#page-candidates) shows the downstream collection lookup.
 
-### Header logo reloading the whole SPA
+### Logo link reloading the whole SPA
 
-Before: `<a href="/">` on the logo reloaded the whole SPA on every click, even though the same component used `<NuxtLink>` four lines lower.
+Before: `<a href="/">` reloaded the whole app on every click, four lines above a `<NuxtLink>` in the same file.
 
-After: `<NuxtLink to="/">` turns the logo click into a client-side route change.
+After: `<NuxtLink to="/">` keeps navigation client-side.
 
 Rule NUXT0050.
 
@@ -253,23 +247,25 @@ Rule NUXT0050.
 
 <!-- Layout: stat-row -->
 
-**Headline:** "Measured on npm and 38 real Nuxt 4 projects"
+**Headline:** "Measured on npm and 38 real Nuxt projects"
 
-### 19,000
+### {npm.week}
 
-npm downloads per week, Nov 23 to 29, 2026
+npm downloads, last 7 days
 
-### 72,000
+### {npm.month}
 
-npm downloads per month, Oct 31 to Nov 29, 2026
+npm downloads, last 30 days
 
-### 273
+### {rules.nuxt}
 
-rules available in the Nuxt catalog, v0.3.1, Dec 1, 2026
+rules available for Nuxt projects
 
 ### 13 s
 
-median run across 38 sampled Nuxt 4 projects, including six incomplete runs, Dec 1, 2026
+median scan across 38 real Nuxt projects
+
+> **Live:** {npm.week} and {npm.month} from api.npmjs.org, {rules.nuxt} from the rule catalog, through one stats API refreshed every 24 h.
 
 ---
 
@@ -280,24 +276,24 @@ median run across 38 sampled Nuxt 4 projects, including six incomplete runs, Dec
 **Headline:** "Vite Doctor vs. CLAUDE.md and generic linters"
 
 **Row:** Stack API rules
-**With Vite Doctor:** Checks the code your agent wrote against your installed Nuxt, Vue, Vite, Nitro and H3 versions.
-**Without:** Writing "use X, not Y" into `CLAUDE.md` or `AGENTS.md` and repeating it when the agent drifts.
+**With Vite Doctor:** Checks code against installed Nuxt, Vue, Vite, Nitro and H3 versions.
+**Without:** Repeating "use X, not Y" in `CLAUDE.md` or `AGENTS.md`.
 
-**Row:** Framework and runtime bugs
-**With Vite Doctor:** Resolves the `nuxt`, `nitropack` and `h3` runtime graph across app code, build config and server handlers.
-**Without:** Generic linters check one file at a time and miss SSR hydration bugs, top-level `$fetch` double fetches and SPA reload links.
+**Row:** Framework bugs
+**With Vite Doctor:** Resolves `nuxt`, `nitropack` and `h3` across app code, config and server routes.
+**Without:** File-by-file linters miss hydration bugs, double `$fetch` and SPA reload links.
 
 **Row:** Fixing findings
-**With Vite Doctor:** Prints an agent report with remediation, docs and instructions for focused verification so your agent can edit the code and rerun.
-**Without:** Generic linter output leaves you pasting errors into chat, editing diffs by hand or rolling back.
+**With Vite Doctor:** Agent report with fixes, docs and verify commands.
+**Without:** Pasting errors into chat, editing by hand or rolling back.
 
-**Row:** Reviewing agent diffs
-**With Vite Doctor:** `--changed` for findings tied to a diff, and `--max-warnings 0` for CI.
-**Without:** Reading every agent diff line by line to catch wrong APIs before users hit them.
+**Row:** Reviewing diffs
+**With Vite Doctor:** `--since origin/main` for branch diffs, `--changed` for local edits, `--max-warnings 0` for CI.
+**Without:** Reading every agent diff line by line.
 
 **Row:** Cost and setup
-**With Vite Doctor:** Free and MIT. One command, no install, no config.
-**Without:** Paid AI code reviewers billed per user per month, or maintaining custom lint rules yourself.
+**With Vite Doctor:** Free, MIT, one command, no config.
+**Without:** Per-seat AI reviewers or custom lint rules.
 
 ---
 
@@ -305,20 +301,20 @@ median run across 38 sampled Nuxt 4 projects, including six incomplete runs, Dec
 
 <!-- Layout: single-card -->
 
-**Headline:** "Free and MIT, with no paid tier"
-**Subhead:** "Everything ships in one package. You don't need an account and there are no usage caps."
+**Headline:** "Free and MIT, no paid tier"
+**Subhead:** "One package. No account, no usage caps."
 
 ### Everything in Vite Doctor
 
 **Price:** Free, MIT license
 
-- Run `npx vite-doctor .` or `pnpm dlx vite-doctor .` with no install and no config
-- Every Rule Pack: Nuxt, Vue, Vite, Nitro, H3, Pinia, TypeScript, MCP source, package and design-system checks
-- Agent, text, JSON and SARIF output, plus `--changed` and `--max-warnings 0` CI gates
-- Nuxt module `vite-doctor/nuxt`, Vite plugin `doctor()`, migration checks via `vite-doctor migrate` and custom extensions
+- Run `npx vite-doctor .` or `pnpm dlx vite-doctor .` with no install or config
+- All Rule Packs: Nuxt, Vue, Vite, Nitro, H3, Pinia, TypeScript, MCP sources, packages and design systems
+- Agent, text, JSON and SARIF output, plus `--changed` and `--max-warnings 0`
+- `vite-doctor/nuxt`, the `doctor()` Vite plugin, `vite-doctor migrate` and custom extensions
 
 **CTA Primary:** `Copy prompt` → copies a prompt for your coding agent that runs `npx vite-doctor .`, fixes what it reports and reruns
-**Next to the button:** "Nothing to buy. The prompt asks your agent to edit source."
+**Next to the button:** "Nothing to buy. The prompt asks your agent to edit."
 **CTA Secondary:** `Get started` → Get started page for manual install
 
 ---
@@ -327,27 +323,27 @@ median run across 38 sampled Nuxt 4 projects, including six incomplete runs, Dec
 
 <!-- Layout: accordion -->
 
-**Headline:** "Questions developers ask before running it"
+**Headline:** "Questions before you run it"
 
-### Doesn't Nuxt 4.7 do this already?
+### Doesn't Nuxt do this already?
 
-Only part of it. Keep Nuxt 4.7's built-in checks on, since they are official and come with Nuxt, but they focus on templates and miss bugs across composables, SSR hydration, server routes and SPA links. Nuxt 4.7 missed all four real cases above.
+Only for templates. Keep Nuxt's built-in checks on, since they're official, but they miss composables, SSR hydration, server routes and SPA links, including all four bugs above.
 
-### I already have ESLint. Why run this too?
+### I already use ESLint. Why run both?
 
-Keep ESLint. Vite Doctor runs next to it and also finds what ESLint misses. Standard lint rules inspect one file at a time, while Vite Doctor resolves the `nuxt`, `nitropack` and `h3` versions you installed and checks app code, config and server handlers together. There's some overlap on basic Vue rules, but run both anyway.
+Keep ESLint. Vite Doctor runs next to it and also finds what ESLint misses. It resolves `nuxt`, `nitropack` and `h3` across your whole project instead of one file at a time. Basic Vue rules overlap slightly.
 
-### Claude and Codex handle Vue and Nuxt fine for me. Do I need this?
+### Claude and Codex handle Vue and Nuxt fine. Do I need this?
 
-Most agent diffs compile and look right at a glance, which is why stack bugs pass review. All four bugs above came from public Nuxt 4 apps written with agents: hydration mismatches, double fetches on SSR pages and logo links that reload the entire SPA. You won't hit a bug on every PR, so the fastest test is to run one scan on your repo and judge the findings yourself.
+Most bad diffs compile and look right in review. All four bugs above came from public Nuxt apps written with agents. Run one scan and judge the findings yourself.
 
 ### Will it change my code?
 
-No, not on its own. Running `vite-doctor .` reads source and config files, never runs an install, and changes nothing unless you pass the fix flag. It only loads `doctor.config.ts` if you pass `--config`. With the fix flag, it applies safe fixes atomically and reports what's left to fix by hand. If you paste the prompt, your coding agent edits your working tree just like any other task.
+No, not on its own. `vite-doctor .` only reads source and config files, never installs anything, and only loads `doctor.config.ts` with `--config`. It edits files only with the fix flag, or when your agent runs the prompt.
 
 ### What doesn't Vite Doctor cover?
 
-There are no Rule Packs for React, Svelte or Angular; Vite Doctor covers Vite, Vue, Nuxt, Nitro, H3, Pinia and TypeScript. It also reads source and config files only. It never connects to a running server, never executes your app and never replaces tests or a human reviewing product logic.
+No Rule Packs for React, Svelte or Angular. It reads source and config files only, never runs your app or hits a live server, and doesn't replace tests or human review.
 
 ---
 
@@ -356,7 +352,7 @@ There are no Rule Packs for React, Svelte or Angular; Vite Doctor covers Vite, V
 <!-- Layout: banner -->
 
 **Headline:** "Leave the agent working. Merge what it ships."
-**Body:** "Paste one prompt into Claude Code, Cursor or Codex. Your agent runs Vite Doctor, fixes what it reports and hands back a diff that uses the APIs you already installed."
+**Body:** "Paste one prompt into Claude Code, Cursor or Codex. Your agent runs Vite Doctor, fixes what applies, and reruns."
 
 **CTA Primary:** `Copy prompt` → copies a prompt for your coding agent that runs `npx vite-doctor .`, fixes what it reports and reruns
 **Next to the button:** "Free, MIT, no install."
