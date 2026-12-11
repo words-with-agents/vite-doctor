@@ -179,7 +179,7 @@ Inside Claude Code, Cursor or Codex, it switches to `--format agent` and prints 
 
 ### Findings tied to the diff
 
-Pass `--changed` or `--since origin/main` to check only what a branch touched, plus unchanged files affected by a lockfile change.
+Use `--since origin/main` for a branch diff or `--changed` for staged, unstaged, and untracked changes against `HEAD`. Findings can also point to unchanged code when its supporting evidence, such as a lockfile resolution, changed.
 
 > **Visual:** Filtered output from `vite-doctor . --since main` (local ref) (file: captures/since-origin-main.png)
 
@@ -203,7 +203,7 @@ Fail CI on warnings with `vite-doctor . --max-warnings 0`, or output JSON and SA
 
 ### Hydration mismatch on a saved filter panel
 
-Before: `useLocalStorage("graph-filters-expanded", false)` read browser storage during SSR. Server rendered the panel closed, client hydrated it open on `/graph`.
+Before: The server rendered the panel closed on `/graph`. During client setup, `useLocalStorage("graph-filters-expanded", false)` read the saved open state, so hydration didn't match the server HTML.
 
 After: `useLocalStorage("graph-filters-expanded", false, { initOnMounted: true })` waits for mount so HTML matches.
 
@@ -223,7 +223,7 @@ Rule NUXT0032.
 
 ### Double fetch on every SSR load
 
-Before: Top-level `await $fetch(...)` ran on the server and again in the browser. Hydration had to wait for both.
+Before: Top-level `await $fetch(...)` ran twice. SSR waited for the server request, and hydration waited for the repeated request in the browser.
 
 After: Wrap it in `await useAsyncData(...)` so the server result travels in the Nuxt payload.
 
@@ -288,7 +288,7 @@ median scan across 38 real Nuxt projects
 **Without:** Pasting errors into chat, editing by hand or rolling back.
 
 **Row:** Reviewing diffs
-**With Vite Doctor:** `--changed` for branch diffs, `--max-warnings 0` for CI.
+**With Vite Doctor:** `--since origin/main` for branch diffs, `--changed` for local edits, `--max-warnings 0` for CI.
 **Without:** Reading every agent diff line by line.
 
 **Row:** Cost and setup

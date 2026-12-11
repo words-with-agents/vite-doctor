@@ -284,10 +284,12 @@
         display: none;
       }
       #v-hero-build .demo {
+        --edge-fade: 56px;
+        --gutter: 18px;
         position: absolute;
         z-index: 1;
         overflow: hidden;
-        padding: 18px 18px;
+        padding: var(--gutter);
         font: var(--text-code);
         font-size: 12.5px;
         color: var(--color-ink);
@@ -310,7 +312,7 @@
         top: 0;
         right: 0;
         bottom: 0;
-        width: 56px;
+        width: var(--edge-fade);
         background: linear-gradient(to right, transparent, var(--color-dark));
       }
       #v-hero-build .demo .cmd,
@@ -351,6 +353,13 @@
         display: block;
         white-space: pre;
         overflow: hidden;
+      }
+      #v-hero-build .demo .l.count {
+        padding-inline-end: calc(var(--edge-fade) - var(--gutter));
+        white-space: pre-wrap;
+      }
+      #v-hero-build .demo .l.count > span {
+        white-space: nowrap;
       }
       #v-hero-build .demo .blocker {
         --c: 255, 85, 85;

@@ -343,10 +343,12 @@
       /* The terminal roll of brand/hero.html, unchanged but for its scope. */
 
       .lp .hero-stage .demo {
+        --edge-fade: 56px;
+        --gutter: 18px;
         position: absolute;
         z-index: 1;
         overflow: hidden;
-        padding: 18px 18px;
+        padding: var(--gutter);
         font: var(--text-code);
         font-size: 12.5px;
         color: var(--color-ink);
@@ -369,7 +371,7 @@
         top: 0;
         right: 0;
         bottom: 0;
-        width: 56px;
+        width: var(--edge-fade);
         background: linear-gradient(to right, transparent, var(--color-dark));
       }
       .lp .hero-stage .demo .cmd,
@@ -410,6 +412,13 @@
         display: block;
         white-space: pre;
         overflow: hidden;
+      }
+      .lp .hero-stage .demo .l.count {
+        padding-inline-end: calc(var(--edge-fade) - var(--gutter));
+        white-space: pre-wrap;
+      }
+      .lp .hero-stage .demo .l.count > span {
+        white-space: nowrap;
       }
       .lp .hero-stage .demo .blocker {
         --c: 255, 85, 85;
@@ -3084,8 +3093,10 @@ total               <b>273</b> <span class="m">rules</span></pre>
             <article class="card features-small">
               <h3>Findings tied to the diff</h3>
               <p>
-                Pass <code>--changed</code> or <code>--since origin/main</code> to check only what a
-                branch touched, plus unchanged files affected by a lockfile change.
+                Use <code>--since origin/main</code> for a branch diff or <code>--changed</code> for
+                staged, unstaged, and untracked changes against <code>HEAD</code>. Findings can also
+                point to unchanged code when its supporting evidence, such as a lockfile resolution,
+                changed.
               </p>
               <div
                 class="term"
@@ -3135,9 +3146,9 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
               <div class="showcase-text">
                 <h3>Hydration mismatch on a saved filter panel</h3>
                 <p class="showcase-ba">
-                  <b>Before:</b> <code>useLocalStorage("graph-filters-expanded", false)</code> read
-                  browser storage during SSR. Server rendered the panel closed, client hydrated it
-                  open on <code>/graph</code>.
+                  <b>Before:</b> The server rendered the panel closed on <code>/graph</code>. During
+                  client setup, <code>useLocalStorage("graph-filters-expanded", false)</code>
+                  read the saved open state, so hydration didn't match the server HTML.
                 </p>
                 <p class="showcase-ba">
                   <b>After:</b>
@@ -3188,8 +3199,8 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
               <div class="showcase-text">
                 <h3>Double fetch on every SSR load</h3>
                 <p class="showcase-ba">
-                  <b>Before:</b> Top-level <code>await $fetch(...)</code> ran on the server and
-                  again in the browser. Hydration had to wait for both.
+                  <b>Before:</b> Top-level <code>await $fetch(...)</code> ran twice. SSR waited for
+                  the server request, and hydration waited for the repeated request in the browser.
                 </p>
                 <p class="showcase-ba">
                   <b>After:</b> Wrap it in <code>await useAsyncData(...)</code> so the server result
@@ -3353,8 +3364,8 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
                     <svg class="mark yes" viewBox="0 0 18 18" aria-hidden="true">
                       <path d="M3.5 9.5l3.5 3.5 7.5-8" /></svg
                     ><span
-                      ><code>--changed</code> for branch diffs, <code>--max-warnings 0</code> for
-                      CI.</span
+                      ><code>--since origin/main</code> for branch diffs, <code>--changed</code> for
+                      local edits, <code>--max-warnings 0</code> for CI.</span
                     >
                   </div>
                 </td>
