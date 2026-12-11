@@ -1,15 +1,16 @@
 <!--
-  Exploration of round 4, Problem, for the homepage of Vite Doctor (lp-explore-design, bulk run).
+  Exploration of round 4, Problem, for the homepage of Vite Doctor (lp-explore-design), a redraw from Maxi's notes:
+  "la segunda seccion me parece un poco antigua, vieja", "el copy esta bastante, muy largo", "la visualizacion tambien faltaria".
   Copy: section 4 of prototype.md, word for word. Brand: content/landing/brand.md. Base block: design.html.
-  The four visuals are calm stand-ins (data-stand-in): the Visual lines of Problem name no capture file.
-  Context image: the last 400px of design.html at 1440px wide (the hero and the Trust line).
+  The visual is built in HTML (no stand-in): a CLAUDE.md file in the Base terminal frame with only the three API pairs of the copy.
+  Context image: the last 400px of design.html at 1440px wide above #problem (the hero and the Trust line).
 -->
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Problem: three ways to draw it</title>
+    <title>Problem: three ways to draw it, again</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -263,7 +264,6 @@
       }
     </style>
     <style>
-      /* ===== Brand: the :root block of the CSS starter in content/landing/brand.md ===== */
       :root {
         --color-primary: #47bfff;
         --color-main-action: #47bfff;
@@ -474,223 +474,487 @@
         }
       }
 
-      /* ===== Shared by the three variants: the stand-in frame and inline code ===== */
-      /* A stand-in: the Base visual frame (.term) filled with the still dot grid of the brand and the Visual line in small code type. Step 11 replaces it. */
-      .lp .va-vis,
-      .lp .vb-vis,
-      .lp .vc-vis {
-        display: flex;
-        align-items: flex-end;
-        overflow: hidden;
-        background-color: var(--color-dark);
-        background-image: radial-gradient(circle, var(--color-grid) 1.2px, transparent 1.6px);
-        background-size: 24px 24px;
-        background-position: 12px 12px;
-      }
-      .lp .va-vis span,
-      .lp .vb-vis span,
-      .lp .vc-vis span {
-        font: var(--text-code);
-        font-size: 12.5px;
-        color: var(--color-code-dim);
-        max-width: 34em;
-      }
-      .lp .va-vis code,
-      .lp .vb-vis code,
-      .lp .vc-vis code {
-        font: inherit;
-        color: var(--color-muted);
-        background: none;
+      /* ===== Variant A ===== */
+      .lp .va-file {
+        --color-warn: #e2aa53;
+        --color-error: #ff805c;
         padding: 0;
+        overflow: hidden;
+        font-size: 13px;
+        font-variant-ligatures: none;
+        font-feature-settings: "calt" 0;
       }
-      .lp .va-sec p code,
-      .lp .vb-sec p code,
-      .lp .vc-sec p code {
-        font-family: var(--font-mono);
-        font-size: 0.84em;
+      .lp .va-file .file-bar {
+        padding: 10px 20px;
+        border-bottom: 1px solid var(--color-line);
+        color: var(--color-code-dim);
+        font-size: 12px;
+      }
+      .lp .va-file .file-body {
+        padding: 14px 0 18px;
+        counter-reset: ln;
+        color: var(--color-muted);
+      }
+      .lp .va-file .l {
+        display: block;
+        min-height: 1.65em;
+        padding: 0 20px 0 calc(48px + 4ch);
+        text-indent: -4ch;
+        white-space: pre-wrap;
+        position: relative;
+      }
+      .lp .va-file .l::before {
+        counter-increment: ln;
+        content: counter(ln);
+        position: absolute;
+        left: 0;
+        width: 34px;
+        text-indent: 0;
+        text-align: right;
+        color: var(--color-code-dim);
+        opacity: 0.55;
+      }
+      .lp .va-file .l i {
+        font-style: normal;
+        color: var(--color-code-dim);
+      }
+      .lp .va-file .l b {
+        font-weight: 400;
         color: var(--color-ink);
-        background: var(--color-dark);
-        border: 1px solid var(--color-grid);
-        border-radius: var(--rounded-sm);
-        padding: 0 4px;
-        white-space: nowrap;
       }
-
-      /* ===== A: four cards, the visual on top (cards, as the wireframe) ===== */
+      .lp .va-file .l.w {
+        box-shadow: inset 2px 0 var(--color-warn);
+      }
+      .lp .va-file .l.w::before {
+        color: var(--color-warn);
+        opacity: 1;
+      }
+      .lp .va-file .l.e {
+        box-shadow: inset 2px 0 var(--color-error);
+      }
+      .lp .va-file .l.e::before {
+        color: var(--color-error);
+        opacity: 1;
+      }
+      .lp .va-file .l.now {
+        background: var(--color-surface);
+      }
+      .lp .va-file .caret {
+        display: inline-block;
+        width: 2px;
+        height: 1.2em;
+        margin-left: 2px;
+        vertical-align: -0.2em;
+        background: var(--color-ink);
+        animation: va-blink 1.1s steps(1) infinite;
+      }
+      @keyframes va-blink {
+        0%,
+        60% {
+          opacity: 1;
+        }
+        61%,
+        100% {
+          opacity: 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .lp .va-file .caret {
+          animation: none;
+        }
+      }
+      .lp .va-pain h3 {
+        font: var(--text-h3);
+        font-size: 17px;
+        letter-spacing: -0.01em;
+      }
+      .lp .va-pain p {
+        margin-top: var(--space-sm);
+        font: var(--text-body);
+        font-size: 15px;
+        color: var(--color-muted);
+      }
+      .lp .va-pain code {
+        font-family: var(--font-mono);
+        font-size: 0.86em;
+        color: var(--color-ink);
+      }
+      @media (max-width: 900px) {
+        .lp .va-file {
+          font-size: 11px;
+        }
+        .lp .va-file .file-bar {
+          padding: 10px 12px;
+        }
+        .lp .va-file .l {
+          padding: 0 12px 0 calc(34px + 4ch);
+        }
+        .lp .va-file .l::before {
+          width: 22px;
+        }
+      }
+      .lp .va-head h2 {
+        max-width: 13em;
+      }
       .lp .va-grid {
-        margin-top: var(--space-xl);
         display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: var(--space-lg);
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1fr);
+        margin: 56px -32px -96px;
+        border-top: 1px solid var(--color-grid);
       }
-      .lp .va-card {
-        padding: 8px 8px 28px;
+      .lp .va-col {
+        display: grid;
+        grid-template-rows: 1fr 1fr;
       }
-      .lp .va-card .va-vis {
-        height: 216px;
-        padding: 18px 20px;
+      .lp .va-pain {
+        padding: 32px;
       }
-      .lp .va-card h3 {
-        margin: 24px 16px 0;
+      .lp .va-pain + .va-pain {
+        border-top: 1px solid var(--color-grid);
       }
-      .lp .va-card p {
-        margin: var(--space-sm) 16px 0;
+      .lp .va-mid {
+        display: flex;
+        align-items: center;
+        padding: 40px 28px;
+        border-left: 1px solid var(--color-grid);
+        border-right: 1px solid var(--color-grid);
+      }
+      .lp .va-mid .va-file {
+        width: 100%;
       }
       @media (max-width: 900px) {
         .lp .va-grid {
           grid-template-columns: 1fr;
-          gap: var(--space-md);
+          margin: 40px -20px -64px;
         }
-        .lp .va-card .va-vis {
-          height: 176px;
+        .lp .va-mid {
+          order: -1;
+          padding: 24px 20px;
+          border: 0;
+          border-bottom: 1px solid var(--color-grid);
+        }
+        .lp .va-col {
+          display: block;
+        }
+        .lp .va-pain {
+          padding: 28px 20px;
+        }
+        .lp .va-col + .va-col,
+        .lp .va-mid + .va-col {
+          border-top: 1px solid var(--color-grid);
         }
       }
 
-      /* ===== B: one visual, four short paragraphs (prose) ===== */
-      .lp .vb-wrap {
-        display: grid;
-        grid-template-columns: 5fr 7fr;
-        gap: 72px;
-        align-items: start;
-      }
-      .lp .vb-side {
-        position: sticky;
-        top: 32px;
-      }
-      .lp .vb-side .vb-vis {
-        margin-top: var(--space-xl);
-        aspect-ratio: 4 / 5;
-        padding: 22px 24px;
-      }
-      .lp .vb-list {
-        list-style: none;
+      /* ===== Variant B ===== */
+      .lp .vb-file {
+        --color-warn: #e2aa53;
+        --color-error: #ff805c;
         padding: 0;
+        overflow: hidden;
+        font-size: 13px;
+        font-variant-ligatures: none;
+        font-feature-settings: "calt" 0;
+      }
+      .lp .vb-file .file-bar {
+        padding: 10px 20px;
         border-bottom: 1px solid var(--color-line);
-      }
-      .lp .vb-list li {
-        display: grid;
-        grid-template-columns: 56px 1fr;
-        padding: 32px 0;
-        border-top: 1px solid var(--color-line);
-      }
-      .lp .vb-list li:first-child {
-        border-top: 0;
-        padding-top: 6px;
-      }
-      .lp .vb-n {
-        font: var(--text-code);
         color: var(--color-code-dim);
-        padding-top: 4px;
+        font-size: 12px;
       }
-      .lp .vb-list h3 {
+      .lp .vb-file .file-body {
+        padding: 14px 0 18px;
+        counter-reset: ln;
+        color: var(--color-muted);
+      }
+      .lp .vb-file .l {
+        display: block;
+        min-height: 1.65em;
+        padding: 0 20px 0 calc(48px + 4ch);
+        text-indent: -4ch;
+        white-space: pre-wrap;
+        position: relative;
+      }
+      .lp .vb-file .l::before {
+        counter-increment: ln;
+        content: counter(ln);
+        position: absolute;
+        left: 0;
+        width: 34px;
+        text-indent: 0;
+        text-align: right;
+        color: var(--color-code-dim);
+        opacity: 0.55;
+      }
+      .lp .vb-file .l i {
+        font-style: normal;
+        color: var(--color-code-dim);
+      }
+      .lp .vb-file .l b {
+        font-weight: 400;
+        color: var(--color-ink);
+      }
+      .lp .vb-file .l.w {
+        box-shadow: inset 2px 0 var(--color-warn);
+      }
+      .lp .vb-file .l.w::before {
+        color: var(--color-warn);
+        opacity: 1;
+      }
+      .lp .vb-file .l.e {
+        box-shadow: inset 2px 0 var(--color-error);
+      }
+      .lp .vb-file .l.e::before {
+        color: var(--color-error);
+        opacity: 1;
+      }
+      .lp .vb-file .l.now {
+        background: var(--color-surface);
+      }
+      .lp .vb-file .caret {
+        display: inline-block;
+        width: 2px;
+        height: 1.2em;
+        margin-left: 2px;
+        vertical-align: -0.2em;
+        background: var(--color-ink);
+        animation: vb-blink 1.1s steps(1) infinite;
+      }
+      @keyframes vb-blink {
+        0%,
+        60% {
+          opacity: 1;
+        }
+        61%,
+        100% {
+          opacity: 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .lp .vb-file .caret {
+          animation: none;
+        }
+      }
+      .lp .vb-pain h3 {
         font: var(--text-h3);
+        font-size: 17px;
+        letter-spacing: -0.01em;
       }
-      .lp .vb-list p {
+      .lp .vb-pain p {
         margin-top: var(--space-sm);
         font: var(--text-body);
+        font-size: 15px;
         color: var(--color-muted);
+      }
+      .lp .vb-pain code {
+        font-family: var(--font-mono);
+        font-size: 0.86em;
+        color: var(--color-ink);
+      }
+      @media (max-width: 900px) {
+        .lp .vb-file {
+          font-size: 11px;
+        }
+        .lp .vb-file .file-bar {
+          padding: 10px 12px;
+        }
+        .lp .vb-file .l {
+          padding: 0 12px 0 calc(34px + 4ch);
+        }
+        .lp .vb-file .l::before {
+          width: 22px;
+        }
+      }
+      .lp .vb-wrap {
+        display: grid;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+        gap: 72px;
+        align-items: center;
+      }
+      .lp .vb-pains {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 36px 32px;
+        margin-top: var(--space-xl);
+      }
+      .lp .vb-pain {
+        padding-top: 20px;
+        border-top: 1px solid var(--color-line);
       }
       @media (max-width: 900px) {
         .lp .vb-wrap {
           grid-template-columns: 1fr;
           gap: 40px;
         }
-        .lp .vb-side {
-          position: static;
+        .lp .vb-wrap > .vb-file {
+          order: 2;
         }
-        .lp .vb-side .vb-vis {
-          aspect-ratio: 4 / 3;
+        .lp .vb-pains {
+          grid-template-columns: 1fr;
+          gap: 28px;
           margin-top: 32px;
-        }
-        .lp .vb-list li {
-          grid-template-columns: 40px 1fr;
-          padding: 28px 0;
         }
       }
 
-      /* ===== C: four cells in a row that loops back (cards, flat cells on the grid lines) ===== */
+      /* ===== Variant C ===== */
+      .lp .vc-file {
+        --color-warn: #e2aa53;
+        --color-error: #ff805c;
+        padding: 0;
+        overflow: hidden;
+        font-size: 13px;
+        font-variant-ligatures: none;
+        font-feature-settings: "calt" 0;
+      }
+      .lp .vc-file .file-bar {
+        padding: 10px 20px;
+        border-bottom: 1px solid var(--color-line);
+        color: var(--color-code-dim);
+        font-size: 12px;
+      }
+      .lp .vc-file .file-body {
+        padding: 14px 0 18px;
+        counter-reset: ln;
+        color: var(--color-muted);
+      }
+      .lp .vc-file .l {
+        display: block;
+        min-height: 1.65em;
+        padding: 0 20px 0 calc(48px + 4ch);
+        text-indent: -4ch;
+        white-space: pre-wrap;
+        position: relative;
+      }
+      .lp .vc-file .l::before {
+        counter-increment: ln;
+        content: counter(ln);
+        position: absolute;
+        left: 0;
+        width: 34px;
+        text-indent: 0;
+        text-align: right;
+        color: var(--color-code-dim);
+        opacity: 0.55;
+      }
+      .lp .vc-file .l i {
+        font-style: normal;
+        color: var(--color-code-dim);
+      }
+      .lp .vc-file .l b {
+        font-weight: 400;
+        color: var(--color-ink);
+      }
+      .lp .vc-file .l.w {
+        box-shadow: inset 2px 0 var(--color-warn);
+      }
+      .lp .vc-file .l.w::before {
+        color: var(--color-warn);
+        opacity: 1;
+      }
+      .lp .vc-file .l.e {
+        box-shadow: inset 2px 0 var(--color-error);
+      }
+      .lp .vc-file .l.e::before {
+        color: var(--color-error);
+        opacity: 1;
+      }
+      .lp .vc-file .l.now {
+        background: var(--color-surface);
+      }
+      .lp .vc-file .caret {
+        display: inline-block;
+        width: 2px;
+        height: 1.2em;
+        margin-left: 2px;
+        vertical-align: -0.2em;
+        background: var(--color-ink);
+        animation: vc-blink 1.1s steps(1) infinite;
+      }
+      @keyframes vc-blink {
+        0%,
+        60% {
+          opacity: 1;
+        }
+        61%,
+        100% {
+          opacity: 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .lp .vc-file .caret {
+          animation: none;
+        }
+      }
+      .lp .vc-pain h3 {
+        font: var(--text-h3);
+        font-size: 17px;
+        letter-spacing: -0.01em;
+      }
+      .lp .vc-pain p {
+        margin-top: var(--space-sm);
+        font: var(--text-body);
+        font-size: 15px;
+        color: var(--color-muted);
+      }
+      .lp .vc-pain code {
+        font-family: var(--font-mono);
+        font-size: 0.86em;
+        color: var(--color-ink);
+      }
+      @media (max-width: 900px) {
+        .lp .vc-file {
+          font-size: 11px;
+        }
+        .lp .vc-file .file-bar {
+          padding: 10px 12px;
+        }
+        .lp .vc-file .l {
+          padding: 0 12px 0 calc(34px + 4ch);
+        }
+        .lp .vc-file .l::before {
+          width: 22px;
+        }
+      }
+      .lp .vc-head h2 {
+        max-width: 15em;
+      }
       .lp .vc-row {
-        margin: var(--space-xl) -32px 0;
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        margin: 48px -32px 0;
         border-top: 1px solid var(--color-grid);
         border-bottom: 1px solid var(--color-grid);
       }
-      .lp .vc-cell {
-        padding: 28px 24px 36px;
+      .lp .vc-pain {
+        padding: 28px 28px 32px;
+      }
+      .lp .vc-pain + .vc-pain {
         border-left: 1px solid var(--color-grid);
       }
-      .lp .vc-cell:first-child {
-        border-left: 0;
+      .lp .vc-file {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        margin-top: 56px;
       }
-      .lp .vc-cell .vc-vis {
-        aspect-ratio: 4 / 3;
-        padding: 14px 16px;
-      }
-      .lp .vc-cell .vc-vis span {
-        font-size: 12px;
-      }
-      .lp .vc-step {
-        margin-top: 28px;
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        font: var(--text-code);
-        color: var(--color-code-dim);
-      }
-      .lp .vc-step::after {
-        content: "";
-        flex: 1;
-        height: 1px;
-        background: var(--color-line);
-      }
-      .lp .vc-cell:last-child .vc-step::after {
-        background: none;
-      }
-      .lp .vc-cell h3 {
-        margin-top: 14px;
-        font: var(--text-h3);
-      }
-      .lp .vc-cell p {
-        margin-top: var(--space-sm);
-        font: var(--text-body);
-        color: var(--color-muted);
-      }
-      /* The loop: a thin line from the last cell back to the first, with an arrowhead. No text. */
-      .lp .vc-loop {
-        position: relative;
-        height: 40px;
-        margin: 0 12.5%;
-        border: 1.5px solid var(--color-muted);
-        border-top: 0;
-        border-radius: 0 0 var(--rounded-md) var(--rounded-md);
-        opacity: 0.55;
-      }
-      .lp .vc-loop::before {
-        content: "";
-        position: absolute;
-        left: -6.5px;
-        top: 1px;
-        width: 10px;
-        height: 10px;
-        border-left: 1.5px solid var(--color-muted);
-        border-top: 1.5px solid var(--color-muted);
-        transform: rotate(45deg);
+      .lp .vc-file .file-pane-2 {
+        border-left: 1px solid var(--color-line);
       }
       @media (max-width: 900px) {
         .lp .vc-row {
-          margin: 32px -20px 0;
           grid-template-columns: 1fr;
+          margin: 32px -20px 0;
         }
-        .lp .vc-cell {
+        .lp .vc-pain {
+          padding: 24px 20px;
+        }
+        .lp .vc-pain + .vc-pain {
           border-left: 0;
           border-top: 1px solid var(--color-grid);
-          padding: 24px 20px 32px;
         }
-        .lp .vc-cell:first-child {
-          border-top: 0;
+        .lp .vc-file {
+          grid-template-columns: 1fr;
+          margin-top: 40px;
         }
-        .lp .vc-loop {
+        .lp .vc-file .file-pane-2 {
           display: none;
         }
       }
@@ -700,14 +964,15 @@
     <main class="doc">
       <header class="doc-header">
         <div class="doc-eyebrow">Step 10 · Hi-fi design</div>
-        <h1 class="doc-title">Problem: three ways to draw it</h1>
+        <h1 class="doc-title">Problem: three ways to draw it, again</h1>
         <p class="doc-subtitle">
-          Four pains under one headline, right after the hero and the Trust line. A keeps the four
-          cards of the wireframe, B puts one visual next to four short paragraphs, C lays the four
-          pains in one row that loops back to the start.
+          A redraw from Maxi's notes: the old section looked dated, its copy was too long, and the
+          picture was missing. All three use the new short copy word for word and draw the picture
+          for real: a CLAUDE.md file in the brand's terminal, where the same three rules pile up and
+          the repeats turn warn, then error. Only the caret blinks.
         </p>
         <div class="doc-meta">
-          <div><b>Section</b>4. Problem, layout cards</div>
+          <div><b>Section</b>4. Problem, layout cards (redraw)</div>
           <div><b>Brand</b>content/landing/brand.md</div>
           <div><b>Date</b>2026-12-11</div>
         </div>
@@ -717,11 +982,12 @@
         <div class="variant-head">
           <div class="variant-letter">A</div>
           <div>
-            <h2 class="variant-name">Four cards, code on top</h2>
+            <h2 class="variant-name">The file in the middle</h2>
             <p class="variant-tradeoff">
-              <b>Best for</b> showing each pain with its own piece of code, as the wireframe has it.
-              <b>· Weak at</b> a little expected: four equal boxes, and the eye has no first place
-              to land.
+              <b>Best for</b> making the pile of rules the centre of the section, with two pains on
+              each side of it, in open cells on the grid lines like the Promise strip.
+              <b>· Weak at</b> the left and right columns read top to bottom, so the order of the
+              four pains is a little less obvious.
             </p>
           </div>
         </div>
@@ -733,80 +999,90 @@
             alt="The end of the section above"
           />
           <div class="preview lp">
-            <section id="problem" class="section va-sec">
+            <section class="section">
               <div class="frame">
-                <div class="section-head">
-                  <h2>You left the agent alone, and now you're <em>back in the diff</em>.</h2>
+                <div class="section-head va-head">
+                  <h2>You hand off the task, then <em>fix the diff yourself</em>.</h2>
                 </div>
                 <div class="va-grid">
-                  <article class="card va-card">
-                    <div
-                      class="term va-vis"
-                      data-stand-in="Diff writing `navigator.clipboard` in an app with VueUse (NUXT0070 requires the VueUse Strict Preset)"
-                    >
-                      <span
-                        >Diff writing <code>navigator.clipboard</code> in an app with VueUse
-                        (NUXT0070 requires the VueUse Strict Preset)</span
-                      >
+                  <div class="va-col">
+                    <div class="va-pain">
+                      <h3>It skips the APIs you installed</h3>
+                      <p>
+                        VueUse is in <code>package.json</code>, and it still writes
+                        <code>navigator.clipboard</code> instead of <code>useClipboard</code>,
+                        <code>$fetch</code> instead of <code>useFetch</code>, and
+                        <code>&lt;a&gt;</code> instead of <code>&lt;NuxtLink&gt;</code>.
+                      </p>
                     </div>
-                    <h3>Your agent ignores the APIs you already installed</h3>
-                    <p>
-                      VueUse is right there in <code>package.json</code>, and the agent still writes
-                      <code>navigator.clipboard</code> by hand instead of <code>useClipboard</code>.
-                      On SSR pages it calls <code>$fetch</code> instead of
-                      <code>useAsyncData</code> or <code>useFetch</code>, and drops an
-                      <code>&lt;a&gt;</code> four lines above a <code>&lt;NuxtLink&gt;</code> in the
-                      same component.
-                    </p>
-                  </article>
-                  <article class="card va-card">
-                    <div
-                      class="term va-vis"
-                      data-stand-in="Growing `CLAUDE.md` list of repeated API rules"
-                    >
-                      <span>Growing <code>CLAUDE.md</code> list of repeated API rules</span>
+                    <div class="va-pain">
+                      <h3>Rules in CLAUDE.md don't stick</h3>
+                      <p>
+                        You add "use X, not Y" to <code>CLAUDE.md</code> or <code>AGENTS.md</code>.
+                        A few prompts later, you're repeating it in chat.
+                      </p>
                     </div>
-                    <h3>Rules in CLAUDE.md don't stick</h3>
-                    <p>
-                      You catch a bad diff and add another "use X, not Y" rule to
-                      <code>CLAUDE.md</code> or <code>AGENTS.md</code>. A few prompts later the
-                      agent goes right back to the generic API, and you're in chat repeating
-                      yourself.
-                    </p>
-                  </article>
-                  <article class="card va-card">
-                    <div
-                      class="term va-vis"
-                      data-stand-in="Anonymous diff missing `initOnMounted` on a `useLocalStorage` panel"
-                    >
-                      <span
-                        >Anonymous diff missing <code>initOnMounted</code> on a
-                        <code>useLocalStorage</code> panel</span
-                      >
+                  </div>
+                  <div class="va-mid">
+                    <figure class="term va-file" aria-label="CLAUDE.md">
+                      <div class="file-pane">
+                        <div class="file-bar">CLAUDE.md</div>
+                        <div class="file-body">
+                          <span class="l"
+                            ><i>-</i> use <i>`</i><b>useClipboard</b><i>`</i>, not <i>`</i
+                            ><b>navigator.clipboard</b><i>`</i></span
+                          >
+                          <span class="l"
+                            ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
+                            ><i>`</i></span
+                          >
+                          <span class="l"
+                            ><i>-</i> use <i>`</i><b>&lt;NuxtLink&gt;</b><i>`</i>, not <i>`</i
+                            ><b>&lt;a&gt;</b><i>`</i></span
+                          >
+                          <span class="l"></span>
+                          <span class="l w"
+                            ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
+                            ><i>`</i></span
+                          >
+                          <span class="l w"
+                            ><i>-</i> use <i>`</i><b>&lt;NuxtLink&gt;</b><i>`</i>, not <i>`</i
+                            ><b>&lt;a&gt;</b><i>`</i></span
+                          >
+                          <span class="l"></span>
+                          <span class="l w"
+                            ><i>-</i> use <i>`</i><b>useClipboard</b><i>`</i>, not <i>`</i
+                            ><b>navigator.clipboard</b><i>`</i></span
+                          >
+                          <span class="l e"
+                            ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
+                            ><i>`</i></span
+                          >
+                          <span class="l"></span>
+                          <span class="l e now"
+                            ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
+                            ><i>`</i><span class="caret"></span
+                          ></span>
+                        </div>
+                      </div>
+                    </figure>
+                  </div>
+                  <div class="va-col">
+                    <div class="va-pain">
+                      <h3>Diffs that look right, then break</h3>
+                      <p>
+                        It compiles and passes review, then hits users with hydration mismatches,
+                        double fetches, or full-app reloads.
+                      </p>
                     </div>
-                    <h3>Diffs that look right, then break for users</h3>
-                    <p>
-                      The code compiles and looks plausible in review, even when
-                      <code>useLocalStorage</code> is missing
-                      <code>{ initOnMounted: true }</code> or <code>new Date()</code> freezes at
-                      build time. You merge it, and users hit a hydration mismatch, a page that
-                      fetches twice, or a logo link that reloads the whole app.
-                    </p>
-                  </article>
-                  <article class="card va-card">
-                    <div
-                      class="term va-vis"
-                      data-stand-in="Revert and manual fix commits after an agent PR"
-                    >
-                      <span>Revert and manual fix commits after an agent PR</span>
+                    <div class="va-pain">
+                      <h3>Back to reviewing every line</h3>
+                      <p>
+                        A few missed bugs and you're back to checking every diff by hand, fixing it
+                        or rolling it back.
+                      </p>
                     </div>
-                    <h3>Checking every agent change by hand</h3>
-                    <p>
-                      Once a few stack bugs slip past review, you go back to checking every change
-                      by hand, fixing it yourself, or rolling it back to try again. You stop leaving
-                      the agent alone, and the speed you wanted is gone.
-                    </p>
-                  </article>
+                  </div>
                 </div>
               </div>
             </section>
@@ -816,21 +1092,21 @@
           <div class="analysis-block">
             <h4>What works</h4>
             <p>
-              Each pain gets its own picture, so step 11 can show four real diffs. The cards are the
-              Base card of the page, so this looks like the same site as the hero. Two columns keep
-              the long paragraphs easy to read.
+              No cards and no numbers: four short blocks of text and one picture, held by the grid
+              lines of the page. It is symmetric, so it rests between the busy hero and the large
+              run of Solution.
             </p>
           </div>
           <div class="analysis-block is-risk">
             <h4>What risks</h4>
             <p>
-              Four visuals to make in step 11. The section is tall (two rows of cards), and four
-              boxes of the same size read like a feature grid, not a story.
+              The file sits in the middle, as the Solution run does right below it, so the two
+              sections share a centre line.
             </p>
           </div>
           <div class="analysis-block is-pick">
             <h4>Pick this if</h4>
-            <p>you want each pain to show its own code</p>
+            <p>you want the picture to be the first thing you see, with the pains around it</p>
           </div>
         </div>
       </section>
@@ -839,10 +1115,12 @@
         <div class="variant-head">
           <div class="variant-letter">B</div>
           <div>
-            <h2 class="variant-name">One picture, four short paragraphs (prose)</h2>
+            <h2 class="variant-name">File left, words right</h2>
             <p class="variant-tradeoff">
-              <b>Best for</b> reading the four pains as one story, with one picture that stays in
-              view. <b>· Weak at</b> only one pain gets a picture; the other three are text.
+              <b>Best for</b> a zigzag down the page: the hero has its picture on the right, this
+              section has it on the left, and Solution centres its run. <b>· Weak at</b> the
+              headline moves to the right column, so it starts a little lower in the eye than the
+              hero headline did.
             </p>
           </div>
         </div>
@@ -854,72 +1132,88 @@
             alt="The end of the section above"
           />
           <div class="preview lp">
-            <section id="problem" class="section vb-sec">
+            <section class="section">
               <div class="frame">
                 <div class="vb-wrap">
-                  <div class="vb-side">
+                  <figure class="term vb-file" aria-label="CLAUDE.md">
+                    <div class="file-pane">
+                      <div class="file-bar">CLAUDE.md</div>
+                      <div class="file-body">
+                        <span class="l"
+                          ><i>-</i> use <i>`</i><b>useClipboard</b><i>`</i>, not <i>`</i
+                          ><b>navigator.clipboard</b><i>`</i></span
+                        >
+                        <span class="l"
+                          ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
+                          ><i>`</i></span
+                        >
+                        <span class="l"
+                          ><i>-</i> use <i>`</i><b>&lt;NuxtLink&gt;</b><i>`</i>, not <i>`</i
+                          ><b>&lt;a&gt;</b><i>`</i></span
+                        >
+                        <span class="l"></span>
+                        <span class="l w"
+                          ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
+                          ><i>`</i></span
+                        >
+                        <span class="l w"
+                          ><i>-</i> use <i>`</i><b>&lt;NuxtLink&gt;</b><i>`</i>, not <i>`</i
+                          ><b>&lt;a&gt;</b><i>`</i></span
+                        >
+                        <span class="l"></span>
+                        <span class="l w"
+                          ><i>-</i> use <i>`</i><b>useClipboard</b><i>`</i>, not <i>`</i
+                          ><b>navigator.clipboard</b><i>`</i></span
+                        >
+                        <span class="l e"
+                          ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
+                          ><i>`</i></span
+                        >
+                        <span class="l"></span>
+                        <span class="l e now"
+                          ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
+                          ><i>`</i><span class="caret"></span
+                        ></span>
+                      </div>
+                    </div>
+                  </figure>
+                  <div>
                     <div class="section-head">
-                      <h2>You left the agent alone, and now you're <em>back in the diff</em>.</h2>
+                      <h2>You hand off the task, then <em>fix the diff yourself</em>.</h2>
                     </div>
-                    <div
-                      class="term vb-vis"
-                      data-stand-in="Growing `CLAUDE.md` list of repeated API rules"
-                    >
-                      <span>Growing <code>CLAUDE.md</code> list of repeated API rules</span>
-                    </div>
-                  </div>
-                  <ol class="vb-list">
-                    <li>
-                      <span class="vb-n">01</span>
-                      <div>
-                        <h3>Your agent ignores the APIs you already installed</h3>
+                    <div class="vb-pains">
+                      <div class="vb-pain">
+                        <h3>It skips the APIs you installed</h3>
                         <p>
-                          VueUse is right there in <code>package.json</code>, and the agent still
-                          writes <code>navigator.clipboard</code> by hand instead of
-                          <code>useClipboard</code>. On SSR pages it calls
-                          <code>$fetch</code> instead of <code>useAsyncData</code> or
-                          <code>useFetch</code>, and drops an <code>&lt;a&gt;</code> four lines
-                          above a <code>&lt;NuxtLink&gt;</code> in the same component.
+                          VueUse is in <code>package.json</code>, and it still writes
+                          <code>navigator.clipboard</code> instead of <code>useClipboard</code>,
+                          <code>$fetch</code> instead of <code>useFetch</code>, and
+                          <code>&lt;a&gt;</code> instead of <code>&lt;NuxtLink&gt;</code>.
                         </p>
                       </div>
-                    </li>
-                    <li>
-                      <span class="vb-n">02</span>
-                      <div>
+                      <div class="vb-pain">
                         <h3>Rules in CLAUDE.md don't stick</h3>
                         <p>
-                          You catch a bad diff and add another "use X, not Y" rule to
-                          <code>CLAUDE.md</code> or <code>AGENTS.md</code>. A few prompts later the
-                          agent goes right back to the generic API, and you're in chat repeating
-                          yourself.
+                          You add "use X, not Y" to <code>CLAUDE.md</code> or
+                          <code>AGENTS.md</code>. A few prompts later, you're repeating it in chat.
                         </p>
                       </div>
-                    </li>
-                    <li>
-                      <span class="vb-n">03</span>
-                      <div>
-                        <h3>Diffs that look right, then break for users</h3>
+                      <div class="vb-pain">
+                        <h3>Diffs that look right, then break</h3>
                         <p>
-                          The code compiles and looks plausible in review, even when
-                          <code>useLocalStorage</code> is missing
-                          <code>{ initOnMounted: true }</code> or <code>new Date()</code> freezes at
-                          build time. You merge it, and users hit a hydration mismatch, a page that
-                          fetches twice, or a logo link that reloads the whole app.
+                          It compiles and passes review, then hits users with hydration mismatches,
+                          double fetches, or full-app reloads.
                         </p>
                       </div>
-                    </li>
-                    <li>
-                      <span class="vb-n">04</span>
-                      <div>
-                        <h3>Checking every agent change by hand</h3>
+                      <div class="vb-pain">
+                        <h3>Back to reviewing every line</h3>
                         <p>
-                          Once a few stack bugs slip past review, you go back to checking every
-                          change by hand, fixing it yourself, or rolling it back to try again. You
-                          stop leaving the agent alone, and the speed you wanted is gone.
+                          A few missed bugs and you're back to checking every diff by hand, fixing
+                          it or rolling it back.
                         </p>
                       </div>
-                    </li>
-                  </ol>
+                    </div>
+                  </div>
                 </div>
               </div>
             </section>
@@ -929,22 +1223,21 @@
           <div class="analysis-block">
             <h4>What works</h4>
             <p>
-              Calm and easy to read, like a page of notes. The headline and the picture stay in view
-              while you read down the list. The picture is on the left, so it does not repeat the
-              hero (picture on the right). Only one visual to make in step 11.
+              The pains are a small two by two under the headline, each with a thin line on top, so
+              the text weight drops to a quarter of the old list. The file is tall enough to show
+              the pile.
             </p>
           </div>
           <div class="analysis-block is-risk">
             <h4>What risks</h4>
             <p>
-              Three Visual lines of the prototype are left out: the clipboard diff, the
-              initOnMounted diff and the revert commits. The picture shown is the growing CLAUDE.md
-              list. It is the most text-heavy of the three.
+              It is the old layout turned around (picture and text swap sides), so it may still feel
+              close to what Maxi called dated, even with the lighter text.
             </p>
           </div>
           <div class="analysis-block is-pick">
             <h4>Pick this if</h4>
-            <p>you want the pains to read as one story, with less to build</p>
+            <p>you want the calmest section, with the file and the words side by side</p>
           </div>
         </div>
       </section>
@@ -953,10 +1246,12 @@
         <div class="variant-head">
           <div class="variant-letter">C</div>
           <div>
-            <h2 class="variant-name">Four steps in a row that loop back (cards as cells)</h2>
+            <h2 class="variant-name">Four in a row, then the files</h2>
             <p class="variant-tradeoff">
-              <b>Best for</b> showing the pains as a loop that starts again with the next prompt.
-              <b>· Weak at</b> narrow columns: the longest paragraph runs to nine lines.
+              <b>Best for</b> scanning: the four pains sit in one row of grid cells, like the
+              Promise strip, and both files named in the copy sit under them. <b>· Weak at</b> it
+              stacks words over a wide terminal, and Solution right below does the same, so two
+              sections in a row share one shape.
             </p>
           </div>
         </div>
@@ -968,86 +1263,116 @@
             alt="The end of the section above"
           />
           <div class="preview lp">
-            <section id="problem" class="section vc-sec">
+            <section class="section">
               <div class="frame">
-                <div class="section-head">
-                  <h2>You left the agent alone, and now you're <em>back in the diff</em>.</h2>
+                <div class="section-head vc-head">
+                  <h2>You hand off the task, then <em>fix the diff yourself</em>.</h2>
                 </div>
                 <div class="vc-row">
-                  <article class="vc-cell">
-                    <div
-                      class="term vc-vis"
-                      data-stand-in="Diff writing `navigator.clipboard` in an app with VueUse (NUXT0070 requires the VueUse Strict Preset)"
-                    >
-                      <span
-                        >Diff writing <code>navigator.clipboard</code> in an app with VueUse
-                        (NUXT0070 requires the VueUse Strict Preset)</span
-                      >
-                    </div>
-                    <div class="vc-step">01</div>
-                    <h3>Your agent ignores the APIs you already installed</h3>
+                  <div class="vc-pain">
+                    <h3>It skips the APIs you installed</h3>
                     <p>
-                      VueUse is right there in <code>package.json</code>, and the agent still writes
-                      <code>navigator.clipboard</code> by hand instead of <code>useClipboard</code>.
-                      On SSR pages it calls <code>$fetch</code> instead of
-                      <code>useAsyncData</code> or <code>useFetch</code>, and drops an
-                      <code>&lt;a&gt;</code> four lines above a <code>&lt;NuxtLink&gt;</code> in the
-                      same component.
+                      VueUse is in <code>package.json</code>, and it still writes
+                      <code>navigator.clipboard</code> instead of <code>useClipboard</code>,
+                      <code>$fetch</code> instead of <code>useFetch</code>, and
+                      <code>&lt;a&gt;</code> instead of <code>&lt;NuxtLink&gt;</code>.
                     </p>
-                  </article>
-                  <article class="vc-cell">
-                    <div
-                      class="term vc-vis"
-                      data-stand-in="Growing `CLAUDE.md` list of repeated API rules"
-                    >
-                      <span>Growing <code>CLAUDE.md</code> list of repeated API rules</span>
-                    </div>
-                    <div class="vc-step">02</div>
+                  </div>
+                  <div class="vc-pain">
                     <h3>Rules in CLAUDE.md don't stick</h3>
                     <p>
-                      You catch a bad diff and add another "use X, not Y" rule to
-                      <code>CLAUDE.md</code> or <code>AGENTS.md</code>. A few prompts later the
-                      agent goes right back to the generic API, and you're in chat repeating
-                      yourself.
+                      You add "use X, not Y" to <code>CLAUDE.md</code> or <code>AGENTS.md</code>. A
+                      few prompts later, you're repeating it in chat.
                     </p>
-                  </article>
-                  <article class="vc-cell">
-                    <div
-                      class="term vc-vis"
-                      data-stand-in="Anonymous diff missing `initOnMounted` on a `useLocalStorage` panel"
-                    >
-                      <span
-                        >Anonymous diff missing <code>initOnMounted</code> on a
-                        <code>useLocalStorage</code> panel</span
+                  </div>
+                  <div class="vc-pain">
+                    <h3>Diffs that look right, then break</h3>
+                    <p>
+                      It compiles and passes review, then hits users with hydration mismatches,
+                      double fetches, or full-app reloads.
+                    </p>
+                  </div>
+                  <div class="vc-pain">
+                    <h3>Back to reviewing every line</h3>
+                    <p>
+                      A few missed bugs and you're back to checking every diff by hand, fixing it or
+                      rolling it back.
+                    </p>
+                  </div>
+                </div>
+                <figure class="term vc-file" aria-label="CLAUDE.md">
+                  <div class="file-pane">
+                    <div class="file-bar">CLAUDE.md</div>
+                    <div class="file-body">
+                      <span class="l"
+                        ><i>-</i> use <i>`</i><b>useClipboard</b><i>`</i>, not <i>`</i
+                        ><b>navigator.clipboard</b><i>`</i></span
+                      >
+                      <span class="l"
+                        ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
+                        ><i>`</i></span
+                      >
+                      <span class="l"
+                        ><i>-</i> use <i>`</i><b>&lt;NuxtLink&gt;</b><i>`</i>, not <i>`</i
+                        ><b>&lt;a&gt;</b><i>`</i></span
+                      >
+                      <span class="l"></span>
+                      <span class="l w"
+                        ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
+                        ><i>`</i></span
+                      >
+                      <span class="l w"
+                        ><i>-</i> use <i>`</i><b>&lt;NuxtLink&gt;</b><i>`</i>, not <i>`</i
+                        ><b>&lt;a&gt;</b><i>`</i></span
+                      >
+                      <span class="l"></span>
+                      <span class="l w"
+                        ><i>-</i> use <i>`</i><b>useClipboard</b><i>`</i>, not <i>`</i
+                        ><b>navigator.clipboard</b><i>`</i></span
+                      >
+                      <span class="l e"
+                        ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
+                        ><i>`</i></span
+                      >
+                      <span class="l"></span>
+                      <span class="l e now"
+                        ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
+                        ><i>`</i><span class="caret"></span
+                      ></span>
+                    </div>
+                  </div>
+                  <div class="file-pane file-pane-2">
+                    <div class="file-bar">AGENTS.md</div>
+                    <div class="file-body">
+                      <span class="l"
+                        ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
+                        ><i>`</i></span
+                      >
+                      <span class="l"
+                        ><i>-</i> use <i>`</i><b>&lt;NuxtLink&gt;</b><i>`</i>, not <i>`</i
+                        ><b>&lt;a&gt;</b><i>`</i></span
+                      >
+                      <span class="l"></span>
+                      <span class="l w"
+                        ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
+                        ><i>`</i></span
+                      >
+                      <span class="l"
+                        ><i>-</i> use <i>`</i><b>useClipboard</b><i>`</i>, not <i>`</i
+                        ><b>navigator.clipboard</b><i>`</i></span
+                      >
+                      <span class="l"></span>
+                      <span class="l w"
+                        ><i>-</i> use <i>`</i><b>&lt;NuxtLink&gt;</b><i>`</i>, not <i>`</i
+                        ><b>&lt;a&gt;</b><i>`</i></span
+                      >
+                      <span class="l e"
+                        ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
+                        ><i>`</i></span
                       >
                     </div>
-                    <div class="vc-step">03</div>
-                    <h3>Diffs that look right, then break for users</h3>
-                    <p>
-                      The code compiles and looks plausible in review, even when
-                      <code>useLocalStorage</code> is missing
-                      <code>{ initOnMounted: true }</code> or <code>new Date()</code> freezes at
-                      build time. You merge it, and users hit a hydration mismatch, a page that
-                      fetches twice, or a logo link that reloads the whole app.
-                    </p>
-                  </article>
-                  <article class="vc-cell">
-                    <div
-                      class="term vc-vis"
-                      data-stand-in="Revert and manual fix commits after an agent PR"
-                    >
-                      <span>Revert and manual fix commits after an agent PR</span>
-                    </div>
-                    <div class="vc-step">04</div>
-                    <h3>Checking every agent change by hand</h3>
-                    <p>
-                      Once a few stack bugs slip past review, you go back to checking every change
-                      by hand, fixing it yourself, or rolling it back to try again. You stop leaving
-                      the agent alone, and the speed you wanted is gone.
-                    </p>
-                  </article>
-                </div>
-                <div class="vc-loop" aria-hidden="true"></div>
+                  </div>
+                </figure>
               </div>
             </section>
           </div>
@@ -1056,21 +1381,20 @@
           <div class="analysis-block">
             <h4>What works</h4>
             <p>
-              The four pains read left to right as one week with the agent, and a thin line runs
-              from the last back to the first: the loop the hero promised to stop. Flat cells on the
-              grid lines look like vite.dev and fill the whole frame.
+              The widest, quietest text: each pain gets its own cell. CLAUDE.md and AGENTS.md side
+              by side show that the same rules go into both files.
             </p>
           </div>
           <div class="analysis-block is-risk">
             <h4>What risks</h4>
             <p>
-              Long paragraphs in four narrow columns are hard to read. The pictures are small. The
-              loop line is a new idea for the page and has no words, so some visitors will miss it.
+              Four columns make short lines (about 30 characters), and the first pain wraps to six
+              lines. The AGENTS.md pane is hidden on a phone.
             </p>
           </div>
           <div class="analysis-block is-pick">
             <h4>Pick this if</h4>
-            <p>you want the section to feel like a loop, not a list</p>
+            <p>you want the pains read first and the picture as proof under them</p>
           </div>
         </div>
       </section>
@@ -1078,21 +1402,26 @@
       <section class="decision">
         <h3>Which one?</h3>
         <p class="decision-rec">
-          <b>The designer recommends B:</b> the hero above is already busy (a terminal, a monitor
-          and a dot grid), and B answers it with the calmest section: one picture on the left, so it
-          mirrors the hero instead of repeating it, and four paragraphs that read as one story. It
-          also leaves step 11 one visual to make instead of four.
+          <b>The designer recommends A:</b> it fixes all three notes at once, with the least text
+          weight and the picture as the centre of the section, and its open cells match the grid
+          lines of the Promise strip and Showcase, so it looks like the rest of the page. It also
+          avoids the side-by-side shape of the hero above and of the old Problem.
         </p>
         <div class="decision-grid">
           <div class="decision-cell">
-            <b>Pick this if</b><span>you want each pain to show its own code → A</span>
+            <b>Pick this if</b
+            ><span
+              >you want the picture to be the first thing you see, with the pains around it →
+              A</span
+            >
           </div>
           <div class="decision-cell">
             <b>Pick this if</b
-            ><span>you want the pains to read as one story, with less to build → B</span>
+            ><span>you want the calmest section, with the file and the words side by side → B</span>
           </div>
           <div class="decision-cell">
-            <b>Pick this if</b><span>you want the section to feel like a loop, not a list → C</span>
+            <b>Pick this if</b
+            ><span>you want the pains read first and the picture as proof under them → C</span>
           </div>
         </div>
       </section>

@@ -495,95 +495,177 @@
       }
 
       /* ===== problem =====
-   Variant B of design/explore/04-problem.html: one picture on the left under the headline, the four pains as a numbered list on the right. */
-      .lp #problem p code {
-        font-family: var(--font-mono);
-        font-size: 0.84em;
-        color: var(--color-ink);
-        background: var(--color-dark);
-        border: 1px solid var(--color-grid);
-        border-radius: var(--rounded-sm);
-        padding: 0 4px;
-        white-space: nowrap;
-      }
-      .lp .problem-wrap {
-        display: grid;
-        grid-template-columns: 5fr 7fr;
-        gap: 72px;
-        align-items: start;
-      }
-      .lp .problem-side {
-        position: sticky;
-        top: 32px;
-      }
-      /* The stand-in: the Base visual frame filled with the still dot grid of the brand and the Visual line in small code type. Step 11 replaces it. */
-      .lp .problem-vis {
-        margin-top: var(--space-xl);
-        aspect-ratio: 4 / 5;
-        padding: 22px 24px;
-        display: flex;
-        align-items: flex-end;
+   Variant A of design/explore/04-problem.html, a redraw from Maxi's notes: the headline alone on top, then three open cells on the grid lines,
+   two pains left, the CLAUDE.md file in the middle, two pains right; under 900px the file comes first and the pains stack. */
+      /* The file: the Base terminal frame with a title bar like the Solution run, numbered lines. A rule written again is marked in the gutter
+   in warn, a third time in error. Only the caret moves; every frame is the full file, so ?still needs no hook. */
+      .lp .problem-file {
+        --color-warn: #e2aa53;
+        --color-error: #ff805c;
+        padding: 0;
         overflow: hidden;
-        background-color: var(--color-dark);
-        background-image: radial-gradient(circle, var(--color-grid) 1.2px, transparent 1.6px);
-        background-size: 24px 24px;
-        background-position: 12px 12px;
+        font-size: 13px;
+        font-variant-ligatures: none;
+        font-feature-settings: "calt" 0;
       }
-      .lp .problem-vis span {
-        font: var(--text-code);
-        font-size: 12.5px;
-        color: var(--color-code-dim);
-        max-width: 34em;
-      }
-      .lp .problem-vis code {
-        font: inherit;
-        color: var(--color-muted);
-        background: none;
-        padding: 0;
-      }
-      .lp .problem-list {
-        list-style: none;
-        padding: 0;
+      .lp .problem-file .file-bar {
+        padding: 10px 20px;
         border-bottom: 1px solid var(--color-line);
-      }
-      .lp .problem-list li {
-        display: grid;
-        grid-template-columns: 56px 1fr;
-        padding: 32px 0;
-        border-top: 1px solid var(--color-line);
-      }
-      .lp .problem-list li:first-child {
-        border-top: 0;
-        padding-top: 6px;
-      }
-      .lp .problem-n {
-        font: var(--text-code);
         color: var(--color-code-dim);
-        padding-top: 4px;
+        font-size: 12px;
       }
-      .lp .problem-list h3 {
+      .lp .problem-file .file-body {
+        padding: 14px 0 18px;
+        counter-reset: ln;
+        color: var(--color-muted);
+      }
+      .lp .problem-file .l {
+        display: block;
+        min-height: 1.65em;
+        padding: 0 20px 0 calc(48px + 4ch);
+        text-indent: -4ch;
+        white-space: pre-wrap;
+        position: relative;
+      }
+      .lp .problem-file .l::before {
+        counter-increment: ln;
+        content: counter(ln);
+        position: absolute;
+        left: 0;
+        width: 34px;
+        text-indent: 0;
+        text-align: right;
+        color: var(--color-code-dim);
+        opacity: 0.55;
+      }
+      .lp .problem-file .l i {
+        font-style: normal;
+        color: var(--color-code-dim);
+      }
+      .lp .problem-file .l b {
+        font-weight: 400;
+        color: var(--color-ink);
+      }
+      .lp .problem-file .l.w {
+        box-shadow: inset 2px 0 var(--color-warn);
+      }
+      .lp .problem-file .l.w::before {
+        color: var(--color-warn);
+        opacity: 1;
+      }
+      .lp .problem-file .l.e {
+        box-shadow: inset 2px 0 var(--color-error);
+      }
+      .lp .problem-file .l.e::before {
+        color: var(--color-error);
+        opacity: 1;
+      }
+      .lp .problem-file .l.now {
+        background: var(--color-surface);
+      }
+      .lp .problem-file .caret {
+        display: inline-block;
+        width: 2px;
+        height: 1.2em;
+        margin-left: 2px;
+        vertical-align: -0.2em;
+        background: var(--color-ink);
+        animation: problem-blink 1.1s steps(1) infinite;
+      }
+      @keyframes problem-blink {
+        0%,
+        60% {
+          opacity: 1;
+        }
+        61%,
+        100% {
+          opacity: 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .lp .problem-file .caret {
+          animation: none;
+        }
+      }
+      .lp .problem-pain h3 {
         font: var(--text-h3);
+        font-size: 17px;
+        letter-spacing: -0.01em;
       }
-      .lp .problem-list p {
+      .lp .problem-pain p {
         margin-top: var(--space-sm);
         font: var(--text-body);
+        font-size: 15px;
         color: var(--color-muted);
       }
+      .lp .problem-pain code {
+        font-family: var(--font-mono);
+        font-size: 0.86em;
+        color: var(--color-ink);
+      }
       @media (max-width: 900px) {
-        .lp .problem-wrap {
+        .lp .problem-file {
+          font-size: 11px;
+        }
+        .lp .problem-file .file-bar {
+          padding: 10px 12px;
+        }
+        .lp .problem-file .l {
+          padding: 0 12px 0 calc(34px + 4ch);
+        }
+        .lp .problem-file .l::before {
+          width: 22px;
+        }
+      }
+      .lp .problem-head h2 {
+        max-width: 13em;
+      }
+      .lp .problem-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1fr);
+        margin: 56px -32px -96px;
+        border-top: 1px solid var(--color-grid);
+      }
+      .lp .problem-col {
+        display: grid;
+        grid-template-rows: 1fr 1fr;
+      }
+      .lp .problem-pain {
+        padding: 32px;
+      }
+      .lp .problem-pain + .problem-pain {
+        border-top: 1px solid var(--color-grid);
+      }
+      .lp .problem-mid {
+        display: flex;
+        align-items: center;
+        padding: 40px 28px;
+        border-left: 1px solid var(--color-grid);
+        border-right: 1px solid var(--color-grid);
+      }
+      .lp .problem-mid .problem-file {
+        width: 100%;
+      }
+      @media (max-width: 900px) {
+        .lp .problem-grid {
           grid-template-columns: 1fr;
-          gap: 40px;
+          margin: 40px -20px -64px;
         }
-        .lp .problem-side {
-          position: static;
+        .lp .problem-mid {
+          order: -1;
+          padding: 24px 20px;
+          border: 0;
+          border-bottom: 1px solid var(--color-grid);
         }
-        .lp .problem-vis {
-          aspect-ratio: 4 / 3;
-          margin-top: 32px;
+        .lp .problem-col {
+          display: block;
         }
-        .lp .problem-list li {
-          grid-template-columns: 40px 1fr;
-          padding: 28px 0;
+        .lp .problem-pain {
+          padding: 28px 20px;
+        }
+        .lp .problem-col + .problem-col,
+        .lp .problem-mid + .problem-col {
+          border-top: 1px solid var(--color-grid);
         }
       }
 
@@ -624,19 +706,59 @@
         top: 50%;
         border-top: 1px solid var(--color-grid);
       }
-      .lp .solution-shot {
+      /* The run: the real text of captures/agent-fix.txt in the Base terminal frame, the title line of the How it works terminals on top.
+   Tool calls dim with the tool in ink, removed lines dim, added lines and the clean status in blue. Long lines wrap under their own indent (--i, in ch). */
+      .lp .solution-run {
         position: relative;
         max-width: 980px;
         margin: 0 auto;
         padding: 0;
         overflow: hidden;
+        font-size: 13px;
+        font-variant-ligatures: none;
+        font-feature-settings: "calt" 0;
       }
-      .lp .solution-shot img {
+      .lp .solution-bar {
+        padding: 10px 24px;
+        border-bottom: 1px solid var(--color-line);
+        color: var(--color-code-dim);
+        font: inherit;
+        font-size: 12px;
+      }
+      .lp .solution-out {
+        padding: 20px 24px 24px;
+        color: var(--color-ink);
+      }
+      .lp .solution-out .l {
+        --i: 2;
         display: block;
-        width: 100%;
-        aspect-ratio: 980 / 640;
-        object-fit: cover;
-        object-position: top;
+        min-height: 1.65em;
+        margin: 0 -24px;
+        padding: 0 24px 0 calc(24px + var(--i) * 1ch);
+        text-indent: calc(var(--i) * -1ch);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .lp .solution-out b {
+        font-weight: 400;
+        color: var(--color-ink);
+      }
+      .lp .solution-out i {
+        font-style: normal;
+        color: var(--color-code-dim);
+      }
+      .lp .solution-out .t-call,
+      .lp .solution-out .t-del,
+      .lp .solution-out .t-dim {
+        color: var(--color-code-dim);
+      }
+      .lp .solution-out .t-add {
+        color: var(--color-primary);
+        background: rgba(71, 191, 255, 0.06);
+        box-shadow: inset 2px 0 rgba(71, 191, 255, 0.5);
+      }
+      .lp .solution-out .t-ok {
+        color: var(--color-primary);
       }
       @media (min-width: 901px) {
         .lp .solution-head h2 em {
@@ -662,8 +784,19 @@
           left: -20px;
           right: -20px;
         }
-        .lp .solution-shot img {
-          aspect-ratio: auto;
+        /* 11px and 12px sides, as the Final CTA terminal, so a file path keeps to one line on a phone. */
+        .lp .solution-run {
+          font-size: 11px;
+        }
+        .lp .solution-bar {
+          padding: 10px 12px;
+        }
+        .lp .solution-out {
+          padding: 14px 12px 16px;
+        }
+        .lp .solution-out .l {
+          margin: 0 -12px;
+          padding: 0 12px 0 calc(12px + var(--i) * 1ch);
         }
       }
 
@@ -1009,6 +1142,9 @@
       .lp .features-wide {
         grid-column: span 2;
       }
+      .lp .features-wide p {
+        max-width: 480px;
+      }
       /* The main button and its line, under the bento. */
       .lp .features-cta {
         margin-top: var(--space-xl);
@@ -1242,12 +1378,6 @@
         line-height: 1.5;
         color: var(--color-muted);
         max-width: 15em;
-      }
-      .lp .numbers-date {
-        display: block;
-        margin-top: 6px;
-        font: var(--text-code);
-        color: var(--color-code-dim);
       }
       @media (max-width: 900px) {
         .lp #numbers > .frame {
@@ -1954,9 +2084,8 @@
                 <div class="copy">
                   <h1>Stop telling your agent which API <em>your stack</em> uses.</h1>
                   <p class="sub">
-                    Paste one prompt into Claude Code, Cursor or Codex and leave it working. Your
-                    agent runs Vite Doctor on your Vite, Vue or Nuxt repo, looks up remediation and
-                    docs to update the code, and reruns.
+                    Paste one prompt into Claude Code, Cursor or Codex. Your agent checks your Vite,
+                    Vue or Nuxt repo, fixes what it finds, and reruns.
                   </p>
                   <div class="widget">
                     <div class="tabs"><span class="on">Copy prompt</span><span>Terminal</span></div>
@@ -1965,14 +2094,15 @@
                     </div>
                   </div>
                   <p class="next">
-                    Free and MIT. The Terminal command doesn't edit source; the copied prompt asks
-                    your agent to make changes.
+                    Free and MIT. Terminal is read-only. The prompt asks your agent to edit.
                   </p>
                   <p class="ctas2"><a class="btn-secondary" href="#">Get started</a></p>
                 </div>
                 <div class="term"></div>
               </div>
-              <p id="trust-line" class="trust">19,000 npm downloads a week, Nov 23 to 29, 2026.</p>
+              <p id="trust-line" class="trust">
+                <span data-live="npm.week">56,196</span> npm downloads in the last 7 days.
+              </p>
             </section>
           </div>
         </div>
@@ -2559,71 +2689,90 @@
         </script>
       </div>
 
-      <section id="problem" class="section" data-flow="visual-left" data-bg="background">
+      <section id="problem" class="section" data-flow="grid" data-bg="background">
         <div class="frame">
-          <div class="problem-wrap">
-            <div class="problem-side">
-              <div class="section-head">
-                <h2>You left the agent alone, and now you're <em>back in the diff</em>.</h2>
+          <div class="section-head problem-head">
+            <h2>You hand off the task, then <em>fix the diff yourself</em>.</h2>
+          </div>
+          <div class="problem-grid">
+            <div class="problem-col">
+              <div class="problem-pain">
+                <h3>It skips the APIs you installed</h3>
+                <p>
+                  VueUse is in <code>package.json</code>, and it still writes
+                  <code>navigator.clipboard</code> instead of <code>useClipboard</code>,
+                  <code>$fetch</code> instead of <code>useFetch</code>, and
+                  <code>&lt;a&gt;</code> instead of <code>&lt;NuxtLink&gt;</code>.
+                </p>
               </div>
-              <div
-                class="term problem-vis"
-                data-stand-in="Growing `CLAUDE.md` list of repeated API rules"
-              >
-                <span>Growing <code>CLAUDE.md</code> list of repeated API rules</span>
+              <div class="problem-pain">
+                <h3>Rules in CLAUDE.md don't stick</h3>
+                <p>
+                  You add "use X, not Y" to <code>CLAUDE.md</code> or <code>AGENTS.md</code>. A few
+                  prompts later, you're repeating it in chat.
+                </p>
               </div>
             </div>
-            <ol class="problem-list">
-              <li>
-                <span class="problem-n">01</span>
-                <div>
-                  <h3>Your agent ignores the APIs you already installed</h3>
-                  <p>
-                    VueUse is right there in <code>package.json</code>, and the agent still writes
-                    <code>navigator.clipboard</code> by hand instead of <code>useClipboard</code>.
-                    On SSR pages it calls <code>$fetch</code> instead of
-                    <code>useAsyncData</code> or <code>useFetch</code>, and drops an
-                    <code>&lt;a&gt;</code> four lines above a <code>&lt;NuxtLink&gt;</code> in the
-                    same component.
-                  </p>
+            <div class="problem-mid">
+              <figure class="term problem-file" aria-label="CLAUDE.md">
+                <div class="file-pane">
+                  <div class="file-bar">CLAUDE.md</div>
+                  <div class="file-body">
+                    <span class="l"
+                      ><i>-</i> use <i>`</i><b>useClipboard</b><i>`</i>, not <i>`</i
+                      ><b>navigator.clipboard</b><i>`</i></span
+                    >
+                    <span class="l"
+                      ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
+                      ><i>`</i></span
+                    >
+                    <span class="l"
+                      ><i>-</i> use <i>`</i><b>&lt;NuxtLink&gt;</b><i>`</i>, not <i>`</i
+                      ><b>&lt;a&gt;</b><i>`</i></span
+                    >
+                    <span class="l"></span>
+                    <span class="l w"
+                      ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
+                      ><i>`</i></span
+                    >
+                    <span class="l w"
+                      ><i>-</i> use <i>`</i><b>&lt;NuxtLink&gt;</b><i>`</i>, not <i>`</i
+                      ><b>&lt;a&gt;</b><i>`</i></span
+                    >
+                    <span class="l"></span>
+                    <span class="l w"
+                      ><i>-</i> use <i>`</i><b>useClipboard</b><i>`</i>, not <i>`</i
+                      ><b>navigator.clipboard</b><i>`</i></span
+                    >
+                    <span class="l e"
+                      ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
+                      ><i>`</i></span
+                    >
+                    <span class="l"></span>
+                    <span class="l e now"
+                      ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
+                      ><i>`</i><span class="caret"></span
+                    ></span>
+                  </div>
                 </div>
-              </li>
-              <li>
-                <span class="problem-n">02</span>
-                <div>
-                  <h3>Rules in CLAUDE.md don't stick</h3>
-                  <p>
-                    You catch a bad diff and add another "use X, not Y" rule to
-                    <code>CLAUDE.md</code> or <code>AGENTS.md</code>. A few prompts later the agent
-                    goes right back to the generic API, and you're in chat repeating yourself.
-                  </p>
-                </div>
-              </li>
-              <li>
-                <span class="problem-n">03</span>
-                <div>
-                  <h3>Diffs that look right, then break for users</h3>
-                  <p>
-                    The code compiles and looks plausible in review, even when
-                    <code>useLocalStorage</code> is missing <code>{ initOnMounted: true }</code> or
-                    <code>new Date()</code> freezes at build time. You merge it, and users hit a
-                    hydration mismatch, a page that fetches twice, or a logo link that reloads the
-                    whole app.
-                  </p>
-                </div>
-              </li>
-              <li>
-                <span class="problem-n">04</span>
-                <div>
-                  <h3>Checking every agent change by hand</h3>
-                  <p>
-                    Once a few stack bugs slip past review, you go back to checking every change by
-                    hand, fixing it yourself, or rolling it back to try again. You stop leaving the
-                    agent alone, and the speed you wanted is gone.
-                  </p>
-                </div>
-              </li>
-            </ol>
+              </figure>
+            </div>
+            <div class="problem-col">
+              <div class="problem-pain">
+                <h3>Diffs that look right, then break</h3>
+                <p>
+                  It compiles and passes review, then hits users with hydration mismatches, double
+                  fetches, or full-app reloads.
+                </p>
+              </div>
+              <div class="problem-pain">
+                <h3>Back to reviewing every line</h3>
+                <p>
+                  A few missed bugs and you're back to checking every diff by hand, fixing it or
+                  rolling it back.
+                </p>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -2632,22 +2781,74 @@
         <div class="frame">
           <span class="solution-tick" aria-hidden="true"></span>
           <div class="section-head solution-head">
-            <h2>Vite Doctor points your agent to <em>the APIs you already installed</em>.</h2>
+            <h2>Vite Doctor points your agent to <em>the APIs in your repo</em>.</h2>
             <p>
-              It checks your code against the Nuxt, Vue, Vite, Nitro and H3 versions in your repo,
-              then gives your agent a report with remediation and docs for visible groups. You can
-              review what the change does instead of hunting down wrong API calls.
+              It checks against the Nuxt, Vue, Vite, Nitro and H3 versions installed in your repo,
+              then gives your agent a fix and docs link for each finding.
             </p>
           </div>
           <div class="solution-stage">
-            <figure
-              class="term solution-shot"
-              data-stand-in="Wide view of an agent fixing a NUXT0026 report (file: captures/agent-fix.png)"
-            >
-              <img
-                src="captures/agent-fix.png"
-                alt="Wide view of an agent fixing a NUXT0026 report"
-              />
+            <figure class="term solution-run">
+              <figcaption class="solution-bar">Claude Code</figcaption>
+              <div class="solution-out">
+                <span class="l"
+                  >&gt; Run `npx -y vite-doctor@0.3.1 . --since main --format agent` in this repo.
+                  Fix each finding with its fix and docs link, then run the same command again until
+                  it reports clean.</span
+                >
+                <span class="l"></span>
+                <span class="l t-call"
+                  ><b>● Bash</b> npx -y vite-doctor@0.3.1 . --since main --format agent</span
+                >
+                <span class="l"></span>
+                <span class="l" style="--i: 4"> <i>⎿</i> status: findings · 2 warnings</span>
+                <span class="l" style="--i: 5">
+                  NUXT0026 app/pages/[chain]/drops/featured.vue:4</span
+                >
+                <span class="l" style="--i: 5">
+                  NUXT0050 app/pages/[chain]/drops/featured.vue:9</span
+                >
+                <span class="l"></span>
+                <span class="l t-call"><b>● Read</b> app/pages/[chain]/drops/featured.vue</span>
+                <span class="l"></span>
+                <span class="l t-call"><b>● Edit</b> app/pages/[chain]/drops/featured.vue</span>
+                <span class="l t-del" style="--i: 6">
+                  - const featured = await $fetch('/api/genart/list', { query: { featured: true }
+                  })</span
+                >
+                <span class="l t-add" style="--i: 6">
+                  + const { data: featured } = await useFetch('/api/genart/list', { query: {
+                  featured: true } })</span
+                >
+                <span class="l"></span>
+                <span class="l t-call"><b>● Edit</b> app/pages/[chain]/drops/featured.vue</span>
+                <span class="l t-del" style="--i: 6">
+                  - &lt;a href="/"&gt;Back to home&lt;/a&gt;</span
+                >
+                <span class="l t-add" style="--i: 6">
+                  + &lt;NuxtLink to="/"&gt;Back to home&lt;/NuxtLink&gt;</span
+                >
+                <span class="l"></span>
+                <span class="l t-call"><b>● Edit</b> app/pages/[chain]/drops/featured.vue</span>
+                <span class="l t-del" style="--i: 6"> - in featured.data"</span>
+                <span class="l t-add" style="--i: 6"> + in featured?.data"</span>
+                <span class="l"></span>
+                <span class="l t-call"
+                  ><b>● Bash</b> npx -y vite-doctor@0.3.1 . --since main --format agent 2&gt;&amp;1
+                  | grep -v '^npm warn' | head -c 1500</span
+                >
+                <span class="l"></span>
+                <span class="l" style="--i: 4">
+                  <i>⎿</i> <span class="t-ok">status: clean</span></span
+                >
+                <span class="l"></span>
+                <span class="l" style="--i: 0"
+                  >vite-doctor now reports `clean`. I didn't run lint or typecheck, and I haven't
+                  committed anything.</span
+                >
+                <span class="l t-dim" style="--i: 0">…</span>
+                <span class="l t-dim" style="--i: 0">(real Claude Code run, 7 turns, 28 s)</span>
+              </div>
             </figure>
           </div>
         </div>
@@ -2656,17 +2857,16 @@
       <section id="how-it-works" class="section" data-flow="grid" data-bg="background">
         <div class="frame">
           <div class="section-head how-it-works-head">
-            <h2>One prompt, then your agent checks its own code</h2>
+            <h2>One prompt, and your agent checks its own code</h2>
           </div>
           <ol class="how-it-works-cells">
             <li class="how-it-works-cell how-it-works-wide">
               <div class="how-it-works-text">
                 <span class="how-it-works-num" aria-hidden="true">01</span>
-                <h3>Copy the prompt for your agent</h3>
+                <h3>Paste the prompt</h3>
                 <p>
-                  Paste it into Claude Code, Cursor or Codex with no install and no config file. If
-                  you'd rather use the terminal, switch to the 'Terminal' tab and run
-                  <code>pnpm dlx vite-doctor .</code>.
+                  Paste into Claude Code, Cursor or Codex. No install, no config. Or run
+                  <code>pnpm dlx vite-doctor .</code> from the Terminal tab.
                 </p>
               </div>
               <div
@@ -2675,10 +2875,9 @@
               >
                 <div class="tabs"><span class="on">Copy prompt</span><span>Terminal</span></div>
                 <p class="how-it-works-ptext">
-                  Run <code>npx vite-doctor . --format agent</code>. If the report hides finding
-                  details, follow its <code>more</code> or <code>full</code> instructions before
-                  editing. Review the remediation and docs, fix the applicable findings, and rerun
-                  the original command to verify the changes.
+                  Run <code>npx vite-doctor . --format agent</code>. Follow any <code>more</code> or
+                  <code>full</code> instructions if details are hidden, fix the applicable findings
+                  using the remediation and docs, then rerun to verify.
                 </p>
                 <div class="how-it-works-prow"><button class="btn">Copy prompt</button></div>
               </div>
@@ -2688,10 +2887,8 @@
                 <span class="how-it-works-num" aria-hidden="true">02</span>
                 <h3>Let the agent fix and rerun</h3>
                 <p>
-                  In the benchmark, the median run took 13 s across 38 sampled Nuxt 4 projects,
-                  including six incomplete runs. The compact report includes remediation and docs
-                  links for visible groups. Your agent edits the code and runs Vite Doctor again to
-                  check its work.
+                  Median scan is 13 s across 38 Nuxt projects. Your agent reads the fixes and docs,
+                  edits the code, and reruns.
                 </p>
               </div>
               <div
@@ -2721,8 +2918,8 @@
                 <span class="how-it-works-num" aria-hidden="true">03</span>
                 <h3>Keep it in the loop or CI</h3>
                 <p>
-                  Run it in your agent loop, or add <code>vite-doctor . --max-warnings 0</code> to
-                  CI so every PR gets the same stack check before merge.
+                  Keep it in your agent loop, or run <code>vite-doctor . --max-warnings 0</code> in
+                  CI to check every PR before merge.
                 </p>
               </div>
               <div
@@ -2799,7 +2996,7 @@ Nuxt compatibility: 4 (config)
             </li>
             <li class="promise-strip-item">
               <svg class="ico" aria-hidden="true"><use href="#i-agent" /></svg>
-              <h3>Works inside Claude Code, Cursor and Codex</h3>
+              <h3>Works in Claude Code, Cursor and Codex</h3>
             </li>
             <li class="promise-strip-item">
               <svg class="ico" aria-hidden="true"><use href="#i-beside" /></svg>
@@ -2812,18 +3009,16 @@ Nuxt compatibility: 4 (config)
       <section id="features" class="section" data-flow="grid" data-bg="background">
         <div class="frame">
           <div class="section-head features-head">
-            <h2>What Vite Doctor checks after your agent finishes</h2>
+            <h2>Stack checks built for agent loops</h2>
           </div>
           <div class="features-grid">
             <article class="card features-big">
               <div class="features-text">
                 <h3>Agent report</h3>
                 <p>
-                  Inside Claude Code, Cursor or Codex, Vite Doctor switches to
-                  <code>--format agent</code> and prints a compact report with remediation and docs
-                  URLs for visible groups, plus a shared verification template. Follow its
-                  <code>more</code> or <code>full</code> instructions to get hidden details. Your
-                  agent works straight from that output instead of a growing <code>CLAUDE.md</code>.
+                  Inside Claude Code, Cursor or Codex, it switches to
+                  <code>--format agent</code> and prints a compact report with fixes, docs links and
+                  verify commands.
                 </p>
               </div>
               <div
@@ -2848,23 +3043,14 @@ Nuxt compatibility: 4 (config)
       <span class="m">"rule":</span> "nuxt/fetch/no-raw-fetch-in-setup",
       <span class="m">"title":</span> "Use Nuxt data fetching primitives for SSR render data",
       <span class="m">"severity":</span> <span class="w">"warn"</span>,
-<span class="hl">      <span class="m">"docs":</span> "https://vite-doctor.onmax.me/diagnostics/NUXT0026",</span><span class="hl">      <span class="m">"remediation":</span> "Replace with await useFetch(...) or await useAsyncData(key, () => $fetch(...)).",</span>      <span class="m">"diagnostics":</span> [
-        {
-          <span class="m">"location":</span> {
-            <span class="m">"path":</span> "app/pages/[chain]/drops/featured.vue",
-            <span class="m">"line":</span> 4,
-            <span class="m">"column":</span> 24
-          },</pre>
+<span class="hl">      <span class="m">"docs":</span> "https://vite-doctor.onmax.me/diagnostics/NUXT0026",</span><span class="hl">      <span class="m">"remediation":</span> "Replace with await useFetch(...) or await useAsyncData(key, () => $fetch(...)).",</span></pre>
               </div>
             </article>
             <article class="card features-small">
               <h3>Rule Packs</h3>
               <p>
-                Covers Nuxt, Vue, Vite, Nitro, H3, Pinia, TypeScript, MCP source rules, packages and
-                design systems. The v0.3.1 Nuxt catalog lists 273 available rules; defaults depend
-                on the project and applicable Presets. Each finding has a framework code like
-                <code>NUXT0026</code>, <code>NUXT0085</code> or <code>VITE0005</code> and links to a
-                docs page showing why it broke and how to fix it.
+                Nuxt, Vue, Vite, Nitro, H3, Pinia and TypeScript. Every finding has a code like
+                <code>NUXT0026</code> or <code>VITE0005</code> and links to its docs and fix.
               </p>
               <div
                 class="term"
@@ -2881,10 +3067,8 @@ total               <b>273</b> <span class="m">rules</span></pre>
             <article class="card features-small">
               <h3>Framework detection</h3>
               <p>
-                Reads your dependencies and resolves the runtime graph Nuxt loads across
-                <code>nuxt</code>, <code>nitropack</code> and <code>h3</code>. The checks match the
-                versions installed in your repo, so you don't have a config file to maintain when
-                you upgrade.
+                Resolves the <code>nuxt</code>, <code>nitropack</code> and <code>h3</code> versions
+                your repo loads. Rules follow your upgrades with no config file to maintain.
               </p>
               <div
                 class="term"
@@ -2900,9 +3084,8 @@ total               <b>273</b> <span class="m">rules</span></pre>
             <article class="card features-small">
               <h3>Findings tied to the diff</h3>
               <p>
-                Pass <code>--changed</code> or <code>--since origin/main</code> to report findings
-                tied to the diff. A finding can be anchored to unchanged code if its supporting
-                evidence, such as a lockfile resolution, changed.
+                Pass <code>--changed</code> or <code>--since origin/main</code> to check only what a
+                branch touched, plus unchanged files affected by a lockfile change.
               </p>
               <div
                 class="term"
@@ -2916,11 +3099,9 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
             <article class="card features-small features-wide">
               <h3>CI gate</h3>
               <p>
-                Add <code>vite-doctor . --max-warnings 0</code> as a package script so CI exits 1 on
-                errors or warnings, or output JSON and SARIF for code scanning. Use
-                <code>nuxt doctor</code> to run diagnostics explicitly with the
-                <code>vite-doctor/nuxt</code> module, which supplies inventory. The
-                <code>doctor()</code> Vite plugin can run diagnostics during dev and build.
+                Fail CI on warnings with <code>vite-doctor . --max-warnings 0</code>, or output JSON
+                and SARIF. Also ships as <code>vite-doctor/nuxt</code> with
+                <code>nuxt doctor</code> and the <code>doctor()</code> Vite plugin.
               </p>
               <div
                 class="term"
@@ -2934,7 +3115,7 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
           </div>
           <div class="features-cta">
             <button class="btn">Copy prompt</button>
-            <p class="next">Runs in one command. No config file.</p>
+            <p class="next">One command. No config.</p>
           </div>
         </div>
       </section>
@@ -2942,10 +3123,8 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
       <section id="showcase" class="section" data-flow="visual-right" data-bg="background">
         <div class="frame">
           <div class="section-head showcase-head">
-            <h2>Four <em>real bugs</em> from agent-written Nuxt 4 apps</h2>
-            <p>
-              Found in public Nuxt 4 repos written with agents. Repo names are left out on purpose.
-            </p>
+            <h2>Four <em>real bugs</em> from agent-written Nuxt apps</h2>
+            <p>Found in public repos written with agents. Repo names left out on purpose.</p>
           </div>
           <div class="showcase-list">
             <article class="showcase-row">
@@ -2957,16 +3136,15 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
                 <h3>Hydration mismatch on a saved filter panel</h3>
                 <p class="showcase-ba">
                   <b>Before:</b> <code>useLocalStorage("graph-filters-expanded", false)</code> read
-                  browser state during setup on an SSR page. For anyone who left the filter panel
-                  open, the server rendered it closed and the client hydrated it open. Every visit
-                  to <code>/graph</code> hit a hydration mismatch.
+                  browser storage during SSR. Server rendered the panel closed, client hydrated it
+                  open on <code>/graph</code>.
                 </p>
                 <p class="showcase-ba">
                   <b>After:</b>
                   <code
                     >useLocalStorage("graph-filters-expanded", false, { initOnMounted: true })</code
                   >
-                  waits until mount to read storage so server and client HTML match.
+                  waits for mount so HTML matches.
                 </p>
               </div>
               <figure
@@ -2983,15 +3161,15 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
                 <p class="showcase-rule">Rule <code>NUXT0032</code>.</p>
               </div>
               <div class="showcase-text">
-                <h3>Stale date frozen at build time</h3>
+                <h3>Date frozen at build time</h3>
                 <p class="showcase-ba">
-                  <b>Before:</b> <code>const date = new Date().toDateString()</code> ran during
-                  prerendering on a static site. From the day after each deploy, visitors hit a
-                  hydration mismatch and saw the date jump from the deploy day to today.
+                  <b>Before:</b> <code>const date = new Date().toDateString()</code> ran at
+                  prerender time. A day after deploy, visitors hit a hydration mismatch and a
+                  jumping date.
                 </p>
                 <p class="showcase-ba">
-                  <b>After:</b> render <code>new Date().toDateString()</code> inside
-                  <code>&lt;ClientOnly&gt;</code> so the static HTML does not freeze the build date.
+                  <b>After:</b> Wrap <code>new Date().toDateString()</code> in
+                  <code>&lt;ClientOnly&gt;</code> so static HTML doesn't freeze the build date.
                 </p>
               </div>
               <figure
@@ -3008,15 +3186,14 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
                 <p class="showcase-rule">Rule <code>NUXT0026</code>.</p>
               </div>
               <div class="showcase-text">
-                <h3>Double fetch on every SSR page load</h3>
+                <h3>Double fetch on every SSR load</h3>
                 <p class="showcase-ba">
-                  <b>Before:</b> top-level <code>await $fetch(...)</code> on an SSR page ran on the
-                  server and again in the browser because nothing passed through the Nuxt payload.
-                  Hydration had to wait for the second request.
+                  <b>Before:</b> Top-level <code>await $fetch(...)</code> ran on the server and
+                  again in the browser. Hydration had to wait for both.
                 </p>
                 <p class="showcase-ba">
-                  <b>After:</b> wrap the request in <code>await useAsyncData(...)</code> so the
-                  server result travels in the payload and the browser does not fetch twice.
+                  <b>After:</b> Wrap it in <code>await useAsyncData(...)</code> so the server result
+                  travels in the Nuxt payload.
                 </p>
               </div>
               <figure
@@ -3033,15 +3210,13 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
                 <p class="showcase-rule">Rule <code>NUXT0050</code>.</p>
               </div>
               <div class="showcase-text">
-                <h3>Header logo reloading the whole SPA</h3>
+                <h3>Logo link reloading the whole SPA</h3>
                 <p class="showcase-ba">
-                  <b>Before:</b> <code>&lt;a href="/"&gt;</code> on the logo reloaded the whole SPA
-                  on every click, even though the same component used
-                  <code>&lt;NuxtLink&gt;</code> four lines lower.
+                  <b>Before:</b> <code>&lt;a href="/"&gt;</code> reloaded the whole app on every
+                  click, four lines above a <code>&lt;NuxtLink&gt;</code> in the same file.
                 </p>
                 <p class="showcase-ba">
-                  <b>After:</b> <code>&lt;NuxtLink to="/"&gt;</code> turns the logo click into a
-                  client-side route change.
+                  <b>After:</b> <code>&lt;NuxtLink to="/"&gt;</code> keeps navigation client-side.
                 </p>
               </div>
               <figure
@@ -3056,35 +3231,28 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
         </div>
       </section>
 
+      <!-- Live numbers: each data-live span (npm.week, npm.month, rules.nuxt) shows today's value and will be filled from one /api/stats endpoint later (step 11+). -->
       <section id="numbers" class="section" data-flow="grid" data-bg="dark">
         <div class="frame">
           <div class="section-head">
-            <h2>Measured on npm and 38 real Nuxt 4 projects</h2>
+            <h2>Measured on npm and 38 real Nuxt projects</h2>
           </div>
           <div class="numbers-row">
             <div class="numbers-cell">
-              <div class="numbers-n">19,000</div>
-              <p>npm downloads per week, <span class="numbers-date">Nov 23 to 29, 2026</span></p>
+              <div class="numbers-n"><span data-live="npm.week">56,196</span></div>
+              <p>npm downloads, last 7 days</p>
             </div>
             <div class="numbers-cell">
-              <div class="numbers-n">72,000</div>
-              <p>
-                npm downloads per month, <span class="numbers-date">Oct 31 to Nov 29, 2026</span>
-              </p>
+              <div class="numbers-n"><span data-live="npm.month">122,568</span></div>
+              <p>npm downloads, last 30 days</p>
             </div>
             <div class="numbers-cell">
-              <div class="numbers-n">273</div>
-              <p>
-                rules available in the Nuxt catalog, v0.3.1,
-                <span class="numbers-date">Dec 1, 2026</span>
-              </p>
+              <div class="numbers-n"><span data-live="rules.nuxt">306</span></div>
+              <p>rules available for Nuxt projects</p>
             </div>
             <div class="numbers-cell">
               <div class="numbers-n">13<span class="numbers-unit"> s</span></div>
-              <p>
-                median run across 38 sampled Nuxt 4 projects, including six incomplete runs,
-                <span class="numbers-date">Dec 1, 2026</span>
-              </p>
+              <p>median scan across 38 real Nuxt projects</p>
             </div>
           </div>
         </div>
@@ -3117,8 +3285,7 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
                     <svg class="mark yes" viewBox="0 0 18 18" aria-hidden="true">
                       <path d="M3.5 9.5l3.5 3.5 7.5-8" /></svg
                     ><span
-                      >Checks the code your agent wrote against your installed Nuxt, Vue, Vite,
-                      Nitro and H3 versions.</span
+                      >Checks code against installed Nuxt, Vue, Vite, Nitro and H3 versions.</span
                     >
                   </div>
                 </td>
@@ -3128,23 +3295,22 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
                     <svg class="mark no" viewBox="0 0 18 18" aria-hidden="true">
                       <path d="M5 5l8 8M13 5l-8 8" /></svg
                     ><span
-                      >Writing "use X, not Y" into <code>CLAUDE.md</code> or
-                      <code>AGENTS.md</code> and repeating it when the agent drifts.</span
+                      >Repeating "use X, not Y" in <code>CLAUDE.md</code> or
+                      <code>AGENTS.md</code>.</span
                     >
                   </div>
                 </td>
               </tr>
               <tr>
-                <th scope="row">Framework and runtime bugs</th>
+                <th scope="row">Framework bugs</th>
                 <td class="comparison-with">
                   <span class="comparison-col-name">With Vite Doctor</span>
                   <div class="comparison-cell">
                     <svg class="mark yes" viewBox="0 0 18 18" aria-hidden="true">
                       <path d="M3.5 9.5l3.5 3.5 7.5-8" /></svg
                     ><span
-                      >Resolves the <code>nuxt</code>, <code>nitropack</code> and
-                      <code>h3</code> runtime graph across app code, build config and server
-                      handlers.</span
+                      >Resolves <code>nuxt</code>, <code>nitropack</code> and <code>h3</code> across
+                      app code, config and server routes.</span
                     >
                   </div>
                 </td>
@@ -3154,8 +3320,8 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
                     <svg class="mark no" viewBox="0 0 18 18" aria-hidden="true">
                       <path d="M5 5l8 8M13 5l-8 8" /></svg
                     ><span
-                      >Generic linters check one file at a time and miss SSR hydration bugs,
-                      top-level <code>$fetch</code> double fetches and SPA reload links.</span
+                      >File-by-file linters miss hydration bugs, double <code>$fetch</code> and SPA
+                      reload links.</span
                     >
                   </div>
                 </td>
@@ -3167,10 +3333,7 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
                   <div class="comparison-cell">
                     <svg class="mark yes" viewBox="0 0 18 18" aria-hidden="true">
                       <path d="M3.5 9.5l3.5 3.5 7.5-8" /></svg
-                    ><span
-                      >Prints an agent report with remediation, docs and instructions for focused
-                      verification so your agent can edit the code and rerun.</span
-                    >
+                    ><span>Agent report with fixes, docs and verify commands.</span>
                   </div>
                 </td>
                 <td class="comparison-without">
@@ -3178,23 +3341,20 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
                   <div class="comparison-cell">
                     <svg class="mark no" viewBox="0 0 18 18" aria-hidden="true">
                       <path d="M5 5l8 8M13 5l-8 8" /></svg
-                    ><span
-                      >Generic linter output leaves you pasting errors into chat, editing diffs by
-                      hand or rolling back.</span
-                    >
+                    ><span>Pasting errors into chat, editing by hand or rolling back.</span>
                   </div>
                 </td>
               </tr>
               <tr>
-                <th scope="row">Reviewing agent diffs</th>
+                <th scope="row">Reviewing diffs</th>
                 <td class="comparison-with">
                   <span class="comparison-col-name">With Vite Doctor</span>
                   <div class="comparison-cell">
                     <svg class="mark yes" viewBox="0 0 18 18" aria-hidden="true">
                       <path d="M3.5 9.5l3.5 3.5 7.5-8" /></svg
                     ><span
-                      ><code>--changed</code> for findings tied to a diff, and
-                      <code>--max-warnings 0</code> for CI.</span
+                      ><code>--changed</code> for branch diffs, <code>--max-warnings 0</code> for
+                      CI.</span
                     >
                   </div>
                 </td>
@@ -3203,10 +3363,7 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
                   <div class="comparison-cell">
                     <svg class="mark no" viewBox="0 0 18 18" aria-hidden="true">
                       <path d="M5 5l8 8M13 5l-8 8" /></svg
-                    ><span
-                      >Reading every agent diff line by line to catch wrong APIs before users hit
-                      them.</span
-                    >
+                    ><span>Reading every agent diff line by line.</span>
                   </div>
                 </td>
               </tr>
@@ -3217,7 +3374,7 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
                   <div class="comparison-cell">
                     <svg class="mark yes" viewBox="0 0 18 18" aria-hidden="true">
                       <path d="M3.5 9.5l3.5 3.5 7.5-8" /></svg
-                    ><span>Free and MIT. One command, no install, no config.</span>
+                    ><span>Free, MIT, one command, no config.</span>
                   </div>
                 </td>
                 <td class="comparison-without">
@@ -3225,10 +3382,7 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
                   <div class="comparison-cell">
                     <svg class="mark no" viewBox="0 0 18 18" aria-hidden="true">
                       <path d="M5 5l8 8M13 5l-8 8" /></svg
-                    ><span
-                      >Paid AI code reviewers billed per user per month, or maintaining custom lint
-                      rules yourself.</span
-                    >
+                    ><span>Per-seat AI reviewers or custom lint rules.</span>
                   </div>
                 </td>
               </tr>
@@ -3239,11 +3393,8 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
       <section id="pricing" class="section" data-flow="center" data-bg="background">
         <div class="frame">
           <div class="section-head pricing-head">
-            <h2>Free and MIT, with <em>no paid tier</em></h2>
-            <p>
-              Everything ships in one package. You don't need an account and there are no usage
-              caps.
-            </p>
+            <h2>Free and MIT, <em>no paid tier</em></h2>
+            <p>One package. No account, no usage caps.</p>
           </div>
           <div class="card pricing-card">
             <div class="pricing-top">
@@ -3253,19 +3404,19 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
             <ul class="pricing-list">
               <li>
                 Run <code>npx vite-doctor .</code> or <code>pnpm dlx vite-doctor .</code> with no
-                install and no config
+                install or config
               </li>
               <li>
-                Every Rule Pack: Nuxt, Vue, Vite, Nitro, H3, Pinia, TypeScript, MCP source, package
-                and design-system checks
+                All Rule Packs: Nuxt, Vue, Vite, Nitro, H3, Pinia, TypeScript, MCP sources, packages
+                and design systems
               </li>
               <li>
                 Agent, text, JSON and SARIF output, plus <code>--changed</code> and
-                <code>--max-warnings 0</code> CI gates
+                <code>--max-warnings 0</code>
               </li>
               <li>
-                Nuxt module <code>vite-doctor/nuxt</code>, Vite plugin <code>doctor()</code>,
-                migration checks via <code>vite-doctor migrate</code> and custom extensions
+                <code>vite-doctor/nuxt</code>, the <code>doctor()</code> Vite plugin,
+                <code>vite-doctor migrate</code> and custom extensions
               </li>
             </ul>
             <div class="pricing-foot">
@@ -3276,7 +3427,7 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
                 >
                   Copy prompt
                 </button>
-                <p class="next">Nothing to buy. The prompt asks your agent to edit source.</p>
+                <p class="next">Nothing to buy. The prompt asks your agent to edit.</p>
               </div>
               <a
                 class="btn-secondary"
@@ -3292,62 +3443,48 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
         <div class="frame">
           <div class="faq-grid">
             <div class="faq-cell faq-headcell">
-              <div class="section-head"><h2>Questions developers ask before running it</h2></div>
+              <div class="section-head"><h2>Questions before you run it</h2></div>
             </div>
             <article class="faq-cell">
-              <h3 class="faq-q">Doesn't Nuxt 4.7 do this already?</h3>
+              <h3 class="faq-q">Doesn't Nuxt do this already?</h3>
               <p class="faq-a">
-                <strong>Only part of it.</strong> Keep Nuxt 4.7's built-in checks on, since they are
-                official and come with Nuxt, but they focus on templates and miss bugs across
-                composables, SSR hydration, server routes and SPA links. Nuxt 4.7 missed all four
-                real cases above.
+                <strong>Only for templates.</strong> Keep Nuxt's built-in checks on, since they're
+                official, but they miss composables, SSR hydration, server routes and SPA links,
+                including all four bugs above.
               </p>
             </article>
             <article class="faq-cell">
-              <h3 class="faq-q">I already have ESLint. Why run this too?</h3>
+              <h3 class="faq-q">I already use ESLint. Why run both?</h3>
               <p class="faq-a">
                 <strong>Keep ESLint.</strong> Vite Doctor runs next to it and also finds what ESLint
-                misses. Standard lint rules inspect one file at a time, while Vite Doctor resolves
-                the <code>nuxt</code>, <code>nitropack</code> and <code>h3</code> versions you
-                installed and checks app code, config and server handlers together. There's some
-                overlap on basic Vue rules, but run both anyway.
+                misses. It resolves <code>nuxt</code>, <code>nitropack</code> and
+                <code>h3</code> across your whole project instead of one file at a time. Basic Vue
+                rules overlap slightly.
               </p>
             </article>
             <article class="faq-cell">
-              <h3 class="faq-q">
-                Claude and Codex handle Vue and Nuxt fine for me. Do I need this?
-              </h3>
+              <h3 class="faq-q">Claude and Codex handle Vue and Nuxt fine. Do I need this?</h3>
               <p class="faq-a">
-                <strong
-                  >Most agent diffs compile and look right at a glance, which is why stack bugs pass
-                  review.</strong
-                >
-                All four bugs above came from public Nuxt 4 apps written with agents: hydration
-                mismatches, double fetches on SSR pages and logo links that reload the entire SPA.
-                You won't hit a bug on every PR, so the fastest test is to run one scan on your repo
-                and judge the findings yourself.
+                <strong>Most bad diffs compile and look right in review.</strong> All four bugs
+                above came from public Nuxt apps written with agents. Run one scan and judge the
+                findings yourself.
               </p>
             </article>
             <article class="faq-cell">
               <h3 class="faq-q">Will it change my code?</h3>
               <p class="faq-a">
-                <strong>No, not on its own.</strong> Running <code>vite-doctor .</code> reads source
-                and config files, never runs an install, and changes nothing unless you pass the fix
-                flag. It only loads <code>doctor.config.ts</code> if you pass <code>--config</code>.
-                With the fix flag, it applies safe fixes atomically and reports what's left to fix
-                by hand. If you paste the prompt, your coding agent edits your working tree just
-                like any other task.
+                <strong>No, not on its own.</strong> <code>vite-doctor .</code> only reads source
+                and config files, never installs anything, and only loads
+                <code>doctor.config.ts</code> with <code>--config</code>. It edits files only with
+                the fix flag, or when your agent runs the prompt.
               </p>
             </article>
             <article class="faq-cell">
               <h3 class="faq-q">What doesn't Vite Doctor cover?</h3>
               <p class="faq-a">
-                <strong
-                  >There are no Rule Packs for React, Svelte or Angular; Vite Doctor covers Vite,
-                  Vue, Nuxt, Nitro, H3, Pinia and TypeScript.</strong
-                >
-                It also reads source and config files only. It never connects to a running server,
-                never executes your app and never replaces tests or a human reviewing product logic.
+                <strong>No Rule Packs for React, Svelte or Angular.</strong> It reads source and
+                config files only, never runs your app or hits a live server, and doesn't replace
+                tests or human review.
               </p>
             </article>
           </div>
@@ -3360,8 +3497,7 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
               <h2>Leave the agent working. <em>Merge what it ships.</em></h2>
               <p>
                 Paste one prompt into Claude Code, Cursor or Codex. Your agent runs Vite Doctor,
-                fixes what it reports and hands back a diff that uses the APIs you already
-                installed.
+                fixes what applies, and reruns.
               </p>
             </div>
             <div class="widget">
