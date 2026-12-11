@@ -76,7 +76,7 @@ Based on: `pages/homepage/brief.md`, `product.md`, `features.md`, `story.md`, `r
 
 ### It skips the APIs you installed
 
-VueUse is in `package.json`, and it still writes `navigator.clipboard` instead of `useClipboard`, `$fetch` instead of `useFetch`, and `<a>` instead of `<NuxtLink>`.
+VueUse is in `package.json`. The agent still writes `navigator.clipboard`, not `useClipboard`.
 
 ### Rules in CLAUDE.md don't stick
 
