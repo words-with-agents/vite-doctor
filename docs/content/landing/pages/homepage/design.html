@@ -413,13 +413,202 @@
 .lp .features-small p { margin-bottom: 20px; }
 .lp .features-small .term { margin-top: auto; font-size: 11.5px; padding: 14px 16px; }
 .lp .features-small .term::after { width: 24px; }
-/* The last cell: the main button and its line, at the bottom of the cell. */
-.lp .features-cta { display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; padding: 0 0 4px; }
+/* CI gate has the longest text: it spans the last two columns, so the bottom row has no empty cell. */
+.lp .features-wide { grid-column: span 2; }
+/* The main button and its line, under the bento. */
+.lp .features-cta { margin-top: var(--space-xl); display: flex; flex-direction: column; align-items: flex-start; }
 @media (max-width: 900px) {
   .lp .features-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-md); }
   .lp .features-big { grid-column: auto; grid-row: auto; padding: var(--space-lg); }
   .lp .features-big .term { min-height: 0; max-height: 360px; }
-  .lp .features-cta { padding-top: var(--space-lg); }
+  .lp .features-wide { grid-column: auto; }
+  .lp .features-cta { margin-top: var(--space-lg); }
+}
+
+/* ===== showcase =====
+   Variant C of design/explore/09-showcase.html: a list led by the rule code, one row per bug on the grid lines. The number and rule on the left, the title and Before/After in the middle, the real diff on the right. */
+/* The diff panel: the Base .term frame, the file and rule line of the capture on top, removed lines dim, added lines blue. */
+.lp .showcase-diff { padding: 0; overflow: hidden; }
+.lp .showcase-diff figcaption { padding: 10px 16px; border-bottom: 1px solid var(--color-line); color: var(--color-muted); font: var(--text-code); font-size: 12px; }
+.lp .showcase-diff pre { margin: 0; padding: 14px 0; font: inherit; }
+/* JetBrains Mono ligatures would turn => and </ into glyphs that are not in the capture. */
+.lp .showcase-diff, .lp #showcase p code { font-variant-ligatures: none; font-feature-settings: "calt" 0; }
+.lp .showcase-diff pre span { display: block; padding: 0 16px 0 calc(16px + 2ch); text-indent: -2ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lp .showcase-diff .ctx { color: var(--color-muted); }
+.lp .showcase-diff .del { color: var(--color-code-dim); }
+.lp .showcase-diff .add { color: var(--color-primary); background: rgba(71, 191, 255, 0.06); box-shadow: inset 2px 0 rgba(71, 191, 255, 0.5); }
+/* Inline code in the Before and After lines. */
+.lp #showcase p code { font-family: var(--font-mono); font-size: 0.86em; color: var(--color-ink); background: var(--color-dark); border: 1px solid var(--color-line); border-radius: var(--rounded-sm); padding: 0 4px; overflow-wrap: anywhere; }
+/* The rule line: plain code type, no chip. */
+.lp #showcase .showcase-rule code { font-size: inherit; background: none; border: 0; padding: 0; color: var(--color-ink); font-weight: 500; }
+.lp .showcase-ba { font: var(--text-body); font-size: 15px; color: var(--color-muted); }
+.lp .showcase-ba b { font-weight: 500; color: var(--color-ink); }
+.lp .showcase-head { text-align: center; margin: 0 auto; }
+.lp .showcase-head h2 { margin: 0 auto; }
+.lp .showcase-head p { margin-left: auto; margin-right: auto; }
+/* The list runs from frame line to frame line and into the bottom grid line of the section. */
+.lp .showcase-list { margin: 64px -32px -96px; border-top: 1px solid var(--color-grid); }
+.lp .showcase-row { display: grid; grid-template-columns: 184px 1fr 1.25fr; align-items: start; border-bottom: 1px solid var(--color-grid); }
+.lp .showcase-row:last-child { border-bottom: 0; }
+.lp .showcase-row > * { padding: 40px 32px; }
+.lp .showcase-id { align-self: stretch; border-right: 1px solid var(--color-grid); display: flex; flex-direction: column; gap: 12px; }
+.lp .showcase-n { font: var(--text-h2); letter-spacing: -0.03em; color: var(--color-code-dim); }
+.lp .showcase-rule { font: var(--text-code); color: var(--color-code-dim); }
+.lp .showcase-text { display: grid; gap: 14px; padding-right: 8px; }
+.lp .showcase-text h3 { font: var(--text-h3); }
+.lp .showcase-row > .showcase-diff { margin: 40px 32px 40px 0; padding: 0; }
+@media (max-width: 900px) {
+  .lp .showcase-head { text-align: left; }
+  .lp .showcase-head h2, .lp .showcase-head p { margin-left: 0; }
+  .lp .showcase-list { margin: 40px -20px -64px; }
+  .lp .showcase-row { grid-template-columns: 1fr; }
+  .lp .showcase-row > * { padding: 0 20px; }
+  .lp .showcase-id { border-right: 0; flex-direction: row; align-items: baseline; gap: 16px; padding-top: 32px; }
+  .lp .showcase-n { font-size: 28px; }
+  .lp .showcase-text { padding-top: 16px; }
+  .lp .showcase-row > .showcase-diff { margin: 20px 20px 32px; }
+}
+/* ===== numbers =====
+   Variant A of design/explore/10-numbers.html: a dark band, four numbers in one row of grid cells, each date under its caption in small code type. */
+.lp #numbers { background: var(--color-dark); border-bottom: 1px solid var(--color-grid); }
+.lp #numbers > .frame { padding: var(--space-section) 0 0; }
+.lp #numbers .section-head { padding: 0 32px 64px; }
+.lp .numbers-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--color-grid); border-top: 1px solid var(--color-grid); }
+.lp .numbers-cell { background: var(--color-dark); padding: 40px 32px 48px; }
+.lp .numbers-n { font: 300 48px/1 var(--font-sans); letter-spacing: -0.03em; color: var(--color-ink); font-variant-numeric: tabular-nums; }
+.lp .numbers-unit { font-size: 0.5em; letter-spacing: 0; color: var(--color-muted); margin-left: 0.08em; }
+.lp .numbers-cell p { margin-top: 20px; font: var(--text-label); font-weight: 400; line-height: 1.5; color: var(--color-muted); max-width: 15em; }
+.lp .numbers-date { display: block; margin-top: 6px; font: var(--text-code); color: var(--color-code-dim); }
+@media (max-width: 900px) {
+  .lp #numbers > .frame { padding: 64px 0 0; }
+  .lp #numbers .section-head { padding: 0 20px 40px; }
+  .lp .numbers-row { grid-template-columns: repeat(2, 1fr); }
+  .lp .numbers-cell { padding: 28px 20px 32px; }
+  .lp .numbers-n { font-size: 36px; }
+  .lp .numbers-cell p { margin-top: 14px; }
+}
+/* ===== comparison =====
+   Variant A of design/explore/11-comparison.html: the table, with the Vite Doctor column lit. */
+/* The dark Numbers band already ends on a grid line; one line between the two, not two. */
+.lp #numbers + #comparison { border-top: 0; }
+/* Inline code in the answers, and the two marks: blue tick, grey cross. */
+.lp #comparison code { font-family: var(--font-mono); font-size: 0.86em; color: var(--color-ink); background: var(--color-dark); border: 1px solid var(--color-line); border-radius: var(--rounded-sm); padding: 0 4px; white-space: nowrap; font-variant-ligatures: none; }
+.lp #comparison .mark { flex: none; width: 18px; height: 18px; margin-top: 3px; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.lp #comparison .mark.yes { stroke: var(--color-primary); }
+.lp #comparison .mark.no { stroke: var(--color-code-dim); }
+
+/* The table: the With Vite Doctor column is a raised strip with a blue line on top, like the active tab of the Copy prompt box. Under 900px each row becomes its label with the two answers. */
+.lp .comparison-table { margin-top: var(--space-xl); width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+.lp .comparison-table col.comparison-label { width: 23%; }
+.lp .comparison-table th, .lp .comparison-table td { text-align: left; vertical-align: top; padding: 22px 24px; border-bottom: 1px solid var(--color-line); }
+.lp .comparison-table thead th { font: var(--text-label); color: var(--color-muted); padding-top: 18px; padding-bottom: 18px; }
+.lp .comparison-table thead th.comparison-with { color: var(--color-ink); box-shadow: inset 0 2px 0 var(--color-primary); border-radius: var(--rounded-md) var(--rounded-md) 0 0; }
+.lp .comparison-table .comparison-with { background: var(--color-surface); border-left: 1px solid var(--color-line); border-right: 1px solid var(--color-line); }
+.lp .comparison-table tbody tr:last-child > * { border-bottom: 0; }
+.lp .comparison-table tbody tr:last-child td.comparison-with { border-bottom: 1px solid var(--color-line); border-radius: 0 0 var(--rounded-md) var(--rounded-md); }
+.lp .comparison-table tbody th { font: var(--text-label); font-size: 15px; color: var(--color-ink); padding-left: 0; }
+.lp .comparison-cell { display: flex; gap: 12px; font: var(--text-body); font-size: 15px; }
+.lp .comparison-with .comparison-cell { color: var(--color-ink); }
+.lp .comparison-without .comparison-cell { color: var(--color-muted); }
+.lp .comparison-col-name { display: none; }
+@media (max-width: 900px) {
+  .lp .comparison-table, .lp .comparison-table tbody, .lp .comparison-table tr, .lp .comparison-table th, .lp .comparison-table td { display: block; width: auto; }
+  .lp .comparison-table thead, .lp .comparison-table colgroup { display: none; }
+  .lp .comparison-table { margin-top: 32px; }
+  .lp .comparison-table tbody tr { padding: 24px 0; border-top: 1px solid var(--color-line); }
+  .lp .comparison-table tbody tr:first-child { border-top: 0; padding-top: 0; }
+  .lp .comparison-table tbody th { padding: 0 0 12px; border: 0; font-size: 16px; }
+  .lp .comparison-table td { border: 0; padding: 16px; }
+  .lp .comparison-table td.comparison-with, .lp .comparison-table tbody tr:last-child td.comparison-with { border: 1px solid var(--color-line); border-radius: var(--rounded-md); box-shadow: inset 0 2px 0 var(--color-primary); }
+  .lp .comparison-table td.comparison-without { padding: 14px 16px 0; }
+  .lp .comparison-col-name { display: block; font: var(--text-label); font-size: 13px; color: var(--color-muted); margin-bottom: 8px; }
+  .lp .comparison-with .comparison-col-name { color: var(--color-ink); }
+}
+/* ===== pricing =====
+   Variant A of design/explore/13-pricing.html: one centred card with a blue border (the picked tier, as brand.md asks), the price in large light type, blue check marks, Copy prompt and Get started along the bottom. */
+.lp .pricing-head { text-align: center; }
+.lp .pricing-head h2, .lp .pricing-head p { margin-left: auto; margin-right: auto; }
+.lp .pricing-card { max-width: 760px; margin: var(--space-xl) auto 0; padding: 40px; border-color: var(--color-primary); }
+.lp .pricing-top { padding-bottom: var(--space-lg); border-bottom: 1px solid var(--color-line); }
+.lp .pricing-top h3 { color: var(--color-muted); font-weight: 400; font-size: 16px; }
+.lp .card .pricing-price { margin-top: var(--space-sm); font: var(--text-h2); letter-spacing: -0.03em; color: var(--color-ink); }
+.lp .pricing-list { list-style: none; padding: 0; margin-top: var(--space-lg); display: grid; gap: 14px; }
+.lp .pricing-list li { position: relative; padding-left: 30px; font: var(--text-body); color: var(--color-muted); }
+.lp .pricing-list li::before { content: ""; position: absolute; left: 3px; top: 7px; width: 11px; height: 6px; border-left: 1.5px solid var(--color-primary); border-bottom: 1.5px solid var(--color-primary); transform: rotate(-45deg); }
+.lp .pricing-list code { font: var(--text-code); font-size: 13.5px; color: var(--color-ink); background: var(--color-dark); border: 1px solid var(--color-line); border-radius: var(--rounded-sm); padding: 0 4px; white-space: nowrap; }
+.lp .pricing-foot { margin-top: 32px; padding-top: var(--space-lg); border-top: 1px solid var(--color-line); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-lg); }
+.lp .pricing-act { display: flex; align-items: center; gap: var(--space-md); flex-wrap: wrap; }
+.lp .card .pricing-foot .next { margin-top: 0; font-size: 13.5px; line-height: 1.5; max-width: 300px; }
+@media (max-width: 900px) {
+  .lp .pricing-card { padding: 24px 20px; margin-top: 32px; }
+  .lp .card .pricing-price { font-size: 32px; }
+  .lp .pricing-foot { flex-direction: column; }
+  .lp .pricing-act { flex-direction: column; align-items: stretch; width: 100%; }
+  .lp .card .pricing-foot .next { max-width: none; }
+}
+/* ===== faq =====
+   Variant C of design/explore/14-faq.html: every answer open, two columns of cells split by the grid lines of the frame, the headline in the first cell, the first sentence of each answer in ink. */
+.lp #faq > .frame { padding: 0; }
+.lp .faq-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--color-grid); }
+.lp .faq-cell { background: var(--color-background); padding: 56px 48px; }
+.lp .faq-cell:nth-child(-n+2) { padding-top: var(--space-section); }
+.lp .faq-cell:nth-child(n+4) { padding-bottom: var(--space-section); }
+.lp .faq-headcell h2 { max-width: 11em; }
+.lp .faq-q { font: var(--text-h3); color: var(--color-ink); max-width: 24em; }
+.lp .faq-a { margin-top: var(--space-md); font: var(--text-body); color: var(--color-muted); max-width: 60ch; }
+.lp .faq-a strong { font-weight: 400; color: var(--color-ink); }
+.lp .faq-a code { font: var(--text-code); font-size: 0.875em; color: var(--color-ink); background: var(--color-dark); border: 1px solid var(--color-line); border-radius: var(--rounded-sm); padding: 1px 5px; white-space: nowrap; }
+@media (max-width: 900px) {
+  .lp .faq-grid { grid-template-columns: 1fr; }
+  .lp .faq-cell, .lp .faq-cell:nth-child(-n+2), .lp .faq-cell:nth-child(n+4) { padding: 40px 20px; }
+  .lp .faq-cell:first-child { padding-top: 64px; }
+  .lp .faq-cell:last-child { padding-bottom: 64px; }
+  .lp .faq-q { font-size: 18px; }
+}
+/* ===== final-cta =====
+   Variant B of design/explore/15-final-cta.html: the hero in short, a large centered headline on the still CSS dot grid
+   (faded out under the words; no canvas, no script), the Copy prompt box of the hero, and the clean rerun on the bottom edge. */
+.lp #final-cta > .frame { padding: 120px 32px 0; text-align: center; overflow: hidden; }
+.lp #final-cta > .frame::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background-image: radial-gradient(circle, var(--color-grid) 1.2px, transparent 1.6px);
+  background-size: 24px 24px; background-position: 11px 11px;
+  -webkit-mask-image: radial-gradient(ellipse 46% 42% at 50% 34%, transparent 55%, #000 100%);
+  mask-image: radial-gradient(ellipse 46% 42% at 50% 34%, transparent 55%, #000 100%);
+}
+.lp .final-cta-inner { position: relative; display: flex; flex-direction: column; align-items: center; }
+.lp .final-cta-head h2 { font-size: 52px; letter-spacing: -0.035em; max-width: 13em; }
+.lp .final-cta-head { width: 100%; }
+.lp .final-cta-head h2, .lp .final-cta-head p { margin-left: auto; margin-right: auto; }
+.lp .final-cta-head p { max-width: 36em; }
+.lp .final-cta-inner .widget { margin-top: 36px; width: 100%; text-align: left; }
+.lp .final-cta-inner .next { margin-top: 14px; }
+.lp .final-cta-ctas2 { margin-top: 20px; }
+.lp .final-cta-term { margin: 72px auto 0; max-width: 880px; text-align: left; border-bottom: 0; border-radius: var(--rounded-md) var(--rounded-md) 0 0; padding: 22px 28px 28px; }
+.lp .final-cta-out { margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-ink); font-variant-ligatures: none; }
+.lp .final-cta-out .cmd { color: var(--color-code-dim); }
+.lp .final-cta-out .dim { color: var(--color-muted); }
+.lp .final-cta-out .clean { display: inline-block; margin-top: 2px; color: var(--color-primary); }
+@media (max-width: 900px) {
+  .lp #final-cta > .frame { padding: 72px 20px 0; }
+  .lp .final-cta-head h2 { font-size: 34px; }
+  /* 11px keeps the clean summary line on one line at 390px. */
+  .lp .final-cta-term { margin-top: 48px; padding: 18px 16px 20px; font-size: 11px; }
+}
+/* ===== footer =====
+   Variant B of design/explore/15-final-cta.html: the logo left, the links centered, MIT License apart on the right. */
+.lp #footer { border-top: 1px solid var(--color-grid); }
+.lp #footer .frame { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 40px; padding: 28px 32px 40px; }
+.lp #footer .logo { font-size: 17px; line-height: 1.5; font-weight: 500; letter-spacing: -0.02em; color: var(--color-ink); }
+.lp #footer .logo b { font-weight: inherit; color: var(--color-primary); }
+.lp #footer nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 28px; }
+.lp #footer a { color: var(--color-muted); text-decoration: none; font: var(--text-label); font-weight: 400; }
+.lp #footer a:hover { color: var(--color-ink); }
+.lp #footer .footer-license { font-size: 13px; }
+@media (max-width: 900px) {
+  .lp #footer .frame { grid-template-columns: 1fr; gap: 16px; padding: 28px 20px 40px; text-align: left; }
+  .lp #footer nav { justify-content: flex-start; gap: 4px 20px; }
+  .lp #footer nav a, .lp #footer .footer-license { min-height: 44px; display: inline-flex; align-items: center; }
 }
   </style>
   <!-- The canvas harness of brand/hero.html, unchanged. ?t=<ms> freezes time for screenshots, ?still shows the clean state. -->
@@ -1399,20 +1588,191 @@ total               <b>273</b> <span class="m">rules</span></pre></div>
 0 blockers, 0 errors, <span class="w">2 warnings</span>, 0 info
 Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1</pre></div>
       </article>
-      <article class="card features-small">
+      <article class="card features-small features-wide">
         <h3>CI gate</h3>
         <p>Add <code>vite-doctor . --max-warnings 0</code> as a package script so CI exits 1 on errors or warnings, or output JSON and SARIF for code scanning. Use <code>nuxt doctor</code> to run diagnostics explicitly with the <code>vite-doctor/nuxt</code> module, which supplies inventory. The <code>doctor()</code> Vite plugin can run diagnostics during dev and build.</p>
         <div class="term" data-stand-in="Diff-scoped CI demo failing on a NUXT0026 warning (vite-doctor . --since main --max-warnings 0) (file: captures/ci-fail.png)"><pre><span class="c">$ npx vite-doctor . --since main --max-warnings 0</span>
 0 blockers, 0 errors, <span class="w">2 warnings</span>, 0 info
 <span class="e">Process exited with code 1</span></pre></div>
       </article>
-      <div class="features-cta">
-        <button class="btn">Copy prompt</button>
-        <p class="next">Runs in one command. No config file.</p>
+    </div>
+    <div class="features-cta">
+      <button class="btn">Copy prompt</button>
+      <p class="next">Runs in one command. No config file.</p>
+    </div>
+  </div>
+</section>
+
+<section id="showcase" class="section" data-flow="visual-right" data-bg="background">
+  <div class="frame"><div class="section-head showcase-head"><h2>Four <em>real bugs</em> from agent-written Nuxt 4 apps</h2><p>Found in public Nuxt 4 repos written with agents. Repo names are left out on purpose.</p></div><div class="showcase-list">
+      <article class="showcase-row"><div class="showcase-id"><span class="showcase-n">01</span><p class="showcase-rule">Rule <code>NUXT0085</code>.</p></div><div class="showcase-text"><h3>Hydration mismatch on a saved filter panel</h3><p class="showcase-ba"><b>Before:</b> <code>useLocalStorage("graph-filters-expanded", false)</code> read browser state during setup on an SSR page. For anyone who left the filter panel open, the server rendered it closed and the client hydrated it open. Every visit to <code>/graph</code> hit a hydration mismatch.</p><p class="showcase-ba"><b>After:</b> <code>useLocalStorage("graph-filters-expanded", false, { initOnMounted: true })</code> waits until mount to read storage so server and client HTML match.</p></div><figure class="term showcase-diff" data-stand-in="Before/after code card for NUXT0085 adding `initOnMounted: true` (file: captures/case-1-nuxt0085.png)"><figcaption>graph.vue · NUXT0085</figcaption><pre><span class="del">- const filtersExpanded = useLocalStorage("graph-filters-expanded", false);</span><span class="add">+ const filtersExpanded = useLocalStorage("graph-filters-expanded", false, {</span><span class="add">+   initOnMounted: true,</span><span class="add">+ });</span></pre></figure></article>
+      <article class="showcase-row"><div class="showcase-id"><span class="showcase-n">02</span><p class="showcase-rule">Rule <code>NUXT0032</code>.</p></div><div class="showcase-text"><h3>Stale date frozen at build time</h3><p class="showcase-ba"><b>Before:</b> <code>const date = new Date().toDateString()</code> ran during prerendering on a static site. From the day after each deploy, visitors hit a hydration mismatch and saw the date jump from the deploy day to today.</p><p class="showcase-ba"><b>After:</b> render <code>new Date().toDateString()</code> inside <code>&lt;ClientOnly&gt;</code> so the static HTML does not freeze the build date.</p></div><figure class="term showcase-diff" data-stand-in="Before/after code card for NUXT0032 wrapping date in `&lt;ClientOnly&gt;` (file: captures/case-2-nuxt0032.png)"><figcaption>FormContentCode.vue · NUXT0032</figcaption><pre><span class="ctx">  const date = new Date().toDateString()</span><span class="ctx">  …</span><span class="del">-   "{{ date }}"</span><span class="add">+   &lt;ClientOnly&gt;"{{ date }}"&lt;/ClientOnly&gt;</span></pre></figure></article>
+      <article class="showcase-row"><div class="showcase-id"><span class="showcase-n">03</span><p class="showcase-rule">Rule <code>NUXT0026</code>.</p></div><div class="showcase-text"><h3>Double fetch on every SSR page load</h3><p class="showcase-ba"><b>Before:</b> top-level <code>await $fetch(...)</code> on an SSR page ran on the server and again in the browser because nothing passed through the Nuxt payload. Hydration had to wait for the second request.</p><p class="showcase-ba"><b>After:</b> wrap the request in <code>await useAsyncData(...)</code> so the server result travels in the payload and the browser does not fetch twice.</p></div><figure class="term showcase-diff" data-stand-in="Before/after code card for NUXT0026 (`captures/case-3-nuxt0026.png`). The route-keyed example (proof/benchmark/api-check.md#page-candidates) shows the downstream collection lookup."><figcaption>[slug].vue · NUXT0026</figcaption><pre><span class="del">- const dropData = await $fetch('/api/genart/list', { query: { alias: params.slug?.toString() ?? '' } })</span><span class="add">+ const chain = params.chain?.toString() ?? ''</span><span class="add">+ const slug = params.slug?.toString() ?? ''</span><span class="add">+ const { data, error } = await useAsyncData(`drop:${JSON.stringify([chain, slug])}`, () =&gt;</span><span class="add">+   $fetch('/api/genart/list', { query: { alias: slug } }))</span><span class="add">+ if (error.value) throw error.value</span><span class="add">+ const dropData = data.value</span></pre></figure></article>
+      <article class="showcase-row"><div class="showcase-id"><span class="showcase-n">04</span><p class="showcase-rule">Rule <code>NUXT0050</code>.</p></div><div class="showcase-text"><h3>Header logo reloading the whole SPA</h3><p class="showcase-ba"><b>Before:</b> <code>&lt;a href="/"&gt;</code> on the logo reloaded the whole SPA on every click, even though the same component used <code>&lt;NuxtLink&gt;</code> four lines lower.</p><p class="showcase-ba"><b>After:</b> <code>&lt;NuxtLink to="/"&gt;</code> turns the logo click into a client-side route change.</p></div><figure class="term showcase-diff" data-stand-in="Before/after code card for NUXT0050 replacing `&lt;a&gt;` with `&lt;NuxtLink&gt;` (file: captures/case-4-nuxt0050.png)"><figcaption>TopNavigation.vue · NUXT0050</figcaption><pre><span class="del">- &lt;a href="/"&gt;</span><span class="add">+ &lt;NuxtLink to="/"&gt;</span><span class="ctx">    &lt;img class="size-16 shrink-0 grow-0" src="~/assets/images/logo.svg" alt="Logo" /&gt;</span><span class="del">- &lt;/a&gt;</span><span class="add">+ &lt;/NuxtLink&gt;</span></pre></figure></article></div></div>
+</section>
+
+<section id="numbers" class="section" data-flow="grid" data-bg="dark">
+  <div class="frame">
+    <div class="section-head">
+      <h2>Measured on npm and 38 real Nuxt 4 projects</h2>
+    </div>
+    <div class="numbers-row">
+      <div class="numbers-cell">
+        <div class="numbers-n">19,000</div>
+        <p>npm downloads per week, <span class="numbers-date">Nov 23 to 29, 2026</span></p>
+      </div>
+      <div class="numbers-cell">
+        <div class="numbers-n">72,000</div>
+        <p>npm downloads per month, <span class="numbers-date">Oct 31 to Nov 29, 2026</span></p>
+      </div>
+      <div class="numbers-cell">
+        <div class="numbers-n">273</div>
+        <p>rules available in the Nuxt catalog, v0.3.1, <span class="numbers-date">Dec 1, 2026</span></p>
+      </div>
+      <div class="numbers-cell">
+        <div class="numbers-n">13<span class="numbers-unit"> s</span></div>
+        <p>median run across 38 sampled Nuxt 4 projects, including six incomplete runs, <span class="numbers-date">Dec 1, 2026</span></p>
       </div>
     </div>
   </div>
 </section>
+
+<section id="comparison" class="section" data-flow="grid" data-bg="background">
+  <div class="frame">
+    <div class="section-head">
+      <h2>Vite Doctor vs. CLAUDE.md and generic linters</h2>
+    </div>
+    <table class="comparison-table">
+      <colgroup><col class="comparison-label" /><col /><col /></colgroup>
+      <thead>
+        <tr><th scope="col"><span hidden>Row</span></th><th scope="col" class="comparison-with">With Vite Doctor</th><th scope="col" class="comparison-without">Without</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th scope="row">Stack API rules</th>
+          <td class="comparison-with"><span class="comparison-col-name">With Vite Doctor</span><div class="comparison-cell"><svg class="mark yes" viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 9.5l3.5 3.5 7.5-8"/></svg><span>Checks the code your agent wrote against your installed Nuxt, Vue, Vite, Nitro and H3 versions.</span></div></td>
+          <td class="comparison-without"><span class="comparison-col-name">Without</span><div class="comparison-cell"><svg class="mark no" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 5l8 8M13 5l-8 8"/></svg><span>Writing "use X, not Y" into <code>CLAUDE.md</code> or <code>AGENTS.md</code> and repeating it when the agent drifts.</span></div></td>
+        </tr>
+        <tr>
+          <th scope="row">Framework and runtime bugs</th>
+          <td class="comparison-with"><span class="comparison-col-name">With Vite Doctor</span><div class="comparison-cell"><svg class="mark yes" viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 9.5l3.5 3.5 7.5-8"/></svg><span>Resolves the <code>nuxt</code>, <code>nitropack</code> and <code>h3</code> runtime graph across app code, build config and server handlers.</span></div></td>
+          <td class="comparison-without"><span class="comparison-col-name">Without</span><div class="comparison-cell"><svg class="mark no" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 5l8 8M13 5l-8 8"/></svg><span>Generic linters check one file at a time and miss SSR hydration bugs, top-level <code>$fetch</code> double fetches and SPA reload links.</span></div></td>
+        </tr>
+        <tr>
+          <th scope="row">Fixing findings</th>
+          <td class="comparison-with"><span class="comparison-col-name">With Vite Doctor</span><div class="comparison-cell"><svg class="mark yes" viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 9.5l3.5 3.5 7.5-8"/></svg><span>Prints an agent report with remediation, docs and instructions for focused verification so your agent can edit the code and rerun.</span></div></td>
+          <td class="comparison-without"><span class="comparison-col-name">Without</span><div class="comparison-cell"><svg class="mark no" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 5l8 8M13 5l-8 8"/></svg><span>Generic linter output leaves you pasting errors into chat, editing diffs by hand or rolling back.</span></div></td>
+        </tr>
+        <tr>
+          <th scope="row">Reviewing agent diffs</th>
+          <td class="comparison-with"><span class="comparison-col-name">With Vite Doctor</span><div class="comparison-cell"><svg class="mark yes" viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 9.5l3.5 3.5 7.5-8"/></svg><span><code>--changed</code> for findings tied to a diff, and <code>--max-warnings 0</code> for CI.</span></div></td>
+          <td class="comparison-without"><span class="comparison-col-name">Without</span><div class="comparison-cell"><svg class="mark no" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 5l8 8M13 5l-8 8"/></svg><span>Reading every agent diff line by line to catch wrong APIs before users hit them.</span></div></td>
+        </tr>
+        <tr>
+          <th scope="row">Cost and setup</th>
+          <td class="comparison-with"><span class="comparison-col-name">With Vite Doctor</span><div class="comparison-cell"><svg class="mark yes" viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 9.5l3.5 3.5 7.5-8"/></svg><span>Free and MIT. One command, no install, no config.</span></div></td>
+          <td class="comparison-without"><span class="comparison-col-name">Without</span><div class="comparison-cell"><svg class="mark no" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 5l8 8M13 5l-8 8"/></svg><span>Paid AI code reviewers billed per user per month, or maintaining custom lint rules yourself.</span></div></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+<section id="pricing" class="section" data-flow="center" data-bg="background">
+  <div class="frame">
+    <div class="section-head pricing-head">
+      <h2>Free and MIT, with <em>no paid tier</em></h2>
+      <p>Everything ships in one package. You don't need an account and there are no usage caps.</p>
+    </div>
+    <div class="card pricing-card">
+      <div class="pricing-top">
+        <h3>Everything in Vite Doctor</h3>
+        <p class="pricing-price">Free, MIT license</p>
+      </div>
+      <ul class="pricing-list">
+        <li>Run <code>npx vite-doctor .</code> or <code>pnpm dlx vite-doctor .</code> with no install and no config</li>
+        <li>Every Rule Pack: Nuxt, Vue, Vite, Nitro, H3, Pinia, TypeScript, MCP source, package and design-system checks</li>
+        <li>Agent, text, JSON and SARIF output, plus <code>--changed</code> and <code>--max-warnings 0</code> CI gates</li>
+        <li>Nuxt module <code>vite-doctor/nuxt</code>, Vite plugin <code>doctor()</code>, migration checks via <code>vite-doctor migrate</code> and custom extensions</li>
+      </ul>
+      <div class="pricing-foot">
+        <div class="pricing-act">
+          <button class="btn" title="copies a prompt for your coding agent that runs npx vite-doctor ., fixes what it reports and reruns">Copy prompt</button>
+          <p class="next">Nothing to buy. The prompt asks your agent to edit source.</p>
+        </div>
+        <a class="btn-secondary" href="#get-started" title="Get started page for manual install">Get started</a>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="faq" class="section" data-flow="grid" data-bg="background">
+  <div class="frame">
+    <div class="faq-grid">
+      <div class="faq-cell faq-headcell"><div class="section-head"><h2>Questions developers ask before running it</h2></div></div>
+      <article class="faq-cell">
+        <h3 class="faq-q">Doesn't Nuxt 4.7 do this already?</h3>
+        <p class="faq-a"><strong>Only part of it.</strong> Keep Nuxt 4.7's built-in checks on, since they are official and come with Nuxt, but they focus on templates and miss bugs across composables, SSR hydration, server routes and SPA links. Nuxt 4.7 missed all four real cases above.</p>
+      </article>
+      <article class="faq-cell">
+        <h3 class="faq-q">I already have ESLint. Why run this too?</h3>
+        <p class="faq-a"><strong>Keep ESLint.</strong> Vite Doctor runs next to it and also finds what ESLint misses. Standard lint rules inspect one file at a time, while Vite Doctor resolves the <code>nuxt</code>, <code>nitropack</code> and <code>h3</code> versions you installed and checks app code, config and server handlers together. There's some overlap on basic Vue rules, but run both anyway.</p>
+      </article>
+      <article class="faq-cell">
+        <h3 class="faq-q">Claude and Codex handle Vue and Nuxt fine for me. Do I need this?</h3>
+        <p class="faq-a"><strong>Most agent diffs compile and look right at a glance, which is why stack bugs pass review.</strong> All four bugs above came from public Nuxt 4 apps written with agents: hydration mismatches, double fetches on SSR pages and logo links that reload the entire SPA. You won't hit a bug on every PR, so the fastest test is to run one scan on your repo and judge the findings yourself.</p>
+      </article>
+      <article class="faq-cell">
+        <h3 class="faq-q">Will it change my code?</h3>
+        <p class="faq-a"><strong>No, not on its own.</strong> Running <code>vite-doctor .</code> reads source and config files, never runs an install, and changes nothing unless you pass the fix flag. It only loads <code>doctor.config.ts</code> if you pass <code>--config</code>. With the fix flag, it applies safe fixes atomically and reports what's left to fix by hand. If you paste the prompt, your coding agent edits your working tree just like any other task.</p>
+      </article>
+      <article class="faq-cell">
+        <h3 class="faq-q">What doesn't Vite Doctor cover?</h3>
+        <p class="faq-a"><strong>There are no Rule Packs for React, Svelte or Angular; Vite Doctor covers Vite, Vue, Nuxt, Nitro, H3, Pinia and TypeScript.</strong> It also reads source and config files only. It never connects to a running server, never executes your app and never replaces tests or a human reviewing product logic.</p>
+      </article>
+    </div>
+  </div>
+</section>
+<section id="final-cta" class="section" data-flow="center" data-bg="background">
+  <div class="frame">
+    <div class="final-cta-inner">
+      <div class="section-head final-cta-head">
+        <h2>Leave the agent working. <em>Merge what it ships.</em></h2>
+        <p>Paste one prompt into Claude Code, Cursor or Codex. Your agent runs Vite Doctor, fixes what it reports and hands back a diff that uses the APIs you already installed.</p>
+      </div>
+      <div class="widget">
+        <div class="tabs"><span class="on">Copy prompt</span><span>Terminal</span></div>
+        <div class="widget-row"><code>npx vite-doctor .</code><button class="btn" title="copies a prompt for your coding agent that runs npx vite-doctor ., fixes what it reports and reruns">Copy prompt</button></div>
+      </div>
+      <p class="next">Free, MIT, no install.</p>
+      <p class="final-cta-ctas2"><a class="btn-secondary" href="#get-started" title="Get started page for manual install">Get started</a></p>
+    </div>
+    <figure class="term final-cta-term" data-stand-in="Clean diff-scoped summary after fixes (vite-doctor . --since main); not a clean bill for the full project (file: captures/clean-rerun.png)">
+<pre class="final-cta-out"><span class="cmd">$ npx vite-doctor . --since main</span>
+
+Detected: Nuxt 4.4.5 + Vue 3.5.34
+<span class="dim">Project: ~/app
+Runtime: project -&gt; nuxt nuxt@4.4.5
+Runtime: nuxt -&gt; nitro nitropack@2.13.4
+Runtime: nitro -&gt; h3 h3@1.15.11
+Runtime: project -&gt; vue vue@3.5.34
+Nuxt compatibility: 4 (config)
+Evidence used: manifest missing, route graph missing, build manifest missing, 0 prerender routes, 0 server routes
+Confidence mix: 0 proven, 0 probable, 0 source-only</span>
+
+Summary
+<span class="clean">  0 blockers, 0 errors, 0 warnings, 0 info</span>
+<span class="dim">  0 safe fixes available</span></pre>
+    </figure>
+  </div>
+</section>
+<footer id="footer">
+  <div class="frame">
+    <span class="logo">Vite <b>Doctor</b></span>
+    <nav aria-label="Footer">
+      <a href="#">Get started</a><a href="#">Rule Packs</a><a href="#">Diagnostics</a><a href="#">CLI</a><a href="#">GitHub</a><a href="#">npm</a>
+    </nav>
+    <a class="footer-license" href="#">MIT License</a>
+  </div>
+</footer>
   </main>
 </body>
 </html>
