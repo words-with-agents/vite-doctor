@@ -82,7 +82,7 @@ async function collectProjectClasses(
     const target =
       (local && cssFile(ctx.fs, local)) ??
       (isAbsolute(source) ? cssFile(ctx.fs, source) : undefined) ??
-      resolvePackageCss(ctx.fs, from, source, inCss);
+      resolvePackageCss(ctx.fs, dirname(from), source, inCss ? "css" : "script");
     if (target) visitCss(target);
   };
   const visitCss = (file: string) => {
@@ -146,12 +146,11 @@ async function collectProjectClasses(
   const nuxt =
     ctx.project.workspaceNuxt?.find(({ root }) => root === owner)?.nuxt ??
     (owner === nuxtInventoryOwner(packages)?.root ? ctx.project.nuxt : undefined);
-  const cssImporter = join(
-    dirname(nuxt?.manifestPath ?? join(cwd, ".nuxt/doctor.manifest.json")),
-    "css.mjs",
-  );
+  const cssImporterDir = dirname(nuxt?.manifestPath ?? join(cwd, ".nuxt/doctor.manifest.json"));
   for (const entry of isNuxt ? (nuxt?.manifest?.cssFiles ?? []) : []) {
-    const target = isAbsolute(entry) ? entry : resolvePackageCss(ctx.fs, cssImporter, entry, false);
+    const target = isAbsolute(entry)
+      ? entry
+      : resolvePackageCss(ctx.fs, cssImporterDir, entry, "script");
     if (target) visitCss(target);
   }
   for (const entry of decks) {
@@ -250,7 +249,7 @@ function packageFamily(fs: RuleFileSystem, root: string): string[] {
   return [
     root,
     ...names.flatMap((name) => {
-      const found = packageDirectory(fs, join(root, "package.json"), name);
+      const found = packageDirectory(fs, root, name);
       return found ? [found.root] : [];
     }),
   ];
@@ -454,25 +453,27 @@ function cssFile(fs: RuleFileSystem, path: string): string | undefined {
   return fs.stat(css)?.isFile() ? css : undefined;
 }
 
-function resolvePackageCss(
+/** The stylesheet a package import such as `@nuxt/ui` or `pkg/theme.css` names, from the importing directory. */
+export function resolvePackageCss(
   fs: RuleFileSystem,
-  from: string,
+  dir: string,
   source: string,
-  inCss: boolean,
+  importer: "script" | "css" | "tailwind",
 ): string | undefined {
+  const inCss = importer !== "script";
   const match = /^((?:@[\w.-]+\/)?[\w-][\w.-]*)(?:\/([\w./-]+))?$/.exec(source);
   const name = match?.[1];
   // The subpath group is optional, so it is undefined for a bare package name.
   const subpath = match?.[2];
   if (!name) return undefined;
-  const found = packageDirectory(fs, from, name);
+  const found = packageDirectory(fs, dir, name);
   if (!found) return undefined;
   const { root, manifest } = found;
   const exports = "exports" in manifest ? manifest.exports : undefined;
   const key = subpath ? `./${subpath}` : ".";
   const file =
     exports != null
-      ? stableCssExport(exports, key, inCss)
+      ? stableCssExport(exports, key, importer)
       : (subpath ?? (inCss && "style" in manifest ? manifest.style : undefined));
   if (typeof file !== "string") return undefined;
   const path = resolve(root, file);
@@ -482,10 +483,10 @@ function resolvePackageCss(
 
 function packageDirectory(
   fs: RuleFileSystem,
-  from: string,
+  start: string,
   name: string,
 ): { root: string; manifest: object } | undefined {
-  for (let dir = dirname(from); ; dir = dirname(dir)) {
+  for (let dir = start; ; dir = dirname(dir)) {
     const root = resolve(dir, "node_modules", name);
     const manifest = fs.readJson(resolve(root, "package.json"));
     if (manifest && typeof manifest === "object") return { root, manifest };
@@ -493,7 +494,11 @@ function packageDirectory(
   }
 }
 
-function stableCssExport(exports: unknown, key: string, inCss: boolean): string | undefined {
+function stableCssExport(
+  exports: unknown,
+  key: string,
+  importer: "script" | "css" | "tailwind",
+): string | undefined {
   const entries =
     exports && typeof exports === "object" && !Array.isArray(exports)
       ? Object.entries(exports)
@@ -522,17 +527,19 @@ function stableCssExport(exports: unknown, key: string, inCss: boolean): string 
       wildcard = key.slice(pattern.prefix.length, key.length - pattern.suffix.length);
     }
   }
-  const profiles = inCss
-    ? [["style"]]
-    : [
-        ["module", "browser"],
-        ["module", "node"],
-      ];
+  const profiles =
+    importer === "script"
+      ? [
+          ["module", "browser"],
+          ["module", "node"],
+        ]
+      : [["style"]];
   const targets = profiles.flatMap((profile) =>
     ["development", "production"].map((mode) =>
       cssExport(target, new Set([...profile, mode, "import", "default"])),
     ),
   );
+  if (importer === "tailwind") targets.push(cssExport(target, new Set(["style", "default"])));
   const first = targets[0];
   if (typeof first !== "string" || !targets.every((value) => value === first)) return;
   const path = wildcard === undefined ? first : first.replaceAll("*", wildcard);

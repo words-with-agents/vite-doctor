@@ -10,6 +10,7 @@ import stockUtilities from "tailwindcss/utilities.css?raw";
 import type { RuleContext } from "../../../core/index.js";
 import { propertyKey, TYPE_AND_PARENS, unwrapExpression, walk } from "../../../core/ast.js";
 import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
+import { resolvePackageCss } from "./class-evidence.js";
 import { ownerRoot } from "./inventory.js";
 import { arbitraryUtility, baseUtility } from "./tailwind.js";
 
@@ -326,9 +327,15 @@ function readStylesheet(ctx: RuleContext, id: string, base: string) {
     id === "tailwindcss" ? "tailwindcss/index.css" : id.replace(/(?:\.css)?$/, ".css");
   const stock = stockStylesheets.get(stockPath);
   if (stock !== undefined) return { path: stockPath, base, content: stock };
-  if (!/^\.{1,2}\//.test(id)) return undefined;
-  const path = resolve(base, id);
-  const stylesheet = ctx.fs.stat(path)?.isFile() ? path : `${path}.css`;
+  // `#build/` is Nuxt's build directory, where modules such as Nuxt UI generate their theme.
+  const path = /^\.{1,2}\//.test(id)
+    ? resolve(base, id)
+    : id.startsWith("#build/")
+      ? resolve(ctx.project.root, ownerRoot(ctx), ".nuxt", id.slice(7))
+      : resolvePackageCss(ctx.fs, base, id, "tailwind");
+  if (!path) return undefined;
+  const file = ctx.fs.stat(path)?.isFile() ? path : `${path}.css`;
+  const stylesheet = ctx.fs.realpath(file) ?? file;
   const content = ctx.fs.readText(stylesheet);
   if (content !== undefined) return { path: stylesheet, base: dirname(stylesheet), content };
 }

@@ -1,6 +1,10 @@
+import { mkdir, symlink } from "node:fs/promises";
+import { join } from "pathe";
 import { expect, test } from "vite-plus/test";
 import { noArbitraryValues } from "../../../src/rule-packs/design-system/index.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
+import { runViteDoctor } from "../../../src/doctor.ts";
+import { withFixture } from "../nuxt/nuxt-modern-rules-fixture.ts";
 
 const v4Theme = '@import "tailwindcss";\n@theme { --color-primary: #3b82f6; }\n';
 
@@ -1048,6 +1052,93 @@ test.each(["@plugin './missing.js';", "@import './missing.css';", "@config './mi
     });
   },
 );
+
+test.each([
+  ["the app stylesheet", { "src/styles.css": `${v4Theme}@theme { --opacity-faint: .125; }` }],
+  [
+    "a package stylesheet that imports Nuxt's build directory",
+    {
+      "src/styles.css": `${v4Theme}@import "@acme/ui";`,
+      "node_modules/@acme/ui/package.json": JSON.stringify({
+        name: "@acme/ui",
+        exports: { ".": { types: "./dist/index.d.mts", style: "./dist/index.css" } },
+      }),
+      "node_modules/@acme/ui/dist/index.css": '@import "#build/ui.css";',
+      ".nuxt/ui.css": "@theme { --opacity-faint: .125; }",
+    },
+  ],
+])("reads named steps declared in %s", async (_, stylesheets) => {
+  const { diagnostics, project } = await runProjectFixture({
+    framework: "vue",
+    dependencies: { tailwindcss: "^4.0.0" },
+    rules: [noArbitraryValues],
+    files: {
+      ...stylesheets,
+      "src/Card.vue": '<template><div class="opacity-[0.125]" /></template>',
+    },
+  });
+  expect(project.evidenceGaps ?? []).toEqual([]);
+  expect(diagnostics.map(({ suggestion }) => suggestion)).toEqual([generic]);
+});
+
+test("keeps theme evidence incomplete when CSS export conditions disagree", async () => {
+  const { diagnostics, project } = await runProjectFixture({
+    framework: "vue",
+    dependencies: { tailwindcss: "^4.0.0" },
+    rules: [noArbitraryValues],
+    files: {
+      "src/styles.css": `${v4Theme}@import "@acme/ui";`,
+      "node_modules/@acme/ui/package.json": JSON.stringify({
+        exports: { ".": { import: "./esm.css", style: "./style.css" } },
+      }),
+      "node_modules/@acme/ui/esm.css": "@theme { --radius-card: 1em; }",
+      "node_modules/@acme/ui/style.css": "@theme { --radius-tile: 2em; }",
+      "src/Card.vue": '<template><div class="rounded-[1em] opacity-[0.125]" /></template>',
+    },
+  });
+  expect(diagnostics).toEqual([]);
+  expect(project.evidenceGaps).toContainEqual(
+    expect.objectContaining({ message: expect.stringContaining("verify named steps") }),
+  );
+});
+
+test("reads nested CSS dependencies from a symlinked package's physical directory", async () => {
+  const store = "node_modules/.pnpm";
+  const uiModules = `${store}/@acme+ui@1.0.0/node_modules`;
+  const tokenPackage = `${store}/tokens@1.0.0/node_modules/tokens`;
+  await withFixture(
+    {
+      "app/styles.css": `${v4Theme}@import "@acme/ui";`,
+      "app/Card.vue": '<template><div class="opacity-[0.125]" /></template>',
+      [`${uiModules}/@acme/ui/package.json`]: JSON.stringify({
+        name: "@acme/ui",
+        style: "./index.css",
+        dependencies: { tokens: "1.0.0" },
+      }),
+      [`${uiModules}/@acme/ui/index.css`]: '@import "tokens/theme.css";',
+      [`${tokenPackage}/package.json`]: JSON.stringify({ name: "tokens" }),
+      [`${tokenPackage}/theme.css`]: "@theme { --opacity-faint: .125; }",
+    },
+    { tailwindcss: "^4.0.0", "@acme/ui": "1.0.0" },
+    async (root) => {
+      await mkdir(join(root, "node_modules/@acme"), { recursive: true });
+      await symlink(
+        join(root, uiModules, "@acme/ui"),
+        join(root, "node_modules/@acme/ui"),
+        "junction",
+      );
+      await symlink(join(root, tokenPackage), join(root, uiModules, "tokens"), "junction");
+      const { diagnostics, project } = await runViteDoctor({
+        root,
+        cache: false,
+        extends: "strict",
+        rules: noArbitraryValues.meta.id,
+      });
+      expect(project.evidenceGaps ?? []).toEqual([]);
+      expect(diagnostics.map(({ suggestion }) => suggestion)).toEqual([generic]);
+    },
+  );
+});
 
 test("skips em values, which follow the element's font, and keeps tracking and literal colors", async () => {
   const result = await findings({
