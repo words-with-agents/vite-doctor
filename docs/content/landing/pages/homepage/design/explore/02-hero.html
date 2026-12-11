@@ -1,0 +1,1550 @@
+<!--
+  EXPLORATION, lp-explore-design: homepage, round hero (Nav, Hero, Trust line).
+  Title:     Hero: three ways to draw it
+  Section:   1. Nav, 2. Hero (split), 3. Trust line (strip)
+  Date:      2026-12-11
+  The terminal roll, the canvas harness and the monitor script are copied as they are from
+  content/landing/brand/hero.html (step 9, approved). Variant A is that hero; B and C run the
+  same script in another layout. ?t=<ms> freezes time for screenshots, ?still shows the clean state.
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hero: three ways to draw it</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>
+      /* Shared harness for every background. A variant calls
+   heroBg("v-hero-<slug>", (env) => ({ resize() {}, frame(t) {} }))
+   env.page: the hero element the background fills; env.width/height: its size in CSS px
+   env.dpr; env.reduced: draw a still picture, frame(0) is called once per resize
+   env.pointer: {x,y} in page px or null; env.clear(): rects of the copy, nav text and
+   trust line (page px) that must stay a plain background; env.rect(el) for any element.
+   ?t=<ms> freezes time for screenshots, ?still forces reduced motion. */
+      window.heroBg = (id, make) => {
+        const root = document.getElementById(id);
+        const page = root.querySelector(".page");
+        const q = new URLSearchParams(location.search);
+        const freeze = q.has("t") ? +q.get("t") : null;
+        const env = {
+          root,
+          page,
+          width: 0,
+          height: 0,
+          dpr: 1,
+          pointer: null,
+          reduced: q.has("still") || matchMedia("(prefers-reduced-motion: reduce)").matches,
+          rect(el) {
+            // Drop's canvas shows each item scaled, and getBoundingClientRect reports scaled px; undo it so rects match the canvas.
+            const p = page.getBoundingClientRect(),
+              r = el.getBoundingClientRect(),
+              sx = p.width / page.offsetWidth || 1,
+              sy = p.height / page.offsetHeight || 1;
+            return {
+              x: (r.left - p.left) / sx,
+              y: (r.top - p.top) / sy,
+              w: r.width / sx,
+              h: r.height / sy,
+            };
+          },
+          clear() {
+            return [...root.querySelectorAll(".copy, .nav .logo, .nav a, .trust")].map((el) =>
+              env.rect(el),
+            );
+          },
+        };
+        const bg = make(env);
+        let visible = true,
+          start = null;
+        const paint = (t) => bg.frame(t);
+        const resize = () => {
+          env.dpr = Math.min(devicePixelRatio || 1, 2);
+          env.width = page.clientWidth;
+          env.height = page.clientHeight;
+          bg.resize?.();
+          if (freeze !== null) paint(freeze);
+          else if (env.reduced) paint(0);
+          if (q.has("check"))
+            document.body.setAttribute(
+              "data-rects",
+              JSON.stringify({ page: env.rect(document.body), clear: env.clear() }),
+            );
+        };
+        addEventListener("resize", resize);
+        new ResizeObserver(resize).observe(page);
+        document.fonts.ready.then(resize);
+        resize();
+        page.addEventListener("pointermove", (e) => {
+          const p = page.getBoundingClientRect();
+          env.pointer = {
+            x: ((e.clientX - p.left) * page.offsetWidth) / p.width,
+            y: ((e.clientY - p.top) * page.offsetHeight) / p.height,
+          };
+          if (env.reduced && freeze === null) paint(0);
+        });
+        page.addEventListener("pointerleave", () => {
+          env.pointer = null;
+          if (env.reduced && freeze === null) paint(0);
+        });
+        new IntersectionObserver(([e]) => {
+          visible = e.isIntersecting;
+        }).observe(page);
+        document.addEventListener("variantchange", (e) => {
+          visible = (e.detail?.visible ?? [id]).includes(id);
+        });
+        if (freeze !== null || env.reduced) return;
+        const loop = (now) => {
+          if (start === null) start = now;
+          if (visible) paint(now - start);
+          requestAnimationFrame(loop);
+        };
+        requestAnimationFrame(loop);
+      };
+      </script>
+  <style>
+    :root {
+      --ch-brand: #3b3a52;
+      --ch-brand-soft: #ecebf2;
+      --ch-pick: #3a7771;
+      --ch-risk: #b8341f;
+      --ch-ink: #1a1a24;
+      --ch-ink-soft: #4a4a5a;
+      --ch-ink-mute: #7a7a8a;
+      --ch-line: #e6e4dc;
+      --ch-line-soft: #efeee7;
+      --ch-paper: #ffffff;
+      --ch-bg: #f7f6f1;
+      --ch-shadow: 0 4px 24px -8px rgba(20, 16, 70, 0.08), 0 2px 4px rgba(20, 16, 70, 0.03);
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--ch-bg);
+      color: var(--ch-ink);
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.5;
+    }
+
+    .doc { max-width: 1440px; margin: 0 auto; padding: 64px 40px 140px; }
+
+    .doc-header { border-bottom: 1px solid var(--ch-line); padding-bottom: 36px; margin-bottom: 72px; }
+    .doc-eyebrow {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-size: 11px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase;
+      color: var(--ch-brand); background: var(--ch-brand-soft);
+      padding: 6px 12px; border-radius: 999px; margin-bottom: 18px;
+    }
+    .doc-title {
+      font-family: 'Fraunces', Georgia, serif;
+      font-size: 52px; line-height: 1.05; font-weight: 500; letter-spacing: -0.02em;
+      margin: 0 0 14px; color: var(--ch-ink);
+    }
+    .doc-subtitle { font-size: 18px; color: var(--ch-ink-soft); max-width: 760px; margin: 0 0 28px; line-height: 1.45; }
+    .doc-meta { display: flex; flex-wrap: wrap; gap: 24px; font-size: 13px; color: var(--ch-ink-mute); }
+    .doc-meta b { color: var(--ch-ink-soft); font-weight: 600; margin-right: 6px; }
+
+    .variant { margin-bottom: 96px; }
+    .variant-head { display: grid; grid-template-columns: 56px 1fr; gap: 18px; align-items: start; margin-bottom: 24px; }
+    .variant-letter {
+      width: 48px; height: 48px; border-radius: 999px;
+      background: var(--ch-ink); color: #fff;
+      font-family: 'Fraunces', Georgia, serif; font-size: 22px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .variant-name { margin: 4px 0 6px; font-size: 26px; font-weight: 700; letter-spacing: -0.015em; color: var(--ch-ink); }
+    .variant-tradeoff { font-size: 15px; color: var(--ch-ink-soft); margin: 0; max-width: 820px; }
+    .variant-tradeoff b { color: var(--ch-brand); font-weight: 600; }
+
+    .preview-frame {
+      background: var(--ch-paper); border: 1px solid var(--ch-line); border-radius: 16px;
+      box-shadow: var(--ch-shadow); overflow: hidden; position: relative;
+    }
+    .preview-context { display: block; width: 100%; height: auto; border-bottom: 1px solid var(--ch-line); }
+    .preview-frame-bar {
+      background: #faf9f5; border-bottom: 1px solid var(--ch-line-soft);
+      padding: 13px 16px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase;
+      color: var(--ch-ink-mute); font-weight: 600;
+    }
+
+    .variant-analysis { margin-top: 20px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; }
+    .analysis-block { padding: 16px 18px; border: 1px solid var(--ch-line); border-radius: 10px; background: var(--ch-paper); }
+    .analysis-block h4 {
+      margin: 0 0 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--ch-brand);
+    }
+    .analysis-block.is-risk h4 { color: var(--ch-risk); }
+    .analysis-block.is-pick h4 { color: var(--ch-pick); }
+    .analysis-block p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--ch-ink-soft); }
+
+    .decision { margin-top: 110px; padding: 40px 44px; background: var(--ch-ink); color: #fff; border-radius: 20px; }
+    .decision h3 { font-family: 'Fraunces', Georgia, serif; font-size: 28px; font-weight: 500; margin: 0 0 8px; }
+    .decision-rec { color: rgba(255, 255, 255, 0.85); font-size: 16px; margin: 0 0 28px; max-width: 820px; }
+    .decision-rec b { color: #fff; }
+    .decision-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; }
+    .decision-cell b {
+      display: block; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.6); margin-bottom: 6px; font-weight: 600;
+    }
+    .decision-cell span { font-size: 15px; color: rgba(255, 255, 255, 0.85); line-height: 1.45; }
+
+    @media (max-width: 900px) {
+      .doc { padding: 36px 16px 80px; }
+      .doc-title { font-size: 34px; }
+      .variant-head { grid-template-columns: 44px 1fr; gap: 12px; }
+      .variant-analysis { grid-template-columns: 1fr; }
+    }
+  </style>
+  <style>
+    :root {
+      --color-primary: #47bfff;
+      --color-main-action: #47bfff;
+      --color-on-main-action: #08060d;
+      --color-ink: #f0f0f4;
+      --color-muted: #a3a3b2;
+      --color-code-dim: #7c7c8c;
+      --color-background: #14141c;
+      --color-surface: #1b1b25;
+      --color-dark: #101017;
+      --color-line: #2c2c38;
+      --color-grid: #24242c;
+      --color-accent: #47bfff;
+
+      --font-sans: "Inter", system-ui, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+      --text-display: 300 60px/1.06 var(--font-sans);
+      --text-display-track: -0.035em;
+      --text-h2: 300 40px/1.1 var(--font-sans);
+      --text-h3: 500 20px/1.3 var(--font-sans);
+      --text-lede: 400 17px/1.6 var(--font-sans);
+      --text-body: 400 16px/1.6 var(--font-sans);
+      --text-label: 500 14px/1.4 var(--font-sans);
+      --text-code: 400 13px/1.65 var(--font-mono);
+
+      --rounded-sm: 4px;
+      --rounded-md: 10px;
+      --rounded-lg: 16px;
+      --rounded-full: 9999px;
+
+      --space-xs: 4px;
+      --space-sm: 8px;
+      --space-md: 16px;
+      --space-lg: 24px;
+      --space-xl: 48px;
+      --space-section: 96px;
+
+      --content-width: 1200px;
+      --glow-terminal: 0 0 0 1px rgba(71, 191, 255, 0.08), 0 30px 80px -30px rgba(71, 191, 255, 0.35);
+    }
+
+    /* Base block: none yet. design.html does not exist; the round that is picked here writes it. */
+
+    /* Shared by A, B and C: the approved hero of brand/hero.html (nav, widget, buttons, terminal,
+       canvas, trust line), with its selectors scoped to the three variants. Values unchanged. */
+    .lp { background: var(--color-background); color: var(--color-ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+    .lp * { box-sizing: border-box; margin: 0; }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .page { position: relative; overflow: hidden; }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .glow { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(600px 380px at 74% 52%, rgba(71, 191, 255, 0.13), transparent 70%); }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .frame { position: relative; max-width: var(--content-width); margin: 0 auto; border-left: 1px solid var(--color-grid); border-right: 1px solid var(--color-grid); }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .nav { padding: 20px 32px; display: flex; align-items: center; gap: 32px; border-bottom: 1px solid var(--color-grid); background: rgba(20, 20, 28, 0.7); backdrop-filter: blur(6px); }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .logo { font-size: 19px; font-weight: 500; letter-spacing: -0.02em; margin-right: auto; }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .logo b { font-weight: inherit; color: var(--color-primary); }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .nav a { color: var(--color-muted); text-decoration: none; font: var(--text-label); font-weight: 400; }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .nav a:hover { color: var(--color-ink); }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .btn { font: var(--text-label); padding: 9px 18px; border-radius: var(--rounded-full); border: 0; background: var(--color-main-action); color: var(--color-on-main-action); cursor: pointer; white-space: nowrap; }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .btn-secondary { display: inline-block; font: var(--text-label); font-weight: 400; color: var(--color-ink); text-decoration: none; border: 1px solid var(--color-line); border-radius: var(--rounded-full); padding: 8px 18px; background: var(--color-background); }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) h1 { font: var(--text-display); letter-spacing: var(--text-display-track); }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) h1 em { font-style: normal; color: var(--color-primary); }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .sub { margin-top: 24px; font: var(--text-lede); color: var(--color-muted); max-width: 34em; }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .widget { margin-top: 32px; border: 1px solid var(--color-line); border-radius: var(--rounded-md); background: var(--color-surface); max-width: 520px; overflow: hidden; }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .tabs { display: flex; border-bottom: 1px solid var(--color-line); }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .tabs span { font: var(--text-label); font-size: 13px; font-weight: 400; padding: 9px 14px; color: var(--color-muted); }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .tabs span.on { color: var(--color-ink); box-shadow: inset 0 -2px 0 var(--color-primary); }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .widget-row { display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 14px; }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .widget-row code { flex: 1; font: var(--text-code); font-size: 14px; }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .next { margin-top: 12px; font-size: 13.5px; line-height: 1.5; color: var(--color-muted); max-width: 520px; }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .ctas2 { margin-top: 20px; }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .term { position: relative; background: var(--color-dark); border-radius: var(--rounded-md); font: var(--text-code); font-size: 12.5px; padding: 18px 20px; border: 1px solid var(--color-line); box-shadow: var(--glow-terminal); }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .trust { padding: 18px 32px 22px; font-size: 13.5px; color: var(--color-muted); border-top: 1px solid var(--color-grid); }
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .page > canvas.bg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+    @media (max-width: 900px) {
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .frame { margin: 0 16px; }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .nav a { display: none; }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) h1 { font-size: 40px; }
+    }
+
+    /* Shared: the terminal roll of brand/hero.html (second style block), unchanged. */
+    .lp :is(.va-hero, .vb-hero, .vc-hero) .term {
+        align-self: start;
+        height: 340px;
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .term pre,
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .standin {
+        display: none;
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .next {
+        display: none;
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo {
+        position: absolute;
+        z-index: 1;
+        overflow: hidden;
+        padding: 18px 18px;
+        font: var(--text-code);
+        font-size: 12.5px;
+        color: var(--color-ink);
+        pointer-events: none;
+        -webkit-mask-image: linear-gradient(to bottom, transparent 4px, #000 22px);
+        mask-image: linear-gradient(to bottom, transparent 4px, #000 22px);
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .roll {
+        margin: 0;
+        font: inherit;
+        white-space: normal;
+        will-change: transform;
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .l {
+        opacity: 0;
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo::after {
+        content: "";
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: 56px;
+        background: linear-gradient(to right, transparent, var(--color-dark));
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .cmd,
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .dim,
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .src {
+        color: var(--color-code-dim);
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .res,
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .rerun {
+        color: var(--color-muted);
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .head,
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .count {
+        color: var(--color-ink);
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .clean {
+        color: var(--color-primary);
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .typed {
+        display: inline-block;
+        overflow: hidden;
+        vertical-align: bottom;
+        white-space: pre;
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .cur {
+        display: inline-block;
+        width: 0.6em;
+        height: 1.15em;
+        margin-left: 1px;
+        vertical-align: bottom;
+        background: var(--color-code-dim);
+        opacity: 0;
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .head .dim {
+        color: var(--color-code-dim);
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .l {
+        display: block;
+        white-space: pre;
+        overflow: hidden;
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .blocker {
+        --c: 255, 85, 85;
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .error {
+        --c: 255, 128, 92;
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .warn {
+        --c: 226, 170, 83;
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .info {
+        --c: 150, 154, 176;
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .head,
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .sec,
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .tok {
+        color: rgb(var(--c));
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .head.blocker,
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .sec.blocker,
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .tok.blocker {
+        font-weight: 700;
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .fail {
+        color: rgb(255, 85, 85);
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .count .b {
+        color: rgb(255, 85, 85);
+        font-weight: 700;
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .count .e {
+        color: rgb(255, 128, 92);
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .count .w {
+        color: rgb(226, 170, 83);
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .count .i {
+        color: rgb(150, 154, 176);
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .head,
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .tok {
+        --f: 0;
+        text-shadow: 0 0 calc(10px * var(--f)) rgba(var(--c), 0.9);
+        background: linear-gradient(
+          to right,
+          rgba(var(--c), calc(0.18 * var(--f))),
+          transparent 70%
+        );
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .tok {
+        background: rgba(var(--c), calc(0.2 * var(--f)));
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .fixed {
+        text-decoration: line-through;
+        text-decoration-thickness: 1px;
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .codes {
+        white-space: pre-wrap;
+        color: var(--color-muted);
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .tok {
+        display: inline-block;
+        white-space: pre;
+        overflow: hidden;
+        vertical-align: bottom;
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .doctor {
+        --hit: 0;
+        color: var(--color-primary);
+        font-weight: 600;
+        box-shadow: inset 2px 0 var(--color-primary);
+        background: linear-gradient(
+          to right,
+          rgba(71, 191, 255, calc(0.1 + 0.25 * var(--hit))),
+          transparent 80%
+        );
+        text-shadow: 0 0 calc(12px * var(--hit)) rgba(71, 191, 255, 0.9);
+        margin-left: -18px;
+        padding-left: 18px;
+      }
+      .lp :is(.va-hero, .vb-hero, .vc-hero) .demo .doctor .cur {
+        background: var(--color-primary);
+      }
+
+    /* A: the approved hero, split. Layout of brand/hero.html. */
+    .lp .va-hero .hero { padding: 80px 32px 64px; display: grid; grid-template-columns: 1fr 1.05fr; gap: 56px; align-items: center; }
+    .lp .va-hero .term { align-self: start; height: 340px; }
+    @media (max-width: 900px) {
+      /* The one change from hero.html: on a phone the monitor needs room between the terminal and the trust line. */
+      .lp .va-hero .hero { grid-template-columns: 1fr; padding: 48px 20px 248px; gap: 40px; }
+    }
+
+    /* B: centered. One column on one axis; the terminal and the monitor under the button, wider. */
+    .lp .vb-hero .glow { background: radial-gradient(720px 360px at 50% 76%, rgba(71, 191, 255, 0.13), transparent 70%); }
+    .lp .vb-hero .hero { padding: 88px 32px 0; display: flex; flex-direction: column; align-items: center; }
+    .lp .vb-hero .copy { display: flex; flex-direction: column; align-items: center; text-align: center; width: 100%; max-width: 760px; }
+    .lp .vb-hero .sub { max-width: 38em; }
+    .lp .vb-hero .widget { width: 100%; max-width: 520px; text-align: left; }
+    .lp .vb-hero .vb-term { align-self: center; width: 100%; max-width: 880px; height: 320px; margin-top: 64px; }
+    .lp .vb-hero .vb-room { height: 244px; }
+    @media (max-width: 900px) {
+      .lp .vb-hero .hero { padding: 48px 20px 0; }
+      .lp .vb-hero .vb-term { height: 340px; margin-top: 40px; }
+    }
+
+    /* C: headline across the top, the reading column beside it, then the full-width monitor under a grid line. */
+    .lp .vc-hero .glow { background: radial-gradient(900px 340px at 50% 80%, rgba(71, 191, 255, 0.12), transparent 70%); }
+    .lp .vc-hero .hero { padding: 72px 32px 0; }
+    .lp .vc-hero .copy { display: grid; grid-template-columns: 1.1fr 1fr; gap: 64px; align-items: center; }
+    .lp .vc-hero .sub { margin-top: 0; }
+    .lp .vc-hero .widget { margin-top: 28px; }
+    .lp .vc-hero .vc-rule { height: 1px; background: var(--color-grid); margin: 56px -32px 40px; }
+    .lp .vc-hero .vc-term { height: 280px; }
+    .lp .vc-hero .vc-room { height: 244px; }
+    @media (max-width: 900px) {
+      .lp .vc-hero .hero { padding: 48px 20px 0; }
+      .lp .vc-hero .copy { grid-template-columns: 1fr; gap: 24px; }
+      .lp .vc-hero .vc-rule { margin: 40px -20px 32px; }
+      .lp .vc-hero .vc-term { height: 340px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="doc">
+
+    <header class="doc-header">
+      <div class="doc-eyebrow">Step 10 · Hi-fi design</div>
+      <h1 class="doc-title">Hero: three ways to draw it</h1>
+      <p class="doc-subtitle">Round 1 of the homepage: Nav, Hero and Trust line. A is the hero you approved in step 9, as it is. B and C put the same terminal and heartbeat monitor in a new place on the page. All three play the same real build and Doctor run, so you compare the layout, not the animation.</p>
+      <div class="doc-meta">
+        <div><b>Section</b>1. Nav, 2. Hero (split), 3. Trust line (strip)</div>
+        <div><b>Brand</b>content/landing/brand.md</div>
+        <div><b>Date</b>2026-12-11</div>
+      </div>
+    </header>
+
+    <section class="variant">
+      <div class="variant-head">
+        <div class="variant-letter">A</div>
+        <div>
+          <h2 class="variant-name">The approved hero: text left, the run on the right</h2>
+          <p class="variant-tradeoff"><b>Best for</b> seeing the promise, the button and the failing build in the first screen, side by side. <b>· Weak at</b> giving the monitor room: its trace is as wide as the terminal only.</p>
+        </div>
+      </div>
+      <div class="preview-frame">
+        <div class="preview-frame-bar">Variant A · desktop</div>
+        <div class="preview lp">
+          <section id="va-hero" class="va-hero">
+          <div class="page">
+            <canvas class="bg" aria-hidden="true"></canvas>
+            <div class="glow"></div>
+            <div class="demo" aria-hidden="true">
+          <pre
+            class="roll"
+            data-diag="VITE0005:blocker:2050:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VUE0009:blocker:2350:14050 VUE0009:blocker:2350:14050 VUE0009:blocker:2350:14050 VUE0009:blocker:2350:14050 VUE0009:blocker:2350:14050 VUE0009:blocker:2350:14050 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0003:error:2800:14850 PINIA0003:error:2800:14850 PINIA0003:error:2800:14850 PINIA0005:error:2950:14850 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0005:error:3250:18050 TS0005:error:3250:18050 TS0005:error:3250:18050 TS0005:error:3250:18050 TS0005:error:3250:18050 TS0005:error:3250:18050 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 VITE0031:error:3400:26850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0027:error:3850:16450 VUE0027:error:3850:16450 VUE0027:error:3850:16450 VUE0027:error:3850:16450 VUE0027:error:3850:16450 VUE0027:error:3850:16450 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0029:error:4150:16450 VUE0029:error:4150:16450 VUE0029:error:4150:16450 VUE0029:error:4150:16450 VUE0029:error:4150:16450 VUE0029:error:4150:16450 VUE0053:error:4300:18850 VUE0053:error:4300:18850 VUE0053:error:4300:18850 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 TS0001:warn:5200:25250 TS0001:warn:5200:25250 TS0001:warn:5200:25250 TS0001:warn:5200:25250 TS0001:warn:5200:25250 TS0001:warn:5200:25250 TS0008:warn:5350:25250 TS0008:warn:5350:25250 TS0008:warn:5350:25250 TS0008:warn:5350:25250 TS0008:warn:5350:25250 TS0008:warn:5350:25250 TS0008:warn:5350:18050 TS0008:warn:5350:18050 TS0008:warn:5350:18050 TS0008:warn:5350:18050 TS0008:warn:5350:18050 TS0008:warn:5350:18050 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0015:warn:5500:25250 TS0015:warn:5500:25250 TS0015:warn:5500:25250 TS0015:warn:5500:25250 TS0015:warn:5500:25250 TS0015:warn:5500:25250 VITE0006:warn:5650:26850 VITE0006:warn:5650:13250 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22050 VUE0022:warn:5950:22050 VUE0022:warn:5950:22050 VUE0022:warn:5950:22050 VUE0022:warn:5950:22050 VUE0022:warn:5950:22050 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:27650 DS0007:info:6400:27650 DS0007:info:6400:27650 DS0007:info:6400:27650 PINIA0002:info:6550:30050 PINIA0002:info:6550:30050 PINIA0002:info:6550:29250 PINIA0002:info:6550:29250 PINIA0002:info:6550:29250 PINIA0002:info:6550:29250 PINIA0002:info:6550:29250 PINIA0002:info:6550:29250 PINIA0002:info:6550:14850 PINIA0002:info:6550:14850 PINIA0002:info:6550:14850 PINIA0002:info:6550:14850 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 VITE0007:info:6850:26850 VITE0007:info:6850:13250 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0023:info:7150:30050 VUE0023:info:7150:30050 VUE0023:info:7150:30050 VUE0023:info:7150:30050 VUE0023:info:7150:30050 VUE0023:info:7150:30050 VUE0039:info:7300:23650 VUE0039:info:7300:23650 VUE0039:info:7300:23650 VUE0039:info:7300:23650 VUE0039:info:7300:23650 VUE0039:info:7300:23650 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0006:warn:11450:24450 PINIA0006:warn:11450:24450 PINIA0006:warn:11450:24450 PINIA0006:warn:11450:24450 PINIA0006:warn:11450:24450 PINIA0006:warn:11450:24450"
+            data-clean="30050"
+          ><span class="l cmd" data-at="0">$ <span class="typed" data-from="300" data-to="900">npx vite build</span><span class="cur" data-from="300" data-until="1050"></span></span>
+<span class="l dim" data-at="1050">vite v8.4.1 building client environment for production...</span>
+<span class="l dim" data-at="1250">transforming...</span>
+<span class="l fail" data-at="1600">✗ Build failed in 1.45s</span>
+<span class="l dim" data-at="1660">error during build:</span>
+<span class="l res" data-at="1720">[plugin vite-doctor]</span>
+<span class="l sec blocker" data-at="1900" data-gone="14050">Blockers (19)</span>
+<span class="l head blocker" data-at="2050" data-code="VITE0005" data-sev="blocker" data-gone="13250">VITE0005  <span class="dim">Do not expose secrets through Vite define · 1 Diagnostic · heuristic-medium</span></span>
+<span class="l head blocker" data-at="2200" data-code="VITE0009" data-sev="blocker" data-gone="13250">VITE0009  <span class="dim">Do not read secret-looking env vars in client code · 12 Diagnostics · heuristic-medium</span></span>
+<span class="l head blocker" data-at="2350" data-code="VUE0009" data-sev="blocker" data-gone="14050">VUE0009  <span class="dim">Restrict v-html to trusted HTML · 6 Diagnostics · heuristic-low</span></span>
+<span class="l sec error" data-at="2500" data-gone="26850">Errors (84)</span>
+<span class="l head error" data-at="2650" data-code="PINIA0001" data-sev="error" data-gone="14850">PINIA0001  <span class="dim">Give every Pinia store a unique id · 8 Diagnostics · heuristic-medium</span></span>
+<span class="l head error" data-at="2800" data-code="PINIA0003" data-sev="error" data-gone="14850">PINIA0003  <span class="dim">Don&#x27;t let setup stores read each other&#x27;s state during setup · 3 Diagnostics · heuristic-high</span></span>
+<span class="l head error" data-at="2950" data-code="PINIA0005" data-sev="error" data-gone="14850">PINIA0005  <span class="dim">Destructure store state and getters through storeToRefs() · 1 Diagnostic · heuristic-high</span></span>
+<span class="l head error" data-at="3100" data-code="TS0004" data-sev="error" data-gone="17250">TS0004  <span class="dim">Do not let callers invent result types · 12 Diagnostics · proven</span></span>
+<span class="l head error" data-at="3250" data-code="TS0005" data-sev="error" data-gone="18050">TS0005  <span class="dim">Validate deserialized values before typing them · 18 Diagnostics · heuristic-high</span></span>
+<span class="l head error" data-at="3400" data-code="VITE0031" data-sev="error" data-gone="26850">VITE0031  <span class="dim">Do not pass every loaded env variable to define · 1 Diagnostic · heuristic-high</span></span>
+<span class="l head error" data-at="3550" data-code="VUE0004" data-sev="error" data-gone="18850">VUE0004  <span class="dim">Clean up lifecycle resources · 10 Diagnostics · heuristic-medium</span></span>
+<span class="l head error" data-at="3700" data-code="VUE0006" data-sev="error" data-gone="15650">VUE0006  <span class="dim">Use .value when refs are operands · 8 Diagnostics · proven</span></span>
+<span class="l head error" data-at="3850" data-code="VUE0027" data-sev="error" data-gone="16450">VUE0027  <span class="dim">Do not mutate props · 6 Diagnostics · proven</span></span>
+<span class="l head error" data-at="4000" data-code="VUE0028" data-sev="error" data-gone="15650">VUE0028  <span class="dim">Keep computed getters pure and synchronous · 8 Diagnostics · heuristic-high</span></span>
+<span class="l head error" data-at="4150" data-code="VUE0029" data-sev="error" data-gone="16450">VUE0029  <span class="dim">Do not read v-for variables in v-if on the same element · 6 Diagnostics · proven</span></span>
+<span class="l head error" data-at="4300" data-code="VUE0053" data-sev="error" data-gone="18850">VUE0053  <span class="dim">Route redirects must not form a cycle · 3 Diagnostics · proven</span></span>
+<span class="l sec warn" data-at="4450" data-gone="26850">Warnings (162)</span>
+<span class="l head warn" data-at="4600" data-code="DS0002" data-sev="warn" data-gone="21250">DS0002  <span class="dim">Use design-system color tokens · 46 Diagnostics · heuristic-medium</span></span>
+<span class="l head warn" data-at="4750" data-code="DS0003" data-sev="warn" data-gone="22050">DS0003  <span class="dim">Avoid arbitrary Tailwind values · 12 Diagnostics · heuristic-high</span></span>
+<span class="l head warn" data-at="4900" data-code="DS0004" data-sev="warn" data-gone="20450">DS0004  <span class="dim">Avoid inline styles · 8 Diagnostics · heuristic-high</span></span>
+<span class="l head warn" data-at="5050" data-code="PINIA0007" data-sev="warn" data-gone="24450">PINIA0007  <span class="dim">Return every ref and reactive() a setup store changes · 8 Diagnostics · heuristic-high</span></span>
+<span class="l head warn" data-at="5200" data-code="TS0001" data-sev="warn" data-gone="25250">TS0001  <span class="dim">Do not chain type assertions · 6 Diagnostics · proven</span></span>
+<span class="l head warn" data-at="5350" data-code="TS0008" data-sev="warn" data-gone="25250">TS0008  <span class="dim">Explain necessary type assertions · 24 Diagnostics · proven</span></span>
+<span class="l head warn" data-at="5500" data-code="TS0015" data-sev="warn" data-gone="25250">TS0015  <span class="dim">Do not look up runtime keys in plain-object records · 6 Diagnostics · heuristic-medium</span></span>
+<span class="l head warn" data-at="5650" data-code="VITE0006" data-sev="warn" data-gone="26850">VITE0006  <span class="dim">Type custom Vite define globals · 2 Diagnostics · heuristic-medium</span></span>
+<span class="l head warn" data-at="5800" data-code="VITE0011" data-sev="warn" data-gone="19650">VITE0011  <span class="dim">Type Vite environment variables · 12 Diagnostics · heuristic-medium</span></span>
+<span class="l head warn" data-at="5950" data-code="VUE0022" data-sev="warn" data-gone="22850">VUE0022  <span class="dim">Require explicit button type · 28 Diagnostics · proven</span></span>
+<span class="l head warn" data-at="6100" data-code="VUE0037" data-sev="warn" data-gone="23650">VUE0037  <span class="dim">Remove props the component never reads · 10 Diagnostics · heuristic-high</span></span>
+<span class="l sec info" data-at="6250" data-gone="30050">Info (70)</span>
+<span class="l head info" data-at="6400" data-code="DS0007" data-sev="info" data-gone="28450">DS0007  <span class="dim">Use the project&#x27;s component instead of a raw element · 28 Diagnostics · proven</span></span>
+<span class="l head info" data-at="6550" data-code="PINIA0002" data-sev="info" data-gone="30050">PINIA0002  <span class="dim">Name store composables after their id · 12 Diagnostics · proven</span></span>
+<span class="l head info" data-at="6700" data-code="TS0012" data-sev="info" data-gone="30050">TS0012  <span class="dim">Review adjacent eager array transformations · 8 Diagnostics · proven</span></span>
+<span class="l head info" data-at="6850" data-code="VITE0007" data-sev="info" data-gone="26850">VITE0007  <span class="dim">Remove unused Vite define constants · 2 Diagnostics · heuristic-medium</span></span>
+<span class="l head info" data-at="7000" data-code="VUE0017" data-sev="info" data-gone="30050">VUE0017  <span class="dim">Prefer useTemplateRef for template refs · 8 Diagnostics · heuristic-high</span></span>
+<span class="l head info" data-at="7150" data-code="VUE0023" data-sev="info" data-gone="30050">VUE0023  <span class="dim">Prefer same-name prop shorthand · 6 Diagnostics · proven</span></span>
+<span class="l head info" data-at="7300" data-code="VUE0039" data-sev="info" data-gone="23650">VUE0039  <span class="dim">Remove props no caller passes · 6 Diagnostics · heuristic-medium</span></span>
+<span class="l cmd doctor" data-at="9250" data-enter="10750">$ <span class="typed" data-from="9250" data-to="10750">npx vite-doctor . --watch</span><span class="cur" data-from="9250" data-until="11450"></span></span>
+<span class="l rerun status" data-at="13130" data-until="13930">[vite-doctor] vite.config.ts changed, rerunning</span>
+<span class="l rerun status" data-at="13930" data-until="14730">[vite-doctor] src/components/RefundNotes.vue changed, rerunning</span>
+<span class="l rerun status" data-at="14730" data-until="15530">[vite-doctor] src/stores/vendorSession.ts changed, rerunning</span>
+<span class="l rerun status" data-at="15530" data-until="16330">[vite-doctor] src/components/ShipmentBadge.vue changed, rerunning</span>
+<span class="l rerun status" data-at="16330" data-until="17130">[vite-doctor] src/components/RefundNotes.vue changed, rerunning</span>
+<span class="l rerun status" data-at="17130" data-until="17930">[vite-doctor] src/lib/api/order.ts changed, rerunning</span>
+<span class="l rerun status" data-at="17930" data-until="18730">[vite-doctor] src/lib/guestToken.ts changed, rerunning</span>
+<span class="l rerun status" data-at="18730" data-until="19530">[vite-doctor] src/router.ts changed, rerunning</span>
+<span class="l rerun status" data-at="19530" data-until="20330">[vite-doctor] src/lib/api/refund.ts changed, rerunning</span>
+<span class="l rerun status" data-at="20330" data-until="21130">[vite-doctor] src/components/OrderBadge.vue changed, rerunning</span>
+<span class="l rerun status" data-at="21130" data-until="21930">[vite-doctor] src/views/RefundView.vue changed, rerunning</span>
+<span class="l rerun status" data-at="21930" data-until="22730">[vite-doctor] src/components/InvoiceNotes.vue changed, rerunning</span>
+<span class="l rerun status" data-at="22730" data-until="23530">[vite-doctor] src/views/RefundView.vue changed, rerunning</span>
+<span class="l rerun status" data-at="23530" data-until="24330">[vite-doctor] src/components/SupplierCard.vue changed, rerunning</span>
+<span class="l rerun status" data-at="24330" data-until="25130">[vite-doctor] src/lib/couponTracker.ts changed, rerunning</span>
+<span class="l rerun status" data-at="25130" data-until="25930">[vite-doctor] src/lib/customerToken.ts changed, rerunning</span>
+<span class="l rerun status" data-at="25930" data-until="26730">[vite-doctor] src/lib/guestToken.ts changed, rerunning</span>
+<span class="l rerun status" data-at="26730" data-until="27530">[vite-doctor] vite.config.ts changed, rerunning</span>
+<span class="l rerun status" data-at="27530" data-until="28330">[vite-doctor] src/components/OrderNotes.vue changed, rerunning</span>
+<span class="l rerun status" data-at="28330" data-until="29130">[vite-doctor] src/views/RefundView.vue changed, rerunning</span>
+<span class="l rerun status" data-at="29130" data-until="29930">[vite-doctor] src/stores/categoryDraft.ts changed, rerunning</span>
+<span class="l rerun status" data-at="29930" data-until="1000000">[vite-doctor] src/views/RefundView.vue changed, rerunning</span>
+<span class="l count status" data-at="11450" data-until="13130">  <span class="b">19 blockers</span>, <span class="e">91 errors</span>, <span class="w">168 warnings</span>, <span class="i">70 info</span></span>
+<span class="l count status" data-at="13250" data-until="13930">  <span class="b">6 blockers</span>, <span class="e">91 errors</span>, <span class="w">167 warnings</span>, <span class="i">69 info</span></span>
+<span class="l count status" data-at="14050" data-until="14730">  0 blockers, <span class="e">91 errors</span>, <span class="w">167 warnings</span>, <span class="i">69 info</span></span>
+<span class="l count status" data-at="14850" data-until="15530">  0 blockers, <span class="e">72 errors</span>, <span class="w">167 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="15650" data-until="16330">  0 blockers, <span class="e">56 errors</span>, <span class="w">167 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="16450" data-until="17130">  0 blockers, <span class="e">44 errors</span>, <span class="w">167 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="17250" data-until="17930">  0 blockers, <span class="e">20 errors</span>, <span class="w">155 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="18050" data-until="18730">  0 blockers, <span class="e">14 errors</span>, <span class="w">149 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="18850" data-until="19530">  0 blockers, <span class="e">1 errors</span>, <span class="w">149 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="19650" data-until="20330">  0 blockers, <span class="e">1 errors</span>, <span class="w">137 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="20450" data-until="21130">  0 blockers, <span class="e">1 errors</span>, <span class="w">93 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="21250" data-until="21930">  0 blockers, <span class="e">1 errors</span>, <span class="w">83 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="22050" data-until="22730">  0 blockers, <span class="e">1 errors</span>, <span class="w">65 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="22850" data-until="23530">  0 blockers, <span class="e">1 errors</span>, <span class="w">43 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="23650" data-until="24330">  0 blockers, <span class="e">1 errors</span>, <span class="w">33 warnings</span>, <span class="i">59 info</span></span>
+<span class="l count status" data-at="24450" data-until="25130">  0 blockers, <span class="e">1 errors</span>, <span class="w">19 warnings</span>, <span class="i">59 info</span></span>
+<span class="l count status" data-at="25250" data-until="25930">  0 blockers, <span class="e">1 errors</span>, <span class="w">1 warnings</span>, <span class="i">59 info</span></span>
+<span class="l count status" data-at="26050" data-until="26730">  0 blockers, <span class="e">1 errors</span>, <span class="w">1 warnings</span>, <span class="i">59 info</span></span>
+<span class="l count status" data-at="26850" data-until="27530">  0 blockers, 0 errors, 0 warnings, <span class="i">58 info</span></span>
+<span class="l count status" data-at="27650" data-until="28330">  0 blockers, 0 errors, 0 warnings, <span class="i">54 info</span></span>
+<span class="l count status" data-at="28450" data-until="29130">  0 blockers, 0 errors, 0 warnings, <span class="i">30 info</span></span>
+<span class="l count status" data-at="29250" data-until="29930">  0 blockers, 0 errors, 0 warnings, <span class="i">24 info</span></span>
+<span class="l count status clean" data-at="30050" data-until="1000000">  0 blockers, 0 errors, 0 warnings, 0 info</span>
+<span class="l codes" data-at="11450" data-until="30050">  Codes: <span class="tok blocker" data-code="VITE0005" data-n="1@11450 0@13250" data-gone="13250">VITE0005 ×<span class="n">1</span>, </span><span class="tok blocker" data-code="VITE0009" data-n="12@11450 0@13250" data-gone="13250">VITE0009 ×<span class="n">12</span>, </span><span class="tok blocker" data-code="VUE0009" data-n="6@11450 0@14050" data-gone="14050">VUE0009 ×<span class="n">6</span>, </span><span class="tok error" data-code="PINIA0001" data-n="8@11450 0@14850" data-gone="14850">PINIA0001 ×<span class="n">8</span>, </span><span class="tok error" data-code="PINIA0003" data-n="3@11450 0@14850" data-gone="14850">PINIA0003 ×<span class="n">3</span>, </span><span class="tok error" data-code="PINIA0005" data-n="8@11450 0@14850" data-gone="14850">PINIA0005 ×<span class="n">8</span>, </span><span class="tok error" data-code="TS0004" data-n="12@11450 0@17250" data-gone="17250">TS0004 ×<span class="n">12</span>, </span><span class="tok error" data-code="TS0005" data-n="18@11450 6@17250 0@18050" data-gone="18050">TS0005 ×<span class="n">18</span>, </span><span class="tok error" data-code="VITE0031" data-n="1@11450 0@26850" data-gone="26850">VITE0031 ×<span class="n">1</span>, </span><span class="tok error" data-code="VUE0004" data-n="10@11450 0@18850" data-gone="18850">VUE0004 ×<span class="n">10</span>, </span><span class="tok error" data-code="VUE0006" data-n="8@11450 0@15650" data-gone="15650">VUE0006 ×<span class="n">8</span>, </span><span class="tok error" data-code="VUE0027" data-n="6@11450 0@16450" data-gone="16450">VUE0027 ×<span class="n">6</span>, </span><span class="tok error" data-code="VUE0028" data-n="8@11450 0@15650" data-gone="15650">VUE0028 ×<span class="n">8</span>, </span><span class="tok error" data-code="VUE0029" data-n="6@11450 0@16450" data-gone="16450">VUE0029 ×<span class="n">6</span>, </span><span class="tok error" data-code="VUE0053" data-n="3@11450 0@18850" data-gone="18850">VUE0053 ×<span class="n">3</span>, </span><span class="tok warn" data-code="DS0002" data-n="46@11450 10@20450 0@21250" data-gone="21250">DS0002 ×<span class="n">46</span>, </span><span class="tok warn" data-code="DS0003" data-n="12@11450 0@22050" data-gone="22050">DS0003 ×<span class="n">12</span>, </span><span class="tok warn" data-code="DS0004" data-n="8@11450 0@20450" data-gone="20450">DS0004 ×<span class="n">8</span>, </span><span class="tok warn" data-code="PINIA0006" data-n="6@11450 0@24450" data-gone="24450">PINIA0006 ×<span class="n">6</span>, </span><span class="tok warn" data-code="PINIA0007" data-n="8@11450 0@24450" data-gone="24450">PINIA0007 ×<span class="n">8</span>, </span><span class="tok warn" data-code="TS0001" data-n="6@11450 0@25250" data-gone="25250">TS0001 ×<span class="n">6</span>, </span><span class="tok warn" data-code="TS0008" data-n="24@11450 12@17250 6@18050 0@25250" data-gone="25250">TS0008 ×<span class="n">24</span>, </span><span class="tok warn" data-code="TS0015" data-n="6@11450 0@25250" data-gone="25250">TS0015 ×<span class="n">6</span>, </span><span class="tok warn" data-code="VITE0006" data-n="2@11450 1@13250 0@26850" data-gone="26850">VITE0006 ×<span class="n">2</span>, </span><span class="tok warn" data-code="VITE0011" data-n="12@11450 0@19650" data-gone="19650">VITE0011 ×<span class="n">12</span>, </span><span class="tok warn" data-code="VUE0022" data-n="28@11450 22@22050 0@22850" data-gone="22850">VUE0022 ×<span class="n">28</span>, </span><span class="tok warn" data-code="VUE0037" data-n="10@11450 0@23650" data-gone="23650">VUE0037 ×<span class="n">10</span>, </span><span class="tok info" data-code="DS0007" data-n="28@11450 24@27650 0@28450" data-gone="28450">DS0007 ×<span class="n">28</span>, </span><span class="tok info" data-code="PINIA0002" data-n="12@11450 8@14850 2@29250 0@30050" data-gone="30050">PINIA0002 ×<span class="n">12</span>, </span><span class="tok info" data-code="TS0012" data-n="8@11450 0@30050" data-gone="30050">TS0012 ×<span class="n">8</span>, </span><span class="tok info" data-code="VITE0007" data-n="2@11450 1@13250 0@26850" data-gone="26850">VITE0007 ×<span class="n">2</span>, </span><span class="tok info" data-code="VUE0017" data-n="8@11450 0@30050" data-gone="30050">VUE0017 ×<span class="n">8</span>, </span><span class="tok info" data-code="VUE0023" data-n="6@11450 0@30050" data-gone="30050">VUE0023 ×<span class="n">6</span>, </span><span class="tok info" data-code="VUE0039" data-n="6@11450 0@23650" data-gone="23650">VUE0039 ×<span class="n">6</span></span></span></pre>
+        </div>
+            <div class="frame">
+            <nav class="nav">
+              <span class="logo">Vite <b>Doctor</b></span>
+              <a href="#">How it works</a><a href="#">Pricing</a><a href="#">FAQ</a>
+              <button class="btn">Copy prompt</button>
+            </nav>
+            <div class="hero">
+              <div class="copy">
+              <h1>Stop telling your agent which API <em>your stack</em> uses.</h1>
+              <p class="sub">
+                Paste one prompt into Claude Code, Cursor or Codex and leave it working. Your agent
+                runs Vite Doctor on your Vite, Vue or Nuxt repo, looks up remediation and docs to
+                update the code, and reruns.
+              </p>
+              <div class="widget">
+                <div class="tabs"><span class="on">Copy prompt</span><span>Terminal</span></div>
+                <div class="widget-row">
+                  <code>npx vite-doctor .</code><button class="btn">Copy prompt</button>
+                </div>
+              </div>
+              <p class="next">
+                Free and MIT. The Terminal command doesn't edit source; the copied prompt asks your
+                agent to make changes.
+              </p>
+              <p class="ctas2"><a class="btn-secondary" href="#">Get started</a></p>
+              </div>
+              <div class="term"></div>
+            </div>
+            <p class="trust">19,000 npm downloads a week, Nov 23 to 29, 2026.</p>
+            </div>
+          </div>
+          </section>
+        </div>
+      </div>
+      <div class="variant-analysis">
+        <div class="analysis-block"><h4>What works</h4><p>Everything is in one screen at 1440 × 900: the headline on the left, the build failing and Doctor fixing it on the right, the count appearing with Doctor's first summary. It is the hero of 14 rounds of review, unchanged. The only change: on a phone there is now room under the terminal, so the monitor no longer runs into the trust line.</p></div>
+        <div class="analysis-block is-risk"><h4>What risks</h4><p>The terminal moves while the visitor reads the headline, so the two compete for the first look. On a phone the monitor comes after the button, the line under it and the whole terminal.</p></div>
+        <div class="analysis-block is-pick"><h4>Pick this if</h4><p>you want the hero exactly as approved.</p></div>
+      </div>
+    </section>
+
+    <section class="variant">
+      <div class="variant-head">
+        <div class="variant-letter">B</div>
+        <div>
+          <h2 class="variant-name">Centered: read first, then watch (layout centered)</h2>
+          <p class="variant-tradeoff"><b>Best for</b> a calm first read: the headline, the prompt box and the button on one line down the middle, the run under them. <b>· Weak at</b> the first screen: on a laptop only the top of the terminal shows, and the monitor is below the fold.</p>
+        </div>
+      </div>
+      <div class="preview-frame">
+        <div class="preview-frame-bar">Variant B · desktop</div>
+        <div class="preview lp">
+          <section id="vb-hero" class="vb-hero">
+          <div class="page">
+            <canvas class="bg" aria-hidden="true"></canvas>
+            <div class="glow"></div>
+            <div class="demo" aria-hidden="true">
+          <pre
+            class="roll"
+            data-diag="VITE0005:blocker:2050:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VUE0009:blocker:2350:14050 VUE0009:blocker:2350:14050 VUE0009:blocker:2350:14050 VUE0009:blocker:2350:14050 VUE0009:blocker:2350:14050 VUE0009:blocker:2350:14050 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0003:error:2800:14850 PINIA0003:error:2800:14850 PINIA0003:error:2800:14850 PINIA0005:error:2950:14850 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0005:error:3250:18050 TS0005:error:3250:18050 TS0005:error:3250:18050 TS0005:error:3250:18050 TS0005:error:3250:18050 TS0005:error:3250:18050 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 VITE0031:error:3400:26850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0027:error:3850:16450 VUE0027:error:3850:16450 VUE0027:error:3850:16450 VUE0027:error:3850:16450 VUE0027:error:3850:16450 VUE0027:error:3850:16450 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0029:error:4150:16450 VUE0029:error:4150:16450 VUE0029:error:4150:16450 VUE0029:error:4150:16450 VUE0029:error:4150:16450 VUE0029:error:4150:16450 VUE0053:error:4300:18850 VUE0053:error:4300:18850 VUE0053:error:4300:18850 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 TS0001:warn:5200:25250 TS0001:warn:5200:25250 TS0001:warn:5200:25250 TS0001:warn:5200:25250 TS0001:warn:5200:25250 TS0001:warn:5200:25250 TS0008:warn:5350:25250 TS0008:warn:5350:25250 TS0008:warn:5350:25250 TS0008:warn:5350:25250 TS0008:warn:5350:25250 TS0008:warn:5350:25250 TS0008:warn:5350:18050 TS0008:warn:5350:18050 TS0008:warn:5350:18050 TS0008:warn:5350:18050 TS0008:warn:5350:18050 TS0008:warn:5350:18050 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0015:warn:5500:25250 TS0015:warn:5500:25250 TS0015:warn:5500:25250 TS0015:warn:5500:25250 TS0015:warn:5500:25250 TS0015:warn:5500:25250 VITE0006:warn:5650:26850 VITE0006:warn:5650:13250 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22050 VUE0022:warn:5950:22050 VUE0022:warn:5950:22050 VUE0022:warn:5950:22050 VUE0022:warn:5950:22050 VUE0022:warn:5950:22050 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:27650 DS0007:info:6400:27650 DS0007:info:6400:27650 DS0007:info:6400:27650 PINIA0002:info:6550:30050 PINIA0002:info:6550:30050 PINIA0002:info:6550:29250 PINIA0002:info:6550:29250 PINIA0002:info:6550:29250 PINIA0002:info:6550:29250 PINIA0002:info:6550:29250 PINIA0002:info:6550:29250 PINIA0002:info:6550:14850 PINIA0002:info:6550:14850 PINIA0002:info:6550:14850 PINIA0002:info:6550:14850 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 VITE0007:info:6850:26850 VITE0007:info:6850:13250 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0023:info:7150:30050 VUE0023:info:7150:30050 VUE0023:info:7150:30050 VUE0023:info:7150:30050 VUE0023:info:7150:30050 VUE0023:info:7150:30050 VUE0039:info:7300:23650 VUE0039:info:7300:23650 VUE0039:info:7300:23650 VUE0039:info:7300:23650 VUE0039:info:7300:23650 VUE0039:info:7300:23650 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0006:warn:11450:24450 PINIA0006:warn:11450:24450 PINIA0006:warn:11450:24450 PINIA0006:warn:11450:24450 PINIA0006:warn:11450:24450 PINIA0006:warn:11450:24450"
+            data-clean="30050"
+          ><span class="l cmd" data-at="0">$ <span class="typed" data-from="300" data-to="900">npx vite build</span><span class="cur" data-from="300" data-until="1050"></span></span>
+<span class="l dim" data-at="1050">vite v8.4.1 building client environment for production...</span>
+<span class="l dim" data-at="1250">transforming...</span>
+<span class="l fail" data-at="1600">✗ Build failed in 1.45s</span>
+<span class="l dim" data-at="1660">error during build:</span>
+<span class="l res" data-at="1720">[plugin vite-doctor]</span>
+<span class="l sec blocker" data-at="1900" data-gone="14050">Blockers (19)</span>
+<span class="l head blocker" data-at="2050" data-code="VITE0005" data-sev="blocker" data-gone="13250">VITE0005  <span class="dim">Do not expose secrets through Vite define · 1 Diagnostic · heuristic-medium</span></span>
+<span class="l head blocker" data-at="2200" data-code="VITE0009" data-sev="blocker" data-gone="13250">VITE0009  <span class="dim">Do not read secret-looking env vars in client code · 12 Diagnostics · heuristic-medium</span></span>
+<span class="l head blocker" data-at="2350" data-code="VUE0009" data-sev="blocker" data-gone="14050">VUE0009  <span class="dim">Restrict v-html to trusted HTML · 6 Diagnostics · heuristic-low</span></span>
+<span class="l sec error" data-at="2500" data-gone="26850">Errors (84)</span>
+<span class="l head error" data-at="2650" data-code="PINIA0001" data-sev="error" data-gone="14850">PINIA0001  <span class="dim">Give every Pinia store a unique id · 8 Diagnostics · heuristic-medium</span></span>
+<span class="l head error" data-at="2800" data-code="PINIA0003" data-sev="error" data-gone="14850">PINIA0003  <span class="dim">Don&#x27;t let setup stores read each other&#x27;s state during setup · 3 Diagnostics · heuristic-high</span></span>
+<span class="l head error" data-at="2950" data-code="PINIA0005" data-sev="error" data-gone="14850">PINIA0005  <span class="dim">Destructure store state and getters through storeToRefs() · 1 Diagnostic · heuristic-high</span></span>
+<span class="l head error" data-at="3100" data-code="TS0004" data-sev="error" data-gone="17250">TS0004  <span class="dim">Do not let callers invent result types · 12 Diagnostics · proven</span></span>
+<span class="l head error" data-at="3250" data-code="TS0005" data-sev="error" data-gone="18050">TS0005  <span class="dim">Validate deserialized values before typing them · 18 Diagnostics · heuristic-high</span></span>
+<span class="l head error" data-at="3400" data-code="VITE0031" data-sev="error" data-gone="26850">VITE0031  <span class="dim">Do not pass every loaded env variable to define · 1 Diagnostic · heuristic-high</span></span>
+<span class="l head error" data-at="3550" data-code="VUE0004" data-sev="error" data-gone="18850">VUE0004  <span class="dim">Clean up lifecycle resources · 10 Diagnostics · heuristic-medium</span></span>
+<span class="l head error" data-at="3700" data-code="VUE0006" data-sev="error" data-gone="15650">VUE0006  <span class="dim">Use .value when refs are operands · 8 Diagnostics · proven</span></span>
+<span class="l head error" data-at="3850" data-code="VUE0027" data-sev="error" data-gone="16450">VUE0027  <span class="dim">Do not mutate props · 6 Diagnostics · proven</span></span>
+<span class="l head error" data-at="4000" data-code="VUE0028" data-sev="error" data-gone="15650">VUE0028  <span class="dim">Keep computed getters pure and synchronous · 8 Diagnostics · heuristic-high</span></span>
+<span class="l head error" data-at="4150" data-code="VUE0029" data-sev="error" data-gone="16450">VUE0029  <span class="dim">Do not read v-for variables in v-if on the same element · 6 Diagnostics · proven</span></span>
+<span class="l head error" data-at="4300" data-code="VUE0053" data-sev="error" data-gone="18850">VUE0053  <span class="dim">Route redirects must not form a cycle · 3 Diagnostics · proven</span></span>
+<span class="l sec warn" data-at="4450" data-gone="26850">Warnings (162)</span>
+<span class="l head warn" data-at="4600" data-code="DS0002" data-sev="warn" data-gone="21250">DS0002  <span class="dim">Use design-system color tokens · 46 Diagnostics · heuristic-medium</span></span>
+<span class="l head warn" data-at="4750" data-code="DS0003" data-sev="warn" data-gone="22050">DS0003  <span class="dim">Avoid arbitrary Tailwind values · 12 Diagnostics · heuristic-high</span></span>
+<span class="l head warn" data-at="4900" data-code="DS0004" data-sev="warn" data-gone="20450">DS0004  <span class="dim">Avoid inline styles · 8 Diagnostics · heuristic-high</span></span>
+<span class="l head warn" data-at="5050" data-code="PINIA0007" data-sev="warn" data-gone="24450">PINIA0007  <span class="dim">Return every ref and reactive() a setup store changes · 8 Diagnostics · heuristic-high</span></span>
+<span class="l head warn" data-at="5200" data-code="TS0001" data-sev="warn" data-gone="25250">TS0001  <span class="dim">Do not chain type assertions · 6 Diagnostics · proven</span></span>
+<span class="l head warn" data-at="5350" data-code="TS0008" data-sev="warn" data-gone="25250">TS0008  <span class="dim">Explain necessary type assertions · 24 Diagnostics · proven</span></span>
+<span class="l head warn" data-at="5500" data-code="TS0015" data-sev="warn" data-gone="25250">TS0015  <span class="dim">Do not look up runtime keys in plain-object records · 6 Diagnostics · heuristic-medium</span></span>
+<span class="l head warn" data-at="5650" data-code="VITE0006" data-sev="warn" data-gone="26850">VITE0006  <span class="dim">Type custom Vite define globals · 2 Diagnostics · heuristic-medium</span></span>
+<span class="l head warn" data-at="5800" data-code="VITE0011" data-sev="warn" data-gone="19650">VITE0011  <span class="dim">Type Vite environment variables · 12 Diagnostics · heuristic-medium</span></span>
+<span class="l head warn" data-at="5950" data-code="VUE0022" data-sev="warn" data-gone="22850">VUE0022  <span class="dim">Require explicit button type · 28 Diagnostics · proven</span></span>
+<span class="l head warn" data-at="6100" data-code="VUE0037" data-sev="warn" data-gone="23650">VUE0037  <span class="dim">Remove props the component never reads · 10 Diagnostics · heuristic-high</span></span>
+<span class="l sec info" data-at="6250" data-gone="30050">Info (70)</span>
+<span class="l head info" data-at="6400" data-code="DS0007" data-sev="info" data-gone="28450">DS0007  <span class="dim">Use the project&#x27;s component instead of a raw element · 28 Diagnostics · proven</span></span>
+<span class="l head info" data-at="6550" data-code="PINIA0002" data-sev="info" data-gone="30050">PINIA0002  <span class="dim">Name store composables after their id · 12 Diagnostics · proven</span></span>
+<span class="l head info" data-at="6700" data-code="TS0012" data-sev="info" data-gone="30050">TS0012  <span class="dim">Review adjacent eager array transformations · 8 Diagnostics · proven</span></span>
+<span class="l head info" data-at="6850" data-code="VITE0007" data-sev="info" data-gone="26850">VITE0007  <span class="dim">Remove unused Vite define constants · 2 Diagnostics · heuristic-medium</span></span>
+<span class="l head info" data-at="7000" data-code="VUE0017" data-sev="info" data-gone="30050">VUE0017  <span class="dim">Prefer useTemplateRef for template refs · 8 Diagnostics · heuristic-high</span></span>
+<span class="l head info" data-at="7150" data-code="VUE0023" data-sev="info" data-gone="30050">VUE0023  <span class="dim">Prefer same-name prop shorthand · 6 Diagnostics · proven</span></span>
+<span class="l head info" data-at="7300" data-code="VUE0039" data-sev="info" data-gone="23650">VUE0039  <span class="dim">Remove props no caller passes · 6 Diagnostics · heuristic-medium</span></span>
+<span class="l cmd doctor" data-at="9250" data-enter="10750">$ <span class="typed" data-from="9250" data-to="10750">npx vite-doctor . --watch</span><span class="cur" data-from="9250" data-until="11450"></span></span>
+<span class="l rerun status" data-at="13130" data-until="13930">[vite-doctor] vite.config.ts changed, rerunning</span>
+<span class="l rerun status" data-at="13930" data-until="14730">[vite-doctor] src/components/RefundNotes.vue changed, rerunning</span>
+<span class="l rerun status" data-at="14730" data-until="15530">[vite-doctor] src/stores/vendorSession.ts changed, rerunning</span>
+<span class="l rerun status" data-at="15530" data-until="16330">[vite-doctor] src/components/ShipmentBadge.vue changed, rerunning</span>
+<span class="l rerun status" data-at="16330" data-until="17130">[vite-doctor] src/components/RefundNotes.vue changed, rerunning</span>
+<span class="l rerun status" data-at="17130" data-until="17930">[vite-doctor] src/lib/api/order.ts changed, rerunning</span>
+<span class="l rerun status" data-at="17930" data-until="18730">[vite-doctor] src/lib/guestToken.ts changed, rerunning</span>
+<span class="l rerun status" data-at="18730" data-until="19530">[vite-doctor] src/router.ts changed, rerunning</span>
+<span class="l rerun status" data-at="19530" data-until="20330">[vite-doctor] src/lib/api/refund.ts changed, rerunning</span>
+<span class="l rerun status" data-at="20330" data-until="21130">[vite-doctor] src/components/OrderBadge.vue changed, rerunning</span>
+<span class="l rerun status" data-at="21130" data-until="21930">[vite-doctor] src/views/RefundView.vue changed, rerunning</span>
+<span class="l rerun status" data-at="21930" data-until="22730">[vite-doctor] src/components/InvoiceNotes.vue changed, rerunning</span>
+<span class="l rerun status" data-at="22730" data-until="23530">[vite-doctor] src/views/RefundView.vue changed, rerunning</span>
+<span class="l rerun status" data-at="23530" data-until="24330">[vite-doctor] src/components/SupplierCard.vue changed, rerunning</span>
+<span class="l rerun status" data-at="24330" data-until="25130">[vite-doctor] src/lib/couponTracker.ts changed, rerunning</span>
+<span class="l rerun status" data-at="25130" data-until="25930">[vite-doctor] src/lib/customerToken.ts changed, rerunning</span>
+<span class="l rerun status" data-at="25930" data-until="26730">[vite-doctor] src/lib/guestToken.ts changed, rerunning</span>
+<span class="l rerun status" data-at="26730" data-until="27530">[vite-doctor] vite.config.ts changed, rerunning</span>
+<span class="l rerun status" data-at="27530" data-until="28330">[vite-doctor] src/components/OrderNotes.vue changed, rerunning</span>
+<span class="l rerun status" data-at="28330" data-until="29130">[vite-doctor] src/views/RefundView.vue changed, rerunning</span>
+<span class="l rerun status" data-at="29130" data-until="29930">[vite-doctor] src/stores/categoryDraft.ts changed, rerunning</span>
+<span class="l rerun status" data-at="29930" data-until="1000000">[vite-doctor] src/views/RefundView.vue changed, rerunning</span>
+<span class="l count status" data-at="11450" data-until="13130">  <span class="b">19 blockers</span>, <span class="e">91 errors</span>, <span class="w">168 warnings</span>, <span class="i">70 info</span></span>
+<span class="l count status" data-at="13250" data-until="13930">  <span class="b">6 blockers</span>, <span class="e">91 errors</span>, <span class="w">167 warnings</span>, <span class="i">69 info</span></span>
+<span class="l count status" data-at="14050" data-until="14730">  0 blockers, <span class="e">91 errors</span>, <span class="w">167 warnings</span>, <span class="i">69 info</span></span>
+<span class="l count status" data-at="14850" data-until="15530">  0 blockers, <span class="e">72 errors</span>, <span class="w">167 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="15650" data-until="16330">  0 blockers, <span class="e">56 errors</span>, <span class="w">167 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="16450" data-until="17130">  0 blockers, <span class="e">44 errors</span>, <span class="w">167 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="17250" data-until="17930">  0 blockers, <span class="e">20 errors</span>, <span class="w">155 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="18050" data-until="18730">  0 blockers, <span class="e">14 errors</span>, <span class="w">149 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="18850" data-until="19530">  0 blockers, <span class="e">1 errors</span>, <span class="w">149 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="19650" data-until="20330">  0 blockers, <span class="e">1 errors</span>, <span class="w">137 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="20450" data-until="21130">  0 blockers, <span class="e">1 errors</span>, <span class="w">93 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="21250" data-until="21930">  0 blockers, <span class="e">1 errors</span>, <span class="w">83 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="22050" data-until="22730">  0 blockers, <span class="e">1 errors</span>, <span class="w">65 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="22850" data-until="23530">  0 blockers, <span class="e">1 errors</span>, <span class="w">43 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="23650" data-until="24330">  0 blockers, <span class="e">1 errors</span>, <span class="w">33 warnings</span>, <span class="i">59 info</span></span>
+<span class="l count status" data-at="24450" data-until="25130">  0 blockers, <span class="e">1 errors</span>, <span class="w">19 warnings</span>, <span class="i">59 info</span></span>
+<span class="l count status" data-at="25250" data-until="25930">  0 blockers, <span class="e">1 errors</span>, <span class="w">1 warnings</span>, <span class="i">59 info</span></span>
+<span class="l count status" data-at="26050" data-until="26730">  0 blockers, <span class="e">1 errors</span>, <span class="w">1 warnings</span>, <span class="i">59 info</span></span>
+<span class="l count status" data-at="26850" data-until="27530">  0 blockers, 0 errors, 0 warnings, <span class="i">58 info</span></span>
+<span class="l count status" data-at="27650" data-until="28330">  0 blockers, 0 errors, 0 warnings, <span class="i">54 info</span></span>
+<span class="l count status" data-at="28450" data-until="29130">  0 blockers, 0 errors, 0 warnings, <span class="i">30 info</span></span>
+<span class="l count status" data-at="29250" data-until="29930">  0 blockers, 0 errors, 0 warnings, <span class="i">24 info</span></span>
+<span class="l count status clean" data-at="30050" data-until="1000000">  0 blockers, 0 errors, 0 warnings, 0 info</span>
+<span class="l codes" data-at="11450" data-until="30050">  Codes: <span class="tok blocker" data-code="VITE0005" data-n="1@11450 0@13250" data-gone="13250">VITE0005 ×<span class="n">1</span>, </span><span class="tok blocker" data-code="VITE0009" data-n="12@11450 0@13250" data-gone="13250">VITE0009 ×<span class="n">12</span>, </span><span class="tok blocker" data-code="VUE0009" data-n="6@11450 0@14050" data-gone="14050">VUE0009 ×<span class="n">6</span>, </span><span class="tok error" data-code="PINIA0001" data-n="8@11450 0@14850" data-gone="14850">PINIA0001 ×<span class="n">8</span>, </span><span class="tok error" data-code="PINIA0003" data-n="3@11450 0@14850" data-gone="14850">PINIA0003 ×<span class="n">3</span>, </span><span class="tok error" data-code="PINIA0005" data-n="8@11450 0@14850" data-gone="14850">PINIA0005 ×<span class="n">8</span>, </span><span class="tok error" data-code="TS0004" data-n="12@11450 0@17250" data-gone="17250">TS0004 ×<span class="n">12</span>, </span><span class="tok error" data-code="TS0005" data-n="18@11450 6@17250 0@18050" data-gone="18050">TS0005 ×<span class="n">18</span>, </span><span class="tok error" data-code="VITE0031" data-n="1@11450 0@26850" data-gone="26850">VITE0031 ×<span class="n">1</span>, </span><span class="tok error" data-code="VUE0004" data-n="10@11450 0@18850" data-gone="18850">VUE0004 ×<span class="n">10</span>, </span><span class="tok error" data-code="VUE0006" data-n="8@11450 0@15650" data-gone="15650">VUE0006 ×<span class="n">8</span>, </span><span class="tok error" data-code="VUE0027" data-n="6@11450 0@16450" data-gone="16450">VUE0027 ×<span class="n">6</span>, </span><span class="tok error" data-code="VUE0028" data-n="8@11450 0@15650" data-gone="15650">VUE0028 ×<span class="n">8</span>, </span><span class="tok error" data-code="VUE0029" data-n="6@11450 0@16450" data-gone="16450">VUE0029 ×<span class="n">6</span>, </span><span class="tok error" data-code="VUE0053" data-n="3@11450 0@18850" data-gone="18850">VUE0053 ×<span class="n">3</span>, </span><span class="tok warn" data-code="DS0002" data-n="46@11450 10@20450 0@21250" data-gone="21250">DS0002 ×<span class="n">46</span>, </span><span class="tok warn" data-code="DS0003" data-n="12@11450 0@22050" data-gone="22050">DS0003 ×<span class="n">12</span>, </span><span class="tok warn" data-code="DS0004" data-n="8@11450 0@20450" data-gone="20450">DS0004 ×<span class="n">8</span>, </span><span class="tok warn" data-code="PINIA0006" data-n="6@11450 0@24450" data-gone="24450">PINIA0006 ×<span class="n">6</span>, </span><span class="tok warn" data-code="PINIA0007" data-n="8@11450 0@24450" data-gone="24450">PINIA0007 ×<span class="n">8</span>, </span><span class="tok warn" data-code="TS0001" data-n="6@11450 0@25250" data-gone="25250">TS0001 ×<span class="n">6</span>, </span><span class="tok warn" data-code="TS0008" data-n="24@11450 12@17250 6@18050 0@25250" data-gone="25250">TS0008 ×<span class="n">24</span>, </span><span class="tok warn" data-code="TS0015" data-n="6@11450 0@25250" data-gone="25250">TS0015 ×<span class="n">6</span>, </span><span class="tok warn" data-code="VITE0006" data-n="2@11450 1@13250 0@26850" data-gone="26850">VITE0006 ×<span class="n">2</span>, </span><span class="tok warn" data-code="VITE0011" data-n="12@11450 0@19650" data-gone="19650">VITE0011 ×<span class="n">12</span>, </span><span class="tok warn" data-code="VUE0022" data-n="28@11450 22@22050 0@22850" data-gone="22850">VUE0022 ×<span class="n">28</span>, </span><span class="tok warn" data-code="VUE0037" data-n="10@11450 0@23650" data-gone="23650">VUE0037 ×<span class="n">10</span>, </span><span class="tok info" data-code="DS0007" data-n="28@11450 24@27650 0@28450" data-gone="28450">DS0007 ×<span class="n">28</span>, </span><span class="tok info" data-code="PINIA0002" data-n="12@11450 8@14850 2@29250 0@30050" data-gone="30050">PINIA0002 ×<span class="n">12</span>, </span><span class="tok info" data-code="TS0012" data-n="8@11450 0@30050" data-gone="30050">TS0012 ×<span class="n">8</span>, </span><span class="tok info" data-code="VITE0007" data-n="2@11450 1@13250 0@26850" data-gone="26850">VITE0007 ×<span class="n">2</span>, </span><span class="tok info" data-code="VUE0017" data-n="8@11450 0@30050" data-gone="30050">VUE0017 ×<span class="n">8</span>, </span><span class="tok info" data-code="VUE0023" data-n="6@11450 0@30050" data-gone="30050">VUE0023 ×<span class="n">6</span>, </span><span class="tok info" data-code="VUE0039" data-n="6@11450 0@23650" data-gone="23650">VUE0039 ×<span class="n">6</span></span></span></pre>
+        </div>
+            <div class="frame">
+            <nav class="nav">
+              <span class="logo">Vite <b>Doctor</b></span>
+              <a href="#">How it works</a><a href="#">Pricing</a><a href="#">FAQ</a>
+              <button class="btn">Copy prompt</button>
+            </nav>
+            <div class="hero">
+              <div class="copy">
+              <h1>Stop telling your agent which API <em>your stack</em> uses.</h1>
+              <p class="sub">
+                Paste one prompt into Claude Code, Cursor or Codex and leave it working. Your agent
+                runs Vite Doctor on your Vite, Vue or Nuxt repo, looks up remediation and docs to
+                update the code, and reruns.
+              </p>
+              <div class="widget">
+                <div class="tabs"><span class="on">Copy prompt</span><span>Terminal</span></div>
+                <div class="widget-row">
+                  <code>npx vite-doctor .</code><button class="btn">Copy prompt</button>
+                </div>
+              </div>
+              <p class="next">
+                Free and MIT. The Terminal command doesn't edit source; the copied prompt asks your
+                agent to make changes.
+              </p>
+              <p class="ctas2"><a class="btn-secondary" href="#">Get started</a></p>
+              </div>
+              <div class="term vb-term"></div>
+              <div class="vb-room" aria-hidden="true"></div>
+            </div>
+            <p class="trust">19,000 npm downloads a week, Nov 23 to 29, 2026.</p>
+            </div>
+          </div>
+          </section>
+        </div>
+      </div>
+      <div class="variant-analysis">
+        <div class="analysis-block"><h4>What works</h4><p>The eye goes down one line: headline, subhead, prompt box, terminal, monitor. The terminal is wider than in A, so the rule names of the build fit on their lines, and the glow sits under the run, not beside the text.</p></div>
+        <div class="analysis-block is-risk"><h4>What risks</h4><p>The visitor has to scroll to see the count fall to 0, which is the moment that sells the tool. A centered three-line subhead reads slower than a left-aligned one. Centered heroes are the most common shape for dev tools, so it looks like many others.</p></div>
+        <div class="analysis-block is-pick"><h4>Pick this if</h4><p>the headline must win the first second, and the run can wait one scroll.</p></div>
+      </div>
+    </section>
+
+    <section class="variant">
+      <div class="variant-head">
+        <div class="variant-letter">C</div>
+        <div>
+          <h2 class="variant-name">Headline on top, a full-width monitor below (split on top, wide visual under it)</h2>
+          <p class="variant-tradeoff"><b>Best for</b> making the heartbeat the widest thing on the page: one long trace across the whole frame. <b>· Weak at</b> reading: the headline is on the left and the button is on the right, so the eye jumps across.</p>
+        </div>
+      </div>
+      <div class="preview-frame">
+        <div class="preview-frame-bar">Variant C · desktop</div>
+        <div class="preview lp">
+          <section id="vc-hero" class="vc-hero">
+          <div class="page">
+            <canvas class="bg" aria-hidden="true"></canvas>
+            <div class="glow"></div>
+            <div class="demo" aria-hidden="true">
+          <pre
+            class="roll"
+            data-diag="VITE0005:blocker:2050:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VUE0009:blocker:2350:14050 VUE0009:blocker:2350:14050 VUE0009:blocker:2350:14050 VUE0009:blocker:2350:14050 VUE0009:blocker:2350:14050 VUE0009:blocker:2350:14050 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0003:error:2800:14850 PINIA0003:error:2800:14850 PINIA0003:error:2800:14850 PINIA0005:error:2950:14850 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0005:error:3250:18050 TS0005:error:3250:18050 TS0005:error:3250:18050 TS0005:error:3250:18050 TS0005:error:3250:18050 TS0005:error:3250:18050 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 VITE0031:error:3400:26850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0027:error:3850:16450 VUE0027:error:3850:16450 VUE0027:error:3850:16450 VUE0027:error:3850:16450 VUE0027:error:3850:16450 VUE0027:error:3850:16450 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0029:error:4150:16450 VUE0029:error:4150:16450 VUE0029:error:4150:16450 VUE0029:error:4150:16450 VUE0029:error:4150:16450 VUE0029:error:4150:16450 VUE0053:error:4300:18850 VUE0053:error:4300:18850 VUE0053:error:4300:18850 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 TS0001:warn:5200:25250 TS0001:warn:5200:25250 TS0001:warn:5200:25250 TS0001:warn:5200:25250 TS0001:warn:5200:25250 TS0001:warn:5200:25250 TS0008:warn:5350:25250 TS0008:warn:5350:25250 TS0008:warn:5350:25250 TS0008:warn:5350:25250 TS0008:warn:5350:25250 TS0008:warn:5350:25250 TS0008:warn:5350:18050 TS0008:warn:5350:18050 TS0008:warn:5350:18050 TS0008:warn:5350:18050 TS0008:warn:5350:18050 TS0008:warn:5350:18050 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0015:warn:5500:25250 TS0015:warn:5500:25250 TS0015:warn:5500:25250 TS0015:warn:5500:25250 TS0015:warn:5500:25250 TS0015:warn:5500:25250 VITE0006:warn:5650:26850 VITE0006:warn:5650:13250 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22050 VUE0022:warn:5950:22050 VUE0022:warn:5950:22050 VUE0022:warn:5950:22050 VUE0022:warn:5950:22050 VUE0022:warn:5950:22050 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:27650 DS0007:info:6400:27650 DS0007:info:6400:27650 DS0007:info:6400:27650 PINIA0002:info:6550:30050 PINIA0002:info:6550:30050 PINIA0002:info:6550:29250 PINIA0002:info:6550:29250 PINIA0002:info:6550:29250 PINIA0002:info:6550:29250 PINIA0002:info:6550:29250 PINIA0002:info:6550:29250 PINIA0002:info:6550:14850 PINIA0002:info:6550:14850 PINIA0002:info:6550:14850 PINIA0002:info:6550:14850 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 VITE0007:info:6850:26850 VITE0007:info:6850:13250 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0023:info:7150:30050 VUE0023:info:7150:30050 VUE0023:info:7150:30050 VUE0023:info:7150:30050 VUE0023:info:7150:30050 VUE0023:info:7150:30050 VUE0039:info:7300:23650 VUE0039:info:7300:23650 VUE0039:info:7300:23650 VUE0039:info:7300:23650 VUE0039:info:7300:23650 VUE0039:info:7300:23650 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0006:warn:11450:24450 PINIA0006:warn:11450:24450 PINIA0006:warn:11450:24450 PINIA0006:warn:11450:24450 PINIA0006:warn:11450:24450 PINIA0006:warn:11450:24450"
+            data-clean="30050"
+          ><span class="l cmd" data-at="0">$ <span class="typed" data-from="300" data-to="900">npx vite build</span><span class="cur" data-from="300" data-until="1050"></span></span>
+<span class="l dim" data-at="1050">vite v8.4.1 building client environment for production...</span>
+<span class="l dim" data-at="1250">transforming...</span>
+<span class="l fail" data-at="1600">✗ Build failed in 1.45s</span>
+<span class="l dim" data-at="1660">error during build:</span>
+<span class="l res" data-at="1720">[plugin vite-doctor]</span>
+<span class="l sec blocker" data-at="1900" data-gone="14050">Blockers (19)</span>
+<span class="l head blocker" data-at="2050" data-code="VITE0005" data-sev="blocker" data-gone="13250">VITE0005  <span class="dim">Do not expose secrets through Vite define · 1 Diagnostic · heuristic-medium</span></span>
+<span class="l head blocker" data-at="2200" data-code="VITE0009" data-sev="blocker" data-gone="13250">VITE0009  <span class="dim">Do not read secret-looking env vars in client code · 12 Diagnostics · heuristic-medium</span></span>
+<span class="l head blocker" data-at="2350" data-code="VUE0009" data-sev="blocker" data-gone="14050">VUE0009  <span class="dim">Restrict v-html to trusted HTML · 6 Diagnostics · heuristic-low</span></span>
+<span class="l sec error" data-at="2500" data-gone="26850">Errors (84)</span>
+<span class="l head error" data-at="2650" data-code="PINIA0001" data-sev="error" data-gone="14850">PINIA0001  <span class="dim">Give every Pinia store a unique id · 8 Diagnostics · heuristic-medium</span></span>
+<span class="l head error" data-at="2800" data-code="PINIA0003" data-sev="error" data-gone="14850">PINIA0003  <span class="dim">Don&#x27;t let setup stores read each other&#x27;s state during setup · 3 Diagnostics · heuristic-high</span></span>
+<span class="l head error" data-at="2950" data-code="PINIA0005" data-sev="error" data-gone="14850">PINIA0005  <span class="dim">Destructure store state and getters through storeToRefs() · 1 Diagnostic · heuristic-high</span></span>
+<span class="l head error" data-at="3100" data-code="TS0004" data-sev="error" data-gone="17250">TS0004  <span class="dim">Do not let callers invent result types · 12 Diagnostics · proven</span></span>
+<span class="l head error" data-at="3250" data-code="TS0005" data-sev="error" data-gone="18050">TS0005  <span class="dim">Validate deserialized values before typing them · 18 Diagnostics · heuristic-high</span></span>
+<span class="l head error" data-at="3400" data-code="VITE0031" data-sev="error" data-gone="26850">VITE0031  <span class="dim">Do not pass every loaded env variable to define · 1 Diagnostic · heuristic-high</span></span>
+<span class="l head error" data-at="3550" data-code="VUE0004" data-sev="error" data-gone="18850">VUE0004  <span class="dim">Clean up lifecycle resources · 10 Diagnostics · heuristic-medium</span></span>
+<span class="l head error" data-at="3700" data-code="VUE0006" data-sev="error" data-gone="15650">VUE0006  <span class="dim">Use .value when refs are operands · 8 Diagnostics · proven</span></span>
+<span class="l head error" data-at="3850" data-code="VUE0027" data-sev="error" data-gone="16450">VUE0027  <span class="dim">Do not mutate props · 6 Diagnostics · proven</span></span>
+<span class="l head error" data-at="4000" data-code="VUE0028" data-sev="error" data-gone="15650">VUE0028  <span class="dim">Keep computed getters pure and synchronous · 8 Diagnostics · heuristic-high</span></span>
+<span class="l head error" data-at="4150" data-code="VUE0029" data-sev="error" data-gone="16450">VUE0029  <span class="dim">Do not read v-for variables in v-if on the same element · 6 Diagnostics · proven</span></span>
+<span class="l head error" data-at="4300" data-code="VUE0053" data-sev="error" data-gone="18850">VUE0053  <span class="dim">Route redirects must not form a cycle · 3 Diagnostics · proven</span></span>
+<span class="l sec warn" data-at="4450" data-gone="26850">Warnings (162)</span>
+<span class="l head warn" data-at="4600" data-code="DS0002" data-sev="warn" data-gone="21250">DS0002  <span class="dim">Use design-system color tokens · 46 Diagnostics · heuristic-medium</span></span>
+<span class="l head warn" data-at="4750" data-code="DS0003" data-sev="warn" data-gone="22050">DS0003  <span class="dim">Avoid arbitrary Tailwind values · 12 Diagnostics · heuristic-high</span></span>
+<span class="l head warn" data-at="4900" data-code="DS0004" data-sev="warn" data-gone="20450">DS0004  <span class="dim">Avoid inline styles · 8 Diagnostics · heuristic-high</span></span>
+<span class="l head warn" data-at="5050" data-code="PINIA0007" data-sev="warn" data-gone="24450">PINIA0007  <span class="dim">Return every ref and reactive() a setup store changes · 8 Diagnostics · heuristic-high</span></span>
+<span class="l head warn" data-at="5200" data-code="TS0001" data-sev="warn" data-gone="25250">TS0001  <span class="dim">Do not chain type assertions · 6 Diagnostics · proven</span></span>
+<span class="l head warn" data-at="5350" data-code="TS0008" data-sev="warn" data-gone="25250">TS0008  <span class="dim">Explain necessary type assertions · 24 Diagnostics · proven</span></span>
+<span class="l head warn" data-at="5500" data-code="TS0015" data-sev="warn" data-gone="25250">TS0015  <span class="dim">Do not look up runtime keys in plain-object records · 6 Diagnostics · heuristic-medium</span></span>
+<span class="l head warn" data-at="5650" data-code="VITE0006" data-sev="warn" data-gone="26850">VITE0006  <span class="dim">Type custom Vite define globals · 2 Diagnostics · heuristic-medium</span></span>
+<span class="l head warn" data-at="5800" data-code="VITE0011" data-sev="warn" data-gone="19650">VITE0011  <span class="dim">Type Vite environment variables · 12 Diagnostics · heuristic-medium</span></span>
+<span class="l head warn" data-at="5950" data-code="VUE0022" data-sev="warn" data-gone="22850">VUE0022  <span class="dim">Require explicit button type · 28 Diagnostics · proven</span></span>
+<span class="l head warn" data-at="6100" data-code="VUE0037" data-sev="warn" data-gone="23650">VUE0037  <span class="dim">Remove props the component never reads · 10 Diagnostics · heuristic-high</span></span>
+<span class="l sec info" data-at="6250" data-gone="30050">Info (70)</span>
+<span class="l head info" data-at="6400" data-code="DS0007" data-sev="info" data-gone="28450">DS0007  <span class="dim">Use the project&#x27;s component instead of a raw element · 28 Diagnostics · proven</span></span>
+<span class="l head info" data-at="6550" data-code="PINIA0002" data-sev="info" data-gone="30050">PINIA0002  <span class="dim">Name store composables after their id · 12 Diagnostics · proven</span></span>
+<span class="l head info" data-at="6700" data-code="TS0012" data-sev="info" data-gone="30050">TS0012  <span class="dim">Review adjacent eager array transformations · 8 Diagnostics · proven</span></span>
+<span class="l head info" data-at="6850" data-code="VITE0007" data-sev="info" data-gone="26850">VITE0007  <span class="dim">Remove unused Vite define constants · 2 Diagnostics · heuristic-medium</span></span>
+<span class="l head info" data-at="7000" data-code="VUE0017" data-sev="info" data-gone="30050">VUE0017  <span class="dim">Prefer useTemplateRef for template refs · 8 Diagnostics · heuristic-high</span></span>
+<span class="l head info" data-at="7150" data-code="VUE0023" data-sev="info" data-gone="30050">VUE0023  <span class="dim">Prefer same-name prop shorthand · 6 Diagnostics · proven</span></span>
+<span class="l head info" data-at="7300" data-code="VUE0039" data-sev="info" data-gone="23650">VUE0039  <span class="dim">Remove props no caller passes · 6 Diagnostics · heuristic-medium</span></span>
+<span class="l cmd doctor" data-at="9250" data-enter="10750">$ <span class="typed" data-from="9250" data-to="10750">npx vite-doctor . --watch</span><span class="cur" data-from="9250" data-until="11450"></span></span>
+<span class="l rerun status" data-at="13130" data-until="13930">[vite-doctor] vite.config.ts changed, rerunning</span>
+<span class="l rerun status" data-at="13930" data-until="14730">[vite-doctor] src/components/RefundNotes.vue changed, rerunning</span>
+<span class="l rerun status" data-at="14730" data-until="15530">[vite-doctor] src/stores/vendorSession.ts changed, rerunning</span>
+<span class="l rerun status" data-at="15530" data-until="16330">[vite-doctor] src/components/ShipmentBadge.vue changed, rerunning</span>
+<span class="l rerun status" data-at="16330" data-until="17130">[vite-doctor] src/components/RefundNotes.vue changed, rerunning</span>
+<span class="l rerun status" data-at="17130" data-until="17930">[vite-doctor] src/lib/api/order.ts changed, rerunning</span>
+<span class="l rerun status" data-at="17930" data-until="18730">[vite-doctor] src/lib/guestToken.ts changed, rerunning</span>
+<span class="l rerun status" data-at="18730" data-until="19530">[vite-doctor] src/router.ts changed, rerunning</span>
+<span class="l rerun status" data-at="19530" data-until="20330">[vite-doctor] src/lib/api/refund.ts changed, rerunning</span>
+<span class="l rerun status" data-at="20330" data-until="21130">[vite-doctor] src/components/OrderBadge.vue changed, rerunning</span>
+<span class="l rerun status" data-at="21130" data-until="21930">[vite-doctor] src/views/RefundView.vue changed, rerunning</span>
+<span class="l rerun status" data-at="21930" data-until="22730">[vite-doctor] src/components/InvoiceNotes.vue changed, rerunning</span>
+<span class="l rerun status" data-at="22730" data-until="23530">[vite-doctor] src/views/RefundView.vue changed, rerunning</span>
+<span class="l rerun status" data-at="23530" data-until="24330">[vite-doctor] src/components/SupplierCard.vue changed, rerunning</span>
+<span class="l rerun status" data-at="24330" data-until="25130">[vite-doctor] src/lib/couponTracker.ts changed, rerunning</span>
+<span class="l rerun status" data-at="25130" data-until="25930">[vite-doctor] src/lib/customerToken.ts changed, rerunning</span>
+<span class="l rerun status" data-at="25930" data-until="26730">[vite-doctor] src/lib/guestToken.ts changed, rerunning</span>
+<span class="l rerun status" data-at="26730" data-until="27530">[vite-doctor] vite.config.ts changed, rerunning</span>
+<span class="l rerun status" data-at="27530" data-until="28330">[vite-doctor] src/components/OrderNotes.vue changed, rerunning</span>
+<span class="l rerun status" data-at="28330" data-until="29130">[vite-doctor] src/views/RefundView.vue changed, rerunning</span>
+<span class="l rerun status" data-at="29130" data-until="29930">[vite-doctor] src/stores/categoryDraft.ts changed, rerunning</span>
+<span class="l rerun status" data-at="29930" data-until="1000000">[vite-doctor] src/views/RefundView.vue changed, rerunning</span>
+<span class="l count status" data-at="11450" data-until="13130">  <span class="b">19 blockers</span>, <span class="e">91 errors</span>, <span class="w">168 warnings</span>, <span class="i">70 info</span></span>
+<span class="l count status" data-at="13250" data-until="13930">  <span class="b">6 blockers</span>, <span class="e">91 errors</span>, <span class="w">167 warnings</span>, <span class="i">69 info</span></span>
+<span class="l count status" data-at="14050" data-until="14730">  0 blockers, <span class="e">91 errors</span>, <span class="w">167 warnings</span>, <span class="i">69 info</span></span>
+<span class="l count status" data-at="14850" data-until="15530">  0 blockers, <span class="e">72 errors</span>, <span class="w">167 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="15650" data-until="16330">  0 blockers, <span class="e">56 errors</span>, <span class="w">167 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="16450" data-until="17130">  0 blockers, <span class="e">44 errors</span>, <span class="w">167 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="17250" data-until="17930">  0 blockers, <span class="e">20 errors</span>, <span class="w">155 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="18050" data-until="18730">  0 blockers, <span class="e">14 errors</span>, <span class="w">149 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="18850" data-until="19530">  0 blockers, <span class="e">1 errors</span>, <span class="w">149 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="19650" data-until="20330">  0 blockers, <span class="e">1 errors</span>, <span class="w">137 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="20450" data-until="21130">  0 blockers, <span class="e">1 errors</span>, <span class="w">93 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="21250" data-until="21930">  0 blockers, <span class="e">1 errors</span>, <span class="w">83 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="22050" data-until="22730">  0 blockers, <span class="e">1 errors</span>, <span class="w">65 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="22850" data-until="23530">  0 blockers, <span class="e">1 errors</span>, <span class="w">43 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="23650" data-until="24330">  0 blockers, <span class="e">1 errors</span>, <span class="w">33 warnings</span>, <span class="i">59 info</span></span>
+<span class="l count status" data-at="24450" data-until="25130">  0 blockers, <span class="e">1 errors</span>, <span class="w">19 warnings</span>, <span class="i">59 info</span></span>
+<span class="l count status" data-at="25250" data-until="25930">  0 blockers, <span class="e">1 errors</span>, <span class="w">1 warnings</span>, <span class="i">59 info</span></span>
+<span class="l count status" data-at="26050" data-until="26730">  0 blockers, <span class="e">1 errors</span>, <span class="w">1 warnings</span>, <span class="i">59 info</span></span>
+<span class="l count status" data-at="26850" data-until="27530">  0 blockers, 0 errors, 0 warnings, <span class="i">58 info</span></span>
+<span class="l count status" data-at="27650" data-until="28330">  0 blockers, 0 errors, 0 warnings, <span class="i">54 info</span></span>
+<span class="l count status" data-at="28450" data-until="29130">  0 blockers, 0 errors, 0 warnings, <span class="i">30 info</span></span>
+<span class="l count status" data-at="29250" data-until="29930">  0 blockers, 0 errors, 0 warnings, <span class="i">24 info</span></span>
+<span class="l count status clean" data-at="30050" data-until="1000000">  0 blockers, 0 errors, 0 warnings, 0 info</span>
+<span class="l codes" data-at="11450" data-until="30050">  Codes: <span class="tok blocker" data-code="VITE0005" data-n="1@11450 0@13250" data-gone="13250">VITE0005 ×<span class="n">1</span>, </span><span class="tok blocker" data-code="VITE0009" data-n="12@11450 0@13250" data-gone="13250">VITE0009 ×<span class="n">12</span>, </span><span class="tok blocker" data-code="VUE0009" data-n="6@11450 0@14050" data-gone="14050">VUE0009 ×<span class="n">6</span>, </span><span class="tok error" data-code="PINIA0001" data-n="8@11450 0@14850" data-gone="14850">PINIA0001 ×<span class="n">8</span>, </span><span class="tok error" data-code="PINIA0003" data-n="3@11450 0@14850" data-gone="14850">PINIA0003 ×<span class="n">3</span>, </span><span class="tok error" data-code="PINIA0005" data-n="8@11450 0@14850" data-gone="14850">PINIA0005 ×<span class="n">8</span>, </span><span class="tok error" data-code="TS0004" data-n="12@11450 0@17250" data-gone="17250">TS0004 ×<span class="n">12</span>, </span><span class="tok error" data-code="TS0005" data-n="18@11450 6@17250 0@18050" data-gone="18050">TS0005 ×<span class="n">18</span>, </span><span class="tok error" data-code="VITE0031" data-n="1@11450 0@26850" data-gone="26850">VITE0031 ×<span class="n">1</span>, </span><span class="tok error" data-code="VUE0004" data-n="10@11450 0@18850" data-gone="18850">VUE0004 ×<span class="n">10</span>, </span><span class="tok error" data-code="VUE0006" data-n="8@11450 0@15650" data-gone="15650">VUE0006 ×<span class="n">8</span>, </span><span class="tok error" data-code="VUE0027" data-n="6@11450 0@16450" data-gone="16450">VUE0027 ×<span class="n">6</span>, </span><span class="tok error" data-code="VUE0028" data-n="8@11450 0@15650" data-gone="15650">VUE0028 ×<span class="n">8</span>, </span><span class="tok error" data-code="VUE0029" data-n="6@11450 0@16450" data-gone="16450">VUE0029 ×<span class="n">6</span>, </span><span class="tok error" data-code="VUE0053" data-n="3@11450 0@18850" data-gone="18850">VUE0053 ×<span class="n">3</span>, </span><span class="tok warn" data-code="DS0002" data-n="46@11450 10@20450 0@21250" data-gone="21250">DS0002 ×<span class="n">46</span>, </span><span class="tok warn" data-code="DS0003" data-n="12@11450 0@22050" data-gone="22050">DS0003 ×<span class="n">12</span>, </span><span class="tok warn" data-code="DS0004" data-n="8@11450 0@20450" data-gone="20450">DS0004 ×<span class="n">8</span>, </span><span class="tok warn" data-code="PINIA0006" data-n="6@11450 0@24450" data-gone="24450">PINIA0006 ×<span class="n">6</span>, </span><span class="tok warn" data-code="PINIA0007" data-n="8@11450 0@24450" data-gone="24450">PINIA0007 ×<span class="n">8</span>, </span><span class="tok warn" data-code="TS0001" data-n="6@11450 0@25250" data-gone="25250">TS0001 ×<span class="n">6</span>, </span><span class="tok warn" data-code="TS0008" data-n="24@11450 12@17250 6@18050 0@25250" data-gone="25250">TS0008 ×<span class="n">24</span>, </span><span class="tok warn" data-code="TS0015" data-n="6@11450 0@25250" data-gone="25250">TS0015 ×<span class="n">6</span>, </span><span class="tok warn" data-code="VITE0006" data-n="2@11450 1@13250 0@26850" data-gone="26850">VITE0006 ×<span class="n">2</span>, </span><span class="tok warn" data-code="VITE0011" data-n="12@11450 0@19650" data-gone="19650">VITE0011 ×<span class="n">12</span>, </span><span class="tok warn" data-code="VUE0022" data-n="28@11450 22@22050 0@22850" data-gone="22850">VUE0022 ×<span class="n">28</span>, </span><span class="tok warn" data-code="VUE0037" data-n="10@11450 0@23650" data-gone="23650">VUE0037 ×<span class="n">10</span>, </span><span class="tok info" data-code="DS0007" data-n="28@11450 24@27650 0@28450" data-gone="28450">DS0007 ×<span class="n">28</span>, </span><span class="tok info" data-code="PINIA0002" data-n="12@11450 8@14850 2@29250 0@30050" data-gone="30050">PINIA0002 ×<span class="n">12</span>, </span><span class="tok info" data-code="TS0012" data-n="8@11450 0@30050" data-gone="30050">TS0012 ×<span class="n">8</span>, </span><span class="tok info" data-code="VITE0007" data-n="2@11450 1@13250 0@26850" data-gone="26850">VITE0007 ×<span class="n">2</span>, </span><span class="tok info" data-code="VUE0017" data-n="8@11450 0@30050" data-gone="30050">VUE0017 ×<span class="n">8</span>, </span><span class="tok info" data-code="VUE0023" data-n="6@11450 0@30050" data-gone="30050">VUE0023 ×<span class="n">6</span>, </span><span class="tok info" data-code="VUE0039" data-n="6@11450 0@23650" data-gone="23650">VUE0039 ×<span class="n">6</span></span></span></pre>
+        </div>
+            <div class="frame">
+            <nav class="nav">
+              <span class="logo">Vite <b>Doctor</b></span>
+              <a href="#">How it works</a><a href="#">Pricing</a><a href="#">FAQ</a>
+              <button class="btn">Copy prompt</button>
+            </nav>
+            <div class="hero">
+              <div class="copy">
+              <h1>Stop telling your agent which API <em>your stack</em> uses.</h1>
+              <div>
+              <p class="sub">
+                Paste one prompt into Claude Code, Cursor or Codex and leave it working. Your agent
+                runs Vite Doctor on your Vite, Vue or Nuxt repo, looks up remediation and docs to
+                update the code, and reruns.
+              </p>
+              <div class="widget">
+                <div class="tabs"><span class="on">Copy prompt</span><span>Terminal</span></div>
+                <div class="widget-row">
+                  <code>npx vite-doctor .</code><button class="btn">Copy prompt</button>
+                </div>
+              </div>
+              <p class="next">
+                Free and MIT. The Terminal command doesn't edit source; the copied prompt asks your
+                agent to make changes.
+              </p>
+              <p class="ctas2"><a class="btn-secondary" href="#">Get started</a></p>
+              </div>
+              </div>
+              <div class="vc-rule"></div>
+              <div class="term vc-term"></div>
+              <div class="vc-room" aria-hidden="true"></div>
+            </div>
+            <p class="trust">19,000 npm downloads a week, Nov 23 to 29, 2026.</p>
+            </div>
+          </div>
+          </section>
+        </div>
+      </div>
+      <div class="variant-analysis">
+        <div class="analysis-block"><h4>What works</h4><p>The trace is almost twice as long as in A, so you see more beats at once and the race of the build reads like a real monitor. A grid line splits what it is (top) from what it does (bottom), the way vite.dev frames its page.</p></div>
+        <div class="analysis-block is-risk"><h4>What risks</h4><p>The terminal is shorter (fewer lines at a time), and on a laptop the monitor sits at the bottom edge of the first screen. Two columns of text above a wide panel is a busier top than A.</p></div>
+        <div class="analysis-block is-pick"><h4>Pick this if</h4><p>the monitor is the hero for you, more than the terminal.</p></div>
+      </div>
+    </section>
+
+    <section class="decision">
+      <h3>Which one?</h3>
+      <p class="decision-rec"><b>The designer recommends A:</b> it is the only one that shows the headline, the button and the whole run, monitor included, in the first screen of a laptop. B and C give the run more width, but they push the moment the count falls to 0 toward or below the fold, and that moment is what 14 rounds tuned.</p>
+      <div class="decision-grid">
+        <div class="decision-cell"><b>Pick this if</b><span>you want the hero exactly as approved. → A</span></div>
+        <div class="decision-cell"><b>Pick this if</b><span>the headline must win the first second, and the run can wait one scroll. → B</span></div>
+        <div class="decision-cell"><b>Pick this if</b><span>the monitor is the hero for you, more than the terminal. → C</span></div>
+      </div>
+    </section>
+
+  </main>
+<script>
+        /* build: from Maxi's chat on storm (6 Dec) and Q-596 rounds 12-14. The errors come out of a build, and the trace comes out with them.
+   - The terminal starts empty and the trace flat. `npx vite build` is typed; Vite starts, Doctor's plugin fails the build
+     and its report comes out code by code: 335 diagnostics from Vite, Vue, TypeScript, Pinia and the design system. Each
+     code beats once as it comes out and then joins the rotation, so the trace races. Every abnormal beat is the VITE0009
+     spike; blockers spike highest, info lowest.
+   - Below, without clearing, `npx vite-doctor . --watch` is typed. The big number and the row counts wait for its first
+     summary (348: Doctor finds 13 the build did not print). Each save prints its rerun and summary in place of the last;
+     the Codes line loses the codes it fixed, and so does the build report above. The number drops and the rhythm slows;
+     at 0 the beats are normal sinus and blue.
+   - Beats are never closer than MIN, so 348 codes read as a racing pulse, not a smear. Once Doctor runs, the build
+     report dims, its command line glows, and a marker rides the trace.
+   - Everything comes from bg.html (gen_build.py, from the real vite-doctor 0.4.0 captures in captures/r12). */
+        const heroLive = (env) => {
+          const canvas = env.page.querySelector("canvas.bg"),
+            ctx = canvas.getContext("2d");
+          const grid = document.createElement("canvas"),
+            gctx = grid.getContext("2d");
+          const demo = env.page.querySelector(".demo"),
+            roll = demo.querySelector(".roll");
+          const GAP = 24,
+            DT = 2,
+            SPEED = 0.1;
+          const GREY = [124, 124, 140],
+            BLUE = [71, 191, 255];
+          const COLOR = {
+            blocker: [255, 85, 85],
+            error: [255, 128, 92],
+            warn: [226, 170, 83],
+            info: [150, 154, 176],
+          };
+          const AMP = { blocker: 1.25, error: 1.05, warn: 0.75, info: 0.5 };
+          const MONO = '12px "JetBrains Mono", ui-monospace, monospace';
+
+          const DIAG = roll.dataset.diag.split(" ").map((s) => {
+            const [code, sev, at, fixed] = s.split(":");
+            return { code, sev, at: +at, fixed: +fixed };
+          });
+          const DOC = roll.querySelector(".doctor"),
+            START = +DOC.dataset.at,
+            ENTER = +DOC.dataset.enter,
+            SHOWN = +roll.querySelector(".codes").dataset.at,
+            CLEAN = +roll.dataset.clean,
+            LOOP = CLEAN + 4400,
+            FADE = 500,
+            STILL_T = CLEAN + 2600;
+          const SEVS = ["blocker", "error", "warn", "info"];
+          const openAt = (l, sev) =>
+            DIAG.filter((d) => d.at <= l && d.fixed > l && (!sev || d.sev === sev)).length;
+          const local = (s) => ((s % LOOP) + LOOP) % LOOP;
+
+          const g = (u, c, s) => Math.exp(-0.5 * ((u - c) / s) ** 2);
+          const spike = (u) => 1.1 * g(u, 0, 11) - 0.62 * g(u, 28, 13) + 0.2 * g(u, 250, 60);
+          const sinus = (u) =>
+            0.1 * g(u, -170, 30) -
+            0.08 * g(u, -40, 12) +
+            g(u, 0, 16) -
+            0.28 * g(u, 38, 14) +
+            0.24 * g(u, 290, u < 290 ? 64 : 48);
+
+          // Beats: each code beats as its header comes out, then the open diagnostics take turns, faster the more are open.
+          let seed = 7;
+          const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+          const arrivals = [...new Map(DIAG.map((d) => [d.code + d.at, d])).values()].sort(
+            (a, b) => a.at - b.at,
+          );
+          const BEATS = [];
+          let k = 0,
+            lastLabel = -1e9,
+            a = 0;
+          const MIN = 320; // no two beats closer than this, however many codes come out
+          const push = (t, d) => {
+            const label = t - lastLabel >= 620;
+            if (label) lastLabel = t;
+            BEATS.push({
+              t,
+              code: d.code,
+              sev: d.sev,
+              amp: AMP[d.sev] * (0.85 + 0.3 * rnd()),
+              label,
+            });
+          };
+          for (let t = arrivals[0].at + 40; t < CLEAN;) {
+            const open = DIAG.filter((d) => d.at <= t && d.fixed > t);
+            const f = open.length / DIAG.length,
+              next = t + Math.max(MIN, (1000 - 600 * f) * (1 + (rnd() - 0.5) * 0.5 * f));
+            while (a < arrivals.length && arrivals[a].at + 40 < t + MIN) a++;
+            if (a < arrivals.length && arrivals[a].at + 40 < next) {
+              t = arrivals[a].at + 40;
+              push(t, arrivals[a++]);
+              continue;
+            }
+            t = next;
+            const now = DIAG.filter((d) => d.at <= t && d.fixed > t);
+            if (now.length) push(t, now[k++ % now.length]);
+          }
+          for (let t = CLEAN; t < LOOP; t += 950)
+            BEATS.push({ t, code: "sinus", sev: "ok", amp: 1 });
+
+          const N = LOOP / DT,
+            SEV = { blocker: 1, error: 2, warn: 3, info: 4, ok: 5 },
+            TONES = [null, ...SEVS, "ok"];
+          const wave = (keep, noise) => {
+            const arr = new Float32Array(N),
+              sv = new Uint8Array(N);
+            for (let i = 0; i < N; i++) {
+              const l = i * DT;
+              arr[i] = noise(l);
+              let best = 0;
+              for (const b of BEATS) {
+                const u = l - b.t;
+                if (u <= -300) break;
+                if (!keep(b) || u >= 520) continue;
+                const v = b.amp * (b.code === "sinus" ? sinus(u) : spike(u));
+                arr[i] += v;
+                if (Math.abs(v) > 0.05 && Math.abs(v) > best) {
+                  best = Math.abs(v);
+                  sv[i] = SEV[b.sev];
+                }
+              }
+            }
+            const idx = (l) => Math.max(0, Math.min(N - 2, l / DT));
+            const at = (l) => {
+              const f = idx(l),
+                i = Math.floor(f);
+              return arr[i] + (arr[i + 1] - arr[i]) * (f - i);
+            };
+            at.sev = (l) => TONES[sv[Math.floor(idx(l))]];
+            return at;
+          };
+          const shake = (l, n, s) =>
+            n * 0.03 * (Math.sin(l / 37 + s) + 0.6 * Math.sin(l / 23 + 1 + s));
+          const primary = wave(
+            () => true,
+            (l) => shake(l, openAt(l) / DIAG.length, 0),
+          );
+          const ROWS = [
+            ["blockers", "blocker"],
+            ["errors", "error"],
+            ["warnings", "warn"],
+            ["info", "info"],
+          ];
+          const TOTAL = Object.fromEntries(
+            SEVS.map((s) => [s, DIAG.filter((d) => d.sev === s).length || 1]),
+          );
+          const small = ROWS.map(([, sev]) =>
+            wave(
+              (b) => b.sev === "ok" || b.sev === sev,
+              (l) => shake(l, openAt(l, sev) / TOTAL[sev], 3),
+            ),
+          );
+
+          const lerp = (p, q, s) => p.map((c, i) => Math.round(c + (q[i] - c) * s));
+          const tone = (l, sev) =>
+            COLOR[sev] || lerp(GREY, BLUE, l < CLEAN ? 0 : Math.min(1, (l - CLEAN) / 240));
+          const rgba = (c, al) => `rgba(${c[0]},${c[1]},${c[2]},${al.toFixed(3)})`;
+          const swell = (since) =>
+            since < 0
+              ? 0
+              : since < 160
+                ? 1 - (1 - since / 160) ** 2
+                : Math.exp(-(since - 160) / 420);
+          const glow = (since) =>
+            since < 0
+              ? 0
+              : since < 200
+                ? since / 200
+                : 0.35 + 0.65 * Math.exp(-(since - 200) / 1600);
+          const ease = (p) => (p <= 0 ? 0 : p >= 1 ? 1 : p * p * (3 - 2 * p));
+          const clamp = (v) => Math.max(0, Math.min(1, v));
+          const lastBeat = (l, code) => {
+            let lb = -Infinity;
+            for (const b of BEATS) {
+              if (b.t > l) break;
+              if (!code || b.code === code) lb = b.t;
+            }
+            return lb;
+          };
+          const worst = (l) => SEVS.find((s) => openAt(l, s));
+
+          // The terminal.
+          const typedEls = [...roll.querySelectorAll(".typed")].map((el) => ({
+            el,
+            from: +el.dataset.from,
+            to: +el.dataset.to,
+            n: el.textContent.length,
+          }));
+          const cursors = [...roll.querySelectorAll(".cur")].map((el) => ({
+            el,
+            from: +el.closest(".l").dataset.at,
+            until: +el.dataset.until,
+          }));
+          const toks = [...roll.querySelectorAll(".tok")].map((el) => ({
+            el,
+            num: el.querySelector(".n"),
+            code: el.dataset.code,
+            gone: +el.dataset.gone,
+            steps: el.dataset.n.split(" ").map((s) => s.split("@").map(Number)),
+          }));
+          let near = null,
+            col = null,
+            rows = [],
+            xDot = 0,
+            left = 0,
+            labelY = 0,
+            lines = [],
+            inner = 0,
+            cache = new Map(),
+            chW = 7.5;
+          const set = (el, key, v, apply) => {
+            const m = cache.get(el) || {};
+            if (m[key] !== v) {
+              m[key] = v;
+              cache.set(el, m);
+              apply(v);
+            }
+          };
+
+          const row = (r, l, vis) => {
+            const L = xDot - r.x0;
+            ctx.lineWidth = r.width;
+            ctx.lineJoin = "round";
+            let run = null,
+              open = false,
+              prev = null;
+            const flush = () => {
+              if (open) {
+                ctx.strokeStyle = run;
+                ctx.stroke();
+              }
+              open = false;
+            };
+            for (let j = Math.floor(L / 0.5); j >= 0; j--) {
+              const x = xDot - j * 0.5,
+                s = l - (j * 0.5) / SPEED;
+              const al =
+                clamp((x - r.x0) / 120) *
+                (0.3 + 0.7 * (1 - (j * 0.5) / L)) *
+                r.strength *
+                near(x, r.y) *
+                vis;
+              if (al <= 0.004 || s < 0) {
+                flush();
+                prev = null;
+                continue;
+              }
+              const c = rgba(tone(s, r.at.sev(s)), Math.round(al * 40) / 40),
+                pt = [x, r.y - r.amp * r.at(s)];
+              if (c !== run || !open) {
+                flush();
+                run = c;
+                ctx.beginPath();
+                open = true;
+                ctx.moveTo(...(prev || pt));
+              }
+              ctx.lineTo(...pt);
+              prev = pt;
+            }
+            flush();
+            const y = r.y - r.amp * r.at(l),
+              c = tone(l, r.at.sev(l));
+            if (r.main) {
+              ctx.fillStyle = rgba(c, 0.16 * vis);
+              ctx.beginPath();
+              ctx.arc(xDot, y, 7, 0, 7);
+              ctx.fill();
+              ctx.save();
+              ctx.shadowColor = rgba(c, 0.9 * vis);
+              ctx.shadowBlur = 10;
+              ctx.fillStyle = rgba(c, 0.95 * vis);
+              ctx.beginPath();
+              ctx.arc(xDot, y, 2.4, 0, 7);
+              ctx.fill();
+              ctx.restore();
+            } else {
+              ctx.fillStyle = rgba(c, (0.5 + 0.5 * r.strength) * vis);
+              ctx.beginPath();
+              ctx.arc(xDot, y, 1.5, 0, 7);
+              ctx.fill();
+            }
+          };
+
+          return {
+            resize() {
+              for (const c of [canvas, grid]) {
+                c.width = env.width * env.dpr;
+                c.height = env.height * env.dpr;
+              }
+              ctx.setTransform(env.dpr, 0, 0, env.dpr, 0, 0);
+              gctx.setTransform(env.dpr, 0, 0, env.dpr, 0, 0);
+              const qs = (s) => env.rect(env.root.querySelector(s));
+              const copy = qs(".copy"),
+                box = qs(".term"),
+                trust = qs(".trust");
+              Object.assign(demo.style, {
+                left: box.x + "px",
+                top: box.y + "px",
+                width: box.w + "px",
+                height: box.h + "px",
+              });
+              near = (x, y) =>
+                Math.min(
+                  1,
+                  Math.hypot(
+                    Math.max(copy.x - 40 - x, 0, x - copy.x - copy.w - 24),
+                    Math.max(copy.y - 32 - y, 0, y - copy.y - copy.h - 32),
+                  ) / 120,
+                );
+              const ox = ((env.width - Math.min(env.width, 1200)) / 2) % GAP;
+              gctx.clearRect(0, 0, env.width, env.height);
+              for (let y = GAP / 2; y < env.height; y += GAP)
+                for (let x = ox; x < env.width; x += GAP) {
+                  const fade = near(x, y);
+                  if (fade < 0.02) continue;
+                  gctx.fillStyle = `rgba(60,60,76,${0.9 * fade})`;
+                  gctx.beginPath();
+                  gctx.arc(x, y, 1, 0, 7);
+                  gctx.fill();
+                }
+
+              // Natural sizes, so lines and Codes tokens can arrive, collapse and push the rest without guessing.
+              cache = new Map();
+              for (const ty of typedEls) ty.el.style.width = "";
+              for (const tk of toks) {
+                tk.el.style.width = "";
+                tk.w = tk.el.getBoundingClientRect().width;
+              }
+              chW = typedEls[0].el.getBoundingClientRect().width / typedEls[0].n || chW;
+              inner = box.h - 36;
+              lines = [...roll.querySelectorAll(".l")].map((el) => {
+                el.style.height = "";
+                const d = el.dataset;
+                return {
+                  el,
+                  h: el.offsetHeight,
+                  at: +d.at,
+                  until: d.until ? +d.until : Infinity,
+                  gone: d.gone ? +d.gone : Infinity,
+                  code: d.code,
+                  head: el.classList.contains("head"),
+                  codes: el.classList.contains("codes"),
+                  doctor: el.classList.contains("doctor"),
+                };
+              });
+
+              const below = box.y + box.h;
+              col = { right: box.x + box.w - 2 };
+              ctx.font = MONO;
+              const colW = Math.max(...ROWS.map(([lab]) => ctx.measureText(lab).width + 22));
+              xDot = Math.round(col.right - colW - 22);
+              left = box.x + 6;
+              const A = Math.min(50, (trust.y - below) * 0.24),
+                starts = [70, 26, 112, 48];
+              labelY = below + 20;
+              const base = labelY + 10 + A,
+                first = base + 52,
+                step = Math.min(26, (trust.y - 18 - first) / 3);
+              rows = [
+                { main: true, y: base, amp: A, x0: left, at: primary, strength: 1, width: 1.6 },
+                ...ROWS.map(([label, sev], j) => ({
+                  y: first + j * step,
+                  amp: 13,
+                  x0: left + starts[j],
+                  at: small[j],
+                  strength: [0.62, 0.54, 0.46, 0.38][j],
+                  width: 1,
+                  label,
+                  sev,
+                })),
+              ];
+              col.base = base + 14;
+            },
+            frame(t) {
+              if (env.reduced) t = STILL_T;
+              const l = local(t),
+                vis = env.reduced ? 1 : ease(Math.min(l / 300, (LOOP - l) / FADE, 1));
+
+              // The terminal: typing, then lines arriving; statuses replace each other; fixed codes are struck and collapse.
+              for (const ty of typedEls)
+                set(
+                  ty.el,
+                  "w",
+                  Math.round(ty.n * clamp((l - ty.from) / (ty.to - ty.from))),
+                  (v) => {
+                    ty.el.style.width = v * chW + "px";
+                  },
+                );
+              for (const c of cursors)
+                set(
+                  c.el,
+                  "o",
+                  l >= c.from && l < c.until && Math.floor(l / 530) % 2 === 0 ? 1 : 0,
+                  (v) => {
+                    c.el.style.opacity = v;
+                  },
+                );
+              for (const tk of toks) {
+                let n = 0;
+                for (const [cnt, at] of tk.steps) if (at <= l) n = cnt;
+                const gone = l >= tk.gone,
+                  p = gone ? clamp((l - tk.gone - 220) / 300) : 0;
+                if (n > 0)
+                  set(tk.num, "n", n, (v) => {
+                    tk.num.textContent = v;
+                  });
+                set(tk.el, "s", gone ? 1 : 0, (v) => {
+                  tk.el.classList.toggle("fixed", !!v);
+                });
+                set(tk.el, "w", (tk.w * (1 - ease(p))).toFixed(1), (v) => {
+                  tk.el.style.width = v + "px";
+                });
+                set(
+                  tk.el,
+                  "o",
+                  ((1 - 0.6 * (gone ? clamp((l - tk.gone) / 200) : 0)) * (1 - p)).toFixed(2),
+                  (v) => {
+                    tk.el.style.opacity = v;
+                  },
+                );
+                set(
+                  tk.el,
+                  "f",
+                  (env.reduced || gone ? 0 : swell(l - lastBeat(l, tk.code))).toFixed(2),
+                  (v) => {
+                    tk.el.style.setProperty("--f", v);
+                  },
+                );
+              }
+              let total = 0;
+              for (const ln of lines) {
+                let o = ln.at <= l ? Math.min(1, (l - ln.at) / 90) : 0,
+                  hf = ln.at <= l ? 1 : 0,
+                  strike = 0;
+                if (l >= ln.until) {
+                  o *= 1 - clamp((l - ln.until) / 70);
+                  hf *= 1 - ease(clamp((l - ln.until - 30) / 130));
+                }
+                if (l >= ln.gone) {
+                  strike = ln.head ? 1 : 0;
+                  o *= 1 - 0.65 * clamp((l - ln.gone) / 200);
+                  const p = clamp((l - ln.gone - 260) / 320);
+                  o *= 1 - p;
+                  hf *= 1 - ease(p);
+                }
+                if (!ln.doctor && ln.at < START) o *= 1 - 0.6 * ease(clamp((l - ENTER) / 600)); // the build steps back once Doctor runs
+                o *= vis;
+                const h = (ln.codes ? ln.el.scrollHeight : ln.h) * hf;
+                total += h;
+                set(ln.el, "o", o.toFixed(2), (v) => {
+                  ln.el.style.opacity = v;
+                });
+                set(ln.el, "h", h.toFixed(1), (v) => {
+                  ln.el.style.height = v + "px";
+                });
+                if (ln.doctor)
+                  set(ln.el, "hit", (env.reduced ? 0 : glow(l - ENTER)).toFixed(2), (v) => {
+                    ln.el.style.setProperty("--hit", v);
+                  });
+                if (ln.head) {
+                  set(ln.el, "s", strike, (v) => {
+                    ln.el.classList.toggle("fixed", !!v);
+                  });
+                  set(
+                    ln.el,
+                    "f",
+                    (env.reduced || strike ? 0 : swell(l - lastBeat(l, ln.code))).toFixed(2),
+                    (v) => {
+                      ln.el.style.setProperty("--f", v);
+                    },
+                  );
+                }
+              }
+              set(roll, "y", Math.max(0, total - inner).toFixed(1), (v) => {
+                roll.style.transform = `translateY(${-v}px)`;
+              });
+
+              const { width: w, height: hgt } = env;
+              ctx.clearRect(0, 0, w, hgt);
+              ctx.drawImage(grid, 0, 0, w, hgt);
+              for (const r of rows) row(r, l, vis);
+
+              ctx.font = MONO;
+              ctx.textBaseline = "alphabetic";
+              ctx.textAlign = "center";
+              const span = xDot - left;
+              // The moment Doctor starts watching, marked on the trace and carried left with it.
+              const markX = l >= ENTER ? xDot - (l - ENTER) * SPEED : -1e9;
+              if (l >= ENTER) {
+                const age = l - ENTER,
+                  x = markX,
+                  m = rows[0];
+                const al =
+                  Math.min(1, age / 150) *
+                  clamp((x - left) / 120) *
+                  near(x, m.y) *
+                  vis *
+                  (0.55 + 0.45 * swell(age));
+                if (al > 0.01) {
+                  ctx.strokeStyle = rgba(BLUE, al);
+                  ctx.lineWidth = 1 + 1.5 * swell(age);
+                  ctx.setLineDash([3, 4]);
+                  ctx.beginPath();
+                  ctx.moveTo(x, labelY + 6);
+                  ctx.lineTo(x, m.y + m.amp * 0.8);
+                  ctx.stroke();
+                  ctx.setLineDash([]);
+                  ctx.fillStyle = rgba(BLUE, al);
+                  ctx.font = "600 " + MONO;
+                  ctx.fillText("vite-doctor", x, labelY);
+                  ctx.font = MONO;
+                }
+              }
+              for (const b of BEATS) {
+                if (b.t > l) break;
+                if (!b.label || b.code === "sinus") continue;
+                const age = l - b.t,
+                  x = xDot - age * SPEED;
+                if (x < left || Math.abs(x - markX) < 90) continue;
+                const al =
+                  0.85 *
+                  Math.min(1, age / 200) *
+                  (1 - (age * SPEED) / span) *
+                  clamp((x - left) / 120) *
+                  near(x, labelY) *
+                  vis;
+                if (al <= 0.01) continue;
+                ctx.fillStyle = rgba(COLOR[b.sev], al);
+                ctx.fillText(b.code, x, labelY);
+              }
+
+              // The big number: diagnostics out and still open, in the worst open severity's colour, blue at 0. It jumps on each change.
+              // The numbers wait for Doctor's own summary: the build only races the trace.
+              const ok = l >= CLEAN,
+                open = openAt(l),
+                bad = worst(l),
+                shown = l >= SHOWN;
+              let change = shown ? SHOWN : -Infinity;
+              for (const d of DIAG) {
+                if (d.at <= l && d.at > change) change = d.at;
+                if (d.fixed <= l && d.fixed > change) change = d.fixed;
+              }
+              const p = env.reduced ? 0 : swell(l - lastBeat(l)),
+                pop = env.reduced ? 0 : swell(l - change);
+              if (shown && (open || ok)) {
+                const big = ok ? BLUE : COLOR[bad],
+                  txt = String(open);
+                ctx.textAlign = "right";
+                ctx.font = "300 44px Inter, system-ui, sans-serif";
+                const nw = ctx.measureText(txt).width,
+                  sc = 1 + 0.06 * p + 0.12 * pop,
+                  cx = col.right - nw / 2,
+                  cy = col.base - 16;
+                ctx.save();
+                ctx.translate(cx, cy);
+                ctx.scale(sc, sc);
+                ctx.translate(-cx, -cy);
+                ctx.shadowColor = rgba(big, 0.7 * Math.max(p, pop) * vis);
+                ctx.shadowBlur = 26 * Math.max(p, pop);
+                ctx.fillStyle = rgba(big, (0.8 + 0.2 * p) * vis);
+                ctx.fillText(txt, col.right, col.base);
+                ctx.restore();
+              }
+              ctx.font = MONO;
+              ctx.textAlign = "right";
+              const gap = ctx.measureText("000").width + 8;
+              for (const r of rows) {
+                if (r.main) continue;
+                const cnt = openAt(l, r.sev),
+                  c = ok ? BLUE : cnt ? COLOR[r.sev] : GREY;
+                ctx.fillStyle = rgba(c, (0.22 + 0.3 * r.strength + (cnt ? 0.2 : 0)) * vis);
+                ctx.fillText(r.label, col.right - gap, r.y + 4);
+                ctx.fillStyle = rgba(c, (0.4 + 0.5 * r.strength) * vis);
+                if (shown) ctx.fillText(String(cnt), col.right, r.y + 4);
+              }
+            },
+          };
+        };
+for (const id of ["va-hero", "vb-hero", "vc-hero"]) heroBg(id, heroLive);
+</script>
+</body>
+</html>
