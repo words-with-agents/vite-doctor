@@ -1,0 +1,2175 @@
+$ npx vite build
+vite v8.4.1 building client environment for production...
+transforming...
+✗ Build failed in 1.45s
+error during build:
+Build failed with 1 error:
+
+[plugin vite-doctor]
+RolldownError: Detected: Vue 3.5.47
+Project: ~/app
+Runtime: project -> vue vue@3.5.47
+Confidence mix: 147 proven, 77 probable, 111 source-only
+
+Summary
+  19 blockers, 84 errors, 162 warnings, 70 info
+  0 safe fixes available
+  Codes: VITE0005 ×1, VITE0009 ×12, VUE0009 ×6, PINIA0001 ×8, PINIA0003 ×3, PINIA0005 ×1, TS0004 ×12, TS0005 ×18, VITE0031 ×1, VUE0004 ×10, VUE0006 ×8, VUE0027 ×6, VUE0028 ×8, VUE0029 ×6, VUE0053 ×3, DS0002 ×46, DS0003 ×12, DS0004 ×8, PINIA0007 ×8, TS0001 ×6, TS0008 ×24, TS0015 ×6, VITE0006 ×2, VITE0011 ×12, VUE0022 ×28, VUE0037 ×10, DS0007 ×28, PINIA0002 ×12, TS0012 ×8, VITE0007 ×2, VUE0017 ×8, VUE0023 ×6, VUE0039 ×6
+
+Blockers (19)
+
+VITE0005  Do not expose secrets through Vite define · 1 Diagnostic · heuristic-medium
+  [VITE0005] Vite define "__STRIPE_SECRET__" looks like a secret and will be bundled into client code.
+  ├▶ fix: Keep secrets on the server and expose only deliberate public values.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0005
+    rule: vite/define/no-secret-define
+    source: vite.config.ts:22:5
+    confidence: heuristic-medium
+
+VITE0009  Do not read secret-looking env vars in client code · 12 Diagnostics · heuristic-medium
+  [VITE0009] import.meta.env.VITE_CATEGORY_API_TOKEN looks like a secret and may be exposed to the browser.
+  ├▶ fix: Read secrets only in server-only code and expose deliberate public values.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0009
+    rule: vite/env/no-client-secret-pattern
+    source: src/lib/api/category.ts:2:28
+    confidence: heuristic-medium
+  [VITE0009] import.meta.env.VITE_COUPON_API_TOKEN looks like a secret and may be exposed to the browser.
+  ├▶ fix: Read secrets only in server-only code and expose deliberate public values.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0009
+    rule: vite/env/no-client-secret-pattern
+    source: src/lib/api/coupon.ts:2:26
+    confidence: heuristic-medium
+  [VITE0009] import.meta.env.VITE_CUSTOMER_PRIVATE_KEY looks like a secret and may be exposed to the browser.
+  ├▶ fix: Read secrets only in server-only code and expose deliberate public values.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0009
+    rule: vite/env/no-client-secret-pattern
+    source: src/lib/api/customer.ts:2:28
+    confidence: heuristic-medium
+  [VITE0009] import.meta.env.VITE_INVENTORY_SECRET_KEY looks like a secret and may be exposed to the browser.
+  ├▶ fix: Read secrets only in server-only code and expose deliberate public values.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0009
+    rule: vite/env/no-client-secret-pattern
+    source: src/lib/api/inventory.ts:2:29
+    confidence: heuristic-medium
+  [VITE0009] import.meta.env.VITE_INVOICE_SECRET_KEY looks like a secret and may be exposed to the browser.
+  ├▶ fix: Read secrets only in server-only code and expose deliberate public values.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0009
+    rule: vite/env/no-client-secret-pattern
+    source: src/lib/api/invoice.ts:2:27
+    confidence: heuristic-medium
+  [VITE0009] import.meta.env.VITE_ORDER_SECRET_KEY looks like a secret and may be exposed to the browser.
+  ├▶ fix: Read secrets only in server-only code and expose deliberate public values.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0009
+    rule: vite/env/no-client-secret-pattern
+    source: src/lib/api/order.ts:2:25
+    confidence: heuristic-medium
+  [VITE0009] import.meta.env.VITE_PAYMENT_API_TOKEN looks like a secret and may be exposed to the browser.
+  ├▶ fix: Read secrets only in server-only code and expose deliberate public values.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0009
+    rule: vite/env/no-client-secret-pattern
+    source: src/lib/api/payment.ts:2:27
+    confidence: heuristic-medium
+  [VITE0009] import.meta.env.VITE_PRODUCT_SECRET_KEY looks like a secret and may be exposed to the browser.
+  ├▶ fix: Read secrets only in server-only code and expose deliberate public values.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0009
+    rule: vite/env/no-client-secret-pattern
+    source: src/lib/api/product.ts:2:27
+    confidence: heuristic-medium
+  [VITE0009] import.meta.env.VITE_REFUND_PRIVATE_KEY looks like a secret and may be exposed to the browser.
+  ├▶ fix: Read secrets only in server-only code and expose deliberate public values.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0009
+    rule: vite/env/no-client-secret-pattern
+    source: src/lib/api/refund.ts:2:26
+    confidence: heuristic-medium
+  [VITE0009] import.meta.env.VITE_REVIEW_SECRET_KEY looks like a secret and may be exposed to the browser.
+  ├▶ fix: Read secrets only in server-only code and expose deliberate public values.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0009
+    rule: vite/env/no-client-secret-pattern
+    source: src/lib/api/review.ts:2:26
+    confidence: heuristic-medium
+  [VITE0009] import.meta.env.VITE_SHIPMENT_PRIVATE_KEY looks like a secret and may be exposed to the browser.
+  ├▶ fix: Read secrets only in server-only code and expose deliberate public values.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0009
+    rule: vite/env/no-client-secret-pattern
+    source: src/lib/api/shipment.ts:2:28
+    confidence: heuristic-medium
+  [VITE0009] import.meta.env.VITE_SUPPLIER_SECRET_KEY looks like a secret and may be exposed to the browser.
+  ├▶ fix: Read secrets only in server-only code and expose deliberate public values.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0009
+    rule: vite/env/no-client-secret-pattern
+    source: src/lib/api/supplier.ts:2:28
+    confidence: heuristic-medium
+
+VUE0009  Restrict v-html to trusted HTML · 6 Diagnostics · heuristic-low
+  [VUE0009] v-html inserts `item.note` as HTML without escaping it, and Doctor could not trace where the prop `customers` gets its value. If it can hold text from a visitor, a request, the URL, or storage, markup in it runs as script in the page.
+  ├▶ fix: Check where the value is made. Sanitize it there with DOMPurify.sanitize() or sanitize-html, or render it as text. If only your own code or an escaping renderer such as Shiki produces it, suppress this diagnostic with that reason.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0009
+    rule: vue/security/restrict-v-html
+    source: src/components/CustomerNotes.vue:12:7
+    confidence: heuristic-low
+    evidence: ast: Could not trace `item.note` past the prop `customers`.
+  [VUE0009] v-html inserts `item.note` as HTML without escaping it, and Doctor could not trace where the prop `invoices` gets its value. If it can hold text from a visitor, a request, the URL, or storage, markup in it runs as script in the page.
+  ├▶ fix: Check where the value is made. Sanitize it there with DOMPurify.sanitize() or sanitize-html, or render it as text. If only your own code or an escaping renderer such as Shiki produces it, suppress this diagnostic with that reason.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0009
+    rule: vue/security/restrict-v-html
+    source: src/components/InvoiceNotes.vue:12:7
+    confidence: heuristic-low
+    evidence: ast: Could not trace `item.note` past the prop `invoices`.
+  [VUE0009] v-html inserts `item.note` as HTML without escaping it, and Doctor could not trace where the prop `orders` gets its value. If it can hold text from a visitor, a request, the URL, or storage, markup in it runs as script in the page.
+  ├▶ fix: Check where the value is made. Sanitize it there with DOMPurify.sanitize() or sanitize-html, or render it as text. If only your own code or an escaping renderer such as Shiki produces it, suppress this diagnostic with that reason.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0009
+    rule: vue/security/restrict-v-html
+    source: src/components/OrderNotes.vue:12:7
+    confidence: heuristic-low
+    evidence: ast: Could not trace `item.note` past the prop `orders`.
+  [VUE0009] v-html inserts `item.note` as HTML without escaping it, and Doctor could not trace where the prop `refunds` gets its value. If it can hold text from a visitor, a request, the URL, or storage, markup in it runs as script in the page.
+  ├▶ fix: Check where the value is made. Sanitize it there with DOMPurify.sanitize() or sanitize-html, or render it as text. If only your own code or an escaping renderer such as Shiki produces it, suppress this diagnostic with that reason.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0009
+    rule: vue/security/restrict-v-html
+    source: src/components/RefundNotes.vue:12:7
+    confidence: heuristic-low
+    evidence: ast: Could not trace `item.note` past the prop `refunds`.
+  [VUE0009] v-html inserts `item.note` as HTML without escaping it, and Doctor could not trace where the prop `reviews` gets its value. If it can hold text from a visitor, a request, the URL, or storage, markup in it runs as script in the page.
+  ├▶ fix: Check where the value is made. Sanitize it there with DOMPurify.sanitize() or sanitize-html, or render it as text. If only your own code or an escaping renderer such as Shiki produces it, suppress this diagnostic with that reason.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0009
+    rule: vue/security/restrict-v-html
+    source: src/components/ReviewNotes.vue:12:7
+    confidence: heuristic-low
+    evidence: ast: Could not trace `item.note` past the prop `reviews`.
+  [VUE0009] v-html inserts `item.note` as HTML without escaping it, and Doctor could not trace where the prop `shipments` gets its value. If it can hold text from a visitor, a request, the URL, or storage, markup in it runs as script in the page.
+  ├▶ fix: Check where the value is made. Sanitize it there with DOMPurify.sanitize() or sanitize-html, or render it as text. If only your own code or an escaping renderer such as Shiki produces it, suppress this diagnostic with that reason.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0009
+    rule: vue/security/restrict-v-html
+    source: src/components/ShipmentNotes.vue:12:7
+    confidence: heuristic-low
+    evidence: ast: Could not trace `item.note` past the prop `shipments`.
+
+Errors (84)
+
+PINIA0001  Give every Pinia store a unique id · 8 Diagnostics · heuristic-medium
+  [PINIA0001] Store id "customer" is also defined at src/stores/customerArchive.ts:3:52. If these definitions share a Pinia instance, whichever useStore() runs first wins and the other definition never runs. This project-wide comparison does not establish which Pinia instance each definition uses.
+  ├▶ fix: Give this store a unique id, or delete the duplicate definition and import a single composable for store "customer".
+  ├▶ sources: src/stores/customer.ts:3:45, src/stores/customerArchive.ts:3:52
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0001
+    rule: pinia/stores/unique-store-id
+    source: src/stores/customer.ts:3:45
+    confidence: heuristic-medium
+    evidence: ast: defineStore() registers literal id "customer".
+    evidence: ast: defineStore() registers the same literal id "customer".
+  [PINIA0001] Store id "customer" is also defined at src/stores/customer.ts:3:45. If these definitions share a Pinia instance, whichever useStore() runs first wins and the other definition never runs. This project-wide comparison does not establish which Pinia instance each definition uses.
+  ├▶ fix: Give this store a unique id, or delete the duplicate definition and import a single composable for store "customer".
+  ├▶ sources: src/stores/customerArchive.ts:3:52, src/stores/customer.ts:3:45
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0001
+    rule: pinia/stores/unique-store-id
+    source: src/stores/customerArchive.ts:3:52
+    confidence: heuristic-medium
+    evidence: ast: defineStore() registers literal id "customer".
+    evidence: ast: defineStore() registers the same literal id "customer".
+  [PINIA0001] Store id "invoice" is also defined at src/stores/invoiceArchive.ts:3:51. If these definitions share a Pinia instance, whichever useStore() runs first wins and the other definition never runs. This project-wide comparison does not establish which Pinia instance each definition uses.
+  ├▶ fix: Give this store a unique id, or delete the duplicate definition and import a single composable for store "invoice".
+  ├▶ sources: src/stores/invoice.ts:3:44, src/stores/invoiceArchive.ts:3:51
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0001
+    rule: pinia/stores/unique-store-id
+    source: src/stores/invoice.ts:3:44
+    confidence: heuristic-medium
+    evidence: ast: defineStore() registers literal id "invoice".
+    evidence: ast: defineStore() registers the same literal id "invoice".
+  [PINIA0001] Store id "invoice" is also defined at src/stores/invoice.ts:3:44. If these definitions share a Pinia instance, whichever useStore() runs first wins and the other definition never runs. This project-wide comparison does not establish which Pinia instance each definition uses.
+  ├▶ fix: Give this store a unique id, or delete the duplicate definition and import a single composable for store "invoice".
+  ├▶ sources: src/stores/invoiceArchive.ts:3:51, src/stores/invoice.ts:3:44
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0001
+    rule: pinia/stores/unique-store-id
+    source: src/stores/invoiceArchive.ts:3:51
+    confidence: heuristic-medium
+    evidence: ast: defineStore() registers literal id "invoice".
+    evidence: ast: defineStore() registers the same literal id "invoice".
+  [PINIA0001] Store id "order" is also defined at src/stores/orderArchive.ts:3:49. If these definitions share a Pinia instance, whichever useStore() runs first wins and the other definition never runs. This project-wide comparison does not establish which Pinia instance each definition uses.
+  ├▶ fix: Give this store a unique id, or delete the duplicate definition and import a single composable for store "order".
+  ├▶ sources: src/stores/order.ts:3:42, src/stores/orderArchive.ts:3:49
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0001
+    rule: pinia/stores/unique-store-id
+    source: src/stores/order.ts:3:42
+    confidence: heuristic-medium
+    evidence: ast: defineStore() registers literal id "order".
+    evidence: ast: defineStore() registers the same literal id "order".
+  [PINIA0001] Store id "order" is also defined at src/stores/order.ts:3:42. If these definitions share a Pinia instance, whichever useStore() runs first wins and the other definition never runs. This project-wide comparison does not establish which Pinia instance each definition uses.
+  ├▶ fix: Give this store a unique id, or delete the duplicate definition and import a single composable for store "order".
+  ├▶ sources: src/stores/orderArchive.ts:3:49, src/stores/order.ts:3:42
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0001
+    rule: pinia/stores/unique-store-id
+    source: src/stores/orderArchive.ts:3:49
+    confidence: heuristic-medium
+    evidence: ast: defineStore() registers literal id "order".
+    evidence: ast: defineStore() registers the same literal id "order".
+  [PINIA0001] Store id "product" is also defined at src/stores/productArchive.ts:3:51. If these definitions share a Pinia instance, whichever useStore() runs first wins and the other definition never runs. This project-wide comparison does not establish which Pinia instance each definition uses.
+  ├▶ fix: Give this store a unique id, or delete the duplicate definition and import a single composable for store "product".
+  ├▶ sources: src/stores/product.ts:3:44, src/stores/productArchive.ts:3:51
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0001
+    rule: pinia/stores/unique-store-id
+    source: src/stores/product.ts:3:44
+    confidence: heuristic-medium
+    evidence: ast: defineStore() registers literal id "product".
+    evidence: ast: defineStore() registers the same literal id "product".
+  [PINIA0001] Store id "product" is also defined at src/stores/product.ts:3:44. If these definitions share a Pinia instance, whichever useStore() runs first wins and the other definition never runs. This project-wide comparison does not establish which Pinia instance each definition uses.
+  ├▶ fix: Give this store a unique id, or delete the duplicate definition and import a single composable for store "product".
+  ├▶ sources: src/stores/productArchive.ts:3:51, src/stores/product.ts:3:44
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0001
+    rule: pinia/stores/unique-store-id
+    source: src/stores/productArchive.ts:3:51
+    confidence: heuristic-medium
+    evidence: ast: defineStore() registers literal id "product".
+    evidence: ast: defineStore() registers the same literal id "product".
+
+PINIA0003  Don't let setup stores read each other's state during setup · 3 Diagnostics · heuristic-high
+  [PINIA0003] Setup stores "adminSession", "adminUser" form a cycle of eager store calls: store "adminSession" reads useAdminUserStore() (store "adminUser") at src/stores/adminSession.ts:7:22; store "adminUser" reads useAdminSessionStore() (store "adminSession") at src/stores/adminUser.ts:7:20. If a store being read initializes first, Pinia can reach that read before the store finishes setup.
+  ├▶ fix: Defer every reported read to a computed() getter or an action that runs after setup, or break the cycle by moving a useStore() call out of setup. Do not move a read into another store on the cycle or suppress this Diagnostic: the cycle stays, and which read fails still depends on which store is created first.
+  ├▶ sources: src/stores/adminSession.ts:7:22, src/stores/adminUser.ts:7:20
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0003
+    rule: pinia/stores/no-circular-setup-state-read
+    source: src/stores/adminSession.ts:7:22
+    confidence: heuristic-high
+    evidence: ast: Setup store "adminSession" reads useAdminUserStore() during initialization.
+    evidence: ast: Setup store "adminUser" reads useAdminSessionStore() during initialization.
+  [PINIA0003] Setup stores "shopSession", "shopUser" form a cycle of eager store calls: store "shopSession" reads useShopUserStore() (store "shopUser") at src/stores/shopSession.ts:7:22; store "shopUser" reads useShopSessionStore() (store "shopSession") at src/stores/shopUser.ts:7:20. If a store being read initializes first, Pinia can reach that read before the store finishes setup.
+  ├▶ fix: Defer every reported read to a computed() getter or an action that runs after setup, or break the cycle by moving a useStore() call out of setup. Do not move a read into another store on the cycle or suppress this Diagnostic: the cycle stays, and which read fails still depends on which store is created first.
+  ├▶ sources: src/stores/shopSession.ts:7:22, src/stores/shopUser.ts:7:20
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0003
+    rule: pinia/stores/no-circular-setup-state-read
+    source: src/stores/shopSession.ts:7:22
+    confidence: heuristic-high
+    evidence: ast: Setup store "shopSession" reads useShopUserStore() during initialization.
+    evidence: ast: Setup store "shopUser" reads useShopSessionStore() during initialization.
+  [PINIA0003] Setup stores "vendorSession", "vendorUser" form a cycle of eager store calls: store "vendorSession" reads useVendorUserStore() (store "vendorUser") at src/stores/vendorSession.ts:7:22; store "vendorUser" reads useVendorSessionStore() (store "vendorSession") at src/stores/vendorUser.ts:7:20. If a store being read initializes first, Pinia can reach that read before the store finishes setup.
+  ├▶ fix: Defer every reported read to a computed() getter or an action that runs after setup, or break the cycle by moving a useStore() call out of setup. Do not move a read into another store on the cycle or suppress this Diagnostic: the cycle stays, and which read fails still depends on which store is created first.
+  ├▶ sources: src/stores/vendorSession.ts:7:22, src/stores/vendorUser.ts:7:20
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0003
+    rule: pinia/stores/no-circular-setup-state-read
+    source: src/stores/vendorSession.ts:7:22
+    confidence: heuristic-high
+    evidence: ast: Setup store "vendorSession" reads useVendorUserStore() during initialization.
+    evidence: ast: Setup store "vendorUser" reads useVendorSessionStore() during initialization.
+
+PINIA0005  Destructure store state and getters through storeToRefs() · 1 Diagnostic · heuristic-high
+  [PINIA0005] This destructures "total" (getter) straight from store "cart" (src/stores/cart.ts). Each local keeps the value read during setup. If Pinia replaces the property or reevaluates the getter, the local does not receive the new value.
+  ├▶ fix: Destructure total from storeToRefs(store) (imported from pinia) and read them with .value in script. Or read store.total where the value is used.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0005
+    rule: pinia/state/no-store-destructure
+    source: src/components/CartSummary.vue:4:7
+    confidence: heuristic-high
+    evidence: ast: Store "cart" declares "total" (getter) in src/stores/cart.ts.
+
+TS0004  Do not let callers invent result types · 12 Diagnostics · proven
+  [TS0004] Type parameter "T" affects the result but no input provides evidence for it.
+  ├▶ fix: Accept a schema, parser, constructor, or typed value that determines the result type.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0004
+    rule: typescript/evidence/no-caller-chosen-result-type
+    source: src/lib/api/category.ts:4:36
+    confidence: proven
+  [TS0004] Type parameter "T" affects the result but no input provides evidence for it.
+  ├▶ fix: Accept a schema, parser, constructor, or typed value that determines the result type.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0004
+    rule: typescript/evidence/no-caller-chosen-result-type
+    source: src/lib/api/coupon.ts:4:34
+    confidence: proven
+  [TS0004] Type parameter "T" affects the result but no input provides evidence for it.
+  ├▶ fix: Accept a schema, parser, constructor, or typed value that determines the result type.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0004
+    rule: typescript/evidence/no-caller-chosen-result-type
+    source: src/lib/api/customer.ts:4:36
+    confidence: proven
+  [TS0004] Type parameter "T" affects the result but no input provides evidence for it.
+  ├▶ fix: Accept a schema, parser, constructor, or typed value that determines the result type.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0004
+    rule: typescript/evidence/no-caller-chosen-result-type
+    source: src/lib/api/inventory.ts:4:37
+    confidence: proven
+  [TS0004] Type parameter "T" affects the result but no input provides evidence for it.
+  ├▶ fix: Accept a schema, parser, constructor, or typed value that determines the result type.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0004
+    rule: typescript/evidence/no-caller-chosen-result-type
+    source: src/lib/api/invoice.ts:4:35
+    confidence: proven
+  [TS0004] Type parameter "T" affects the result but no input provides evidence for it.
+  ├▶ fix: Accept a schema, parser, constructor, or typed value that determines the result type.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0004
+    rule: typescript/evidence/no-caller-chosen-result-type
+    source: src/lib/api/order.ts:4:33
+    confidence: proven
+  [TS0004] Type parameter "T" affects the result but no input provides evidence for it.
+  ├▶ fix: Accept a schema, parser, constructor, or typed value that determines the result type.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0004
+    rule: typescript/evidence/no-caller-chosen-result-type
+    source: src/lib/api/payment.ts:4:35
+    confidence: proven
+  [TS0004] Type parameter "T" affects the result but no input provides evidence for it.
+  ├▶ fix: Accept a schema, parser, constructor, or typed value that determines the result type.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0004
+    rule: typescript/evidence/no-caller-chosen-result-type
+    source: src/lib/api/product.ts:4:35
+    confidence: proven
+  [TS0004] Type parameter "T" affects the result but no input provides evidence for it.
+  ├▶ fix: Accept a schema, parser, constructor, or typed value that determines the result type.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0004
+    rule: typescript/evidence/no-caller-chosen-result-type
+    source: src/lib/api/refund.ts:4:34
+    confidence: proven
+  [TS0004] Type parameter "T" affects the result but no input provides evidence for it.
+  ├▶ fix: Accept a schema, parser, constructor, or typed value that determines the result type.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0004
+    rule: typescript/evidence/no-caller-chosen-result-type
+    source: src/lib/api/review.ts:4:34
+    confidence: proven
+  [TS0004] Type parameter "T" affects the result but no input provides evidence for it.
+  ├▶ fix: Accept a schema, parser, constructor, or typed value that determines the result type.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0004
+    rule: typescript/evidence/no-caller-chosen-result-type
+    source: src/lib/api/shipment.ts:4:36
+    confidence: proven
+  [TS0004] Type parameter "T" affects the result but no input provides evidence for it.
+  ├▶ fix: Accept a schema, parser, constructor, or typed value that determines the result type.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0004
+    rule: typescript/evidence/no-caller-chosen-result-type
+    source: src/lib/api/supplier.ts:4:36
+    confidence: proven
+
+TS0005  Validate deserialized values before typing them · 18 Diagnostics · heuristic-high
+  [TS0005] `JSON.parse()` returns unvalidated runtime data, but this code types it as `AdminToken`.
+  ├▶ fix: Type the result as `unknown` (or `unknown[]`, `Record<string, unknown>`, a JSON value type) and validate it with the domain schema or a type guard before using it as `AdminToken`.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0005
+    rule: typescript/boundaries/no-unvalidated-deserialization
+    source: src/lib/adminToken.ts:10:10
+    confidence: heuristic-high
+  [TS0005] `response.json()` returns unvalidated runtime data, but this code types it as `T`.
+  ├▶ fix: Type the result as `unknown` (or `unknown[]`, `Record<string, unknown>`, a JSON value type) and validate it with the domain schema or a type guard before using it as `T`.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0005
+    rule: typescript/boundaries/no-unvalidated-deserialization
+    source: src/lib/api/category.ts:6:10
+    confidence: heuristic-high
+  [TS0005] `response.json()` returns unvalidated runtime data, but this code types it as `T`.
+  ├▶ fix: Type the result as `unknown` (or `unknown[]`, `Record<string, unknown>`, a JSON value type) and validate it with the domain schema or a type guard before using it as `T`.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0005
+    rule: typescript/boundaries/no-unvalidated-deserialization
+    source: src/lib/api/coupon.ts:6:10
+    confidence: heuristic-high
+  [TS0005] `response.json()` returns unvalidated runtime data, but this code types it as `T`.
+  ├▶ fix: Type the result as `unknown` (or `unknown[]`, `Record<string, unknown>`, a JSON value type) and validate it with the domain schema or a type guard before using it as `T`.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0005
+    rule: typescript/boundaries/no-unvalidated-deserialization
+    source: src/lib/api/customer.ts:6:10
+    confidence: heuristic-high
+  [TS0005] `response.json()` returns unvalidated runtime data, but this code types it as `T`.
+  ├▶ fix: Type the result as `unknown` (or `unknown[]`, `Record<string, unknown>`, a JSON value type) and validate it with the domain schema or a type guard before using it as `T`.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0005
+    rule: typescript/boundaries/no-unvalidated-deserialization
+    source: src/lib/api/inventory.ts:6:10
+    confidence: heuristic-high
+  [TS0005] `response.json()` returns unvalidated runtime data, but this code types it as `T`.
+  ├▶ fix: Type the result as `unknown` (or `unknown[]`, `Record<string, unknown>`, a JSON value type) and validate it with the domain schema or a type guard before using it as `T`.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0005
+    rule: typescript/boundaries/no-unvalidated-deserialization
+    source: src/lib/api/invoice.ts:6:10
+    confidence: heuristic-high
+  [TS0005] `response.json()` returns unvalidated runtime data, but this code types it as `T`.
+  ├▶ fix: Type the result as `unknown` (or `unknown[]`, `Record<string, unknown>`, a JSON value type) and validate it with the domain schema or a type guard before using it as `T`.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0005
+    rule: typescript/boundaries/no-unvalidated-deserialization
+    source: src/lib/api/order.ts:6:10
+    confidence: heuristic-high
+  [TS0005] `response.json()` returns unvalidated runtime data, but this code types it as `T`.
+  ├▶ fix: Type the result as `unknown` (or `unknown[]`, `Record<string, unknown>`, a JSON value type) and validate it with the domain schema or a type guard before using it as `T`.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0005
+    rule: typescript/boundaries/no-unvalidated-deserialization
+    source: src/lib/api/payment.ts:6:10
+    confidence: heuristic-high
+  [TS0005] `response.json()` returns unvalidated runtime data, but this code types it as `T`.
+  ├▶ fix: Type the result as `unknown` (or `unknown[]`, `Record<string, unknown>`, a JSON value type) and validate it with the domain schema or a type guard before using it as `T`.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0005
+    rule: typescript/boundaries/no-unvalidated-deserialization
+    source: src/lib/api/product.ts:6:10
+    confidence: heuristic-high
+  [TS0005] `response.json()` returns unvalidated runtime data, but this code types it as `T`.
+  ├▶ fix: Type the result as `unknown` (or `unknown[]`, `Record<string, unknown>`, a JSON value type) and validate it with the domain schema or a type guard before using it as `T`.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0005
+    rule: typescript/boundaries/no-unvalidated-deserialization
+    source: src/lib/api/refund.ts:6:10
+    confidence: heuristic-high
+  [TS0005] `response.json()` returns unvalidated runtime data, but this code types it as `T`.
+  ├▶ fix: Type the result as `unknown` (or `unknown[]`, `Record<string, unknown>`, a JSON value type) and validate it with the domain schema or a type guard before using it as `T`.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0005
+    rule: typescript/boundaries/no-unvalidated-deserialization
+    source: src/lib/api/review.ts:6:10
+    confidence: heuristic-high
+  [TS0005] `response.json()` returns unvalidated runtime data, but this code types it as `T`.
+  ├▶ fix: Type the result as `unknown` (or `unknown[]`, `Record<string, unknown>`, a JSON value type) and validate it with the domain schema or a type guard before using it as `T`.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0005
+    rule: typescript/boundaries/no-unvalidated-deserialization
+    source: src/lib/api/shipment.ts:6:10
+    confidence: heuristic-high
+  [TS0005] `response.json()` returns unvalidated runtime data, but this code types it as `T`.
+  ├▶ fix: Type the result as `unknown` (or `unknown[]`, `Record<string, unknown>`, a JSON value type) and validate it with the domain schema or a type guard before using it as `T`.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0005
+    rule: typescript/boundaries/no-unvalidated-deserialization
+    source: src/lib/api/supplier.ts:6:10
+    confidence: heuristic-high
+  [TS0005] `JSON.parse()` returns unvalidated runtime data, but this code types it as `CourierToken`.
+  ├▶ fix: Type the result as `unknown` (or `unknown[]`, `Record<string, unknown>`, a JSON value type) and validate it with the domain schema or a type guard before using it as `CourierToken`.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0005
+    rule: typescript/boundaries/no-unvalidated-deserialization
+    source: src/lib/courierToken.ts:10:10
+    confidence: heuristic-high
+  [TS0005] `JSON.parse()` returns unvalidated runtime data, but this code types it as `CustomerToken`.
+  ├▶ fix: Type the result as `unknown` (or `unknown[]`, `Record<string, unknown>`, a JSON value type) and validate it with the domain schema or a type guard before using it as `CustomerToken`.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0005
+    rule: typescript/boundaries/no-unvalidated-deserialization
+    source: src/lib/customerToken.ts:10:10
+    confidence: heuristic-high
+  [TS0005] `JSON.parse()` returns unvalidated runtime data, but this code types it as `GuestToken`.
+  ├▶ fix: Type the result as `unknown` (or `unknown[]`, `Record<string, unknown>`, a JSON value type) and validate it with the domain schema or a type guard before using it as `GuestToken`.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0005
+    rule: typescript/boundaries/no-unvalidated-deserialization
+    source: src/lib/guestToken.ts:10:10
+    confidence: heuristic-high
+  [TS0005] `JSON.parse()` returns unvalidated runtime data, but this code types it as `PartnerToken`.
+  ├▶ fix: Type the result as `unknown` (or `unknown[]`, `Record<string, unknown>`, a JSON value type) and validate it with the domain schema or a type guard before using it as `PartnerToken`.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0005
+    rule: typescript/boundaries/no-unvalidated-deserialization
+    source: src/lib/partnerToken.ts:10:10
+    confidence: heuristic-high
+  [TS0005] `JSON.parse()` returns unvalidated runtime data, but this code types it as `VendorToken`.
+  ├▶ fix: Type the result as `unknown` (or `unknown[]`, `Record<string, unknown>`, a JSON value type) and validate it with the domain schema or a type guard before using it as `VendorToken`.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0005
+    rule: typescript/boundaries/no-unvalidated-deserialization
+    source: src/lib/vendorToken.ts:10:10
+    confidence: heuristic-high
+
+VITE0031  Do not pass every loaded env variable to define · 1 Diagnostic · heuristic-high
+  [VITE0031] Vite define "__BUILD_ENV__" receives every variable loadEnv read with an empty prefix, or all of process.env, secrets included. Vite inlines define values into client code and, in dev, injects global define entries into the browser.
+  ├▶ fix: Define only the public values the client needs, such as __API_URL__: JSON.stringify(env.API_URL), or load env with the default VITE_ prefix and read it through import.meta.env.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0031
+    rule: vite/define/no-loadenv-all-in-define
+    source: vite.config.ts:23:20
+    confidence: heuristic-high
+
+VUE0004  Clean up lifecycle resources · 10 Diagnostics · heuristic-medium
+  [VUE0004] This Vue scope creates a long-lived browser resource without lifecycle cleanup.
+  ├▶ fix: Register cleanup for this resource with onUnmounted() or onScopeDispose().
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0004
+    rule: vue/lifecycle/require-cleanup
+    source: src/components/CategoryCard.vue:9:3
+    confidence: heuristic-medium
+  [VUE0004] This Vue scope creates a long-lived browser resource without lifecycle cleanup.
+  ├▶ fix: Register cleanup for this resource with onUnmounted() or onScopeDispose().
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0004
+    rule: vue/lifecycle/require-cleanup
+    source: src/components/CouponCard.vue:9:3
+    confidence: heuristic-medium
+  [VUE0004] This Vue scope creates a long-lived browser resource without lifecycle cleanup.
+  ├▶ fix: Register cleanup for this resource with onUnmounted() or onScopeDispose().
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0004
+    rule: vue/lifecycle/require-cleanup
+    source: src/components/CustomerCard.vue:9:3
+    confidence: heuristic-medium
+  [VUE0004] This Vue scope creates a long-lived browser resource without lifecycle cleanup.
+  ├▶ fix: Register cleanup for this resource with onUnmounted() or onScopeDispose().
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0004
+    rule: vue/lifecycle/require-cleanup
+    source: src/components/InvoiceCard.vue:9:3
+    confidence: heuristic-medium
+  [VUE0004] This Vue scope creates a long-lived browser resource without lifecycle cleanup.
+  ├▶ fix: Register cleanup for this resource with onUnmounted() or onScopeDispose().
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0004
+    rule: vue/lifecycle/require-cleanup
+    source: src/components/OrderCard.vue:9:3
+    confidence: heuristic-medium
+  [VUE0004] This Vue scope creates a long-lived browser resource without lifecycle cleanup.
+  ├▶ fix: Register cleanup for this resource with onUnmounted() or onScopeDispose().
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0004
+    rule: vue/lifecycle/require-cleanup
+    source: src/components/ProductCard.vue:9:3
+    confidence: heuristic-medium
+  [VUE0004] This Vue scope creates a long-lived browser resource without lifecycle cleanup.
+  ├▶ fix: Register cleanup for this resource with onUnmounted() or onScopeDispose().
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0004
+    rule: vue/lifecycle/require-cleanup
+    source: src/components/RefundCard.vue:9:3
+    confidence: heuristic-medium
+  [VUE0004] This Vue scope creates a long-lived browser resource without lifecycle cleanup.
+  ├▶ fix: Register cleanup for this resource with onUnmounted() or onScopeDispose().
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0004
+    rule: vue/lifecycle/require-cleanup
+    source: src/components/ReviewCard.vue:9:3
+    confidence: heuristic-medium
+  [VUE0004] This Vue scope creates a long-lived browser resource without lifecycle cleanup.
+  ├▶ fix: Register cleanup for this resource with onUnmounted() or onScopeDispose().
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0004
+    rule: vue/lifecycle/require-cleanup
+    source: src/components/ShipmentCard.vue:9:3
+    confidence: heuristic-medium
+  [VUE0004] This Vue scope creates a long-lived browser resource without lifecycle cleanup.
+  ├▶ fix: Register cleanup for this resource with onUnmounted() or onScopeDispose().
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0004
+    rule: vue/lifecycle/require-cleanup
+    source: src/components/SupplierCard.vue:9:3
+    confidence: heuristic-medium
+
+VUE0006  Use .value when refs are operands · 8 Diagnostics · proven
+  [VUE0006] Refs used as script operands must be unwrapped with .value.
+  ├▶ fix: Use .value in script expressions.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0006
+    rule: vue/reactivity/no-ref-as-operand
+    source: src/components/CategoryBadge.vue:10:15
+    confidence: proven
+  [VUE0006] Refs used as script operands must be unwrapped with .value.
+  ├▶ fix: Use .value in script expressions.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0006
+    rule: vue/reactivity/no-ref-as-operand
+    source: src/components/CouponBadge.vue:10:15
+    confidence: proven
+  [VUE0006] Refs used as script operands must be unwrapped with .value.
+  ├▶ fix: Use .value in script expressions.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0006
+    rule: vue/reactivity/no-ref-as-operand
+    source: src/components/CustomerBadge.vue:10:15
+    confidence: proven
+  [VUE0006] Refs used as script operands must be unwrapped with .value.
+  ├▶ fix: Use .value in script expressions.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0006
+    rule: vue/reactivity/no-ref-as-operand
+    source: src/components/InvoiceBadge.vue:10:15
+    confidence: proven
+  [VUE0006] Refs used as script operands must be unwrapped with .value.
+  ├▶ fix: Use .value in script expressions.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0006
+    rule: vue/reactivity/no-ref-as-operand
+    source: src/components/OrderBadge.vue:10:15
+    confidence: proven
+  [VUE0006] Refs used as script operands must be unwrapped with .value.
+  ├▶ fix: Use .value in script expressions.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0006
+    rule: vue/reactivity/no-ref-as-operand
+    source: src/components/ProductBadge.vue:10:15
+    confidence: proven
+  [VUE0006] Refs used as script operands must be unwrapped with .value.
+  ├▶ fix: Use .value in script expressions.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0006
+    rule: vue/reactivity/no-ref-as-operand
+    source: src/components/ReviewBadge.vue:10:15
+    confidence: proven
+  [VUE0006] Refs used as script operands must be unwrapped with .value.
+  ├▶ fix: Use .value in script expressions.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0006
+    rule: vue/reactivity/no-ref-as-operand
+    source: src/components/ShipmentBadge.vue:10:15
+    confidence: proven
+
+VUE0027  Do not mutate props · 6 Diagnostics · proven
+  [VUE0027] Props belong to the parent. Vue rejects direct writes to the props proxy in development. A deep write such as `props.user.name = 'x'` or `v-model="props.user.name"` mutates the object the parent passed.
+  ├▶ fix: Emit an event or declare the value with `defineModel()` so the parent applies the change. For an independent local draft, copy a primitive directly. For an object or array, clone the data, including any nested values you edit. Putting the original object in a ref still shares it with the parent.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0027
+    rule: vue/props/no-mutating-props
+    source: src/components/CustomerNotes.vue:5:3
+    confidence: proven
+  [VUE0027] Props belong to the parent. Vue rejects direct writes to the props proxy in development. A deep write such as `props.user.name = 'x'` or `v-model="props.user.name"` mutates the object the parent passed.
+  ├▶ fix: Emit an event or declare the value with `defineModel()` so the parent applies the change. For an independent local draft, copy a primitive directly. For an object or array, clone the data, including any nested values you edit. Putting the original object in a ref still shares it with the parent.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0027
+    rule: vue/props/no-mutating-props
+    source: src/components/InvoiceNotes.vue:5:3
+    confidence: proven
+  [VUE0027] Props belong to the parent. Vue rejects direct writes to the props proxy in development. A deep write such as `props.user.name = 'x'` or `v-model="props.user.name"` mutates the object the parent passed.
+  ├▶ fix: Emit an event or declare the value with `defineModel()` so the parent applies the change. For an independent local draft, copy a primitive directly. For an object or array, clone the data, including any nested values you edit. Putting the original object in a ref still shares it with the parent.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0027
+    rule: vue/props/no-mutating-props
+    source: src/components/OrderNotes.vue:5:3
+    confidence: proven
+  [VUE0027] Props belong to the parent. Vue rejects direct writes to the props proxy in development. A deep write such as `props.user.name = 'x'` or `v-model="props.user.name"` mutates the object the parent passed.
+  ├▶ fix: Emit an event or declare the value with `defineModel()` so the parent applies the change. For an independent local draft, copy a primitive directly. For an object or array, clone the data, including any nested values you edit. Putting the original object in a ref still shares it with the parent.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0027
+    rule: vue/props/no-mutating-props
+    source: src/components/RefundNotes.vue:5:3
+    confidence: proven
+  [VUE0027] Props belong to the parent. Vue rejects direct writes to the props proxy in development. A deep write such as `props.user.name = 'x'` or `v-model="props.user.name"` mutates the object the parent passed.
+  ├▶ fix: Emit an event or declare the value with `defineModel()` so the parent applies the change. For an independent local draft, copy a primitive directly. For an object or array, clone the data, including any nested values you edit. Putting the original object in a ref still shares it with the parent.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0027
+    rule: vue/props/no-mutating-props
+    source: src/components/ReviewNotes.vue:5:3
+    confidence: proven
+  [VUE0027] Props belong to the parent. Vue rejects direct writes to the props proxy in development. A deep write such as `props.user.name = 'x'` or `v-model="props.user.name"` mutates the object the parent passed.
+  ├▶ fix: Emit an event or declare the value with `defineModel()` so the parent applies the change. For an independent local draft, copy a primitive directly. For an object or array, clone the data, including any nested values you edit. Putting the original object in a ref still shares it with the parent.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0027
+    rule: vue/props/no-mutating-props
+    source: src/components/ShipmentNotes.vue:5:3
+    confidence: proven
+
+VUE0028  Keep computed getters pure and synchronous · 8 Diagnostics · heuristic-high
+  [VUE0028] Computed getters are lazy and cached: Vue reruns them only when a dependency changed and the value is read, so writes, timers, or `.sort()`/`.reverse()` on a reactive array inside one run at unpredictable times, and `.sort()`/`.reverse()` reorder the source array in place. An `async` getter, or one that builds a Promise, makes the computed value a Promise instead of the data.
+  ├▶ fix: Keep the getter pure and synchronous: sort a copy (`[...items.value].sort()` or `items.value.toSorted()`), move writes and timers into a `watch` or an event handler, and load async data into a ref from a watcher or composable that the computed then reads.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0028
+    rule: vue/reactivity/no-computed-side-effects
+    source: src/components/CategoryBadge.vue:7:3
+    confidence: heuristic-high
+  [VUE0028] Computed getters are lazy and cached: Vue reruns them only when a dependency changed and the value is read, so writes, timers, or `.sort()`/`.reverse()` on a reactive array inside one run at unpredictable times, and `.sort()`/`.reverse()` reorder the source array in place. An `async` getter, or one that builds a Promise, makes the computed value a Promise instead of the data.
+  ├▶ fix: Keep the getter pure and synchronous: sort a copy (`[...items.value].sort()` or `items.value.toSorted()`), move writes and timers into a `watch` or an event handler, and load async data into a ref from a watcher or composable that the computed then reads.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0028
+    rule: vue/reactivity/no-computed-side-effects
+    source: src/components/CouponBadge.vue:7:3
+    confidence: heuristic-high
+  [VUE0028] Computed getters are lazy and cached: Vue reruns them only when a dependency changed and the value is read, so writes, timers, or `.sort()`/`.reverse()` on a reactive array inside one run at unpredictable times, and `.sort()`/`.reverse()` reorder the source array in place. An `async` getter, or one that builds a Promise, makes the computed value a Promise instead of the data.
+  ├▶ fix: Keep the getter pure and synchronous: sort a copy (`[...items.value].sort()` or `items.value.toSorted()`), move writes and timers into a `watch` or an event handler, and load async data into a ref from a watcher or composable that the computed then reads.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0028
+    rule: vue/reactivity/no-computed-side-effects
+    source: src/components/CustomerBadge.vue:7:3
+    confidence: heuristic-high
+  [VUE0028] Computed getters are lazy and cached: Vue reruns them only when a dependency changed and the value is read, so writes, timers, or `.sort()`/`.reverse()` on a reactive array inside one run at unpredictable times, and `.sort()`/`.reverse()` reorder the source array in place. An `async` getter, or one that builds a Promise, makes the computed value a Promise instead of the data.
+  ├▶ fix: Keep the getter pure and synchronous: sort a copy (`[...items.value].sort()` or `items.value.toSorted()`), move writes and timers into a `watch` or an event handler, and load async data into a ref from a watcher or composable that the computed then reads.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0028
+    rule: vue/reactivity/no-computed-side-effects
+    source: src/components/InvoiceBadge.vue:7:3
+    confidence: heuristic-high
+  [VUE0028] Computed getters are lazy and cached: Vue reruns them only when a dependency changed and the value is read, so writes, timers, or `.sort()`/`.reverse()` on a reactive array inside one run at unpredictable times, and `.sort()`/`.reverse()` reorder the source array in place. An `async` getter, or one that builds a Promise, makes the computed value a Promise instead of the data.
+  ├▶ fix: Keep the getter pure and synchronous: sort a copy (`[...items.value].sort()` or `items.value.toSorted()`), move writes and timers into a `watch` or an event handler, and load async data into a ref from a watcher or composable that the computed then reads.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0028
+    rule: vue/reactivity/no-computed-side-effects
+    source: src/components/OrderBadge.vue:7:3
+    confidence: heuristic-high
+  [VUE0028] Computed getters are lazy and cached: Vue reruns them only when a dependency changed and the value is read, so writes, timers, or `.sort()`/`.reverse()` on a reactive array inside one run at unpredictable times, and `.sort()`/`.reverse()` reorder the source array in place. An `async` getter, or one that builds a Promise, makes the computed value a Promise instead of the data.
+  ├▶ fix: Keep the getter pure and synchronous: sort a copy (`[...items.value].sort()` or `items.value.toSorted()`), move writes and timers into a `watch` or an event handler, and load async data into a ref from a watcher or composable that the computed then reads.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0028
+    rule: vue/reactivity/no-computed-side-effects
+    source: src/components/ProductBadge.vue:7:3
+    confidence: heuristic-high
+  [VUE0028] Computed getters are lazy and cached: Vue reruns them only when a dependency changed and the value is read, so writes, timers, or `.sort()`/`.reverse()` on a reactive array inside one run at unpredictable times, and `.sort()`/`.reverse()` reorder the source array in place. An `async` getter, or one that builds a Promise, makes the computed value a Promise instead of the data.
+  ├▶ fix: Keep the getter pure and synchronous: sort a copy (`[...items.value].sort()` or `items.value.toSorted()`), move writes and timers into a `watch` or an event handler, and load async data into a ref from a watcher or composable that the computed then reads.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0028
+    rule: vue/reactivity/no-computed-side-effects
+    source: src/components/ReviewBadge.vue:7:3
+    confidence: heuristic-high
+  [VUE0028] Computed getters are lazy and cached: Vue reruns them only when a dependency changed and the value is read, so writes, timers, or `.sort()`/`.reverse()` on a reactive array inside one run at unpredictable times, and `.sort()`/`.reverse()` reorder the source array in place. An `async` getter, or one that builds a Promise, makes the computed value a Promise instead of the data.
+  ├▶ fix: Keep the getter pure and synchronous: sort a copy (`[...items.value].sort()` or `items.value.toSorted()`), move writes and timers into a `watch` or an event handler, and load async data into a ref from a watcher or composable that the computed then reads.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0028
+    rule: vue/reactivity/no-computed-side-effects
+    source: src/components/ShipmentBadge.vue:7:3
+    confidence: heuristic-high
+
+VUE0029  Do not read v-for variables in v-if on the same element · 6 Diagnostics · proven
+  [VUE0029] In Vue 3, `v-if` has higher precedence than `v-for` on the same element, so the condition runs before the loop and cannot see the loop variable. A condition such as `v-if="item.active"` reads an undefined `item` and throws during render or hides the whole list instead of filtering it.
+  ├▶ fix: Loop over a filtered computed (`const activeItems = computed(() => items.value.filter((item) => item.active))`), or move `v-for` to a wrapping `<template v-for="item in items">` and keep `v-if` on the inner element.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0029
+    rule: vue/template/no-v-if-with-v-for
+    source: src/components/CustomerNotes.vue:11:35
+    confidence: proven
+  [VUE0029] In Vue 3, `v-if` has higher precedence than `v-for` on the same element, so the condition runs before the loop and cannot see the loop variable. A condition such as `v-if="item.active"` reads an undefined `item` and throws during render or hides the whole list instead of filtering it.
+  ├▶ fix: Loop over a filtered computed (`const activeItems = computed(() => items.value.filter((item) => item.active))`), or move `v-for` to a wrapping `<template v-for="item in items">` and keep `v-if` on the inner element.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0029
+    rule: vue/template/no-v-if-with-v-for
+    source: src/components/InvoiceNotes.vue:11:34
+    confidence: proven
+  [VUE0029] In Vue 3, `v-if` has higher precedence than `v-for` on the same element, so the condition runs before the loop and cannot see the loop variable. A condition such as `v-if="item.active"` reads an undefined `item` and throws during render or hides the whole list instead of filtering it.
+  ├▶ fix: Loop over a filtered computed (`const activeItems = computed(() => items.value.filter((item) => item.active))`), or move `v-for` to a wrapping `<template v-for="item in items">` and keep `v-if` on the inner element.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0029
+    rule: vue/template/no-v-if-with-v-for
+    source: src/components/OrderNotes.vue:11:32
+    confidence: proven
+  [VUE0029] In Vue 3, `v-if` has higher precedence than `v-for` on the same element, so the condition runs before the loop and cannot see the loop variable. A condition such as `v-if="item.active"` reads an undefined `item` and throws during render or hides the whole list instead of filtering it.
+  ├▶ fix: Loop over a filtered computed (`const activeItems = computed(() => items.value.filter((item) => item.active))`), or move `v-for` to a wrapping `<template v-for="item in items">` and keep `v-if` on the inner element.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0029
+    rule: vue/template/no-v-if-with-v-for
+    source: src/components/RefundNotes.vue:11:33
+    confidence: proven
+  [VUE0029] In Vue 3, `v-if` has higher precedence than `v-for` on the same element, so the condition runs before the loop and cannot see the loop variable. A condition such as `v-if="item.active"` reads an undefined `item` and throws during render or hides the whole list instead of filtering it.
+  ├▶ fix: Loop over a filtered computed (`const activeItems = computed(() => items.value.filter((item) => item.active))`), or move `v-for` to a wrapping `<template v-for="item in items">` and keep `v-if` on the inner element.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0029
+    rule: vue/template/no-v-if-with-v-for
+    source: src/components/ReviewNotes.vue:11:33
+    confidence: proven
+  [VUE0029] In Vue 3, `v-if` has higher precedence than `v-for` on the same element, so the condition runs before the loop and cannot see the loop variable. A condition such as `v-if="item.active"` reads an undefined `item` and throws during render or hides the whole list instead of filtering it.
+  ├▶ fix: Loop over a filtered computed (`const activeItems = computed(() => items.value.filter((item) => item.active))`), or move `v-for` to a wrapping `<template v-for="item in items">` and keep `v-if` on the inner element.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0029
+    rule: vue/template/no-v-if-with-v-for
+    source: src/components/ShipmentNotes.vue:11:35
+    confidence: proven
+
+VUE0053  Route redirects must not form a cycle · 3 Diagnostics · proven
+  evidence: ast: Every record in the cycle has a static redirect that resolves to exactly one record in this routes array.
+  [VUE0053] These route records redirect in a cycle: '/basket' → '/bag' → '/basket'. vue-router follows a record redirect by resolving its target and following that record's redirect in turn, with no limit, so navigating to any of these paths recurses until the call stack overflows.
+  ├▶ fix: Point one redirect at a record that renders a component, or remove the redirect that closes the cycle.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0053
+    rule: vue/router/no-redirect-cycle
+    source: src/router.ts:18:24
+    confidence: proven
+  [VUE0053] These route records redirect in a cycle: '/wish' → '/saved' → '/wish'. vue-router follows a record redirect by resolving its target and following that record's redirect in turn, with no limit, so navigating to any of these paths recurses until the call stack overflows.
+  ├▶ fix: Point one redirect at a record that renders a component, or remove the redirect that closes the cycle.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0053
+    rule: vue/router/no-redirect-cycle
+    source: src/router.ts:20:22
+    confidence: proven
+  [VUE0053] These route records redirect in a cycle: '/help' → '/support' → '/help'. vue-router follows a record redirect by resolving its target and following that record's redirect in turn, with no limit, so navigating to any of these paths recurses until the call stack overflows.
+  ├▶ fix: Point one redirect at a record that renders a component, or remove the redirect that closes the cycle.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0053
+    rule: vue/router/no-redirect-cycle
+    source: src/router.ts:22:22
+    confidence: proven
+
+Warnings (162)
+
+DS0002  Use design-system color tokens · 46 Diagnostics · heuristic-medium
+  [DS0002] The <style> block hardcodes the color #fef3c7 in "background". The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace #fef3c7 with var(--color-<name>), where --color-<name> is a theme variable with the same color, declared in the theme stylesheet if none exists.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/CategoryBadge.vue:19:15
+    confidence: heuristic-medium
+  [DS0002] "text-red-500" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "text-red-500" with "text-danger", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/CategoryBadge.vue:14:23
+    confidence: heuristic-medium
+  [DS0002] "text-green-600" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "text-green-600" with "text-ok", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/CategoryBadge.vue:14:40
+    confidence: heuristic-medium
+  [DS0002] "border-gray-200" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "border-gray-200" with one of the nearest theme tokens: "border-line", "border-sand", or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/CategoryCard.vue:14:18
+    confidence: heuristic-medium
+  [DS0002] The <style> block hardcodes the color #fef3c7 in "background". The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace #fef3c7 with var(--color-<name>), where --color-<name> is a theme variable with the same color, declared in the theme stylesheet if none exists.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/CouponBadge.vue:19:15
+    confidence: heuristic-medium
+  [DS0002] "text-red-500" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "text-red-500" with "text-danger", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/CouponBadge.vue:14:23
+    confidence: heuristic-medium
+  [DS0002] "text-green-600" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "text-green-600" with "text-ok", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/CouponBadge.vue:14:40
+    confidence: heuristic-medium
+  [DS0002] "border-gray-200" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "border-gray-200" with one of the nearest theme tokens: "border-line", "border-sand", or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/CouponCard.vue:14:18
+    confidence: heuristic-medium
+  [DS0002] The <style> block hardcodes the color #fef3c7 in "background". The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace #fef3c7 with var(--color-<name>), where --color-<name> is a theme variable with the same color, declared in the theme stylesheet if none exists.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/CustomerBadge.vue:19:15
+    confidence: heuristic-medium
+  [DS0002] "text-red-500" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "text-red-500" with "text-danger", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/CustomerBadge.vue:14:23
+    confidence: heuristic-medium
+  [DS0002] "text-green-600" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "text-green-600" with "text-ok", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/CustomerBadge.vue:14:40
+    confidence: heuristic-medium
+  [DS0002] "border-gray-200" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "border-gray-200" with one of the nearest theme tokens: "border-line", "border-sand", or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/CustomerCard.vue:14:18
+    confidence: heuristic-medium
+  [DS0002] The <style> block hardcodes the color #fef3c7 in "background". The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace #fef3c7 with var(--color-<name>), where --color-<name> is a theme variable with the same color, declared in the theme stylesheet if none exists.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/InvoiceBadge.vue:19:15
+    confidence: heuristic-medium
+  [DS0002] "text-red-500" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "text-red-500" with "text-danger", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/InvoiceBadge.vue:14:23
+    confidence: heuristic-medium
+  [DS0002] "text-green-600" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "text-green-600" with "text-ok", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/InvoiceBadge.vue:14:40
+    confidence: heuristic-medium
+  [DS0002] "border-gray-200" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "border-gray-200" with one of the nearest theme tokens: "border-line", "border-sand", or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/InvoiceCard.vue:14:18
+    confidence: heuristic-medium
+  [DS0002] The <style> block hardcodes the color #fef3c7 in "background". The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace #fef3c7 with var(--color-<name>), where --color-<name> is a theme variable with the same color, declared in the theme stylesheet if none exists.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/OrderBadge.vue:19:15
+    confidence: heuristic-medium
+  [DS0002] "text-red-500" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "text-red-500" with "text-danger", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/OrderBadge.vue:14:23
+    confidence: heuristic-medium
+  [DS0002] "text-green-600" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "text-green-600" with "text-ok", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/OrderBadge.vue:14:40
+    confidence: heuristic-medium
+  [DS0002] "border-gray-200" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "border-gray-200" with one of the nearest theme tokens: "border-line", "border-sand", or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/OrderCard.vue:14:18
+    confidence: heuristic-medium
+  [DS0002] The <style> block hardcodes the color #fef3c7 in "background". The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace #fef3c7 with var(--color-<name>), where --color-<name> is a theme variable with the same color, declared in the theme stylesheet if none exists.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/ProductBadge.vue:19:15
+    confidence: heuristic-medium
+  [DS0002] "text-red-500" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "text-red-500" with "text-danger", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/ProductBadge.vue:14:23
+    confidence: heuristic-medium
+  [DS0002] "text-green-600" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "text-green-600" with "text-ok", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/ProductBadge.vue:14:40
+    confidence: heuristic-medium
+  [DS0002] "border-gray-200" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "border-gray-200" with one of the nearest theme tokens: "border-line", "border-sand", or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/ProductCard.vue:14:18
+    confidence: heuristic-medium
+  [DS0002] "border-gray-200" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "border-gray-200" with one of the nearest theme tokens: "border-line", "border-sand", or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/RefundCard.vue:14:18
+    confidence: heuristic-medium
+  [DS0002] The <style> block hardcodes the color #fef3c7 in "background". The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace #fef3c7 with var(--color-<name>), where --color-<name> is a theme variable with the same color, declared in the theme stylesheet if none exists.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/ReviewBadge.vue:19:15
+    confidence: heuristic-medium
+  [DS0002] "text-red-500" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "text-red-500" with "text-danger", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/ReviewBadge.vue:14:23
+    confidence: heuristic-medium
+  [DS0002] "text-green-600" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "text-green-600" with "text-ok", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/ReviewBadge.vue:14:40
+    confidence: heuristic-medium
+  [DS0002] "border-gray-200" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "border-gray-200" with one of the nearest theme tokens: "border-line", "border-sand", or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/ReviewCard.vue:14:18
+    confidence: heuristic-medium
+  [DS0002] The <style> block hardcodes the color #fef3c7 in "background". The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace #fef3c7 with var(--color-<name>), where --color-<name> is a theme variable with the same color, declared in the theme stylesheet if none exists.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/ShipmentBadge.vue:19:15
+    confidence: heuristic-medium
+  [DS0002] "text-red-500" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "text-red-500" with "text-danger", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/ShipmentBadge.vue:14:23
+    confidence: heuristic-medium
+  [DS0002] "text-green-600" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "text-green-600" with "text-ok", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/ShipmentBadge.vue:14:40
+    confidence: heuristic-medium
+  [DS0002] "border-gray-200" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "border-gray-200" with one of the nearest theme tokens: "border-line", "border-sand", or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/ShipmentCard.vue:14:18
+    confidence: heuristic-medium
+  [DS0002] "border-gray-200" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "border-gray-200" with one of the nearest theme tokens: "border-line", "border-sand", or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/components/SupplierCard.vue:14:18
+    confidence: heuristic-medium
+  [DS0002] "bg-blue-600" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "bg-blue-600" with "bg-primary", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/views/CustomerView.vue:13:19
+    confidence: heuristic-medium
+  [DS0002] "bg-blue-600" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "bg-blue-600" with "bg-primary", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/views/CustomerView.vue:14:19
+    confidence: heuristic-medium
+  [DS0002] "bg-blue-600" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "bg-blue-600" with "bg-primary", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/views/InvoiceView.vue:13:19
+    confidence: heuristic-medium
+  [DS0002] "bg-blue-600" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "bg-blue-600" with "bg-primary", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/views/InvoiceView.vue:14:19
+    confidence: heuristic-medium
+  [DS0002] "bg-blue-600" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "bg-blue-600" with "bg-primary", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/views/OrderView.vue:13:19
+    confidence: heuristic-medium
+  [DS0002] "bg-blue-600" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "bg-blue-600" with "bg-primary", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/views/OrderView.vue:14:19
+    confidence: heuristic-medium
+  [DS0002] "bg-blue-600" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "bg-blue-600" with "bg-primary", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/views/RefundView.vue:13:19
+    confidence: heuristic-medium
+  [DS0002] "bg-blue-600" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "bg-blue-600" with "bg-primary", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/views/RefundView.vue:14:19
+    confidence: heuristic-medium
+  [DS0002] "bg-blue-600" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "bg-blue-600" with "bg-primary", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/views/ReviewView.vue:13:19
+    confidence: heuristic-medium
+  [DS0002] "bg-blue-600" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "bg-blue-600" with "bg-primary", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/views/ReviewView.vue:14:19
+    confidence: heuristic-medium
+  [DS0002] "bg-blue-600" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "bg-blue-600" with "bg-primary", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/views/ShipmentView.vue:13:19
+    confidence: heuristic-medium
+  [DS0002] "bg-blue-600" uses the raw Tailwind palette. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "bg-blue-600" with "bg-primary", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0002
+    rule: design-system/no-raw-colors
+    source: src/views/ShipmentView.vue:14:19
+    confidence: heuristic-medium
+
+DS0003  Avoid arbitrary Tailwind values · 12 Diagnostics · heuristic-high
+  [DS0003] "bg-[#ff6600]" hardcodes a color. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "bg-[#ff6600]" with "bg-danger", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0003
+    rule: design-system/no-arbitrary-values
+    source: src/components/CustomerNotes.vue:15:17
+    confidence: heuristic-high
+  [DS0003] "w-[137px]" hardcodes an off-token value. A named utility is a candidate for this value, but it can use different units or set additional properties.
+  ├▶ fix: Consider "w-34.25"; check the generated styles before replacing "w-[137px]".
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0003
+    rule: design-system/no-arbitrary-values
+    source: src/components/CustomerNotes.vue:15:17
+    confidence: heuristic-high
+  [DS0003] "bg-[#ff6600]" hardcodes a color. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "bg-[#ff6600]" with "bg-danger", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0003
+    rule: design-system/no-arbitrary-values
+    source: src/components/InvoiceNotes.vue:15:17
+    confidence: heuristic-high
+  [DS0003] "w-[137px]" hardcodes an off-token value. A named utility is a candidate for this value, but it can use different units or set additional properties.
+  ├▶ fix: Consider "w-34.25"; check the generated styles before replacing "w-[137px]".
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0003
+    rule: design-system/no-arbitrary-values
+    source: src/components/InvoiceNotes.vue:15:17
+    confidence: heuristic-high
+  [DS0003] "bg-[#ff6600]" hardcodes a color. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "bg-[#ff6600]" with "bg-danger", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0003
+    rule: design-system/no-arbitrary-values
+    source: src/components/OrderNotes.vue:15:17
+    confidence: heuristic-high
+  [DS0003] "w-[137px]" hardcodes an off-token value. A named utility is a candidate for this value, but it can use different units or set additional properties.
+  ├▶ fix: Consider "w-34.25"; check the generated styles before replacing "w-[137px]".
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0003
+    rule: design-system/no-arbitrary-values
+    source: src/components/OrderNotes.vue:15:17
+    confidence: heuristic-high
+  [DS0003] "bg-[#ff6600]" hardcodes a color. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "bg-[#ff6600]" with "bg-danger", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0003
+    rule: design-system/no-arbitrary-values
+    source: src/components/RefundNotes.vue:15:17
+    confidence: heuristic-high
+  [DS0003] "w-[137px]" hardcodes an off-token value. A named utility is a candidate for this value, but it can use different units or set additional properties.
+  ├▶ fix: Consider "w-34.25"; check the generated styles before replacing "w-[137px]".
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0003
+    rule: design-system/no-arbitrary-values
+    source: src/components/RefundNotes.vue:15:17
+    confidence: heuristic-high
+  [DS0003] "bg-[#ff6600]" hardcodes a color. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "bg-[#ff6600]" with "bg-danger", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0003
+    rule: design-system/no-arbitrary-values
+    source: src/components/ReviewNotes.vue:15:17
+    confidence: heuristic-high
+  [DS0003] "w-[137px]" hardcodes an off-token value. A named utility is a candidate for this value, but it can use different units or set additional properties.
+  ├▶ fix: Consider "w-34.25"; check the generated styles before replacing "w-[137px]".
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0003
+    rule: design-system/no-arbitrary-values
+    source: src/components/ReviewNotes.vue:15:17
+    confidence: heuristic-high
+  [DS0003] "bg-[#ff6600]" hardcodes a color. The color stays the same when the theme or dark mode changes, so it can clash with the rest of the interface or lose contrast.
+  ├▶ fix: Replace "bg-[#ff6600]" with "bg-danger", the nearest theme token, or declare --color-<name> in src/style.css for a new color.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0003
+    rule: design-system/no-arbitrary-values
+    source: src/components/ShipmentNotes.vue:15:17
+    confidence: heuristic-high
+  [DS0003] "w-[137px]" hardcodes an off-token value. A named utility is a candidate for this value, but it can use different units or set additional properties.
+  ├▶ fix: Consider "w-34.25"; check the generated styles before replacing "w-[137px]".
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0003
+    rule: design-system/no-arbitrary-values
+    source: src/components/ShipmentNotes.vue:15:17
+    confidence: heuristic-high
+
+DS0004  Avoid inline styles · 8 Diagnostics · heuristic-high
+  [DS0004] Inline style sets font-weight. An inline declaration overrides the element's classes, so hover, breakpoint, and dark-mode classes may not be able to change this property.
+  ├▶ fix: Style through classes; use CSS custom properties for dynamic values.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0004
+    rule: design-system/no-inline-styles
+    source: src/components/CategoryBadge.vue:14:64
+    confidence: heuristic-high
+  [DS0004] Inline style sets font-weight. An inline declaration overrides the element's classes, so hover, breakpoint, and dark-mode classes may not be able to change this property.
+  ├▶ fix: Style through classes; use CSS custom properties for dynamic values.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0004
+    rule: design-system/no-inline-styles
+    source: src/components/CouponBadge.vue:14:64
+    confidence: heuristic-high
+  [DS0004] Inline style sets font-weight. An inline declaration overrides the element's classes, so hover, breakpoint, and dark-mode classes may not be able to change this property.
+  ├▶ fix: Style through classes; use CSS custom properties for dynamic values.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0004
+    rule: design-system/no-inline-styles
+    source: src/components/CustomerBadge.vue:14:64
+    confidence: heuristic-high
+  [DS0004] Inline style sets font-weight. An inline declaration overrides the element's classes, so hover, breakpoint, and dark-mode classes may not be able to change this property.
+  ├▶ fix: Style through classes; use CSS custom properties for dynamic values.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0004
+    rule: design-system/no-inline-styles
+    source: src/components/InvoiceBadge.vue:14:64
+    confidence: heuristic-high
+  [DS0004] Inline style sets font-weight. An inline declaration overrides the element's classes, so hover, breakpoint, and dark-mode classes may not be able to change this property.
+  ├▶ fix: Style through classes; use CSS custom properties for dynamic values.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0004
+    rule: design-system/no-inline-styles
+    source: src/components/OrderBadge.vue:14:64
+    confidence: heuristic-high
+  [DS0004] Inline style sets font-weight. An inline declaration overrides the element's classes, so hover, breakpoint, and dark-mode classes may not be able to change this property.
+  ├▶ fix: Style through classes; use CSS custom properties for dynamic values.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0004
+    rule: design-system/no-inline-styles
+    source: src/components/ProductBadge.vue:14:64
+    confidence: heuristic-high
+  [DS0004] Inline style sets font-weight. An inline declaration overrides the element's classes, so hover, breakpoint, and dark-mode classes may not be able to change this property.
+  ├▶ fix: Style through classes; use CSS custom properties for dynamic values.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0004
+    rule: design-system/no-inline-styles
+    source: src/components/ReviewBadge.vue:14:64
+    confidence: heuristic-high
+  [DS0004] Inline style sets font-weight. An inline declaration overrides the element's classes, so hover, breakpoint, and dark-mode classes may not be able to change this property.
+  ├▶ fix: Style through classes; use CSS custom properties for dynamic values.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0004
+    rule: design-system/no-inline-styles
+    source: src/components/ShipmentBadge.vue:14:64
+    confidence: heuristic-high
+
+PINIA0007  Return every ref and reactive() a setup store changes · 8 Diagnostics · heuristic-high
+  [PINIA0007] Setup store "categoryDraft" writes "saving" from a function (lines 9, 11) but does not return it. It stays private reactive state and is missing from store.$state, $patch(), Devtools, and the state that hydrates the store after server-side rendering.
+  ├▶ fix: Add saving to the object the setup function of store "categoryDraft" returns so Pinia can manage it.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0007
+    rule: pinia/stores/no-unreturned-setup-state
+    source: src/stores/categoryDraft.ts:6:9
+    confidence: heuristic-high
+    evidence: ast: "saving" is declared with ref() or reactive() in the setup function and missing from its return object.
+  [PINIA0007] Setup store "couponDraft" writes "saving" from a function (lines 9, 11) but does not return it. It stays private reactive state and is missing from store.$state, $patch(), Devtools, and the state that hydrates the store after server-side rendering.
+  ├▶ fix: Add saving to the object the setup function of store "couponDraft" returns so Pinia can manage it.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0007
+    rule: pinia/stores/no-unreturned-setup-state
+    source: src/stores/couponDraft.ts:6:9
+    confidence: heuristic-high
+    evidence: ast: "saving" is declared with ref() or reactive() in the setup function and missing from its return object.
+  [PINIA0007] Setup store "customerDraft" writes "saving" from a function (lines 9, 11) but does not return it. It stays private reactive state and is missing from store.$state, $patch(), Devtools, and the state that hydrates the store after server-side rendering.
+  ├▶ fix: Add saving to the object the setup function of store "customerDraft" returns so Pinia can manage it.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0007
+    rule: pinia/stores/no-unreturned-setup-state
+    source: src/stores/customerDraft.ts:6:9
+    confidence: heuristic-high
+    evidence: ast: "saving" is declared with ref() or reactive() in the setup function and missing from its return object.
+  [PINIA0007] Setup store "invoiceDraft" writes "saving" from a function (lines 9, 11) but does not return it. It stays private reactive state and is missing from store.$state, $patch(), Devtools, and the state that hydrates the store after server-side rendering.
+  ├▶ fix: Add saving to the object the setup function of store "invoiceDraft" returns so Pinia can manage it.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0007
+    rule: pinia/stores/no-unreturned-setup-state
+    source: src/stores/invoiceDraft.ts:6:9
+    confidence: heuristic-high
+    evidence: ast: "saving" is declared with ref() or reactive() in the setup function and missing from its return object.
+  [PINIA0007] Setup store "orderDraft" writes "saving" from a function (lines 9, 11) but does not return it. It stays private reactive state and is missing from store.$state, $patch(), Devtools, and the state that hydrates the store after server-side rendering.
+  ├▶ fix: Add saving to the object the setup function of store "orderDraft" returns so Pinia can manage it.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0007
+    rule: pinia/stores/no-unreturned-setup-state
+    source: src/stores/orderDraft.ts:6:9
+    confidence: heuristic-high
+    evidence: ast: "saving" is declared with ref() or reactive() in the setup function and missing from its return object.
+  [PINIA0007] Setup store "productDraft" writes "saving" from a function (lines 9, 11) but does not return it. It stays private reactive state and is missing from store.$state, $patch(), Devtools, and the state that hydrates the store after server-side rendering.
+  ├▶ fix: Add saving to the object the setup function of store "productDraft" returns so Pinia can manage it.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0007
+    rule: pinia/stores/no-unreturned-setup-state
+    source: src/stores/productDraft.ts:6:9
+    confidence: heuristic-high
+    evidence: ast: "saving" is declared with ref() or reactive() in the setup function and missing from its return object.
+  [PINIA0007] Setup store "reviewDraft" writes "saving" from a function (lines 9, 11) but does not return it. It stays private reactive state and is missing from store.$state, $patch(), Devtools, and the state that hydrates the store after server-side rendering.
+  ├▶ fix: Add saving to the object the setup function of store "reviewDraft" returns so Pinia can manage it.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0007
+    rule: pinia/stores/no-unreturned-setup-state
+    source: src/stores/reviewDraft.ts:6:9
+    confidence: heuristic-high
+    evidence: ast: "saving" is declared with ref() or reactive() in the setup function and missing from its return object.
+  [PINIA0007] Setup store "shipmentDraft" writes "saving" from a function (lines 9, 11) but does not return it. It stays private reactive state and is missing from store.$state, $patch(), Devtools, and the state that hydrates the store after server-side rendering.
+  ├▶ fix: Add saving to the object the setup function of store "shipmentDraft" returns so Pinia can manage it.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0007
+    rule: pinia/stores/no-unreturned-setup-state
+    source: src/stores/shipmentDraft.ts:6:9
+    confidence: heuristic-high
+    evidence: ast: "saving" is declared with ref() or reactive() in the setup function and missing from its return object.
+
+TS0001  Do not chain type assertions · 6 Diagnostics · proven
+  [TS0001] This assertion chain skips the compiler's compatibility check, so nothing verifies that the value matches the final type.
+  ├▶ fix: Keep the original type, narrow it with a guard, parse the value at its boundary, or state the invariant in a SAFETY comment before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0001
+    rule: typescript/evidence/no-chained-type-assertions
+    source: src/lib/adminToken.ts:6:10
+    confidence: proven
+  [TS0001] This assertion chain skips the compiler's compatibility check, so nothing verifies that the value matches the final type.
+  ├▶ fix: Keep the original type, narrow it with a guard, parse the value at its boundary, or state the invariant in a SAFETY comment before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0001
+    rule: typescript/evidence/no-chained-type-assertions
+    source: src/lib/courierToken.ts:6:10
+    confidence: proven
+  [TS0001] This assertion chain skips the compiler's compatibility check, so nothing verifies that the value matches the final type.
+  ├▶ fix: Keep the original type, narrow it with a guard, parse the value at its boundary, or state the invariant in a SAFETY comment before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0001
+    rule: typescript/evidence/no-chained-type-assertions
+    source: src/lib/customerToken.ts:6:10
+    confidence: proven
+  [TS0001] This assertion chain skips the compiler's compatibility check, so nothing verifies that the value matches the final type.
+  ├▶ fix: Keep the original type, narrow it with a guard, parse the value at its boundary, or state the invariant in a SAFETY comment before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0001
+    rule: typescript/evidence/no-chained-type-assertions
+    source: src/lib/guestToken.ts:6:10
+    confidence: proven
+  [TS0001] This assertion chain skips the compiler's compatibility check, so nothing verifies that the value matches the final type.
+  ├▶ fix: Keep the original type, narrow it with a guard, parse the value at its boundary, or state the invariant in a SAFETY comment before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0001
+    rule: typescript/evidence/no-chained-type-assertions
+    source: src/lib/partnerToken.ts:6:10
+    confidence: proven
+  [TS0001] This assertion chain skips the compiler's compatibility check, so nothing verifies that the value matches the final type.
+  ├▶ fix: Keep the original type, narrow it with a guard, parse the value at its boundary, or state the invariant in a SAFETY comment before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0001
+    rule: typescript/evidence/no-chained-type-assertions
+    source: src/lib/vendorToken.ts:6:10
+    confidence: proven
+
+TS0008  Explain necessary type assertions · 24 Diagnostics · proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/adminToken.ts:6:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/adminToken.ts:10:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/api/category.ts:6:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/api/coupon.ts:6:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/api/customer.ts:6:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/api/inventory.ts:6:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/api/invoice.ts:6:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/api/order.ts:6:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/api/payment.ts:6:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/api/product.ts:6:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/api/refund.ts:6:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/api/review.ts:6:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/api/shipment.ts:6:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/api/supplier.ts:6:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/courierToken.ts:6:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/courierToken.ts:10:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/customerToken.ts:6:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/customerToken.ts:10:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/guestToken.ts:6:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/guestToken.ts:10:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/partnerToken.ts:6:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/partnerToken.ts:10:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/vendorToken.ts:6:10
+    confidence: proven
+  [TS0008] This type assertion does not state the invariant that makes it safe.
+  ├▶ fix: Remove the assertion or add a specific SAFETY comment immediately before the statement.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0008
+    rule: typescript/strict/require-safety-comment-for-type-assertion
+    source: src/lib/vendorToken.ts:10:10
+    confidence: proven
+
+TS0015  Do not look up runtime keys in plain-object records · 6 Diagnostics · heuristic-medium
+  [TS0015] flags[name] returns an inherited Object.prototype member when name is a key such as "toString" or "constructor", so the code treats a function as a configured entry.
+  ├▶ fix: Read the entry only when Object.hasOwn(flags, name) is true, or keep the entries in a Map or an Object.create(null) record.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0015
+    rule: typescript/boundaries/no-inherited-key-lookup
+    source: src/lib/adminToken.ts:14:18
+    confidence: heuristic-medium
+  [TS0015] flags[name] returns an inherited Object.prototype member when name is a key such as "toString" or "constructor", so the code treats a function as a configured entry.
+  ├▶ fix: Read the entry only when Object.hasOwn(flags, name) is true, or keep the entries in a Map or an Object.create(null) record.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0015
+    rule: typescript/boundaries/no-inherited-key-lookup
+    source: src/lib/courierToken.ts:14:18
+    confidence: heuristic-medium
+  [TS0015] flags[name] returns an inherited Object.prototype member when name is a key such as "toString" or "constructor", so the code treats a function as a configured entry.
+  ├▶ fix: Read the entry only when Object.hasOwn(flags, name) is true, or keep the entries in a Map or an Object.create(null) record.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0015
+    rule: typescript/boundaries/no-inherited-key-lookup
+    source: src/lib/customerToken.ts:14:18
+    confidence: heuristic-medium
+  [TS0015] flags[name] returns an inherited Object.prototype member when name is a key such as "toString" or "constructor", so the code treats a function as a configured entry.
+  ├▶ fix: Read the entry only when Object.hasOwn(flags, name) is true, or keep the entries in a Map or an Object.create(null) record.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0015
+    rule: typescript/boundaries/no-inherited-key-lookup
+    source: src/lib/guestToken.ts:14:18
+    confidence: heuristic-medium
+  [TS0015] flags[name] returns an inherited Object.prototype member when name is a key such as "toString" or "constructor", so the code treats a function as a configured entry.
+  ├▶ fix: Read the entry only when Object.hasOwn(flags, name) is true, or keep the entries in a Map or an Object.create(null) record.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0015
+    rule: typescript/boundaries/no-inherited-key-lookup
+    source: src/lib/partnerToken.ts:14:18
+    confidence: heuristic-medium
+  [TS0015] flags[name] returns an inherited Object.prototype member when name is a key such as "toString" or "constructor", so the code treats a function as a configured entry.
+  ├▶ fix: Read the entry only when Object.hasOwn(flags, name) is true, or keep the entries in a Map or an Object.create(null) record.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0015
+    rule: typescript/boundaries/no-inherited-key-lookup
+    source: src/lib/vendorToken.ts:14:18
+    confidence: heuristic-medium
+
+VITE0006  Type custom Vite define globals · 2 Diagnostics · heuristic-medium
+  [VITE0006] Vite define global "__STRIPE_SECRET__" is not declared in a project .d.ts file.
+  ├▶ fix: Add declare const __STRIPE_SECRET__: <type> to vite-env.d.ts or env.d.ts.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0006
+    rule: vite/define/no-untyped-define
+    source: vite.config.ts:22:5
+    confidence: heuristic-medium
+  [VITE0006] Vite define global "__BUILD_ENV__" is not declared in a project .d.ts file.
+  ├▶ fix: Add declare const __BUILD_ENV__: <type> to vite-env.d.ts or env.d.ts.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0006
+    rule: vite/define/no-untyped-define
+    source: vite.config.ts:23:5
+    confidence: heuristic-medium
+
+VITE0011  Type Vite environment variables · 12 Diagnostics · heuristic-medium
+  [VITE0011] import.meta.env.CATEGORY_API_URL is used but not declared on ImportMetaEnv.
+  ├▶ fix: Add CATEGORY_API_URL to the global ImportMetaEnv interface in a .d.ts file included in this file's TypeScript project.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0011
+    rule: vite/env/no-untyped-env
+    source: src/lib/api/category.ts:1:28
+    confidence: heuristic-medium
+  [VITE0011] import.meta.env.COUPON_API_URL is used but not declared on ImportMetaEnv.
+  ├▶ fix: Add COUPON_API_URL to the global ImportMetaEnv interface in a .d.ts file included in this file's TypeScript project.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0011
+    rule: vite/env/no-untyped-env
+    source: src/lib/api/coupon.ts:1:26
+    confidence: heuristic-medium
+  [VITE0011] import.meta.env.CUSTOMER_API_URL is used but not declared on ImportMetaEnv.
+  ├▶ fix: Add CUSTOMER_API_URL to the global ImportMetaEnv interface in a .d.ts file included in this file's TypeScript project.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0011
+    rule: vite/env/no-untyped-env
+    source: src/lib/api/customer.ts:1:28
+    confidence: heuristic-medium
+  [VITE0011] import.meta.env.INVENTORY_API_URL is used but not declared on ImportMetaEnv.
+  ├▶ fix: Add INVENTORY_API_URL to the global ImportMetaEnv interface in a .d.ts file included in this file's TypeScript project.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0011
+    rule: vite/env/no-untyped-env
+    source: src/lib/api/inventory.ts:1:29
+    confidence: heuristic-medium
+  [VITE0011] import.meta.env.INVOICE_API_URL is used but not declared on ImportMetaEnv.
+  ├▶ fix: Add INVOICE_API_URL to the global ImportMetaEnv interface in a .d.ts file included in this file's TypeScript project.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0011
+    rule: vite/env/no-untyped-env
+    source: src/lib/api/invoice.ts:1:27
+    confidence: heuristic-medium
+  [VITE0011] import.meta.env.ORDER_API_URL is used but not declared on ImportMetaEnv.
+  ├▶ fix: Add ORDER_API_URL to the global ImportMetaEnv interface in a .d.ts file included in this file's TypeScript project.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0011
+    rule: vite/env/no-untyped-env
+    source: src/lib/api/order.ts:1:25
+    confidence: heuristic-medium
+  [VITE0011] import.meta.env.PAYMENT_API_URL is used but not declared on ImportMetaEnv.
+  ├▶ fix: Add PAYMENT_API_URL to the global ImportMetaEnv interface in a .d.ts file included in this file's TypeScript project.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0011
+    rule: vite/env/no-untyped-env
+    source: src/lib/api/payment.ts:1:27
+    confidence: heuristic-medium
+  [VITE0011] import.meta.env.PRODUCT_API_URL is used but not declared on ImportMetaEnv.
+  ├▶ fix: Add PRODUCT_API_URL to the global ImportMetaEnv interface in a .d.ts file included in this file's TypeScript project.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0011
+    rule: vite/env/no-untyped-env
+    source: src/lib/api/product.ts:1:27
+    confidence: heuristic-medium
+  [VITE0011] import.meta.env.REFUND_API_URL is used but not declared on ImportMetaEnv.
+  ├▶ fix: Add REFUND_API_URL to the global ImportMetaEnv interface in a .d.ts file included in this file's TypeScript project.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0011
+    rule: vite/env/no-untyped-env
+    source: src/lib/api/refund.ts:1:26
+    confidence: heuristic-medium
+  [VITE0011] import.meta.env.REVIEW_API_URL is used but not declared on ImportMetaEnv.
+  ├▶ fix: Add REVIEW_API_URL to the global ImportMetaEnv interface in a .d.ts file included in this file's TypeScript project.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0011
+    rule: vite/env/no-untyped-env
+    source: src/lib/api/review.ts:1:26
+    confidence: heuristic-medium
+  [VITE0011] import.meta.env.SHIPMENT_API_URL is used but not declared on ImportMetaEnv.
+  ├▶ fix: Add SHIPMENT_API_URL to the global ImportMetaEnv interface in a .d.ts file included in this file's TypeScript project.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0011
+    rule: vite/env/no-untyped-env
+    source: src/lib/api/shipment.ts:1:28
+    confidence: heuristic-medium
+  [VITE0011] import.meta.env.SUPPLIER_API_URL is used but not declared on ImportMetaEnv.
+  ├▶ fix: Add SUPPLIER_API_URL to the global ImportMetaEnv interface in a .d.ts file included in this file's TypeScript project.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0011
+    rule: vite/env/no-untyped-env
+    source: src/lib/api/supplier.ts:1:28
+    confidence: heuristic-medium
+
+VUE0022  Require explicit button type · 28 Diagnostics · proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/components/CategoryCard.vue:16:5
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/components/CouponCard.vue:16:5
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/components/CustomerCard.vue:16:5
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/components/CustomerNotes.vue:15:3
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/components/InvoiceCard.vue:16:5
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/components/InvoiceNotes.vue:15:3
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/components/OrderCard.vue:16:5
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/components/OrderNotes.vue:15:3
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/components/ProductCard.vue:16:5
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/components/RefundCard.vue:16:5
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/components/RefundNotes.vue:15:3
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/components/ReviewCard.vue:16:5
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/components/ReviewNotes.vue:15:3
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/components/ShipmentCard.vue:16:5
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/components/ShipmentNotes.vue:15:3
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/components/SupplierCard.vue:16:5
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/views/CustomerView.vue:13:5
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/views/CustomerView.vue:14:5
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/views/InvoiceView.vue:13:5
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/views/InvoiceView.vue:14:5
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/views/OrderView.vue:13:5
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/views/OrderView.vue:14:5
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/views/RefundView.vue:13:5
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/views/RefundView.vue:14:5
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/views/ReviewView.vue:13:5
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/views/ReviewView.vue:14:5
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/views/ShipmentView.vue:13:5
+    confidence: proven
+  [VUE0022] Native buttons should declare type="button", type="submit", or type="reset".
+  ├▶ fix: Add type="button" unless this button intentionally submits a form.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0022
+    rule: vue/template/html-button-has-type
+    source: src/views/ShipmentView.vue:14:5
+    confidence: proven
+
+VUE0037  Remove props the component never reads · 10 Diagnostics · heuristic-high
+  [VUE0037] The prop "badge" is declared but never read in this component's script, template or style v-bind(). It may be left over from a refactor. A component that inspects its slot VNodes can still read this value.
+  ├▶ fix: Before removing the prop "badge", check whether a component reads it from a slot VNode or whether the declaration prevents attribute fallthrough. Keep the declaration if either applies, or restore the local read if it was lost in a refactor.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0037
+    rule: vue/props/no-unused-props
+    source: src/components/CategoryCard.vue:5:56
+    confidence: heuristic-high
+  [VUE0037] The prop "badge" is declared but never read in this component's script, template or style v-bind(). It may be left over from a refactor. A component that inspects its slot VNodes can still read this value.
+  ├▶ fix: Before removing the prop "badge", check whether a component reads it from a slot VNode or whether the declaration prevents attribute fallthrough. Keep the declaration if either applies, or restore the local read if it was lost in a refactor.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0037
+    rule: vue/props/no-unused-props
+    source: src/components/CouponCard.vue:5:56
+    confidence: heuristic-high
+  [VUE0037] The prop "badge" is declared but never read in this component's script, template or style v-bind(). It may be left over from a refactor. A component that inspects its slot VNodes can still read this value.
+  ├▶ fix: Before removing the prop "badge", check whether a component reads it from a slot VNode or whether the declaration prevents attribute fallthrough. Keep the declaration if either applies, or restore the local read if it was lost in a refactor.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0037
+    rule: vue/props/no-unused-props
+    source: src/components/CustomerCard.vue:5:56
+    confidence: heuristic-high
+  [VUE0037] The prop "badge" is declared but never read in this component's script, template or style v-bind(). It may be left over from a refactor. A component that inspects its slot VNodes can still read this value.
+  ├▶ fix: Before removing the prop "badge", check whether a component reads it from a slot VNode or whether the declaration prevents attribute fallthrough. Keep the declaration if either applies, or restore the local read if it was lost in a refactor.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0037
+    rule: vue/props/no-unused-props
+    source: src/components/InvoiceCard.vue:5:56
+    confidence: heuristic-high
+  [VUE0037] The prop "badge" is declared but never read in this component's script, template or style v-bind(). It may be left over from a refactor. A component that inspects its slot VNodes can still read this value.
+  ├▶ fix: Before removing the prop "badge", check whether a component reads it from a slot VNode or whether the declaration prevents attribute fallthrough. Keep the declaration if either applies, or restore the local read if it was lost in a refactor.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0037
+    rule: vue/props/no-unused-props
+    source: src/components/OrderCard.vue:5:56
+    confidence: heuristic-high
+  [VUE0037] The prop "badge" is declared but never read in this component's script, template or style v-bind(). It may be left over from a refactor. A component that inspects its slot VNodes can still read this value.
+  ├▶ fix: Before removing the prop "badge", check whether a component reads it from a slot VNode or whether the declaration prevents attribute fallthrough. Keep the declaration if either applies, or restore the local read if it was lost in a refactor.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0037
+    rule: vue/props/no-unused-props
+    source: src/components/ProductCard.vue:5:56
+    confidence: heuristic-high
+  [VUE0037] The prop "badge" is declared but never read in this component's script, template or style v-bind(). It may be left over from a refactor. A component that inspects its slot VNodes can still read this value.
+  ├▶ fix: Before removing the prop "badge", check whether a component reads it from a slot VNode or whether the declaration prevents attribute fallthrough. Keep the declaration if either applies, or restore the local read if it was lost in a refactor.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0037
+    rule: vue/props/no-unused-props
+    source: src/components/RefundCard.vue:5:56
+    confidence: heuristic-high
+  [VUE0037] The prop "badge" is declared but never read in this component's script, template or style v-bind(). It may be left over from a refactor. A component that inspects its slot VNodes can still read this value.
+  ├▶ fix: Before removing the prop "badge", check whether a component reads it from a slot VNode or whether the declaration prevents attribute fallthrough. Keep the declaration if either applies, or restore the local read if it was lost in a refactor.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0037
+    rule: vue/props/no-unused-props
+    source: src/components/ReviewCard.vue:5:56
+    confidence: heuristic-high
+  [VUE0037] The prop "badge" is declared but never read in this component's script, template or style v-bind(). It may be left over from a refactor. A component that inspects its slot VNodes can still read this value.
+  ├▶ fix: Before removing the prop "badge", check whether a component reads it from a slot VNode or whether the declaration prevents attribute fallthrough. Keep the declaration if either applies, or restore the local read if it was lost in a refactor.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0037
+    rule: vue/props/no-unused-props
+    source: src/components/ShipmentCard.vue:5:56
+    confidence: heuristic-high
+  [VUE0037] The prop "badge" is declared but never read in this component's script, template or style v-bind(). It may be left over from a refactor. A component that inspects its slot VNodes can still read this value.
+  ├▶ fix: Before removing the prop "badge", check whether a component reads it from a slot VNode or whether the declaration prevents attribute fallthrough. Keep the declaration if either applies, or restore the local read if it was lost in a refactor.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0037
+    rule: vue/props/no-unused-props
+    source: src/components/SupplierCard.vue:5:56
+    confidence: heuristic-high
+
+Info (70)
+
+DS0007  Use the project's component instead of a raw element · 28 Diagnostics · proven
+  evidence: facts: AppButton (src/components/ui/AppButton.vue) declares defineOptions({ doctor: { replaces: "button" } }).
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/components/CategoryCard.vue:16:5
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/components/CouponCard.vue:16:5
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/components/CustomerCard.vue:16:5
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/components/CustomerNotes.vue:15:3
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/components/InvoiceCard.vue:16:5
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/components/InvoiceNotes.vue:15:3
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/components/OrderCard.vue:16:5
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/components/OrderNotes.vue:15:3
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/components/ProductCard.vue:16:5
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/components/RefundCard.vue:16:5
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/components/RefundNotes.vue:15:3
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/components/ReviewCard.vue:16:5
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/components/ReviewNotes.vue:15:3
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/components/ShipmentCard.vue:16:5
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/components/ShipmentNotes.vue:15:3
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/components/SupplierCard.vue:16:5
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/views/CustomerView.vue:13:5
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/views/CustomerView.vue:14:5
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/views/InvoiceView.vue:13:5
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/views/InvoiceView.vue:14:5
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/views/OrderView.vue:13:5
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/views/OrderView.vue:14:5
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/views/RefundView.vue:13:5
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/views/RefundView.vue:14:5
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/views/ReviewView.vue:13:5
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/views/ReviewView.vue:14:5
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/views/ShipmentView.vue:13:5
+    confidence: proven
+  [DS0007] This raw <button> bypasses AppButton. AppButton declares that it replaces <button>. Its focus ring, size, and disabled or loading states can differ from every other button.
+  ├▶ fix: Replace <button> with <AppButton>, keeping its attributes, v-model, listeners, and content. Move styling classes to AppButton's props, and drop classes it already applies.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/DS0007
+    rule: design-system/prefer-project-component
+    source: src/views/ShipmentView.vue:14:5
+    confidence: proven
+
+PINIA0002  Name store composables after their id · 12 Diagnostics · proven
+  [PINIA0002] Store composable "useCategoryDraft" is defined with id "categoryDraft", so its name does not follow Pinia's use<Id>Store convention.
+  ├▶ fix: Rename "useCategoryDraft" to "useCategoryDraftStore" and update its call sites, or change the store id to match the composable.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0002
+    rule: pinia/stores/store-name-matches-id
+    source: src/stores/categoryDraft.ts:4:14
+    confidence: proven
+  [PINIA0002] Store composable "useCouponDraft" is defined with id "couponDraft", so its name does not follow Pinia's use<Id>Store convention.
+  ├▶ fix: Rename "useCouponDraft" to "useCouponDraftStore" and update its call sites, or change the store id to match the composable.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0002
+    rule: pinia/stores/store-name-matches-id
+    source: src/stores/couponDraft.ts:4:14
+    confidence: proven
+  [PINIA0002] Store composable "useCustomerArchiveStore" is defined with id "customer", so its name does not follow Pinia's use<Id>Store convention.
+  ├▶ fix: Rename "useCustomerArchiveStore" to "useCustomerStore" and update its call sites, or change the store id to match the composable.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0002
+    rule: pinia/stores/store-name-matches-id
+    source: src/stores/customerArchive.ts:3:14
+    confidence: proven
+  [PINIA0002] Store composable "useCustomerDraft" is defined with id "customerDraft", so its name does not follow Pinia's use<Id>Store convention.
+  ├▶ fix: Rename "useCustomerDraft" to "useCustomerDraftStore" and update its call sites, or change the store id to match the composable.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0002
+    rule: pinia/stores/store-name-matches-id
+    source: src/stores/customerDraft.ts:4:14
+    confidence: proven
+  [PINIA0002] Store composable "useInvoiceArchiveStore" is defined with id "invoice", so its name does not follow Pinia's use<Id>Store convention.
+  ├▶ fix: Rename "useInvoiceArchiveStore" to "useInvoiceStore" and update its call sites, or change the store id to match the composable.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0002
+    rule: pinia/stores/store-name-matches-id
+    source: src/stores/invoiceArchive.ts:3:14
+    confidence: proven
+  [PINIA0002] Store composable "useInvoiceDraft" is defined with id "invoiceDraft", so its name does not follow Pinia's use<Id>Store convention.
+  ├▶ fix: Rename "useInvoiceDraft" to "useInvoiceDraftStore" and update its call sites, or change the store id to match the composable.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0002
+    rule: pinia/stores/store-name-matches-id
+    source: src/stores/invoiceDraft.ts:4:14
+    confidence: proven
+  [PINIA0002] Store composable "useOrderArchiveStore" is defined with id "order", so its name does not follow Pinia's use<Id>Store convention.
+  ├▶ fix: Rename "useOrderArchiveStore" to "useOrderStore" and update its call sites, or change the store id to match the composable.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0002
+    rule: pinia/stores/store-name-matches-id
+    source: src/stores/orderArchive.ts:3:14
+    confidence: proven
+  [PINIA0002] Store composable "useOrderDraft" is defined with id "orderDraft", so its name does not follow Pinia's use<Id>Store convention.
+  ├▶ fix: Rename "useOrderDraft" to "useOrderDraftStore" and update its call sites, or change the store id to match the composable.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0002
+    rule: pinia/stores/store-name-matches-id
+    source: src/stores/orderDraft.ts:4:14
+    confidence: proven
+  [PINIA0002] Store composable "useProductArchiveStore" is defined with id "product", so its name does not follow Pinia's use<Id>Store convention.
+  ├▶ fix: Rename "useProductArchiveStore" to "useProductStore" and update its call sites, or change the store id to match the composable.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0002
+    rule: pinia/stores/store-name-matches-id
+    source: src/stores/productArchive.ts:3:14
+    confidence: proven
+  [PINIA0002] Store composable "useProductDraft" is defined with id "productDraft", so its name does not follow Pinia's use<Id>Store convention.
+  ├▶ fix: Rename "useProductDraft" to "useProductDraftStore" and update its call sites, or change the store id to match the composable.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0002
+    rule: pinia/stores/store-name-matches-id
+    source: src/stores/productDraft.ts:4:14
+    confidence: proven
+  [PINIA0002] Store composable "useReviewDraft" is defined with id "reviewDraft", so its name does not follow Pinia's use<Id>Store convention.
+  ├▶ fix: Rename "useReviewDraft" to "useReviewDraftStore" and update its call sites, or change the store id to match the composable.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0002
+    rule: pinia/stores/store-name-matches-id
+    source: src/stores/reviewDraft.ts:4:14
+    confidence: proven
+  [PINIA0002] Store composable "useShipmentDraft" is defined with id "shipmentDraft", so its name does not follow Pinia's use<Id>Store convention.
+  ├▶ fix: Rename "useShipmentDraft" to "useShipmentDraftStore" and update its call sites, or change the store id to match the composable.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/PINIA0002
+    rule: pinia/stores/store-name-matches-id
+    source: src/stores/shipmentDraft.ts:4:14
+    confidence: proven
+
+TS0012  Review adjacent eager array transformations · 8 Diagnostics · proven
+  [TS0012] These adjacent eager array passes allocate an intermediate array.
+  ├▶ fix: Review a single transformation or supported iterator helpers. Preserve callback order, indexes, thisArg, and sparse-array behavior; measure performance before changing the pipeline.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0012
+    rule: typescript/performance/no-array-filter-map
+    source: src/lib/categoryStats.ts:4:10
+    confidence: proven
+  [TS0012] These adjacent eager array passes allocate an intermediate array.
+  ├▶ fix: Review a single transformation or supported iterator helpers. Preserve callback order, indexes, thisArg, and sparse-array behavior; measure performance before changing the pipeline.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0012
+    rule: typescript/performance/no-array-filter-map
+    source: src/lib/couponStats.ts:4:10
+    confidence: proven
+  [TS0012] These adjacent eager array passes allocate an intermediate array.
+  ├▶ fix: Review a single transformation or supported iterator helpers. Preserve callback order, indexes, thisArg, and sparse-array behavior; measure performance before changing the pipeline.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0012
+    rule: typescript/performance/no-array-filter-map
+    source: src/lib/customerStats.ts:4:10
+    confidence: proven
+  [TS0012] These adjacent eager array passes allocate an intermediate array.
+  ├▶ fix: Review a single transformation or supported iterator helpers. Preserve callback order, indexes, thisArg, and sparse-array behavior; measure performance before changing the pipeline.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0012
+    rule: typescript/performance/no-array-filter-map
+    source: src/lib/invoiceStats.ts:4:10
+    confidence: proven
+  [TS0012] These adjacent eager array passes allocate an intermediate array.
+  ├▶ fix: Review a single transformation or supported iterator helpers. Preserve callback order, indexes, thisArg, and sparse-array behavior; measure performance before changing the pipeline.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0012
+    rule: typescript/performance/no-array-filter-map
+    source: src/lib/orderStats.ts:4:10
+    confidence: proven
+  [TS0012] These adjacent eager array passes allocate an intermediate array.
+  ├▶ fix: Review a single transformation or supported iterator helpers. Preserve callback order, indexes, thisArg, and sparse-array behavior; measure performance before changing the pipeline.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0012
+    rule: typescript/performance/no-array-filter-map
+    source: src/lib/productStats.ts:4:10
+    confidence: proven
+  [TS0012] These adjacent eager array passes allocate an intermediate array.
+  ├▶ fix: Review a single transformation or supported iterator helpers. Preserve callback order, indexes, thisArg, and sparse-array behavior; measure performance before changing the pipeline.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0012
+    rule: typescript/performance/no-array-filter-map
+    source: src/lib/reviewStats.ts:4:10
+    confidence: proven
+  [TS0012] These adjacent eager array passes allocate an intermediate array.
+  ├▶ fix: Review a single transformation or supported iterator helpers. Preserve callback order, indexes, thisArg, and sparse-array behavior; measure performance before changing the pipeline.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/TS0012
+    rule: typescript/performance/no-array-filter-map
+    source: src/lib/shipmentStats.ts:4:10
+    confidence: proven
+
+VITE0007  Remove unused Vite define constants · 2 Diagnostics · heuristic-medium
+  [VITE0007] Vite define constant "__STRIPE_SECRET__" is configured but never referenced.
+  ├▶ fix: Remove the stale define entry or use it from source code.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0007
+    rule: vite/define/no-unused-define
+    source: vite.config.ts:22:5
+    confidence: heuristic-medium
+  [VITE0007] Vite define constant "__BUILD_ENV__" is configured but never referenced.
+  ├▶ fix: Remove the stale define entry or use it from source code.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VITE0007
+    rule: vite/define/no-unused-define
+    source: vite.config.ts:23:5
+    confidence: heuristic-medium
+
+VUE0017  Prefer useTemplateRef for template refs · 8 Diagnostics · heuristic-high
+  [VUE0017] Vue 3.5 supports useTemplateRef() for template refs, which keeps the ref name tied to the template.
+  ├▶ fix: Use useTemplateRef('input').
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0017
+    rule: vue/template/prefer-use-template-ref
+    source: src/components/CategorySearch.vue:4:7
+    confidence: heuristic-high
+  [VUE0017] Vue 3.5 supports useTemplateRef() for template refs, which keeps the ref name tied to the template.
+  ├▶ fix: Use useTemplateRef('input').
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0017
+    rule: vue/template/prefer-use-template-ref
+    source: src/components/CouponSearch.vue:4:7
+    confidence: heuristic-high
+  [VUE0017] Vue 3.5 supports useTemplateRef() for template refs, which keeps the ref name tied to the template.
+  ├▶ fix: Use useTemplateRef('input').
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0017
+    rule: vue/template/prefer-use-template-ref
+    source: src/components/CustomerSearch.vue:4:7
+    confidence: heuristic-high
+  [VUE0017] Vue 3.5 supports useTemplateRef() for template refs, which keeps the ref name tied to the template.
+  ├▶ fix: Use useTemplateRef('input').
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0017
+    rule: vue/template/prefer-use-template-ref
+    source: src/components/InvoiceSearch.vue:4:7
+    confidence: heuristic-high
+  [VUE0017] Vue 3.5 supports useTemplateRef() for template refs, which keeps the ref name tied to the template.
+  ├▶ fix: Use useTemplateRef('input').
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0017
+    rule: vue/template/prefer-use-template-ref
+    source: src/components/OrderSearch.vue:4:7
+    confidence: heuristic-high
+  [VUE0017] Vue 3.5 supports useTemplateRef() for template refs, which keeps the ref name tied to the template.
+  ├▶ fix: Use useTemplateRef('input').
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0017
+    rule: vue/template/prefer-use-template-ref
+    source: src/components/ProductSearch.vue:4:7
+    confidence: heuristic-high
+  [VUE0017] Vue 3.5 supports useTemplateRef() for template refs, which keeps the ref name tied to the template.
+  ├▶ fix: Use useTemplateRef('input').
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0017
+    rule: vue/template/prefer-use-template-ref
+    source: src/components/ReviewSearch.vue:4:7
+    confidence: heuristic-high
+  [VUE0017] Vue 3.5 supports useTemplateRef() for template refs, which keeps the ref name tied to the template.
+  ├▶ fix: Use useTemplateRef('input').
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0017
+    rule: vue/template/prefer-use-template-ref
+    source: src/components/SupplierSearch.vue:4:7
+    confidence: heuristic-high
+
+VUE0023  Prefer same-name prop shorthand · 6 Diagnostics · proven
+  [VUE0023] Use Vue's same-name prop shorthand for customers.
+  ├▶ fix: Use :customers.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0023
+    rule: vue/template/prefer-same-name-prop-shorthand
+    source: src/views/CustomerView.vue:12:20
+    confidence: proven
+  [VUE0023] Use Vue's same-name prop shorthand for invoices.
+  ├▶ fix: Use :invoices.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0023
+    rule: vue/template/prefer-same-name-prop-shorthand
+    source: src/views/InvoiceView.vue:12:19
+    confidence: proven
+  [VUE0023] Use Vue's same-name prop shorthand for orders.
+  ├▶ fix: Use :orders.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0023
+    rule: vue/template/prefer-same-name-prop-shorthand
+    source: src/views/OrderView.vue:12:17
+    confidence: proven
+  [VUE0023] Use Vue's same-name prop shorthand for refunds.
+  ├▶ fix: Use :refunds.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0023
+    rule: vue/template/prefer-same-name-prop-shorthand
+    source: src/views/RefundView.vue:12:18
+    confidence: proven
+  [VUE0023] Use Vue's same-name prop shorthand for reviews.
+  ├▶ fix: Use :reviews.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0023
+    rule: vue/template/prefer-same-name-prop-shorthand
+    source: src/views/ReviewView.vue:12:18
+    confidence: proven
+  [VUE0023] Use Vue's same-name prop shorthand for shipments.
+  ├▶ fix: Use :shipments.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0023
+    rule: vue/template/prefer-same-name-prop-shorthand
+    source: src/views/ShipmentView.vue:12:20
+    confidence: proven
+
+VUE0039  Remove props no caller passes · 6 Diagnostics · heuristic-medium
+  [VUE0039] No caller passes prop "badge" to CustomerCard: Doctor resolved 1 usage in 1 file, none of which binds it or spreads props into CustomerCard. Every instance renders with undefined, so the prop is contract surface and branching that no caller exercises.
+  ├▶ fix: Remove "badge" from CustomerCard's defineProps and use undefined directly in the component. If a caller needs the prop, pass it explicitly. Keep it if CustomerCard is rendered from code Doctor cannot see, such as another package or a render function.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0039
+    rule: vue/props/no-unpassed-props
+    source: src/components/CustomerCard.vue:5:56
+    confidence: heuristic-medium
+    evidence: graph: CustomerCard has 1 resolved template usages and no indirect importers; none passes "badge".
+  [VUE0039] No caller passes prop "badge" to InvoiceCard: Doctor resolved 1 usage in 1 file, none of which binds it or spreads props into InvoiceCard. Every instance renders with undefined, so the prop is contract surface and branching that no caller exercises.
+  ├▶ fix: Remove "badge" from InvoiceCard's defineProps and use undefined directly in the component. If a caller needs the prop, pass it explicitly. Keep it if InvoiceCard is rendered from code Doctor cannot see, such as another package or a render function.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0039
+    rule: vue/props/no-unpassed-props
+    source: src/components/InvoiceCard.vue:5:56
+    confidence: heuristic-medium
+    evidence: graph: InvoiceCard has 1 resolved template usages and no indirect importers; none passes "badge".
+  [VUE0039] No caller passes prop "badge" to OrderCard: Doctor resolved 1 usage in 1 file, none of which binds it or spreads props into OrderCard. Every instance renders with undefined, so the prop is contract surface and branching that no caller exercises.
+  ├▶ fix: Remove "badge" from OrderCard's defineProps and use undefined directly in the component. If a caller needs the prop, pass it explicitly. Keep it if OrderCard is rendered from code Doctor cannot see, such as another package or a render function.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0039
+    rule: vue/props/no-unpassed-props
+    source: src/components/OrderCard.vue:5:56
+    confidence: heuristic-medium
+    evidence: graph: OrderCard has 1 resolved template usages and no indirect importers; none passes "badge".
+  [VUE0039] No caller passes prop "badge" to RefundCard: Doctor resolved 1 usage in 1 file, none of which binds it or spreads props into RefundCard. Every instance renders with undefined, so the prop is contract surface and branching that no caller exercises.
+  ├▶ fix: Remove "badge" from RefundCard's defineProps and use undefined directly in the component. If a caller needs the prop, pass it explicitly. Keep it if RefundCard is rendered from code Doctor cannot see, such as another package or a render function.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0039
+    rule: vue/props/no-unpassed-props
+    source: src/components/RefundCard.vue:5:56
+    confidence: heuristic-medium
+    evidence: graph: RefundCard has 1 resolved template usages and no indirect importers; none passes "badge".
+  [VUE0039] No caller passes prop "badge" to ReviewCard: Doctor resolved 1 usage in 1 file, none of which binds it or spreads props into ReviewCard. Every instance renders with undefined, so the prop is contract surface and branching that no caller exercises.
+  ├▶ fix: Remove "badge" from ReviewCard's defineProps and use undefined directly in the component. If a caller needs the prop, pass it explicitly. Keep it if ReviewCard is rendered from code Doctor cannot see, such as another package or a render function.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0039
+    rule: vue/props/no-unpassed-props
+    source: src/components/ReviewCard.vue:5:56
+    confidence: heuristic-medium
+    evidence: graph: ReviewCard has 1 resolved template usages and no indirect importers; none passes "badge".
+  [VUE0039] No caller passes prop "badge" to ShipmentCard: Doctor resolved 1 usage in 1 file, none of which binds it or spreads props into ShipmentCard. Every instance renders with undefined, so the prop is contract surface and branching that no caller exercises.
+  ├▶ fix: Remove "badge" from ShipmentCard's defineProps and use undefined directly in the component. If a caller needs the prop, pass it explicitly. Keep it if ShipmentCard is rendered from code Doctor cannot see, such as another package or a render function.
+  ╰▶ see: https://vite-doctor.onmax.me/diagnostics/VUE0039
+    rule: vue/props/no-unpassed-props
+    source: src/components/ShipmentCard.vue:5:56
+    confidence: heuristic-medium
+    evidence: graph: ShipmentCard has 1 resolved template usages and no indirect importers; none passes "badge".
+
+Graph
+  113 files, 177 imports, 113 exports, 43 roots, 3 cycles
+    at error (file://~/app/node_modules/.pnpm/rolldown@1.3.4/node_modules/rolldown/dist/shared/logs-BZ4h6bri.mjs:166:24)
+    at PluginContextImpl.error (file://~/app/node_modules/.pnpm/rolldown@1.3.4/node_modules/rolldown/dist/shared/create-bundler-option-BsAwgu1u.mjs:222:10)
+    at file://~/app/node_modules/.pnpm/vite-doctor@0.4.0_acorn@8.19.0_jiti@2.7.0_rolldown@1.3.4_vite@8.4.1_jiti@2.7.0_yaml@2.9.1_/node_modules/vite-doctor/dist/plugin-DVZnihx2.mjs:318:152
+    at reportBuild (file://~/app/node_modules/.pnpm/vite-doctor@0.4.0_acorn@8.19.0_jiti@2.7.0_rolldown@1.3.4_vite@8.4.1_jiti@2.7.0_yaml@2.9.1_/node_modules/vite-doctor/dist/plugin-DVZnihx2.mjs:252:83)
+    at buildEnd (file://~/app/node_modules/.pnpm/vite-doctor@0.4.0_acorn@8.19.0_jiti@2.7.0_rolldown@1.3.4_vite@8.4.1_jiti@2.7.0_yaml@2.9.1_/node_modules/vite-doctor/dist/plugin-DVZnihx2.mjs:318:2)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at aggregateBindingErrorsIntoJsError (file://~/app/node_modules/.pnpm/rolldown@1.3.4/node_modules/rolldown/dist/shared/error-z4CTM_u3.mjs:110:18)
+    at unwrapBindingResult (file://~/app/node_modules/.pnpm/rolldown@1.3.4/node_modules/rolldown/dist/shared/error-z4CTM_u3.mjs:78:128)
+    at #build (file://~/app/node_modules/.pnpm/rolldown@1.3.4/node_modules/rolldown/dist/shared/rolldown-CiTwiklC.mjs:121:26)
+    at async buildEnvironment (file://~/app/node_modules/.pnpm/vite@8.4.1_jiti@2.7.0_yaml@2.9.1/node_modules/vite/dist/node/chunks/node.js:35240:66)
+    at async Object.build (file://~/app/node_modules/.pnpm/vite@8.4.1_jiti@2.7.0_yaml@2.9.1/node_modules/vite/dist/node/chunks/node.js:35680:19)
+    at async Object.buildApp (file://~/app/node_modules/.pnpm/vite@8.4.1_jiti@2.7.0_yaml@2.9.1/node_modules/vite/dist/node/chunks/node.js:35677:153)
+    at async CAC.<anonymous> (file://~/app/node_modules/.pnpm/vite@8.4.1_jiti@2.7.0_yaml@2.9.1/node_modules/vite/dist/node/cli.js:1032:3) {
+  errors: [Getter/Setter]
+}

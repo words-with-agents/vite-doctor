@@ -123,10 +123,9 @@
       }
 
       .hero {
-        --hero-bottom-padding: 64px;
-        padding: 80px 32px var(--hero-bottom-padding);
+        padding: 80px 32px 64px;
         display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+        grid-template-columns: 1fr 1.05fr;
         gap: 56px;
         align-items: center;
       }
@@ -177,7 +176,6 @@
         flex: 1;
         font: var(--text-code);
         font-size: 14px;
-        overflow-wrap: anywhere;
       }
       .next {
         margin-top: 12px;
@@ -251,9 +249,8 @@
           display: none;
         }
         .hero {
-          --hero-bottom-padding: 48px;
-          grid-template-columns: minmax(0, 1fr);
-          padding: 48px 20px var(--hero-bottom-padding);
+          grid-template-columns: 1fr;
+          padding: 48px 20px;
           gap: 40px;
         }
         h1 {
@@ -275,19 +272,18 @@
       }
     </style>
     <style>
-      #v-hero-watch .term {
+      #v-hero-build .term {
         align-self: start;
         height: 340px;
-        margin-bottom: calc(228px - var(--hero-bottom-padding));
       }
-      #v-hero-watch .term pre,
-      #v-hero-watch .standin {
+      #v-hero-build .term pre,
+      #v-hero-build .standin {
         display: none;
       }
-      #v-hero-watch .next {
+      #v-hero-build .next {
         display: none;
       }
-      #v-hero-watch .demo {
+      #v-hero-build .demo {
         position: absolute;
         z-index: 1;
         overflow: hidden;
@@ -296,34 +292,147 @@
         font-size: 12.5px;
         color: var(--color-ink);
         pointer-events: none;
-        -webkit-mask-image: linear-gradient(to bottom, transparent 4px, #000 18px);
-        mask-image: linear-gradient(to bottom, transparent 4px, #000 18px);
+        -webkit-mask-image: linear-gradient(to bottom, transparent 4px, #000 22px);
+        mask-image: linear-gradient(to bottom, transparent 4px, #000 22px);
       }
-      #v-hero-watch .demo .roll {
+      #v-hero-build .demo .roll {
         margin: 0;
         font: inherit;
-        white-space: pre-wrap;
-        overflow-wrap: anywhere;
+        white-space: normal;
         will-change: transform;
       }
-      #v-hero-watch .demo .l {
+      #v-hero-build .demo .l {
         opacity: 0;
       }
-      #v-hero-watch .demo .cmd,
-      #v-hero-watch .demo .dim,
-      #v-hero-watch .demo .src {
+      #v-hero-build .demo::after {
+        content: "";
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: 56px;
+        background: linear-gradient(to right, transparent, var(--color-dark));
+      }
+      #v-hero-build .demo .cmd,
+      #v-hero-build .demo .dim,
+      #v-hero-build .demo .src {
         color: var(--color-code-dim);
       }
-      #v-hero-watch .demo .res,
-      #v-hero-watch .demo .rerun {
+      #v-hero-build .demo .res,
+      #v-hero-build .demo .rerun {
         color: var(--color-muted);
       }
-      #v-hero-watch .demo .head,
-      #v-hero-watch .demo .count {
+      #v-hero-build .demo .head,
+      #v-hero-build .demo .count {
         color: var(--color-ink);
       }
-      #v-hero-watch .demo .clean {
+      #v-hero-build .demo .clean {
         color: var(--color-primary);
+      }
+      #v-hero-build .demo .typed {
+        display: inline-block;
+        overflow: hidden;
+        vertical-align: bottom;
+        white-space: pre;
+      }
+      #v-hero-build .demo .cur {
+        display: inline-block;
+        width: 0.6em;
+        height: 1.15em;
+        margin-left: 1px;
+        vertical-align: bottom;
+        background: var(--color-code-dim);
+        opacity: 0;
+      }
+      #v-hero-build .demo .head .dim {
+        color: var(--color-code-dim);
+      }
+      #v-hero-build .demo .l {
+        display: block;
+        white-space: pre;
+        overflow: hidden;
+      }
+      #v-hero-build .demo .blocker {
+        --c: 255, 85, 85;
+      }
+      #v-hero-build .demo .error {
+        --c: 255, 128, 92;
+      }
+      #v-hero-build .demo .warn {
+        --c: 226, 170, 83;
+      }
+      #v-hero-build .demo .info {
+        --c: 150, 154, 176;
+      }
+      #v-hero-build .demo .head,
+      #v-hero-build .demo .sec,
+      #v-hero-build .demo .tok {
+        color: rgb(var(--c));
+      }
+      #v-hero-build .demo .head.blocker,
+      #v-hero-build .demo .sec.blocker,
+      #v-hero-build .demo .tok.blocker {
+        font-weight: 700;
+      }
+      #v-hero-build .demo .fail {
+        color: rgb(255, 85, 85);
+      }
+      #v-hero-build .demo .count .b {
+        color: rgb(255, 85, 85);
+        font-weight: 700;
+      }
+      #v-hero-build .demo .count .e {
+        color: rgb(255, 128, 92);
+      }
+      #v-hero-build .demo .count .w {
+        color: rgb(226, 170, 83);
+      }
+      #v-hero-build .demo .count .i {
+        color: rgb(150, 154, 176);
+      }
+      #v-hero-build .demo .head,
+      #v-hero-build .demo .tok {
+        --f: 0;
+        text-shadow: 0 0 calc(10px * var(--f)) rgba(var(--c), 0.9);
+        background: linear-gradient(
+          to right,
+          rgba(var(--c), calc(0.18 * var(--f))),
+          transparent 70%
+        );
+      }
+      #v-hero-build .demo .tok {
+        background: rgba(var(--c), calc(0.2 * var(--f)));
+      }
+      #v-hero-build .demo .fixed {
+        text-decoration: line-through;
+        text-decoration-thickness: 1px;
+      }
+      #v-hero-build .demo .codes {
+        white-space: pre-wrap;
+        color: var(--color-muted);
+      }
+      #v-hero-build .demo .tok {
+        display: inline-block;
+        white-space: pre;
+        overflow: hidden;
+        vertical-align: bottom;
+      }
+      #v-hero-build .demo .doctor {
+        --hit: 0;
+        color: var(--color-primary);
+        font-weight: 600;
+        box-shadow: inset 2px 0 var(--color-primary);
+        background: linear-gradient(
+          to right,
+          rgba(71, 191, 255, calc(0.1 + 0.25 * var(--hit))),
+          transparent 80%
+        );
+        text-shadow: 0 0 calc(12px * var(--hit)) rgba(71, 191, 255, 0.9);
+        margin-left: -18px;
+        padding-left: 18px;
+      }
+      #v-hero-build .demo .doctor .cur {
+        background: var(--color-primary);
       }
     </style>
     <script>
@@ -417,35 +526,109 @@
   </head>
   <body>
     <section
-      id="v-hero-watch"
-      data-variant="Hero · pulse, watch"
-      data-note="Severity, with comment 9: the terminal is a real `npx vite-doctor . --watch` session instead of the agent. Each abnormal beat is one diagnostic of the first report and repeats until the rerun after its file is saved; the four rows and the big number count what the last report on screen says, 3 → 2 → 1 → 0. After the clean rerun the beats are normal and blue."
+      id="v-hero-build"
+      data-variant="Hero · build"
+      data-note="Round 14, comment 10: the big number and the row counts now appear only when Doctor's own watch summary prints, at 348; during the build the trace races and the rows beat without numbers. Everything else as v14: one code every 150 ms, beats at least 320 ms apart, the build dims when Doctor runs, reruns every 0.8 s, 0 and blue at 30 s."
       data-width="1440"
     >
       <div class="page">
         <canvas class="bg" aria-hidden="true"></canvas>
         <div class="glow"></div>
         <div class="demo" aria-hidden="true">
-          <pre class="roll"><span class="l cmd" data-at="0">$ npx vite-doctor . --watch</span>
-
-<span class="l res" data-at="1000">Detected: Vue 3.5.47</span>
-<span class="l count" data-at="1000">  0 blockers, 1 errors, 2 warnings, 0 info</span>
-
-<span class="l head" data-at="1000">VUE0033  <span class="dim">Do not destructure primitives from reactive() · 1 Diagnostic · heuristic-high</span></span>
-<span class="l src" data-at="1000">    source: src/components/CartSummary.vue:5:7</span>
-<span class="l head" data-at="2100">TS0005  <span class="dim">Validate deserialized values before typing them · 1 Diagnostic · heuristic-high</span></span>
-<span class="l src" data-at="2100">    source: src/lib/user.ts:4:10</span>
-<span class="l head" data-at="3200">VITE0030  <span class="dim">Read only exposed env variables in client code · 1 Diagnostic · heuristic-high</span></span>
-<span class="l src" data-at="3200">    source: src/lib/api.ts:1:23</span>
-
-<span class="l rerun" data-at="5100">[vite-doctor] src/components/CartSummary.vue changed, rerunning</span>
-<span class="l count" data-at="5200">  0 blockers, 0 errors, 2 warnings, 0 info</span>
-
-<span class="l rerun" data-at="6300">[vite-doctor] src/lib/user.ts changed, rerunning</span>
-<span class="l count" data-at="6400">  0 blockers, 0 errors, 1 warnings, 0 info</span>
-
-<span class="l rerun" data-at="7500">[vite-doctor] src/lib/api.ts changed, rerunning</span>
-<span class="l count clean" data-at="7600">  0 blockers, 0 errors, 0 warnings, 0 info</span></pre>
+          <pre
+            class="roll"
+            data-diag="VITE0005:blocker:2050:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VITE0009:blocker:2200:13250 VUE0009:blocker:2350:14050 VUE0009:blocker:2350:14050 VUE0009:blocker:2350:14050 VUE0009:blocker:2350:14050 VUE0009:blocker:2350:14050 VUE0009:blocker:2350:14050 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0001:error:2650:14850 PINIA0003:error:2800:14850 PINIA0003:error:2800:14850 PINIA0003:error:2800:14850 PINIA0005:error:2950:14850 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0004:error:3100:17250 TS0005:error:3250:18050 TS0005:error:3250:18050 TS0005:error:3250:18050 TS0005:error:3250:18050 TS0005:error:3250:18050 TS0005:error:3250:18050 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 TS0005:error:3250:17250 VITE0031:error:3400:26850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0004:error:3550:18850 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0006:error:3700:15650 VUE0027:error:3850:16450 VUE0027:error:3850:16450 VUE0027:error:3850:16450 VUE0027:error:3850:16450 VUE0027:error:3850:16450 VUE0027:error:3850:16450 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0028:error:4000:15650 VUE0029:error:4150:16450 VUE0029:error:4150:16450 VUE0029:error:4150:16450 VUE0029:error:4150:16450 VUE0029:error:4150:16450 VUE0029:error:4150:16450 VUE0053:error:4300:18850 VUE0053:error:4300:18850 VUE0053:error:4300:18850 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:21250 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0002:warn:4600:20450 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0003:warn:4750:22050 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 DS0004:warn:4900:20450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 PINIA0007:warn:5050:24450 TS0001:warn:5200:25250 TS0001:warn:5200:25250 TS0001:warn:5200:25250 TS0001:warn:5200:25250 TS0001:warn:5200:25250 TS0001:warn:5200:25250 TS0008:warn:5350:25250 TS0008:warn:5350:25250 TS0008:warn:5350:25250 TS0008:warn:5350:25250 TS0008:warn:5350:25250 TS0008:warn:5350:25250 TS0008:warn:5350:18050 TS0008:warn:5350:18050 TS0008:warn:5350:18050 TS0008:warn:5350:18050 TS0008:warn:5350:18050 TS0008:warn:5350:18050 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0008:warn:5350:17250 TS0015:warn:5500:25250 TS0015:warn:5500:25250 TS0015:warn:5500:25250 TS0015:warn:5500:25250 TS0015:warn:5500:25250 TS0015:warn:5500:25250 VITE0006:warn:5650:26850 VITE0006:warn:5650:13250 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VITE0011:warn:5800:19650 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22850 VUE0022:warn:5950:22050 VUE0022:warn:5950:22050 VUE0022:warn:5950:22050 VUE0022:warn:5950:22050 VUE0022:warn:5950:22050 VUE0022:warn:5950:22050 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 VUE0037:warn:6100:23650 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:28450 DS0007:info:6400:27650 DS0007:info:6400:27650 DS0007:info:6400:27650 DS0007:info:6400:27650 PINIA0002:info:6550:30050 PINIA0002:info:6550:30050 PINIA0002:info:6550:29250 PINIA0002:info:6550:29250 PINIA0002:info:6550:29250 PINIA0002:info:6550:29250 PINIA0002:info:6550:29250 PINIA0002:info:6550:29250 PINIA0002:info:6550:14850 PINIA0002:info:6550:14850 PINIA0002:info:6550:14850 PINIA0002:info:6550:14850 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 TS0012:info:6700:30050 VITE0007:info:6850:26850 VITE0007:info:6850:13250 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0017:info:7000:30050 VUE0023:info:7150:30050 VUE0023:info:7150:30050 VUE0023:info:7150:30050 VUE0023:info:7150:30050 VUE0023:info:7150:30050 VUE0023:info:7150:30050 VUE0039:info:7300:23650 VUE0039:info:7300:23650 VUE0039:info:7300:23650 VUE0039:info:7300:23650 VUE0039:info:7300:23650 VUE0039:info:7300:23650 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0005:error:11450:14850 PINIA0006:warn:11450:24450 PINIA0006:warn:11450:24450 PINIA0006:warn:11450:24450 PINIA0006:warn:11450:24450 PINIA0006:warn:11450:24450 PINIA0006:warn:11450:24450"
+            data-clean="30050"
+          ><span class="l cmd" data-at="0">$ <span class="typed" data-from="300" data-to="900">npx vite build</span><span class="cur" data-from="300" data-until="1050"></span></span>
+<span class="l dim" data-at="1050">vite v8.4.1 building client environment for production...</span>
+<span class="l dim" data-at="1250">transforming...</span>
+<span class="l fail" data-at="1600">✗ Build failed in 1.45s</span>
+<span class="l dim" data-at="1660">error during build:</span>
+<span class="l res" data-at="1720">[plugin vite-doctor]</span>
+<span class="l sec blocker" data-at="1900" data-gone="14050">Blockers (19)</span>
+<span class="l head blocker" data-at="2050" data-code="VITE0005" data-sev="blocker" data-gone="13250">VITE0005  <span class="dim">Do not expose secrets through Vite define · 1 Diagnostic · heuristic-medium</span></span>
+<span class="l head blocker" data-at="2200" data-code="VITE0009" data-sev="blocker" data-gone="13250">VITE0009  <span class="dim">Do not read secret-looking env vars in client code · 12 Diagnostics · heuristic-medium</span></span>
+<span class="l head blocker" data-at="2350" data-code="VUE0009" data-sev="blocker" data-gone="14050">VUE0009  <span class="dim">Restrict v-html to trusted HTML · 6 Diagnostics · heuristic-low</span></span>
+<span class="l sec error" data-at="2500" data-gone="26850">Errors (84)</span>
+<span class="l head error" data-at="2650" data-code="PINIA0001" data-sev="error" data-gone="14850">PINIA0001  <span class="dim">Give every Pinia store a unique id · 8 Diagnostics · heuristic-medium</span></span>
+<span class="l head error" data-at="2800" data-code="PINIA0003" data-sev="error" data-gone="14850">PINIA0003  <span class="dim">Don&#x27;t let setup stores read each other&#x27;s state during setup · 3 Diagnostics · heuristic-high</span></span>
+<span class="l head error" data-at="2950" data-code="PINIA0005" data-sev="error" data-gone="14850">PINIA0005  <span class="dim">Destructure store state and getters through storeToRefs() · 1 Diagnostic · heuristic-high</span></span>
+<span class="l head error" data-at="3100" data-code="TS0004" data-sev="error" data-gone="17250">TS0004  <span class="dim">Do not let callers invent result types · 12 Diagnostics · proven</span></span>
+<span class="l head error" data-at="3250" data-code="TS0005" data-sev="error" data-gone="18050">TS0005  <span class="dim">Validate deserialized values before typing them · 18 Diagnostics · heuristic-high</span></span>
+<span class="l head error" data-at="3400" data-code="VITE0031" data-sev="error" data-gone="26850">VITE0031  <span class="dim">Do not pass every loaded env variable to define · 1 Diagnostic · heuristic-high</span></span>
+<span class="l head error" data-at="3550" data-code="VUE0004" data-sev="error" data-gone="18850">VUE0004  <span class="dim">Clean up lifecycle resources · 10 Diagnostics · heuristic-medium</span></span>
+<span class="l head error" data-at="3700" data-code="VUE0006" data-sev="error" data-gone="15650">VUE0006  <span class="dim">Use .value when refs are operands · 8 Diagnostics · proven</span></span>
+<span class="l head error" data-at="3850" data-code="VUE0027" data-sev="error" data-gone="16450">VUE0027  <span class="dim">Do not mutate props · 6 Diagnostics · proven</span></span>
+<span class="l head error" data-at="4000" data-code="VUE0028" data-sev="error" data-gone="15650">VUE0028  <span class="dim">Keep computed getters pure and synchronous · 8 Diagnostics · heuristic-high</span></span>
+<span class="l head error" data-at="4150" data-code="VUE0029" data-sev="error" data-gone="16450">VUE0029  <span class="dim">Do not read v-for variables in v-if on the same element · 6 Diagnostics · proven</span></span>
+<span class="l head error" data-at="4300" data-code="VUE0053" data-sev="error" data-gone="18850">VUE0053  <span class="dim">Route redirects must not form a cycle · 3 Diagnostics · proven</span></span>
+<span class="l sec warn" data-at="4450" data-gone="26850">Warnings (162)</span>
+<span class="l head warn" data-at="4600" data-code="DS0002" data-sev="warn" data-gone="21250">DS0002  <span class="dim">Use design-system color tokens · 46 Diagnostics · heuristic-medium</span></span>
+<span class="l head warn" data-at="4750" data-code="DS0003" data-sev="warn" data-gone="22050">DS0003  <span class="dim">Avoid arbitrary Tailwind values · 12 Diagnostics · heuristic-high</span></span>
+<span class="l head warn" data-at="4900" data-code="DS0004" data-sev="warn" data-gone="20450">DS0004  <span class="dim">Avoid inline styles · 8 Diagnostics · heuristic-high</span></span>
+<span class="l head warn" data-at="5050" data-code="PINIA0007" data-sev="warn" data-gone="24450">PINIA0007  <span class="dim">Return every ref and reactive() a setup store changes · 8 Diagnostics · heuristic-high</span></span>
+<span class="l head warn" data-at="5200" data-code="TS0001" data-sev="warn" data-gone="25250">TS0001  <span class="dim">Do not chain type assertions · 6 Diagnostics · proven</span></span>
+<span class="l head warn" data-at="5350" data-code="TS0008" data-sev="warn" data-gone="25250">TS0008  <span class="dim">Explain necessary type assertions · 24 Diagnostics · proven</span></span>
+<span class="l head warn" data-at="5500" data-code="TS0015" data-sev="warn" data-gone="25250">TS0015  <span class="dim">Do not look up runtime keys in plain-object records · 6 Diagnostics · heuristic-medium</span></span>
+<span class="l head warn" data-at="5650" data-code="VITE0006" data-sev="warn" data-gone="26850">VITE0006  <span class="dim">Type custom Vite define globals · 2 Diagnostics · heuristic-medium</span></span>
+<span class="l head warn" data-at="5800" data-code="VITE0011" data-sev="warn" data-gone="19650">VITE0011  <span class="dim">Type Vite environment variables · 12 Diagnostics · heuristic-medium</span></span>
+<span class="l head warn" data-at="5950" data-code="VUE0022" data-sev="warn" data-gone="22850">VUE0022  <span class="dim">Require explicit button type · 28 Diagnostics · proven</span></span>
+<span class="l head warn" data-at="6100" data-code="VUE0037" data-sev="warn" data-gone="23650">VUE0037  <span class="dim">Remove props the component never reads · 10 Diagnostics · heuristic-high</span></span>
+<span class="l sec info" data-at="6250" data-gone="30050">Info (70)</span>
+<span class="l head info" data-at="6400" data-code="DS0007" data-sev="info" data-gone="28450">DS0007  <span class="dim">Use the project&#x27;s component instead of a raw element · 28 Diagnostics · proven</span></span>
+<span class="l head info" data-at="6550" data-code="PINIA0002" data-sev="info" data-gone="30050">PINIA0002  <span class="dim">Name store composables after their id · 12 Diagnostics · proven</span></span>
+<span class="l head info" data-at="6700" data-code="TS0012" data-sev="info" data-gone="30050">TS0012  <span class="dim">Review adjacent eager array transformations · 8 Diagnostics · proven</span></span>
+<span class="l head info" data-at="6850" data-code="VITE0007" data-sev="info" data-gone="26850">VITE0007  <span class="dim">Remove unused Vite define constants · 2 Diagnostics · heuristic-medium</span></span>
+<span class="l head info" data-at="7000" data-code="VUE0017" data-sev="info" data-gone="30050">VUE0017  <span class="dim">Prefer useTemplateRef for template refs · 8 Diagnostics · heuristic-high</span></span>
+<span class="l head info" data-at="7150" data-code="VUE0023" data-sev="info" data-gone="30050">VUE0023  <span class="dim">Prefer same-name prop shorthand · 6 Diagnostics · proven</span></span>
+<span class="l head info" data-at="7300" data-code="VUE0039" data-sev="info" data-gone="23650">VUE0039  <span class="dim">Remove props no caller passes · 6 Diagnostics · heuristic-medium</span></span>
+<span class="l cmd doctor" data-at="9250" data-enter="10750">$ <span class="typed" data-from="9250" data-to="10750">npx vite-doctor . --watch</span><span class="cur" data-from="9250" data-until="11450"></span></span>
+<span class="l rerun status" data-at="13130" data-until="13930">[vite-doctor] vite.config.ts changed, rerunning</span>
+<span class="l rerun status" data-at="13930" data-until="14730">[vite-doctor] src/components/RefundNotes.vue changed, rerunning</span>
+<span class="l rerun status" data-at="14730" data-until="15530">[vite-doctor] src/stores/vendorSession.ts changed, rerunning</span>
+<span class="l rerun status" data-at="15530" data-until="16330">[vite-doctor] src/components/ShipmentBadge.vue changed, rerunning</span>
+<span class="l rerun status" data-at="16330" data-until="17130">[vite-doctor] src/components/RefundNotes.vue changed, rerunning</span>
+<span class="l rerun status" data-at="17130" data-until="17930">[vite-doctor] src/lib/api/order.ts changed, rerunning</span>
+<span class="l rerun status" data-at="17930" data-until="18730">[vite-doctor] src/lib/guestToken.ts changed, rerunning</span>
+<span class="l rerun status" data-at="18730" data-until="19530">[vite-doctor] src/router.ts changed, rerunning</span>
+<span class="l rerun status" data-at="19530" data-until="20330">[vite-doctor] src/lib/api/refund.ts changed, rerunning</span>
+<span class="l rerun status" data-at="20330" data-until="21130">[vite-doctor] src/components/OrderBadge.vue changed, rerunning</span>
+<span class="l rerun status" data-at="21130" data-until="21930">[vite-doctor] src/views/RefundView.vue changed, rerunning</span>
+<span class="l rerun status" data-at="21930" data-until="22730">[vite-doctor] src/components/InvoiceNotes.vue changed, rerunning</span>
+<span class="l rerun status" data-at="22730" data-until="23530">[vite-doctor] src/views/RefundView.vue changed, rerunning</span>
+<span class="l rerun status" data-at="23530" data-until="24330">[vite-doctor] src/components/SupplierCard.vue changed, rerunning</span>
+<span class="l rerun status" data-at="24330" data-until="25130">[vite-doctor] src/lib/couponTracker.ts changed, rerunning</span>
+<span class="l rerun status" data-at="25130" data-until="25930">[vite-doctor] src/lib/customerToken.ts changed, rerunning</span>
+<span class="l rerun status" data-at="25930" data-until="26730">[vite-doctor] src/lib/guestToken.ts changed, rerunning</span>
+<span class="l rerun status" data-at="26730" data-until="27530">[vite-doctor] vite.config.ts changed, rerunning</span>
+<span class="l rerun status" data-at="27530" data-until="28330">[vite-doctor] src/components/OrderNotes.vue changed, rerunning</span>
+<span class="l rerun status" data-at="28330" data-until="29130">[vite-doctor] src/views/RefundView.vue changed, rerunning</span>
+<span class="l rerun status" data-at="29130" data-until="29930">[vite-doctor] src/stores/categoryDraft.ts changed, rerunning</span>
+<span class="l rerun status" data-at="29930" data-until="1000000">[vite-doctor] src/views/RefundView.vue changed, rerunning</span>
+<span class="l count status" data-at="11450" data-until="13130">  <span class="b">19 blockers</span>, <span class="e">91 errors</span>, <span class="w">168 warnings</span>, <span class="i">70 info</span></span>
+<span class="l count status" data-at="13250" data-until="13930">  <span class="b">6 blockers</span>, <span class="e">91 errors</span>, <span class="w">167 warnings</span>, <span class="i">69 info</span></span>
+<span class="l count status" data-at="14050" data-until="14730">  0 blockers, <span class="e">91 errors</span>, <span class="w">167 warnings</span>, <span class="i">69 info</span></span>
+<span class="l count status" data-at="14850" data-until="15530">  0 blockers, <span class="e">72 errors</span>, <span class="w">167 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="15650" data-until="16330">  0 blockers, <span class="e">56 errors</span>, <span class="w">167 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="16450" data-until="17130">  0 blockers, <span class="e">44 errors</span>, <span class="w">167 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="17250" data-until="17930">  0 blockers, <span class="e">20 errors</span>, <span class="w">155 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="18050" data-until="18730">  0 blockers, <span class="e">14 errors</span>, <span class="w">149 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="18850" data-until="19530">  0 blockers, <span class="e">1 errors</span>, <span class="w">149 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="19650" data-until="20330">  0 blockers, <span class="e">1 errors</span>, <span class="w">137 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="20450" data-until="21130">  0 blockers, <span class="e">1 errors</span>, <span class="w">93 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="21250" data-until="21930">  0 blockers, <span class="e">1 errors</span>, <span class="w">83 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="22050" data-until="22730">  0 blockers, <span class="e">1 errors</span>, <span class="w">65 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="22850" data-until="23530">  0 blockers, <span class="e">1 errors</span>, <span class="w">43 warnings</span>, <span class="i">65 info</span></span>
+<span class="l count status" data-at="23650" data-until="24330">  0 blockers, <span class="e">1 errors</span>, <span class="w">33 warnings</span>, <span class="i">59 info</span></span>
+<span class="l count status" data-at="24450" data-until="25130">  0 blockers, <span class="e">1 errors</span>, <span class="w">19 warnings</span>, <span class="i">59 info</span></span>
+<span class="l count status" data-at="25250" data-until="25930">  0 blockers, <span class="e">1 errors</span>, <span class="w">1 warnings</span>, <span class="i">59 info</span></span>
+<span class="l count status" data-at="26050" data-until="26730">  0 blockers, <span class="e">1 errors</span>, <span class="w">1 warnings</span>, <span class="i">59 info</span></span>
+<span class="l count status" data-at="26850" data-until="27530">  0 blockers, 0 errors, 0 warnings, <span class="i">58 info</span></span>
+<span class="l count status" data-at="27650" data-until="28330">  0 blockers, 0 errors, 0 warnings, <span class="i">54 info</span></span>
+<span class="l count status" data-at="28450" data-until="29130">  0 blockers, 0 errors, 0 warnings, <span class="i">30 info</span></span>
+<span class="l count status" data-at="29250" data-until="29930">  0 blockers, 0 errors, 0 warnings, <span class="i">24 info</span></span>
+<span class="l count status clean" data-at="30050" data-until="1000000">  0 blockers, 0 errors, 0 warnings, 0 info</span>
+<span class="l codes" data-at="11450" data-until="30050">  Codes: <span class="tok blocker" data-code="VITE0005" data-n="1@11450 0@13250" data-gone="13250">VITE0005 ×<span class="n">1</span>, </span><span class="tok blocker" data-code="VITE0009" data-n="12@11450 0@13250" data-gone="13250">VITE0009 ×<span class="n">12</span>, </span><span class="tok blocker" data-code="VUE0009" data-n="6@11450 0@14050" data-gone="14050">VUE0009 ×<span class="n">6</span>, </span><span class="tok error" data-code="PINIA0001" data-n="8@11450 0@14850" data-gone="14850">PINIA0001 ×<span class="n">8</span>, </span><span class="tok error" data-code="PINIA0003" data-n="3@11450 0@14850" data-gone="14850">PINIA0003 ×<span class="n">3</span>, </span><span class="tok error" data-code="PINIA0005" data-n="8@11450 0@14850" data-gone="14850">PINIA0005 ×<span class="n">8</span>, </span><span class="tok error" data-code="TS0004" data-n="12@11450 0@17250" data-gone="17250">TS0004 ×<span class="n">12</span>, </span><span class="tok error" data-code="TS0005" data-n="18@11450 6@17250 0@18050" data-gone="18050">TS0005 ×<span class="n">18</span>, </span><span class="tok error" data-code="VITE0031" data-n="1@11450 0@26850" data-gone="26850">VITE0031 ×<span class="n">1</span>, </span><span class="tok error" data-code="VUE0004" data-n="10@11450 0@18850" data-gone="18850">VUE0004 ×<span class="n">10</span>, </span><span class="tok error" data-code="VUE0006" data-n="8@11450 0@15650" data-gone="15650">VUE0006 ×<span class="n">8</span>, </span><span class="tok error" data-code="VUE0027" data-n="6@11450 0@16450" data-gone="16450">VUE0027 ×<span class="n">6</span>, </span><span class="tok error" data-code="VUE0028" data-n="8@11450 0@15650" data-gone="15650">VUE0028 ×<span class="n">8</span>, </span><span class="tok error" data-code="VUE0029" data-n="6@11450 0@16450" data-gone="16450">VUE0029 ×<span class="n">6</span>, </span><span class="tok error" data-code="VUE0053" data-n="3@11450 0@18850" data-gone="18850">VUE0053 ×<span class="n">3</span>, </span><span class="tok warn" data-code="DS0002" data-n="46@11450 10@20450 0@21250" data-gone="21250">DS0002 ×<span class="n">46</span>, </span><span class="tok warn" data-code="DS0003" data-n="12@11450 0@22050" data-gone="22050">DS0003 ×<span class="n">12</span>, </span><span class="tok warn" data-code="DS0004" data-n="8@11450 0@20450" data-gone="20450">DS0004 ×<span class="n">8</span>, </span><span class="tok warn" data-code="PINIA0006" data-n="6@11450 0@24450" data-gone="24450">PINIA0006 ×<span class="n">6</span>, </span><span class="tok warn" data-code="PINIA0007" data-n="8@11450 0@24450" data-gone="24450">PINIA0007 ×<span class="n">8</span>, </span><span class="tok warn" data-code="TS0001" data-n="6@11450 0@25250" data-gone="25250">TS0001 ×<span class="n">6</span>, </span><span class="tok warn" data-code="TS0008" data-n="24@11450 12@17250 6@18050 0@25250" data-gone="25250">TS0008 ×<span class="n">24</span>, </span><span class="tok warn" data-code="TS0015" data-n="6@11450 0@25250" data-gone="25250">TS0015 ×<span class="n">6</span>, </span><span class="tok warn" data-code="VITE0006" data-n="2@11450 1@13250 0@26850" data-gone="26850">VITE0006 ×<span class="n">2</span>, </span><span class="tok warn" data-code="VITE0011" data-n="12@11450 0@19650" data-gone="19650">VITE0011 ×<span class="n">12</span>, </span><span class="tok warn" data-code="VUE0022" data-n="28@11450 22@22050 0@22850" data-gone="22850">VUE0022 ×<span class="n">28</span>, </span><span class="tok warn" data-code="VUE0037" data-n="10@11450 0@23650" data-gone="23650">VUE0037 ×<span class="n">10</span>, </span><span class="tok info" data-code="DS0007" data-n="28@11450 24@27650 0@28450" data-gone="28450">DS0007 ×<span class="n">28</span>, </span><span class="tok info" data-code="PINIA0002" data-n="12@11450 8@14850 2@29250 0@30050" data-gone="30050">PINIA0002 ×<span class="n">12</span>, </span><span class="tok info" data-code="TS0012" data-n="8@11450 0@30050" data-gone="30050">TS0012 ×<span class="n">8</span>, </span><span class="tok info" data-code="VITE0007" data-n="2@11450 1@13250 0@26850" data-gone="26850">VITE0007 ×<span class="n">2</span>, </span><span class="tok info" data-code="VUE0017" data-n="8@11450 0@30050" data-gone="30050">VUE0017 ×<span class="n">8</span>, </span><span class="tok info" data-code="VUE0023" data-n="6@11450 0@30050" data-gone="30050">VUE0023 ×<span class="n">6</span>, </span><span class="tok info" data-code="VUE0039" data-n="6@11450 0@23650" data-gone="23650">VUE0039 ×<span class="n">6</span></span></span></pre>
         </div>
 
         <div class="frame">
@@ -495,16 +678,19 @@ Detected: Nuxt 4.4.5 + Vue 3.5.34
         </div>
       </div>
       <script>
-        /* watch: a real `npx vite-doctor . --watch` session (captures/r7/watch.txt) over a patient monitor.
-   - Overlay rules as in r6-base: the NUXT0026 demo stays in .frame, hidden by style.css; .demo in bg.html sits over .term, placed in resize() from env.rect.
-     Each line of .demo carries data-at, the ms in the loop when it appears.
-   - The monitor: one tall primary trace and four small ones under it, each with a static dot at the same x; the dot only moves up and down
-     and the line scrolls left, so the history at x is signal(t - (xDot - x) / SPEED). Every signal is periodic over LOOP.
-   - Each abnormal beat is one diagnostic of the first report, labelled with its code; it repeats until the rerun after its file is saved.
-     From the clean rerun the beats are normal and blue. The four small rows are blockers, errors, warnings and info, and their counts
-     follow the report on screen: 0 1 2 0, then 0 0 2 0, 0 0 1 0, 0 0 0 0 (captures/r7/watch.txt).
-   - The real reruns came 6.5 s apart; here they are 1.2 s apart. */
-        heroBg("v-hero-watch", (env) => {
+        /* build: from Maxi's chat on storm (6 Dec) and Q-596 rounds 12-14. The errors come out of a build, and the trace comes out with them.
+   - The terminal starts empty and the trace flat. `npx vite build` is typed; Vite starts, Doctor's plugin fails the build
+     and its report comes out code by code: 335 diagnostics from Vite, Vue, TypeScript, Pinia and the design system. Each
+     code beats once as it comes out and then joins the rotation, so the trace races. Every abnormal beat is the VITE0009
+     spike; blockers spike highest, info lowest.
+   - Below, without clearing, `npx vite-doctor . --watch` is typed. The big number and the row counts wait for its first
+     summary (348: Doctor finds 13 the build did not print). Each save prints its rerun and summary in place of the last;
+     the Codes line loses the codes it fixed, and so does the build report above. The number drops and the rhythm slows;
+     at 0 the beats are normal sinus and blue.
+   - Beats are never closer than MIN, so 348 codes read as a racing pulse, not a smear. Once Doctor runs, the build
+     report dims, its command line glows, and a marker rides the trace.
+   - Everything comes from bg.html (gen_build.py, from the real vite-doctor 0.4.0 captures in captures/r12). */
+        heroBg("v-hero-build", (env) => {
           const canvas = env.page.querySelector("canvas.bg"),
             ctx = canvas.getContext("2d");
           const grid = document.createElement("canvas"),
@@ -512,99 +698,184 @@ Detected: Nuxt 4.4.5 + Vue 3.5.34
           const demo = env.page.querySelector(".demo"),
             roll = demo.querySelector(".roll");
           const GAP = 24,
-            LOOP = 14000,
             DT = 2,
-            SPEED = 0.09,
-            STILL_T = 9800,
-            REWIND = 13550;
-          const BLUE = [71, 191, 255],
-            GREY = [124, 124, 140];
+            SPEED = 0.1;
+          const GREY = [124, 124, 140],
+            BLUE = [71, 191, 255];
+          const COLOR = {
+            blocker: [255, 85, 85],
+            error: [255, 128, 92],
+            warn: [226, 170, 83],
+            info: [150, 154, 176],
+          };
+          const AMP = { blocker: 1.25, error: 1.05, warn: 0.75, info: 0.5 };
           const MONO = '12px "JetBrains Mono", ui-monospace, monospace';
-          // The first report (bg.html data-at 1000) and the three reruns, one per saved file (their counts at data-at 5200, 6400, 7600); the last one is clean.
-          const RESULT = 1000,
-            CLEAN = 7600;
-          // The three diagnostics in Doctor's order, each open until the rerun after its file is saved.
-          const DIAG = [
-            { code: "VUE0033", fixed: 5200 },
-            { code: "TS0005", fixed: 6400 },
-            { code: "VITE0030", fixed: 7600 },
-          ];
-          const open = (code, l) => l >= RESULT && DIAG.some((d) => d.code === code && d.fixed > l);
-          const ROWS = [
-            ["blockers", []],
-            ["errors", ["VUE0033"]],
-            ["warnings", ["TS0005", "VITE0030"]],
-            ["info", []],
-          ];
+
+          const DIAG = roll.dataset.diag.split(" ").map((s) => {
+            const [code, sev, at, fixed] = s.split(":");
+            return { code, sev, at: +at, fixed: +fixed };
+          });
+          const DOC = roll.querySelector(".doctor"),
+            START = +DOC.dataset.at,
+            ENTER = +DOC.dataset.enter,
+            SHOWN = +roll.querySelector(".codes").dataset.at,
+            CLEAN = +roll.dataset.clean,
+            LOOP = CLEAN + 4400,
+            FADE = 500,
+            STILL_T = CLEAN + 2600;
+          const SEVS = ["blocker", "error", "warn", "info"];
+          const openAt = (l, sev) =>
+            DIAG.filter((d) => d.at <= l && d.fixed > l && (!sev || d.sev === sev)).length;
+          const local = (s) => ((s % LOOP) + LOOP) % LOOP;
 
           const g = (u, c, s) => Math.exp(-0.5 * ((u - c) / s) ** 2);
-          // u in ms from the beat. Normal sinus, and one wide or ectopic shape per diagnostic.
-          const SHAPE = {
-            sinus: (u) =>
-              0.1 * g(u, -170, 30) -
-              0.08 * g(u, -40, 12) +
-              g(u, 0, 16) -
-              0.28 * g(u, 38, 14) +
-              0.24 * g(u, 290, u < 290 ? 64 : 48),
-            VUE0033: (u) =>
-              0.92 * g(u, 0, 42) - 0.3 * g(u, 95, 40) - 0.3 * g(u, 320, u < 320 ? 80 : 60),
-            TS0005: (u) =>
-              0.09 * g(u, -200, 30) +
-              0.6 * g(u, -38, 26) +
-              0.72 * g(u, 52, 26) -
-              0.18 * g(u, 130, 22) +
-              0.2 * g(u, 350, 64),
-            VITE0030: (u) =>
-              0.14 * g(u, -90, 24) -
-              0.52 * g(u, 0, 38) +
-              0.58 * g(u, 100, 30) +
-              0.16 * g(u, 330, 70),
-          };
-          // From the result, one beat every 1.1 s, cycling through the diagnostics still open; normal beats every 0.9 s from clean.
+          const spike = (u) => 1.1 * g(u, 0, 11) - 0.62 * g(u, 28, 13) + 0.2 * g(u, 250, 60);
+          const sinus = (u) =>
+            0.1 * g(u, -170, 30) -
+            0.08 * g(u, -40, 12) +
+            g(u, 0, 16) -
+            0.28 * g(u, 38, 14) +
+            0.24 * g(u, 290, u < 290 ? 64 : 48);
+
+          // Beats: each code beats as its header comes out, then the open diagnostics take turns, faster the more are open.
+          let seed = 7;
+          const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+          const arrivals = [...new Map(DIAG.map((d) => [d.code + d.at, d])).values()].sort(
+            (a, b) => a.at - b.at,
+          );
           const BEATS = [];
-          for (let b = RESULT, k = 0; DIAG.some((d) => d.fixed > b); b += 1100) {
-            while (DIAG[k % 3].fixed <= b) k++;
-            BEATS.push({ t: b, code: DIAG[k % 3].code });
-            k++;
-          }
-          for (let b = CLEAN; b < LOOP - 300; b += 900) BEATS.push({ t: b, code: "sinus" });
-          const N = LOOP / DT;
-          const wave = (keep) => {
-            const a = new Float32Array(N);
-            for (let i = 0; i < N; i++)
-              for (const o of [-LOOP, 0, LOOP])
-                for (const b of BEATS) {
-                  const u = i * DT - b.t - o;
-                  if (keep(b) && u > -300 && u < 520) a[i] += SHAPE[b.code](u);
-                }
-            return (s) => {
-              const f = (((s % LOOP) + LOOP) % LOOP) / DT,
-                i = Math.floor(f),
-                j = (i + 1) % N;
-              return a[i] + (a[j] - a[i]) * (f - i);
-            };
+          let k = 0,
+            lastLabel = -1e9,
+            a = 0;
+          const MIN = 320; // no two beats closer than this, however many codes come out
+          const push = (t, d) => {
+            const label = t - lastLabel >= 620;
+            if (label) lastLabel = t;
+            BEATS.push({
+              t,
+              code: d.code,
+              sev: d.sev,
+              amp: AMP[d.sev] * (0.85 + 0.3 * rnd()),
+              label,
+            });
           };
-          const primary = wave(() => true);
-          const small = ROWS.map(([, codes]) =>
-            wave((b) => b.code === "sinus" || codes.includes(b.code)),
+          for (let t = arrivals[0].at + 40; t < CLEAN;) {
+            const open = DIAG.filter((d) => d.at <= t && d.fixed > t);
+            const f = open.length / DIAG.length,
+              next = t + Math.max(MIN, (1000 - 600 * f) * (1 + (rnd() - 0.5) * 0.5 * f));
+            while (a < arrivals.length && arrivals[a].at + 40 < t + MIN) a++;
+            if (a < arrivals.length && arrivals[a].at + 40 < next) {
+              t = arrivals[a].at + 40;
+              push(t, arrivals[a++]);
+              continue;
+            }
+            t = next;
+            const now = DIAG.filter((d) => d.at <= t && d.fixed > t);
+            if (now.length) push(t, now[k++ % now.length]);
+          }
+          for (let t = CLEAN; t < LOOP; t += 950)
+            BEATS.push({ t, code: "sinus", sev: "ok", amp: 1 });
+
+          const N = LOOP / DT,
+            SEV = { blocker: 1, error: 2, warn: 3, info: 4, ok: 5 },
+            TONES = [null, ...SEVS, "ok"];
+          const wave = (keep, noise) => {
+            const arr = new Float32Array(N),
+              sv = new Uint8Array(N);
+            for (let i = 0; i < N; i++) {
+              const l = i * DT;
+              arr[i] = noise(l);
+              let best = 0;
+              for (const b of BEATS) {
+                const u = l - b.t;
+                if (u <= -300) break;
+                if (!keep(b) || u >= 520) continue;
+                const v = b.amp * (b.code === "sinus" ? sinus(u) : spike(u));
+                arr[i] += v;
+                if (Math.abs(v) > 0.05 && Math.abs(v) > best) {
+                  best = Math.abs(v);
+                  sv[i] = SEV[b.sev];
+                }
+              }
+            }
+            const idx = (l) => Math.max(0, Math.min(N - 2, l / DT));
+            const at = (l) => {
+              const f = idx(l),
+                i = Math.floor(f);
+              return arr[i] + (arr[i + 1] - arr[i]) * (f - i);
+            };
+            at.sev = (l) => TONES[sv[Math.floor(idx(l))]];
+            return at;
+          };
+          const shake = (l, n, s) =>
+            n * 0.03 * (Math.sin(l / 37 + s) + 0.6 * Math.sin(l / 23 + 1 + s));
+          const primary = wave(
+            () => true,
+            (l) => shake(l, openAt(l) / DIAG.length, 0),
+          );
+          const ROWS = [
+            ["blockers", "blocker"],
+            ["errors", "error"],
+            ["warnings", "warn"],
+            ["info", "info"],
+          ];
+          const TOTAL = Object.fromEntries(
+            SEVS.map((s) => [s, DIAG.filter((d) => d.sev === s).length || 1]),
+          );
+          const small = ROWS.map(([, sev]) =>
+            wave(
+              (b) => b.sev === "ok" || b.sev === sev,
+              (l) => shake(l, openAt(l, sev) / TOTAL[sev], 3),
+            ),
           );
 
-          const local = (s) => ((s % LOOP) + LOOP) % LOOP;
-          const blue = (s) => {
-            const l = local(s);
-            return l < CLEAN ? 0 : Math.min(1, (l - CLEAN) / 240);
-          };
-          const mix = (b, a) =>
-            `rgba(${GREY.map((c, i) => Math.round(c + (BLUE[i] - c) * b))},${a.toFixed(3)})`;
+          const lerp = (p, q, s) => p.map((c, i) => Math.round(c + (q[i] - c) * s));
+          const tone = (l, sev) =>
+            COLOR[sev] || lerp(GREY, BLUE, l < CLEAN ? 0 : Math.min(1, (l - CLEAN) / 240));
+          const rgba = (c, al) => `rgba(${c[0]},${c[1]},${c[2]},${al.toFixed(3)})`;
           const swell = (since) =>
             since < 0
               ? 0
               : since < 160
                 ? 1 - (1 - since / 160) ** 2
                 : Math.exp(-(since - 160) / 420);
+          const glow = (since) =>
+            since < 0
+              ? 0
+              : since < 200
+                ? since / 200
+                : 0.35 + 0.65 * Math.exp(-(since - 200) / 1600);
           const ease = (p) => (p <= 0 ? 0 : p >= 1 ? 1 : p * p * (3 - 2 * p));
           const clamp = (v) => Math.max(0, Math.min(1, v));
+          const lastBeat = (l, code) => {
+            let lb = -Infinity;
+            for (const b of BEATS) {
+              if (b.t > l) break;
+              if (!code || b.code === code) lb = b.t;
+            }
+            return lb;
+          };
+          const worst = (l) => SEVS.find((s) => openAt(l, s));
 
+          // The terminal.
+          const typedEls = [...roll.querySelectorAll(".typed")].map((el) => ({
+            el,
+            from: +el.dataset.from,
+            to: +el.dataset.to,
+            n: el.textContent.length,
+          }));
+          const cursors = [...roll.querySelectorAll(".cur")].map((el) => ({
+            el,
+            from: +el.closest(".l").dataset.at,
+            until: +el.dataset.until,
+          }));
+          const toks = [...roll.querySelectorAll(".tok")].map((el) => ({
+            el,
+            num: el.querySelector(".n"),
+            code: el.dataset.code,
+            gone: +el.dataset.gone,
+            steps: el.dataset.n.split(" ").map((s) => s.split("@").map(Number)),
+          }));
           let near = null,
             col = null,
             rows = [],
@@ -612,9 +883,9 @@ Detected: Nuxt 4.4.5 + Vue 3.5.34
             left = 0,
             labelY = 0,
             lines = [],
-            events = [],
-            scrolls = [],
-            cache = new Map();
+            inner = 0,
+            cache = new Map(),
+            chW = 7.5;
           const set = (el, key, v, apply) => {
             const m = cache.get(el) || {};
             if (m[key] !== v) {
@@ -624,13 +895,8 @@ Detected: Nuxt 4.4.5 + Vue 3.5.34
             }
           };
 
-          // One row at time t: the history scrolls left from the static dot, in colour runs as the colour follows the time each x was written.
-          // Near the loop's end the whole history dims to OLD; after the wrap the previous loop's history stays dim, so the wrap is seamless
-          // and the quiet baseline before the first result is not crowded by the last loop's beats.
-          const OLD = 0.14;
-          const row = (r, t, start, rw) => {
-            const L = xDot - r.x0,
-              now = 1 - (1 - OLD) * rw;
+          const row = (r, l, vis) => {
+            const L = xDot - r.x0;
             ctx.lineWidth = r.width;
             ctx.lineJoin = "round";
             let run = null,
@@ -643,21 +909,21 @@ Detected: Nuxt 4.4.5 + Vue 3.5.34
               }
               open = false;
             };
-            for (let k = Math.floor(L / 0.5); k >= 0; k--) {
-              const x = xDot - k * 0.5,
-                s = t - (k * 0.5) / SPEED;
-              const a =
+            for (let j = Math.floor(L / 0.5); j >= 0; j--) {
+              const x = xDot - j * 0.5,
+                s = l - (j * 0.5) / SPEED;
+              const al =
                 clamp((x - r.x0) / 120) *
-                (0.3 + 0.7 * (1 - (k * 0.5) / L)) *
+                (0.3 + 0.7 * (1 - (j * 0.5) / L)) *
                 r.strength *
                 near(x, r.y) *
-                (s < start ? OLD : now);
-              if (a <= 0.004) {
+                vis;
+              if (al <= 0.004 || s < 0) {
                 flush();
                 prev = null;
                 continue;
               }
-              const c = mix(Math.round(blue(s) * 6) / 6, Math.round(a * 40) / 40),
+              const c = rgba(tone(s, r.at.sev(s)), Math.round(al * 40) / 40),
                 pt = [x, r.y - r.amp * r.at(s)];
               if (c !== run || !open) {
                 flush();
@@ -670,24 +936,23 @@ Detected: Nuxt 4.4.5 + Vue 3.5.34
               prev = pt;
             }
             flush();
-            // The static dot: same x on every row, only its height follows the signal.
-            const y = r.y - r.amp * r.at(t),
-              b = blue(t);
+            const y = r.y - r.amp * r.at(l),
+              c = tone(l, r.at.sev(l));
             if (r.main) {
-              ctx.fillStyle = mix(b, 0.16);
+              ctx.fillStyle = rgba(c, 0.16 * vis);
               ctx.beginPath();
               ctx.arc(xDot, y, 7, 0, 7);
               ctx.fill();
               ctx.save();
-              ctx.shadowColor = mix(b, 0.9);
+              ctx.shadowColor = rgba(c, 0.9 * vis);
               ctx.shadowBlur = 10;
-              ctx.fillStyle = mix(b, 0.95);
+              ctx.fillStyle = rgba(c, 0.95 * vis);
               ctx.beginPath();
               ctx.arc(xDot, y, 2.4, 0, 7);
               ctx.fill();
               ctx.restore();
             } else {
-              ctx.fillStyle = mix(b, 0.5 + 0.5 * r.strength);
+              ctx.fillStyle = rgba(c, (0.5 + 0.5 * r.strength) * vis);
               ctx.beginPath();
               ctx.arc(xDot, y, 1.5, 0, 7);
               ctx.fill();
@@ -702,17 +967,16 @@ Detected: Nuxt 4.4.5 + Vue 3.5.34
               }
               ctx.setTransform(env.dpr, 0, 0, env.dpr, 0, 0);
               gctx.setTransform(env.dpr, 0, 0, env.dpr, 0, 0);
-              const q = (s) => env.rect(env.root.querySelector(s));
-              const copy = q(".copy"),
-                box = q(".term"),
-                trust = q(".trust");
+              const qs = (s) => env.rect(env.root.querySelector(s));
+              const copy = qs(".copy"),
+                box = qs(".term"),
+                trust = qs(".trust");
               Object.assign(demo.style, {
                 left: box.x + "px",
                 top: box.y + "px",
                 width: box.w + "px",
                 height: box.h + "px",
               });
-              demo.classList.toggle("compact", env.reduced);
               near = (x, y) =>
                 Math.min(
                   1,
@@ -733,55 +997,54 @@ Detected: Nuxt 4.4.5 + Vue 3.5.34
                   gctx.fill();
                 }
 
-              // The transcript: when each line arrives, and how far the box must scroll so the newest line is in view.
+              // Natural sizes, so lines and Codes tokens can arrive, collapse and push the rest without guessing.
               cache = new Map();
-              const pad = 18,
-                inner = box.h - 2 * pad,
-                rollTop = env.rect(roll).y;
+              for (const ty of typedEls) ty.el.style.width = "";
+              for (const tk of toks) {
+                tk.el.style.width = "";
+                tk.w = tk.el.getBoundingClientRect().width;
+              }
+              chW = typedEls[0].el.getBoundingClientRect().width / typedEls[0].n || chW;
+              inner = box.h - 36;
               lines = [...roll.querySelectorAll(".l")].map((el) => {
-                const at = +el.dataset.at;
-                const line = env.rect(el);
+                el.style.height = "";
+                const d = el.dataset;
                 return {
                   el,
-                  at,
-                  add: el.classList.contains("add"),
-                  bottom: line.y + line.h - rollTop,
-                  shown: line.h > 0,
+                  h: el.offsetHeight,
+                  at: +d.at,
+                  until: d.until ? +d.until : Infinity,
+                  gone: d.gone ? +d.gone : Infinity,
+                  code: d.code,
+                  head: el.classList.contains("head"),
+                  codes: el.classList.contains("codes"),
+                  doctor: el.classList.contains("doctor"),
                 };
               });
-              events = [...new Set(lines.map((l) => l.at))].sort((a, b) => a - b);
-              scrolls = events.map((a) =>
-                Math.max(
-                  0,
-                  Math.max(...lines.filter((l) => l.shown && l.at <= a).map((l) => l.bottom)) -
-                    inner,
-                ),
-              );
 
-              // The monitor under the terminal: a number column right-aligned to the terminal's right edge, the dots just left of it.
               const below = box.y + box.h;
               col = { right: box.x + box.w - 2 };
               ctx.font = MONO;
               const colW = Math.max(...ROWS.map(([lab]) => ctx.measureText(lab).width + 22));
               xDot = Math.round(col.right - colW - 22);
               left = box.x + 6;
-              const AMP = Math.min(50, (trust.y - below) * 0.24),
+              const A = Math.min(50, (trust.y - below) * 0.24),
                 starts = [70, 26, 112, 48];
               labelY = below + 20;
-              const base = labelY + 10 + AMP,
+              const base = labelY + 10 + A,
                 first = base + 52,
                 step = Math.min(26, (trust.y - 18 - first) / 3);
               rows = [
-                { main: true, y: base, amp: AMP, x0: left, at: primary, strength: 1, width: 1.6 },
-                ...ROWS.map(([label, codes], k) => ({
-                  y: first + k * step,
+                { main: true, y: base, amp: A, x0: left, at: primary, strength: 1, width: 1.6 },
+                ...ROWS.map(([label, sev], j) => ({
+                  y: first + j * step,
                   amp: 13,
-                  x0: left + starts[k],
-                  at: small[k],
-                  strength: [0.62, 0.54, 0.46, 0.38][k],
+                  x0: left + starts[j],
+                  at: small[j],
+                  strength: [0.62, 0.54, 0.46, 0.38][j],
                   width: 1,
                   label,
-                  codes,
+                  sev,
                 })),
               ];
               col.base = base + 14;
@@ -789,90 +1052,204 @@ Detected: Nuxt 4.4.5 + Vue 3.5.34
             frame(t) {
               if (env.reduced) t = STILL_T;
               const l = local(t),
-                rw = l >= REWIND ? ease((l - REWIND) / (LOOP - REWIND)) : 0;
+                vis = env.reduced ? 1 : ease(Math.min(l / 300, (LOOP - l) / FADE, 1));
 
-              // Transcript lines arrive with their call; at the loop's end the later ones fade and the box scrolls back to the first run.
-              const heal = l < CLEAN ? 0.55 : 0.55 + 0.45 * Math.min(1, (l - CLEAN) / 240);
+              // The terminal: typing, then lines arriving; statuses replace each other; fixed codes are struck and collapse.
+              for (const ty of typedEls)
+                set(
+                  ty.el,
+                  "w",
+                  Math.round(ty.n * clamp((l - ty.from) / (ty.to - ty.from))),
+                  (v) => {
+                    ty.el.style.width = v * chW + "px";
+                  },
+                );
+              for (const c of cursors)
+                set(
+                  c.el,
+                  "o",
+                  l >= c.from && l < c.until && Math.floor(l / 530) % 2 === 0 ? 1 : 0,
+                  (v) => {
+                    c.el.style.opacity = v;
+                  },
+                );
+              for (const tk of toks) {
+                let n = 0;
+                for (const [cnt, at] of tk.steps) if (at <= l) n = cnt;
+                const gone = l >= tk.gone,
+                  p = gone ? clamp((l - tk.gone - 220) / 300) : 0;
+                if (n > 0)
+                  set(tk.num, "n", n, (v) => {
+                    tk.num.textContent = v;
+                  });
+                set(tk.el, "s", gone ? 1 : 0, (v) => {
+                  tk.el.classList.toggle("fixed", !!v);
+                });
+                set(tk.el, "w", (tk.w * (1 - ease(p))).toFixed(1), (v) => {
+                  tk.el.style.width = v + "px";
+                });
+                set(
+                  tk.el,
+                  "o",
+                  ((1 - 0.6 * (gone ? clamp((l - tk.gone) / 200) : 0)) * (1 - p)).toFixed(2),
+                  (v) => {
+                    tk.el.style.opacity = v;
+                  },
+                );
+                set(
+                  tk.el,
+                  "f",
+                  (env.reduced || gone ? 0 : swell(l - lastBeat(l, tk.code))).toFixed(2),
+                  (v) => {
+                    tk.el.style.setProperty("--f", v);
+                  },
+                );
+              }
+              let total = 0;
               for (const ln of lines) {
-                let o = ln.at <= l ? Math.min(1, (l - ln.at) / 140) : 0;
-                if (ln.at > 0) o *= 1 - rw;
-                if (ln.add) o *= heal;
+                let o = ln.at <= l ? Math.min(1, (l - ln.at) / 90) : 0,
+                  hf = ln.at <= l ? 1 : 0,
+                  strike = 0;
+                if (l >= ln.until) {
+                  o *= 1 - clamp((l - ln.until) / 70);
+                  hf *= 1 - ease(clamp((l - ln.until - 30) / 130));
+                }
+                if (l >= ln.gone) {
+                  strike = ln.head ? 1 : 0;
+                  o *= 1 - 0.65 * clamp((l - ln.gone) / 200);
+                  const p = clamp((l - ln.gone - 260) / 320);
+                  o *= 1 - p;
+                  hf *= 1 - ease(p);
+                }
+                if (!ln.doctor && ln.at < START) o *= 1 - 0.6 * ease(clamp((l - ENTER) / 600)); // the build steps back once Doctor runs
+                o *= vis;
+                const h = (ln.codes ? ln.el.scrollHeight : ln.h) * hf;
+                total += h;
                 set(ln.el, "o", o.toFixed(2), (v) => {
                   ln.el.style.opacity = v;
                 });
+                set(ln.el, "h", h.toFixed(1), (v) => {
+                  ln.el.style.height = v + "px";
+                });
+                if (ln.doctor)
+                  set(ln.el, "hit", (env.reduced ? 0 : glow(l - ENTER)).toFixed(2), (v) => {
+                    ln.el.style.setProperty("--hit", v);
+                  });
+                if (ln.head) {
+                  set(ln.el, "s", strike, (v) => {
+                    ln.el.classList.toggle("fixed", !!v);
+                  });
+                  set(
+                    ln.el,
+                    "f",
+                    (env.reduced || strike ? 0 : swell(l - lastBeat(l, ln.code))).toFixed(2),
+                    (v) => {
+                      ln.el.style.setProperty("--f", v);
+                    },
+                  );
+                }
               }
-              let k = 0;
-              while (k < events.length - 1 && events[k + 1] <= l) k++;
-              const from = k ? scrolls[k - 1] : 0,
-                sc = (from + (scrolls[k] - from) * ease((l - events[k]) / 300)) * (1 - rw);
-              set(roll, "y", sc.toFixed(1), (v) => {
+              set(roll, "y", Math.max(0, total - inner).toFixed(1), (v) => {
                 roll.style.transform = `translateY(${-v}px)`;
               });
 
               const { width: w, height: hgt } = env;
               ctx.clearRect(0, 0, w, hgt);
               ctx.drawImage(grid, 0, 0, w, hgt);
-              for (const r of rows) row(r, t, t - l, rw);
+              for (const r of rows) row(r, l, vis);
 
-              // Each abnormal beat carries its code above it, scrolling with it and fading with age.
               ctx.font = MONO;
               ctx.textBaseline = "alphabetic";
               ctx.textAlign = "center";
               const span = xDot - left;
+              // The moment Doctor starts watching, marked on the trace and carried left with it.
+              const markX = l >= ENTER ? xDot - (l - ENTER) * SPEED : -1e9;
+              if (l >= ENTER) {
+                const age = l - ENTER,
+                  x = markX,
+                  m = rows[0];
+                const al =
+                  Math.min(1, age / 150) *
+                  clamp((x - left) / 120) *
+                  near(x, m.y) *
+                  vis *
+                  (0.55 + 0.45 * swell(age));
+                if (al > 0.01) {
+                  ctx.strokeStyle = rgba(BLUE, al);
+                  ctx.lineWidth = 1 + 1.5 * swell(age);
+                  ctx.setLineDash([3, 4]);
+                  ctx.beginPath();
+                  ctx.moveTo(x, labelY + 6);
+                  ctx.lineTo(x, m.y + m.amp * 0.8);
+                  ctx.stroke();
+                  ctx.setLineDash([]);
+                  ctx.fillStyle = rgba(BLUE, al);
+                  ctx.font = "600 " + MONO;
+                  ctx.fillText("vite-doctor", x, labelY);
+                  ctx.font = MONO;
+                }
+              }
               for (const b of BEATS) {
-                if (b.code === "sinus") continue;
-                const age = local(t - b.t),
+                if (b.t > l) break;
+                if (!b.label || b.code === "sinus") continue;
+                const age = l - b.t,
                   x = xDot - age * SPEED;
-                if (x < left) continue;
-                const a =
+                if (x < left || Math.abs(x - markX) < 90) continue;
+                const al =
                   0.85 *
                   Math.min(1, age / 200) *
                   (1 - (age * SPEED) / span) *
                   clamp((x - left) / 120) *
-                  near(x, labelY);
-                if (a <= 0.01) continue;
-                ctx.fillStyle = mix(0, a);
+                  near(x, labelY) *
+                  vis;
+                if (al <= 0.01) continue;
+                ctx.fillStyle = rgba(COLOR[b.sev], al);
                 ctx.fillText(b.code, x, labelY);
               }
 
-              // The numbers: what Doctor printed last, from the first result on; they fade out with the rewind.
+              // The big number: diagnostics out and still open, in the worst open severity's colour, blue at 0. It jumps on each change.
+              // The numbers wait for Doctor's own summary: the build only races the trace.
               const ok = l >= CLEAN,
-                shown = (l < RESULT ? 0 : Math.min(1, (l - RESULT) / 240)) * (1 - rw);
-              let lb = -Infinity;
-              for (const b of BEATS) if (b.t <= l) lb = b.t;
-              if (lb < 0) lb = BEATS[BEATS.length - 1].t - LOOP;
-              const p = env.reduced ? 0 : swell(l - lb),
-                n = String(DIAG.filter((d) => open(d.code, l)).length);
-              ctx.textAlign = "right";
-              if (shown > 0) {
+                open = openAt(l),
+                bad = worst(l),
+                shown = l >= SHOWN;
+              let change = shown ? SHOWN : -Infinity;
+              for (const d of DIAG) {
+                if (d.at <= l && d.at > change) change = d.at;
+                if (d.fixed <= l && d.fixed > change) change = d.fixed;
+              }
+              const p = env.reduced ? 0 : swell(l - lastBeat(l)),
+                pop = env.reduced ? 0 : swell(l - change);
+              if (shown && (open || ok)) {
+                const big = ok ? BLUE : COLOR[bad],
+                  txt = String(open);
+                ctx.textAlign = "right";
                 ctx.font = "300 44px Inter, system-ui, sans-serif";
-                const nw = ctx.measureText(n).width;
+                const nw = ctx.measureText(txt).width,
+                  sc = 1 + 0.06 * p + 0.12 * pop,
+                  cx = col.right - nw / 2,
+                  cy = col.base - 16;
                 ctx.save();
-                ctx.translate(col.right - nw / 2, col.base - 16);
-                ctx.scale(1 + 0.07 * p, 1 + 0.07 * p);
-                ctx.translate(-(col.right - nw / 2), -(col.base - 16));
-                ctx.shadowColor = mix(ok ? 1 : 0, 0.7 * p * shown);
-                ctx.shadowBlur = 26 * p;
-                ctx.fillStyle = ok
-                  ? `rgba(71,191,255,${((0.78 + 0.22 * p) * shown).toFixed(3)})`
-                  : `rgba(163,163,178,${((0.7 + 0.3 * p) * shown).toFixed(3)})`;
-                ctx.fillText(n, col.right, col.base);
+                ctx.translate(cx, cy);
+                ctx.scale(sc, sc);
+                ctx.translate(-cx, -cy);
+                ctx.shadowColor = rgba(big, 0.7 * Math.max(p, pop) * vis);
+                ctx.shadowBlur = 26 * Math.max(p, pop);
+                ctx.fillStyle = rgba(big, (0.8 + 0.2 * p) * vis);
+                ctx.fillText(txt, col.right, col.base);
                 ctx.restore();
               }
               ctx.font = MONO;
+              ctx.textAlign = "right";
+              const gap = ctx.measureText("000").width + 8;
               for (const r of rows) {
                 if (r.main) continue;
-                const b = ok ? 1 : 0;
-                ctx.fillStyle = mix(b, 0.22 + 0.3 * r.strength);
-                ctx.fillText(r.label, col.right - 22, r.y + 4);
-                if (shown > 0) {
-                  ctx.fillStyle = mix(b, (0.4 + 0.5 * r.strength) * shown);
-                  ctx.fillText(
-                    String(r.codes.filter((c) => open(c, l)).length),
-                    col.right,
-                    r.y + 4,
-                  );
-                }
+                const cnt = openAt(l, r.sev),
+                  c = ok ? BLUE : cnt ? COLOR[r.sev] : GREY;
+                ctx.fillStyle = rgba(c, (0.22 + 0.3 * r.strength + (cnt ? 0.2 : 0)) * vis);
+                ctx.fillText(r.label, col.right - gap, r.y + 4);
+                ctx.fillStyle = rgba(c, (0.4 + 0.5 * r.strength) * vis);
+                if (shown) ctx.fillText(String(cnt), col.right, r.y + 4);
               }
             },
           };
