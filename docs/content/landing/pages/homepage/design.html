@@ -283,6 +283,144 @@
       .lp .hero-stage .demo .doctor .cur {
         background: var(--color-primary);
       }
+
+/* ===== problem =====
+   Variant B of design/explore/04-problem.html: one picture on the left under the headline, the four pains as a numbered list on the right. */
+.lp #problem p code { font-family: var(--font-mono); font-size: 0.84em; color: var(--color-ink); background: var(--color-dark); border: 1px solid var(--color-grid); border-radius: var(--rounded-sm); padding: 0 4px; white-space: nowrap; }
+.lp .problem-wrap { display: grid; grid-template-columns: 5fr 7fr; gap: 72px; align-items: start; }
+.lp .problem-side { position: sticky; top: 32px; }
+/* The stand-in: the Base visual frame filled with the still dot grid of the brand and the Visual line in small code type. Step 11 replaces it. */
+.lp .problem-vis { margin-top: var(--space-xl); aspect-ratio: 4 / 5; padding: 22px 24px; display: flex; align-items: flex-end; overflow: hidden; background-color: var(--color-dark); background-image: radial-gradient(circle, var(--color-grid) 1.2px, transparent 1.6px); background-size: 24px 24px; background-position: 12px 12px; }
+.lp .problem-vis span { font: var(--text-code); font-size: 12.5px; color: var(--color-code-dim); max-width: 34em; }
+.lp .problem-vis code { font: inherit; color: var(--color-muted); background: none; padding: 0; }
+.lp .problem-list { list-style: none; padding: 0; border-bottom: 1px solid var(--color-line); }
+.lp .problem-list li { display: grid; grid-template-columns: 56px 1fr; padding: 32px 0; border-top: 1px solid var(--color-line); }
+.lp .problem-list li:first-child { border-top: 0; padding-top: 6px; }
+.lp .problem-n { font: var(--text-code); color: var(--color-code-dim); padding-top: 4px; }
+.lp .problem-list h3 { font: var(--text-h3); }
+.lp .problem-list p { margin-top: var(--space-sm); font: var(--text-body); color: var(--color-muted); }
+@media (max-width: 900px) {
+  .lp .problem-wrap { grid-template-columns: 1fr; gap: 40px; }
+  .lp .problem-side { position: static; }
+  .lp .problem-vis { aspect-ratio: 4 / 3; margin-top: 32px; }
+  .lp .problem-list li { grid-template-columns: 40px 1fr; padding: 28px 0; }
+}
+
+/* ===== solution =====
+   Variant A of design/explore/05-solution.html: the headline centered alone with the body under it, then the real agent run shown large. */
+/* A short grid line drops from the top of the section to the headline. */
+.lp .solution-tick { display: block; width: 1px; height: 48px; background: var(--color-grid); margin: calc(-1 * var(--space-section)) auto var(--space-xl); }
+.lp .solution-head { text-align: center; }
+.lp .solution-head h2 { font-size: 48px; line-height: 1.08; letter-spacing: -0.035em; max-width: 17em; margin: 0 auto; }
+.lp .solution-head p { margin: var(--space-lg) auto 0; max-width: 40em; }
+.lp .solution-stage { position: relative; margin-top: 64px; }
+/* A grid line runs behind the run, from frame line to frame line. */
+.lp .solution-stage::before { content: ""; position: absolute; left: -32px; right: -32px; top: 50%; border-top: 1px solid var(--color-grid); }
+.lp .solution-shot { position: relative; max-width: 980px; margin: 0 auto; padding: 0; overflow: hidden; }
+.lp .solution-shot img { display: block; width: 100%; aspect-ratio: 980 / 640; object-fit: cover; object-position: top; }
+@media (min-width: 901px) {
+  .lp .solution-head h2 em { white-space: nowrap; }
+}
+@media (max-width: 900px) {
+  .lp .solution-tick { margin-top: -64px; height: 32px; margin-bottom: 32px; }
+  .lp .solution-head h2 { font-size: 32px; }
+  .lp .solution-head p { font-size: 16px; }
+  .lp .solution-stage { margin-top: 40px; }
+  .lp .solution-stage::before { left: -20px; right: -20px; }
+  .lp .solution-shot img { aspect-ratio: auto; }
+}
+
+/* ===== how-it-works =====
+   Variant C of design/explore/06-how-it-works.html: the prompt first, step 1 full width with the whole prompt large in the Copy prompt box, steps 2 and 3 in grid cells under it. */
+.lp #how-it-works code { font: var(--text-code); font-size: 0.86em; color: var(--color-ink); background: var(--color-dark); border: 1px solid var(--color-line); border-radius: var(--rounded-sm); padding: 1px 5px; white-space: nowrap; }
+.lp #how-it-works > .frame { padding-bottom: 0; }
+.lp .how-it-works-head { padding-bottom: var(--space-xl); }
+.lp .how-it-works-cells { list-style: none; padding: 0; display: grid; grid-template-columns: 1fr 1fr; margin: 0 -32px; border-top: 1px solid var(--color-grid); }
+.lp .how-it-works-cell { padding: 40px 32px 0; overflow: hidden; display: flex; flex-direction: column; gap: 32px; }
+.lp .how-it-works-cell + .how-it-works-cell + .how-it-works-cell { border-left: 1px solid var(--color-grid); }
+.lp .how-it-works-wide { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--space-xl); align-items: start; padding-bottom: 40px; border-bottom: 1px solid var(--color-grid); }
+.lp .how-it-works-num { display: block; margin-bottom: var(--space-md); font: var(--text-code); font-weight: 500; color: var(--color-code-dim); }
+.lp .how-it-works-text h3 { font: var(--text-h3); }
+.lp .how-it-works-wide .how-it-works-text h3 { font: var(--text-h2); font-size: 32px; letter-spacing: -0.03em; }
+.lp .how-it-works-text p { margin-top: var(--space-sm); font: var(--text-body); color: var(--color-muted); max-width: 32em; }
+.lp .how-it-works-wide .how-it-works-text p { margin-top: var(--space-md); }
+/* The prompt box of step 1: the Base widget with the full prompt in it. */
+.lp .how-it-works-prompt { max-width: none; }
+.lp .how-it-works-prompt .tabs span { white-space: nowrap; }
+.lp .how-it-works-ptext { font: var(--text-code); font-size: 15px; line-height: 1.7; padding: 22px 24px 8px; color: var(--color-muted); }
+.lp #how-it-works .how-it-works-ptext code { background: none; border: 0; padding: 0; font-size: 1em; white-space: normal; }
+.lp .how-it-works-prow { display: flex; justify-content: flex-end; padding: 12px 14px 14px; }
+/* Steps 2 and 3: the terminal, a bar with the command, then the output. It runs into the bottom grid line of the section, cut like a window; long lines fade out on the right. */
+.lp .how-it-works-shot { margin-top: auto; height: 300px; padding: 0; overflow: hidden; border-bottom: 0; border-radius: var(--rounded-md) var(--rounded-md) 0 0; }
+.lp .how-it-works-bar { padding: 10px 16px; border-bottom: 1px solid var(--color-line); color: var(--color-code-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+.lp .how-it-works-out { position: relative; margin: 0; padding: 14px 16px 16px; font: inherit; color: var(--color-muted); white-space: pre; overflow: hidden; }
+.lp .how-it-works-out::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 48px; background: linear-gradient(to right, transparent, var(--color-dark)); }
+.lp #how-it-works .t-ink { color: var(--color-ink); }
+.lp #how-it-works .t-dim { color: var(--color-code-dim); }
+.lp #how-it-works .t-add { color: var(--color-primary); }
+.lp #how-it-works .t-del { color: var(--color-code-dim); text-decoration: line-through; text-decoration-thickness: 1px; }
+.lp #how-it-works .t-ok { color: var(--color-primary); }
+@media (max-width: 900px) {
+  .lp .how-it-works-cells { grid-template-columns: 1fr; margin: 0 -20px; }
+  .lp .how-it-works-cell { padding: 32px 20px 0; }
+  .lp .how-it-works-cell + .how-it-works-cell + .how-it-works-cell { border-left: 0; border-top: 1px solid var(--color-grid); }
+  .lp .how-it-works-wide { grid-template-columns: 1fr; gap: var(--space-lg); padding-bottom: 32px; }
+  .lp .how-it-works-wide .how-it-works-text h3 { font-size: 26px; }
+  .lp .how-it-works-ptext { font-size: 13px; padding: 16px 16px 4px; }
+  .lp .how-it-works-shot { height: 240px; font-size: 11.5px; }
+}
+
+/* ===== promise-strip =====
+   Variant A of design/explore/07-promise-strip.html: one short band of five equal cells cut by the grid lines of the page, a thin line icon above each promise. */
+/* The five promise icons: thin line icons, 1.5px stroke, in muted (brand.md, Components: Icons). */
+.lp .ico { width: 22px; height: 22px; flex: none; fill: none; stroke: var(--color-muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.lp #promise-strip > .frame { padding: 0; }
+.lp .promise-strip-row { display: grid; grid-template-columns: repeat(5, 1fr); list-style: none; padding: 0; }
+.lp .promise-strip-item { padding: 40px 28px 44px; display: flex; flex-direction: column; gap: 22px; }
+.lp .promise-strip-item + .promise-strip-item { border-left: 1px solid var(--color-grid); }
+.lp .promise-strip-item h3 { font: var(--text-h3); font-size: 16px; line-height: 1.45; letter-spacing: -0.005em; color: var(--color-ink); max-width: 15em; }
+@media (max-width: 900px) {
+  .lp .promise-strip-row { grid-template-columns: 1fr; }
+  .lp .promise-strip-item { flex-direction: row; align-items: center; gap: 16px; padding: 20px; }
+  .lp .promise-strip-item + .promise-strip-item { border-left: 0; border-top: 1px solid var(--color-grid); }
+}
+
+/* ===== features =====
+   Variant B of design/explore/08-features.html: one large card for the agent report, four smaller cards with a short snippet.
+   The last cell holds only the Base main button and its line: the full Copy prompt box is already in the hero and in How it works. */
+/* The severity tokens of brand.md, for the lines inside the terminals. */
+.lp #features { --color-error: #ff805c; --color-warn: #e2aa53; }
+.lp #features .card p code { font: 400 0.84em/1 var(--font-mono); color: var(--color-ink); background: var(--color-dark); border-radius: var(--rounded-sm); padding: 2px 5px; white-space: nowrap; }
+/* The terminal snippets: long lines fade out on the right. */
+.lp #features .term { overflow: hidden; color: var(--color-ink); }
+.lp #features .term::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 48px; background: linear-gradient(to right, transparent, var(--color-dark)); pointer-events: none; }
+.lp #features .term pre { margin: 0; font: inherit; white-space: pre; }
+.lp #features .term .c { color: var(--color-code-dim); }
+.lp #features .term .m { color: var(--color-muted); }
+.lp #features .term .w { color: var(--color-warn); }
+.lp #features .term .e { color: var(--color-error); }
+.lp #features .term .fade { opacity: 0.35; }
+.lp #features .term b { font-weight: 500; }
+.lp .features-head { margin-bottom: var(--space-xl); }
+.lp .features-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-lg); }
+.lp .features-big { grid-column: 1 / span 2; grid-row: 1 / span 2; display: flex; flex-direction: column; padding: 32px; }
+.lp .features-big .features-text { max-width: 560px; }
+.lp .features-big p { font: var(--text-lede); }
+.lp .features-big .term { margin-top: 32px; flex: 1; font-size: 13px; padding: 22px 24px; min-height: 420px; }
+/* The docs and remediation lines of the report, lit up in blue. */
+.lp .features-big .term .hl { display: block; margin: 0 -24px; padding: 0 24px; background: rgba(71, 191, 255, 0.07); box-shadow: inset 2px 0 var(--color-primary); }
+.lp .features-small { display: flex; flex-direction: column; }
+.lp .features-small p { margin-bottom: 20px; }
+.lp .features-small .term { margin-top: auto; font-size: 11.5px; padding: 14px 16px; }
+.lp .features-small .term::after { width: 24px; }
+/* The last cell: the main button and its line, at the bottom of the cell. */
+.lp .features-cta { display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; padding: 0 0 4px; }
+@media (max-width: 900px) {
+  .lp .features-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-md); }
+  .lp .features-big { grid-column: auto; grid-row: auto; padding: var(--space-lg); }
+  .lp .features-big .term { min-height: 0; max-height: 360px; }
+  .lp .features-cta { padding-top: var(--space-lg); }
+}
   </style>
   <!-- The canvas harness of brand/hero.html, unchanged. ?t=<ms> freezes time for screenshots, ?still shows the clean state. -->
     <script>
@@ -1092,6 +1230,189 @@
         });
       </script>
     </div>
+
+    <section id="problem" class="section" data-flow="visual-left" data-bg="background">
+      <div class="frame">
+        <div class="problem-wrap">
+          <div class="problem-side">
+            <div class="section-head"><h2>You left the agent alone, and now you're <em>back in the diff</em>.</h2></div>
+            <div class="term problem-vis" data-stand-in="Growing `CLAUDE.md` list of repeated API rules"><span>Growing <code>CLAUDE.md</code> list of repeated API rules</span></div>
+          </div>
+          <ol class="problem-list">
+            <li><span class="problem-n">01</span><div><h3>Your agent ignores the APIs you already installed</h3><p>VueUse is right there in <code>package.json</code>, and the agent still writes <code>navigator.clipboard</code> by hand instead of <code>useClipboard</code>. On SSR pages it calls <code>$fetch</code> instead of <code>useAsyncData</code> or <code>useFetch</code>, and drops an <code>&lt;a&gt;</code> four lines above a <code>&lt;NuxtLink&gt;</code> in the same component.</p></div></li>
+            <li><span class="problem-n">02</span><div><h3>Rules in CLAUDE.md don't stick</h3><p>You catch a bad diff and add another "use X, not Y" rule to <code>CLAUDE.md</code> or <code>AGENTS.md</code>. A few prompts later the agent goes right back to the generic API, and you're in chat repeating yourself.</p></div></li>
+            <li><span class="problem-n">03</span><div><h3>Diffs that look right, then break for users</h3><p>The code compiles and looks plausible in review, even when <code>useLocalStorage</code> is missing <code>{ initOnMounted: true }</code> or <code>new Date()</code> freezes at build time. You merge it, and users hit a hydration mismatch, a page that fetches twice, or a logo link that reloads the whole app.</p></div></li>
+            <li><span class="problem-n">04</span><div><h3>Checking every agent change by hand</h3><p>Once a few stack bugs slip past review, you go back to checking every change by hand, fixing it yourself, or rolling it back to try again. You stop leaving the agent alone, and the speed you wanted is gone.</p></div></li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <section id="solution" class="section" data-flow="center" data-bg="background">
+      <div class="frame">
+        <span class="solution-tick" aria-hidden="true"></span>
+        <div class="section-head solution-head">
+          <h2>Vite Doctor points your agent to <em>the APIs you already installed</em>.</h2>
+          <p>It checks your code against the Nuxt, Vue, Vite, Nitro and H3 versions in your repo, then gives your agent a report with remediation and docs for visible groups. You can review what the change does instead of hunting down wrong API calls.</p>
+        </div>
+        <div class="solution-stage">
+          <figure class="term solution-shot" data-stand-in="Wide view of an agent fixing a NUXT0026 report (file: captures/agent-fix.png)"><img src="captures/agent-fix.png" alt="Wide view of an agent fixing a NUXT0026 report" /></figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="how-it-works" class="section" data-flow="grid" data-bg="background">
+      <div class="frame">
+        <div class="section-head how-it-works-head"><h2>One prompt, then your agent checks its own code</h2></div>
+        <ol class="how-it-works-cells">
+          <li class="how-it-works-cell how-it-works-wide">
+            <div class="how-it-works-text"><span class="how-it-works-num" aria-hidden="true">01</span><h3>Copy the prompt for your agent</h3><p>Paste it into Claude Code, Cursor or Codex with no install and no config file. If you'd rather use the terminal, switch to the 'Terminal' tab and run <code>pnpm dlx vite-doctor .</code>.</p></div>
+            <div class="widget how-it-works-prompt" data-stand-in="Prompt box with 'Copy prompt' and 'Terminal' tabs">
+              <div class="tabs"><span class="on">Copy prompt</span><span>Terminal</span></div>
+              <p class="how-it-works-ptext">Run <code>npx vite-doctor . --format agent</code>. If the report hides finding details, follow its <code>more</code> or <code>full</code> instructions before editing. Review the remediation and docs, fix the applicable findings, and rerun the original command to verify the changes.</p>
+              <div class="how-it-works-prow"><button class="btn">Copy prompt</button></div>
+            </div>
+          </li>
+          <li class="how-it-works-cell">
+            <div class="how-it-works-text"><span class="how-it-works-num" aria-hidden="true">02</span><h3>Let the agent fix and rerun</h3><p>In the benchmark, the median run took 13 s across 38 sampled Nuxt 4 projects, including six incomplete runs. The compact report includes remediation and docs links for visible groups. Your agent edits the code and runs Vite Doctor again to check its work.</p></div>
+            <div class="term how-it-works-shot" data-stand-in="Agent terminal applying a fix and rerunning Vite Doctor (file: captures/agent-rerun.png)">
+              <div class="how-it-works-bar">Claude Code</div>
+              <pre class="how-it-works-out"><span class="t-ink">●</span> <span class="t-ink">Edit</span>  app/pages/[chain]/drops/featured.vue
+    <span class="t-del">- &lt;a href="/"&gt;Back to home&lt;/a&gt;</span>
+    <span class="t-add">+ &lt;NuxtLink to="/"&gt;Back to home&lt;/NuxtLink&gt;</span>
+
+<span class="t-ink">●</span> <span class="t-ink">Edit</span>  app/pages/[chain]/drops/featured.vue
+    <span class="t-del">- in featured.data"</span>
+    <span class="t-add">+ in featured?.data"</span>
+
+<span class="t-ink">●</span> <span class="t-ink">Bash</span>  npx -y vite-doctor@0.3.1 . --since main --format agent 2&gt;&amp;1 | grep -v '^npm warn' | head -c 1500
+
+  <span class="t-dim">⎿</span> <span class="t-ok">status: clean</span>
+
+<span class="t-ink">vite-doctor now reports `clean`. I didn't run lint or typecheck, and I haven't committed anything.</span></pre>
+            </div>
+          </li>
+          <li class="how-it-works-cell">
+            <div class="how-it-works-text"><span class="how-it-works-num" aria-hidden="true">03</span><h3>Keep it in the loop or CI</h3><p>Run it in your agent loop, or add <code>vite-doctor . --max-warnings 0</code> to CI so every PR gets the same stack check before merge.</p></div>
+            <div class="term how-it-works-shot" data-stand-in="Diff-scoped CI demo passing on `vite-doctor . --since main --max-warnings 0` (file: captures/ci-pass.png)">
+              <div class="how-it-works-bar">$ npx vite-doctor . --since main --max-warnings 0</div>
+              <pre class="how-it-works-out">Detected: <span class="t-ink">Nuxt 4.4.5 + Vue 3.5.34</span>
+Project: ~/app
+Runtime: project -&gt; nuxt nuxt@4.4.5
+Runtime: nuxt -&gt; nitro nitropack@2.13.4
+Runtime: nitro -&gt; h3 h3@1.15.11
+Runtime: project -&gt; vue vue@3.5.34
+Nuxt compatibility: 4 (config)
+<span class="t-dim">Evidence used: manifest missing, route graph missing, build manifest missing, 0 prerender routes, 0 server routes</span>
+<span class="t-dim">Confidence mix: 0 proven, 0 probable, 0 source-only</span>
+
+<span class="t-ink">Summary</span>
+  <span class="t-ok">0 blockers, 0 errors, 0 warnings, 0 info</span>
+  0 safe fixes available
+
+<span class="t-ink">Process exited with code 0</span></pre>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="promise-strip" class="section" data-flow="grid" data-bg="background">
+      <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+        <symbol id="i-license" viewBox="0 0 24 24"><path d="M6.5 3h7.5l4 4v14H6.5z" /><path d="M14 3v4h4" /><path d="M9.5 12h5M9.5 15.5h5" /></symbol>
+        <symbol id="i-run" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 10l3 2.2L7 14.4M12.5 15h4.5" /></symbol>
+        <symbol id="i-read" viewBox="0 0 24 24"><path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z" /><circle cx="12" cy="12" r="2.6" /></symbol>
+        <symbol id="i-agent" viewBox="0 0 24 24"><path d="M4 5h16v11H9.5L5 19.5V16H4z" /><path d="M8 9.5h8M8 12.5h5" /></symbol>
+        <symbol id="i-beside" viewBox="0 0 24 24"><rect x="3" y="5" width="7.5" height="14" rx="1.5" /><rect x="13.5" y="5" width="7.5" height="14" rx="1.5" /><path d="M15.8 12l1.4 1.4 2-2.6" /></symbol>
+      </svg>
+      <div class="frame">
+        <ul class="promise-strip-row" data-stand-in="Five short promises with monochrome icons in one row">
+          <li class="promise-strip-item"><svg class="ico" aria-hidden="true"><use href="#i-license" /></svg><h3>Free and MIT</h3></li>
+          <li class="promise-strip-item"><svg class="ico" aria-hidden="true"><use href="#i-run" /></svg><h3>No install, no config</h3></li>
+          <li class="promise-strip-item"><svg class="ico" aria-hidden="true"><use href="#i-read" /></svg><h3>Read-only unless you pass the fix flag</h3></li>
+          <li class="promise-strip-item"><svg class="ico" aria-hidden="true"><use href="#i-agent" /></svg><h3>Works inside Claude Code, Cursor and Codex</h3></li>
+          <li class="promise-strip-item"><svg class="ico" aria-hidden="true"><use href="#i-beside" /></svg><h3>Runs next to ESLint and also finds what ESLint misses</h3></li>
+        </ul>
+      </div>
+    </section>
+
+<section id="features" class="section" data-flow="grid" data-bg="background">
+  <div class="frame">
+    <div class="section-head features-head">
+      <h2>What Vite Doctor checks after your agent finishes</h2>
+    </div>
+    <div class="features-grid">
+      <article class="card features-big">
+        <div class="features-text">
+          <h3>Agent report</h3>
+          <p>Inside Claude Code, Cursor or Codex, Vite Doctor switches to <code>--format agent</code> and prints a compact report with remediation and docs URLs for visible groups, plus a shared verification template. Follow its <code>more</code> or <code>full</code> instructions to get hidden details. Your agent works straight from that output instead of a growing <code>CLAUDE.md</code>.</p>
+        </div>
+        <div class="term" data-stand-in="Excerpt from --format agent showing remediation and docs (see the capture notes in captures/README.md for focused verification) (file: captures/agent-report.png)"><pre><span class="c">$ npx vite-doctor . --since main --format agent   (selected excerpt)</span>
+
+{
+  <span class="m">"schema":</span> "vite-doctor.agent/v3",
+  <span class="m">"status":</span> "findings",
+  <span class="m">"summary":</span> {
+    <span class="m">"blocker":</span> 0,
+    <span class="m">"error":</span> 0,
+    <span class="m">"warn":</span> <span class="w">2</span>,
+    <span class="m">"info":</span> 0,
+    <span class="m">"fixable":</span> 1
+  },
+  <span class="m">"groups":</span> [
+    {
+      <span class="m">"code":</span> <span class="w">"NUXT0026"</span>,
+      <span class="m">"rule":</span> "nuxt/fetch/no-raw-fetch-in-setup",
+      <span class="m">"title":</span> "Use Nuxt data fetching primitives for SSR render data",
+      <span class="m">"severity":</span> <span class="w">"warn"</span>,
+<span class="hl">      <span class="m">"docs":</span> "https://vite-doctor.onmax.me/diagnostics/NUXT0026",</span><span class="hl">      <span class="m">"remediation":</span> "Replace with await useFetch(...) or await useAsyncData(key, () => $fetch(...)).",</span>      <span class="m">"diagnostics":</span> [
+        {
+          <span class="m">"location":</span> {
+            <span class="m">"path":</span> "app/pages/[chain]/drops/featured.vue",
+            <span class="m">"line":</span> 4,
+            <span class="m">"column":</span> 24
+          },</pre></div>
+      </article>
+      <article class="card features-small">
+        <h3>Rule Packs</h3>
+        <p>Covers Nuxt, Vue, Vite, Nitro, H3, Pinia, TypeScript, MCP source rules, packages and design systems. The v0.3.1 Nuxt catalog lists 273 available rules; defaults depend on the project and applicable Presets. Each finding has a framework code like <code>NUXT0026</code>, <code>NUXT0085</code> or <code>VITE0005</code> and links to a docs page showing why it broke and how to fix it.</p>
+        <div class="term" data-stand-in="Rule Pack list showing Nuxt, Vue, Vite, Nitro, H3 (file: captures/rule-packs.png)"><pre>vite-doctor/nuxt     <b>77</b> <span class="m">rules</span>
+vite-doctor/vue      <b>53</b> <span class="m">rules</span>
+vite-doctor/vite     <b>33</b> <span class="m">rules</span>
+<span class="fade">vite-doctor/nitro    23 rules</span>
+<span class="c">                    ---</span>
+total               <b>273</b> <span class="m">rules</span></pre></div>
+      </article>
+      <article class="card features-small">
+        <h3>Framework detection</h3>
+        <p>Reads your dependencies and resolves the runtime graph Nuxt loads across <code>nuxt</code>, <code>nitropack</code> and <code>h3</code>. The checks match the versions installed in your repo, so you don't have a config file to maintain when you upgrade.</p>
+        <div class="term" data-stand-in="CLI output resolving installed Nuxt, Nitro and H3 versions (file: captures/framework-detection.png)"><pre>Detected: Nuxt 4.4.5 + Vue 3.5.34
+<span class="c">Runtime:</span> project -> nuxt nuxt@4.4.5
+<span class="c">Runtime:</span> nuxt -> nitro nitropack@2.13.4
+<span class="c">Runtime:</span> nitro -> h3 h3@1.15.11
+<span class="c">Runtime:</span> project -> vue vue@3.5.34</pre></div>
+      </article>
+      <article class="card features-small">
+        <h3>Findings tied to the diff</h3>
+        <p>Pass <code>--changed</code> or <code>--since origin/main</code> to report findings tied to the diff. A finding can be anchored to unchanged code if its supporting evidence, such as a lockfile resolution, changed.</p>
+        <div class="term" data-stand-in="Filtered output from vite-doctor . --since main (local ref) (file: captures/since-origin-main.png)"><pre><span class="c">$ npx vite-doctor . --since main</span>
+0 blockers, 0 errors, <span class="w">2 warnings</span>, 0 info
+Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1</pre></div>
+      </article>
+      <article class="card features-small">
+        <h3>CI gate</h3>
+        <p>Add <code>vite-doctor . --max-warnings 0</code> as a package script so CI exits 1 on errors or warnings, or output JSON and SARIF for code scanning. Use <code>nuxt doctor</code> to run diagnostics explicitly with the <code>vite-doctor/nuxt</code> module, which supplies inventory. The <code>doctor()</code> Vite plugin can run diagnostics during dev and build.</p>
+        <div class="term" data-stand-in="Diff-scoped CI demo failing on a NUXT0026 warning (vite-doctor . --since main --max-warnings 0) (file: captures/ci-fail.png)"><pre><span class="c">$ npx vite-doctor . --since main --max-warnings 0</span>
+0 blockers, 0 errors, <span class="w">2 warnings</span>, 0 info
+<span class="e">Process exited with code 1</span></pre></div>
+      </article>
+      <div class="features-cta">
+        <button class="btn">Copy prompt</button>
+        <p class="next">Runs in one command. No config file.</p>
+      </div>
+    </div>
+  </div>
+</section>
   </main>
 </body>
 </html>
