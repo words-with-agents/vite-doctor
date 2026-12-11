@@ -250,7 +250,7 @@
         }
         .hero {
           grid-template-columns: 1fr;
-          padding: 48px 20px;
+          padding: 48px 20px 248px;
           gap: 40px;
         }
         h1 {
@@ -1106,7 +1106,9 @@ Detected: Nuxt 4.4.5 + Vue 3.5.34
                 );
               }
               let total = 0;
+              let watchTop = Infinity;
               for (const ln of lines) {
+                if (ln.doctor && ln.at <= l) watchTop = total;
                 let o = ln.at <= l ? Math.min(1, (l - ln.at) / 90) : 0,
                   hf = ln.at <= l ? 1 : 0,
                   strike = 0;
@@ -1149,7 +1151,8 @@ Detected: Nuxt 4.4.5 + Vue 3.5.34
                   );
                 }
               }
-              set(roll, "y", Math.max(0, total - inner).toFixed(1), (v) => {
+              const scroll = Math.max(0, Math.min(total - inner, watchTop - 4));
+              set(roll, "y", scroll.toFixed(1), (v) => {
                 roll.style.transform = `translateY(${-v}px)`;
               });
 
