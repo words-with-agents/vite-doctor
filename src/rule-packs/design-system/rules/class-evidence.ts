@@ -82,7 +82,7 @@ async function collectProjectClasses(
     const target =
       (local && cssFile(ctx.fs, local)) ??
       (isAbsolute(source) ? cssFile(ctx.fs, source) : undefined) ??
-      resolvePackageCss(ctx.fs, dirname(from), source, inCss);
+      resolvePackageCss(ctx.fs, dirname(from), source, inCss ? "css" : "script");
     if (target) visitCss(target);
   };
   const visitCss = (file: string) => {
@@ -150,7 +150,7 @@ async function collectProjectClasses(
   for (const entry of isNuxt ? (nuxt?.manifest?.cssFiles ?? []) : []) {
     const target = isAbsolute(entry)
       ? entry
-      : resolvePackageCss(ctx.fs, cssImporterDir, entry, false);
+      : resolvePackageCss(ctx.fs, cssImporterDir, entry, "script");
     if (target) visitCss(target);
   }
   for (const entry of decks) {
@@ -458,8 +458,9 @@ export function resolvePackageCss(
   fs: RuleFileSystem,
   dir: string,
   source: string,
-  inCss: boolean,
+  importer: "script" | "css" | "tailwind",
 ): string | undefined {
+  const inCss = importer !== "script";
   const match = /^((?:@[\w.-]+\/)?[\w-][\w.-]*)(?:\/([\w./-]+))?$/.exec(source);
   const name = match?.[1];
   // The subpath group is optional, so it is undefined for a bare package name.
@@ -472,7 +473,7 @@ export function resolvePackageCss(
   const key = subpath ? `./${subpath}` : ".";
   const file =
     exports != null
-      ? stableCssExport(exports, key, inCss)
+      ? stableCssExport(exports, key, importer)
       : (subpath ?? (inCss && "style" in manifest ? manifest.style : undefined));
   if (typeof file !== "string") return undefined;
   const path = resolve(root, file);
@@ -493,7 +494,11 @@ function packageDirectory(
   }
 }
 
-function stableCssExport(exports: unknown, key: string, inCss: boolean): string | undefined {
+function stableCssExport(
+  exports: unknown,
+  key: string,
+  importer: "script" | "css" | "tailwind",
+): string | undefined {
   const entries =
     exports && typeof exports === "object" && !Array.isArray(exports)
       ? Object.entries(exports)
@@ -522,17 +527,19 @@ function stableCssExport(exports: unknown, key: string, inCss: boolean): string 
       wildcard = key.slice(pattern.prefix.length, key.length - pattern.suffix.length);
     }
   }
-  const profiles = inCss
-    ? [["style"]]
-    : [
-        ["module", "browser"],
-        ["module", "node"],
-      ];
+  const profiles =
+    importer === "script"
+      ? [
+          ["module", "browser"],
+          ["module", "node"],
+        ]
+      : [["style"]];
   const targets = profiles.flatMap((profile) =>
     ["development", "production"].map((mode) =>
       cssExport(target, new Set([...profile, mode, "import", "default"])),
     ),
   );
+  if (importer === "tailwind") targets.push(cssExport(target, new Set(["style", "default"])));
   const first = targets[0];
   if (typeof first !== "string" || !targets.every((value) => value === first)) return;
   const path = wildcard === undefined ? first : first.replaceAll("*", wildcard);

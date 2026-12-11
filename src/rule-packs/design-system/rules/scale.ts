@@ -332,9 +332,10 @@ function readStylesheet(ctx: RuleContext, id: string, base: string) {
     ? resolve(base, id)
     : id.startsWith("#build/")
       ? resolve(ctx.project.root, ownerRoot(ctx), ".nuxt", id.slice(7))
-      : resolvePackageCss(ctx.fs, base, id, true);
+      : resolvePackageCss(ctx.fs, base, id, "tailwind");
   if (!path) return undefined;
-  const stylesheet = ctx.fs.stat(path)?.isFile() ? path : `${path}.css`;
+  const file = ctx.fs.stat(path)?.isFile() ? path : `${path}.css`;
+  const stylesheet = ctx.fs.realpath(file) ?? file;
   const content = ctx.fs.readText(stylesheet);
   if (content !== undefined) return { path: stylesheet, base: dirname(stylesheet), content };
 }
