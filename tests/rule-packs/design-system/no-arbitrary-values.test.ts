@@ -1049,6 +1049,34 @@ test.each(["@plugin './missing.js';", "@import './missing.css';", "@config './mi
   },
 );
 
+test.each([
+  ["the app stylesheet", { "src/styles.css": `${v4Theme}@theme { --opacity-faint: .125; }` }],
+  [
+    "a package stylesheet that imports Nuxt's build directory",
+    {
+      "src/styles.css": `${v4Theme}@import "@acme/ui";`,
+      "node_modules/@acme/ui/package.json": JSON.stringify({
+        name: "@acme/ui",
+        exports: { ".": { types: "./dist/index.d.mts", style: "./dist/index.css" } },
+      }),
+      "node_modules/@acme/ui/dist/index.css": '@import "#build/ui.css";',
+      ".nuxt/ui.css": "@theme { --opacity-faint: .125; }",
+    },
+  ],
+])("reads named steps declared in %s", async (_, stylesheets) => {
+  const { diagnostics, project } = await runProjectFixture({
+    framework: "vue",
+    dependencies: { tailwindcss: "^4.0.0" },
+    rules: [noArbitraryValues],
+    files: {
+      ...stylesheets,
+      "src/Card.vue": '<template><div class="opacity-[0.125]" /></template>',
+    },
+  });
+  expect(project.evidenceGaps ?? []).toEqual([]);
+  expect(diagnostics.map(({ suggestion }) => suggestion)).toEqual([generic]);
+});
+
 test("skips em values, which follow the element's font, and keeps tracking and literal colors", async () => {
   const result = await findings({
     "src/styles.css": v4Theme,

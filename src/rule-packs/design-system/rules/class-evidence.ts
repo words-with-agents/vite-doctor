@@ -82,7 +82,7 @@ async function collectProjectClasses(
     const target =
       (local && cssFile(ctx.fs, local)) ??
       (isAbsolute(source) ? cssFile(ctx.fs, source) : undefined) ??
-      resolvePackageCss(ctx.fs, from, source, inCss);
+      resolvePackageCss(ctx.fs, dirname(from), source, inCss);
     if (target) visitCss(target);
   };
   const visitCss = (file: string) => {
@@ -146,12 +146,11 @@ async function collectProjectClasses(
   const nuxt =
     ctx.project.workspaceNuxt?.find(({ root }) => root === owner)?.nuxt ??
     (owner === nuxtInventoryOwner(packages)?.root ? ctx.project.nuxt : undefined);
-  const cssImporter = join(
-    dirname(nuxt?.manifestPath ?? join(cwd, ".nuxt/doctor.manifest.json")),
-    "css.mjs",
-  );
+  const cssImporterDir = dirname(nuxt?.manifestPath ?? join(cwd, ".nuxt/doctor.manifest.json"));
   for (const entry of isNuxt ? (nuxt?.manifest?.cssFiles ?? []) : []) {
-    const target = isAbsolute(entry) ? entry : resolvePackageCss(ctx.fs, cssImporter, entry, false);
+    const target = isAbsolute(entry)
+      ? entry
+      : resolvePackageCss(ctx.fs, cssImporterDir, entry, false);
     if (target) visitCss(target);
   }
   for (const entry of decks) {
@@ -250,7 +249,7 @@ function packageFamily(fs: RuleFileSystem, root: string): string[] {
   return [
     root,
     ...names.flatMap((name) => {
-      const found = packageDirectory(fs, join(root, "package.json"), name);
+      const found = packageDirectory(fs, root, name);
       return found ? [found.root] : [];
     }),
   ];
@@ -454,9 +453,10 @@ function cssFile(fs: RuleFileSystem, path: string): string | undefined {
   return fs.stat(css)?.isFile() ? css : undefined;
 }
 
-function resolvePackageCss(
+/** The stylesheet a package import such as `@nuxt/ui` or `pkg/theme.css` names, from the importing directory. */
+export function resolvePackageCss(
   fs: RuleFileSystem,
-  from: string,
+  dir: string,
   source: string,
   inCss: boolean,
 ): string | undefined {
@@ -465,7 +465,7 @@ function resolvePackageCss(
   // The subpath group is optional, so it is undefined for a bare package name.
   const subpath = match?.[2];
   if (!name) return undefined;
-  const found = packageDirectory(fs, from, name);
+  const found = packageDirectory(fs, dir, name);
   if (!found) return undefined;
   const { root, manifest } = found;
   const exports = "exports" in manifest ? manifest.exports : undefined;
@@ -482,10 +482,10 @@ function resolvePackageCss(
 
 function packageDirectory(
   fs: RuleFileSystem,
-  from: string,
+  start: string,
   name: string,
 ): { root: string; manifest: object } | undefined {
-  for (let dir = dirname(from); ; dir = dirname(dir)) {
+  for (let dir = start; ; dir = dirname(dir)) {
     const root = resolve(dir, "node_modules", name);
     const manifest = fs.readJson(resolve(root, "package.json"));
     if (manifest && typeof manifest === "object") return { root, manifest };
