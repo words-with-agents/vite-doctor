@@ -609,7 +609,6 @@
         margin: 0 -20px;
         padding: 0 20px 0 calc(20px + 8.5ch);
         text-indent: -8.5ch;
-        overflow-wrap: normal;
       }
       .lp .problem-hunk.is-edit .l.x {
         background: rgba(255, 128, 92, 0.07);
@@ -3085,9 +3084,9 @@
                   ctx.translate(cx, cy);
                   ctx.scale(sc, sc);
                   ctx.translate(-cx, -cy);
-                  ctx.shadowColor = rgba(big, 0.7 * Math.max(p, pop) * vis);
+                  ctx.shadowColor = rgba(big, 0.7 * Math.max(p, pop));
                   ctx.shadowBlur = 26 * Math.max(p, pop);
-                  ctx.fillStyle = rgba(big, (0.8 + 0.2 * p) * vis);
+                  ctx.fillStyle = rgba(big, 0.8 + 0.2 * p);
                   ctx.fillText(txt, col.right, col.base);
                   ctx.restore();
                 }
@@ -3098,9 +3097,9 @@
                   if (r.main) continue;
                   const cnt = openAt(l, r.sev),
                     c = ok ? BLUE : cnt ? COLOR[r.sev] : GREY;
-                  ctx.fillStyle = rgba(c, (0.22 + 0.3 * r.strength + (cnt ? 0.2 : 0)) * vis);
+                  ctx.fillStyle = rgba(c, 0.22 + 0.3 * r.strength + (cnt ? 0.2 : 0));
                   ctx.fillText(r.label, col.right - gap, r.y + 4);
-                  ctx.fillStyle = rgba(c, (0.4 + 0.5 * r.strength) * vis);
+                  ctx.fillStyle = rgba(c, 0.4 + 0.5 * r.strength);
                   ctx.fillText(String(cnt), col.right, r.y + 4);
                 }
               },
@@ -4842,7 +4841,7 @@ Summary
       const docs = document.querySelector("#docs");
       const menu = document.querySelector(".docs-menu");
       const homeTitle = document.title;
-      function showGuide() {
+      function showGuide(scroll = false) {
         menu.open = false;
         const guide = document.getElementById(location.hash.slice(1));
         const active = guide?.matches("#docs article");
@@ -4850,7 +4849,7 @@ Summary
         docs.hidden = !active;
         document.title = homeTitle;
         if (!active) {
-          if (guide && home.contains(guide)) guide.scrollIntoView();
+          if (scroll && guide && home.contains(guide)) guide.scrollIntoView();
           return;
         }
         docs.querySelectorAll("article").forEach((article) => (article.hidden = article !== guide));
@@ -4862,12 +4861,29 @@ Summary
         selected.setAttribute("aria-current", "page");
         nav.scrollLeft = selected.offsetLeft - nav.clientWidth / 2 + selected.offsetWidth / 2;
         title.focus({ preventScroll: true });
-        window.scrollTo(0, 0);
+        if (scroll) window.scrollTo(0, 0);
       }
-      addEventListener("hashchange", showGuide);
-      showGuide();
+      addEventListener("popstate", () => showGuide());
+      showGuide(true);
       document.addEventListener("click", (event) => {
         if (!menu.contains(event.target)) menu.open = false;
+        if (
+          event.defaultPrevented ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        )
+          return;
+        const link = event.target.closest('a[href^="#"]');
+        if (!link || link.target || link.hasAttribute("download")) return;
+        const destination = document.getElementById(link.hash.slice(1));
+        if (!destination?.matches("#docs article") && !(home.hidden && home.contains(destination)))
+          return;
+        event.preventDefault();
+        if (location.hash !== link.hash) history.pushState(null, "", link.hash);
+        showGuide(true);
       });
       document.addEventListener("keydown", (event) => {
         if (menu.open && event.key === "Escape") {
