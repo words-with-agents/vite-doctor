@@ -1,5 +1,6 @@
 import { relative } from "pathe";
 import type { ImportGraph, RuleContext, NuxtProjectInfo } from "../../../../../core/index.js";
+import { lineColumnAt } from "../../../../../core/internal/line-index.js";
 import { isClientGuardedExecution } from "../../../../../core/internal/doctor-helpers/guard-context.js";
 import { isClientOnlyNuxtHookCallback } from "../../../../../core/internal/doctor-helpers/nuxt-hooks.js";
 import { isDeferredVueUseWatcherCallback } from "../../../../../core/internal/doctor-helpers/watchers.js";
@@ -83,17 +84,15 @@ export function ssrCallSite(
     ctx.helpers.isNuxtServerFile(relative(ctx.project.root, source.file))
   )
     return null;
-  const site = () => ({
-    file: source.file,
-    line: source.text.slice(0, node.start).split("\n").length,
-    callee: use.callee,
-    range: {
-      start: node.start,
-      end: node.end,
-      line: source.text.slice(0, node.start).split("\n").length,
-      column: node.start - source.text.lastIndexOf("\n", node.start - 1),
-    },
-  });
+  const site = () => {
+    const { line, column } = lineColumnAt(source.text, node.start);
+    return {
+      file: source.file,
+      line,
+      callee: use.callee,
+      range: { start: node.start, end: node.end, line, column },
+    };
+  };
   const clientPlugin = isClientPluginRegistration(ctx, source.file);
   const requiresProof = graph !== undefined && (requiresNuxtSsrProof(ctx) || clientPlugin);
   const reachableSite = () => {

@@ -12,6 +12,7 @@ const sources = {
   crlf: "const a = 1;\r\nconst b = 2;\r\n\r\nexport { a, b };\r\n",
   loneCr: "one\rtwo\r\nthree\r\rfour\nfive\r",
   mixed: "\n\r\n\r\r\n\nend",
+  unicode: "a\u2028b\u2029c\u0085d😀\n\uFEFFe\r\nf",
   empty: "",
 };
 

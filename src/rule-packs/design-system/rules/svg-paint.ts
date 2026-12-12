@@ -2,6 +2,7 @@ import type { SourceCode } from "eslint";
 import type { AST } from "vue-eslint-parser";
 import { isNode, isNodeOf, type NodeOf } from "../../../core/ast.js";
 import type { RuleContext } from "../../../core/index.js";
+import { lineColumnAt } from "../../../core/internal/line-index.js";
 import { TemplateNodeType, walkTemplate } from "../../../core/internal/template.js";
 import { namedColorHex, parseRgb, samePaint } from "./paint.js";
 import type { LintNode } from "./shadcn-lint.js";
@@ -32,7 +33,9 @@ export function attributeFix(
         return other && samePaint(rgb, other);
       })
     : [];
-  const lines = [...new Set(twins.map((paint) => lineAt(ctx.file.text, paint.start + bomOffset)))];
+  const lines = [
+    ...new Set(twins.map((paint) => lineColumnAt(ctx.file.text, paint.start + bomOffset).line)),
+  ];
   const shared = lines.length
     ? ` Use the same variable for the other paint attributes set to ${value} on line${lines.length === 1 ? "" : "s"} ${lines.join(", ")}, so they stay matched.`
     : "";
@@ -51,17 +54,6 @@ export function attributeFix(
       ? " The <svg> paints several colors, so currentColor would give its shapes the same color."
       : "";
   return `Replace ${attribute}="${value}" on this shape with ${variable}.${shared}${reason}`;
-}
-
-function lineAt(text: string, offset: number): number {
-  let line = 1;
-  for (
-    let index = text.indexOf("\n");
-    index !== -1 && index < offset;
-    index = text.indexOf("\n", index + 1)
-  )
-    line++;
-  return line;
 }
 
 type SvgPaint = SourceSpan & { name: string; value: string };
