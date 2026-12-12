@@ -24,10 +24,10 @@ import type {
   McpToolDefinition,
 } from "../shared.js";
 import {
+  calleeImport,
   definitionImport,
   findProperty,
   type FunctionNode,
-  importOf,
   installedVersion,
   loadModule,
   type ModuleNode,
@@ -183,9 +183,7 @@ function findH3McpHandlers(module: ParsedModule): H3McpHandler[] {
   const handlers: H3McpHandler[] = [];
   walk(module.program, (node) => {
     if (node.type !== "CallExpression") return;
-    const callee = unwrapExpression(node.callee, TYPE_AND_PARENS);
-    if (callee.type !== "Identifier") return;
-    const binding = importOf(module, callee);
+    const binding = calleeImport(module, unwrapExpression(node.callee, TYPE_AND_PARENS));
     if (binding?.imported === "defineMcpHandler" && H3_MCP_IMPORT.test(binding.source))
       handlers.push({ module, call: node, source: binding.source });
   });
@@ -272,12 +270,9 @@ function findToolCalls(module: ParsedModule, autoImportsNuxtToolkit: boolean): T
   walk(module.program, (node) => {
     if (node.type !== "CallExpression") return;
     const callee = unwrapExpression(node.callee, TYPE_AND_PARENS);
-    const binding = bindings.get(callee.start);
-    if (
-      callee.type === "Identifier" &&
-      binding &&
-      binding.library !== "@modelcontextprotocol/sdk"
-    ) {
+    const binding =
+      callee.type === "Identifier" ? bindings.get(callee.start) : namespaceHelper(module, callee);
+    if (binding && binding.library !== "@modelcontextprotocol/sdk") {
       const options = unwrapExpression(node.arguments.at(0), TYPE_AND_PARENS);
       if (options?.type === "ObjectExpression")
         calls.push({
@@ -311,6 +306,12 @@ function findToolCalls(module: ParsedModule, autoImportsNuxtToolkit: boolean): T
     }
   });
   return calls;
+}
+
+function namespaceHelper(module: ParsedModule, callee: Node): ToolBinding | undefined {
+  const binding = calleeImport(module, callee);
+  const library = binding && libraryForImport(binding.source, binding.imported);
+  return library && { library, source: binding.source };
 }
 
 /** Maps helper and SDK receiver offsets to their lexically resolved library. */

@@ -19,11 +19,13 @@ import type {
 import {
   type ObjectMember,
   isNodeOf,
+  memberName,
   type Node,
   type NodeOf,
   propertyName,
   scopeNode,
   TYPE_AND_PARENS,
+  unwrapExpression,
   walk,
   isFunctionNode,
 } from "../../../../core/ast.js";
@@ -82,6 +84,20 @@ export function importOf(module: ParsedModule, identifier: Node): ImportedBindin
     if (binding) return binding;
   }
   return undefined;
+}
+
+/** The runtime import a callee names: an imported binding, or `ns.name` on a namespace import. */
+export function calleeImport(
+  module: ParsedModule,
+  callee: Node,
+): Pick<ImportedBinding, "source" | "imported"> | undefined {
+  if (callee.type === "Identifier") return importOf(module, callee);
+  if (callee.type !== "MemberExpression") return undefined;
+  const imported = memberName(callee, TYPE_AND_PARENS);
+  if (!imported) return undefined;
+  const object = unwrapExpression(callee.object, TYPE_AND_PARENS);
+  const namespace = object.type === "Identifier" ? importOf(module, object) : undefined;
+  return namespace?.imported === "*" ? { source: namespace.source, imported } : undefined;
 }
 
 /** The runtime import a scope definition declares, or undefined for any other definition. */

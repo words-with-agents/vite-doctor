@@ -306,6 +306,29 @@ function register(undefined) {
     ).toEqual([]);
   });
 
+  test("reads definition helpers through namespace imports, not unrelated or shadowed ones", async () => {
+    const untitled = "{ name: 'a', annotations: { readOnlyHint: true }, handler: () => 1 }";
+    expect(
+      await codes(
+        {
+          "server/mcp/tools/list_drops.ts": `import * as mcp from 'nitro-mcp-toolkit'\nexport default mcp.defineMcpTool(${untitled})\n`,
+          "server/routes/mcp.ts": `import * as ok from 'okmcp'\nexport const a = ok.defineTool(${untitled})\n`,
+          "server/mcp/tools/other.ts": `import * as mcp from './helpers'\nexport default mcp.defineMcpTool(${untitled})\n`,
+          "server/mcp/tools/typed.ts": `import type * as mcp from 'nitro-mcp-toolkit'\nexport default mcp.defineMcpTool(${untitled})\n`,
+          "server/mcp/tools/dynamic.ts": `import * as mcp from 'nitro-mcp-toolkit'\nexport default mcp[key](${untitled})\n`,
+          "server/mcp/tools/computed.ts": `import * as mcp from 'nitro-mcp-toolkit'\nexport default mcp['defineMcpTool'](${untitled})\n`,
+          "server/mcp/tools/wrong.ts": `import * as mcp from 'nitro-mcp-toolkit'\nexport default mcp.defineTool(${untitled})\n`,
+          "src/shadowed.ts": `import * as mcp from 'nitro-mcp-toolkit'\nexport function define(mcp) { return mcp.defineMcpTool(${untitled}) }\n{\n  const mcp = { defineMcpTool: (options: object) => options }\n  mcp.defineMcpTool(${untitled})\n}\n`,
+        },
+        { ...nitroToolkit, okmcp: "^0.3.0" },
+      ),
+    ).toEqual([
+      "MCP0001 server/mcp/tools/computed.ts",
+      "MCP0001 server/mcp/tools/list_drops.ts",
+      "MCP0001 server/routes/mcp.ts",
+    ]);
+  });
+
   test("reads h3-mcp, okmcp, and SDK registerTool definitions", async () => {
     expect(
       await codes(
