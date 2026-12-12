@@ -35,11 +35,10 @@ export function findModuleMocks(ctx: RuleContext, program: NodeOf<"Program">): M
   const mocks: ModuleMock[] = [];
   walk(program, (node) => {
     if (node.type !== "CallExpression") return;
-    const kind = mockKind(ctx, node);
+    const argument = unwrapExpression(node.arguments.at(0), TYPE_PARENS_CHAIN);
+    const kind = mockKind(ctx, node, argument?.type === "ImportExpression");
     if (!kind) return;
-    const target = node.arguments.at(0);
     const factory = node.arguments.at(1);
-    const argument = unwrapExpression(target, TYPE_PARENS_CHAIN);
     const specifier =
       kind !== "mockNuxtImport" && argument?.type === "ImportExpression"
         ? argument.source
@@ -70,7 +69,11 @@ function isSpyOnly(options: Node | undefined): boolean {
   return false;
 }
 
-function mockKind(ctx: RuleContext, call: NodeOf<"CallExpression">): ModuleMockKind | undefined {
+function mockKind(
+  ctx: RuleContext,
+  call: NodeOf<"CallExpression">,
+  needsImportRewrite: boolean,
+): ModuleMockKind | undefined {
   const callee = unwrapExpression(call.callee, TYPE_PARENS_CHAIN);
   if (callee.type === "Identifier") {
     const source = namedImportSource(callee, "mockNuxtImport");
@@ -79,12 +82,18 @@ function mockKind(ctx: RuleContext, call: NodeOf<"CallExpression">): ModuleMockK
   if (callee.type !== "MemberExpression") return undefined;
   const method = memberName(callee, TYPE_PARENS_CHAIN);
   if (method !== "mock" && method !== "doMock") return undefined;
-  if (!isVitestObject(ctx, callee.object)) return undefined;
+  const receiver = unwrapExpression(callee.object, TYPE_PARENS_CHAIN);
+  if (
+    needsImportRewrite &&
+    (callee.computed || receiver.type !== "Identifier" || !VITEST_OBJECTS.has(receiver.name))
+  ) {
+    return undefined;
+  }
+  if (!isVitestObject(ctx, receiver)) return undefined;
   return method === "mock" ? "vi.mock" : "vi.doMock";
 }
 
-function isVitestObject(ctx: RuleContext, node: Node): boolean {
-  const object = unwrapExpression(node, TYPE_PARENS_CHAIN);
+function isVitestObject(ctx: RuleContext, object: Node): boolean {
   if (object.type === "MemberExpression") {
     const name = memberName(object, TYPE_PARENS_CHAIN);
     const namespace = unwrapExpression(object.object, TYPE_PARENS_CHAIN);

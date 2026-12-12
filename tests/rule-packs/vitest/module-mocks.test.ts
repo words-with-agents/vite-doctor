@@ -110,6 +110,29 @@ vi.mock(import('lodash'))
     ).toEqual(["VITEST0001", "VITEST0001"]);
   });
 
+  test("does not report or count import() targets that Vitest cannot rewrite", async () => {
+    const result = await run(
+      {
+        "auth.ts": "export const login = () => 1",
+        "a.test.ts": `import { vi, vi as alias } from 'vitest'
+import * as vt from 'vitest'
+vt.vi.doMock(import('./auth.ts'))
+vt.vitest.mock(import('./auth.ts'))
+alias.doMock(import('./auth.ts'))
+vi['doMock'](import('./auth.ts'))
+vi.mock(import('./auth.ts'))
+vt.vi.mock('./auth.ts')
+`,
+      },
+      1,
+    );
+    expect(result.map(({ code, range }) => `${code}:${range?.line}`).sort()).toEqual([
+      "VITEST0001:7",
+      "VITEST0001:8",
+      "VITEST0002:8",
+    ]);
+  });
+
   test("ignores proven spy-only options without changing the mock ceiling", async () => {
     const result = await run(
       {
