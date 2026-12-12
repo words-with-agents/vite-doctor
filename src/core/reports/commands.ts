@@ -20,12 +20,17 @@ export function runArguments(
   context: DoctorReportContext,
   command: RunCommand,
 ): string[] {
-  const args = ["vite-doctor", command.root ?? ".", "--framework", agentFramework(result, context)];
+  const options = context.runOptions;
+  // A focused command changes the Rule selection, so the saved report no longer compares.
+  const comparison = command.rules === undefined ? result.comparison : undefined;
+  const framework = comparison ? (options?.framework ?? "auto") : agentFramework(result, context);
+  const args = ["vite-doctor", command.root ?? ".", "--framework", framework];
   if (result.scope.mode === "changed") {
     if (result.scope.base) args.push("--since", result.scope.base);
     else args.push("--changed");
   }
-  const options = context.runOptions;
+  if (comparison && options?.affectedFiles)
+    args.push("--files", pathArgument(options.affectedFiles.join(",") || ","));
   if (result.extends === "strict") args.push("--strict");
   else if (options?.extends === "auto") args.push("--extends", "auto");
   else if (Array.isArray(result.extends) && result.extends.length)
@@ -47,18 +52,21 @@ export function runArguments(
   if (options?.newOnly) args.push("--new-only");
   if (options?.profile) args.push("--profile");
   if (options?.cache !== undefined) args.push(options.cache ? "--cache" : "--no-cache");
-  // A focused command changes the Rule selection, so the saved report no longer compares.
-  if (result.comparison && command.rules === undefined) {
-    const { against } = result.comparison;
+  if (comparison) {
+    const { against } = comparison;
     const file =
       command.root === undefined && context.cwd
         ? relative(result.root, resolve(context.cwd, against))
         : against;
-    args.push("--compare", file.startsWith("-") ? `./${file}` : file);
+    args.push("--compare", pathArgument(file));
   }
   if (command.full) args.push("--full");
   if (command.format) args.push("--format", command.format);
   return args;
+}
+
+function pathArgument(path: string): string {
+  return path.startsWith("-") || Number.isFinite(Number(path)) ? `./${path}` : path;
 }
 
 export const REDACTED_NOTE =

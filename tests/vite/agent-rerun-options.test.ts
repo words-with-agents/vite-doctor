@@ -43,13 +43,17 @@ async function run(root: string, args: string[]) {
 }
 
 /** A caller directory whose `client` package is the project, so commands and `project.cwd` differ. */
-async function savedComparison() {
+async function savedComparison(selection = ["--framework", "vite"]) {
   const caller = fixture();
   const root = join(caller, "client");
   mkdirSync(join(root, "src"), { recursive: true });
-  writeFileSync(join(root, "package.json"), '{"type":"module"}');
+  writeFileSync(
+    join(root, "package.json"),
+    '{"type":"module","devDependencies":{"vite":"^8.0.0"}}',
+  );
   writeFileSync(join(root, "src/app.js"), "console.log(import.meta.env.VITE_API_SECRET);");
-  const args = ["client", "--framework", "vite", "--extends", "vite/strict", "--no-cache"];
+  writeFileSync(join(root, "src/other.js"), "console.log(import.meta.env.VITE_API_SECRET);");
+  const args = ["client", ...selection, "--extends", "vite/strict", "--no-cache"];
   const saved = await run(caller, [...args, "--format", "json"]);
   return { caller, root, args, saved: JSON.stringify(saved.report) };
 }
@@ -245,8 +249,33 @@ test("rerun and full replays keep --compare from project.cwd; focused commands d
   expect(ordinary.report.commandArgs.full).not.toContain("--compare");
 });
 
+test.each([
+  { name: "automatic framework selection", selection: [], file: "before.json" },
+  {
+    name: "affected file scope",
+    selection: ["--framework", "vite", "--files", "src/app.js"],
+    file: "before.json",
+  },
+  { name: "numeric report filename", selection: ["--framework", "vite"], file: "123" },
+])("comparison replays preserve $name", async ({ selection, file }) => {
+  const { caller, root, args, saved } = await savedComparison(selection);
+  writeFileSync(join(root, file), saved);
+  const original = await run(caller, [...args, "--format", "agent", "--compare", `client/${file}`]);
+  expect(original.report.comparison.rows.length).toBeGreaterThan(0);
+  for (const command of ["rerun", "full"]) {
+    const replay = await capture(
+      original.report.project.cwd,
+      original.report.commandArgs[command].slice(1),
+    );
+    expect(replay.code).toBe(original.code);
+    const report = JSON.parse(replay.output);
+    expect(report.scope).toEqual(original.report.scope);
+    expect(report.comparison?.rows).toEqual(original.report.comparison.rows);
+  }
+});
+
 test("text Everything command keeps --compare relative to the caller", async () => {
-  const { caller, args, saved } = await savedComparison();
+  const { caller, args, saved } = await savedComparison(["--files", "src/app.js"]);
   mkdirSync(join(caller, "saved reports"));
   writeFileSync(join(caller, "saved reports/before.json"), saved);
   const { output } = await capture(caller, [
@@ -259,6 +288,7 @@ test("text Everything command keeps --compare relative to the caller", async () 
     "200",
   ]);
   const everything = output.split("\n").find((line) => line.startsWith("Everything: "));
+  expect(everything).toContain("--framework auto --files src/app.js");
   expect(everything).toContain("--compare 'saved reports/before.json' --full");
   expect(output).toMatch(/^One group: (?!.*--compare)/m);
 });
