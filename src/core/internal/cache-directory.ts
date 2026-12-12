@@ -45,20 +45,13 @@ export function acquireStoreLock(root: string, dir: string): { fd: number; path:
       if (
         !Number.isSafeInteger(owner) ||
         owner <= 0 ||
-        namespace === undefined ||
         ownerNamespace === undefined ||
-        !/^\d+$/.test(ownerNamespace) ||
-        ownerNamespace !== namespace ||
-        processIsAlive(owner)
+        !/^\d+$/.test(ownerNamespace)
       ) {
-        if (
-          !Number.isSafeInteger(owner) ||
-          owner <= 0 ||
-          ownerNamespace === undefined ||
-          !/^\d+$/.test(ownerNamespace)
-        ) {
-          throw new UnrecognizedStoreLockError();
-        }
+        throw new UnrecognizedStoreLockError();
+      }
+      // Without our own namespace, or in another one, liveness cannot be checked.
+      if (ownerNamespace !== namespace || processIsAlive(owner)) {
         throw new Error("Doctor cache store has an active writer.");
       }
       try {

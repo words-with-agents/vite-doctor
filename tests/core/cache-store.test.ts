@@ -440,6 +440,28 @@ test("an abandoned store lock is recovered", async () => {
   });
 });
 
+test.each([
+  [
+    "a live writer in this namespace",
+    process.pid,
+    statSync("/proc/self/ns/pid", { throwIfNoEntry: false })?.ino ?? "unknown",
+  ],
+  ["a writer in another namespace", 999999999, "1"],
+])("a store lock held by %s is kept", async (_name, pid, namespace) => {
+  await withProject(async (root) => {
+    await runDoctor(options(root));
+    const original = readFileSync(storePath(root), "utf8");
+    const lock = join(root, `.vite-doctor/cache/.store-lock-${pid}-${namespace}-held`);
+    writeFileSync(lock, "held");
+    writeFileSync(join(root, "src/b.ts"), "export const b = 2;\n");
+
+    await runDoctor(options(root));
+
+    expect(existsSync(lock)).toBe(true);
+    expect(readFileSync(storePath(root), "utf8")).toBe(original);
+  });
+});
+
 test("an unrecognized store lock is never reclaimed", async () => {
   await withProject(async (root) => {
     await runDoctor(options(root));
