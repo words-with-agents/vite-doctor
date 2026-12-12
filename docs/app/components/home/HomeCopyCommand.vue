@@ -13,7 +13,17 @@ async function copyCommand() {
 </script>
 
 <template>
-  <button type="button" class="btn" aria-live="polite" @click="copyCommand">
-    {{ copied ? "Copied" : command ? "Copy command" : "Copy prompt" }}
+  <button
+    type="button"
+    :class="command ? 'copy-command' : 'btn'"
+    :title="command ? 'Copy command' : undefined"
+    aria-live="polite"
+    @click="copyCommand"
+  >
+    <UIcon v-if="copied" mode="svg" name="i-lucide-check" />
+    <UIcon v-else mode="svg" name="i-lucide-copy" />
+    <span :class="{ 'sr-only': command }">{{
+      copied ? "Copied" : command ? "Copy command" : "Copy prompt"
+    }}</span>
   </button>
 </template>

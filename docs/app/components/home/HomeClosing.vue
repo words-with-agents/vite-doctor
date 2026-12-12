@@ -11,11 +11,6 @@
         </div>
         <HomeQuickStart />
         <p class="next">Free, MIT, no install.</p>
-        <p class="final-cta-ctas2">
-          <NuxtLink class="btn-secondary" to="/cli" title="Get started page for manual install"
-            >Get started</NuxtLink
-          >
-        </p>
       </div>
       <figure class="term final-cta-term">
         <pre class="final-cta-out"><span class="cmd">$ npx vite-doctor . --since main</span>

@@ -141,8 +141,7 @@
 #nav [data-search]:hover,
 #sidebar .guide-group a:hover,
 #docs .docs-bar button:hover,
-#finder button:hover,
-#results [aria-selected="true"] {
+#finder button:hover {
   color: var(--ink);
   background: var(--hover);
 }
@@ -689,7 +688,8 @@ body:has(#finder[open]) {
   scrollbar-width: thin;
 }
 #results a {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto 1fr 18px;
   gap: 12px;
   padding: 11px 12px;
   border-radius: 6px;
@@ -705,12 +705,10 @@ body:has(#finder[open]) {
   color: var(--muted);
 }
 #results a[aria-selected="true"] {
-  box-shadow: inset 2px 0 var(--blue);
+  background: var(--selected);
 }
-#results a span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+#results .finder-title {
+  overflow-wrap: anywhere;
 }
 #finder footer {
   border-top: var(--border);

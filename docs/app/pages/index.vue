@@ -53,10 +53,6 @@ const { data: downloads } = useFetch("/api/downloads", { server: false });
                 or Nuxt repo, fixes what it finds, and reruns.
               </p>
               <HomeQuickStart />
-              <p class="next">
-                Free and MIT. Terminal is read-only. The prompt asks your agent to edit.
-              </p>
-              <p class="ctas2"><NuxtLink class="btn-secondary" to="/cli">Get started</NuxtLink></p>
             </div>
             <div class="term"></div>
           </div>

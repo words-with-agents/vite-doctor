@@ -126,7 +126,8 @@ onBeforeUnmount(() => dialog.value?.close());
       >
         <code v-if="item.code" class="finder-code">{{ item.code }}</code>
         <UIcon v-else mode="svg" :name="item.icon" />
-        <span>{{ item.label }}</span>
+        <span class="finder-title">{{ item.label }}</span>
+        <UIcon v-if="index === active" mode="svg" name="i-lucide-corner-down-left" />
       </NuxtLink>
       <p v-if="!results.length" role="status">No results found.</p>
     </div>

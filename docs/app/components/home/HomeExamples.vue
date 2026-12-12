@@ -96,8 +96,8 @@
             <span class="how-it-works-num" aria-hidden="true">01</span>
             <h3>Paste the prompt</h3>
             <p>
-              Paste into Claude Code, Cursor or Codex. No install, no config. Or run
-              <code>pnpm dlx vite-doctor .</code> from the Terminal tab.
+              Paste into Claude Code, Cursor or Codex. No install, no config. To run a check
+              yourself, copy the command into your terminal.
             </p>
           </div>
           <HomeQuickStart expanded />
