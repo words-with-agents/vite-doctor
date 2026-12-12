@@ -61,8 +61,6 @@ export const noUnguardedAlsEnterWith = createRule({
           ctx,
           callee.property,
           RULE_ID,
-          "error",
-          "runtime",
           `enterWith() is not implemented in workerd and throws \`asyncLocalStorage.enterWith() is not implemented\`, even with nodejs_compat. Doctor treats this package as Cloudflare-targeted because of ${evidence}.`,
           "Run the work inside als.run(store, callback). If the call must stay, wrap it in try/catch and fall back to state that does not depend on enterWith().",
         );

@@ -106,8 +106,6 @@ export const requireStableAsyncDataKey = createRule({
             ctx,
             key,
             "nuxt/fetch/require-stable-asyncdata-key",
-            "warn",
-            "fetching",
             "This async data key uses a time or random value, so the client computes a different key during hydration, misses the server payload, and fetches again.",
             "Build the key from the values that identify the data, such as `order-${id}`.",
           );
@@ -118,8 +116,6 @@ export const requireStableAsyncDataKey = createRule({
           ctx,
           node,
           "nuxt/fetch/require-stable-asyncdata-key",
-          "warn",
-          "fetching",
           "This keyed composable relies on a generated location key.",
           fetch
             ? "Pass an explicit stable key option when data may be shared, prerendered, or wrapped."

@@ -1,16 +1,11 @@
 import {
-  codeForRuleId,
+  ruleReporter,
   createRule,
-  diagnosticForCode,
-  type Confidence,
-  type DoctorSeverity,
-  type SourceRange,
   type RuleContext,
   type TemplateElementNode,
 } from "../../../../core/index.js";
-import { doctorInternalDiagnostics } from "../../../../core/internal-diagnostic-handles.js";
 import { staticMemberName } from "../../../../core/internal/request-values.js";
-import { diagnosticCodesByRuleId, diagnostics } from "../../diagnostics.js";
+import { nuxtDiagnosticRegistry } from "../../diagnostics.js";
 import {
   namePattern,
   findAncestor,
@@ -26,6 +21,7 @@ import {
 } from "../../../../core/ast.js";
 
 export { createRule };
+export { isObjectPropertyKey } from "../../../nitro/rules/shared.js";
 
 /**
  * An `IsGlobal` that takes every `undefined` identifier as the global, for code that resolves no
@@ -104,29 +100,7 @@ export const BROWSER_GLOBALS = new Set([
   "ResizeObserver",
   "IntersectionObserver",
 ]);
-export function report(
-  ctx: RuleContext,
-  node: unknown,
-  ruleId: string,
-  severity: DoctorSeverity,
-  category: string,
-  message: string,
-  suggestion: string,
-  confidence?: Confidence,
-  related?: Array<{ file: string; range?: SourceRange; message: string }>,
-) {
-  const code = codeForRuleId(diagnosticCodesByRuleId, ruleId);
-  if (!code) throw doctorInternalDiagnostics.DOC0013({ ruleId });
-  const diagnostic = diagnosticForCode(diagnostics, code);
-  if (!diagnostic) throw doctorInternalDiagnostics.DOC0013({ ruleId, code });
-  ctx.helpers.report(ctx, node, diagnostic({ why: message, fix: suggestion }), {
-    ruleId,
-    severity,
-    category,
-    ...(confidence && { confidence }),
-    ...(related && { related }),
-  });
-}
+export const report = ruleReporter(nuxtDiagnosticRegistry);
 
 export function hasPriorAwaitInSameExecutionScope(node: Node): boolean {
   const scope = nearestFunctionOrProgram(node);
@@ -169,42 +143,6 @@ export function includeTrailingNewline(text: string, end: number) {
     : text[end] === "\n"
       ? end + 1
       : end;
-}
-
-type ClassMember = NodeOf<
-  | "PropertyDefinition"
-  | "MethodDefinition"
-  | "AccessorProperty"
-  | "TSAbstractPropertyDefinition"
-  | "TSAbstractMethodDefinition"
->;
-const CLASS_MEMBERS: ReadonlySet<string> = new Set<ClassMember["type"]>([
-  "PropertyDefinition",
-  "MethodDefinition",
-  "AccessorProperty",
-  "TSAbstractPropertyDefinition",
-  "TSAbstractMethodDefinition",
-]);
-
-function isClassMember(node: Node | undefined): node is ClassMember {
-  return node !== undefined && CLASS_MEMBERS.has(node.type);
-}
-
-export function isObjectPropertyKey(node: Node): boolean {
-  const parent = node.parent ?? parentOf(node);
-  if (
-    parent?.type === "Property" &&
-    (parent.key === node || parent.value === node) &&
-    !parent.computed
-  ) {
-    const container = parent.parent ?? parentOf(parent);
-    if (parent.shorthand && container?.type === "ObjectPattern") return true;
-    return parent.key === node && !parent.shorthand;
-  }
-  return (
-    (isClassMember(parent) && parent.key === node && !parent.computed) ||
-    (parent?.type === "MemberExpression" && parent.property === node && !parent.computed)
-  );
 }
 
 const VUEUSE_TARGET_CALLS = new Set([

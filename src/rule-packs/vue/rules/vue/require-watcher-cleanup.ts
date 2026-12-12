@@ -22,7 +22,7 @@ async function reportUncleaned(ctx: RuleContext, id: string, owns: (cleanup: Cle
     Program() {
       for (const resource of resources) {
         const { why, fix } = MESSAGES[resource.cleanup](resource.apiName);
-        report(ctx, resource, id, "warn", "watchers", why, fix);
+        report(ctx, resource, id, why, fix);
       }
     },
   };

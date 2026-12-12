@@ -60,10 +60,9 @@ export const noGlobalRefreshWithoutJustification = createRule({
           ctx,
           node,
           "nuxt/no-global-refresh-without-justification",
-          highBlastRadius ? "error" : "warn",
-          "fetching",
           "refreshNuxtData() without keys refreshes every active async-data entry.",
           "Pass a specific key or key list. If global refresh is intentional, add a nuxt-doctor: global-refresh-intentional comment.",
+          { severity: highBlastRadius ? "error" : "warn" },
         );
       },
     };

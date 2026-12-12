@@ -121,8 +121,6 @@ export const noModuleScopeRequestState = createRule({
             ctx,
             binding.declarator.id,
             RULE_ID,
-            "warn",
-            "ssr",
             `${binding.name} lives at module scope and request-time code${line ? ` on line ${line}` : ""} stores request data in it. On the server every SSR request shares this module, so concurrent requests read and overwrite each other's value.`,
             "Keep private data in request-local variables or server-only request context. Key non-serializable, non-sensitive state by the Nuxt app with a WeakMap<NuxtApp, ...>. Use useState() or Pinia only for serializable values safe to send to the browser in the hydration payload.",
           );

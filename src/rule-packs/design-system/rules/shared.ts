@@ -1,9 +1,8 @@
 import {
-  codeForRuleId,
+  diagnosticForRule,
   type ComponentUsageGraph,
   type Confidence,
   createRule,
-  diagnosticForCode,
   type DoctorRule,
   type RuleContext,
 } from "../../../core/index.js";
@@ -11,8 +10,7 @@ import type { Linter } from "eslint";
 import { basename, relative } from "pathe";
 import { hasOgImageTemplateRegistration } from "../../nuxt/rules/nuxt/og-image-template.js";
 import type { DoctorDiagnosticHandle } from "../../../core/diagnostics.js";
-import { doctorInternalDiagnostics } from "../../../core/internal-diagnostic-handles.js";
-import { diagnosticCodesByRuleId, diagnostics } from "../diagnostics.js";
+import { designSystemDiagnosticRegistry } from "../diagnostics.js";
 import {
   designSystemCopy,
   findingData,
@@ -214,9 +212,7 @@ async function fileRun(
     unknownClasses && tailwindVersion(ctx)?.major === 3
       ? await tailwindConfigClasses(ctx)
       : undefined;
-  const code = codeForRuleId(diagnosticCodesByRuleId, options.id);
-  const diagnostic = diagnosticForCode(diagnostics, code);
-  if (!code || !diagnostic) throw doctorInternalDiagnostics.DOC0013({ ruleId: options.id });
+  const diagnostic = diagnosticForRule(designSystemDiagnosticRegistry, options.id);
   const lint = await loadShadcnLint();
   const rawColors = options.rule === "no-raw-colors";
   const arbitrary = options.rule === "no-arbitrary-values";

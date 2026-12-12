@@ -55,8 +55,6 @@ function reportImplicitResponse(ctx: RuleContext, node: Node) {
     ctx,
     node,
     RULE_ID,
-    "error",
-    "correctness",
     "This middleware returns the result of an assignment. Nitro treats any value a middleware returns, other than undefined, as the response: it sends that value and skips the route handler, so every request this middleware sees ends here whenever the assigned value is defined.",
     node.type === "ReturnStatement"
       ? "Evaluate the returned expression, then use a bare `return` on the same branch, for example `if (!user) { event.context.locale = 'en'; return }`. This preserves the early exit without sending a response."

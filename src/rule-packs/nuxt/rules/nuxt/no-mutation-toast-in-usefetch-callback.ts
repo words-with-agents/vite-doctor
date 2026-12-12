@@ -44,12 +44,11 @@ export const noMutationToastInUseFetchCallback = createRule({
             ctx,
             effect.node,
             "nuxt/no-mutation-toast-in-usefetch-callback",
-            mutating ? "error" : "warn",
-            "fetching",
             mutating
               ? `${call.name} ${call.method} lifecycle callbacks are part of a replayable async-data request.`
               : `${call.name} lifecycle callbacks are part of a replayable async-data request.`,
             "Move toasts, refreshes, navigation, and store writes into the explicit action around $fetch().",
+            { severity: mutating ? "error" : "warn" },
           );
           return;
         }

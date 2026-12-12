@@ -59,8 +59,6 @@ export const noClientComposablesInServer = createRule({
           ctx,
           node,
           "nitro/server/no-client-composables",
-          "error",
-          "server",
           `${name}() is a Nuxt app composable and is not available in Nitro server files.`,
           composableFix[name] ?? "Use event-aware Nitro utilities in server handlers.",
         );

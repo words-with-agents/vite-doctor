@@ -40,8 +40,6 @@ export const noNumericCreateError = createRule({
         ctx,
         node,
         ruleId,
-        "error",
-        "errors",
         `${call} reads ${status} as neither a status object nor a message, so the error responds with 500 instead of ${status}.`,
         fix,
       );

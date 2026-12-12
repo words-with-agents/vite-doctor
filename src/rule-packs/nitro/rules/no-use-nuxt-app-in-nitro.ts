@@ -24,8 +24,6 @@ export const noUseNuxtAppInNitro = createRule({
             ctx,
             node,
             "nitro/context/no-usenuxtapp-in-nitro",
-            "error",
-            "server",
             "useNuxtApp() needs the Nuxt app instance, which does not exist in Nitro server code.",
             "Replace useNuxtApp().$config with useRuntimeConfig(event) (useRuntimeConfig() on Nitro 3), and useNuxtApp().ssrContext.event with the handler's event parameter. Return data from the handler instead of writing to payload or useState.",
           );

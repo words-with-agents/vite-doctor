@@ -38,8 +38,6 @@ export const preferUseIdForStableIds = createRule({
         ctx,
         node,
         "vue/ssr/use-id-for-stable-ids",
-        "warn",
-        "ssr",
         `${name}() is used near an id, for, or aria- attribute. If this value becomes an element id, the server and client can generate different ids and cause a hydration mismatch. Doctor treats this file as server-rendered because ${evidence}.`,
         "Use useId() (Vue 3.5+) for ids that are rendered.",
       );

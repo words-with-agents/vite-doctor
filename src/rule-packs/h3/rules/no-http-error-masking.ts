@@ -131,8 +131,6 @@ export const noHttpErrorMasking = createRule({
           ctx,
           handler,
           ruleId,
-          "warn",
-          "errors",
           `This catch turns an intentional HTTP ${status} error into a generic server failure.`,
           h3Major === undefined
             ? "Preserve H3 errors before converting unexpected failures to HTTP 500."

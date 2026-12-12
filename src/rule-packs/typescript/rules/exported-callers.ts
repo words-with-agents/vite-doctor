@@ -1,6 +1,5 @@
 import { setParent, walk, type Node } from "../../../core/ast.js";
-import { codeForRuleId, createRule, diagnosticForCode } from "../../../core/index.js";
-import { doctorInternalDiagnostics } from "../../../core/internal-diagnostic-handles.js";
+import { diagnosticForRule, createRule } from "../../../core/index.js";
 import { canReportFromWorkspace } from "../../../core/internal/rule-execution.js";
 import { analyzeScript, scopeDialect } from "../../../core/internal/script-scope.js";
 import { closedFunctions, type CallerSetCheck } from "./caller-sets.js";
@@ -8,7 +7,7 @@ import { callerProvenGuardCheck } from "./no-caller-proven-guard.js";
 import { probeOnOwnedValueCheck } from "./no-probe-on-owned-value.js";
 import { realmProbeOnJsonCheck } from "./no-realm-probe-on-json.js";
 import { deadParameterDefaultCheck, unpassedParameterCheck } from "./no-dead-parameter-default.js";
-import { diagnosticCodesByRuleId, diagnostics } from "../diagnostics.js";
+import { typescriptDiagnosticRegistry } from "../diagnostics.js";
 
 const TYPESCRIPT_FILE = /\.(?:[cm]?ts|tsx)$/;
 const checks: readonly CallerSetCheck[] = [
@@ -86,9 +85,7 @@ export const traceExportedCallers = createRule({
           why: string,
           fix: string,
         ) => {
-          const code = codeForRuleId(diagnosticCodesByRuleId, ruleId);
-          const diagnostic = code && diagnosticForCode(diagnostics, code);
-          if (!diagnostic) throw doctorInternalDiagnostics.DOC0013({ ruleId });
+          const diagnostic = diagnosticForRule(typescriptDiagnosticRegistry, ruleId);
           ctx.report(diagnostic({ why, fix }), {
             ruleId,
             file: path,

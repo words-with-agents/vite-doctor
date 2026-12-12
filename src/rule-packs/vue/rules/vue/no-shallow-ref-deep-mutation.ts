@@ -116,8 +116,6 @@ export const noShallowRefDeepMutation = createRule({
             ctx,
             mutation.node,
             RULE_ID,
-            "error",
-            "reactivity",
             `${mutation.ref} is a shallowRef(), which only tracks replacing ${mutation.ref}.value. This changes ${mutation.target} in place after setup, so Vue notifies nothing: the template, computed(), and watchers that read ${mutation.ref} keep the old contents until something else re-runs them.`,
             `Call triggerRef(${mutation.ref}) after the change, or assign a new object or array to ${mutation.ref}.value. Use ref() instead if ${mutation.ref} should track nested changes.`,
           );

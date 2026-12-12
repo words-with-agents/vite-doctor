@@ -135,7 +135,7 @@ function flag(
     ruleId,
     `This assertion cannot fail because of a bug: ${reason}.`,
     "Assert on the result of calling the code under test, and write the expected value as a literal.",
-    { category: "tests", confidence },
+    { confidence },
   );
 }
 

@@ -1,18 +1,15 @@
 import {
-  codeForRuleId,
+  diagnosticForRule,
+  ruleReporter,
   createRule,
-  diagnosticForCode,
   type DoctorRule,
-  type DoctorSeverity,
   type RuleContext,
   type RuleReportMetadata,
-  type TemplateAstNode,
   type TemplateChildNode,
   type TemplateElementNode,
 } from "../../../../core/index.js";
-import { doctorInternalDiagnostics } from "../../../../core/internal-diagnostic-handles.js";
 import { optionalImport } from "../../../../core/internal/sfc.js";
-import { diagnosticCodesByRuleId, diagnostics } from "../../diagnostics.js";
+import { vueDiagnosticRegistry } from "../../diagnostics.js";
 import {
   findTemplateDirective,
   TemplateNodeType,
@@ -88,26 +85,7 @@ function delegatedText(
   return typeof text === "function" ? text(eslintMessage) : text;
 }
 
-export function report(
-  ctx: RuleContext,
-  /** A script node, a template node, or another source span. */
-  node: TemplateAstNode | { start: number; end: number },
-  ruleId: string,
-  severity: DoctorSeverity,
-  category: string,
-  message: string,
-  suggestion: string,
-) {
-  const code = codeForRuleId(diagnosticCodesByRuleId, ruleId);
-  if (!code) throw doctorInternalDiagnostics.DOC0013({ ruleId });
-  const diagnostic = diagnosticForCode(diagnostics, code);
-  if (!diagnostic) throw doctorInternalDiagnostics.DOC0013({ ruleId, code });
-  ctx.helpers.report(ctx, node, diagnostic({ why: message, fix: suggestion }), {
-    ruleId,
-    severity,
-    category,
-  });
-}
+export const report = ruleReporter(vueDiagnosticRegistry);
 
 export { namePattern } from "../../../../core/rule-authoring.js";
 
@@ -509,10 +487,7 @@ function reportEslintMessage(
   overrides?: EslintMessageOverrides,
   confidence?: RuleReportMetadata["confidence"],
 ) {
-  const code = codeForRuleId(diagnosticCodesByRuleId, doctorId);
-  if (!code) throw doctorInternalDiagnostics.DOC0013({ ruleId: doctorId });
-  const diagnostic = diagnosticForCode(diagnostics, code);
-  if (!diagnostic) throw doctorInternalDiagnostics.DOC0013({ ruleId: doctorId, code });
+  const diagnostic = diagnosticForRule(vueDiagnosticRegistry, doctorId);
   ctx.report(
     diagnostic({
       why: overrides?.why ?? delegatedText(delegatedMessages[doctorId], message.message),

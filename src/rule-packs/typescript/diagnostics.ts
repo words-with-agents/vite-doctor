@@ -43,6 +43,5 @@ export const typescriptDiagnosticEntries = [
   { code: "TS0037", ruleId: "typescript/boundaries/no-unvalidated-file-deserialization" },
 ] as const;
 
-const typescriptDiagnosticRegistry = defineDoctorDiagnostics(typescriptDiagnosticEntries);
+export const typescriptDiagnosticRegistry = defineDoctorDiagnostics(typescriptDiagnosticEntries);
 export const diagnostics = typescriptDiagnosticRegistry.diagnostics;
-export const diagnosticCodesByRuleId = typescriptDiagnosticRegistry.codesByRuleId;

@@ -90,8 +90,6 @@ export const noModuleScopeResponseCache = createRule({
             ctx,
             binding.id,
             RULE_ID,
-            "warn",
-            "cache",
             `${binding.name} is a hand-rolled TTL cache at module scope. Each server instance or isolate keeps its own copy outside Nitro's cache storage and invalidation controls.`,
             "Keep credentials and other sensitive values in memory. Consider defineCachedFunction() only when the value is safe to serialize to Nitro cache storage and a fixed maxAge fits its lifetime. Preserve per-value expiry and explicit invalidation where the code relies on them. If you migrate, include every input that varies the response in getKey, including user or tenant when applicable.",
           );

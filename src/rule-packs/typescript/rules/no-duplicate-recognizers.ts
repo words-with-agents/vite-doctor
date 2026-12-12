@@ -1,10 +1,9 @@
 import { relative } from "pathe";
 import { memberName, setParent, walk, type Node, type NodeOf } from "../../../core/ast.js";
-import { codeForRuleId, createRule, diagnosticForCode } from "../../../core/index.js";
-import { doctorInternalDiagnostics } from "../../../core/internal-diagnostic-handles.js";
+import { diagnosticForRule, createRule } from "../../../core/index.js";
 import { canReportFromWorkspace } from "../../../core/internal/rule-execution.js";
 import { analyzeScript, scopeDialect } from "../../../core/internal/script-scope.js";
-import { diagnosticCodesByRuleId, diagnostics } from "../diagnostics.js";
+import { typescriptDiagnosticRegistry } from "../diagnostics.js";
 import {
   bindingWritten,
   createLocalEvidence,
@@ -268,9 +267,7 @@ export const noDuplicateRecognizers = createRule({
           if (text) recognizers.push(...recognizersOf(path, text));
         }
         const groups = Map.groupBy(recognizers, (recognizer) => recognizer.className);
-        const code = codeForRuleId(diagnosticCodesByRuleId, ruleId);
-        const diagnostic = code && diagnosticForCode(diagnostics, code);
-        if (!diagnostic) throw doctorInternalDiagnostics.DOC0013({ ruleId });
+        const diagnostic = diagnosticForRule(typescriptDiagnosticRegistry, ruleId);
         const usage = await ctx.inventory.exportUsage();
         for (const [name, group] of groups) {
           if (group.length < 2) continue;

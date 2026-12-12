@@ -48,8 +48,6 @@ export const noExactPathUse = createRule({
           ctx,
           pathArgument,
           ruleId,
-          "warn",
-          "middleware",
           base
             ? `H3 v2 runs app.use("${path}", middleware) only for ${base} itself, not for paths under it.`
             : `H3 v2 runs app.use("${path}", middleware) only for the root path, not for every request.`,

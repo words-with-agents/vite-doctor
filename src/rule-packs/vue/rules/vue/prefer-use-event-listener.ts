@@ -43,8 +43,6 @@ export const preferUseEventListener = createRule({
             ctx,
             listener,
             RULE_ID,
-            "warn",
-            "lifecycle",
             "addEventListener() and its removeEventListener() are written separately here; useEventListener() from VueUse, which this project installs, returns one stop function for both.",
             "Use useEventListener() and call its returned stop handle at the original removal point, including in lifecycle hooks or per-run watcher cleanup. Do not rely on automatic scope disposal if it changes listener timing.",
           );
