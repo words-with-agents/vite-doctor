@@ -1,8 +1,18 @@
 import { isServerOnlyOgImageTemplate } from "./og-image-template.js";
 import { createRule, nearestFunctionOrProgram, report } from "./shared.js";
 import { blockRange, inRange } from "./module-scope-state.js";
+import { importReferences } from "./async-data/imports.js";
 import type { RuleContext } from "../../../../core/index.js";
-import { isNodeOf, parentOf, type FunctionNode, type Node } from "../../../../core/ast.js";
+import {
+  TYPE_PARENS_CHAIN,
+  isFunctionNode,
+  isNodeOf,
+  parentOf,
+  scopeNode,
+  unwrapExpression,
+  type FunctionNode,
+  type Node,
+} from "../../../../core/ast.js";
 import type { Program } from "oxc-parser";
 
 export const noRawFetchInSetup = createRule({
@@ -31,6 +41,7 @@ export const noRawFetchInSetup = createRule({
         const name = ctx.helpers.getCalleeName(call);
         if (name !== "$fetch" && name !== "fetch" && name !== "axios.get") return;
         if (!isSetupScope(ctx, nearestFunctionOrProgram(node), node)) return;
+        if (isLocalFunctionCall(ctx, call)) return;
         report(
           ctx,
           call,
@@ -44,6 +55,20 @@ export const noRawFetchInSetup = createRule({
     };
   },
 });
+
+function isLocalFunctionCall(ctx: RuleContext, call: Node): boolean {
+  if (call.type !== "CallExpression" || call.callee.type !== "Identifier") return false;
+  const defs = importReferences(ctx).get(call.callee.start)?.resolved?.defs ?? [];
+  return (
+    defs.length > 0 &&
+    defs.every(
+      (def) =>
+        def.type === "FunctionName" ||
+        (def.type === "Variable" &&
+          isFunctionNode(unwrapExpression(scopeNode(def.node.init), TYPE_PARENS_CHAIN))),
+    )
+  );
+}
 
 function isSetupScope(ctx: RuleContext, scope: FunctionNode | Program | null, node: Node): boolean {
   if (!scope) return false;
