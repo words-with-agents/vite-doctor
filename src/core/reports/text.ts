@@ -48,7 +48,7 @@ export function textLayout(
   );
   const tagged = result.diagnostics.some((diagnostic) => diagnostic.origin?.live?.length);
   const plugin = context.surface === "plugin";
-  const parts = groups.map((_, index) => textGroupPart(result.root, groups, index, tagged, plugin));
+  const parts = groups.map((_, index) => textGroupPart(result, groups, index, tagged, plugin));
   const budgetGroups = parts.map((part) => part.budget);
   const hiddenRows = comparison?.rows.length
     ? [
@@ -66,9 +66,11 @@ export function textLayout(
     ),
     groups: budgetGroups,
     render(shown, hints) {
+      const shownCodes = new Set<string>();
       const body = parts.flatMap((part, index) => {
         const state = shown[index];
         if (!state.header) return [];
+        shownCodes.add(groups[index].code);
         if (state.detail) return [...part.heading, ...part.title, ...part.details];
         return [
           ...part.heading,
@@ -78,10 +80,7 @@ export function textLayout(
         ];
       });
       const hidden = hiddenCounts(budgetGroups, shown);
-      const hiddenCodes = [...new Set(groups.map((group) => group.code))].filter((code) =>
-        groups.every((group, index) => group.code !== code || !shown[index].header),
-      ).length;
-      const endingLines = footer(hidden, hiddenCodes);
+      const endingLines = footer(hidden, codes - shownCodes.size);
       const rows =
         baseSize + lineCost(body) + lineCost(endingLines) + comparisonSize <= maxChars
           ? (comparison?.rows ?? [])
@@ -176,7 +175,7 @@ interface TextPart {
 }
 
 function textGroupPart(
-  root: string,
+  result: DoctorRunResult,
   groups: ReportGroup[],
   index: number,
   tagged: boolean,
@@ -184,16 +183,14 @@ function textGroupPart(
 ): TextPart {
   const group = groups[index];
   const tierStart = index === 0 || groups[index - 1].severity !== group.severity;
-  const tierCount = groups
-    .filter((item) => item.severity === group.severity)
-    .reduce((sum, item) => sum + item.diagnostics.length, 0);
+  const tierCount = result.summary[group.severity];
   const heading = tierStart ? ["", bold(`${labelSeverity(group.severity)} (${tierCount})`)] : [];
   const count = group.diagnostics.length;
   const title = [
     "",
     `${group.code}  ${group.title} · ${plural(count, "Diagnostic")}${group.confidence ? ` · ${group.confidence}` : ""}`,
   ];
-  const labels = group.diagnostics.map((diagnostic) => diagnosticLabel(root, diagnostic));
+  const labels = group.diagnostics.map((diagnostic) => diagnosticLabel(result.root, diagnostic));
   const width = Math.min(48, Math.max(...labels.map((label) => label.length)));
   const rows = group.diagnostics.map((diagnostic, row) => {
     const safety = diagnostic.fix ? ` · ${fixSafetyLabel(diagnostic.fix.kind)}` : "";
