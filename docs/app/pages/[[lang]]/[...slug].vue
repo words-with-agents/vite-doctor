@@ -48,6 +48,7 @@ const github = useAppConfig().github;
           <UIcon v-if="guide" mode="svg" :name="guide.icon" />{{ guide?.label ?? page.title }}
         </h1>
         <p>{{ page.description }}</p>
+        <DocsOutline v-if="links.length" :links="links" inline />
         <ContentRenderer class="guide-body" :components="{ pre: DocsCode }" :value="page" />
         <div class="guide-more">
           <NuxtLink v-for="link in page.links" :key="link.to" :to="link.to" :target="link.target">{{

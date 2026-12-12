@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { diagnostics } from "#build/rules-navigation-entries.mjs";
-import { guides, matchDiagnostics } from "../../utils/guides";
+import { guides, guideForDirectory, matchDiagnostics } from "../../utils/guides";
 import { severityBadgeColor } from "../../utils/rule-metadata";
 
 const route = useRoute();
-const guide = guides.find((item) => item.directory === route.path);
+const guide = guideForDirectory(route.path);
 const pack = guide?.pack;
 const title = guide ? guide.name + " diagnostics" : "Diagnostics";
 const list = useDiagnosticList();

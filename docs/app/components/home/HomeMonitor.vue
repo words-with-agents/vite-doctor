@@ -20,8 +20,13 @@ const roll = useTemplateRef<HTMLElement>("roll");
 const motion = usePreferredReducedMotion();
 const reduced = computed(() => motion.value === "reduce");
 const visible = ref(false);
+const paused = ref(false);
 let stage: MonitorStage | undefined;
 let elapsed = 0;
+
+function togglePlayback() {
+  paused.value = !paused.value;
+}
 
 // Text children stay exact (the lines are white-space: pre), so the lines are built with h() instead of a template.
 function renderLine(line: MonitorLine) {
@@ -57,13 +62,13 @@ function sync() {
   if (reduced.value) {
     loop.pause();
     stage.frame(0, true);
-  } else if (visible.value) loop.resume();
+  } else if (!paused.value && visible.value) loop.resume();
   else loop.pause();
 }
 
 function measure() {
   stage?.resize();
-  if (reduced.value) stage?.frame(0, true);
+  stage?.frame(elapsed, reduced.value);
 }
 
 onMounted(() => {
@@ -88,7 +93,7 @@ useIntersectionObserver(page, ([entry]) => {
   visible.value = entry?.isIntersecting ?? false;
   sync();
 });
-watch(reduced, sync);
+watch([reduced, paused], sync);
 </script>
 
 <template>
@@ -99,7 +104,7 @@ watch(reduced, sync);
       <div ref="demo" class="demo" aria-hidden="true">
         <div ref="roll" class="roll"><MonitorLines /></div>
       </div>
-      <slot />
+      <slot :paused="paused" :reduced="reduced" :toggle-playback="togglePlayback" />
     </div>
   </div>
 </template>

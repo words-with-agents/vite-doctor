@@ -1,7 +1,13 @@
 import { expect, test } from "vite-plus/test";
 import { getDiagnosticDocuments } from "../../rules/source.js";
 import { downloadHistory } from "../../shared/downloads.js";
-import { diagnosticSummary, guides, guideForPath, matchDiagnostics } from "./guides.js";
+import {
+  diagnosticSummary,
+  guides,
+  guideForDirectory,
+  guideForPath,
+  matchDiagnostics,
+} from "./guides.js";
 
 const entries = getDiagnosticDocuments().map(diagnosticSummary);
 
@@ -33,6 +39,14 @@ test("code, rule and symptom search ranks title matches and respects pack bounda
   const related = { ...entry, title: "Other", detail: "filter matches symptom" };
   const direct = { ...entry, title: "Filter matches symptom" };
   expect(matchDiagnostics([related, direct], "symptom FILTER")).toEqual([direct, related]);
+});
+
+test("diagnostic directory lookup accepts either trailing-slash form", () => {
+  for (const guide of guides) {
+    expect(guideForDirectory(guide.directory)).toBe(guide);
+    expect(guideForDirectory(`${guide.directory}/`)).toBe(guide);
+  }
+  expect(guideForDirectory("/unknown/diagnostics/")).toBeUndefined();
 });
 
 test("weekly samples end at the last day and only include complete windows", () => {

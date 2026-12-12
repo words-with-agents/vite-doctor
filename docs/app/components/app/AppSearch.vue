@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onKeyStroke } from "@vueuse/core";
 
-const open = useState("search-open", () => false);
+const { open } = useContentSearch();
 const route = useRoute();
 watch(
   () => route.fullPath,

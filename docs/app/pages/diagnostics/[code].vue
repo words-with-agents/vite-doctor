@@ -51,6 +51,7 @@ useSeoMeta({ title: diagnostic.value.title, description: diagnostic.value.descri
         </div>
         <h1>{{ entry.title }}</h1>
         <div class="rule-id">{{ entry.ruleId }}</div>
+        <DocsOutline :links="links" inline />
         <h2 id="what-it-checks">What it checks</h2>
         <p>{{ diagnostic.description }}</p>
         <ContentRenderer class="guide-body" :components="{ pre: DocsCode }" :value="diagnostic" />

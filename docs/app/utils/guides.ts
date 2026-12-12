@@ -65,6 +65,10 @@ export const groups = [
 ];
 export const guides = groups.flatMap((group) => group.guides);
 
+export function guideForDirectory(path: string) {
+  return guides.find((guide) => guide.directory === path.replace(/\/$/, ""));
+}
+
 export function guideForPath(path: string) {
   return guides.find(
     (g) => g.path === path || path.startsWith(g.path + "/") || path.startsWith(`/${g.pack}/`),

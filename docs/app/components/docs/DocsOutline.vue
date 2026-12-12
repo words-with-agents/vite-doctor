@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useWindowScroll } from "@vueuse/core";
-defineProps<{ links: { id: string; text: string }[] }>();
+defineProps<{ links: { id: string; text: string }[]; inline?: boolean }>();
 const { y } = useWindowScroll();
 const headings = shallowRef<HTMLElement[]>([]);
 const current = computed(
@@ -12,9 +12,14 @@ onMounted(() => {
 </script>
 
 <template>
-  <aside class="guide-outline" aria-label="On this page">
-    <strong>On this page</strong>
-    <nav>
+  <component
+    :is="inline ? 'details' : 'aside'"
+    class="guide-outline"
+    :class="{ 'outline-inline': inline }"
+  >
+    <summary v-if="inline">On this page</summary>
+    <strong v-else>On this page</strong>
+    <nav aria-label="On this page">
       <a
         v-for="link in links"
         :key="link.id"
@@ -23,5 +28,5 @@ onMounted(() => {
         >{{ link.text }}</a
       >
     </nav>
-  </aside>
+  </component>
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const open = useState("search-open", () => false);
+const { open } = useContentSearch();
 const shortcut = ref("Ctrl K");
 onMounted(() => {
   if (/Mac|iPhone|iPad/.test(navigator.platform)) shortcut.value = "⌘ K";
