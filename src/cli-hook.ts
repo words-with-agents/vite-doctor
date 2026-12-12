@@ -14,16 +14,14 @@ import { declarativeConfig } from "./cli-config.js";
 import { doctorProcessEntry } from "./cli-commands.js";
 import { captureStdout, writeStdout } from "./cli-stdout.js";
 import {
-  blockReply,
-  contextReply,
-  hookConfig,
-  hookHosts,
-  parseHookEvent,
-  warnReply,
+  printHookConfig,
+  renderHookReply,
   type HookEvent,
   type HookHost,
   type HookReply,
-} from "./hook/host.js";
+  type HookReplyOptions,
+} from "hookreply";
+import { hookHosts, parseHookEvent } from "./hook/host.js";
 
 const DEFAULT_TIMEOUT_SECONDS = 30;
 /** Diagnostics an edit hook may interrupt the agent with: the ones Doctor proved. */
@@ -77,7 +75,8 @@ export function addHookCommand(
       if (options.printConfig !== undefined) {
         const host = String(options.printConfig);
         if (!isHookHost(host)) throw new Error(`Unknown hook host: ${host}. Use claude or codex.`);
-        writeStdout(hookConfig(host, { ...hookCommands(host, cwd), timeout: 60 }));
+        const { command, commandWindows } = hookCommands(host, cwd);
+        writeStdout(printHookConfig(host, command, { timeout: 60, commandWindows }));
         return;
       }
       const timeout = Number(options.timeout ?? DEFAULT_TIMEOUT_SECONDS);
@@ -85,12 +84,14 @@ export function addHookCommand(
       if (process.stdin.isTTY) {
         throw new Error("vite-doctor hook reads a hook event from stdin. Run it from a hook.");
       }
-      const reply = await answerWithin(timeout, async () =>
-        answerHookEvent(parseHookEvent(await readStdin()), cwd, {
+      const reply = await answerWithin(timeout, async () => {
+        const event = parseHookEvent(await readStdin());
+        const answer = await answerHookEvent(event, cwd, {
           baseline: typeof options.baseline === "string" ? options.baseline : undefined,
           server: options.server ?? doctorProcessRequested([]),
-        }),
-      );
+        });
+        return answer && renderHookReply(event.host, event, answer);
+      });
       if (!reply) return;
       writeStdout(reply.stdout);
       setExitCode(reply.exitCode);
@@ -102,7 +103,7 @@ function isHookHost(host: string): host is HookHost {
   return (hookHosts as readonly string[]).includes(host);
 }
 
-function hookCommands(host: HookHost, root: string) {
+function hookCommands(host: HookHost, root: string): { command: string; commandWindows?: string } {
   if (host === "claude")
     return { command: `"$CLAUDE_PROJECT_DIR"/node_modules/.bin/vite-doctor hook` };
   const powerShellRoot = `'${root.replaceAll("'", "''")}'`;
@@ -159,15 +160,15 @@ async function answerHookEvent(
   event: HookEvent,
   root: string,
   options: HookOptions,
-): Promise<HookReply | undefined> {
-  if (event.kind === "session-start") {
+): Promise<HookReplyOptions | undefined> {
+  if (event.event === "session-start") {
     await recordSessionStart(event, root, options);
     const run = await doctor(["inventory", "--format", "text"], root, options.server);
     if (run.exitCode !== 0) throw new Error(run.stdout.trim() || "vite-doctor inventory failed");
-    return contextReply(event, run.stdout.trimEnd());
+    return { context: run.stdout.trimEnd() };
   }
-  if (event.kind === "edit") return answerEdit(event, root, options);
-  if (event.kind === "stop" && !event.stopHookActive) return answerStop(event, root, options);
+  if (event.event === "post-edit") return answerEdit(event, root, options);
+  if (event.event === "stop" && !event.stopHookActive) return answerStop(event, root, options);
   return undefined;
 }
 
@@ -203,21 +204,23 @@ async function answerStop(event: HookEvent, root: string, options: HookOptions) 
   if (!errors.length) return undefined;
   const command = ["vite-doctor .", ...scope].join(" ");
   if (!start) {
-    return warnReply(
-      describe(
+    return {
+      context: describe(
         `Doctor proved ${count(errors.length, "error")} on lines changed relative to Git HEAD. Without a SessionStart record Doctor cannot tell whether this session added ${errors.length === 1 ? "it" : "them"}, so it does not block:`,
         errors,
         command,
       ),
-    );
+    };
   }
-  return blockReply(
-    describe(
-      `Doctor proved ${count(errors.length, "error")} that ${errors.length === 1 ? "was" : "were"} not there when this session started. Fix ${errors.length === 1 ? "it" : "them"} before you stop:`,
-      errors,
-      command,
-    ),
-  );
+  return {
+    block: {
+      reason: describe(
+        `Doctor proved ${count(errors.length, "error")} that ${errors.length === 1 ? "was" : "were"} not there when this session started. Fix ${errors.length === 1 ? "it" : "them"} before you stop:`,
+        errors,
+        command,
+      ),
+    },
+  };
 }
 
 /** PostToolUse never blocks and only repeats a finding when its severity rises. */
@@ -248,16 +251,15 @@ async function answerEdit(event: HookEvent, root: string, options: HookOptions) 
       ...Object.fromEntries(shown.map(({ fingerprint, severity }) => [fingerprint, severity])),
     },
   });
-  return contextReply(
-    event,
-    describe(
+  return {
+    context: describe(
       `Doctor found ${count(fresh.length, "problem")} in the files you just edited:`,
       fresh,
       files.some((file) => file.includes(","))
         ? "vite-doctor ."
         : `vite-doctor . --files ${shellQuote(files.join(","))}`,
     ),
-  );
+  };
 }
 
 function describe(intro: string, diagnostics: ReportedDiagnostic[], command: string): string {
