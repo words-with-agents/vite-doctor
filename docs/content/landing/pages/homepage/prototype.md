@@ -39,7 +39,7 @@ Based on: `pages/homepage/brief.md`, `product.md`, `features.md`, `story.md`, `r
 
 ## 1. Nav
 
-**Body:** "Vite Doctor | How it works | Pricing | FAQ | Docs"
+**Body:** "Vite Doctor | How it works | FAQ | Docs | Diagnostics | Search"
 
 **CTA Primary:** `Copy prompt` → copies a prompt for your coding agent that runs `npx vite-doctor .`, fixes what it reports and reruns
 
@@ -56,7 +56,7 @@ Based on: `pages/homepage/brief.md`, `product.md`, `features.md`, `story.md`, `r
 **Next to the button:** "Free and MIT. Terminal is read-only. The prompt asks your agent to edit."
 **CTA Secondary:** `Get started` → Get started page for manual install
 
-> **Visual:** NUXT0026 CLI text report with a separate route-keyed before/after diff (`captures/hero-nuxt0026.png`).
+> **Visual:** The build log and monitor share the same counts. Each severity has a pulse while findings remain open. When the run is clean, all four counters turn blue at zero.
 
 ---
 
@@ -74,21 +74,11 @@ Based on: `pages/homepage/brief.md`, `product.md`, `features.md`, `story.md`, `r
 
 **Headline:** "You hand off the task, then fix the diff yourself."
 
-VueUse is installed and `CLAUDE.md` asks for `useClipboard`. The agent still writes `navigator.clipboard`.
+### `CLAUDE.md`
 
-### `package.json` (installed)
+`useClipboard()`
 
-```json
-{ "@vueuse/core": "^13.9.0" }
-```
-
-### `CLAUDE.md` (your rule)
-
-```md
-- Use `useClipboard` from `@vueuse/core` for clipboard actions.
-```
-
-### `components/ShareButton.vue` (agent's edit)
+### `ShareButton.vue` (agent's edit)
 
 ```ts
 async function copyLink() {
@@ -96,7 +86,7 @@ async function copyLink() {
 }
 ```
 
-> **Visual:** Stacked terminal panel showing `@vueuse/core` in `package.json`, the `useClipboard` rule in `CLAUDE.md`, and the agent's `ShareButton.vue` edit calling `navigator.clipboard`, built in HTML
+> **Visual:** The rule in `CLAUDE.md` sits above the edit in `ShareButton.vue`. Underline `navigator.clipboard` on the offending line.
 
 ---
 
@@ -107,7 +97,7 @@ async function copyLink() {
 **Headline:** "Vite Doctor points your agent to the APIs in your repo."
 **Body:** "It checks your code against Vite and the installed stack, then gives your agent a fix and a docs link for each finding."
 
-> **Visual:** Agent terminal fixing NUXT0026 and NUXT0050, built in HTML (file: captures/agent-fix.txt)
+> **Visual:** Agent terminal with links to the NUXT0026 and NUXT0050 diagnostic pages (file: captures/agent-fix.txt)
 
 ---
 
@@ -192,9 +182,6 @@ Scope runs with `--since origin/main` or `--changed`, including findings with ch
 Fail CI with `vite-doctor . --max-warnings 0`, output JSON or SARIF, or run `nuxt doctor` and the `doctor()` Vite plugin.
 
 > **Visual:** Diff-scoped CI demo failing on a NUXT0026 warning (`vite-doctor . --since main --max-warnings 0`) (file: captures/ci-fail.png)
-
-**CTA Primary:** `Copy prompt` → copies a prompt for your coding agent that runs `npx vite-doctor .`, fixes what it reports and reruns
-**Next to the button:** "One command. No config."
 
 ---
 
@@ -290,28 +277,6 @@ median scan across 38 real Nuxt projects
 **Row:** Cost and setup
 **With Vite Doctor:** Free, MIT, one command, no config.
 **Without:** Per-seat AI reviewers or custom lint rules.
-
----
-
-## 13. Pricing
-
-<!-- Layout: single-card -->
-
-**Headline:** "Free and MIT, no paid tier"
-**Subhead:** "One package. No account, no usage caps."
-
-### Everything in Vite Doctor
-
-**Price:** Free, MIT license
-
-- Run `npx vite-doctor .` or `pnpm dlx vite-doctor .` with no install or config
-- All Rule Packs: Nuxt, Vue, Vite, Nitro, H3, Pinia, TypeScript, MCP sources, packages and design systems
-- Agent, text, JSON and SARIF output, plus `--changed` and `--max-warnings 0`
-- `vite-doctor/nuxt`, the `doctor()` Vite plugin, `vite-doctor migrate` and custom extensions
-
-**CTA Primary:** `Copy prompt` → copies a prompt for your coding agent that runs `npx vite-doctor .`, fixes what it reports and reruns
-**Next to the button:** "Nothing to buy. The prompt asks your agent to edit."
-**CTA Secondary:** `Get started` → Get started page for manual install
 
 ---
 
