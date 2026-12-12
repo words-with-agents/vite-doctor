@@ -504,177 +504,156 @@
       }
 
       /* ===== problem =====
-   Variant A of design/explore/04-problem.html, a redraw from Maxi's notes: the headline alone on top, then three open cells on the grid lines,
-   two pains left, the CLAUDE.md file in the middle, two pains right; under 900px the file comes first and the pains stack. */
-      /* The file: the Base terminal frame with a title bar like the Solution run, numbered lines. A rule written again is marked in the gutter
-   in warn, a third time in error. Only the caret moves; every frame is the full file, so ?still needs no hook. */
-      .lp .problem-file {
-        --color-warn: #e2aa53;
-        --color-error: #ff805c;
-        padding: 0;
-        overflow: hidden;
-        font-size: 13px;
-        font-variant-ligatures: none;
-        font-feature-settings: "calt" 0;
+   v4 change round: one concrete failing example in place of the four pains and the repeated CLAUDE.md. The headline on the left, on the
+   right one file view read top to bottom: VueUse is installed, CLAUDE.md asks for useClipboard, the agent's edit still writes
+   navigator.clipboard. The same token is marked in the rule and in the edit, so the story needs no paragraph; under 900px the two stack. */
+      .lp .problem-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+        margin: calc(-1 * var(--space-section)) -32px;
       }
-      .lp .problem-file .file-bar {
-        padding: 10px 20px;
-        border-bottom: 1px solid var(--color-line);
-        color: var(--color-code-dim);
-        font-size: 12px;
+      .lp .problem-head {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        padding: var(--space-section) 48px var(--space-section) 32px;
+        border-right: 1px solid var(--color-grid);
       }
-      .lp .problem-file .file-body {
-        padding: 14px 0 18px;
-        counter-reset: ln;
-        color: var(--color-muted);
+      .lp .problem-head h2 {
+        font-size: 44px;
+        line-height: 1.08;
+        letter-spacing: -0.035em;
+        max-width: 9.5em;
       }
-      .lp .problem-file .l {
-        display: block;
-        min-height: 1.65em;
-        padding: 0 20px 0 calc(48px + 4ch);
-        text-indent: -4ch;
-        white-space: pre-wrap;
-        position: relative;
+      .lp .problem-head p {
+        max-width: 24em;
       }
-      .lp .problem-file .l::before {
-        counter-increment: ln;
-        content: counter(ln);
-        position: absolute;
-        left: 0;
-        width: 34px;
-        text-indent: 0;
-        text-align: right;
-        color: var(--color-code-dim);
-        opacity: 0.55;
-      }
-      .lp .problem-file .l i {
-        font-style: normal;
-        color: var(--color-code-dim);
-      }
-      .lp .problem-file .l b {
-        font-weight: 400;
-        color: var(--color-ink);
-      }
-      .lp .problem-file .l.w {
-        box-shadow: inset 2px 0 var(--color-warn);
-      }
-      .lp .problem-file .l.w::before {
-        color: var(--color-warn);
-        opacity: 1;
-      }
-      .lp .problem-file .l.e {
-        box-shadow: inset 2px 0 var(--color-error);
-      }
-      .lp .problem-file .l.e::before {
-        color: var(--color-error);
-        opacity: 1;
-      }
-      .lp .problem-file .l.now {
-        background: var(--color-surface);
-      }
-      .lp .problem-file .caret {
-        display: inline-block;
-        width: 2px;
-        height: 1.2em;
-        margin-left: 2px;
-        vertical-align: -0.2em;
-        background: var(--color-ink);
-        animation: problem-blink 1.1s steps(1) infinite;
-      }
-      @keyframes problem-blink {
-        0%,
-        60% {
-          opacity: 1;
-        }
-        61%,
-        100% {
-          opacity: 0;
-        }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .lp .problem-file .caret {
-          animation: none;
-        }
-      }
-      .lp .problem-pain h3 {
-        font: var(--text-h3);
-        font-size: 17px;
-        letter-spacing: -0.01em;
-      }
-      .lp .problem-pain p {
-        margin-top: var(--space-sm);
-        font: var(--text-body);
-        font-size: 15px;
-        color: var(--color-muted);
-      }
-      .lp .problem-pain code {
+      .lp .problem-head code {
         font-family: var(--font-mono);
         font-size: 0.86em;
         color: var(--color-ink);
       }
-      @media (max-width: 900px) {
-        .lp .problem-file {
-          font-size: 11px;
-        }
-        .lp .problem-file .file-bar {
-          padding: 10px 12px;
-        }
-        .lp .problem-file .l {
-          padding: 0 12px 0 calc(34px + 4ch);
-        }
-        .lp .problem-file .l::before {
-          width: 22px;
-        }
-      }
-      .lp .problem-head h2 {
-        max-width: 13em;
-      }
-      .lp .problem-grid {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1fr);
-        margin: 56px -32px -96px;
-        border-top: 1px solid var(--color-grid);
-      }
-      .lp .problem-col {
-        display: grid;
-        grid-template-rows: 1fr 1fr;
-      }
-      .lp .problem-pain {
-        padding: 32px;
-      }
-      .lp .problem-pain + .problem-pain {
-        border-top: 1px solid var(--color-grid);
-      }
-      .lp .problem-mid {
+      .lp .problem-stage {
+        padding: 72px 32px 72px 48px;
         display: flex;
         align-items: center;
-        padding: 40px 28px;
-        border-left: 1px solid var(--color-grid);
-        border-right: 1px solid var(--color-grid);
       }
-      .lp .problem-mid .problem-file {
+      .lp .problem-file {
+        --color-error: #ff805c;
         width: 100%;
+        padding: 0;
+        overflow: hidden;
+        font-variant-ligatures: none;
+        font-feature-settings: "calt" 0;
+      }
+      .lp .problem-hunk + .problem-hunk {
+        border-top: 1px solid var(--color-line);
+      }
+      .lp .problem-hunk figcaption,
+      .lp .problem-hunk .problem-path {
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 9px 20px;
+        border-bottom: 1px solid var(--color-line);
+        color: var(--color-code-dim);
+        font-size: 12px;
+      }
+      .lp .problem-hunk .problem-path b {
+        font-weight: 400;
+        color: var(--color-muted);
+      }
+      .lp .problem-hunk pre {
+        margin: 0;
+        padding: 14px 20px 16px;
+        font: inherit;
+        font-size: 14px;
+        color: var(--color-muted);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .lp .problem-hunk pre .n {
+        display: inline-block;
+        width: 3ch;
+        margin-right: 1.5ch;
+        text-align: right;
+        color: var(--color-code-dim);
+        opacity: 0.6;
+      }
+      .lp .problem-hunk pre b {
+        font-weight: 400;
+        color: var(--color-ink);
+      }
+      .lp .problem-hunk .bad {
+        color: var(--color-ink);
+        text-decoration: underline wavy var(--color-error);
+        text-decoration-thickness: 1px;
+        text-underline-offset: 4px;
+      }
+      .lp .problem-hunk .want {
+        color: var(--color-primary);
+      }
+      /* The agent's edit: the largest type of the file, the added line it got wrong marked in error. */
+      .lp .problem-hunk.is-edit {
+        background: var(--color-background);
+      }
+      .lp .problem-hunk.is-edit pre {
+        padding: 18px 20px 22px;
+        font-size: 17px;
+        line-height: 1.75;
+        color: var(--color-ink);
+      }
+      /* A wrapped line continues under its code, past the + gutter. */
+      .lp .problem-hunk.is-edit .l {
+        display: block;
+        margin: 0 -20px;
+        padding: 0 20px 0 calc(20px + 8.5ch);
+        text-indent: -8.5ch;
+      }
+      .lp .problem-hunk.is-edit .l.x {
+        background: rgba(255, 128, 92, 0.07);
+        box-shadow: inset 2px 0 var(--color-error);
+      }
+      .lp .problem-hunk.is-edit .l.x .n {
+        color: var(--color-error);
+        opacity: 1;
       }
       @media (max-width: 900px) {
         .lp .problem-grid {
-          grid-template-columns: 1fr;
-          margin: 40px -20px -64px;
+          grid-template-columns: minmax(0, 1fr);
+          margin: -64px -20px;
         }
-        .lp .problem-mid {
-          order: -1;
-          padding: 24px 20px;
-          border: 0;
-          border-bottom: 1px solid var(--color-grid);
+        .lp .problem-head {
+          padding: 64px 20px 32px;
+          border-right: 0;
         }
-        .lp .problem-col {
-          display: block;
+        .lp .problem-head h2 {
+          font-size: 32px;
         }
-        .lp .problem-pain {
-          padding: 28px 20px;
+        .lp .problem-stage {
+          padding: 0 20px 64px;
         }
-        .lp .problem-col + .problem-col,
-        .lp .problem-mid + .problem-col {
-          border-top: 1px solid var(--color-grid);
+        .lp .problem-hunk figcaption,
+        .lp .problem-hunk .problem-path {
+          padding: 9px 12px;
+          font-size: 11px;
+        }
+        .lp .problem-hunk pre {
+          padding: 12px 12px 14px;
+          font-size: 12px;
+        }
+        .lp .problem-hunk.is-edit pre {
+          padding: 14px 12px 16px;
+          font-size: 13px;
+        }
+        .lp .problem-hunk.is-edit .l {
+          margin: 0 -12px;
+          padding: 0 12px 0 calc(12px + 7ch);
+          text-indent: -7ch;
+        }
+        .lp .problem-hunk pre .n {
+          width: 2ch;
+          margin-right: 1ch;
         }
       }
 
@@ -768,6 +747,13 @@
       }
       .lp .solution-out .t-ok {
         color: var(--color-primary);
+      }
+      /* No empty rows: each tool call opens its group with a little air above it. */
+      .lp .solution-out .t-call {
+        margin-top: 0.7em;
+      }
+      .lp .solution-out .solution-src {
+        margin-top: 1.2em;
       }
       @media (min-width: 901px) {
         .lp .solution-head h2 em {
@@ -931,14 +917,27 @@
         white-space: pre;
         overflow: hidden;
       }
-      .lp .how-it-works-out::after {
+      /* Curtains on the two cut edges, right and bottom: they peak at 60% of the panel colour, so the cut text stays readable under them. */
+      .lp .how-it-works-out::after,
+      .lp .how-it-works-shot::after {
         content: "";
         position: absolute;
+        pointer-events: none;
+        --curtain: color-mix(in srgb, var(--color-dark) 60%, transparent);
+      }
+      .lp .how-it-works-out::after {
         top: 0;
         right: 0;
         bottom: 0;
-        width: 48px;
-        background: linear-gradient(to right, transparent, var(--color-dark));
+        width: 72px;
+        background: linear-gradient(to right, transparent, var(--curtain));
+      }
+      .lp .how-it-works-shot::after {
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 96px;
+        background: linear-gradient(to bottom, transparent, var(--curtain));
       }
       .lp #how-it-works .t-ink {
         color: var(--color-ink);
@@ -1044,7 +1043,8 @@
 
       /* ===== features =====
    Variant B of design/explore/08-features.html: one large card for the agent report, four smaller cards with a short snippet.
-   The last cell holds only the Base main button and its line: the full Copy prompt box is already in the hero and in How it works. */
+   v4: the report is a short, valid JSON excerpt of the real capture, set beside its words across the full width; the four small cards go two by two under it.
+   The Base main button and its line sit under the grid: the full Copy prompt box is already in the hero and in How it works. */
       /* The severity tokens of brand.md, for the lines inside the terminals. */
       .lp #features {
         --color-error: #ff805c;
@@ -1101,34 +1101,41 @@
       }
       .lp .features-grid {
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: var(--space-lg);
       }
       .lp .features-big {
-        grid-column: 1 / span 2;
-        grid-row: 1 / span 2;
-        display: flex;
-        flex-direction: column;
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+        gap: 32px;
+        align-items: center;
         padding: 32px;
-      }
-      .lp .features-big .features-text {
-        max-width: 560px;
       }
       .lp .features-big p {
         font: var(--text-lede);
       }
       .lp .features-big .term {
-        margin-top: 32px;
-        flex: 1;
-        font-size: 13px;
-        padding: 22px 24px;
-        min-height: 420px;
+        font-size: 12.5px;
+        padding: 18px 24px 20px;
+        font-variant-ligatures: none;
+        font-feature-settings: "calt" 0;
       }
-      /* The docs and remediation lines of the report, lit up in blue. */
+      .lp .features-big .term::after {
+        display: none;
+      }
+      /* One JSON line per block; a long string wraps under its own key, never off the card. */
+      .lp .features-big .term .j,
       .lp .features-big .term .hl {
         display: block;
         margin: 0 -24px;
-        padding: 0 24px;
+        padding: 0 24px 0 calc(24px + 6ch);
+        text-indent: -6ch;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      /* The docs and remediation lines of the report, lit up in blue. */
+      .lp .features-big .term .hl {
         background: rgba(71, 191, 255, 0.07);
         box-shadow: inset 2px 0 var(--color-primary);
       }
@@ -1147,13 +1154,6 @@
       .lp .features-small .term::after {
         width: 24px;
       }
-      /* CI gate has the longest text: it spans the last two columns, so the bottom row has no empty cell. */
-      .lp .features-wide {
-        grid-column: span 2;
-      }
-      .lp .features-wide p {
-        max-width: 480px;
-      }
       /* The main button and its line, under the bento. */
       .lp .features-cta {
         margin-top: var(--space-xl);
@@ -1168,15 +1168,30 @@
         }
         .lp .features-big {
           grid-column: auto;
-          grid-row: auto;
+          grid-template-columns: minmax(0, 1fr);
+          gap: var(--space-lg);
           padding: var(--space-lg);
         }
+        /* On a phone the JSON keeps its lines and scrolls inside the panel, as a code block does. */
         .lp .features-big .term {
-          min-height: 0;
-          max-height: 360px;
+          font-size: 11px;
+          padding: 0;
+          overflow-x: auto;
         }
-        .lp .features-wide {
-          grid-column: auto;
+        .lp .features-big .term pre {
+          display: inline-block;
+          min-width: 100%;
+          padding: 14px 0 16px;
+        }
+        .lp .features-big .term pre > .c {
+          padding: 0 12px;
+        }
+        .lp .features-big .term .j,
+        .lp .features-big .term .hl {
+          margin: 0;
+          padding: 0 16px 0 12px;
+          text-indent: 0;
+          white-space: pre;
         }
         .lp .features-cta {
           margin-top: var(--space-lg);
@@ -1184,7 +1199,8 @@
       }
 
       /* ===== showcase =====
-   Variant C of design/explore/09-showcase.html: a list led by the rule code, one row per bug on the grid lines. The number and rule on the left, the title and Before/After in the middle, the real diff on the right. */
+   Variant C of design/explore/09-showcase.html: a list led by the rule code, one row per bug on the grid lines. The number and rule on the left, the title and one line in the middle, the real diff on the right.
+   v4: the diffs do the work, so they take the widest column and the largest code type of the section. */
       /* The diff panel: the Base .term frame, the file and rule line of the capture on top, removed lines dim, added lines blue. */
       .lp .showcase-diff {
         padding: 0;
@@ -1199,8 +1215,9 @@
       }
       .lp .showcase-diff pre {
         margin: 0;
-        padding: 14px 0;
+        padding: 16px 0 18px;
         font: inherit;
+        font-size: 13px;
       }
       /* JetBrains Mono ligatures would turn => and </ into glyphs that are not in the capture. */
       .lp .showcase-diff,
@@ -1251,10 +1268,6 @@
         font-size: 15px;
         color: var(--color-muted);
       }
-      .lp .showcase-ba b {
-        font-weight: 500;
-        color: var(--color-ink);
-      }
       .lp .showcase-head {
         text-align: center;
         margin: 0 auto;
@@ -1273,7 +1286,7 @@
       }
       .lp .showcase-row {
         display: grid;
-        grid-template-columns: 184px 1fr 1.25fr;
+        grid-template-columns: 172px minmax(0, 4fr) minmax(0, 7fr);
         align-items: start;
         border-bottom: 1px solid var(--color-grid);
       }
@@ -1298,10 +1311,11 @@
       .lp .showcase-rule {
         font: var(--text-code);
         color: var(--color-code-dim);
+        white-space: nowrap;
       }
       .lp .showcase-text {
         display: grid;
-        gap: 14px;
+        gap: 10px;
         padding-right: 8px;
       }
       .lp .showcase-text h3 {
@@ -1406,6 +1420,30 @@
         }
         .lp .numbers-cell p {
           margin-top: 14px;
+        }
+      }
+
+      .lp .numbers-cell:has(.npm-history) {
+        position: relative;
+        isolation: isolate;
+        overflow: hidden;
+      }
+      .lp .npm-history {
+        position: absolute;
+        inset: auto 0 0;
+        width: 100%;
+        height: 83%;
+        color: var(--color-primary);
+        z-index: -1;
+        pointer-events: none;
+      }
+      .lp .numbers-cell:has(.npm-history) p {
+        color: var(--color-ink);
+        text-shadow: 0 1px 3px var(--color-dark);
+      }
+      @media (max-width: 430px) {
+        .lp .numbers-n {
+          font-size: clamp(24px, 8.3vw, 36px);
         }
       }
       /* ===== comparison =====
@@ -1884,6 +1922,325 @@
           align-items: center;
         }
       }
+      /* Documentation shares the frame, typography and terminal styles of the homepage. */
+      .lp :focus-visible {
+        outline: 2px solid var(--color-primary);
+        outline-offset: 3px;
+      }
+      .lp #nav {
+        position: relative;
+        z-index: 3;
+      }
+      .lp .docs-menu {
+        position: relative;
+      }
+      .lp .docs-menu summary {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        min-height: 36px;
+        list-style: none;
+        color: var(--color-muted);
+        font: var(--text-label);
+        font-weight: 400;
+        cursor: pointer;
+      }
+      .lp .docs-menu summary::-webkit-details-marker {
+        display: none;
+      }
+      .lp .docs-menu summary svg {
+        width: 14px;
+        height: 14px;
+      }
+      .lp .docs-menu[open] summary svg {
+        transform: rotate(180deg);
+      }
+      .lp .docs-menu[open] summary,
+      .lp .docs-menu summary:hover {
+        color: var(--color-ink);
+      }
+      .lp .docs-menu .docs-list {
+        position: absolute;
+        top: calc(100% + 12px);
+        right: -16px;
+        width: 366px;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        padding: 8px;
+        background: var(--color-surface);
+        border: 1px solid var(--color-line);
+        border-radius: var(--rounded-md);
+        box-shadow: 0 16px 40px rgb(0 0 0 / 35%);
+        max-height: calc(100dvh - 90px);
+        overflow-y: auto;
+      }
+      .lp #nav .docs-list a,
+      .lp #docs .docs-list a {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 0 12px;
+        min-height: 44px;
+        border-radius: 6px;
+        color: var(--color-ink);
+        text-decoration: none;
+        font: var(--text-label);
+        font-weight: 400;
+      }
+      .lp #nav .docs-list a:hover,
+      .lp #docs .docs-list a:hover {
+        background: var(--color-line);
+      }
+      .lp #docs .docs-list a[aria-current] {
+        color: var(--color-primary);
+        background: rgb(71 191 255 / 9%);
+      }
+      .lp .docs-list svg {
+        flex: none;
+      }
+      .lp #docs {
+        min-height: 100dvh;
+      }
+      .lp #docs header {
+        border-bottom: 1px solid var(--color-grid);
+        display: flex;
+        align-items: center;
+        padding: 0 32px;
+        min-height: 78px;
+        gap: 20px;
+        color: var(--color-muted);
+        font: var(--text-label);
+      }
+      .lp #docs a {
+        color: var(--color-ink);
+        text-decoration: none;
+      }
+      .lp #docs .guide-logo {
+        font-size: 19px;
+        letter-spacing: -0.02em;
+      }
+      .lp #docs b,
+      .lp #docs .guide-more a:hover {
+        color: var(--color-primary);
+        font-weight: inherit;
+      }
+      .lp #docs .guide-return {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        margin-left: auto;
+      }
+      .lp .guides {
+        display: grid;
+        grid-template-columns: 248px minmax(0, 1fr);
+      }
+      .lp .guides nav {
+        padding: 22px 18px;
+        border-right: 1px solid var(--color-grid);
+      }
+      .lp .guide-main {
+        padding: 48px clamp(36px, 6vw, 96px) 72px;
+        min-width: 0;
+      }
+      .lp .guides h1 {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        font: var(--text-h2);
+        letter-spacing: -0.03em;
+        outline: none;
+      }
+      .lp .guides h1 svg {
+        width: 36px;
+        height: 36px;
+      }
+      .lp .guides p {
+        font: var(--text-lede);
+        color: var(--color-muted);
+        margin: 18px 0 36px;
+        max-width: 60ch;
+      }
+      .lp .guides h2 {
+        font: var(--text-label);
+        font-weight: 400;
+        margin: 24px 0 10px;
+      }
+      .lp .guide-block .term {
+        padding: 16px 54px 16px 18px;
+      }
+      .lp .guide-block pre,
+      .lp .guide-block code {
+        font: var(--text-code);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .lp .guide-block code span {
+        color: var(--color-muted);
+      }
+      .lp .guide-block .copy-code {
+        position: absolute;
+        top: 5px;
+        right: 5px;
+        width: 44px;
+        height: 44px;
+        background: transparent;
+        color: var(--color-muted);
+        border: none;
+        border-radius: 5px;
+        cursor: pointer;
+      }
+      .lp .guide-block .copy-code svg {
+        width: 16px;
+        height: 16px;
+      }
+      .lp .guide-block .copy-code:hover {
+        color: var(--color-primary);
+        background: var(--color-surface);
+      }
+      .lp .guide-more {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 24px;
+        padding-top: 30px;
+        font: var(--text-label);
+      }
+      .lp .widget .tabs button {
+        cursor: pointer;
+        color: inherit;
+        background: none;
+        border: 0;
+        padding: 0;
+        font: inherit;
+      }
+      .lp .widget .tabs select {
+        color-scheme: dark;
+        margin-left: auto;
+        padding: 0 6px;
+        border: 0;
+        border-left: 1px solid var(--color-line);
+        background: var(--color-surface);
+        color: var(--color-ink);
+        font: var(--text-code);
+        font-size: 12px;
+        cursor: pointer;
+      }
+      @media (max-width: 430px) {
+        .lp .widget .tabs span {
+          padding-inline: 8px;
+        }
+        .lp .widget:has(select:not([hidden])) .widget-row {
+          flex-direction: column;
+          align-items: flex-start;
+        }
+        .lp .widget:has(select:not([hidden])) .widget-row .btn {
+          align-self: stretch;
+        }
+      }
+      .lp .widget-row code {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      @media (max-width: 900px) {
+        .lp #nav .nav {
+          gap: 16px;
+          padding: 14px 18px;
+        }
+        .lp .docs-menu {
+          position: static;
+        }
+        .lp .docs-menu summary {
+          min-height: 44px;
+        }
+        .lp .docs-menu .docs-list {
+          left: auto;
+          right: 0;
+          top: 100%;
+          max-width: 100%;
+        }
+        .lp #docs header {
+          padding: 0 20px;
+          min-height: 72px;
+        }
+        .lp .guides {
+          grid-template-columns: 100%;
+        }
+        .lp .guides nav {
+          padding: 8px 12px;
+          overflow-x: auto;
+          display: flex;
+          border: 0;
+          border-bottom: 1px solid var(--color-grid);
+        }
+        .lp .guides nav a {
+          white-space: nowrap;
+          flex-shrink: 0;
+        }
+        .lp .guide-main {
+          padding: 32px 20px 56px;
+        }
+        .lp .guides h1 {
+          font-size: 32px;
+        }
+      }
+      @media (max-width: 480px) {
+        .lp #nav .nav {
+          gap: 12px;
+          padding-inline: 12px;
+        }
+        .lp #nav .logo {
+          font-size: 17px;
+        }
+        .lp #nav .nav .btn {
+          padding-inline: 12px;
+          font-size: 13px;
+        }
+        .lp #docs header span {
+          display: none;
+        }
+        .lp #nav .docs-list a {
+          padding-inline: 8px;
+          gap: 8px;
+          font-size: 13px;
+        }
+        .lp .guide-block code {
+          font-size: 12px;
+        }
+        .lp .guides nav {
+          mask-image: linear-gradient(
+            to right,
+            transparent,
+            black 10px,
+            black calc(100% - 10px),
+            transparent
+          );
+        }
+      }
+      @media (max-width: 365px) {
+        .lp #nav .nav {
+          gap: 8px;
+          padding-inline: 8px;
+        }
+        .lp #nav .logo {
+          font-size: 15px;
+        }
+        .lp .problem-hunk .problem-path {
+          flex-wrap: wrap;
+          gap: 4px;
+        }
+        .lp .how-it-works-text code {
+          overflow-wrap: anywhere;
+        }
+        .lp #nav .nav .btn {
+          padding-inline: 9px;
+          font-size: 12px;
+        }
+        .lp #nav .docs-list a {
+          font-size: 12px;
+          padding-inline: 4px;
+          gap: 5px;
+        }
+      }
     </style>
     <!-- The canvas harness of brand/hero.html, unchanged. ?t=<ms> freezes time for screenshots, ?still shows the clean state. -->
     <script>
@@ -1921,9 +2278,9 @@
             };
           },
           clear() {
-            return [...root.querySelectorAll(".copy, .nav .logo, .nav a, .trust")].map((el) =>
-              env.rect(el),
-            );
+            return [
+              ...root.querySelectorAll(".copy, .nav .logo, .nav > a, .nav summary, .trust"),
+            ].map((el) => env.rect(el));
           },
         };
         const bg = make(env);
@@ -1931,6 +2288,7 @@
           start = null;
         const paint = (t) => bg.frame(t);
         const resize = () => {
+          if (!page.clientWidth) return;
           env.dpr = Math.min(devicePixelRatio || 1, 2);
           env.width = page.clientWidth;
           env.height = page.clientHeight;
@@ -2085,6 +2443,61 @@
                 <span class="logo">Vite <b>Doctor</b></span>
                 <a href="#how-it-works">How it works</a><a href="#pricing">Pricing</a
                 ><a href="#faq">FAQ</a>
+                <details class="docs-menu">
+                  <summary>
+                    Docs
+                    <svg aria-hidden="true" width="20" height="20">
+                      <use href="#guide-chevron-down" />
+                    </svg>
+                  </summary>
+                  <div class="docs-list">
+                    <a href="#docs-cli"
+                      ><svg aria-hidden="true" width="20" height="20"><use href="#guide-cli" /></svg
+                      >CLI</a
+                    ><a href="#docs-vite"
+                      ><svg aria-hidden="true" width="20" height="20">
+                        <use href="#guide-vite" /></svg
+                      >Vite</a
+                    ><a href="#docs-vue"
+                      ><svg aria-hidden="true" width="20" height="20"><use href="#guide-vue" /></svg
+                      >Vue</a
+                    ><a href="#docs-nuxt"
+                      ><svg aria-hidden="true" width="20" height="20">
+                        <use href="#guide-nuxt" /></svg
+                      >Nuxt</a
+                    ><a href="#docs-nitro"
+                      ><svg aria-hidden="true" width="20" height="20">
+                        <use href="#guide-nitro" /></svg
+                      >Nitro</a
+                    ><a href="#docs-h3"
+                      ><svg aria-hidden="true" width="20" height="20"><use href="#guide-h3" /></svg
+                      >H3</a
+                    ><a href="#docs-pinia"
+                      ><svg aria-hidden="true" width="20" height="20">
+                        <use href="#guide-pinia" /></svg
+                      >Pinia</a
+                    ><a href="#docs-vitest"
+                      ><svg aria-hidden="true" width="20" height="20">
+                        <use href="#guide-vitest" /></svg
+                      >Vitest</a
+                    ><a href="#docs-typescript"
+                      ><svg aria-hidden="true" width="20" height="20">
+                        <use href="#guide-typescript" /></svg
+                      >TypeScript</a
+                    ><a href="#docs-design-system"
+                      ><svg aria-hidden="true" width="20" height="20">
+                        <use href="#guide-design-system" /></svg
+                      >Design system</a
+                    ><a href="#docs-mcp"
+                      ><svg aria-hidden="true" width="20" height="20"><use href="#guide-mcp" /></svg
+                      >MCP</a
+                    ><a href="#docs-package"
+                      ><svg aria-hidden="true" width="20" height="20">
+                        <use href="#guide-package" /></svg
+                      >Package</a
+                    >
+                  </div>
+                </details>
                 <button class="btn">Copy prompt</button>
               </nav>
             </header>
@@ -2105,12 +2518,12 @@
                   <p class="next">
                     Free and MIT. Terminal is read-only. The prompt asks your agent to edit.
                   </p>
-                  <p class="ctas2"><a class="btn-secondary" href="#">Get started</a></p>
+                  <p class="ctas2"><a class="btn-secondary" href="#docs-cli">Get started</a></p>
                 </div>
                 <div class="term"></div>
               </div>
               <p id="trust-line" class="trust">
-                <span data-live="npm.week">56,196</span> npm downloads in the last 7 days.
+                <span data-live="npm.week">53,794</span> npm downloads in the last 7 days.
               </p>
             </section>
           </div>
@@ -2121,8 +2534,8 @@
      and its report comes out code by code: 335 diagnostics from Vite, Vue, TypeScript, Pinia and the design system. Each
      code beats once as it comes out and then joins the rotation, so the trace races. Every abnormal beat is the VITE0009
      spike; blockers spike highest, info lowest.
-   - Below, without clearing, `npx vite-doctor . --watch` is typed. The big number and the row counts wait for its first
-     summary (348: Doctor finds 13 the build did not print). Each save prints its rerun and summary in place of the last;
+   - The big number and the row counts start at a grey 0 and climb as the build prints each code. Below, without clearing,
+     `npx vite-doctor . --watch` is typed; its first summary adds 13 the build did not print (348). Each save prints its rerun and summary in place of the last;
      the Codes line loses the codes it fixed, and so does the build report above. The number drops and the rhythm slows;
      at 0 the beats are normal sinus and blue.
    - Beats are never closer than MIN, so 348 codes read as a racing pulse, not a smear. Once Doctor runs, the build
@@ -2156,7 +2569,6 @@
             const DOC = roll.querySelector(".doctor"),
               START = +DOC.dataset.at,
               ENTER = +DOC.dataset.enter,
-              SHOWN = +roll.querySelector(".codes").dataset.at,
               CLEAN = +roll.dataset.clean,
               LOOP = CLEAN + 4400,
               FADE = 500,
@@ -2649,20 +3061,18 @@
                 }
 
                 // The big number: diagnostics out and still open, in the worst open severity's colour, blue at 0. It jumps on each change.
-                // The numbers wait for Doctor's own summary: the build only races the trace.
                 const ok = l >= CLEAN,
                   open = openAt(l),
-                  bad = worst(l),
-                  shown = l >= SHOWN;
-                let change = shown ? SHOWN : -Infinity;
+                  bad = worst(l);
+                let change = -Infinity;
                 for (const d of DIAG) {
                   if (d.at <= l && d.at > change) change = d.at;
                   if (d.fixed <= l && d.fixed > change) change = d.fixed;
                 }
                 const p = env.reduced ? 0 : swell(l - lastBeat(l)),
                   pop = env.reduced ? 0 : swell(l - change);
-                if (shown && (open || ok)) {
-                  const big = ok ? BLUE : COLOR[bad],
+                {
+                  const big = ok ? BLUE : open ? COLOR[bad] : GREY,
                     txt = String(open);
                   ctx.textAlign = "right";
                   ctx.font = "300 44px Inter, system-ui, sans-serif";
@@ -2674,9 +3084,9 @@
                   ctx.translate(cx, cy);
                   ctx.scale(sc, sc);
                   ctx.translate(-cx, -cy);
-                  ctx.shadowColor = rgba(big, 0.7 * Math.max(p, pop) * vis);
+                  ctx.shadowColor = rgba(big, 0.7 * Math.max(p, pop));
                   ctx.shadowBlur = 26 * Math.max(p, pop);
-                  ctx.fillStyle = rgba(big, (0.8 + 0.2 * p) * vis);
+                  ctx.fillStyle = rgba(big, 0.8 + 0.2 * p);
                   ctx.fillText(txt, col.right, col.base);
                   ctx.restore();
                 }
@@ -2687,10 +3097,10 @@
                   if (r.main) continue;
                   const cnt = openAt(l, r.sev),
                     c = ok ? BLUE : cnt ? COLOR[r.sev] : GREY;
-                  ctx.fillStyle = rgba(c, (0.22 + 0.3 * r.strength + (cnt ? 0.2 : 0)) * vis);
+                  ctx.fillStyle = rgba(c, 0.22 + 0.3 * r.strength + (cnt ? 0.2 : 0));
                   ctx.fillText(r.label, col.right - gap, r.y + 4);
-                  ctx.fillStyle = rgba(c, (0.4 + 0.5 * r.strength) * vis);
-                  if (shown) ctx.fillText(String(cnt), col.right, r.y + 4);
+                  ctx.fillStyle = rgba(c, 0.4 + 0.5 * r.strength);
+                  ctx.fillText(String(cnt), col.right, r.y + 4);
                 }
               },
             };
@@ -2698,87 +3108,37 @@
         </script>
       </div>
 
-      <section id="problem" class="section" data-flow="grid" data-bg="background">
+      <section id="problem" class="section" data-flow="visual-right" data-bg="background">
         <div class="frame">
-          <div class="section-head problem-head">
-            <h2>You hand off the task, then <em>fix the diff yourself</em>.</h2>
-          </div>
           <div class="problem-grid">
-            <div class="problem-col">
-              <div class="problem-pain">
-                <h3>It skips the APIs you installed</h3>
-                <p>
-                  VueUse is in <code>package.json</code>. The agent still writes
-                  <code>navigator.clipboard</code>, not <code>useClipboard</code>.
-                </p>
-              </div>
-              <div class="problem-pain">
-                <h3>Rules in CLAUDE.md don't stick</h3>
-                <p>
-                  You add "use X, not Y" to <code>CLAUDE.md</code> or <code>AGENTS.md</code>. A few
-                  prompts later, you're repeating it in chat.
-                </p>
-              </div>
+            <div class="section-head problem-head">
+              <h2>You hand off the task, then <em>fix the diff yourself</em>.</h2>
+              <p>
+                VueUse is installed and <code>CLAUDE.md</code> asks for <code>useClipboard</code>.
+                The agent still writes <code>navigator.clipboard</code>.
+              </p>
             </div>
-            <div class="problem-mid">
-              <figure class="term problem-file" aria-label="CLAUDE.md">
-                <div class="file-pane">
-                  <div class="file-bar">CLAUDE.md</div>
-                  <div class="file-body">
-                    <span class="l"
-                      ><i>-</i> use <i>`</i><b>useClipboard</b><i>`</i>, not <i>`</i
-                      ><b>navigator.clipboard</b><i>`</i></span
-                    >
-                    <span class="l"
-                      ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
-                      ><i>`</i></span
-                    >
-                    <span class="l"
-                      ><i>-</i> use <i>`</i><b>&lt;NuxtLink&gt;</b><i>`</i>, not <i>`</i
-                      ><b>&lt;a&gt;</b><i>`</i></span
-                    >
-                    <span class="l"></span>
-                    <span class="l w"
-                      ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
-                      ><i>`</i></span
-                    >
-                    <span class="l w"
-                      ><i>-</i> use <i>`</i><b>&lt;NuxtLink&gt;</b><i>`</i>, not <i>`</i
-                      ><b>&lt;a&gt;</b><i>`</i></span
-                    >
-                    <span class="l"></span>
-                    <span class="l w"
-                      ><i>-</i> use <i>`</i><b>useClipboard</b><i>`</i>, not <i>`</i
-                      ><b>navigator.clipboard</b><i>`</i></span
-                    >
-                    <span class="l e"
-                      ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
-                      ><i>`</i></span
-                    >
-                    <span class="l"></span>
-                    <span class="l e now"
-                      ><i>-</i> use <i>`</i><b>useFetch</b><i>`</i>, not <i>`</i><b>$fetch</b
-                      ><i>`</i><span class="caret"></span
-                    ></span>
+            <div class="problem-stage">
+              <figure
+                class="term problem-file"
+                aria-label="VueUse is installed and CLAUDE.md asks for useClipboard, but the agent's edit still calls navigator.clipboard"
+                data-stand-in="Stacked terminal panel showing @vueuse/core in package.json, the useClipboard rule in CLAUDE.md, and the agent's ShareButton.vue edit calling navigator.clipboard, built in HTML"
+              >
+                <div class="problem-hunk">
+                  <div class="problem-path"><b>package.json</b><span>installed</span></div>
+                  <pre>{ "<b>@vueuse/core</b>": "^13.9.0" }</pre>
+                </div>
+                <div class="problem-hunk">
+                  <div class="problem-path"><b>CLAUDE.md</b><span>your rule</span></div>
+                  <pre>- Use <span class="want">`useClipboard`</span> from `<b>@vueuse/core</b>` for clipboard actions.</pre>
+                </div>
+                <div class="problem-hunk is-edit">
+                  <div class="problem-path">
+                    <b>components/ShareButton.vue</b><span>agent's edit</span>
                   </div>
+                  <pre><span class="l"><span class="n">+</span>async function copyLink() {</span><span class="l x"><span class="n">+</span>  await <span class="bad">navigator.clipboard</span><wbr />.writeText(link.value)</span><span class="l"><span class="n">+</span>}</span></pre>
                 </div>
               </figure>
-            </div>
-            <div class="problem-col">
-              <div class="problem-pain">
-                <h3>Diffs that look right, then break</h3>
-                <p>
-                  It compiles and passes review, then hits users with hydration mismatches, double
-                  fetches, or full-app reloads.
-                </p>
-              </div>
-              <div class="problem-pain">
-                <h3>Back to reviewing every line</h3>
-                <p>
-                  A few missed bugs and you're back to checking every diff by hand, fixing it or
-                  rolling it back.
-                </p>
-              </div>
             </div>
           </div>
         </div>
@@ -2790,8 +3150,8 @@
           <div class="section-head solution-head">
             <h2>Vite Doctor points your agent to <em>the APIs in your repo</em>.</h2>
             <p>
-              It checks against the Nuxt, Vue, Vite, Nitro and H3 versions installed in your repo,
-              then gives your agent a fix and docs link for each finding.
+              It checks your code against Vite and the installed stack, then gives your agent a fix
+              and a docs link for each finding.
             </p>
           </div>
           <div class="solution-stage">
@@ -2803,11 +3163,9 @@
                   Fix each finding with its fix and docs link, then run the same command again until
                   it reports clean.</span
                 >
-                <span class="l"></span>
                 <span class="l t-call"
                   ><b>● Bash</b> npx -y vite-doctor@0.3.1 . --since main --format agent</span
                 >
-                <span class="l"></span>
                 <span class="l" style="--i: 4"> <i>⎿</i> status: findings · 2 warnings</span>
                 <span class="l" style="--i: 5">
                   NUXT0026 app/pages/[chain]/drops/featured.vue:4</span
@@ -2815,9 +3173,6 @@
                 <span class="l" style="--i: 5">
                   NUXT0050 app/pages/[chain]/drops/featured.vue:9</span
                 >
-                <span class="l"></span>
-                <span class="l t-call"><b>● Read</b> app/pages/[chain]/drops/featured.vue</span>
-                <span class="l"></span>
                 <span class="l t-call"><b>● Edit</b> app/pages/[chain]/drops/featured.vue</span>
                 <span class="l t-del" style="--i: 6">
                   - const featured = await $fetch('/api/genart/list', { query: { featured: true }
@@ -2827,7 +3182,6 @@
                   + const { data: featured } = await useFetch('/api/genart/list', { query: {
                   featured: true } })</span
                 >
-                <span class="l"></span>
                 <span class="l t-call"><b>● Edit</b> app/pages/[chain]/drops/featured.vue</span>
                 <span class="l t-del" style="--i: 6">
                   - &lt;a href="/"&gt;Back to home&lt;/a&gt;</span
@@ -2835,26 +3189,18 @@
                 <span class="l t-add" style="--i: 6">
                   + &lt;NuxtLink to="/"&gt;Back to home&lt;/NuxtLink&gt;</span
                 >
-                <span class="l"></span>
                 <span class="l t-call"><b>● Edit</b> app/pages/[chain]/drops/featured.vue</span>
                 <span class="l t-del" style="--i: 6"> - in featured.data"</span>
                 <span class="l t-add" style="--i: 6"> + in featured?.data"</span>
-                <span class="l"></span>
                 <span class="l t-call"
-                  ><b>● Bash</b> npx -y vite-doctor@0.3.1 . --since main --format agent 2&gt;&amp;1
-                  | grep -v '^npm warn' | head -c 1500</span
+                  ><b>● Bash</b> npx -y vite-doctor@0.3.1 . --since main --format agent</span
                 >
-                <span class="l"></span>
                 <span class="l" style="--i: 4">
                   <i>⎿</i> <span class="t-ok">status: clean</span></span
                 >
-                <span class="l"></span>
-                <span class="l" style="--i: 0"
-                  >vite-doctor now reports `clean`. I didn't run lint or typecheck, and I haven't
-                  committed anything.</span
+                <span class="l t-dim solution-src" style="--i: 0"
+                  >real Claude Code run, 7 turns, 28 s · trimmed</span
                 >
-                <span class="l t-dim" style="--i: 0">…</span>
-                <span class="l t-dim" style="--i: 0">(real Claude Code run, 7 turns, 28 s)</span>
               </div>
             </figure>
           </div>
@@ -2876,10 +3222,7 @@
                   <code>pnpm dlx vite-doctor .</code> from the Terminal tab.
                 </p>
               </div>
-              <div
-                class="widget how-it-works-prompt"
-                data-stand-in="Prompt box with 'Copy prompt' and 'Terminal' tabs"
-              >
+              <div class="widget how-it-works-prompt">
                 <div class="tabs"><span class="on">Copy prompt</span><span>Terminal</span></div>
                 <p class="how-it-works-ptext">
                   Run <code>npx vite-doctor . --format agent</code>. Follow any <code>more</code> or
@@ -3023,42 +3366,21 @@ Nuxt compatibility: 4 (config)
               <div class="features-text">
                 <h3>Agent report</h3>
                 <p>
-                  Inside Claude Code, Cursor or Codex, it switches to
-                  <code>--format agent</code> and prints a compact report with fixes, docs links and
-                  verify commands.
+                  Switches to <code>--format agent</code> in Claude Code, Cursor or Codex with
+                  fixes, docs and verify commands.
                 </p>
               </div>
               <div
                 class="term"
-                data-stand-in="Excerpt from --format agent showing remediation and docs (see the capture notes in captures/README.md for focused verification) (file: captures/agent-report.png)"
+                data-stand-in="Compact pretty JSON excerpt from --format agent with summary counts on one line, highlighting docs and remediation (see the capture notes in captures/README.md for focused verification) (file: captures/agent-report.png)"
               >
-                <pre><span class="c">$ npx vite-doctor . --since main --format agent   (selected excerpt)</span>
-
-{
-  <span class="m">"schema":</span> "vite-doctor.agent/v3",
-  <span class="m">"status":</span> "findings",
-  <span class="m">"summary":</span> {
-    <span class="m">"blocker":</span> 0,
-    <span class="m">"error":</span> 0,
-    <span class="m">"warn":</span> <span class="w">2</span>,
-    <span class="m">"info":</span> 0,
-    <span class="m">"fixable":</span> 1
-  },
-  <span class="m">"groups":</span> [
-    {
-      <span class="m">"code":</span> <span class="w">"NUXT0026"</span>,
-      <span class="m">"rule":</span> "nuxt/fetch/no-raw-fetch-in-setup",
-      <span class="m">"title":</span> "Use Nuxt data fetching primitives for SSR render data",
-      <span class="m">"severity":</span> <span class="w">"warn"</span>,
-<span class="hl">      <span class="m">"docs":</span> "https://vite-doctor.onmax.me/diagnostics/NUXT0026",</span><span class="hl">      <span class="m">"remediation":</span> "Replace with await useFetch(...) or await useAsyncData(key, () => $fetch(...)).",</span></pre>
+                <pre><span class="c">$ npx vite-doctor . --since main --format agent   (selected fields)</span>
+<span class="j">{</span><span class="j">  <span class="m">"status":</span> "findings",</span><span class="j">  <span class="m">"summary":</span> { <span class="m">"blocker":</span> 0, <span class="m">"error":</span> 0, <span class="m">"warn":</span> <span class="w">2</span>, <span class="m">"info":</span> 0, <span class="m">"fixable":</span> 1 },</span><span class="j">  <span class="m">"groups":</span> [{</span><span class="j">    <span class="m">"code":</span> <span class="w">"NUXT0026"</span>,</span><span class="hl">    <span class="m">"docs":</span> "https://vite-doctor.onmax.me/diagnostics/NUXT0026",</span><span class="hl">    <span class="m">"remediation":</span> "Replace with await useFetch(...) or await useAsyncData(key, () =&gt; $fetch(...)).",</span><span class="j">    <span class="m">"diagnostics":</span> [{</span><span class="j">      <span class="m">"location":</span> { <span class="m">"path":</span> "app/pages/[chain]/drops/featured.vue", <span class="m">"line":</span> 4 }</span><span class="j">    }]</span><span class="j">  }]</span><span class="j">}</span></pre>
               </div>
             </article>
             <article class="card features-small">
               <h3>Rule Packs</h3>
-              <p>
-                Nuxt, Vue, Vite, Nitro, H3, Pinia and TypeScript. Every finding has a code like
-                <code>NUXT0026</code> or <code>VITE0005</code> and links to its docs and fix.
-              </p>
+              <p>Every code links to a fix and docs.</p>
               <div
                 class="term"
                 data-stand-in="Rule Pack list showing Nuxt, Vue, Vite, Nitro, H3 (file: captures/rule-packs.png)"
@@ -3074,8 +3396,8 @@ total               <b>273</b> <span class="m">rules</span></pre>
             <article class="card features-small">
               <h3>Framework detection</h3>
               <p>
-                Resolves the <code>nuxt</code>, <code>nitropack</code> and <code>h3</code> versions
-                your repo loads. Rules follow your upgrades with no config file to maintain.
+                Resolves installed <code>nuxt</code>, <code>nitropack</code> and <code>h3</code>
+                versions with no config file.
               </p>
               <div
                 class="term"
@@ -3091,10 +3413,8 @@ total               <b>273</b> <span class="m">rules</span></pre>
             <article class="card features-small">
               <h3>Findings tied to the diff</h3>
               <p>
-                Use <code>--since origin/main</code> for a branch diff or <code>--changed</code> for
-                staged, unstaged, and untracked changes against <code>HEAD</code>. Findings can also
-                point to unchanged code when its supporting evidence, such as a lockfile resolution,
-                changed.
+                Scope runs with <code>--since origin/main</code> or <code>--changed</code>,
+                including findings with changed supporting evidence.
               </p>
               <div
                 class="term"
@@ -3105,12 +3425,11 @@ total               <b>273</b> <span class="m">rules</span></pre>
 Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1</pre>
               </div>
             </article>
-            <article class="card features-small features-wide">
+            <article class="card features-small">
               <h3>CI gate</h3>
               <p>
-                Fail CI on warnings with <code>vite-doctor . --max-warnings 0</code>, or output JSON
-                and SARIF. Also ships as <code>vite-doctor/nuxt</code> with
-                <code>nuxt doctor</code> and the <code>doctor()</code> Vite plugin.
+                Fail CI with <code>vite-doctor . --max-warnings 0</code>, output JSON or SARIF, or
+                run <code>nuxt doctor</code> and the <code>doctor()</code> Vite plugin.
               </p>
               <div
                 class="term"
@@ -3144,16 +3463,8 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
               <div class="showcase-text">
                 <h3>Hydration mismatch on a saved filter panel</h3>
                 <p class="showcase-ba">
-                  <b>Before:</b> The server rendered the panel closed on <code>/graph</code>. During
-                  client setup, <code>useLocalStorage("graph-filters-expanded", false)</code>
-                  read the saved open state, so hydration didn't match the server HTML.
-                </p>
-                <p class="showcase-ba">
-                  <b>After:</b>
-                  <code
-                    >useLocalStorage("graph-filters-expanded", false, { initOnMounted: true })</code
-                  >
-                  waits for mount so HTML matches.
+                  Anyone who left the panel open hit a hydration mismatch on every visit to
+                  <code>/graph</code>.
                 </p>
               </div>
               <figure
@@ -3172,13 +3483,8 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
               <div class="showcase-text">
                 <h3>Date frozen at build time</h3>
                 <p class="showcase-ba">
-                  <b>Before:</b> <code>const date = new Date().toDateString()</code> ran at
-                  prerender time. A day after deploy, visitors hit a hydration mismatch and a
-                  jumping date.
-                </p>
-                <p class="showcase-ba">
-                  <b>After:</b> Wrap <code>new Date().toDateString()</code> in
-                  <code>&lt;ClientOnly&gt;</code> so static HTML doesn't freeze the build date.
+                  From the day after each deploy, visitors saw a jumping date and a hydration
+                  mismatch.
                 </p>
               </div>
               <figure
@@ -3197,12 +3503,8 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
               <div class="showcase-text">
                 <h3>Double fetch on every SSR load</h3>
                 <p class="showcase-ba">
-                  <b>Before:</b> Top-level <code>await $fetch(...)</code> ran twice. SSR waited for
-                  the server request, and hydration waited for the repeated request in the browser.
-                </p>
-                <p class="showcase-ba">
-                  <b>After:</b> Wrap it in <code>await useAsyncData(...)</code> so the server result
-                  travels in the Nuxt payload.
+                  The server fetched the list, then the browser fetched it again while hydration
+                  waited.
                 </p>
               </div>
               <figure
@@ -3221,11 +3523,8 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
               <div class="showcase-text">
                 <h3>Logo link reloading the whole SPA</h3>
                 <p class="showcase-ba">
-                  <b>Before:</b> <code>&lt;a href="/"&gt;</code> reloaded the whole app on every
-                  click, four lines above a <code>&lt;NuxtLink&gt;</code> in the same file.
-                </p>
-                <p class="showcase-ba">
-                  <b>After:</b> <code>&lt;NuxtLink to="/"&gt;</code> keeps navigation client-side.
+                  Clicking the logo restarted the app from scratch, reloading JS and plugins every
+                  time.
                 </p>
               </div>
               <figure
@@ -3240,7 +3539,7 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
         </div>
       </section>
 
-      <!-- Live numbers: each data-live span (npm.week, npm.month, rules.nuxt) shows today's value and will be filled from one /api/stats endpoint later (step 11+). -->
+      <!-- npm download history, 7- and 30-day totals sampled weekly through 2026-12-11. -->
       <section id="numbers" class="section" data-flow="grid" data-bg="dark">
         <div class="frame">
           <div class="section-head">
@@ -3248,11 +3547,73 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
           </div>
           <div class="numbers-row">
             <div class="numbers-cell">
-              <div class="numbers-n"><span data-live="npm.week">56,196</span></div>
+              <svg
+                class="npm-history"
+                role="img"
+                viewBox="0 0 312 132"
+                preserveAspectRatio="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <title>
+                  vite-doctor on npm · rolling 7-day downloads, Dec 2025 – Dec 2026 · 53,794 through
+                  2026-12-11
+                </title>
+                <defs>
+                  <linearGradient id="area-week" x2="0" y2="1">
+                    <stop stop-color="currentColor" stop-opacity=".28" />
+                    <stop offset="1" stop-color="currentColor" stop-opacity=".015" />
+                  </linearGradient>
+                </defs>
+                <polygon
+                  points="0,132 0,126.0 6,126.0 12,126.0 18,126.0 24,126.0 30,126.0 36,126.0 42,126.0 48,126.0 54,126.0 60,126.0 66,126.0 72,126.0 78,126.0 84,126.0 90,126.0 96,126.0 102,126.0 108,126.0 114,126.0 120,126.0 126,126.0 132,125.3 138,125.9 144,126.0 150,124.5 156,124.3 162,124.1 168,124.9 174,124.9 180,124.6 186,124.4 192,124.1 198,123.1 204,122.2 210,123.4 216,124.2 222,123.8 228,123.1 234,120.9 240,118.6 246,110.5 252,85.1 258,86.8 264,101.0 270,77.9 276,66.4 282,89.2 288,89.0 294,92.2 300,87.1 306,48.6 312,9.0 312,132"
+                  fill="url(#area-week)"
+                />
+                <polyline
+                  points="0,126.0 6,126.0 12,126.0 18,126.0 24,126.0 30,126.0 36,126.0 42,126.0 48,126.0 54,126.0 60,126.0 66,126.0 72,126.0 78,126.0 84,126.0 90,126.0 96,126.0 102,126.0 108,126.0 114,126.0 120,126.0 126,126.0 132,125.3 138,125.9 144,126.0 150,124.5 156,124.3 162,124.1 168,124.9 174,124.9 180,124.6 186,124.4 192,124.1 198,123.1 204,122.2 210,123.4 216,124.2 222,123.8 228,123.1 234,120.9 240,118.6 246,110.5 252,85.1 258,86.8 264,101.0 270,77.9 276,66.4 282,89.2 288,89.0 294,92.2 300,87.1 306,48.6 312,9.0"
+                  stroke="currentColor"
+                  fill="none"
+                  stroke-opacity=".62"
+                  stroke-width="1.5"
+                  stroke-linejoin="round"
+                  vector-effect="non-scaling-stroke"
+                />
+              </svg>
+              <div class="numbers-n"><span data-live="npm.week">53,794</span></div>
               <p>npm downloads, last 7 days</p>
             </div>
             <div class="numbers-cell">
-              <div class="numbers-n"><span data-live="npm.month">122,568</span></div>
+              <svg
+                class="npm-history"
+                role="img"
+                viewBox="0 0 312 132"
+                preserveAspectRatio="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <title>
+                  vite-doctor on npm · rolling 30-day downloads, Dec 2025 – Dec 2026 · 127,730
+                  through 2026-12-11
+                </title>
+                <defs>
+                  <linearGradient id="area-month" x2="0" y2="1">
+                    <stop stop-color="currentColor" stop-opacity=".28" />
+                    <stop offset="1" stop-color="currentColor" stop-opacity=".015" />
+                  </linearGradient>
+                </defs>
+                <polygon
+                  points="0,132 0,126.0 6,126.0 12,126.0 18,126.0 24,126.0 30,126.0 36,126.0 42,126.0 48,126.0 54,126.0 60,126.0 66,126.0 72,126.0 78,126.0 84,126.0 90,126.0 96,126.0 102,126.0 108,126.0 114,126.0 120,126.0 126,126.0 132,125.7 138,125.7 144,125.6 150,125.0 156,124.5 162,123.9 168,123.4 174,123.4 180,123.4 186,123.6 192,123.4 198,122.5 204,121.4 210,121.1 216,121.2 222,121.2 228,121.7 234,120.5 240,118.3 246,112.8 252,96.5 258,82.2 264,73.8 270,59.1 276,47.4 282,50.8 288,46.4 294,48.2 300,58.2 306,43.4 312,9.0 312,132"
+                  fill="url(#area-month)"
+                />
+                <polyline
+                  points="0,126.0 6,126.0 12,126.0 18,126.0 24,126.0 30,126.0 36,126.0 42,126.0 48,126.0 54,126.0 60,126.0 66,126.0 72,126.0 78,126.0 84,126.0 90,126.0 96,126.0 102,126.0 108,126.0 114,126.0 120,126.0 126,126.0 132,125.7 138,125.7 144,125.6 150,125.0 156,124.5 162,123.9 168,123.4 174,123.4 180,123.4 186,123.6 192,123.4 198,122.5 204,121.4 210,121.1 216,121.2 222,121.2 228,121.7 234,120.5 240,118.3 246,112.8 252,96.5 258,82.2 264,73.8 270,59.1 276,47.4 282,50.8 288,46.4 294,48.2 300,58.2 306,43.4 312,9.0"
+                  stroke="currentColor"
+                  fill="none"
+                  stroke-opacity=".62"
+                  stroke-width="1.5"
+                  stroke-linejoin="round"
+                  vector-effect="non-scaling-stroke"
+                />
+              </svg>
+              <div class="numbers-n"><span data-live="npm.month">127,730</span></div>
               <p>npm downloads, last 30 days</p>
             </div>
             <div class="numbers-cell">
@@ -3438,10 +3799,7 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
                 </button>
                 <p class="next">Nothing to buy. The prompt asks your agent to edit.</p>
               </div>
-              <a
-                class="btn-secondary"
-                href="#get-started"
-                title="Get started page for manual install"
+              <a class="btn-secondary" href="#docs-cli" title="Get started page for manual install"
                 >Get started</a
               >
             </div>
@@ -3523,10 +3881,7 @@ Codes: <span class="w">NUXT0026</span> ×1, <span class="w">NUXT0050</span> ×1<
             </div>
             <p class="next">Free, MIT, no install.</p>
             <p class="final-cta-ctas2">
-              <a
-                class="btn-secondary"
-                href="#get-started"
-                title="Get started page for manual install"
+              <a class="btn-secondary" href="#docs-cli" title="Get started page for manual install"
                 >Get started</a
               >
             </p>
@@ -3557,12 +3912,1067 @@ Summary
         <div class="frame">
           <span class="logo">Vite <b>Doctor</b></span>
           <nav aria-label="Footer">
-            <a href="#">Get started</a><a href="#">Rule Packs</a><a href="#">Diagnostics</a
-            ><a href="#">CLI</a><a href="#">GitHub</a><a href="#">npm</a>
+            <a href="#docs-cli">Get started</a><a href="#docs-vite">Rule Packs</a
+            ><a href="https://vite-doctor.onmax.me/cli/reports" target="_blank" rel="noopener"
+              >Diagnostics</a
+            ><a href="#docs-cli">CLI</a
+            ><a
+              href="https://github.com/words-with-agents/vite-doctor"
+              target="_blank"
+              rel="noopener"
+              >GitHub</a
+            ><a href="https://www.npmjs.com/package/vite-doctor" target="_blank" rel="noopener"
+              >npm</a
+            >
           </nav>
-          <a class="footer-license" href="#">MIT License</a>
+          <a
+            class="footer-license"
+            href="https://github.com/words-with-agents/vite-doctor/blob/main/LICENSE"
+            target="_blank"
+            rel="noopener"
+            >MIT License</a
+          >
         </div>
       </footer>
     </main>
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="0"
+      height="0"
+      aria-hidden="true"
+      style="position: absolute"
+    >
+      <symbol id="guide-cli" viewBox="0 0 24 24">
+        <path
+          fill="none"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          d="M12 19h8M4 17l6-6l-6-6"
+        />
+      </symbol>
+      <symbol id="guide-vite" viewBox="0 0 256 257">
+        <defs>
+          <linearGradient id="SVGmrugVdcL" x1="-.828%" x2="57.636%" y1="7.652%" y2="78.411%">
+            <stop offset="0%" stop-color="#41D1FF" />
+            <stop offset="100%" stop-color="#BD34FE" />
+          </linearGradient>
+          <linearGradient id="SVGqn4NsbfA" x1="43.376%" x2="50.316%" y1="2.242%" y2="89.03%">
+            <stop offset="0%" stop-color="#FFEA83" />
+            <stop offset="8.333%" stop-color="#FFDD35" />
+            <stop offset="100%" stop-color="#FFA800" />
+          </linearGradient>
+        </defs>
+        <path
+          fill="url(#SVGmrugVdcL)"
+          d="M255.153 37.938L134.897 252.976c-2.483 4.44-8.862 4.466-11.382.048L.875 37.958c-2.746-4.814 1.371-10.646 6.827-9.67l120.385 21.517a6.5 6.5 0 0 0 2.322-.004l117.867-21.483c5.438-.991 9.574 4.796 6.877 9.62"
+        />
+        <path
+          fill="url(#SVGqn4NsbfA)"
+          d="M185.432.063L96.44 17.501a3.27 3.27 0 0 0-2.634 3.014l-5.474 92.456a3.268 3.268 0 0 0 3.997 3.378l24.777-5.718c2.318-.535 4.413 1.507 3.936 3.838l-7.361 36.047c-.495 2.426 1.782 4.5 4.151 3.78l15.304-4.649c2.372-.72 4.652 1.36 4.15 3.788l-11.698 56.621c-.732 3.542 3.979 5.473 5.943 2.437l1.313-2.028l72.516-144.72c1.215-2.423-.88-5.186-3.54-4.672l-25.505 4.922c-2.396.462-4.435-1.77-3.759-4.114l16.646-57.705c.677-2.35-1.37-4.583-3.769-4.113"
+        />
+      </symbol>
+      <symbol id="guide-vue" viewBox="0 0 256 221">
+        <path fill="#41b883" d="M204.8 0H256L128 220.8L0 0h97.92L128 51.2L157.44 0z" />
+        <path fill="#41b883" d="m0 0l128 220.8L256 0h-51.2L128 132.48L50.56 0z" />
+        <path fill="#35495e" d="M50.56 0L128 133.12L204.8 0h-47.36L128 51.2L97.92 0z" />
+      </symbol>
+      <symbol id="guide-nuxt" viewBox="0 0 256 168">
+        <path
+          fill="#00dc82"
+          d="M143.618 167.029h95.166c3.023 0 5.992-.771 8.61-2.237a16.96 16.96 0 0 0 6.302-6.115a16.3 16.3 0 0 0 2.304-8.352c0-2.932-.799-5.811-2.312-8.35L189.778 34.6a16.97 16.97 0 0 0-6.301-6.113a17.6 17.6 0 0 0-8.608-2.238c-3.023 0-5.991.772-8.609 2.238a16.96 16.96 0 0 0-6.3 6.113l-16.342 27.473l-31.95-53.724a17 17 0 0 0-6.304-6.112A17.64 17.64 0 0 0 96.754 0c-3.022 0-5.992.772-8.61 2.237a17 17 0 0 0-6.303 6.112L2.31 141.975a16.3 16.3 0 0 0-2.31 8.35c0 2.932.793 5.813 2.304 8.352a16.96 16.96 0 0 0 6.302 6.115a17.6 17.6 0 0 0 8.61 2.237h59.737c23.669 0 41.123-10.084 53.134-29.758l29.159-48.983l15.618-26.215l46.874 78.742h-62.492zm-67.64-26.24l-41.688-.01L96.782 35.796l31.181 52.492l-20.877 35.084c-7.976 12.765-17.037 17.416-31.107 17.416"
+        />
+      </symbol>
+      <symbol id="guide-nitro" viewBox="0 0 32 32">
+        <g fill="none">
+          <g clip-path="url(#SVGkRCCwb7V)">
+            <path
+              fill="url(#SVGNBA4McBv)"
+              fill-rule="evenodd"
+              d="M28.173 5.616C22.438-1.107 12.34-1.907 5.617 3.828s-7.524 15.834-1.789 22.557s15.834 7.523 22.557 1.788s7.523-15.834 1.788-22.557m-7.97 8.398c.616 0 1.01.668.7 1.202l-.089.153l-6.038 9.935a.62.62 0 0 1-.529.297h-.576a.604.604 0 0 1-.585-.755l1.638-6.335a.8.8 0 0 0-.774-1h-2.517a.8.8 0 0 1-.774-1l2.472-9.565a.74.74 0 0 1 .716-.544q.061 0 .107.002h2.535a.8.8 0 0 1 .793.908l-.016.114l-.966 5.653a.8.8 0 0 0 .788.935z"
+              clip-rule="evenodd"
+            />
+            <path
+              fill="url(#SVGNBA4McBv)"
+              fill-rule="evenodd"
+              d="M28.173 5.616C22.438-1.107 12.34-1.907 5.617 3.828s-7.524 15.834-1.789 22.557s15.834 7.523 22.557 1.788s7.523-15.834 1.788-22.557m-7.97 8.398c.616 0 1.01.668.7 1.202l-.089.153l-6.038 9.935a.62.62 0 0 1-.529.297h-.576a.604.604 0 0 1-.585-.755l1.638-6.335a.8.8 0 0 0-.774-1h-2.517a.8.8 0 0 1-.774-1l2.472-9.565a.74.74 0 0 1 .716-.544q.061 0 .107.002h2.535a.8.8 0 0 1 .793.908l-.016.114l-.966 5.653a.8.8 0 0 0 .788.935z"
+              clip-rule="evenodd"
+            />
+            <mask
+              id="SVGuTXxjcYA"
+              width="32"
+              height="33"
+              x="0"
+              y="0"
+              maskUnits="userSpaceOnUse"
+              style="mask-type: alpha"
+            >
+              <path
+                fill="url(#SVGi1dKgdyN)"
+                d="M16 32.001c8.837 0 16-7.163 16-16s-7.163-16-16-16s-16 7.163-16 16s7.163 16 16 16"
+              />
+            </mask>
+            <g filter="url(#SVG8MnTXcNb)" mask="url(#SVGuTXxjcYA)">
+              <path
+                fill="#fff"
+                d="M.89 10.741a16 16 0 1 0 30.365.434l-4.652 1.471a11.12 11.12 0 1 1-21.106-.3z"
+              />
+            </g>
+          </g>
+          <defs>
+            <radialGradient
+              id="SVGNBA4McBv"
+              cx="0"
+              cy="0"
+              r="1"
+              gradientTransform="matrix(31.2006 0 0 318.168 3.2 16)"
+              gradientUnits="userSpaceOnUse"
+            >
+              <stop stop-color="#31b2f3" />
+              <stop offset=".474" stop-color="#f27cec" />
+              <stop offset="1" stop-color="#fd6641" />
+            </radialGradient>
+            <radialGradient
+              id="SVGi1dKgdyN"
+              cx="0"
+              cy="0"
+              r="1"
+              gradientTransform="matrix(31.2 0 0 318.162 3.2 16.001)"
+              gradientUnits="userSpaceOnUse"
+            >
+              <stop stop-color="#f27cec" />
+              <stop offset=".484" stop-color="#31b2f3" />
+              <stop offset="1" stop-color="#7d7573" />
+            </radialGradient>
+            <clipPath id="SVGkRCCwb7V"><path fill="#fff" d="M0 0h32v32H0z" /></clipPath>
+            <filter
+              id="SVG8MnTXcNb"
+              width="52"
+              height="41.26"
+              x="-10"
+              y=".741"
+              color-interpolation-filters="sRGB"
+              filterUnits="userSpaceOnUse"
+            >
+              <feFlood flood-opacity="0" result="BackgroundImageFix" />
+              <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
+              <feGaussianBlur result="effect1_foregroundBlur_7_821" stdDeviation="5" />
+            </filter>
+          </defs>
+        </g>
+      </symbol>
+      <symbol id="guide-h3" viewBox="0 0 32 32">
+        <g fill="none">
+          <path
+            fill="#feb804"
+            d="M17.42 13.51s7.243-11.603 7.407-11.893c.165-.29.2-.822-.255-.822c-.454 0-11.737 11.518-11.737 11.518l-8.013 4.75s-.537.33-.455.742c.083.413.443.43.608.43s8.713-.045 9.21-.06c.617-.018.465.86.465.86L9.24 27.54s-2.362 3.27-2.362 3.492c0 .328.394.49.762.27c.285-.17 18.71-15.782 19.523-16.854c.22-.293.332-1.063-.576-1.063s-8.134 2.105-8.134 2.105z"
+          />
+          <path
+            fill="#ffc927"
+            d="M16.153 12.588c-.223.305-.283.815.197.845c.477.027 10.237-.046 10.237-.046s-6.972 6.408-9.082 8.32c-2.11 1.913-9.097 8.108-9.567 8.546c-.46.43-.878.825-1.048.77c-.027-.008-.062-.155.595-1.238c.6-.988 6.36-10.64 6.585-11.005s.422-.675.535-.845c.112-.17.477-1.098-.283-1.098s-9.5.226-9.5.226s6.038-5.123 7.783-6.5C14.35 9.185 24.24.794 24.573.794c.332 0-8.195 11.485-8.42 11.793"
+          />
+          <path
+            fill="#ffe567"
+            d="M15.863 17.688c.45-.648.892-.695 1.16-.535c.345.207.38.684-.055 1.262c-.686.915-5.72 7.653-5.913 7.89c-.365.45-.902.253-.553-.4c.293-.54 4.896-7.547 5.36-8.218m-7.156-1.315c-.862.577-1.665-.286-1.087-.918c.577-.633 4.368-3.787 5.135-4.44c.768-.652 5.248-4.55 5.595-4.83c.46-.37.745.005.455.39c-.288.385-3.455 3.55-4.852 4.835c-1.08.995-4.426 4.413-5.246 4.962"
+          />
+        </g>
+      </symbol>
+      <symbol id="guide-pinia" viewBox="0 0 256 331">
+        <defs>
+          <linearGradient id="SVGlph9Sf5o" x1="55.342%" x2="42.817%" y1="0%" y2="42.863%">
+            <stop offset="0%" stop-color="#52ce63" />
+            <stop offset="100%" stop-color="#51a256" />
+          </linearGradient>
+          <linearGradient id="SVGWDHq4cKS" x1="55.349%" x2="42.808%" y1="0%" y2="42.863%">
+            <stop offset="0%" stop-color="#52ce63" />
+            <stop offset="100%" stop-color="#51a256" />
+          </linearGradient>
+          <linearGradient id="SVGUFY2CcaJ" x1="50%" x2="50%" y1="0%" y2="58.811%">
+            <stop offset="0%" stop-color="#8ae99c" />
+            <stop offset="100%" stop-color="#52ce63" />
+          </linearGradient>
+          <linearGradient id="SVGObkTWdMq" x1="51.378%" x2="44.585%" y1="17.473%" y2="100%">
+            <stop offset="0%" stop-color="#ffe56c" />
+            <stop offset="100%" stop-color="#ffc63a" />
+          </linearGradient>
+        </defs>
+        <path
+          fill="url(#SVGlph9Sf5o)"
+          d="M67.56 173.328c30.366-2.985 41.08-27.648 44.735-64.823c3.654-37.175-21.174-70.814-31.502-69.799s-43.15 40.322-46.805 77.497c-3.654 37.175 3.205 60.11 33.572 57.125"
+          transform="rotate(-38 72.877 106.136)"
+        />
+        <path
+          fill="url(#SVGWDHq4cKS)"
+          d="M184.454 186.277c30.367 2.986 36.394-20.032 32.74-57.207c-3.655-37.175-35.645-76.4-45.973-77.415s-35.989 32.542-32.334 69.717s15.201 61.92 45.567 64.905"
+          transform="rotate(52 178.34 119.085)"
+        />
+        <path
+          fill="url(#SVGUFY2CcaJ)"
+          d="M129.232 151.601c27.341 0 34.878-26.184 34.878-67.013S138.531 3.745 129.232 3.745S93.605 43.758 93.605 84.588c0 40.829 8.286 67.013 35.627 67.013"
+          transform="rotate(7 128.858 77.673)"
+        />
+        <path
+          fill="url(#SVGObkTWdMq)"
+          d="M113.386 330.307c56.896 0 103.038-16.528 103.038-91.482s-46.142-136.462-103.038-136.462c-56.897 0-103.002 61.507-103.002 136.462s46.105 91.482 103.002 91.482"
+        />
+        <ellipse cx="165.427" cy="216.677" fill="#eaadcc" rx="14.717" ry="6.845" />
+        <ellipse
+          cx="57.273"
+          cy="212.57"
+          fill="#eaadcc"
+          rx="14.717"
+          ry="6.845"
+          transform="rotate(7 57.273 212.57)"
+        />
+        <path
+          d="M96.265 210.285a2.054 2.054 0 1 0-3.406 2.295c3.151 4.676 7.998 7.39 14.373 8.119c6.348.725 12.016-.902 16.877-4.852a2.054 2.054 0 1 0-2.59-3.187c-3.998 3.249-8.563 4.559-13.82 3.958c-5.23-.598-8.986-2.7-11.434-6.333M65.819 178.63a14.67 14.67 0 0 1 10.55 3.945a14.67 14.67 0 0 1 4.672 10.25a14.67 14.67 0 0 1-3.945 10.55a14.67 14.67 0 0 1-10.25 4.672a14.67 14.67 0 0 1-10.55-3.945a14.67 14.67 0 0 1-4.671-10.25a14.67 14.67 0 0 1 3.944-10.55a14.67 14.67 0 0 1 10.25-4.672"
+        />
+        <path
+          fill="#fff"
+          d="M66.59 190.932a4.792 4.792 0 1 0-9.579.336a4.792 4.792 0 0 0 9.579-.336"
+        />
+        <path
+          d="M154.99 182.366a14.67 14.67 0 0 1 10.55 3.944a14.67 14.67 0 0 1 4.672 10.25a14.67 14.67 0 0 1-3.945 10.551a14.67 14.67 0 0 1-10.25 4.671a14.67 14.67 0 0 1-10.55-3.945a14.67 14.67 0 0 1-4.672-10.25a14.67 14.67 0 0 1 3.945-10.55a14.67 14.67 0 0 1 10.25-4.671"
+        />
+        <path
+          fill="#fff"
+          d="M65.71 175.552c9.824-.343 18.066 7.342 18.409 17.165s-7.342 18.065-17.166 18.408s-18.064-7.342-18.407-17.166c-.343-9.823 7.341-18.064 17.164-18.407m12.252 17.38c-.224-6.423-5.613-11.448-12.037-11.223c-6.422.224-11.447 5.612-11.222 12.035c.224 6.424 5.612 11.448 12.035 11.224s11.448-5.612 11.224-12.036m76.921-13.645c9.824-.343 18.065 7.342 18.408 17.165s-7.342 18.065-17.165 18.408s-18.065-7.342-18.408-17.165s7.342-18.065 17.165-18.408m12.251 17.38c-.224-6.423-5.612-11.447-12.036-11.223s-11.448 5.613-11.223 12.036s5.612 11.448 12.035 11.224c6.424-.225 11.448-5.613 11.224-12.037"
+        />
+        <path
+          fill="#fff"
+          d="M155.762 194.668a4.792 4.792 0 1 0-9.578.335a4.792 4.792 0 0 0 9.578-.335"
+        />
+        <path
+          fill="#ecb732"
+          d="m38.083 243.16l22.33 23.235l16.022-17.044a3.765 3.765 0 0 1 5.486 5.157l-16.283 17.324l23.1 24.036a3.765 3.765 0 1 1-5.43 5.218l-22.834-23.761l-10.725 11.41a3.765 3.765 0 1 1-5.486-5.158l10.986-11.688l-22.595-23.511a3.765 3.765 0 1 1 5.43-5.218m149.956 0a3.765 3.765 0 1 1 5.429 5.218l-22.596 23.511l10.988 11.688a3.765 3.765 0 0 1-.042 5.201l-.123.121a3.765 3.765 0 0 1-5.322-.165l-10.725-11.41l-22.834 23.762a3.765 3.765 0 0 1-5.197.222l-.127-.116a3.765 3.765 0 0 1-.105-5.324l23.1-24.036l-16.284-17.324a3.765 3.765 0 0 1 .042-5.2l.123-.121a3.765 3.765 0 0 1 5.321.164l16.021 17.044z"
+        />
+        <path
+          fill="#ffc73b"
+          d="M136.602 126.74a3.765 3.765 0 0 1 0 5.323l-17.53 17.531l10.684 10.686a3.765 3.765 0 0 1 .12 5.2l-.12.125a3.765 3.765 0 0 1-5.324 0l-10.686-10.686l-10.686 10.686a3.765 3.765 0 1 1-5.324-5.325l10.685-10.686l-17.53-17.53a3.765 3.765 0 0 1-.12-5.2l.12-.125a3.765 3.765 0 0 1 5.324 0l17.531 17.53l17.531-17.53a3.765 3.765 0 0 1 5.325 0"
+        />
+      </symbol>
+      <symbol id="guide-vitest" viewBox="0 0 256 234">
+        <path
+          fill="#fcc72b"
+          d="m192.115 70.808l-61.2 88.488a5.27 5.27 0 0 1-2.673 2.002a5.3 5.3 0 0 1-3.343-.005a5.25 5.25 0 0 1-2.66-2.01a5.2 5.2 0 0 1-.903-3.203l2.45-48.854l-39.543-8.386a5.26 5.26 0 0 1-2.292-1.118a5.22 5.22 0 0 1-1.83-4.581a5.2 5.2 0 0 1 .895-2.383L142.218 2.27a5.28 5.28 0 0 1 6.016-1.996a5.24 5.24 0 0 1 2.66 2.01c.643.942.96 2.066.903 3.203l-2.45 48.855l39.542 8.386a5.26 5.26 0 0 1 2.293 1.117a5.21 5.21 0 0 1 1.829 4.582a5.2 5.2 0 0 1-.896 2.382"
+        />
+        <path
+          fill="#729b1b"
+          d="M128.025 233.537a12.36 12.36 0 0 1-8.763-3.63l-57.828-57.823a12.39 12.39 0 0 1 .023-17.5a12.394 12.394 0 0 1 17.5-.024l49.068 49.061L234.917 96.733a12.39 12.39 0 0 1 17.523 17.524l-115.655 115.65a12.34 12.34 0 0 1-8.76 3.63"
+        />
+        <path
+          fill="#729b1b"
+          fill-opacity=".5"
+          d="M127.975 233.537a12.36 12.36 0 0 0 8.763-3.63l57.828-57.823a12.4 12.4 0 0 0 3.605-8.754a12.395 12.395 0 0 0-12.375-12.376a12.4 12.4 0 0 0-8.755 3.606l-49.066 49.061L21.082 96.733a12.392 12.392 0 0 0-17.524 17.524l115.656 115.65a12.35 12.35 0 0 0 8.76 3.63"
+        />
+      </symbol>
+      <symbol id="guide-typescript" viewBox="0 0 32 32">
+        <path
+          fill="#007acc"
+          d="M23.827 8.243a4.4 4.4 0 0 1 2.223 1.281a6 6 0 0 1 .852 1.143c.011.045-1.534 1.083-2.471 1.662c-.034.023-.169-.124-.322-.35a2.01 2.01 0 0 0-1.67-1c-1.077-.074-1.771.49-1.766 1.433a1.3 1.3 0 0 0 .153.666c.237.49.677.784 2.059 1.383c2.544 1.095 3.636 1.817 4.31 2.843a5.16 5.16 0 0 1 .416 4.333a4.76 4.76 0 0 1-3.932 2.815a11 11 0 0 1-2.708-.028a6.53 6.53 0 0 1-3.616-1.884a6.3 6.3 0 0 1-.926-1.371a3 3 0 0 1 .327-.208c.158-.09.756-.434 1.32-.761l1.024-.6l.214.312a4.8 4.8 0 0 0 1.35 1.292a3.3 3.3 0 0 0 3.458-.175a1.545 1.545 0 0 0 .2-1.974c-.276-.395-.84-.727-2.443-1.422a8.8 8.8 0 0 1-3.349-2.055a4.7 4.7 0 0 1-.976-1.777a7.1 7.1 0 0 1-.062-2.268a4.33 4.33 0 0 1 3.644-3.374a9 9 0 0 1 2.691.084m-8.343 1.483l.011 1.454h-4.63v13.148H7.6V11.183H2.97V9.755a14 14 0 0 1 .04-1.466c.017-.023 2.832-.034 6.245-.028l6.211.017Z"
+        />
+      </symbol>
+      <symbol id="guide-design-system" viewBox="0 0 24 24">
+        <g
+          fill="none"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+        >
+          <path d="M11 17a4 4 0 0 1-8 0V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2Z" />
+          <path d="M16.7 13H19a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H7m0-4h.01" />
+          <path
+            d="m11 8l2.3-2.3a2.4 2.4 0 0 1 3.404.004L18.6 7.6a2.4 2.4 0 0 1 .026 3.434L9.9 19.8"
+          />
+        </g>
+      </symbol>
+      <symbol id="guide-mcp" viewBox="0 0 24 24">
+        <path
+          fill="currentColor"
+          d="M13.85 0a4.16 4.16 0 0 0-2.95 1.217L1.456 10.66a.835.835 0 0 0 0 1.18a.835.835 0 0 0 1.18 0l9.442-9.442a2.49 2.49 0 0 1 3.541 0a2.49 2.49 0 0 1 0 3.541L8.59 12.97l-.1.1a.835.835 0 0 0 0 1.18a.835.835 0 0 0 1.18 0l.1-.098l7.03-7.034a2.49 2.49 0 0 1 3.542 0l.049.05a2.49 2.49 0 0 1 0 3.54l-8.54 8.54a1.96 1.96 0 0 0 0 2.755l1.753 1.753a.835.835 0 0 0 1.18 0a.835.835 0 0 0 0-1.18l-1.753-1.753a.266.266 0 0 1 0-.394l8.54-8.54a4.185 4.185 0 0 0 0-5.9l-.05-.05a4.16 4.16 0 0 0-2.95-1.218c-.2 0-.401.02-.6.048a4.17 4.17 0 0 0-1.17-3.552A4.16 4.16 0 0 0 13.85 0m0 3.333a.84.84 0 0 0-.59.245L6.275 10.56a4.186 4.186 0 0 0 0 5.902a4.186 4.186 0 0 0 5.902 0L19.16 9.48a.835.835 0 0 0 0-1.18a.835.835 0 0 0-1.18 0l-6.985 6.984a2.49 2.49 0 0 1-3.54 0a2.49 2.49 0 0 1 0-3.54l6.983-6.985a.835.835 0 0 0 0-1.18a.84.84 0 0 0-.59-.245"
+        />
+      </symbol>
+      <symbol id="guide-package" viewBox="0 0 24 24">
+        <g
+          fill="none"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+        >
+          <path
+            d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73zm1 .27V12"
+          />
+          <path d="M3.29 7L12 12l8.71-5M7.5 4.27l9 5.15" />
+        </g>
+      </symbol>
+      <symbol id="guide-copy" viewBox="0 0 24 24">
+        <g
+          fill="none"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+        >
+          <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+          <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+        </g>
+      </symbol>
+      <symbol id="guide-check" viewBox="0 0 24 24">
+        <path
+          fill="none"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          d="M20 6L9 17l-5-5"
+        />
+      </symbol>
+      <symbol id="guide-chevron-down" viewBox="0 0 24 24">
+        <path
+          fill="none"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          d="m6 9l6 6l6-6"
+        />
+      </symbol>
+      <symbol id="guide-arrow-left" viewBox="0 0 24 24">
+        <path
+          fill="none"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          d="m12 19l-7-7l7-7m7 7H5"
+        />
+      </symbol>
+    </svg>
+    <div id="docs" class="frame" hidden>
+      <header>
+        <a href="#nav" class="guide-logo">Vite <b>Doctor</b></a>
+        <span>Documentation</span>
+        <a href="#nav" class="guide-return"
+          ><svg aria-hidden="true" width="20" height="20"><use href="#guide-arrow-left" /></svg>
+          Home</a
+        >
+      </header>
+      <div class="guides">
+        <nav class="docs-list" aria-label="Documentation">
+          <a href="#docs-cli"
+            ><svg aria-hidden="true" width="20" height="20"><use href="#guide-cli" /></svg>CLI</a
+          ><a href="#docs-vite"
+            ><svg aria-hidden="true" width="20" height="20"><use href="#guide-vite" /></svg>Vite</a
+          ><a href="#docs-vue"
+            ><svg aria-hidden="true" width="20" height="20"><use href="#guide-vue" /></svg>Vue</a
+          ><a href="#docs-nuxt"
+            ><svg aria-hidden="true" width="20" height="20"><use href="#guide-nuxt" /></svg>Nuxt</a
+          ><a href="#docs-nitro"
+            ><svg aria-hidden="true" width="20" height="20"><use href="#guide-nitro" /></svg
+            >Nitro</a
+          ><a href="#docs-h3"
+            ><svg aria-hidden="true" width="20" height="20"><use href="#guide-h3" /></svg>H3</a
+          ><a href="#docs-pinia"
+            ><svg aria-hidden="true" width="20" height="20"><use href="#guide-pinia" /></svg
+            >Pinia</a
+          ><a href="#docs-vitest"
+            ><svg aria-hidden="true" width="20" height="20"><use href="#guide-vitest" /></svg
+            >Vitest</a
+          ><a href="#docs-typescript"
+            ><svg aria-hidden="true" width="20" height="20"><use href="#guide-typescript" /></svg
+            >TypeScript</a
+          ><a href="#docs-design-system"
+            ><svg aria-hidden="true" width="20" height="20"><use href="#guide-design-system" /></svg
+            >Design system</a
+          ><a href="#docs-mcp"
+            ><svg aria-hidden="true" width="20" height="20"><use href="#guide-mcp" /></svg>MCP</a
+          ><a href="#docs-package"
+            ><svg aria-hidden="true" width="20" height="20"><use href="#guide-package" /></svg
+            >Package</a
+          >
+        </nav>
+        <div class="guide-main">
+          <article id="docs-cli" hidden>
+            <h1 tabindex="-1">
+              <svg aria-hidden="true" width="20" height="20"><use href="#guide-cli" /></svg>CLI
+            </h1>
+            <p>Run framework diagnostics from one command.</p>
+            <div class="guide-block">
+              <h2>Run Doctor</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> dlx vite-doctor .</code></pre>
+                <button class="copy-code" aria-label="Copy Run Doctor" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h2>Common runs</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> dlx vite-doctor . --changed
+<b>pnpm</b> dlx vite-doctor . --max-warnings 0
+<b>pnpm</b> dlx vite-doctor . --strict</code></pre>
+                <button class="copy-code" aria-label="Copy Common runs" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-more">
+              <a href="https://vite-doctor.onmax.me/cli" target="_blank" rel="noopener"
+                >Full guide ↗</a
+              ><a href="https://vite-doctor.onmax.me/cli/reports" target="_blank" rel="noopener"
+                >Reports ↗</a
+              >
+            </div>
+          </article>
+          <article id="docs-vite" hidden>
+            <h1 tabindex="-1">
+              <svg aria-hidden="true" width="20" height="20"><use href="#guide-vite" /></svg>Vite
+            </h1>
+            <p>
+              Install Doctor in a Vite project and run Vite diagnostics through the Vite plugin or
+              CLI surface.
+            </p>
+            <div class="guide-block">
+              <h2>Install</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> add -D vite-doctor</code></pre>
+                <button class="copy-code" aria-label="Copy Install" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h2>vite.config.ts</h2>
+              <div class="term">
+                <pre><code><span>import</span> { <span>doctor</span> } <span>from</span> <b>"vite-doctor"</b>;
+<span>import</span> { <span>defineConfig</span> } <span>from</span> <b>"vite"</b>;
+
+<span>export</span> <span>default</span> <span>defineConfig</span>({
+  plugins: [<span>doctor</span>({ framework: <b>"vite"</b> })],
+});</code></pre>
+                <button class="copy-code" aria-label="Copy vite.config.ts" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h2>Run Doctor</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> vite-doctor . --rules vite</code></pre>
+                <button class="copy-code" aria-label="Copy Run Doctor" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-more">
+              <a href="https://vite-doctor.onmax.me/vite" target="_blank" rel="noopener"
+                >Full guide ↗</a
+              ><a href="https://vite-doctor.onmax.me/vite/rules" target="_blank" rel="noopener"
+                >Vite rules ↗</a
+              >
+            </div>
+          </article>
+          <article id="docs-vue" hidden>
+            <h1 tabindex="-1">
+              <svg aria-hidden="true" width="20" height="20"><use href="#guide-vue" /></svg>Vue
+            </h1>
+            <p>
+              Install Doctor in a Vue project and run Vue diagnostics through the Vite plugin or CLI
+              surface.
+            </p>
+            <div class="guide-block">
+              <h2>Install</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> add -D vite-doctor</code></pre>
+                <button class="copy-code" aria-label="Copy Install" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h2>vite.config.ts</h2>
+              <div class="term">
+                <pre><code><span>import</span> vue <span>from</span> <b>"@vitejs/plugin-vue"</b>;
+<span>import</span> { <span>doctor</span> } <span>from</span> <b>"vite-doctor"</b>;
+<span>import</span> { <span>defineConfig</span> } <span>from</span> <b>"vite"</b>;
+
+<span>export</span> <span>default</span> <span>defineConfig</span>({
+  plugins: [vue(), <span>doctor</span>({ framework: <b>"vue"</b> })],
+});</code></pre>
+                <button class="copy-code" aria-label="Copy vite.config.ts" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h2>Run Doctor</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> vite-doctor . --rules vue</code></pre>
+                <button class="copy-code" aria-label="Copy Run Doctor" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-more">
+              <a href="https://vite-doctor.onmax.me/vue" target="_blank" rel="noopener"
+                >Full guide ↗</a
+              ><a href="https://vite-doctor.onmax.me/vue/rules" target="_blank" rel="noopener"
+                >Vue rules ↗</a
+              >
+            </div>
+          </article>
+          <article id="docs-nuxt" hidden>
+            <h1 tabindex="-1">
+              <svg aria-hidden="true" width="20" height="20"><use href="#guide-nuxt" /></svg>Nuxt
+            </h1>
+            <p>The Nuxt Plugin Surface requires Nuxt 4.1.0 or later.</p>
+            <div class="guide-block">
+              <h2>Install</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> add -D vite-doctor</code></pre>
+                <button class="copy-code" aria-label="Copy Install" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h2>nuxt.config.ts</h2>
+              <div class="term">
+                <pre><code><span>export</span> <span>default</span> <span>defineNuxtConfig</span>({
+  modules: [<b>"vite-doctor/nuxt"</b>],
+});</code></pre>
+                <button class="copy-code" aria-label="Copy nuxt.config.ts" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h2>Run Doctor</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> nuxt doctor</code></pre>
+                <button class="copy-code" aria-label="Copy Run Doctor" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h2>CI on Nuxt 4.1–4.5 · nuxt doctor always exits 0</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> nuxt prepare
+<b>pnpm</b> vite-doctor . --host-extensions --max-warnings 0</code></pre>
+                <button
+                  class="copy-code"
+                  aria-label="Copy CI on Nuxt 4.1–4.5 · nuxt doctor always exits 0"
+                  title="Copy"
+                >
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-more">
+              <a href="https://vite-doctor.onmax.me/nuxt" target="_blank" rel="noopener"
+                >Full guide ↗</a
+              ><a href="https://vite-doctor.onmax.me/nuxt/rules" target="_blank" rel="noopener"
+                >Nuxt rules ↗</a
+              >
+            </div>
+          </article>
+          <article id="docs-nitro" hidden>
+            <h1 tabindex="-1">
+              <svg aria-hidden="true" width="20" height="20"><use href="#guide-nitro" /></svg>Nitro
+            </h1>
+            <p>
+              Install Doctor for Nitro server code and run request, runtime config, and
+              server-boundary diagnostics.
+            </p>
+            <div class="guide-block">
+              <h2>Install</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> add -D vite-doctor</code></pre>
+                <button class="copy-code" aria-label="Copy Install" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h2>vite.config.ts · Vite</h2>
+              <div class="term">
+                <pre><code><span>import</span> { <span>doctor</span> } <span>from</span> <b>"vite-doctor"</b>;
+<span>import</span> { <span>defineConfig</span> } <span>from</span> <b>"vite"</b>;
+
+<span>export</span> <span>default</span> <span>defineConfig</span>({
+  plugins: [<span>doctor</span>()],
+});</code></pre>
+                <button class="copy-code" aria-label="Copy vite.config.ts · Vite" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h2>Run Doctor</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> vite-doctor . --framework nitro --rules nitro</code></pre>
+                <button class="copy-code" aria-label="Copy Run Doctor" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-more">
+              <a href="https://vite-doctor.onmax.me/nitro" target="_blank" rel="noopener"
+                >Full guide ↗</a
+              ><a href="https://vite-doctor.onmax.me/nitro/rules" target="_blank" rel="noopener"
+                >Nitro rules ↗</a
+              >
+            </div>
+          </article>
+          <article id="docs-h3" hidden>
+            <h1 tabindex="-1">
+              <svg aria-hidden="true" width="20" height="20"><use href="#guide-h3" /></svg>H3
+            </h1>
+            <p>
+              Diagnose H3 request handling and H3 v2 migrations wherever H3 runs, in standalone H3
+              servers and in Nitro and Nuxt server code.
+            </p>
+            <div class="guide-block">
+              <h2>Install</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> add -D vite-doctor</code></pre>
+                <button class="copy-code" aria-label="Copy Install" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h2>Run Doctor</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> vite-doctor .</code></pre>
+                <button class="copy-code" aria-label="Copy Run Doctor" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h2>Strict Preset</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> vite-doctor . --extends auto,h3/strict</code></pre>
+                <button class="copy-code" aria-label="Copy Strict Preset" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-more">
+              <a href="https://vite-doctor.onmax.me/h3" target="_blank" rel="noopener"
+                >Full guide ↗</a
+              ><a href="https://vite-doctor.onmax.me/h3/rules" target="_blank" rel="noopener"
+                >H3 rules ↗</a
+              >
+            </div>
+          </article>
+          <article id="docs-pinia" hidden>
+            <h1 tabindex="-1">
+              <svg aria-hidden="true" width="20" height="20"><use href="#guide-pinia" /></svg>Pinia
+            </h1>
+            <p>Diagnose Pinia store definitions with the Pinia Rule Pack.</p>
+            <div class="guide-block">
+              <h2>Install</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> add -D vite-doctor</code></pre>
+                <button class="copy-code" aria-label="Copy Install" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h2>Run Doctor</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> vite-doctor .</code></pre>
+                <button class="copy-code" aria-label="Copy Run Doctor" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h2>Strict Preset</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> vite-doctor . --extends auto,pinia/strict</code></pre>
+                <button class="copy-code" aria-label="Copy Strict Preset" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-more">
+              <a href="https://vite-doctor.onmax.me/pinia" target="_blank" rel="noopener"
+                >Full guide ↗</a
+              ><a href="https://vite-doctor.onmax.me/pinia/rules" target="_blank" rel="noopener"
+                >Pinia rules ↗</a
+              >
+            </div>
+          </article>
+          <article id="docs-vitest" hidden>
+            <h1 tabindex="-1">
+              <svg aria-hidden="true" width="20" height="20"><use href="#guide-vitest" /></svg
+              >Vitest
+            </h1>
+            <p>
+              Report test files that mock the project&#x27;s own modules, tests that assert nothing,
+              and assertions that cannot fail.
+            </p>
+            <div class="guide-block">
+              <h2>Install</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> add -D vite-doctor</code></pre>
+                <button class="copy-code" aria-label="Copy Install" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h2>doctor.config.json</h2>
+              <div class="term">
+                <pre><code>{
+  <b>"rules"</b>: {
+    <b>"vitest/mocks/no-own-module-mock"</b>: <b>"warn"</b>,
+    <b>"vitest/mocks/max-module-mocks"</b>: [<b>"warn"</b>, { <b>"max"</b>: 10 }]
+  }
+}</code></pre>
+                <button class="copy-code" aria-label="Copy doctor.config.json" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h2>Run Doctor</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> vite-doctor . --rules vitest/mocks/no-own-module-mock</code></pre>
+                <button class="copy-code" aria-label="Copy Run Doctor" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h2>Strict Preset · assertions</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> vite-doctor . --extends auto,vitest/strict</code></pre>
+                <button class="copy-code" aria-label="Copy Strict Preset · assertions" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-more">
+              <a href="https://vite-doctor.onmax.me/vitest" target="_blank" rel="noopener"
+                >Full guide ↗</a
+              ><a href="https://vite-doctor.onmax.me/vitest/rules" target="_blank" rel="noopener"
+                >Vitest rules ↗</a
+              >
+            </div>
+          </article>
+          <article id="docs-typescript" hidden>
+            <h1 tabindex="-1">
+              <svg aria-hidden="true" width="20" height="20"><use href="#guide-typescript" /></svg
+              >TypeScript
+            </h1>
+            <p>
+              The TypeScript Rule Pack activates automatically. Its Recommended Preset is empty.
+              Enable the Strict Preset to check runtime data and type assertions.
+            </p>
+            <div class="guide-block">
+              <h2>Install</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> add -D vite-doctor</code></pre>
+                <button class="copy-code" aria-label="Copy Install" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h2>Strict Preset</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> vite-doctor . --extends auto,vite-doctor/typescript/strict</code></pre>
+                <button class="copy-code" aria-label="Copy Strict Preset" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-more">
+              <a href="https://vite-doctor.onmax.me/typescript" target="_blank" rel="noopener"
+                >Full guide ↗</a
+              ><a
+                href="https://vite-doctor.onmax.me/typescript/rules"
+                target="_blank"
+                rel="noopener"
+                >TypeScript rules ↗</a
+              >
+            </div>
+          </article>
+          <article id="docs-design-system" hidden>
+            <h1 tabindex="-1">
+              <svg aria-hidden="true" width="20" height="20">
+                <use href="#guide-design-system" /></svg
+              >Design system
+            </h1>
+            <p>
+              Doctor activates the recommended preset when the Project Inventory contains
+              tailwindcss or @nuxt/ui.
+            </p>
+            <div class="guide-block">
+              <h2>Install and run</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> add -D vite-doctor
+<b>pnpm</b> vite-doctor .</code></pre>
+                <button class="copy-code" aria-label="Copy Install and run" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h2>Strict Preset</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> vite-doctor . --extends auto,design-system/strict</code></pre>
+                <button class="copy-code" aria-label="Copy Strict Preset" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-more">
+              <a href="https://vite-doctor.onmax.me/design-system" target="_blank" rel="noopener"
+                >Full guide ↗</a
+              ><a
+                href="https://vite-doctor.onmax.me/design-system/rules"
+                target="_blank"
+                rel="noopener"
+                >Design system rules ↗</a
+              >
+            </div>
+          </article>
+          <article id="docs-mcp" hidden>
+            <h1 tabindex="-1">
+              <svg aria-hidden="true" width="20" height="20"><use href="#guide-mcp" /></svg>MCP
+            </h1>
+            <p>
+              Doctor checks tool definitions in projects that use an MCP library such as
+              @modelcontextprotocol/sdk or @nuxtjs/mcp-toolkit.
+            </p>
+            <div class="guide-block">
+              <h2>Install</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> add -D vite-doctor</code></pre>
+                <button class="copy-code" aria-label="Copy Install" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h2>Run Doctor</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> vite-doctor .</code></pre>
+                <button class="copy-code" aria-label="Copy Run Doctor" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h2>Select a rule</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> vite-doctor . --rules mcp/tools/require-annotation-title</code></pre>
+                <button class="copy-code" aria-label="Copy Select a rule" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-more">
+              <a
+                href="https://vite-doctor.onmax.me/model-context-protocol"
+                target="_blank"
+                rel="noopener"
+                >Full guide ↗</a
+              ><a href="https://vite-doctor.onmax.me/mcp/rules" target="_blank" rel="noopener"
+                >MCP rules ↗</a
+              >
+            </div>
+          </article>
+          <article id="docs-package" hidden>
+            <h1 tabindex="-1">
+              <svg aria-hidden="true" width="20" height="20"><use href="#guide-package" /></svg
+              >Package
+            </h1>
+            <p>
+              Diagnose dependency contracts in a library&#x27;s built output, its manifest, and the
+              lockfile.
+            </p>
+            <div class="guide-block">
+              <h2>Install</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> add -D vite-doctor</code></pre>
+                <button class="copy-code" aria-label="Copy Install" title="Copy">
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h2>Build the library first, then run</h2>
+              <div class="term">
+                <pre><code><b>pnpm</b> vite-doctor . --extends auto,package/recommended</code></pre>
+                <button
+                  class="copy-code"
+                  aria-label="Copy Build the library first, then run"
+                  title="Copy"
+                >
+                  <svg aria-hidden="true" width="20" height="20"><use href="#guide-copy" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="guide-more">
+              <a href="https://vite-doctor.onmax.me/package" target="_blank" rel="noopener"
+                >Full guide ↗</a
+              ><a href="https://vite-doctor.onmax.me/package/rules" target="_blank" rel="noopener"
+                >Package rules ↗</a
+              >
+            </div>
+          </article>
+        </div>
+      </div>
+    </div>
+    <script>
+      const home = document.querySelector("main");
+      const docs = document.querySelector("#docs");
+      const menu = document.querySelector(".docs-menu");
+      const homeTitle = document.title;
+      function showGuide(scroll = false) {
+        menu.open = false;
+        const guide = document.getElementById(location.hash.slice(1));
+        const active = guide?.matches("#docs article");
+        home.hidden = !!active;
+        docs.hidden = !active;
+        document.title = homeTitle;
+        if (!active) {
+          if (scroll && guide && home.contains(guide)) guide.scrollIntoView();
+          return;
+        }
+        docs.querySelectorAll("article").forEach((article) => (article.hidden = article !== guide));
+        const title = guide.querySelector("h1");
+        document.title = title.textContent + " · Vite Doctor";
+        const nav = docs.querySelector("nav");
+        nav.querySelector("[aria-current]")?.removeAttribute("aria-current");
+        const selected = nav.querySelector('a[href="#' + guide.id + '"]');
+        selected.setAttribute("aria-current", "page");
+        nav.scrollLeft = selected.offsetLeft - nav.clientWidth / 2 + selected.offsetWidth / 2;
+        title.focus({ preventScroll: true });
+        if (scroll) window.scrollTo(0, 0);
+      }
+      addEventListener("popstate", () => showGuide());
+      showGuide(true);
+      document.addEventListener("click", (event) => {
+        if (!menu.contains(event.target)) menu.open = false;
+        if (
+          event.defaultPrevented ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        )
+          return;
+        const link = event.target.closest('a[href^="#"]');
+        if (!link || link.target || link.hasAttribute("download")) return;
+        const destination = document.getElementById(link.hash.slice(1));
+        if (!destination?.matches("#docs article") && !(home.hidden && home.contains(destination)))
+          return;
+        event.preventDefault();
+        if (location.hash !== link.hash) history.pushState(null, "", link.hash);
+        showGuide(true);
+      });
+      document.addEventListener("keydown", (event) => {
+        if (menu.open && event.key === "Escape") {
+          event.preventDefault();
+          menu.open = false;
+          menu.querySelector("summary").focus();
+        }
+      });
+      menu.addEventListener("focusout", (event) => {
+        if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false;
+      });
+
+      async function copyText(value, button) {
+        try {
+          await navigator.clipboard.writeText(value);
+        } catch {
+          const field = document.createElement("textarea");
+          field.value = value;
+          field.style.position = "fixed";
+          document.body.append(field);
+          field.select();
+          const copied = document.execCommand("copy");
+          field.remove();
+          button.focus({ preventScroll: true });
+          if (!copied) {
+            window.prompt("Copy", value);
+            return;
+          }
+        }
+        const icon = button.querySelector("use");
+        if (icon) icon.setAttribute("href", "#guide-check");
+        else button.textContent = "Copied";
+        clearTimeout(button.reset);
+        button.reset = setTimeout(() => {
+          if (icon) icon.setAttribute("href", "#guide-copy");
+          else button.textContent = button.dataset.label;
+        }, 1500);
+      }
+      docs.querySelectorAll(".copy-code").forEach((button) => {
+        button.onclick = () => copyText(button.previousElementSibling.textContent, button);
+      });
+      const promptBox = document.querySelector(".how-it-works-ptext");
+      const agentPrompt = promptBox.textContent.trim().replace(/\s+/g, " ");
+      home.querySelectorAll(".btn").forEach((button) => {
+        button.dataset.label = button.textContent.trim();
+        button.onclick = () => copyText(button.dataset.command || agentPrompt, button);
+      });
+      home.querySelectorAll(".widget").forEach((widget) => {
+        const original = widget.querySelector(".how-it-works-ptext, .widget-row code");
+        const button = widget.querySelector(".btn");
+        const tabs = [...widget.querySelectorAll(".tabs span")];
+        const description = [...original.childNodes];
+        const packages = document.createElement("select");
+        packages.setAttribute("aria-label", "Package manager");
+        for (const [label, command] of Object.entries({
+          pnpm: "pnpm dlx vite-doctor .",
+          npm: "npx vite-doctor .",
+          yarn: "yarn dlx vite-doctor .",
+          bun: "bunx vite-doctor .",
+        }))
+          packages.add(new Option(label, command));
+        packages.hidden = true;
+        widget.querySelector(".tabs").append(packages);
+        packages.onchange = () => {
+          button.dataset.command = packages.value;
+          original.textContent = packages.value;
+        };
+        tabs.forEach((tab, i) => {
+          const control = document.createElement("button");
+          control.textContent = tab.textContent;
+          control.setAttribute("aria-pressed", String(i === 0));
+          tab.replaceChildren(control);
+          control.onclick = () => {
+            tabs.forEach((el) => {
+              el.classList.toggle("on", el === tab);
+              el.firstElementChild.setAttribute("aria-pressed", String(el === tab));
+            });
+            clearTimeout(button.reset);
+            button.textContent = button.dataset.label = i ? "Copy command" : "Copy prompt";
+            button.removeAttribute("title");
+            packages.hidden = i === 0;
+            if (i) packages.onchange();
+            else {
+              delete button.dataset.command;
+              original.replaceChildren(...description);
+            }
+          };
+        });
+      });
+    </script>
   </body>
 </html>
