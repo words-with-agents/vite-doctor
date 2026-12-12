@@ -24,18 +24,34 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-async function run(root: string, args: string[]) {
+async function capture(root: string, args: string[]) {
   let output = "";
   const stdout = vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
     output += String(chunk);
     return true;
   });
   try {
-    const code = await main(args, root);
-    return { code, report: JSON.parse(output) };
+    return { code: await main(args, root), output };
   } finally {
     stdout.mockRestore();
   }
+}
+
+async function run(root: string, args: string[]) {
+  const { code, output } = await capture(root, args);
+  return { code, report: JSON.parse(output) };
+}
+
+/** A caller directory whose `client` package is the project, so commands and `project.cwd` differ. */
+async function savedComparison() {
+  const caller = fixture();
+  const root = join(caller, "client");
+  mkdirSync(join(root, "src"), { recursive: true });
+  writeFileSync(join(root, "package.json"), '{"type":"module"}');
+  writeFileSync(join(root, "src/app.js"), "console.log(import.meta.env.VITE_API_SECRET);");
+  const args = ["client", "--framework", "vite", "--extends", "vite/strict", "--no-cache"];
+  const saved = await run(caller, [...args, "--format", "json"]);
+  return { caller, root, args, saved: JSON.stringify(saved.report) };
 }
 
 test.each([
@@ -207,4 +223,42 @@ test("report context preserves explicit cache policy while verification omits mu
     for (const flag of ["--fix", "--unsafe-fix", "--update-baseline"])
       expect(report.commandArgs[command]).not.toContain(flag);
   }
+});
+
+test("rerun and full replays keep --compare from project.cwd; focused commands drop it", async () => {
+  const { caller, root, args, saved } = await savedComparison();
+  const file = "last run's report.json";
+  writeFileSync(join(caller, file), saved);
+  const original = await run(caller, [...args, "--format", "agent", "--compare", file]);
+  expect(original.report.comparison.rows.length).toBeGreaterThan(0);
+  const { commandArgs, commands } = original.report;
+  for (const command of ["rerun", "full"]) {
+    expect(commandArgs[command]).toEqual(expect.arrayContaining(["--compare", `../${file}`]));
+    const replay = await run(original.report.project.cwd, commandArgs[command].slice(1));
+    expect(replay.report.comparison.rows).toEqual(original.report.comparison.rows);
+    expect(replay.report.comparison.warnings).toEqual(original.report.comparison.warnings);
+  }
+  expect(commands.full).toContain(`--compare '../last run'\\''s report.json'`);
+  for (const command of ["more", "verify", "explain"])
+    expect(commandArgs[command]).not.toContain("--compare");
+  const ordinary = await run(root, [".", "--framework", "vite", "--format", "agent"]);
+  expect(ordinary.report.commandArgs.full).not.toContain("--compare");
+});
+
+test("text Everything command keeps --compare relative to the caller", async () => {
+  const { caller, args, saved } = await savedComparison();
+  mkdirSync(join(caller, "saved reports"));
+  writeFileSync(join(caller, "saved reports/before.json"), saved);
+  const { output } = await capture(caller, [
+    ...args,
+    "--format",
+    "text",
+    "--compare",
+    "saved reports/before.json",
+    "--max-chars",
+    "200",
+  ]);
+  const everything = output.split("\n").find((line) => line.startsWith("Everything: "));
+  expect(everything).toContain("--compare 'saved reports/before.json' --full");
+  expect(output).toMatch(/^One group: (?!.*--compare)/m);
 });

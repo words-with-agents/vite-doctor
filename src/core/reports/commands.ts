@@ -1,8 +1,9 @@
+import { relative, resolve } from "pathe";
 import type { DoctorReportFormat, DoctorRunResult } from "../primitives.js";
 import type { DoctorReportContext } from "./shared.js";
 
 export interface RunCommand {
-  /** Project path; agent commands keep `.` and the `project.cwd` contract. */
+  /** Project path from `context.cwd`; without it the command runs from `project.cwd` as `.`. */
   root?: string;
   /** Rule selectors; `undefined` repeats the caller's, `null` drops them. */
   rules?: string | null;
@@ -46,6 +47,15 @@ export function runArguments(
   if (options?.newOnly) args.push("--new-only");
   if (options?.profile) args.push("--profile");
   if (options?.cache !== undefined) args.push(options.cache ? "--cache" : "--no-cache");
+  // A focused command changes the Rule selection, so the saved report no longer compares.
+  if (result.comparison && command.rules === undefined) {
+    const { against } = result.comparison;
+    const file =
+      command.root === undefined && context.cwd
+        ? relative(result.root, resolve(context.cwd, against))
+        : against;
+    args.push("--compare", file.startsWith("-") ? `./${file}` : file);
+  }
   if (command.full) args.push("--full");
   if (command.format) args.push("--format", command.format);
   return args;
