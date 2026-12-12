@@ -61,6 +61,33 @@ describe("VITEST0001 own-module mocks", () => {
     ).toEqual(["VITEST0001"]);
   });
 
+  test("reads vi through type wrappers and a vitest namespace import", async () => {
+    const result = await run({
+      "auth.ts": "export const login = () => 1",
+      "a.test.ts": `import { vi } from 'vitest'
+import * as vt from 'vitest'
+import type * as types from 'vitest'
+import * as local from './my-vi'
+;(vi as typeof vi).doMock('./auth')
+vt.vi.doMock('./auth')
+vt.vitest.mock('./auth')
+;(vt as typeof vt).vi!.mock('./auth')
+types.vi.mock('./auth')
+local.vi.mock('./auth')
+vt.expect.mock('./auth')
+function helper(vt) {
+  vt.vi.mock('./auth')
+}
+`,
+    });
+    expect(result.map(({ code, range }) => `${code}:${range?.line}`)).toEqual([
+      "VITEST0001:5",
+      "VITEST0001:6",
+      "VITEST0001:7",
+      "VITEST0001:8",
+    ]);
+  });
+
   test("stays silent for packages, node built-ins and unresolved paths", async () => {
     expect(
       await codes({
@@ -81,6 +108,29 @@ vi.mock(import('lodash'))
 `),
       }),
     ).toEqual(["VITEST0001", "VITEST0001"]);
+  });
+
+  test("does not report or count import() targets that Vitest cannot rewrite", async () => {
+    const result = await run(
+      {
+        "auth.ts": "export const login = () => 1",
+        "a.test.ts": `import { vi, vi as alias } from 'vitest'
+import * as vt from 'vitest'
+vt.vi.doMock(import('./auth.ts'))
+vt.vitest.mock(import('./auth.ts'))
+alias.doMock(import('./auth.ts'))
+vi['doMock'](import('./auth.ts'))
+vi.mock(import('./auth.ts'))
+vt.vi.mock('./auth.ts')
+`,
+      },
+      1,
+    );
+    expect(result.map(({ code, range }) => `${code}:${range?.line}`).sort()).toEqual([
+      "VITEST0001:7",
+      "VITEST0001:8",
+      "VITEST0002:8",
+    ]);
   });
 
   test("ignores proven spy-only options without changing the mock ceiling", async () => {
