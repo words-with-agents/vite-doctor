@@ -30,7 +30,7 @@ export const noKnownValueWidening = createRule({
     severity: "warn",
     confidence: "proven",
     fixable: "structural-review",
-    docsUrl: "https://vite-doctor.onmax.me/typescript",
+    docsUrl: "https://vite-doctor.wordswithagents.com/typescript",
     requires: { script: true },
     aiGeneratedCodeRisk: "high",
   },

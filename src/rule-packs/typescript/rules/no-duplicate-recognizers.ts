@@ -250,7 +250,7 @@ export const noDuplicateRecognizers = createRule({
     severity: "warn",
     confidence: "heuristic-medium",
     fixable: "structural-review",
-    docsUrl: "https://vite-doctor.onmax.me/typescript#keep-one-recognizer-per-class",
+    docsUrl: "https://vite-doctor.wordswithagents.com/typescript#keep-one-recognizer-per-class",
     execution: "workspace",
     requires: { script: true, crossFile: true },
     requiresContext: ["cross-file"],

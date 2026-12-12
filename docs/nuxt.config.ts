@@ -75,7 +75,7 @@ export default defineNuxtConfig({
 
   site: {
     name: "Vite Doctor",
-    url: "https://vite-doctor.onmax.me",
+    url: doctorPackage.homepage,
   },
 
   llms: {
@@ -140,12 +140,12 @@ export default defineNuxtConfig({
         { rel: "icon", type: "image/png", href: "/favicon.png" },
         { rel: "apple-touch-icon", href: "/doctor-icon.png" },
       ],
-      // ViteHub Console Hosted Comments for vite-doctor.onmax.me.
+      // ViteHub Console Hosted Comments.
       script: [
         {
           type: "module",
           src: "https://console.vitehub.dev/hosted-comments.js",
-          "data-vitehub-comments": "668e9bee-7d35-43ba-b08d-a088cb1d91dc",
+          "data-vitehub-comments": "e163b006-5ff2-4e5c-9d21-092f0ce9cbd9",
         },
       ],
     },

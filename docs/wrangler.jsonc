@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
-  "name": "vite-doctor",
+  "name": "nuxt-doctor",
   "main": ".output/server/index.mjs",
   "compatibility_date": "2026-05-11",
   "compatibility_flags": ["nodejs_compat", "no_nodejs_compat_v2"],
@@ -28,6 +28,11 @@
     },
   ],
   "routes": [
+    {
+      "pattern": "vite-doctor.wordswithagents.com",
+      "custom_domain": true,
+    },
+    // The onmax.me zone redirects this domain to the same path on Words With Agents.
     {
       "pattern": "vite-doctor.onmax.me",
       "custom_domain": true,

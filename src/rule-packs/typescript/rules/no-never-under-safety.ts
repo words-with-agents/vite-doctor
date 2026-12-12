@@ -66,7 +66,8 @@ export const noNeverUnderSafety = createRule({
     severity: "warn",
     confidence: "proven",
     fixable: "suggestion",
-    docsUrl: "https://vite-doctor.onmax.me/typescript#write-a-safety-reason-for-each-assertion",
+    docsUrl:
+      "https://vite-doctor.wordswithagents.com/typescript#write-a-safety-reason-for-each-assertion",
     requires: { script: true },
     aiGeneratedCodeRisk: "high",
   },

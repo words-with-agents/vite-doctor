@@ -83,7 +83,7 @@ export const noComments = createRule({
     confidence: "proven",
     fixable: "unsafe",
     includeTestFiles: true,
-    docsUrl: "https://vite-doctor.onmax.me/typescript#delete-comments-no-tool-reads",
+    docsUrl: "https://vite-doctor.wordswithagents.com/typescript#delete-comments-no-tool-reads",
     aiGeneratedCodeRisk: "high",
   },
   validateOptions: readOptions,

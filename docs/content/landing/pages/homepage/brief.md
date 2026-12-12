@@ -1,7 +1,7 @@
 # Page brief: homepage
 
 - **Status:** live
-- **Live URL:** https://vite-doctor.onmax.me
+- **Live URL:** https://vite-doctor.wordswithagents.com
 - **Baseline conversion rate:** unknown, record before the new version ships
 
 ## Offer

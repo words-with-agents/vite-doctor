@@ -274,22 +274,10 @@
 .lp .hero-stage .trust {
   position: relative;
   z-index: 2;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 16px;
-  padding: 8px clamp(16px, 3vw, 32px) 12px;
+  padding: 18px clamp(16px, 3vw, 32px) 22px;
   font-size: 13.5px;
   color: var(--color-muted);
   border-top: 1px solid var(--color-grid);
-}
-.lp .monitor-playback {
-  min-height: 44px;
-  color: var(--color-ink);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
 }
 @media (max-width: 900px) {
   .lp .hero-stage .hero {
@@ -608,7 +596,7 @@
   }
   .lp .problem-hunk.is-edit pre {
     padding: 14px 12px 16px;
-    font-size: 13px;
+    font-size: clamp(12px, 3.6vw, 13px);
   }
   .lp .problem-hunk.is-edit .l {
     margin: 0 -12px;

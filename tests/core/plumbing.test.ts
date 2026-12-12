@@ -1979,8 +1979,8 @@ test("rules and explain reports expose rule metadata as json", () => {
     explainRule([packageRulePack], "package/no-phantom-dependencies", "json"),
   );
   expect(packageExplain.diagnostics).toEqual([
-    { code: "PKG0001", docs: "https://vite-doctor.onmax.me/diagnostics/PKG0001" },
-    { code: "PKG0002", docs: "https://vite-doctor.onmax.me/diagnostics/PKG0002" },
+    { code: "PKG0001", docs: "https://vite-doctor.wordswithagents.com/diagnostics/PKG0001" },
+    { code: "PKG0002", docs: "https://vite-doctor.wordswithagents.com/diagnostics/PKG0002" },
   ]);
 });
 

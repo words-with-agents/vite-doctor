@@ -58,9 +58,9 @@ test("errors and warnings become workflow commands relative to GITHUB_WORKSPACE"
     finding("warn"),
   ]);
   expect(output.split("\n")).toEqual([
-    "::error title=DOC9999,file=app/src/range.ts,line=2,col=7,endLine=2,endColumn=13::Something is off.%0Ahttps://vite-doctor.onmax.me/diagnostics/DOC9999",
-    "::error title=DOC9999,file=app/src/app.ts::A short brief.%0Ahttps://vite-doctor.onmax.me/diagnostics/DOC9999",
-    "::warning title=DOC9999,file=app/src/app.ts::Something is off.%0Ahttps://vite-doctor.onmax.me/diagnostics/DOC9999",
+    "::error title=DOC9999,file=app/src/range.ts,line=2,col=7,endLine=2,endColumn=13::Something is off.%0Ahttps://vite-doctor.wordswithagents.com/diagnostics/DOC9999",
+    "::error title=DOC9999,file=app/src/app.ts::A short brief.%0Ahttps://vite-doctor.wordswithagents.com/diagnostics/DOC9999",
+    "::warning title=DOC9999,file=app/src/app.ts::Something is off.%0Ahttps://vite-doctor.wordswithagents.com/diagnostics/DOC9999",
     "",
   ]);
 });

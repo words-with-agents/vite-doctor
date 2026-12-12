@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { DOCTOR_DOCS_URL } from "../../../../src/core/docs-url.js";
 const { packCounts, ruleCount } = useRuntimeConfig().public;
 </script>
 
@@ -70,7 +71,7 @@ const { packCounts, ruleCount } = useRuntimeConfig().public;
           </div>
           <div class="term">
             <pre><span class="c">$ npx vite-doctor . --since main --format agent   (selected fields)</span>
-<span class="j">{</span><span class="j">  <span class="m">"status":</span> "findings",</span><span class="j">  <span class="m">"summary":</span> { <span class="m">"blocker":</span> 0, <span class="m">"error":</span> 0, <span class="m">"warn":</span> <span class="w">2</span>, <span class="m">"info":</span> 0, <span class="m">"fixable":</span> 1 },</span><span class="j">  <span class="m">"groups":</span> [{</span><span class="j">    <span class="m">"code":</span> <span class="w">"NUXT0026"</span>,</span><span class="hl">    <span class="m">"docs":</span> "https://vite-doctor.onmax.me/diagnostics/NUXT0026",</span><span class="hl">    <span class="m">"remediation":</span> "Replace with await useFetch(...) or await useAsyncData(key, () =&gt; $fetch(...)).",</span><span class="j">    <span class="m">"diagnostics":</span> [{</span><span class="j">      <span class="m">"location":</span> { <span class="m">"path":</span> "app/pages/[chain]/drops/featured.vue", <span class="m">"line":</span> 4 }</span><span class="j">    }]</span><span class="j">  }]</span><span class="j">}</span></pre>
+<span class="j">{</span><span class="j">  <span class="m">"status":</span> "findings",</span><span class="j">  <span class="m">"summary":</span> { <span class="m">"blocker":</span> 0, <span class="m">"error":</span> 0, <span class="m">"warn":</span> <span class="w">2</span>, <span class="m">"info":</span> 0, <span class="m">"fixable":</span> 1 },</span><span class="j">  <span class="m">"groups":</span> [{</span><span class="j">    <span class="m">"code":</span> <span class="w">"NUXT0026"</span>,</span><span class="hl">    <span class="m">"docs":</span> "{{ DOCTOR_DOCS_URL }}/diagnostics/NUXT0026",</span><span class="hl">    <span class="m">"remediation":</span> "Replace with await useFetch(...) or await useAsyncData(key, () =&gt; $fetch(...)).",</span><span class="j">    <span class="m">"diagnostics":</span> [{</span><span class="j">      <span class="m">"location":</span> { <span class="m">"path":</span> "app/pages/[chain]/drops/featured.vue", <span class="m">"line":</span> 4 }</span><span class="j">    }]</span><span class="j">  }]</span><span class="j">}</span></pre>
           </div>
         </article>
         <article class="card features-small">

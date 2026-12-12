@@ -1,15 +1,15 @@
 <p align="center">
-  <img src="https://vite-doctor.onmax.me/og/readme-banner.png?v=monitor" alt="Vite Doctor: stop telling your agent which API your stack uses. A terminal reports 348 diagnostics and a heartbeat monitor settles to zero." width="100%">
+  <img src="https://vite-doctor.wordswithagents.com/og/readme-banner.png?v=monitor" alt="Vite Doctor: stop telling your agent which API your stack uses. A terminal reports 348 diagnostics and a heartbeat monitor settles to zero." width="100%">
 </p>
 
 [![npm version](https://comark-ui.onmax.me/badge.svg?source=npm-version&package=vite-doctor&icon=npm)](https://www.npmjs.com/package/vite-doctor)
 [![npm downloads](https://comark-ui.onmax.me/badge.svg?source=npm-downloads&package=vite-doctor&period=month&icon=npm)](https://www.npmjs.com/package/vite-doctor)
 [![license: MIT](https://comark-ui.onmax.me/badge.svg?label=license&value=MIT)](./LICENSE)
-[![docs](https://comark-ui.onmax.me/badge.svg?label=docs&value=vite-doctor.onmax.me)](https://vite-doctor.onmax.me)
+[![docs](https://comark-ui.onmax.me/badge.svg?label=docs&value=vite-doctor.wordswithagents.com)](https://vite-doctor.wordswithagents.com)
 
 Vite Doctor catches the framework bugs a generic linter and an AI agent miss in Nuxt, Vue, Vite, Nitro, and H3 projects. It reads app code, config, installed packages, and server handlers, follows the runtime versions the framework actually loads, and prints a report an agent can act on: a Diagnostic Code, the file and range, why it matters, and the fix.
 
-[Docs](https://vite-doctor.onmax.me) · [CLI](https://vite-doctor.onmax.me/cli) · [Configuration](https://vite-doctor.onmax.me/cli/configuration) · [CI](https://vite-doctor.onmax.me/cli/ci) · [Nuxt](https://vite-doctor.onmax.me/nuxt) · [Vite](https://vite-doctor.onmax.me/vite) · [Extending Doctor](https://vite-doctor.onmax.me/extending) · [npm](https://www.npmjs.com/package/vite-doctor)
+[Docs](https://vite-doctor.wordswithagents.com) · [CLI](https://vite-doctor.wordswithagents.com/cli) · [Configuration](https://vite-doctor.wordswithagents.com/cli/configuration) · [CI](https://vite-doctor.wordswithagents.com/cli/ci) · [Nuxt](https://vite-doctor.wordswithagents.com/nuxt) · [Vite](https://vite-doctor.wordswithagents.com/vite) · [Extending Doctor](https://vite-doctor.wordswithagents.com/extending) · [npm](https://www.npmjs.com/package/vite-doctor)
 
 ## Run it
 
@@ -85,7 +85,7 @@ pnpm dlx vite-doctor migrate . --to nuxt@5 --format json
 
 ## Extensions
 
-Library authors ship their own Rules as Doctor Extensions, with `createRule`, `defineRulePack`, and `defineDoctorExtension` from `vite-doctor/extension`. A Vite plugin attaches them through `api.doctor`, and a Nuxt module through the `doctor:extendExtensions` hook. [`comark-linter`](https://comark-ui.onmax.me/lint/vite-doctor/) is a published one. See [Extending Doctor](https://vite-doctor.onmax.me/extending).
+Library authors ship their own Rules as Doctor Extensions, with `createRule`, `defineRulePack`, and `defineDoctorExtension` from `vite-doctor/extension`. A Vite plugin attaches them through `api.doctor`, and a Nuxt module through the `doctor:extendExtensions` hook. [`comark-linter`](https://comark-ui.onmax.me/lint/vite-doctor/) is a published one. See [Extending Doctor](https://vite-doctor.wordswithagents.com/extending).
 
 ## License
 

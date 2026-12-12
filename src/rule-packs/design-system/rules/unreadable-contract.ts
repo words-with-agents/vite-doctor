@@ -12,7 +12,7 @@ export const unreadableContract = createRule({
     severity: "warn",
     confidence: "proven",
     fixable: "suggestion",
-    docsUrl: "https://vite-doctor.onmax.me/design-system#component-contracts",
+    docsUrl: "https://vite-doctor.wordswithagents.com/design-system#component-contracts",
     execution: "workspace",
     requires: { vue: true, crossFile: true },
     requiresContext: ["cross-file"],

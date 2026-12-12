@@ -52,7 +52,7 @@ export const noChainedTypeAssertions = createRule({
     severity: "warn",
     confidence: "proven",
     fixable: "suggestion",
-    docsUrl: "https://vite-doctor.onmax.me/typescript",
+    docsUrl: "https://vite-doctor.wordswithagents.com/typescript",
     requires: { script: true },
     aiGeneratedCodeRisk: "high",
   },

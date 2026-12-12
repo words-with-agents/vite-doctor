@@ -61,7 +61,7 @@ export const noWideConstantCatch = createRule({
     severity: "warn",
     confidence: "proven",
     fixable: "structural-review",
-    docsUrl: "https://vite-doctor.onmax.me/typescript#catches-that-hide-a-failure",
+    docsUrl: "https://vite-doctor.wordswithagents.com/typescript#catches-that-hide-a-failure",
     requires: { script: true },
     aiGeneratedCodeRisk: "high",
   },

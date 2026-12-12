@@ -105,7 +105,7 @@ export const noRealmProbeOnJson = createRule({
     severity: "warn",
     confidence: "heuristic-high",
     fixable: "suggestion",
-    docsUrl: "https://vite-doctor.onmax.me/typescript#check-decoded-json-with-typeof",
+    docsUrl: "https://vite-doctor.wordswithagents.com/typescript#check-decoded-json-with-typeof",
     requires: { script: true },
     prefilter: { names: ["toString"] },
     aiGeneratedCodeRisk: "high",

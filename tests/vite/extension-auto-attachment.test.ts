@@ -91,7 +91,7 @@ test("the Vite Plugin Surface attaches Doctor Extensions exposed by other Vite p
     ]);
     expect(output).toContain("VHUB0001");
     expect(output).toContain("https://vitehub.example/doctor/VHUB0001");
-    expect(output).not.toContain("vite-doctor.onmax.me/diagnostics/VHUB0001");
+    expect(output).not.toContain("vite-doctor.wordswithagents.com/diagnostics/VHUB0001");
   });
 });
 
@@ -174,7 +174,7 @@ test("third-party Diagnostic Codes only get docs URLs their owner declares", () 
     }).docsByCode.ACME0001,
   ).toBe("https://acme.example/codes/acme0001");
   expect(defineBuiltInDiagnostics([{ code: "VITE9001", ruleId: "vite/x" }]).docsByCode).toEqual({
-    VITE9001: "https://vite-doctor.onmax.me/diagnostics/VITE9001",
+    VITE9001: "https://vite-doctor.wordswithagents.com/diagnostics/VITE9001",
   });
 });
 

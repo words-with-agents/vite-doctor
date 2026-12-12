@@ -2061,7 +2061,9 @@ test("direct SSR time output still reports", async () => {
     "nuxt/hydration/no-time-dependent-render-without-nuxttime-or-clientonly",
   );
   expect(result.diagnostics[0]?.sources).toBeUndefined();
-  expect(result.diagnostics[0]?.docs).toBe("https://vite-doctor.onmax.me/diagnostics/NUXT0032");
+  expect(result.diagnostics[0]?.docs).toBe(
+    "https://vite-doctor.wordswithagents.com/diagnostics/NUXT0032",
+  );
   expect(createTextReport(result)).not.toContain(
     "sources: https://nuxt.com/docs/4.x/guide/best-practices/hydration#dynamic-content-based-on-time",
   );

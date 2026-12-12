@@ -154,7 +154,8 @@ export const safetyWitnessRunsFirst = createRule({
     severity: "warn",
     confidence: "heuristic-high",
     fixable: false,
-    docsUrl: "https://vite-doctor.onmax.me/typescript#write-a-safety-reason-for-each-assertion",
+    docsUrl:
+      "https://vite-doctor.wordswithagents.com/typescript#write-a-safety-reason-for-each-assertion",
     requires: { script: true },
     aiGeneratedCodeRisk: "high",
   },

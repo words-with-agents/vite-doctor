@@ -1,3 +1,4 @@
+import { DOCTOR_DOCS_URL } from "../../core/docs-url.js";
 import { defineNuxtModule } from "nuxt/kit";
 import type { Nuxt, NuxtModule } from "nuxt/schema";
 import type { DoctorConfig, NuxtDoctorManifest, NuxtModuleSource } from "../../core/index.js";
@@ -32,7 +33,7 @@ const nuxtDoctorModule: NuxtModule<NuxtDoctorModuleOptions> = defineNuxtModule({
     name: "vite-doctor",
     configKey: "doctor",
     compatibility: { nuxt: ">=4.1.0" },
-    docs: "https://vite-doctor.onmax.me/nuxt",
+    docs: `${DOCTOR_DOCS_URL}/nuxt`,
   },
   setup: setupNuxtDoctor,
 });

@@ -32,7 +32,7 @@ export const noReduceAccumulatorCopy = createRule({
     severity: "warn",
     confidence: "heuristic-high",
     fixable: "structural-review",
-    docsUrl: "https://vite-doctor.onmax.me/typescript",
+    docsUrl: "https://vite-doctor.wordswithagents.com/typescript",
     requires: { script: true },
     aiGeneratedCodeRisk: "high",
   },

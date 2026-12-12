@@ -31,7 +31,7 @@ export const maxLines = createRule({
     severity: "warn",
     confidence: "proven",
     fixable: false,
-    docsUrl: "https://vite-doctor.onmax.me/typescript#cap-file-length",
+    docsUrl: "https://vite-doctor.wordswithagents.com/typescript#cap-file-length",
   },
   validateOptions: readMaxLines,
   create(ctx) {

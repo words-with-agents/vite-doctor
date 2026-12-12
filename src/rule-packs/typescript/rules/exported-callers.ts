@@ -59,7 +59,7 @@ export const traceExportedCallers = createRule({
     requiresContext: ["cross-file"],
     consumesEvidence: ["facts", "graph"],
     cost: "medium",
-    docsUrl: "https://vite-doctor.onmax.me/typescript#remove-parameters-no-call-uses",
+    docsUrl: "https://vite-doctor.wordswithagents.com/typescript#remove-parameters-no-call-uses",
   },
   create(ctx) {
     return {
