@@ -39,7 +39,7 @@ Based on: `pages/homepage/brief.md`, `product.md`, `features.md`, `story.md`, `r
 
 ## 1. Nav
 
-**Body:** "Vite Doctor | How it works | Pricing | FAQ"
+**Body:** "Vite Doctor | How it works | Pricing | FAQ | Docs"
 
 **CTA Primary:** `Copy prompt` → copies a prompt for your coding agent that runs `npx vite-doctor .`, fixes what it reports and reruns
 
@@ -70,27 +70,33 @@ Based on: `pages/homepage/brief.md`, `product.md`, `features.md`, `story.md`, `r
 
 ## 4. Problem
 
-<!-- Layout: cards -->
+<!-- Layout: prose -->
 
 **Headline:** "You hand off the task, then fix the diff yourself."
 
-### It skips the APIs you installed
+VueUse is installed and `CLAUDE.md` asks for `useClipboard`. The agent still writes `navigator.clipboard`.
 
-VueUse is in `package.json`. The agent still writes `navigator.clipboard`, not `useClipboard`.
+### `package.json` (installed)
 
-### Rules in CLAUDE.md don't stick
+```json
+{ "@vueuse/core": "^13.9.0" }
+```
 
-You add "use X, not Y" to `CLAUDE.md` or `AGENTS.md`. A few prompts later, you're repeating it in chat.
+### `CLAUDE.md` (your rule)
 
-### Diffs that look right, then break
+```md
+- Use `useClipboard` from `@vueuse/core` for clipboard actions.
+```
 
-It compiles and passes review, then hits users with hydration mismatches, double fetches, or full-app reloads.
+### `components/ShareButton.vue` (agent's edit)
 
-### Back to reviewing every line
+```ts
+async function copyLink() {
+  await navigator.clipboard.writeText(link.value);
+}
+```
 
-A few missed bugs and you're back to checking every diff by hand, fixing it or rolling it back.
-
-> **Visual:** Growing `CLAUDE.md` list of repeated API rules, built in HTML
+> **Visual:** Stacked terminal panel showing `@vueuse/core` in `package.json`, the `useClipboard` rule in `CLAUDE.md`, and the agent's `ShareButton.vue` edit calling `navigator.clipboard`, built in HTML
 
 ---
 
@@ -99,7 +105,7 @@ A few missed bugs and you're back to checking every diff by hand, fixing it or r
 <!-- Layout: statement -->
 
 **Headline:** "Vite Doctor points your agent to the APIs in your repo."
-**Body:** "It checks against the Nuxt, Vue, Vite, Nitro and H3 versions installed in your repo, then gives your agent a fix and docs link for each finding."
+**Body:** "It checks your code against Vite and the installed stack, then gives your agent a fix and a docs link for each finding."
 
 > **Visual:** Agent terminal fixing NUXT0026 and NUXT0050, built in HTML (file: captures/agent-fix.txt)
 
@@ -131,8 +137,6 @@ Keep it in your agent loop, or run `vite-doctor . --max-warnings 0` in CI to che
 
 > **Visual:** Diff-scoped CI demo passing on `vite-doctor . --since main --max-warnings 0` (file: captures/ci-pass.png)
 
-<!-- TODO: needs the Copy prompt/Terminal widget, drawn at the design step (it does not exist yet) -->
-
 ---
 
 ## 7. Promise strip
@@ -161,31 +165,31 @@ Keep it in your agent loop, or run `vite-doctor . --max-warnings 0` in CI to che
 
 ### Rule Packs
 
-Nuxt, Vue, Vite, Nitro, H3, Pinia and TypeScript. Every finding has a code like `NUXT0026` or `VITE0005` and links to its docs and fix.
+Every code links to a fix and docs.
 
 > **Visual:** Rule Pack list showing Nuxt, Vue, Vite, Nitro, H3 (file: captures/rule-packs.png)
 
 ### Framework detection
 
-Resolves the `nuxt`, `nitropack` and `h3` versions your repo loads. Rules follow your upgrades with no config file to maintain.
+Resolves installed `nuxt`, `nitropack` and `h3` versions with no config file.
 
 > **Visual:** CLI output resolving installed Nuxt, Nitro and H3 versions (file: captures/framework-detection.png)
 
 ### Agent report
 
-Inside Claude Code, Cursor or Codex, it switches to `--format agent` and prints a compact report with fixes, docs links and verify commands.
+Switches to `--format agent` in Claude Code, Cursor or Codex with fixes, docs and verify commands.
 
-> **Visual:** Excerpt from `--format agent` showing remediation and docs (see the [capture notes](captures/README.md) for focused verification) (file: captures/agent-report.png)
+> **Visual:** Compact pretty JSON excerpt from `--format agent` with summary counts on one line, highlighting docs and remediation (see the [capture notes](captures/README.md) for focused verification) (file: captures/agent-report.png)
 
 ### Findings tied to the diff
 
-Use `--since origin/main` for a branch diff or `--changed` for staged, unstaged, and untracked changes against `HEAD`. Findings can also point to unchanged code when its supporting evidence, such as a lockfile resolution, changed.
+Scope runs with `--since origin/main` or `--changed`, including findings with changed supporting evidence.
 
 > **Visual:** Filtered output from `vite-doctor . --since main` (local ref) (file: captures/since-origin-main.png)
 
 ### CI gate
 
-Fail CI on warnings with `vite-doctor . --max-warnings 0`, or output JSON and SARIF. Also ships as `vite-doctor/nuxt` with `nuxt doctor` and the `doctor()` Vite plugin.
+Fail CI with `vite-doctor . --max-warnings 0`, output JSON or SARIF, or run `nuxt doctor` and the `doctor()` Vite plugin.
 
 > **Visual:** Diff-scoped CI demo failing on a NUXT0026 warning (`vite-doctor . --since main --max-warnings 0`) (file: captures/ci-fail.png)
 
@@ -203,9 +207,7 @@ Fail CI on warnings with `vite-doctor . --max-warnings 0`, or output JSON and SA
 
 ### Hydration mismatch on a saved filter panel
 
-Before: The server rendered the panel closed on `/graph`. During client setup, `useLocalStorage("graph-filters-expanded", false)` read the saved open state, so hydration didn't match the server HTML.
-
-After: `useLocalStorage("graph-filters-expanded", false, { initOnMounted: true })` waits for mount so HTML matches.
+Anyone who left the panel open hit a hydration mismatch on every visit to `/graph`.
 
 Rule NUXT0085.
 
@@ -213,9 +215,7 @@ Rule NUXT0085.
 
 ### Date frozen at build time
 
-Before: `const date = new Date().toDateString()` ran at prerender time. A day after deploy, visitors hit a hydration mismatch and a jumping date.
-
-After: Wrap `new Date().toDateString()` in `<ClientOnly>` so static HTML doesn't freeze the build date.
+From the day after each deploy, visitors saw a jumping date and a hydration mismatch.
 
 Rule NUXT0032.
 
@@ -223,9 +223,7 @@ Rule NUXT0032.
 
 ### Double fetch on every SSR load
 
-Before: Top-level `await $fetch(...)` ran twice. SSR waited for the server request, and hydration waited for the repeated request in the browser.
-
-After: Wrap it in `await useAsyncData(...)` so the server result travels in the Nuxt payload.
+The server fetched the list, then the browser fetched it again while hydration waited.
 
 Rule NUXT0026.
 
@@ -233,9 +231,7 @@ Rule NUXT0026.
 
 ### Logo link reloading the whole SPA
 
-Before: `<a href="/">` reloaded the whole app on every click, four lines above a `<NuxtLink>` in the same file.
-
-After: `<NuxtLink to="/">` keeps navigation client-side.
+Clicking the logo restarted the app from scratch, reloading JS and plugins every time.
 
 Rule NUXT0050.
 
