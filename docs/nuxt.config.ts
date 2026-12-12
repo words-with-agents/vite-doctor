@@ -7,34 +7,24 @@ import { kill } from "node:process";
 import { fileURLToPath } from "node:url";
 import doctorPackage from "../package.json" with { type: "json" };
 import { doctorBugGuide } from "../src/agent-guide.js";
-import { FRAMEWORKS, frameworkGuidePath, type Framework } from "./app/utils/rule-metadata.js";
-import { getDiagnosticDocuments, getRuleDocuments } from "./rules/source.js";
+import { guides } from "./app/utils/guides.js";
+import { FRAMEWORKS, frameworkGuidePath } from "./app/utils/rule-metadata.js";
+import { getDiagnosticDocuments, getRuleDocuments, getRuleReports } from "./rules/source.js";
 
 const tempDir = env.TMPDIR || env.TMP || env.TEMP || "/tmp";
 const contentDatabasePath = join(tempDir, `nuxt-doctor-content-${process.pid}.sqlite`);
 const contentLocalDatabasePath = join(tempDir, `nuxt-doctor-content-local-${process.pid}.sqlite`);
 const contentLocalDatabaseFile = /^nuxt-doctor-content-local-(\d+)\.sqlite(?:-journal|-shm|-wal)?$/;
-const frameworks: Framework[] = [
-  "typescript",
-  "nuxt",
-  "vue",
-  "vite",
-  "nitro",
-  "h3",
-  "pinia",
-  "mcp",
-  "vitest",
-  "package",
-];
 const docsRoutes = [
   "/",
+  "/diagnostics",
+  ...guides.map((guide) => guide.directory),
   "/cli",
   "/cli/reports",
   "/cli/configuration",
   "/cli/ci",
   "/cli/workspaces",
   "/cli/cache",
-  "/design-system",
   "/design-system/classes",
   "/extending",
   "/extending/visitors",
@@ -42,9 +32,13 @@ const docsRoutes = [
   "/extending/testing",
   "/extending/rule-inputs",
 ];
-const frameworkRoutes = frameworks.map(frameworkGuidePath);
+const frameworkRoutes = FRAMEWORKS.map(frameworkGuidePath);
 const ruleIndexRoutes = FRAMEWORKS.map((framework) => `/${framework}/rules`);
-const ruleDetailRoutes = getRuleDocuments().map((rule) => rule.path);
+const rules = getRuleDocuments();
+const ruleDetailRoutes = rules.map((rule) => rule.path);
+const packCounts = Object.fromEntries(
+  FRAMEWORKS.map((pack) => [pack, rules.filter((rule) => rule.framework === pack).length]),
+);
 const diagnosticRoutes = getDiagnosticDocuments().map((diagnostic) => diagnostic.path);
 const contentDumpRoutes = [
   "/__nuxt_content/diagnostics/sql_dump.txt",
@@ -68,6 +62,16 @@ export default defineNuxtConfig({
   },
 
   css: ["~/assets/css/main.css"],
+
+  fonts: {
+    devtools: false,
+    families: [
+      { name: "Inter", weights: [300, 400, 500, 600, 700] },
+      { name: "JetBrains Mono", weights: [400, 500] },
+    ],
+  },
+
+  colorMode: { preference: "dark", fallback: "dark" },
 
   site: {
     name: "Vite Doctor",
@@ -93,12 +97,21 @@ export default defineNuxtConfig({
   },
 
   sitemap: {
-    urls: [...ruleIndexRoutes, ...ruleDetailRoutes, ...diagnosticRoutes],
+    urls: [
+      "/diagnostics",
+      ...guides.map((guide) => guide.directory),
+      ...ruleIndexRoutes,
+      ...ruleDetailRoutes,
+      ...diagnosticRoutes,
+    ],
   },
 
   runtimeConfig: {
     public: {
       doctorVersion: doctorPackage.version,
+      nuxtRuleCount: getRuleReports().nuxt.rules.length,
+      packCounts,
+      ruleCount: rules.length,
     },
   },
 
@@ -152,6 +165,7 @@ export default defineNuxtConfig({
       // pushes the home OG image past nuxt-og-image's render timeout.
       concurrency: 1,
       routes: [
+        "/api/guide-sections.json",
         ...contentDumpRoutes,
         ...docsRoutes,
         ...frameworkRoutes,

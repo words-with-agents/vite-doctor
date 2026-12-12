@@ -1,6 +1,6 @@
 // @ts-expect-error Nuxt provides defineAppConfig as an app config macro.
 export default defineAppConfig({
-  docus: { locale: "en", assistant: false },
+  docus: { locale: "en", assistant: false, colorMode: "dark" },
   header: {
     title: "Vite Doctor",
     logo: {
@@ -21,6 +21,6 @@ export default defineAppConfig({
   assistant: { enabled: false, explainWithAi: false },
   toc: { title: "On This Page" },
   ui: {
-    colors: { primary: "emerald", secondary: "sky", neutral: "zinc" },
+    colors: { primary: "sky", secondary: "sky", neutral: "zinc" },
   },
 });

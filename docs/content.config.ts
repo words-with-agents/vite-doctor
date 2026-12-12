@@ -1,4 +1,5 @@
 import { defineCollection, defineCollectionSource, defineContentConfig, z } from "@nuxt/content";
+import { FRAMEWORKS } from "./app/utils/rule-metadata.js";
 import { diagnosticsCollectionSource, rulesCollectionSource } from "./rules/source.js";
 
 const docsSchema = z.object({
@@ -27,7 +28,7 @@ export default defineContentConfig({
         severity: z.enum(["error", "warn", "info"]),
         category: z.string(),
         fix: z.enum(["safe", "suggestion", "no"]),
-        framework: z.enum(["vue", "vite", "nuxt", "nitro"]),
+        framework: z.enum(FRAMEWORKS),
         source: z.string(),
         sourceUrl: z.string(),
         docsUrl: z.string().optional(),
@@ -47,7 +48,7 @@ export default defineContentConfig({
         pack: z.string(),
         severity: z.enum(["error", "warn", "info"]),
         category: z.string(),
-        framework: z.enum(["vue", "vite", "nuxt", "nitro"]).optional(),
+        framework: z.enum(FRAMEWORKS).optional(),
         source: z.string(),
         sourceUrl: z.string(),
       }),

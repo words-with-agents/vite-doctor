@@ -1,92 +1,72 @@
 <script setup lang="ts">
-import { categoryLabel, FRAMEWORK_META } from "../../utils/rule-metadata";
+import { DocsCode } from "#components";
+import { diagnostics } from "#build/rules-navigation-entries.mjs";
+import { guides, matchDiagnostics, type DiagnosticSummary } from "../../utils/guides";
+import { severityBadgeColor } from "../../utils/rule-metadata";
 
-definePageMeta({ layout: "docs" });
-
+definePageMeta({ layout: "docs", header: false, footer: false });
 const route = useRoute();
-const code = computed(() => String(route.params.code));
-
-const { data: diagnostic } = await useAsyncData(
-  () => `diagnostic-content-${code.value}`,
-  () => queryCollection("diagnostics").where("code", "=", code.value).first(),
-  { watch: [code] },
+const code = String(route.params.code);
+const entry = diagnostics.find((item) => item.code === code);
+const { data: diagnostic } = await useAsyncData("diagnostic-content-" + code, () =>
+  queryCollection("diagnostics").where("code", "=", code).first(),
 );
-
-if (!diagnostic.value) {
+if (!diagnostic.value || !entry)
   throw createError({ statusCode: 404, statusMessage: "Diagnostic not found" });
+
+const list = useDiagnosticList();
+const guide = guides.find((item) => item.pack === entry.pack)!;
+const fromList = !!list.value.selected && (!list.value.pack || list.value.pack === entry.pack);
+const scope = fromList ? list.value.pack : entry.pack;
+const entries = matchDiagnostics(diagnostics, fromList ? list.value.filter : "", scope);
+const index = entries.indexOf(entry);
+const origin = guides.find((item) => item.pack === scope);
+const returnTo = { path: origin?.directory ?? "/diagnostics", hash: fromList ? "#" + code : "" };
+if (fromList) list.value.selected = code;
+function adjacent(item?: DiagnosticSummary) {
+  if (item) return { path: "/diagnostics/" + item.code, label: item.code };
 }
-
-const meta = computed(() => {
-  const framework = diagnostic.value?.framework;
-  return framework ? FRAMEWORK_META[framework] : undefined;
-});
-const ruleTitle = computed(() => diagnostic.value?.title.replace(/^[A-Z]+\d+:\s*/, "") ?? "");
-const headline = computed(() =>
-  [meta.value?.label ?? "Doctor", categoryLabel(diagnostic.value?.category ?? "")]
-    .filter(Boolean)
-    .join(" · "),
-);
-
-useSeoMeta({
-  title: () => diagnostic.value?.title || code.value,
-  description: () => diagnostic.value?.description || "Doctor diagnostic reference.",
-});
+const links = [
+  { id: "what-it-checks", text: "What it checks" },
+  ...(diagnostic.value.body.toc?.links ?? []),
+];
+useSeoMeta({ title: diagnostic.value.title, description: diagnostic.value.description });
 </script>
 
 <template>
-  <UPage v-if="diagnostic">
-    <UPageHeader
-      :headline="headline"
-      :description="diagnostic.description"
-      :ui="{ wrapper: 'flex-row items-center flex-wrap justify-between' }"
-    >
-      <template #title>
-        <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <code
-            class="rounded-md bg-primary/10 px-2 py-0.5 font-mono text-[0.7em] font-semibold text-primary"
+  <div v-if="diagnostic && entry" class="docs-article">
+    <main class="guide-main">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <NuxtLink class="return-list" :to="returnTo">
+          <UIcon mode="svg" name="i-lucide-arrow-left" />{{
+            origin ? origin.name + " diagnostics" : "Search results"
+          }}
+        </NuxtLink>
+        <UIcon mode="svg" name="i-lucide-chevron-right" /><span>{{ code }}</span>
+      </nav>
+      <article id="reference">
+        <div class="ref-meta">
+          <code>{{ code }}</code
+          ><span :class="entry.severity">{{ severityBadgeColor(entry.severity) }}</span>
+        </div>
+        <h1>{{ entry.title }}</h1>
+        <div class="rule-id">{{ entry.ruleId }}</div>
+        <DocsOutline :links="links" inline />
+        <h2 id="what-it-checks">What it checks</h2>
+        <p>{{ diagnostic.description }}</p>
+        <ContentRenderer class="guide-body" :components="{ pre: DocsCode }" :value="diagnostic" />
+        <div class="guide-more">
+          <NuxtLink :to="guide.path"
+            >{{ guide.label }}{{ guide.pack === "core" ? "" : " guide" }}</NuxtLink
           >
-            {{ diagnostic.code }}
-          </code>
-          <span>{{ ruleTitle }}</span>
-        </span>
-      </template>
-      <template #links>
-        <UButton
-          v-if="diagnostic.rulePath"
-          :to="diagnostic.rulePath"
-          color="neutral"
-          variant="outline"
-          icon="i-lucide-book-open"
-        >
-          Rule page
-        </UButton>
-        <UButton
-          v-if="diagnostic.framework"
-          :to="`/${diagnostic.framework}/rules`"
-          color="neutral"
-          variant="outline"
-          icon="i-lucide-list-checks"
-        >
-          {{ meta?.label }} rules
-        </UButton>
-        <UButton
-          v-else
-          to="/cli/workspaces#workspace-analyses"
-          color="neutral"
-          variant="outline"
-          icon="i-lucide-terminal"
-        >
-          Workspace analyses
-        </UButton>
-      </template>
-    </UPageHeader>
-
-    <UPageBody>
-      <RuleContent :rule="diagnostic" />
-    </UPageBody>
-
-    <template #right>
-      <DocsAsideRight :page="diagnostic" />
-    </template>
-  </UPage>
+          <NuxtLink v-if="diagnostic.rulePath" :to="diagnostic.rulePath">Rule page</NuxtLink>
+          <a v-if="diagnostic.sourceUrl" :href="diagnostic.sourceUrl" target="_blank" rel="noopener"
+            >Source ↗</a
+          >
+        </div>
+      </article>
+      <DocsPager :previous="adjacent(entries[index - 1])" :next="adjacent(entries[index + 1])" />
+    </main>
+    <DocsOutline :links="links" />
+  </div>
 </template>

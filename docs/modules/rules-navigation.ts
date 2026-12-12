@@ -1,3 +1,4 @@
+import { diagnosticSummary } from "../app/utils/guides.js";
 import { addTemplate, addTypeTemplate, defineNuxtModule } from "@nuxt/kit";
 import { getDiagnosticDocuments, getRuleDocuments } from "../rules/source.js";
 
@@ -18,11 +19,7 @@ export default defineNuxtModule({
           category: rule.category,
           framework: rule.framework,
         }));
-        const diagnostics = getDiagnosticDocuments().map((diagnostic) => ({
-          code: diagnostic.code,
-          ruleId: diagnostic.ruleId,
-          framework: diagnostic.framework,
-        }));
+        const diagnostics = getDiagnosticDocuments().map(diagnosticSummary);
         return `export const rules = ${JSON.stringify(rules)};\nexport const diagnostics = ${JSON.stringify(diagnostics)};\n`;
       },
     });
@@ -31,9 +28,10 @@ export default defineNuxtModule({
       getContents: () =>
         [
           'declare module "#build/rules-navigation-entries.mjs" {',
-          '  import type { DiagnosticNavigationEntry, RuleNavigationEntry } from "~/utils/rules-navigation";',
+          '  import type { RuleNavigationEntry } from "~/utils/rules-navigation";',
+          '  import type { DiagnosticSummary } from "~/utils/guides";',
           "  export const rules: RuleNavigationEntry[];",
-          "  export const diagnostics: DiagnosticNavigationEntry[];",
+          "  export const diagnostics: DiagnosticSummary[];",
           "}",
         ].join("\n"),
     });

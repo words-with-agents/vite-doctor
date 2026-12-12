@@ -1,36 +1,30 @@
 <script setup lang="ts">
-import type { ContentNavigationItem } from "@nuxt/content";
-import { appendRulesNavigation, groupSearchNavigation } from "../../utils/rules-navigation";
+import { onKeyStroke } from "@vueuse/core";
 
-const props = defineProps<{
-  navigation?: ContentNavigationItem[];
-}>();
-
-const { forced: forcedColorMode } = useDocusColorMode();
-
-const { data: files } = useLazyAsyncData(
-  "search-sections",
-  async () => {
-    const [docs, rules, diagnostics] = await Promise.all([
-      queryCollectionSearchSections("docs"),
-      queryCollectionSearchSections("rules"),
-      queryCollectionSearchSections("diagnostics"),
-    ]);
-    const summaries = [...rules, ...diagnostics].filter((section) => section.level <= 2);
-    return [...docs, ...summaries];
+const { open } = useContentSearch();
+const route = useRoute();
+watch(
+  () => route.fullPath,
+  () => {
+    open.value = false;
   },
-  { server: false },
 );
 
-const { navigation: rulesNavigation } = useRulesNavigation({
-  includeDiagnostics: true,
-  ruleTitles: "page",
+onKeyStroke((event) => {
+  if (event.isComposing || event.altKey || event.repeat) return;
+  const shortcut = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
+  if (
+    !shortcut &&
+    (event.key !== "/" ||
+      (event.target instanceof HTMLElement &&
+        event.target.closest("input,textarea,select,[contenteditable]")))
+  )
+    return;
+  event.preventDefault();
+  open.value = !open.value;
 });
-const navigation = computed(() =>
-  groupSearchNavigation(appendRulesNavigation(props.navigation || [], rulesNavigation.value)),
-);
 </script>
 
 <template>
-  <LazyUContentSearch :files="files" :navigation="navigation" :color-mode="!forcedColorMode" />
+  <LazyAppSearchDialog v-if="open" @close="open = false" />
 </template>

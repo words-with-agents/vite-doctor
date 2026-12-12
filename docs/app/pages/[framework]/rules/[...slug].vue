@@ -3,6 +3,8 @@ import { FRAMEWORK_META, isFramework } from "../../../utils/rule-metadata";
 
 definePageMeta({
   layout: "docs",
+  header: false,
+  footer: false,
   validate: (route) => isFramework(String(route.params.framework)),
 });
 
@@ -28,7 +30,7 @@ useSeoMeta({
 </script>
 
 <template>
-  <UPage v-if="rule">
+  <UPage v-if="rule" class="rules-page">
     <UPageHeader
       :title="rule.title"
       :description="rule.description"
