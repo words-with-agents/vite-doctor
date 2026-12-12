@@ -69,15 +69,16 @@ test("CI with only a weak agent marker prints the complete text report", async (
 });
 
 test("the help command in an agent failure explains when to report a Doctor bug", async () => {
-  stubReaderEnv({ AI_AGENT: "codex" });
-  const failure = await capture(() => main(["missing"], root));
+  stubReaderEnv({ AI_AGENT: "0" });
+  const failure = await capture(() => main(["missing", "--format", "agent"], root));
   expect(failure.code).toBe(2);
-  expect(JSON.parse(failure.stdout).next).toEqual({
-    action: "correct-invocation",
-    command: "vite-doctor --help",
-  });
+  const report = JSON.parse(failure.stdout);
+  expect(report.schema).toBe("vite-doctor.agent/v3");
+  expect(report.next.action).toBe("correct-invocation");
 
-  const help = await capture(() => main(["--help"], root));
+  const [bin, ...helpArgs] = report.next.command.split(" ");
+  expect(bin).toBe("vite-doctor");
+  const help = await capture(() => main(helpArgs, root));
   expect(help.code).toBe(0);
   expect(help.stderr).toBe("");
   expect(help.stdout).toContain(doctorPackage.bugs.url);
@@ -87,11 +88,13 @@ test("the help command in an agent failure explains when to report a Doctor bug"
 
   const text = await capture(() => main(["--help", "--format", "text"], root));
   expect(text.stdout).not.toContain("/issues");
-  vi.stubEnv("AI_AGENT", "0");
   const plain = await capture(() => main(["--help"], root));
   expect(plain.stdout).toBe(text.stdout);
   const explicit = await capture(() => main(["--help", "--format=agent"], root));
   expect(explicit.stdout).toBe(help.stdout);
+  vi.stubEnv("AI_AGENT", "codex");
+  const detected = await capture(() => main(["--help"], root));
+  expect(detected.stdout).toBe(help.stdout);
 });
 
 test.each([
