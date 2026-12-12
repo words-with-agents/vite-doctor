@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import { findingKey } from "./verdicts.mjs";
 
 export const sampleSize = 20;
 
 /**
- * @typedef {{ corpus: string, file: string, line?: number, message?: string }} Finding
+ * @typedef {{ corpus: string, code?: string, file: string, line?: number, column?: number, message?: string }} Finding
  * @typedef {{ corpus: string, file: string, line?: number, messagePrefix?: string, note?: string }} Label
  */
 
@@ -53,18 +54,20 @@ export function checkLabels(labels, findings) {
  */
 export function sampleFindings(findings, seed, limit = sampleSize) {
   const key = (finding) => `${finding.corpus}\0${finding.file}\0${finding.line ?? 0}`;
-  const ordered = [...findings].sort((a, b) => key(a).localeCompare(key(b)));
+  // localeCompare ties canonically equivalent strings, so findings that share a line fall back to
+  // code-unit order of their full key.
+  const ordinal = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const byPosition = (a, b) =>
+    key(a).localeCompare(key(b)) || ordinal(findingKey(a), findingKey(b));
+  const ordered = [...findings].sort(byPosition);
   if (ordered.length < limit) return ordered;
-  const rank = (finding) =>
-    createHash("sha256")
-      .update(`${seed}\0${key(finding)}`)
-      .digest("hex");
+  const rank = (value) => createHash("sha256").update(`${seed}\0${value}`).digest("hex");
   return ordered
-    .map((finding) => ({ finding, rank: rank(finding) }))
-    .sort((a, b) => a.rank.localeCompare(b.rank))
+    .map((finding) => ({ finding, rank: rank(key(finding)), tie: rank(findingKey(finding)) }))
+    .sort((a, b) => ordinal(a.rank, b.rank) || ordinal(a.tie, b.tie))
     .slice(0, limit)
     .map((entry) => entry.finding)
-    .sort((a, b) => key(a).localeCompare(key(b)));
+    .sort(byPosition);
 }
 
 /**
