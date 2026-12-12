@@ -58,7 +58,6 @@ function applyFixes(
     byFile.set(target, list);
   }
   for (const [file, items] of byFile) {
-    const candidates = uniqueFixEdits(items);
     let text: string;
     let original: Stats;
     try {
@@ -68,20 +67,20 @@ function applyFixes(
       // A rule can report a generated or deleted source location. Keep the
       // finding reportable and account for unappliable edits instead of
       // aborting the run while trying to apply a fix.
-      applied.skipped += candidates.length;
+      applied.skipped += planFixes(items, -1).skipped;
       continue;
     }
     const ms = new MagicString(text);
-    const planned = planNonOverlappingFixes(candidates, text.length);
+    const planned = planFixes(items, text.length);
     const edits = [
-      ...planned
+      ...planned.edits
         .filter((edit) => edit.range.start !== edit.range.end)
         .sort((a, b) => b.range.start - a.range.start),
-      ...planned
+      ...planned.edits
         .filter((edit) => edit.range.start === edit.range.end)
         .sort((a, b) => b.range.start - a.range.start),
     ];
-    applied.skipped += candidates.length - edits.length;
+    applied.skipped += planned.skipped;
     if (!edits.length) continue;
     for (const edit of edits) {
       if (edit.range.start === edit.range.end) ms.appendLeft(edit.range.start, edit.text);
@@ -125,31 +124,60 @@ export function isPathInside(root: string, path: string): boolean {
   return relativePath !== ".." && !relativePath.startsWith("../") && !isAbsolute(relativePath);
 }
 
-function uniqueFixEdits(items: Diagnostic[]): unknown[] {
-  const edits = new Map<string, FixEdit>();
-  const malformed: unknown[] = [];
-  for (const edit of items.flatMap((item) => item.fix?.edits ?? [])) {
-    if (!hasFixEditShape(edit)) {
-      malformed.push(edit);
-      continue;
+// Applying only part of a fix can rename a declaration without renaming its uses.
+function planFixes(items: Diagnostic[], sourceLength: number) {
+  const unique = new Map<string, FixEdit>();
+  const taken = new Set<string>();
+  let malformed = 0;
+  const plans: FixEdit[][] = [];
+  for (const item of items) {
+    const plan = new Map<string, FixEdit>();
+    for (const edit of item.fix?.edits ?? []) {
+      if (!hasFixEditShape(edit)) {
+        malformed++;
+        continue;
+      }
+      const key = editKey(edit);
+      unique.set(key, edit);
+      if (edit.range.end <= sourceLength) plan.set(key, edit);
     }
-    edits.set(`${edit.range.start}:${edit.range.end}:${edit.text}`, edit);
+    if (plan.size) plans.push([...plan.values()].sort(bySourceOrder));
   }
-  return [...edits.values(), ...malformed];
+  plans.sort((a, b) => bySourceOrder(a[0], b[0]));
+  let active: FixEdit[] = [];
+  for (const plan of plans) {
+    // Earlier plans can extend into this one, but edits ending before it can never conflict again.
+    active = active.filter((edit) => edit.range.end > plan[0].range.start);
+    const fresh = plan.filter((edit) => !taken.has(editKey(edit)));
+    const conflict = fresh.some(
+      (edit, index) =>
+        (index > 0 && overlaps(fresh[index - 1], edit)) ||
+        active.some((other) => overlaps(edit, other)),
+    );
+    if (conflict) continue;
+    for (const edit of fresh) {
+      taken.add(editKey(edit));
+      active.push(edit);
+    }
+  }
+  const edits: FixEdit[] = [];
+  for (const [key, edit] of unique) {
+    if (taken.has(key)) edits.push(edit);
+  }
+  return { edits, skipped: unique.size - taken.size + malformed };
 }
 
-function planNonOverlappingFixes(items: unknown[], sourceLength: number): FixEdit[] {
-  const sorted = items
-    .filter((edit): edit is FixEdit => isValidEdit(edit, sourceLength))
-    .sort((a, b) => a.range.start - b.range.start || a.range.end - b.range.end);
-  const planned: typeof sorted = [];
-  let lastEnd = -1;
-  for (const edit of sorted) {
-    if (edit.range.start < lastEnd) continue;
-    planned.push(edit);
-    lastEnd = edit.range.end;
-  }
-  return planned;
+function editKey(edit: FixEdit): string {
+  return `${edit.range.start}:${edit.range.end}:${edit.text}`;
+}
+
+function bySourceOrder(a: FixEdit, b: FixEdit): number {
+  return a.range.start - b.range.start || a.range.end - b.range.end;
+}
+
+/** An insertion at either end of a replacement, or two insertions at one offset, can both apply. */
+function overlaps(a: FixEdit, b: FixEdit): boolean {
+  return a.range.start < b.range.end && b.range.start < a.range.end;
 }
 
 function hasFixEditShape(edit: unknown): edit is FixEdit {
@@ -169,9 +197,4 @@ function hasFixEditShape(edit: unknown): edit is FixEdit {
     range.start >= 0 &&
     range.end >= range.start
   );
-}
-
-function isValidEdit(edit: unknown, sourceLength: number): edit is FixEdit {
-  if (!hasFixEditShape(edit)) return false;
-  return edit.range.end <= sourceLength;
 }
