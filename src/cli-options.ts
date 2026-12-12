@@ -106,7 +106,11 @@ export function writeCliError(
           next:
             failure.kind === "config"
               ? { action: "fix-config", file: failure.file }
-              : { action: "correct-invocation", command: "vite-doctor --help" },
+              : {
+                  action: "correct-invocation",
+                  command:
+                    format === "agent" ? "vite-doctor --help --format agent" : "vite-doctor --help",
+                },
         },
         null,
         indentation,
