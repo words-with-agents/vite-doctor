@@ -113,7 +113,6 @@ export const nuxtDiagnosticEntries = [
   { code: "NUXT0114", ruleId: "nuxt/imports/no-restated-auto-import" },
 ] as const;
 
-const nuxtDiagnosticRegistry = defineDoctorDiagnostics(nuxtDiagnosticEntries);
+export const nuxtDiagnosticRegistry = defineDoctorDiagnostics(nuxtDiagnosticEntries);
 
 export const diagnostics = nuxtDiagnosticRegistry.diagnostics;
-export const diagnosticCodesByRuleId = nuxtDiagnosticRegistry.codesByRuleId;

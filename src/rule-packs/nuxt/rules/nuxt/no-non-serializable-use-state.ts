@@ -42,8 +42,6 @@ export const noNonSerializableUseState = createRule({
             ctx,
             node,
             "nuxt/state/no-nonserializable-usestate",
-            "error",
-            "hydration",
             "useState() is serialized between server and client. Keep functions, live sockets, and other unsupported values out of payload state.",
             "Store values supported by Nuxt's payload serializer, or keep live objects outside payload state.",
           );

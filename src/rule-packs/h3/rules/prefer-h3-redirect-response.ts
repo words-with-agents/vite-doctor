@@ -28,8 +28,6 @@ export const preferH3RedirectResponse = createRule({
         ctx,
         node,
         "h3/migration/prefer-redirect-response",
-        "warn",
-        "migration",
         "sendRedirect(event, ...) is an H3 v2 compatibility utility.",
         "Import redirect and return redirect(location, status) from the handler.",
       ),

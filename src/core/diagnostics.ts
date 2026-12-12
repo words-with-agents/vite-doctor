@@ -6,6 +6,7 @@ import {
   isReservedDiagnosticCode,
 } from "./diagnostic-constants.js";
 import { doctorInternalDiagnostics } from "./internal-diagnostic-handles.js";
+import type { RuleContext, RuleReportMetadata } from "./primitives.js";
 
 export interface DoctorDiagnosticCodeEntry {
   code: string;
@@ -63,18 +64,34 @@ export function createDoctorDiagnosticsHost(): DoctorDiagnosticsHost {
 
 export const doctorDiagnosticsHost = createDoctorDiagnosticsHost();
 
-export function codeForRuleId(
-  codesByRuleId: Readonly<Partial<Record<string, string>>>,
-  ruleId: string,
-): string | undefined {
-  return codesByRuleId[ruleId];
+type RuleCodes = Pick<DoctorDiagnosticRegistry, "codesByRuleId" | "diagnostics">;
+
+/** The handle of the code `registry` assigns to `ruleId`. A Rule without one is a Doctor bug. */
+export function diagnosticForRule(registry: RuleCodes, ruleId: string): DoctorDiagnosticHandle {
+  const code: string | undefined = registry.codesByRuleId[ruleId];
+  const handle: DoctorDiagnosticHandle | undefined = code ? registry.diagnostics[code] : undefined;
+  if (!handle) throw doctorInternalDiagnostics.DOC0013({ ruleId, code });
+  return handle;
 }
 
-export function diagnosticForCode(
-  diagnostics: Readonly<Partial<Record<string, DoctorDiagnosticHandle>>>,
-  code: string | undefined,
-): DoctorDiagnosticHandle | undefined {
-  return code ? diagnostics[code] : undefined;
+/**
+ * A Rule Pack's `report`: reports `why` and `fix` at `node` under the code `registry` assigns to
+ * `ruleId`. Severity and category default to the reporting Rule's meta.
+ */
+export function ruleReporter(registry: RuleCodes) {
+  return (
+    ctx: RuleContext,
+    node: unknown,
+    ruleId: string,
+    why: string,
+    fix: string,
+    metadata: RuleReportMetadata = {},
+  ) =>
+    ctx.report(diagnosticForRule(registry, ruleId)({ why, fix }), {
+      ...metadata,
+      ruleId,
+      range: metadata.range ?? (node ? ctx.range(node) : undefined),
+    });
 }
 
 export function defineDoctorDiagnostics<const Entries extends readonly DoctorDiagnosticCodeEntry[]>(

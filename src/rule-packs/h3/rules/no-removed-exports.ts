@@ -40,8 +40,6 @@ export const noRemovedExports = createRule({
         ctx,
         node,
         ruleId,
-        "error",
-        "migration",
         isValue
           ? `H3 v2 removed the ${name} export.`
           : `H3 v2 removed the ${name} type, so importing it fails the typecheck.`,

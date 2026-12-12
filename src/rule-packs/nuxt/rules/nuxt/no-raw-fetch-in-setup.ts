@@ -46,8 +46,6 @@ export const noRawFetchInSetup = createRule({
           ctx,
           call,
           "nuxt/fetch/no-raw-fetch-in-setup",
-          "warn",
-          "fetching",
           "A bare fetch in setup is not written to the Nuxt payload, so during SSR it runs on the server and again on the client during hydration. Doctor did not verify whether SSR is enabled for this component.",
           "Replace with await useFetch(...) or await useAsyncData(key, () => $fetch(...)).",
         );

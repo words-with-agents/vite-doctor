@@ -40,8 +40,6 @@ export const noConstantComputed = createRule({
           ctx,
           node,
           RULE_ID,
-          "warn",
-          "reactivity",
           `This computed() always returns ${value}. It reads no reactive source, so it never recomputes.`,
           "Keep computed() when consumers require a readonly ComputedRef or .value access. Use a plain const only when no ref contract is required.",
         );

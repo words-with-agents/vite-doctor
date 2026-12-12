@@ -77,8 +77,6 @@ export const preferComputedOverWatchAssign = createRule({
           ctx,
           node,
           RULE_ID,
-          "warn",
-          "reactivity",
           `This watcher only assigns ${target}.value = ${expression}, a value derived from reactive sources. ${timing} computed() derives the value on read.`,
           fix,
         );

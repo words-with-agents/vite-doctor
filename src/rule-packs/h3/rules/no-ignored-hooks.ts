@@ -64,7 +64,7 @@ export const noIgnoredHooks = createRule({
       for (const property of object.properties) {
         const key = propertyName(property);
         const hook = key && Object.hasOwn(hooks, key) ? hooks[key] : undefined;
-        if (hook) report(ctx, property, ruleId, "error", "migration", hook[0], hook[1]);
+        if (hook) report(ctx, property, ruleId, hook[0], hook[1]);
       }
     };
     return {

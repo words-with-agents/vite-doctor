@@ -143,8 +143,6 @@ export const preferUseHeadSafeForUntrustedValues = createRule({
           ctx,
           node,
           "nuxt/security/prefer-useheadsafe-for-untrusted-values",
-          "warn",
-          "security",
           "A head value passed to useHead() comes from runtime input that may need validation.",
           suggestion,
         );

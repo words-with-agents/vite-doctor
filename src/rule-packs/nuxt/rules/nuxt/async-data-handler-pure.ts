@@ -60,8 +60,6 @@ export const asyncDataHandlerPure = createRule({
           ctx,
           effect.node,
           "nuxt/async-data-handler-pure",
-          replayableSeverity(effect.confidence),
-          "fetching",
           handlerWrite ??
             (!isMutatingFetch
               ? "This async-data handler performs a side effect that can replay."
@@ -71,7 +69,10 @@ export const asyncDataHandlerPure = createRule({
           isMutatingFetch && !isProvenWrite
             ? "If the endpoint only reads, add its path to this rule's readonlyPaths. If all POSTs in this handler are read-only, place /* nuxt-doctor: async-data-readonly */ inside the useAsyncData() call. Move writes to an explicit event handler or callOnce()."
             : "Return data from the handler. Move effects to explicit event handlers, callOnce(), or guarded watchers.",
-          isProvenWrite ? "heuristic-high" : undefined,
+          {
+            severity: replayableSeverity(effect.confidence),
+            confidence: isProvenWrite ? "heuristic-high" : undefined,
+          },
         );
       },
     };

@@ -49,8 +49,6 @@ export const noEventFirstArg = createRule({
           ctx,
           node,
           "h3/response/no-event-first-arg",
-          "error",
-          "response",
           `${name}() in H3 v2 takes no event, so the event is read as its first argument and every other argument shifts.`,
           `Replace it with ${callee}(${rest}).`,
         );

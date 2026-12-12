@@ -28,8 +28,6 @@ function reportLost(ctx: RuleContext, node: Node, lost: Field[]) {
     ctx,
     node,
     "h3/response/no-prepared-status-with-response",
-    "warn",
-    "response",
     `This handler returns a Response, and H3 v2 keeps a returned Response's own ${fields}, so the ${fields} prepared here is dropped. Prepared headers are still merged in.`,
     `Pass it to the Response instead, such as new Response(body, { ${lost.map((field) => `${field}: ...`).join(", ")} }), and remove this line.`,
   );

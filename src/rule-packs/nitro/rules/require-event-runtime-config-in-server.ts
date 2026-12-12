@@ -66,8 +66,6 @@ export const requireEventRuntimeConfigInServer = createRule({
           ctx,
           node,
           "nitro/runtime/require-event-runtime-config-in-server",
-          "warn",
-          "runtime-config",
           "useRuntimeConfig() without the event returns the config resolved at server start, so runtime environment overrides that are only available per request are not applied.",
           advice,
         );

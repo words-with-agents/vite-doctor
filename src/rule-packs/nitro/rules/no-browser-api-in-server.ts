@@ -105,8 +105,6 @@ export const noBrowserApiInServer = createRule({
           ctx,
           node,
           "nitro/server/no-browser-api",
-          "error",
-          "server",
           navigatorAccess && member === "userAgent"
             ? "Where navigator exists, navigator.userAgent describes the server runtime, not the visitor's browser."
             : node.name === "navigator"

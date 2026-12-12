@@ -55,8 +55,6 @@ export const noHtmlPlainString = createRule({
           ctx,
           node,
           "h3/response/no-html-plain-string",
-          "warn",
-          "response",
           "html() escapes a plain string, so this markup is sent as text and the browser shows the tags.",
           `Use the tagged template, which escapes only interpolated values: ${callee}${asTemplate(markup)}. Wrap other trusted markup with raw().`,
         );

@@ -217,14 +217,14 @@ export const noBrowserGlobalInUniversalCode = createRule({
           ctx,
           node,
           "nuxt/hydration/no-browser-global-in-universal-code",
-          evidence.universalBrowserGlobalSeverity(node),
-          "hydration",
           caller
             ? `${node.name} is browser-only, and ${relative(ctx.project.root, caller.file)}:${caller.line} calls ${caller.callee}() while Nuxt renders on the server.`
             : `${node.name} is browser-only and this file can run during SSR.`,
           replacementForBrowserGlobal(node, importTime),
-          undefined,
-          related.length ? related : undefined,
+          {
+            severity: evidence.universalBrowserGlobalSeverity(node),
+            related: related.length ? related : undefined,
+          },
         );
       },
     };

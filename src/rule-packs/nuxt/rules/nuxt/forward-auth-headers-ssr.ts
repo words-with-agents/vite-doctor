@@ -64,8 +64,6 @@ export const forwardAuthHeadersSsr = createRule({
           ctx,
           node,
           "nuxt/fetch/forward-auth-headers-ssr",
-          "warn",
-          "fetching",
           "SSR $fetch() to an internal API route may omit request cookies and auth headers.",
           "Use useFetch(), useRequestFetch(), or forward selected headers explicitly.",
         );

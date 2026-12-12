@@ -211,8 +211,6 @@ function reportPath(ctx: RuleContext, node: Node, text: string, kind: "handler" 
     ctx,
     node,
     RULE_ID,
-    ctx.severity,
-    "modules",
     `This Nitro ${kind} is registered with the relative path ${JSON.stringify(text)}. ${base}, so the path breaks when those differ.`,
     `Register an absolute path: resolve it from the same root you write the file to, such as resolve(root, ${raw}), or from this package with createResolver(import.meta.url).resolve(${raw}).`,
   );

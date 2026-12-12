@@ -98,8 +98,6 @@ export const preferRouteMethodSuffix = createRule({
         ctx,
         node,
         RULE_ID,
-        "warn",
-        "request",
         `This file-routed Nitro handler checks ${formatMethods(methods)} manually.`,
         suggestion,
       );

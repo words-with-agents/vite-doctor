@@ -45,8 +45,6 @@ export const requirePostFlushForDomWatch = createRule({
           ctx,
           node,
           "vue/watch/require-post-flush-for-dom-read",
-          "warn",
-          "watchers",
           read.templateRef
             ? `This watcher reads the template ref ${read.templateRef} before Vue mounts its v-if element.`
             : "This watcher reads DOM state before Vue has flushed owner DOM updates.",

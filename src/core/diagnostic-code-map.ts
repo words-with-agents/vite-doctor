@@ -28,7 +28,9 @@ const allDoctorDiagnosticRegistry = defineDoctorDiagnostics([
   ...vitestDiagnosticEntries,
 ]);
 
-export const allDiagnosticCodesByRuleId = allDoctorDiagnosticRegistry.codesByRuleId;
+/** Any Rule id's primary Diagnostic Code; external Rule ids read `undefined`. */
+export const allDiagnosticCodesByRuleId: Readonly<Partial<Record<string, string>>> =
+  allDoctorDiagnosticRegistry.codesByRuleId;
 export const allDiagnosticCodeListsByRuleId = allDoctorDiagnosticRegistry.codesByRuleIdAll;
 doctorDiagnosticsHost.register(allDoctorDiagnosticRegistry);
 export const allDiagnostics = allDoctorDiagnosticRegistry.diagnostics;

@@ -53,8 +53,6 @@ export const noThrowPlainObject = createRule({
           ctx,
           node,
           ruleId,
-          "error",
-          "errors",
           "H3 v2 wraps a thrown value that is not an Error in an unhandled HTTPError with status 500, so this object's status and message never reach the client.",
           `Throw an HTTPError instead, such as throw new HTTPError({ status: ${code}, message }) or throw HTTPError.status(${code}).`,
         );

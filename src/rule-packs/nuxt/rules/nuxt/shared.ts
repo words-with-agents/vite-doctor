@@ -1,16 +1,11 @@
 import {
-  codeForRuleId,
+  ruleReporter,
   createRule,
-  diagnosticForCode,
-  type Confidence,
-  type DoctorSeverity,
-  type SourceRange,
   type RuleContext,
   type TemplateElementNode,
 } from "../../../../core/index.js";
-import { doctorInternalDiagnostics } from "../../../../core/internal-diagnostic-handles.js";
 import { staticMemberName } from "../../../../core/internal/request-values.js";
-import { diagnosticCodesByRuleId, diagnostics } from "../../diagnostics.js";
+import { nuxtDiagnosticRegistry } from "../../diagnostics.js";
 import {
   namePattern,
   findAncestor,
@@ -104,29 +99,7 @@ export const BROWSER_GLOBALS = new Set([
   "ResizeObserver",
   "IntersectionObserver",
 ]);
-export function report(
-  ctx: RuleContext,
-  node: unknown,
-  ruleId: string,
-  severity: DoctorSeverity,
-  category: string,
-  message: string,
-  suggestion: string,
-  confidence?: Confidence,
-  related?: Array<{ file: string; range?: SourceRange; message: string }>,
-) {
-  const code = codeForRuleId(diagnosticCodesByRuleId, ruleId);
-  if (!code) throw doctorInternalDiagnostics.DOC0013({ ruleId });
-  const diagnostic = diagnosticForCode(diagnostics, code);
-  if (!diagnostic) throw doctorInternalDiagnostics.DOC0013({ ruleId, code });
-  ctx.helpers.report(ctx, node, diagnostic({ why: message, fix: suggestion }), {
-    ruleId,
-    severity,
-    category,
-    ...(confidence && { confidence }),
-    ...(related && { related }),
-  });
-}
+export const report = ruleReporter(nuxtDiagnosticRegistry);
 
 export function hasPriorAwaitInSameExecutionScope(node: Node): boolean {
   const scope = nearestFunctionOrProgram(node);
