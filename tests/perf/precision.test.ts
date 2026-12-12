@@ -381,6 +381,20 @@ describe("precision sample", () => {
     expect(sampleFindings([...all].reverse(), "seed")).toEqual(first);
     expect(sampleFindings(all, "other")).not.toEqual(first);
   });
+
+  it.each([13, 41])("orders %i findings on one line the same in any input order", (count) => {
+    const all = Array.from({ length: count }, (_, index) => ({
+      corpus: "doctor",
+      file: "a.vue",
+      line: 9,
+      column: index % 3,
+      message: index % 2 ? `color ${index}` : `colo\u0301r ${index}`,
+    }));
+    all.push({ ...all[0], message: "col\u00f3r 0" });
+    const first = sampleFindings(all, "seed");
+    expect(sampleFindings([...all].reverse(), "seed")).toEqual(first);
+    if (count > 20) expect(sampleFindings(all, "other")).not.toEqual(first);
+  });
 });
 
 describe("inventory tally", () => {
