@@ -427,6 +427,14 @@ describe("MCP0014 object output schema", () => {
       ),
     ).toEqual(["MCP0014 packages/legacy/server/routes/mcp.ts"]);
   });
+
+  test("reads namespace-imported tools and handlers", async () => {
+    const files = (era: string) => ({
+      "server/routes/mcp.ts": `import * as mcp from 'h3-mcp'\nconst a = mcp.defineTool({ name: 'a', outputSchema: { type: 'array' }, handler: () => ({ content: [] }) })\nexport default mcp.defineMcpHandler({ name: 's', version: '1', ${era}tools: [a] })\n`,
+    });
+    expect(await found("MCP0014", files(""), okmcp)).toEqual(["MCP0014 server/routes/mcp.ts"]);
+    expect(await found("MCP0014", files("era: 'modern', "), okmcp)).toEqual([]);
+  });
 });
 
 describe("MCP0015 HTTP errors in h3-mcp tools", () => {
