@@ -2,6 +2,7 @@ import { isBuiltin } from "node:module";
 import { basename } from "node:path";
 import { dirname, isAbsolute, relative, resolve } from "pathe";
 import type { RuleFileSystem } from "../../../core/primitives.js";
+import { lineColumnAt } from "../../../core/internal/line-index.js";
 import { isRecord } from "../../../core/internal/utils.js";
 import type { EntryReach, ImportHop, PackageArtifacts, PackageReference } from "./index.js";
 import {
@@ -256,8 +257,7 @@ function addBrowserReplacement(state: WalkState, current: QueuedFile): void {
       const keyOffset = state.manifestText.indexOf(JSON.stringify(original));
       const offset = state.manifestText.indexOf(JSON.stringify(replacement), keyOffset);
       const start = offset < 0 ? 0 : offset;
-      const before = state.manifestText.slice(0, start);
-      const line = before.split("\n").length;
+      const { line, column } = lineColumnAt(state.manifestText, start);
       state.references.push({
         specifier: replacement,
         packageName,
@@ -286,7 +286,7 @@ function addBrowserReplacement(state: WalkState, current: QueuedFile): void {
           start,
           end: start + JSON.stringify(replacement).length,
           line,
-          column: start - before.lastIndexOf("\n"),
+          column,
         },
       });
     }
