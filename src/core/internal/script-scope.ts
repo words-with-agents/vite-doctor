@@ -9,6 +9,28 @@ import { createVueScriptForParsing } from "./sfc.js";
 export type { ScopeManager };
 export type ScopeReference = ScopeManager["scopes"][number]["references"][number];
 export type ScopeVariable = ScopeManager["scopes"][number]["variables"][number];
+type ScopeDefinition = ScopeVariable["defs"][number];
+
+/**
+ * The source and export of `import { imported as local } from "source"` when `definition` binds
+ * `local` that way. Default, namespace, and type-only imports return `undefined`.
+ */
+export function namedValueImport(
+  definition: ScopeDefinition,
+): { source: string; imported: string } | undefined {
+  if (definition.type !== "ImportBinding") return undefined;
+  const { node, parent } = definition;
+  if (
+    node.type !== "ImportSpecifier" ||
+    node.importKind === "type" ||
+    parent.type !== "ImportDeclaration" ||
+    parent.importKind === "type"
+  )
+    return undefined;
+  const imported = node.imported.type === "Identifier" ? node.imported.name : node.imported.value;
+  return { source: parent.source.value, imported };
+}
+
 type ScopeVisitorKeys = Readonly<Record<string, readonly string[] | undefined>>;
 
 /**
