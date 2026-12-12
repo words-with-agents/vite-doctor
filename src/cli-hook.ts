@@ -6,6 +6,7 @@ import { writeFileAtomic } from "./core/internal/atomic-write.js";
 import { assertCacheDirectory, assertCachePath } from "./core/internal/cache-directory.js";
 import { isPathInside } from "./core/internal/fix-application.js";
 import { findNuxtConfig } from "./core/internal/nuxt-config.js";
+import { SEVERITIES } from "./core/internal/report-order.js";
 import { sha256 } from "./core/internal/utils.js";
 import { doctorProcessRequested, requestThroughDoctorProcess } from "./doctor-process/client.js";
 import { DOCTOR_PROCESS_ENV } from "./doctor-process/protocol.js";
@@ -38,8 +39,8 @@ interface HookOptions {
 interface SessionState {
   /** Errors Doctor reported when the session started; Stop blocks only on others. */
   start?: { errors: string[] };
-  /** Findings PostToolUse already told the agent about. */
-  seen: string[];
+  /** Highest severity reported by PostToolUse for each fingerprint. */
+  seen: Partial<Record<string, DoctorSeverity>>;
 }
 
 interface ReportedDiagnostic {
@@ -219,7 +220,7 @@ async function answerStop(event: HookEvent, root: string, options: HookOptions) 
   );
 }
 
-/** Reports each proven finding in the edited files once per session, and never blocks. */
+/** PostToolUse never blocks and only repeats a finding when its severity rises. */
 async function answerEdit(event: HookEvent, root: string, options: HookOptions) {
   const files = event.files
     .map((file) => resolve(event.cwd ?? root, file))
@@ -229,18 +230,23 @@ async function answerEdit(event: HookEvent, root: string, options: HookOptions) 
   const report = await doctorReport([".", "--severity", "warn"], root, options.server, files);
   const stateFile = sessionFile(root, event.sessionId);
   const state = readState(stateFile);
-  const seen = new Set(state.seen);
-  const fresh = report.filter(
-    (diagnostic) =>
+  const fresh = report.filter((diagnostic) => {
+    const previous = state.seen[diagnostic.fingerprint];
+    return (
       diagnostic.confidence !== undefined &&
       EDIT_CONFIDENCE.has(diagnostic.confidence) &&
-      !seen.has(diagnostic.fingerprint),
-  );
+      (previous === undefined ||
+        SEVERITIES.indexOf(diagnostic.severity) < SEVERITIES.indexOf(previous))
+    );
+  });
   if (!fresh.length) return undefined;
   const shown = fresh.slice(0, MAX_LISTED);
   writeState(stateFile, {
     ...state,
-    seen: [...state.seen, ...shown.map(({ fingerprint }) => fingerprint)],
+    seen: {
+      ...state.seen,
+      ...Object.fromEntries(shown.map(({ fingerprint, severity }) => [fingerprint, severity])),
+    },
   });
   return contextReply(
     event,
@@ -340,7 +346,7 @@ function sessionFile(root: string, sessionId: string): string {
 }
 
 function readState(file: string): SessionState {
-  return existsSync(file) ? (parseJson(readFileSync(file, "utf8")) as SessionState) : { seen: [] };
+  return existsSync(file) ? (parseJson(readFileSync(file, "utf8")) as SessionState) : { seen: {} };
 }
 
 function writeState(file: string, state: SessionState): void {

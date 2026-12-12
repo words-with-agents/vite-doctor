@@ -168,3 +168,68 @@ test("the log header names a framework runtime report that started the run", () 
     "Vite Doctor: 1 new Diagnostic after changes to a.ts and a framework runtime report",
   );
 });
+
+test("a Diagnostic whose severity changes is logged once as a change, not as new and resolved", () => {
+  const state = (severity: SurfaceDiagnostic["severity"], others: SurfaceDiagnostic[] = []) =>
+    stateFromRun(run({ diagnostics: [diagnostic("A1", severity, ["a.ts"]), ...others] }));
+  const log = (
+    from: SurfaceDiagnostic["severity"],
+    to: SurfaceDiagnostic["severity"],
+    overrides: Partial<Parameters<typeof formatDelta>[2]> = {},
+    others: SurfaceDiagnostic[] = [],
+  ) => {
+    const previous = state(from, others);
+    const next = state(to, others);
+    return formatDelta(diffStates(previous, next), next, { ...options, ...overrides });
+  };
+
+  expect(diffStates(state("warn"), state("error"))).toMatchObject({
+    added: [],
+    resolved: [],
+    severityChanged: [{ previous: "warn", diagnostic: { id: "A1", severity: "error" } }],
+  });
+  expect(log("warn", "error")).toEqual({
+    level: "error",
+    message: [
+      "Vite Doctor: 1 severity change after changes to a.ts",
+      "  warn → error: A1 a.ts:1:1 A1 message",
+      "Now: 0 blockers, 1 error, 0 warnings, 0 info",
+    ].join("\n"),
+  });
+  expect(log("warn", "error", { mode: "warn" })?.level).toBe("warn");
+  expect(log("info", "warn")?.level).toBe("warn");
+  expect(log("info", "warn", { maxWarnings: 0 })?.level).toBe("error");
+  expect(log("error", "blocker")?.level).toBe("warn");
+  expect(log("error", "warn")).toEqual({
+    level: "info",
+    message: [
+      "Vite Doctor: 1 severity change after changes to a.ts",
+      "  error → warn: A1 a.ts:1:1 A1 message",
+      "Now: 0 blockers, 0 errors, 1 warning, 0 info",
+    ].join("\n"),
+  });
+  expect(log("warn", "info", {}, [diagnostic("B1", "error", ["b.ts"])])?.message).toBe(
+    [
+      "Vite Doctor: 1 severity change after changes to a.ts",
+      "  warn → info: A1 a.ts:1:1 A1 message",
+      "Now: 0 blockers, 1 error, 0 warnings, 1 info",
+    ].join("\n"),
+  );
+});
+
+test("a Diagnostic that only moves stays silent", () => {
+  const at = (line: number) =>
+    stateFromRun(
+      run({
+        diagnostics: [
+          { ...diagnostic("A1", "error", ["a.ts"]), summary: `A1 a.ts:${line}:1 A1 message` },
+        ],
+      }),
+    );
+  const next = mergeAffectedRun(
+    at(1),
+    affected("a.ts"),
+    run({ diagnostics: [...at(5).diagnostics.values()] }),
+  );
+  expect(formatDelta(diffStates(at(1), next), next, options)).toBeUndefined();
+});

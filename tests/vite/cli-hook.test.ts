@@ -120,6 +120,28 @@ test(
 );
 
 test(
+  "PostToolUse reports a finding again when its severity rises, not when it falls",
+  () => {
+    const root = project();
+    const severity = (level: string) =>
+      writeFileSync(
+        join(root, "doctor.config.json"),
+        JSON.stringify({ rules: { "vite/imports/require-static-glob-pattern": level } }),
+      );
+    const edit = () => hook(root, claudeEdit("regraded", join(root, "src/edit.ts")));
+
+    severity("warn");
+    expect(context(edit().stdout)).toContain("- src/edit.ts:2:39 VITE0022 (warn)");
+    severity("error");
+    expect(context(edit().stdout)).toContain("- src/edit.ts:2:39 VITE0022 (error)");
+    expect(edit().stdout).toBe("");
+    severity("warn");
+    expect(edit().stdout).toBe("");
+  },
+  timeout,
+);
+
+test(
   "file scope includes a selected manifest without widening Git line scope",
   () => {
     const root = project();

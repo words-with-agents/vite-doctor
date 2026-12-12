@@ -1,5 +1,6 @@
 import { relative } from "pathe";
 import { NESTED_PROJECT_GAP_SOURCE } from "./core/internal/nested-projects.js";
+import { SEVERITIES } from "./core/internal/report-order.js";
 import type { DoctorSeverity } from "./core/primitives.js";
 
 /** A reported Diagnostic in a form that crosses a thread boundary and compares between runs. */
@@ -38,6 +39,8 @@ export interface SurfaceRunReport {
 export interface DiagnosticDelta {
   added: SurfaceDiagnostic[];
   resolved: SurfaceDiagnostic[];
+  /** Diagnostics reported in both runs whose severity changed, with the severity they had before. */
+  severityChanged: Array<{ previous: DoctorSeverity; diagnostic: SurfaceDiagnostic }>;
   addedGaps: SurfaceEvidenceGap[];
   resolvedGaps: SurfaceEvidenceGap[];
   /** Set when the run became incomplete or complete for a reason other than evidence gaps. */
@@ -91,6 +94,12 @@ export function diffStates(previous: DiagnosticState, next: DiagnosticState): Di
   return {
     added: missingFrom(next.diagnostics, previous.diagnostics),
     resolved: missingFrom(previous.diagnostics, next.diagnostics),
+    severityChanged: [...next.diagnostics.values()].flatMap((diagnostic) => {
+      const before = previous.diagnostics.get(diagnostic.id);
+      return before && before.severity !== diagnostic.severity
+        ? [{ previous: before.severity, diagnostic }]
+        : [];
+    }),
     addedGaps: missingFrom(next.evidenceGaps, previous.evidenceGaps),
     resolvedGaps: missingFrom(previous.evidenceGaps, next.evidenceGaps),
     runtimeIncomplete:
@@ -122,10 +131,11 @@ export function formatDelta(
   next: DiagnosticState,
   options: DeltaLogOptions,
 ): DeltaLog | undefined {
-  const { added, resolved, addedGaps, resolvedGaps } = delta;
+  const { added, resolved, severityChanged, addedGaps, resolvedGaps } = delta;
   if (
     !added.length &&
     !resolved.length &&
+    !severityChanged.length &&
     !addedGaps.length &&
     !resolvedGaps.length &&
     delta.runtimeIncomplete === undefined
@@ -137,16 +147,22 @@ export function formatDelta(
   const incomplete = next.evidenceGaps.size > 0 || next.runtimeIncomplete;
   const warningsFail = options.maxWarnings !== undefined && totals.warn > options.maxWarnings;
   const fails = incomplete || totals.blocker > 0 || totals.error > 0 || warningsFail;
+  const failing = (severity: DoctorSeverity) =>
+    severity === "blocker" || severity === "error" || (severity === "warn" && warningsFail);
+  const raised = severityChanged.filter(
+    ({ previous, diagnostic }) =>
+      SEVERITIES.indexOf(diagnostic.severity) < SEVERITIES.indexOf(previous),
+  );
   const addedFailure =
     addedGaps.length > 0 ||
     delta.runtimeIncomplete === true ||
-    added.some(
-      ({ severity }) =>
-        severity === "blocker" || severity === "error" || (severity === "warn" && warningsFail),
-    );
+    added.some(({ severity }) => failing(severity)) ||
+    raised.some(({ previous, diagnostic }) => failing(diagnostic.severity) && !failing(previous));
 
   const counts = [
     added.length && `${added.length} new ${plural(added.length, "Diagnostic")}`,
+    severityChanged.length &&
+      `${severityChanged.length} ${plural(severityChanged.length, "severity change")}`,
     resolved.length && `${resolved.length} resolved`,
   ].filter(Boolean);
   const lines = [
@@ -156,9 +172,11 @@ export function formatDelta(
     lines.push(`Evidence missing: ${gap.message} ${relativeFiles(options.root, gap.files)}`);
   if (delta.runtimeIncomplete === true)
     lines.push("Runtime Evidence missing: a required framework runtime is unresolved");
-  for (const severity of ["blocker", "error", "warn", "info"] as const)
+  for (const severity of SEVERITIES)
     for (const diagnostic of added)
       if (diagnostic.severity === severity) lines.push(diagnostic.detail);
+  for (const { previous, diagnostic } of severityChanged)
+    lines.push(`  ${previous} → ${diagnostic.severity}: ${diagnostic.summary}`);
   for (const diagnostic of resolved) lines.push(`  resolved: ${diagnostic.summary}`);
   for (const gap of resolvedGaps)
     lines.push(`Evidence restored: ${gap.message} ${relativeFiles(options.root, gap.files)}`);
@@ -170,7 +188,7 @@ export function formatDelta(
   const level =
     options.mode === "error" && fails && addedFailure
       ? "error"
-      : addedGaps.length || added.some(({ severity }) => severity !== "info")
+      : addedGaps.length || raised.length || added.some(({ severity }) => severity !== "info")
         ? "warn"
         : "info";
   return { level, message: lines.join("\n") };
