@@ -21,6 +21,7 @@ import {
 } from "../../../../core/ast.js";
 
 export { createRule };
+export { isObjectPropertyKey } from "../../../nitro/rules/shared.js";
 
 /**
  * An `IsGlobal` that takes every `undefined` identifier as the global, for code that resolves no
@@ -142,42 +143,6 @@ export function includeTrailingNewline(text: string, end: number) {
     : text[end] === "\n"
       ? end + 1
       : end;
-}
-
-type ClassMember = NodeOf<
-  | "PropertyDefinition"
-  | "MethodDefinition"
-  | "AccessorProperty"
-  | "TSAbstractPropertyDefinition"
-  | "TSAbstractMethodDefinition"
->;
-const CLASS_MEMBERS: ReadonlySet<string> = new Set<ClassMember["type"]>([
-  "PropertyDefinition",
-  "MethodDefinition",
-  "AccessorProperty",
-  "TSAbstractPropertyDefinition",
-  "TSAbstractMethodDefinition",
-]);
-
-function isClassMember(node: Node | undefined): node is ClassMember {
-  return node !== undefined && CLASS_MEMBERS.has(node.type);
-}
-
-export function isObjectPropertyKey(node: Node): boolean {
-  const parent = node.parent ?? parentOf(node);
-  if (
-    parent?.type === "Property" &&
-    (parent.key === node || parent.value === node) &&
-    !parent.computed
-  ) {
-    const container = parent.parent ?? parentOf(parent);
-    if (parent.shorthand && container?.type === "ObjectPattern") return true;
-    return parent.key === node && !parent.shorthand;
-  }
-  return (
-    (isClassMember(parent) && parent.key === node && !parent.computed) ||
-    (parent?.type === "MemberExpression" && parent.property === node && !parent.computed)
-  );
 }
 
 const VUEUSE_TARGET_CALLS = new Set([
