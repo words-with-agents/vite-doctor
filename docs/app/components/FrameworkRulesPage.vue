@@ -8,9 +8,15 @@ const props = defineProps<{
 
 const meta = computed(() => FRAMEWORK_META[props.framework]);
 const installPath = computed(() => frameworkGuidePath(props.framework));
-const rulesPath = computed(() => `/${props.framework}/rules`);
 
 const descriptions: Record<Framework, string> = {
+  h3: "Check how handlers validate requests and return responses.",
+  typescript: "Review type boundaries, assertions and strict TypeScript checks.",
+  package: "Check package metadata, exports and dependency boundaries.",
+  "design-system": "Find inline styles and utility classes that bypass design tokens.",
+  mcp: "Check tool definitions and annotations in MCP servers.",
+  vitest: "Review mocks, assertions and tests that cannot fail.",
+  pinia: "Check store definitions, reactivity and state access.",
   nuxt: "Browse the Nuxt-owned rule packs. Vue, Nitro, and Vite diagnostics have their own pages so each runtime stays easy to understand.",
   vue: "Browse Vue rules for reactivity, lifecycle, template, watcher, SSR, and security diagnostics.",
   vite: "Browse Vite rules for env exposure, define replacement, server-only imports, SSR, assets, workers, and plugin behavior.",
@@ -19,6 +25,13 @@ const descriptions: Record<Framework, string> = {
 };
 
 const runCommands: Record<Framework, string> = {
+  h3: "pnpm vite-doctor . --extends auto,h3/strict",
+  typescript: "pnpm vite-doctor . --extends auto,typescript/strict",
+  package: "pnpm vite-doctor . --extends auto,package/recommended",
+  "design-system": "pnpm vite-doctor . --extends auto,design-system/strict",
+  mcp: "pnpm vite-doctor . --rules mcp",
+  vitest: "pnpm vite-doctor . --extends auto,vitest/strict",
+  pinia: "pnpm vite-doctor . --extends auto,pinia/strict",
   nuxt: "pnpm nuxt doctor --rules nuxt",
   vue: "pnpm vite-doctor . --framework vue --rules vue",
   vite: "pnpm vite-doctor . --framework vite --rules vite",
@@ -53,7 +66,7 @@ useSeoMeta({
 </script>
 
 <template>
-  <UPage>
+  <UPage class="rules-page">
     <UPageHeader
       :title="`${meta.label} rules`"
       :description="descriptions[framework]"

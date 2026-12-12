@@ -1,15 +1,17 @@
-export type Framework =
-  | "vue"
-  | "vite"
-  | "nuxt"
-  | "nitro"
-  | "h3"
-  | "typescript"
-  | "design-system"
-  | "package"
-  | "pinia"
-  | "mcp"
-  | "vitest";
+export const FRAMEWORKS = [
+  "package",
+  "vue",
+  "vite",
+  "nuxt",
+  "nitro",
+  "h3",
+  "design-system",
+  "pinia",
+  "mcp",
+  "vitest",
+  "typescript",
+] as const;
+export type Framework = (typeof FRAMEWORKS)[number];
 export type FrameworkFilter = Framework | "all";
 export type Severity = "error" | "warn" | "info";
 export type FixKind = "safe" | "unsafe" | "suggestion" | "structural-review" | "no";
@@ -55,8 +57,6 @@ export const FRAMEWORK_META: Record<Framework, { label: string; pack: string; ic
 export function isFramework(value: unknown): value is Framework {
   return typeof value === "string" && Object.hasOwn(FRAMEWORK_META, value);
 }
-
-export const FRAMEWORKS = Object.keys(FRAMEWORK_META).filter(isFramework);
 
 // Docus serves the site's MCP server at /mcp, and nuxt-agent-discovery serves no
 // markdown under that prefix, so the MCP guide lives outside it.

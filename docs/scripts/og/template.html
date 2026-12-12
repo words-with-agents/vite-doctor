@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Vite Doctor social image</title>
+    <link rel="stylesheet" href="fonts.css" />
+    <style>
+      :root {
+        --primary: #47bfff;
+        --on-primary: #08060d;
+        --ink: #f0f0f4;
+        --muted: #a3a3b2;
+        --code-dim: #7c7c8c;
+        --background: #14141c;
+        --surface: #1b1b25;
+        --dark: #101017;
+        --line: #2c2c38;
+        --font-sans: "Inter", system-ui, sans-serif;
+        --font-mono: "JetBrains Mono", ui-monospace, monospace;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+      }
+      html,
+      body {
+        background: var(--background);
+        overflow: hidden;
+      }
+      body {
+        position: relative;
+        color: var(--ink);
+        font-family: var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+      }
+      body.og {
+        width: 1200px;
+        height: 630px;
+        --pad: 56px;
+        --copy-w: 512px;
+        --term-x: 616px;
+        --term-w: 528px;
+        --term-y: 68px;
+        --term-h: 252px;
+        --h1: 58px;
+        --sub: 17px;
+      }
+      body.banner {
+        width: 1600px;
+        height: 560px;
+        --pad: 64px;
+        --copy-w: 620px;
+        --term-x: 800px;
+        --term-w: 736px;
+        --term-y: 64px;
+        --term-h: 210px;
+        --h1: 60px;
+        --sub: 18px;
+      }
+      canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      .glow {
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(
+          620px 400px at calc(var(--term-x) + var(--term-w) * 0.5) 50%,
+          rgba(71, 191, 255, 0.13),
+          transparent 70%
+        );
+      }
+      .copy {
+        position: absolute;
+        left: var(--pad);
+        top: var(--pad);
+        bottom: var(--pad);
+        width: var(--copy-w);
+        display: flex;
+        flex-direction: column;
+      }
+      .logo {
+        font: 500 22px/1 var(--font-sans);
+        letter-spacing: -0.01em;
+      }
+      .logo b {
+        font-weight: 500;
+        color: var(--primary);
+      }
+      h1 {
+        margin-top: auto;
+        font: 300 var(--h1) / 1.06 var(--font-sans);
+        letter-spacing: -0.035em;
+        text-wrap: balance;
+      }
+      h1 em {
+        font-style: normal;
+        color: var(--primary);
+      }
+      .sub {
+        margin-top: 22px;
+        max-width: 31em;
+        font: 400 var(--sub) / 1.6 var(--font-sans);
+        color: var(--muted);
+        text-wrap: pretty;
+      }
+      .cmd {
+        margin-top: 30px;
+        align-self: flex-start;
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        padding: 13px 18px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--surface);
+        font: 400 15px/1 var(--font-mono);
+      }
+      .cmd i {
+        font-style: normal;
+        color: var(--code-dim);
+      }
+      .cmd span {
+        padding-left: 18px;
+        border-left: 1px solid var(--line);
+        font: 500 13px/1 var(--font-sans);
+        color: var(--muted);
+      }
+      .term {
+        position: absolute;
+        left: var(--term-x);
+        top: var(--term-y);
+        width: var(--term-w);
+        height: var(--term-h);
+        overflow: hidden;
+        padding: 18px 20px;
+        background: var(--dark);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        box-shadow:
+          0 0 0 1px rgba(71, 191, 255, 0.08),
+          0 30px 80px -30px rgba(71, 191, 255, 0.35);
+        font: 400 12.5px/1.65 var(--font-mono);
+        color: var(--ink);
+      }
+      .term .roll {
+        -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px);
+        mask-image: linear-gradient(to bottom, transparent 0, #000 14px);
+      }
+      .term::after {
+        content: "";
+        position: absolute;
+        inset: 0 0 0 auto;
+        width: 56px;
+        background: linear-gradient(to right, transparent, var(--dark));
+      }
+      .term .l {
+        display: block;
+        white-space: pre;
+        overflow: hidden;
+      }
+      .term .dim {
+        color: var(--code-dim);
+      }
+      .term .fade {
+        opacity: 0.55;
+      }
+      .term .fade2 {
+        opacity: 0.3;
+      }
+      .term .doctor {
+        margin-left: -18px;
+        padding-left: 18px;
+        color: var(--primary);
+        font-weight: 600;
+        box-shadow: inset 2px 0 var(--primary);
+        background: linear-gradient(to right, rgba(71, 191, 255, 0.3), transparent 80%);
+        text-shadow: 0 0 12px rgba(71, 191, 255, 0.9);
+      }
+      .term .count {
+        white-space: pre;
+      }
+      .term .codes {
+        white-space: pre-wrap;
+        color: var(--muted);
+      }
+      .b,
+      .e,
+      .w,
+      .i {
+        color: rgb(var(--c));
+      }
+      .b {
+        --c: 255, 85, 85;
+        font-weight: 700;
+      }
+      .e {
+        --c: 255, 128, 92;
+      }
+      .w {
+        --c: 226, 170, 83;
+      }
+      .i {
+        --c: 150, 154, 176;
+      }
+      .hit {
+        background: rgba(var(--c), 0.2);
+        text-shadow: 0 0 10px rgba(var(--c), 0.9);
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="bg"></canvas>
+    <div class="glow"></div>
+    <div class="copy" id="copy">
+      <div class="logo">Vite <b>Doctor</b></div>
+      <h1>Stop telling your agent which API <em>your stack</em> uses.</h1>
+      <p class="sub">
+        Paste one prompt into Claude Code, Cursor or Codex. Your agent checks your Vite, Vue or Nuxt
+        repo, fixes what it finds, and reruns.
+      </p>
+      <div class="cmd"><code>npx vite-doctor .</code><span>Free and MIT</span></div>
+    </div>
+    <div class="term" id="term">
+      <div class="roll" id="roll"></div>
+    </div>
+    <script>
+      const format =
+        new URLSearchParams(location.search).get("format") === "banner" ? "banner" : "og";
+      document.body.className = format;
+
+      const CODES = [
+        ["b", "VITE0005", 1],
+        ["b", "VITE0009", 12, true],
+        ["b", "VUE0009", 6],
+        ["e", "PINIA0001", 8],
+        ["e", "PINIA0003", 3],
+        ["e", "PINIA0005", 8],
+        ["e", "TS0004", 12],
+        ["e", "TS0005", 18],
+        ["e", "VITE0031", 1],
+        ["e", "VUE0004", 10],
+        ["e", "VUE0006", 8],
+        ["e", "VUE0027", 6],
+        ["e", "VUE0028", 8],
+        ["e", "VUE0029", 6],
+        ["e", "VUE0053", 3],
+        ["w", "DS0002", 46],
+        ["w", "DS0003", 12],
+        ["w", "DS0004", 8],
+        ["w", "PINIA0006", 6],
+        ["w", "PINIA0007", 8],
+        ["w", "TS0001", 6],
+        ["w", "TS0008", 24],
+        ["w", "TS0015", 6],
+        ["w", "VITE0006", 2],
+        ["w", "VITE0011", 12],
+        ["w", "VUE0022", 28],
+        ["w", "VUE0037", 10],
+        ["i", "DS0007", 28],
+        ["i", "PINIA0002", 12],
+        ["i", "TS0012", 8],
+        ["i", "VITE0007", 2],
+        ["i", "VUE0017", 8],
+        ["i", "VUE0023", 6],
+        ["i", "VUE0039", 6],
+      ];
+      // Build rows at runtime to preserve indentation across HTML formatting.
+      const row = (cls, html) => `<span class="l ${cls}">${html}</span>`;
+      const codes = CODES.map(
+        ([sev, code, n, hit]) => `<span class="${sev}${hit ? " hit" : ""}">${code} ×${n},</span>`,
+      ).join(" ");
+      document.getElementById("roll").innerHTML = [
+        row("dim fade", "VUE0023  Prefer same-name prop shorthand · 6 Diagnostics · proven"),
+        row("doctor", "$ npx vite-doctor . --watch"),
+        row(
+          "count",
+          '  <span class="b">19 blockers</span>, <span class="e">91 errors</span>, <span class="w">168 warnings</span>, 70 info',
+        ),
+        row("codes", `  Codes: ${codes}`),
+      ].join("");
+
+      const BLUE = [71, 191, 255],
+        GREY = [124, 124, 140];
+      const COLOR = {
+        blocker: [255, 85, 85],
+        error: [255, 128, 92],
+        warn: [226, 170, 83],
+        info: [150, 154, 176],
+      };
+      const AMP = { blocker: 1.25, error: 1.05, warn: 0.75, info: 0.5 };
+      const MONO = '12px "JetBrains Mono", ui-monospace, monospace';
+      const clamp = (v) => Math.max(0, Math.min(1, v));
+      const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(3)})`;
+      const lerp = (p, q, s) => p.map((c, i) => Math.round(c + (q[i] - c) * s));
+
+      const g = (u, c, s) => Math.exp(-0.5 * ((u - c) / s) ** 2);
+      const spike = (u) => 1.1 * g(u, 0, 11) - 0.62 * g(u, 28, 13) + 0.2 * g(u, 250, 60);
+      const sinus = (u) =>
+        0.1 * g(u, -170, 30) -
+        0.08 * g(u, -40, 12) +
+        g(u, 0, 16) -
+        0.28 * g(u, 38, 14) +
+        0.24 * g(u, 290, u < 290 ? 64 : 48);
+
+      let seed = 11;
+      const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+      function rect(id) {
+        const r = document.getElementById(id).getBoundingClientRect();
+        return { x: r.left, y: r.top, w: r.width, h: r.height };
+      }
+
+      function draw() {
+        const canvas = document.getElementById("bg"),
+          dpr = window.devicePixelRatio || 1,
+          W = document.body.clientWidth,
+          H = document.body.clientHeight;
+        canvas.width = W * dpr;
+        canvas.height = H * dpr;
+        const ctx = canvas.getContext("2d");
+        ctx.scale(dpr, dpr);
+
+        const copy = rect("copy"),
+          term = rect("term");
+
+        const near = (x, y) =>
+          Math.min(
+            1,
+            Math.hypot(
+              Math.max(copy.x - 40 - x, 0, x - copy.x - copy.w - 24),
+              Math.max(copy.y - 32 - y, 0, y - copy.y - copy.h - 32),
+            ) / 120,
+          );
+
+        for (let y = 12; y < H; y += 24)
+          for (let x = (W % 24) / 2; x < W; x += 24) {
+            const fade = near(x, y);
+            if (fade < 0.02) continue;
+            ctx.fillStyle = `rgba(60,60,76,${0.9 * fade})`;
+            ctx.beginPath();
+            ctx.arc(x, y, 1, 0, 7);
+            ctx.fill();
+          }
+
+        const right = term.x + term.w - 2,
+          left = term.x + 6,
+          below = term.y + term.h,
+          labelY = below + 24;
+        ctx.font = MONO;
+        const ROWS = [
+          ["blockers", "blocker", 19],
+          ["errors", "error", 91],
+          ["warnings", "warn", 168],
+          ["info", "info", 70],
+        ];
+        const labelW = Math.max(...ROWS.map(([l]) => ctx.measureText(`${l}  000 → 0`).width)) + 4;
+        const xDot = Math.round(right - labelW - 22),
+          span = xDot - left;
+        const A = Math.min(44, (H - below) * 0.15),
+          base = labelY + 14 + A,
+          first = base + A + 18,
+          step = Math.min(27, (H - 44 - first) / 3);
+        const cleanX = left + span * 0.64;
+
+        const SEVS = ["blocker", "error", "warn", "info"];
+        const weights = [3, 6, 8, 4];
+        const bag = SEVS.flatMap((s, k) => Array(weights[k]).fill(s));
+        const beats = [];
+        const pick = () => bag[Math.floor(rnd() * bag.length)];
+        for (let x = left + 34, gap = 58; x < cleanX - 26; x += gap) {
+          const sev = pick();
+          beats.push({ x, sev, amp: AMP[sev] * (0.85 + 0.3 * rnd()) });
+          gap = Math.max(44, gap - 1.4 + (rnd() - 0.5) * 8);
+        }
+        for (let x = cleanX + 14; x < xDot - 30; x += 104) beats.push({ x, sev: "ok", amp: 1 });
+
+        // The design's waves are in ms at 0.1px per ms, so one px is 10 units.
+        const value = (x, list) => {
+          let v = 0,
+            sev = null,
+            best = 0;
+          for (const b of list) {
+            const u = (x - b.x) * 10;
+            if (u < -300 || u > 520) continue;
+            const y = b.amp * (b.sev === "ok" ? sinus(u) : spike(u));
+            v += y;
+            if (Math.abs(y) > 0.05 && Math.abs(y) > best) {
+              best = Math.abs(y);
+              sev = b.sev;
+            }
+          }
+          return { v, sev };
+        };
+        const jitter = (x, s) => 0.03 * (Math.sin(x / 9 + s) + 0.6 * Math.sin(x / 5.5 + 1 + s));
+        const toneAt = (x, sev) =>
+          COLOR[sev] || lerp(GREY, BLUE, x < cleanX ? 0 : clamp((x - cleanX) / 60));
+
+        function trace(y0, amp, strength, width, list, x0, shake) {
+          ctx.lineWidth = width;
+          ctx.lineJoin = "round";
+          let run = null,
+            open = false,
+            prev = null;
+          const flush = () => {
+            if (open) {
+              ctx.strokeStyle = run;
+              ctx.stroke();
+            }
+            open = false;
+          };
+          for (let x = x0; x <= xDot; x += 0.5) {
+            const t = (x - x0) / (xDot - x0);
+            const al =
+              clamp((x - x0) / Math.min(120, (xDot - x0) / 2)) *
+              (0.3 + 0.7 * t) *
+              strength *
+              near(x, y0);
+            if (al <= 0.004) {
+              flush();
+              prev = null;
+              continue;
+            }
+            const { v, sev } = value(x, list);
+            const c = rgba(toneAt(x, sev), Math.round(al * 40) / 40);
+            const pt = [x, y0 - amp * (v + jitter(x, shake) * (x < cleanX ? 1 : 0.2))];
+            if (c !== run || !open) {
+              flush();
+              run = c;
+              ctx.beginPath();
+              ctx.moveTo(...(prev || pt));
+              open = true;
+            }
+            ctx.lineTo(...pt);
+            prev = pt;
+          }
+          flush();
+          const { v } = value(xDot, list);
+          return y0 - amp * v;
+        }
+
+        const yHead = trace(base, A, 1, 1.8, beats, left, 0);
+        ctx.fillStyle = rgba(BLUE, 0.16);
+        ctx.beginPath();
+        ctx.arc(xDot, yHead, 8, 0, 7);
+        ctx.fill();
+        ctx.save();
+        ctx.shadowColor = rgba(BLUE, 0.9);
+        ctx.shadowBlur = 12;
+        ctx.fillStyle = rgba(BLUE, 0.95);
+        ctx.beginPath();
+        ctx.arc(xDot, yHead, 2.8, 0, 7);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.textAlign = "center";
+        ctx.font = "600 " + MONO;
+        ctx.strokeStyle = rgba(BLUE, 0.85);
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 4]);
+        ctx.beginPath();
+        ctx.moveTo(cleanX, labelY + 6);
+        ctx.lineTo(cleanX, base + A * 0.9);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = rgba(BLUE, 0.95);
+        ctx.fillText("vite-doctor", cleanX, labelY);
+        ctx.font = MONO;
+
+        let lastLabel = -1e9;
+        const named = new Set();
+        for (const b of beats) {
+          if (b.sev === "ok" || named.has(b.sev) || Math.abs(b.x - cleanX) < 110 || b.x < left + 90)
+            continue;
+          if ((b.sev !== "blocker" && b.sev !== "error") || b.x - lastLabel < 130) continue;
+          lastLabel = b.x;
+          named.add(b.sev);
+          ctx.fillStyle = rgba(COLOR[b.sev], 0.8);
+          ctx.fillText(b.sev === "blocker" ? "VITE0009" : "PINIA0001", b.x, labelY);
+        }
+
+        ctx.textAlign = "right";
+        ctx.font = "300 44px Inter, system-ui, sans-serif";
+        const zeroW = ctx.measureText("0").width;
+        ctx.fillStyle = rgba(BLUE, 0.95);
+        ctx.fillText("0", right, base + 14);
+        ctx.font = "300 22px Inter, system-ui, sans-serif";
+        ctx.fillStyle = rgba(COLOR.blocker, 0.7);
+        const from = right - zeroW - 14;
+        ctx.fillText("→", from, base + 12);
+        ctx.font = "300 30px Inter, system-ui, sans-serif";
+        ctx.fillText("348", from - 30, base + 14);
+
+        ROWS.forEach(([label, sev, count], j) => {
+          const y = first + j * step,
+            x0 = left + [70, 26, 112, 48][j] * Math.min(1, span / 400);
+          const list = [];
+          for (let x = x0 + 40, gap = 50 + j * 4; x < cleanX - 20; x += gap)
+            list.push({ x, sev, amp: AMP[sev] * (0.85 + 0.3 * rnd()) });
+          for (let x = cleanX + 14; x < xDot - 30; x += 104) list.push({ x, sev: "ok", amp: 1 });
+          const strength = [0.9, 0.85, 0.75, 0.7][j];
+          const yEnd = trace(y, 11, strength, 1.3, list, x0, 3);
+          ctx.fillStyle = rgba(BLUE, 0.5 + 0.5 * strength);
+          ctx.beginPath();
+          ctx.arc(xDot, yEnd, 1.6, 0, 7);
+          ctx.fill();
+          ctx.textAlign = "right";
+          ctx.font = MONO;
+          ctx.fillStyle = rgba(COLOR[sev], 0.4 + 0.3 * strength);
+          const arrow = " → ";
+          ctx.fillText(
+            `${label}  ${count}`,
+            right - ctx.measureText("0").width - ctx.measureText(arrow).width,
+            y + 4,
+          );
+          ctx.fillStyle = rgba(BLUE, 0.6 + 0.3 * strength);
+          ctx.fillText(arrow + "0", right, y + 4);
+        });
+      }
+
+      document.fonts.load('300 40px "Inter"').then(() =>
+        Promise.all([
+          document.fonts.load('400 12px "JetBrains Mono"'),
+          document.fonts.load('600 12px "JetBrains Mono"'),
+          document.fonts.load('500 20px "Inter"'),
+          document.fonts.ready,
+        ]).then(() => {
+          draw();
+          document.title = "ready";
+        }),
+      );
+    </script>
+  </body>
+</html>

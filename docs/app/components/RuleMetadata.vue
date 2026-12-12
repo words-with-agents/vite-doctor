@@ -23,7 +23,10 @@ const codes = computed(() =>
 </script>
 
 <template>
-  <div class="not-prose border-b border-default pb-6">
+  <div
+    v-if="!$route.path.startsWith('/diagnostics/')"
+    class="not-prose border-b border-default pb-6"
+  >
     <div class="flex flex-wrap items-center gap-2">
       <ULink
         v-for="code in codes"

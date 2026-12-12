@@ -3,6 +3,8 @@ import { isFramework } from "../../../utils/rule-metadata";
 
 definePageMeta({
   layout: "docs",
+  header: false,
+  footer: false,
   validate: (route) => isFramework(String(route.params.framework)),
 });
 
