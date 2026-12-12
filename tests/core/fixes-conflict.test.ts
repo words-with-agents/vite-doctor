@@ -16,9 +16,9 @@ const rename = [replace("value", "enabled"), usage];
 const logger = replace("console.log(value)", "logger.info(value)");
 const mutable = replace("const value = true;", "let value = true;");
 
-async function fixWith(plans: FixEdit[][], baselined?: FixEdit[][]) {
+async function fixWith(plans: FixEdit[][], baselined?: FixEdit[][], source = SOURCE) {
   let reported = baselined ?? plans;
-  const project = createProjectFixture({ framework: "vite", files: { "src/app.ts": SOURCE } });
+  const project = createProjectFixture({ framework: "vite", files: { "src/app.ts": source } });
   try {
     const rule = createRule({
       meta: {
@@ -31,7 +31,7 @@ async function fixWith(plans: FixEdit[][], baselined?: FixEdit[][]) {
       create(ctx) {
         return {
           Program() {
-            if (ctx.file.text !== SOURCE) return;
+            if (ctx.file.text !== source) return;
             for (const edits of reported) {
               ctx.report(allDiagnostics.DOC9999({ why: "Fixture edit plan.", fix: "Apply it." }), {
                 ruleId: "test/fix-conflict",
@@ -74,6 +74,22 @@ test.each([
   ["conflict within a fix", [[mutable, ...rename]], SOURCE, 0, 3],
 ])("applies complete fixes for %s", async (_, plans, text, edits, skipped) => {
   expect(await fixWith(plans)).toEqual({ text, fixes: { files: edits ? 1 : 0, edits, skipped } });
+});
+
+test("applies same-offset insertions in diagnostic order regardless of fix priority", async () => {
+  const source = "const sum = a + b;\n";
+  const insert = (offset: number, text: string): FixEdit => ({
+    range: { start: offset, end: offset },
+    text,
+  });
+  const end = source.indexOf(";");
+  const inner = [insert(source.indexOf("b"), "("), insert(end, ")")];
+  const outer = [insert(source.indexOf("a +"), "["), insert(end, "][0]")];
+
+  expect(await fixWith([inner, outer], undefined, source)).toEqual({
+    text: "const sum = [a + (b)][0];\n",
+    fixes: { files: 1, edits: 4, skipped: 0 },
+  });
 });
 
 test("a baselined fix leaves the conflicting new fix free to apply", async () => {
