@@ -28,8 +28,6 @@ export const preferGetRequestIp = createRule({
           ctx,
           node,
           "h3/request/prefer-get-request-ip",
-          "warn",
-          "request",
           "This request-sensitive code reads a forwarded client IP header directly.",
           (h3Major(ctx, node.callee) ?? 0) >= 2
             ? "Configure srvx's trustProxy option for the proxies in front of the server, then read the client address with getRequestIP(event) or event.req.ip."

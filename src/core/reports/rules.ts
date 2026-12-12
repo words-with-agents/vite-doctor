@@ -5,7 +5,6 @@ import {
 } from "../diagnostic-code-map.js";
 import { DOCTOR_DIAGNOSTICS_DOCS_BASE } from "../diagnostic-constants.js";
 import { diagnosticMetadataByCode, diagnosticMetadataByRuleId } from "../diagnostic-metadata.js";
-import { codeForRuleId } from "../diagnostics.js";
 
 /** Each documented Rule's Diagnostic Codes, read by any Rule id. */
 const documentedCodeLists: Readonly<Record<string, readonly string[] | undefined>> =
@@ -135,6 +134,6 @@ function codeListForRule(pack: RulePack, ruleId: string): string[] {
   const packCodes: Readonly<Record<string, readonly string[] | undefined>> | undefined =
     pack.diagnostics?.codesByRuleIdAll;
   if (packCodes?.[ruleId]) return [...packCodes[ruleId]];
-  const code = codeForRuleId(allDiagnosticCodesByRuleId, ruleId);
+  const code = allDiagnosticCodesByRuleId[ruleId];
   return code ? [code] : [];
 }

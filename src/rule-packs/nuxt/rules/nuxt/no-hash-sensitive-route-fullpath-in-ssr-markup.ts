@@ -117,8 +117,6 @@ export const noHashSensitiveRouteFullpathInSsrMarkup = createRule({
         ctx,
         expression,
         RULE_ID,
-        "warn",
-        "routing",
         "route.fullPath can include URL fragments that are unavailable during SSR and can cause hydration drift.",
         "Use path, params, or query values that are available on both server and client.",
       );

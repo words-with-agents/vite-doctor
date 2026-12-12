@@ -39,8 +39,6 @@ export const noPlainEnvInAppCode = createRule({
         ctx,
         node,
         "nuxt/runtime/no-plain-env-in-app-code",
-        "error",
-        "runtime-config",
         "Nuxt does not expose process.env to the browser bundle, so this value is undefined on the client even when it works during SSR.",
         "Declare the value in runtimeConfig (under public if the browser needs it) and read it with useRuntimeConfig().",
       );

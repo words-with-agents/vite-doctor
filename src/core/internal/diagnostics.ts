@@ -33,8 +33,8 @@ import {
 import { GitChangeUnavailableError, type ScanFileEntry } from "./source-inventory.js";
 import { scoreDiagnostics } from "./scoring.js";
 import { VERSION, isRecord, sha256, readFileSyncIfExists } from "./utils.js";
+import type { DoctorDiagnosticHandle } from "../diagnostics.js";
 import { allDiagnosticCodesByRuleId, allDiagnostics } from "../diagnostic-code-map.js";
-import { codeForRuleId, diagnosticForCode } from "../diagnostics.js";
 import { doctorInternalDiagnostics } from "../internal-diagnostic-handles.js";
 import type { Diagnostic as NosticsDiagnostic } from "nostics";
 
@@ -795,13 +795,12 @@ export function normalizeDiagnosticFromRuleCode(
     suggestion?: string;
   },
 ): Diagnostic {
-  const code = input.code ?? codeForRuleId(allDiagnosticCodesByRuleId, input.ruleId) ?? "DOC9999";
+  const code = input.code ?? allDiagnosticCodesByRuleId[input.ruleId] ?? "DOC9999";
   const why = input.why ?? input.message ?? input.diagnostic?.why ?? "Doctor diagnostic";
   const fix = input.suggestion ?? input.diagnostic?.fix ?? input.fix?.message;
   if (!fix) throw doctorInternalDiagnostics.DOC0021({ ruleId: input.ruleId, code });
-  const diagnostic =
-    input.diagnostic ??
-    diagnosticForCode(allDiagnostics, code)?.({ why, fix, sources: input.sources });
+  const handles: Readonly<Partial<Record<string, DoctorDiagnosticHandle>>> = allDiagnostics;
+  const diagnostic = input.diagnostic ?? handles[code]?.({ why, fix, sources: input.sources });
   if (!diagnostic) {
     throw doctorInternalDiagnostics.DOC0013({ ruleId: input.ruleId, code });
   }

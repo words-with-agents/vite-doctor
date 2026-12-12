@@ -72,8 +72,6 @@ export const noUnsafeUseHeadScript = createRule({
           ctx,
           node,
           "nuxt/security/no-unsafe-usehead-script",
-          "error",
-          "security",
           "This executable head script gets its code or URL from a runtime expression.",
           "Use fixed code for inline scripts. For an external script, allowlist the URL or register a trusted URL with Nuxt Scripts.",
         );

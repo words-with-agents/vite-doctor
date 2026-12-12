@@ -52,7 +52,7 @@ export const noRemovedRouterApi = createRule({
   create(ctx) {
     if (!mayReferenceH3App(ctx)) return;
     const reportAt = (node: Node, message: string, fix: string) =>
-      report(ctx, node, ruleId, "error", "migration", message, fix);
+      report(ctx, node, ruleId, message, fix);
     const checkUse = (args: Node[]) => {
       for (const argument of args.slice(0, 2)) {
         if (unwrapExpression(argument, TYPE_PARENS_CHAIN).type === "ArrayExpression")

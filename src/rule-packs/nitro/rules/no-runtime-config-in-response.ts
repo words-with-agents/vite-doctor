@@ -53,8 +53,6 @@ export const noRuntimeConfigInResponse = createRule({
             ctx,
             node,
             RULE_ID,
-            "error",
-            "runtime-config",
             "This handler sends the object useRuntimeConfig() returns. That object holds every runtimeConfig key, including the private ones Nitro keeps on the server and fills from NITRO_* environment variables, such as API secrets and database URLs, so any client that calls the route can read them.",
             "Return only the fields the client needs, such as config.public.siteUrl. Put values meant for the client under runtimeConfig.public.",
           );

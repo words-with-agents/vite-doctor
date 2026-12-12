@@ -1,5 +1,5 @@
 import type { NuxtProjectInfo } from "../../../../core/index.js";
-import type { ScopeReference } from "../../../../core/internal/script-scope.js";
+import { namedValueImport, type ScopeReference } from "../../../../core/internal/script-scope.js";
 
 /**
  * Whether `reference` names the Nuxt app export `name` from `#app/<module>`: an auto-import Nuxt
@@ -15,17 +15,9 @@ export function isNuxtAppExport(
   const binding = reference.resolved;
   if (!binding) return nuxt.autoImportEnabled && isNuxtAutoImport(reference.identifier.name);
   return binding.defs.some((definition) => {
-    if (definition.type !== "ImportBinding") return false;
-    const { node, parent } = definition;
-    if (
-      node.type !== "ImportSpecifier" ||
-      node.importKind === "type" ||
-      parent.type !== "ImportDeclaration" ||
-      parent.importKind === "type"
-    )
-      return false;
-    const imported = node.imported.type === "Identifier" ? node.imported.name : node.imported.value;
-    const source = parent.source.value;
+    const value = namedValueImport(definition);
+    if (!value) return false;
+    const { source, imported } = value;
     return source === "#imports"
       ? isNuxtAutoImport(imported)
       : imported === name && isNuxtAppSource(source, module);
@@ -62,18 +54,10 @@ export function isVueLifecycleExport(
   }
   if (!reference.resolved) return nuxt.autoImportEnabled && autoImport(reference.identifier.name);
   return reference.resolved.defs.some((definition) => {
-    if (definition.type !== "ImportBinding") return false;
-    const { node, parent } = definition;
-    if (
-      node.type !== "ImportSpecifier" ||
-      node.importKind === "type" ||
-      parent.type !== "ImportDeclaration" ||
-      parent.importKind === "type"
-    )
-      return false;
-    const name = node.imported.type === "Identifier" ? node.imported.name : node.imported.value;
-    return parent.source.value === "vue"
-      ? names.has(name)
-      : parent.source.value === "#imports" && autoImport(name);
+    const value = namedValueImport(definition);
+    if (!value) return false;
+    return value.source === "vue"
+      ? names.has(value.imported)
+      : value.source === "#imports" && autoImport(value.imported);
   });
 }

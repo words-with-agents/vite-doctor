@@ -2,7 +2,11 @@ import type { SFCDescriptor } from "@vue/compiler-sfc";
 import type { RuleContext } from "../../../../core/index.js";
 import { camelize } from "../../../../core/internal/component-facts.js";
 import { scriptNodesOfType } from "../../../../core/internal/script-index.js";
-import { fileScriptScope, type ScopeVariable } from "../../../../core/internal/script-scope.js";
+import {
+  fileScriptScope,
+  namedValueImport,
+  type ScopeVariable,
+} from "../../../../core/internal/script-scope.js";
 import {
   templateExpressionReferences,
   walkTemplateExpressions,
@@ -148,19 +152,12 @@ function isNuxtBinding(ctx: RuleContext, name: string, binding: ScopeVariable | 
   if (!binding?.isValueVariable)
     return !!ctx.project.nuxt?.autoImportEnabled && isNuxtAutoImport(ctx, name, false);
   return binding.defs.some((definition) => {
-    if (definition.type !== "ImportBinding") return false;
-    const { node, parent } = definition;
-    if (
-      node.type !== "ImportSpecifier" ||
-      node.importKind === "type" ||
-      parent.type !== "ImportDeclaration" ||
-      parent.importKind === "type"
-    )
-      return false;
-    const imported = node.imported.type === "Identifier" ? node.imported.name : node.imported.value;
-    return parent.source.value === "#imports"
+    const value = namedValueImport(definition);
+    if (!value) return false;
+    const { source, imported } = value;
+    return source === "#imports"
       ? isNuxtAutoImport(ctx, imported, true)
-      : imported === "navigateTo" && NUXT_SOURCES.has(parent.source.value);
+      : imported === "navigateTo" && NUXT_SOURCES.has(source);
   });
 }
 

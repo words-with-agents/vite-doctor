@@ -98,8 +98,6 @@ export const noRequestDataInModuleState = createRule({
             ctx,
             binding.declarator.id,
             RULE_ID,
-            "warn",
-            "ssr",
             `${binding.name} is created once at module scope, and code that runs during server rendering${line ? ` on line ${line}` : ""} writes request data (route, headers, cookies, or the request event) into it. Nuxt evaluates this module once per server process and renders every request against the same instance, so concurrent requests overwrite each other's value and one user's data can render for another.`,
             "Create state per request in local variables or with setup-local ref()/reactive(). Keep credentials and request objects in server-only request context. Use useState() only for serializable values that belong in the hydration payload and are safe to send to the browser.",
           );

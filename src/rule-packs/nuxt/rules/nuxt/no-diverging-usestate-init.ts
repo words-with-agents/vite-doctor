@@ -11,6 +11,7 @@ import {
   type ScriptScope,
   type ScopeReference,
   type ScopeVariable,
+  namedValueImport,
 } from "../../../../core/internal/script-scope.js";
 import { parseSfcFile } from "../../../../core/internal/sfc.js";
 import { workspaceViewRoot } from "../../../../core/internal/workspace-nuxt.js";
@@ -219,17 +220,9 @@ function isNuxtUseState(
   const binding = reference.resolved ?? (outer?.isValueVariable ? outer : undefined);
   if (!binding) return nuxt.autoImportEnabled && isNuxtAutoImport(name, nuxt);
   return binding.defs.some((definition) => {
-    if (definition.type !== "ImportBinding") return false;
-    const { node, parent } = definition;
-    if (
-      node.type !== "ImportSpecifier" ||
-      node.importKind === "type" ||
-      parent.type !== "ImportDeclaration" ||
-      parent.importKind === "type"
-    )
-      return false;
-    const name = node.imported.type === "Identifier" ? node.imported.name : node.imported.value;
-    const source = parent.source.value;
+    const value = namedValueImport(definition);
+    if (!value) return false;
+    const { source, imported: name } = value;
     return source === "#imports"
       ? isNuxtAutoImport(name, nuxt)
       : name === "useState" && (NUXT_SOURCE_RE.test(source) || STATE_SOURCE_RE.test(source));

@@ -31,8 +31,6 @@ export const noOnWatcherCleanupAfterAwait = createRule({
             ctx,
             node,
             "vue/watch/no-onwatchercleanup-after-await",
-            "error",
-            "watchers",
             "onWatcherCleanup() must be called synchronously before the first await in the watcher callback.",
             "Move onWatcherCleanup() before the first await in the watcher callback.",
           );

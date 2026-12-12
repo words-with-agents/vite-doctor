@@ -104,7 +104,7 @@ export function createValidatedInputRule(opts: ValidatedInputRuleOptions) {
             !validatedInline(ctx, node)
           )
             return;
-          report(ctx, node, opts.id, severity, "request", opts.message, suggestion);
+          report(ctx, node, opts.id, opts.message, suggestion);
         },
         VariableDeclarator(node) {
           if (!rawInputVariable(ctx, node, opts.rawUtilities) || !canAwait(node)) return;
@@ -116,7 +116,7 @@ export function createValidatedInputRule(opts: ValidatedInputRuleOptions) {
             (bindings ??= variableReferences(ctx)),
           );
           if (!match) return;
-          report(ctx, match.node, opts.id, severity, "request", opts.message, suggestion);
+          report(ctx, match.node, opts.id, opts.message, suggestion);
         },
       };
     },

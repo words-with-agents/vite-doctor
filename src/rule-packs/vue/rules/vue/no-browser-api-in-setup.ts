@@ -29,8 +29,6 @@ export const noBrowserApiInSetup = createRule({
             ctx,
             node,
             "vue/ssr/no-browser-api-in-setup",
-            "error",
-            "ssr",
             `${node.name} is a browser-only API. Access it inside onMounted(), a client-only plugin, or a guarded client branch. Doctor treats this file as server-rendered because ${evidence}.`,
             `Move ${node.name} access into onMounted(), a client-only plugin, or a guarded client branch.`,
           );

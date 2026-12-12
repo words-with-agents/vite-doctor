@@ -80,8 +80,6 @@ export const noRandomOrLocalTimeRender = createRule({
         ctx,
         node,
         RULE_ID,
-        "warn",
-        "ssr",
         `${read} during render. The server and the browser produce different output, from a different clock, random number, locale or time zone, so the first client render does not match the server HTML and Vue logs a hydration mismatch.`,
         "Render a value the server and client agree on, such as an ISO or UTC date with an explicit locale and timeZone, and switch to the local or relative value in onMounted(). Use useId() for ids, or isolate the node with data-allow-mismatch.",
       );
