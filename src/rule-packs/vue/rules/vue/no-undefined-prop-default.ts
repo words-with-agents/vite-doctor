@@ -29,8 +29,6 @@ export const noUndefinedPropDefault = createRule({
           ctx,
           node,
           RULE_ID,
-          ctx.severity,
-          "props",
           `withDefaults sets "${prop}" to undefined, which is what Vue passes for an absent "${prop}" without an entry. The entry declares no default and hides that the prop has none.`,
           `Delete the "${prop}" entry from withDefaults. If "${prop}" is a Boolean prop, the entry is not a no-op: an explicit undefined default turns off Boolean casting.`,
         );

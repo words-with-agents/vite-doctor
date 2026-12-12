@@ -48,8 +48,6 @@ export const preferUseCookieForInitialClientState = createRule({
           ctx,
           node,
           "nuxt/hydration/prefer-usecookie-for-initial-client-state",
-          "warn",
-          "hydration",
           "Reading browser storage for initial render state can mismatch SSR markup.",
           "Use useCookie() for user preference state that affects initial SSR-rendered UI.",
         );

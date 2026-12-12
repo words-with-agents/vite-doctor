@@ -84,8 +84,6 @@ export const requireWaitUntilForBackgroundWork = createRule({
             ctx,
             statement,
             RULE_ID,
-            "warn",
-            "handler",
             `The handler starts ${callee}() without awaiting it, returning it, or passing it to event.waitUntil(). On ${nitroDeployPreset(ctx)} the platform may stop the isolate or function once the response is sent, so the request or storage write can be cut off without an error.`,
             `Wrap the promise in event.waitUntil(...) so the platform keeps the request alive until it settles, or await it if the response depends on it.`,
           );

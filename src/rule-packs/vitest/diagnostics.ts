@@ -7,7 +7,6 @@ export const vitestDiagnosticEntries = [
   { code: "VITEST0004", ruleId: "vitest/tests/no-self-fulfilling-expect" },
 ] as const;
 
-const vitestDiagnosticRegistry = defineDoctorDiagnostics(vitestDiagnosticEntries);
+export const vitestDiagnosticRegistry = defineDoctorDiagnostics(vitestDiagnosticEntries);
 
 export const diagnostics = vitestDiagnosticRegistry.diagnostics;
-export const diagnosticCodesByRuleId = vitestDiagnosticRegistry.codesByRuleId;

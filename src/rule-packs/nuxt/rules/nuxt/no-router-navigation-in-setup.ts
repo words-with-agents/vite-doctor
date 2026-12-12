@@ -55,13 +55,11 @@ export const noRouterNavigationInSetup = createRule({
           ctx,
           node,
           "nuxt/routing/no-router-navigation-in-setup",
-          "warn",
-          "routing",
           later
             ? `${callee}() is inside a callback that ${later.callee}() may run later; Doctor could not confirm ${later.evidence}, so this may not run during setup.`
             : `${callee}() appears to run during setup. Trigger navigation from a client event/lifecycle guard, route middleware, or use navigateTo() in universal contexts.`,
           "Move navigation into a client event, lifecycle guard, route middleware, or navigateTo().",
-          later ? "heuristic-low" : undefined,
+          { confidence: later ? "heuristic-low" : undefined },
         );
       }
     };

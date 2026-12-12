@@ -70,8 +70,6 @@ export const noSetupStateFromBrowserRead = createRule({
           ctx,
           node,
           RULE_ID,
-          "warn",
-          "ssr",
           `${describe(value)} while setup creates this ${api}() state. The server cannot read it, so it renders the fallback while the first client render uses the browser value, and Vue logs a hydration mismatch. Doctor treats this code as server-rendered because ${evidence}.`,
           "Initialize the state to a value the server can compute too, such as the prop default, and apply the browser value in onMounted(). If a Nuxt app consumes this component, it can also render it inside <ClientOnly>.",
         );

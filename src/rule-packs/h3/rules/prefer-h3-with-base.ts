@@ -28,8 +28,6 @@ export const preferH3WithBase = createRule({
         ctx,
         node,
         "h3/migration/prefer-with-base",
-        "warn",
-        "migration",
         "H3 v2 renamed useBase() to withBase().",
         "Import withBase and replace useBase(base, handler) with withBase(base, handler).",
       ),

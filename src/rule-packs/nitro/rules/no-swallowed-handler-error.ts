@@ -64,8 +64,6 @@ export const noSwallowedHandlerError = createRule({
               ctx,
               handler,
               RULE_ID,
-              "warn",
-              "handler",
               `This catch hides a failure of ${names.join(", ")} by returning \`${result}\`. ${outcome}`,
               "Let the error propagate, or throw createError({ statusCode, message }) so h3 sends an error response.",
             );

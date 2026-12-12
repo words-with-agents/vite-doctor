@@ -41,8 +41,6 @@ export const noSecretInPublicConfig = createRule({
             ctx,
             node,
             "nuxt/runtime/no-secret-in-public-config",
-            "error",
-            "runtime-config",
             `${name} looks sensitive and will be exposed to the client. Move it to private runtimeConfig.`,
             `Move ${name} to private runtimeConfig or remove the secret.`,
           );

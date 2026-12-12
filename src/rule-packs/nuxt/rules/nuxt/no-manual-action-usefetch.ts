@@ -35,14 +35,13 @@ export const noManualActionUseFetch = createRule({
           ctx,
           node,
           "nuxt/no-manual-action-usefetch",
-          write ? "error" : "warn",
-          "fetching",
           write
             ? `\`immediate: false\` only disables initial execution. This ${call.method} async-data entry can still run from refreshNuxtData().`
             : "`immediate: false` only disables initial execution. This async-data entry can still run from refreshNuxtData().",
           write
             ? "Use $fetch() for event-driven mutations."
             : "Use async data for replay-safe reads, and keep one-shot actions outside Nuxt async-data entries.",
+          { severity: write ? "error" : "warn" },
         );
       },
     };

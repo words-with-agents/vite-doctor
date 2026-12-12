@@ -51,8 +51,6 @@ export const preferCreateUseFetch = createRule({
           ctx,
           node,
           "nuxt/fetch/prefer-create-use-fetch",
-          "info",
-          "fetching",
           `Nuxt's compiler can inject keys for ${factory}() exports from this composables directory.`,
           `Use ${factory}() if the exported composable can expose the factory's return value directly.`,
         );

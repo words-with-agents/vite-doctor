@@ -33,8 +33,6 @@ export const preferUseTemplateRef = createRule({
             ctx,
             node,
             "vue/template/prefer-use-template-ref",
-            "info",
-            "template",
             "Vue 3.5 supports useTemplateRef() for template refs, which keeps the ref name tied to the template.",
             `Use useTemplateRef('${node.id.name}').`,
           );

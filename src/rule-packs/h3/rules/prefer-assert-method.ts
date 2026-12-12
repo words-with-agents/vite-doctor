@@ -51,8 +51,6 @@ export const preferAssertMethod = createRule({
           ctx,
           node,
           "h3/request/prefer-assert-method",
-          "info",
-          "request",
           `This handler checks for ${method} manually.`,
           `Use assertMethod(event, "${method}") for single-method handlers.`,
         );

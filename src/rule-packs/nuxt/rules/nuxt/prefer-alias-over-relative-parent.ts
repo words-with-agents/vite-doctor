@@ -38,8 +38,6 @@ export const preferAliasOverRelativeParent = createRule({
           ctx,
           node,
           RULE_ID,
-          "warn",
-          "imports",
           `"${source}" climbs ${source.split("../").length - 1} directories.`,
           suggestion
             ? `Import it as "${suggestion}".`

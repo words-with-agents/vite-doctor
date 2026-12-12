@@ -28,15 +28,7 @@ function reportUncleaned(ctx: RuleContext, id: string, owns: (cleanup: Cleanup) 
     Program() {
       for (const resource of uncleanedLifecycleResources(ctx)) {
         if (!owns(resource.cleanup)) continue;
-        report(
-          ctx,
-          resource,
-          id,
-          "warn",
-          "lifecycle",
-          MESSAGES[resource.cleanup].why,
-          MESSAGES[resource.cleanup].fix,
-        );
+        report(ctx, resource, id, MESSAGES[resource.cleanup].why, MESSAGES[resource.cleanup].fix);
       }
     },
   };

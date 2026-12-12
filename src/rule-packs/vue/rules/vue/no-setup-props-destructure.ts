@@ -59,8 +59,6 @@ export const noSetupPropsDestructure = createRule({
         ctx,
         node,
         "vue/reactivity/no-setup-props-destructure",
-        "error",
-        "reactivity",
         "Destructuring a setup() props parameter creates non-reactive local values.",
         "Use props.foo, toRefs(props), or migrate to <script setup> reactive props destructuring.",
       );

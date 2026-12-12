@@ -171,8 +171,6 @@ export const noGuardAfterValidation = createRule({
         ctx,
         call,
         ruleId,
-        "warn",
-        "security",
         `${name}() runs after ${validated}, so validation can reject a guest's request (400 by default) before the guard runs.`,
         `Run the guard in ${target} before validation. If all arguments are available there, await the original call inside a block-bodied onRequest callback without returning its result.${example} If the guard depends on validated data or handler-local values, split out the access check that can run earlier. Keep the handler call if it needs the session.`,
       );

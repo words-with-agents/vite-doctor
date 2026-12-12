@@ -27,4 +27,3 @@ export const h3DiagnosticEntries = [
 export const h3DiagnosticRegistry = defineDoctorDiagnostics(h3DiagnosticEntries);
 
 export const diagnostics = h3DiagnosticRegistry.diagnostics;
-export const diagnosticCodesByRuleId = h3DiagnosticRegistry.codesByRuleId;

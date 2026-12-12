@@ -21,4 +21,3 @@ export const designSystemDiagnosticRegistry = defineDoctorDiagnostics(
 );
 
 export const diagnostics = designSystemDiagnosticRegistry.diagnostics;
-export const diagnosticCodesByRuleId = designSystemDiagnosticRegistry.codesByRuleId;

@@ -156,8 +156,6 @@ function reportStrippedHeader(
     ctx,
     read.node,
     RULE_ID,
-    "error",
-    "cache",
     `${read.label} reads the ${read.header} request header inside ${handler}(), but ${read.header} is not in varies. ${runtime}, so this read sees no value on the narrowed request.`,
     `Add '${read.header}' to the varies option of ${handler}() to pass the header through.${KEY_GUIDANCE}${cookie}`,
   );
@@ -169,8 +167,6 @@ function reportFilteredCookie(ctx: RuleContext, read: HeaderRead, call: CallExpr
     ctx,
     read.node,
     RULE_ID,
-    "error",
-    "cache",
     `${read.label} reads the ${read.cookie} cookie inside ${handler}(), but allowCookies does not list it. Nitro strips every cookie not in allowCookies from the narrowed request, even when varies includes cookie.`,
     `Add '${read.cookie}' to the allowCookies option of ${handler}() to pass that cookie through.${KEY_GUIDANCE}`,
   );

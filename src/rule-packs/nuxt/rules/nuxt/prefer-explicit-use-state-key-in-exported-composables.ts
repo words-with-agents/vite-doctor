@@ -39,8 +39,6 @@ export const preferExplicitUseStateKeyInExportedComposables = createRule({
           ctx,
           node,
           "nuxt/state/prefer-explicit-usestate-key-in-exported-composables",
-          "warn",
-          "hydration",
           "Exported composables should not rely on generated useState keys because callsite location can change.",
           "Pass an explicit stable key as the first useState() argument.",
         );

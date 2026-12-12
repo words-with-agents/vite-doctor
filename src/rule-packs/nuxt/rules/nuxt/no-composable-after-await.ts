@@ -87,10 +87,9 @@ export const noComposableAfterAwait = createRule({
           ctx,
           node,
           "nuxt/context/no-composable-after-await",
-          "warn",
-          "context",
           `${name}() is called after await and may lose Vue component scope.`,
           "Call the composable before awaiting inside the helper, or call it from the component's top-level <script setup>.",
+          { severity: "warn" },
         );
         return;
       }
@@ -98,8 +97,6 @@ export const noComposableAfterAwait = createRule({
         ctx,
         node,
         "nuxt/context/no-composable-after-await",
-        "error",
-        "context",
         `${name}() is called after await in Nuxt context and may lose async context.`,
         "Call Nuxt composables before the first await or use Nuxt's compiler-aware data factories.",
       );

@@ -107,8 +107,6 @@ export const noRequestDataInModuleState = createRule({
             ctx,
             binding.id,
             RULE_ID,
-            "warn",
-            "state",
             `${binding.name} lives at module scope, and${line ? ` line ${line}` : ""} writes request data (the event, its query, body, headers, cookies, or session) into it. Nitro imports a server module once per process and hands every request the same instance, so concurrent requests overwrite each other's value and one user's data can reach another user's response.`,
             "Keep per-request values in local variables or on event.context, which h3 creates for each request. If the module needs a cache, key it by something the response really depends on, or use defineCachedFunction with a getKey that covers the user.",
           );

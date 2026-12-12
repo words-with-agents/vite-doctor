@@ -64,7 +64,6 @@ export const vueDiagnosticEntries = [
   { code: "VUE0059", ruleId: "vue/watch/verify-side-effect-cleanup" },
 ] as const;
 
-const vueDiagnosticRegistry = defineDoctorDiagnostics(vueDiagnosticEntries);
+export const vueDiagnosticRegistry = defineDoctorDiagnostics(vueDiagnosticEntries);
 
 export const diagnostics = vueDiagnosticRegistry.diagnostics;
-export const diagnosticCodesByRuleId = vueDiagnosticRegistry.codesByRuleId;

@@ -49,8 +49,6 @@ export const noAsyncWatchEffectAfterAwaitRead = createRule({
           ctx,
           node,
           "vue/watch/no-async-watcheffect-after-await-read",
-          "warn",
-          "watchers",
           "watchEffect only tracks dependencies read before the first await.",
           "Read dependencies before awaiting or use watch() with an explicit source.",
         );

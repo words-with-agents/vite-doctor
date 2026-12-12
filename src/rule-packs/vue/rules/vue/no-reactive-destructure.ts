@@ -43,7 +43,7 @@ export const noReactiveDestructure = createRule({
               `Destructuring ${keys} straight out of reactive() copies primitive values into plain locals and discards the proxy, so these values are never reactive: assigning them does not update the template, computed values, or watchers.`,
               `Keep the object (const state = reactive({ ... })) and read state.${key}, or declare each value with ref().`,
             ];
-        report(ctx, node.id, RULE_ID, "error", "reactivity", why, fix);
+        report(ctx, node.id, RULE_ID, why, fix);
       },
     };
   },
