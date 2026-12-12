@@ -39,7 +39,7 @@ Based on: `pages/homepage/brief.md`, `product.md`, `features.md`, `story.md`, `r
 
 ## 1. Nav
 
-**Body:** "Vite Doctor | How it works | FAQ | Docs"
+**Body:** "Vite Doctor | How it works | FAQ | Docs | Diagnostics | Search"
 
 **CTA Primary:** `Copy prompt` → copies a prompt for your coding agent that runs `npx vite-doctor .`, fixes what it reports and reruns
 
