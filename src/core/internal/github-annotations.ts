@@ -67,5 +67,8 @@ function rangeEnd(file: string, range: SourceRange): { line: number; column: num
   const start = lineColumnAt(source, range.start);
   if (start.line !== range.line || start.column !== range.column) return undefined;
   const end = lineColumnAt(source, range.end);
-  return end.column === 1 ? lineColumnAt(source, range.end - 1) : end;
+  if (end.column !== 1) return end;
+  // A range that ends with its line break ends on that line, before the whole `\r\n` or `\n`.
+  const lineBreak = source.startsWith("\r\n", range.end - 2) ? 2 : 1;
+  return lineColumnAt(source, range.end - lineBreak);
 }

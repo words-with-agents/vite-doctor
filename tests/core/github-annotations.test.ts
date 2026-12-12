@@ -79,6 +79,24 @@ test.each([
     end: 6,
     location: "line=1,col=2,endLine=1,endColumn=6",
   },
+  {
+    name: "single line including its CRLF",
+    source: "first\r\nsecond",
+    end: 7,
+    location: "line=1,col=2,endLine=1,endColumn=6",
+  },
+  {
+    name: "single line before its CRLF",
+    source: "first\r\nsecond",
+    end: 5,
+    location: "line=1,col=2,endLine=1,endColumn=6",
+  },
+  {
+    name: "astral Unicode in UTF-16 code units",
+    source: "f😀t\nsecond",
+    end: 5,
+    location: "line=1,col=2,endLine=1,endColumn=5",
+  },
 ])("annotates only the lines covered by the range ($name)", ({ source, end, location }) => {
   inGitHubActions();
   const file = join(root, "src/range-end.ts");
