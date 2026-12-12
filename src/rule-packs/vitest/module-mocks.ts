@@ -1,6 +1,6 @@
 import {
   TYPE_PARENS_CHAIN,
-  calleeName,
+  memberName,
   propertyKey,
   staticString,
   unwrapExpression,
@@ -76,14 +76,25 @@ function mockKind(ctx: RuleContext, call: NodeOf<"CallExpression">): ModuleMockK
     const source = namedImportSource(callee, "mockNuxtImport");
     return source && NUXT_TEST_UTILS.test(source) ? "mockNuxtImport" : undefined;
   }
-  const method = calleeName(call);
+  if (callee.type !== "MemberExpression") return undefined;
+  const method = memberName(callee, TYPE_PARENS_CHAIN);
   if (method !== "mock" && method !== "doMock") return undefined;
-  if (callee.type !== "MemberExpression" || callee.object.type !== "Identifier") return undefined;
-  const object = callee.object;
-  const isVitest = ctx.helpers.hasLocalBinding(object)
-    ? namedImportSource(object, "vi") === "vitest" ||
-      namedImportSource(object, "vitest") === "vitest"
-    : VITEST_OBJECTS.has(object.name);
-  if (!isVitest) return undefined;
+  if (!isVitestObject(ctx, callee.object)) return undefined;
   return method === "mock" ? "vi.mock" : "vi.doMock";
+}
+
+function isVitestObject(ctx: RuleContext, node: Node): boolean {
+  const object = unwrapExpression(node, TYPE_PARENS_CHAIN);
+  if (object.type === "MemberExpression") {
+    const name = memberName(object, TYPE_PARENS_CHAIN);
+    const namespace = unwrapExpression(object.object, TYPE_PARENS_CHAIN);
+    return (
+      !!name && VITEST_OBJECTS.has(name) && namedImportSource(namespace, name, true) === "vitest"
+    );
+  }
+  if (object.type !== "Identifier") return false;
+  if (!ctx.helpers.hasLocalBinding(object)) return VITEST_OBJECTS.has(object.name);
+  return (
+    namedImportSource(object, "vi") === "vitest" || namedImportSource(object, "vitest") === "vitest"
+  );
 }

@@ -61,6 +61,33 @@ describe("VITEST0001 own-module mocks", () => {
     ).toEqual(["VITEST0001"]);
   });
 
+  test("reads vi through type wrappers and a vitest namespace import", async () => {
+    const result = await run({
+      "auth.ts": "export const login = () => 1",
+      "a.test.ts": `import { vi } from 'vitest'
+import * as vt from 'vitest'
+import type * as types from 'vitest'
+import * as local from './my-vi'
+;(vi as typeof vi).doMock('./auth')
+vt.vi.doMock('./auth')
+vt.vitest.mock('./auth')
+;(vt as typeof vt).vi!.mock('./auth')
+types.vi.mock('./auth')
+local.vi.mock('./auth')
+vt.expect.mock('./auth')
+function helper(vt) {
+  vt.vi.mock('./auth')
+}
+`,
+    });
+    expect(result.map(({ code, range }) => `${code}:${range?.line}`)).toEqual([
+      "VITEST0001:5",
+      "VITEST0001:6",
+      "VITEST0001:7",
+      "VITEST0001:8",
+    ]);
+  });
+
   test("stays silent for packages, node built-ins and unresolved paths", async () => {
     expect(
       await codes({
