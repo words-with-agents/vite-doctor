@@ -82,7 +82,7 @@ export const noAssertionlessTest = createRule({
             ruleId,
             "This test makes no assertion, so it passes whenever its body does not throw.",
             "Assert the outcome the test name promises with `expect`, or delete the test.",
-            { category: "tests", confidence: "heuristic-high" },
+            { confidence: "heuristic-high" },
           );
         }
       },

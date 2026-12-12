@@ -109,7 +109,7 @@ export const noVueOrNitroContextInShared = createRule({
     const nodeProblems: Problem[] = [];
     const appImports: { source: Expression; specifier: string }[] = [];
     const emit = ({ source, message, suggestion, severity = "error" }: Problem) =>
-      report(ctx, source, RULE_ID, severity, "architecture", message, suggestion);
+      report(ctx, source, RULE_ID, message, suggestion, { severity });
 
     const visitImport = (node: ImportNode) => {
       const source = importSource(node);
@@ -156,10 +156,9 @@ export const noVueOrNitroContextInShared = createRule({
           ctx,
           firstProblem.source,
           RULE_ID,
-          "warn",
-          "architecture",
           "shared/ code uses Node APIs or reads process.env. Doctor found no app importer reachable from a browser entry in this run.",
           "Move this code to server/utils/, or pass the values into a runtime-neutral shared helper.",
+          { severity: "warn" },
         );
       }
       const edges = graph.importsOf(importer.file);

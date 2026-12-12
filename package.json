@@ -123,6 +123,7 @@
     "@types/semver": "catalog:analysis",
     "@vue/test-utils": "catalog:test",
     "happy-dom": "catalog:test",
+    "hookreply": "0.1.1",
     "knip": "catalog:build",
     "nuxt": "catalog:frontend",
     "pkg-pr-new": "catalog:release",
@@ -149,6 +150,7 @@
   },
   "packageManager": "pnpm@11.20.0",
   "inlinedDependencies": {
+    "hookreply": "0.1.1",
     "tailwindcss": "4.3.5"
   }
 }

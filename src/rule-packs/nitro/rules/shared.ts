@@ -1,13 +1,6 @@
-import type { AccessorProperty, MethodDefinition, PropertyDefinition, Span } from "oxc-parser";
-import {
-  codeForRuleId,
-  createRule,
-  diagnosticForCode,
-  type DoctorSeverity,
-  type RuleContext,
-} from "../../../core/index.js";
-import { doctorInternalDiagnostics } from "../../../core/internal-diagnostic-handles.js";
-import { diagnosticCodesByRuleId, diagnostics } from "../diagnostics.js";
+import type { AccessorProperty, MethodDefinition, PropertyDefinition } from "oxc-parser";
+import { ruleReporter, createRule } from "../../../core/index.js";
+import { nitroDiagnosticRegistry } from "../diagnostics.js";
 import { parentOf, type Node } from "../../../core/ast.js";
 
 export { createRule };
@@ -29,25 +22,7 @@ export const BROWSER_GLOBALS = new Set([
   "IntersectionObserver",
 ]);
 
-export function report(
-  ctx: RuleContext,
-  node: Span,
-  ruleId: string,
-  severity: DoctorSeverity,
-  category: string,
-  message: string,
-  suggestion: string,
-) {
-  const code = codeForRuleId(diagnosticCodesByRuleId, ruleId);
-  if (!code) throw doctorInternalDiagnostics.DOC0013({ ruleId });
-  const diagnostic = diagnosticForCode(diagnostics, code);
-  if (!diagnostic) throw doctorInternalDiagnostics.DOC0013({ ruleId, code });
-  ctx.helpers.report(ctx, node, diagnostic({ why: message, fix: suggestion }), {
-    ruleId,
-    severity,
-    category,
-  });
-}
+export const report = ruleReporter(nitroDiagnosticRegistry);
 
 /** Class members whose key names a member, not a value: abstract accessors are left out. */
 function isClassMember(

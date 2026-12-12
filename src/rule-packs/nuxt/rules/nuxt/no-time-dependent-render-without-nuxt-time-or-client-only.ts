@@ -69,8 +69,6 @@ export const noTimeDependentRenderWithoutNuxtTimeOrClientOnly = createRule({
         ctx,
         node,
         "nuxt/hydration/no-time-dependent-render-without-nuxttime-or-clientonly",
-        "warn",
-        "hydration",
         "Time-dependent values rendered during SSR can differ by the time the client hydrates.",
         "Use <NuxtTime>, useState() with a stable value, or <ClientOnly> for client-only time output.",
       );

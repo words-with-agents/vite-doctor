@@ -37,8 +37,6 @@ export const noAwaitInsideCustomWrapper = createRule({
           ctx,
           node,
           "nuxt/fetch/no-await-inside-custom-wrapper",
-          "error",
-          "fetching",
           `Awaiting useFetch/useAsyncData here makes ${wrapperName}() return a plain Promise and drops the Nuxt context for code after the await.`,
           "Return the useFetch() or useAsyncData() call without await; callers can await it in setup.",
         );

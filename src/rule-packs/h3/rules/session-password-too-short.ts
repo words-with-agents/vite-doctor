@@ -67,8 +67,6 @@ export const sessionPasswordTooShort = createRule({
           ctx,
           alias ?? password,
           ruleId,
-          "error",
-          "security",
           `This ${name}() password is ${value.length} characters long. If this call seals a session, iron-webcrypto requires at least ${minPasswordLength} characters and rejects this password.`,
           "Read a secret of at least 32 characters from runtime configuration or an environment variable, such as useRuntimeConfig(event).sessionPassword or process.env.SESSION_PASSWORD.",
         );

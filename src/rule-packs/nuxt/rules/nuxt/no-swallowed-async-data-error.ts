@@ -1,6 +1,7 @@
 import { scopeNode, TYPE_PARENS_CHAIN, unwrapExpression, type Node } from "../../../../core/ast.js";
 import type { RuleContext } from "../../../../core/index.js";
 import { operationLabel, swallowedCatches } from "../../../../core/internal/catch-outcomes.js";
+import { namedValueImport } from "../../../../core/internal/script-scope.js";
 import { fileMayCallAsyncData, getAsyncDataHandler } from "./async-data.js";
 import { importReferences } from "./async-data/imports.js";
 import { createRule, report } from "./shared.js";
@@ -52,8 +53,6 @@ export const noSwallowedAsyncDataError = createRule({
             ctx,
             handler,
             RULE_ID,
-            "warn",
-            "fetching",
             `This ${name}() handler catches a failure of ${names.join(", ")} and returns \`${result}\` instead of rejecting, so Nuxt does not receive this failure as an async-data error.`,
             "Remove the catch so the handler rejects and `error` is set, or throw createError({ statusCode, message }) after handling what you can.",
           );
@@ -83,17 +82,9 @@ function asyncDataBinding(ctx: RuleContext, callee: Node): string | undefined {
     const [definition] = reference.resolved.defs;
     if (reference.resolved.defs.length !== 1) return;
     if (definition.type === "ImportBinding") {
-      const { node, parent } = definition;
-      if (
-        node.type !== "ImportSpecifier" ||
-        node.importKind === "type" ||
-        parent.type !== "ImportDeclaration" ||
-        parent.importKind === "type" ||
-        !NUXT_ASYNC_DATA_SOURCE.test(parent.source.value)
-      )
-        return;
-      const name = node.imported.type === "Identifier" ? node.imported.name : node.imported.value;
-      return ASYNC_DATA_NAMES.has(name) ? name : undefined;
+      const value = namedValueImport(definition);
+      if (!value || !NUXT_ASYNC_DATA_SOURCE.test(value.source)) return;
+      return ASYNC_DATA_NAMES.has(value.imported) ? value.imported : undefined;
     }
     if (
       definition.type !== "Variable" ||

@@ -39,8 +39,6 @@ export const createUseFetchMustBeExportedInScannedDir = createRule({
         ctx,
         node,
         "nuxt/fetch/create-usefetch-must-be-exported-in-scanned-dir",
-        "error",
-        "fetching",
         "Nuxt's compiler registers data factories exported from its composables scan.",
         "Export the factory from a scanned composables file or register the export in optimization.keyedComposables.",
       );

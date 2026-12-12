@@ -30,8 +30,6 @@ export const noEventRuntimeConfigInServer = createRule({
           ctx,
           node,
           "nitro/runtime/no-event-runtime-config-in-server",
-          "warn",
-          "runtime-config",
           "Nitro 3's useRuntimeConfig() takes no parameters; this argument is ignored.",
           "Remove the argument and call useRuntimeConfig().",
         );

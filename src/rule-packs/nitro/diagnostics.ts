@@ -33,7 +33,6 @@ export const nitroDiagnosticEntries = [
   { code: "NITRO0040", ruleId: "nitro/security/require-declared-guard" },
 ] as const;
 
-const nitroDiagnosticRegistry = defineDoctorDiagnostics(nitroDiagnosticEntries);
+export const nitroDiagnosticRegistry = defineDoctorDiagnostics(nitroDiagnosticEntries);
 
 export const diagnostics = nitroDiagnosticRegistry.diagnostics;
-export const diagnosticCodesByRuleId = nitroDiagnosticRegistry.codesByRuleId;

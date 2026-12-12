@@ -127,8 +127,6 @@ function reportUnreachedKeys(ctx: RuleContext, index: DataKeyIndex, node: CallNo
     ctx,
     node,
     RULE_ID,
-    "warn",
-    "fetching",
     `${REFRESH}() names ${keys}, but no useFetch() or useAsyncData() call declares ${multiple ? "these keys" : "that key"}. ${multiple ? "These keys reach" : "This key reaches"} no data. Without a key option, Nuxt keys useFetch() by a hash of its call site and request, not by its URL. Unkeyed useFetch() calls for the same URL, any of which this call may have meant: ${candidates.join(", ")}.`,
     multiple
       ? `For each unreached key, find the intended fetch and set its key option to that key.`

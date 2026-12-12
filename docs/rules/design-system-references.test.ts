@@ -3,7 +3,7 @@ import { expect, test } from "vite-plus/test";
 import { designSystemRulePack } from "../../src/rule-packs/design-system/index.js";
 import {
   diagnostics,
-  diagnosticCodesByRuleId,
+  designSystemDiagnosticRegistry,
 } from "../../src/rule-packs/design-system/diagnostics.js";
 import {
   getDiagnosticDocuments,
@@ -20,7 +20,10 @@ const PRIMARY_UBUTTON_LIMIT = {
 };
 
 test.each(designSystemRulePack.rules)("documents helper-authored $meta.id", async (rule) => {
-  const code = diagnosticCodesByRuleId[rule.meta.id as keyof typeof diagnosticCodesByRuleId];
+  const code =
+    designSystemDiagnosticRegistry.codesByRuleId[
+      rule.meta.id as keyof typeof designSystemDiagnosticRegistry.codesByRuleId
+    ];
   const document = getRuleDocuments().find((entry) => entry.id === rule.meta.id);
   expect(document).toMatchObject({
     title: rule.meta.title,

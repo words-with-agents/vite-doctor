@@ -72,8 +72,6 @@ export const noDiscardedResponse = createRule({
           ctx,
           node,
           "h3/response/no-discarded-response",
-          "error",
-          "response",
           name === "handleCors"
             ? "handleCors() returns the preflight response instead of sending it. Discarding it leaves the OPTIONS preflight unanswered by this handler."
             : `${name}() builds a response value and sends nothing, so the handler falls through and responds with whatever it returns next.`,

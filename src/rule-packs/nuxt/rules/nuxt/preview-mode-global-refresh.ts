@@ -35,8 +35,6 @@ export const previewModeGlobalRefresh = createRule({
           ctx,
           node,
           "nuxt/preview-mode-global-refresh",
-          "warn",
-          "fetching",
           "usePreviewMode() can globally refresh Nuxt async data unless onEnable and onDisable are explicit.",
           "Add explicit callbacks that refresh only safe keys, or no-op callbacks when global refresh is not intended.",
         );

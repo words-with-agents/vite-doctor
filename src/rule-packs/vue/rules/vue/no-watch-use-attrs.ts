@@ -50,7 +50,7 @@ export const noWatchUseAttrs = createRule({
           const kind = sources.get(candidate.start);
           if (!kind) continue;
           const [why, fix] = MESSAGES[kind];
-          report(ctx, candidate, RULE_ID, "error", "attrs", why, fix);
+          report(ctx, candidate, RULE_ID, why, fix);
         }
       },
     };

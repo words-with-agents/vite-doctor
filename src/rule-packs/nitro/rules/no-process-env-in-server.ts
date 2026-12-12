@@ -118,8 +118,6 @@ export const noProcessEnvInServer = createRule({
           ctx,
           node,
           RULE_ID,
-          "warn",
-          "runtime-config",
           key
             ? `process.env.${key} is read directly in Nitro server code.`
             : "process.env is read directly in Nitro server code.",

@@ -32,8 +32,6 @@ export const noNavigateToInNitro = createRule({
             ctx,
             node,
             "nitro/context/no-navigateto-in-nitro",
-            "error",
-            "server",
             "navigateTo() is for Nuxt app navigation and cannot produce a Nitro server response.",
             replacement,
           );

@@ -38,8 +38,6 @@ export const noV2Imports = createRule({
         ctx,
         node.source,
         "nitro/migration/no-v2-imports",
-        "error",
-        "migration",
         `${source} is not a supported Nitro 3 public import.`,
         replacement,
       );

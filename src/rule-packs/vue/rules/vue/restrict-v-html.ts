@@ -1,12 +1,11 @@
-import { codeForRuleId, diagnosticForCode } from "../../../../core/index.js";
+import { diagnosticForRule } from "../../../../core/index.js";
 import type {
   RuleContext,
   TemplateDirectiveNode,
   TemplateElementNode,
 } from "../../../../core/index.js";
-import { doctorInternalDiagnostics } from "../../../../core/internal-diagnostic-handles.js";
 import { walkTemplate } from "../../../../core/internal/template.js";
-import { diagnosticCodesByRuleId, diagnostics } from "../../diagnostics.js";
+import { vueDiagnosticRegistry } from "../../diagnostics.js";
 import { HtmlSourceTracer, type HtmlSource, type TemplateLocals } from "./html-source/index.js";
 import { createRule } from "./shared.js";
 import type { Node } from "../../../../core/ast.js";
@@ -71,9 +70,7 @@ function reportSource(
   expression: string,
   source: Exclude<HtmlSource, { trust: "trusted" }>,
 ) {
-  const code = codeForRuleId(diagnosticCodesByRuleId, RULE_ID);
-  const diagnostic = code && diagnosticForCode(diagnostics, code);
-  if (!diagnostic) throw doctorInternalDiagnostics.DOC0013({ ruleId: RULE_ID });
+  const diagnostic = diagnosticForRule(vueDiagnosticRegistry, RULE_ID);
   const via = source.via ? ` ${source.via} keeps any raw HTML in that value.` : "";
   const why =
     source.trust === "untrusted"

@@ -78,8 +78,6 @@ export const noDoubleBodyRead = createRule({
             ctx,
             use.node,
             ruleId,
-            "error",
-            "body",
             use.proxy
               ? `If ${earlier.label} consumes the request body, ${use.label} cannot forward the original stream and can fail.`
               : `If ${earlier.label} consumes the request body, ${use.label} can fail because H3 v2 can read the stream only once.`,

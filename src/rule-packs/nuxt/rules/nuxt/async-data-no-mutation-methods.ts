@@ -29,8 +29,6 @@ export const asyncDataNoMutationMethods = createRule({
           ctx,
           node,
           "nuxt/async-data-no-mutation-methods",
-          "error",
-          "fetching",
           `${call.name}() registers a ${call.method} request as replayable Nuxt async data.`,
           "Use $fetch() for user-triggered writes. Keep useFetch() for replay-safe reads.",
         );

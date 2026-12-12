@@ -1,10 +1,5 @@
 import type { Expression, Program } from "oxc-parser";
-import {
-  codeForRuleId,
-  diagnosticForCode,
-  type DoctorSeverity,
-  type RuleContext,
-} from "../../../core/index.js";
+import { ruleReporter, type RuleContext } from "../../../core/index.js";
 import {
   importedName,
   isNode,
@@ -21,7 +16,6 @@ import {
   type NodeOf,
 } from "../../../core/ast.js";
 import { nearestFunctionOrProgram as coreNearestFunctionOrProgram } from "../../../core/rule-authoring.js";
-import { doctorInternalDiagnostics } from "../../../core/internal-diagnostic-handles.js";
 import {
   fileScriptScope,
   perFile,
@@ -34,7 +28,7 @@ import {
   isNitroRouteFile,
   isNitroServerFile,
 } from "../../../core/internal/server-files.js";
-import { diagnosticCodesByRuleId, diagnostics } from "../diagnostics.js";
+import { h3DiagnosticRegistry } from "../diagnostics.js";
 
 export type { FunctionNode };
 
@@ -50,25 +44,7 @@ export function optionKey(node: Node): string | undefined {
   return literal === undefined ? propertyKey(node.key, node.computed) : String(literal);
 }
 
-export function report(
-  ctx: RuleContext,
-  node: Node,
-  ruleId: string,
-  severity: DoctorSeverity,
-  category: string,
-  message: string,
-  suggestion: string,
-) {
-  const code = codeForRuleId(diagnosticCodesByRuleId, ruleId);
-  if (!code) throw doctorInternalDiagnostics.DOC0013({ ruleId });
-  const diagnostic = diagnosticForCode(diagnostics, code);
-  if (!diagnostic) throw doctorInternalDiagnostics.DOC0013({ ruleId, code });
-  ctx.helpers.report(ctx, node, diagnostic({ why: message, fix: suggestion }), {
-    ruleId,
-    severity,
-    category,
-  });
-}
+export const report = ruleReporter(h3DiagnosticRegistry);
 
 export { isFunctionNode };
 
