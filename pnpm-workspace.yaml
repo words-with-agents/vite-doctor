@@ -116,6 +116,7 @@ allowBuilds:
   vue-demi: true
   workerd: true
 minimumReleaseAgeExclude:
+  - hookreply@0.1.1
   - "is-mcp-ok"
   - "@cloudflare/workers-types@5.20260804.1"
   - nostics@1.2.0

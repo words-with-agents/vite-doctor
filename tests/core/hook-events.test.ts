@@ -1,12 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
-import {
-  blockReply,
-  contextReply,
-  hookConfig,
-  parseHookEvent,
-  warnReply,
-  type HookEvent,
-} from "../../src/hook/host.ts";
+import type { HookEvent } from "hookreply";
+import { parseHookEvent } from "../../src/hook/host.ts";
 
 const claude = {
   session_id: "abc123",
@@ -36,9 +30,10 @@ describe("Claude Code events", () => {
         tool_input: { file_path: "/home/user/app/src/main.ts" },
         tool_response: { success: true },
       }),
-    ).toEqual({
+    ).toMatchObject({
+      host: "claude",
       name: "PostToolUse",
-      kind: "edit",
+      event: "post-edit",
       sessionId: "abc123",
       cwd: "/home/user/app",
       files: ["/home/user/app/src/main.ts"],
@@ -54,17 +49,17 @@ describe("Claude Code events", () => {
         tool_name: "Bash",
         tool_input: { command: "echo hi > src/main.ts" },
       }),
-    ).toMatchObject({ kind: "other", files: [] });
+    ).toMatchObject({ event: "other", files: [] });
   });
 
   test("Stop carries stop_hook_active", () => {
     expect(event({ ...claude, hook_event_name: "Stop", stop_hook_active: true })).toMatchObject({
       name: "Stop",
-      kind: "stop",
+      event: "stop",
       stopHookActive: true,
     });
     expect(event({ ...claude, hook_event_name: "Stop", stop_hook_active: false })).toMatchObject({
-      kind: "stop",
+      event: "stop",
       stopHookActive: false,
     });
   });
@@ -72,20 +67,20 @@ describe("Claude Code events", () => {
   test("SubagentStop is not a stop the hook answers", () => {
     expect(
       event({ ...claude, hook_event_name: "SubagentStop", stop_hook_active: false }),
-    ).toMatchObject({ kind: "other" });
+    ).toMatchObject({ event: "other" });
   });
 
   test("SessionStart", () => {
     expect(event({ ...claude, hook_event_name: "SessionStart", source: "startup" })).toMatchObject({
       name: "SessionStart",
-      kind: "session-start",
+      event: "session-start",
     });
   });
 
   test("other events pass through", () => {
     expect(event({ ...claude, hook_event_name: "UserPromptSubmit", prompt: "hi" })).toMatchObject({
       name: "UserPromptSubmit",
-      kind: "other",
+      event: "other",
     });
   });
 });
@@ -113,9 +108,10 @@ describe("Codex events", () => {
         tool_use_id: "call_1",
         tool_input: { command: patch },
       }),
-    ).toEqual({
+    ).toMatchObject({
+      host: "codex",
       name: "PostToolUse",
-      kind: "edit",
+      event: "post-edit",
       sessionId: "0199-codex",
       cwd: "/home/user/app",
       files: ["src/new.ts", "src/old.ts", "src/renamed.ts"],
@@ -131,7 +127,7 @@ describe("Codex events", () => {
         tool_name: "apply_patch",
         tool_input: { command: "*** Begin Patch\n*** Delete File: a.ts\n*** End Patch" },
       }),
-    ).toMatchObject({ kind: "other" });
+    ).toMatchObject({ event: "other" });
   });
 
   test("Stop and SessionStart", () => {
@@ -142,9 +138,9 @@ describe("Codex events", () => {
         stop_hook_active: false,
         last_assistant_message: "Done.",
       }),
-    ).toMatchObject({ kind: "stop", stopHookActive: false });
+    ).toMatchObject({ event: "stop", stopHookActive: false });
     expect(event({ ...codex, hook_event_name: "SessionStart", source: "resume" })).toMatchObject({
-      kind: "session-start",
+      event: "session-start",
     });
   });
 });
@@ -154,73 +150,14 @@ test("rejects input that is not a JSON object", () => {
   expect(() => parseHookEvent("not json")).toThrow();
 });
 
-describe("replies", () => {
-  const edit: HookEvent = {
-    name: "PostToolUse",
-    kind: "edit",
-    sessionId: "s",
-    files: ["a.ts"],
-    stopHookActive: false,
-  };
-
-  test("context goes to the agent through hookSpecificOutput and exit 0", () => {
-    expect(contextReply(edit, "Doctor found 1 problem")).toEqual({
-      stdout:
-        '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"Doctor found 1 problem"}}\n',
-      exitCode: 0,
-    });
-    expect(
-      contextReply({ ...edit, name: "SessionStart", kind: "session-start" }, "inventory"),
-    ).toEqual({
-      stdout:
-        '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"inventory"}}\n',
-      exitCode: 0,
-    });
-  });
-
-  test("a block is a JSON decision with exit 0, so the reason reaches the agent", () => {
-    expect(blockReply("Fix VITE0022 first.")).toEqual({
-      stdout: '{"decision":"block","reason":"Fix VITE0022 first."}\n',
-      exitCode: 0,
-    });
-  });
-
-  test("a warning is a systemMessage with exit 0 and no decision", () => {
-    expect(warnReply("Doctor found 1 error")).toEqual({
-      stdout: '{"systemMessage":"Doctor found 1 error"}\n',
-      exitCode: 0,
-    });
-  });
-});
-
-describe("hookConfig", () => {
-  const command = {
-    command: "vite-doctor hook",
-    commandWindows: "vite-doctor.cmd hook",
-    timeout: 60,
-  };
-  const hook = { hooks: [{ type: "command", command: "vite-doctor hook", timeout: 60 }] };
-
-  test("claude", () => {
-    expect(JSON.parse(hookConfig("claude", command))).toEqual({
-      hooks: {
-        SessionStart: [hook],
-        PostToolUse: [{ matcher: "Write|Edit|MultiEdit", ...hook }],
-        Stop: [hook],
-      },
-    });
-  });
-
-  test("codex", () => {
-    const codexHook = { hooks: [{ ...hook.hooks[0], commandWindows: command.commandWindows }] };
-    expect(JSON.parse(hookConfig("codex", command))).toEqual({
-      hooks: {
-        SessionStart: [codexHook],
-        PostToolUse: [{ matcher: "^apply_patch$", ...codexHook }],
-        Stop: [codexHook],
-      },
-    });
-  });
+test.each([
+  ["Cursor", { conversation_id: "c", hook_event_name: "afterFileEdit", file_path: "a.ts" }],
+  [
+    "Gemini CLI",
+    { session_id: "g", hook_event_name: "AfterAgent", timestamp: "2026-12-12T00:00:00Z" },
+  ],
+])("refuses a %s event, which Doctor does not answer", (_, payload) => {
+  expect(() => event(payload)).toThrow("not supported. Use claude or codex.");
 });
 
 // Payloads captured from live runs of Claude Code 2.1.336 (`claude -p`) and Codex CLI 0.173.0
@@ -260,7 +197,12 @@ describe("captured payloads", () => {
     [
       "Claude Code SessionStart",
       { ...claudeSession, hook_event_name: "SessionStart", source: "startup" },
-      parsed({ name: "SessionStart", kind: "session-start", sessionId: claudeSession.session_id }),
+      parsed({
+        host: "claude",
+        name: "SessionStart",
+        event: "session-start",
+        sessionId: claudeSession.session_id,
+      }),
     ],
     [
       "Claude Code PostToolUse after Edit",
@@ -295,8 +237,9 @@ describe("captured payloads", () => {
         duration_ms: 2477,
       },
       parsed({
+        host: "claude",
         name: "PostToolUse",
-        kind: "edit",
+        event: "post-edit",
         sessionId: claudeSession.session_id,
         files: ["/home/user/app/src/main.ts"],
       }),
@@ -320,8 +263,9 @@ describe("captured payloads", () => {
         duration_ms: 249,
       },
       parsed({
+        host: "claude",
         name: "PostToolUse",
-        kind: "edit",
+        event: "post-edit",
         sessionId: claudeSession.session_id,
         files: ["/home/user/app/src/extra.ts"],
       }),
@@ -336,7 +280,7 @@ describe("captured payloads", () => {
         background_tasks: [],
         session_crons: [],
       },
-      parsed({ name: "Stop", kind: "stop", sessionId: claudeSession.session_id }),
+      parsed({ host: "claude", name: "Stop", event: "stop", sessionId: claudeSession.session_id }),
     ],
     [
       "Codex SessionStart",
@@ -347,7 +291,12 @@ describe("captured payloads", () => {
         permission_mode: "bypassPermissions",
         source: "startup",
       },
-      parsed({ name: "SessionStart", kind: "session-start", sessionId: codexSession.session_id }),
+      parsed({
+        host: "codex",
+        name: "SessionStart",
+        event: "session-start",
+        sessionId: codexSession.session_id,
+      }),
     ],
     [
       "Codex PostToolUse after apply_patch, which names files by absolute path",
@@ -366,8 +315,9 @@ describe("captured payloads", () => {
         tool_use_id: "exec-91b417f4-7618-4f89-aaa6-79eb7d031a80",
       },
       parsed({
+        host: "codex",
         name: "PostToolUse",
-        kind: "edit",
+        event: "post-edit",
         sessionId: codexSession.session_id,
         files: ["/home/user/app/src/main.ts", "/home/user/app/src/extra.ts"],
       }),
@@ -382,9 +332,9 @@ describe("captured payloads", () => {
         stop_hook_active: false,
         last_assistant_message: "done",
       },
-      parsed({ name: "Stop", kind: "stop", sessionId: codexSession.session_id }),
+      parsed({ host: "codex", name: "Stop", event: "stop", sessionId: codexSession.session_id }),
     ],
   ])("%s", (_, payload, expected) => {
-    expect(event(payload)).toEqual(expected);
+    expect(event(payload)).toMatchObject(expected);
   });
 });
