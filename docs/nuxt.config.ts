@@ -6,6 +6,7 @@ import { readdirSync, rmSync } from "node:fs";
 import { kill } from "node:process";
 import { fileURLToPath } from "node:url";
 import doctorPackage from "../package.json" with { type: "json" };
+import { doctorBugGuide } from "../src/agent-guide.js";
 import { FRAMEWORKS, frameworkGuidePath, type Framework } from "./app/utils/rule-metadata.js";
 import { getDiagnosticDocuments, getRuleDocuments } from "./rules/source.js";
 
@@ -71,6 +72,10 @@ export default defineNuxtConfig({
   site: {
     name: "Vite Doctor",
     url: "https://vite-doctor.onmax.me",
+  },
+
+  llms: {
+    sections: [doctorBugGuide],
   },
 
   icon: {

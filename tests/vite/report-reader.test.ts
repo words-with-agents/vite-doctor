@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vite-plus/test";
+import doctorPackage from "../../package.json" with { type: "json" };
 import { main } from "../../src/cli.ts";
 import { stubReaderEnv, writeMcpToolProject } from "../report-reader-env.ts";
 
@@ -65,6 +66,32 @@ test("CI with only a weak agent marker prints the complete text report", async (
   expect(run.stdout).not.toMatch(/^ {2}more: /m);
   expect(run.stdout).not.toMatch(/^(Hidden: |Detail hidden for )/m);
   expect(run.stderr).toBe("");
+});
+
+test("the help command in an agent failure explains when to report a Doctor bug", async () => {
+  stubReaderEnv({ AI_AGENT: "codex" });
+  const failure = await capture(() => main(["missing"], root));
+  expect(failure.code).toBe(2);
+  expect(JSON.parse(failure.stdout).next).toEqual({
+    action: "correct-invocation",
+    command: "vite-doctor --help",
+  });
+
+  const help = await capture(() => main(["--help"], root));
+  expect(help.code).toBe(0);
+  expect(help.stderr).toBe("");
+  expect(help.stdout).toContain(doctorPackage.bugs.url);
+  expect(help.stdout).toContain("false positive");
+  expect(help.stdout).toContain("approval");
+  expect(help.stdout).toContain("secrets");
+
+  const text = await capture(() => main(["--help", "--format", "text"], root));
+  expect(text.stdout).not.toContain("/issues");
+  vi.stubEnv("AI_AGENT", "0");
+  const plain = await capture(() => main(["--help"], root));
+  expect(plain.stdout).toBe(text.stdout);
+  const explicit = await capture(() => main(["--help", "--format=agent"], root));
+  expect(explicit.stdout).toBe(help.stdout);
 });
 
 test.each([

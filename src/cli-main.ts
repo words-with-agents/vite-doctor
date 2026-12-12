@@ -1,4 +1,5 @@
 import { cac } from "cac";
+import { doctorBugGuide } from "./agent-guide.js";
 import { addMetadataCommands } from "./cli-commands.js";
 import { addHookCommand, failHookOpen } from "./cli-hook.js";
 import {
@@ -67,7 +68,11 @@ async function runCommand(
   );
   addMetadataCommands(cli, cwd, surface, setExitCode);
   addHookCommand(cli, cwd, setExitCode);
-  cli.help();
+  cli.help((sections) => {
+    if (requestedFormat(args) === "agent") {
+      sections.push({ title: doctorBugGuide.title, body: doctorBugGuide.description });
+    }
+  });
   writeHelpToStdout(cli);
 
   try {
