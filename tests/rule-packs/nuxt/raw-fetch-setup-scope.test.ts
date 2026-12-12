@@ -87,6 +87,58 @@ test.each([
   expect(result.diagnostics).toEqual([]);
 });
 
+test.each([
+  [
+    "local $fetch arrow",
+    `<script setup lang="ts">\nconst $fetch = (url: string) => url\nconst user = await $fetch('/api/user')\n</script>`,
+  ],
+  [
+    "local $fetch with a type assertion",
+    `<script setup lang="ts">\nconst $fetch = ((url: string) => url) as (url: string) => string\nconst user = await $fetch('/api/user')\n</script>`,
+  ],
+  [
+    "local fetch declaration",
+    `<script setup lang="ts">\nasync function fetch(url: string) { return url }\nconst user = await fetch('/api/user')\n</script>`,
+  ],
+  [
+    "block-scoped $fetch",
+    `<script setup lang="ts">\nif (true) {\n  const $fetch = (url: string) => url\n  const user = await $fetch('/api/user')\n}\n</script>`,
+  ],
+  [
+    "fetch local to setup()",
+    `<script lang="ts">\nexport default defineComponent({\n  async setup() {\n    const fetch = (url: string) => url\n    const user = await fetch('/api/user')\n    return { user }\n  },\n})\n</script>`,
+  ],
+  [
+    "$fetch from the normal script",
+    `<script lang="ts">\nconst $fetch = (url: string) => url\n</script>\n<script setup lang="ts">\nconst user = await $fetch('/api/user')\n</script>`,
+  ],
+])("ignores calls to a local function that shadows the fetch global: %s", async (_, source) => {
+  const result = await runNuxtAppRuleFixture(noRawFetchInSetup, source);
+  expect(result.diagnostics).toEqual([]);
+});
+
+test.each([
+  [
+    "beside a block-scoped $fetch",
+    `<script setup lang="ts">\nif (true) {\n  const $fetch = (url: string) => url\n}\nconst user = await $fetch('/api/user')\n</script>`,
+  ],
+  [
+    "ofetch import",
+    `<script setup lang="ts">\nimport { $fetch } from 'ofetch'\nconst user = await $fetch('/api/user')\n</script>`,
+  ],
+  [
+    "ofetch instance",
+    `<script setup lang="ts">\nimport { ofetch } from 'ofetch'\nconst $fetch = ofetch.create({ baseURL: '/api' })\nconst user = await $fetch('/user')\n</script>`,
+  ],
+  [
+    "axios",
+    `<script setup lang="ts">\nimport axios from 'axios'\nconst user = await axios.get('/api/user')\n</script>`,
+  ],
+])("still reports fetch clients: %s", async (_, source) => {
+  const result = await runNuxtAppRuleFixture(noRawFetchInSetup, source);
+  expect(result.diagnostics.map((diagnostic) => diagnostic.ruleId)).toEqual([rule]);
+});
+
 const ogImageTemplate = `<script lang="ts" setup>
 import type { NuxterProfile } from '#shared/types'
 
