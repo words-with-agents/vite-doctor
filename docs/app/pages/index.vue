@@ -4,7 +4,7 @@ import { homeDescription, homeTitle } from "../utils/home-copy";
 
 definePageMeta({ header: false, footer: false, layout: false });
 
-const image = `${DOCTOR_DOCS_URL}/og/doctor-home.png?v=monitor`;
+const image = `${DOCTOR_DOCS_URL}/og/doctor-home.png?v=stethoscope`;
 const imageAlt =
   "Vite Doctor: stop telling your agent which API your stack uses. A terminal reports 348 diagnostics and a heartbeat monitor settles to zero.";
 

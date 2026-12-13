@@ -3,6 +3,8 @@ import { useMediaQuery } from "@vueuse/core";
 import { diagnostics } from "#build/rules-navigation-entries.mjs";
 import { guideForPath, guides, groups } from "../utils/guides";
 
+defineOgImage("Doctor");
+
 const route = useRoute();
 const list = useDiagnosticList();
 const { open: searchOpen } = useContentSearch();

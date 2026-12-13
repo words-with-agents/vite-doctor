@@ -1,10 +1,12 @@
 // Run node docs/scripts/og/generate.mjs with Chromium (CHROME_PATH) and ImageMagick installed.
+import { Resvg } from "@resvg/resvg-js";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
   copyFileSync,
@@ -16,7 +18,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const docs = resolve(here, "../..");
 const cache = join(docs, "node_modules/.cache/og");
-const outDir = join(docs, "public/og");
+const assets = join(docs, "public");
+const outDir = join(assets, "og");
 
 const FORMATS = [
   { name: "doctor-home", format: "og", width: 1200, height: 630 },
@@ -75,7 +78,40 @@ async function writeFonts() {
   writeFileSync(join(cache, "fonts.css"), css.join("\n"));
 }
 
+function writeIcons() {
+  const icon = join(assets, "doctor-icon.svg");
+  copyFileSync(icon, join(cache, "doctor-icon.svg"));
+  const svg = readFileSync(icon);
+  const png = new Resvg(svg, { fitTo: { mode: "width", value: 144 } }).render().asPng();
+  const favicon = join(assets, "favicon.png");
+  execFileSync("magick", ["png:-", "-resize", "48x48", "-strip", favicon], { input: png });
+  execFileSync("magick", [
+    favicon,
+    "-define",
+    "icon:auto-resize=48,32,16",
+    join(assets, "favicon.ico"),
+  ]);
+  execFileSync(
+    "magick",
+    [
+      "png:-",
+      "-gravity",
+      "center",
+      "-background",
+      "#14141c",
+      "-extent",
+      "180x180",
+      "-alpha",
+      "remove",
+      "-strip",
+      join(assets, "doctor-icon.png"),
+    ],
+    { input: png },
+  );
+}
+
 await writeFonts();
+writeIcons();
 copyFileSync(join(here, "template.html"), join(cache, "template.html"));
 
 const chrome = findChrome();
@@ -95,7 +131,7 @@ try {
         "--force-device-scale-factor=2",
         "--virtual-time-budget=5000",
         `--screenshot=${raw}`,
-        `${pathToFileURL(join(cache, "template.html"))}?format=${format}`,
+        `${pathToFileURL(join(cache, "template.html")).href}?format=${format}`,
       ],
       { stdio: "ignore", timeout: 60_000 },
     );
