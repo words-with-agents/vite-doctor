@@ -136,10 +136,7 @@ export default defineNuxtConfig({
 
   app: {
     head: {
-      link: [
-        { rel: "icon", type: "image/png", href: "/favicon.png" },
-        { rel: "apple-touch-icon", href: "/doctor-icon.png" },
-      ],
+      link: [{ rel: "apple-touch-icon", href: "/doctor-icon.png" }],
       // ViteHub Console Hosted Comments.
       script: [
         {

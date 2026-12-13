@@ -173,16 +173,8 @@
   font-size: 19px;
   font-weight: 500;
   letter-spacing: -0.03em;
-  gap: 4px;
-  white-space: nowrap;
 }
-.wordmark svg {
-  width: 24px;
-  height: 24px;
-  margin-right: 4px;
-}
-.wordmark b,
-.wordmark svg {
+.wordmark b {
   color: var(--blue);
   font-weight: inherit;
 }

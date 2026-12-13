@@ -1,6 +1,6 @@
 <template>
-  <span class="inline-flex items-center gap-2.5">
-    <img src="/doctor-icon.png" alt="" class="size-6 rounded-md" aria-hidden="true" />
-    <span class="text-base font-semibold tracking-tight text-highlighted">Doctor</span>
+  <span class="inline-flex items-center gap-2 whitespace-nowrap">
+    <img src="/doctor-icon.svg" alt="" width="24" height="24" />
+    <span>Vite <b>Doctor</b></span>
   </span>
 </template>

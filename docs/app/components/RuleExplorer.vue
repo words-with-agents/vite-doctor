@@ -187,12 +187,7 @@ const activeFrameworkLinkClass = computed(
             class="inline-flex items-center gap-2 rounded-md text-neutral-800 hover:text-neutral-950 dark:text-neutral-100 dark:hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
             aria-label="Doctor home"
           >
-            <img
-              src="/doctor-icon.png"
-              alt=""
-              class="size-7 self-center rounded-md"
-              aria-hidden="true"
-            />
+            <img src="/doctor-icon.svg" alt="" class="size-7 self-center" />
             <component :is="headingTag" class="text-3xl font-light tracking-tight text-inherit">
               {{ title }}
               <span

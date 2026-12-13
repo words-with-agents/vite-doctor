@@ -33,7 +33,7 @@ Summary
   </section>
   <footer id="footer">
     <div class="frame">
-      <span class="logo">Vite <b>Doctor</b></span>
+      <AppHeaderLogo class="logo" />
       <nav aria-label="Footer">
         <NuxtLink to="/cli">Get started</NuxtLink><NuxtLink to="/vite">Rule Packs</NuxtLink
         ><NuxtLink to="/diagnostics">Diagnostics</NuxtLink><NuxtLink to="/cli">CLI</NuxtLink
