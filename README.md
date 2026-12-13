@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://vite-doctor.wordswithagents.com/og/readme-banner.png?v=monitor" alt="Vite Doctor: stop telling your agent which API your stack uses. A terminal reports 348 diagnostics and a heartbeat monitor settles to zero." width="100%">
+  <img src="https://vite-doctor.wordswithagents.com/og/readme-banner.png?v=stethoscope" alt="Vite Doctor: stop telling your agent which API your stack uses. A terminal reports 348 diagnostics and a heartbeat monitor settles to zero." width="100%">
 </p>
 
 [![npm version](https://comark-ui.onmax.me/badge.svg?source=npm-version&package=vite-doctor&icon=npm)](https://www.npmjs.com/package/vite-doctor)

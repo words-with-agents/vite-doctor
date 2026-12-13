@@ -16,10 +16,6 @@ const guide = guides[index];
 const title = page.value.seo?.title || page.value.title;
 const description = page.value.seo?.description || page.value.description;
 useSeo({ title, description, type: "article" });
-defineOgImage("Docs", {
-  title: formatOgTitle(title),
-  description: formatOgDescription(title, description),
-});
 const codes = diagnostics.filter((d) => d.pack === guide?.pack);
 const highlights =
   guide?.pack === "nuxt"

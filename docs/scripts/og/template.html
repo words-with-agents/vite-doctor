@@ -82,7 +82,10 @@
         flex-direction: column;
       }
       .logo {
-        font: 500 22px/1 var(--font-sans);
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font: 500 28px/1 var(--font-sans);
         letter-spacing: -0.01em;
       }
       .logo b {
@@ -215,7 +218,10 @@
     <canvas id="bg"></canvas>
     <div class="glow"></div>
     <div class="copy" id="copy">
-      <div class="logo">Vite <b>Doctor</b></div>
+      <div class="logo">
+        <img src="doctor-icon.svg" alt="" width="38" height="38" />
+        <span>Vite <b>Doctor</b></span>
+      </div>
       <h1>Stop telling your agent which API <em>your stack</em> uses.</h1>
       <p class="sub">
         Paste one prompt into Claude Code, Cursor or Codex. Your agent checks your Vite, Vue or Nuxt

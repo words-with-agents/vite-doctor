@@ -108,6 +108,8 @@ Vite Doctor talks to developers who leave a coding agent working on a Vite, Vue 
 
 The stethoscope forms a V. Use `/doctor-icon.svg` for the favicon and beside the name. The tubes and the word “Doctor” use `#47bfff`. The 180 × 180 Apple touch icon uses the same mark on `#14141c` with 18px of padding on each side.
 
+After editing the SVG, run `node docs/scripts/og/generate.mjs` to rebuild the PNG and ICO favicons, Apple touch icon, home page social image and README banner. The docs build renders a separate image for each guide, rule and diagnostic.
+
 ## Colors
 
 - **primary / main-action / accent** `#47bfff`: the blue of the Vite logo. The logo, the main button, the highlighted words of a headline, the active tab, added lines in a diff, the diagnostic code badge, and the heartbeat monitor once the run is clean. Nothing else.
