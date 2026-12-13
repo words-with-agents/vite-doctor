@@ -107,7 +107,7 @@ test(
     expect(text).toContain("Doctor found 2 problems in the files you just edited:");
     expect(text).toContain("- src/edit.ts:2:39 VITE0022 (error): Vite requires literal");
     expect(text).toContain("- src/edit.ts:3:38 VITE0022 (error):");
-    expect(text).toContain("Docs: https://vite-doctor.onmax.me/diagnostics/VITE0022");
+    expect(text).toContain("Docs: https://vite-doctor.wordswithagents.com/diagnostics/VITE0022");
     expect(text).not.toContain("src/routes.ts");
 
     const again = hook(root, claudeEdit("session-a", join(root, "src/edit.ts")));

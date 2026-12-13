@@ -45,7 +45,7 @@ export const limitPerView = createRule({
     severity: "warn",
     confidence: "proven",
     fixable: "suggestion",
-    docsUrl: "https://vite-doctor.onmax.me/design-system#limits-per-view",
+    docsUrl: "https://vite-doctor.wordswithagents.com/design-system#limits-per-view",
     execution: "workspace",
     cacheScope: "none",
     requires: { vue: true, nuxt: true, crossFile: true },

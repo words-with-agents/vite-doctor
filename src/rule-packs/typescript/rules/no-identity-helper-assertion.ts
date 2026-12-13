@@ -35,7 +35,8 @@ export const noIdentityHelperAssertion = createRule({
     severity: "warn",
     confidence: "proven",
     fixable: "structural-review",
-    docsUrl: "https://vite-doctor.onmax.me/typescript#assertions-through-identity-helpers",
+    docsUrl:
+      "https://vite-doctor.wordswithagents.com/typescript#assertions-through-identity-helpers",
     requires: { script: true, crossFile: true },
     cacheScope: "none",
     aiGeneratedCodeRisk: "high",

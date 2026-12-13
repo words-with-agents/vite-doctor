@@ -25,7 +25,7 @@ export const noAnyTypeAliases = createRule({
     severity: "warn",
     confidence: "proven",
     fixable: "structural-review",
-    docsUrl: "https://vite-doctor.onmax.me/typescript#any-aliases",
+    docsUrl: "https://vite-doctor.wordswithagents.com/typescript#any-aliases",
     requires: { script: true },
     aiGeneratedCodeRisk: "high",
   },

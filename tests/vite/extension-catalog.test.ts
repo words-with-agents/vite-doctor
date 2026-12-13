@@ -84,7 +84,7 @@ for (const registration of ["static", "setup"]) {
       ]);
       expect(result.code).toBe(0);
       expect(result.output).toContain(ruleId);
-      expect(result.output).not.toContain(`vite-doctor.onmax.me/diagnostics/${code}`);
+      expect(result.output).not.toContain(`vite-doctor.wordswithagents.com/diagnostics/${code}`);
       if (format !== "text")
         expect(JSON.parse(result.output)).toMatchObject({
           id: ruleId,

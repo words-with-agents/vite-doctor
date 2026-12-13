@@ -1,14 +1,14 @@
 {
   "name": "vite-doctor",
   "version": "0.9.3",
-  "description": "Small Vite Doctor CLI for project diagnostics.",
+  "description": "Catch framework bugs in Vite, Vue, Nuxt, Nitro and H3 projects and give your coding agent a fix for each finding.",
   "keywords": [
     "cli",
     "doctor",
     "javascript",
     "vite"
   ],
-  "homepage": "https://github.com/words-with-agents/vite-doctor#readme",
+  "homepage": "https://vite-doctor.wordswithagents.com",
   "bugs": {
     "url": "https://github.com/words-with-agents/vite-doctor/issues"
   },

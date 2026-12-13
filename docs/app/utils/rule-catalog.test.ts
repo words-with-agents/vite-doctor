@@ -1,3 +1,4 @@
+import doctorPackage from "../../../package.json" with { type: "json" };
 import { h3RulePack } from "../../../src/rule-packs/h3/index.js";
 import { nitroRulePack } from "../../../src/rule-packs/nitro/index.js";
 import { typescriptRulePack } from "../../../src/rule-packs/typescript/index.js";
@@ -114,6 +115,7 @@ test("selected rules expose official upstream documentation anchors", () => {
     "nuxt-image/require-alt": "https://image.nuxt.com/usage/nuxt-img#alt",
     "vite/assets/no-public-src-import": "https://vite.dev/guide/assets.html#the-public-directory",
     "vue/reactivity/no-ref-as-operand": "https://vuejs.org/api/reactivity-core.html#ref",
+    "typescript/strict/max-lines": `${doctorPackage.homepage}/typescript#cap-file-length`,
     "h3/request/prefer-assert-method":
       "https://h3.dev/utils/request#assertmethodevent-expected-allowhead",
     "h3/request/prefer-validated-body":
@@ -198,7 +200,7 @@ test("unused config suppressions have a public diagnostic reference", async () =
 
   expect(diagnostic?.ruleId).toBe("doctor/config/unused-suppression");
   expect(allDiagnostics.DOC0031({ why: "stale", fix: "delete" }).docs).toBe(
-    "https://vite-doctor.onmax.me/diagnostics/DOC0031",
+    `${doctorPackage.homepage}/diagnostics/DOC0031`,
   );
   expect(await diagnosticsCollectionSource.getItem(diagnostic!.key)).toContain("changed-file runs");
 });

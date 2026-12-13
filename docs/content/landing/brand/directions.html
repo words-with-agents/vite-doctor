@@ -404,7 +404,7 @@ Detected: Nuxt 4.4.5 + Vue 3.5.34
   This fetch runs in setup for SSR-rendered data. Use useFetch()
   or useAsyncData() to avoid duplicate fetching and hydration issues.
   <span class="dim">├▶ fix: Replace with await useFetch(...) or await useAsyncData(key, ...)</span>
-  <span class="dim">╰▶ see: vite-doctor.onmax.me/diagnostics/NUXT0026</span>
+  <span class="dim">╰▶ see: vite-doctor.wordswithagents.com/diagnostics/NUXT0026</span>
 <div class="diff"><span class="del">- const dropData = await $fetch('/api/genart/list', { query: { alias } })</span>
 <span class="add">+ const { data, error } = await useAsyncData(`drop:${key}`, () =></span>
 <span class="add">+   $fetch('/api/genart/list', { query: { alias: slug } }))</span></div></pre>

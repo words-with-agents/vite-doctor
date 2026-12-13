@@ -152,7 +152,7 @@ test.each(cases)(
         path: `/diagnostics/${item.code}`,
       });
       expect(document!.framework).toBeUndefined();
-      expect(emitted!.docs).toBe(`https://vite-doctor.onmax.me${document!.path}`);
+      expect(emitted!.docs).toBe(`https://vite-doctor.wordswithagents.com${document!.path}`);
       expect(await diagnosticsCollectionSource.getKeys()).toContain(document!.key);
 
       const explanation = JSON.parse(explainRule([], item.code, "json"));

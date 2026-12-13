@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { DOCTOR_DOCS_URL } from "../../../src/core/docs-url.js";
 import { homeDescription, homeTitle } from "../utils/home-copy";
 
 definePageMeta({ header: false, footer: false, layout: false });
 
-const image = "https://vite-doctor.onmax.me/og/doctor-home.png?v=monitor";
+const image = `${DOCTOR_DOCS_URL}/og/doctor-home.png?v=monitor`;
 const imageAlt =
   "Vite Doctor: stop telling your agent which API your stack uses. A terminal reports 348 diagnostics and a heartbeat monitor settles to zero.";
 
@@ -16,7 +17,7 @@ useSeoMeta({
   ogDescription: homeDescription,
   ogSiteName: "Vite Doctor",
   ogType: "website",
-  ogUrl: "https://vite-doctor.onmax.me/",
+  ogUrl: `${DOCTOR_DOCS_URL}/`,
   ogImage: {
     url: image,
     width: 1200,
@@ -33,7 +34,7 @@ useSeoMeta({
 
 useHead({
   titleTemplate: "%s",
-  link: [{ rel: "canonical", href: "https://vite-doctor.onmax.me/" }],
+  link: [{ rel: "canonical", href: `${DOCTOR_DOCS_URL}/` }],
 });
 
 const { data: downloads } = useFetch("/api/downloads", { server: false });

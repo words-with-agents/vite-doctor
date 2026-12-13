@@ -3,7 +3,8 @@
     <div class="frame">
       <div class="problem-grid">
         <div class="section-head problem-head">
-          <h2>You hand off the task, then <em>fix the diff yourself</em>.</h2>
+          <h2>You wrote the rule. <em>Your agent ignored it.</em></h2>
+          <p>Now you’re asking for <code>useClipboard()</code> again in code review.</p>
         </div>
         <div class="problem-stage">
           <figure
@@ -12,7 +13,7 @@
           >
             <div class="problem-rule">
               <span><UIcon name="i-lucide-file-text" mode="svg" />CLAUDE.md</span>
-              <strong><code>useClipboard()</code></strong>
+              <strong>Prefer <code>useClipboard()</code></strong>
             </div>
             <div class="problem-hunk is-edit">
               <div class="problem-path"><b>ShareButton.vue</b><span>agent's edit</span></div>

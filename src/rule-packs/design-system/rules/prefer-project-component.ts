@@ -70,7 +70,7 @@ export const preferProjectComponent = createRule({
     severity: "info",
     confidence: "heuristic-high",
     fixable: "suggestion",
-    docsUrl: "https://vite-doctor.onmax.me/design-system#project-components",
+    docsUrl: "https://vite-doctor.wordswithagents.com/design-system#project-components",
     execution: "workspace",
     requires: { vue: true, crossFile: true },
     requiresContext: ["cross-file"],

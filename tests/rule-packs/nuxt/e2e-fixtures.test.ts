@@ -106,7 +106,7 @@ describe("Nuxt all-issues fixture app", async () => {
 
     const moduleTypes = readFileSync(join(buildDir, "types/modules.d.ts"), "utf8");
     expect(moduleTypes).toContain('["doctor"]?:');
-    expect(moduleTypes).toContain("https://vite-doctor.onmax.me/nuxt");
+    expect(moduleTypes).toContain("https://vite-doctor.wordswithagents.com/nuxt");
   });
 });
 

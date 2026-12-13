@@ -175,7 +175,7 @@ export const noCallerProvenGuard = createRule({
     severity: "warn",
     confidence: "heuristic-high",
     fixable: "suggestion",
-    docsUrl: "https://vite-doctor.onmax.me/typescript#remove-guards-every-caller-proves",
+    docsUrl: "https://vite-doctor.wordswithagents.com/typescript#remove-guards-every-caller-proves",
     requires: { script: true },
     aiGeneratedCodeRisk: "high",
   },

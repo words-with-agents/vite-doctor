@@ -91,7 +91,8 @@ export const noProbeOnOwnedValue = createRule({
     severity: "warn",
     confidence: "heuristic-high",
     fixable: "suggestion",
-    docsUrl: "https://vite-doctor.onmax.me/typescript#read-values-the-project-builds-directly",
+    docsUrl:
+      "https://vite-doctor.wordswithagents.com/typescript#read-values-the-project-builds-directly",
     requires: { script: true },
     prefilter: { names: ["Reflect"] },
     aiGeneratedCodeRisk: "high",

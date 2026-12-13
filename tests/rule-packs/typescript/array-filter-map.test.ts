@@ -13,7 +13,7 @@ test("array-pass reports expose the diagnostic code and reference", () => {
   const explanation = JSON.parse(explainRule([typescriptRulePack], id, "json"));
   expect(explanation.diagnosticCodes).toEqual(["TS0012"]);
   expect(explanation.diagnostics).toEqual([
-    { code: "TS0012", docs: "https://vite-doctor.onmax.me/diagnostics/TS0012" },
+    { code: "TS0012", docs: "https://vite-doctor.wordswithagents.com/diagnostics/TS0012" },
   ]);
 });
 

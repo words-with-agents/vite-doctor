@@ -608,7 +608,7 @@
   }
   .lp .problem-hunk.is-edit pre {
     padding: 14px 12px 16px;
-    font-size: 13px;
+    font-size: clamp(12px, 3.6vw, 13px);
   }
   .lp .problem-hunk.is-edit .l {
     margin: 0 -12px;

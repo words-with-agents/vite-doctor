@@ -594,7 +594,9 @@ export default defineNuxtModule({
       "NUXT0083:nuxt/module/explicit-runtime-imports",
     ]);
     expect(
-      moduleDiagnostics.every((item) => item.docs?.startsWith("https://vite-doctor.onmax.me/")),
+      moduleDiagnostics.every((item) =>
+        item.docs?.startsWith("https://vite-doctor.wordswithagents.com/"),
+      ),
     ).toBe(true);
   } finally {
     await rm(root, { recursive: true, force: true });

@@ -2,7 +2,7 @@
 
 Catches the framework bugs AI coding agents ship in Nuxt, Vue, Vite, Nitro and H3 projects, before review.
 
-- **Live URL:** https://vite-doctor.onmax.me
+- **Live URL:** https://vite-doctor.wordswithagents.com
 - **Stage:** live
 - **Framework:** nuxt (Docus)
 - **Site path:** docs

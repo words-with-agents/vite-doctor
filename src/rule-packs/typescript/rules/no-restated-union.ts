@@ -60,7 +60,7 @@ export const noRestatedUnion = createRule({
     severity: "info",
     confidence: "heuristic-medium",
     fixable: "suggestion",
-    docsUrl: "https://vite-doctor.onmax.me/typescript#restated-unions",
+    docsUrl: "https://vite-doctor.wordswithagents.com/typescript#restated-unions",
     execution: "workspace",
     cacheScope: "none",
     requires: { crossFile: true },

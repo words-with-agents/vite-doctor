@@ -26,7 +26,7 @@ export const maxBlockLines = createRule({
     severity: "warn",
     confidence: "proven",
     fixable: false,
-    docsUrl: "https://vite-doctor.onmax.me/vue#cap-block-length",
+    docsUrl: "https://vite-doctor.wordswithagents.com/vue#cap-block-length",
     requires: { sfc: true },
   },
   validateOptions: readLimits,

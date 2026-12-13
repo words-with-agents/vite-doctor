@@ -1,4 +1,6 @@
-export const DOCTOR_DIAGNOSTICS_DOCS_BASE = "https://vite-doctor.onmax.me/diagnostics";
+import { DOCTOR_DOCS_URL } from "./docs-url.js";
+
+export const DOCTOR_DIAGNOSTICS_DOCS_BASE = `${DOCTOR_DOCS_URL}/diagnostics`;
 
 // Bump whenever fingerprint inputs or occurrence numbering change, so baselines written with the
 // previous scheme are reported instead of silently turning recorded findings into new ones.
