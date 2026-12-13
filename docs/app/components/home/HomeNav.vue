@@ -42,7 +42,7 @@ onKeyStroke("Escape", () => {
 <template>
   <header id="nav">
     <nav class="nav" aria-label="Main">
-      <span class="logo">Vite <b>Doctor</b></span>
+      <AppHeaderLogo class="logo" />
       <a href="#how-it-works">How it works</a>
       <a href="#faq">FAQ</a>
       <details

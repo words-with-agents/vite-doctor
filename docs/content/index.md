@@ -10,7 +10,7 @@ seo:
 ::u-page-hero
 #headline
 ::div{class="hero-eyebrow"}
-:img{src="/doctor-icon.png" alt="Doctor" class="hero-logo"}
+:img{src="/doctor-icon.svg" alt="Doctor" class="hero-logo"}
 Vite, Vue, Nuxt, Nitro, and H3
 ::
 

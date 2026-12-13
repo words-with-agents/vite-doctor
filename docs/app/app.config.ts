@@ -4,8 +4,9 @@ export default defineAppConfig({
   header: {
     title: "Vite Doctor",
     logo: {
-      light: "/doctor-icon.png",
-      dark: "/doctor-icon.png",
+      light: "/doctor-icon.svg",
+      dark: "/doctor-icon.svg",
+      favicon: "/doctor-icon.svg",
       alt: "Vite Doctor",
     },
   },

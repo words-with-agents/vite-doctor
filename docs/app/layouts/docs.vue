@@ -100,9 +100,9 @@ watch(
         >
           <UIcon mode="svg" name="i-lucide-menu" />
         </button>
-        <NuxtLink to="/" class="wordmark" aria-label="Vite Doctor home"
-          ><UIcon mode="svg" name="i-lucide-activity" />Vite <b>Doctor</b></NuxtLink
-        >
+        <NuxtLink to="/" class="wordmark" aria-label="Vite Doctor home">
+          <AppHeaderLogo />
+        </NuxtLink>
         <nav aria-label="Main">
           <NuxtLink to="/cli" :aria-current="!reference ? 'page' : undefined">Guides</NuxtLink>
           <NuxtLink to="/diagnostics" :aria-current="reference ? 'page' : undefined"
