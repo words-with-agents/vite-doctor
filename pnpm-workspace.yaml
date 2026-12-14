@@ -5,50 +5,50 @@ catalogMode: prefer
 
 catalogs:
   analysis:
-    "@oxc-parser/binding-wasm32-wasi": ^0.161.0
-    "@oxc-project/types": ^0.161.0
-    "@typescript-eslint/parser": ^8.74.0
-    "@typescript-eslint/scope-manager": ^8.74.0
-    "@typescript-eslint/visitor-keys": ^8.74.0
+    "@oxc-parser/binding-wasm32-wasi": ^0.162.0
+    "@oxc-project/types": ^0.162.0
+    "@typescript-eslint/parser": ^8.75.0
+    "@typescript-eslint/scope-manager": ^8.75.0
+    "@typescript-eslint/visitor-keys": ^8.75.0
     "@types/semver": ^7.8.0
     "@vue/compiler-sfc": ^3.5.40
     entities: ^9.0.0
-    eslint: ^10.8.0
+    eslint: ^10.17.0
     eslint-plugin-vue: ^10.10.0
     magic-string: ^1.1.0
     nostics: 1.4.0
-    oxc-parser: ^0.161.0
-    postcss: ^8.5.33
+    oxc-parser: ^0.162.0
+    postcss: ^8.5.35
     postcss-selector-parser: ^7.2.1
     typescript: ^6.0.3
     vue-eslint-parser: ^10.4.1
     "@shadcn/lint": 0.2.5
   build:
     esbuild: ^0.28.1
-    knip: ^6.50.0
-    tsdown: ^0.23.7
+    knip: ^6.55.0
+    tsdown: ^0.23.10
     vite: npm:@voidzero-dev/vite-plus-core@latest
-    vite-plus: ^1.6.0
+    vite-plus: ^1.10.0
   deploy:
-    "@modelcontextprotocol/server": 2.4.0
-    "@cloudflare/workers-types": ^5.20260804.1
-    agents: ^0.35.0
-    wrangler: ^4.118.0
+    "@modelcontextprotocol/server": 2.5.0
+    "@cloudflare/workers-types": ^5.20261209.1
+    agents: ^0.36.0
+    wrangler: ^4.173.1
   frontend:
     "@iconify-json/logos": ^1.2.13
-    "@iconify-json/lucide": ^1.2.121
-    "@iconify-json/simple-icons": ^1.2.93
+    "@iconify-json/lucide": ^1.2.165
+    "@iconify-json/simple-icons": ^1.2.106
     "@iconify-json/unjs": ^1.2.4
-    "@iconify-json/vscode-icons": ^1.2.68
+    "@iconify-json/vscode-icons": ^1.2.105
     "@nuxt/content": ^3.15.2
     "@nuxt/fonts": ^1.2.0
     "@nuxt/kit": ^4.5.2
-    "@nuxt/ui": ^4.11.0
+    "@nuxt/ui": ^4.13.2
     "@resvg/resvg-js": ^2.6.2
-    "@tiptap/core": ^3.29.2
-    "@tiptap/extensions": ^3.29.2
-    "@tiptap/pm": ^3.29.2
-    "@tiptap/y-tiptap": ^3.0.8
+    "@tiptap/core": ^3.35.2
+    "@tiptap/extensions": ^3.35.2
+    "@tiptap/pm": ^3.35.2
+    "@tiptap/y-tiptap": ^3.3.2
     "@vue/server-renderer": ^3.5.40
     "@vueuse/core": ^15.0.0
     docus: 5.15.1
@@ -70,20 +70,20 @@ catalogs:
     path-to-regexp: ^9.0.1
     picomatch: ^4.0.7
     radix3: ^1.1.2
-    readerly: ^0.1.0
+    readerly: ^0.2.0
     semver: ^7.8.5
     std-env: ^4.2.0
     tinyglobby: ^0.2.17
     unimport: 7.0.3
     unimport-nitro-v6: npm:unimport@6.4.0
     unimport-nitro-v65: npm:unimport@6.5.0
-    vue-router: 5.5.3
+    vue-router: 5.7.1
     zod: ^4.4.3
     zod-to-json-schema: ^3.25.2
   release:
     pkg-pr-new: ^0.0.95
   test:
-    "@nuxt/test-utils": ^4.1.0
+    "@nuxt/test-utils": ^4.5.0
     "@testing-library/vue": ^8.1.0
     "@vue/test-utils": ^2.4.11
     happy-dom: ^21.0.4

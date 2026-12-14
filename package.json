@@ -93,7 +93,7 @@
     "eslint": "catalog:analysis",
     "eslint-plugin-vue": "catalog:analysis",
     "ignore": "catalog:prod",
-    "is-mcp-ok": "^0.1.1",
+    "is-mcp-ok": "^0.3.0",
     "magic-string": "catalog:analysis",
     "mdast-util-from-markdown": "catalog:prod",
     "mime": "catalog:prod",
