@@ -1,5 +1,5 @@
 import { relative } from "pathe";
-import type { HookHandler, Plugin, ViteBuilder } from "vite";
+import type { HookHandler, Plugin, ResolvedConfig, Rolldown, ViteBuilder } from "vite";
 import type { ViteDoctorSurfaceOptions } from "./plugin.js";
 import type { HostImportResolver } from "./core/internal/host-imports.js";
 import {
@@ -149,6 +149,32 @@ export async function configResolved(state: PluginState, resolved: HookConfig, p
   state.warningBudgets.set(session, new Set());
   // Vite types the resolved plugins readonly; the build reads this array, so the swap must be in place.
   (plugins as Plugin[])[index] = session;
+}
+
+export function configureBuildEvidenceMaps(
+  state: PluginState,
+  config: Pick<HookConfig, "command" | "isWorker"> & Partial<Pick<ResolvedConfig, "environments">>,
+) {
+  if (!state.inspectBuild || config.command !== "build" || config.isWorker) return;
+  for (const environment of Object.values(config.environments ?? {})) {
+    const { build } = environment;
+    if (environment.consumer !== "client" || build.watch || build.sourcemap) continue;
+    const { rolldownOptions } = build;
+    const preserveOutputMap = (output?: Rolldown.OutputOptions): Rolldown.OutputOptions => ({
+      ...output,
+      sourcemap: output?.sourcemap ?? false,
+    });
+    environment.build = {
+      ...build,
+      sourcemap: "hidden",
+      rolldownOptions: {
+        ...rolldownOptions,
+        output: Array.isArray(rolldownOptions.output)
+          ? rolldownOptions.output.map(preserveOutputMap)
+          : preserveOutputMap(rolldownOptions.output),
+      },
+    };
+  }
 }
 
 export async function buildStart(state: PluginState, context: HookContext<"buildStart">) {
