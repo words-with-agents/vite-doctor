@@ -44,7 +44,7 @@ jobs:
             "$OPENAI_COMPATIBLE_BASE_URL/chat/completions")
           jq -e '.choices[0].message.content | contains("PROXY_OK")' <<< "$response" > /dev/null
       - name: Run agent
-        uses: pullfrog/pullfrog@b6b3f853f77d5fd096f1afb7a17a01d878222c1e # v0.1.165
+        uses: pullfrog/pullfrog@db7757e033ccb314214c62e07d5edf1ab7b89fb9 # v0.1.176
         with:
           prompt: ${{ inputs.prompt }}
           model: openai-compatible/byok
