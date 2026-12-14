@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build, createBuilder, type InlineConfig, type Logger } from "vite";
@@ -518,6 +518,20 @@ test("preserves host hidden maps requested by a later output hook", async () => 
     expect("output" in result && result.output.some((item) => item.fileName.endsWith(".map"))).toBe(
       true,
     );
+    const chunk = "output" in result && result.output.find((item) => item.type === "chunk");
+    expect(chunk && chunk.map?.sourcesContent).toContain(liveFs);
+  });
+});
+
+test("writes no private maps or source map URLs in a client build", async () => {
+  await withProject({ "src/main.ts": liveFs }, async (root) => {
+    const { logger, warnings } = capture();
+    await build(config(root, logger, { build: { write: true } }));
+    expect(warnings.join("\n")).toContain("VITE0033");
+    const assets = join(root, "dist/assets");
+    const files = await readdir(assets);
+    expect(files).toEqual([expect.stringMatching(/\.js$/)]);
+    expect(await readFile(join(assets, files[0]), "utf8")).not.toContain("sourceMappingURL=");
   });
 });
 

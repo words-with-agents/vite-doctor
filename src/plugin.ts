@@ -10,6 +10,7 @@ import {
   buildEnd,
   buildStart,
   configResolved,
+  configureBuildEvidenceMaps,
   generateBundle,
   newBuildReports,
   outputOptions,
@@ -90,6 +91,7 @@ export function doctor(options: ViteDoctorSurfaceOptions = {}): Plugin {
     name: "vite-doctor",
     sharedDuringBuild: options.maxWarnings !== undefined,
     configResolved(resolved) {
+      configureBuildEvidenceMaps(state, resolved);
       return configResolved(state, resolved, plugin);
     },
     configureServer(server) {
