@@ -778,7 +778,9 @@ export function serializeDiagnostics(
 }
 
 export function reviveDiagnostic(stored: StoredDiagnostic): Diagnostic {
-  return { ...stored, diagnostic: new NosticsDiagnostic(stored.diagnostic) };
+  const diagnostic = new NosticsDiagnostic(stored.diagnostic);
+  diagnostic.stack = undefined;
+  return { ...stored, diagnostic };
 }
 
 export function cleanCacheDirectory(root: string, dir: string): void {

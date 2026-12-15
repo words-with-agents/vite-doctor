@@ -36,6 +36,7 @@ import {
 } from "./source-inventory.js";
 import type { AvailableGitChangeInventory } from "./git-change-ranges.js";
 import { createHelpers } from "./doctor-helpers/index.js";
+import { loadedSourceText } from "./facts.js";
 import { RuleInputs } from "./rule-inputs.js";
 import type { FileRuleWorkers } from "./file-rule-shards.js";
 import {
@@ -264,7 +265,7 @@ export async function createScanSession(
   const ruleReplacements = collectRuleReplacements(selection.rules);
   const ruleInputs = new RuleInputs(
     root,
-    (path) => handlesByPath.get(path)?.text,
+    (path) => loadedSourceText(handlesByPath.get(path)),
     cacheDirectory(root, config),
   );
   cache.bindInputs(ruleInputs, (path) => handlesByPath.get(path)?.hash);

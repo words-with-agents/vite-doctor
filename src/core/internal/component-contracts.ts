@@ -18,11 +18,12 @@ import type {
   FileFacts,
   RuleFileSystem,
   ScriptProgram,
+  SourceFileHandle,
 } from "../primitives.js";
 import { bindingExpression, objectMayBind } from "./component-facts-bindings.js";
 import { callsIdentifier } from "./component-facts-props.js";
 import { camelize } from "./component-facts.js";
-import { loadSourceFile } from "./facts.js";
+import { loadSourceFile, pinSourceFile } from "./facts.js";
 import type { ScanSession } from "./scan-session.js";
 import { compileDottedTemplateReads } from "./sfc.js";
 import { parseScriptResult } from "./script.js";
@@ -64,11 +65,16 @@ export async function linkLoopContracts(
   let facts: Map<string, FileFacts> | undefined;
   const scripts = new Map<string, ScriptBindings>();
   const programs = new Map<string, ScriptProgram | null>();
+  const releases = new Map<string, () => void>();
+  const pinHandle = (handle: SourceFileHandle) => {
+    if (!releases.has(handle.path)) releases.set(handle.path, pinSourceFile(handle));
+  };
 
   async function scriptProgram(file: FileFacts) {
     if (programs.has(file.path)) return programs.get(file.path);
     const handle = session.handlesByPath.get(file.path);
     if (!handle) return;
+    pinHandle(handle);
     await loadSourceFile(handle);
     const program = handle.isVueSfc
       ? handle.scriptAst
@@ -402,49 +408,55 @@ export async function linkLoopContracts(
     return reads.has(name);
   }
 
-  for (const node of components.values()) {
-    for (const { loop, boundKeys } of node.facts.dynamicRenders) {
-      if (!loop || !boundKeys?.length) continue;
-      facts ??= new Map([...byId.values()].map((fact) => [fact.path, fact]));
-      const file = facts.get(node.file);
-      if (!file) continue;
-      const targets = await listTargets(file, loop.list, loop.member);
-      const bindings = await script(file);
-      const destructuredProp = bindings?.destructuredProps.get(loop.list);
-      const prop =
-        destructuredProp ??
-        (!node.facts.setupBindings.includes(loop.list) &&
-        !node.facts.imports.some(({ local }) => local === loop.list)
-          ? loop.list
-          : undefined);
-      if (prop !== undefined && node.facts.props?.some(({ name }) => camelize(name) === prop)) {
-        for (const edge of node.callers) {
-          const caller = facts.get(edge.from);
-          const binding = callerListBinding(edge, prop);
-          if (caller && binding) targets.push(...(await listTargets(caller, binding, loop.member)));
-        }
-      }
-      const uncertain: string[] = [];
-      if (loop.member !== undefined) {
-        const annotation = bindings?.annotations.get(loop.list);
-        const slot = annotation && (await elementType({ file, type: annotation }));
-        if (slot !== undefined || !targets.length) {
-          for (const { type, target } of await placements(loop.member)) {
-            if (slot && type === slot) targets.push(target);
-            else if (!slot || type === undefined) uncertain.push(target);
+  try {
+    for (const node of components.values()) {
+      for (const { loop, boundKeys } of node.facts.dynamicRenders) {
+        if (!loop || !boundKeys?.length) continue;
+        facts ??= new Map([...byId.values()].map((fact) => [fact.path, fact]));
+        const file = facts.get(node.file);
+        if (!file) continue;
+        const targets = await listTargets(file, loop.list, loop.member);
+        const bindings = await script(file);
+        const destructuredProp = bindings?.destructuredProps.get(loop.list);
+        const prop =
+          destructuredProp ??
+          (!node.facts.setupBindings.includes(loop.list) &&
+          !node.facts.imports.some(({ local }) => local === loop.list)
+            ? loop.list
+            : undefined);
+        if (prop !== undefined && node.facts.props?.some(({ name }) => camelize(name) === prop)) {
+          for (const edge of node.callers) {
+            const caller = facts.get(edge.from);
+            const binding = callerListBinding(edge, prop);
+            if (caller && binding)
+              targets.push(...(await listTargets(caller, binding, loop.member)));
           }
         }
-      }
-      for (const target of targets) {
-        const callee = components.get(target);
-        if (callee) for (const key of boundKeys) (callee.boundContractKeys ??= new Set()).add(key);
-      }
-      for (const target of uncertain) {
-        const callee = components.get(target);
-        if (callee)
-          for (const key of boundKeys) (callee.unlinkedContractKeys ??= new Set()).add(key);
+        const uncertain: string[] = [];
+        if (loop.member !== undefined) {
+          const annotation = bindings?.annotations.get(loop.list);
+          const slot = annotation && (await elementType({ file, type: annotation }));
+          if (slot !== undefined || !targets.length) {
+            for (const { type, target } of await placements(loop.member)) {
+              if (slot && type === slot) targets.push(target);
+              else if (!slot || type === undefined) uncertain.push(target);
+            }
+          }
+        }
+        for (const target of targets) {
+          const callee = components.get(target);
+          if (callee)
+            for (const key of boundKeys) (callee.boundContractKeys ??= new Set()).add(key);
+        }
+        for (const target of uncertain) {
+          const callee = components.get(target);
+          if (callee)
+            for (const key of boundKeys) (callee.unlinkedContractKeys ??= new Set()).add(key);
+        }
       }
     }
+  } finally {
+    for (const release of releases.values()) release();
   }
 }
 

@@ -15,7 +15,7 @@ import { selectedAnalyses } from "./analyses.js";
 import { fileRuleConfig, type ScanSession } from "./scan-session.js";
 import { nativeMatch, sha256 } from "./utils.js";
 import { pushDiagnostic, scopedReportLocations } from "./diagnostics.js";
-import { loadSourceFile, sourceFacts } from "./facts.js";
+import { loadSourceFile, pinSourceFile, sourceFacts } from "./facts.js";
 import { functionComplexities } from "./function-complexity.js";
 import { complexityRuleId, readComplexityOptions } from "./workspace-rule-options.js";
 import { parseScriptResult } from "./script.js";
@@ -670,8 +670,13 @@ async function reportCloneRun(
   ]) {
     const source = sources.get(file)!;
     if (!source.declarations) {
-      await loadSourceFile(source.file);
-      source.declarations = cloneDeclarations(source.file.scriptAst);
+      const release = pinSourceFile(source.file);
+      try {
+        await loadSourceFile(source.file);
+        source.declarations = cloneDeclarations(source.file.scriptAst);
+      } finally {
+        release();
+      }
     }
     sites.push([relative(session.root, file), cloneSiteAnchor(source, first, last)]);
   }
@@ -705,7 +710,7 @@ async function reportCloneRun(
   });
 }
 
-export function runHealthRules(session: ScanSession) {
+export async function runHealthRules(session: ScanSession) {
   if (!selectedAnalyses(session).has("health")) return;
   for (const file of session.handles) {
     const fact = file.facts;
@@ -713,24 +718,30 @@ export function runHealthRules(session: ScanSession) {
     const { threshold } = readComplexityOptions(
       fileRuleConfig(session, complexityRuleId, fact.path).options,
     );
-    for (const fn of functionComplexities(file.scriptAst)) {
-      if (fn.complexity < threshold) continue;
-      reportWorkspaceDiagnostic(session, {
-        ruleId: complexityRuleId,
-        severity: "warn",
-        category: "health",
-        message: `Function ${fn.name} has cyclomatic complexity ${fn.complexity}, over the threshold of ${threshold}.`,
-        suggestion:
-          "Split the branches of this function into smaller functions, or remove the ones that do nothing.",
-        file: fact.path,
-        range: session.helpers.rangeFromOffsets(fact.path, file.text, fn.start, fn.end),
-        data: { name: fn.name, complexity: fn.complexity, threshold },
-        confidence: "heuristic-high",
-        evidence: [
-          { kind: "facts", summary: "Complexity counted from branch syntax in the function." },
-        ],
-        analysisPhase: "health",
-      });
+    const release = pinSourceFile(file);
+    try {
+      await loadSourceFile(file);
+      for (const fn of functionComplexities(file.scriptAst)) {
+        if (fn.complexity < threshold) continue;
+        reportWorkspaceDiagnostic(session, {
+          ruleId: complexityRuleId,
+          severity: "warn",
+          category: "health",
+          message: `Function ${fn.name} has cyclomatic complexity ${fn.complexity}, over the threshold of ${threshold}.`,
+          suggestion:
+            "Split the branches of this function into smaller functions, or remove the ones that do nothing.",
+          file: fact.path,
+          range: session.helpers.rangeFromOffsets(fact.path, file.text, fn.start, fn.end),
+          data: { name: fn.name, complexity: fn.complexity, threshold },
+          confidence: "heuristic-high",
+          evidence: [
+            { kind: "facts", summary: "Complexity counted from branch syntax in the function." },
+          ],
+          analysisPhase: "health",
+        });
+      }
+    } finally {
+      release();
     }
     if (fact.imports.length >= 20) {
       reportWorkspaceDiagnostic(session, {

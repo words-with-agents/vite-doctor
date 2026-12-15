@@ -15,9 +15,12 @@ interface Entry {
  * Each input has a stable id (`<kind>:<absolute path or pattern>`), and every read is answered
  * once per Doctor Run so all Rules observe the same file system.
  */
+const TEXT_CACHE_CHAR_BUDGET = 8_000_000;
+
 export class RuleInputs {
   readonly root: string;
   private readonly texts = new Map<string, string | undefined>();
+  private textChars = 0;
   private readonly entries = new Map<string, Entry | undefined>();
   private readonly dirs = new Map<string, RuleDirEntry[] | undefined>();
   private readonly realpaths = new Map<string, string | undefined>();
@@ -62,7 +65,12 @@ export class RuleInputs {
   }
 
   text(path: string): string | undefined {
-    if (this.texts.has(path)) return this.texts.get(path);
+    if (this.texts.has(path)) {
+      const cached = this.texts.get(path);
+      this.texts.delete(path);
+      this.texts.set(path, cached);
+      return cached;
+    }
     let text = this.knownText(path);
     if (text === undefined) {
       try {
@@ -72,6 +80,14 @@ export class RuleInputs {
       }
     }
     this.texts.set(path, text);
+    if (text) this.textChars += text.length;
+    while (this.textChars > TEXT_CACHE_CHAR_BUDGET && this.texts.size > 1) {
+      const oldest = this.texts.keys().next().value;
+      if (oldest === undefined) break;
+      const value = this.texts.get(oldest);
+      this.texts.delete(oldest);
+      if (value) this.textChars -= value.length;
+    }
     return text;
   }
 

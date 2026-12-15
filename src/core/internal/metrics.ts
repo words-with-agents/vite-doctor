@@ -7,7 +7,7 @@ import type {
   PackageMetrics,
 } from "../primitives.js";
 import { projectWorkspacePackages } from "./applicability.js";
-import { loadSourceFile, sourceFacts, sourceHasParserGap } from "./facts.js";
+import { loadSourceFile, pinSourceFile, sourceFacts, sourceHasParserGap } from "./facts.js";
 import type { ScanSession } from "./scan-session.js";
 import { owningWorkspacePackage } from "./workspace-packages.js";
 
@@ -96,13 +96,18 @@ export async function collectMetrics(
 
   for (const file of session.unselectedTestFiles) tallyOf(file.path).incompleteTests++;
   for (const handle of session.testHandles) {
-    if (!handle.facts) await loadSourceFile(handle);
-    const tally = tallyOf(handle.path);
-    tally.testFiles++;
-    if (sourceHasParserGap(handle)) tally.incompleteTests++;
-    tally.moduleMocks += (handle.facts?.calls ?? []).filter((call) =>
-      MODULE_MOCK_CALLS.has(call.name),
-    ).length;
+    const release = pinSourceFile(handle);
+    try {
+      if (!handle.facts) await loadSourceFile(handle);
+      const tally = tallyOf(handle.path);
+      tally.testFiles++;
+      if (sourceHasParserGap(handle)) tally.incompleteTests++;
+      tally.moduleMocks += (handle.facts?.calls ?? []).filter((call) =>
+        MODULE_MOCK_CALLS.has(call.name),
+      ).length;
+    } finally {
+      release();
+    }
   }
 
   const packages = [...tallies.values()]

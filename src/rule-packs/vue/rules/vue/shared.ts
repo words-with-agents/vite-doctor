@@ -318,17 +318,18 @@ interface EslintBatch {
 
 // Doctor creates every pending Rule for a file before it runs any visitor, so each bridged Rule
 // joins its file's batch in `create`, and the first `SFC` visitor parses and lints once for all.
-const eslintBatches = new WeakMap<object, EslintBatch[]>();
+// Keeping only the active file drops previous SFC texts and messages as soon as the next file starts.
+let activeEslintBatch: { file: object; batches: EslintBatch[] } | undefined;
 
 function joinEslintBatch(
   file: RuleContext["file"],
   rules: Record<string, EslintRuleConfig>,
   templateReferences: boolean,
 ): EslintBatch {
-  let batches = eslintBatches.get(file);
+  let batches = activeEslintBatch?.file === file ? activeEslintBatch.batches : undefined;
   if (!batches || batches.some((batch) => batch.result || batch.text !== file.text)) {
     batches = [];
-    eslintBatches.set(file, batches);
+    activeEslintBatch = { file, batches };
   }
   // A bridge reports every message its batch produces for its eslint IDs, so it joins only a
   // batch that runs none of them under another bridge's options, and claims all of them there.
@@ -382,6 +383,8 @@ function runEslintBatch(batch: EslintBatch) {
           if (override) overrides.set(message, override);
         }
       }
+      batch.text = "";
+      batch.classifiers.clear();
       return { messages, overrides };
     },
   ));

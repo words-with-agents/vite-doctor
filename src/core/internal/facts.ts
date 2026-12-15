@@ -18,7 +18,7 @@ import { parseSfcFile, parseVueScriptsResult } from "./sfc.js";
 import { langFromFile, parseScriptResult } from "./script.js";
 import type { ScriptProgram } from "../syntax-types.js";
 import type { ScanFileEntry } from "./source-inventory.js";
-import { markSession, type ScanSession } from "./scan-session.js";
+import { markSession, runsFileRules, type ScanSession } from "./scan-session.js";
 import { pushDiagnostic } from "./diagnostics.js";
 import { nativeMatch, sha256 } from "./utils.js";
 import { getNodeVisitorKeys } from "./visitor-keys.js";
@@ -56,9 +56,11 @@ interface SourceState {
   parsed?: ParsedSource;
   facts?: FileFacts;
   cachedFacts?: () => Omit<FileFacts, "fileId"> | undefined;
-  /** Undefined until a file that a scoped run deferred is parsed. */
+  /** Undefined until a file that deferred parsing is parsed. */
   shape?: number;
   cachedGaps?: readonly EvidenceGap[];
+  reportGaps?: boolean;
+  pins: number;
   fileId: number;
 }
 
@@ -71,8 +73,10 @@ export async function parseSourceFiles(session: ScanSession): Promise<void> {
     const handle = await prepareSourceFile(session, file, fileId++);
     session.handles.push(handle);
     session.handlesByPath.set(handle.path, handle);
-    if (handle.isVueSfc && sourceShape(handle) === 0 && !handle.text.trim())
+    if (handle.isVueSfc && sourceShape(handle) === 0 && !handle.text.trim()) {
       reportEmptySfc(session, handle);
+      releaseSourceFile(handle);
+    }
   }
   for (const file of session.testFiles) {
     const handle = await prepareSourceFile(session, file, fileId++);
@@ -119,10 +123,10 @@ async function prepareSourceFile(
     return createSourceHandle(session, file, content.hash, {
       session,
       entry: file,
-      text: content.text,
       shape: cached.shape,
       cachedGaps: cached.gaps,
       cachedFacts: () => cached.facts(),
+      pins: 0,
       fileId,
     });
   }
@@ -132,10 +136,21 @@ async function prepareSourceFile(
     return createSourceHandle(session, file, content.hash, {
       session,
       entry: file,
-      text: content.text,
+      pins: 0,
       fileId,
     });
   const text = content.text ?? readFileSync(absolute, "utf8");
+  const isEmptyVue = absolute.endsWith(".vue") && !text.trim();
+  // When file Rules run, parse each file once right before its Rules run and release its AST right
+  // after, instead of holding every file's AST and source text in memory across the whole scan.
+  if (runsFileRules(session.options) && !isEmptyVue)
+    return createSourceHandle(session, file, content.hash, {
+      session,
+      entry: file,
+      reportGaps: true,
+      pins: 0,
+      fileId,
+    });
   const parsed = await parseSource(file, text, content.hash);
   addEvidenceGaps(session, parsed.gaps);
   const state: SourceState = {
@@ -144,6 +159,8 @@ async function prepareSourceFile(
     text,
     parsed,
     shape: parsed.shape,
+    cachedGaps: parsed.gaps,
+    pins: 0,
     fileId,
   };
   const handle = createSourceHandle(session, file, content.hash, state);
@@ -156,6 +173,8 @@ async function prepareSourceFile(
     parsed.gaps,
     state.facts,
   );
+  state.parsed = undefined;
+  state.text = undefined;
   return handle;
 }
 
@@ -168,11 +187,46 @@ function entryKey(file: ScanFileEntry): string {
   return JSON.stringify([file.displayPath, file.sourceKind, file.moduleName ?? null]);
 }
 
-/** Loads the ASTs of a file prepared from the cache. Its parser evidence was already reported. */
+/** Returns a file's source text only if it is already loaded in memory. */
+export function loadedSourceText(handle: SourceFileHandle | undefined): string | undefined {
+  return handle ? sourceStates.get(handle)?.text : undefined;
+}
+
+/** Keeps a file's loaded ASTs and text alive until the returned releaser runs. */
+export function pinSourceFile(handle: SourceFileHandle): () => void {
+  const state = sourceStates.get(handle);
+  if (!state) return () => {};
+  state.pins += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    state.pins -= 1;
+    if (state.pins === 0) {
+      state.parsed = undefined;
+      state.text = undefined;
+    }
+  };
+}
+
+/** Releases a file's parsed ASTs and source text when no caller has pinned it. */
+export function releaseSourceFile(handle: SourceFileHandle): void {
+  const state = sourceStates.get(handle);
+  if (!state || state.pins > 0) return;
+  state.parsed = undefined;
+  state.text = undefined;
+}
+
+/** Loads the ASTs of a file prepared from the cache or deferred during discovery. */
 export async function loadSourceFile(handle: SourceFileHandle): Promise<void> {
   const state = sourceStates.get(handle);
   if (!state || state.parsed) return;
   state.parsed = await parseSource(state.entry, handle.text, handle.hash);
+  state.cachedGaps ??= state.parsed.gaps;
+  if (state.reportGaps) {
+    state.reportGaps = false;
+    addEvidenceGaps(state.session, state.parsed.gaps);
+  }
   if (state.shape !== undefined) return;
   state.shape = state.parsed.shape;
   state.facts = createFileFacts(
@@ -239,8 +293,10 @@ export function sourceHasParserGap(handle: SourceFileHandle): boolean {
 export async function sourceFacts(session: ScanSession): Promise<FileFacts[]> {
   const facts: FileFacts[] = [];
   for (const handle of session.handles) {
+    const hadParsed = Boolean(sourceStates.get(handle)?.parsed);
     if (!handle.facts) await loadSourceFile(handle);
     facts.push(handle.facts ?? recomputeFacts(session, handle));
+    if (!hadParsed) releaseSourceFile(handle);
   }
   return facts;
 }
@@ -311,10 +367,10 @@ function createSourceHandle(
       return parsed().scriptAst;
     },
     get templateAst() {
-      return parsed().templateAst;
+      return handle.isVueSfc ? parsed().templateAst : null;
     },
     get sfc() {
-      return parsed().sfc;
+      return handle.isVueSfc ? parsed().sfc : undefined;
     },
     get facts() {
       if (state.facts) return state.facts;

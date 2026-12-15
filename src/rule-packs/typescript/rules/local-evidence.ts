@@ -51,10 +51,11 @@ type EvidenceState = {
   bindingWrites: Map<Binding, Node[]>;
   /** Bindings whose object a member write changes. */
   memberWrites: Set<Binding>;
-  unwrapArrayAssertions: boolean;
   unwrapWriteAssertions: boolean;
   includeFunctionSignatures: boolean;
 };
+
+const evidenceStates = new WeakMap<Node, Map<string, EvidenceState>>();
 
 // Parentheses, optional chains, `satisfies` and `!`, but not `as`: a cast can claim any type.
 const VALUE_WRAPPERS: WrapperSet = new Set([
@@ -85,41 +86,49 @@ export function createLocalEvidence(
     includeFunctionSignatures = false,
   } = {},
 ) {
-  const state: EvidenceState = {
-    scopes: new WeakMap(),
-    parents: new WeakMap(),
-    writes: [],
-    identifiers: [],
-    namespaces: new WeakMap(),
-    root: { owner: program, bindings: new Map(), types: new Map() },
-    writtenTargets: new Set(),
-    bindingWrites: new Map(),
-    memberWrites: new Set(),
-    unwrapArrayAssertions,
-    unwrapWriteAssertions,
-    includeFunctionSignatures,
-  };
-  collect(state, program, state.root);
-  for (const write of state.writes) markWrite(state, write);
+  const key = `${unwrapWriteAssertions ? 1 : 0}:${includeFunctionSignatures ? 1 : 0}`;
+  let byOptions = evidenceStates.get(program);
+  if (!byOptions) evidenceStates.set(program, (byOptions = new Map()));
+  let state = byOptions.get(key);
+  if (!state) {
+    state = {
+      scopes: new WeakMap(),
+      parents: new WeakMap(),
+      writes: [],
+      identifiers: [],
+      namespaces: new WeakMap(),
+      root: { owner: program, bindings: new Map(), types: new Map() },
+      writtenTargets: new Set(),
+      bindingWrites: new Map(),
+      memberWrites: new Set(),
+      unwrapWriteAssertions,
+      includeFunctionSignatures,
+    };
+    collect(state, program, state.root);
+    for (const write of state.writes) markWrite(state, write);
+    byOptions.set(key, state);
+  }
+  const shared = state;
   return {
-    binding: (node: MaybeNode) => binding(state, node),
-    bindingAt: (name: string, node: Node) => bindingAt(state, name, node),
+    binding: (node: MaybeNode) => binding(shared, node),
+    bindingAt: (name: string, node: Node) => bindingAt(shared, name, node),
     propertyWritten: (objectName: string, propertyName: string) =>
-      propertyWritten(state, objectName, propertyName),
-    references: (declaration: MaybeNode) => references(state, declaration),
-    parent: (node: Node) => state.parents.get(node),
-    written: (node: Node) => state.writtenTargets.has(node),
-    bindingWrites: (target: Binding): readonly Node[] => state.bindingWrites.get(target) ?? [],
+      propertyWritten(shared, objectName, propertyName),
+    references: (declaration: MaybeNode) => references(shared, declaration),
+    parent: (node: Node) => shared.parents.get(node),
+    written: (node: Node) => shared.writtenTargets.has(node),
+    bindingWrites: (target: Binding): readonly Node[] => shared.bindingWrites.get(target) ?? [],
     memberWritten: (node: MaybeNode) => {
-      const target = binding(state, node);
-      return target !== null && state.memberWrites.has(target);
+      const target = binding(shared, node);
+      return target !== null && shared.memberWrites.has(target);
     },
-    broadType: (node: MaybeNode) => broadType(state, node),
-    globalType: (node: MaybeNode, name: string) => globalType(state, node, name),
-    typeParameter: (node: NodeOf<"TSTypeReference">) => typeBinding(state, node) === "parameter",
-    isArray: (node: MaybeNode, seen?: Set<Binding>) => isArray(state, node, seen),
-    known: (node: MaybeNode, owner?: Node, seen?: Set<Binding>) => known(state, node, owner, seen),
-    owner: (node: Node) => state.scopes.get(node)?.owner,
+    broadType: (node: MaybeNode) => broadType(shared, node),
+    globalType: (node: MaybeNode, name: string) => globalType(shared, node, name),
+    typeParameter: (node: NodeOf<"TSTypeReference">) => typeBinding(shared, node) === "parameter",
+    isArray: (node: MaybeNode, seen?: Set<Binding>) =>
+      isArray(shared, node, unwrapArrayAssertions, seen),
+    known: (node: MaybeNode, owner?: Node, seen?: Set<Binding>) => known(shared, node, owner, seen),
+    owner: (node: Node) => shared.scopes.get(node)?.owner,
   };
 }
 
@@ -511,8 +520,13 @@ function deferredParameterReference(state: EvidenceState, node: Node, owner: Nod
   return false;
 }
 
-function isArray(state: EvidenceState, input: MaybeNode, seen = new Set<Binding>()): boolean {
-  const node = expression(input, state.unwrapArrayAssertions);
+function isArray(
+  state: EvidenceState,
+  input: MaybeNode,
+  unwrapArrayAssertions: boolean,
+  seen = new Set<Binding>(),
+): boolean {
+  const node = expression(input, unwrapArrayAssertions);
   if (!node) return false;
   if (node.type === "ArrayExpression") return true;
   if (node.type === "Identifier") {
@@ -534,7 +548,7 @@ function isArray(state: EvidenceState, input: MaybeNode, seen = new Set<Binding>
       target.node.start >= node.start
     )
       return false;
-    return isArray(state, target.init, new Set([...seen, target]));
+    return isArray(state, target.init, unwrapArrayAssertions, new Set([...seen, target]));
   }
   if (node.type === "CallExpression" && !node.optional) {
     const method = arrayMethod(node.callee);
@@ -551,7 +565,7 @@ function isArray(state: EvidenceState, input: MaybeNode, seen = new Set<Binding>
         "toSpliced",
         "with",
       ].includes(method.name) &&
-      isArray(state, method.object, seen)
+      isArray(state, method.object, unwrapArrayAssertions, seen)
     );
   }
   return false;

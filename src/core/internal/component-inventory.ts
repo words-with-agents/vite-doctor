@@ -14,7 +14,7 @@ import type {
 import { isNode, moduleExportName, staticString, walk, type NodeOf } from "../ast.js";
 import { camelize, pascalCase, tagCandidates } from "./component-facts.js";
 import { linkLoopContracts } from "./component-contracts.js";
-import { loadSourceFile, sourceFacts } from "./facts.js";
+import { loadSourceFile, pinSourceFile, sourceFacts } from "./facts.js";
 import type { ScanSession } from "./scan-session.js";
 import { NUXT_CLIENT_ONLY_TAG, nuxtDefaultSlotSsr } from "./sfc.js";
 import { createGraphIndex, type GraphIndex } from "./workspace-graph-index.js";
@@ -62,27 +62,32 @@ async function buildComponentUsageGraph(session: ScanSession): Promise<Component
       const handle = session.handlesByPath.get(fact.path);
       const registry = handle?.project.nuxt?.components;
       if (handle && registry) {
-        await loadSourceFile(handle);
-        for (const statement of handle.scriptAst?.body ?? []) {
-          if (statement.type !== "ImportDeclaration" || statement.source.value !== "#components")
-            continue;
-          for (const specifier of statement.specifiers) {
-            if (specifier.type !== "ImportSpecifier") continue;
-            const name = moduleExportName(specifier.imported);
-            const entry = registry.get(name) ?? registry.get(name.replace(/^Lazy(?=[A-Z])/, ""));
-            if (!entry?.file) continue;
-            nuxtImports.push({
-              from: fact.path,
-              to: resolve(session.root, entry.file),
-              name,
-              range: session.helpers.rangeFromOffsets(
-                fact.path,
-                handle.text,
-                specifier.start,
-                specifier.end,
-              ),
-            });
+        const release = pinSourceFile(handle);
+        try {
+          await loadSourceFile(handle);
+          for (const statement of handle.scriptAst?.body ?? []) {
+            if (statement.type !== "ImportDeclaration" || statement.source.value !== "#components")
+              continue;
+            for (const specifier of statement.specifiers) {
+              if (specifier.type !== "ImportSpecifier") continue;
+              const name = moduleExportName(specifier.imported);
+              const entry = registry.get(name) ?? registry.get(name.replace(/^Lazy(?=[A-Z])/, ""));
+              if (!entry?.file) continue;
+              nuxtImports.push({
+                from: fact.path,
+                to: resolve(session.root, entry.file),
+                name,
+                range: session.helpers.rangeFromOffsets(
+                  fact.path,
+                  handle.text,
+                  specifier.start,
+                  specifier.end,
+                ),
+              });
+            }
           }
+        } finally {
+          release();
         }
       }
     }
@@ -385,24 +390,27 @@ async function linkIndirectImporters(
     const nuxt = handle?.project.nuxt;
     const ssrTargets = new Set(indirectSfcImports(fact, resolveSfc));
     const browserTargets = new Set<string>();
-    if (
-      handle &&
-      nuxt &&
-      (handle.text.includes("#components") || handle.text.includes("resolveComponent"))
-    ) {
-      await loadSourceFile(handle);
-      const transformsLiteralLookups =
-        /\.(?:vue|[tj]sx)$/.test(fact.path) && !componentTransformExcluded(fact.path, nuxt);
-      collectUntrackedRegistryReferences(
-        fact,
-        handle.scriptAst,
-        nuxt.components,
-        session.root,
-        ssrTargets,
-        browserTargets,
-        transformsLiteralLookups ? lookupRegistryOf(nuxt, lookupRegistries) : undefined,
-        prunedLookups.get(fact.path),
-      );
+    if (handle && nuxt) {
+      const release = pinSourceFile(handle);
+      try {
+        if (handle.text.includes("#components") || handle.text.includes("resolveComponent")) {
+          await loadSourceFile(handle);
+          const transformsLiteralLookups =
+            /\.(?:vue|[tj]sx)$/.test(fact.path) && !componentTransformExcluded(fact.path, nuxt);
+          collectUntrackedRegistryReferences(
+            fact,
+            handle.scriptAst,
+            nuxt.components,
+            session.root,
+            ssrTargets,
+            browserTargets,
+            transformsLiteralLookups ? lookupRegistryOf(nuxt, lookupRegistries) : undefined,
+            prunedLookups.get(fact.path),
+          );
+        }
+      } finally {
+        release();
+      }
     }
     for (const target of new Set([...ssrTargets, ...browserTargets])) {
       const node = components.get(target);

@@ -12,7 +12,7 @@ import type {
 } from "../primitives.js";
 import { DoctorCache, serializeDiagnostics, type StoredDiagnostic } from "./cache-store.js";
 import { createHelpers } from "./doctor-helpers/index.js";
-import { parseSourceFiles } from "./facts.js";
+import { loadedSourceText, parseSourceFiles } from "./facts.js";
 import { RuleInputs } from "./rule-inputs.js";
 import { runFileRules } from "./rule-execution.js";
 import {
@@ -274,7 +274,7 @@ export async function runFileRuleShard(
     ruleKeys: keys,
     ruleInputs: new RuleInputs(
       plan.root,
-      (path) => handlesByPath.get(path)?.text,
+      (path) => loadedSourceText(handlesByPath.get(path)),
       cacheDirectory(plan.root, plan.config),
     ),
     helpers: createHelpers(),

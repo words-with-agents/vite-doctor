@@ -1,0 +1,142 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "pathe";
+import { expect, test } from "vite-plus/test";
+import {
+  loadedSourceText,
+  loadSourceFile,
+  parseSourceFiles,
+  pinSourceFile,
+  releaseSourceFile,
+  sourceFacts,
+  sourceHasParserGap,
+} from "../../src/core/internal/facts.ts";
+import { RuleInputs } from "../../src/core/internal/rule-inputs.ts";
+import { createScanSession } from "../../src/core/internal/scan-session.ts";
+import { runFileRules } from "../../src/core/internal/rule-execution.ts";
+import { parseScriptResult } from "../../src/core/internal/script.ts";
+import { createLocalEvidence } from "../../src/rule-packs/typescript/rules/local-evidence.ts";
+import { normalizeDiagnostic } from "../../src/core/internal/diagnostics.ts";
+import { allDiagnostics } from "../../src/core/index.ts";
+
+test("parseSourceFiles and runFileRules release ASTs and source text after each file", async () => {
+  const root = mkdtempSync(join(tmpdir(), "doctor-memory-release-"));
+  try {
+    writeFileSync(join(root, "package.json"), JSON.stringify({ type: "module" }));
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src/a.ts"), "export const a = 1;\n");
+    writeFileSync(join(root, "src/b.ts"), "export const b = 2;\n");
+    writeFileSync(join(root, "src/broken.ts"), "export const broken = (\n");
+
+    const session = await createScanSession({ root, framework: "vite", cache: false });
+    await parseSourceFiles(session);
+    for (const handle of session.handles) {
+      expect(loadedSourceText(handle)).toBeUndefined();
+      expect(() => handle.scriptAst).toThrow();
+    }
+
+    await runFileRules(session);
+    for (const handle of session.handles) {
+      expect(loadedSourceText(handle)).toBeUndefined();
+      expect(() => handle.scriptAst).toThrow();
+      expect(handle.facts).toBeDefined();
+    }
+
+    const broken = session.handles.find((handle) => handle.relativePath === "src/broken.ts");
+    expect(broken).toBeDefined();
+    expect(sourceHasParserGap(broken!)).toBe(true);
+
+    const facts = await sourceFacts(session);
+    expect(facts).toHaveLength(3);
+    for (const handle of session.handles) {
+      expect(loadedSourceText(handle)).toBeUndefined();
+      expect(() => handle.scriptAst).toThrow();
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("pinSourceFile keeps a loaded handle alive across nested release calls", async () => {
+  const root = mkdtempSync(join(tmpdir(), "doctor-pin-source-"));
+  try {
+    writeFileSync(join(root, "package.json"), JSON.stringify({ type: "module" }));
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src/a.ts"), "export const a = 1;\n");
+
+    const session = await createScanSession({ root, framework: "vite", cache: false });
+    await parseSourceFiles(session);
+    const [handle] = session.handles;
+    const unpin = pinSourceFile(handle);
+    await loadSourceFile(handle);
+    releaseSourceFile(handle);
+    expect(handle.scriptAst?.type).toBe("Program");
+    expect(loadedSourceText(handle)).toContain("export const a = 1");
+
+    unpin();
+    expect(loadedSourceText(handle)).toBeUndefined();
+    expect(() => handle.scriptAst).toThrow();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("RuleInputs bounds cached file texts by character budget while remaining readable", () => {
+  const root = mkdtempSync(join(tmpdir(), "doctor-rule-inputs-lru-"));
+  try {
+    const inputs = new RuleInputs(root);
+    const payload = "x".repeat(3_000_000);
+    const paths = ["a.txt", "b.txt", "c.txt", "d.txt"].map((name) => {
+      const path = join(root, name);
+      writeFileSync(path, payload);
+      return path;
+    });
+    for (const path of paths) expect(inputs.text(path)?.length).toBe(payload.length);
+    // 4 * 3M = 12M exceeds the 8M char budget, so the oldest file was evicted while the newest remain.
+    expect(inputs.hasText(paths[0])).toBe(false);
+    expect(inputs.hasText(paths[3])).toBe(true);
+    expect(inputs.text(paths[0])?.length).toBe(payload.length);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("createLocalEvidence shares program analysis across rules and option variants", () => {
+  const parsed = parseScriptResult(
+    "sample.ts",
+    "const items = ([1, 2] as number[]).filter(Boolean).map((n) => n + 1);\n",
+    "ts",
+    { astType: "ts" },
+  );
+  const program = parsed.ast!;
+  const unwrapTrue = createLocalEvidence(program, { unwrapArrayAssertions: true });
+  const unwrapFalse = createLocalEvidence(program, { unwrapArrayAssertions: false });
+  const decl = program.body[0];
+  expect(decl.type).toBe("VariableDeclaration");
+  if (decl.type !== "VariableDeclaration") return;
+  const init = decl.declarations[0].init;
+  expect(init?.type).toBe("CallExpression");
+  if (init?.type !== "CallExpression" || init.callee.type !== "MemberExpression") return;
+  const innerCall = init.callee.object;
+  if (innerCall.type !== "CallExpression" || innerCall.callee.type !== "MemberExpression") return;
+  const target = innerCall.callee.object;
+  expect(unwrapTrue.parent(decl)).toBe(program);
+  expect(unwrapFalse.parent(decl)).toBe(program);
+  expect(unwrapTrue.isArray(target)).toBe(true);
+  expect(unwrapFalse.isArray(target)).toBe(false);
+});
+
+test("normalizeDiagnostic clears Error.stack so lazy V8 frames do not retain rule closures", () => {
+  const raw = allDiagnostics.DOC9999({
+    why: "Test finding.",
+    fix: "Apply test fix.",
+  });
+  const normalized = normalizeDiagnostic({
+    diagnostic: raw,
+    ruleId: "test/memory",
+    severity: "warn",
+    category: "architecture",
+    file: "/tmp/example.ts",
+  });
+  expect(normalized.diagnostic.stack).toBeUndefined();
+});
