@@ -165,6 +165,7 @@ export class DoctorCache implements SourceInventoryMemo {
 
   /** Binds Rule input validation to the run's view of the file system. */
   bindInputs(inputs: RuleInputs, sourceHash: (path: string) => string | undefined): void {
+    inputs.bindKnownHash((path) => sourceHash(path) ?? this.hashCache.get(path));
     this.inputValue = (id) =>
       ruleInputValue(id, inputs, (path) => sourceHash(path) ?? this.textHash(path, inputs));
   }
