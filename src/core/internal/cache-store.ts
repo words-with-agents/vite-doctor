@@ -124,6 +124,7 @@ export class DoctorCache implements SourceInventoryMemo {
   private readonly hashCache = new Map<string, string>();
   private inputValue: (id: string) => string = () => "-";
   private dirty = false;
+  private poisoned = false;
   private factsDirty = false;
   private readonly stats: CacheRunStats = {
     at: 0,
@@ -164,6 +165,7 @@ export class DoctorCache implements SourceInventoryMemo {
 
   /** Binds Rule input validation to the run's view of the file system. */
   bindInputs(inputs: RuleInputs, sourceHash: (path: string) => string | undefined): void {
+    inputs.bindKnownHash((path) => sourceHash(path) ?? this.hashCache.get(path));
     this.inputValue = (id) =>
       ruleInputValue(id, inputs, (path) => sourceHash(path) ?? this.textHash(path, inputs));
   }
@@ -339,6 +341,11 @@ export class DoctorCache implements SourceInventoryMemo {
     this.dirty = true;
   }
 
+  /** Aborts cache writes when a reread observes different file content than discovery hashed. */
+  invalidateRun(): void {
+    this.poisoned = true;
+  }
+
   /** Counts a Rule result Doctor computed but cannot replay; `scope` and `ruleKey` name it. */
   recordUncacheable(_scope?: string, _ruleKey?: string): void {
     this.stats.ruleResultsUncacheable++;
@@ -385,7 +392,7 @@ export class DoctorCache implements SourceInventoryMemo {
    * `activeRuleKeys`.
    */
   persist(options: PersistOptions): void {
-    if (!this.enabled) return;
+    if (!this.enabled || this.poisoned) return;
     if (pendingWrites) pendingWrites.push(() => this.persistNow(options));
     else this.persistNow(options);
   }
@@ -778,7 +785,9 @@ export function serializeDiagnostics(
 }
 
 export function reviveDiagnostic(stored: StoredDiagnostic): Diagnostic {
-  return { ...stored, diagnostic: new NosticsDiagnostic(stored.diagnostic) };
+  const diagnostic = new NosticsDiagnostic(stored.diagnostic);
+  diagnostic.stack = undefined;
+  return { ...stored, diagnostic };
 }
 
 export function cleanCacheDirectory(root: string, dir: string): void {

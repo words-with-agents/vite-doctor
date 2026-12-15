@@ -39,15 +39,11 @@ interface FileLint {
 }
 
 interface RunLint {
-  linter: Linter;
+  linter?: Linter;
   rules: Map<string, ShadcnRuleConfig>;
-  files: Map<string, FileLint>;
-  retainedSource: number;
+  activeFileKey?: string;
+  activeFile?: FileLint;
 }
-
-// A retained SourceCode costs roughly 250x its source length in heap, and the file Rule runner
-// visits every file for one Rule before the next, so reuse is capped to keep memory bounded.
-const retainedSourceBudget = 1_000_000;
 
 let shadcnLint: Promise<ShadcnLint> | undefined;
 
@@ -77,8 +73,10 @@ function loadVueParser(): Promise<Linter.Parser> {
   return vueParser;
 }
 
-// Project Inventory lives exactly as long as one Doctor Run, so it scopes the shared lint results.
+// Project Inventory lives as long as one Doctor Run; only the active file and workspace view keep
+// their ESLint Linter and SourceCode alive so memory stays bounded across monorepo packages.
 const runs = new WeakMap<ProjectInfo, RunLint>();
+let activeRun: WeakRef<RunLint> | undefined;
 
 export async function lintShadcnRule(
   ctx: RuleContext,
@@ -88,19 +86,27 @@ export async function lintShadcnRule(
   let run = runs.get(ctx.project);
   if (!run) {
     run = {
-      linter: new lint.Linter({ configType: "flat", cwd: ctx.project.root }),
       rules: new Map(),
-      files: new Map(),
-      retainedSource: 0,
     };
     runs.set(ctx.project, run);
   }
+  const previous = activeRun?.deref();
+  if (previous && previous !== run) {
+    previous.activeFileKey = undefined;
+    previous.activeFile = undefined;
+    previous.linter = undefined;
+  }
+  activeRun = new WeakRef(run);
+  const linter = (run.linter ??= new lint.Linter({ configType: "flat", cwd: ctx.project.root }));
   const config = shadcnRuleConfig(name, ctx.options);
   run.rules.set(config.key, config);
 
   const fileKey = `${ctx.file.path}\0${ctx.file.hash}`;
-  let file = run.files.get(fileKey);
-  if (!file) run.files.set(fileKey, (file = { messages: new Map() }));
+  let file = run.activeFileKey === fileKey ? run.activeFile : undefined;
+  if (!file) {
+    run.activeFileKey = fileKey;
+    run.activeFile = file = { messages: new Map() };
+  }
   const cached = file.messages.get(config.key);
   if (cached) return cached;
   if (file.sourceCode === null) return [];
@@ -110,7 +116,7 @@ export async function lintShadcnRule(
   }
 
   // Every design-system Rule already seen in this run joins one verify, so a file is linted once per
-  // batch of Rules instead of once per Rule. Within the budget, later batches reuse the parse.
+  // batch of Rules instead of once per Rule. Later Rules on the same file reuse the parse.
   const batch = [config];
   const names = new Set([config.name]);
   for (const other of run.rules.values()) {
@@ -123,12 +129,12 @@ export async function lintShadcnRule(
   const sfcParser = ctx.file.path.endsWith(".vue") ? await loadVueParser() : undefined;
   let messages: Linter.LintMessage[];
   try {
-    messages = verify(lint, run.linter, file, ctx, batch, config, sfcParser);
+    messages = verify(lint, linter, file, ctx, batch, config, sfcParser);
   } catch (error) {
     // Another Rule's invalid options must not fail this Rule.
     if (batch.length === 1) throw error;
     batch.length = 1;
-    messages = verify(lint, run.linter, file, ctx, batch, config, sfcParser);
+    messages = verify(lint, linter, file, ctx, batch, config, sfcParser);
   }
   const fatal = messages.find((message) => message.fatal);
   if (fatal)
@@ -136,14 +142,7 @@ export async function lintShadcnRule(
       ctx,
       `Design-system Rules could not parse ${ctx.file.relativePath}: ${fatal.message}`,
     );
-  if (file.sourceCode === undefined) {
-    const sourceCode = lastSourceCode(run.linter);
-    if (!sourceCode) file.sourceCode = null;
-    else if (run.retainedSource + ctx.file.text.length <= retainedSourceBudget) {
-      file.sourceCode = sourceCode;
-      run.retainedSource += ctx.file.text.length;
-    }
-  }
+  if (file.sourceCode === undefined) file.sourceCode = lastSourceCode(linter);
   const ruleMessages = (rule: ShadcnRuleConfig) =>
     messages.filter((message) => message.ruleId === rule.name && !message.fatal);
   for (const rule of batch) file.messages.set(rule.key, ruleMessages(rule));

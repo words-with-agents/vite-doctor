@@ -754,6 +754,9 @@ export function sourceTextFor(session: ScanSession, file: string): string | null
 
 export function normalizeDiagnostic(input: DoctorDiagnosticNormalizationInput): Diagnostic {
   const diagnostic = input.diagnostic;
+  // Clearing Error.stack releases V8's lazy CallSiteInfo frames, which otherwise retain rule
+  // visitor closures and every AST / scope cache they closed over for the entire Doctor run.
+  if (diagnostic instanceof Error) diagnostic.stack = undefined;
   const code = diagnostic.name;
   if (!code) throw doctorInternalDiagnostics.DOC0014({ ruleId: input.ruleId });
   if (!diagnostic.fix) throw doctorInternalDiagnostics.DOC0021({ ruleId: input.ruleId, code });
@@ -804,6 +807,7 @@ export function normalizeDiagnosticFromRuleCode(
   if (!diagnostic) {
     throw doctorInternalDiagnostics.DOC0013({ ruleId: input.ruleId, code });
   }
+  if (diagnostic instanceof Error) diagnostic.stack = undefined;
   assertFixAddsRemedy(input.ruleId, diagnostic.name, diagnostic.why, diagnostic.fix);
   return {
     ...input,

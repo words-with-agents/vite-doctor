@@ -13,7 +13,7 @@ import type { EvidenceGap } from "./cache-store.js";
 import type { ScanSession } from "./scan-session.js";
 import type { GraphIndex } from "./workspace-graph-index.js";
 import { moduleExportName } from "../ast.js";
-import { loadSourceFile, walkAstFacts } from "./facts.js";
+import { loadSourceFile, pinSourceFile, walkAstFacts } from "./facts.js";
 import { verifyNitroAutoImportScan } from "./nitro-auto-import-scan.js";
 import { appAliases, sourcePath } from "./nuxt-import-paths.js";
 import {
@@ -314,59 +314,64 @@ async function collectFile(
   const handle = state.session.handlesByPath.get(fact.path);
   const nuxt = handle?.project.nuxt;
   if (!handle || !nuxt) return;
-  const written = !server && fact.imports.some((item) => item.source === "#imports");
-  const registry = await fileRegistry(state, fact, handle.text, nuxt, server, written);
-  if (!registry) return;
-  const { key, owned } = registry;
-  const text = handle.text;
-  const script = await scriptSource(fact, handle);
-  const eligible =
-    script &&
-    (server ||
-      (nuxt.autoImportEnabled &&
-        isTransformedAppScript(
-          fact.path,
-          script.descriptor,
-          nuxt.manifest?.autoImportTransform,
-          script.text,
-          nuxt.manifest?.autoImportCommentsDisable,
-        )));
-  if (eligible === true && !possibleRuntime) {
-    const consumers = state.consumers.get(key) ?? new Set<number>();
-    consumers.add(fact.fileId);
-    state.consumers.set(key, consumers);
-  }
-  // A Unicode escape can spell a registered name without its literal text.
-  if (!text.includes("\\u") && ![...owned.keys()].some((name) => text.includes(name))) return;
-  if (!script) return;
-  if (eligible === false && !written) return;
-  const scope = analyzeScript(script.text, script.dialect);
-  if (!scope) return;
-  const file: FileCollection = {
-    fact,
-    nuxt,
-    server,
-    followDependencies,
-    possibleRuntime,
-    key,
-    owned,
-    text,
-    seen: new Map(),
-  };
-  if (written) {
-    const imports = writtenImports(scope, script.typescript, owned);
-    const used = templateUsedImports(
-      handle.sfc,
-      imports.filter(({ elidable }) => elidable).map(({ local }) => local),
-    );
-    for (const { name, local, start, end, elidable } of imports)
-      addEdge(state, file, name, start, end, elidable && !used.has(local));
-  }
-  if (eligible !== false) {
-    for (const reference of runtimeReads(scope, script.setup)) {
-      const [start, end] = reference.identifier.range;
-      addEdge(state, file, reference.identifier.name, start, end, false, eligible === undefined);
+  const release = pinSourceFile(handle);
+  try {
+    const written = !server && fact.imports.some((item) => item.source === "#imports");
+    const registry = await fileRegistry(state, fact, handle.text, nuxt, server, written);
+    if (!registry) return;
+    const { key, owned } = registry;
+    const text = handle.text;
+    const script = await scriptSource(fact, handle);
+    const eligible =
+      script &&
+      (server ||
+        (nuxt.autoImportEnabled &&
+          isTransformedAppScript(
+            fact.path,
+            script.descriptor,
+            nuxt.manifest?.autoImportTransform,
+            script.text,
+            nuxt.manifest?.autoImportCommentsDisable,
+          )));
+    if (eligible === true && !possibleRuntime) {
+      const consumers = state.consumers.get(key) ?? new Set<number>();
+      consumers.add(fact.fileId);
+      state.consumers.set(key, consumers);
     }
+    // A Unicode escape can spell a registered name without its literal text.
+    if (!text.includes("\\u") && ![...owned.keys()].some((name) => text.includes(name))) return;
+    if (!script) return;
+    if (eligible === false && !written) return;
+    const scope = analyzeScript(script.text, script.dialect);
+    if (!scope) return;
+    const file: FileCollection = {
+      fact,
+      nuxt,
+      server,
+      followDependencies,
+      possibleRuntime,
+      key,
+      owned,
+      text,
+      seen: new Map(),
+    };
+    if (written) {
+      const imports = writtenImports(scope, script.typescript, owned);
+      const used = templateUsedImports(
+        handle.sfc,
+        imports.filter(({ elidable }) => elidable).map(({ local }) => local),
+      );
+      for (const { name, local, start, end, elidable } of imports)
+        addEdge(state, file, name, start, end, elidable && !used.has(local));
+    }
+    if (eligible !== false) {
+      for (const reference of runtimeReads(scope, script.setup)) {
+        const [start, end] = reference.identifier.range;
+        addEdge(state, file, reference.identifier.name, start, end, false, eligible === undefined);
+      }
+    }
+  } finally {
+    release();
   }
 }
 

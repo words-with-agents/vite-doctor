@@ -20,6 +20,7 @@ import {
   canRunRuleOnFile,
   isTestFileHandle,
   loadSourceFile,
+  pinSourceFile,
   sourceFacts,
   sourceShape,
 } from "./facts.js";
@@ -204,95 +205,111 @@ async function runFileRulePass(
 ): Promise<void> {
   const allRules = [...rules.keys()];
   for (const file of [...session.handles, ...session.testHandles]) {
-    const fileRules = (isTestFileHandle(file) ? testRules : allRules).filter(selected);
-    // File-scoped Rules can only report into the file they analyze, so a scoped run needs them on
-    // the reported files only; project-scoped Rules keep whole-project context.
-    const candidates =
-      reportedFiles && !reportedFiles.has(file.path)
-        ? fileRules.filter((index) => rules[index].meta.reportScope === "project")
-        : fileRules;
-    if (!candidates.length) continue;
-    if (sourceShape(file) === undefined) await loadSourceFile(file);
-    let ran = session.fileRuleRuns.get(file.path);
-    if (!ran && file.text.includes("doctor-disable")) {
-      ran = new Set<string>();
-      session.fileRuleRuns.set(file.path, ran);
-    }
-    const computed = workerResults?.get(file.path);
-    const fromWorker = computed?.hash === file.hash ? computed.results : undefined;
-    const pending: Array<{ index: number; config: ResolvedRuleConfig }> = [];
-    for (const index of candidates) {
-      const rule = rules[index];
-      if (!canRunRuleOnFile(rule, file)) continue;
-      const config = fileRuleConfig(session, rule.meta.id, file.path);
-      if (
-        !config.enabled &&
-        (rule.meta.reportScope !== "project" || !ruleInScope(session, rule.meta.id, file.path))
-      )
-        continue;
-      if (config.enabled) ran?.add(rule.meta.id);
-      const key = keys[index];
-      const cached = key ? session.cache.ruleResult(file.path, key) : undefined;
-      if (cached) {
-        reported[index].push(...cached);
+    const release = pinSourceFile(file);
+    try {
+      const fileRules = (isTestFileHandle(file) ? testRules : allRules).filter(selected);
+      // File-scoped Rules can only report into the file they analyze, so a scoped run needs them on
+      // the reported files only; project-scoped Rules keep whole-project context.
+      const candidates =
+        reportedFiles && !reportedFiles.has(file.path)
+          ? fileRules.filter((index) => rules[index].meta.reportScope === "project")
+          : fileRules;
+      if (!candidates.length) {
+        if (!session.scopedReport && sourceShape(file) === undefined) await loadSourceFile(file);
         continue;
       }
-      const result = key ? fromWorker?.[key] : undefined;
-      if (
-        key &&
-        result &&
-        result.inputs.every(([id, value]) => session.cache.ruleInputValue(id) === value)
-      ) {
-        const diagnostics = result.diagnostics.map(reviveDiagnostic);
-        reported[index].push(...diagnostics);
-        session.cache.recordRuleResult(
-          file.path,
-          key,
-          diagnostics,
-          result.inputs.map(([id]) => id),
+      if (sourceShape(file) === undefined) await loadSourceFile(file);
+      let ran = session.fileRuleRuns.get(file.path);
+      if (!ran && file.text.includes("doctor-disable")) {
+        ran = new Set<string>();
+        session.fileRuleRuns.set(file.path, ran);
+      }
+      const computed = workerResults?.get(file.path);
+      const fromWorker = computed?.hash === file.hash ? computed.results : undefined;
+      const pending: Array<{ index: number; config: ResolvedRuleConfig }> = [];
+      for (const index of candidates) {
+        const rule = rules[index];
+        if (!canRunRuleOnFile(rule, file)) continue;
+        const config = fileRuleConfig(session, rule.meta.id, file.path);
+        if (
+          !config.enabled &&
+          (rule.meta.reportScope !== "project" || !ruleInScope(session, rule.meta.id, file.path))
+        )
+          continue;
+        if (config.enabled) ran?.add(rule.meta.id);
+        const key = keys[index];
+        const cached = key ? session.cache.ruleResult(file.path, key) : undefined;
+        if (cached) {
+          reported[index].push(...cached);
+          continue;
+        }
+        const result = key ? fromWorker?.[key] : undefined;
+        if (
+          key &&
+          result &&
+          result.inputs.every(([id, value]) => session.cache.ruleInputValue(id) === value)
+        ) {
+          const diagnostics = result.diagnostics.map(reviveDiagnostic);
+          reported[index].push(...diagnostics);
+          session.cache.recordRuleResult(
+            file.path,
+            key,
+            diagnostics,
+            result.inputs.map(([id]) => id),
+          );
+          continue;
+        }
+        // The prefilter only reads this file's facts and text, so a skip caches as an empty result.
+        if (!canMatchPrefilter(rule, file)) {
+          if (key) session.cache.recordRuleResult(file.path, key, [], []);
+          continue;
+        }
+        pending.push({ index, config });
+      }
+      if (!pending.length) continue;
+      await loadSourceFile(file);
+      const before = projectSnapshot(session.project);
+      const visitors: RuleVisitor[] = [];
+      const runs: Array<{ index: number; run: RuleRun; reportedBefore: number }> = [];
+      for (const { index, config } of pending) {
+        const rule = rules[index];
+        const run = createRuleRun(
+          session,
+          file,
+          rule,
+          "file",
+          reported[index],
+          file.project,
+          config,
         );
-        continue;
+        runs.push({ index, run, reportedBefore: reported[index].length });
+        const timing = timings?.[index];
+        const createStarted = performance.now();
+        const visitor = await rule.create(run.context);
+        if (timing) {
+          timing.ms += performance.now() - createStarted;
+          timing.files += 1;
+        }
+        if (!visitor) continue;
+        assertKnownRuleHooks(rule, visitor);
+        visitors.push(timing ? timeVisitor(visitor, timing) : visitor);
       }
-      // The prefilter only reads this file's facts and text, so a skip caches as an empty result.
-      if (!canMatchPrefilter(rule, file)) {
-        if (key) session.cache.recordRuleResult(file.path, key, [], []);
-        continue;
+      if (visitors.length > 0) await runVisitors(visitors, file);
+      const mutated = projectChanged(session.project, before);
+      for (const { index, run, reportedBefore } of runs) {
+        const key = keys[index];
+        if (!key) continue;
+        if (mutated) session.cache.recordUncacheable(file.path, key);
+        else
+          session.cache.recordRuleResult(
+            file.path,
+            key,
+            reported[index].slice(reportedBefore),
+            run.frame.readInputs(),
+          );
       }
-      pending.push({ index, config });
-    }
-    if (!pending.length) continue;
-    await loadSourceFile(file);
-    const before = projectSnapshot(session.project);
-    const visitors: RuleVisitor[] = [];
-    const runs: Array<{ index: number; run: RuleRun; reportedBefore: number }> = [];
-    for (const { index, config } of pending) {
-      const rule = rules[index];
-      const run = createRuleRun(session, file, rule, "file", reported[index], file.project, config);
-      runs.push({ index, run, reportedBefore: reported[index].length });
-      const timing = timings?.[index];
-      const createStarted = performance.now();
-      const visitor = await rule.create(run.context);
-      if (timing) {
-        timing.ms += performance.now() - createStarted;
-        timing.files += 1;
-      }
-      if (!visitor) continue;
-      assertKnownRuleHooks(rule, visitor);
-      visitors.push(timing ? timeVisitor(visitor, timing) : visitor);
-    }
-    if (visitors.length > 0) await runVisitors(visitors, file);
-    const mutated = projectChanged(session.project, before);
-    for (const { index, run, reportedBefore } of runs) {
-      const key = keys[index];
-      if (!key) continue;
-      if (mutated) session.cache.recordUncacheable(file.path, key);
-      else
-        session.cache.recordRuleResult(
-          file.path,
-          key,
-          reported[index].slice(reportedBefore),
-          run.frame.readInputs(),
-        );
+    } finally {
+      release();
     }
   }
 }
@@ -360,27 +377,33 @@ export async function runManifestRules(session: ScanSession): Promise<void> {
         session.diagnostics.push(...cached);
         continue;
       }
-      const before = projectSnapshot(session.project);
-      const reportedBefore = session.diagnostics.length;
-      const run = createRuleRun(session, file, rule, rule.meta.execution, undefined, project);
-      const visitor = await rule.create(run.context);
-      if (visitor) assertKnownRuleHooks(rule, visitor);
-      await visitor?.onWorkspaceStart?.();
-      await visitor?.onProjectStart?.(project);
-      if (project.nuxt) visitor?.NuxtManifest?.(project.nuxt);
-      await visitor?.onProjectEnd?.(project);
-      await visitor?.onWorkspaceEnd?.();
-      if (!resultKey) continue;
-      if (run.readsInventory || projectChanged(session.project, before))
-        session.cache.recordUncacheable();
-      else
-        session.cache.recordRuleResult(
-          undefined,
-          resultKey,
-          session.diagnostics.slice(reportedBefore),
-          // Diagnostics without a file depend on the fallback location.
-          [...run.frame.readInputs(), `t:${file.path}`],
-        );
+      const release = pinSourceFile(file);
+      try {
+        await loadSourceFile(file);
+        const before = projectSnapshot(session.project);
+        const reportedBefore = session.diagnostics.length;
+        const run = createRuleRun(session, file, rule, rule.meta.execution, undefined, project);
+        const visitor = await rule.create(run.context);
+        if (visitor) assertKnownRuleHooks(rule, visitor);
+        await visitor?.onWorkspaceStart?.();
+        await visitor?.onProjectStart?.(project);
+        if (project.nuxt) visitor?.NuxtManifest?.(project.nuxt);
+        await visitor?.onProjectEnd?.(project);
+        await visitor?.onWorkspaceEnd?.();
+        if (!resultKey) continue;
+        if (run.readsInventory || projectChanged(session.project, before))
+          session.cache.recordUncacheable();
+        else
+          session.cache.recordRuleResult(
+            undefined,
+            resultKey,
+            session.diagnostics.slice(reportedBefore),
+            // Diagnostics without a file depend on the fallback location.
+            [...run.frame.readInputs(), `t:${file.path}`],
+          );
+      } finally {
+        release();
+      }
     }
     if (session.options.profile) recordRuleTiming(session, rule.meta.id, ruleStarted, 0);
   }
@@ -464,8 +487,7 @@ export async function runDuplicationPhase(session: ScanSession): Promise<void> {
 export async function runHealthPhase(session: ScanSession): Promise<void> {
   if (!selectedAnalyses(session).has("health")) return;
   session.facts = await sourceFacts(session);
-  for (const handle of session.handles) await loadSourceFile(handle);
-  runHealthRules(session);
+  await runHealthRules(session);
 }
 
 function cacheKeyFor(session: ScanSession, rule: DoctorRule): string | undefined {

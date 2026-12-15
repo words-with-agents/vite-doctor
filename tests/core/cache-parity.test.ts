@@ -358,3 +358,53 @@ test("cached template Rules read and parse nothing until the template changes", 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("a rule reading a released source after an edit cannot cache the edited result under the original hash", async () => {
+  const root = mkdtempSync(join(tmpdir(), "doctor-released-input-"));
+  const target = join(root, "src/a.ts");
+  const original = "export const a = 1;\n";
+  let edit = true;
+  const rule = createRule({
+    meta: {
+      id: "fixture/changed-input",
+      title: "Changed input",
+      category: "fixture",
+      severity: "warn",
+    },
+    create(ctx) {
+      if (ctx.file.relativePath !== "src/b.ts") return;
+      if (edit) writeFileSync(target, "export const a = 2;\n");
+      const changed = ctx.fs.readText(target)?.includes("a = 2");
+      if (edit) writeFileSync(target, original);
+      if (changed)
+        ctx.report(allDiagnostics.DOC9999({ why: "Changed input.", fix: "Restore it." }), {
+          range: ctx.range(0, 1),
+        });
+    },
+  });
+  const pack = defineDoctorExtension({
+    name: "fixture/changed-input",
+    rulePacks: [
+      defineRulePack({
+        name: "fixture/changed-input",
+        version: "0.0.0",
+        rules: [rule],
+        presets: { recommended: [rule.meta.id] },
+      }),
+    ],
+  });
+  try {
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "package.json"), JSON.stringify({ type: "module" }));
+    writeFileSync(target, original);
+    writeFileSync(join(root, "src/b.ts"), "export const b = 1;\n");
+    const options = { root, cache: true, extensions: [pack], rules: "fixture/" };
+    expect((await runViteDoctor(options)).diagnostics.map((d) => d.ruleId)).toEqual([rule.meta.id]);
+    edit = false;
+    const warm = await runViteDoctor(options);
+    const cold = await runViteDoctor({ ...options, cache: false });
+    expect(warm.diagnostics).toEqual(cold.diagnostics);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
