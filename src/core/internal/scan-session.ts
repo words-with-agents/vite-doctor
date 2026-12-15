@@ -267,6 +267,7 @@ export async function createScanSession(
     root,
     (path) => loadedSourceText(handlesByPath.get(path)),
     cacheDirectory(root, config),
+    () => cache.invalidateRun(),
   );
   cache.bindInputs(ruleInputs, (path) => handlesByPath.get(path)?.hash);
   const session: ScanSession = {

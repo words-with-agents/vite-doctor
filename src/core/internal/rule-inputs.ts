@@ -1,6 +1,7 @@
 import { globSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, resolve } from "pathe";
 import type { RuleCache, RuleDirEntry, RuleFileStat, RuleFileSystem } from "../primitives.js";
+import { sha256 } from "./utils.js";
 
 type EntryKind = "file" | "directory" | "symlink" | "other";
 
@@ -20,6 +21,7 @@ const TEXT_CACHE_CHAR_BUDGET = 8_000_000;
 export class RuleInputs {
   readonly root: string;
   private readonly texts = new Map<string, string | undefined>();
+  private readonly evictedTextHashes = new Map<string, string | null>();
   private textChars = 0;
   private readonly entries = new Map<string, Entry | undefined>();
   private readonly dirs = new Map<string, RuleDirEntry[] | undefined>();
@@ -28,15 +30,18 @@ export class RuleInputs {
   private readonly memory = new Map<string, unknown>();
   private readonly memoryInputs = new Map<string, readonly string[]>();
   private readonly knownText: (path: string) => string | undefined;
+  private readonly onStaleRead?: () => void;
   private readonly hidden = new Map<string, Set<string>>();
 
   constructor(
     root: string,
     knownText: (path: string) => string | undefined = () => undefined,
     cacheDirectory?: string,
+    onStaleRead?: () => void,
   ) {
     this.root = resolve(root);
     this.knownText = knownText;
+    this.onStaleRead = onStaleRead;
     // Doctor's own cache directory changes when Doctor writes it, so listings leave it out
     // instead of making every Rule that walks the project depend on it.
     if (cacheDirectory) {
@@ -79,6 +84,11 @@ export class RuleInputs {
         text = undefined;
       }
     }
+    const previousHash = this.evictedTextHashes.get(path);
+    if (previousHash !== undefined) {
+      const currentHash = text === undefined ? null : sha256(text);
+      if (currentHash !== previousHash) this.onStaleRead?.();
+    }
     this.texts.set(path, text);
     if (text) this.textChars += text.length;
     while (this.textChars > TEXT_CACHE_CHAR_BUDGET && this.texts.size > 1) {
@@ -87,6 +97,9 @@ export class RuleInputs {
       const value = this.texts.get(oldest);
       this.texts.delete(oldest);
       if (value) this.textChars -= value.length;
+      if (!this.evictedTextHashes.has(oldest)) {
+        this.evictedTextHashes.set(oldest, value === undefined ? null : sha256(value));
+      }
     }
     return text;
   }

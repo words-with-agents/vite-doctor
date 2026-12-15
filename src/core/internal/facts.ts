@@ -359,7 +359,10 @@ function createSourceHandle(
     sourceKind: file.sourceKind,
     moduleName: file.moduleName,
     get text() {
-      return (state.text ??= readFileSync(absolute, "utf8"));
+      if (state.text !== undefined) return state.text;
+      const text = readFileSync(absolute, "utf8");
+      if (sha256(text) !== hash) session.cache.invalidateRun();
+      return (state.text = text);
     },
     hash,
     isVueSfc: absolute.endsWith(".vue"),

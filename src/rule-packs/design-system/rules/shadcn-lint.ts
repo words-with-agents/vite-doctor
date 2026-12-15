@@ -76,7 +76,7 @@ function loadVueParser(): Promise<Linter.Parser> {
 // Project Inventory lives as long as one Doctor Run; only the active file and workspace view keep
 // their ESLint Linter and SourceCode alive so memory stays bounded across monorepo packages.
 const runs = new WeakMap<ProjectInfo, RunLint>();
-let activeRun: RunLint | undefined;
+let activeRun: WeakRef<RunLint> | undefined;
 
 export async function lintShadcnRule(
   ctx: RuleContext,
@@ -90,12 +90,13 @@ export async function lintShadcnRule(
     };
     runs.set(ctx.project, run);
   }
-  if (activeRun && activeRun !== run) {
-    activeRun.activeFileKey = undefined;
-    activeRun.activeFile = undefined;
-    activeRun.linter = undefined;
+  const previous = activeRun?.deref();
+  if (previous && previous !== run) {
+    previous.activeFileKey = undefined;
+    previous.activeFile = undefined;
+    previous.linter = undefined;
   }
-  activeRun = run;
+  activeRun = new WeakRef(run);
   const linter = (run.linter ??= new lint.Linter({ configType: "flat", cwd: ctx.project.root }));
   const config = shadcnRuleConfig(name, ctx.options);
   run.rules.set(config.key, config);

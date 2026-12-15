@@ -276,6 +276,7 @@ export async function runFileRuleShard(
       plan.root,
       (path) => loadedSourceText(handlesByPath.get(path)),
       cacheDirectory(plan.root, plan.config),
+      () => cache.invalidateRun(),
     ),
     helpers: createHelpers(),
     enabledRules: rules,
@@ -310,9 +311,16 @@ export async function runFileRuleShard(
 /** A disabled cache that keeps the Rule results a worker computes, to send them back. */
 class CapturingCache extends DoctorCache {
   readonly results = new Map<string, Map<string, FileRuleWorkerResult>>();
+  private invalidated = false;
 
   constructor(root: string) {
     super(root, cacheDirectory(root), false);
+  }
+
+  override invalidateRun(): void {
+    super.invalidateRun();
+    this.invalidated = true;
+    this.results.clear();
   }
 
   override recordRuleResult(
@@ -321,6 +329,7 @@ class CapturingCache extends DoctorCache {
     diagnostics: readonly Diagnostic[],
     inputs: readonly string[],
   ): void {
+    if (this.invalidated) return;
     const stored = serializeDiagnostics(diagnostics);
     this.capture(
       scope,

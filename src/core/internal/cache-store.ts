@@ -124,6 +124,7 @@ export class DoctorCache implements SourceInventoryMemo {
   private readonly hashCache = new Map<string, string>();
   private inputValue: (id: string) => string = () => "-";
   private dirty = false;
+  private poisoned = false;
   private factsDirty = false;
   private readonly stats: CacheRunStats = {
     at: 0,
@@ -339,6 +340,11 @@ export class DoctorCache implements SourceInventoryMemo {
     this.dirty = true;
   }
 
+  /** Aborts cache writes when a reread observes different file content than discovery hashed. */
+  invalidateRun(): void {
+    this.poisoned = true;
+  }
+
   /** Counts a Rule result Doctor computed but cannot replay; `scope` and `ruleKey` name it. */
   recordUncacheable(_scope?: string, _ruleKey?: string): void {
     this.stats.ruleResultsUncacheable++;
@@ -385,7 +391,7 @@ export class DoctorCache implements SourceInventoryMemo {
    * `activeRuleKeys`.
    */
   persist(options: PersistOptions): void {
-    if (!this.enabled) return;
+    if (!this.enabled || this.poisoned) return;
     if (pendingWrites) pendingWrites.push(() => this.persistNow(options));
     else this.persistNow(options);
   }

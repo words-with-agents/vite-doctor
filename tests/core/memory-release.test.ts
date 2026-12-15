@@ -12,12 +12,12 @@ import {
   sourceHasParserGap,
 } from "../../src/core/internal/facts.ts";
 import { RuleInputs } from "../../src/core/internal/rule-inputs.ts";
-import { createScanSession } from "../../src/core/internal/scan-session.ts";
+import { createScanSession, persistScanCache } from "../../src/core/internal/scan-session.ts";
 import { runFileRules } from "../../src/core/internal/rule-execution.ts";
 import { parseScriptResult } from "../../src/core/internal/script.ts";
 import { createLocalEvidence } from "../../src/rule-packs/typescript/rules/local-evidence.ts";
 import { normalizeDiagnostic } from "../../src/core/internal/diagnostics.ts";
-import { allDiagnostics } from "../../src/core/index.ts";
+import { allDiagnostics, runDoctor } from "../../src/core/index.ts";
 
 test("parseSourceFiles and runFileRules release ASTs and source text after each file", async () => {
   const root = mkdtempSync(join(tmpdir(), "doctor-memory-release-"));
@@ -139,4 +139,57 @@ test("normalizeDiagnostic clears Error.stack so lazy V8 frames do not retain rul
     file: "/tmp/example.ts",
   });
   expect(normalized.diagnostic.stack).toBeUndefined();
+});
+
+test("deferred reread after a mid-scan edit does not poison the cache for the original content", async () => {
+  const root = mkdtempSync(join(tmpdir(), "doctor-stale-reread-"));
+  try {
+    const original = "export const value = 1;\n";
+    const mutated = "export const broken = (\n";
+    writeFileSync(join(root, "package.json"), JSON.stringify({ type: "module" }));
+    mkdirSync(join(root, "src"));
+    const target = join(root, "src/a.ts");
+    writeFileSync(target, original);
+
+    const session = await createScanSession({ root, framework: "vite", cache: true });
+    await parseSourceFiles(session);
+    writeFileSync(target, mutated);
+    await runFileRules(session);
+    persistScanCache(session);
+
+    writeFileSync(target, original);
+    const warm = await runDoctor({ root, framework: "vite", cache: true });
+    const cold = await runDoctor({ root, framework: "vite", cache: false });
+    expect(warm.diagnostics.map((d) => `${d.ruleId}:${d.file}:${d.range?.start}`)).toEqual(
+      cold.diagnostics.map((d) => `${d.ruleId}:${d.file}:${d.range?.start}`),
+    );
+    expect(warm.project.evidenceGaps).toEqual(cold.project.evidenceGaps);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("RuleInputs reports stale rereads when an evicted file changes on disk", () => {
+  const root = mkdtempSync(join(tmpdir(), "doctor-rule-inputs-stale-"));
+  try {
+    let staleReads = 0;
+    const inputs = new RuleInputs(root, undefined, undefined, () => {
+      staleReads += 1;
+    });
+    const payload = "x".repeat(3_000_000);
+    const paths = ["a.txt", "b.txt", "c.txt", "d.txt"].map((name) => {
+      const path = join(root, name);
+      writeFileSync(path, payload);
+      return path;
+    });
+    for (const path of paths) expect(inputs.text(path)?.length).toBe(payload.length);
+    expect(inputs.hasText(paths[0])).toBe(false);
+    expect(staleReads).toBe(0);
+
+    writeFileSync(paths[0], "y".repeat(100));
+    expect(inputs.text(paths[0])).toBe("y".repeat(100));
+    expect(staleReads).toBe(1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

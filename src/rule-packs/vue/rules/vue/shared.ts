@@ -318,18 +318,19 @@ interface EslintBatch {
 
 // Doctor creates every pending Rule for a file before it runs any visitor, so each bridged Rule
 // joins its file's batch in `create`, and the first `SFC` visitor parses and lints once for all.
-// Keeping only the active file drops previous SFC texts and messages as soon as the next file starts.
-let activeEslintBatch: { file: object; batches: EslintBatch[] } | undefined;
+// Keeping only a WeakRef to the active file drops previous SFC texts and messages when the next
+// file starts, without keeping the final scan's SourceFileHandle alive after a run ends.
+let activeEslintBatch: { file: WeakRef<object>; batches: EslintBatch[] } | undefined;
 
 function joinEslintBatch(
   file: RuleContext["file"],
   rules: Record<string, EslintRuleConfig>,
   templateReferences: boolean,
 ): EslintBatch {
-  let batches = activeEslintBatch?.file === file ? activeEslintBatch.batches : undefined;
+  let batches = activeEslintBatch?.file.deref() === file ? activeEslintBatch.batches : undefined;
   if (!batches || batches.some((batch) => batch.result || batch.text !== file.text)) {
     batches = [];
-    activeEslintBatch = { file, batches };
+    activeEslintBatch = { file: new WeakRef(file), batches };
   }
   // A bridge reports every message its batch produces for its eslint IDs, so it joins only a
   // batch that runs none of them under another bridge's options, and claims all of them there.
