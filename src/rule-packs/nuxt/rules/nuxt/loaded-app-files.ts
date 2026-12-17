@@ -24,8 +24,12 @@ export async function isLoadedByNuxtApp(ctx: RuleContext): Promise<boolean> {
     for (const edge of graph.importersOf(path)) {
       if (edge.typeOnly || edge.autoImportBundle === "nitro") continue;
       const importer = toPosixPath(edge.from);
-      if (isStandaloneCandidate(ctx, importer)) pending.add(importer);
-      else if (classifyNuxtPath(ctx, importer) === "runtime-app") return true;
+      if (
+        classifyNuxtPath(ctx, importer) === "runtime-app" &&
+        !isStandaloneCandidate(ctx, importer)
+      )
+        return true;
+      pending.add(importer);
     }
   }
   return false;

@@ -145,6 +145,21 @@ test("an import chain through other unscanned files reaches the script", async (
   ).toEqual({ "app/server-app/runner.ts": ALL_CODES });
 });
 
+test("a module outside app connects a script to a page but is not itself an entry", async () => {
+  const files = {
+    "nuxt.config.ts": config,
+    "lib/boot.ts": "import '../app/lib/runner'\n",
+    "app/lib/runner.ts": browserScript,
+  };
+  expect(await reported({ ...files, "app/pages/index.vue": page })).toEqual({});
+  expect(
+    await reported({
+      ...files,
+      "app/pages/index.vue": `<script setup lang="ts">import '../../lib/boot'</script>`,
+    }),
+  ).toEqual({ "app/lib/runner.ts": ALL_CODES });
+});
+
 test("without a current manifest a file with exports stays app code", async () => {
   expect(
     await reported({
