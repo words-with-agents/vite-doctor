@@ -9,7 +9,7 @@
 
 Vite Doctor catches the framework bugs a generic linter and an AI agent miss in Nuxt, Vue, Vite, Nitro, and H3 projects. It reads app code, config, installed packages, and server handlers, follows the runtime versions the framework actually loads, and prints a report an agent can act on: a Diagnostic Code, the file and range, why it matters, and the fix.
 
-[Docs](https://vite-doctor.wordswithagents.com) · [CLI](https://vite-doctor.wordswithagents.com/cli) · [Configuration](https://vite-doctor.wordswithagents.com/cli/configuration) · [CI](https://vite-doctor.wordswithagents.com/cli/ci) · [Nuxt](https://vite-doctor.wordswithagents.com/nuxt) · [Vite](https://vite-doctor.wordswithagents.com/vite) · [Extending Doctor](https://vite-doctor.wordswithagents.com/extending) · [npm](https://www.npmjs.com/package/vite-doctor)
+[Docs](https://vite-doctor.wordswithagents.com) · [CLI](https://vite-doctor.wordswithagents.com/cli) · [Configuration](https://vite-doctor.wordswithagents.com/cli/configuration)
 
 ## Run it
 
