@@ -20,6 +20,7 @@ import {
   isNuxtRuntimeFile,
   isNuxtSsrEntryPath,
 } from "./file-classification.js";
+import { isLoadedByNuxtApp } from "./loaded-app-files.js";
 import { blockRange, inRange, moduleScriptRange } from "./module-scope-state.js";
 import {
   isFunctionNode,
@@ -177,6 +178,7 @@ export const noBrowserGlobalInUniversalCode = createRule({
   async create(ctx) {
     const renders = rendersOnServer(ctx);
     if (!renders && (!belongsToNestedClientOnlyApp(ctx) || !isNuxtRuntimeFile(ctx))) return;
+    if (!(await isLoadedByNuxtApp(ctx))) return;
     const needsGraph = !renders || requiresNuxtSsrProof(ctx) || hasClientPluginRegistrations(ctx);
     const graph = needsGraph ? await ctx.inventory.importGraph() : undefined;
     const externalImports = renders ? undefined : ssrImportPath(ctx, ctx.file.path, graph);

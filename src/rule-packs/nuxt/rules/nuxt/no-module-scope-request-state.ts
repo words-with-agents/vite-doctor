@@ -3,6 +3,7 @@ import type { RuleContext } from "../../../../core/index.js";
 import {
   createRule,
   isClientOnlyPath,
+  isLoadedByNuxtApp,
   isRuntimeAppFile,
   report,
   walkScriptLocal,
@@ -76,12 +77,14 @@ export const noModuleScopeRequestState = createRule({
     confidence: "heuristic-medium",
     fixable: "suggestion",
     docsUrl: "https://nuxt.com/docs/4.x/getting-started/state-management#best-practices",
-    requires: { script: true, nuxt: true },
+    cacheScope: "none",
+    requires: { script: true, nuxt: true, crossFile: true },
   },
-  create(ctx) {
+  async create(ctx) {
     if (!/\b(?:let|var)\b|new\s+(?:Map|Set)\b/.test(ctx.file.text)) return;
     if (!owningAppRendersOnServer(ctx)) return;
     if (isClientOnlyPath(ctx.file.relativePath) || !isRuntimeAppFile(ctx)) return;
+    if (!(await isLoadedByNuxtApp(ctx))) return;
     return {
       Program(program) {
         const bindings = moduleBindings(ctx, program);
