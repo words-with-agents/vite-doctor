@@ -1,3 +1,4 @@
+import { globSync } from "node:fs";
 import { expect, test } from "vite-plus/test";
 import { getDiagnosticDocuments } from "../../rules/source.js";
 import { downloadHistory } from "../../shared/downloads.js";
@@ -7,9 +8,24 @@ import {
   guideForDirectory,
   guideForPath,
   matchDiagnostics,
+  topicPaths,
 } from "./guides.js";
 
 const entries = getDiagnosticDocuments().map(diagnosticSummary);
+
+test("the sidebar links to each page in the docs collection exactly once", () => {
+  const files = globSync("**/*.md", {
+    cwd: new URL("../../content/", import.meta.url),
+    exclude: ["index.md", "landing/**"],
+  });
+  const paths = files.map((file) =>
+    `/${file}`
+      .replaceAll("\\", "/")
+      .replaceAll(/\/\d+\./g, "/")
+      .replace(/(?:\/index)?\.md$/, ""),
+  );
+  expect([...guides.map((guide) => guide.path), ...topicPaths].sort()).toEqual(paths.sort());
+});
 
 test("each published code belongs to one browsable directory and retains its guide", () => {
   const codes = guides.flatMap((guide) => {
