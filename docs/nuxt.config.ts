@@ -7,7 +7,7 @@ import { kill } from "node:process";
 import { fileURLToPath } from "node:url";
 import doctorPackage from "../package.json" with { type: "json" };
 import { doctorBugGuide } from "../src/agent-guide.js";
-import { guides } from "./app/utils/guides.js";
+import { guides, topicPaths } from "./app/utils/guides.js";
 import { FRAMEWORKS, frameworkGuidePath } from "./app/utils/rule-metadata.js";
 import { getDiagnosticDocuments, getRuleDocuments, getRuleReports } from "./rules/source.js";
 
@@ -20,17 +20,7 @@ const docsRoutes = [
   "/diagnostics",
   ...guides.map((guide) => guide.directory),
   "/cli",
-  "/cli/reports",
-  "/cli/configuration",
-  "/cli/ci",
-  "/cli/workspaces",
-  "/cli/cache",
-  "/design-system/classes",
-  "/extending",
-  "/extending/visitors",
-  "/extending/shipping",
-  "/extending/testing",
-  "/extending/rule-inputs",
+  ...topicPaths,
 ];
 const frameworkRoutes = FRAMEWORKS.map(frameworkGuidePath);
 const ruleIndexRoutes = FRAMEWORKS.map((framework) => `/${framework}/rules`);
