@@ -52,6 +52,7 @@ export {
   NUXT_APP_DIRS,
   type NuxtFileClass,
 } from "./file-classification.js";
+export { isLoadedByNuxtApp } from "./loaded-app-files.js";
 export {
   classifyExecutionEvidence,
   isClientCallableEvidence,

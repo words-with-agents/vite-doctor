@@ -1,6 +1,7 @@
 import {
   BROWSER_SIDE_EFFECTS,
   createRule,
+  isLoadedByNuxtApp,
   isNuxtRuntimeFile,
   rendersOnServer,
   report,
@@ -18,13 +19,15 @@ export const noBrowserSideEffectsInSetup = createRule({
     fixable: "suggestion",
     docsUrl:
       "https://nuxt.com/docs/4.x/guide/best-practices/hydration#third-party-libraries-with-side-effects",
-    requires: { script: true, nuxt: true },
+    cacheScope: "none",
+    requires: { script: true, nuxt: true, crossFile: true },
   },
-  create(ctx) {
+  async create(ctx) {
     if (
       !isNuxtRuntimeFile(ctx) ||
       ctx.file.relativePath.includes(".client.") ||
-      !rendersOnServer(ctx)
+      !rendersOnServer(ctx) ||
+      !(await isLoadedByNuxtApp(ctx))
     )
       return;
     const evidence = createNuxtRuntimeEvidence(ctx);

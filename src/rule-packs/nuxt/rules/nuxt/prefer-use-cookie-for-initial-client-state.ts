@@ -1,6 +1,7 @@
 import {
   createRule,
   isClientOnlyPath,
+  isLoadedByNuxtApp,
   isNuxtRuntimeFile,
   rendersOnServer,
   report,
@@ -18,11 +19,17 @@ export const preferUseCookieForInitialClientState = createRule({
     confidence: "heuristic-medium",
     fixable: "suggestion",
     docsUrl: "https://nuxt.com/docs/4.x/api/composables/use-cookie#basic-usage",
-    requires: { script: true, nuxt: true },
+    cacheScope: "none",
+    requires: { script: true, nuxt: true, crossFile: true },
     prefilter: { calls: ["localStorage.getItem", "sessionStorage.getItem"] },
   },
-  create(ctx) {
-    if (!isNuxtRuntimeFile(ctx) || isClientOnlyPath(ctx.file.relativePath) || !rendersOnServer(ctx))
+  async create(ctx) {
+    if (
+      !isNuxtRuntimeFile(ctx) ||
+      isClientOnlyPath(ctx.file.relativePath) ||
+      !rendersOnServer(ctx) ||
+      !(await isLoadedByNuxtApp(ctx))
+    )
       return;
     return {
       CallExpression(node) {
