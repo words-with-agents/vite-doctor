@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { expect, test } from "vite-plus/test";
 import { join } from "pathe";
 import { defineDoctorExtension, defineRulePack, runDoctor } from "../../../src/core/index.ts";
@@ -79,8 +80,9 @@ async function reported(files: Record<string, string>) {
 async function reportedWithManifest(files: Record<string, string>, manifest: object) {
   let codes: Record<string, string[]> = {};
   await withFixture(files, {}, async (root) => {
+    const configMtime = statSync(join(root, "nuxt.config.ts")).mtimeMs;
     await writeFileManifest(root, [], {
-      generatedAt: new Date().toISOString(),
+      generatedAt: new Date(Math.ceil(configMtime)).toISOString(),
       srcDir: join(root, "app"),
       autoImportEnabled: true,
       ...manifest,
