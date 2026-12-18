@@ -41,6 +41,8 @@ export const typescriptDiagnosticEntries = [
   { code: "TS0035", ruleId: "typescript/strict/max-lines" },
   { code: "TS0036", ruleId: "typescript/evidence/no-restated-union" },
   { code: "TS0037", ruleId: "typescript/boundaries/no-unvalidated-file-deserialization" },
+  { code: "TS0038", ruleId: "typescript/concurrency/no-awaited-guard-without-loop" },
+  { code: "TS0039", ruleId: "typescript/concurrency/no-swallowed-cleanup" },
 ] as const;
 
 export const typescriptDiagnosticRegistry = defineDoctorDiagnostics(typescriptDiagnosticEntries);
