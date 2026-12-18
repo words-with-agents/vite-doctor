@@ -13,7 +13,13 @@ Vite Doctor catches the framework bugs a generic linter and an AI agent miss in 
 
 ## Run it
 
-From the project root, with dependencies installed:
+From the project root, with dependencies installed, paste this prompt into Claude Code, Cursor, or Codex:
+
+```text
+Run npx vite-doctor . --format agent. Follow any more or full instructions if details are hidden, fix the applicable findings using the remediation and docs, then rerun to verify.
+```
+
+Or run Doctor yourself:
 
 ```bash
 pnpm dlx vite-doctor .
@@ -28,7 +34,7 @@ pnpm dlx vite-doctor . --strict
 pnpm dlx vite-doctor . --fix
 ```
 
-When a coding agent runs it, Doctor prints the agent report: Diagnostics grouped by code, severity, and confidence, with remediation, Diagnostic Reference URLs, and commands to verify or rerun. `--format text`, `json`, `sarif`, or `agent` picks a fixed format.
+When a coding agent runs it, Doctor prints the agent report: Diagnostics grouped by code, severity, and confidence, with remediation, Diagnostic Reference URLs, and commands to verify or rerun. `--format text`, `json`, `sarif`, or `agent` picks a fixed format. Agents can find every docs page, including each Rule and Diagnostic, from [llms.txt](https://vite-doctor.wordswithagents.com/llms.txt).
 
 ## Nuxt
 
