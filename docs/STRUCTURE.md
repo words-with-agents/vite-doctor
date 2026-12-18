@@ -1,0 +1,43 @@
+# Vite Doctor documentation
+
+Developers and coding agents start in a project folder or follow a Diagnostic Code from a report. Show one reproducible finding, how to fix it and how to verify the result. Give framework users, CI maintainers and Rule authors direct links to the reference they need.
+
+Site total: at most 26,500 words of prose and tables
+
+Paths start at `docs/content`. Budget counts prose. The table estimate counts words in tables. The cap excludes code, generated Rule and Diagnostic pages, and the landing page notes in `landing/`.
+
+| Page                           | Kind        | Group           | Title                     | Budget | Table words | Holds                                                                                                                             |
+| ------------------------------ | ----------- | --------------- | ------------------------- | -----: | ----------: | --------------------------------------------------------------------------------------------------------------------------------- |
+| `index.md`                     | home        | Home            | Vite Doctor               |    166 |           0 | Landing collection with the command and links to the quick start and diagnostics.                                                 |
+| `1.cli/1.index.md`             | quick start | Getting started | Quick start               |    364 |           0 | Entry and first result. Create two files, see VITE0022, edit by hand, verify. Link to commands.                                   |
+| `1.cli/4.ci.md`                | guide       | Getting started | Run Doctor in CI          |    498 |         178 | Run a local script, scope a pull request, read annotations and choose a baseline.                                                 |
+| `1.cli/7.inventory.md`         | guide       | Getting started | Inspect a file’s runtime  |    361 |         156 | Trace registrations, layers, importers, render roots and missing evidence for one Nuxt file.                                      |
+| `1.cli/8.hooks.md`             | guide       | Getting started | Connect your coding agent |    528 |         160 | Print host settings, follow a session and check a decoded edit reply. Cover failure and stop conditions.                          |
+| `1.cli/5.workspaces.md`        | concept     | Getting started | Workspaces                |    519 |         183 | How ownership selects runtimes, nested project boundaries and which analysis finds what.                                          |
+| `1.cli/6.cache.md`             | concept     | Getting started | Cache and workers         |    562 |         147 | Separate persisted results, watch and the reusable process. Explain invalidation, locks, worker limits and status fields.         |
+| `4.vite.md`                    | concept     | Frameworks      | Vite                      |    752 |         471 | CLI and Plugin Surface, build and serve evidence, Vite+ task and plugin options.                                                  |
+| `3.vue.md`                     | reference   | Frameworks      | Vue                       |    339 |         157 | Vue selection, Strict exceptions, block size ceilings and configurable Rules.                                                     |
+| `2.nuxt.md`                    | concept     | Frameworks      | Nuxt                      |    795 |         448 | What prepare supplies, command choice, module settings, official integrations, optional authorization review and data disclosure. |
+| `5.nitro.md`                   | reference   | Frameworks      | Nitro                     |    339 |          76 | Activation, runtime, route guards and Nitro options. Prove a declaration with inventory.                                          |
+| `9.h3.md`                      | reference   | Frameworks      | H3                        |    324 |         371 | H3 ownership and version, when each preset applies and how to preview v2.                                                         |
+| `9.pinia.md`                   | reference   | Rule Packs      | Pinia                     |    245 |         616 | Store inventory, preset membership and when reads, cycles and writes count.                                                       |
+| `9.vitest.md`                  | reference   | Rule Packs      | Vitest                    |    235 |         315 | Test file eligibility, mock options, assertion cases and explicit activation.                                                     |
+| `6.typescript.md`              | reference   | Rule Packs      | TypeScript                |    685 |        1447 | Map evidence requirements, limits and opt-ins to the exact Rule. Keep all linked sections.                                        |
+| `7.design-system/1.index.md`   | concept     | Rule Packs      | Design system             |    654 |         610 | How replacements, contracts, matching props, Views, confidence and gaps determine DS0008.                                         |
+| `9.model-context-protocol.md`  | reference   | Rule Packs      | MCP                       |    249 |         665 | Static tool registration, versions, naming and results. Distinguish testing a live endpoint.                                      |
+| `8.package.md`                 | reference   | Rule Packs      | Package                   |    456 |        1067 | Opt-in matrix for artifact, dependency, singleton, agent docs and import Rules, with exceptions and Git constraints.              |
+| `9.extending/1.index.md`       | guide       | Extensions      | Write a Doctor Extension  |    466 |         291 | Build and register one Acme Rule Pack with a registry, explicit selection and a working explain command.                          |
+| `9.extending/2.visitors.md`    | guide       | Extensions      | Write a visitor           |    473 |         259 | Use script and template nodes, prefilters and lifecycle order. Test each visitor with a complete registry.                        |
+| `9.extending/4.testing.md`     | guide       | Extensions      | Test a Rule               |    508 |         152 | Choose fixture helpers, test the exact import and its child, check examples and include test files.                               |
+| `9.extending/3.shipping.md`    | guide       | Extensions      | Ship Rules with a library |    448 |          44 | Ship a loadable entry. Explain Vite and Nuxt discovery and explicit CLI registration.                                             |
+| `9.extending/5.rule-inputs.md` | reference   | Extensions      | Rule inputs               |    470 |        1229 | Choose a data source, execution scope and cache contract. Include import graph, export use and Evidence Source flags.             |
+| `1.cli/9.commands.md`          | reference   | Reference       | Commands and exit codes   |    307 |         977 | Usage, valid flags and combinations by command, fixes, migration targets and exits including incomplete runs.                     |
+| `1.cli/2.reports.md`           | reference   | Reference       | Reports                   |    380 |        1035 | Readers, groups, fields and schemas, hidden detail, reruns, failure, baseline totals, score, metrics and comparison.              |
+| `1.cli/3.configuration.md`     | reference   | Reference       | Configuration             |    379 |         884 | Discovery and precedence, presets, source selection, tests, override order, suppressions, trust and validation.                   |
+| `1.cli/10.baselines.md`        | reference   | Reference       | Baselines                 |    280 |         408 | Record, read, approve or prune. Coverage, per-package paths, file format and refused writes.                                      |
+| `7.design-system/2.classes.md` | reference   | Reference       | Classes and styles        |    360 |        1187 | Match color codes, utilities and class exemptions to evidence, Design Doc tokens and upstream options.                            |
+| `1.cli/11.api.md`              | reference   | Reference       | JavaScript API            |    271 |         134 | Separate runtime imports from types. Use the plugin, load config or call main and handle its numeric exit status.                 |
+
+## What belongs elsewhere
+
+The Rule Catalog and Diagnostic Reference describe each Rule and its Diagnostic Codes. Link to them when an explanation needs one. Keep generated links and section headings in sync. Leave internal symbols, implementation details and superseded command forms out of the guides. Document public imports at the point where a reader uses them.

@@ -28,7 +28,7 @@ pnpm dlx vite-doctor . --strict
 pnpm dlx vite-doctor . --fix
 ```
 
-When a coding agent runs it, Doctor prints the agent report: Diagnostics grouped by code, with remediation, Diagnostic Reference URLs, and commands to verify or rerun. `--format text`, `json`, `sarif`, or `agent` picks a fixed format.
+When a coding agent runs it, Doctor prints the agent report: Diagnostics grouped by code, severity, and confidence, with remediation, Diagnostic Reference URLs, and commands to verify or rerun. `--format text`, `json`, `sarif`, or `agent` picks a fixed format.
 
 ## Nuxt
 
@@ -60,7 +60,7 @@ export default {
 
 ## CI
 
-Add a script and run it before the build. Doctor reads source and config, not build output:
+Add a script and run it before the build for source Rules, or after the build when you enable Package Rule Pack artifact Rules:
 
 ```json [package.json]
 {
@@ -70,7 +70,7 @@ Add a script and run it before the build. Doctor reads source and config, not bu
 }
 ```
 
-Don't name the script `doctor`: `pnpm doctor` and `npm doctor` run the package manager's own health check instead.
+Don't name the script `doctor`: `npm doctor` runs npm's built-in installation check instead, and `pnpm doctor` does the same on pnpm versions that ship a built-in `doctor` command.
 
 If your Nuxt project registers `vite-doctor/nuxt`, run `pnpm nuxt prepare` before `pnpm check:doctor` unless your install already runs it. This generates Doctor's Nuxt manifest without a build.
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useMediaQuery } from "@vueuse/core";
 import { diagnostics } from "#build/rules-navigation-entries.mjs";
-import { guideForPath, guides, groups } from "../utils/guides";
+import { guideForPath, guides, sidebarGroups, topicPaths } from "../utils/guides";
 
 defineOgImage("Doctor");
 
@@ -20,23 +20,10 @@ const current = computed(() =>
 const isDirectory = computed(() => /\/diagnostics\/?$/.test(route.path));
 const reference = computed(() => isDirectory.value || !!entry.value);
 const counts = Object.groupBy(diagnostics, (d) => d.pack);
-const topics = [
-  ["/cli/reports", "Reports"],
-  ["/cli/configuration", "Configuration"],
-  ["/cli/ci", "CI"],
-  ["/cli/workspaces", "Workspaces"],
-  ["/cli/cache", "Cache"],
-  ["/design-system/classes", "Utility classes"],
-  ["/extending", "Extending Doctor"],
-  ["/extending/visitors", "Visitors"],
-  ["/extending/shipping", "Shipping"],
-  ["/extending/testing", "Testing"],
-  ["/extending/rule-inputs", "Rule inputs"],
-] as const;
 const selected = computed(() => {
   if (reference.value) return current.value?.directory ?? "/diagnostics";
-  if (topics.some(([path]) => path === route.path)) return route.path;
-  return current.value?.path;
+  const path = route.path.replace(/\/$/, "");
+  return topicPaths.includes(path) ? path : current.value?.path;
 });
 
 watch(
@@ -137,7 +124,7 @@ watch(
     <div class="docs-wrap docs-layout">
       <Teleport to="#docs-drawer" :disabled="!open">
         <nav id="sidebar" ref="sidebar" aria-label="Documentation" @click="followLink">
-          <div v-for="group in groups" :key="group.title" class="guide-group">
+          <div v-for="group in sidebarGroups" :key="group.title" class="guide-group">
             <h3>{{ group.title }}</h3>
             <template v-for="guide in group.guides" :key="guide.pack">
               <div class="pack">
@@ -161,10 +148,14 @@ watch(
                 ><UIcon mode="svg" name="i-lucide-activity" />All diagnostics</NuxtLink
               >
             </template>
-          </div>
-          <div class="guide-group">
-            <h3>Reference</h3>
-            <NuxtLink v-for="[path, label] in topics" :key="path" :to="path">{{ label }}</NuxtLink>
+            <NuxtLink
+              v-for="{ path, label } in group.topics"
+              :key="path"
+              :to="path"
+              :aria-current="selected === path ? 'page' : undefined"
+            >
+              {{ label }}
+            </NuxtLink>
           </div>
         </nav>
       </Teleport>

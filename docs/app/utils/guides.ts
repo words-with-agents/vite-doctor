@@ -45,11 +45,22 @@ function guide(pack: Pack) {
   };
 }
 
-export const groups = [
-  { title: "Getting started", guides: [guide("core")] },
+export const sidebarGroups = [
+  {
+    title: "Getting started",
+    guides: [guide("core")],
+    topics: [
+      { path: "/cli/ci", label: "Run Doctor in CI" },
+      { path: "/cli/inventory", label: "Inspect a file’s runtime" },
+      { path: "/cli/hooks", label: "Connect your coding agent" },
+      { path: "/cli/workspaces", label: "Workspaces" },
+      { path: "/cli/cache", label: "Cache and workers" },
+    ],
+  },
   {
     title: "Frameworks",
     guides: [guide("vite"), guide("vue"), guide("nuxt"), guide("nitro"), guide("h3")],
+    topics: [],
   },
   {
     title: "Rule Packs",
@@ -61,9 +72,35 @@ export const groups = [
       guide("mcp"),
       guide("package"),
     ],
+    topics: [],
+  },
+  {
+    title: "Extensions",
+    guides: [],
+    topics: [
+      { path: "/extending", label: "Write a Doctor Extension" },
+      { path: "/extending/visitors", label: "Write a visitor" },
+      { path: "/extending/testing", label: "Test a Rule" },
+      { path: "/extending/shipping", label: "Ship Rules with a library" },
+      { path: "/extending/rule-inputs", label: "Rule inputs" },
+    ],
+  },
+  {
+    title: "Reference",
+    guides: [],
+    topics: [
+      { path: "/cli/commands", label: "Commands and exit codes" },
+      { path: "/cli/reports", label: "Reports" },
+      { path: "/cli/configuration", label: "Configuration" },
+      { path: "/cli/baselines", label: "Baselines" },
+      { path: "/design-system/classes", label: "Classes and styles" },
+      { path: "/cli/api", label: "JavaScript API" },
+    ],
   },
 ];
+export const groups = sidebarGroups.filter((group) => group.guides.length > 0);
 export const guides = groups.flatMap((group) => group.guides);
+export const topicPaths = sidebarGroups.flatMap((group) => group.topics.map((topic) => topic.path));
 
 export function guideForDirectory(path: string) {
   return guides.find((guide) => guide.directory === path.replace(/\/$/, ""));

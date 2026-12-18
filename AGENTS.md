@@ -28,6 +28,8 @@ These are defaults. If you think one should be ignored, say so and get approval 
 - The `escapeRegExp` in `src/rule-packs/nuxt/module/nitro.ts` also escapes `-`. It is not the shared one.
 - Other agents may work in parallel. Don't overwrite changes you didn't make.
 
+The docs pages, sections and word budgets are in [docs/STRUCTURE.md](docs/STRUCTURE.md).
+
 ## Quick checks
 
 | Change                             | Command                                                   |
