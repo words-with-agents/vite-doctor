@@ -448,6 +448,8 @@ export class DoctorCache implements SourceInventoryMemo {
     const keep = (scope: string | undefined, index: number, result: StoredRuleResult) => {
       const key = loaded.ruleKeys.at(index);
       if (key === undefined || active.has(key)) return;
+      // The store records every input's current value, so a result kept past a changed input would pass the next check.
+      if (!(result.i ?? []).every((input) => this.inputValid(input))) return;
       const current = this.ruleKeys.get(key);
       if (current !== undefined) {
         if (scope === undefined ? this.runs[current] : this.files[scope]?.r?.[current]) return;
