@@ -291,7 +291,7 @@ export function createEslintVueRule(options: {
 
 type EslintRuleConfig = "error" | ["error", ...unknown[]];
 export type EslintMessage = import("eslint").Linter.LintMessage;
-export type EslintSource = {
+type EslintSource = {
   code: import("eslint").SourceCode;
   templateKeys: typeof import("vue-eslint-parser").AST.KEYS;
 };
@@ -541,7 +541,7 @@ function eslintRuleConfig(options: unknown): EslintRuleConfig {
   return options ? ["error", options] : "error";
 }
 
-export function rangeFromLintMessage(
+function rangeFromLintMessage(
   source: string,
   message: Pick<EslintMessage, "line" | "column" | "endLine" | "endColumn">,
 ) {
