@@ -228,6 +228,8 @@ export const ruleNavigationTitles: Record<string, string> = {
   "typescript/evidence/no-realm-probe-on-json": "Probes on JSON",
   "typescript/evidence/no-unpassed-parameter": "Unpassed parameters",
   "typescript/evidence/no-unknown-type-aliases": "unknown aliases",
+  "typescript/concurrency/no-awaited-guard-without-loop": "Awaited guards",
+  "typescript/concurrency/no-swallowed-cleanup": "Swallowed cleanup",
   "typescript/evidence/no-any-type-aliases": "any aliases",
   "typescript/evidence/no-try-that-cannot-throw": "Try cannot throw",
   "typescript/evidence/no-widen-then-assert": "Widen then assert",

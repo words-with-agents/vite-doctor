@@ -1,4 +1,6 @@
 export { noAnyTypeAliases } from "./no-any-type-aliases.js";
+export { noAwaitedGuardWithoutLoop } from "./no-awaited-guard-without-loop.js";
+export { noSwallowedCleanup } from "./no-swallowed-cleanup.js";
 export { noArrayFilterMap } from "./no-array-filter-map.js";
 export { noKnownValueWidening } from "./no-known-value-widening.js";
 export { noWidenThenAssert } from "./no-widen-then-assert.js";
@@ -37,6 +39,8 @@ export { requireSafetyCommentForTypeAssertion } from "./require-safety-comment-f
 export { safetyWitnessRunsFirst } from "./safety-witness-runs-first.js";
 
 import { defineRulePack } from "../../../core/index.js";
+import { noAwaitedGuardWithoutLoop } from "./no-awaited-guard-without-loop.js";
+import { noSwallowedCleanup } from "./no-swallowed-cleanup.js";
 import { noCallerChosenResultType } from "./no-caller-chosen-result-type.js";
 import { noChainedTypeAssertions } from "./no-chained-type-assertions.js";
 import { maxLines } from "./max-lines.js";
@@ -77,6 +81,8 @@ import { noWidenThenAssert } from "./no-widen-then-assert.js";
 import { noReduceAccumulatorCopy } from "./no-reduce-accumulator-copy.js";
 
 const strictRules = [
+  noAwaitedGuardWithoutLoop,
+  noSwallowedCleanup,
   noArrayFilterMap,
   noKnownValueWidening,
   noWidenThenAssert,
