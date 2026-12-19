@@ -59,7 +59,6 @@ catalogs:
   prod:
     "@jridgewell/trace-mapping": ^0.3.31
     yaml: ^2.9.0
-    c12: 4.0.0-rc.4
     cac: ^7.0.0
     consola: ^3.4.2
     defu: ^6.1.7
