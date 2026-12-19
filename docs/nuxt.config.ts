@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import doctorPackage from "../package.json" with { type: "json" };
 import { doctorBugGuide } from "../src/agent-guide.js";
 import { guides, topicPaths } from "./app/utils/guides.js";
+import { agentPrompt } from "./app/utils/home-copy.js";
 import { FRAMEWORKS, frameworkGuidePath } from "./app/utils/rule-metadata.js";
 import { getDiagnosticDocuments, getRuleDocuments, getRuleReports } from "./rules/source.js";
 
@@ -36,6 +37,17 @@ const contentDumpRoutes = [
   "/__nuxt_content/landing/sql_dump.txt",
   "/__nuxt_content/rules/sql_dump.txt",
 ];
+
+// First in llms.txt, so an agent learns how to run Doctor before the lists of every Rule and Diagnostic.
+const doctorRunGuide = {
+  title: "Checking a project with Vite Doctor",
+  description: [
+    "Work from the project root, with the project's dependencies installed.",
+    agentPrompt,
+    "Add --changed to report only uncommitted changes, or --since origin/main for a whole branch.",
+    "Run npx vite-doctor explain VITE0022 from the project to read about one Diagnostic Code.",
+  ].join("\n"),
+};
 
 removeContentLocalDatabases((pid) => !isRunning(pid));
 
@@ -69,7 +81,7 @@ export default defineNuxtConfig({
   },
 
   llms: {
-    sections: [doctorBugGuide],
+    sections: [doctorRunGuide, doctorBugGuide],
   },
 
   icon: {
