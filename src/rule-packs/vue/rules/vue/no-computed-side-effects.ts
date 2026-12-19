@@ -13,7 +13,7 @@ import {
   isThis,
   type ComponentScript,
   type FunctionValue,
-} from "./component-objects.js";
+} from "./component-script.js";
 import { findVariable, staticName, trackCompositionCalls } from "./composition-tracking.js";
 import { lineColumnAt } from "../../../../core/internal/line-index.js";
 import { createRule, namePattern, report } from "./shared.js";

@@ -7,7 +7,7 @@ import {
   type NodeOf,
 } from "../../../../core/ast.js";
 import { scriptMayName } from "../../../../core/internal/script-scope.js";
-import { componentScript, type ComponentScript } from "./component-objects.js";
+import { componentScript, type ComponentScript } from "./component-script.js";
 import { findVariable, staticName } from "./composition-tracking.js";
 import { refReferences, type RefReference } from "./ref-object-references.js";
 import { createRule, namePattern, report } from "./shared.js";
