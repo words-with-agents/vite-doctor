@@ -218,7 +218,7 @@ export function addEvidenceGap(ctx: RuleContext, message: string): void {
   ];
 }
 
-function unwrapRuleOptions(options: unknown): { ruleOptions: unknown; settings: unknown } {
+export function unwrapRuleOptions(options: unknown): { ruleOptions: unknown; settings: unknown } {
   // Doctor config may wrap the upstream options as `{ options, settings }`, or pass them directly.
   if (
     typeof options !== "object" ||
