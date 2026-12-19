@@ -1,7 +1,7 @@
 import type { Node, NodeOf } from "../../../../core/ast.js";
 import { expression } from "../local-evidence.js";
 import { arrayGuard, calleeText } from "./callers.js";
-import { findGuards, keyKind } from "./keys.js";
+import { filterGuards, findGuards, keyKind } from "./keys.js";
 import { localUpdate } from "./reads.js";
 import { describe, recordKind } from "./records.js";
 import { type InheritedKeyState, type Lookup, PROTOTYPE_NAMES } from "./state.js";
@@ -303,6 +303,18 @@ function canCarryGuardPastProperty(property: Node): boolean {
   );
 }
 
+// `out[key] = value` evaluates only `out` and `key` before `value`; a setter runs after it.
+function plainTarget(assignment: NodeOf<"AssignmentExpression">): boolean {
+  const target = expression(assignment.left, true);
+  if (target.type === "Identifier") return true;
+  return (
+    assignment.operator === "=" &&
+    target.type === "MemberExpression" &&
+    canCarryGuard(target.object) &&
+    (!target.computed || canCarryGuard(target.property))
+  );
+}
+
 function canCarryGuardInto(state: InheritedKeyState, parent: Node, child: Node): boolean {
   switch (parent.type) {
     case "VariableDeclaration":
@@ -335,10 +347,7 @@ function canCarryGuardInto(state: InheritedKeyState, parent: Node, child: Node):
     case "BinaryExpression":
       return parent.left === child || (parent.right === child && canCarryGuard(parent.left));
     case "AssignmentExpression":
-      return (
-        parent.left === child ||
-        (parent.right === child && expression(parent.left, true).type === "Identifier")
-      );
+      return parent.left === child || (parent.right === child && plainTarget(parent));
     case "IfStatement":
     case "ConditionalExpression":
       return parent.test === child || canCarryGuard(parent.test);
@@ -468,7 +477,7 @@ function findDeclaration(
 }
 
 export function hasOwnKeyGuard(state: InheritedKeyState, lookup: Lookup): boolean {
-  if (findGuards(state, lookup.key, lookup.record)) return true;
+  if (findGuards(state, lookup.key, lookup.record) || filterGuards(state, lookup)) return true;
   const declaration = findDeclaration(state, lookup.key, lookup.record);
   return onPath(
     state,

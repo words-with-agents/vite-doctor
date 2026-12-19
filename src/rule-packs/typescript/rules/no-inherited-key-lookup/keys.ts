@@ -24,6 +24,7 @@ import {
   ITERATION_METHODS,
   type InheritedKeyState,
   KEY_LIST_METHODS,
+  type Lookup,
   type KeyKind,
   OWN_KEY_SOURCES,
   PICK_METHODS,
@@ -482,8 +483,63 @@ export function findGuards(
     !callee.computed &&
     ["find", "findLast"].includes(callee.property.name) &&
     state.evidence.isArray(callee.object) &&
-    callbackGuards(state, expression(pick.arguments[0]), record, pick) &&
+    !!record &&
+    state.evidence.owner(record) === state.evidence.owner(pick) &&
+    callbackGuards(state, expression(pick.arguments[0]), record) &&
     stableFindRecord(state, record)
+  );
+}
+
+// `keys.filter((key) => Object.hasOwn(record, key)).map((key) => [key, record[key]])`
+export function filterGuards(state: InheritedKeyState, lookup: Lookup): boolean {
+  const callback = state.evidence.owner(lookup.node);
+  if (
+    callback?.type !== "ArrowFunctionExpression" ||
+    callback.async ||
+    callback.body.type === "BlockStatement" ||
+    !readsOnly(callback.body, lookup.node)
+  )
+    return false;
+  const parameter = callback.params.at(0);
+  if (parameter?.type !== "Identifier" || stableBinding(state, lookup.key)?.node !== parameter)
+    return false;
+  const use = state.evidence.parent(callback);
+  if (use?.type !== "CallExpression" || use.arguments[0] !== callback) return false;
+  const method = expression(use.callee, true);
+  if (
+    method.type !== "MemberExpression" ||
+    method.computed ||
+    !ITERATION_METHODS.has(method.property.name)
+  )
+    return false;
+  const filter = expression(method.object, true);
+  if (filter.type !== "CallExpression") return false;
+  const filterMethod = expression(filter.callee, true);
+  return (
+    filterMethod.type === "MemberExpression" &&
+    !filterMethod.computed &&
+    filterMethod.property.name === "filter" &&
+    state.evidence.isArray(filterMethod.object) &&
+    callbackGuards(state, expression(filter.arguments[0]), lookup.record) &&
+    stableFindRecord(state, lookup.record)
+  );
+}
+
+// True when evaluating `node` runs no code besides the guarded `read`.
+function readsOnly(node: Node | null, read: Node): boolean {
+  const value = expression(node, true);
+  if (value === read || value?.type === "Identifier" || value?.type === "Literal") return true;
+  if (value?.type === "ArrayExpression")
+    return value.elements.every((element) => element !== null && readsOnly(element, read));
+  return (
+    value?.type === "ObjectExpression" &&
+    value.properties.every(
+      (property) =>
+        property.type === "Property" &&
+        property.kind === "init" &&
+        !property.computed &&
+        readsOnly(property.value, read),
+    )
   );
 }
 
@@ -491,8 +547,7 @@ export function findGuards(
 function callbackGuards(
   state: InheritedKeyState,
   callback: Node | null | undefined,
-  record: Node | null | undefined,
-  pick: Node,
+  record: Node,
 ): boolean {
   if (
     (callback?.type !== "ArrowFunctionExpression" && callback?.type !== "FunctionExpression") ||
@@ -512,8 +567,6 @@ function callbackGuards(
   const guard = ownGuard(state, expression(result));
   return (
     !!guard &&
-    !!record &&
-    state.evidence.owner(record) === state.evidence.owner(pick) &&
     sameStableValue(state, guard.record, record) &&
     sameStableValue(state, guard.key, parameter)
   );

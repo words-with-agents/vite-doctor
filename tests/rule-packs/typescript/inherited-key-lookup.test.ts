@@ -444,6 +444,31 @@ test.each([
     "declare function stableJson(value: unknown): string\nexport function changed(current: Record<string, unknown>, next: Record<string, unknown>) { return Object.keys(next).filter((key) => stableJson(current[key]) !== stableJson(next[key])) }",
     1,
   ],
+  [
+    "a guarded copy whose target key runs code first",
+    "export function pick(record: Record<string, unknown>, fields: string[], out: Record<string, unknown>) { for (const field of fields) if (Object.hasOwn(record, field)) out[delete record[field] ? field : ''] = record[field] }",
+    1,
+  ],
+  [
+    "a compound assignment that runs a getter before the guarded read",
+    "export function sum(record: Record<string, number>, fields: string[], out: { total: number }) { for (const field of fields) if (Object.hasOwn(record, field)) out.total += record[field] }",
+    1,
+  ],
+  [
+    "a filtered key read after the map callback deletes it",
+    "export function pick(record: Record<string, unknown>, fields: string[]) { return fields.filter(field => Object.hasOwn(record, field)).map(field => (delete record[field], record[field])) }",
+    1,
+  ],
+  [
+    "a filtered key read next to a call that can change the record",
+    "declare function change(): void\nexport function pick(record: Record<string, unknown>, fields: string[]) { return fields.filter(field => Object.hasOwn(record, field)).map(field => [record[field], change()]) }",
+    1,
+  ],
+  [
+    "a key filtered against another record",
+    "export function pick(record: Record<string, unknown>, other: Record<string, unknown>, fields: string[]) { return fields.filter(field => Object.hasOwn(other, field)).map(field => record[field]) }",
+    1,
+  ],
 ])("regression: reports %s", async (_name, source, count) => {
   const diagnostics = await run(source);
   expect(diagnostics.map((diagnostic) => diagnostic.code)).toEqual(Array(count).fill("TS0015"));
@@ -674,6 +699,18 @@ test.each([
   [
     "a record of unknown shape",
     "export function f(values: SomeImportedType, key: string) { return values[key] }",
+  ],
+  [
+    "a guarded copy in a loop without braces (vitehub agent-plugins.ts pick)",
+    "export function pick(record: Record<string, unknown>, fields: readonly string[]) { const out: Record<string, unknown> = {}; for (const field of fields) if (Object.hasOwn(record, field)) out[field] = record[field]; return out }",
+  ],
+  [
+    "a guarded copy into a property",
+    "export function pick(record: Record<string, unknown>, out: { value?: unknown }, key: string) { if (Object.hasOwn(record, key)) out.value = record[key] }",
+  ],
+  [
+    "a key filtered with Object.hasOwn before map (vitehub agent-plugins.ts pick)",
+    "export function pick(record: Record<string, unknown>, fields: readonly string[]) { return Object.fromEntries(fields.filter(field => Object.hasOwn(record, field)).map(field => [field, record[field]])) }",
   ],
 ])("ignores %s", async (_name, source) => {
   expect(await run(source)).toEqual([]);
