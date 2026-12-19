@@ -45,7 +45,7 @@ export default defineConfig({
     },
   },
   // Design-system Rules compare classes against Tailwind's default palette.
-  deps: { onlyBundle: ["hookreply", "tailwindcss"] },
+  deps: { onlyBundle: false },
   plugins: [
     {
       name: "tailwind-stock-css",

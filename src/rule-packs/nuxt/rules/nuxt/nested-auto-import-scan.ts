@@ -1,8 +1,8 @@
 import ignore from "ignore";
 import { dirname, isAbsolute, join, relative, resolve } from "pathe";
 import picomatch from "picomatch";
-import { normalizeScanDirs } from "unimport";
 import type { RuleContext } from "../../../../core/index.js";
+import { scanDirGlobs } from "../../../../core/internal/scan-dir-globs.js";
 import {
   defaultExportOf,
   isNodeOf,
@@ -53,7 +53,7 @@ export function sourceAutoImportScan(ctx: RuleContext, root: string, sources: Nu
     ctx.fs.readText(join(root, ".nuxtignore")) ?? "",
   ]);
   const appGlobs = scan
-    ? normalizeScanDirs(
+    ? scanDirGlobs(
         configs.flatMap((source) => {
           if (!source.scans) return [];
           return [
@@ -69,13 +69,11 @@ export function sourceAutoImportScan(ctx: RuleContext, root: string, sources: Nu
             }),
           ];
         }),
-        { cwd: root },
+        root,
       )
     : [];
-  const positive = appGlobs.filter(({ glob }) => !glob.startsWith("!")).map(({ glob }) => glob);
-  const negative = appGlobs
-    .filter(({ glob }) => glob.startsWith("!"))
-    .map(({ glob }) => glob.slice(1));
+  const positive = appGlobs.filter((glob) => !glob.startsWith("!"));
+  const negative = appGlobs.filter((glob) => glob.startsWith("!")).map((glob) => glob.slice(1));
   const appMatchers = positive.map((glob) => picomatch(glob, { dot: false }));
   const appExclusions = negative.map((glob) => picomatch(glob, { dot: false }));
   const nitroImports = property(property(config, "nitro"), "imports");
