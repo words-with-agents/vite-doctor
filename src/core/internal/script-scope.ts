@@ -64,17 +64,24 @@ function loadScopeTools() {
   return (scopeTools = { analyze: scopeManager.analyze, visitorKeys: visitorKeys.visitorKeys });
 }
 
+/** The TS-ESTree visitor keys, which also name the children of the oxc nodes Doctor parses. */
+export function scriptVisitorKeys(): ScopeVisitorKeys {
+  return loadScopeTools().visitorKeys;
+}
+
 export function analyzeScriptProgram(
   program: Program,
   sourceType: "module" | "script",
+  // Rules read an unresolved reference as a global. Since scope-manager 8.74, the default lib
+  // declares value globals such as `JSON` and `Map`, so their references resolve instead.
+  // typescript-eslint's parser analyzes with the default lib; Doctor's own Rules use none.
+  defaultLib = false,
 ): ScopeManager {
   return loadScopeTools().analyze(
     // Boundary: scope-manager types its input as a TS-ESTree Program. oxc parses with
     // `astType: "ts"` into that shape, but its own types do not say so.
     program as never,
-    // Rules read an unresolved reference as a global. Since scope-manager 8.74, the default lib
-    // declares value globals such as `JSON` and `Map`, so their references resolve instead.
-    { sourceType, lib: [] },
+    defaultLib ? { sourceType } : { sourceType, lib: [] },
   );
 }
 
@@ -128,7 +135,7 @@ function scopeForProgram(ast: Program, sourceType: "module" | "script"): ScriptS
   };
 }
 
-function parseEstree(source: string, dialect: ScopeDialect) {
+export function parseEstree(source: string, dialect: ScopeDialect) {
   // Script-mode oxc rejects `import.meta` and other syntax the TypeScript parser accepts in
   // expression fragments, so parse as a module and apply the source type to scope analysis.
   return parseScriptSync(`source.${dialect}`, source, {
@@ -140,7 +147,7 @@ function parseEstree(source: string, dialect: ScopeDialect) {
   });
 }
 
-function firstError(result: ReturnType<typeof parseScriptSync>) {
+export function firstError(result: ReturnType<typeof parseScriptSync>) {
   return result.errors.find((item) => item.severity === "Error");
 }
 
