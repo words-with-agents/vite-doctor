@@ -82,12 +82,15 @@ function watchTree(
     if (watchers.has(directory) || ignored(directory)) return;
     let watcher: FSWatcher;
     try {
-      watcher = watch(directory, (_event, name) => {
+      watcher = watch(directory, (event, name) => {
         const path = name ? join(directory, name.toString()) : directory;
         if (ignored(path)) return;
         const stats = statSync(path, { throwIfNoEntry: false });
-        if (stats?.isDirectory()) add(path);
-        else if (!stats) remove(path);
+        if (stats?.isDirectory()) {
+          // A folder deleted and made again before this event keeps a watch on the deleted one.
+          if (event === "rename") remove(path);
+          add(path);
+        } else if (!stats) remove(path);
         onChange(path);
       });
     } catch {
