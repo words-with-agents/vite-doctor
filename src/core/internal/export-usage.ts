@@ -22,9 +22,11 @@ import type {
   RuleFileSystem,
   NuxtProjectInfo,
 } from "../primitives.js";
+import type { ProjectInfo } from "../project-info.js";
 import { projectOwnedAutoImports } from "./auto-import-edges.js";
 import { appAliases } from "./nuxt-import-paths.js";
-import { loadTypeScript } from "./lazy-parsers.js";
+import { loadProjectTypeScript } from "./lazy-parsers.js";
+import { recordMissingTypeScript } from "./project-typescript.js";
 import { VITE_CONFIG_FILES } from "./vite-config-file.js";
 import { isRecord } from "./utils.js";
 import { packageEntryCoverage, packageEntryStatus } from "./package-entries.js";
@@ -184,7 +186,11 @@ function createIndex(session: ScanSession, graph: ImportGraph): InternalExportUs
   const facts = new Map(session.facts.map((fact) => [fact.path, fact]));
   const { registryByProject, registeredSlots } = autoImportBindings(session);
 
-  const { external, runtimeKnown } = externalImportLookup(resolve(session.root), fs);
+  const { external, runtimeKnown } = externalImportLookup(
+    resolve(session.root),
+    fs,
+    session.project,
+  );
   const tracked = new Set(graph.files);
   let hasUnseenImporter =
     session.facts.some((fact) => fact.dynamicImports.some((item) => item.source === null)) ||
@@ -605,7 +611,7 @@ function isEmptyViteConfig(file: string, fs: RuleFileSystem): boolean {
   );
 }
 
-function externalImportLookup(root: string, fs: RuleFileSystem) {
+function externalImportLookup(root: string, fs: RuleFileSystem, project: ProjectInfo) {
   const configFiles = [
     ...VITE_CONFIG_FILES,
     ...VITE_CONFIG_FILES.map((name) => name.replace(/^vite/, "vitest")),
@@ -630,7 +636,12 @@ function externalImportLookup(root: string, fs: RuleFileSystem) {
       aliases = null;
     else {
       for (const path of fs.glob("{tsconfig,jsconfig}*.json", { cwd: directory })) {
-        const ts = loadTypeScript();
+        const ts = loadProjectTypeScript(directory);
+        if (!ts) {
+          recordMissingTypeScript(project, relative(root, path));
+          aliases = null;
+          break;
+        }
         const config = ts.readConfigFile(path, (file) => fs.readText(file));
         if (config.error) {
           aliases = null;

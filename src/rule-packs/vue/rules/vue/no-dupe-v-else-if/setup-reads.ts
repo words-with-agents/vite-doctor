@@ -1,6 +1,10 @@
 import type { SFCDescriptor, SFCScriptBlock } from "@vue/compiler-sfc";
 import type { RuleContext } from "../../../../../core/index.js";
-import { loadTypeScript, loadVueCompilerSfc } from "../../../../../core/internal/lazy-parsers.js";
+import { loadVueCompilerSfc } from "../../../../../core/internal/lazy-parsers.js";
+import {
+  recordMissingTypeScript,
+  registerProjectTypeScript,
+} from "../../../../../core/internal/project-typescript.js";
 import { scriptScope } from "../../../../../core/internal/script-scope.js";
 import {
   isNodeOf,
@@ -47,8 +51,6 @@ const NO_HEURISTIC_READS: HeuristicReads = {
   propsObjects: new Set(),
   propKeys: new Set(),
 };
-
-let typeScriptRegistered = false;
 
 /** The names the `<script setup>` block declares that a template condition can read. */
 export function setupReads(ctx: RuleContext): Reads {
@@ -190,10 +192,7 @@ function compileSetup(
   propKeys: Set<string>;
 } | null {
   const sfc = loadVueCompilerSfc();
-  if (!typeScriptRegistered) {
-    sfc.registerTS(() => loadTypeScript());
-    typeScriptRegistered = true;
-  }
+  const hasTypeScript = registerProjectTypeScript(ctx.project.root);
   const inputs = new Set([descriptor.filename]);
   const options = {
     id: ctx.file.hash,
@@ -260,6 +259,7 @@ function compileSetup(
     }
     return { bindings: compiled.bindings, propKeys };
   } catch {
+    if (!hasTypeScript) recordMissingTypeScript(ctx.project, ctx.file.path);
     return null;
   } finally {
     // Type scopes and resolution configs are cached even when compilation throws.

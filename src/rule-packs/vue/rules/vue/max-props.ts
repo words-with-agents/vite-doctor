@@ -1,6 +1,10 @@
 import type { SFCDescriptor, SFCScriptBlock } from "@vue/compiler-sfc";
 import type { RuleContext } from "../../../../core/index.js";
-import { loadTypeScript, loadVueCompilerSfc } from "../../../../core/internal/lazy-parsers.js";
+import { loadVueCompilerSfc } from "../../../../core/internal/lazy-parsers.js";
+import {
+  recordMissingTypeScript,
+  registerProjectTypeScript,
+} from "../../../../core/internal/project-typescript.js";
 import { createRule } from "./shared.js";
 import { diagnostics } from "../../diagnostics.js";
 import { camelize } from "../../../../core/internal/component-facts.js";
@@ -29,8 +33,6 @@ interface PropSurface {
   start: number;
   end: number;
 }
-
-let typeScriptRegistered = false;
 
 export const maxProps = createRule({
   meta: {
@@ -94,10 +96,7 @@ function scriptSetupPropSurface(
   setup: SFCScriptBlock,
 ): PropSurface | null {
   const sfc = loadVueCompilerSfc();
-  if (!typeScriptRegistered) {
-    sfc.registerTS(() => loadTypeScript());
-    typeScriptRegistered = true;
-  }
+  const hasTypeScript = registerProjectTypeScript(ctx.project.root);
   let compiled: ReturnType<typeof sfc.compileScript>;
   try {
     compiled = sfc.compileScript(descriptor, {
@@ -111,6 +110,7 @@ function scriptSetupPropSurface(
     });
   } catch {
     // A type compileScript cannot resolve makes the prop count unknown, so the rule stays silent.
+    if (!hasTypeScript) recordMissingTypeScript(ctx.project, ctx.file.path);
     return null;
   } finally {
     // compileScript caches type scopes by file name across runs; drop them so edits are seen.

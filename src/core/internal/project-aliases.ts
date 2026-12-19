@@ -1,7 +1,7 @@
 import type ts from "typescript";
 import { dirname, resolve } from "pathe";
 import type { RuleFileSystem } from "../primitives.js";
-import { loadTypeScript } from "./lazy-parsers.js";
+import { loadProjectTypeScript } from "./lazy-parsers.js";
 import { parseTypeConfig, typeFiles } from "./typescript-config.js";
 import { matchViteAlias, readStaticViteResolution } from "./vite-aliases.js";
 
@@ -13,19 +13,26 @@ const UNREADABLE = new Set([5024, 5083, 6053]);
 
 /**
  * Match `paths` against the config that includes the importer, not the whole solution.
- * `null` means a config that could apply is unreadable.
+ * `null` means a config that could apply is unreadable, as when the project has no `typescript`
+ * to read it with; `onMissingTypeScript` then runs once.
  */
 export function readTsconfigPaths(
   fs: RuleFileSystem,
   root: string,
   includeStandaloneApp = false,
+  onMissingTypeScript?: () => void,
 ): PathLookup {
   const config = resolve(root, "tsconfig.json");
   const app = resolve(root, "tsconfig.app.json");
   const reads = typeFiles(fs);
   if (!reads.fileExists(config) && !(includeStandaloneApp && reads.fileExists(app)))
     return () => undefined;
-  const typescript = loadTypeScript();
+  const typescript = loadProjectTypeScript(root);
+  // Without the project's TypeScript no config can be read, and any of them may name the import.
+  if (!typescript) {
+    onMissingTypeScript?.();
+    return () => null;
+  }
   const byImporter = new Map<string, TsconfigPaths | null>();
   const seen = new Set<string>();
   let incomplete = false;
@@ -107,6 +114,7 @@ export function projectAliases(
   fs: RuleFileSystem,
   viteRoot: string,
   tsconfigRoot: string,
+  onMissingTypeScript?: () => void,
 ): PathLookup {
   const vite = readStaticViteResolution(fs, viteRoot);
   let tsconfig: PathLookup | undefined;
@@ -114,7 +122,7 @@ export function projectAliases(
     const alias = matchViteAlias(vite.aliases, specifier);
     // Vite resolves an alias before any tsconfig plugin, and an unreadable entry may be the match.
     if (alias) return alias.path === undefined ? null : [alias.path];
-    tsconfig ??= readTsconfigPaths(fs, tsconfigRoot);
+    tsconfig ??= readTsconfigPaths(fs, tsconfigRoot, false, onMissingTypeScript);
     const targets = tsconfig(importer, specifier);
     return targets && !vite.tsconfigPaths ? null : targets;
   };
