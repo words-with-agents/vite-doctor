@@ -1,6 +1,6 @@
 {
   "name": "vite-doctor",
-  "version": "0.9.4",
+  "version": "0.9.5",
   "description": "Catch framework bugs in Vite, Vue, Nuxt, Nitro and H3 projects and give your coding agent a fix for each finding.",
   "keywords": [
     "cli",
