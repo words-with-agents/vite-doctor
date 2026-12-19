@@ -233,96 +233,24 @@ importers:
 
   .:
     dependencies:
-      '@jridgewell/trace-mapping':
-        specifier: catalog:prod
-        version: 0.3.31
       '@shadcn/lint':
         specifier: catalog:analysis
         version: 0.2.5(@typescript-eslint/parser@8.75.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3))(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))
       '@typescript-eslint/parser':
         specifier: catalog:analysis
         version: 8.75.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3)
-      '@typescript-eslint/scope-manager':
-        specifier: catalog:analysis
-        version: 8.75.0
-      '@typescript-eslint/visitor-keys':
-        specifier: catalog:analysis
-        version: 8.75.0
-      '@vue/compiler-sfc':
-        specifier: catalog:analysis
-        version: 3.5.47
       c12:
         specifier: catalog:prod
         version: 4.0.0-rc.4(dotenv@17.4.2)(giget@3.3.1)(jiti@2.7.0)(magicast@0.5.5)
-      cac:
-        specifier: ^7.0.0
-        version: 7.1.1
-      consola:
-        specifier: catalog:prod
-        version: 3.4.2
-      defu:
-        specifier: catalog:prod
-        version: 6.1.7
-      entities:
-        specifier: catalog:analysis
-        version: 9.0.0
       eslint:
         specifier: catalog:analysis
         version: 10.17.0(jiti@2.7.0)(supports-color@10.2.2)
       eslint-plugin-vue:
         specifier: catalog:analysis
         version: 10.13.0(@typescript-eslint/parser@8.75.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3))(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(vue-eslint-parser@10.5.1(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2))
-      ignore:
-        specifier: catalog:prod
-        version: 7.0.17
-      is-mcp-ok:
-        specifier: ^0.3.0
-        version: 0.3.0
-      magic-string:
-        specifier: catalog:analysis
-        version: 1.4.5
-      mdast-util-from-markdown:
-        specifier: catalog:prod
-        version: 2.1.0(supports-color@10.2.2)
-      mime:
-        specifier: catalog:prod
-        version: 4.1.2
-      nostics:
-        specifier: catalog:analysis
-        version: 1.4.0
       oxc-parser:
         specifier: catalog:analysis
         version: 0.162.0
-      path-to-regexp:
-        specifier: catalog:prod
-        version: 9.0.1
-      pathe:
-        specifier: catalog:prod
-        version: 2.0.3
-      picomatch:
-        specifier: catalog:prod
-        version: 4.0.7
-      postcss:
-        specifier: catalog:analysis
-        version: 8.5.35
-      postcss-selector-parser:
-        specifier: catalog:analysis
-        version: 7.2.1
-      radix3:
-        specifier: catalog:prod
-        version: 1.1.2
-      readerly:
-        specifier: catalog:prod
-        version: 0.2.0
-      semver:
-        specifier: catalog:prod
-        version: 7.8.6
-      std-env:
-        specifier: catalog:prod
-        version: 4.3.0
-      tinyglobby:
-        specifier: catalog:prod
-        version: 0.2.17
       typescript:
         specifier: catalog:analysis
         version: 6.0.3
@@ -344,10 +272,10 @@ importers:
       vue-router:
         specifier: catalog:prod
         version: 5.7.1(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@26.1.2)(@volar/typescript@2.4.30(typescript@6.0.3))(@vue/language-core@3.3.14)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(typescript@6.0.3)(yaml@2.9.1))(@vue/compiler-sfc@3.5.47)(esbuild@0.28.2)(rolldown@1.5.0)(rollup@4.70.0)(vue@3.5.47(typescript@6.0.3))
-      yaml:
-        specifier: catalog:prod
-        version: 2.9.1
     devDependencies:
+      '@jridgewell/trace-mapping':
+        specifier: catalog:prod
+        version: 0.3.31
       '@nuxt/test-utils':
         specifier: catalog:test
         version: 4.5.0(ed4a4c4f5b44bb33adc8f4ea493a81d6)
@@ -357,27 +285,96 @@ importers:
       '@types/semver':
         specifier: catalog:analysis
         version: 7.8.0
+      '@typescript-eslint/scope-manager':
+        specifier: catalog:analysis
+        version: 8.75.0
+      '@typescript-eslint/visitor-keys':
+        specifier: catalog:analysis
+        version: 8.75.0
+      '@vue/compiler-sfc':
+        specifier: catalog:analysis
+        version: 3.5.47
       '@vue/test-utils':
         specifier: catalog:test
         version: 2.6.0(@vue/compiler-dom@3.5.47)(@vue/server-renderer@3.5.47)(vue@3.5.47(typescript@6.0.3))
+      cac:
+        specifier: ^7.0.0
+        version: 7.1.1
+      consola:
+        specifier: catalog:prod
+        version: 3.4.2
+      defu:
+        specifier: catalog:prod
+        version: 6.1.7
+      entities:
+        specifier: catalog:analysis
+        version: 9.0.0
       happy-dom:
         specifier: catalog:test
         version: 21.0.4
       hookreply:
         specifier: 0.1.1
         version: 0.1.1
+      ignore:
+        specifier: catalog:prod
+        version: 7.0.17
+      is-mcp-ok:
+        specifier: ^0.3.0
+        version: 0.3.0
       knip:
         specifier: catalog:build
         version: 6.55.0(@clack/prompts@1.9.0)
+      magic-string:
+        specifier: catalog:analysis
+        version: 1.4.5
+      mdast-util-from-markdown:
+        specifier: catalog:prod
+        version: 2.1.0(supports-color@10.2.2)
+      mime:
+        specifier: catalog:prod
+        version: 4.1.2
+      nostics:
+        specifier: catalog:analysis
+        version: 1.4.0
       nuxt:
         specifier: catalog:frontend
         version: 4.7.1(6e486cdae340a55c07cdb85fcca5a1ac)
+      path-to-regexp:
+        specifier: catalog:prod
+        version: 9.0.1
+      pathe:
+        specifier: catalog:prod
+        version: 2.0.3
+      picomatch:
+        specifier: catalog:prod
+        version: 4.0.7
       pkg-pr-new:
         specifier: catalog:release
         version: 0.0.95
+      postcss:
+        specifier: catalog:analysis
+        version: 8.5.35
+      postcss-selector-parser:
+        specifier: catalog:analysis
+        version: 7.2.1
+      radix3:
+        specifier: catalog:prod
+        version: 1.1.2
+      readerly:
+        specifier: catalog:prod
+        version: 0.2.0
+      semver:
+        specifier: catalog:prod
+        version: 7.8.6
+      std-env:
+        specifier: catalog:prod
+        version: 4.3.0
       tailwindcss:
         specifier: catalog:frontend
         version: 4.3.5
+      tinyglobby:
+        specifier: catalog:prod
+        version: 0.2.17
       tsdown:
         specifier: catalog:build
         version: 0.23.10(@volar/typescript@2.4.30(typescript@6.0.3))(@vue/language-core@3.3.14)(typescript@6.0.3)
@@ -388,6 +385,9 @@ importers:
         specifier: ^3.5.40
         version: 3.5.47(typescript@6.0.3)
 
+      yaml:
+        specifier: catalog:prod
+        version: 2.9.1
   docs:
     dependencies:
       '@modelcontextprotocol/server':

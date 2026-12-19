@@ -17,9 +17,10 @@ export const CACHE_STORE_VERSION = 12;
 // whole-second times can tick every 2 s; others take times from a coarse clock that ticks in ms.
 const COARSE_RACY_SIGNATURE_MS = 2000;
 const RACY_SIGNATURE_MS = 100;
+// Doctor bundles its other parsers, so its own version keys them.
 const ANALYSIS_PACKAGES = [
+  "vite-doctor",
   "oxc-parser",
-  "@vue/compiler-sfc",
   "vue-eslint-parser",
   "@typescript-eslint/parser",
   "eslint",

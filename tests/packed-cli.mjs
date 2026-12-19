@@ -422,6 +422,8 @@ function verifyLightweightEntries() {
     "vue-eslint-parser",
     "@typescript-eslint/parser",
     "@shadcn/lint",
+    // The bundled compiler-sfc chunk, which only a Doctor Run that parses a Vue file loads.
+    "vite-doctor/dist/vendor",
   ];
   const hooks = join(temporary, "record-analyzers.mjs");
   writeFileSync(
@@ -618,6 +620,21 @@ function verifyExports() {
   const manifest = JSON.parse(
     readFileSync(join(temporary, "node_modules/vite-doctor/package.json"), "utf8"),
   );
+  // Every other dependency is bundled into dist, so a new entry here needs a reason.
+  assert.deepEqual(Object.keys(manifest.dependencies).sort(), [
+    "@shadcn/lint",
+    "@typescript-eslint/parser",
+    "c12",
+    "eslint",
+    "eslint-plugin-vue",
+    "oxc-parser",
+    "typescript",
+    "unimport",
+    "unimport-nitro-v6",
+    "unimport-nitro-v65",
+    "vue-eslint-parser",
+    "vue-router",
+  ]);
   const subpaths = Object.keys(manifest.exports).filter((subpath) => subpath !== "./package.json");
   const specifiers = subpaths.map((subpath) =>
     subpath === "." ? manifest.name : `${manifest.name}/${subpath.slice(2)}`,

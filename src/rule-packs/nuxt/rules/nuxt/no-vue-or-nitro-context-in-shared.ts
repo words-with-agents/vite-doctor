@@ -1,5 +1,4 @@
 import { builtinModules } from "node:module";
-import { parse } from "@vue/compiler-sfc";
 import type { Expression } from "oxc-parser";
 import { relative, resolve } from "pathe";
 import type { ComponentUsageGraph, ImportGraph, RuleContext } from "../../../../core/index.js";
@@ -14,6 +13,7 @@ import {
   scopeDialect,
 } from "../../../../core/internal/script-scope.js";
 import { scriptNodesOfType } from "../../../../core/internal/script-index.js";
+import { loadVueCompilerSfc } from "../../../../core/internal/lazy-parsers.js";
 import { createVueScriptForParsing, templateUsedImports } from "../../../../core/internal/sfc.js";
 import {
   readStaticConfigOptions,
@@ -260,7 +260,9 @@ function retainedStaticImports(ctx: RuleContext, file: string): ReadonlySet<numb
   ctx.cache.set(key, retained);
   const text = ctx.fs.readText(file);
   if (!text) return retained;
-  const descriptor = file.endsWith(".vue") ? parse(text, { filename: file }).descriptor : undefined;
+  const descriptor = file.endsWith(".vue")
+    ? loadVueCompilerSfc().parse(text, { filename: file }).descriptor
+    : undefined;
   const typescript = descriptor
     ? [descriptor.script, descriptor.scriptSetup].some((block) => /^tsx?$/.test(block?.lang ?? ""))
     : /\.[cm]?tsx?$/.test(file);
@@ -423,7 +425,10 @@ function serverOnlyImports(ctx: RuleContext, file: string): Set<number> {
   const text = ctx.fs.readText(file);
   if (!text) return serverOnly;
   const script = file.endsWith(".vue")
-    ? createVueScriptForParsing(parse(text, { filename: file }).descriptor, text)
+    ? createVueScriptForParsing(
+        loadVueCompilerSfc().parse(text, { filename: file }).descriptor,
+        text,
+      )
     : undefined;
   const scope = analyzeScript(
     script?.text ?? text,
