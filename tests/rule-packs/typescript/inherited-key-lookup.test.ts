@@ -465,6 +465,31 @@ test.each([
     1,
   ],
   [
+    "a filtered key read after the map's second argument runs",
+    "export function pick(record: Record<string, unknown>, fields: string[]) { return fields.filter(field => Object.hasOwn(record, field)).map(field => record[field], delete record.toString) }",
+    1,
+  ],
+  [
+    "a filter guard with an extra argument that runs on every call",
+    "declare function change(): void\nexport function pick(record: Record<string, unknown>, fields: string[]) { return fields.filter(field => Object.hasOwn(record, field, change())).map(field => record[field]) }",
+    1,
+  ],
+  [
+    "a key filtered by a negated own-key check",
+    "export function pick(record: Record<string, unknown>, fields: string[]) { return fields.filter(field => !Object.hasOwn(record, field)).map(field => record[field]) }",
+    1,
+  ],
+  [
+    "a filtered key passed as the map's second parameter",
+    "export function pick(record: Record<string, unknown>, fields: string[]) { return fields.filter(field => Object.hasOwn(record, field)).map((_, index) => record[index]) }",
+    1,
+  ],
+  [
+    "a key filtered by a non-array filter method",
+    "export function pick(record: Record<string, unknown>, fields: { filter(test: (field: string) => boolean): string[] }) { return fields.filter(field => Object.hasOwn(record, field)).map(field => record[field]) }",
+    1,
+  ],
+  [
     "a key filtered against another record",
     "export function pick(record: Record<string, unknown>, other: Record<string, unknown>, fields: string[]) { return fields.filter(field => Object.hasOwn(other, field)).map(field => record[field]) }",
     1,

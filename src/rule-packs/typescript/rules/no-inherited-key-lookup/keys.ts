@@ -491,6 +491,7 @@ export function findGuards(
 }
 
 // `keys.filter((key) => Object.hasOwn(record, key)).map((key) => [key, record[key]])`
+// Like the for-of loop, this trusts that no getter on the record deletes a later own key.
 export function filterGuards(state: InheritedKeyState, lookup: Lookup): boolean {
   const callback = state.evidence.owner(lookup.node);
   if (
@@ -504,7 +505,8 @@ export function filterGuards(state: InheritedKeyState, lookup: Lookup): boolean 
   if (parameter?.type !== "Identifier" || stableBinding(state, lookup.key)?.node !== parameter)
     return false;
   const use = state.evidence.parent(callback);
-  if (use?.type !== "CallExpression" || use.arguments[0] !== callback) return false;
+  if (use?.type !== "CallExpression" || use.arguments.length !== 1 || use.arguments[0] !== callback)
+    return false;
   const method = expression(use.callee, true);
   if (
     method.type !== "MemberExpression" ||
@@ -564,9 +566,12 @@ function callbackGuards(
     body.body[0]?.type === "ReturnStatement"
       ? body.body[0].argument
       : body;
-  const guard = ownGuard(state, expression(result));
+  const test = expression(result);
+  const guard = ownGuard(state, test);
   return (
     !!guard &&
+    test?.type === "CallExpression" &&
+    test.arguments.length === 2 &&
     sameStableValue(state, guard.record, record) &&
     sameStableValue(state, guard.key, parameter)
   );
