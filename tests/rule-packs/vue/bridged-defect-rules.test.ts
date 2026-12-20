@@ -611,3 +611,33 @@ const { size = 'md', label } = defineProps<{ size?: string; label: string }>()
     ),
   ).toEqual([]);
 });
+
+test("VUE0031 only reports required when later options cannot override it", async () => {
+  expect(
+    await lines(
+      noRequiredPropWithDefault,
+      `<script setup>
+import { options, key } from './options'
+defineProps({
+  size: { required: true, default: 'md', ...options },
+  tone: { default: 'light', required: true, [key]: false },
+  title: { required: true, default: 'Home', ...{ required: false } },
+  label: { default: 'label', ...options, required: true },
+})
+</script>`,
+    ),
+  ).toEqual([7]);
+  expect(
+    await lines(
+      noRequiredPropWithDefault,
+      `<script>
+export default {
+  props: {
+    size: { required: true, default: 'md', ['required']: false },
+    tone: { required: false, default: 'light', ['required']: true },
+  },
+}
+</script>`,
+    ),
+  ).toEqual([5]);
+});
