@@ -1,4 +1,7 @@
-import { createRule, report } from "./shared.js";
+import { createRule, isServerRuntimeFile, report } from "./shared.js";
+import { NUXT_ROUTER_SOURCES, routingCalleeName } from "./routing-bindings.js";
+
+const ROUTE_SOURCES = new RegExp(`${NUXT_ROUTER_SOURCES.source}|^vue-router$`);
 
 export const noUseRouteInMiddleware = createRule({
   meta: {
@@ -11,18 +14,12 @@ export const noUseRouteInMiddleware = createRule({
     docsUrl:
       "https://nuxt.com/docs/4.x/guide/directory-structure/app/middleware#accessing-route-in-middleware",
     requires: { script: true, nuxt: true },
-    prefilter: { calls: ["useRoute"] },
   },
   create(ctx) {
-    if (
-      !ctx.file.relativePath.includes("/middleware/") &&
-      !ctx.file.relativePath.startsWith("middleware/") &&
-      !ctx.file.relativePath.startsWith("app/middleware/")
-    )
-      return;
+    if (!/(^|\/)middleware\//.test(ctx.file.relativePath) || isServerRuntimeFile(ctx)) return;
     return {
       CallExpression(node) {
-        if (ctx.helpers.isCall(node, "useRoute")) {
+        if (routingCalleeName(ctx, node.callee, ROUTE_SOURCES) === "useRoute") {
           report(
             ctx,
             node,
