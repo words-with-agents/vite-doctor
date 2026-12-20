@@ -6,6 +6,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { runProjectFixture } from "../../src/core/testkit.ts";
 import { doctor } from "../../src/plugin.ts";
 import { noNodeApiInWorker } from "../../src/rule-packs/vite/rules/worker.ts";
+import { installProjectTypeScript } from "../project-typescript.ts";
 
 const nodeImport = "import { createRequire } from 'node:module'; console.log(createRequire)";
 
@@ -114,6 +115,7 @@ describe("worker entry discovery", () => {
         "main.ts": source,
         "task.ts": nodeImport,
       };
+      installProjectTypeScript(root);
       await Promise.all(
         Object.entries(files).map(([file, text]) => writeFile(join(root, file), text)),
       );

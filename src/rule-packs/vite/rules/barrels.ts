@@ -2,6 +2,7 @@ import { basename, dirname, extname, join, relative, resolve } from "pathe";
 import type { Declaration } from "oxc-parser";
 import { createRule, type ImportGraph, type RuleContext } from "../../../core/index.js";
 import { readTsconfigPaths } from "../../../core/internal/project-aliases.js";
+import { recordMissingTypeScript } from "../../../core/internal/project-typescript.js";
 import { parseScript } from "../../../core/internal/script.js";
 import { owningWorkspacePackage } from "../../../core/internal/workspace-packages.js";
 import { diagnostics } from "../../../diagnostics.js";
@@ -447,7 +448,12 @@ function resolveFile(ctx: RuleContext, base: string): string | null {
 function aliasBases(ctx: RuleContext, from: string, specifier: string): string[] {
   const key = `vite:barrel-tsconfig-paths:${ctx.project.root}`;
   let paths = ctx.cache.get<ReturnType<typeof readTsconfigPaths>>(key);
-  if (!paths) ctx.cache.set(key, (paths = readTsconfigPaths(ctx.fs, ctx.project.root, true)));
+  if (!paths) {
+    paths = readTsconfigPaths(ctx.fs, ctx.project.root, true, () =>
+      recordMissingTypeScript(ctx.project, ctx.file.path),
+    );
+    ctx.cache.set(key, paths);
+  }
   const targets = paths(from, specifier);
   if (targets !== undefined) return targets ?? [];
   const alias = /^[@~]\/(.*)$/.exec(specifier);

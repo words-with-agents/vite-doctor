@@ -1,6 +1,10 @@
 import type { SFCDescriptor, SFCScriptBlock } from "@vue/compiler-sfc";
 import type { RuleContext } from "../../../../core/index.js";
-import { loadTypeScript, loadVueCompilerSfc } from "../../../../core/internal/lazy-parsers.js";
+import { loadVueCompilerSfc } from "../../../../core/internal/lazy-parsers.js";
+import {
+  recordMissingTypeScript,
+  compileProjectScript,
+} from "../../../../core/internal/project-typescript.js";
 import { createRule } from "./shared.js";
 import { diagnostics } from "../../diagnostics.js";
 import { camelize } from "../../../../core/internal/component-facts.js";
@@ -29,8 +33,6 @@ interface PropSurface {
   start: number;
   end: number;
 }
-
-let typeScriptRegistered = false;
 
 export const maxProps = createRule({
   meta: {
@@ -94,21 +96,22 @@ function scriptSetupPropSurface(
   setup: SFCScriptBlock,
 ): PropSurface | null {
   const sfc = loadVueCompilerSfc();
-  if (!typeScriptRegistered) {
-    sfc.registerTS(() => loadTypeScript());
-    typeScriptRegistered = true;
-  }
   let compiled: ReturnType<typeof sfc.compileScript>;
   try {
-    compiled = sfc.compileScript(descriptor, {
-      id: ctx.file.hash,
-      isProd: false,
-      fs: {
-        fileExists: (file) => ctx.fs.stat(file)?.isFile() ?? false,
-        readFile: (file) => ctx.fs.readText(file),
-        realpath: (file) => ctx.fs.realpath(file) ?? file,
+    compiled = compileProjectScript(
+      ctx.project.root,
+      descriptor,
+      {
+        id: ctx.file.hash,
+        isProd: false,
+        fs: {
+          fileExists: (file) => ctx.fs.stat(file)?.isFile() ?? false,
+          readFile: (file) => ctx.fs.readText(file),
+          realpath: (file) => ctx.fs.realpath(file) ?? file,
+        },
       },
-    });
+      () => recordMissingTypeScript(ctx.project, ctx.file.path),
+    );
   } catch {
     // A type compileScript cannot resolve makes the prop count unknown, so the rule stays silent.
     return null;

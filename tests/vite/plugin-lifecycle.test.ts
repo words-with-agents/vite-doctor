@@ -9,6 +9,7 @@ import { expect, test } from "vite-plus/test";
 import { createRule, defineDoctorExtension, defineRulePack } from "../../src/extension.ts";
 import { surfaceRunInput } from "../../src/plugin-surface.ts";
 import { doctor } from "../../src/plugin.ts";
+import { installProjectTypeScript } from "../project-typescript.ts";
 
 async function withProject(run: (root: string) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), "doctor-plugin-lifecycle-"));
@@ -175,6 +176,7 @@ async function installFixtureVue(root: string) {
     JSON.stringify({ name: "vue", version: "3.5.0", main: "index.js" }),
   );
   await writeFile(join(root, "node_modules/vue/index.js"), "module.exports = {};");
+  installProjectTypeScript(root);
 }
 
 test("a reused Plugin Surface diagnoses each resolved Vite build", async () => {
