@@ -38,9 +38,11 @@ const MEMBER_MODIFIERS = new Set([
 function decodeEscapes(raw: string): string {
   return raw.replace(
     /\\(?:u\{([\da-f]+)\}|u([\da-f]{4})|x([\da-f]{2})|([^]))/gi,
-    (_match, braced?: string, unicode?: string, hex?: string, other?: string) => {
+    (match: string, braced?: string, unicode?: string, hex?: string, other?: string) => {
       const code = braced ?? unicode ?? hex;
-      return code === undefined ? (other ?? "") : String.fromCodePoint(Number.parseInt(code, 16));
+      if (code === undefined) return other ?? "";
+      const point = Number.parseInt(code, 16);
+      return point <= 0x10ffff ? String.fromCodePoint(point) : match;
     },
   );
 }
@@ -188,7 +190,7 @@ export function namesDoctorKeyInMalformedSource(source: string): boolean {
     )
       return true;
     if (!braces.at(-1)) continue;
-    if (after?.text === ":") return true;
+    if (after?.text === ":" && before?.text !== "?") return true;
     const startsMember =
       before?.kind === "punct"
         ? ["{", ",", ";", "}", "*"].includes(before.text)

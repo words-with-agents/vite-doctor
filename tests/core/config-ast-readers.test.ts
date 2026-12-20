@@ -84,6 +84,14 @@ describe("readViteConfigDoctor on a file that does not parse", () => {
   });
 
   test.each([
+    "export default { plugins: [enabled ? doctor : null], x: = }",
+    String.raw`export default { name: "\u{110000}" }`,
+  ])("ignores unrelated syntax errors in %s", (source) => {
+    expect(read("unrelated.ts", source)).toBeUndefined();
+  });
+
+  test.each([
+    String.raw`export default { name: "\u{110000}", doctor: {} }`,
     "export default { doctor: { a: 1 }, x: = }",
     "export default { 'doctor': {}",
     "export default { [`doctor`]: {} ",
