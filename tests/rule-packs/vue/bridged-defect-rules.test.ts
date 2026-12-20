@@ -161,6 +161,45 @@ defineProps<{ items: Array<{ id: string; active: boolean }> }>()
   expect(await codes(noVIfWithVFor, source)).toEqual(["VUE0029"]);
 });
 
+test("VUE0029 resolves the condition in the enclosing loop or slot", async () => {
+  const source = `<template>
+  <div v-for="row in rows">
+    <i v-if="row.enabled" v-for="row in row.children">{{ row }}</i>
+    <i v-if="row.enabled && child.active" v-for="child in row.children" />
+  </div>
+  <List v-slot="{ item: row }">
+    <i v-if="row.enabled" v-for="row in row.children" />
+  </List>
+  <i v-if="row.enabled" v-for="row in rows" />
+</template>`;
+
+  expect(await lines(noVIfWithVFor, source)).toEqual([4, 9]);
+});
+
+test("VUE0029 respects props and setup bindings visible before the loop", async () => {
+  const source = `<script setup lang="ts">
+defineProps<{ show: boolean }>()
+const ready = true
+</script>
+<template>
+  <i v-if="show" v-for="show in shows" />
+  <i v-if="ready" v-for="ready in items" />
+  <i v-if="item.active" v-for="item in items" />
+</template>`;
+
+  expect(await lines(noVIfWithVFor, source)).toEqual([8]);
+});
+
+test("VUE0029 respects Options API props visible before the loop", async () => {
+  const source = `<script>export default { props: ['show', 'items'] }</script>
+<template>
+  <i v-if="show" v-for="show in items" />
+  <i v-if="item.active" v-for="item in items" />
+</template>`;
+
+  expect(await lines(noVIfWithVFor, source)).toEqual([4]);
+});
+
 test("VUE0029 stays silent when v-if ignores the loop variable or sits on a wrapper", async () => {
   expect(
     await lines(

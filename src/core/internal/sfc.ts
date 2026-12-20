@@ -40,9 +40,19 @@ function compileBindings(descriptor: SFCDescriptor, file: string, fs: RuleFileSy
 }
 
 export function sfcSetupBindings(file: string, source: string, fs: RuleFileSystem) {
+  return sfcScriptBindings(file, source, fs, true);
+}
+
+export function sfcScriptBindings(
+  file: string,
+  source: string,
+  fs: RuleFileSystem,
+  setupOnly = false,
+) {
   try {
     const { descriptor, errors } = loadVueCompilerSfc().parse(source, { filename: file });
-    if (!errors.length && descriptor.scriptSetup) return compileBindings(descriptor, file, fs);
+    if (!errors.length && (descriptor.scriptSetup || (!setupOnly && descriptor.script)))
+      return compileBindings(descriptor, file, fs);
   } catch {
     // Vue cannot parse or compile this file, so it has no bindings to report.
     return undefined;
