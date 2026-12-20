@@ -115,13 +115,9 @@ function navigationName(ctx: RuleContext, input: Node): string | undefined {
     const nuxt = ctx.project.nuxt;
     const reference = routingReferences(ctx).get(factory.start);
     if (!nuxt?.autoImportEnabled || reference?.resolved) return;
-    // A partial manifest can omit built-ins or list them under #imports.
-    const entry =
-      nuxt.runtimeAutoImportEntries?.find((item) => (item.as ?? item.name) === factory.name) ??
-      nuxt.autoImports.get(factory.name);
     if (
-      entry &&
-      !(entry.name === "useRouter" && entry.from === "#imports" && entry.kind === "nuxt")
+      nuxt.runtimeAutoImportEntries?.some((item) => (item.as ?? item.name) === factory.name) ||
+      nuxt.autoImports.has(factory.name)
     )
       return;
   }
@@ -132,32 +128,42 @@ function receiverValue(
   ctx: RuleContext,
   input: Node,
 ): { value: Node; property?: string } | undefined {
-  const receiver = unwrapExpression(input, TYPE_AND_PARENS);
-  if (receiver.type !== "Identifier") return { value: receiver };
-  const binding = routingReferences(ctx).get(receiver.start)?.resolved;
-  if (!binding) return { value: receiver };
-  const definition = binding.defs.at(0);
-  if (
-    binding.defs.length !== 1 ||
-    definition?.type !== "Variable" ||
-    binding.references.some((ref) => ref.isWrite() && !ref.init)
-  )
-    return;
-  const declaration = scopeNode(definition.node);
-  if (declaration.type !== "VariableDeclarator" || !declaration.init) return;
-  const value = unwrapExpression(declaration.init, TYPE_AND_PARENS);
-  if (declaration.id.type === "Identifier") return { value };
-  if (declaration.id.type !== "ObjectPattern") return;
-  for (const prop of declaration.id.properties) {
+  let receiver = unwrapExpression(input, TYPE_AND_PARENS);
+  let seen: Set<Node> | undefined;
+  while (receiver.type === "Identifier") {
+    const binding = routingReferences(ctx).get(receiver.start)?.resolved;
+    if (!binding) break;
+    const definition = binding.defs.at(0);
     if (
-      prop.type !== "Property" ||
-      prop.value.type !== "Identifier" ||
-      prop.value.name !== receiver.name
+      binding.defs.length !== 1 ||
+      definition?.type !== "Variable" ||
+      binding.references.some((ref) => ref.isWrite() && !ref.init)
     )
+      return;
+    const declaration = scopeNode(definition.node);
+    if (declaration.type !== "VariableDeclarator" || !declaration.init) return;
+    const value = unwrapExpression(declaration.init, TYPE_AND_PARENS);
+    if (declaration.id.type === "Identifier") {
+      if (value.type !== "Identifier") return { value };
+      if (seen?.has(value)) return;
+      (seen ??= new Set()).add(value);
+      receiver = value;
       continue;
-    const property = propertyName(prop);
-    if (property !== undefined) return { value, property };
+    }
+    if (declaration.id.type !== "ObjectPattern") return;
+    for (const prop of declaration.id.properties) {
+      if (
+        prop.type !== "Property" ||
+        prop.value.type !== "Identifier" ||
+        prop.value.name !== receiver.name
+      )
+        continue;
+      const property = propertyName(prop);
+      if (property !== undefined) return { value, property };
+    }
+    return;
   }
+  return { value: receiver };
 }
 
 function isNuxtAppReceiver(ctx: RuleContext, input: Node): boolean {

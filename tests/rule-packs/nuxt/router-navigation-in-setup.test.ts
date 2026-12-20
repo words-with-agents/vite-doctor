@@ -598,6 +598,9 @@ store.onReady(() => router.replace('/login'))`),
 });
 
 test.each([
+  ["const active = useRouter(); const router = active; router.push('/login')", [2]],
+  ["const queue = []; const router = queue; router.push(123)", []],
+  ["const router = other; const other = router; router.push(123)", []],
   ["const router = { push: console.log }; router.push('log')", []],
   ["const router = [] as string[]; router.push('item')", []],
   [
@@ -637,4 +640,26 @@ test("ignores a project auto-import that shadows useRouter", async () => {
       }),
     }),
   ).toEqual([]);
+});
+
+test.each([
+  "const { $router: router } = useNuxtApp(); router.push('/login')",
+  "import { useRouter } from '#imports'; const router = useRouter(); router.push('/login')",
+])("recognizes Nuxt built-ins with a partial manifest: %s", async (script) => {
+  expect(
+    await reportedLines(script, {
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: new Date(Date.now() + 60_000).toISOString(),
+        autoImportEnabled: true,
+      }),
+    }),
+  ).toEqual([2]);
+});
+
+test("keeps checking the built-in router with modules before manifest generation", async () => {
+  expect(
+    await reportedLines("const router = useRouter(); router.push('/login')", {
+      "nuxt.config.ts": "export default defineNuxtConfig({ modules: ['@vueuse/nuxt'] })",
+    }),
+  ).toEqual([2]);
 });

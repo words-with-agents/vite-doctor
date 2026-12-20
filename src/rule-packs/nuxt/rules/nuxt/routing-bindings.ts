@@ -68,10 +68,15 @@ function autoImportedName(
   const runtimeEntries = nuxt.autoImportsAuthoritative ? nuxt.runtimeAutoImportEntries : undefined;
   const hasResolver =
     (runtimeEntries ? nuxt.runtimeAutoImportHasResolver : undefined) ?? nuxt.autoImportHasResolver;
-  if (implicit && (!nuxt.autoImportEnabled || hasResolver)) return;
-  if (!nuxt.autoImportsAuthoritative) return name;
+  if (implicit && !nuxt.autoImportEnabled) return;
   const entry = runtimeEntries
     ? runtimeEntries.find((entry) => (entry.as ?? entry.name) === name)
     : nuxt.autoImports.get(name);
+  // Before manifest generation and in partial manifests, coreAutoImports lists Nuxt
+  // exports under #imports. These entries do not come from user resolvers.
+  if (entry?.from === "#imports" && entry.kind === "nuxt" && !entry.type && sources.test("#app"))
+    return entry.name;
+  if (implicit && hasResolver) return;
+  if (!nuxt.autoImportsAuthoritative) return name;
   return entry && !entry.type && sources.test(entry.from) ? entry.name : undefined;
 }
