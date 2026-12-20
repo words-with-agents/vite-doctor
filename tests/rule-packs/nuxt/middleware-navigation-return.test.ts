@@ -165,6 +165,7 @@ test("does not insert a top-level return in a middleware module", async () => {
 });
 
 test.each([
+  `import { navigateTo } from '#app'; export default () => { navigateTo('/login') }`,
   `const guard = () => { navigateTo('/login') }; export default defineNuxtRouteMiddleware(guard)`,
   `const guard = () => { navigateTo('/login') }; export default guard`,
   `function guard() { navigateTo('/login') }; const alias = guard; export default alias`,
@@ -232,4 +233,50 @@ test("offers no safe return inside a watcher callback (NationalGenomicsInfrastru
   expect(byFile["authadmin.ts"]?.suggestion).toContain("Move the check out of the nested function");
   expect(byFile["auth.ts"]?.fix?.kind).toBe("safe");
   expect(byFile["auth.ts"]?.fix?.edits?.[0]?.text).toBe("return ");
+});
+
+test.each([
+  "function navigateTo(event: string) { console.info(event) }",
+  "import { navigateTo } from './analytics'",
+  "import { track as navigateTo } from '#app'",
+])("leaves a non-Nuxt navigateTo call and the following statement intact: %s", async (binding) => {
+  const result = await runRuleFixture({
+    framework: "nuxt",
+    rule: returnNavigateToInMiddleware,
+    files: {
+      "app/middleware/auth.ts": `${binding}
+export default defineNuxtRouteMiddleware(() => {
+  navigateTo('start')
+  console.info('done')
+})`,
+    },
+  });
+  expect(result.diagnostics).toHaveLength(0);
+});
+
+test("ignores a project auto-import that replaces navigateTo", async () => {
+  const runtimeAutoImports = [{ name: "track", as: "navigateTo", from: "./app/utils/analytics" }];
+  const result = await runRuleFixture({
+    framework: "nuxt",
+    rule: returnNavigateToInMiddleware,
+    files: {
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: new Date(Date.now() + 60_000).toISOString(),
+        autoImportEnabled: true,
+        autoImports: runtimeAutoImports,
+        runtimeAutoImports,
+      }),
+      "app/middleware/auth.ts": "export default () => { navigateTo('start') }",
+    },
+  });
+  expect(result.diagnostics).toHaveLength(0);
+});
+
+test("does not insert returns in Nitro server middleware", async () => {
+  const result = await runRuleFixture({
+    framework: "nuxt",
+    rule: returnNavigateToInMiddleware,
+    files: { "server/middleware/auth.ts": "export default () => { navigateTo('/login') }" },
+  });
+  expect(result.diagnostics).toHaveLength(0);
 });
