@@ -3,18 +3,21 @@ import { parentOf, scopeNode, walk, type Node, type NodeOf } from "../../../../c
 import { walkTemplateExpressions } from "../../../../core/internal/template.js";
 import { TemplateNodeType, templateExpressionReferences } from "../../../../core/rule-authoring.js";
 import {
-  findVariable,
+  componentObjects,
+  findProperty,
   isThis,
-  lookupVariable,
-  macroProps,
-  optionProps,
   setupMacros,
-  staticName,
-  vueObjects,
   type VueObjectKind,
-} from "./prop-analysis.js";
+} from "./component-objects.js";
+import { macroProps, optionProps } from "./prop-analysis.js";
 import { createRule, report } from "./shared.js";
-import { indexedScript, type IndexedScript } from "./vue-api.js";
+import {
+  findVariable,
+  indexedScript,
+  lookupVariable,
+  staticName,
+  type IndexedScript,
+} from "./vue-api.js";
 
 const RULE_ID = "vue/props/no-mutating-props";
 const WHY =
@@ -118,7 +121,7 @@ function findMutations(ctx: RuleContext, script: IndexedScript): Mutation[] {
     option !== null &&
     "shallowOnly" in option &&
     option.shallowOnly === true;
-  const { setup, objects, innermost } = vueObjects(ctx, script);
+  const { objects, innermost } = componentObjects(ctx, script);
   const mutations: Mutation[] = [];
   const propsOf = new Map<Node, PropsInfo>();
   // The component the template belongs to: the last `defineProps()`, else the last object that
@@ -163,7 +166,7 @@ function findMutations(ctx: RuleContext, script: IndexedScript): Mutation[] {
     for (const variable of scope?.variables ?? [])
       if (variable.defs.length) declared.add(variable.name);
 
-  for (const { call, declarator } of setupMacros(script, setup, "defineProps")) {
+  for (const { call, declarator } of setupMacros(ctx, script, "defineProps", "statement")) {
     const info: PropsInfo = {
       name: "",
       set: new Set(
@@ -185,10 +188,7 @@ function findMutations(ctx: RuleContext, script: IndexedScript): Mutation[] {
   for (const { node, kind } of objects) {
     propsOf.set(node, { name: "", set: new Set(optionProps(node).map((prop) => prop.name)) });
     if (kind !== "instance") owners.push({ at: node.end, kind, node });
-    const setupFunction = node.properties.find(
-      (property) => property.type === "Property" && staticName(property) === "setup",
-    );
-    const value = setupFunction?.type === "Property" ? setupFunction.value : undefined;
+    const value = findProperty(node, "setup")?.value;
     if (value?.type !== "FunctionExpression" && value?.type !== "ArrowFunctionExpression") continue;
     const parameter = value.params.at(0);
     if (!parameter || parameter.type === "RestElement" || parameter.type === "ArrayPattern")

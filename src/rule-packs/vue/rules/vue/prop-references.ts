@@ -7,8 +7,7 @@ import {
   type NodeOf,
 } from "../../../../core/ast.js";
 import { namedValueImport } from "../../../../core/internal/script-scope.js";
-import { findVariable, staticName } from "./prop-analysis.js";
-import type { IndexedScript } from "./vue-api.js";
+import { findVariable, staticName, type IndexedScript } from "./vue-api.js";
 
 /**
  * The properties of a value that the code reads, as eslint-plugin-vue's property reference

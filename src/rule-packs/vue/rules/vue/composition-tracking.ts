@@ -6,7 +6,7 @@ import {
   type NodeOf,
 } from "../../../../core/ast.js";
 import type { ScopeVariable } from "../../../../core/internal/script-scope.js";
-import type { IndexedScript } from "./vue-api.js";
+import { findVariable, type IndexedScript } from "./vue-api.js";
 
 const COMPOSITION_SOURCES = new Set([
   "vue",
@@ -15,41 +15,10 @@ const COMPOSITION_SOURCES = new Set([
   "#imports",
 ]);
 
-type Scope = IndexedScript["scopeManager"]["scopes"][number];
-
 export interface TrackedCall {
   call: NodeOf<"CallExpression">;
   /** The Vue API name the call's callee resolves to, even when imported under another local name. */
   name: string;
-}
-
-/** The static name of an object property or member access, such as `a` for `{ a: 1 }` and `x["a"]`. */
-export function staticName(node: Node): string | undefined {
-  if (node.type === "Property") return coercedPropertyKey(node.key, node.computed);
-  if (node.type === "MemberExpression") return coercedPropertyKey(node.property, node.computed);
-  return undefined;
-}
-
-/** The variable `identifier` refers to, found from the innermost scope that holds it. */
-export function findVariable(
-  script: IndexedScript,
-  identifier: NodeOf<"Identifier">,
-): ScopeVariable | undefined {
-  let scope: Scope | null = script.scopeManager.globalScope;
-  let inner = scope?.childScopes.find((child) => contains(child.block.range, identifier.start));
-  while (inner) {
-    scope = inner;
-    inner = scope.childScopes.find((child) => contains(child.block.range, identifier.start));
-  }
-  for (; scope; scope = scope.upper) {
-    const variable = scope.set.get(identifier.name);
-    if (variable) return variable;
-  }
-  return undefined;
-}
-
-function contains(range: readonly [number, number], offset: number): boolean {
-  return range[0] <= offset && offset < range[1];
 }
 
 /** Wrappers that hand their operand's value on, as in `(cond ? ref : other)()`. */

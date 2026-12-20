@@ -21,7 +21,7 @@ import {
   transitionDefaultChild,
 } from "../../../../core/rule-authoring.js";
 import { diagnostics } from "../../diagnostics.js";
-import { findProperty, setupMacroCalls, vueObjects } from "./component-objects.js";
+import { findProperty, setupMacros, vueObjects } from "./component-objects.js";
 import { createRule, FORWARDING_ROOT_TAGS, fallthroughRoots, isEmitListener } from "./shared.js";
 import { indexedScript } from "./vue-api.js";
 
@@ -330,7 +330,7 @@ function inheritsAttrs(ctx: RuleContext): boolean {
     if (value?.type === "Literal") settings.push({ at, value: Boolean(value.value) });
   };
   for (const object of vueObjects(ctx, script)) read(object.end, object);
-  for (const call of setupMacroCalls(ctx, script, "defineOptions")) {
+  for (const { call } of setupMacros(ctx, script, "defineOptions")) {
     const options = call.arguments.at(0);
     if (options?.type === "ObjectExpression") read(call.start, options);
   }

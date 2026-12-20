@@ -3,16 +3,8 @@ import type { RuleContext } from "../../../../core/index.js";
 import { parentOf, scopeNode, staticString, type Node, type NodeOf } from "../../../../core/ast.js";
 import { parseScriptSync } from "../../../../core/internal/script.js";
 import { templateExpressionReferences } from "../../../../core/rule-authoring.js";
-import {
-  findVariable,
-  isThis,
-  macroProps,
-  optionProps,
-  setupMacros,
-  staticName,
-  vueObjects,
-  type DeclaredProp,
-} from "./prop-analysis.js";
+import { componentObjects, findProperty, isThis, setupMacros } from "./component-objects.js";
+import { macroProps, optionProps, type DeclaredProp } from "./prop-analysis.js";
 import {
   createReferenceExtractor,
   mergeReferences,
@@ -22,7 +14,7 @@ import {
   type PropertyReferences,
 } from "./prop-references.js";
 import { visitTemplateExpressions } from "./template-reads.js";
-import type { IndexedScript } from "./vue-api.js";
+import { findVariable, staticName, type IndexedScript } from "./vue-api.js";
 
 /** A declared prop or name that nothing in the component reads. */
 export interface UnusedProp {
@@ -46,7 +38,7 @@ const container = (): Container => ({ properties: [], references: [], propsRefer
  * them with only the `props` group enabled.
  */
 export function findUnusedProps(ctx: RuleContext, script: IndexedScript): UnusedProp[] {
-  const { setup, objects, innermost } = vueObjects(ctx, script);
+  const { objects, innermost } = componentObjects(ctx, script);
   const extractor = createReferenceExtractor(script);
   const setupContainer = container();
   const byObject = new Map<Node, Container>();
@@ -56,13 +48,13 @@ export function findUnusedProps(ctx: RuleContext, script: IndexedScript): Unused
   };
   let propsPattern: Node | undefined;
 
-  for (const { call, outer, declarator } of setupMacros(script, setup, "defineProps")) {
+  for (const { call, outer, declarator } of setupMacros(ctx, script, "defineProps", "statement")) {
     setupContainer.properties.push(...macroProps(script, call).filter((prop) => !prop.never));
     if (declarator?.init !== outer) continue;
     propsPattern = declarator.id;
     setupContainer.propsReferences.push(extractor.extractFromPattern(declarator.id));
   }
-  for (const { call, declarator } of setupMacros(script, setup, "defineModel")) {
+  for (const { call, declarator } of setupMacros(ctx, script, "defineModel", "statement")) {
     const nameNode = call.arguments[0]?.type === "Literal" ? call.arguments[0] : undefined;
     const name = nameNode ? String(nameNode.value) : "modelValue";
     if (declarator) setupContainer.references.push(referenceName(name));
@@ -184,13 +176,8 @@ function* watchHandlers(value: Node): Generator<Node> {
 
 /** A render function of a `functional: true` component also receives the props as `context.props`. */
 function isFunctional(object: NodeOf<"ObjectExpression">): boolean {
-  const option = object.properties.find(
-    (property) => property.type === "Property" && staticName(property) === "functional",
-  );
-  return (
-    option?.type === "Property" &&
-    !(option.value.type === "Literal" && option.value.value === false)
-  );
+  const option = findProperty(object, "functional");
+  return option !== undefined && !(option.value.type === "Literal" && option.value.value === false);
 }
 
 /**

@@ -7,11 +7,10 @@ import {
   type NodeOf,
 } from "../../../../core/ast.js";
 import { scriptMayName } from "../../../../core/internal/script-scope.js";
-import { componentScript, type ComponentScript } from "./component-script.js";
-import { findVariable, staticName } from "./composition-tracking.js";
+import { componentScript, type ComponentScript } from "./component-objects.js";
 import { refReferences, type RefReference } from "./ref-object-references.js";
 import { createRule, namePattern, report } from "./shared.js";
-import { indexedScript, type IndexedScript } from "./vue-api.js";
+import { findVariable, indexedScript, staticName, type IndexedScript } from "./vue-api.js";
 
 const RULE_ID = "vue/reactivity/no-ref-as-operand";
 const WHY = "Refs used as script operands must be unwrapped with .value.";

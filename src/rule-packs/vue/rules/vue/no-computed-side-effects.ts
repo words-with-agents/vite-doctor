@@ -13,11 +13,11 @@ import {
   isThis,
   type ComponentScript,
   type FunctionValue,
-} from "./component-script.js";
-import { findVariable, staticName, trackCompositionCalls } from "./composition-tracking.js";
+} from "./component-objects.js";
+import { trackCompositionCalls } from "./composition-tracking.js";
 import { lineColumnAt } from "../../../../core/internal/line-index.js";
 import { createRule, namePattern, report } from "./shared.js";
-import { indexedScript, type IndexedScript } from "./vue-api.js";
+import { findVariable, indexedScript, staticName, type IndexedScript } from "./vue-api.js";
 
 const RULE_ID = "vue/reactivity/no-computed-side-effects";
 const WHY =
