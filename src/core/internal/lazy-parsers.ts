@@ -11,7 +11,12 @@ export function loadTypeScript(): typeof TypeScript {
   return (typescript ??= require("typescript"));
 }
 
+// The build bundles compiler-sfc into its own chunk, which exports it as `default`. A run from
+// source, such as a test, loads the installed package.
 export function loadVueCompilerSfc(): VueCompilerSfc {
+  if (!import.meta.url.endsWith(".ts")) {
+    return (vueCompilerSfc ??= require("./vendor/compiler-sfc.mjs").default);
+  }
   if (!vueCompilerSfc) {
     // registerTS and the resolved compiler live in module scope. Keep both out of the host cache.
     const filename = require.resolve("@vue/compiler-sfc");
