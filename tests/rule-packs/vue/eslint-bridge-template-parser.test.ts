@@ -1,6 +1,19 @@
 import { afterEach, expect, test, vi } from "vite-plus/test";
-import { noRefAsOperand } from "../../../src/rule-packs/vue/rules/vue/index.ts";
+import { createEslintVueRule } from "../../../src/rule-packs/vue/rules/vue/shared.ts";
 import { runRuleFixture } from "../../../src/core/testkit.ts";
+
+// A test-only bridge: the shipped rule is native, and these tests cover the bridge's parsing.
+const refBridge = createEslintVueRule({
+  doctorId: "vue/reactivity/no-ref-as-operand",
+  eslintId: "vue/no-ref-as-operand",
+  meta: {
+    id: "vue/reactivity/no-ref-as-operand",
+    title: "Test bridge",
+    category: "reactivity",
+    severity: "error",
+    requires: { script: true, vue: true },
+  },
+});
 
 const tsParses = vi.hoisted(() => ({ count: 0 }));
 
@@ -19,7 +32,7 @@ afterEach(() => {
 
 test("the eslint-plugin-vue bridge parses template expressions without TypeScript", async () => {
   const result = await runRuleFixture({
-    rule: noRefAsOperand,
+    rule: refBridge,
     framework: "vue",
     files: {
       "app.vue": `<script setup lang="ts">
@@ -43,7 +56,7 @@ const doubled = count + 1
 
 test("the bridge keeps TypeScript for plain JavaScript script blocks only", async () => {
   const result = await runRuleFixture({
-    rule: noRefAsOperand,
+    rule: refBridge,
     framework: "vue",
     files: {
       "app.vue": `<script setup>

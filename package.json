@@ -81,16 +81,16 @@
   "dependencies": {
     "@shadcn/lint": "catalog:analysis",
     "@typescript-eslint/parser": "catalog:analysis",
-    "c12": "catalog:prod",
+    "confbox": "catalog:prod",
     "eslint": "catalog:analysis",
     "eslint-plugin-vue": "catalog:analysis",
+    "jiti": "catalog:prod",
     "oxc-parser": "catalog:analysis",
     "typescript": "catalog:analysis",
     "unimport": "catalog:prod",
     "unimport-nitro-v6": "catalog:prod",
     "unimport-nitro-v65": "catalog:prod",
-    "vue-eslint-parser": "catalog:analysis",
-    "vue-router": "catalog:prod"
+    "vue-eslint-parser": "catalog:analysis"
   },
   "devDependencies": {
     "@jridgewell/trace-mapping": "catalog:prod",
@@ -131,7 +131,8 @@
     "vite": "catalog:build",
     "vite-plus": "catalog:build",
     "vue": "catalog:frontend",
-    "yaml": "catalog:prod"
+    "yaml": "catalog:prod",
+    "vue-router": "catalog:prod"
   },
   "peerDependencies": {
     "nuxt": ">=4.1.0",

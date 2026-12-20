@@ -1,4 +1,7 @@
-import { Linter } from "eslint";
+import {
+  ShadcnLinter,
+  type LintMessage,
+} from "../../../src/rule-packs/design-system/rules/shadcn-runner.ts";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import {
   designSystemRules,
@@ -869,7 +872,7 @@ test("reports an evidence gap when ESLint cannot parse an SFC that Doctor parsed
     line: 1,
     column: 1,
   };
-  vi.spyOn(Linter.prototype, "verify").mockReturnValue([fatal] as Linter.LintMessage[]);
+  vi.spyOn(ShadcnLinter.prototype, "verify").mockReturnValue([fatal] as LintMessage[]);
   const result = await runProjectFixture({
     framework: "vue",
     dependencies: tailwind,

@@ -624,16 +624,16 @@ function verifyExports() {
   assert.deepEqual(Object.keys(manifest.dependencies).sort(), [
     "@shadcn/lint",
     "@typescript-eslint/parser",
-    "c12",
+    "confbox",
     "eslint",
     "eslint-plugin-vue",
+    "jiti",
     "oxc-parser",
     "typescript",
     "unimport",
     "unimport-nitro-v6",
     "unimport-nitro-v65",
     "vue-eslint-parser",
-    "vue-router",
   ]);
   const subpaths = Object.keys(manifest.exports).filter((subpath) => subpath !== "./package.json");
   const specifiers = subpaths.map((subpath) =>

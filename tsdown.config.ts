@@ -65,9 +65,10 @@ export default defineConfig({
       "@typescript-eslint/parser",
       // Only a side-effect import in ast.d.mts, left by the types that import it.
       "@vue/compiler-sfc",
-      "c12",
+      "confbox",
       "eslint",
       "eslint-plugin-vue",
+      "jiti",
       "nuxt",
       "oxc-parser",
       "typescript",
@@ -76,7 +77,6 @@ export default defineConfig({
       "unimport-nitro-v65",
       "vite",
       "vue-eslint-parser",
-      "vue-router",
     ],
   },
   plugins: [

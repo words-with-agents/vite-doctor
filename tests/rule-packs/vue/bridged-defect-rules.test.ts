@@ -10,11 +10,17 @@ import {
 } from "../../../src/rule-packs/vue/rules/vue/index.ts";
 import { runProjectFixture, runRuleFixture } from "../../../src/core/testkit.ts";
 
+const nativeRules = new Set<DoctorRule>([
+  noVIfWithVFor,
+  noDuplicateAttrInheritance,
+  noRequiredPropWithDefault,
+]);
+
 async function lines(rule: DoctorRule, source: string) {
   const result = await runRuleFixture({ rule, framework: "vue", files: { "app.vue": source } });
   for (const diagnostic of result.diagnostics) {
     expect(diagnostic.ruleId).toBe(rule.meta.id);
-    expect(diagnostic.tags).toContain("eslint-plugin-vue");
+    if (!nativeRules.has(rule)) expect(diagnostic.tags).toContain("eslint-plugin-vue");
   }
   return result.diagnostics.map((diagnostic) => diagnostic.range?.line);
 }

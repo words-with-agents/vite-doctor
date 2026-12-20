@@ -1,4 +1,4 @@
-import type { Linter } from "eslint";
+import type { LintMessage } from "./shadcn-runner.js";
 import { baseUtility, splitVariants } from "./tailwind.js";
 
 // Template groups and upstream data can each be missing, so every key is optional.
@@ -251,7 +251,7 @@ function interpolate(template: string, data: MessageData): string {
  */
 export function designSystemCopy(
   rule: string,
-  message: Linter.LintMessage,
+  message: LintMessage,
   templates: Record<string, string>,
   docsUrl: string,
   report?: {
@@ -368,7 +368,7 @@ export function designSystemCopy(
  * when a custom message replaced the upstream text.
  */
 export function findingData(
-  message: Linter.LintMessage,
+  message: LintMessage,
   templates: Record<string, string>,
 ): { template: ParsedTemplate; data: MessageData } | undefined {
   const text = message.messageId ? templates[message.messageId] : undefined;
@@ -388,7 +388,7 @@ function stringData(data: Record<string, unknown> = {}): MessageData {
   );
 }
 
-function customCopy(message: Linter.LintMessage, docsUrl: string): { why: string; fix: string } {
+function customCopy(message: LintMessage, docsUrl: string): { why: string; fix: string } {
   const why = message.message.trim();
   const normalizedWhy = why.replace(/\s+/g, " ");
   const suggested = message.suggestions?.[0]?.desc.trim();
