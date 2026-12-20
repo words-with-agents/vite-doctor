@@ -40,7 +40,7 @@ export const noAssertionlessTest = createRule({
     title: "Make every test assert something",
     description:
       "Report a `test` or `it` whose body makes no assertion: no `expect`, `expect.assertions`, `assert*`, `expectTypeOf` or snapshot matcher, and no call to a same-file helper that asserts.",
-    why: "A test with no assertion passes whenever its body does not throw, so it keeps passing after the behavior it names breaks. Doctor stays silent when it cannot prove the absence: a body that is one awaited call (a deliberate does-not-throw test), a `done` callback, an awaited `vi.waitFor` or `vi.waitUntil`, a Testing Library query or Cypress command, a promise that settles only on an event, a call to an imported helper that may assert, and a file whose `afterEach` or `afterAll` asserts. Statically skipped tests are not tests that must assert.",
+    why: "A test with no assertion passes whenever its body does not throw, so it keeps passing after the behavior it names breaks. Doctor stays silent when it cannot prove the absence: a body that is one awaited call (a deliberate does-not-throw test), a `done` callback, an awaited `vi.waitFor` or `vi.waitUntil`, a Testing Library query or Cypress command, a promise that settles only on an event, a call to an imported helper that may assert, and a file or suite whose `afterEach` or `afterAll` asserts. Statically skipped tests are not tests that must assert.",
     recommendedReplacement:
       "Assert the outcome the test name promises. When the point is that a call does not throw, make the test that one awaited call, or assert `expect(() => run()).not.toThrow()`.",
     examples: [
@@ -66,9 +66,17 @@ export const noAssertionlessTest = createRule({
       Program() {
         if (TYPE_TEST_FILE.test(ctx.file.path)) return;
         const analysis = testAnalysis(ctx);
-        if (!analysis?.cases.length || fileAssertsInHooks(analysis)) return;
+        if (!analysis?.cases.length || assertsInHooks(analysis.scope.ast.body, analysis)) return;
+        const covered = new Set<Node>();
+        for (const [suite, disabled] of analysis.suites) {
+          if (
+            disabled ||
+            (suite.body?.type === "BlockStatement" && assertsInHooks(suite.body.body, analysis))
+          )
+            covered.add(suite);
+        }
         for (const { call, fn, disabled } of analysis.cases) {
-          if (disabled || !fn.body) continue;
+          if (disabled || !fn.body || inSuite(call, covered, analysis)) continue;
           if (
             hasDoneCallback(fn) ||
             isSingleAwaitedCall(fn) ||
@@ -98,9 +106,15 @@ function writesGlobal(target: Node, analysis: TestAnalysis): boolean {
   return root.type === "Identifier" && analysis.scope.references.get(root)?.resolved === null;
 }
 
-function fileAssertsInHooks(analysis: TestAnalysis): boolean {
+function inSuite(call: Node, suites: Set<Node>, { parents }: TestAnalysis): boolean {
+  for (let node = parents.get(call); node; node = parents.get(node))
+    if (suites.has(node)) return true;
+  return false;
+}
+
+function assertsInHooks(statements: readonly Node[], analysis: TestAnalysis): boolean {
   const { scope } = analysis;
-  return scope.ast.body.some((statement) => {
+  return statements.some((statement) => {
     if (statement.type !== "ExpressionStatement" || statement.expression.type !== "CallExpression")
       return false;
     const api = vitestApi(scope, statement.expression.callee);

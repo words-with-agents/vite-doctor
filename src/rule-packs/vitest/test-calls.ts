@@ -27,6 +27,7 @@ export function testAnalysis(ctx: RuleContext) {
     const scope = fileScriptScope(ctx);
     if (!scope) return;
     const cases: TestCase[] = [];
+    const suites = new Map<FunctionNode, boolean>();
     const parents = new Map<Node, Node>();
     const contexts = new Set<Node>();
     walk(scope.ast, (node, parent) => {
@@ -38,16 +39,18 @@ export function testAnalysis(ctx: RuleContext) {
       const secondFn = resolveFunction(scope, second);
       const fn = secondFn ?? resolveFunction(scope, third);
       if (!fn) return;
+      const disabled = registration.disabled || disabledOptions(secondFn ? third : second);
+      if (registration.suite) {
+        // A shared callback can register the same tests in both active and skipped suites.
+        suites.set(fn, disabled && suites.get(fn) !== false);
+        return;
+      }
       const { contextIndex } = registration;
       const param = contextIndex === undefined ? undefined : fn.params[contextIndex];
       if (param) contexts.add(param.type === "AssignmentPattern" ? param.left : param);
-      cases.push({
-        call: node,
-        fn,
-        disabled: registration.disabled || disabledOptions(secondFn ? third : second),
-      });
+      cases.push({ call: node, fn, disabled });
     });
-    return { scope, cases, parents, contexts };
+    return { scope, cases, suites, parents, contexts };
   });
 }
 
@@ -58,7 +61,8 @@ function testRegistration(scope: ScriptScope, callee: Node) {
   let conditional = false;
   for (;;) {
     const api = vitestApi(scope, current);
-    if (api === "test" || api === "it") return { contextIndex, disabled };
+    const suite = api === "describe" || api === "suite";
+    if (suite || api === "test" || api === "it") return { contextIndex, disabled, suite };
     if (current.type === "MemberExpression") {
       const modifier = memberName(current);
       if (!modifier || !MODIFIERS.has(modifier)) return;

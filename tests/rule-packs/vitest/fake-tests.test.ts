@@ -85,6 +85,40 @@ test('e', () => { run() })
     ).toEqual([]);
   });
 
+  test("limits hook assertions to tests in the same suite and its children", async () => {
+    expect(
+      await codes(`
+import { describe as group, afterEach } from 'vitest'
+import * as v from 'vitest'
+const runTest = () => { run() }
+group('resource', () => {
+  test('dispose', runTest)
+  group('nested', () => { test('dispose nested', runTest) })
+  afterEach(() => { expect(leaks()).toEqual([]) })
+})
+v.suite('other', () => {
+  v.afterAll(() => { expect(leaks()).toEqual([]) })
+  test('dispose', runTest)
+})
+group('sibling', () => { test('uncovered', runTest) })
+`),
+    ).toEqual(["VITEST0003"]);
+  });
+
+  test("skips disabled suites without hiding a second, active registration", async () => {
+    expect(
+      await codes(`
+import { describe, suite } from 'vitest'
+describe.skip('disabled', () => { test('a', () => {}) })
+suite.skipIf(true)('conditional', () => { test('b', () => {}) })
+describe('options', { skip: true }, () => { test('c', () => {}) })
+const shared = () => { test('d', () => {}) }
+describe('enabled', shared)
+describe.skip('also disabled', shared)
+`),
+    ).toEqual(["VITEST0003"]);
+  });
+
   test("stays quiet for type tests, awaited setup calls and helpers destructured from a call", async () => {
     expect(
       await codes("", {
