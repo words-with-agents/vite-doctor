@@ -2,11 +2,14 @@ import { matchesGlob } from "node:path";
 import { dirname, relative, resolve } from "pathe";
 import { valid } from "semver";
 import { parse } from "yaml";
-import type { Expression, JsonSourceFile } from "typescript";
-import { loadTypeScript } from "../../core/internal/lazy-parsers.js";
+import type { Program } from "oxc-parser";
+import { unwrapExpression, TYPE_AND_PARENS, type Node, type NodeOf } from "../../core/ast.js";
+import { parseScriptSync } from "../../core/internal/script.js";
 import type { RuleContext, SourceRange } from "../../core/primitives.js";
 import { isRecord } from "../../core/internal/utils.js";
 import { parsePackageManifest, type PackageManifest } from "./package-artifacts/manifest.js";
+
+type ObjectProperty = NodeOf<"ObjectExpression">["properties"][number];
 
 export type DependencyField =
   | "dependencies"
@@ -167,37 +170,36 @@ export function manifestPropertyRange(
   text: string,
   path: readonly (string | number)[],
 ): SourceRange | undefined {
-  const ts = loadTypeScript();
   const key = `package:manifest-source:${file}`;
-  let source = ctx.cache.get<JsonSourceFile>(key);
-  if (!source) {
-    source = ts.parseJsonText(file, text);
-    ctx.cache.set(key, source);
+  let program = ctx.cache.get<Program>(key);
+  if (!program) {
+    // The parentheses make the text one expression; every offset is one past the file's.
+    program = parseScriptSync(file, `(${text}\n)`, { lang: "js", sourceType: "script" }).program;
+    ctx.cache.set(key, program);
   }
-  const statement = source.statements.at(0);
-  if (!statement || !ts.isExpressionStatement(statement)) return;
-  let value: Expression = statement.expression;
+  const statement = program.body.at(0);
+  if (statement?.type !== "ExpressionStatement") return;
+  let value: Node = unwrapExpression(statement.expression, TYPE_AND_PARENS);
+  const range = (node: Node) =>
+    ctx.helpers.rangeFromOffsets(file, text, node.start - 1, node.end - 1);
   for (const [index, name] of path.entries()) {
+    const last = index === path.length - 1;
     if (typeof name === "number") {
-      if (!ts.isArrayLiteralExpression(value)) return;
+      if (value.type !== "ArrayExpression") return;
       const element = value.elements.at(name);
-      if (!element) return;
-      if (index === path.length - 1)
-        return ctx.helpers.rangeFromOffsets(file, text, element.getStart(source), element.end);
+      if (!element || element.type === "SpreadElement") return;
+      if (last) return range(element);
       value = element;
       continue;
     }
-    if (!ts.isObjectLiteralExpression(value)) return;
-    const property = value.properties.findLast(
+    if (value.type !== "ObjectExpression") return;
+    const property: ObjectProperty | undefined = value.properties.findLast(
       (member) =>
-        ts.isPropertyAssignment(member) &&
-        ts.isStringLiteral(member.name) &&
-        member.name.text === name,
+        member.type === "Property" && member.key.type === "Literal" && member.key.value === name,
     );
-    if (!property || !ts.isPropertyAssignment(property)) return;
-    if (index === path.length - 1)
-      return ctx.helpers.rangeFromOffsets(file, text, property.getStart(source), property.end);
-    value = property.initializer;
+    if (property?.type !== "Property") return;
+    if (last) return range(property);
+    value = property.value;
   }
 }
 

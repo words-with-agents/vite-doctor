@@ -1,4 +1,7 @@
-import { loadConfig } from "c12";
+import { existsSync, statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { extname, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { defu } from "defu";
 import type {
   DoctorExtends,
@@ -111,18 +114,70 @@ export interface LoadDoctorConfigOptions {
   configFile?: string;
 }
 
+const dataParsers = new Map<string, "parseJSONC" | "parseJSON5" | "parseYAML" | "parseTOML">([
+  [".jsonc", "parseJSONC"],
+  [".json5", "parseJSON5"],
+  [".yaml", "parseYAML"],
+  [".yml", "parseYAML"],
+  [".toml", "parseTOML"],
+]);
+const CONFIG_EXTENSIONS = [
+  ".js",
+  ".ts",
+  ".mjs",
+  ".cjs",
+  ".mts",
+  ".cts",
+  ".json",
+  ...dataParsers.keys(),
+];
+let importCounter = 0;
+
+function findConfigFile(options: LoadDoctorConfigOptions): string | undefined {
+  const bases = options.configFile
+    ? [resolve(options.cwd, options.configFile)]
+    : ["doctor.config", ".config/doctor", ".config/doctor.config"].map((base) =>
+        resolve(options.cwd, base),
+      );
+  for (const base of bases) {
+    for (const ext of ["", ...CONFIG_EXTENSIONS]) {
+      const file = base + ext;
+      if (existsSync(file) && statSync(file).isFile()) return file;
+    }
+  }
+  return undefined;
+}
+
+async function readConfigFile(file: string): Promise<DoctorConfig | undefined> {
+  const ext = extname(file);
+  if (ext === ".json") return JSON.parse(await readFile(file, "utf8"));
+  const parser = dataParsers.get(ext);
+  if (parser) {
+    const parse = (await import("confbox"))[parser];
+    return parse<DoctorConfig>(await readFile(file, "utf8"));
+  }
+  if (ext === ".ts" || ext === ".mts" || ext === ".cts") {
+    const { createJiti } = await import("jiti");
+    const jiti = createJiti(import.meta.url, { moduleCache: false });
+    const config = await jiti.import<DoctorConfig | (() => DoctorConfig)>(file, { default: true });
+    return typeof config === "function" ? config() : config;
+  }
+  const url = pathToFileURL(file);
+  url.search = `_${++importCounter}`;
+  const mod = await import(url.href);
+  const config = "default" in mod ? mod.default : mod;
+  return typeof config === "function" ? await config() : config;
+}
+
 export async function loadDoctorConfig(options: LoadDoctorConfigOptions): Promise<DoctorConfig> {
-  const result = await loadConfig<DoctorConfig>({
-    configFile: options.configFile ?? "doctor.config",
-    configFileRequired: Boolean(options.configFile),
-    cwd: options.cwd,
-    dotenv: false,
-    globalRc: false,
-    extend: false,
-    name: "doctor",
-  });
-  const rawAnalyses = result.layers?.[0]?.config?.analyses;
-  const analyses = rawAnalyses === undefined ? options.defaults?.analyses : rawAnalyses;
-  const config = defu(result.config, options.defaults ?? {});
+  const file = findConfigFile(options);
+  if (!file && options.configFile) {
+    throw new Error(
+      `Required config (${resolve(options.cwd, options.configFile)}) cannot be resolved.`,
+    );
+  }
+  const loaded = file ? await readConfigFile(file) : undefined;
+  const analyses = loaded?.analyses === undefined ? options.defaults?.analyses : loaded.analyses;
+  const config = defu({ ...loaded }, options.defaults ?? {});
   return analyses === undefined ? config : { ...config, analyses };
 }

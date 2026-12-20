@@ -24,7 +24,16 @@ import {
 import { createNuxtProjectInventory, normalizeNuxtModuleSources } from "./nuxt-inventory.js";
 import { detectNuxtModuleDefinitions } from "./nuxt-module-inventory.js";
 import { ProjectFileWalk, rememberProjectFileWalk } from "./project-files.js";
-import { loadTypeScript } from "./lazy-parsers.js";
+import { parseScriptSync } from "./script.js";
+import {
+  propertyKey,
+  staticString,
+  unwrapExpression,
+  walk,
+  type Node,
+  type NodeOf,
+  type WrapperSet,
+} from "../ast.js";
 import { pascalCase } from "./component-facts.js";
 import { isRecord, readJson, readFileSyncIfExists } from "./utils.js";
 import {
@@ -491,30 +500,26 @@ function isNuxtLayerAppRoot(
   });
 }
 
-function readNuxtExtendsValues(config: string): string[] {
-  const ts = loadTypeScript();
-  const source = ts.createSourceFile("nuxt.config.ts", config, ts.ScriptTarget.Latest, true);
+export function readNuxtExtendsValues(config: string): string[] {
+  const { program } = parseScriptSync("nuxt.config.ts", config, {
+    lang: "ts",
+    sourceType: "module",
+  });
   const values: string[] = [];
-  const visit = (node: import("typescript").Node) => {
-    if (ts.isPropertyAssignment(node)) {
-      const name = node.name;
-      const key = ts.isIdentifier(name) || ts.isStringLiteral(name) ? name.text : undefined;
-      if (key === "extends") {
-        const value = node.initializer;
-        if (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)) {
-          values.push(value.text);
-        } else if (ts.isArrayLiteralExpression(value)) {
-          for (const element of value.elements) {
-            if (ts.isStringLiteral(element) || ts.isNoSubstitutionTemplateLiteral(element)) {
-              values.push(element.text);
-            }
-          }
-        }
+  walk(program, (node) => {
+    if (node.type !== "Property" || node.kind !== "init" || node.method || node.shorthand) return;
+    if (node.key.type !== "Identifier" && node.key.type !== "Literal") return;
+    if (propertyKey(node.key, node.computed) !== "extends") return;
+    const { value } = node;
+    const single = staticString(value);
+    if (single !== undefined) values.push(single);
+    else if (value.type === "ArrayExpression") {
+      for (const element of value.elements) {
+        const text = staticString(element);
+        if (text !== undefined) values.push(text);
       }
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
+  });
   return values;
 }
 
@@ -529,116 +534,114 @@ function registersDoctorModule(appRoot: string, nuxt: NuxtProjectInfo): boolean 
   );
 }
 
-function registersDoctorModuleInConfig(config: string | null): boolean {
-  if (!config) return false;
-  const ts = loadTypeScript();
-  const source = ts.createSourceFile("nuxt.config.ts", config, ts.ScriptTarget.Latest, true);
-  type Expr = import("typescript").Expression;
-  type Scope = { parent: Scope | null; bindings: Map<string, Expr> };
-  const nodeScopes = new WeakMap<import("typescript").Node, Scope>();
-  const rootScope: Scope = { parent: null, bindings: new Map() };
-  const scopeNodes = new Set([
-    ts.SyntaxKind.SourceFile,
-    ts.SyntaxKind.Block,
-    ts.SyntaxKind.ModuleBlock,
-    ts.SyntaxKind.CatchClause,
-  ]);
-  const collectScopes = (node: import("typescript").Node, scope: Scope) => {
-    const current =
-      scopeNodes.has(node.kind) && node !== source
-        ? { parent: scope, bindings: new Map<string, Expr>() }
-        : scope;
-    nodeScopes.set(node, current);
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-      current.bindings.set(node.name.text, node.initializer);
-    }
-    ts.forEachChild(node, (child) => collectScopes(child, current));
-  };
-  collectScopes(source, rootScope);
+/** Wrappers a Nuxt config can put around its object: parentheses, `as`, `<T>` and `satisfies`. */
+const CONFIG_WRAPPERS: WrapperSet = new Set([
+  "ParenthesizedExpression",
+  "TSAsExpression",
+  "TSTypeAssertion",
+  "TSSatisfiesExpression",
+]);
 
-  const resolve = (name: string, scope: Scope | null | undefined): Expr | undefined => {
+export function registersDoctorModuleInConfig(config: string | null): boolean {
+  if (!config) return false;
+  const { program } = parseScriptSync("nuxt.config.ts", config, {
+    lang: "ts",
+    sourceType: "module",
+  });
+  type Scope = { parent: Scope | null; bindings: Map<string, Node> };
+  const nodeScopes = new WeakMap<Node, Scope>();
+  const rootScope: Scope = { parent: null, bindings: new Map() };
+  const scopeNodes = new Set<string>(["BlockStatement", "TSModuleBlock", "CatchClause"]);
+  walk(program, (node, parent) => {
+    const outer = (parent && nodeScopes.get(parent)) || rootScope;
+    const current: Scope = scopeNodes.has(node.type)
+      ? { parent: outer, bindings: new Map() }
+      : outer;
+    nodeScopes.set(node, current);
+    if (node.type === "VariableDeclarator" && node.id.type === "Identifier" && node.init) {
+      current.bindings.set(node.id.name, node.init);
+    }
+  });
+
+  const resolve = (name: string, scope: Scope | null | undefined): Node | undefined => {
     for (let current = scope; current; current = current.parent) {
       const binding = current.bindings.get(name);
       if (binding) return binding;
     }
     return undefined;
   };
-  const resolving = new Set<Expr>();
-  const hasDoctorModule = (value: Expr, scope: Scope | undefined): boolean => {
-    if (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)) {
-      return value.text === "vite-doctor/nuxt";
-    }
-    if (ts.isIdentifier(value)) {
-      const binding = resolve(value.text, scope);
-      if (!binding || resolving.has(binding)) return false;
-      resolving.add(binding);
-      const found = hasDoctorModule(binding, nodeScopes.get(binding));
-      resolving.delete(binding);
-      return found;
-    }
-    if (ts.isArrayLiteralExpression(value)) {
+  const resolving = new Set<Node>();
+  const viaBinding = (
+    identifier: NodeOf<"Identifier">,
+    scope: Scope | undefined,
+    inspect: (value: Node, scope: Scope | undefined) => boolean,
+  ): boolean => {
+    const binding = resolve(identifier.name, scope);
+    if (!binding || resolving.has(binding)) return false;
+    resolving.add(binding);
+    const found = inspect(binding, nodeScopes.get(binding));
+    resolving.delete(binding);
+    return found;
+  };
+  const hasDoctorModule = (value: Node, scope: Scope | undefined): boolean => {
+    const text = staticString(value);
+    if (text !== undefined) return text === "vite-doctor/nuxt";
+    if (value.type === "Identifier") return viaBinding(value, scope, hasDoctorModule);
+    if (value.type === "ArrayExpression") {
       return value.elements.some((element) =>
-        ts.isSpreadElement(element)
-          ? hasDoctorModule(element.expression, scope)
-          : element.kind !== ts.SyntaxKind.OmittedExpression && hasDoctorModule(element, scope),
+        element?.type === "SpreadElement"
+          ? hasDoctorModule(element.argument, scope)
+          : element !== null && hasDoctorModule(element, scope),
       );
     }
     return false;
   };
-  const inspectConfig = (value: Expr, scope: Scope | undefined): boolean => {
-    if (
-      ts.isParenthesizedExpression(value) ||
-      ts.isAsExpression(value) ||
-      ts.isTypeAssertionExpression(value) ||
-      ts.isSatisfiesExpression(value)
-    ) {
-      return inspectConfig(value.expression, scope);
-    }
-    if (ts.isIdentifier(value)) {
-      const binding = resolve(value.text, scope);
-      if (!binding || resolving.has(binding)) return false;
-      resolving.add(binding);
-      const found = inspectConfig(binding, nodeScopes.get(binding));
-      resolving.delete(binding);
-      return found;
-    }
-    if (ts.isCallExpression(value)) {
+  const inspectConfig = (input: Node, scope: Scope | undefined): boolean => {
+    const value = unwrapExpression(input, CONFIG_WRAPPERS);
+    if (value.type === "Identifier") return viaBinding(value, scope, inspectConfig);
+    if (value.type === "CallExpression") {
       return value.arguments.some((arg) => inspectConfig(arg, scope));
     }
-    if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) {
-      if (ts.isBlock(value.body)) {
-        return value.body.statements.some((statement) =>
-          ts.isReturnStatement(statement) && statement.expression
-            ? inspectConfig(statement.expression, nodeScopes.get(statement))
+    if (value.type === "ArrowFunctionExpression" || value.type === "FunctionExpression") {
+      const { body } = value;
+      if (body?.type === "BlockStatement") {
+        return body.body.some((statement) =>
+          statement.type === "ReturnStatement" && statement.argument
+            ? inspectConfig(statement.argument, nodeScopes.get(statement))
             : false,
         );
       }
-      return inspectConfig(value.body, nodeScopes.get(value.body));
+      return body ? inspectConfig(body, nodeScopes.get(body)) : false;
     }
-    if (!ts.isObjectLiteralExpression(value)) return false;
+    if (value.type !== "ObjectExpression") return false;
     return value.properties.some((property) => {
-      if (ts.isPropertyAssignment(property)) {
-        const name = property.name.getText(source).replace(/["']/g, "");
-        return name === "modules" ? hasDoctorModule(property.initializer, scope) : false;
-      }
-      return ts.isShorthandPropertyAssignment(property) && property.name.text === "modules"
-        ? hasDoctorModule(property.name, nodeScopes.get(property))
-        : false;
+      if (property.type !== "Property" || property.kind !== "init" || property.method) return false;
+      if (propertyKey(property.key, property.computed) !== "modules" || property.computed)
+        return false;
+      return property.shorthand
+        ? hasDoctorModule(property.value, nodeScopes.get(property))
+        : hasDoctorModule(property.value, scope);
     });
   };
-  for (const statement of source.statements) {
-    if (ts.isExportAssignment(statement)) {
+  for (const statement of program.body) {
+    if (statement.type === "ExportDefaultDeclaration") {
+      if (inspectConfig(statement.declaration, nodeScopes.get(statement))) return true;
+      continue;
+    }
+    if (statement.type === "TSExportAssignment") {
       if (inspectConfig(statement.expression, nodeScopes.get(statement))) return true;
       continue;
     }
     if (
-      ts.isExpressionStatement(statement) &&
-      ts.isBinaryExpression(statement.expression) &&
-      statement.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-      ts.isPropertyAccessExpression(statement.expression.left) &&
-      ts.isIdentifier(statement.expression.left.expression) &&
-      statement.expression.left.expression.text === "module" &&
-      statement.expression.left.name.text === "exports" &&
+      statement.type === "ExpressionStatement" &&
+      statement.expression.type === "AssignmentExpression" &&
+      statement.expression.operator === "=" &&
+      statement.expression.left.type === "MemberExpression" &&
+      !statement.expression.left.computed &&
+      statement.expression.left.object.type === "Identifier" &&
+      statement.expression.left.object.name === "module" &&
+      statement.expression.left.property.type === "Identifier" &&
+      statement.expression.left.property.name === "exports" &&
       inspectConfig(statement.expression.right, nodeScopes.get(statement))
     )
       return true;

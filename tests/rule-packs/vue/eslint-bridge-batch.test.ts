@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vite-plus/test";
-import { noMutatingProps, noRefAsOperand } from "../../../src/rule-packs/vue/rules/vue/index.ts";
+import { noMutatingProps } from "../../../src/rule-packs/vue/rules/vue/index.ts";
 import { createEslintVueRule } from "../../../src/rule-packs/vue/rules/vue/shared.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
 
@@ -48,6 +48,19 @@ const lossBridge = createEslintVueRule({
   },
 });
 
+// A test-only bridge: the shipped rule is native, and these tests cover the bridge's parsing.
+const refBridge = createEslintVueRule({
+  doctorId: "vue/reactivity/no-ref-as-operand",
+  eslintId: "vue/no-ref-as-operand",
+  meta: {
+    id: "vue/reactivity/no-ref-as-operand",
+    title: "Test bridge",
+    category: "reactivity",
+    severity: "error",
+    requires: { script: true, vue: true },
+  },
+});
+
 const source = `<script setup lang="ts">
 import { ref } from 'vue'
 const props = defineProps<{ item: { name: string } }>()
@@ -67,7 +80,7 @@ function located(result: Awaited<ReturnType<typeof runProjectFixture>>) {
 test("bridged rules on one file share one eslint parse and each report their own messages", async () => {
   const result = await runProjectFixture({
     framework: "vue",
-    rules: [noRefAsOperand, propsBridge],
+    rules: [refBridge, propsBridge],
     files: { "app.vue": source },
   });
 
@@ -87,7 +100,7 @@ test("bridged rules on one file share one eslint parse and each report their own
 test("each bridged rule keeps its own options and severity inside a shared batch", async () => {
   const result = await runProjectFixture({
     framework: "vue",
-    rules: [noRefAsOperand, propsBridge],
+    rules: [refBridge, propsBridge],
     files: { "app.vue": source },
     config: { rules: { [propsRuleId]: ["warn", { shallowOnly: true }] } },
   });
@@ -102,7 +115,7 @@ test("each bridged rule keeps its own options and severity inside a shared batch
 test("disabling or suppressing one bridged rule leaves the others reporting", async () => {
   const disabled = await runProjectFixture({
     framework: "vue",
-    rules: [noRefAsOperand, propsBridge],
+    rules: [refBridge, propsBridge],
     files: { "app.vue": source },
     config: { rules: { [propsRuleId]: "off" } },
   });
@@ -110,7 +123,7 @@ test("disabling or suppressing one bridged rule leaves the others reporting", as
 
   const suppressed = await runProjectFixture({
     framework: "vue",
-    rules: [noRefAsOperand, propsBridge],
+    rules: [refBridge, propsBridge],
     files: {
       "app.vue": source.replace(
         "const doubled",

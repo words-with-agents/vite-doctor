@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { Visitor, type Node, type ObjectExpression, type Program } from "oxc-parser";
 import type { DoctorSerializableConfig } from "../primitives.js";
-import { loadTypeScript } from "./lazy-parsers.js";
+import { namesDoctorKeyInMalformedSource } from "./malformed-config-scan.js";
 import { lineColumnAt } from "./line-index.js";
 import { parseScriptSync } from "./script.js";
 import { analyzeScriptProgram, type ScopeReference } from "./script-scope.js";
@@ -32,7 +32,7 @@ export function readViteConfigDoctor(
   });
   const error = errors.find((item) => item.severity === "Error");
   if (error) {
-    if (!malformedConfigNamesDoctorKey(file, source)) return undefined;
+    if (!namesDoctorKeyInMalformedSource(source)) return undefined;
     throw indeterminate(source, error.labels[0]?.start ?? 0, "could not parse the file");
   }
   // Config that never names the key can only supply it through a computed key, so other export
@@ -142,47 +142,6 @@ function namesDoctorKey(program: Program): boolean {
     },
   }).visit(program);
   return found;
-}
-
-function malformedConfigNamesDoctorKey(file: string, source: string): boolean {
-  const ts = loadTypeScript();
-  const program = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-  const name = (
-    node: import("typescript").Node | undefined,
-    computed = false,
-  ): string | undefined => {
-    if (!node) return undefined;
-    if (ts.isComputedPropertyName(node)) return name(node.expression, true);
-    if (
-      ts.isParenthesizedExpression(node) ||
-      ts.isAsExpression(node) ||
-      ts.isTypeAssertionExpression(node) ||
-      ts.isSatisfiesExpression(node) ||
-      ts.isNonNullExpression(node)
-    )
-      return name(node.expression, computed);
-    if (ts.isStringLiteralLike(node) || (!computed && ts.isIdentifier(node))) return node.text;
-    return undefined;
-  };
-  const visit = (node: import("typescript").Node): true | undefined => {
-    const key = ts.isBindingElement(node)
-      ? ts.isObjectBindingPattern(node.parent) && !node.dotDotDotToken
-        ? (node.propertyName ?? node.name)
-        : undefined
-      : ts.isObjectLiteralElementLike(node) ||
-          ts.isClassElement(node) ||
-          ts.isPropertyAccessExpression(node)
-        ? node.name
-        : undefined;
-    if (
-      name(key) === "doctor" ||
-      (ts.isElementAccessExpression(node) && name(node.argumentExpression, true) === "doctor") ||
-      (ts.isIdentifier(node) && node.text === "defineDoctorConfig")
-    )
-      return true;
-    return ts.forEachChild(node, visit);
-  };
-  return visit(program) === true;
 }
 
 const commonJsMetadata = new Set(["filename", "id", "loaded", "path"]);

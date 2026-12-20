@@ -1,4 +1,3 @@
-import { SUPPORTED_EXTENSIONS } from "c12";
 import { dirname, join, relative, resolve } from "pathe";
 import { minVersion, satisfies, valid, validRange } from "semver";
 import type { RuleContext } from "../../../../core/index.js";
@@ -276,6 +275,21 @@ function sourceOption(
     readExportedNuxtOption(config.file, config.text, name, nested, true),
   );
 }
+
+const SUPPORTED_EXTENSIONS = [
+  ".js",
+  ".ts",
+  ".mjs",
+  ".cjs",
+  ".mts",
+  ".cts",
+  ".json",
+  ".jsonc",
+  ".json5",
+  ".yaml",
+  ".yml",
+  ".toml",
+];
 
 function readConfig(ctx: RuleContext, root: string) {
   for (const base of ["nuxt.config", ".config/nuxt", ".config/nuxt.config"]) {
