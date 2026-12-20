@@ -2,6 +2,30 @@ import { expect, test } from "vite-plus/test";
 import { runRuleFixture } from "../../../src/core/testkit.ts";
 import { returnNavigateToInMiddleware } from "../../../src/rule-packs/nuxt/rules/nuxt/return-navigate-to-in-middleware.ts";
 
+test.each([false, true])(
+  "withholds a return when modules can replace the implicit guard (partial manifest: %s)",
+  async (partial) => {
+    const result = await runRuleFixture({
+      framework: "nuxt",
+      rule: returnNavigateToInMiddleware,
+      files: {
+        "nuxt.config.ts": "export default defineNuxtConfig({ modules: [() => {}] })",
+        ...(partial && {
+          ".nuxt/doctor.manifest.json": JSON.stringify({
+            generatedAt: new Date(Date.now() + 60_000).toISOString(),
+            autoImportEnabled: true,
+            autoImportHasResolver: true,
+          }),
+        }),
+        "app/middleware/guard.ts":
+          "export default defineNuxtRouteMiddleware(() => { navigateTo('/x'); console.log('next') })",
+      },
+    });
+    expect(result.diagnostics).toHaveLength(1);
+    expect(result.diagnostics[0]?.fix).toBeFalsy();
+  },
+);
+
 test.each([
   [false, true, true],
   [true, true, false],
