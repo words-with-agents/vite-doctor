@@ -651,9 +651,6 @@ function verifyExports() {
     "jiti",
     "oxc-parser",
     "typescript",
-    "unimport",
-    "unimport-nitro-v6",
-    "unimport-nitro-v65",
     "vue-eslint-parser",
   ]);
   const subpaths = Object.keys(manifest.exports).filter((subpath) => subpath !== "./package.json");

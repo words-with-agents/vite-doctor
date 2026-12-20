@@ -1,9 +1,9 @@
 import { parseSync, type ImportDeclaration, type Program } from "oxc-parser";
 import picomatch from "picomatch";
 import { basename, dirname, relative, resolve } from "pathe";
-import { normalizeScanDirs } from "unimport";
 import type { ProjectInfo, RuleContext } from "../../../core/index.js";
 import { patternNames, walk } from "../../../core/ast.js";
+import { scanDirGlobs } from "../../../core/internal/scan-dir-globs.js";
 import { diagnostics } from "../diagnostics.js";
 import { formatList } from "./format-list.js";
 import { createRule } from "./shared.js";
@@ -133,7 +133,7 @@ function isConfiguredImport(ctx: RuleContext, target: string) {
     .filter(({ path }) => path.join(".") === (nuxt ? "nitro.imports.dirs" : "imports.dirs"))
     .flatMap(({ strings }) => strings ?? []);
   let included = false;
-  for (const { glob } of normalizeScanDirs(dirs, { cwd: ctx.project.root })) {
+  for (const glob of scanDirGlobs(dirs, ctx.project.root)) {
     const exclude = glob.startsWith("!");
     if (!picomatch(exclude ? glob.slice(1) : glob, { dot: false })(target)) continue;
     if (exclude) return false;

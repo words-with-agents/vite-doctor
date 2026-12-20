@@ -1,5 +1,4 @@
 // What a tool handler returns: indented JSON text, result objects and HTTP error throws.
-import { scanExports } from "unimport";
 import { isTransformedNitroFile } from "../../../../core/internal/auto-import-edges.js";
 import type { CallExpression, Expression, ObjectExpression } from "oxc-parser";
 import {
@@ -471,6 +470,7 @@ export async function hasToolkitJsonResultAutoImport(modules: ProjectModules): P
   for (const entry of modules.scanned) {
     if (!AUTO_IMPORT_UTIL.test(entry.displayPath)) continue;
     try {
+      const { scanExports } = await import("unimport");
       const exports = await scanExports(entry.path, false);
       if (exports.some(({ as, name, type }) => !type && (as ?? name) === "jsonResult"))
         return false;

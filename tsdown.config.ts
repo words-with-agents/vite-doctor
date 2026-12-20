@@ -61,6 +61,8 @@ export default defineConfig({
   // against Tailwind's default palette, so tailwindcss is bundled as well.
   deps: {
     onlyBundle: false,
+    // Scanner dependencies use confbox subpaths missing from Doctor's runtime version.
+    alwaysBundle: [/^confbox\//],
     // Declarations bundle no compiler-sfc types: its own types need postcss, which tsdown cannot bundle.
     dts: { neverBundle: [/^@vue\//] },
     onlyImport: [
@@ -73,9 +75,6 @@ export default defineConfig({
       "nuxt",
       "oxc-parser",
       "typescript",
-      "unimport",
-      "unimport-nitro-v6",
-      "unimport-nitro-v65",
       "vite",
       "vue-eslint-parser",
     ],
