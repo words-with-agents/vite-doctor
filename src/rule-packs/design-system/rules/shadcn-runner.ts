@@ -478,7 +478,7 @@ function hasType(type: string, value: unknown): boolean {
 interface DirectiveAction {
   line: number;
   column: number;
-  disable: boolean;
+  disable: boolean | "line";
   /** Null for every Rule. */
   ruleIds: string[] | null;
 }
@@ -506,17 +506,15 @@ function directiveActions(comments: ParsedComment[]): DirectiveAction[] {
     if (!directive) continue;
     const ruleIds = ruleList(directive.value);
     const { start, end } = comment.loc;
-    const at = (line: number, column: number, disable: boolean) =>
+    const at = (line: number, column: number, disable: DirectiveAction["disable"]) =>
       actions.push({ line, column, disable, ruleIds });
     switch (directive.label) {
       case "eslint-disable-line":
         if (start.line !== end.line) break;
-        at(start.line, 0, true);
-        at(start.line + 1, 0, false);
+        at(start.line, 0, "line");
         break;
       case "eslint-disable-next-line":
-        at(end.line + 1, 0, true);
-        at(end.line + 2, 0, false);
+        at(end.line + 1, 0, "line");
         break;
       case "eslint-disable":
       case "eslint-enable":
@@ -530,20 +528,21 @@ function directiveActions(comments: ParsedComment[]): DirectiveAction[] {
 }
 
 function isDisabled(actions: DirectiveAction[], message: LintMessage): boolean {
-  let all = false;
-  const rules = new Map<string, boolean>();
+  let disabled = false;
   for (const action of actions) {
     if (
       action.line > message.line ||
       (action.line === message.line && action.column > message.column)
     )
       break;
-    if (!action.ruleIds) {
-      all = action.disable;
-      rules.clear();
-    } else for (const id of action.ruleIds) rules.set(id, action.disable);
+    if (action.ruleIds && (!message.ruleId || !action.ruleIds.includes(message.ruleId))) continue;
+    if (action.disable === "line") {
+      if (action.line === message.line) return true;
+    } else {
+      disabled = action.disable;
+    }
   }
-  return (message.ruleId === null ? undefined : rules.get(message.ruleId)) ?? all;
+  return disabled;
 }
 
 const SEVERITIES = new Map<unknown, 1 | 2 | 0>([
@@ -609,28 +608,22 @@ function problem(
 }
 
 function parseConfigText(text: string): { config: Record<string, unknown> } | { error: string } {
-  const normalized = text
-    .replace(/(?<![-a-zA-Z0-9/])([-a-zA-Z0-9/]+):/gu, '"$1":')
-    .replace(/([\]0-9])\s+(?=")/u, "$1,");
+  // Consume strings as whole tokens so key and separator rewrites skip their contents.
+  const normalized = text.replace(
+    /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?<![-a-zA-Z0-9/])([-a-zA-Z0-9/]+)\s*:|([\]0-9])\s+(?=")|\b(off|warn|error)\b/gu,
+    (token, key, separator, severity) => {
+      if (key) return `"${key}":`;
+      if (separator) return `${separator},`;
+      if (severity) return JSON.stringify(severity);
+      return token.startsWith("'") ? JSON.stringify(token.slice(1, -1)) : token;
+    },
+  );
   try {
     return { config: Object.fromEntries(Object.entries(JSON.parse(`{${normalized}}`))) };
   } catch (error) {
-    const bare = parseBareSeverities(text);
-    if (bare) return { config: bare };
     const detail = error instanceof Error ? error.message : String(error);
     return { error: `Failed to parse JSON from '${normalized}': ${detail}` };
   }
-}
-
-/** `rule: off, other: error`, which ESLint reads with a looser parser than JSON. */
-function parseBareSeverities(text: string): Record<string, unknown> | null {
-  const items: Record<string, unknown> = {};
-  for (const item of text.split(",")) {
-    const match = /^\s*([-a-zA-Z0-9/]+)\s*:\s*(off|warn|error|[012])\s*$/u.exec(item);
-    if (!match?.[1] || !match[2]) return null;
-    items[match[1]] = /^\d$/u.test(match[2]) ? Number(match[2]) : match[2];
-  }
-  return items;
 }
 
 interface ConfiguredRule {

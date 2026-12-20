@@ -186,6 +186,21 @@ const corpus: Record<string, string> = {
     "/* eslint-enable */",
     'export const I = () => <i className="bg-red-500 w-[10px]" />; /* eslint-disable-line shadcn/no-raw-colors */',
   ].join("\n"),
+  "src/NestedDirectives.tsx": [
+    "/* eslint-disable shadcn/no-raw-colors */",
+    "// eslint-disable-next-line",
+    'const a = <i className="w-[1px]" />;',
+    'const b = <i className="bg-red-500" />;',
+    'const c = <i className="w-[1px]" />; // eslint-disable-line',
+    'const d = <i className="bg-red-500" />;',
+    "/* eslint-enable */",
+    'const e = <i className="bg-red-500" />;',
+  ].join("\n"),
+  "src/QuotedConfig.tsx": [
+    "/* eslint shadcn/no-raw-colors: 'off' */",
+    '/* eslint shadcn/no-arbitrary-values: ["error", {"message":"Color: not allowed"}] */',
+    'const a = <i className="bg-red-500 w-[1px]" />;',
+  ].join("\n"),
   "src/InlineConfig.tsx": [
     '/* eslint shadcn/no-arbitrary-values: ["error", {"deny": ["text-*"], "message": "Project text utility ban"}] */',
     '/* eslint shadcn/no-raw-colors: ["off"] */',
