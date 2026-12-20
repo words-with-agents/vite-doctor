@@ -4,6 +4,7 @@ import {
   nearestFunctionOrProgram,
   walkScriptLocal,
 } from "./shared.js";
+import { isNuxtAppExport } from "./nuxt-app-binding.js";
 import { diagnostics } from "../../diagnostics.js";
 import { NUXT_ROUTER_SOURCES, routingCalleeName, routingReferences } from "./routing-bindings.js";
 import { fileScriptScope } from "../../../../core/internal/script-scope.js";
@@ -41,20 +42,7 @@ export const returnNavigateToInMiddleware = createRule({
       CallExpression(node) {
         const callee = unwrapExpression(node.callee, TYPE_AND_PARENS);
         if (callee.type !== "Identifier" || callee.name !== "navigateTo") return;
-        if (routingCalleeName(ctx, callee, NUXT_ROUTER_SOURCES) !== "navigateTo") {
-          const nuxt = ctx.project.nuxt;
-          if (!nuxt?.autoImportEnabled || routingReferences(ctx).get(callee.start)?.resolved)
-            return;
-          // With no complete manifest, Doctor can list built-ins under #imports or omit them.
-          const entry =
-            nuxt.runtimeAutoImportEntries?.find((item) => (item.as ?? item.name) === callee.name) ??
-            nuxt.autoImports.get(callee.name);
-          if (
-            entry &&
-            !(entry.name === "navigateTo" && entry.from === "#imports" && entry.kind === "nuxt")
-          )
-            return;
-        }
+        if (!isNuxtRedirect(ctx, callee)) return;
         const expression = navigationExpression(node);
         if (isReturned(expression)) return;
         const statement = parentOf(expression);
@@ -104,6 +92,25 @@ export const returnNavigateToInMiddleware = createRule({
     };
   },
 });
+
+function isNuxtRedirect(ctx: RuleContext, callee: NodeOf<"Identifier">): boolean {
+  if (routingCalleeName(ctx, callee, NUXT_ROUTER_SOURCES) === "navigateTo") return true;
+  const nuxt = ctx.project.nuxt;
+  const reference = routingReferences(ctx).get(callee.start);
+  if (!nuxt || !reference) return false;
+  if (
+    !nuxt.runtimeAutoImportEntries &&
+    isNuxtAppExport(reference, nuxt, "navigateTo", "composables/router")
+  )
+    return true;
+  // A partial manifest may omit the built-in entirely.
+  return (
+    !reference.resolved &&
+    nuxt.autoImportEnabled &&
+    !nuxt.autoImports.has(callee.name) &&
+    !nuxt.runtimeAutoImportEntries?.some((item) => (item.as ?? item.name) === callee.name)
+  );
+}
 
 function middlewareHandlers(ctx: RuleContext): Set<number> {
   const handlers = new Set<number>();

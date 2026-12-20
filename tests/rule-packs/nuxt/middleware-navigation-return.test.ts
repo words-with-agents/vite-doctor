@@ -280,3 +280,21 @@ test("does not insert returns in Nitro server middleware", async () => {
   });
   expect(result.diagnostics).toHaveLength(0);
 });
+
+test("keeps the safe edit for a Nuxt #imports redirect with a partial manifest", async () => {
+  const result = await runRuleFixture({
+    framework: "nuxt",
+    rule: returnNavigateToInMiddleware,
+    files: {
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: new Date(Date.now() + 60_000).toISOString(),
+        autoImportEnabled: true,
+      }),
+      "app/middleware/auth.ts":
+        "import { navigateTo } from '#imports'; export default () => { navigateTo('/x'); console.log('next') }",
+    },
+  });
+  expect(result.diagnostics).toHaveLength(1);
+  expect(result.diagnostics[0]?.fix?.kind).toBe("safe");
+  expect(result.diagnostics[0]?.fix?.edits?.[0]?.text).toBe("return ");
+});
