@@ -132,7 +132,7 @@ export function findUnusedProps(ctx: RuleContext, script: IndexedScript): Unused
     }
   }
 
-  const thisNodes: Node[] = script.nodes("ThisExpression");
+  const thisNodes: Node[] = [...script.nodes("ThisExpression")];
   for (const declarator of script.nodes("VariableDeclarator"))
     if (declarator.init?.type === "ThisExpression" && declarator.id.type === "Identifier")
       thisNodes.push(...constThisReferences(script, declarator));

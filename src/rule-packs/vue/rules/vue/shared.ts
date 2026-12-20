@@ -541,7 +541,7 @@ function eslintRuleConfig(options: unknown): EslintRuleConfig {
   return options ? ["error", options] : "error";
 }
 
-function rangeFromLintMessage(
+export function rangeFromLintMessage(
   source: string,
   message: Pick<EslintMessage, "line" | "column" | "endLine" | "endColumn">,
 ) {
