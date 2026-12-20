@@ -189,6 +189,7 @@ test("does not insert a top-level return in a middleware module", async () => {
 });
 
 test.each([
+  `import { navigateTo } from '#app'; export default () => { navigateTo('/login') }`,
   `const guard = () => { navigateTo('/login') }; export default defineNuxtRouteMiddleware(guard)`,
   `const guard = () => { navigateTo('/login') }; export default guard`,
   `function guard() { navigateTo('/login') }; const alias = guard; export default alias`,
@@ -256,4 +257,72 @@ test("offers no safe return inside a watcher callback (NationalGenomicsInfrastru
   expect(byFile["authadmin.ts"]?.suggestion).toContain("Move the check out of the nested function");
   expect(byFile["auth.ts"]?.fix?.kind).toBe("safe");
   expect(byFile["auth.ts"]?.fix?.edits?.[0]?.text).toBe("return ");
+});
+
+test.each([
+  "function navigateTo(event: string) { console.info(event) }",
+  "import { navigateTo } from './analytics'",
+  "import { track as navigateTo } from '#app'",
+])("leaves a non-Nuxt navigateTo call and the following statement intact: %s", async (binding) => {
+  const result = await runRuleFixture({
+    framework: "nuxt",
+    rule: returnNavigateToInMiddleware,
+    files: {
+      "app/middleware/auth.ts": `${binding}
+export default defineNuxtRouteMiddleware(() => {
+  navigateTo('start')
+  console.info('done')
+})`,
+    },
+  });
+  expect(result.diagnostics).toHaveLength(0);
+});
+
+test.each([
+  [true, ""],
+  [false, ""],
+  [false, "import { navigateTo } from '#imports';"],
+])("ignores a project auto-import that replaces navigateTo (%#)", async (current, imports) => {
+  const runtimeAutoImports = [{ name: "track", as: "navigateTo", from: "./app/utils/analytics" }];
+  const result = await runRuleFixture({
+    framework: "nuxt",
+    rule: returnNavigateToInMiddleware,
+    files: {
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: new Date(current ? Date.now() + 60_000 : 0).toISOString(),
+        autoImportEnabled: true,
+        autoImports: runtimeAutoImports,
+        runtimeAutoImports,
+      }),
+      "app/middleware/auth.ts": `${imports} export default () => { navigateTo('start'); console.info('done') }`,
+    },
+  });
+  expect(result.diagnostics).toHaveLength(0);
+});
+
+test("does not insert returns in Nitro server middleware", async () => {
+  const result = await runRuleFixture({
+    framework: "nuxt",
+    rule: returnNavigateToInMiddleware,
+    files: { "server/middleware/auth.ts": "export default () => { navigateTo('/login') }" },
+  });
+  expect(result.diagnostics).toHaveLength(0);
+});
+
+test("keeps the safe edit for a Nuxt #imports redirect with a partial manifest", async () => {
+  const result = await runRuleFixture({
+    framework: "nuxt",
+    rule: returnNavigateToInMiddleware,
+    files: {
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: new Date(Date.now() + 60_000).toISOString(),
+        autoImportEnabled: true,
+      }),
+      "app/middleware/auth.ts":
+        "import { navigateTo } from '#imports'; export default () => { navigateTo('/x'); console.log('next') }",
+    },
+  });
+  expect(result.diagnostics).toHaveLength(1);
+  expect(result.diagnostics[0]?.fix?.kind).toBe("safe");
+  expect(result.diagnostics[0]?.fix?.edits?.[0]?.text).toBe("return ");
 });
