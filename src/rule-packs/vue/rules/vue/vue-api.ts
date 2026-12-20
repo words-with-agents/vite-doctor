@@ -8,6 +8,7 @@ import {
   type ScriptScope,
 } from "../../../../core/internal/script-scope.js";
 import {
+  coercedPropertyKey,
   declaredVariables,
   isFunctionNode,
   isNode,
@@ -26,7 +27,7 @@ import {
 
 const VUE_API_SOURCES = /^(?:vue|vue-demi|@vue\/(?:runtime-core|runtime-dom|reactivity)|#imports)$/;
 /** Scope analysis produces no parentheses, so the wrappers left are TypeScript syntax. */
-const TS_WRAPPERS: WrapperSet = new Set([...TYPE_WRAPPERS, "TSInstantiationExpression"]);
+export const TS_WRAPPERS: WrapperSet = new Set([...TYPE_WRAPPERS, "TSInstantiationExpression"]);
 
 type Definition = ScopeVariable["defs"][number];
 /** A node of the scope AST as scope-manager types it (TS-ESTree). The objects are oxc nodes. */
@@ -201,4 +202,49 @@ export function constBinding(
   return declaredVariables(script, declarator).find((variable) =>
     variable.identifiers.some((identifier) => scopeNode(identifier) === id),
   );
+}
+
+type Scope = IndexedScript["scopeManager"]["scopes"][number];
+
+/** Strategy for resolving an identifier to its `ScopeVariable`. */
+export type VariableResolver = (
+  script: IndexedScript,
+  identifier: NodeOf<"Identifier">,
+) => ScopeVariable | undefined;
+
+/** The static name of an object property or member access, such as `a` for `{ a: 1 }` and `x["a"]`. */
+export function staticName(node: Node): string | undefined {
+  if (node.type === "Property") return coercedPropertyKey(node.key, node.computed);
+  if (node.type === "MemberExpression") return coercedPropertyKey(node.property, node.computed);
+  return undefined;
+}
+
+/** The variable called `name` as seen from `scope`. */
+export function lookupVariable(scope: Scope | null, name: string): ScopeVariable | undefined {
+  for (; scope; scope = scope.upper) {
+    const variable = scope.set.get(name);
+    if (variable) return variable;
+  }
+  return undefined;
+}
+
+/** The variable `identifier` refers to, found from the innermost scope that holds it. */
+export function findVariable(
+  script: IndexedScript,
+  identifier: { name: string; start: number },
+): ScopeVariable | undefined {
+  let scope: Scope | null = script.scopeManager.globalScope;
+  const within = (child: Scope) =>
+    child.block.range[0] <= identifier.start && identifier.start < child.block.range[1];
+  for (let inner = scope?.childScopes.find(within); inner; inner = scope.childScopes.find(within))
+    scope = inner;
+  return lookupVariable(scope, identifier.name);
+}
+
+/** The variable `identifier` resolves to in scope analysis, respecting value vs type namespaces. */
+export function resolvedVariable(
+  script: IndexedScript,
+  identifier: NodeOf<"Identifier">,
+): ScopeVariable | undefined {
+  return script.references.get(identifier)?.resolved ?? undefined;
 }

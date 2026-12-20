@@ -1,20 +1,19 @@
-import { coercedPropertyKey, scopeNode, type Node, type NodeOf } from "../../../../core/ast.js";
+import { coercedPropertyKey, type Node } from "../../../../core/ast.js";
 import type { RuleContext } from "../../../../core/index.js";
 import { diagnostics } from "../../diagnostics.js";
 import {
   findProperty,
-  setupMacroCalls,
+  setupMacros,
   vueObjects,
   withDefaultsOf,
   type CallNode,
 } from "./component-objects.js";
+import { objectOrArray, typeMembers } from "./prop-analysis.js";
 import { createRule } from "./shared.js";
 import { objectProperty } from "./ssr-values/bindings.js";
-import { indexedScript, unwrapTs, type IndexedScript } from "./vue-api.js";
+import { indexedScript, resolvedVariable, unwrapTs, type IndexedScript } from "./vue-api.js";
 
 const RULE_ID = "vue/props/no-required-prop-with-default";
-
-type TypeMembers = NodeOf<"TSTypeLiteral">["members"];
 
 export const noRequiredPropWithDefault = createRule({
   meta: {
@@ -36,7 +35,7 @@ export const noRequiredPropWithDefault = createRule({
           if (props?.type !== "ObjectExpression") continue;
           for (const prop of props.properties) checkObjectProp(ctx, prop, undefined);
         }
-        for (const call of setupMacroCalls(ctx, script, "defineProps"))
+        for (const { call } of setupMacros(ctx, script, "defineProps"))
           checkDefineProps(ctx, script, call);
       },
     };
@@ -47,14 +46,14 @@ function checkDefineProps(ctx: RuleContext, script: IndexedScript, call: CallNod
   const defaults = defaultNames(script, call);
   const runtime = call.arguments.at(0);
   if (runtime) {
-    const props = objectOrArray(script, runtime, new Set());
+    const props = objectOrArray(script, runtime, resolvedVariable);
     if (props?.type === "ObjectExpression")
       for (const prop of props.properties) checkObjectProp(ctx, prop, defaults);
     return;
   }
   const type = call.typeArguments?.params[0];
   if (!type) return;
-  for (const members of typeMembers(script, type, new Set()))
+  for (const members of typeMembers(script, type, resolvedVariable))
     for (const member of members) checkTypeMember(ctx, member, defaults);
 }
 
@@ -116,7 +115,7 @@ function defaultNames(script: IndexedScript, call: CallNode): Set<string> {
 }
 
 function collectKeys(script: IndexedScript, node: Node, names: Set<string>, visited: Set<Node>) {
-  const object = objectOrArray(script, node, new Set());
+  const object = objectOrArray(script, node, resolvedVariable);
   if (object?.type !== "ObjectExpression" || visited.has(object)) return;
   visited.add(object);
   for (const property of object.properties) {
@@ -125,52 +124,5 @@ function collectKeys(script: IndexedScript, node: Node, names: Set<string>, visi
       const name = coercedPropertyKey(property.key, property.computed);
       if (name !== undefined) names.add(name);
     }
-  }
-}
-
-/** The object or array literal `node` is, or that the `const` it names holds. */
-function objectOrArray(
-  script: IndexedScript,
-  node: Node,
-  seen: Set<Node>,
-): NodeOf<"ObjectExpression" | "ArrayExpression"> | undefined {
-  if (node.type === "ObjectExpression" || node.type === "ArrayExpression") return node;
-  if (node.type !== "Identifier" || seen.has(node)) return undefined;
-  seen.add(node);
-  const variable = script.references.get(node)?.resolved;
-  if (variable?.defs.length !== 1) return undefined;
-  const [def] = variable.defs;
-  if (def.type !== "Variable") return undefined;
-  const declarator = scopeNode(def.node);
-  const declaration = scopeNode(def.parent);
-  return declarator.type === "VariableDeclarator" &&
-    declaration.type === "VariableDeclaration" &&
-    declaration.kind === "const" &&
-    declarator.id.type === "Identifier" &&
-    declarator.init
-    ? objectOrArray(script, declarator.init, seen)
-    : undefined;
-}
-
-/** The members of the object types `node` spells, through unions, intersections and local aliases. */
-function typeMembers(script: IndexedScript, node: Node, aliases: Set<Node>): TypeMembers[] {
-  switch (node.type) {
-    case "TSUnionType":
-    case "TSIntersectionType":
-      return node.types.flatMap((type) => typeMembers(script, type, aliases));
-    case "TSTypeLiteral":
-      return [node.members];
-    case "TSTypeReference": {
-      if (node.typeName.type !== "Identifier") return [];
-      const variable = script.references.get(node.typeName)?.resolved;
-      if (variable?.defs.length !== 1) return [];
-      const declaration = scopeNode(variable.defs[0].node);
-      if (declaration.type === "TSInterfaceDeclaration") return [declaration.body.body];
-      if (declaration.type !== "TSTypeAliasDeclaration" || aliases.has(declaration)) return [];
-      aliases.add(declaration);
-      return typeMembers(script, declaration.typeAnnotation, aliases);
-    }
-    default:
-      return [];
   }
 }

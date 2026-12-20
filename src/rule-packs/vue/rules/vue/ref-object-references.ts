@@ -1,6 +1,6 @@
 import { coercedPropertyKey, scopeNode, type Node, type NodeOf } from "../../../../core/ast.js";
-import { findVariable, staticName, trackCompositionCalls } from "./composition-tracking.js";
-import type { IndexedScript } from "./vue-api.js";
+import { trackCompositionCalls } from "./composition-tracking.js";
+import { findVariable, staticName, type IndexedScript } from "./vue-api.js";
 
 /** The variable that a reference to a ref object was read from, and the expressions it went through. */
 export interface RefReference {
