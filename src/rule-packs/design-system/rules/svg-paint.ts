@@ -1,5 +1,5 @@
-import type { SourceCode } from "eslint";
-import type { AST } from "vue-eslint-parser";
+import type * as AST from "./lint-ast.js";
+import type { SourceCode } from "./shadcn-runner.js";
 import { isNode, isNodeOf, type NodeOf } from "../../../core/ast.js";
 import type { RuleContext } from "../../../core/index.js";
 import { lineColumnAt } from "../../../core/internal/line-index.js";
@@ -225,7 +225,7 @@ export function svgPaintsOf(
       mark.fixedFills = false;
     }
     // The parser's keys can leave out node types it does not produce.
-    const keys = Object.hasOwn(visitorKeys, child.type) ? visitorKeys[child.type] : [];
+    const keys = (Object.hasOwn(visitorKeys, child.type) && visitorKeys[child.type]) || [];
     for (const key of keys) {
       const children: unknown = Reflect.get(child, key);
       for (const nested of Array.isArray(children) ? children : [children])

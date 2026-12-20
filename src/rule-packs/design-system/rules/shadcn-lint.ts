@@ -1,19 +1,25 @@
-import type { Linter, SourceCode } from "eslint";
-import type { AST } from "vue-eslint-parser";
+import type { SFCDescriptor } from "@vue/compiler-sfc";
 import type { Node } from "../../../core/ast.js";
 import type { ProjectInfo, RuleContext } from "../../../core/index.js";
-import { recordingReportData, recordingReports, type ShadcnPlugin } from "./report-recording.js";
+import { parseSfcFile } from "../../../core/internal/sfc.js";
+import type * as AST from "./lint-ast.js";
+import { recordingReportData, recordingReports } from "./report-recording.js";
+import {
+  ShadcnLinter,
+  type LintMessage,
+  type RuleEntry,
+  type ShadcnPlugin,
+  type SourceCode,
+} from "./shadcn-runner.js";
 
 /**
- * A node the upstream ESLint Rules see: TS-ESTree from @typescript-eslint/parser, whose shapes oxc's
- * node types mirror, or a vue-eslint-parser node in a `.vue` file. Unlike oxc nodes they carry
- * `range` and `loc` instead of `start` and `end`.
+ * A node the upstream Rules see: a TS-ESTree node, whose shapes oxc's node types mirror, or a
+ * vue-eslint-parser node in a `.vue` file. Unlike oxc nodes they carry `range` and `loc` besides
+ * `start` and `end`.
  */
 export type LintNode = Node | AST.Node;
 
 export interface ShadcnLint {
-  Linter: typeof Linter;
-  parser: Linter.Parser;
   plugin: ShadcnPlugin;
   colorTokensFor(file: string): Set<string> | null;
   /** The stylesheet that holds the file's Tailwind theme. */
@@ -25,7 +31,7 @@ export interface ShadcnLint {
 interface ShadcnRuleConfig {
   key: string;
   name: string;
-  entry: Linter.RuleEntry;
+  entry: RuleEntry;
   settings: unknown;
   settingsKey: string;
   /** Names of the class helpers the Rule reads calls to, or undefined when every file is linted. */
@@ -33,13 +39,13 @@ interface ShadcnRuleConfig {
 }
 
 interface FileLint {
-  // undefined: not parsed yet; null: ESLint could not parse the file.
+  // undefined: not parsed yet; null: the file did not parse.
   sourceCode?: SourceCode | null;
-  messages: Map<string, Linter.LintMessage[]>;
+  messages: Map<string, LintMessage[]>;
 }
 
 interface RunLint {
-  linter?: Linter;
+  linter?: ShadcnLinter;
   rules: Map<string, ShadcnRuleConfig>;
   activeFileKey?: string;
   activeFile?: FileLint;
@@ -48,14 +54,9 @@ interface RunLint {
 let shadcnLint: Promise<ShadcnLint> | undefined;
 
 export function loadShadcnLint(): Promise<ShadcnLint> {
-  shadcnLint ??= Promise.all([
-    import("eslint"),
-    import("@typescript-eslint/parser"),
-    import("@shadcn/lint"),
-  ]).then(([eslint, parser, shadcn]) => ({
-    Linter: eslint.Linter,
-    parser: parser.default,
-    plugin: recordingReportData(shadcn.plugin),
+  shadcnLint ??= import("@shadcn/lint").then((shadcn) => ({
+    // Boundary: the plugin's Rules are typed by the ESLint contexts they were written against.
+    plugin: recordingReportData(shadcn.plugin as unknown as ShadcnPlugin),
     colorTokensFor: shadcn.project.colorTokensFor,
     themeFileFor: shadcn.project.themeFileFor,
     templates: Object.fromEntries(
@@ -65,23 +66,12 @@ export function loadShadcnLint(): Promise<ShadcnLint> {
   return shadcnLint;
 }
 
-let vueParser: Promise<Linter.Parser> | undefined;
-
-// Loaded on the first SFC, so projects without Vue never pay for it.
-function loadVueParser(): Promise<Linter.Parser> {
-  vueParser ??= import("vue-eslint-parser").then((parser) => parser.default);
-  return vueParser;
-}
-
 // Project Inventory lives as long as one Doctor Run; only the active file and workspace view keep
-// their ESLint Linter and SourceCode alive so memory stays bounded across monorepo packages.
+// their Linter and SourceCode alive so memory stays bounded across monorepo packages.
 const runs = new WeakMap<ProjectInfo, RunLint>();
 let activeRun: WeakRef<RunLint> | undefined;
 
-export async function lintShadcnRule(
-  ctx: RuleContext,
-  name: string,
-): Promise<Linter.LintMessage[]> {
+export async function lintShadcnRule(ctx: RuleContext, name: string): Promise<LintMessage[]> {
   const lint = await loadShadcnLint();
   let run = runs.get(ctx.project);
   if (!run) {
@@ -97,7 +87,7 @@ export async function lintShadcnRule(
     previous.linter = undefined;
   }
   activeRun = new WeakRef(run);
-  const linter = (run.linter ??= new lint.Linter({ configType: "flat", cwd: ctx.project.root }));
+  const linter = (run.linter ??= new ShadcnLinter());
   const config = shadcnRuleConfig(name, ctx.options);
   run.rules.set(config.key, config);
 
@@ -126,15 +116,18 @@ export async function lintShadcnRule(
     names.add(other.name);
   }
 
-  const sfcParser = ctx.file.path.endsWith(".vue") ? await loadVueParser() : undefined;
-  let messages: Linter.LintMessage[];
+  // Boundary: `SfcHandle.descriptor` is `unknown`; `parseSfcFile` builds it with compiler-sfc.
+  const sfc = ctx.file.path.endsWith(".vue")
+    ? (ctx.file.sfc ?? (await parseSfcFile(ctx.file.path, ctx.file.text)))
+    : undefined;
+  let messages: LintMessage[];
   try {
-    messages = verify(lint, linter, file, ctx, batch, config, sfcParser);
+    messages = verify(lint, linter, file, ctx, batch, config, sfc?.descriptor);
   } catch (error) {
     // Another Rule's invalid options must not fail this Rule.
     if (batch.length === 1) throw error;
     batch.length = 1;
-    messages = verify(lint, linter, file, ctx, batch, config, sfcParser);
+    messages = verify(lint, linter, file, ctx, batch, config, sfc?.descriptor);
   }
   const fatal = messages.find((message) => message.fatal);
   if (fatal)
@@ -142,7 +135,7 @@ export async function lintShadcnRule(
       ctx,
       `Design-system Rules could not parse ${ctx.file.relativePath}: ${fatal.message}`,
     );
-  if (file.sourceCode === undefined) file.sourceCode = lastSourceCode(linter);
+  if (file.sourceCode === undefined) file.sourceCode = linter.getSourceCode();
   const ruleMessages = (rule: ShadcnRuleConfig) =>
     messages.filter((message) => message.ruleId === rule.name && !message.fatal);
   for (const rule of batch) file.messages.set(rule.key, ruleMessages(rule));
@@ -151,54 +144,28 @@ export async function lintShadcnRule(
 
 function verify(
   lint: ShadcnLint,
-  linter: Linter,
+  linter: ShadcnLinter,
   file: FileLint,
   ctx: RuleContext,
   batch: ShadcnRuleConfig[],
   config: ShadcnRuleConfig,
-  sfcParser: Linter.Parser | undefined,
-): Linter.LintMessage[] {
-  const shared = {
-    plugins: { shadcn: lint.plugin },
-    settings: { shadcn: config.settings },
-    rules: Object.fromEntries(batch.map((rule) => [rule.name, rule.entry])),
-  };
-  const languageOptions = { ecmaVersion: "latest", sourceType: "module" } as const;
-  const filenames = { filename: ctx.file.relativePath, physicalFilename: ctx.file.path };
-  // Boundary: the SFC handle types its descriptor as unknown; it is @vue/compiler-sfc's descriptor.
-  const descriptor = ctx.file.sfc?.descriptor as
-    | { script?: { lang?: string } | null; scriptSetup?: { lang?: string } | null }
-    | undefined;
-  const scriptLang = descriptor?.scriptSetup?.lang ?? descriptor?.script?.lang;
+  descriptor: unknown,
+): LintMessage[] {
   return recordingReports(() =>
     linter.verify(
       file.sourceCode ?? ctx.file.text,
-      [
-        {
-          name: "vite-doctor/design-system",
-          files: ["**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"],
-          languageOptions: { ...languageOptions, parser: lint.parser },
-          ...shared,
-        },
-        ...(sfcParser
-          ? [
-              {
-                name: "vite-doctor/design-system/vue",
-                files: ["**/*.vue"],
-                languageOptions: {
-                  ...languageOptions,
-                  parser: sfcParser,
-                  parserOptions: {
-                    parser: lint.parser,
-                    ecmaFeatures: { jsx: scriptLang === "jsx" || scriptLang === "tsx" },
-                  },
-                },
-                ...shared,
-              },
-            ]
-          : []),
-      ],
-      filenames,
+      {
+        plugin: lint.plugin,
+        settings: { shadcn: config.settings },
+        rules: Object.fromEntries(batch.map((rule) => [rule.name, rule.entry])),
+      },
+      {
+        filename: ctx.file.relativePath,
+        physicalFilename: ctx.file.path,
+        cwd: ctx.project.root,
+        // Boundary: the SFC handle types its descriptor as unknown; it is @vue/compiler-sfc's descriptor.
+        descriptor: descriptor as SFCDescriptor | undefined,
+      },
     ),
   );
 }
@@ -234,7 +201,7 @@ function unwrapRuleOptions(options: unknown): { ruleOptions: unknown; settings: 
 
 function shadcnRuleConfig(name: string, options: unknown): ShadcnRuleConfig {
   const { ruleOptions, settings } = unwrapRuleOptions(options);
-  const entry: Linter.RuleEntry = ruleOptions === undefined ? "error" : ["error", ruleOptions];
+  const entry: RuleEntry = ruleOptions === undefined ? "error" : ["error", ruleOptions];
   const settingsKey = stableKey(settings);
   return {
     key: `${name}\0${stableKey(entry)}\0${settingsKey}`,
@@ -294,17 +261,12 @@ function stableKey(value: unknown): string {
   }
 }
 
-// ESLint returns null after a fatal parse error, which its types leave out.
-function lastSourceCode(linter: Linter): SourceCode | null {
-  return linter.getSourceCode();
-}
-
 // `JSON.stringify(undefined)` is undefined, which its types leave out.
 function json(value: unknown): string | undefined {
   return JSON.stringify(value);
 }
 
-export function lintRange(source: string, message: Linter.LintMessage, bomOffset: number) {
+export function lintRange(source: string, message: LintMessage, bomOffset: number) {
   const start = Math.max(0, offsetAt(source, message.line, message.column, bomOffset));
   const end =
     message.endLine && message.endColumn
