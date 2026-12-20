@@ -12,33 +12,16 @@ import {
   type NodeOf,
   type WrapperSet,
 } from "../../../../core/ast.js";
-import { createEslintVueRule, createRule, fallthroughRoots } from "./shared.js";
+import { findUnusedProps } from "./prop-usage.js";
+import { createRule, fallthroughRoots, report } from "./shared.js";
+import { indexedScript } from "./vue-api.js";
 
 const RULE_ID = "vue/props/no-unused-props";
 
 const PROPS_HELPERS_ESLINT_FOLLOWS = new Set(["toRefs", "toRef"]);
 
 export const noUnusedProps = withCompleteReferences(
-  createEslintVueRule({
-    doctorId: RULE_ID,
-    eslintId: "vue/no-unused-properties",
-    eslintOptions: () => ({ groups: ["props"] }),
-    templateReferences: true,
-    keepMessage: (message, ctx) => {
-      const name = /^'([^']+)'/.exec(message.message)?.[1];
-      return (
-        !name ||
-        (!propsKeptOffRoot(ctx).has(name) &&
-          !boundContracts.get(ctx.file)?.bound?.has(camelize(name)))
-      );
-    },
-    // A render function's slot Doctor could not link by type may still pass this prop.
-    messageConfidence: (message, ctx) => {
-      const name = /^'([^']+)'/.exec(message.message)?.[1];
-      return name && boundContracts.get(ctx.file)?.unlinked?.has(camelize(name))
-        ? "heuristic-medium"
-        : undefined;
-    },
+  createRule({
     meta: {
       id: RULE_ID,
       title: "Remove props the component never reads",
@@ -50,6 +33,40 @@ export const noUnusedProps = withCompleteReferences(
       cacheScope: "none",
       requires: { sfc: true, vue: true, crossFile: true },
     },
+    create(ctx) {
+      return {
+        SFC() {
+          const script = indexedScript(ctx);
+          if (!script) return;
+          for (const { name, node } of findUnusedProps(ctx, script)) {
+            // The name stops at a quote, as the ESLint message that once carried it did.
+            const shown = /^([^']+)/.exec(name)?.[1];
+            if (
+              shown &&
+              (propsKeptOffRoot(ctx).has(shown) ||
+                boundContracts.get(ctx.file)?.bound?.has(camelize(shown)))
+            )
+              continue;
+            const label = shown ? `prop "${shown}"` : "prop";
+            // A render function's slot Doctor could not link by type may still pass this prop.
+            const unlinked = shown && boundContracts.get(ctx.file)?.unlinked?.has(camelize(shown));
+            report(
+              ctx,
+              undefined,
+              RULE_ID,
+              `The ${label} is declared but never read in this component's script, template or style v-bind(). It may be left over from a refactor. A component that inspects its slot VNodes can still read this value.`,
+              `Before removing the ${label}, check whether a component reads it from a slot VNode or whether the declaration prevents attribute fallthrough. Keep the declaration if either applies, or restore the local read if it was lost in a refactor.`,
+              {
+                range: ctx.range(node.start, node.end),
+                ...(unlinked && { confidence: "heuristic-medium" }),
+                fix: null,
+                tags: ["eslint-plugin-vue"],
+              },
+            );
+          }
+        },
+      };
+    },
   }),
 );
 
@@ -58,7 +75,7 @@ export const noUnusedProps = withCompleteReferences(
  * unknown function, such as useVModel(props) or reactiveOmit(props, 'class'), as reading
  * nothing, and it cannot read src or Pug templates. Those files are skipped.
  */
-function withCompleteReferences(rule: DoctorRule): DoctorRule {
+export function withCompleteReferences(rule: DoctorRule): DoctorRule {
   return createRule({
     meta: rule.meta,
     async create(ctx) {

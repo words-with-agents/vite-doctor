@@ -291,7 +291,7 @@ export function createEslintVueRule(options: {
 
 type EslintRuleConfig = "error" | ["error", ...unknown[]];
 export type EslintMessage = import("eslint").Linter.LintMessage;
-export type EslintSource = {
+type EslintSource = {
   code: import("eslint").SourceCode;
   templateKeys: typeof import("vue-eslint-parser").AST.KEYS;
 };
