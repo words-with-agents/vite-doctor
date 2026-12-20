@@ -71,10 +71,21 @@ function autoImportedName(
   const runtimeEntries = nuxt.autoImportsAuthoritative ? nuxt.runtimeAutoImportEntries : undefined;
   const hasResolver =
     (runtimeEntries ? nuxt.runtimeAutoImportHasResolver : undefined) ?? nuxt.autoImportHasResolver;
-  if (implicit && (!nuxt.autoImportEnabled || hasResolver)) return;
-  if (!nuxt.autoImportsAuthoritative) return name;
+  if (implicit && !nuxt.autoImportEnabled) return;
   const entry = runtimeEntries
     ? runtimeEntries.find((entry) => (entry.as ?? entry.name) === name)
     : nuxt.autoImports.get(name);
+  // Synthetic entries suffice to identify a router for a warning. A middleware fix
+  // still needs to rule out a module that replaces the implicit guard.
+  if (
+    (name === "useRouter" || name === "useNuxtApp") &&
+    entry?.from === "#imports" &&
+    entry.kind === "nuxt" &&
+    !entry.type &&
+    sources.test("#app")
+  )
+    return entry.name;
+  if (implicit && hasResolver) return;
+  if (!nuxt.autoImportsAuthoritative) return name;
   return entry && !entry.type && sources.test(entry.from) ? entry.name : undefined;
 }

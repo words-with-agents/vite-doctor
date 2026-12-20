@@ -596,3 +596,70 @@ store = useSession()
 store.onReady(() => router.replace('/login'))`),
   ).toEqual([5]);
 });
+
+test.each([
+  ["const active = useRouter(); const router = active; router.push('/login')", [2]],
+  ["const queue = []; const router = queue; router.push(123)", []],
+  ["const router = other; const other = router; router.push(123)", []],
+  ["const router = { push: console.log }; router.push('log')", []],
+  ["const router = [] as string[]; router.push('item')", []],
+  [
+    "const useRouter = () => ({ replace: console.log }); const router = useRouter(); router.replace('log')",
+    [],
+  ],
+  ["import { useRouter } from './queue'; const router = useRouter(); router.push('log')", []],
+  ["const router = useRouter(); router[push]('item')", []],
+  [
+    "import { useRouter as current } from 'vue-router'; const nav = current(); nav.replace('/login')",
+    [2],
+  ],
+  ["import * as app from '#app'; app.useRouter().push('/login')", [2]],
+  ["let router = useRouter(); router.replace('/login')", [2]],
+  ["let router = useRouter(); router = queue; router.push('log')", []],
+  ["useRouter().push('/login')", [2]],
+  ["const nav = useRouter(); onMounted(() => nav.push('/login'))", []],
+  ["const { $router: router } = useNuxtApp(); router.push('/login')", [2]],
+  ["const app = useNuxtApp(); const { $router: nav } = app; nav.replace('/login')", [2]],
+  ["const { $router: router } = fake; router.push('log')", []],
+  ["const { $other: router, $router: nav } = useNuxtApp(); router.push('log')", []],
+  ["const { [key]: router } = useNuxtApp(); router.push('log')", []],
+  ["const router = useNuxtApp().$router; router.replace('/login')", [2]],
+] as const)("checks which object receives the navigation call: %s", async (source, expected) => {
+  expect(await reportedLines(source)).toEqual(expected);
+});
+
+test("ignores a project auto-import that shadows useRouter", async () => {
+  const imports = [{ name: "useRouter", from: "./app/composables/queue" }];
+  expect(
+    await reportedLines("const router = useRouter(); router.push('log')", {
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: new Date(Date.now() + 60_000).toISOString(),
+        autoImportEnabled: true,
+        autoImports: imports,
+        runtimeAutoImports: imports,
+      }),
+    }),
+  ).toEqual([]);
+});
+
+test.each([
+  "const { $router: router } = useNuxtApp(); router.push('/login')",
+  "import { useRouter } from '#imports'; const router = useRouter(); router.push('/login')",
+])("recognizes Nuxt built-ins with a partial manifest: %s", async (script) => {
+  expect(
+    await reportedLines(script, {
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: new Date(Date.now() + 60_000).toISOString(),
+        autoImportEnabled: true,
+      }),
+    }),
+  ).toEqual([2]);
+});
+
+test("keeps checking the built-in router with modules before manifest generation", async () => {
+  expect(
+    await reportedLines("const router = useRouter(); router.push('/login')", {
+      "nuxt.config.ts": "export default defineNuxtConfig({ modules: ['@vueuse/nuxt'] })",
+    }),
+  ).toEqual([2]);
+});
