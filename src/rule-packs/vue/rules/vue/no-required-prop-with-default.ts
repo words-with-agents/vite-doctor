@@ -9,6 +9,7 @@ import {
   type CallNode,
 } from "./component-objects.js";
 import { createRule } from "./shared.js";
+import { objectProperty } from "./ssr-values/bindings.js";
 import { indexedScript, unwrapTs, type IndexedScript } from "./vue-api.js";
 
 const RULE_ID = "vue/props/no-required-prop-with-default";
@@ -63,7 +64,7 @@ function checkObjectProp(ctx: RuleContext, prop: Node, defaults: ReadonlySet<str
   const value = unwrapTs(prop.value);
   if (!name || value.type !== "ObjectExpression") return;
   if (!findProperty(value, "default") && !defaults?.has(name)) return;
-  const required = findProperty(value, "required")?.value;
+  const required = objectProperty(value, "required");
   if (required?.type === "Literal" && required.value) report(ctx, prop);
 }
 
