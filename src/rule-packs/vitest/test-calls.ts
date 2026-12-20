@@ -61,8 +61,14 @@ export function testAnalysis(ctx: RuleContext) {
       if (callback?.type !== "Identifier") continue;
       for (const reference of binding(scope, callback)?.references ?? []) {
         const id = scopeNode(reference.identifier);
-        const parent = parents.get(id);
-        if (parent?.type === "CallExpression" && parent.callee === id) calls.push(parent);
+        let parent = parents.get(id);
+        while (parent && unwrapExpression(parent, TYPE_PARENS_CHAIN) === id)
+          parent = parents.get(parent);
+        if (
+          parent?.type === "CallExpression" &&
+          unwrapExpression(parent.callee, TYPE_PARENS_CHAIN) === id
+        )
+          calls.push(parent);
       }
     }
     return { scope, cases, suites, parents, contexts };

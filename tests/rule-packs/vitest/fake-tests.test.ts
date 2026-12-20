@@ -126,7 +126,8 @@ const register = () => { test('uncovered', () => {}) }
 describe.skip('skip', register)
 `;
     expect(await codes(source)).toEqual([]);
-    expect(await codes(source + "register()")).toEqual(["VITEST0003"]);
+    for (const call of ["register()", "register!()", "(register as () => void)()"])
+      expect(await codes(source + ";" + call)).toEqual(["VITEST0003"]);
   });
 
   test("follows each registration of a named child through its parent suites", async () => {
