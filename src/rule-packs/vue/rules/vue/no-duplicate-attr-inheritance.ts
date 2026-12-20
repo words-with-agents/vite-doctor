@@ -5,7 +5,9 @@ import type {
   RuleContext,
   SourceRange,
   TemplateElementNode,
+  TemplateParentNode,
 } from "../../../../core/index.js";
+import type { NodeOf } from "../../../../core/ast.js";
 import { bindingVnodeKey } from "../../../../core/internal/component-facts-bindings.js";
 import { listenerKey } from "../../../../core/internal/component-facts-template.js";
 import {
@@ -13,17 +15,17 @@ import {
   findTemplateDirective,
   hasTemplateRenderGuard,
   slotHasSingleVNode,
+  templateDirectiveBindings,
+  templateExpressionReferences,
   TemplateNodeType,
   transitionDefaultChild,
 } from "../../../../core/rule-authoring.js";
-import {
-  createEslintVueRule,
-  createRule,
-  FORWARDING_ROOT_TAGS,
-  fallthroughRoots,
-  isEmitListener,
-  offsetFromLineColumn,
-} from "./shared.js";
+import { diagnostics } from "../../diagnostics.js";
+import { findProperty, setupMacroCalls, vueObjects } from "./component-objects.js";
+import { createRule, FORWARDING_ROOT_TAGS, fallthroughRoots, isEmitListener } from "./shared.js";
+import { indexedScript } from "./vue-api.js";
+
+const RULE_ID = "vue/attrs/no-duplicate-attr-inheritance";
 
 const graphs = new WeakMap<object, ComponentUsageGraph>();
 
@@ -40,10 +42,11 @@ function rootAtOffset(offset: number, ctx: RuleContext) {
   );
 }
 
-// A component root passes the attrs on, and a renderless one drops them, so a component root
-// counts only when Doctor reads it down to an element.
-function duplicatesAttrs(message: { line: number; column: number }, ctx: RuleContext) {
-  const offset = offsetFromLineColumn(ctx.file.text, message.line, message.column);
+// A multi-root template does not inherit attrs, so binding `$attrs` there is required, and Vue
+// merges fallthrough attrs into a root that binds `$attrs` without doubling handlers: only inner
+// elements are defects. A component root passes the attrs on, and a renderless one drops them, so
+// a component root counts only when Doctor reads it down to an element.
+function duplicatesAttrs(offset: number, ctx: RuleContext) {
   const root = rootAtOffset(offset, ctx);
   if (!root) return false;
   if (bindsOnForwardedChild(root.element, offset, ctx.file.facts?.component?.emits)) return false;
@@ -247,15 +250,9 @@ function usageTarget(graph: ComponentUsageGraph, file: string, elementStart: num
     ?.renders.find(({ usage }) => usage.range.start === elementStart + 1)?.target;
 }
 
-const rule = createEslintVueRule({
-  doctorId: "vue/attrs/no-duplicate-attr-inheritance",
-  eslintId: "vue/no-duplicate-attr-inheritance",
-  // eslint-plugin-vue skips multi-root templates by default (`checkMultiRootNodes: false`); they do
-  // not inherit attrs, so binding `$attrs` there is required. Vue merges fallthrough attrs into a
-  // root that already binds `$attrs` without doubling handlers, so only inner elements are defects.
-  keepMessage: duplicatesAttrs,
+export const noDuplicateAttrInheritance = createRule({
   meta: {
-    id: "vue/attrs/no-duplicate-attr-inheritance",
+    id: RULE_ID,
     title: "Disable inheritAttrs when binding $attrs",
     category: "attrs",
     severity: "warn",
@@ -264,14 +261,78 @@ const rule = createEslintVueRule({
     cacheScope: "none",
     requires: { template: true, vue: true, crossFile: true },
   },
-});
-
-export const noDuplicateAttrInheritance = createRule({
-  meta: rule.meta,
   async create(ctx) {
     const roots = fallthroughRoots(ctx.file.templateAst?.children ?? []);
     if (roots.some(({ confidence }) => confidence !== "proven"))
       graphs.set(ctx.file, await ctx.inventory.componentUsage());
-    return rule.create(ctx);
+    const parents = new WeakMap<TemplateElementNode, TemplateParentNode>();
+    let inherits: boolean | undefined;
+    return {
+      template: {
+        element(node, parent) {
+          parents.set(node, parent);
+          for (const prop of node.props) {
+            if (
+              prop.type !== TemplateNodeType.DIRECTIVE ||
+              prop.name !== "bind" ||
+              prop.arg ||
+              !prop.exp
+            )
+              continue;
+            const expression = ctx.helpers.parseTemplateExpression(prop.exp);
+            const attrs =
+              expression &&
+              templateExpressionReferences(expression).find(({ id }) => id.name === "$attrs")?.id;
+            if (!attrs || shadowsAttrs(node, parents) || !duplicatesAttrs(attrs.start, ctx))
+              continue;
+            inherits ??= inheritsAttrs(ctx);
+            if (!inherits) return;
+            ctx.report(
+              diagnostics.VUE0030({
+                why: 'With `inheritAttrs` left on, Vue applies fallthrough attrs to the component root as well as to the inner element that binds `v-bind="$attrs"`. Classes and ids land on two elements, and bubbling listeners such as `@click` run twice: once on the inner element and again on the root.',
+                fix: 'Add `defineOptions({ inheritAttrs: false })` (or `inheritAttrs: false` in the component options) so attrs reach only the element that binds `v-bind="$attrs"`.',
+              }),
+              { ruleId: RULE_ID, file: ctx.file.path, range: ctx.range(attrs), fix: null },
+            );
+          }
+        },
+      },
+    };
   },
 });
+
+// A `$attrs` that a `v-for` or `v-slot` declares is that variable, not the component's attrs.
+function shadowsAttrs(
+  element: TemplateElementNode,
+  parents: WeakMap<TemplateElementNode, TemplateParentNode>,
+): boolean {
+  for (
+    let node: TemplateParentNode | undefined = element;
+    node?.type === TemplateNodeType.ELEMENT;
+    node = parents.get(node)
+  )
+    for (const prop of node.props)
+      if (
+        prop.type === TemplateNodeType.DIRECTIVE &&
+        templateDirectiveBindings(prop).includes("$attrs")
+      )
+        return true;
+  return false;
+}
+
+/** Whether the last `inheritAttrs` literal in the component options or `defineOptions` is not false. */
+function inheritsAttrs(ctx: RuleContext): boolean {
+  const script = indexedScript(ctx);
+  if (!script) return true;
+  const settings: { at: number; value: boolean }[] = [];
+  const read = (at: number, options: NodeOf<"ObjectExpression">) => {
+    const value = findProperty(options, "inheritAttrs")?.value;
+    if (value?.type === "Literal") settings.push({ at, value: Boolean(value.value) });
+  };
+  for (const object of vueObjects(ctx, script)) read(object.end, object);
+  for (const call of setupMacroCalls(ctx, script, "defineOptions")) {
+    const options = call.arguments.at(0);
+    if (options?.type === "ObjectExpression") read(call.start, options);
+  }
+  return settings.sort((a, b) => a.at - b.at).at(-1)?.value ?? true;
+}

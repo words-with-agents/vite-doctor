@@ -133,9 +133,9 @@ catalogs:
     '@jridgewell/trace-mapping':
       specifier: ^0.3.31
       version: 0.3.31
-    c12:
-      specifier: 4.0.0-rc.4
-      version: 4.0.0-rc.4
+    confbox:
+      specifier: ^0.2.4
+      version: 0.2.4
     consola:
       specifier: ^3.4.2
       version: 3.4.2
@@ -145,6 +145,9 @@ catalogs:
     ignore:
       specifier: ^7.0.14
       version: 7.0.17
+    jiti:
+      specifier: ^2.7.0
+      version: 2.7.0
     mdast-util-from-markdown:
       specifier: ^2.1.0
       version: 2.1.0
@@ -251,12 +254,12 @@ importers:
       '@vue/compiler-sfc':
         specifier: catalog:analysis
         version: 3.5.47
-      c12:
-        specifier: catalog:prod
-        version: 4.0.0-rc.4(dotenv@17.4.2)(giget@3.3.1)(jiti@2.7.0)(magicast@0.5.5)
       cac:
         specifier: ^7.0.0
         version: 7.1.1
+      confbox:
+        specifier: catalog:prod
+        version: 0.2.4
       consola:
         specifier: catalog:prod
         version: 3.4.2
@@ -278,6 +281,9 @@ importers:
       is-mcp-ok:
         specifier: ^0.3.0
         version: 0.3.0
+      jiti:
+        specifier: catalog:prod
+        version: 2.7.0
       magic-string:
         specifier: catalog:analysis
         version: 1.4.5
@@ -332,9 +338,6 @@ importers:
       vue-eslint-parser:
         specifier: catalog:analysis
         version: 10.5.1(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)
-      vue-router:
-        specifier: catalog:prod
-        version: 5.7.1(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@26.1.2)(@volar/typescript@2.4.30(typescript@6.0.3))(@vue/language-core@3.3.14)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(typescript@6.0.3)(yaml@2.9.1))(@vue/compiler-sfc@3.5.47)(esbuild@0.28.2)(rolldown@1.5.0)(rollup@4.70.0)(vue@3.5.47(typescript@6.0.3))
       yaml:
         specifier: catalog:prod
         version: 2.9.1
@@ -387,6 +390,9 @@ importers:
       vue:
         specifier: ^3.5.40
         version: 3.5.47(typescript@6.0.3)
+      vue-router:
+        specifier: catalog:prod
+        version: 5.7.1(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@26.1.2)(@volar/typescript@2.4.30(typescript@6.0.3))(@vue/language-core@3.3.14)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(typescript@6.0.3)(yaml@2.9.1))(@vue/compiler-sfc@3.5.47)(esbuild@0.28.2)(rolldown@1.5.0)(rollup@4.70.0)(vue@3.5.47(typescript@6.0.3))
 
   docs:
     dependencies:

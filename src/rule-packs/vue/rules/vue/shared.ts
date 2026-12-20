@@ -553,7 +553,7 @@ export function rangeFromLintMessage(
   return { start, end, line: message.line, column: message.column };
 }
 
-export function offsetFromLineColumn(source: string, line: number, column: number) {
+function offsetFromLineColumn(source: string, line: number, column: number) {
   let offset = 0;
   let currentLine = 1;
   while (currentLine < line && offset < source.length) {

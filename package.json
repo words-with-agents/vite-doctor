@@ -85,8 +85,8 @@
     "@typescript-eslint/scope-manager": "catalog:analysis",
     "@typescript-eslint/visitor-keys": "catalog:analysis",
     "@vue/compiler-sfc": "catalog:analysis",
-    "c12": "catalog:prod",
     "cac": "catalog:prod",
+    "confbox": "catalog:prod",
     "consola": "catalog:prod",
     "defu": "catalog:prod",
     "entities": "catalog:analysis",
@@ -94,6 +94,7 @@
     "eslint-plugin-vue": "catalog:analysis",
     "ignore": "catalog:prod",
     "is-mcp-ok": "^0.3.0",
+    "jiti": "catalog:prod",
     "magic-string": "catalog:analysis",
     "mdast-util-from-markdown": "catalog:prod",
     "mime": "catalog:prod",
@@ -111,7 +112,6 @@
     "tinyglobby": "catalog:prod",
     "typescript": "catalog:analysis",
     "vue-eslint-parser": "catalog:analysis",
-    "vue-router": "catalog:prod",
     "yaml": "catalog:prod"
   },
   "devDependencies": {
@@ -131,7 +131,8 @@
     "unimport-nitro-v65": "catalog:prod",
     "vite": "catalog:build",
     "vite-plus": "catalog:build",
-    "vue": "catalog:frontend"
+    "vue": "catalog:frontend",
+    "vue-router": "catalog:prod"
   },
   "peerDependencies": {
     "nuxt": ">=4.1.0",

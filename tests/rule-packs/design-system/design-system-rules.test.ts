@@ -1,4 +1,7 @@
-import { Linter } from "eslint";
+import {
+  ShadcnLinter,
+  type LintMessage,
+} from "../../../src/rule-packs/design-system/rules/shadcn-runner.ts";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import {
   noArbitraryValues,
@@ -65,7 +68,7 @@ test("activates for Tailwind projects and adapts upstream diagnostics", async ()
 });
 
 test("strict design-system Rules parse each file once and report only their own findings", async () => {
-  const verify = vi.spyOn(Linter.prototype, "verify");
+  const verify = vi.spyOn(ShadcnLinter.prototype, "verify");
   const result = await runProjectFixture({
     framework: "vite",
     dependencies: { tailwindcss: "^4.0.0" },
@@ -134,7 +137,7 @@ test("design-system Rules share one ESLint verify per file when they run file by
     fileRules.flatMap((rule) => files.map((file) => [rule, file] as [DoctorRule, typeof file])),
   );
 
-  const verify = vi.spyOn(Linter.prototype, "verify");
+  const verify = vi.spyOn(ShadcnLinter.prototype, "verify");
   const fileMajor = await lint(
     files.flatMap((file) => fileRules.map((rule) => [rule, file] as [DoctorRule, typeof file])),
   );
@@ -148,7 +151,7 @@ test("design-system Rules share one ESLint verify per file when they run file by
 });
 
 test("design-system Rules skip the ESLint parse for files that cannot hold a class, style, or helper call", async () => {
-  const verify = vi.spyOn(Linter.prototype, "verify");
+  const verify = vi.spyOn(ShadcnLinter.prototype, "verify");
   const result = await runProjectFixture({
     framework: "vite",
     dependencies: { tailwindcss: "^4.0.0" },
@@ -255,7 +258,7 @@ test("every upstream finding gets a consequence and a remedy distinct from its w
       const message = template.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, name) => `<${name}>`);
       const copy = designSystemCopy(
         rule,
-        { messageId, message } as Linter.LintMessage,
+        { messageId, message } as LintMessage,
         templates,
         "https://example.com",
       );
