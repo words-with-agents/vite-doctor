@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, copyFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, normalize } from "pathe";
@@ -292,11 +293,19 @@ async function createFixtureRoot(
                 : { vue: "^3.5.0", ...options.dependencies },
       }),
     );
+    installTypeScript(root);
     return root;
   } catch (error) {
     await rm(root, { recursive: true, force: true });
     throw error;
   }
+}
+
+function installTypeScript(root: string): void {
+  const manifest = createRequire(import.meta.url).resolve("typescript/package.json");
+  const directory = join(root, "node_modules", "typescript");
+  mkdirSync(directory, { recursive: true });
+  copyFileSync(manifest, join(directory, "package.json"));
 }
 
 /** Returns the paths it created, outermost first, so a run can remove exactly its own files. */

@@ -297,6 +297,27 @@ function verifyNpmBins(archive, findingArgs) {
   const { version } = JSON.parse(
     readFileSync(join(consumer, "node_modules/vite-doctor/package.json"), "utf8"),
   );
+  writeFileSync(join(consumer, "vite.mts"), 'import "vite-doctor/rule-packs/vite";\n');
+  writeFileSync(
+    join(consumer, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        module: "NodeNext",
+        target: "ESNext",
+        strict: true,
+        noEmit: true,
+        noUncheckedSideEffectImports: true,
+        skipLibCheck: false,
+        types: [],
+      },
+      files: ["vite.mts"],
+    }),
+  );
+  execFileSync(process.execPath, [join(root, "node_modules/typescript/bin/tsc"), "-p", "."], {
+    cwd: consumer,
+    env,
+    stdio: "inherit",
+  });
   const bin = join(consumer, "node_modules/.bin");
   for (const name of ["vite-doctor", "nuxt-doctor"]) {
     if (windows) {

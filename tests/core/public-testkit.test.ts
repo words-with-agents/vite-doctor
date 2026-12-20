@@ -1,3 +1,4 @@
+import { lstatSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "pathe";
@@ -12,6 +13,30 @@ import {
 import vitehubExtension, { noLegacyKvImport } from "../fixtures/extension-library/doctor.ts";
 
 const legacy = 'import { kv } from "@vite-hub/kv/legacy";\nexport const store = kv;\n';
+
+test("fixture TypeScript files stay inside the temporary project", async () => {
+  const directories: boolean[] = [];
+  const rule = createRule({
+    meta: {
+      id: "fixture/typescript-directory",
+      title: "Inspect fixture TypeScript directory",
+      severity: "warn",
+      category: "correctness",
+      execution: "manifest",
+    },
+    create(ctx) {
+      return {
+        onProjectStart() {
+          directories.push(
+            lstatSync(join(ctx.project.root, "node_modules/typescript")).isDirectory(),
+          );
+        },
+      };
+    },
+  });
+  await runRuleFixture({ rule, files: {} });
+  expect(directories).toEqual([true]);
+});
 
 test("runRuleExamples defaults to TypeScript", async () => {
   const rule = {

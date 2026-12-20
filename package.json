@@ -131,8 +131,8 @@
     "vite": "catalog:build",
     "vite-plus": "catalog:build",
     "vue": "catalog:frontend",
-    "yaml": "catalog:prod",
-    "vue-router": "catalog:prod"
+    "vue-router": "catalog:prod",
+    "yaml": "catalog:prod"
   },
   "peerDependencies": {
     "nuxt": ">=4.1.0",

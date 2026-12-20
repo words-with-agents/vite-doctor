@@ -3,6 +3,7 @@ import { isAbsolute } from "node:path";
 import { dirname, relative, resolve } from "pathe";
 import type { FileFacts, RuleFileSystem, VirtualRootNode } from "../primitives.js";
 import { projectAliases } from "./project-aliases.js";
+import { recordMissingTypeScript } from "./project-typescript.js";
 import { sourcePath } from "./nuxt-import-paths.js";
 import type { ScanSession } from "./scan-session.js";
 import { projectNuxtInventories } from "./workspace-nuxt.js";
@@ -92,6 +93,7 @@ export function createGraphIndex(session: ScanSession, fs: RuleFileSystem): Grap
         fs,
         hasViteConfig ? owner : project.root,
         hasTsconfig ? owner : project.root,
+        () => recordMissingTypeScript(session.project, relative(session.root, from.path)),
       );
       aliasesByRoot.set(owner, aliases);
     }

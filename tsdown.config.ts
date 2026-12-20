@@ -53,6 +53,9 @@ export default defineConfig({
     },
   },
   minify: true,
+  treeshake: {
+    moduleSideEffects: [{ test: /^@vue\/compiler-sfc$/, external: true, sideEffects: false }],
+  },
   // Only the dependencies that ship with a native binary, a runtime peer or a lazy install stay
   // external. The rest sit in devDependencies and are bundled. Design-system Rules compare classes
   // against Tailwind's default palette, so tailwindcss is bundled as well.
@@ -63,8 +66,6 @@ export default defineConfig({
     onlyImport: [
       "@shadcn/lint",
       "@typescript-eslint/parser",
-      // Only a side-effect import in ast.d.mts, left by the types that import it.
-      "@vue/compiler-sfc",
       "confbox",
       "eslint",
       "eslint-plugin-vue",
