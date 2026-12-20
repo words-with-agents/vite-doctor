@@ -3,6 +3,7 @@ import {
   literalValueOf,
   memberName,
   propertyKey,
+  scopeNode,
   unwrapExpression,
   walk,
   type FunctionNode,
@@ -11,7 +12,7 @@ import {
 } from "../../core/ast.js";
 import type { RuleContext } from "../../core/index.js";
 import { fileScriptScope, perFile, type ScriptScope } from "../../core/internal/script-scope.js";
-import { resolveFunction, vitestApi } from "./bindings.js";
+import { binding, resolveFunction, vitestApi } from "./bindings.js";
 
 interface TestCase {
   call: NodeOf<"CallExpression">;
@@ -27,6 +28,7 @@ export function testAnalysis(ctx: RuleContext) {
     const scope = fileScriptScope(ctx);
     if (!scope) return;
     const cases: TestCase[] = [];
+    const suites = new Map<FunctionNode, { callback: Node | undefined; calls: Node[] }>();
     const parents = new Map<Node, Node>();
     const contexts = new Set<Node>();
     walk(scope.ast, (node, parent) => {
@@ -38,16 +40,38 @@ export function testAnalysis(ctx: RuleContext) {
       const secondFn = resolveFunction(scope, second);
       const fn = secondFn ?? resolveFunction(scope, third);
       if (!fn) return;
+      const disabled = registration.disabled || disabledOptions(secondFn ? third : second);
+      if (registration.suite) {
+        const callback = unwrapExpression(secondFn ? second : third, TYPE_PARENS_CHAIN);
+        let suite = suites.get(fn);
+        if (!suite) {
+          suite = { callback, calls: [] };
+          suites.set(fn, suite);
+        }
+        if (!disabled) suite.calls.push(node);
+        return;
+      }
       const { contextIndex } = registration;
       const param = contextIndex === undefined ? undefined : fn.params[contextIndex];
       if (param) contexts.add(param.type === "AssignmentPattern" ? param.left : param);
-      cases.push({
-        call: node,
-        fn,
-        disabled: registration.disabled || disabledOptions(secondFn ? third : second),
-      });
+      cases.push({ call: node, fn, disabled });
     });
-    return { scope, cases, parents, contexts };
+    // A named callback can also register tests directly, outside its describe calls.
+    for (const { callback, calls } of suites.values()) {
+      if (callback?.type !== "Identifier") continue;
+      for (const reference of binding(scope, callback)?.references ?? []) {
+        const id = scopeNode(reference.identifier);
+        let parent = parents.get(id);
+        while (parent && unwrapExpression(parent, TYPE_PARENS_CHAIN) === id)
+          parent = parents.get(parent);
+        if (
+          parent?.type === "CallExpression" &&
+          unwrapExpression(parent.callee, TYPE_PARENS_CHAIN) === id
+        )
+          calls.push(parent);
+      }
+    }
+    return { scope, cases, suites, parents, contexts };
   });
 }
 
@@ -58,7 +82,8 @@ function testRegistration(scope: ScriptScope, callee: Node) {
   let conditional = false;
   for (;;) {
     const api = vitestApi(scope, current);
-    if (api === "test" || api === "it") return { contextIndex, disabled };
+    const suite = api === "describe" || api === "suite";
+    if (suite || api === "test" || api === "it") return { contextIndex, disabled, suite };
     if (current.type === "MemberExpression") {
       const modifier = memberName(current);
       if (!modifier || !MODIFIERS.has(modifier)) return;
