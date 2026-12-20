@@ -7,7 +7,7 @@ import {
 import { isNuxtAppExport } from "./nuxt-app-binding.js";
 import { diagnostics } from "../../diagnostics.js";
 import { NUXT_ROUTER_SOURCES, routingCalleeName, routingReferences } from "./routing-bindings.js";
-import { fileScriptScope } from "../../../../core/internal/script-scope.js";
+import { fileScriptScope, namedValueImport } from "../../../../core/internal/script-scope.js";
 import type { RuleContext } from "../../../../core/index.js";
 import {
   AWAIT,
@@ -94,10 +94,32 @@ export const returnNavigateToInMiddleware = createRule({
 });
 
 function isNuxtRedirect(ctx: RuleContext, callee: NodeOf<"Identifier">): boolean {
-  if (routingCalleeName(ctx, callee, NUXT_ROUTER_SOURCES) === "navigateTo") return true;
   const nuxt = ctx.project.nuxt;
   const reference = routingReferences(ctx).get(callee.start);
-  if (!nuxt || !reference) return false;
+  if (!reference) return false;
+  // Routing falls back to spelling for stale manifests. A known override makes that unsafe.
+  if (nuxt && !nuxt.autoImportsAuthoritative) {
+    const definition = reference.resolved?.defs.at(0);
+    const binding = definition && namedValueImport(definition);
+    if (!reference.resolved || binding?.source === "#imports") {
+      const name = binding?.imported ?? callee.name;
+      const entry =
+        nuxt.runtimeAutoImportEntries?.find((item) => (item.as ?? item.name) === name) ??
+        nuxt.autoImports.get(name);
+      if (
+        entry &&
+        (entry.type ||
+          entry.name !== "navigateTo" ||
+          !(
+            NUXT_ROUTER_SOURCES.test(entry.from) ||
+            (entry.from === "#imports" && entry.kind === "nuxt")
+          ))
+      )
+        return false;
+    }
+  }
+  if (routingCalleeName(ctx, callee, NUXT_ROUTER_SOURCES) === "navigateTo") return true;
+  if (!nuxt) return false;
   if (
     !nuxt.runtimeAutoImportEntries &&
     isNuxtAppExport(reference, nuxt, "navigateTo", "composables/router")

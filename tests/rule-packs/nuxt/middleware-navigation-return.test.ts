@@ -254,19 +254,23 @@ export default defineNuxtRouteMiddleware(() => {
   expect(result.diagnostics).toHaveLength(0);
 });
 
-test("ignores a project auto-import that replaces navigateTo", async () => {
+test.each([
+  [true, ""],
+  [false, ""],
+  [false, "import { navigateTo } from '#imports';"],
+])("ignores a project auto-import that replaces navigateTo (%#)", async (current, imports) => {
   const runtimeAutoImports = [{ name: "track", as: "navigateTo", from: "./app/utils/analytics" }];
   const result = await runRuleFixture({
     framework: "nuxt",
     rule: returnNavigateToInMiddleware,
     files: {
       ".nuxt/doctor.manifest.json": JSON.stringify({
-        generatedAt: new Date(Date.now() + 60_000).toISOString(),
+        generatedAt: new Date(current ? Date.now() + 60_000 : 0).toISOString(),
         autoImportEnabled: true,
         autoImports: runtimeAutoImports,
         runtimeAutoImports,
       }),
-      "app/middleware/auth.ts": "export default () => { navigateTo('start') }",
+      "app/middleware/auth.ts": `${imports} export default () => { navigateTo('start'); console.info('done') }`,
     },
   });
   expect(result.diagnostics).toHaveLength(0);
