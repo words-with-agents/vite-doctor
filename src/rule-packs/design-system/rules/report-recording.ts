@@ -1,6 +1,4 @@
-import type { Linter, SourceCode } from "eslint";
 import { parse as parseCss, type Declaration } from "postcss";
-import type { AST } from "vue-eslint-parser";
 import {
   coercedPropertyKey,
   memberName,
@@ -15,9 +13,9 @@ import { escapeRegExp } from "../../../core/internal/utils.js";
 import type { StyleCall } from "./nuxt-ui.js";
 import type { LintNode } from "./shadcn-lint.js";
 import { parseRgb } from "./paint.js";
+import type * as AST from "./lint-ast.js";
+import type { LintMessage, ShadcnPlugin, SourceCode } from "./shadcn-runner.js";
 import { svgPaintsOf, type SvgPaintEvidence } from "./svg-paint.js";
-
-export type ShadcnPlugin = NonNullable<Linter.Config["plugins"]>[string];
 
 // The data each finding was reported with, such as its `className`. A custom `message` or settings
 // note replaces the text the data could be read back from, so it is recorded at report time.
@@ -43,7 +41,7 @@ export type RecordedReport = {
   svgPaints?: SvgPaintEvidence;
   styleCall?: StyleCall;
 };
-export const recordedReports = new WeakMap<Linter.LintMessage, RecordedReport>();
+export const recordedReports = new WeakMap<LintMessage, RecordedReport>();
 let reports: Map<string, RecordedReport[]> | undefined;
 
 const reportKey = (ruleId: string, line: number, column: number) => `${ruleId}\0${line}\0${column}`;
@@ -71,7 +69,7 @@ type ReportDescriptor = {
 
 export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
   const rules = Object.fromEntries(
-    Object.entries(plugin.rules ?? {}).map(([name, rule]) => {
+    Object.entries(plugin.rules).map(([name, rule]) => {
       const ruleId = `shadcn/${name}`;
       return [
         name,
@@ -99,7 +97,6 @@ export function recordingReportData(plugin: ShadcnPlugin): ShadcnPlugin {
                 value:
                   name === "no-inline-styles"
                     ? trackingVueStyleAttribute(
-                        // Boundary: a JavaScript Rule's context holds a JavaScript SourceCode.
                         context.sourceCode as SourceCode,
                         (attribute) => (styleAttribute = attribute),
                       )
@@ -438,7 +435,7 @@ function styleCallOf(source: ScopeSource, node: LintNode | undefined): StyleCall
 }
 
 /** Runs `lint` while recording each report's data, then attaches it to the matching message. */
-export function recordingReports(lint: () => Linter.LintMessage[]): Linter.LintMessage[] {
+export function recordingReports(lint: () => LintMessage[]): LintMessage[] {
   reports = new Map();
   try {
     const messages = lint();
@@ -898,9 +895,9 @@ function styleObjectEntries(
         const spread = resolveStyleBinding(source, entry.argument, budget);
         if (spread?.type === "ObjectExpression") collect(spread);
         else if (!spread || !isConstantValue(source, spread, budget)) runtimeKey = true;
-      } else if (entry.type === "Property") {
+      } else {
         const key =
-          coercedPropertyKey(entry.key as Node, entry.computed, TYPE_AND_PARENS) ??
+          coercedPropertyKey(entry.key, entry.computed, TYPE_AND_PARENS) ??
           (entry.computed
             ? coercedPropertyKey(
                 resolveStyleBinding(source, entry.key, budget) as Node | undefined,
@@ -909,8 +906,6 @@ function styleObjectEntries(
             : undefined);
         if (key === undefined && !isConstantValue(source, entry.key, budget)) runtimeKey = true;
         values.set(key ?? entry.key, entry.value);
-      } else {
-        runtimeKey = true;
       }
     }
   };

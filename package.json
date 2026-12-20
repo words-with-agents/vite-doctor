@@ -113,7 +113,6 @@
     "unimport-nitro-v6": "catalog:prod",
     "unimport-nitro-v65": "catalog:prod",
     "vue-eslint-parser": "catalog:analysis",
-    "vue-router": "catalog:prod",
     "yaml": "catalog:prod"
   },
   "devDependencies": {
@@ -130,7 +129,8 @@
     "tsdown": "catalog:build",
     "vite": "catalog:build",
     "vite-plus": "catalog:build",
-    "vue": "catalog:frontend"
+    "vue": "catalog:frontend",
+    "vue-router": "catalog:prod"
   },
   "peerDependencies": {
     "nuxt": ">=4.1.0",

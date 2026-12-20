@@ -335,9 +335,6 @@ importers:
       vue-eslint-parser:
         specifier: catalog:analysis
         version: 10.5.1(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)
-      vue-router:
-        specifier: catalog:prod
-        version: 5.7.1(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@26.1.2)(@volar/typescript@2.4.30(typescript@6.0.3))(@vue/language-core@3.3.14)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(typescript@6.0.3)(yaml@2.9.1))(@vue/compiler-sfc@3.5.47)(esbuild@0.28.2)(rolldown@1.5.0)(rollup@4.70.0)(vue@3.5.47(typescript@6.0.3))
       yaml:
         specifier: catalog:prod
         version: 2.9.1
@@ -381,6 +378,9 @@ importers:
       vue:
         specifier: ^3.5.40
         version: 3.5.47(typescript@6.0.3)
+      vue-router:
+        specifier: catalog:prod
+        version: 5.7.1(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@26.1.2)(@volar/typescript@2.4.30(typescript@6.0.3))(@vue/language-core@3.3.14)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(typescript@6.0.3)(yaml@2.9.1))(@vue/compiler-sfc@3.5.47)(esbuild@0.28.2)(rolldown@1.5.0)(rollup@4.70.0)(vue@3.5.47(typescript@6.0.3))
 
   docs:
     dependencies:

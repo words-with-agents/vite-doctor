@@ -6,7 +6,7 @@ import {
   type DoctorRule,
   type RuleContext,
 } from "../../../core/index.js";
-import type { Linter } from "eslint";
+import type { LintMessage } from "./shadcn-runner.js";
 import { basename, relative } from "pathe";
 import { hasOgImageTemplateRegistration } from "../../nuxt/rules/nuxt/og-image-template.js";
 import type { DoctorDiagnosticHandle } from "../../../core/diagnostics.js";
@@ -204,7 +204,7 @@ async function fileRun(
   ctx: RuleContext,
   options: DesignSystemRuleOptions,
   nuxtUi: ReturnType<typeof nuxtUiColors>,
-  linted: readonly Linter.LintMessage[],
+  linted: readonly LintMessage[],
 ): Promise<FileRun> {
   const unknownClasses = options.rule === "no-unknown-classes" && linted.length > 0;
   const classEvidence = unknownClasses ? await projectClassEvidence(ctx) : undefined;
@@ -294,7 +294,7 @@ const statusHue = /^(?:red|amber|emerald)-\d+$/;
  */
 type RawColorKind = "status" | "fixed" | "pair" | "theme";
 
-function rawColorKind(run: FileRun, message: Linter.LintMessage): RawColorKind {
+function rawColorKind(run: FileRun, message: LintMessage): RawColorKind {
   const report = recordedReports.get(message);
   // A custom `message` or `settings` option drops the messageId, so the report's data tells the kind.
   const id = message.messageId;
@@ -327,12 +327,12 @@ function isPaletteReport(
   );
 }
 
-function ownsFinding(run: FileRun, message: Linter.LintMessage): boolean {
+function ownsFinding(run: FileRun, message: LintMessage): boolean {
   const { colors } = run.options;
   return !colors || rawColorKind(run, message) === colors;
 }
 
-function keepsFinding(run: FileRun, message: Linter.LintMessage): boolean {
+function keepsFinding(run: FileRun, message: LintMessage): boolean {
   const { ctx, options, layers, version } = run;
   if (run.masks.length) {
     const { start } = lintRange(ctx.file.text, message, run.bomOffset);
@@ -599,7 +599,7 @@ function defaultPaletteColor(run: FileRun, messageId: string | undefined, classN
 }
 
 /** A `gray-*` palette class in a Nuxt UI 2 package, where `gray` follows the theme's `ui.gray`. */
-function isGrayAlias(run: FileRun, message: Linter.LintMessage, className: unknown): boolean {
+function isGrayAlias(run: FileRun, message: LintMessage, className: unknown): boolean {
   return (
     run.grayAlias &&
     !!message.messageId?.startsWith("paletteClass") &&
@@ -653,7 +653,7 @@ function reportStyleColor(run: FileRun, color: StyleColor, styleColors: readonly
   );
 }
 
-function reportFinding(run: FileRun, message: Linter.LintMessage) {
+function reportFinding(run: FileRun, message: LintMessage) {
   const { ctx, options, templates, bomOffset } = run;
   const report = recordedReports.get(message);
   const partial =
@@ -749,7 +749,7 @@ function reportFinding(run: FileRun, message: Linter.LintMessage) {
 }
 
 /** The finding as Doctor reads the project's scale, which can differ from @shadcn/lint's reading. */
-function rescaled(run: FileRun, message: Linter.LintMessage): Linter.LintMessage | null {
+function rescaled(run: FileRun, message: LintMessage): LintMessage | null {
   const { ctx, version, templates } = run;
   const widthTheme = run.scaleTheme?.widths;
   const report = recordedReports.get(message);
@@ -785,7 +785,7 @@ function rescaled(run: FileRun, message: Linter.LintMessage): Linter.LintMessage
     return read;
   }
   const data: Record<string, unknown> = { ...report.data, ...found };
-  const read: Linter.LintMessage = {
+  const read: LintMessage = {
     ...message,
     messageId,
     message: template.replace(/\{\{\s*(\w+)\s*\}\}/g, (match, name: string) =>

@@ -299,7 +299,7 @@ function parseTemplateHandler(
  * Maps an offset in `expression.content` to its offset in the file. Vue decodes HTML entities in
  * attribute values, so `a &amp;&amp; b` arrives as `a && b` and offsets past an entity shift.
  */
-function contentFileOffsets(expression: TemplateExpressionNode): (offset: number) => number {
+export function contentFileOffsets(expression: TemplateExpressionNode): (offset: number) => number {
   const forOffset = forExpressionOffsets.get(expression);
   if (forOffset) return forOffset;
   const { content, loc } = expression;

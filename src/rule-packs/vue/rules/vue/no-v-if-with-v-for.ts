@@ -1,18 +1,49 @@
-import { createEslintVueRule } from "./shared.js";
+import {
+  findTemplateDirective,
+  templateDirectiveBindings,
+  templateExpressionReferences,
+  TemplateNodeType,
+} from "../../../../core/rule-authoring.js";
+import { diagnostics } from "../../diagnostics.js";
+import { createRule } from "./shared.js";
 
-export const noVIfWithVFor = createEslintVueRule({
-  doctorId: "vue/template/no-v-if-with-v-for",
-  eslintId: "vue/no-use-v-if-with-v-for",
-  // A `v-if` that ignores the loop variable still renders the whole list or nothing in Vue 3, so
-  // only the variant that reads the loop variable is a defect.
-  keepMessage: (message) => message.messageId === "shouldUseComputed",
+const RULE_ID = "vue/template/no-v-if-with-v-for";
+
+// A `v-if` that ignores the loop variable still renders the whole list or nothing in Vue 3, so
+// only the variant that reads the loop variable is a defect.
+export const noVIfWithVFor = createRule({
   meta: {
-    id: "vue/template/no-v-if-with-v-for",
+    id: RULE_ID,
     title: "Do not read v-for variables in v-if on the same element",
     category: "template",
     severity: "error",
     confidence: "proven",
     docsUrl: "https://vuejs.org/guide/essentials/list.html#v-for-with-v-if",
     requires: { template: true, vue: true },
+  },
+  create(ctx) {
+    return {
+      template: {
+        element(node) {
+          const vFor = findTemplateDirective(node, "for");
+          if (!vFor) return;
+          const aliases = new Set(templateDirectiveBindings(vFor));
+          for (const prop of node.props) {
+            if (prop.type !== TemplateNodeType.DIRECTIVE || prop.name !== "if" || !prop.exp)
+              continue;
+            const test = ctx.helpers.parseTemplateExpression(prop.exp);
+            if (!test || !templateExpressionReferences(test).some(({ id }) => aliases.has(id.name)))
+              continue;
+            ctx.report(
+              diagnostics.VUE0029({
+                why: 'In Vue 3, `v-if` has higher precedence than `v-for` on the same element, so the condition runs before the loop and cannot see the loop variable. A condition such as `v-if="item.active"` reads an undefined `item` and throws during render or hides the whole list instead of filtering it.',
+                fix: 'Loop over a filtered computed (`const activeItems = computed(() => items.value.filter((item) => item.active))`), or move `v-for` to a wrapping `<template v-for="item in items">` and keep `v-if` on the inner element.',
+              }),
+              { ruleId: RULE_ID, file: ctx.file.path, range: ctx.range(prop), fix: null },
+            );
+          }
+        },
+      },
+    };
   },
 });
