@@ -1,3 +1,5 @@
+import type { TemplateElementNode } from "../../../../core/index.js";
+import { sfcSetupBindings } from "../../../../core/internal/sfc.js";
 import {
   findTemplateDirective,
   templateDirectiveBindings,
@@ -22,17 +24,44 @@ export const noVIfWithVFor = createRule({
     requires: { template: true, vue: true },
   },
   create(ctx) {
+    const ancestors: TemplateElementNode[] = [];
+    let setup: Set<string> | undefined;
+
+    function visibleBeforeLoop(name: string) {
+      for (const element of ancestors) {
+        for (const prop of element.props) {
+          if (
+            prop.type === TemplateNodeType.DIRECTIVE &&
+            (prop.name === "for" || prop.name === "slot") &&
+            templateDirectiveBindings(prop).includes(name)
+          )
+            return true;
+        }
+      }
+      setup ??= new Set(Object.keys(sfcSetupBindings(ctx.file.path, ctx.file.text, ctx.fs) ?? {}));
+      return setup.has(name);
+    }
+
     return {
       template: {
         element(node) {
+          ancestors.push(node);
+        },
+        "element:exit"(node) {
+          ancestors.pop();
           const vFor = findTemplateDirective(node, "for");
           if (!vFor) return;
-          const aliases = new Set(templateDirectiveBindings(vFor));
+          const aliases = templateDirectiveBindings(vFor);
           for (const prop of node.props) {
             if (prop.type !== TemplateNodeType.DIRECTIVE || prop.name !== "if" || !prop.exp)
               continue;
             const test = ctx.helpers.parseTemplateExpression(prop.exp);
-            if (!test || !templateExpressionReferences(test).some(({ id }) => aliases.has(id.name)))
+            if (
+              !test ||
+              !templateExpressionReferences(test).some(
+                ({ id }) => aliases.includes(id.name) && !visibleBeforeLoop(id.name),
+              )
+            )
               continue;
             ctx.report(
               diagnostics.VUE0029({
