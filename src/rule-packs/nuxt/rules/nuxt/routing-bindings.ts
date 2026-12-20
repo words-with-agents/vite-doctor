@@ -13,6 +13,9 @@ import {
   type Node,
 } from "../../../../core/ast.js";
 
+export const NUXT_ROUTER_SOURCES =
+  /^(?:#app|nuxt\/app|(?:.*\/)?nuxt\/dist\/app)(?:\/(?:composables\/router|index)(?:\.[cm]?[jt]s)?)?$/;
+
 export function routingReferences(ctx: RuleContext) {
   return perFile(ctx, "nuxt:routing:references", () => {
     const references = new Map<number, ScopeReference>();

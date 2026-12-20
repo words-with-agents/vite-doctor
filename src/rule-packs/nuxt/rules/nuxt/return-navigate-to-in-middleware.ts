@@ -1,6 +1,6 @@
 import { createRule, nearestFunctionOrProgram, walkScriptLocal } from "./shared.js";
 import { diagnostics } from "../../diagnostics.js";
-import { routingCalleeName, routingReferences } from "./routing-bindings.js";
+import { NUXT_ROUTER_SOURCES, routingCalleeName, routingReferences } from "./routing-bindings.js";
 import { fileScriptScope } from "../../../../core/internal/script-scope.js";
 import type { RuleContext } from "../../../../core/index.js";
 import {
@@ -16,8 +16,6 @@ import {
 
 // What may sit between navigateTo() and the statement or expression that uses its result.
 const NAVIGATION_WRAPPERS: ReadonlySet<string> = new Set([...TYPE_AND_PARENS, ...AWAIT]);
-const NUXT_IMPORT_SOURCES =
-  /^(?:#app|nuxt\/app|(?:.*\/)?nuxt\/dist\/app)(?:\/(?:composables\/router|index)(?:\.[cm]?[jt]s)?)?$/;
 
 export const returnNavigateToInMiddleware = createRule({
   meta: {
@@ -98,7 +96,7 @@ function middlewareHandlers(ctx: RuleContext): Set<number> {
   if (!program) return handlers;
   const references = routingReferences(ctx);
   const nuxtCallee = (node: NodeOf<"CallExpression">) =>
-    routingCalleeName(ctx, node.callee, NUXT_IMPORT_SOURCES);
+    routingCalleeName(ctx, node.callee, NUXT_ROUTER_SOURCES);
 
   function resolve(input: Node | null | undefined, seen = new Set<Node>()): Node | undefined {
     const node = unwrapExpression(input, TYPE_AND_PARENS);

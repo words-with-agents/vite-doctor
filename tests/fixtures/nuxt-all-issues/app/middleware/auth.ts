@@ -1,6 +1,8 @@
 // @ts-nocheck
+import { useRoute as currentRoute } from "#app";
+
 export default defineNuxtRouteMiddleware(() => {
-  const route = useRoute();
+  const route = currentRoute();
   if (!route.meta.public) {
     navigateTo("/login");
   }
