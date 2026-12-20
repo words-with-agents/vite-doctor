@@ -1,5 +1,5 @@
-import { createRequire } from "node:module";
-import type { ScopeManager } from "@typescript-eslint/scope-manager";
+import { analyze, type ScopeManager } from "@typescript-eslint/scope-manager";
+import { visitorKeys } from "@typescript-eslint/visitor-keys";
 import type { SFCDescriptor } from "@vue/compiler-sfc";
 import type { Program } from "oxc-parser";
 import type { RuleContext, SourceFileHandle } from "../primitives.js";
@@ -48,25 +48,9 @@ export interface ScriptScope {
   readonly references: Map<unknown, ScopeReference>;
 }
 
-const require = createRequire(import.meta.url);
-let scopeTools:
-  | {
-      analyze: typeof import("@typescript-eslint/scope-manager").analyze;
-      visitorKeys: ScopeVisitorKeys;
-    }
-  | undefined;
-
-// Deferred so that registering Rule Packs does not load scope analysis on every run.
-function loadScopeTools() {
-  if (scopeTools) return scopeTools;
-  const scopeManager: typeof import("@typescript-eslint/scope-manager") = require("@typescript-eslint/scope-manager");
-  const visitorKeys: typeof import("@typescript-eslint/visitor-keys") = require("@typescript-eslint/visitor-keys");
-  return (scopeTools = { analyze: scopeManager.analyze, visitorKeys: visitorKeys.visitorKeys });
-}
-
 /** The TS-ESTree visitor keys, which also name the children of the oxc nodes Doctor parses. */
 export function scriptVisitorKeys(): ScopeVisitorKeys {
-  return loadScopeTools().visitorKeys;
+  return visitorKeys;
 }
 
 export function analyzeScriptProgram(
@@ -77,7 +61,7 @@ export function analyzeScriptProgram(
   // typescript-eslint's parser analyzes with the default lib; Doctor's own Rules use none.
   defaultLib = false,
 ): ScopeManager {
-  return loadScopeTools().analyze(
+  return analyze(
     // Boundary: scope-manager types its input as a TS-ESTree Program. oxc parses with
     // `astType: "ts"` into that shape, but its own types do not say so.
     program as never,
@@ -123,7 +107,7 @@ function scopeForProgram(ast: Program, sourceType: "module" | "script"): ScriptS
       return (scopeManager ??= analyzeScriptProgram(ast, sourceType));
     },
     get visitorKeys() {
-      return loadScopeTools().visitorKeys;
+      return visitorKeys;
     },
     get references() {
       return (references ??= new Map(

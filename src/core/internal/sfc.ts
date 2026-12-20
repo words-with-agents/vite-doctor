@@ -233,8 +233,7 @@ export async function parseSfcFile(
   source: string,
   hash = sha256(source),
 ): Promise<SfcHandle & { descriptor: SFCDescriptor; errors: string[] }> {
-  const { parse } = await optionalImport<typeof import("@vue/compiler-sfc")>("@vue/compiler-sfc");
-  const { descriptor, errors } = parse(source, {
+  const { descriptor, errors } = loadVueCompilerSfc().parse(source, {
     filename: file,
     sourceMap: false,
     templateParseOptions: SFC_TEMPLATE_PARSE_OPTIONS,

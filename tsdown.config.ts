@@ -36,16 +36,50 @@ export default defineConfig({
     "src/rule-packs/pinia/index.ts",
     "src/rule-packs/mcp/index.ts",
     "src/rule-packs/vitest/index.ts",
+    "src/vendor/compiler-sfc.mjs",
   ],
   exports: {
-    exclude: ["bin", "nuxt-cli", "plugin-worker", "file-rules-worker", "doctor-process"],
+    exclude: [
+      "bin",
+      "nuxt-cli",
+      "plugin-worker",
+      "file-rules-worker",
+      "doctor-process",
+      "vendor/compiler-sfc",
+    ],
     bin: {
       "nuxt-doctor": "src/nuxt-cli.ts",
       "vite-doctor": "src/bin.ts",
     },
   },
-  // Design-system Rules compare classes against Tailwind's default palette.
-  deps: { onlyBundle: ["hookreply", "tailwindcss"] },
+  minify: true,
+  treeshake: {
+    moduleSideEffects: [{ test: /^@vue\/compiler-sfc$/, external: true, sideEffects: false }],
+  },
+  // Only the dependencies that ship with a native binary, a runtime peer or a lazy install stay
+  // external. The rest sit in devDependencies and are bundled. Design-system Rules compare classes
+  // against Tailwind's default palette, so tailwindcss is bundled as well.
+  deps: {
+    onlyBundle: false,
+    // Declarations bundle no compiler-sfc types: its own types need postcss, which tsdown cannot bundle.
+    dts: { neverBundle: [/^@vue\//] },
+    onlyImport: [
+      "@shadcn/lint",
+      "@typescript-eslint/parser",
+      "confbox",
+      "eslint",
+      "eslint-plugin-vue",
+      "jiti",
+      "nuxt",
+      "oxc-parser",
+      "typescript",
+      "unimport",
+      "unimport-nitro-v6",
+      "unimport-nitro-v65",
+      "vite",
+      "vue-eslint-parser",
+    ],
+  },
   plugins: [
     {
       name: "tailwind-stock-css",

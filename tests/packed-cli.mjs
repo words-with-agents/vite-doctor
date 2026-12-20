@@ -297,6 +297,27 @@ function verifyNpmBins(archive, findingArgs) {
   const { version } = JSON.parse(
     readFileSync(join(consumer, "node_modules/vite-doctor/package.json"), "utf8"),
   );
+  writeFileSync(join(consumer, "vite.mts"), 'import "vite-doctor/rule-packs/vite";\n');
+  writeFileSync(
+    join(consumer, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        module: "NodeNext",
+        target: "ESNext",
+        strict: true,
+        noEmit: true,
+        noUncheckedSideEffectImports: true,
+        skipLibCheck: false,
+        types: [],
+      },
+      files: ["vite.mts"],
+    }),
+  );
+  execFileSync(process.execPath, [join(root, "node_modules/typescript/bin/tsc"), "-p", "."], {
+    cwd: consumer,
+    env,
+    stdio: "inherit",
+  });
   const bin = join(consumer, "node_modules/.bin");
   for (const name of ["vite-doctor", "nuxt-doctor"]) {
     if (windows) {
@@ -422,6 +443,8 @@ function verifyLightweightEntries() {
     "vue-eslint-parser",
     "@typescript-eslint/parser",
     "@shadcn/lint",
+    // The bundled compiler-sfc chunk, which only a Doctor Run that parses a Vue file loads.
+    "vite-doctor/dist/vendor",
   ];
   const hooks = join(temporary, "record-analyzers.mjs");
   writeFileSync(
@@ -618,6 +641,21 @@ function verifyExports() {
   const manifest = JSON.parse(
     readFileSync(join(temporary, "node_modules/vite-doctor/package.json"), "utf8"),
   );
+  // Every other dependency is bundled into dist, so a new entry here needs a reason.
+  assert.deepEqual(Object.keys(manifest.dependencies).sort(), [
+    "@shadcn/lint",
+    "@typescript-eslint/parser",
+    "confbox",
+    "eslint",
+    "eslint-plugin-vue",
+    "jiti",
+    "oxc-parser",
+    "typescript",
+    "unimport",
+    "unimport-nitro-v6",
+    "unimport-nitro-v65",
+    "vue-eslint-parser",
+  ]);
   const subpaths = Object.keys(manifest.exports).filter((subpath) => subpath !== "./package.json");
   const specifiers = subpaths.map((subpath) =>
     subpath === "." ? manifest.name : `${manifest.name}/${subpath.slice(2)}`,
