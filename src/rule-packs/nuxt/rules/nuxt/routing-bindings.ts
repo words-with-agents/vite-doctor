@@ -72,9 +72,15 @@ function autoImportedName(
   const entry = runtimeEntries
     ? runtimeEntries.find((entry) => (entry.as ?? entry.name) === name)
     : nuxt.autoImports.get(name);
-  // Before manifest generation and in partial manifests, coreAutoImports lists Nuxt
-  // exports under #imports. These entries do not come from user resolvers.
-  if (entry?.from === "#imports" && entry.kind === "nuxt" && !entry.type && sources.test("#app"))
+  // Synthetic entries suffice to identify a router for a warning. A middleware fix
+  // still needs to rule out a module that replaces the implicit guard.
+  if (
+    (name === "useRouter" || name === "useNuxtApp") &&
+    entry?.from === "#imports" &&
+    entry.kind === "nuxt" &&
+    !entry.type &&
+    sources.test("#app")
+  )
     return entry.name;
   if (implicit && hasResolver) return;
   if (!nuxt.autoImportsAuthoritative) return name;
