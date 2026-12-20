@@ -30,38 +30,36 @@ export const noRouterNavigationInSetup = createRule({
   create(ctx) {
     const evidence = createNuxtRuntimeEvidence(ctx);
     if (
+      !ctx.file.isVueSfc ||
       !evidence.isRuntimeAppFile() ||
       isClientOnlyPath(ctx.file.relativePath) ||
       (ctx.project.nuxt?.ssrDisabled && isSingleNuxtApp(ctx))
     )
       return;
     const visit = (node: NodeOf<"CallExpression" | "NewExpression">) => {
-      if (!["router.push", "router.replace"].includes(ctx.helpers.getCalleeName(node) ?? ""))
+      const callee = navigationName(ctx, node.callee);
+      if (!callee) return;
+      const execution = classifyExecutionEvidence(ctx, node, undefined, {
+        nearbyEventHint: false,
+      });
+      if (
+        execution === "client-only" ||
+        execution === "event-handler" ||
+        execution === "returned-command"
+      )
         return;
-      if (ctx.file.isVueSfc) {
-        const execution = classifyExecutionEvidence(ctx, node, undefined, {
-          nearbyEventHint: false,
-        });
-        if (
-          execution === "client-only" ||
-          execution === "event-handler" ||
-          execution === "returned-command"
-        )
-          return;
-        const later = laterCallback(ctx, node);
-        if (later === "registered") return;
-        const callee = ctx.helpers.getCalleeName(node);
-        report(
-          ctx,
-          node,
-          "nuxt/routing/no-router-navigation-in-setup",
-          later
-            ? `${callee}() is inside a callback that ${later.callee}() may run later; Doctor could not confirm ${later.evidence}, so this may not run during setup.`
-            : `${callee}() appears to run during setup. Trigger navigation from a client event/lifecycle guard, route middleware, or use navigateTo() in universal contexts.`,
-          "Move navigation into a client event, lifecycle guard, route middleware, or navigateTo().",
-          { confidence: later ? "heuristic-low" : undefined },
-        );
-      }
+      const later = laterCallback(ctx, node);
+      if (later === "registered") return;
+      report(
+        ctx,
+        node,
+        "nuxt/routing/no-router-navigation-in-setup",
+        later
+          ? `${callee}() is inside a callback that ${later.callee}() may run later; Doctor could not confirm ${later.evidence}, so this may not run during setup.`
+          : `${callee}() appears to run during setup. Trigger navigation from a client event/lifecycle guard, route middleware, or use navigateTo() in universal contexts.`,
+        "Move navigation into a client event, lifecycle guard, route middleware, or navigateTo().",
+        { confidence: later ? "heuristic-low" : undefined },
+      );
     };
     return { CallExpression: visit, NewExpression: visit };
   },
@@ -84,28 +82,71 @@ const VUEUSE_IMPORT_SOURCES =
 const NUXT_APP_IMPORT_SOURCES =
   /^(?:#app|nuxt(?:\/app)?|(?:#app\/|(?:.*\/)?nuxt\/dist\/app\/)nuxt(?:\.[cm]?[jt]s)?)$/;
 
-function isNuxtAppReceiver(ctx: RuleContext, input: Node): boolean {
-  let receiver = unwrapExpression(input, TYPE_AND_PARENS);
-  if (receiver.type === "Identifier") {
-    const binding = routingReferences(ctx).get(receiver.start)?.resolved;
-    const definition = binding?.defs.at(0);
+const ROUTER_IMPORT_SOURCES =
+  /^(?:vue-router|#app|nuxt(?:\/app)?|(?:#app\/|(?:.*\/)?nuxt\/dist\/app\/)composables\/router(?:\.[cm]?[jt]s)?)$/;
+
+function navigationName(ctx: RuleContext, input: Node): string | undefined {
+  const callee = unwrapExpression(input, TYPE_AND_PARENS);
+  if (callee.type !== "MemberExpression") return;
+  const method = memberName(callee, TYPE_AND_PARENS);
+  if (method !== "push" && method !== "replace") return;
+  const object = unwrapExpression(callee.object, TYPE_AND_PARENS);
+  const receiver = receiverValue(ctx, object);
+  if (receiver?.type === "Identifier" && receiver.name === "router" && receiver === object)
+    return `router.${method}`;
+  if (
+    receiver?.type === "MemberExpression" &&
+    memberName(receiver) === "$router" &&
+    isNuxtAppReceiver(ctx, receiver.object)
+  )
+    return `$router.${method}`;
+  if (receiver?.type !== "CallExpression") return;
+  const factory = unwrapExpression(receiver.callee, TYPE_AND_PARENS);
+  const name = routingCalleeName(ctx, factory, ROUTER_IMPORT_SOURCES);
+  if (name !== "useRouter") {
+    if (factory.type !== "Identifier" || factory.name !== "useRouter") return;
+    const nuxt = ctx.project.nuxt;
+    const reference = routingReferences(ctx).get(factory.start);
+    if (!nuxt?.autoImportEnabled || reference?.resolved) return;
+    // A partial manifest can omit built-ins or list them under #imports.
+    const entry =
+      nuxt.runtimeAutoImportEntries?.find((item) => (item.as ?? item.name) === factory.name) ??
+      nuxt.autoImports.get(factory.name);
     if (
-      binding?.defs.length !== 1 ||
-      definition?.type !== "Variable" ||
-      definition.parent.kind !== "const"
+      entry &&
+      !(entry.name === "useRouter" && entry.from === "#imports" && entry.kind === "nuxt")
     )
-      return false;
-    const declaration = scopeNode(definition.node);
-    if (
-      declaration.type !== "VariableDeclarator" ||
-      declaration.id.type !== "Identifier" ||
-      !declaration.init
-    )
-      return false;
-    receiver = unwrapExpression(declaration.init, TYPE_AND_PARENS);
+      return;
   }
+  return `${object.type === "Identifier" ? object.name : "useRouter()"}.${method}`;
+}
+
+function receiverValue(ctx: RuleContext, input: Node): Node | undefined {
+  const receiver = unwrapExpression(input, TYPE_AND_PARENS);
+  if (receiver.type !== "Identifier") return receiver;
+  const binding = routingReferences(ctx).get(receiver.start)?.resolved;
+  if (!binding) return receiver;
+  const definition = binding.defs.at(0);
+  if (
+    binding.defs.length !== 1 ||
+    definition?.type !== "Variable" ||
+    binding.references.some((ref) => ref.isWrite() && !ref.init)
+  )
+    return;
+  const declaration = scopeNode(definition.node);
+  if (
+    declaration.type !== "VariableDeclarator" ||
+    declaration.id.type !== "Identifier" ||
+    !declaration.init
+  )
+    return;
+  return unwrapExpression(declaration.init, TYPE_AND_PARENS);
+}
+
+function isNuxtAppReceiver(ctx: RuleContext, input: Node): boolean {
+  const receiver = receiverValue(ctx, input);
   return (
-    receiver.type === "CallExpression" &&
+    receiver?.type === "CallExpression" &&
     routingCalleeName(ctx, receiver.callee, NUXT_APP_IMPORT_SOURCES) === "useNuxtApp"
   );
 }
