@@ -13,6 +13,7 @@ import {
   type NodeOf,
   coercedPropertyKey,
   memberName,
+  propertyName,
   scopeNode,
 } from "../../../../core/ast.js";
 
@@ -91,16 +92,22 @@ function navigationName(ctx: RuleContext, input: Node): string | undefined {
   const method = memberName(callee, TYPE_AND_PARENS);
   if (method !== "push" && method !== "replace") return;
   const object = unwrapExpression(callee.object, TYPE_AND_PARENS);
-  const receiver = receiverValue(ctx, object);
-  if (receiver?.type === "Identifier" && receiver.name === "router" && receiver === object)
+  const binding = receiverValue(ctx, object);
+  if (!binding) return;
+  const { value: receiver, property } = binding;
+  if (property !== undefined)
+    return property === "$router" && isNuxtAppReceiver(ctx, receiver)
+      ? `$router.${method}`
+      : undefined;
+  if (receiver.type === "Identifier" && receiver.name === "router" && receiver === object)
     return `router.${method}`;
   if (
-    receiver?.type === "MemberExpression" &&
+    receiver.type === "MemberExpression" &&
     memberName(receiver) === "$router" &&
     isNuxtAppReceiver(ctx, receiver.object)
   )
     return `$router.${method}`;
-  if (receiver?.type !== "CallExpression") return;
+  if (receiver.type !== "CallExpression") return;
   const factory = unwrapExpression(receiver.callee, TYPE_AND_PARENS);
   const name = routingCalleeName(ctx, factory, ROUTER_IMPORT_SOURCES);
   if (name !== "useRouter") {
@@ -121,11 +128,14 @@ function navigationName(ctx: RuleContext, input: Node): string | undefined {
   return `${object.type === "Identifier" ? object.name : "useRouter()"}.${method}`;
 }
 
-function receiverValue(ctx: RuleContext, input: Node): Node | undefined {
+function receiverValue(
+  ctx: RuleContext,
+  input: Node,
+): { value: Node; property?: string } | undefined {
   const receiver = unwrapExpression(input, TYPE_AND_PARENS);
-  if (receiver.type !== "Identifier") return receiver;
+  if (receiver.type !== "Identifier") return { value: receiver };
   const binding = routingReferences(ctx).get(receiver.start)?.resolved;
-  if (!binding) return receiver;
+  if (!binding) return { value: receiver };
   const definition = binding.defs.at(0);
   if (
     binding.defs.length !== 1 ||
@@ -134,19 +144,28 @@ function receiverValue(ctx: RuleContext, input: Node): Node | undefined {
   )
     return;
   const declaration = scopeNode(definition.node);
-  if (
-    declaration.type !== "VariableDeclarator" ||
-    declaration.id.type !== "Identifier" ||
-    !declaration.init
-  )
-    return;
-  return unwrapExpression(declaration.init, TYPE_AND_PARENS);
+  if (declaration.type !== "VariableDeclarator" || !declaration.init) return;
+  const value = unwrapExpression(declaration.init, TYPE_AND_PARENS);
+  if (declaration.id.type === "Identifier") return { value };
+  if (declaration.id.type !== "ObjectPattern") return;
+  for (const prop of declaration.id.properties) {
+    if (
+      prop.type !== "Property" ||
+      prop.value.type !== "Identifier" ||
+      prop.value.name !== receiver.name
+    )
+      continue;
+    const property = propertyName(prop);
+    if (property !== undefined) return { value, property };
+  }
 }
 
 function isNuxtAppReceiver(ctx: RuleContext, input: Node): boolean {
-  const receiver = receiverValue(ctx, input);
+  const binding = receiverValue(ctx, input);
+  if (!binding || binding.property !== undefined) return false;
+  const receiver = binding.value;
   return (
-    receiver?.type === "CallExpression" &&
+    receiver.type === "CallExpression" &&
     routingCalleeName(ctx, receiver.callee, NUXT_APP_IMPORT_SOURCES) === "useNuxtApp"
   );
 }

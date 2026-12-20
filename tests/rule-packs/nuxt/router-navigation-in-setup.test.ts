@@ -615,6 +615,11 @@ test.each([
   ["let router = useRouter(); router = queue; router.push('log')", []],
   ["useRouter().push('/login')", [2]],
   ["const nav = useRouter(); onMounted(() => nav.push('/login'))", []],
+  ["const { $router: router } = useNuxtApp(); router.push('/login')", [2]],
+  ["const app = useNuxtApp(); const { $router: nav } = app; nav.replace('/login')", [2]],
+  ["const { $router: router } = fake; router.push('log')", []],
+  ["const { $other: router, $router: nav } = useNuxtApp(); router.push('log')", []],
+  ["const { [key]: router } = useNuxtApp(); router.push('log')", []],
   ["const router = useNuxtApp().$router; router.replace('/login')", [2]],
 ] as const)("checks which object receives the navigation call: %s", async (source, expected) => {
   expect(await reportedLines(source)).toEqual(expected);
