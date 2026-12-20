@@ -1,13 +1,19 @@
 import { dirname, isAbsolute, join, relative, resolve } from "pathe";
 import type ts from "typescript";
 import type { RuleContext } from "../../../core/index.js";
-import { loadTypeScript, loadVueCompilerSfc } from "../../../core/internal/lazy-parsers.js";
+import { loadVueCompilerSfc } from "../../../core/internal/lazy-parsers.js";
+import {
+  loadProjectTypeScript,
+  recordMissingTypeScript,
+} from "../../../core/internal/project-typescript.js";
 import { parseTypeConfig, typeFiles } from "../../../core/internal/typescript-config.js";
 import {
   matchViteAlias,
   readStaticViteAliases,
   type StaticViteAlias,
 } from "../../../core/internal/vite-aliases.js";
+
+type TypeScriptModule = typeof ts;
 
 interface TypeProject {
   config: string;
@@ -21,11 +27,19 @@ export function envTypeProjects(ctx: RuleContext): TypeProject[] {
   const root = resolve(ctx.project.root);
   const file = resolve(root, ctx.file.path);
   let directory = dirname(file);
+  const ts = loadProjectTypeScript(root);
   const visited = new Set<string>();
   const containingProjects = (config: string): TypeProject[] => {
     if (visited.has(config)) return [];
     visited.add(config);
-    const project = readTypeProject(ctx, config);
+    // Without the project's TypeScript no config can be read, so any declaration may be missing.
+    if (!ts && ctx.fs.stat(config)?.isFile()) {
+      recordMissingTypeScript(ctx.project, ctx.file.path);
+      return [
+        { config, references: [], files: new Set([file]), declarations: [], incomplete: true },
+      ];
+    }
+    const project = ts && readTypeProject(ctx, ts, config);
     if (!project) return [];
     const referenced = project.references.flatMap(containingProjects);
     return project.files.has(file) ? [project, ...referenced] : referenced;
@@ -43,18 +57,25 @@ export function envTypeProjects(ctx: RuleContext): TypeProject[] {
   }
 }
 
-function readTypeProject(ctx: RuleContext, config: string): TypeProject | null {
+function readTypeProject(
+  ctx: RuleContext,
+  ts: TypeScriptModule,
+  config: string,
+): TypeProject | null {
   const key = `vite:env-type-project:${config}`;
   const cached = ctx.cache.get<TypeProject | null>(key);
   if (cached !== undefined) return cached;
-  const project = loadTypeProject(ctx, config);
+  const project = loadTypeProject(ctx, ts, config);
   ctx.cache.set(key, project);
   return project;
 }
 
-function loadTypeProject(ctx: RuleContext, config: string): TypeProject | null {
+function loadTypeProject(
+  ctx: RuleContext,
+  ts: TypeScriptModule,
+  config: string,
+): TypeProject | null {
   if (!ctx.fs.stat(config)?.isFile()) return null;
-  const ts = loadTypeScript();
   const directory = dirname(config);
   const reads = typeFiles(ctx.fs);
   const { readFile, fileExists, directoryExists, realpath, entries } = reads;
