@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { type DoctorRunOptions } from "../../../src/index.js";
 import { runViteDoctor } from "../../../src/doctor.js";
 import { createProjectFixture } from "../../../src/core/testkit.js";
+import { installProjectTypeScript } from "../../project-typescript.ts";
 import {
   noCallerProvenGuard,
   noDeadParameterDefault,
@@ -54,6 +55,7 @@ async function builtInReports(files: Record<string, string>, options: DoctorRunO
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, text);
     }
+    installProjectTypeScript(root);
     return (await runViteDoctor({ root, framework: "vite", cache: false, ...options })).diagnostics;
   } finally {
     rmSync(root, { recursive: true, force: true });

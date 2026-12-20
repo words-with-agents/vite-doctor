@@ -1,4 +1,4 @@
-import { createRequire } from "node:module";
+import { createRequire, Module } from "node:module";
 import type TypeScript from "typescript";
 
 // Loading these parsers costs more than a fully cached Doctor Run, so they load on first use.
@@ -12,5 +12,12 @@ export function loadTypeScript(): typeof TypeScript {
 }
 
 export function loadVueCompilerSfc(): VueCompilerSfc {
-  return (vueCompilerSfc ??= require("@vue/compiler-sfc"));
+  if (!vueCompilerSfc) {
+    // registerTS and the resolved compiler live in module scope. Keep both out of the host cache.
+    const filename = require.resolve("@vue/compiler-sfc");
+    const instance = new Module(filename) as Module & { load(path: string): void };
+    instance.load(filename);
+    vueCompilerSfc = instance.exports as VueCompilerSfc;
+  }
+  return vueCompilerSfc;
 }
