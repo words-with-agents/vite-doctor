@@ -1,7 +1,16 @@
 import { relative } from "pathe";
-import type { DiagnosticEvidence, RuleContext, SourceRange } from "../../../core/index.js";
+import {
+  createRule,
+  diagnosticForRule,
+  type DiagnosticEvidence,
+  type DoctorRule,
+  type RuleContext,
+  type RuleMeta,
+  type SourceRange,
+} from "../../../core/index.js";
 import { sha256 } from "../../../core/internal/utils.js";
 import type { NodeOf } from "../../../core/ast.js";
+import { mcpDiagnosticRegistry } from "../diagnostics.js";
 import { readMcpTools } from "./inventory/read.js";
 
 export function definedToolFingerprint(
@@ -155,7 +164,7 @@ export function toolLabel(tool: McpToolDefinition): string {
   return tool.name ? `"${tool.name.value}"` : `in ${tool.displayPath}`;
 }
 
-export function annotationsEvidence(tool: McpToolDefinition): DiagnosticEvidence[] {
+function annotationsEvidence(tool: McpToolDefinition): DiagnosticEvidence[] {
   const { annotations } = tool;
   if (annotations.state !== "resolved")
     return [
@@ -176,6 +185,62 @@ export function annotationsEvidence(tool: McpToolDefinition): DiagnosticEvidence
       summary: `The annotations set ${keys.length ? keys.map((key) => `\`${key}\``).join(", ") : "no keys"}${via}.`,
     },
   ];
+}
+
+export function createAnnotationRule(options: {
+  code: keyof typeof mcpDiagnosticRegistry.diagnostics;
+  meta: Pick<
+    RuleMeta,
+    "id" | "title" | "description" | "why" | "recommendedReplacement" | "examples"
+  >;
+  advice: (
+    tool: McpToolDefinition,
+  ) => { why: string; fix: string; brief: string } | false | undefined;
+}): DoctorRule {
+  const { code, meta, advice } = options;
+  const diagnostic = diagnosticForRule(mcpDiagnosticRegistry, meta.id);
+  return createRule({
+    meta: {
+      ...meta,
+      category: "tools",
+      severity: "warn",
+      confidence: "heuristic-high",
+      fixable: "suggestion",
+      diagnosticCodes: [code],
+      docsUrl:
+        "https://claude.com/docs/connectors/building/review-criteria#provide-tool-annotations",
+      execution: "workspace",
+      cacheScope: "none",
+      requires: { crossFile: true },
+      requiresContext: ["cross-file"],
+      consumesEvidence: ["ast"],
+      cost: "medium",
+    },
+    create(ctx) {
+      return {
+        async onWorkspaceEnd() {
+          for (const tool of await collectMcpTools(ctx)) {
+            const found = advice(tool);
+            if (!found) continue;
+            ctx.report(diagnostic({ why: found.why, fix: found.fix }), {
+              ruleId: meta.id,
+              severity: ctx.severity,
+              category: "tools",
+              file: tool.file,
+              range: tool.annotations.state === "resolved" ? tool.annotations.range : tool.callee,
+              confidence: "heuristic-high",
+              fingerprint: tool.name
+                ? definedToolFingerprint(ctx, meta.id, tool.file, tool.name.value)
+                : undefined,
+              brief: found.brief,
+              data: tool.name ? { tool: tool.name.value } : undefined,
+              evidence: annotationsEvidence(tool),
+            });
+          }
+        },
+      };
+    },
+  });
 }
 
 const inventories = new WeakMap<object, Promise<McpToolDefinition[]>>();

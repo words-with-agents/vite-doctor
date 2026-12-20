@@ -1,13 +1,5 @@
 import { checkMcpToolList } from "is-mcp-ok";
-import { createRule } from "../../../core/index.js";
-import { diagnostics } from "../diagnostics.js";
-import {
-  annotationsEvidence,
-  collectMcpTools,
-  definedToolFingerprint,
-  toolLabel,
-  type McpToolDefinition,
-} from "./shared.js";
+import { createAnnotationRule, toolLabel, type McpToolDefinition } from "./shared.js";
 
 const SAFETY_BRIEF = "neither readOnlyHint nor destructiveHint is true";
 
@@ -22,7 +14,8 @@ function hintFix(readOnlyHint: unknown, destructiveHint: unknown): string {
   return found.fix;
 }
 
-export const requireSafetyHint = createRule({
+export const requireSafetyHint = createAnnotationRule({
+  code: "MCP0002",
   meta: {
     id: "mcp/tools/require-safety-hint",
     title: "Declare whether an MCP tool reads or changes data",
@@ -42,49 +35,8 @@ export const requireSafetyHint = createRule({
           "import { defineMcpTool } from 'nitro-mcp-toolkit'\n\nexport default defineMcpTool({\n  name: 'list_drops',\n  title: 'List drops',\n  annotations: { title: 'List drops', readOnlyHint: true },\n  handler: () => listDrops(),\n})",
       },
     ],
-    category: "tools",
-    severity: "warn",
-    confidence: "heuristic-high",
-    fixable: "suggestion",
-    diagnosticCodes: ["MCP0002"],
-    docsUrl: "https://claude.com/docs/connectors/building/review-criteria#provide-tool-annotations",
-    execution: "workspace",
-    cacheScope: "none",
-    requires: { crossFile: true },
-    requiresContext: ["cross-file"],
-    consumesEvidence: ["ast"],
-    cost: "medium",
   },
-  create(ctx) {
-    return {
-      async onWorkspaceEnd() {
-        for (const tool of await collectMcpTools(ctx)) {
-          const advice = safetyAdvice(tool);
-          if (!advice) continue;
-          const { annotations } = tool;
-          ctx.report(diagnostics.MCP0002({ why: advice.why, fix: advice.fix }), {
-            ruleId: "mcp/tools/require-safety-hint",
-            severity: ctx.severity,
-            category: "tools",
-            file: tool.file,
-            range: annotations.state === "resolved" ? annotations.range : tool.callee,
-            confidence: "heuristic-high",
-            fingerprint: tool.name
-              ? definedToolFingerprint(
-                  ctx,
-                  "mcp/tools/require-safety-hint",
-                  tool.file,
-                  tool.name.value,
-                )
-              : undefined,
-            brief: advice.brief,
-            data: tool.name ? { tool: tool.name.value } : undefined,
-            evidence: annotationsEvidence(tool),
-          });
-        }
-      },
-    };
-  },
+  advice: safetyAdvice,
 });
 
 function safetyAdvice(tool: McpToolDefinition) {
