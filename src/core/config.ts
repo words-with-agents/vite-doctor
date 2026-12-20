@@ -114,7 +114,23 @@ export interface LoadDoctorConfigOptions {
   configFile?: string;
 }
 
-const CONFIG_EXTENSIONS = [".js", ".ts", ".mjs", ".cjs", ".mts", ".cts", ".json"];
+const dataParsers = new Map<string, "parseJSONC" | "parseJSON5" | "parseYAML" | "parseTOML">([
+  [".jsonc", "parseJSONC"],
+  [".json5", "parseJSON5"],
+  [".yaml", "parseYAML"],
+  [".yml", "parseYAML"],
+  [".toml", "parseTOML"],
+]);
+const CONFIG_EXTENSIONS = [
+  ".js",
+  ".ts",
+  ".mjs",
+  ".cjs",
+  ".mts",
+  ".cts",
+  ".json",
+  ...dataParsers.keys(),
+];
 let importCounter = 0;
 
 function findConfigFile(options: LoadDoctorConfigOptions): string | undefined {
@@ -133,7 +149,19 @@ function findConfigFile(options: LoadDoctorConfigOptions): string | undefined {
 }
 
 async function readConfigFile(file: string): Promise<DoctorConfig | undefined> {
-  if (extname(file) === ".json") return JSON.parse(await readFile(file, "utf8"));
+  const ext = extname(file);
+  if (ext === ".json") return JSON.parse(await readFile(file, "utf8"));
+  const parser = dataParsers.get(ext);
+  if (parser) {
+    const parse = (await import("confbox"))[parser];
+    return parse<DoctorConfig>(await readFile(file, "utf8"));
+  }
+  if (ext === ".ts" || ext === ".mts" || ext === ".cts") {
+    const { createJiti } = await import("jiti");
+    const jiti = createJiti(import.meta.url, { moduleCache: false });
+    const config = await jiti.import<DoctorConfig | (() => DoctorConfig)>(file, { default: true });
+    return typeof config === "function" ? config() : config;
+  }
   const url = pathToFileURL(file);
   url.search = `_${++importCounter}`;
   const mod = await import(url.href);

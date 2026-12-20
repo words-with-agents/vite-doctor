@@ -1,5 +1,7 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { dirname, join } from "pathe";
 import { afterEach, expect, test } from "vite-plus/test";
 import { loadDoctorConfig } from "../../src/core/config.ts";
@@ -30,6 +32,33 @@ test.each([
 ])("discovers %s by default", async (file, source) => {
   const root = fixture({ [file]: source });
   expect((await loadDoctorConfig({ cwd: root })).extends).toEqual(["test/strict"]);
+});
+
+test.each([
+  ["yaml", "extends: auto"],
+  ["yml", "extends: auto"],
+  ["jsonc", '{ /* comment */ "extends": "auto" }'],
+  ["json5", "{ extends: 'auto' }"],
+  ["toml", 'extends = "auto"'],
+])("loads .%s with and without its extension", async (ext, source) => {
+  const cwd = fixture({ [`custom.${ext}`]: source });
+  for (const configFile of [`custom.${ext}`, "custom"]) {
+    expect(await loadDoctorConfig({ cwd, configFile })).toEqual({ extends: "auto" });
+  }
+});
+
+test("plain Node CLI transforms TypeScript enums in explicit configs", () => {
+  const cwd = fixture({
+    "package.json": '{"type":"module"}',
+    "doctor.config.ts": 'enum Mode { Auto = "auto" }; export default { extends: Mode.Auto }',
+  });
+  const cli = fileURLToPath(new URL("../../dist/cli.mjs", import.meta.url));
+  const output = execFileSync(
+    process.execPath,
+    [cli, ".", "--no-cache", "--config", "doctor.config.ts", "--format", "json"],
+    { cwd, encoding: "utf8" },
+  );
+  expect(JSON.parse(output).status).toBe("clean");
 });
 
 test("prefers .ts over .json when both exist", async () => {

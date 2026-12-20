@@ -133,6 +133,9 @@ catalogs:
     '@jridgewell/trace-mapping':
       specifier: ^0.3.31
       version: 0.3.31
+    confbox:
+      specifier: ^0.2.4
+      version: 0.2.4
     consola:
       specifier: ^3.4.2
       version: 3.4.2
@@ -142,6 +145,9 @@ catalogs:
     ignore:
       specifier: ^7.0.14
       version: 7.0.17
+    jiti:
+      specifier: ^2.7.0
+      version: 2.7.0
     mdast-util-from-markdown:
       specifier: ^2.1.0
       version: 2.1.0
@@ -251,6 +257,9 @@ importers:
       cac:
         specifier: ^7.0.0
         version: 7.1.1
+      confbox:
+        specifier: catalog:prod
+        version: 0.2.4
       consola:
         specifier: catalog:prod
         version: 3.4.2
@@ -272,6 +281,9 @@ importers:
       is-mcp-ok:
         specifier: ^0.3.0
         version: 0.3.0
+      jiti:
+        specifier: catalog:prod
+        version: 2.7.0
       magic-string:
         specifier: catalog:analysis
         version: 1.4.5
