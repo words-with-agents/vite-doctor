@@ -3,6 +3,7 @@ import {
   literalValueOf,
   memberName,
   propertyKey,
+  scopeNode,
   unwrapExpression,
   walk,
   type FunctionNode,
@@ -11,7 +12,7 @@ import {
 } from "../../core/ast.js";
 import type { RuleContext } from "../../core/index.js";
 import { fileScriptScope, perFile, type ScriptScope } from "../../core/internal/script-scope.js";
-import { resolveFunction, vitestApi } from "./bindings.js";
+import { binding, resolveFunction, vitestApi } from "./bindings.js";
 
 interface TestCase {
   call: NodeOf<"CallExpression">;
@@ -27,7 +28,7 @@ export function testAnalysis(ctx: RuleContext) {
     const scope = fileScriptScope(ctx);
     if (!scope) return;
     const cases: TestCase[] = [];
-    const suites = new Map<FunctionNode, boolean>();
+    const suites = new Map<FunctionNode, { callback: Node | undefined; calls: Node[] }>();
     const parents = new Map<Node, Node>();
     const contexts = new Set<Node>();
     walk(scope.ast, (node, parent) => {
@@ -41,8 +42,13 @@ export function testAnalysis(ctx: RuleContext) {
       if (!fn) return;
       const disabled = registration.disabled || disabledOptions(secondFn ? third : second);
       if (registration.suite) {
-        // A shared callback can register the same tests in both active and skipped suites.
-        suites.set(fn, disabled && suites.get(fn) !== false);
+        const callback = unwrapExpression(secondFn ? second : third, TYPE_PARENS_CHAIN);
+        let suite = suites.get(fn);
+        if (!suite) {
+          suite = { callback, calls: [] };
+          suites.set(fn, suite);
+        }
+        if (!disabled) suite.calls.push(node);
         return;
       }
       const { contextIndex } = registration;
@@ -50,6 +56,15 @@ export function testAnalysis(ctx: RuleContext) {
       if (param) contexts.add(param.type === "AssignmentPattern" ? param.left : param);
       cases.push({ call: node, fn, disabled });
     });
+    // A named callback can also register tests directly, outside its describe calls.
+    for (const { callback, calls } of suites.values()) {
+      if (callback?.type !== "Identifier") continue;
+      for (const reference of binding(scope, callback)?.references ?? []) {
+        const id = scopeNode(reference.identifier);
+        const parent = parents.get(id);
+        if (parent?.type === "CallExpression" && parent.callee === id) calls.push(parent);
+      }
+    }
     return { scope, cases, suites, parents, contexts };
   });
 }

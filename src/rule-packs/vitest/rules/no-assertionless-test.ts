@@ -67,16 +67,9 @@ export const noAssertionlessTest = createRule({
         if (TYPE_TEST_FILE.test(ctx.file.path)) return;
         const analysis = testAnalysis(ctx);
         if (!analysis?.cases.length || assertsInHooks(analysis.scope.ast.body, analysis)) return;
-        const covered = new Set<Node>();
-        for (const [suite, disabled] of analysis.suites) {
-          if (
-            disabled ||
-            (suite.body?.type === "BlockStatement" && assertsInHooks(suite.body.body, analysis))
-          )
-            covered.add(suite);
-        }
+        const covered = new Map<FunctionNode, boolean>();
         for (const { call, fn, disabled } of analysis.cases) {
-          if (disabled || !fn.body || inSuite(call, covered, analysis)) continue;
+          if (disabled || !fn.body || coveredBySuite(call, analysis, covered)) continue;
           if (
             hasDoneCallback(fn) ||
             isSingleAwaitedCall(fn) ||
@@ -106,9 +99,26 @@ function writesGlobal(target: Node, analysis: TestAnalysis): boolean {
   return root.type === "Identifier" && analysis.scope.references.get(root)?.resolved === null;
 }
 
-function inSuite(call: Node, suites: Set<Node>, { parents }: TestAnalysis): boolean {
-  for (let node = parents.get(call); node; node = parents.get(node))
-    if (suites.has(node)) return true;
+function coveredBySuite(
+  call: Node,
+  analysis: TestAnalysis,
+  covered: Map<FunctionNode, boolean>,
+): boolean {
+  const { parents, suites } = analysis;
+  for (let node = parents.get(call); node; node = parents.get(node)) {
+    if (!isFunctionNode(node)) continue;
+    const suite = suites.get(node);
+    if (!suite) continue;
+    const known = covered.get(node);
+    if (known !== undefined) return known;
+    // A recursive registration cannot prove that every call is covered.
+    covered.set(node, false);
+    const result =
+      (node.body?.type === "BlockStatement" && assertsInHooks(node.body.body, analysis)) ||
+      suite.calls.every((site) => coveredBySuite(site, analysis, covered));
+    covered.set(node, result);
+    return result;
+  }
   return false;
 }
 

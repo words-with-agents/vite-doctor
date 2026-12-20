@@ -119,6 +119,30 @@ describe.skip('also disabled', shared)
     ).toEqual(["VITEST0003"]);
   });
 
+  test("checks a skipped suite callback when it also registers tests directly", async () => {
+    const source = `
+import { describe } from 'vitest'
+const register = () => { test('uncovered', () => {}) }
+describe.skip('skip', register)
+`;
+    expect(await codes(source)).toEqual([]);
+    expect(await codes(source + "register()")).toEqual(["VITEST0003"]);
+  });
+
+  test("follows each registration of a named child through its parent suites", async () => {
+    const source = `
+import { afterEach, describe } from 'vitest'
+function child() { test('a', () => {}) }
+describe.skip('skipped', () => { describe('inner', child) })
+describe('covered', () => {
+  afterEach(() => { expect(leaks()).toEqual([]) })
+  describe('inner', child)
+})
+`;
+    expect(await codes(source)).toEqual([]);
+    expect(await codes(source + "describe('uncovered', child)")).toEqual(["VITEST0003"]);
+  });
+
   test("stays quiet for type tests, awaited setup calls and helpers destructured from a call", async () => {
     expect(
       await codes("", {
