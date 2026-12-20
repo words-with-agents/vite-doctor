@@ -1,8 +1,23 @@
-import { relative, resolve } from "pathe";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join, relative, resolve } from "pathe";
 import type { ProjectInfo } from "../project-info.js";
-import { loadProjectTypeScript, loadVueCompilerSfc } from "./lazy-parsers.js";
+import { loadTypeScript, loadVueCompilerSfc } from "./lazy-parsers.js";
 
 const TYPESCRIPT_GAP_SOURCE = "vite-doctor/typescript";
+
+// A static scan can read the project's version, but only Doctor's matching compiler is trusted.
+export function loadProjectTypeScript(root: string): ReturnType<typeof loadTypeScript> | undefined {
+  try {
+    const lookup = createRequire(join(resolve(root), "package.json"));
+    const manifest = lookup.resolve("typescript/package.json");
+    const { name, version } = JSON.parse(readFileSync(manifest, "utf8"));
+    if (name === "typescript" && version === loadTypeScript().version) return loadTypeScript();
+  } catch {
+    // Missing or unreadable metadata leaves type evidence incomplete.
+  }
+  return undefined;
+}
 
 /** Record that `path`, absolute or relative to the project root, needed the project's `typescript`, which was unavailable. */
 export function recordMissingTypeScript(project: ProjectInfo, path: string): void {

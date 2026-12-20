@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
 import { afterEach, describe, expect, test } from "vite-plus/test";
 import { defineDoctorExtension, defineRulePack, runDoctor } from "../../src/core/index.ts";
-import { loadProjectTypeScript } from "../../src/core/internal/lazy-parsers.ts";
+import { loadProjectTypeScript } from "../../src/core/internal/project-typescript.ts";
 import { installProjectTypeScript } from "../project-typescript.ts";
 import { maxProps } from "../../src/rule-packs/vue/rules/vue/max-props.ts";
 import { noUntypedEnv } from "../../src/rules.ts";

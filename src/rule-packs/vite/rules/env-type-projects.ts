@@ -1,8 +1,11 @@
 import { dirname, isAbsolute, join, relative, resolve } from "pathe";
 import type ts from "typescript";
 import type { RuleContext } from "../../../core/index.js";
-import { loadProjectTypeScript, loadVueCompilerSfc } from "../../../core/internal/lazy-parsers.js";
-import { recordMissingTypeScript } from "../../../core/internal/project-typescript.js";
+import { loadVueCompilerSfc } from "../../../core/internal/lazy-parsers.js";
+import {
+  loadProjectTypeScript,
+  recordMissingTypeScript,
+} from "../../../core/internal/project-typescript.js";
 import { parseTypeConfig, typeFiles } from "../../../core/internal/typescript-config.js";
 import {
   matchViteAlias,

@@ -25,8 +25,7 @@ import type {
 import type { ProjectInfo } from "../project-info.js";
 import { projectOwnedAutoImports } from "./auto-import-edges.js";
 import { appAliases } from "./nuxt-import-paths.js";
-import { loadProjectTypeScript } from "./lazy-parsers.js";
-import { recordMissingTypeScript } from "./project-typescript.js";
+import { loadProjectTypeScript, recordMissingTypeScript } from "./project-typescript.js";
 import { VITE_CONFIG_FILES } from "./vite-config-file.js";
 import { isRecord } from "./utils.js";
 import { packageEntryCoverage, packageEntryStatus } from "./package-entries.js";

@@ -1,7 +1,7 @@
 import type ts from "typescript";
 import { dirname, resolve } from "pathe";
 import type { RuleFileSystem } from "../primitives.js";
-import { loadProjectTypeScript } from "./lazy-parsers.js";
+import { loadProjectTypeScript } from "./project-typescript.js";
 import { parseTypeConfig, typeFiles } from "./typescript-config.js";
 import { matchViteAlias, readStaticViteResolution } from "./vite-aliases.js";
 
