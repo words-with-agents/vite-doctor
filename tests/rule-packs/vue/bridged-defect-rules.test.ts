@@ -190,6 +190,16 @@ const ready = true
   expect(await lines(noVIfWithVFor, source)).toEqual([8]);
 });
 
+test("VUE0029 respects Options API props visible before the loop", async () => {
+  const source = `<script>export default { props: ['show', 'items'] }</script>
+<template>
+  <i v-if="show" v-for="show in items" />
+  <i v-if="item.active" v-for="item in items" />
+</template>`;
+
+  expect(await lines(noVIfWithVFor, source)).toEqual([4]);
+});
+
 test("VUE0029 stays silent when v-if ignores the loop variable or sits on a wrapper", async () => {
   expect(
     await lines(

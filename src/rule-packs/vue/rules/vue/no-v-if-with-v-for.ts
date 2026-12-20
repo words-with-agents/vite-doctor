@@ -1,5 +1,5 @@
 import type { TemplateElementNode } from "../../../../core/index.js";
-import { sfcSetupBindings } from "../../../../core/internal/sfc.js";
+import { sfcScriptBindings } from "../../../../core/internal/sfc.js";
 import {
   findTemplateDirective,
   templateDirectiveBindings,
@@ -25,7 +25,7 @@ export const noVIfWithVFor = createRule({
   },
   create(ctx) {
     const ancestors: TemplateElementNode[] = [];
-    let setup: Set<string> | undefined;
+    let bindings: Set<string> | undefined;
 
     function visibleBeforeLoop(name: string) {
       for (const element of ancestors) {
@@ -38,8 +38,10 @@ export const noVIfWithVFor = createRule({
             return true;
         }
       }
-      setup ??= new Set(Object.keys(sfcSetupBindings(ctx.file.path, ctx.file.text, ctx.fs) ?? {}));
-      return setup.has(name);
+      bindings ??= new Set(
+        Object.keys(sfcScriptBindings(ctx.file.path, ctx.file.text, ctx.fs) ?? {}),
+      );
+      return bindings.has(name);
     }
 
     return {
