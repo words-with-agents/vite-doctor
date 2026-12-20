@@ -1,14 +1,7 @@
-import { createRule } from "../../../core/index.js";
-import { diagnostics } from "../diagnostics.js";
-import {
-  annotationsEvidence,
-  collectMcpTools,
-  definedToolFingerprint,
-  toolLabel,
-  type McpToolDefinition,
-} from "./shared.js";
+import { createAnnotationRule, toolLabel, type McpToolDefinition } from "./shared.js";
 
-export const requireAnnotationTitle = createRule({
+export const requireAnnotationTitle = createAnnotationRule({
+  code: "MCP0001",
   meta: {
     id: "mcp/tools/require-annotation-title",
     title: "Give every MCP tool an annotations.title",
@@ -27,48 +20,8 @@ export const requireAnnotationTitle = createRule({
           "import { defineMcpTool } from 'nitro-mcp-toolkit'\n\nexport default defineMcpTool({\n  name: 'get_kpis',\n  title: 'Get KPIs',\n  annotations: { title: 'Get KPIs', readOnlyHint: true },\n  handler: () => kpis(),\n})",
       },
     ],
-    category: "tools",
-    severity: "warn",
-    confidence: "heuristic-high",
-    fixable: "suggestion",
-    diagnosticCodes: ["MCP0001"],
-    docsUrl: "https://claude.com/docs/connectors/building/review-criteria#provide-tool-annotations",
-    execution: "workspace",
-    cacheScope: "none",
-    requires: { crossFile: true },
-    requiresContext: ["cross-file"],
-    consumesEvidence: ["ast"],
-    cost: "medium",
   },
-  create(ctx) {
-    return {
-      async onWorkspaceEnd() {
-        for (const tool of await collectMcpTools(ctx)) {
-          const advice = titleAdvice(tool);
-          if (!advice) continue;
-          ctx.report(diagnostics.MCP0001({ why: advice.why, fix: advice.fix }), {
-            ruleId: "mcp/tools/require-annotation-title",
-            severity: ctx.severity,
-            category: "tools",
-            file: tool.file,
-            range: annotationsRange(tool),
-            confidence: "heuristic-high",
-            fingerprint: tool.name
-              ? definedToolFingerprint(
-                  ctx,
-                  "mcp/tools/require-annotation-title",
-                  tool.file,
-                  tool.name.value,
-                )
-              : undefined,
-            brief: advice.brief,
-            data: tool.name ? { tool: tool.name.value } : undefined,
-            evidence: annotationsEvidence(tool),
-          });
-        }
-      },
-    };
-  },
+  advice: titleAdvice,
 });
 
 function titleAdvice(tool: McpToolDefinition) {
@@ -101,8 +54,4 @@ function missingTitle(tool: McpToolDefinition): boolean | undefined {
     typeof title.value === "string" &&
     title.value.trim().length > 0
   );
-}
-
-function annotationsRange(tool: McpToolDefinition) {
-  return tool.annotations.state === "absent" ? tool.callee : tool.annotations.range;
 }
