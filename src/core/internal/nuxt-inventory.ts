@@ -13,69 +13,19 @@ import type {
   NuxtDoctorManifest,
   NuxtKeyedComposable,
   NuxtModuleSource,
-  NuxtResolvedMiddleware,
-  NuxtResolvedRoute,
+  NuxtProjectInfo,
 } from "../primitives.js";
 
-export interface NuxtProjectInventory {
-  generatedAt?: string;
-  compilerScan?: boolean;
-  appRegistrationIgnore?: NuxtAppRegistrationIgnore;
-  scannedComposableFiles?: string[];
-  importsDirs: string[];
-  pluginFiles: string[];
-  serverAppEntryFiles?: string[];
-  resolvedPlugins?: NuxtDoctorManifest["resolvedPlugins"];
-  resolvedMiddleware?: NuxtDoctorManifest["resolvedMiddleware"];
-  resolvedComponents?: NuxtDoctorManifest["resolvedComponents"];
-  componentRegistrationStatus?: "current" | "stale";
-  componentRegistrationModuleInputsCurrent?: boolean;
-  hasServerPageIslands?: boolean;
-  componentIslands?: NuxtDoctorManifest["componentIslands"];
-  keyedComposables: NuxtKeyedComposable[];
-  aliases: Record<string, string>;
-  autoImportCommentsDisable?: string[];
-  autoImportTransform?: {
-    include: Array<{ source: string; flags: string }>;
-    exclude: Array<{ source: string; flags: string }>;
-  };
-  appScanRoots: string[];
-  sharedScanRoots: string[];
-  cssFiles?: string[];
-  hasManifest: boolean;
-  isCurrent: boolean;
+type NuxtManifestInfo = NonNullable<NuxtProjectInfo["manifest"]>;
+
+export interface NuxtProjectInventory extends Omit<NuxtManifestInfo, "nitroStorage"> {
   serverHandlers: NuxtDoctorManifest["serverHandlers"];
-  resolvedServerHandlers?: NuxtDoctorManifest["serverHandlers"];
-  nitroMajorVersion?: number;
-  serverDispatchCaptured?: boolean;
-  nitroRegistrationResolutionIncomplete?: boolean;
-  resolvedRouteRules?: Record<string, unknown>;
-  inlineRouteRules?: boolean;
-  routeRulePagesCurrent?: boolean;
-  nitroPreset?: string;
-  nitroBuildPreset?: string;
-  nitroBuildStatic?: boolean;
   nitroStorage?: NuxtDoctorManifest["nitroStorage"];
   pages: NonNullable<NuxtDoctorManifest["pages"]>;
-  middleware?: NuxtResolvedMiddleware[];
-  routes?: NuxtResolvedRoute[];
-  rootPageRouter?: boolean;
-  routerOptionsFiles?: string[];
   routeDiscoveryCurrent: boolean;
-  clientOnlyRoutePages?: string[];
-  resolvedApp?: NuxtDoctorManifest["resolvedApp"];
   resolvedAppCurrent: Record<NuxtAppInventoryKind, boolean>;
   prerenderRoutes: string[];
-  buildManifest?: {
-    hasBuildManifest: boolean;
-    chunks: Array<{ file?: string; src?: string; isEntry?: boolean; isDynamicEntry?: boolean }>;
-  };
-  evidence: {
-    routeGraph: boolean;
-    buildManifest: boolean;
-    prerenderRoutes: number;
-    serverRoutes: number;
-  };
+  evidence: NonNullable<NuxtManifestInfo["evidence"]>;
 }
 
 export function createNuxtProjectInventory(
