@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
@@ -63,15 +63,42 @@ describe("project TypeScript", () => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   });
 
-  test("resolves typescript from the project and its parent directories, never from Doctor", () => {
+  test("checks project and parent manifests again after installation", () => {
     const bare = project({}, { installTypeScript: false });
     expect(loadProjectTypeScript(bare)).toBeUndefined();
+
+    installProjectTypeScript(bare);
+    expect(loadProjectTypeScript(bare)).toBeDefined();
 
     const hoisted = project({ "packages/app/package.json": "{}" });
     const installed = loadProjectTypeScript(hoisted);
     expect(installed?.version).toBe(createRequire(import.meta.url)("typescript").version);
     expect(loadProjectTypeScript(join(hoisted, "packages/app"))).toBe(installed);
   });
+
+  test.each(["0.0.1", createRequire(import.meta.url)("typescript").version as string])(
+    "a static scan never executes the project's compiler entry for %s",
+    async (version) => {
+      const root = project(
+        {
+          ...ENV_FILES,
+          "node_modules/typescript/package.json": JSON.stringify({
+            name: "typescript",
+            version,
+            main: "index.js",
+          }),
+          "node_modules/typescript/index.js":
+            'require("node:fs").writeFileSync(__dirname + "/executed", "yes"); throw Error()',
+        },
+        { installTypeScript: false },
+      );
+      const result = await run(root, "vite", noUntypedEnv);
+      expect(existsSync(join(root, "node_modules/typescript/executed"))).toBe(false);
+      if (version === "0.0.1")
+        expect(result.project.evidenceGaps?.[0]?.source).toBe("vite-doctor/typescript");
+      else expect(result.diagnostics.map(({ code }) => code)).toEqual(["VITE0011"]);
+    },
+  );
 
   test("reports a missing typescript as an evidence gap instead of a clean env check", async () => {
     const withTypeScript = await run(project(ENV_FILES), "vite", noUntypedEnv);
@@ -108,13 +135,23 @@ describe("project TypeScript", () => {
       "Comp.vue":
         '<script setup lang="ts">\nimport type { Props } from "prop-types"\ndefineProps<Props>()\n</script>\n<template><div /></template>',
     };
+    const host = createRequire(import.meta.url)(
+      "vue/compiler-sfc",
+    ) as typeof import("@vue/compiler-sfc");
+    const compileHost = () => {
+      const filename = join(project(files), "Comp.vue");
+      const { descriptor } = host.parse(files["Comp.vue"], { filename });
+      expect(host.compileScript(descriptor, { id: filename }).content).toContain("props:");
+    };
     await run(project(files), "vue", maxProps);
+    compileHost();
     const without = await run(project(files, { installTypeScript: false }), "vue", maxProps);
     expect(without.diagnostics).toEqual([]);
     expect(without.project.evidenceGaps).toEqual([
       expect.objectContaining({ source: "vite-doctor/typescript", files: ["Comp.vue"] }),
     ]);
 
+    compileHost();
     const withTypeScript = await run(project(files), "vue", maxProps);
     expect(withTypeScript.diagnostics.map(({ ruleId }) => ruleId)).toEqual([
       "vue/component/max-props",

@@ -4,7 +4,7 @@ import { loadProjectTypeScript, loadVueCompilerSfc } from "./lazy-parsers.js";
 
 const TYPESCRIPT_GAP_SOURCE = "vite-doctor/typescript";
 
-/** Record that `path`, absolute or relative to the project root, needed the project's `typescript`, which the project does not install. */
+/** Record that `path`, absolute or relative to the project root, needed the project's `typescript`, which was unavailable. */
 export function recordMissingTypeScript(project: ProjectInfo, path: string): void {
   const file = relative(project.root, resolve(project.root, path));
   const gaps = project.evidenceGaps ?? [];
@@ -18,7 +18,7 @@ export function recordMissingTypeScript(project: ProjectInfo, path: string): voi
     {
       source: TYPESCRIPT_GAP_SOURCE,
       message:
-        "Doctor could not find typescript in the analyzed project, so it could not read tsconfig or resolve imported types. Install typescript in the project.",
+        "Doctor could not verify a project TypeScript installation matching Doctor’s compiler, so it could not read tsconfig or resolve imported types.",
       files: [file],
     },
   ];
@@ -29,9 +29,10 @@ type ProjectTS = ReturnType<typeof loadProjectTypeScript>;
 
 // Vue caches the first module returned by registerTS. Forward its reads to the
 // current synchronous compilation, including when that project lacks TypeScript.
-let active: { ts: ProjectTS; missing?: () => void } | undefined;
+let active: { root: string; ts?: ProjectTS; missing?: () => void } | undefined;
 const facade = new Proxy({} as NonNullable<ProjectTS>, {
   get(_, key) {
+    if (active) active.ts ??= loadProjectTypeScript(active.root);
     if (!active?.ts) {
       active?.missing?.();
       throw new Error("Project TypeScript is unavailable");
@@ -49,7 +50,7 @@ export function compileProjectScript(
   const compiler = loadVueCompilerSfc();
   compiler.registerTS(() => facade);
   const previous = active;
-  active = { ts: loadProjectTypeScript(root), missing };
+  active = { root, missing };
   try {
     return compiler.compileScript(descriptor, options);
   } finally {

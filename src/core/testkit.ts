@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, copyFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -301,11 +301,11 @@ async function createFixtureRoot(
   }
 }
 
-/** Doctor reads types with the analyzed project's own `typescript`, so a fixture project installs one. */
 function installTypeScript(root: string): void {
   const manifest = createRequire(import.meta.url).resolve("typescript/package.json");
-  mkdirSync(join(root, "node_modules"));
-  symlinkSync(dirname(manifest), join(root, "node_modules", "typescript"), "dir");
+  const directory = join(root, "node_modules", "typescript");
+  mkdirSync(directory, { recursive: true });
+  copyFileSync(manifest, join(directory, "package.json"));
 }
 
 /** Returns the paths it created, outermost first, so a run can remove exactly its own files. */

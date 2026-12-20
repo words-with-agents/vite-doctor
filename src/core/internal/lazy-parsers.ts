@@ -1,4 +1,5 @@
-import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+import { createRequire, Module } from "node:module";
 import { join, resolve } from "pathe";
 import type TypeScript from "typescript";
 
@@ -13,26 +14,25 @@ export function loadTypeScript(): typeof TypeScript {
 }
 
 export function loadVueCompilerSfc(): VueCompilerSfc {
-  return (vueCompilerSfc ??= require("@vue/compiler-sfc"));
+  if (!vueCompilerSfc) {
+    // registerTS and the resolved compiler live in module scope. Keep both out of the host cache.
+    const filename = require.resolve("@vue/compiler-sfc");
+    const instance = new Module(filename) as Module & { load(path: string): void };
+    instance.load(filename);
+    vueCompilerSfc = instance.exports as VueCompilerSfc;
+  }
+  return vueCompilerSfc;
 }
 
-const projectTypeScript = new Map<string, typeof TypeScript | null>();
-
-/**
- * The `typescript` the analyzed project installed, found the way Node resolves it from `root`, so
- * a workspace package reaches the root's `node_modules`. `undefined` when the project has none:
- * Doctor's own copy would hide that, so callers report the missing evidence instead.
- */
+// A static scan can read the project's version, but only Doctor's matching compiler is trusted.
 export function loadProjectTypeScript(root: string): typeof TypeScript | undefined {
-  const key = resolve(root);
-  let loaded = projectTypeScript.get(key);
-  if (loaded === undefined) {
-    try {
-      loaded = createRequire(join(key, "package.json"))("typescript") as typeof TypeScript;
-    } catch {
-      loaded = null;
-    }
-    projectTypeScript.set(key, loaded);
+  try {
+    const lookup = createRequire(join(resolve(root), "package.json"));
+    const manifest = lookup.resolve("typescript/package.json");
+    const { name, version } = JSON.parse(readFileSync(manifest, "utf8"));
+    if (name === "typescript" && version === loadTypeScript().version) return loadTypeScript();
+  } catch {
+    // Missing or unreadable metadata leaves type evidence incomplete.
   }
-  return loaded ?? undefined;
+  return undefined;
 }
