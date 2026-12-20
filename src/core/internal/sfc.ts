@@ -2,7 +2,7 @@ import { dirname } from "pathe";
 import type { SFCDescriptor, SFCScriptBlock } from "@vue/compiler-sfc";
 import type { RuleFileSystem, SfcBlockHashes, SfcHandle, SourceRange } from "../primitives.js";
 import { loadVueCompilerSfc } from "./lazy-parsers.js";
-import { registerProjectTypeScript } from "./project-typescript.js";
+import { compileProjectScript } from "./project-typescript.js";
 import { lineColumnAt } from "./line-index.js";
 import { parseScriptResult, type ScriptParseLang } from "./script.js";
 import type { ScriptProgram } from "../syntax-types.js";
@@ -17,11 +17,10 @@ export const NUXT_CLIENT_ONLY_TAG = /^(?:Lazy|lazy-)?(?:ClientOnly|client-only)$
 const NUXT_CLIENT_ONLY_SSR_NAME = /^_component_(?:Lazy|lazy_)?(?:ClientOnly|client_only)$/;
 
 function compileBindings(descriptor: SFCDescriptor, file: string, fs: RuleFileSystem) {
-  const { compileScript, invalidateTypeCache } = loadVueCompilerSfc();
-  registerProjectTypeScript(dirname(file));
+  const { invalidateTypeCache } = loadVueCompilerSfc();
   const typeFiles = new Set([file]);
   try {
-    const compiled = compileScript(descriptor, {
+    const compiled = compileProjectScript(dirname(file), descriptor, {
       id: file,
       isProd: true,
       fs: {

@@ -3,7 +3,7 @@ import type { RuleContext } from "../../../../core/index.js";
 import { loadVueCompilerSfc } from "../../../../core/internal/lazy-parsers.js";
 import {
   recordMissingTypeScript,
-  registerProjectTypeScript,
+  compileProjectScript,
 } from "../../../../core/internal/project-typescript.js";
 import { createRule } from "./shared.js";
 import { diagnostics } from "../../diagnostics.js";
@@ -96,21 +96,24 @@ function scriptSetupPropSurface(
   setup: SFCScriptBlock,
 ): PropSurface | null {
   const sfc = loadVueCompilerSfc();
-  const hasTypeScript = registerProjectTypeScript(ctx.project.root);
   let compiled: ReturnType<typeof sfc.compileScript>;
   try {
-    compiled = sfc.compileScript(descriptor, {
-      id: ctx.file.hash,
-      isProd: false,
-      fs: {
-        fileExists: (file) => ctx.fs.stat(file)?.isFile() ?? false,
-        readFile: (file) => ctx.fs.readText(file),
-        realpath: (file) => ctx.fs.realpath(file) ?? file,
+    compiled = compileProjectScript(
+      ctx.project.root,
+      descriptor,
+      {
+        id: ctx.file.hash,
+        isProd: false,
+        fs: {
+          fileExists: (file) => ctx.fs.stat(file)?.isFile() ?? false,
+          readFile: (file) => ctx.fs.readText(file),
+          realpath: (file) => ctx.fs.realpath(file) ?? file,
+        },
       },
-    });
+      () => recordMissingTypeScript(ctx.project, ctx.file.path),
+    );
   } catch {
     // A type compileScript cannot resolve makes the prop count unknown, so the rule stays silent.
-    if (!hasTypeScript) recordMissingTypeScript(ctx.project, ctx.file.path);
     return null;
   } finally {
     // compileScript caches type scopes by file name across runs; drop them so edits are seen.

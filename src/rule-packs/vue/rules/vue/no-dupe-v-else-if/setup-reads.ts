@@ -3,7 +3,7 @@ import type { RuleContext } from "../../../../../core/index.js";
 import { loadVueCompilerSfc } from "../../../../../core/internal/lazy-parsers.js";
 import {
   recordMissingTypeScript,
-  registerProjectTypeScript,
+  compileProjectScript,
 } from "../../../../../core/internal/project-typescript.js";
 import { scriptScope } from "../../../../../core/internal/script-scope.js";
 import {
@@ -192,7 +192,6 @@ function compileSetup(
   propKeys: Set<string>;
 } | null {
   const sfc = loadVueCompilerSfc();
-  const hasTypeScript = registerProjectTypeScript(ctx.project.root);
   const inputs = new Set([descriptor.filename]);
   const options = {
     id: ctx.file.hash,
@@ -215,7 +214,9 @@ function compileSetup(
     },
   };
   try {
-    const compiled = sfc.compileScript(descriptor, options);
+    const compiled = compileProjectScript(ctx.project.root, descriptor, options, () =>
+      recordMissingTypeScript(ctx.project, ctx.file.path),
+    );
     for (const dep of compiled.deps ?? []) inputs.add(dep);
     if (!compiled.bindings) return null;
     let propKeys = runtimePropKeys(unwrapExpression(propsCall?.arguments.at(0), TYPE_PARENS_CHAIN));
@@ -259,7 +260,6 @@ function compileSetup(
     }
     return { bindings: compiled.bindings, propKeys };
   } catch {
-    if (!hasTypeScript) recordMissingTypeScript(ctx.project, ctx.file.path);
     return null;
   } finally {
     // Type scopes and resolution configs are cached even when compilation throws.

@@ -24,12 +24,35 @@ export function recordMissingTypeScript(project: ProjectInfo, path: string): voi
   ];
 }
 
-/**
- * Let Vue's compiler resolve imported types with the project's `typescript`. Vue keeps the first
- * module it loads for the whole process. Returns `false` when the project has none.
- */
-export function registerProjectTypeScript(root: string): boolean {
-  const typescript = loadProjectTypeScript(root);
-  if (typescript) loadVueCompilerSfc().registerTS(() => typescript);
-  return typescript !== undefined;
+type Compiler = ReturnType<typeof loadVueCompilerSfc>;
+type ProjectTS = ReturnType<typeof loadProjectTypeScript>;
+
+// Vue caches the first module returned by registerTS. Forward its reads to the
+// current synchronous compilation, including when that project lacks TypeScript.
+let active: { ts: ProjectTS; missing?: () => void } | undefined;
+const facade = new Proxy({} as NonNullable<ProjectTS>, {
+  get(_, key) {
+    if (!active?.ts) {
+      active?.missing?.();
+      throw new Error("Project TypeScript is unavailable");
+    }
+    return Reflect.get(active.ts, key);
+  },
+});
+
+export function compileProjectScript(
+  root: string,
+  descriptor: Parameters<Compiler["compileScript"]>[0],
+  options: Parameters<Compiler["compileScript"]>[1],
+  missing?: () => void,
+) {
+  const compiler = loadVueCompilerSfc();
+  compiler.registerTS(() => facade);
+  const previous = active;
+  active = { ts: loadProjectTypeScript(root), missing };
+  try {
+    return compiler.compileScript(descriptor, options);
+  } finally {
+    active = previous;
+  }
 }

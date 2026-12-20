@@ -108,7 +108,7 @@ describe("project TypeScript", () => {
       "Comp.vue":
         '<script setup lang="ts">\nimport type { Props } from "prop-types"\ndefineProps<Props>()\n</script>\n<template><div /></template>',
     };
-    // Vue keeps the first typescript it loads for the process, so the run without one goes first.
+    await run(project(files), "vue", maxProps);
     const without = await run(project(files, { installTypeScript: false }), "vue", maxProps);
     expect(without.diagnostics).toEqual([]);
     expect(without.project.evidenceGaps).toEqual([
