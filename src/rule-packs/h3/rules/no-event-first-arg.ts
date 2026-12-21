@@ -1,6 +1,7 @@
 import {
   canUseNativeH3,
   createRule,
+  h3V2Applicability,
   h3ExportName,
   isH3Call,
   isH3HandlerFile,
@@ -27,10 +28,7 @@ export const noEventFirstArg = createRule({
     fixable: "suggestion",
     docsUrl: "https://h3.dev/migration",
     requires: { script: true },
-    applicability: {
-      runtimes: { h3: ">=2.0.0-0" },
-      includePrerelease: true,
-    },
+    applicability: h3V2Applicability(),
   },
   create(ctx) {
     if (!isH3HandlerFile(ctx)) return;

@@ -4,6 +4,7 @@ import {
   canUseNativeH3,
   canUseNativeH3Source,
   createRule,
+  h3V2Applicability,
   h3ExportName,
   h3ImportBindings,
   isH3Source,
@@ -27,10 +28,7 @@ export const noRemovedExports = createRule({
     fixable: "suggestion",
     docsUrl: "https://h3.dev/migration",
     requires: { script: true },
-    applicability: {
-      runtimes: { h3: ">=2.0.0-0" },
-      includePrerelease: true,
-    },
+    applicability: h3V2Applicability(),
   },
   create(ctx) {
     const reportRemoved = (node: Node, name: string) => {

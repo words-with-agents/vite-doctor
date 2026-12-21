@@ -11,6 +11,7 @@ import type { ScopeVariable } from "../../../core/internal/script-scope.js";
 import { isNeverReassigned, nearestFunction } from "./_errors-helpers.js";
 import {
   createRule,
+  h3V2Applicability,
   handlerFor,
   h3ExportName,
   canUseNativeH3,
@@ -57,10 +58,7 @@ export const noDoubleBodyRead = createRule({
     fixable: "suggestion",
     docsUrl: "https://github.com/h3js/h3/issues/1212",
     requires: { script: true },
-    applicability: {
-      runtimes: { h3: ">=2.0.0-0" },
-      includePrerelease: true,
-    },
+    applicability: h3V2Applicability(),
     prefilter: { names: [...readUtils, ...proxyUtils, ...requestReads] },
   },
   create(ctx) {

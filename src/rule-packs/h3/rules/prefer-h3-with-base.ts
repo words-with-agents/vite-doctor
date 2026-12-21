@@ -1,5 +1,5 @@
 import { deprecatedExportVisitor } from "./_migration-helpers.js";
-import { createRule, isH3HandlerFile, report } from "./shared.js";
+import { createRule, h3V2Applicability, isH3HandlerFile, report } from "./shared.js";
 
 export const preferH3WithBase = createRule({
   meta: {
@@ -16,10 +16,7 @@ export const preferH3WithBase = createRule({
     fixable: "suggestion",
     docsUrl: "https://h3.dev/migration",
     requires: { script: true },
-    applicability: {
-      runtimes: { h3: ">=2.0.0-0" },
-      includePrerelease: true,
-    },
+    applicability: h3V2Applicability(),
   },
   create(ctx) {
     if (!isH3HandlerFile(ctx)) return;
