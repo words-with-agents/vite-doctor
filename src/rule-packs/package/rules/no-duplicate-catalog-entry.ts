@@ -1,3 +1,4 @@
+import { duplicateCatalogEntries } from "pnpm-catalog/analysis";
 import { createRule } from "../../../core/index.js";
 import { catalogEntries, catalogEvidence } from "../catalogs.js";
 import { report } from "../diagnostics.js";
@@ -35,14 +36,8 @@ export const noDuplicateCatalogEntry = createRule({
   create(ctx) {
     return {
       onProjectStart() {
-        const first = new Map<string, string>();
-        for (const { catalog, name, version, file, range } of catalogEntries(ctx)) {
-          const key = `${name}@${version}`;
-          const previous = first.get(key);
-          if (!previous) {
-            first.set(key, catalog);
-            continue;
-          }
+        for (const { previous, entry } of duplicateCatalogEntries(catalogEntries(ctx))) {
+          const { catalog, name, version, file, range } = entry;
           const why = `Catalogs "${previous}" and "${catalog}" both declare "${name}" as "${version}".`;
           report(
             ctx,

@@ -18,6 +18,7 @@ catalogs:
     magic-string: ^1.1.0
     nostics: 1.4.0
     oxc-parser: ^0.162.0
+    pnpm-catalog: 0.0.6
     postcss: ^8.5.35
     postcss-selector-parser: ^7.2.1
     typescript: ^6.0.3
@@ -122,3 +123,4 @@ minimumReleaseAgeExclude:
   - readerly@0.1.0
   - glosslint@0.2.3
   - "@shadcn/lint@0.1.0"
+  - pnpm-catalog@0.0.6

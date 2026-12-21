@@ -2,10 +2,10 @@ import type { ImportBindingDefinition } from "@typescript-eslint/scope-manager";
 import type { ExportDefaultDeclarationKind } from "oxc-parser";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "pathe";
 import { minVersion, validRange } from "semver";
-import { parseDocument } from "yaml";
 import { isFunctionNode, moduleExportName } from "../../../../../core/ast.js";
 import type { NuxtProjectInfo, RuleContext } from "../../../../../core/index.js";
 import { appAliases, sourcePath } from "../../../../../core/internal/nuxt-import-paths.js";
+import { resolveCatalog } from "../../../../../core/internal/pnpm-catalogs.js";
 import {
   analyzeScript,
   scopeDialect,
@@ -227,7 +227,8 @@ function nuxtSourceDirs(ctx: RuleContext, nuxt: NuxtProjectInfo): string[] {
   );
 }
 
-function nuxtSharedDir({ fs, project, cache }: RuleContext): string | null {
+function nuxtSharedDir(ctx: RuleContext): string | null {
+  const { fs, project, cache } = ctx;
   const key = `vue:nuxt-shared-scan:${project.root}`;
   const cached = cache.get<string | null>(key);
   if (cached !== undefined) return cached;
@@ -242,26 +243,16 @@ function nuxtSharedDir({ fs, project, cache }: RuleContext): string | null {
     (("scan" in imports && imports.scan === false) ||
       ("autoImport" in imports && imports.autoImport === false));
   const nuxt = runtimeGraph?.packages.nuxt;
-  const version = nuxtMinMajor(fs, nuxt?.version ?? nuxt?.declaration);
+  const declaration = nuxt?.version ?? nuxt?.declaration;
+  const version = declaration && resolveCatalog(ctx, "nuxt", declaration);
+  const range = version && validRange(version);
+  const major = range ? (minVersion(range)?.major ?? 0) : 0;
   const compatibility =
     nuxtCompatibility?.provenance === "default" ? 0 : (nuxtCompatibility?.version ?? 0);
   const path =
-    !disabled && typeof shared === "string" && (version >= 4 || compatibility >= 4)
+    !disabled && typeof shared === "string" && (major >= 4 || compatibility >= 4)
       ? resolve(root, shared)
       : null;
   cache.set(key, path);
   return path;
-}
-
-function nuxtMinMajor(fs: RuleContext["fs"], specifier: string | undefined): number {
-  let version: unknown = specifier;
-  if (specifier?.startsWith("catalog:")) {
-    const workspace = fs.readText("pnpm-workspace.yaml");
-    const name = specifier.slice("catalog:".length);
-    version =
-      workspace &&
-      parseDocument(workspace).getIn(name ? ["catalogs", name, "nuxt"] : ["catalog", "nuxt"]);
-  }
-  const range = typeof version === "string" ? validRange(version) : null;
-  return range ? (minVersion(range)?.major ?? 0) : 0;
 }

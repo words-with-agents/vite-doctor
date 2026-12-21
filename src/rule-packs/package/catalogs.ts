@@ -1,6 +1,8 @@
+import { catalogName } from "pnpm-catalog/analysis";
 import { isMap, isScalar } from "yaml";
 import type { RuleContext, SourceRange } from "../../core/primitives.js";
-import { catalogName, inRunScope, packageWorkspace } from "./manifests.js";
+import { isRecord } from "../../core/internal/utils.js";
+import { inRunScope, packageWorkspace, type WorkspaceManifest } from "./manifests.js";
 
 export function* catalogDependencies(ctx: RuleContext) {
   const workspace = packageWorkspace(ctx);
@@ -20,14 +22,10 @@ export function* catalogDependencies(ctx: RuleContext) {
   }
 }
 
-export function catalogOverride(selector: string, specifier: unknown) {
-  if (typeof specifier !== "string") return;
-  const catalog = catalogName(specifier);
-  if (!catalog) return;
-  // A selector may include a parent and a version range, e.g. parent>@org/d@>=2.
-  const dependency = selector.split(/(?<!@)>(?=[@a-zA-Z_])/).at(-1)!;
-  const at = dependency.indexOf("@", 1);
-  return { catalog, name: at < 0 ? dependency : dependency.slice(0, at), specifier };
+export function rootManifestOverrides(packages: WorkspaceManifest[]) {
+  const item = packages.find((item) => item.root === ".");
+  const settings = item?.manifest.pnpm;
+  if (item && isRecord(settings)) return { item, overrides: settings.overrides };
 }
 
 export function catalogEvidence(file: string, range: SourceRange, summary: string) {
