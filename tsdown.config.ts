@@ -80,6 +80,57 @@ export default defineConfig({
     ],
   },
   plugins: [
+    // Doctor never runs code that needs these parts of its bundled dependencies, so each one is
+    // replaced by a stub that throws if a later change starts to use it.
+    {
+      name: "strip-unused-dependency-code",
+      transform: {
+        filter: {
+          id: [
+            /[\\/]@typescript-eslint[\\/]scope-manager[\\/]dist[\\/]lib[\\/]index\.js$/,
+            /[\\/]unimport[\\/]dist[\\/]chunks[\\/]detect-acorn\.mjs$/,
+            /[\\/]@vue[\\/]compiler-sfc[\\/]dist[\\/]compiler-sfc\.cjs\.js$/,
+          ],
+        },
+        handler(code, id) {
+          if (id.includes("scope-manager")) {
+            // Doctor analyzes with `lib: []` or scope-manager's default `esnext` lib, never DOM or
+            // the other lib files. An unknown lib name throws when scope-manager looks it up.
+            return [
+              '"use strict";',
+              'Object.defineProperty(exports, "__esModule", { value: true });',
+              'exports.lib = new Map([["esnext", require("./esnext").esnext]]);',
+            ].join("\n");
+          }
+          if (id.includes("unimport")) {
+            // Doctor calls createUnimport, scanDirExports and scanExports, never detectImports.
+            return `export async function detectImportsAcorn() {
+  throw new Error("[vite-doctor] unimport's acorn detector is not bundled.");
+}`;
+          }
+          // Doctor calls parse, compileScript and compileTemplate without a template preprocessor,
+          // never compileStyle, so the bundled template engines (Pug, EJS, Haml, React...) go.
+          const start = code.indexOf("var consolidate$2 = {exports: {}};");
+          const endMarker =
+            "var consolidate = /*@__PURE__*/getDefaultExportFromCjs(consolidateExports);";
+          const end = code.indexOf(endMarker);
+          if (start < 0 || end < start) {
+            throw new Error(
+              "compiler-sfc changed: update the consolidate strip in tsdown.config.ts",
+            );
+          }
+          return (
+            code.slice(0, start) +
+            `var consolidate = new Proxy({}, {
+  get(_, lang) {
+    throw new Error("[vite-doctor] the " + String(lang) + " template preprocessor is not bundled.");
+  },
+});` +
+            code.slice(end + endMarker.length)
+          );
+        },
+      },
+    },
     {
       name: "tailwind-stock-css",
       resolveId(source) {
