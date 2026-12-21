@@ -137,7 +137,7 @@ test.each([false, true])("CLI leaves plugin-managed env unknown with strict=%s",
 });
 
 test("package installs the TypeScript runtime required by its parsers", () => {
-  expect(publicPackageJson.dependencies?.["@typescript-eslint/parser"]).toBeTruthy();
+  expect(publicPackageJson.dependencies?.["oxc-parser"]).toBeTruthy();
   expect(publicPackageJson.dependencies?.typescript).toBeTruthy();
 });
 
