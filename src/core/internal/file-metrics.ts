@@ -123,35 +123,86 @@ function keyName(key: Node): string {
   return "<computed>";
 }
 
+const encodedObjectKeys = new Map<string, string>();
+
+function isPlainJsonString(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x22 || code === 0x5c || (code >= 0xd800 && code <= 0xdfff)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function encodeObjectKey(key: string): string {
+  let encoded = encodedObjectKeys.get(key);
+  if (encoded === undefined) {
+    encoded = isPlainJsonString(key) ? `string:"${key}";` : `string:${JSON.stringify(key)};`;
+    encodedObjectKeys.set(key, encoded);
+  }
+  return encoded;
+}
+
+function encodePrimitive(value: unknown): string {
+  if (value === null) return "object:null;";
+  switch (typeof value) {
+    case "string":
+      return isPlainJsonString(value) ? `string:"${value}";` : `string:${JSON.stringify(value)};`;
+    case "boolean":
+      return value ? "boolean:true;" : "boolean:false;";
+    case "number":
+      return Number.isFinite(value) ? `number:${value};` : "number:null;";
+    case "undefined":
+      return "undefined:undefined;";
+    case "bigint":
+      return `bigint:"${value}";`;
+    default:
+      return `${typeof value}:${JSON.stringify(value)};`;
+  }
+}
+
+const HASH_FLUSH_CHARS = 32768;
+
 function bodyHash(body: Node): string {
   const hash = createHash("sha256");
   let buffer = "";
   const pending: unknown[] = [body];
-  while (pending.length) {
-    if (buffer.length >= 4096) {
+  const isKey: boolean[] = [false];
+  while (pending.length > 0) {
+    if (buffer.length >= HASH_FLUSH_CHARS) {
       hash.update(buffer);
       buffer = "";
     }
     const value = pending.pop();
+    if (isKey.pop()) {
+      buffer += encodeObjectKey(value as string);
+      continue;
+    }
+    if (value === null || typeof value !== "object") {
+      buffer += encodePrimitive(value);
+      continue;
+    }
     if (Array.isArray(value)) {
       buffer += `array:${value.length};`;
-      for (let index = value.length - 1; index >= 0; index--) pending.push(value[index]);
-    } else if (value && typeof value === "object") {
-      const keys = Object.keys(value);
-      const node = isNode(value);
-      let count = 0;
-      for (let index = keys.length - 1; index >= 0; index--) {
-        const key = keys[index];
-        if (node && (key === "start" || key === "end" || key === "loc" || key === "range"))
-          continue;
-        pending.push((value as Record<string, unknown>)[key], key);
-        count++;
+      for (let i = value.length - 1; i >= 0; i--) {
+        pending.push(value[i]);
+        isKey.push(false);
       }
-      buffer += `object:${count};`;
-    } else {
-      const literal = typeof value === "bigint" ? String(value) : value;
-      buffer += `${typeof value}:${literal === undefined ? "undefined" : JSON.stringify(literal)};`;
+      continue;
     }
+    const keys = Object.keys(value);
+    const node = isNode(value);
+    const record = value as Record<string, unknown>;
+    let count = 0;
+    for (let i = keys.length - 1; i >= 0; i--) {
+      const key = keys[i];
+      if (node && (key === "start" || key === "end" || key === "loc" || key === "range")) continue;
+      pending.push(record[key], key);
+      isKey.push(false, true);
+      count++;
+    }
+    buffer += `object:${count};`;
   }
   return hash.update(buffer).digest("hex");
 }
