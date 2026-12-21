@@ -1,8 +1,8 @@
+import { createHash } from "node:crypto";
 import { isFunctionNode, isNode, walk, type FunctionNode, type Node } from "../ast.js";
 import type { FileMetrics } from "../primitives.js";
 import type { ScriptProgram } from "../syntax-types.js";
 import { lineColumnAt } from "./line-index.js";
-import { sha256 } from "./utils.js";
 
 /**
  * Counts one file's script. `any` counts every `any` type keyword, assertions count `as` and
@@ -124,34 +124,34 @@ function keyName(key: Node): string {
 }
 
 function bodyHash(body: Node): string {
-  const parts: string[] = [];
+  const hash = createHash("sha256");
+  let buffer = "";
   const pending: unknown[] = [body];
   while (pending.length) {
+    if (buffer.length >= 4096) {
+      hash.update(buffer);
+      buffer = "";
+    }
     const value = pending.pop();
     if (Array.isArray(value)) {
-      parts.push(`array:${value.length};`);
+      buffer += `array:${value.length};`;
       for (let index = value.length - 1; index >= 0; index--) pending.push(value[index]);
     } else if (value && typeof value === "object") {
-      const entries = Object.entries(value);
-      const fields = isNode(value)
-        ? entries.filter(
-            ([key]) => key !== "start" && key !== "end" && key !== "loc" && key !== "range",
-          )
-        : entries;
-      parts.push(`object:${fields.length};`);
-      for (let index = fields.length - 1; index >= 0; index--) {
-        const [key, child] = fields[index];
-        pending.push(child, key);
+      const keys = Object.keys(value);
+      const node = isNode(value);
+      let count = 0;
+      for (let index = keys.length - 1; index >= 0; index--) {
+        const key = keys[index];
+        if (node && (key === "start" || key === "end" || key === "loc" || key === "range"))
+          continue;
+        pending.push((value as Record<string, unknown>)[key], key);
+        count++;
       }
+      buffer += `object:${count};`;
     } else {
       const literal = typeof value === "bigint" ? String(value) : value;
-      parts.push(
-        typeof value,
-        ":",
-        literal === undefined ? "undefined" : JSON.stringify(literal),
-        ";",
-      );
+      buffer += `${typeof value}:${literal === undefined ? "undefined" : JSON.stringify(literal)};`;
     }
   }
-  return sha256(parts.join(""));
+  return hash.update(buffer).digest("hex");
 }
