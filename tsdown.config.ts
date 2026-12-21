@@ -159,12 +159,18 @@ export function Visitor(visitor) { return new (load().Visitor)(visitor); }`;
             continue;
           if (/generated\/lazy\/|raw-transfer\/(lazy|node-array|visitor)|\/wasm\.js/.test(file))
             continue;
-          const source = await readFile(new URL(file, url), "utf8");
-          this.emitFile({
-            type: "asset",
-            fileName: `vendor/oxc/${file}`,
-            source: file.endsWith(".js") ? minifySync(file, source).code : source,
-          });
+          const fileName = `vendor/oxc/${file}`;
+          let source = await readFile(new URL(file, url), "utf8");
+          if (file.endsWith(".js")) source = minifySync(file, source).code;
+          if (file.startsWith("src-js/generated/deserialize/")) {
+            const { asset, facade } = compressModule(fileName, source, [
+              "deserialize",
+              "resetBuffer",
+            ]);
+            this.emitFile(asset);
+            source = facade;
+          }
+          this.emitFile({ type: "asset", fileName, source });
         }
       },
     },

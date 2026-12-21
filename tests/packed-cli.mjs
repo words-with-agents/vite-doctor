@@ -299,6 +299,19 @@ function verifyNpmBins(archive, findingArgs) {
   );
   if (install.error) throw install.error;
   assert.equal(install.status, 0, `npm install: ${install.stdout}\n${install.stderr}`);
+  if (
+    process.platform === "linux" &&
+    process.arch === "x64" &&
+    process.report.getReport().header.glibcVersionRuntime
+  ) {
+    const modules = join(consumer, "node_modules");
+    let bytes = 0;
+    for (const file of readdirSync(modules, { recursive: true })) {
+      const stat = lstatSync(join(modules, file));
+      if (stat.isFile()) bytes += stat.size;
+    }
+    assert.ok(bytes < 5_000_000, `npm install used ${bytes} bytes including the native parser`);
+  }
   const { version } = JSON.parse(
     readFileSync(join(consumer, "node_modules/vite-doctor/package.json"), "utf8"),
   );
