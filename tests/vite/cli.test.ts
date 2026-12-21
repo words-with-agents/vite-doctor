@@ -967,11 +967,21 @@ test("CLI rejects invalid run options before starting a Doctor Run", async () =>
   const root = findRepoRoot();
   const cases: Array<[string[], string]> = [
     [["--framework", "banana"], "Unknown framework"],
+    [["--framework", ""], "Unknown framework"],
+    [["--framework="], "Unknown framework"],
+    [["--framework", "123"], "Unknown framework"],
     [["--severity", "banana"], "Unknown severity"],
+    [["--severity", ""], "Unknown severity"],
+    [["--severity="], "Unknown severity"],
     [["--max-warnings=-1"], "non-negative integer"],
     [["--max-warnings", "1.5"], "non-negative integer"],
+    [["--max-warnings", ""], "non-negative integer"],
+    [["--max-warnings", "   "], "non-negative integer"],
+    [["--max-warnings="], "non-negative integer"],
+    [["--max-chars="], "positive integer"],
     [["--analyses", "banana"], "Unknown analysis"],
     [["--analyses", ","], "at least one analysis"],
+    [["--analyses", ""], "at least one analysis"],
   ];
 
   for (const [options, message] of cases) {
@@ -982,6 +992,20 @@ test("CLI rejects invalid run options before starting a Doctor Run", async () =>
       error: { kind: "invocation", message: expect.stringContaining(message) },
       next: { action: "correct-invocation" },
     });
+  }
+
+  const stderr: string[] = [];
+  const writeStderr = process.stderr.write.bind(process.stderr);
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    stderr.push(String(chunk));
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    const emptyFormat = await runCli([".", "--format", ""], root);
+    expect(emptyFormat.code).toBe(2);
+    expect(emptyFormat.output + stderr.join("")).toContain("Unknown report format");
+  } finally {
+    process.stderr.write = writeStderr;
   }
 });
 

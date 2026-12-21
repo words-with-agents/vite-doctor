@@ -21,7 +21,11 @@ export function applyDoctorOptions(
   if (flags.cache === false) options.cache = false;
   if (flags.fix) options.fix = true;
   if (flags.unsafeFix) options.unsafeFix = true;
-  if (flags.maxWarnings !== undefined) options.maxWarnings = Number(flags.maxWarnings);
+  if (flags.maxWarnings !== undefined) {
+    const raw =
+      typeof flags.maxWarnings === "string" ? flags.maxWarnings.trim() : flags.maxWarnings;
+    options.maxWarnings = raw === "" ? Number.NaN : Number(raw);
+  }
   options.framework =
     // validateCliRunOptions rejects a framework or severity Doctor does not know.
     (stringOrUndefined(flags.framework) as DoctorRunOptions["framework"]) ?? options.framework;
