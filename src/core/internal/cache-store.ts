@@ -108,6 +108,7 @@ export class DoctorCache implements SourceInventoryMemo {
   private loadedFactsText: string | undefined;
   private loadedFacts: Record<string, StoredFacts> | undefined;
   private resident: LoadedStore | undefined;
+  private readonly loadedRuleSets: Set<number>[] = [];
   private readonly loadedRuleKeys = new Map<string, number>();
   private readonly ruleKeys = new Map<string, number>();
   private readonly inputs = new Map<string, number>();
@@ -159,6 +160,7 @@ export class DoctorCache implements SourceInventoryMemo {
       this.loadedFactsText = loaded.factsText;
       this.loadedFacts = loaded.facts;
       this.resident = loaded;
+      this.loadedRuleSets = loaded.index.ruleSets.map((indices) => new Set(indices));
       loaded.index.ruleKeys.forEach((key, index) => this.loadedRuleKeys.set(key, index));
     }
   }
@@ -314,8 +316,7 @@ export class DoctorCache implements SourceInventoryMemo {
       const current = ownValue(this.files, scope);
       if (!file || current?.hash !== file.hash || current.entry !== file.entry) return undefined;
       stored = file.r?.[index];
-      if (!stored && file.rs !== undefined && loaded.ruleSets[file.rs]?.includes(index))
-        stored = {};
+      if (!stored && file.rs !== undefined && this.loadedRuleSets[file.rs].has(index)) stored = {};
     }
     if (!stored) return undefined;
     for (const input of stored.i ?? []) if (!this.inputValid(input)) return undefined;
@@ -459,7 +460,7 @@ export class DoctorCache implements SourceInventoryMemo {
     };
     for (const [path, file] of Object.entries(loaded.files)) {
       if (this.files[path]?.hash !== file.hash || this.files[path]?.entry !== file.entry) continue;
-      for (const index of file.rs === undefined ? [] : (loaded.ruleSets[file.rs] ?? []))
+      for (const index of file.rs === undefined ? [] : this.loadedRuleSets[file.rs])
         keep(path, index, {});
       for (const [index, result] of Object.entries(file.r ?? {})) keep(path, Number(index), result);
     }
