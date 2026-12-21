@@ -126,7 +126,7 @@ export function isPathInside(root: string, path: string): boolean {
 
 // Applying only part of a fix can rename a declaration without renaming its uses.
 function planFixes(items: Diagnostic[], sourceLength: number) {
-  const unique = new Map<string, FixEdit>();
+  const unique = new Set<string>();
   const taken = new Set<string>();
   let malformed = 0;
   const plans: FixEdit[][] = [];
@@ -140,7 +140,7 @@ function planFixes(items: Diagnostic[], sourceLength: number) {
         continue;
       }
       const key = editKey(edit);
-      unique.set(key, edit);
+      unique.add(key);
       if (edit.range.end > sourceLength) {
         valid = false;
         continue;
@@ -150,6 +150,7 @@ function planFixes(items: Diagnostic[], sourceLength: number) {
     if (valid && plan.size) plans.push([...plan.values()].sort(bySourceOrder));
   }
   plans.sort((a, b) => bySourceOrder(a[0], b[0]));
+  const edits: FixEdit[] = [];
   let active: FixEdit[] = [];
   for (const plan of plans) {
     // Earlier plans can extend into this one, but edits ending before it can never conflict again.
@@ -164,11 +165,8 @@ function planFixes(items: Diagnostic[], sourceLength: number) {
     for (const edit of fresh) {
       taken.add(editKey(edit));
       active.push(edit);
+      edits.push(edit);
     }
-  }
-  const edits: FixEdit[] = [];
-  for (const [key, edit] of unique) {
-    if (taken.has(key)) edits.push(edit);
   }
   return { edits, skipped: unique.size - taken.size + malformed };
 }

@@ -280,7 +280,7 @@ test.each([
     label: "malformed",
     invalidEdit: { range: { start: -1, end: 5 }, text: "let" },
   },
-])("multi-edit fixes skip the whole plan when one edit is $label", async ({ invalidEdit }) => {
+])("$label edits cannot reorder accepted insertions", async ({ invalidEdit }) => {
   const root = await mkdtemp(join(tmpdir(), "doctor-fix-atomic-plan-"));
   try {
     await mkdir(join(root, "src"), { recursive: true });
@@ -289,7 +289,7 @@ test.each([
       JSON.stringify({ dependencies: { vite: "^7.0.0" } }),
     );
     const source = join(root, "src/app.ts");
-    await writeFile(source, "const value = 1;\n");
+    await writeFile(source, "value;\n");
     const partialInvalidRule = createRule({
       meta: {
         id: "test/fix-atomic-plan",
@@ -301,23 +301,29 @@ test.each([
       create(ctx) {
         return {
           Program(node: any) {
-            ctx.report(
-              allDiagnostics.DOC9999({
-                why: "The fixture needs a multi-edit fix.",
-                fix: "Apply all edits together.",
-              }),
-              {
-                ruleId: "test/fix-atomic-plan",
-                severity: "error",
-                category: "correctness",
-                file: ctx.file.path,
-                range: ctx.range(node),
-                fix: {
-                  kind: "safe",
-                  edits: [{ range: { start: 0, end: 5 }, text: "let" }, invalidEdit],
+            const insert = (text: string) => ({ range: { start: 0, end: 0 }, text });
+            for (const edits of [
+              [insert("x = "), invalidEdit],
+              [insert("const "), insert("x = ")],
+            ]) {
+              ctx.report(
+                allDiagnostics.DOC9999({
+                  why: `Insert ${edits[0].text} here.`,
+                  fix: "Apply all edits together.",
+                }),
+                {
+                  ruleId: "test/fix-atomic-plan",
+                  severity: "error",
+                  category: "correctness",
+                  file: ctx.file.path,
+                  range: ctx.range(node),
+                  fix: {
+                    kind: "safe",
+                    edits,
+                  },
                 },
-              },
-            );
+              );
+            }
           },
         };
       },
@@ -330,8 +336,8 @@ test.each([
       extensions: [fixtureExtension("test-fix-atomic-plan", partialInvalidRule)],
     });
 
-    expect(readFileSync(source, "utf8")).toBe("const value = 1;\n");
-    expect(result.fixes).toEqual({ files: 0, edits: 0, skipped: 2 });
+    expect(readFileSync(source, "utf8")).toBe("const x = value;\n");
+    expect(result.fixes).toEqual({ files: 1, edits: 2, skipped: 1 });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
