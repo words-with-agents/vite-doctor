@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
 import { expect, test } from "vite-plus/test";
 import { runDoctor } from "../../src/core/index.ts";
-import { createRule, defineDoctorExtension, defineRulePack } from "../../src/extension.ts";
+import { createRule } from "../../src/extension.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 
 test.each([
   ["src/a.ts", "src_a.ts"],
@@ -41,19 +42,7 @@ test.each([
       root,
       framework: "vite" as const,
       cache: true,
-      extensions: [
-        defineDoctorExtension({
-          name: "test/cache-identity",
-          rulePacks: [
-            defineRulePack({
-              name: "test/cache-identity",
-              version: "0.0.0",
-              rules: [rule],
-              presets: { recommended: [rule.meta.id] },
-            }),
-          ],
-        }),
-      ],
+      extensions: [fixtureExtension("test/cache-identity", rule)],
     };
     const [firstFile, secondFile] = [first, second].sort((a, b) => a.localeCompare(b));
     const expected = [

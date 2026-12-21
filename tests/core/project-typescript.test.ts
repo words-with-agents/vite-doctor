@@ -3,11 +3,12 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
 import { afterEach, describe, expect, test } from "vite-plus/test";
-import { defineDoctorExtension, defineRulePack, runDoctor } from "../../src/core/index.ts";
+import { runDoctor, type DoctorRule } from "../../src/core/index.ts";
 import { loadProjectTypeScript } from "../../src/core/internal/project-typescript.ts";
 import { installProjectTypeScript } from "../project-typescript.ts";
 import { maxProps } from "../../src/rule-packs/vue/rules/vue/max-props.ts";
 import { noUntypedEnv } from "../../src/rules.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 
 const roots: string[] = [];
 
@@ -22,11 +23,7 @@ function project(files: Record<string, string>, { installTypeScript = true } = {
   return root;
 }
 
-function run(
-  root: string,
-  framework: "vite" | "vue",
-  rule: Parameters<typeof defineRulePack>[0]["rules"][number],
-) {
+function run(root: string, framework: "vite" | "vue", rule: DoctorRule) {
   return runDoctor({
     root,
     framework,
@@ -36,19 +33,7 @@ function run(
       framework === "vue"
         ? { rules: { "vue/component/max-props": ["info", { maxProps: 1 }] } }
         : {},
-    extensions: [
-      defineDoctorExtension({
-        name: "fixture",
-        rulePacks: [
-          defineRulePack({
-            name: "fixture",
-            version: "0.0.0",
-            rules: [rule],
-            presets: { recommended: [rule.meta.id] },
-          }),
-        ],
-      }),
-    ],
+    extensions: [fixtureExtension("fixture", rule)],
   });
 }
 

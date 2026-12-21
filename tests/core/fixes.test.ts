@@ -11,7 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { allDiagnostics, runDoctor } from "../../src/core/index.ts";
-import { createRule, defineDoctorExtension, defineRulePack } from "../../src/extension.ts";
+import { createRule } from "../../src/extension.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 
 const hooks = vi.hoisted(() => ({
   beforeReplace: undefined as ((file: string) => void) | undefined,
@@ -72,17 +73,7 @@ const missingFileFixRule = createRule({
   },
 });
 
-const extension = defineDoctorExtension({
-  name: "fixture/missing-file-fix",
-  rulePacks: [
-    defineRulePack({
-      name: "fixture/missing-file-fix",
-      version: "0.0.0",
-      rules: [missingFileFixRule],
-      presets: { recommended: ["fixture/missing-file-fix"] },
-    }),
-  ],
-});
+const extension = fixtureExtension("fixture/missing-file-fix", missingFileFixRule);
 
 test("safe fixes for missing source files are skipped without aborting the run", async () => {
   const root = await mkdtemp(join(tmpdir(), "vite-doctor-fixes-"));
@@ -202,19 +193,7 @@ test("safe insertion fixes do not abort the Doctor Run", async () => {
       framework: "vite",
       fix: true,
       cache: false,
-      extensions: [
-        defineDoctorExtension({
-          name: "test-insertion",
-          rulePacks: [
-            defineRulePack({
-              name: "test-insertion",
-              version: "0.0.0",
-              rules: [insertionRule],
-              presets: { recommended: [insertionRule.meta.id] },
-            }),
-          ],
-        }),
-      ],
+      extensions: [fixtureExtension("test-insertion", insertionRule)],
     });
 
     expect(readFileSync(source, "utf8")).toBe("// generated\nexport const value = true;\n");
@@ -281,19 +260,7 @@ test.each([
         framework: "vite",
         fix: true,
         cache: false,
-        extensions: [
-          defineDoctorExtension({
-            name: "test-fix-boundary",
-            rulePacks: [
-              defineRulePack({
-                name: "test-fix-boundary",
-                version: "0.0.0",
-                rules: [boundaryRule],
-                presets: { recommended: [boundaryRule.meta.id] },
-              }),
-            ],
-          }),
-        ],
+        extensions: [fixtureExtension("test-fix-boundary", boundaryRule)],
       });
 
       expect(readFileSync(source, "utf8")).toBe(expected);

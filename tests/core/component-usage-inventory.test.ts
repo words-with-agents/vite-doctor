@@ -6,13 +6,12 @@ import { expect, test } from "vite-plus/test";
 import {
   allDiagnostics,
   createRule,
-  defineDoctorExtension,
-  defineRulePack,
   runDoctor,
   type ComponentUsageGraph,
   type DoctorRule,
 } from "../../src/core/index.ts";
 import { runProjectFixture, runRuleFixture } from "../../src/core/testkit.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 
 function captureGraph(): { rule: DoctorRule; graph: () => ComponentUsageGraph } {
   let captured: ComponentUsageGraph | undefined;
@@ -235,19 +234,7 @@ test("Rules that read the component usage graph are not replayed from the cache"
       framework: "vue",
       runtimeTarget: { vue: "3.5.0" },
       cache: true,
-      extensions: [
-        defineDoctorExtension({
-          name: "fixture",
-          rulePacks: [
-            defineRulePack({
-              name: "fixture",
-              version: "0.0.0",
-              rules: [callers],
-              presets: { recommended: [callers.meta.id] },
-            }),
-          ],
-        }),
-      ],
+      extensions: [fixtureExtension("fixture", callers)],
     });
   const caller = `<script setup lang="ts">
 import Item from './Item.vue'

@@ -3,9 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { expect, test } from "vite-plus/test";
-import { defineDoctorExtension, defineRulePack, runDoctor } from "../../src/core/index.ts";
+import { runDoctor } from "../../src/core/index.ts";
 import { runProjectFixture } from "../../src/core/testkit.ts";
 import { noClientSecretPattern, noUntypedEnv } from "../../src/rules.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 
 const ruleId = noClientSecretPattern.meta.id;
 const stale = { ruleId, file: "src/main.ts", reason: "The secret was moved server-side." };
@@ -110,19 +111,7 @@ test("a config suppression is not reported for changed-file runs", async () => {
       cache: false,
       since: "HEAD",
       config: { suppressions: [stale] },
-      extensions: [
-        defineDoctorExtension({
-          name: "fixture",
-          rulePacks: [
-            defineRulePack({
-              name: "fixture",
-              version: "0.0.0",
-              rules: [noClientSecretPattern],
-              presets: { recommended: [ruleId] },
-            }),
-          ],
-        }),
-      ],
+      extensions: [fixtureExtension("fixture", noClientSecretPattern)],
     });
     expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "DOC0031")).toEqual([]);
   } finally {

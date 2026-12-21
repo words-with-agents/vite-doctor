@@ -5,7 +5,8 @@ import { afterEach, expect, test } from "vite-plus/test";
 import { allDiagnostics, runDoctor, type DoctorRule } from "../../src/core/index.ts";
 import { createDiagnosticFingerprint } from "../../src/core/internal/diagnostics.ts";
 import type { Diagnostic } from "../../src/core/primitives.ts";
-import { createRule, defineDoctorExtension, defineRulePack } from "../../src/extension.ts";
+import { createRule } from "../../src/extension.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 
 const roots: string[] = [];
 const ruleId = "workspace/dead-code/unresolved-import";
@@ -101,19 +102,7 @@ async function crossFileFingerprint(root: string, rule: DoctorRule) {
     root,
     cache: false,
     rules: crossFileRuleId,
-    extensions: [
-      defineDoctorExtension({
-        name: "test/cross-file",
-        rulePacks: [
-          defineRulePack({
-            name: "test/cross-file",
-            version: "0.0.0",
-            rules: [rule],
-            presets: { recommended: [crossFileRuleId] },
-          }),
-        ],
-      }),
-    ],
+    extensions: [fixtureExtension("test/cross-file", rule)],
   });
   const diagnostics = result.diagnostics.filter(
     (diagnostic) => diagnostic.ruleId === crossFileRuleId,
@@ -205,19 +194,7 @@ async function parseDiagnostics(
     cache: false,
     rules: parseRuleId,
     ...runOptions,
-    extensions: [
-      defineDoctorExtension({
-        name: "test/colliding-anchor",
-        rulePacks: [
-          defineRulePack({
-            name: "test/colliding-anchor",
-            version: "0.0.0",
-            rules: [rule],
-            presets: { recommended: [parseRuleId] },
-          }),
-        ],
-      }),
-    ],
+    extensions: [fixtureExtension("test/colliding-anchor", rule)],
   });
   const pick = (diagnostics: Diagnostic[] | undefined) =>
     (diagnostics ?? []).filter((diagnostic) => diagnostic.ruleId === parseRuleId);

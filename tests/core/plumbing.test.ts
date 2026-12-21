@@ -24,6 +24,7 @@ import {
   defineDoctorDiagnostics,
   defineDoctorExtension,
   defineRulePack,
+  type DoctorRule,
 } from "../../src/extension.ts";
 import {
   normalizeDiagnostic,
@@ -33,6 +34,7 @@ import { loadDoctorConfig } from "../../src/core/config.ts";
 import { FINGERPRINT_SCHEME } from "../../src/core/diagnostic-constants.ts";
 import { scoreDiagnostics } from "../../src/core/internal/scoring.ts";
 import { getNodeVisitorKeys } from "../../src/core/internal/visitor-keys.ts";
+import { fixtureExtension, testPack } from "./fixture-extension.ts";
 
 const reportProgramRule = createRule({
   meta: {
@@ -2104,27 +2106,8 @@ function diagnostic(severity: string, category: string, fixKind?: string) {
   } as any;
 }
 
-function pluginWith(...rules: any[]) {
-  return defineDoctorExtension({
-    name: "test",
-    rulePacks: [
-      defineRulePack({
-        name: "test",
-        version: "0.0.0",
-        rules,
-        presets: { recommended: rules.map((rule) => rule.meta.id) },
-      }),
-    ],
-  });
-}
-
-function testPack(name: string, ...rules: any[]) {
-  return defineRulePack({
-    name,
-    version: "0.0.0",
-    rules,
-    presets: { recommended: rules.map((rule) => rule.meta.id) },
-  });
+function pluginWith(...rules: DoctorRule[]) {
+  return fixtureExtension("test", ...rules);
 }
 
 function git(root: string, ...args: string[]) {

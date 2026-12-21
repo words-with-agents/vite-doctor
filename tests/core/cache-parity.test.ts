@@ -2,15 +2,10 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "pathe";
 import { expect, test } from "vite-plus/test";
-import {
-  allDiagnostics,
-  createRule,
-  defineDoctorExtension,
-  defineRulePack,
-  type DoctorRunResult,
-} from "../../src/core/index.ts";
+import { allDiagnostics, createRule, type DoctorRunResult } from "../../src/core/index.ts";
 import { createScanSession } from "../../src/core/internal/scan-session.ts";
 import { runViteDoctor } from "../../src/doctor.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 import { readStoreFile } from "./cache-store-file.ts";
 
 /** Reads every file a source file imports and reports imports of files that contain TODO. */
@@ -86,17 +81,7 @@ function forbiddenNames(ctx: Parameters<typeof importsTodo.create>[0]): string[]
   return names;
 }
 
-const extension = defineDoctorExtension({
-  name: "fixture/cache-parity",
-  rulePacks: [
-    defineRulePack({
-      name: "fixture/cache-parity",
-      version: "0.0.0",
-      rules: [importsTodo, fixmeCount],
-      presets: { recommended: [importsTodo.meta.id, fixmeCount.meta.id] },
-    }),
-  ],
-});
+const extension = fixtureExtension("fixture/cache-parity", importsTodo, fixmeCount);
 
 function random(seed: number) {
   let state = seed;
@@ -239,17 +224,7 @@ test("a prefilter skip is cached and re-evaluated when the file changes", async 
       });
     },
   });
-  const pack = defineDoctorExtension({
-    name: "fixture/prefilter",
-    rulePacks: [
-      defineRulePack({
-        name: "fixture/prefilter",
-        version: "0.0.0",
-        rules: [rule],
-        presets: { recommended: [rule.meta.id] },
-      }),
-    ],
-  });
+  const pack = fixtureExtension("fixture/prefilter", rule);
   try {
     mkdirSync(join(root, "src"));
     writeFileSync(join(root, "package.json"), JSON.stringify({ type: "module" }));
@@ -305,17 +280,7 @@ test("cached template Rules read and parse nothing until the template changes", 
       };
     },
   });
-  const pack = defineDoctorExtension({
-    name: "fixture/template",
-    rulePacks: [
-      defineRulePack({
-        name: "fixture/template",
-        version: "0.0.0",
-        rules: [rule],
-        presets: { recommended: [rule.meta.id] },
-      }),
-    ],
-  });
+  const pack = fixtureExtension("fixture/template", rule);
   try {
     mkdirSync(join(root, "src"));
     writeFileSync(join(root, "package.json"), JSON.stringify({ type: "module" }));
@@ -382,17 +347,7 @@ test("a rule reading a released source after an edit cannot cache the edited res
         });
     },
   });
-  const pack = defineDoctorExtension({
-    name: "fixture/changed-input",
-    rulePacks: [
-      defineRulePack({
-        name: "fixture/changed-input",
-        version: "0.0.0",
-        rules: [rule],
-        presets: { recommended: [rule.meta.id] },
-      }),
-    ],
-  });
+  const pack = fixtureExtension("fixture/changed-input", rule);
   try {
     mkdirSync(join(root, "src"));
     writeFileSync(join(root, "package.json"), JSON.stringify({ type: "module" }));

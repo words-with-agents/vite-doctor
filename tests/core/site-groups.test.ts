@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { afterEach, expect, test } from "vite-plus/test";
 import { allDiagnostics, runDoctor } from "../../src/core/index.ts";
-import { createRule, defineDoctorExtension, defineRulePack } from "../../src/extension.ts";
+import { createRule } from "../../src/extension.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 
 const roots: string[] = [];
 afterEach(() =>
@@ -48,17 +49,7 @@ function extension(scope: "file" | "project") {
       };
     },
   });
-  return defineDoctorExtension({
-    name: "fixture/raw",
-    rulePacks: [
-      defineRulePack({
-        name: "fixture/raw",
-        version: "0.0.0",
-        rules: [rule],
-        presets: { recommended: ["fixture/raw"] },
-      }),
-    ],
-  });
+  return fixtureExtension("fixture/raw", rule);
 }
 
 async function run(files: Record<string, string>, scope: "file" | "project") {

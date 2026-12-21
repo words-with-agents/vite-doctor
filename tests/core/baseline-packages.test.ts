@@ -5,7 +5,8 @@ import { afterEach, expect, test } from "vite-plus/test";
 import { allDiagnostics, runDoctor } from "../../src/core/index.ts";
 import type { DoctorRunOptions } from "../../src/core/config.ts";
 import { runViteDoctor } from "../../src/doctor.ts";
-import { createRule, defineDoctorExtension, defineRulePack } from "../../src/extension.ts";
+import { createRule } from "../../src/extension.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 
 const roots: string[] = [];
 
@@ -41,19 +42,7 @@ function markerRule(id: string, marker: string, reportScope: "file" | "project")
 
 const fileRule = markerRule("test/pkg-file", "bad", "file");
 const projectRule = markerRule("test/pkg-project", "proj", "project");
-const extensions = [
-  defineDoctorExtension({
-    name: "test/pkg",
-    rulePacks: [
-      defineRulePack({
-        name: "test/pkg",
-        version: "0.0.0",
-        rules: [fileRule, projectRule],
-        presets: { recommended: [fileRule.meta.id, projectRule.meta.id] },
-      }),
-    ],
-  }),
-];
+const extensions = [fixtureExtension("test/pkg", fileRule, projectRule)];
 
 function workspace(files: string[]) {
   const root = mkdtempSync(join(tmpdir(), "doctor-baseline-packages-"));

@@ -3,14 +3,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "pathe";
 import { expect, test } from "vite-plus/test";
 import { createUnimport, type Import } from "unimport";
-import {
-  createRule,
-  defineDoctorExtension,
-  defineRulePack,
-  type ImportGraph,
-} from "../../src/core/index.ts";
+import { createRule, type ImportGraph } from "../../src/core/index.ts";
 import { runViteDoctor } from "../../src/doctor.ts";
 import nuxtDoctorModule from "../../src/rule-packs/nuxt/module.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 
 const cycleRule = "workspace/dead-code/circular-dependency";
 
@@ -133,19 +129,7 @@ async function run(files: Record<string, string>, options: RunOptions = {}) {
       analyses: options.analyses ?? "graph,dead-code",
       rules: "test/import-graph,workspace/dead-code/*",
       cache: false,
-      extensions: [
-        defineDoctorExtension({
-          name: "capture",
-          rulePacks: [
-            defineRulePack({
-              name: "capture",
-              version: "0.0.0",
-              rules: [capture],
-              presets: { recommended: [capture.meta.id] },
-            }),
-          ],
-        }),
-      ],
+      extensions: [fixtureExtension("capture", capture)],
     });
     const rel = (file?: string) => file && relative(root, file);
     if (!captured) throw new Error("The capture Rule did not run.");
