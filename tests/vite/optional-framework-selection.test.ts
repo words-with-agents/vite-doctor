@@ -160,3 +160,32 @@ test("substring selectors recognize rules from inactive optional packs", async (
   const result = await runViteDoctor({ root, cache: false, rules: "no-phantom-dependencies" });
   expect(result.framework).toBe("vite");
 });
+
+for (const registration of ["declarative", "setup"]) {
+  test(`rejects an inactive built-in pack name during ${registration} registration`, async () => {
+    const root = fixture({ dependencies: { vite: "*" } });
+    const pack = {
+      name: "vite-doctor/package",
+      version: "1.0.0",
+      rules: [],
+      presets: { recommended: [] },
+    };
+    await expect(
+      runViteDoctor({
+        root,
+        cache: false,
+        extends: "auto",
+        extensions: [
+          registration === "declarative"
+            ? { name: "test/custom", rulePacks: [pack] }
+            : {
+                name: "test/custom",
+                setup(api) {
+                  api.registerRulePack(pack);
+                },
+              },
+        ],
+      }),
+    ).rejects.toMatchObject({ name: "DOC0023" });
+  });
+}

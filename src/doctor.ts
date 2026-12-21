@@ -231,6 +231,7 @@ export async function resolveRunBuiltinExtensions(
   project: ProjectInfo,
   config: DoctorConfig,
   options: DoctorRunOptions,
+  inactivePacks?: Map<DoctorExtension, string>,
 ): Promise<DoctorExtension[]> {
   const explicitFramework =
     options.framework && options.framework !== "auto" ? options.framework : undefined;
@@ -279,7 +280,17 @@ export async function resolveRunBuiltinExtensions(
     const h3Ext = loadedOptional.get(H3_PACK);
     if (h3Ext) extensions.push(h3Ext);
   }
-  return finalizeBuiltinExtensions(extensions);
+  const resolved = finalizeBuiltinExtensions(extensions);
+  // Keep inactive identities in the same first-registration-wins order as loaded extensions.
+  if (inactivePacks) {
+    for (const pack of optional) {
+      if (needed.has(pack)) continue;
+      const extension = { name: pack.extensionName };
+      inactivePacks.set(extension, pack.packName);
+      resolved.push(extension);
+    }
+  }
+  return resolved;
 }
 
 export async function viteDoctorRulePacks(options: DoctorRunOptions = {}) {
