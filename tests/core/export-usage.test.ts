@@ -96,6 +96,7 @@ async function usageOf(
     if (found.length !== queries.length) throw new Error("The capture Rule did not run.");
     const rel = (file: string) => relative(root, file);
     return found.map((usage) => ({
+      program: usage.calls[0]?.program,
       importers: usage.importers.map((item) => `${rel(item.file)} ${item.kind}`),
       calls: usage.calls.map((item) => `${rel(item.file)}:${item.call.arguments.length}`),
       reExports: usage.reExports.map((item) => `${rel(item.file)}#${item.name}`),
@@ -109,17 +110,17 @@ async function usageOf(
 
 const target = "export function fn(a?: string) { return a }\nexport function other() {}\n";
 
-test("revisiting an evicted importer preserves its calls and usage", async () => {
+test("different exports share one importer program across a large graph", async () => {
   const files: Record<string, string> = {};
   const queries: [string, string][] = [];
   for (let i = 0; i < 70; i++) {
     files[`lib${i}.ts`] = target;
-    files[`app${i}.ts`] = `import { fn } from './lib${i}'; fn('ok')`;
+    files[`app${i}.ts`] = `import { fn, other } from './lib${i}'; fn('ok'); other()`;
     queries.push([`lib${i}.ts`, "fn"]);
   }
-  const results = await usageOf(files, [...queries, ["lib0.ts", "fn"]]);
+  const results = await usageOf(files, [...queries, ["lib0.ts", "other"]]);
   expect(results[0].calls).toEqual(["app0.ts:1"]);
-  expect(results.at(-1)).toEqual(results[0]);
+  expect(results.at(-1)?.program).toBe(results[0].program);
 });
 
 test.each([
