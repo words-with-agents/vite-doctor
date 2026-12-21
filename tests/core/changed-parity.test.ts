@@ -3,33 +3,13 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
 import { expect, test } from "vite-plus/test";
-import {
-  allDiagnostics,
-  createRule,
-  defineDoctorExtension,
-  defineRulePack,
-  type Diagnostic,
-  type DoctorRule,
-} from "../../src/core/index.ts";
+import { allDiagnostics, createRule, type Diagnostic } from "../../src/core/index.ts";
 import { collectGitChangeInventory } from "../../src/core/internal/git-change-ranges.ts";
 import { runViteDoctor } from "../../src/doctor.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 import { importsTodo, todoImportedBy } from "./todo-rules.ts";
 
-function fixtureExtension(rules: DoctorRule[]) {
-  return defineDoctorExtension({
-    name: "fixture/changed-parity",
-    rulePacks: [
-      defineRulePack({
-        name: "fixture/changed-parity",
-        version: "0.0.0",
-        rules,
-        presets: { recommended: rules.map((rule) => rule.meta.id) },
-      }),
-    ],
-  });
-}
-
-const extension = fixtureExtension([importsTodo, todoImportedBy]);
+const extension = fixtureExtension("fixture/changed-parity", importsTodo, todoImportedBy);
 
 function random(seed: number) {
   let state = seed;
@@ -217,7 +197,11 @@ test("an undeclared cross-file report from a file Rule is an authoring error", a
     git(root, "init", "-q");
     commit(root);
     writeFileSync(join(root, "src/a.ts"), "export const a = 2;\n");
-    const options = { root, cache: false, extensions: [fixtureExtension([undeclared])] };
+    const options = {
+      root,
+      cache: false,
+      extensions: [fixtureExtension("fixture/changed-parity", undeclared)],
+    };
     for (const run of [options, { ...options, changed: true }])
       await expect(runViteDoctor(run)).rejects.toMatchObject({
         name: "DOC0030",

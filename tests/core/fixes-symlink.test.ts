@@ -11,7 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { expect, test } from "vite-plus/test";
 import { allDiagnostics, runDoctor } from "../../src/core/index.ts";
-import { createRule, defineDoctorExtension, defineRulePack } from "../../src/extension.ts";
+import { createRule } from "../../src/extension.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 
 const symlinkFixRule = createRule({
   meta: {
@@ -54,19 +55,7 @@ async function runSymlinkFix(root: string) {
     framework: "vite",
     fix: true,
     cache: false,
-    extensions: [
-      defineDoctorExtension({
-        name: "test-symlink-fix",
-        rulePacks: [
-          defineRulePack({
-            name: "test-symlink-fix",
-            version: "0.0.0",
-            rules: [symlinkFixRule],
-            presets: { recommended: [symlinkFixRule.meta.id] },
-          }),
-        ],
-      }),
-    ],
+    extensions: [fixtureExtension("test-symlink-fix", symlinkFixRule)],
   });
 }
 

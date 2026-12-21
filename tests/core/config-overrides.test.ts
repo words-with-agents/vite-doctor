@@ -12,6 +12,7 @@ import {
 } from "../../src/core/index.ts";
 import { runViteDoctor } from "../../src/doctor.ts";
 import nuxtDoctorModule, { writeManifest } from "../../src/rule-packs/nuxt/module.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 
 /** Reports each file once, echoing its options so tests can see which config applied. */
 const everyFile = createRule({
@@ -293,19 +294,7 @@ test.each([false, true])(
         root,
         affectedFiles: ["src/lib.ts"],
         cache: false,
-        extensions: [
-          defineDoctorExtension({
-            name: "fixture/cross-file",
-            rulePacks: [
-              defineRulePack({
-                name: "fixture/cross-file",
-                version: "0.0.0",
-                rules: [crossFile],
-                presets: { recommended: [crossFile.meta.id] },
-              }),
-            ],
-          }),
-        ],
+        extensions: [fixtureExtension("fixture/cross-file", crossFile)],
         config: { extends: [], overrides },
       });
       expect(findings(result)).toEqual(["fixture/strict-only src/lib.ts error cross-file"]);

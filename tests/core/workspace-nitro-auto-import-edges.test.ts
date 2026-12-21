@@ -5,17 +5,12 @@ import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { dirname, join, relative } from "pathe";
 import { expect, test, vi } from "vite-plus/test";
-import {
-  createRule,
-  defineDoctorExtension,
-  defineRulePack,
-  type ImportGraph,
-  type RuntimeTarget,
-} from "../../src/core/index.ts";
+import { createRule, type ImportGraph, type RuntimeTarget } from "../../src/core/index.ts";
 import { runViteDoctor } from "../../src/doctor.ts";
 import { captureNitroAutoImportScan } from "../../src/core/internal/nitro-auto-import-scan.ts";
 import { createUnimport } from "unimport";
 import nuxtDoctorModule from "../../src/rule-packs/nuxt/module.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 
 const cycleRule = "workspace/dead-code/circular-dependency";
 
@@ -116,19 +111,7 @@ async function analyze(root: string, hostExtensions = false, runtimeTarget?: Run
     cache: false,
     hostExtensions,
     runtimeTarget,
-    extensions: [
-      defineDoctorExtension({
-        name: "capture",
-        rulePacks: [
-          defineRulePack({
-            name: "capture",
-            version: "0.0.0",
-            rules: [capture],
-            presets: { recommended: [capture.meta.id] },
-          }),
-        ],
-      }),
-    ],
+    extensions: [fixtureExtension("capture", capture)],
   });
   if (!graph) throw new Error("The capture Rule did not run.");
   const rel = (file?: string) => file && relative(root, file);

@@ -7,8 +7,6 @@ import {
   allDiagnostics,
   cacheStatus,
   createRule,
-  defineDoctorExtension,
-  defineRulePack,
   detectProject,
   runDoctor,
   type DoctorRule,
@@ -20,6 +18,7 @@ import {
 } from "../../src/core/internal/source-inventory.ts";
 import { FINGERPRINT_SCHEME } from "../../src/core/diagnostic-constants.ts";
 import { runProjectFixture } from "../../src/testkit.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 import { cacheDiagnosticValues } from "./cache-diagnostic-values.ts";
 
 function todoRule(id: string, includeTestFiles?: boolean): DoctorRule {
@@ -239,17 +238,7 @@ function gitProject(): string {
   return root;
 }
 
-const extension = defineDoctorExtension({
-  name: "fixture",
-  rulePacks: [
-    defineRulePack({
-      name: "fixture",
-      version: "0.0.0",
-      rules: [withTests],
-      presets: { recommended: [withTests.meta.id] },
-    }),
-  ],
-});
+const extension = fixtureExtension("fixture", withTests);
 
 test("--changed reports changed lines of test files, and .gitignore still wins", async () => {
   const root = gitProject();

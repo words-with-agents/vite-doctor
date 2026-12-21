@@ -15,8 +15,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
 import { expect, test } from "vite-plus/test";
 import { allDiagnostics, runDoctor } from "../../src/core/index.ts";
-import { createRule, defineDoctorExtension, defineRulePack } from "../../src/extension.ts";
+import { createRule } from "../../src/extension.ts";
 import { writeBaseline, type BaselineWriteHooks } from "../../src/core/internal/baseline.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 
 function findings(root: string, name: string, fingerprint: string) {
   return [
@@ -149,19 +150,7 @@ test("public runDoctor updates and consumes a baseline", async () => {
     mkdirSync(join(root, "src"), { recursive: true });
     nodeWriteFileSync(join(root, "package.json"), JSON.stringify({ type: "module" }));
     nodeWriteFileSync(join(root, "src/app.ts"), "export const value = true;\n");
-    const extensions = [
-      defineDoctorExtension({
-        name: "test/baseline-atomic",
-        rulePacks: [
-          defineRulePack({
-            name: "test/baseline-atomic",
-            version: "0.0.0",
-            rules: [reportRule],
-            presets: { recommended: [reportRule.meta.id] },
-          }),
-        ],
-      }),
-    ];
+    const extensions = [fixtureExtension("test/baseline-atomic", reportRule)];
     const options = {
       root,
       framework: "vite" as const,

@@ -2,22 +2,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
 import { expect, test } from "vite-plus/test";
-import { defineDoctorExtension, defineRulePack, type Diagnostic } from "../../src/core/index.ts";
+import type { Diagnostic } from "../../src/core/index.ts";
 import { runViteDoctor } from "../../src/doctor.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 import { importsTodo, todoImportedBy } from "./todo-rules.ts";
 
-const rules = [importsTodo, todoImportedBy];
-const extension = defineDoctorExtension({
-  name: "fixture/affected-files",
-  rulePacks: [
-    defineRulePack({
-      name: "fixture/affected-files",
-      version: "0.0.0",
-      rules,
-      presets: { recommended: rules.map((rule) => rule.meta.id) },
-    }),
-  ],
-});
+const extension = fixtureExtension("fixture/affected-files", importsTodo, todoImportedBy);
 
 const comparable = (diagnostics: Diagnostic[]) =>
   diagnostics.map(({ diagnostic, cacheHit: _, ...rest }) => ({ ...rest, code: diagnostic.name }));

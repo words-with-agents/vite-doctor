@@ -6,7 +6,8 @@ import { afterEach, expect, test, vi } from "vite-plus/test";
 import { FINGERPRINT_SCHEME } from "../../src/core/diagnostic-constants.ts";
 import { allDiagnostics, runDoctor } from "../../src/core/index.ts";
 import type { DoctorRunOptions } from "../../src/core/config.ts";
-import { createRule, defineDoctorExtension, defineRulePack } from "../../src/extension.ts";
+import { createRule } from "../../src/extension.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 
 const roots: string[] = [];
 
@@ -51,19 +52,7 @@ function markerRule(id: string, marker: string, reportScope: "file" | "project")
 
 const fileRule = markerRule("test/prune-file", "bad", "file");
 const projectRule = markerRule("test/prune-project", "proj", "project");
-const extensions = [
-  defineDoctorExtension({
-    name: "test/prune",
-    rulePacks: [
-      defineRulePack({
-        name: "test/prune",
-        version: "0.0.0",
-        rules: [fileRule, projectRule],
-        presets: { recommended: [fileRule.meta.id, projectRule.meta.id] },
-      }),
-    ],
-  }),
-];
+const extensions = [fixtureExtension("test/prune", fileRule, projectRule)];
 
 function project(files: string[]) {
   const root = mkdtempSync(join(tmpdir(), "doctor-baseline-prune-"));

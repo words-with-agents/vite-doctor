@@ -2,16 +2,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { expect, test } from "vite-plus/test";
-import {
-  createRule,
-  defineDoctorDiagnostics,
-  defineDoctorExtension,
-  defineRulePack,
-  runDoctor,
-} from "../../src/core/index.ts";
+import { createRule, defineDoctorDiagnostics, runDoctor } from "../../src/core/index.ts";
 import type { Diagnostic, DoctorConfig, DoctorRunOptions } from "../../src/core/index.ts";
 import { runProjectFixture } from "../../src/core/testkit.ts";
 import { noClientSecretPattern } from "../../src/rules.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 
 const secret = noClientSecretPattern.meta.id;
 const rules = [noClientSecretPattern];
@@ -152,19 +147,7 @@ test.each<InlineFixCase>([
         fix: true,
         severity: minimum,
         config: { rules: settings },
-        extensions: [
-          defineDoctorExtension({
-            name: "fixture",
-            rulePacks: [
-              defineRulePack({
-                name: "fixture",
-                version: "0.0.0",
-                rules,
-                presets: { recommended: [secret] },
-              }),
-            ],
-          }),
-        ],
+        extensions: [fixtureExtension("fixture", ...rules)],
       });
       expect(readFileSync(join(root, "src/main.ts"), "utf8")).toBe(source(kept));
       expect(result.fixes?.edits ?? 0).toBe(edits);

@@ -2,13 +2,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "pathe";
 import { expect, test } from "vite-plus/test";
-import {
-  createRule,
-  defineDoctorExtension,
-  defineRulePack,
-  type ExportUsage,
-} from "../../src/core/index.ts";
+import { createRule, type ExportUsage } from "../../src/core/index.ts";
 import { runViteDoctor } from "../../src/doctor.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 
 interface RunOptions {
   framework?: "vue" | "nuxt";
@@ -95,19 +91,7 @@ async function usageOf(
       rules: "test/export-usage",
       config: { exclude: options.exclude },
       cache: false,
-      extensions: [
-        defineDoctorExtension({
-          name: "capture",
-          rulePacks: [
-            defineRulePack({
-              name: "capture",
-              version: "0.0.0",
-              rules: [capture],
-              presets: { recommended: [capture.meta.id] },
-            }),
-          ],
-        }),
-      ],
+      extensions: [fixtureExtension("capture", capture)],
     });
     if (found.length !== queries.length) throw new Error("The capture Rule did not run.");
     const rel = (file: string) => relative(root, file);

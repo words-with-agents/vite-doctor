@@ -3,22 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { expect, test } from "vite-plus/test";
-import { allDiagnostics, runDoctor, type DoctorRule } from "../../src/core/index.ts";
-import { createRule, defineDoctorExtension, defineRulePack } from "../../src/extension.ts";
-
-function extension(rule: DoctorRule) {
-  return defineDoctorExtension({
-    name: "test/unlocated",
-    rulePacks: [
-      defineRulePack({
-        name: "test/unlocated",
-        version: "0.0.0",
-        rules: [rule],
-        presets: { recommended: [rule.meta.id] },
-      }),
-    ],
-  });
-}
+import { allDiagnostics, runDoctor } from "../../src/core/index.ts";
+import { createRule } from "../../src/extension.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 
 async function withProject(run: (root: string) => Promise<void>) {
   const root = mkdtempSync(join(tmpdir(), "doctor-unlocated-changed-"));
@@ -86,7 +73,7 @@ test.each(["changed", "since"])(
         framework: "nuxt" as const,
         runtimeTarget,
         cache: false,
-        extensions: [extension(unanchoredProjectRule)],
+        extensions: [fixtureExtension("test/unlocated", unanchoredProjectRule)],
       };
       const changed = {
         ...options,
@@ -155,7 +142,7 @@ test.each([false, true])(
         runtimeTarget,
         cache: false,
         changed: true,
-        extensions: [extension(rule)],
+        extensions: [fixtureExtension("test/unlocated", rule)],
       });
       expect(result.diagnostics.map((item) => item.code)).toEqual(ownerChanged ? ["DOC9999"] : []);
     });
@@ -208,7 +195,7 @@ test("a range-less related file cannot bypass a non-overlapping primary range", 
       runtimeTarget,
       cache: false,
       changed: true,
-      extensions: [extension(rule)],
+      extensions: [fixtureExtension("test/unlocated", rule)],
     });
     expect(result.diagnostics.map((item) => item.code)).toEqual([]);
   });

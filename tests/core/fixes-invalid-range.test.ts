@@ -4,7 +4,8 @@ import { join } from "pathe";
 import { expect, test } from "vite-plus/test";
 import type { FixEdit } from "../../src/core/primitives.ts";
 import { allDiagnostics, runDoctor } from "../../src/core/index.ts";
-import { createRule, defineDoctorExtension, defineRulePack } from "../../src/extension.ts";
+import { createRule } from "../../src/extension.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 
 function invalidRangeRule(edit: unknown, includeValidEdit: boolean) {
   return createRule({
@@ -75,19 +76,7 @@ test.each(
       framework: "vite",
       fix: true,
       cache: false,
-      extensions: [
-        defineDoctorExtension({
-          name: "test-invalid-range",
-          rulePacks: [
-            defineRulePack({
-              name: "test-invalid-range",
-              version: "0.0.0",
-              rules: [rule],
-              presets: { recommended: [rule.meta.id] },
-            }),
-          ],
-        }),
-      ],
+      extensions: [fixtureExtension("test-invalid-range", rule)],
     });
 
     expect(readFileSync(source, "utf8")).toBe(
