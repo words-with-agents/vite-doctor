@@ -142,10 +142,7 @@ export const htmlButtonHasType = createRule({
                 fix: 'Add type="button" unless this button intentionally submits the form.',
               }),
               {
-                ruleId: RULE_ID,
                 severity: "warn",
-                category: "template",
-                file: ctx.file.path,
                 range: ctx.range(start, startTagEnd(node, ctx.file.text)),
                 fix: {
                   kind: "suggestion",

@@ -128,9 +128,7 @@ function reportUnusedTranslation(
         : `Delete "${message.key}" from every locale file, or reference it with t('${message.key}') if the UI still needs it.`,
     }),
     {
-      ruleId: "vue/i18n/no-unused-translations",
       severity: "warn",
-      category: "i18n",
       file: message.file.path,
       range: ctx.helpers.rangeFromOffsets(
         message.file.path,

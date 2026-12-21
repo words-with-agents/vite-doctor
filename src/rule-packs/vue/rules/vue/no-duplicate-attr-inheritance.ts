@@ -292,7 +292,7 @@ export const noDuplicateAttrInheritance = createRule({
                 why: 'With `inheritAttrs` left on, Vue applies fallthrough attrs to the component root as well as to the inner element that binds `v-bind="$attrs"`. Classes and ids land on two elements, and bubbling listeners such as `@click` run twice: once on the inner element and again on the root.',
                 fix: 'Add `defineOptions({ inheritAttrs: false })` (or `inheritAttrs: false` in the component options) so attrs reach only the element that binds `v-bind="$attrs"`.',
               }),
-              { ruleId: RULE_ID, file: ctx.file.path, range: ctx.range(attrs), fix: null },
+              { range: ctx.range(attrs), fix: null },
             );
           }
         },

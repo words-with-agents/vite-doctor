@@ -57,13 +57,7 @@ const props = defineProps<Props>()
             why: "TypeScript <script setup> components should declare props with a type argument.",
             fix: typePropsFix(declaration),
           }),
-          {
-            ruleId: "vue/style/prefer-type-props",
-            severity: ctx.severity,
-            category: "style",
-            file: ctx.file.path,
-            range: ctx.range(node),
-          },
+          { range: ctx.range(node) },
         );
       },
     };

@@ -69,10 +69,7 @@ export const requireExplicitEmits = createRule({
                 fix: fixFor(emit, event, root, declarations, ctx.file.text),
               }),
               {
-                ruleId: RULE_ID,
                 severity: "warn",
-                category: "attrs",
-                file: ctx.file.path,
                 range: ctx.range(emit.start, emit.end),
                 fix: suggestionFor(emit, declarations, ctx.file.text),
               },

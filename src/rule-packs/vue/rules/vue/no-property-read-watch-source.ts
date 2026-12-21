@@ -57,10 +57,7 @@ export const noPropertyReadWatchSource = createRule({
               fix: `Pass a getter: watch(() => ${source.text}, ...).`,
             }),
             {
-              ruleId: RULE_ID,
               severity: "error",
-              category: "watchers",
-              file: ctx.file.path,
               range: ctx.range(source.node.range[0], source.node.range[1]),
               fix: {
                 kind: "suggestion",
