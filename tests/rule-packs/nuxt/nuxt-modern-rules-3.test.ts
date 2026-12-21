@@ -15,7 +15,7 @@ import {
   noBrowserGlobalInUniversalCode,
   noRouteMiddlewareApiSecurity,
 } from "../../../src/rule-packs/nuxt/rules/nuxt.ts";
-import { runRuleFixture } from "../../../src/core/testkit.ts";
+import { runNuxtManifestRuleFixture } from "../../../src/core/testkit.ts";
 import nuxtDoctorModule, { writeManifest } from "../../../src/rule-packs/nuxt/module.ts";
 import { noUndeclaredStorageMount } from "../../../src/rule-packs/nitro/index.ts";
 import { runViteDoctor } from "../../../src/doctor.ts";
@@ -128,11 +128,8 @@ test("Nuxt runtime evidence classifies setup, client, server, lifecycle, command
     },
   });
 
-  const result = await runRuleFixture({
-    rule: evidenceRule,
-    framework: "nuxt",
-    files: {
-      "app/pages/index.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(evidenceRule, {
+    "app/pages/index.vue": `<script setup lang="ts">
 mark('setup')
 function handleClick() { mark('event') }
 onMounted(() => mark('lifecycle'))
@@ -140,10 +137,9 @@ const commands = { open() { mark('command') } }
 function helper() { mark('unrelated') }
 </script>
 <template><button @click="handleClick">Open</button></template>`,
-      "server/api/user.ts": `export default defineEventHandler(() => mark('server'))`,
-      "app/plugins/client.client.ts": `mark('client')`,
-      "app/utils/evidence.ts": `function helper() { mark('unknown') }`,
-    },
+    "server/api/user.ts": `export default defineEventHandler(() => mark('server'))`,
+    "app/plugins/client.client.ts": `mark('client')`,
+    "app/utils/evidence.ts": `function helper() { mark('unknown') }`,
   });
 
   expect(result.diagnostics.map((item) => item.message).sort()).toEqual([
@@ -414,34 +410,26 @@ test.each([true, false])(
 test.each([undefined, "2000-01-01T00:00:00.000Z"])(
   "ignores stale registered handlers with timestamp %s",
   async (generatedAt) => {
-    const result = await runRuleFixture({
-      rule: noRouteMiddlewareApiSecurity,
-      framework: "nuxt",
-      files: {
-        "nuxt.config.ts": "export default defineNuxtConfig({})",
-        "app/middleware/auth.ts":
-          "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-        "server/handlers/data.ts": "export default defineEventHandler(() => ({}))",
-        ".nuxt/doctor.manifest.json": JSON.stringify({
-          generatedAt,
-          serverHandlers: [{ file: "server/handlers/data.ts", route: "/api/account" }],
-        }),
-      },
+    const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+      "nuxt.config.ts": "export default defineNuxtConfig({})",
+      "app/middleware/auth.ts":
+        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+      "server/handlers/data.ts": "export default defineEventHandler(() => ({}))",
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt,
+        serverHandlers: [{ file: "server/handlers/data.ts", route: "/api/account" }],
+      }),
     });
     expect(result.diagnostics).toHaveLength(0);
   },
 );
 
 test("session lookup alone does not protect a sensitive handler", async () => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "server/api/account.get.ts":
-        "export default defineEventHandler(async event => { const session = await getUserSession(event); return { private: true } })",
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "server/api/account.get.ts":
+      "export default defineEventHandler(async event => { const session = await getUserSession(event); return { private: true } })",
   });
   expect(result.diagnostics).toHaveLength(1);
 });
@@ -452,14 +440,10 @@ test.each([
   "export default defineEventHandler(event => { const unused = () => requireAuth(event); return { private: true } })",
   "export default defineEventHandler(() => ({ note: 'requireAuth(event)' }))",
 ])("unused guard references do not protect a sensitive handler: %s", async (handler) => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "server/api/account.get.ts": handler,
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "server/api/account.get.ts": handler,
   });
   expect(result.diagnostics).toHaveLength(1);
 });
@@ -474,65 +458,49 @@ test.each([
 ])(
   "standard auth provider catch-all delegates authorization to the provider: %s",
   async (converter) => {
-    const result = await runRuleFixture({
-      rule: noRouteMiddlewareApiSecurity,
-      framework: "nuxt",
-      files: {
-        "app/middleware/auth.ts":
-          "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-        "server/api/auth/[...all].ts": `${converter} import { auth } from '../../utils/auth'; export default defineEventHandler(event => auth.handler(${converter.includes("as toRequest") ? "toRequest" : "toWebRequest"}(event)))`,
-        "server/utils/auth.ts":
-          "import { betterAuth } from 'better-auth'; export const auth = betterAuth({})",
-      },
+    const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+      "app/middleware/auth.ts":
+        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+      "server/api/auth/[...all].ts": `${converter} import { auth } from '../../utils/auth'; export default defineEventHandler(event => auth.handler(${converter.includes("as toRequest") ? "toRequest" : "toWebRequest"}(event)))`,
+      "server/utils/auth.ts":
+        "import { betterAuth } from 'better-auth'; export const auth = betterAuth({})",
     });
     expect(result.diagnostics).toHaveLength(0);
   },
 );
 
 test("provider catch-all permits setup before terminal delegation", async () => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "server/api/auth/[...all].ts":
-        "import { auth } from '../../utils/auth'; export default defineEventHandler(event => { setHeader(event, 'x-auth', 'yes'); return auth.handler(toWebRequest(event)) })",
-      "server/utils/auth.ts":
-        "import { betterAuth } from 'better-auth'; export const auth = betterAuth({})",
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "server/api/auth/[...all].ts":
+      "import { auth } from '../../utils/auth'; export default defineEventHandler(event => { setHeader(event, 'x-auth', 'yes'); return auth.handler(toWebRequest(event)) })",
+    "server/utils/auth.ts":
+      "import { betterAuth } from 'better-auth'; export const auth = betterAuth({})",
   });
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("provider catch-all accepts the H3 eventHandler wrapper", async () => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "server/api/auth/[...all].ts":
-        "import { eventHandler } from 'h3'; import { auth } from '../../utils/auth'; export default eventHandler(event => auth.handler(toWebRequest(event)))",
-      "server/utils/auth.ts":
-        "import { betterAuth } from 'better-auth'; export const auth = betterAuth({})",
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "server/api/auth/[...all].ts":
+      "import { eventHandler } from 'h3'; import { auth } from '../../utils/auth'; export default eventHandler(event => auth.handler(toWebRequest(event)))",
+    "server/utils/auth.ts":
+      "import { betterAuth } from 'better-auth'; export const auth = betterAuth({})",
   });
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("provider catch-all accepts Nuxt's auto-imported eventHandler wrapper", async () => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "server/api/auth/[...all].ts":
-        "import { auth } from '../../utils/auth'; export default eventHandler(event => auth.handler(toWebRequest(event)))",
-      "server/utils/auth.ts":
-        "import { betterAuth } from 'better-auth'; export const auth = betterAuth({})",
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "server/api/auth/[...all].ts":
+      "import { auth } from '../../utils/auth'; export default eventHandler(event => auth.handler(toWebRequest(event)))",
+    "server/utils/auth.ts":
+      "import { betterAuth } from 'better-auth'; export const auth = betterAuth({})",
   });
   expect(result.diagnostics).toHaveLength(0);
 });
@@ -544,16 +512,12 @@ test.each([
   "for (var eventHandler of []) {}",
   "try { var eventHandler = callback => callback } catch {}",
 ])("provider catch-all does not trust an unrelated eventHandler binding: %s", async (binding) => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "server/api/auth/[...all].ts": `${binding} import { auth } from '../../utils/auth'; export default eventHandler(event => auth.handler(toWebRequest(event)))`,
-      "server/utils/auth.ts":
-        "import { betterAuth } from 'better-auth'; export const auth = betterAuth({})",
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "server/api/auth/[...all].ts": `${binding} import { auth } from '../../utils/auth'; export default eventHandler(event => auth.handler(toWebRequest(event)))`,
+    "server/utils/auth.ts":
+      "import { betterAuth } from 'better-auth'; export const auth = betterAuth({})",
   });
   expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "NUXT0037")).toHaveLength(1);
 });
@@ -587,18 +551,13 @@ test.each([
 ])(
   "provider-shaped calls without provenance or request delegation remain sensitive: %s",
   async (handler) => {
-    const result = await runRuleFixture({
-      rule: noRouteMiddlewareApiSecurity,
-      framework: "nuxt",
-      files: {
-        "app/middleware/auth.ts":
-          "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-        "server/api/auth/[...all].ts": handler,
-        "server/api/auth/unrelated.ts":
-          "export const auth = { handler: () => ({ private: true }) }",
-        "server/utils/auth.ts":
-          "import { betterAuth } from 'better-auth'; export const auth = betterAuth({})",
-      },
+    const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+      "app/middleware/auth.ts":
+        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+      "server/api/auth/[...all].ts": handler,
+      "server/api/auth/unrelated.ts": "export const auth = { handler: () => ({ private: true }) }",
+      "server/utils/auth.ts":
+        "import { betterAuth } from 'better-auth'; export const auth = betterAuth({})",
     });
     expect(
       result.diagnostics.some((item) => item.file.endsWith("server/api/auth/[...all].ts")),
@@ -609,41 +568,33 @@ test.each([
 test.each(["~/utils/auth", "@/utils/auth", "~~/app/utils/auth", "@@/app/utils/auth"])(
   "auth providers resolve Nuxt alias %s",
   async (source) => {
-    const result = await runRuleFixture({
-      rule: noRouteMiddlewareApiSecurity,
-      framework: "nuxt",
-      files: {
-        "app/middleware/auth.ts":
-          "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-        "server/api/auth/[...all].ts": `import { auth } from '${source}'; export default defineEventHandler(event => auth.handler(toWebRequest(event)))`,
-        "app/utils/auth.ts":
-          "import { betterAuth } from 'better-auth'; export const auth = betterAuth({})",
-      },
+    const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+      "app/middleware/auth.ts":
+        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+      "server/api/auth/[...all].ts": `import { auth } from '${source}'; export default defineEventHandler(event => auth.handler(toWebRequest(event)))`,
+      "app/utils/auth.ts":
+        "import { betterAuth } from 'better-auth'; export const auth = betterAuth({})",
     });
     expect(result.diagnostics).toHaveLength(0);
   },
 );
 
 test.each([true, false])("aliased auth providers require provenance: %s", async (supported) => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "server/api/auth/[...all].ts":
-        "import { auth } from '~/utils/auth'; export default defineEventHandler(event => auth.handler(toWebRequest(event)))",
-      "custom/utils/auth.ts": supported
-        ? "import { betterAuth } from 'better-auth'; export const auth = betterAuth({})"
-        : "export const auth = { handler: () => ({ private: true }) }",
-      ".nuxt/doctor.manifest.json": JSON.stringify({
-        generatedAt: new Date().toISOString(),
-        nuxtVersion: "4",
-        vueVersion: "3.5",
-        appDir: "app",
-        aliases: { "~": "custom" },
-      }),
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "server/api/auth/[...all].ts":
+      "import { auth } from '~/utils/auth'; export default defineEventHandler(event => auth.handler(toWebRequest(event)))",
+    "custom/utils/auth.ts": supported
+      ? "import { betterAuth } from 'better-auth'; export const auth = betterAuth({})"
+      : "export const auth = { handler: () => ({ private: true }) }",
+    ".nuxt/doctor.manifest.json": JSON.stringify({
+      generatedAt: new Date().toISOString(),
+      nuxtVersion: "4",
+      vueVersion: "3.5",
+      appDir: "app",
+      aliases: { "~": "custom" },
+    }),
   });
   expect(result.diagnostics).toHaveLength(supported ? 0 : 1);
 });
@@ -654,18 +605,14 @@ test.each([
   ["auth/register.get.ts", "post", 0],
   ["auth/register.post.ts", undefined, 1],
 ])("registered auth handler %s uses registration method %s", async (file, method, count) => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
-      [`server/handlers/${file}`]: `export default defineEventHandler(() => ({}))`,
-      ".nuxt/doctor.manifest.json": JSON.stringify({
-        generatedAt: new Date().toISOString(),
-        appDir: "app",
-        serverHandlers: [{ file: `server/handlers/${file}`, route: "/api/auth/register", method }],
-      }),
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
+    [`server/handlers/${file}`]: `export default defineEventHandler(() => ({}))`,
+    ".nuxt/doctor.manifest.json": JSON.stringify({
+      generatedAt: new Date().toISOString(),
+      appDir: "app",
+      serverHandlers: [{ file: `server/handlers/${file}`, route: "/api/auth/register", method }],
+    }),
   });
   expect(result.diagnostics).toHaveLength(count);
 });
@@ -686,13 +633,9 @@ test.each([
     1,
   ],
 ])("exported handler bindings preserve guard coverage: %s", async (source, count) => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
-      "server/api/account.get.ts": source,
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
+    "server/api/account.get.ts": source,
   });
   expect(result.diagnostics).toHaveLength(count);
 });
@@ -707,20 +650,16 @@ test.each([
   ["const betterAuth = () => ({}); export default betterAuth({})", 1],
   ["export default { handler: request => request }", 1],
 ])("default provider imports require Better Auth provenance: %s", async (provider, count) => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "server/api/auth/[...all].ts":
-        "import auth from '#auth'; export default defineEventHandler(event => auth.handler(toWebRequest(event)))",
-      "app/utils/auth.ts": provider,
-      ".nuxt/doctor.manifest.json": JSON.stringify({
-        generatedAt: "2100-01-01T00:00:00.000Z",
-        aliases: { "#auth": "app/utils/auth.ts" },
-      }),
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "server/api/auth/[...all].ts":
+      "import auth from '#auth'; export default defineEventHandler(event => auth.handler(toWebRequest(event)))",
+    "app/utils/auth.ts": provider,
+    ".nuxt/doctor.manifest.json": JSON.stringify({
+      generatedAt: "2100-01-01T00:00:00.000Z",
+      aliases: { "#auth": "app/utils/auth.ts" },
+    }),
   });
   expect(result.diagnostics).toHaveLength(count);
 });
@@ -729,18 +668,14 @@ test.each(["ts", "js", "mts", "mjs", "cts", "cjs"])(
   "auth providers resolve directory index.%s with provenance",
   async (extension) => {
     for (const supported of [true, false]) {
-      const result = await runRuleFixture({
-        rule: noRouteMiddlewareApiSecurity,
-        framework: "nuxt",
-        files: {
-          "app/middleware/auth.ts":
-            "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-          "server/api/auth/[...all].ts":
-            "import { auth } from '~/utils/auth'; export default defineEventHandler(event => auth.handler(toWebRequest(event)))",
-          [`app/utils/auth/index.${extension}`]: supported
-            ? "import { betterAuth } from 'better-auth'; export const auth = betterAuth({})"
-            : "export const auth = { handler: () => ({ private: true }) }",
-        },
+      const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+        "app/middleware/auth.ts":
+          "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+        "server/api/auth/[...all].ts":
+          "import { auth } from '~/utils/auth'; export default defineEventHandler(event => auth.handler(toWebRequest(event)))",
+        [`app/utils/auth/index.${extension}`]: supported
+          ? "import { betterAuth } from 'better-auth'; export const auth = betterAuth({})"
+          : "export const auth = { handler: () => ({ private: true }) }",
       });
       expect(result.diagnostics).toHaveLength(supported ? 0 : 1);
     }
@@ -754,16 +689,12 @@ test.each([
   ["const auth = betterAuth({}); export { auth } from './other'", 1],
   ["const auth = betterAuth({}); export type { auth }", 1],
 ])("provider export lists require local provenance: %s", async (provider, count) => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "server/api/auth/[...all].ts":
-        "import { auth } from '~/utils/auth'; export default defineEventHandler(event => auth.handler(toWebRequest(event)))",
-      "app/utils/auth.ts": `import { betterAuth } from 'better-auth'; ${provider}`,
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "server/api/auth/[...all].ts":
+      "import { auth } from '~/utils/auth'; export default defineEventHandler(event => auth.handler(toWebRequest(event)))",
+    "app/utils/auth.ts": `import { betterAuth } from 'better-auth'; ${provider}`,
   });
   expect(result.diagnostics).toHaveLength(count);
 });
@@ -789,17 +720,13 @@ test.each([
   ],
   ["export { auth } from './auth'", "export { auth } from './index'", 1],
 ])("provider re-exports require exported provenance: %s", async (barrel, provider, count) => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "server/api/auth/[...all].ts":
-        "import { auth } from '~/utils/auth'; export default defineEventHandler(event => auth.handler(toWebRequest(event)))",
-      "app/utils/auth/index.ts": barrel,
-      "app/utils/auth/server.ts": `import { betterAuth } from 'better-auth'; ${provider}`,
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "server/api/auth/[...all].ts":
+      "import { auth } from '~/utils/auth'; export default defineEventHandler(event => auth.handler(toWebRequest(event)))",
+    "app/utils/auth/index.ts": barrel,
+    "app/utils/auth/server.ts": `import { betterAuth } from 'better-auth'; ${provider}`,
   });
   expect(result.diagnostics).toHaveLength(count);
 });
@@ -873,53 +800,49 @@ test.each([
   "empty",
 ])("NUXT0037 uses resolved layer handlers and middleware: %s", async (state) => {
   const handler = "layers/admin/backend/api/account.ts";
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      [handler]: "export default defineEventHandler(() => ({ private: true }))",
-      "layers/admin/backend/api/health.ts": "export default defineEventHandler(() => 'ok')",
-      "layers/admin/backend/middleware/auth.ts":
-        "export default defineEventHandler(event => requireUserSession(event))",
-      "server/api/profile.ts": "export default defineEventHandler(() => ({ ignored: true }))",
-      ".nuxt/doctor.manifest.json": JSON.stringify({
-        generatedAt: "2100-01-01T00:00:00.000Z",
-        layers: [{ root: "layers/admin", serverDir: "layers/admin/backend", priority: 0 }],
-        resolvedServerHandlers:
-          state === "empty"
-            ? []
-            : [
-                {
-                  file: handler,
-                  route: "/api/account",
-                  method: state === "matching-method" ? "get" : undefined,
-                },
-                { file: "layers/admin/backend/api/health.ts", route: "/api/health" },
-                ...(state === "unguarded"
-                  ? []
-                  : [
-                      {
-                        file: "layers/admin/backend/middleware/auth.ts",
-                        middleware: true,
-                        route:
-                          state === "scoped-guard"
-                            ? "/api/admin/**"
-                            : state === "matching-scope"
-                              ? "/api/**"
-                              : undefined,
-                        method:
-                          state === "method-guard"
-                            ? "post"
-                            : state === "matching-method"
-                              ? "get"
-                              : undefined,
-                      },
-                    ]),
-              ],
-      }),
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    [handler]: "export default defineEventHandler(() => ({ private: true }))",
+    "layers/admin/backend/api/health.ts": "export default defineEventHandler(() => 'ok')",
+    "layers/admin/backend/middleware/auth.ts":
+      "export default defineEventHandler(event => requireUserSession(event))",
+    "server/api/profile.ts": "export default defineEventHandler(() => ({ ignored: true }))",
+    ".nuxt/doctor.manifest.json": JSON.stringify({
+      generatedAt: "2100-01-01T00:00:00.000Z",
+      layers: [{ root: "layers/admin", serverDir: "layers/admin/backend", priority: 0 }],
+      resolvedServerHandlers:
+        state === "empty"
+          ? []
+          : [
+              {
+                file: handler,
+                route: "/api/account",
+                method: state === "matching-method" ? "get" : undefined,
+              },
+              { file: "layers/admin/backend/api/health.ts", route: "/api/health" },
+              ...(state === "unguarded"
+                ? []
+                : [
+                    {
+                      file: "layers/admin/backend/middleware/auth.ts",
+                      middleware: true,
+                      route:
+                        state === "scoped-guard"
+                          ? "/api/admin/**"
+                          : state === "matching-scope"
+                            ? "/api/**"
+                            : undefined,
+                      method:
+                        state === "method-guard"
+                          ? "post"
+                          : state === "matching-method"
+                            ? "get"
+                            : undefined,
+                    },
+                  ]),
+            ],
+    }),
   });
   expect(result.diagnostics).toHaveLength(
     ["guarded", "matching-scope", "matching-method", "empty"].includes(state) ? 0 : 1,
@@ -931,110 +854,86 @@ test.each([
 });
 
 test("NUXT0037 finds auto-registered layer middleware with a stale manifest", async () => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "nuxt.config.ts": "export default defineNuxtConfig({})",
-      "server/api/account.get.ts": "export default defineEventHandler(() => ({ private: true }))",
-      "layers/old/app/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      ".nuxt/doctor.manifest.json": JSON.stringify({
-        generatedAt: "2000-01-01T00:00:00.000Z",
-        appDir: "layers/old/app",
-        layers: [
-          {
-            root: "layers/old",
-            srcDir: "layers/old/app",
-            appMiddlewareDir: "layers/old/app/middleware",
-            priority: 0,
-          },
-        ],
-      }),
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "nuxt.config.ts": "export default defineNuxtConfig({})",
+    "server/api/account.get.ts": "export default defineEventHandler(() => ({ private: true }))",
+    "layers/old/app/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    ".nuxt/doctor.manifest.json": JSON.stringify({
+      generatedAt: "2000-01-01T00:00:00.000Z",
+      appDir: "layers/old/app",
+      layers: [
+        {
+          root: "layers/old",
+          srcDir: "layers/old/app",
+          appMiddlewareDir: "layers/old/app/middleware",
+          priority: 0,
+        },
+      ],
+    }),
   });
   expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "NUXT0037")).toHaveLength(1);
 });
 
 test("NUXT0037 keeps configured middleware when only server inventory is stale", async () => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "src/guards/auth.ts": "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "server/api/account.get.ts": "export default defineEventHandler(() => ({ private: true }))",
-      ".nuxt/doctor.manifest.json": JSON.stringify({
-        generatedAt: "2100-01-01T00:00:00.000Z",
-        appDir: "src",
-        layers: [{ root: ".", srcDir: "src", appMiddlewareDir: "src/guards", priority: 0 }],
-        serverInventory: { server: [] },
-      }),
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "src/guards/auth.ts": "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "server/api/account.get.ts": "export default defineEventHandler(() => ({ private: true }))",
+    ".nuxt/doctor.manifest.json": JSON.stringify({
+      generatedAt: "2100-01-01T00:00:00.000Z",
+      appDir: "src",
+      layers: [{ root: ".", srcDir: "src", appMiddlewareDir: "src/guards", priority: 0 }],
+      serverInventory: { server: [] },
+    }),
   });
   expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "NUXT0037")).toHaveLength(1);
 });
 
 test("NUXT0037 discovers configured source and middleware directories without a manifest", async () => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "nuxt.config.ts":
-        "export default defineNuxtConfig({ srcDir: 'src', dir: { middleware: 'guards' } })",
-      "src/guards/auth.ts": "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "server/api/account.get.ts": "export default defineEventHandler(() => ({ private: true }))",
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "nuxt.config.ts":
+      "export default defineNuxtConfig({ srcDir: 'src', dir: { middleware: 'guards' } })",
+    "src/guards/auth.ts": "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "server/api/account.get.ts": "export default defineEventHandler(() => ({ private: true }))",
   });
   expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "NUXT0037")).toHaveLength(1);
 });
 
 test("NUXT0037 discovers auto-registered layer handlers without a manifest", async () => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "layers/admin/server/api/account.get.ts":
-        "export default defineEventHandler(() => ({ private: true }))",
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "layers/admin/server/api/account.get.ts":
+      "export default defineEventHandler(() => ({ private: true }))",
   });
   expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "NUXT0037")).toHaveLength(1);
 });
 
 test("NUXT0037 uses root middleware when a layer app directory has no effective contents", async () => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "layers/admin/app/router.options.ts": "export default {}",
-      "layers/admin/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "layers/admin/server/api/account.get.ts":
-        "export default defineEventHandler(() => ({ private: true }))",
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "layers/admin/app/router.options.ts": "export default {}",
+    "layers/admin/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "layers/admin/server/api/account.get.ts":
+      "export default defineEventHandler(() => ({ private: true }))",
   });
   expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "NUXT0037")).toHaveLength(1);
 });
 
 test("NUXT0037 does not report a handler a layer ships in node_modules without a resolved route", async () => {
   const handler = "export default defineEventHandler(() => ({ private: true }))";
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "server/api/account.get.ts": handler,
-      "node_modules/auth-kit/server/api/session.get.ts": handler,
-      ".nuxt/doctor.manifest.json": JSON.stringify({
-        generatedAt: "2100-01-01T00:00:00.000Z",
-        layers: [
-          { root: ".", priority: 0 },
-          { root: "node_modules/auth-kit", priority: 1 },
-        ],
-      }),
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "server/api/account.get.ts": handler,
+    "node_modules/auth-kit/server/api/session.get.ts": handler,
+    ".nuxt/doctor.manifest.json": JSON.stringify({
+      generatedAt: "2100-01-01T00:00:00.000Z",
+      layers: [
+        { root: ".", priority: 0 },
+        { root: "node_modules/auth-kit", priority: 1 },
+      ],
+    }),
   });
   expect(result.diagnostics.map((diagnostic) => diagnostic.file)).toEqual([
     expect.stringContaining("server/api/account.get.ts"),
@@ -1042,16 +941,12 @@ test("NUXT0037 does not report a handler a layer ships in node_modules without a
 });
 
 test("NUXT0037 ignores unrelated middleware options without a manifest", async () => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "nuxt.config.ts":
-        "export default defineNuxtConfig({ nitro: { handlers: [{ handler: './guard', middleware: true }] } })",
-      "app/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "server/api/account.get.ts": "export default defineEventHandler(() => ({ private: true }))",
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "nuxt.config.ts":
+      "export default defineNuxtConfig({ nitro: { handlers: [{ handler: './guard', middleware: true }] } })",
+    "app/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "server/api/account.get.ts": "export default defineEventHandler(() => ({ private: true }))",
   });
   expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "NUXT0037")).toHaveLength(1);
 });
@@ -1062,15 +957,11 @@ test.each([
 ])(
   "NUXT0037 records an evidence gap for unresolved config without a manifest: %s",
   async (config) => {
-    const result = await runRuleFixture({
-      rule: noRouteMiddlewareApiSecurity,
-      framework: "nuxt",
-      files: {
-        "nuxt.config.ts": config,
-        "app/middleware/auth.ts":
-          "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-        "server/api/account.get.ts": "export default defineEventHandler(() => ({ private: true }))",
-      },
+    const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+      "nuxt.config.ts": config,
+      "app/middleware/auth.ts":
+        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+      "server/api/account.get.ts": "export default defineEventHandler(() => ({ private: true }))",
     });
     expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "NUXT0037")).toHaveLength(
       0,
@@ -1089,20 +980,16 @@ test.each([
 ])(
   "NUXT0037 finds the current root source directory after config changes with %s",
   async (_label, config, middlewareDir) => {
-    const result = await runRuleFixture({
-      rule: noRouteMiddlewareApiSecurity,
-      framework: "nuxt",
-      files: {
-        "nuxt.config.ts": `export default defineNuxtConfig({ ${config} })`,
-        [`src/${middlewareDir}/auth.ts`]:
-          "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-        "server/api/account.get.ts": "export default defineEventHandler(() => ({ private: true }))",
-        ".nuxt/doctor.manifest.json": JSON.stringify({
-          generatedAt: "2000-01-01T00:00:00.000Z",
-          appDir: "layers/old/app",
-          layers: [{ root: "layers/old", srcDir: "layers/old/app", priority: 0 }],
-        }),
-      },
+    const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+      "nuxt.config.ts": `export default defineNuxtConfig({ ${config} })`,
+      [`src/${middlewareDir}/auth.ts`]:
+        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+      "server/api/account.get.ts": "export default defineEventHandler(() => ({ private: true }))",
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: "2000-01-01T00:00:00.000Z",
+        appDir: "layers/old/app",
+        layers: [{ root: "layers/old", srcDir: "layers/old/app", priority: 0 }],
+      }),
     });
     expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "NUXT0037")).toHaveLength(
       1,
@@ -1111,62 +998,50 @@ test.each([
 );
 
 test("NUXT0037 ignores stale registered handlers when server inventory changes", async () => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "server/handlers/account.ts": "export default defineEventHandler(() => ({ private: true }))",
-      "server/api/health.ts": "export default defineEventHandler(() => 'ok')",
-      ".nuxt/doctor.manifest.json": JSON.stringify({
-        generatedAt: "2100-01-01T00:00:00.000Z",
-        serverInventory: { server: [] },
-        serverHandlers: [{ file: "server/handlers/account.ts", route: "/api/account" }],
-      }),
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "server/handlers/account.ts": "export default defineEventHandler(() => ({ private: true }))",
+    "server/api/health.ts": "export default defineEventHandler(() => 'ok')",
+    ".nuxt/doctor.manifest.json": JSON.stringify({
+      generatedAt: "2100-01-01T00:00:00.000Z",
+      serverInventory: { server: [] },
+      serverHandlers: [{ file: "server/handlers/account.ts", route: "/api/account" }],
+    }),
   });
   expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "NUXT0037")).toHaveLength(0);
 });
 
 test("NUXT0037 finds new layer handlers when resolved server inventory is stale", async () => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "layers/admin/backend/api/account.get.ts":
-        "export default defineEventHandler(() => ({ private: true }))",
-      "layers/admin/backend/api/health.get.ts":
-        "export default defineEventHandler(() => ({ public: true }))",
-      ".nuxt/doctor.manifest.json": JSON.stringify({
-        generatedAt: "2100-01-01T00:00:00.000Z",
-        layers: [{ root: "layers/admin", serverDir: "layers/admin/backend", priority: 0 }],
-        serverInventory: { "layers/admin/backend": [] },
-        resolvedServerHandlers: [],
-      }),
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "layers/admin/backend/api/account.get.ts":
+      "export default defineEventHandler(() => ({ private: true }))",
+    "layers/admin/backend/api/health.get.ts":
+      "export default defineEventHandler(() => ({ public: true }))",
+    ".nuxt/doctor.manifest.json": JSON.stringify({
+      generatedAt: "2100-01-01T00:00:00.000Z",
+      layers: [{ root: "layers/admin", serverDir: "layers/admin/backend", priority: 0 }],
+      serverInventory: { "layers/admin/backend": [] },
+      resolvedServerHandlers: [],
+    }),
   });
   expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "NUXT0037")).toHaveLength(1);
   expect(result.diagnostics[0]?.file).toContain("account.get.ts");
 });
 
 test("NUXT0037 finds new root handlers under a configured serverDir", async () => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "backend/api/account.get.ts": "export default defineEventHandler(() => ({ private: true }))",
-      ".nuxt/doctor.manifest.json": JSON.stringify({
-        generatedAt: "2100-01-01T00:00:00.000Z",
-        layers: [{ root: ".", serverDir: "backend", priority: 0 }],
-        serverInventory: { backend: [] },
-        resolvedServerHandlers: [],
-      }),
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "backend/api/account.get.ts": "export default defineEventHandler(() => ({ private: true }))",
+    ".nuxt/doctor.manifest.json": JSON.stringify({
+      generatedAt: "2100-01-01T00:00:00.000Z",
+      layers: [{ root: ".", serverDir: "backend", priority: 0 }],
+      serverInventory: { backend: [] },
+      resolvedServerHandlers: [],
+    }),
   });
   expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "NUXT0037")).toHaveLength(1);
   expect(result.diagnostics[0]?.file).toContain("account.get.ts");
@@ -1175,21 +1050,17 @@ test("NUXT0037 finds new root handlers under a configured serverDir", async () =
 test.each(["login.post.ts", "sign-in.post.ts", "signin.post.ts", "callback.get.ts"])(
   "NUXT0037 ignores public layer endpoint %s when resolved server inventory is stale",
   async (endpoint) => {
-    const result = await runRuleFixture({
-      rule: noRouteMiddlewareApiSecurity,
-      framework: "nuxt",
-      files: {
-        "app/middleware/auth.ts":
-          "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-        [`layers/admin/backend/api/auth/${endpoint}`]:
-          "export default defineEventHandler(() => ({ public: true }))",
-        ".nuxt/doctor.manifest.json": JSON.stringify({
-          generatedAt: "2100-01-01T00:00:00.000Z",
-          layers: [{ root: "layers/admin", serverDir: "layers/admin/backend", priority: 0 }],
-          serverInventory: { "layers/admin/backend": [] },
-          resolvedServerHandlers: [],
-        }),
-      },
+    const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+      "app/middleware/auth.ts":
+        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+      [`layers/admin/backend/api/auth/${endpoint}`]:
+        "export default defineEventHandler(() => ({ public: true }))",
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: "2100-01-01T00:00:00.000Z",
+        layers: [{ root: "layers/admin", serverDir: "layers/admin/backend", priority: 0 }],
+        serverInventory: { "layers/admin/backend": [] },
+        resolvedServerHandlers: [],
+      }),
     });
     expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "NUXT0037")).toHaveLength(
       0,
@@ -1198,19 +1069,15 @@ test.each(["login.post.ts", "sign-in.post.ts", "signin.post.ts", "callback.get.t
 );
 
 test("NUXT0037 records an evidence gap for nonliteral changed middleware configuration", async () => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "nuxt.config.ts": "const source = 'src'; export default defineNuxtConfig({ srcDir: source })",
-      "src/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "server/api/account.get.ts": "export default defineEventHandler(() => ({ private: true }))",
-      ".nuxt/doctor.manifest.json": JSON.stringify({
-        generatedAt: "2000-01-01T00:00:00.000Z",
-        appDir: "app",
-      }),
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "nuxt.config.ts": "const source = 'src'; export default defineNuxtConfig({ srcDir: source })",
+    "src/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "server/api/account.get.ts": "export default defineEventHandler(() => ({ private: true }))",
+    ".nuxt/doctor.manifest.json": JSON.stringify({
+      generatedAt: "2000-01-01T00:00:00.000Z",
+      appDir: "app",
+    }),
   });
   expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "NUXT0037")).toHaveLength(0);
   expect(
@@ -1221,19 +1088,15 @@ test("NUXT0037 records an evidence gap for nonliteral changed middleware configu
 });
 
 test("NUXT0037 requires fresh evidence when changed config moves the server directory", async () => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "nuxt.config.ts": "export default defineNuxtConfig({ serverDir: 'backend' })",
-      "app/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "backend/api/account.ts": "export default defineEventHandler(() => ({ private: true }))",
-      ".nuxt/doctor.manifest.json": JSON.stringify({
-        generatedAt: "2000-01-01T00:00:00.000Z",
-        appDir: "app",
-      }),
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "nuxt.config.ts": "export default defineNuxtConfig({ serverDir: 'backend' })",
+    "app/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "backend/api/account.ts": "export default defineEventHandler(() => ({ private: true }))",
+    ".nuxt/doctor.manifest.json": JSON.stringify({
+      generatedAt: "2000-01-01T00:00:00.000Z",
+      appDir: "app",
+    }),
   });
   expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "NUXT0037")).toHaveLength(0);
   expect(
@@ -1244,46 +1107,38 @@ test("NUXT0037 requires fresh evidence when changed config moves the server dire
 });
 
 test("NUXT0037 does not treat differently cased methods as matching constraints", async () => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "server/api/account.ts": "export default defineEventHandler(() => ({ private: true }))",
-      "server/middleware/auth.ts":
-        "export default defineEventHandler(event => requireUserSession(event))",
-      ".nuxt/doctor.manifest.json": JSON.stringify({
-        generatedAt: "2100-01-01T00:00:00.000Z",
-        resolvedServerHandlers: [
-          { file: "server/api/account.ts", route: "/api/account", method: "GET" },
-          { file: "server/middleware/auth.ts", middleware: true, method: "get" },
-        ],
-      }),
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "server/api/account.ts": "export default defineEventHandler(() => ({ private: true }))",
+    "server/middleware/auth.ts":
+      "export default defineEventHandler(event => requireUserSession(event))",
+    ".nuxt/doctor.manifest.json": JSON.stringify({
+      generatedAt: "2100-01-01T00:00:00.000Z",
+      resolvedServerHandlers: [
+        { file: "server/api/account.ts", route: "/api/account", method: "GET" },
+        { file: "server/middleware/auth.ts", middleware: true, method: "get" },
+      ],
+    }),
   });
   expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "NUXT0037")).toHaveLength(1);
 });
 
 test.each([true, false])("provider aliases follow localLayerAliases: %s", async (enabled) => {
   const handler = "layers/admin/server/api/auth/[...all].ts";
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      [handler]:
-        "import { auth } from '~/utils/auth'; export default defineEventHandler(event => auth.handler(toWebRequest(event)))",
-      "layers/admin/app/utils/auth.ts":
-        "import { betterAuth } from 'better-auth'; export const auth = betterAuth({})",
-      ".nuxt/doctor.manifest.json": JSON.stringify({
-        generatedAt: "2100-01-01T00:00:00.000Z",
-        localLayerAliases: enabled,
-        layers: [{ root: "layers/admin", srcDir: "layers/admin/app", priority: 0 }],
-        resolvedServerHandlers: [{ file: handler, route: "/api/auth/**" }],
-      }),
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    [handler]:
+      "import { auth } from '~/utils/auth'; export default defineEventHandler(event => auth.handler(toWebRequest(event)))",
+    "layers/admin/app/utils/auth.ts":
+      "import { betterAuth } from 'better-auth'; export const auth = betterAuth({})",
+    ".nuxt/doctor.manifest.json": JSON.stringify({
+      generatedAt: "2100-01-01T00:00:00.000Z",
+      localLayerAliases: enabled,
+      layers: [{ root: "layers/admin", srcDir: "layers/admin/app", priority: 0 }],
+      resolvedServerHandlers: [{ file: handler, route: "/api/auth/**" }],
+    }),
   });
   expect(result.diagnostics).toHaveLength(enabled ? 0 : 1);
 });
