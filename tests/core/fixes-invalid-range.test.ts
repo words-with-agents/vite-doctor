@@ -62,33 +62,37 @@ test.each(
     { ...fixture, includeValidEdit: false },
     { ...fixture, includeValidEdit: true },
   ]),
-)("$name is skipped (valid edit: $includeValidEdit)", async ({ edit, includeValidEdit }) => {
-  const root = mkdtempSync(join(tmpdir(), "doctor-fix-invalid-range-"));
-  try {
-    mkdirSync(join(root, "src"), { recursive: true });
-    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { vite: "^7.0.0" } }));
-    const source = join(root, "src/app.ts");
-    const original = "export const value = true;\n";
-    writeFileSync(source, original);
-    const rule = invalidRangeRule(edit, includeValidEdit);
-    const result = await runDoctor({
-      root,
-      framework: "vite",
-      fix: true,
-      cache: false,
-      extensions: [fixtureExtension("test-invalid-range", rule)],
-    });
+)(
+  "a fix containing $name is skipped (valid edit: $includeValidEdit)",
+  async ({ edit, includeValidEdit }) => {
+    const root = mkdtempSync(join(tmpdir(), "doctor-fix-invalid-range-"));
+    try {
+      mkdirSync(join(root, "src"), { recursive: true });
+      writeFileSync(
+        join(root, "package.json"),
+        JSON.stringify({ dependencies: { vite: "^7.0.0" } }),
+      );
+      const source = join(root, "src/app.ts");
+      const original = "export const value = true;\n";
+      writeFileSync(source, original);
+      const rule = invalidRangeRule(edit, includeValidEdit);
+      const result = await runDoctor({
+        root,
+        framework: "vite",
+        fix: true,
+        cache: false,
+        extensions: [fixtureExtension("test-invalid-range", rule)],
+      });
 
-    expect(readFileSync(source, "utf8")).toBe(
-      includeValidEdit ? "export const value = false;\n" : original,
-    );
-    expect(result.fixes).toEqual({
-      files: includeValidEdit ? 1 : 0,
-      edits: includeValidEdit ? 1 : 0,
-      skipped: 1,
-    });
-    expect(result.diagnostics).toHaveLength(1);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+      expect(readFileSync(source, "utf8")).toBe(original);
+      expect(result.fixes).toEqual({
+        files: 0,
+        edits: 0,
+        skipped: includeValidEdit ? 2 : 1,
+      });
+      expect(result.diagnostics).toHaveLength(1);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);

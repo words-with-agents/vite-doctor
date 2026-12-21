@@ -270,3 +270,75 @@ test.each([
     }
   },
 );
+
+test.each([
+  {
+    label: "out-of-bounds",
+    invalidEdit: { range: { start: 500, end: 505 }, text: "let" },
+  },
+  {
+    label: "malformed",
+    invalidEdit: { range: { start: -1, end: 5 }, text: "let" },
+  },
+])("$label edits cannot reorder accepted insertions", async ({ invalidEdit }) => {
+  const root = await mkdtemp(join(tmpdir(), "doctor-fix-atomic-plan-"));
+  try {
+    await mkdir(join(root, "src"), { recursive: true });
+    await writeFile(
+      join(root, "package.json"),
+      JSON.stringify({ dependencies: { vite: "^7.0.0" } }),
+    );
+    const source = join(root, "src/app.ts");
+    await writeFile(source, "value;\n");
+    const partialInvalidRule = createRule({
+      meta: {
+        id: "test/fix-atomic-plan",
+        title: "Fix atomic plan",
+        category: "correctness",
+        severity: "error",
+        requires: { script: true },
+      },
+      create(ctx) {
+        return {
+          Program(node: any) {
+            const insert = (text: string) => ({ range: { start: 0, end: 0 }, text });
+            for (const edits of [
+              [insert("x = "), invalidEdit],
+              [insert("const "), insert("x = ")],
+            ]) {
+              ctx.report(
+                allDiagnostics.DOC9999({
+                  why: `Insert ${edits[0].text} here.`,
+                  fix: "Apply all edits together.",
+                }),
+                {
+                  ruleId: "test/fix-atomic-plan",
+                  severity: "error",
+                  category: "correctness",
+                  file: ctx.file.path,
+                  range: ctx.range(node),
+                  fix: {
+                    kind: "safe",
+                    edits,
+                  },
+                },
+              );
+            }
+          },
+        };
+      },
+    });
+    const result = await runDoctor({
+      root,
+      framework: "vite",
+      fix: true,
+      cache: false,
+      extensions: [fixtureExtension("test-fix-atomic-plan", partialInvalidRule)],
+    });
+
+    expect(readFileSync(source, "utf8")).toBe("const x = value;\n");
+    expect(result.fixes).toEqual({ files: 1, edits: 2, skipped: 1 });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
