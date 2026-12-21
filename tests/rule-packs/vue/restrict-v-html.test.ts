@@ -1,5 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import { runRuleFixture } from "../../../src/core/testkit.ts";
+import { runProjectFixture, runRuleFixture } from "../../../src/core/testkit.ts";
 import { restrictVHtml } from "../../../src/rule-packs/vue/rules/vue/restrict-v-html.ts";
 
 async function vHtml(
@@ -428,6 +428,27 @@ export function highlightHtml(text: string, words: string[], className?: string)
 
   expect(diagnostics.map(({ line, severity }) => [line, severity])).toEqual([[6, "error"]]);
   expect(diagnostics[0]?.why).toContain("$route");
+});
+
+test.each([
+  ["^4.0.0", "error"],
+  ["^3.0.0", "warn"],
+])("checks shared utils against the nested Nuxt catalog range %s", async (range, severity) => {
+  const result = await runProjectFixture({
+    rules: [restrictVHtml],
+    framework: "nuxt",
+    dependencies: { nuxt: "catalog:" },
+    run: { runtimeTarget: {} },
+    files: {
+      "nuxt.config.ts": "export default defineNuxtConfig({})",
+      "pnpm-workspace.yaml": `catalog: {entries: {nuxt: ${range}}}\n`,
+      "shared/utils/heading.ts": "export const renderHeading = (value: string) => value",
+      "app/components/Page.vue": `<template><h1 v-html="renderHeading($route.query.heading)" /></template>`,
+    },
+  });
+  expect(result.diagnostics.filter(({ ruleId }) => ruleId === restrictVHtml.meta.id)).toMatchObject(
+    [{ severity }],
+  );
 });
 
 test("taovc/pr-cockpit app/components/ProjectConfig.vue:605 traces local locale messages and checks interpolation", async () => {

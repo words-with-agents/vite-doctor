@@ -1,8 +1,9 @@
+import { catalogSpecifier, matchingCatalogs } from "pnpm-catalog/analysis";
 import { validRange } from "semver";
 import { createRule } from "../../../core/index.js";
 import { catalogDependencies, catalogEvidence } from "../catalogs.js";
 import { report } from "../diagnostics.js";
-import { catalogSpecifier, manifestPropertyRange, packageWorkspace } from "../manifests.js";
+import { manifestPropertyRange, packageWorkspace } from "../manifests.js";
 
 const RULE_ID = "package/prefer-named-catalogs";
 
@@ -42,14 +43,12 @@ export const preferNamedCatalogs = createRule({
         for (const { item, field, name, specifier, catalog } of catalogDependencies(ctx)) {
           if (field !== "dependencies" && field !== "devDependencies") continue;
           if (catalog && catalog !== "default") continue;
-          const version = catalog ? catalogSpecifier(workspace, catalog, name) : specifier;
+          const version = catalog ? catalogSpecifier(workspace.catalogs, catalog, name) : specifier;
           if (!version || !validRange(version)) continue;
           const range = manifestPropertyRange(ctx, item.file, item.text, [field, name], "value");
           if (!range) continue;
-          const matches = [...workspace.catalogs].filter(
-            ([key, entries]) => key && key !== "default" && entries[name] === version,
-          );
-          const target = matches.length === 1 ? `catalog:${matches[0][0]}` : undefined;
+          const matches = matchingCatalogs(workspace.catalogs, name, version);
+          const target = matches.length === 1 ? `catalog:${matches[0]}` : undefined;
           const why = `${field}["${name}"] uses "${specifier}" outside a named catalog.`;
           report(
             ctx,
