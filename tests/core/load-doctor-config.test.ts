@@ -120,6 +120,28 @@ test("reloads a config file changed between calls", async () => {
   expect((await loadDoctorConfig({ cwd: root })).extends).toBe("auto");
 });
 
+test.each(["cts", "ts"])("plain Node reloads CommonJS .%s configs", (ext) => {
+  const file = `doctor.config.${ext}`;
+  const cwd = fixture({
+    "package.json": '{"type":"commonjs"}',
+    [file]: "module.exports = { extends: [] };",
+  });
+  const loader = new URL("../../dist/config.mjs", import.meta.url);
+  const script = `
+    import { writeFileSync } from "node:fs";
+    import { loadDoctorConfig } from "${loader.href}";
+    const load = async () => (await loadDoctorConfig({ cwd: process.cwd() })).extends;
+    const before = await load();
+    writeFileSync("${file}", 'module.exports = { extends: "auto" };');
+    console.log(JSON.stringify([before, await load()]));
+  `;
+  const output = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
+    cwd,
+    encoding: "utf8",
+  });
+  expect(JSON.parse(output)).toEqual([[], "auto"]);
+});
+
 test("calls a config function", async () => {
   const root = fixture({ "doctor.config.mjs": 'export default () => ({ extends: "auto" });' });
   expect((await loadDoctorConfig({ cwd: root })).extends).toBe("auto");

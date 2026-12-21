@@ -1,5 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { extname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { defu } from "defu";
@@ -131,6 +132,7 @@ const CONFIG_EXTENSIONS = [
   ".json",
   ...dataParsers.keys(),
 ];
+const configRequire = createRequire(import.meta.url);
 let importCounter = 0;
 
 function findConfigFile(options: LoadDoctorConfigOptions): string | undefined {
@@ -156,6 +158,8 @@ async function readConfigFile(file: string): Promise<DoctorConfig | undefined> {
     const parse = (await import("confbox"))[parser];
     return parse<DoctorConfig>(await readFile(file, "utf8"));
   }
+  // CommonJS caches by resolved filename, ignoring the ESM query below.
+  delete configRequire.cache[configRequire.resolve(file)];
   const url = pathToFileURL(file);
   url.search = `_${++importCounter}`;
   const mod = await import(url.href);
