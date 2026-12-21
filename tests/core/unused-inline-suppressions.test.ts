@@ -5,6 +5,7 @@ import { join } from "pathe";
 import { expect, test } from "vite-plus/test";
 import { defineDoctorExtension, defineRulePack, runDoctor } from "../../src/core/index.ts";
 import type { Diagnostic, DoctorRule } from "../../src/core/index.ts";
+import type { ProjectFixtureOptions } from "../../src/core/testkit.ts";
 import { runProjectFixture } from "../../src/core/testkit.ts";
 import { requireSafetyCommentForTypeAssertion } from "../../src/rule-packs/typescript/rules/require-safety-comment-for-type-assertion.ts";
 import { noClientSecretPattern, noEmptyEnvPrefix, noUntypedEnv } from "../../src/rules.ts";
@@ -12,6 +13,23 @@ import { noClientSecretPattern, noEmptyEnvPrefix, noUntypedEnv } from "../../src
 const secret = noClientSecretPattern.meta.id;
 const untyped = noUntypedEnv.meta.id;
 const rules = [noClientSecretPattern, noUntypedEnv];
+const disableUntyped = { config: { rules: { [untyped]: "off" as const } } };
+
+function disableNextLine(target: string, statement = "console.log(1);") {
+  return `// doctor-disable-next-line ${target}\n${statement}\n`;
+}
+
+function runMain(
+  source: string,
+  options: Pick<ProjectFixtureOptions, "rules" | "config" | "run"> = {},
+) {
+  return runProjectFixture({
+    framework: "vite",
+    rules,
+    files: { "src/main.ts": source },
+    ...options,
+  });
+}
 
 const inline = (diagnostics: Diagnostic[]) =>
   diagnostics.filter(
@@ -33,12 +51,7 @@ test("a next-line directive that suppresses nothing reports DOC0036 with a safe 
     "console.log(url);",
     "",
   ].join("\n");
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: { "src/main.ts": source },
-    config: { rules: { [untyped]: "off" } },
-  });
+  const result = await runMain(source, disableUntyped);
   const [report] = inline(result.diagnostics);
   expect(inline(result.diagnostics)).toHaveLength(1);
   expect(report).toMatchObject({
@@ -57,35 +70,26 @@ test("a next-line directive that suppresses nothing reports DOC0036 with a safe 
 });
 
 test("a directive that suppresses a Diagnostic is not reported", async () => {
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: {
-      "src/main.ts": [
-        `// doctor-disable-next-line ${secret} -- Read only in the server build.`,
-        "console.log(import.meta.env.VITE_SECRET);",
-        "",
-      ].join("\n"),
-    },
-    config: { rules: { [untyped]: "off" } },
-  });
+  const result = await runMain(
+    disableNextLine(
+      `${secret} -- Read only in the server build.`,
+      "console.log(import.meta.env.VITE_SECRET);",
+    ),
+    disableUntyped,
+  );
   expect(inline(result.diagnostics)).toEqual([]);
   expect(result.suppressedDiagnostics).toMatchObject([{ ruleId: secret }]);
 });
 
 test("a same-line directive form is matched like the policy matches it", async () => {
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: {
-      "src/main.ts": [
-        `console.log(import.meta.env.VITE_SECRET); // doctor-disable ${secret} -- Server build.`,
-        `console.log(1); // doctor-disable ${secret} -- Stale.`,
-        "",
-      ].join("\n"),
-    },
-    config: { rules: { [untyped]: "off" } },
-  });
+  const result = await runMain(
+    [
+      `console.log(import.meta.env.VITE_SECRET); // doctor-disable ${secret} -- Server build.`,
+      `console.log(1); // doctor-disable ${secret} -- Stale.`,
+      "",
+    ].join("\n"),
+    disableUntyped,
+  );
   // The second directive's window reaches the first line, so both directives match it.
   expect(inline(result.diagnostics)).toEqual([]);
 });
@@ -98,27 +102,18 @@ test("a trailing directive fix removes only the comment", async () => {
     `console.log(a); // doctor-disable ${secret} -- Stale.`,
     "",
   ].join("\n");
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: { "src/main.ts": source },
-  });
+  const result = await runMain(source);
   const [report] = inline(result.diagnostics);
   expect(report).toMatchObject({ code: "DOC0036", range: { line: 4 } });
   expect(applyFix(source, report)).toBe(["const a = 1;", "", "", "console.log(a);", ""].join("\n"));
 });
 
 test("a multi-rule directive reports only the unused Rule and keeps the used one", async () => {
-  const source = [
-    `// doctor-disable-next-line ${untyped},${secret} -- Fixture values.`,
+  const source = disableNextLine(
+    `${untyped},${secret} -- Fixture values.`,
     "console.log(import.meta.env.VITE_PUBLIC_URL);",
-    "",
-  ].join("\n");
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: { "src/main.ts": source },
-  });
+  );
+  const result = await runMain(source);
   const reports = inline(result.diagnostics);
   expect(reports).toHaveLength(1);
   expect(reports[0]).toMatchObject({ code: "DOC0036", fix: { kind: "safe" } });
@@ -141,11 +136,7 @@ test("a directive inside a longer block comment removes only its own line", asyn
     "console.log(1);",
     "",
   ].join("\n");
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: { "src/main.ts": source },
-  });
+  const result = await runMain(source);
   const [report] = inline(result.diagnostics);
   expect(report).toMatchObject({ code: "DOC0036", range: { line: 3 } });
   expect(applyFix(source, report)).toBe(
@@ -221,11 +212,7 @@ test("a CRLF file keeps its line endings when a directive is deleted", async () 
   const source = [`// doctor-disable-next-line ${secret} -- Stale.`, "console.log(1);", ""].join(
     "\r\n",
   );
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: { "src/main.ts": source },
-  });
+  const result = await runMain(source);
   const [report] = inline(result.diagnostics);
   expect(report).toMatchObject({ code: "DOC0036", range: { line: 1 } });
   expect(applyFix(source, report)).toBe("console.log(1);\r\n");
@@ -238,11 +225,7 @@ test("a fix keeps a SAFETY note written as the directive's reason", async () => 
     "console.log(value as unknown as string);",
     "",
   ].join("\n");
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: { "src/main.ts": source },
-  });
+  const result = await runMain(source);
   const [report] = inline(result.diagnostics);
   expect(report).toMatchObject({ code: "DOC0036", fix: { kind: "safe" } });
   expect(applyFix(source, report)).toBe(
@@ -256,65 +239,46 @@ test("a fix keeps a SAFETY note written as the directive's reason", async () => 
 });
 
 test("a deletion that moves code under a same-line directive is only a suggestion", async () => {
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: {
-      "src/main.ts": [
-        `console.log(import.meta.env.VITE_SECRET); // doctor-disable ${secret} -- Server build.`,
-        `// doctor-disable-next-line ${untyped} -- Stale.`,
-        "console.log(1);",
-        "",
-      ].join("\n"),
-    },
-  });
+  const result = await runMain(
+    [
+      `console.log(import.meta.env.VITE_SECRET); // doctor-disable ${secret} -- Server build.`,
+      `// doctor-disable-next-line ${untyped} -- Stale.`,
+      "console.log(1);",
+      "",
+    ].join("\n"),
+  );
   expect(inline(result.diagnostics)).toMatchObject([
     { code: "DOC0036", range: { line: 2 }, fix: { kind: "suggestion" } },
   ]);
 });
 
 test("a directive above the wrong line says where its Rule still reports", async () => {
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: {
-      "src/main.ts": [
-        `// doctor-disable-next-line ${secret} -- Server build.`,
-        "const a = 1;",
-        "console.log(a, import.meta.env.VITE_SECRET);",
-        "",
-      ].join("\n"),
-    },
-    config: { rules: { [untyped]: "off" } },
-  });
+  const result = await runMain(
+    [
+      `// doctor-disable-next-line ${secret} -- Server build.`,
+      "const a = 1;",
+      "console.log(a, import.meta.env.VITE_SECRET);",
+      "",
+    ].join("\n"),
+    disableUntyped,
+  );
   const [report] = inline(result.diagnostics);
   expect(report).toMatchObject({ code: "DOC0036", range: { line: 1 } });
   expect(report!.why).toContain("still reports VITE0009 on line 3");
 });
 
 test("a directive matched below the severity threshold is not reported", async () => {
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: {
-      "src/main.ts": [
-        `// doctor-disable-next-line ${untyped} -- Declared elsewhere.`,
-        "console.log(import.meta.env.VITE_PUBLIC_URL);",
-        "",
-      ].join("\n"),
-    },
-    run: { severity: "error" },
-  });
+  const result = await runMain(
+    disableNextLine(
+      `${untyped} -- Declared elsewhere.`,
+      "console.log(import.meta.env.VITE_PUBLIC_URL);",
+    ),
+    { run: { severity: "error" } },
+  );
   expect(inline(result.diagnostics)).toEqual([]);
 });
 
-const unusedDirective = {
-  "src/main.ts": [
-    `// doctor-disable-next-line ${secret} -- The secret moved server-side.`,
-    "console.log(1);",
-    "",
-  ].join("\n"),
-};
+const unusedDirective = disableNextLine(`${secret} -- The secret moved server-side.`);
 
 test.each([
   ["the Rule is turned off", { config: { rules: { [secret]: "off" as const } } }],
@@ -325,27 +289,17 @@ test.each([
     { config: { overrides: [{ files: ["src/**"], rules: { [secret]: "off" as const } }] } },
   ],
 ])("a directive is not reported when %s", async (_, options) => {
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: unusedDirective,
-    ...options,
-  });
+  const result = await runMain(unusedDirective, options);
   expect(inline(result.diagnostics)).toEqual([]);
 });
 
 test("a directive is reported when its Rule is the selected Rule", async () => {
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: unusedDirective,
-    run: { rules: secret },
-  });
+  const result = await runMain(unusedDirective, { run: { rules: secret } });
   expect(inline(result.diagnostics)).toMatchObject([{ code: "DOC0036" }]);
 });
 
 test("a directive for a Rule outside the selected Presets is not reported", async () => {
-  const root = await fixtureRoot(unusedDirective);
+  const root = await fixtureRoot({ "src/main.ts": unusedDirective });
   try {
     const result = await runDoctor({
       root,
@@ -368,75 +322,36 @@ test("a directive for a Rule that cannot run on the file is not reported", async
       requires: { template: true },
     },
   };
-  const result = await runProjectFixture({
-    framework: "vite",
+  const result = await runMain(disableNextLine("vite/env/template-only -- Not a template."), {
     rules: [templateOnly],
-    files: {
-      "src/main.ts": [
-        "// doctor-disable-next-line vite/env/template-only -- Not a template.",
-        "console.log(1);",
-        "",
-      ].join("\n"),
-    },
   });
   expect(inline(result.diagnostics)).toEqual([]);
 });
 
 test("a directive for a Rule Pack that is not registered is not reported", async () => {
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: {
-      "src/main.ts": [
-        "// doctor-disable-next-line vue/reactivity/defineprops-watch-getter -- From the Vue Rule Pack.",
-        "console.log(1);",
-        "",
-      ].join("\n"),
-    },
-  });
+  const result = await runMain(
+    disableNextLine("vue/reactivity/defineprops-watch-getter -- From the Vue Rule Pack."),
+  );
   expect(inline(result.diagnostics)).toEqual([]);
 });
 
 test("a wildcard directive is never reported as unused", async () => {
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: {
-      "src/main.ts": ["// doctor-disable-next-line * -- Generated.", "console.log(1);", ""].join(
-        "\n",
-      ),
-    },
-  });
+  const result = await runMain(disableNextLine("* -- Generated."));
   expect(inline(result.diagnostics)).toEqual([]);
 });
 
 test("a directive in a file Doctor could not parse is not reported", async () => {
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: {
-      "src/main.ts": [
-        `// doctor-disable-next-line ${secret} -- Stale.`,
-        "console.log(1);",
-        "const = ;",
-        "",
-      ].join("\n"),
-    },
-  });
+  const result = await runMain(
+    [`// doctor-disable-next-line ${secret} -- Stale.`, "console.log(1);", "const = ;", ""].join(
+      "\n",
+    ),
+  );
   expect(inline(result.diagnostics)).toEqual([]);
 });
 
 test("an unknown Rule ID in a registered namespace reports DOC0037", async () => {
-  const source = [
-    "// doctor-disable-next-line vite/env/no-removed-rule -- Old Rule.",
-    "console.log(1);",
-    "",
-  ].join("\n");
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: { "src/main.ts": source },
-  });
+  const source = disableNextLine("vite/env/no-removed-rule -- Old Rule.");
+  const result = await runMain(source);
   const reports = inline(result.diagnostics);
   expect(reports).toMatchObject([
     {
@@ -452,18 +367,10 @@ test("an unknown Rule ID in a registered namespace reports DOC0037", async () =>
 });
 
 test("a Diagnostic Code in a directive points at the Rule ID it belongs to", async () => {
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: {
-      "src/main.ts": [
-        "// doctor-disable-next-line VITE0009 -- Server build.",
-        "console.log(import.meta.env.VITE_SECRET);",
-        "",
-      ].join("\n"),
-    },
-    config: { rules: { [untyped]: "off" } },
-  });
+  const result = await runMain(
+    disableNextLine("VITE0009 -- Server build.", "console.log(import.meta.env.VITE_SECRET);"),
+    disableUntyped,
+  );
   const reports = inline(result.diagnostics);
   expect(reports).toMatchObject([{ code: "DOC0037" }]);
   expect(reports[0]!.suggestion).toContain(secret);
@@ -476,93 +383,68 @@ test("a directive with unused and unknown Rule IDs shares one deletion", async (
     "console.log(a);",
     "",
   ].join("\n");
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: { "src/main.ts": source },
-  });
+  const result = await runMain(source);
   const reports = inline(result.diagnostics);
   expect(reports.map((report) => report.code).sort()).toEqual(["DOC0036", "DOC0037"]);
   expect(reports[0]!.fix!.edits).toEqual(reports[1]!.fix!.edits);
   expect(applyFix(source, reports[0])).toBe(["const a = 1;", "console.log(a);", ""].join("\n"));
 });
 
-test("--fix deletes unused directives and the next run is clean", async () => {
-  const root = await fixtureRoot(unusedDirective);
+async function runFix(file: string, source: string, extension = fixtureExtension()) {
+  const root = await fixtureRoot({ [file]: source });
   try {
     const result = await runDoctor({
       root,
       framework: "vite",
       cache: false,
       fix: true,
-      extensions: [fixtureExtension()],
+      extensions: [extension],
     });
-    expect(result.fixes).toMatchObject({ files: 1, edits: 1 });
-    expect(readFileSync(join(root, "src/main.ts"), "utf8")).toBe("console.log(1);\n");
-    expect(inline(result.diagnostics)).toEqual([]);
+    return { result, output: readFileSync(join(root, file), "utf8") };
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+}
+
+test("--fix deletes unused directives and the next run is clean", async () => {
+  const { result, output } = await runFix("src/main.ts", unusedDirective);
+  expect(result.fixes).toMatchObject({ files: 1, edits: 1 });
+  expect(output).toBe("console.log(1);\n");
+  expect(inline(result.diagnostics)).toEqual([]);
 });
 
 test("--fix preserves function braces, token separation and return line breaks", async () => {
   const directive = `doctor-disable-next-line ${secret} -- Stale.`;
-  const root = await fixtureRoot({
-    "src/main.js": [
+  const { result, output } = await runFix(
+    "src/main.js",
+    [
       `export function empty() { /* ${directive} */ }`,
       `export const kind = typeof/* ${directive} */missing;`,
       `export function value() { return /* ${directive}`,
       "*/ 42; }",
       "",
     ].join("\n"),
-  });
-  try {
-    const result = await runDoctor({
-      root,
-      framework: "vite",
-      cache: false,
-      fix: true,
-      extensions: [fixtureExtension()],
-    });
-    expect(result.fixes).toMatchObject({ files: 1, edits: 3 });
-    const output = readFileSync(join(root, "src/main.js"), "utf8");
-    const { empty, kind, value } = await import(
-      `data:text/javascript,${encodeURIComponent(output)}`
-    );
-    expect(empty()).toBeUndefined();
-    expect(kind).toBe("undefined");
-    expect(value()).toBeUndefined();
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  );
+  expect(result.fixes).toMatchObject({ files: 1, edits: 3 });
+  const { empty, kind, value } = await import(`data:text/javascript,${encodeURIComponent(output)}`);
+  expect(empty()).toBeUndefined();
+  expect(kind).toBe("undefined");
+  expect(value()).toBeUndefined();
 });
 
 test("--fix preserves the boundary between JSX text children", async () => {
-  const file = "src/App.tsx";
-  const root = await fixtureRoot({
-    [file]: [
+  const { result, output } = await runFix(
+    "src/App.tsx",
+    [
       "export const App = () => <p>Hello",
       `  {/* doctor-disable-next-line ${secret} -- Stale. */}`,
       "  world</p>;",
       "",
     ].join("\n"),
-  });
-  try {
-    const result = await runDoctor({
-      root,
-      framework: "vite",
-      cache: false,
-      fix: true,
-      extensions: [fixtureExtension()],
-    });
-    expect(result.fixes).toMatchObject({ files: 1, edits: 1 });
-    expect(readFileSync(join(root, file), "utf8")).toBe(
-      "export const App = () => <p>Hello\n  { }\n  world</p>;\n",
-    );
-    expect(inline(result.diagnostics)).toEqual([]);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  );
+  expect(result.fixes).toMatchObject({ files: 1, edits: 1 });
+  expect(output).toBe("export const App = () => <p>Hello\n  { }\n  world</p>;\n");
+  expect(inline(result.diagnostics)).toEqual([]);
 });
 
 test.each([
@@ -578,24 +460,16 @@ test.each([
   ].join("\n"),
 ])("--fix does not expand another directive's coverage: %s", async (comment) => {
   const source = `${comment}\nconsole.log(import.meta.env.VITE_UNDECLARED);\n`;
-  const file = "src/main.ts";
-  const root = await fixtureRoot({ [file]: source });
-  try {
-    const result = await runDoctor({
-      root,
-      framework: "vite",
-      cache: false,
-      fix: true,
-      extensions: [fixtureExtension({ recommended: [secret, untyped] })],
-    });
-    expect(readFileSync(join(root, file), "utf8")).toBe(source);
-    expect(result.diagnostics.some((diagnostic) => diagnostic.ruleId === untyped)).toBe(true);
-    expect(inline(result.diagnostics)).toMatchObject([
-      { code: "DOC0036", fix: { kind: "suggestion" } },
-    ]);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  const { result, output } = await runFix(
+    "src/main.ts",
+    source,
+    fixtureExtension({ recommended: [secret, untyped] }),
+  );
+  expect(output).toBe(source);
+  expect(result.diagnostics.some((diagnostic) => diagnostic.ruleId === untyped)).toBe(true);
+  expect(inline(result.diagnostics)).toMatchObject([
+    { code: "DOC0036", fix: { kind: "suggestion" } },
+  ]);
 });
 
 test("a fix keeps a SAFETY reason continued onto another comment line", async () => {
@@ -609,11 +483,7 @@ test("a fix keeps a SAFETY reason continued onto another comment line", async ()
     "",
   ].join("\n");
   const run = (text: string) =>
-    runProjectFixture({
-      framework: "vite",
-      rules: [...rules, requireSafetyCommentForTypeAssertion],
-      files: { "src/main.ts": text },
-    });
+    runMain(text, { rules: [...rules, requireSafetyCommentForTypeAssertion] });
   const before = await run(source);
   const [report] = inline(before.diagnostics);
   expect(report).toMatchObject({ code: "DOC0036", fix: { kind: "safe" } });
@@ -635,25 +505,17 @@ test.each(["manifest", "workspace"] as const)(
       meta: { ...noUntypedEnv.meta, execution },
       create: () => ({}),
     };
-    const result = await runProjectFixture({
-      framework: "vite",
+    const result = await runMain(disableNextLine(untyped), {
       rules: [noClientSecretPattern, projectRule],
-      files: {
-        "src/main.ts": `// doctor-disable-next-line ${untyped}\nconsole.log(1);\n`,
-      },
     });
     expect(inline(result.diagnostics)).toEqual([]);
   },
 );
 
 test("a line comment keeps a literal block terminator in its Rule ID", async () => {
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: {
-      "src/main.ts": `// doctor-disable-next-line ${untyped}*/ -- typed later\nconsole.log(import.meta.env.VITE_UNDECLARED);\n`,
-    },
-  });
+  const result = await runMain(
+    `// doctor-disable-next-line ${untyped}*/ -- typed later\nconsole.log(import.meta.env.VITE_UNDECLARED);\n`,
+  );
   expect(result.diagnostics.some((diagnostic) => diagnostic.ruleId === untyped)).toBe(true);
   expect(inline(result.diagnostics)).toMatchObject([{ code: "DOC0037" }]);
 });
@@ -661,7 +523,7 @@ test("a line comment keeps a literal block terminator in its Rule ID", async () 
 test("changed-file runs report only directives inside the change", async () => {
   const root = await fixtureRoot({
     "src/main.ts": "console.log(1);\n",
-    "src/other.ts": unusedDirective["src/main.ts"],
+    "src/other.ts": unusedDirective,
   });
   try {
     const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
@@ -720,14 +582,10 @@ test.each([
   ["a blank reason", `// doctor-disable-next-line ${secret} -- `],
   ["a Rule list with a space", `// doctor-disable-next-line ${untyped}, ${secret} -- Server only.`],
 ])("a directive with %s reports DOC0045 and suppresses nothing", async (_name, directive) => {
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: {
-      "src/main.ts": [directive, "console.log(import.meta.env.VITE_SECRET);", ""].join("\n"),
-    },
-    config: { rules: { [untyped]: "off" } },
-  });
+  const result = await runMain(
+    [directive, "console.log(import.meta.env.VITE_SECRET);", ""].join("\n"),
+    disableUntyped,
+  );
   const missing = result.diagnostics.filter((diagnostic) => diagnostic.code === "DOC0045");
   expect(missing).toMatchObject([
     {
@@ -764,30 +622,20 @@ test("workspace-only runs report reasonless directives and honor valid reasons",
 });
 
 test("a malformed Rule list gets syntax guidance without a truncated replacement", async () => {
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: {
-      "src/main.ts": "// doctor-disable-next-line a,b, c -- Fixture\nconsole.log(1);\n",
-    },
-  });
+  const result = await runMain("// doctor-disable-next-line a,b, c -- Fixture\nconsole.log(1);\n");
   const report = result.diagnostics.find(({ code }) => code === "DOC0045");
   expect(report?.suggestion).toContain(" -- <reason>");
   expect(report?.suggestion).not.toContain("a,b,");
 });
 
 test("a * directive does not hide DOC0045 for a directive on the same line", async () => {
-  const result = await runProjectFixture({
-    framework: "vite",
-    rules,
-    files: {
-      "src/main.ts": [
-        "// doctor-disable-next-line * -- Generated file.",
-        `console.log(import.meta.env.VITE_SECRET); // doctor-disable ${secret}`,
-        "",
-      ].join("\n"),
-    },
-    config: { rules: { [untyped]: "off" } },
-  });
+  const result = await runMain(
+    [
+      "// doctor-disable-next-line * -- Generated file.",
+      `console.log(import.meta.env.VITE_SECRET); // doctor-disable ${secret}`,
+      "",
+    ].join("\n"),
+    disableUntyped,
+  );
   expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["DOC0045"]);
 });
