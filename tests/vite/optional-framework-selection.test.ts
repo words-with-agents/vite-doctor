@@ -2,7 +2,13 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
 import { afterEach, expect, test } from "vite-plus/test";
-import { cleanViteDoctorCache, runViteDoctor, viteDoctorExtensions } from "../../src/doctor.ts";
+import { detectProject } from "../../src/core/index.ts";
+import {
+  cleanViteDoctorCache,
+  resolveRunBuiltinExtensions,
+  runViteDoctor,
+  viteDoctorExtensions,
+} from "../../src/doctor.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -105,3 +111,81 @@ test("cache cleaning uses the automatically selected optional Nuxt framework", a
   expect(existsSync(join(root, ".nuxt/doctor/cache"))).toBe(false);
   expect(existsSync(join(root, ".vite-doctor/cache"))).toBe(true);
 });
+
+test("doctor runs load only activated or explicitly referenced optional Rule Packs", async () => {
+  const root = fixture(
+    { dependencies: { vite: "^8.0.0" } },
+    { "main.js": "export const x = 1;\n" },
+  );
+  const project = await detectProject(root, "auto");
+  const names = (extensions: Awaited<ReturnType<typeof resolveRunBuiltinExtensions>>) =>
+    extensions.map((extension) => extension.name);
+
+  expect(names(await resolveRunBuiltinExtensions(project, {}, { root }))).toEqual([
+    "vite-doctor/builtin-vite",
+  ]);
+  expect(
+    names(
+      await resolveRunBuiltinExtensions(
+        project,
+        {},
+        { root, extends: ["auto", "package/recommended"] },
+      ),
+    ),
+  ).toEqual(["vite-doctor/builtin-package", "vite-doctor/builtin-vite"]);
+  expect(
+    names(
+      await resolveRunBuiltinExtensions(
+        project,
+        {
+          rules: { "pinia/no-store-destructure": "warn", "package/no-phantom-dependencies": "off" },
+        },
+        { root },
+      ),
+    ),
+  ).toEqual(["vite-doctor/builtin-vite", "vite-doctor/builtin-pinia"]);
+  expect(names(await resolveRunBuiltinExtensions(project, {}, { root, rules: "h3/*" }))).toEqual([
+    "vite-doctor/builtin-vite",
+    "vite-doctor/builtin-h3",
+  ]);
+  expect(
+    names(
+      await resolveRunBuiltinExtensions(project, {}, { root, extends: ["missing/recommended"] }),
+    ),
+  ).toContain("vite-doctor/builtin-package");
+});
+
+test("substring selectors recognize rules from inactive optional packs", async () => {
+  const root = fixture({ dependencies: { vite: "^8.0.0" } });
+  const result = await runViteDoctor({ root, cache: false, rules: "no-phantom-dependencies" });
+  expect(result.framework).toBe("vite");
+});
+
+for (const registration of ["declarative", "setup"]) {
+  test(`rejects an inactive built-in pack name during ${registration} registration`, async () => {
+    const root = fixture({ dependencies: { vite: "*" } });
+    const pack = {
+      name: "vite-doctor/package",
+      version: "1.0.0",
+      rules: [],
+      presets: { recommended: [] },
+    };
+    await expect(
+      runViteDoctor({
+        root,
+        cache: false,
+        extends: "auto",
+        extensions: [
+          registration === "declarative"
+            ? { name: "test/custom", rulePacks: [pack] }
+            : {
+                name: "test/custom",
+                setup(api) {
+                  api.registerRulePack(pack);
+                },
+              },
+        ],
+      }),
+    ).rejects.toMatchObject({ name: "DOC0023" });
+  });
+}

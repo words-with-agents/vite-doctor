@@ -4,7 +4,6 @@ import { matchesGlob } from "node:path";
 import { Visitor } from "oxc-parser";
 import { basename, dirname, join, relative, resolve } from "pathe";
 import { escapePath, globSync as globFiles } from "tinyglobby";
-import { parse } from "yaml";
 import { memberName } from "../ast.js";
 import type { DoctorFramework, WorkspacePackage } from "../primitives.js";
 import { isInsideOrSame } from "../project-paths.js";
@@ -34,7 +33,7 @@ interface PackageManifest {
 export async function detectWorkspacePackages(root: string): Promise<WorkspacePackage[]> {
   const manifest = readManifest(join(root, "package.json"));
   const rootPackage = describePackage(root, ".", manifest);
-  const patterns = workspacePatterns(root, manifest);
+  const patterns = await workspacePatterns(root, manifest);
   if (!patterns.length) return withoutClientApps(root, [rootPackage]);
   const include = patterns.filter((pattern) => !pattern.startsWith("!"));
   const exclude = patterns
@@ -528,7 +527,10 @@ function hasConfig(directory: string, basename: string): boolean {
   );
 }
 
-function workspacePatterns(root: string, manifest: PackageManifest | null): string[] {
+async function workspacePatterns(
+  root: string,
+  manifest: PackageManifest | null,
+): Promise<string[]> {
   if (existsSync(join(root, "pnpm-workspace.yaml"))) {
     return readPnpmWorkspacePatterns(root);
   }
@@ -540,8 +542,9 @@ function workspacePatterns(root: string, manifest: PackageManifest | null): stri
   );
 }
 
-function readPnpmWorkspacePatterns(root: string): string[] {
+async function readPnpmWorkspacePatterns(root: string): Promise<string[]> {
   try {
+    const { parse } = await import("yaml");
     const value: unknown = parse(readFileSync(join(root, "pnpm-workspace.yaml"), "utf8"));
     if (!isRecord(value) || !Array.isArray(value.packages)) return [];
     return value.packages.filter(

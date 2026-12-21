@@ -11,15 +11,25 @@ import {
   type DoctorRunOptions,
   type DoctorRunResult,
   type NuxtDoctorManifest,
+  type ProjectInfo,
+  type RulePack,
 } from "./core/index.js";
 import {
   collectRulePacks,
   resolveExtensionRegistrations,
   resolveProjectDoctorConfig,
 } from "./core/internal/scan-session.js";
-import { loadInactiveRuleIds } from "./core/internal/scan-rule-config.js";
+import {
+  loadInactiveRuleIds,
+  resolveBuiltinExtensions,
+  ruleSelectors,
+} from "./core/internal/scan-rule-config.js";
+import {
+  activatingWorkspacePackages,
+  projectWorkspacePackages,
+} from "./core/internal/applicability.js";
 import { registerBuiltinFileRules } from "./core/internal/file-rule-shards.js";
-import { readJson } from "./core/internal/utils.js";
+import { isRecord, readJson } from "./core/internal/utils.js";
 import {
   detectWorkspacePackages,
   nuxtInventoryOwner,
@@ -30,13 +40,258 @@ import { pathToFileURL } from "node:url";
 import { isAbsolute, join } from "pathe";
 import { doctorInternalDiagnostics } from "./core/internal-diagnostic-handles.js";
 import { viteRulePack } from "./rules.js";
-import { typescriptRulePack } from "./rule-packs/typescript/index.js";
-import designSystemRulePack from "./rule-packs/design-system/index.js";
-import { packageRulePack } from "./rule-packs/package/index.js";
-import { piniaRulePack } from "./rule-packs/pinia/index.js";
-import { mcpRulePack } from "./rule-packs/mcp/index.js";
-import { vitestRulePack } from "./rule-packs/vitest/index.js";
+import { MCP_PACKAGES } from "./rule-packs/mcp/packages.js";
 import { viteDoctorVersion } from "./version.js";
+
+interface OptionalBuiltinPack {
+  extensionName: string;
+  packName: string;
+  alias: string;
+  prefix: string;
+  activation: RulePack["activation"];
+  load: () => Promise<RulePack>;
+}
+
+const PACKAGE_PACK: OptionalBuiltinPack = {
+  extensionName: "vite-doctor/builtin-package",
+  packName: "vite-doctor/package",
+  alias: "package",
+  prefix: "package/",
+  activation: false,
+  load: async () => (await import("./rule-packs/package/index.js")).packageRulePack,
+};
+
+const CORE_OPTIONAL_PACKS: readonly OptionalBuiltinPack[] = [
+  {
+    extensionName: "vite-doctor/builtin-typescript",
+    packName: "vite-doctor/typescript",
+    alias: "typescript",
+    prefix: "typescript/",
+    activation: { languages: ["typescript"] },
+    load: async () => (await import("./rule-packs/typescript/index.js")).typescriptRulePack,
+  },
+  {
+    extensionName: "vite-doctor/builtin-design-system",
+    packName: "vite-doctor/design-system",
+    alias: "design-system",
+    prefix: "design-system/",
+    activation: { packages: ["tailwindcss", "@nuxt/ui"] },
+    load: async () => (await import("./rule-packs/design-system/index.js")).default,
+  },
+  {
+    extensionName: "vite-doctor/builtin-pinia",
+    packName: "vite-doctor/pinia",
+    alias: "pinia",
+    prefix: "pinia/",
+    activation: { packages: ["pinia", "@pinia/nuxt"] },
+    load: async () => (await import("./rule-packs/pinia/index.js")).piniaRulePack,
+  },
+  {
+    extensionName: "vite-doctor/builtin-mcp",
+    packName: "vite-doctor/mcp",
+    alias: "mcp",
+    prefix: "mcp/",
+    activation: { packages: MCP_PACKAGES },
+    load: async () => (await import("./rule-packs/mcp/index.js")).mcpRulePack,
+  },
+  {
+    extensionName: "vite-doctor/builtin-vitest",
+    packName: "vite-doctor/vitest",
+    alias: "vitest",
+    prefix: "vitest/",
+    activation: { packages: ["vitest"] },
+    load: async () => (await import("./rule-packs/vitest/index.js")).vitestRulePack,
+  },
+];
+
+const H3_PACK: OptionalBuiltinPack = {
+  extensionName: "vite-doctor/builtin-h3",
+  packName: "vite-doctor/h3",
+  alias: "h3",
+  prefix: "h3/",
+  activation: { runtimes: ["h3"] },
+  load: async () => (await import("./rule-packs/h3/index.js")).h3RulePack,
+};
+
+const FRAMEWORK_PACK_KEYS = new Set([
+  "vite",
+  "vite-doctor/vite",
+  "vue",
+  "vite-doctor/vue",
+  "nitro",
+  "vite-doctor/nitro",
+  "nuxt",
+  "vite-doctor/nuxt",
+  "nuxt-content",
+  "vite-doctor/nuxt-content",
+  "nuxt-ui",
+  "vite-doctor/nuxt-ui",
+  "nuxt-scripts",
+  "vite-doctor/nuxt-scripts",
+  "vueuse",
+  "vite-doctor/vueuse",
+  "nuxt-image",
+  "vite-doctor/nuxt-image",
+  "nuxthub",
+  "vite-doctor/nuxthub",
+  "nuxt-better-auth",
+  "vite-doctor/nuxt-better-auth",
+  "docus",
+  "vite-doctor/docus",
+]);
+
+async function loadOptionalExtension(pack: OptionalBuiltinPack): Promise<DoctorExtension> {
+  return defineDoctorExtension({ name: pack.extensionName, rulePacks: [await pack.load()] });
+}
+
+function finalizeBuiltinExtensions(extensions: DoctorExtension[]): DoctorExtension[] {
+  const versioned = extensions.map((extension) => ({
+    ...extension,
+    version: extension.version ?? viteDoctorVersion,
+    rulePacks: extension.rulePacks?.map(withDistributionVersion),
+  }));
+  registerBuiltinFileRules(versioned);
+  return versioned;
+}
+
+function optionalPacksNeeded(
+  packs: readonly OptionalBuiltinPack[],
+  project: ProjectInfo,
+  config: DoctorConfig,
+  options: DoctorRunOptions,
+): Set<OptionalBuiltinPack> {
+  const needed = new Set<OptionalBuiltinPack>();
+  const byKey = new Map<string, OptionalBuiltinPack>();
+  for (const pack of packs) {
+    byKey.set(pack.packName, pack);
+    byKey.set(pack.alias, pack);
+    if (
+      activatingWorkspacePackages(
+        {
+          name: pack.packName,
+          version: viteDoctorVersion,
+          activation: pack.activation,
+          rules: [],
+          presets: { recommended: [] },
+        },
+        project,
+      ).length > 0
+    ) {
+      needed.add(pack);
+    }
+  }
+  const addAll = () => {
+    for (const pack of packs) needed.add(pack);
+  };
+  const inspectExtends = (entries: unknown) => {
+    const list = typeof entries === "string" ? [entries] : Array.isArray(entries) ? entries : [];
+    for (const entry of list) {
+      if (typeof entry !== "string" || entry === "auto" || entry === "strict") continue;
+      const slash = entry.lastIndexOf("/");
+      const key = slash === -1 ? entry : entry.slice(0, slash);
+      const match = byKey.get(key);
+      if (match) needed.add(match);
+      else if (!FRAMEWORK_PACK_KEYS.has(key)) addAll();
+    }
+  };
+  const inspectRuleMap = (rules: unknown) => {
+    if (!isRecord(rules)) return;
+    for (const [ruleId, value] of Object.entries(rules)) {
+      if (value === "off") continue;
+      for (const pack of packs) {
+        if (ruleId.startsWith(pack.prefix)) needed.add(pack);
+      }
+    }
+  };
+  inspectExtends(options.extends);
+  inspectExtends(config.extends);
+  inspectRuleMap(config.rules);
+  if (Array.isArray(config.overrides)) {
+    for (const override of config.overrides) {
+      if (!isRecord(override)) continue;
+      inspectExtends(override.extends);
+      inspectRuleMap(override.rules);
+    }
+  }
+  for (const selector of ruleSelectors(options.rules)) {
+    const slash = selector.indexOf("/");
+    const head = slash === -1 ? selector : selector.slice(0, slash);
+    if (/[*?[\]{}]/.test(head)) {
+      addAll();
+      break;
+    }
+    for (const pack of packs) {
+      if (selector.startsWith(pack.prefix)) needed.add(pack);
+    }
+  }
+  return needed;
+}
+
+export async function resolveRunBuiltinExtensions(
+  project: ProjectInfo,
+  config: DoctorConfig,
+  options: DoctorRunOptions,
+  inactivePacks?: Map<DoctorExtension, string>,
+): Promise<DoctorExtension[]> {
+  const explicitFramework =
+    options.framework && options.framework !== "auto" ? options.framework : undefined;
+  const frameworks = explicitFramework
+    ? new Set<DoctorFramework>([explicitFramework])
+    : new Set(projectWorkspacePackages(project).flatMap(packageFrameworks));
+  const optional = frameworks.has("nuxt")
+    ? [PACKAGE_PACK, ...CORE_OPTIONAL_PACKS]
+    : [PACKAGE_PACK, ...CORE_OPTIONAL_PACKS, H3_PACK];
+  const needed = optionalPacksNeeded(optional, project, config, options);
+  const loadedOptional = new Map(
+    await Promise.all(
+      [...needed].map(async (pack) => [pack, await loadOptionalExtension(pack)] as const),
+    ),
+  );
+  const extensions: DoctorExtension[] = [];
+  const packageExt = loadedOptional.get(PACKAGE_PACK);
+  if (packageExt) extensions.push(packageExt);
+  extensions.push(
+    defineDoctorExtension({ name: "vite-doctor/builtin-vite", rulePacks: [viteRulePack] }),
+  );
+  for (const pack of CORE_OPTIONAL_PACKS) {
+    const ext = loadedOptional.get(pack);
+    if (ext) extensions.push(ext);
+  }
+  if (frameworks.has("nuxt")) {
+    const { nuxtDoctorExtensions } = await import("./rule-packs/nuxt/rules/index.js");
+    extensions.push(...nuxtDoctorExtensions());
+  } else {
+    const frameworkLoads: Promise<DoctorExtension>[] = [];
+    if (frameworks.has("vue")) {
+      frameworkLoads.push(
+        import("./rule-packs/vue/rules.js").then(({ vueRulePack }) =>
+          defineDoctorExtension({ name: "vite-doctor/builtin-vue", rulePacks: [vueRulePack] }),
+        ),
+      );
+    }
+    if (frameworks.has("nitro")) {
+      frameworkLoads.push(
+        import("./rule-packs/nitro/index.js").then(({ nitroRulePack }) =>
+          defineDoctorExtension({ name: "vite-doctor/builtin-nitro", rulePacks: [nitroRulePack] }),
+        ),
+      );
+    }
+    extensions.push(...(await Promise.all(frameworkLoads)));
+    const h3Ext = loadedOptional.get(H3_PACK);
+    if (h3Ext) extensions.push(h3Ext);
+  }
+  const resolved = finalizeBuiltinExtensions(extensions);
+  // Keep inactive identities in the same first-registration-wins order as loaded extensions.
+  if (inactivePacks) {
+    for (const pack of optional) {
+      if (needed.has(pack)) continue;
+      const extension = { name: pack.extensionName };
+      inactivePacks.set(extension, pack.packName);
+      resolved.push(extension);
+    }
+  }
+  return resolved;
+}
 
 export async function viteDoctorRulePacks(options: DoctorRunOptions = {}) {
   const registry = await collectRulePacks(
@@ -79,52 +334,38 @@ export async function viteDoctorExtensions(
   options: DoctorRunOptions = {},
 ): Promise<DoctorExtension[]> {
   const { frameworks } = await requestedFrameworks(options);
-  const extensions = [
-    defineDoctorExtension({ name: "vite-doctor/builtin-package", rulePacks: [packageRulePack] }),
+  const [packageExt, ...coreOptional] = await Promise.all([
+    loadOptionalExtension(PACKAGE_PACK),
+    ...CORE_OPTIONAL_PACKS.map(loadOptionalExtension),
+  ]);
+  const extensions: DoctorExtension[] = [
+    packageExt,
     defineDoctorExtension({ name: "vite-doctor/builtin-vite", rulePacks: [viteRulePack] }),
-    defineDoctorExtension({
-      name: "vite-doctor/builtin-typescript",
-      rulePacks: [typescriptRulePack],
-    }),
-    defineDoctorExtension({
-      name: "vite-doctor/builtin-design-system",
-      rulePacks: [designSystemRulePack],
-    }),
-    defineDoctorExtension({ name: "vite-doctor/builtin-pinia", rulePacks: [piniaRulePack] }),
-    defineDoctorExtension({
-      name: "vite-doctor/builtin-mcp",
-      rulePacks: [mcpRulePack],
-    }),
-    defineDoctorExtension({ name: "vite-doctor/builtin-vitest", rulePacks: [vitestRulePack] }),
+    ...coreOptional,
   ];
   if (frameworks.has("nuxt")) {
     const { nuxtDoctorExtensions } = await import("./rule-packs/nuxt/rules/index.js");
     extensions.push(...nuxtDoctorExtensions());
   } else {
+    const extra: Promise<DoctorExtension>[] = [];
     if (frameworks.has("vue")) {
-      const { vueRulePack } = await import("./rule-packs/vue/rules.js");
-      extensions.push(
-        defineDoctorExtension({ name: "vite-doctor/builtin-vue", rulePacks: [vueRulePack] }),
+      extra.push(
+        import("./rule-packs/vue/rules.js").then(({ vueRulePack }) =>
+          defineDoctorExtension({ name: "vite-doctor/builtin-vue", rulePacks: [vueRulePack] }),
+        ),
       );
     }
     if (frameworks.has("nitro")) {
-      const { nitroRulePack } = await import("./rule-packs/nitro/index.js");
-      extensions.push(
-        defineDoctorExtension({ name: "vite-doctor/builtin-nitro", rulePacks: [nitroRulePack] }),
+      extra.push(
+        import("./rule-packs/nitro/index.js").then(({ nitroRulePack }) =>
+          defineDoctorExtension({ name: "vite-doctor/builtin-nitro", rulePacks: [nitroRulePack] }),
+        ),
       );
     }
-    const { h3RulePack } = await import("./rule-packs/h3/index.js");
-    extensions.push(
-      defineDoctorExtension({ name: "vite-doctor/builtin-h3", rulePacks: [h3RulePack] }),
-    );
+    extra.push(loadOptionalExtension(H3_PACK));
+    extensions.push(...(await Promise.all(extra)));
   }
-  const versioned = extensions.map((extension) => ({
-    ...extension,
-    version: extension.version ?? viteDoctorVersion,
-    rulePacks: extension.rulePacks?.map(withDistributionVersion),
-  }));
-  registerBuiltinFileRules(versioned);
-  return versioned;
+  return finalizeBuiltinExtensions(extensions);
 }
 
 export async function runViteDoctor(options: DoctorRunOptions) {
@@ -137,22 +378,19 @@ export async function runPreparedViteDoctor(options: DoctorRunOptions) {
 }
 
 export async function viteDoctorRunOptions(options: DoctorRunOptions) {
-  const extensions = await viteDoctorExtensions(options);
   return {
     ...options,
     [loadInactiveRuleIds]: allFrameworkRuleIds,
-    extensions: [
-      ...extensions,
-      ...(options.extensions ?? []),
-      ...(await hostDoctorExtensions(options)),
-    ],
+    [resolveBuiltinExtensions]: resolveRunBuiltinExtensions,
+    extensions: [...(options.extensions ?? []), ...(await hostDoctorExtensions(options))],
   };
 }
 
 async function allFrameworkRuleIds(): Promise<ReadonlySet<string>> {
-  const { nuxtDoctorExtensions } = await import("./rule-packs/nuxt/rules/index.js");
+  // Substring selectors can match inactive rules without naming their pack.
+  const extensions = await viteDoctorExtensions({ framework: "nuxt" });
   return new Set(
-    nuxtDoctorExtensions().flatMap(
+    extensions.flatMap(
       ({ rulePacks }) => rulePacks?.flatMap(({ rules }) => rules.map(({ meta }) => meta.id)) ?? [],
     ),
   );

@@ -529,7 +529,7 @@ process.on("exit", () => writeFileSync(process.env.DOCTOR_LOADED_ANALYZERS, JSON
       name: "minimal Vite scan",
       args: [join(dist, "bin.mjs"), project, "--no-cache", "--format", "json"],
       expected: ["vite-doctor/dist/vendor"],
-      budget: 2_050_000,
+      budget: 1_150_000,
     },
     ...["-h", "--help"].map((flag) => ({
       name: `vite-doctor ${flag}`,

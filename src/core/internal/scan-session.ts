@@ -56,6 +56,7 @@ import { projectRootPaths } from "./root-paths.js";
 import {
   collectRuleReplacements,
   loadInactiveRuleIds,
+  resolveBuiltinExtensions,
   resolvedConfig,
   resolveRuleConfigs,
   resolveRuleOverrides,
@@ -159,7 +160,15 @@ export interface ResolvedRuleOverride {
 }
 
 export async function createScanSession(
-  input: DoctorRunOptions & { [loadInactiveRuleIds]?: () => Promise<ReadonlySet<string>> },
+  input: DoctorRunOptions & {
+    [loadInactiveRuleIds]?: () => Promise<ReadonlySet<string>>;
+    [resolveBuiltinExtensions]?: (
+      project: ProjectInfo,
+      config: DoctorConfig,
+      options: DoctorRunOptions,
+      inactivePacks: Map<DoctorExtension, string>,
+    ) => Promise<DoctorExtension[]>;
+  },
 ): Promise<ScanSession> {
   // Nuxt manifests, Vite module ids and the shell's working directory all name real paths.
   const { root, resolvePath } = projectRootPaths(
@@ -195,9 +204,18 @@ export async function createScanSession(
   sessionBase.config = config;
   if (config.guards) project.guards = config.guards;
   const fromConfig = config.extensions === options.config?.extensions;
+  const inactivePacks = new Map<DoctorExtension, string>();
+  const builtinExtensions = options[resolveBuiltinExtensions]
+    ? await options[resolveBuiltinExtensions](project, config, options, inactivePacks)
+    : [];
   const registry = await collectRulePacks(
-    [...(fromConfig ? [] : (config.extensions ?? [])), ...(options.extensions ?? [])],
+    [
+      ...(fromConfig ? [] : (config.extensions ?? [])),
+      ...builtinExtensions,
+      ...(options.extensions ?? []),
+    ],
     fromConfig ? config.extensions : undefined,
+    inactivePacks,
   );
   // A source's evidence is stored under its name, next to what contributors return. Only a source
   // the run reads can clash, so an Extension may still contribute evidence under a builtin name.
@@ -456,6 +474,7 @@ export async function resolveExtensionRegistrations(
 export async function collectRulePacks(
   inputs: readonly DoctorExtensionInput[],
   configInputs: readonly DoctorExtensionInput[] = [],
+  inactivePacks?: ReadonlyMap<DoctorExtension, string>,
 ): Promise<RuleRegistry> {
   const extensions = await resolveExtensionRegistrations(inputs, configInputs);
   const registeredPacks: RulePack[] = [];
@@ -485,6 +504,10 @@ export async function collectRulePacks(
     ...registeredPacks,
   ].map(defineRulePack);
   const names = new Set<string>();
+  for (const { extension } of extensions) {
+    const reservedName = inactivePacks?.get(extension);
+    if (reservedName) names.add(reservedName);
+  }
   const codes = new Set<string>();
   for (const pack of packs) {
     if (names.has(pack.name)) throw doctorInternalDiagnostics.DOC0023({ pack: pack.name });
