@@ -25,7 +25,7 @@ test("a Rule subset run does not revalidate the results of Rules it skipped", ()
     bindKnownHash() {},
     entry: () => ({ kind: "file", size, mtimeMs: 0 }),
   } as unknown as RuleInputs;
-  const facts = { fileHash: "" } as unknown as FileFacts;
+  const facts = { fileHash: "", calls: [] } as unknown as FileFacts;
 
   const run = (body: (cache: DoctorCache, hash: string) => void, activeRuleKeys?: Set<string>) => {
     const cache = new DoctorCache(root, dir, true);
