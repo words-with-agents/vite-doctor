@@ -3,7 +3,7 @@ import { parseSync, rawTransferSupported, type ParseResult, type ParserOptions }
 export type ScriptParseLang = "js" | "jsx" | "ts" | "tsx";
 import type { ScriptProgram } from "../syntax-types.js";
 
-let rawTransfer = rawTransferSupported();
+let rawTransfer: boolean | undefined;
 
 export function parseScriptSync(
   file: string,
@@ -11,6 +11,7 @@ export function parseScriptSync(
   options: ParserOptions = {},
 ): ParseResult {
   options = { sourceType: "unambiguous", ...options };
+  rawTransfer ??= rawTransferSupported();
   if (rawTransfer) {
     try {
       // oxc reads `experimentalRawTransfer` but does not declare it in ParserOptions.
