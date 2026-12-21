@@ -132,16 +132,22 @@ function planFixes(items: Diagnostic[], sourceLength: number) {
   const plans: FixEdit[][] = [];
   for (const item of items) {
     const plan = new Map<string, FixEdit>();
+    let valid = true;
     for (const edit of item.fix?.edits ?? []) {
       if (!hasFixEditShape(edit)) {
         malformed++;
+        valid = false;
         continue;
       }
       const key = editKey(edit);
       unique.set(key, edit);
-      if (edit.range.end <= sourceLength) plan.set(key, edit);
+      if (edit.range.end > sourceLength) {
+        valid = false;
+        continue;
+      }
+      plan.set(key, edit);
     }
-    if (plan.size) plans.push([...plan.values()].sort(bySourceOrder));
+    if (valid && plan.size) plans.push([...plan.values()].sort(bySourceOrder));
   }
   plans.sort((a, b) => bySourceOrder(a[0], b[0]));
   let active: FixEdit[] = [];

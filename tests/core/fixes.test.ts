@@ -270,3 +270,69 @@ test.each([
     }
   },
 );
+
+test.each([
+  {
+    label: "out-of-bounds",
+    invalidEdit: { range: { start: 500, end: 505 }, text: "let" },
+  },
+  {
+    label: "malformed",
+    invalidEdit: { range: { start: -1, end: 5 }, text: "let" },
+  },
+])("multi-edit fixes skip the whole plan when one edit is $label", async ({ invalidEdit }) => {
+  const root = await mkdtemp(join(tmpdir(), "doctor-fix-atomic-plan-"));
+  try {
+    await mkdir(join(root, "src"), { recursive: true });
+    await writeFile(
+      join(root, "package.json"),
+      JSON.stringify({ dependencies: { vite: "^7.0.0" } }),
+    );
+    const source = join(root, "src/app.ts");
+    await writeFile(source, "const value = 1;\n");
+    const partialInvalidRule = createRule({
+      meta: {
+        id: "test/fix-atomic-plan",
+        title: "Fix atomic plan",
+        category: "correctness",
+        severity: "error",
+        requires: { script: true },
+      },
+      create(ctx) {
+        return {
+          Program(node: any) {
+            ctx.report(
+              allDiagnostics.DOC9999({
+                why: "The fixture needs a multi-edit fix.",
+                fix: "Apply all edits together.",
+              }),
+              {
+                ruleId: "test/fix-atomic-plan",
+                severity: "error",
+                category: "correctness",
+                file: ctx.file.path,
+                range: ctx.range(node),
+                fix: {
+                  kind: "safe",
+                  edits: [{ range: { start: 0, end: 5 }, text: "let" }, invalidEdit],
+                },
+              },
+            );
+          },
+        };
+      },
+    });
+    const result = await runDoctor({
+      root,
+      framework: "vite",
+      fix: true,
+      cache: false,
+      extensions: [fixtureExtension("test-fix-atomic-plan", partialInvalidRule)],
+    });
+
+    expect(readFileSync(source, "utf8")).toBe("const value = 1;\n");
+    expect(result.fixes).toEqual({ files: 0, edits: 0, skipped: 2 });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
