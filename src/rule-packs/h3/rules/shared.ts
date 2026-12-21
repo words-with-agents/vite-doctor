@@ -38,6 +38,10 @@ export { isNitroRouteFile, isNitroServerFile };
 
 type Definition = ScopeVariable["defs"][number];
 
+export function h3V2Applicability() {
+  return { runtimes: { h3: ">=2.0.0-0" }, includePrerelease: true };
+}
+
 export function optionKey(node: Node): string | undefined {
   if (node.type !== "Property") return undefined;
   const literal = literalValueOf(node.key);

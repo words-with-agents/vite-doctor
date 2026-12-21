@@ -1,6 +1,6 @@
 import { staticString, TYPE_PARENS_CHAIN } from "../../../core/ast.js";
 import { h3AppMethod, isKnownMiddleware, mayReferenceH3App } from "./_migration-helpers.js";
-import { createRule, report } from "./shared.js";
+import { createRule, h3V2Applicability, report } from "./shared.js";
 
 const ruleId = "h3/middleware/no-exact-path-use";
 
@@ -23,10 +23,7 @@ export const noExactPathUse = createRule({
     fixable: "suggestion",
     docsUrl: "https://h3.dev/migration",
     requires: { script: true },
-    applicability: {
-      runtimes: { h3: ">=2.0.0-0" },
-      includePrerelease: true,
-    },
+    applicability: h3V2Applicability(),
   },
   create(ctx) {
     if (!mayReferenceH3App(ctx)) return;

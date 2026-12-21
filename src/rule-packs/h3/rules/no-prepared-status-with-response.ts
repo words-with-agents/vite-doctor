@@ -11,6 +11,7 @@ import { fileScriptScope, perFile } from "../../../core/internal/script-scope.js
 import {
   canUseNativeH3,
   createRule,
+  h3V2Applicability,
   isFunctionNode,
   isH3Call,
   isH3HandlerFile,
@@ -139,10 +140,7 @@ export const noPreparedStatusWithResponse = createRule({
     fixable: "suggestion",
     docsUrl: "https://github.com/h3js/h3/blob/main/src/response.ts",
     requires: { script: true },
-    applicability: {
-      runtimes: { h3: ">=2.0.0-0" },
-      includePrerelease: true,
-    },
+    applicability: h3V2Applicability(),
   },
   create(ctx) {
     if (!isH3HandlerFile(ctx) || !/\bResponse\b/.test(ctx.file.text)) return;

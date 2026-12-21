@@ -7,7 +7,14 @@ import {
   type NodeOf,
 } from "../../../core/ast.js";
 import { nearestFunction } from "./_errors-helpers.js";
-import { createRule, handlerFor, isH3HandlerFile, report, type FunctionNode } from "./shared.js";
+import {
+  createRule,
+  h3V2Applicability,
+  handlerFor,
+  isH3HandlerFile,
+  report,
+  type FunctionNode,
+} from "./shared.js";
 
 const ruleId = "h3/errors/no-throw-plain-object";
 const statusKeys = new Set(["status", "statusCode"]);
@@ -27,10 +34,7 @@ export const noThrowPlainObject = createRule({
     fixable: "suggestion",
     docsUrl: "https://github.com/h3js/h3/blob/main/src/error.ts",
     requires: { script: true },
-    applicability: {
-      runtimes: { h3: ">=2.0.0-0" },
-      includePrerelease: true,
-    },
+    applicability: h3V2Applicability(),
     prefilter: { names: ["status", "statusCode"] },
   },
   create(ctx) {

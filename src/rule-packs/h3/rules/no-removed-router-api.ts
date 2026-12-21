@@ -7,7 +7,7 @@ import {
   type Node,
 } from "../../../core/ast.js";
 import { constantValue, mayReferenceH3App, h3AppMethod } from "./_migration-helpers.js";
-import { createRule, h3ExportName, isH3AppReceiver, report } from "./shared.js";
+import { createRule, h3V2Applicability, h3ExportName, isH3AppReceiver, report } from "./shared.js";
 
 const ruleId = "h3/migration/no-removed-router-api";
 
@@ -44,10 +44,7 @@ export const noRemovedRouterApi = createRule({
     fixable: "suggestion",
     docsUrl: "https://github.com/h3js/h3/blob/main/MIGRATION.md",
     requires: { script: true },
-    applicability: {
-      runtimes: { h3: ">=2.0.0-0" },
-      includePrerelease: true,
-    },
+    applicability: h3V2Applicability(),
   },
   create(ctx) {
     if (!mayReferenceH3App(ctx)) return;

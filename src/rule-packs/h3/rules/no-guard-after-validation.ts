@@ -9,6 +9,7 @@ import type { RuleContext } from "../../../core/index.js";
 import { declaredGuardNames } from "../../../core/internal/declared-guards.js";
 import {
   createRule,
+  h3V2Applicability,
   h3ExportName,
   isH3HandlerFile,
   isNitroServerFile,
@@ -73,10 +74,7 @@ export const noGuardAfterValidation = createRule({
     fixable: "suggestion",
     docsUrl: "https://h3.dev/guide/basics/validation",
     requires: { script: true },
-    applicability: {
-      runtimes: { h3: ">=2.0.0-0" },
-      includePrerelease: true,
-    },
+    applicability: h3V2Applicability(),
   },
   create(ctx) {
     const endpointFile = ctx.file.text.includes("defineEndpoint");
