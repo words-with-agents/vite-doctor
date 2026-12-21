@@ -6,6 +6,7 @@ import {
   type DoctorRule,
   type RuleContext,
   type RuleMeta,
+  type RuleReportMetadata,
   type SourceRange,
 } from "../../../core/index.js";
 import { sha256 } from "../../../core/internal/utils.js";
@@ -187,58 +188,104 @@ function annotationsEvidence(tool: McpToolDefinition): DiagnosticEvidence[] {
   ];
 }
 
-export function createAnnotationRule(options: {
-  code: keyof typeof mcpDiagnosticRegistry.diagnostics;
-  meta: Pick<
-    RuleMeta,
-    "id" | "title" | "description" | "why" | "recommendedReplacement" | "examples"
-  >;
-  advice: (
-    tool: McpToolDefinition,
-  ) => { why: string; fix: string; brief: string } | false | undefined;
+type McpRuleDescription = Pick<
+  RuleMeta,
+  "title" | "description" | "why" | "recommendedReplacement" | "examples"
+> & { id: keyof typeof mcpDiagnosticRegistry.codesByRuleId };
+
+type McpFinding = Pick<RuleReportMetadata, "confidence" | "fingerprint" | "brief" | "data"> & {
+  why: string;
+  fix: string;
+  range: SourceRange;
+  evidence: DiagnosticEvidence[];
+};
+
+type Report = (tool: McpToolDefinition, finding: McpFinding) => void;
+
+export function createMcpWorkspaceRule(options: {
+  meta: McpRuleDescription &
+    Pick<RuleMeta, "severity" | "docsUrl" | "confidence" | "fixable" | "consumesEvidence">;
+  check: (tools: readonly McpToolDefinition[], report: Report, ctx: RuleContext) => void;
 }): DoctorRule {
-  const { code, meta, advice } = options;
+  const {
+    severity,
+    docsUrl,
+    confidence = "heuristic-high",
+    fixable = "suggestion",
+    consumesEvidence = ["ast"],
+    ...meta
+  } = options.meta;
   const diagnostic = diagnosticForRule(mcpDiagnosticRegistry, meta.id);
   return createRule({
     meta: {
       ...meta,
       category: "tools",
-      severity: "warn",
-      confidence: "heuristic-high",
-      fixable: "suggestion",
-      diagnosticCodes: [code],
-      docsUrl:
-        "https://claude.com/docs/connectors/building/review-criteria#provide-tool-annotations",
+      severity,
+      confidence,
+      fixable,
+      diagnosticCodes: [mcpDiagnosticRegistry.codesByRuleId[meta.id]],
+      docsUrl,
       execution: "workspace",
       cacheScope: "none",
       requires: { crossFile: true },
       requiresContext: ["cross-file"],
-      consumesEvidence: ["ast"],
+      consumesEvidence,
       cost: "medium",
     },
     create(ctx) {
+      const report: Report = (
+        tool,
+        { why, fix, range, confidence: level = confidence, ...details },
+      ) => {
+        ctx.report(diagnostic({ why, fix }), {
+          ruleId: meta.id,
+          severity: ctx.severity,
+          category: "tools",
+          file: tool.file,
+          range,
+          confidence: level,
+          ...details,
+        });
+      };
       return {
         async onWorkspaceEnd() {
-          for (const tool of await collectMcpTools(ctx)) {
-            const found = advice(tool);
-            if (!found) continue;
-            ctx.report(diagnostic({ why: found.why, fix: found.fix }), {
-              ruleId: meta.id,
-              severity: ctx.severity,
-              category: "tools",
-              file: tool.file,
-              range: tool.annotations.state === "resolved" ? tool.annotations.range : tool.callee,
-              confidence: "heuristic-high",
-              fingerprint: tool.name
-                ? definedToolFingerprint(ctx, meta.id, tool.file, tool.name.value)
-                : undefined,
-              brief: found.brief,
-              data: tool.name ? { tool: tool.name.value } : undefined,
-              evidence: annotationsEvidence(tool),
-            });
-          }
+          options.check(await collectMcpTools(ctx), report, ctx);
         },
       };
+    },
+  });
+}
+
+export function createAnnotationRule(options: {
+  meta: McpRuleDescription;
+  advice: (
+    tool: McpToolDefinition,
+  ) => { why: string; fix: string; brief: string } | false | undefined;
+}): DoctorRule {
+  const { meta, advice } = options;
+  return createMcpWorkspaceRule({
+    meta: {
+      ...meta,
+      severity: "warn",
+      docsUrl:
+        "https://claude.com/docs/connectors/building/review-criteria#provide-tool-annotations",
+    },
+    check(tools, report, ctx) {
+      for (const tool of tools) {
+        const found = advice(tool);
+        if (!found) continue;
+        report(tool, {
+          why: found.why,
+          fix: found.fix,
+          range: tool.annotations.state === "resolved" ? tool.annotations.range : tool.callee,
+          fingerprint: tool.name
+            ? definedToolFingerprint(ctx, meta.id, tool.file, tool.name.value)
+            : undefined,
+          brief: found.brief,
+          data: tool.name ? { tool: tool.name.value } : undefined,
+          evidence: annotationsEvidence(tool),
+        });
+      }
     },
   });
 }
@@ -246,7 +293,7 @@ export function createAnnotationRule(options: {
 const inventories = new WeakMap<object, Promise<McpToolDefinition[]>>();
 
 /** The MCP Tool Inventory for the project, read once per Doctor Run and shared by every MCP Rule. */
-export function collectMcpTools(ctx: RuleContext): Promise<McpToolDefinition[]> {
+function collectMcpTools(ctx: RuleContext): Promise<McpToolDefinition[]> {
   let inventory = inventories.get(ctx.project);
   if (!inventory) {
     inventory = readMcpTools(ctx);

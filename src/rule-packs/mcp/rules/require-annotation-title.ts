@@ -1,7 +1,6 @@
 import { createAnnotationRule, toolLabel, type McpToolDefinition } from "./shared.js";
 
 export const requireAnnotationTitle = createAnnotationRule({
-  code: "MCP0001",
   meta: {
     id: "mcp/tools/require-annotation-title",
     title: "Give every MCP tool an annotations.title",

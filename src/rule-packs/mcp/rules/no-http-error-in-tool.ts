@@ -1,8 +1,6 @@
-import { createRule } from "../../../core/index.js";
-import { diagnostics } from "../diagnostics.js";
-import { collectMcpTools, toolLabel } from "./shared.js";
+import { createMcpWorkspaceRule, toolLabel } from "./shared.js";
 
-export const noHttpErrorInTool = createRule({
+export const noHttpErrorInTool = createMcpWorkspaceRule({
   meta: {
     id: "mcp/tools/no-http-error-in-tool",
     title: "Report MCP tool failures as tool results, not h3 HTTP errors",
@@ -22,58 +20,35 @@ export const noHttpErrorInTool = createRule({
           "import { defineTool } from 'h3-mcp'\n\ndefineTool({\n  name: 'get_order',\n  inputSchema,\n  handler: async ({ id }) => {\n    const order = await findOrder(id)\n    if (!order) throw new Error(`Order ${id} not found`)\n    return orderResult(order)\n  },\n})",
       },
     ],
-    category: "tools",
     severity: "warn",
-    confidence: "heuristic-high",
-    fixable: "suggestion",
-    diagnosticCodes: ["MCP0015"],
     docsUrl: "https://modelcontextprotocol.io/specification/2025-11-25/server/tools#error-handling",
-    execution: "workspace",
-    cacheScope: "none",
-    requires: { crossFile: true },
-    requiresContext: ["cross-file"],
-    consumesEvidence: ["ast"],
-    cost: "medium",
   },
-  create(ctx) {
-    return {
-      async onWorkspaceEnd() {
-        for (const tool of await collectMcpTools(ctx)) {
-          if (tool.library !== "h3-mcp") continue;
-          for (const thrown of tool.httpErrorThrows) {
-            const call = thrown.kind === "createError" ? "createError()" : "new HTTPError()";
-            const consequence = tool.modernOnly
-              ? "This server speaks only the 2026-07-28 revision, where h3-mcp answers HTTP 500 with `-32603 Internal error` and drops the message."
-              : "The client gets a JSON-RPC protocol error instead of an `isError` result, so the model can't read the failure, and on the 2026-07-28 revision h3-mcp answers HTTP 500 with `-32603 Internal error` and drops the message.";
-            ctx.report(
-              diagnostics.MCP0015({
-                why: `MCP tool ${toolLabel(tool)} throws \`${call}\` from its handler. h3-mcp passes an h3 \`HTTPError\` through as a protocol error. ${consequence}`,
-                fix: "Throw a plain `Error` with the message the model should see, which h3-mcp turns into an `isError` result, or return `{ content: [{ type: 'text', text }], isError: true }`.",
-              }),
-              {
-                ruleId: "mcp/tools/no-http-error-in-tool",
-                severity: ctx.severity,
-                category: "tools",
-                file: tool.file,
-                range: thrown.range,
-                confidence: "heuristic-high",
-                data: tool.name
-                  ? { tool: tool.name.value, thrown: thrown.kind }
-                  : { thrown: thrown.kind },
-                brief: `throws ${call}`,
-                evidence: [
-                  {
-                    kind: "ast",
-                    file: tool.file,
-                    range: thrown.range,
-                    summary: `The handler throws \`${call}\` outside a \`try\` that catches it.`,
-                  },
-                ],
-              },
-            );
-          }
-        }
-      },
-    };
+  check(tools, report) {
+    for (const tool of tools) {
+      if (tool.library !== "h3-mcp") continue;
+      for (const thrown of tool.httpErrorThrows) {
+        const call = thrown.kind === "createError" ? "createError()" : "new HTTPError()";
+        const consequence = tool.modernOnly
+          ? "This server speaks only the 2026-07-28 revision, where h3-mcp answers HTTP 500 with `-32603 Internal error` and drops the message."
+          : "The client gets a JSON-RPC protocol error instead of an `isError` result, so the model can't read the failure, and on the 2026-07-28 revision h3-mcp answers HTTP 500 with `-32603 Internal error` and drops the message.";
+        report(tool, {
+          why: `MCP tool ${toolLabel(tool)} throws \`${call}\` from its handler. h3-mcp passes an h3 \`HTTPError\` through as a protocol error. ${consequence}`,
+          fix: "Throw a plain `Error` with the message the model should see, which h3-mcp turns into an `isError` result, or return `{ content: [{ type: 'text', text }], isError: true }`.",
+          range: thrown.range,
+          data: tool.name
+            ? { tool: tool.name.value, thrown: thrown.kind }
+            : { thrown: thrown.kind },
+          brief: `throws ${call}`,
+          evidence: [
+            {
+              kind: "ast",
+              file: tool.file,
+              range: thrown.range,
+              summary: `The handler throws \`${call}\` outside a \`try\` that catches it.`,
+            },
+          ],
+        });
+      }
+    }
   },
 });

@@ -1,7 +1,5 @@
-import { createRule } from "../../../core/index.js";
-import { diagnostics } from "../diagnostics.js";
 import {
-  collectMcpTools,
+  createMcpWorkspaceRule,
   toolLabel,
   type McpIndentedJson,
   type McpToolDefinition,
@@ -37,7 +35,7 @@ function describeOutput(tool: McpToolDefinition, output: McpIndentedJson) {
   };
 }
 
-export const noIndentedJsonOutput = createRule({
+export const noIndentedJsonOutput = createMcpWorkspaceRule({
   meta: {
     id: "mcp/tools/no-indented-json-output",
     title: "Return compact JSON from MCP tools",
@@ -66,46 +64,29 @@ export const noIndentedJsonOutput = createRule({
           "import { defineMcpTool } from '#imports'\n\nexport default defineMcpTool({\n  handler: async () => JSON.stringify({ drops: await listDrops() }),\n})",
       },
     ],
-    category: "tools",
     severity: "warn",
-    confidence: "heuristic-high",
-    fixable: "suggestion",
-    diagnosticCodes: ["MCP0004"],
     docsUrl: "https://code.claude.com/docs/en/mcp#mcp-output-limits-and-warnings",
-    execution: "workspace",
-    cacheScope: "none",
-    requires: { crossFile: true },
-    requiresContext: ["cross-file"],
-    consumesEvidence: ["ast"],
-    cost: "medium",
   },
-  create(ctx) {
-    return {
-      async onWorkspaceEnd() {
-        for (const tool of await collectMcpTools(ctx)) {
-          for (const output of tool.indentedJson) {
-            const { helper } = output;
-            const { why, fix, evidence } = describeOutput(tool, output);
-            ctx.report(diagnostics.MCP0004({ why, fix }), {
-              ruleId: "mcp/tools/no-indented-json-output",
-              severity: ctx.severity,
-              category: "tools",
-              file: tool.file,
-              range: output.range,
-              confidence: "heuristic-high",
-              data: tool.name ? { tool: tool.name.value } : undefined,
-              evidence: [
-                {
-                  kind: "ast",
-                  file: helper?.file ?? tool.file,
-                  range: helper?.range ?? output.range,
-                  summary: evidence,
-                },
-              ],
-            });
-          }
-        }
-      },
-    };
+  check(tools, report) {
+    for (const tool of tools) {
+      for (const output of tool.indentedJson) {
+        const { helper } = output;
+        const { why, fix, evidence } = describeOutput(tool, output);
+        report(tool, {
+          why,
+          fix,
+          range: output.range,
+          data: tool.name ? { tool: tool.name.value } : undefined,
+          evidence: [
+            {
+              kind: "ast",
+              file: helper?.file ?? tool.file,
+              range: helper?.range ?? output.range,
+              summary: evidence,
+            },
+          ],
+        });
+      }
+    }
   },
 });
