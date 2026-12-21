@@ -2,7 +2,6 @@ import {
   diagnosticForRule,
   type ComponentUsageGraph,
   type Confidence,
-  createRule,
   type DoctorRule,
   type RuleContext,
 } from "../../../core/index.js";
@@ -85,7 +84,7 @@ const ruleName = (rule: string) => `shadcn/${rule}`;
 // Nuxt UI tokens are real classes, so only Rules about unknown or undeclared tokens accept them.
 const nuxtUiTokenRules = new Set(["no-raw-colors", "no-unknown-classes"]);
 
-interface DesignSystemRuleOptions {
+export interface DesignSystemRuleOptions {
   id: string;
   title: string;
   description: string;
@@ -133,71 +132,48 @@ interface FileRun {
   grayAlias: boolean;
 }
 
-export function createDesignSystemRule(options: DesignSystemRuleOptions): DoctorRule {
-  return createRule({
-    meta: {
-      id: options.id,
-      title: options.title,
-      description: options.description,
-      category: "ui",
-      severity: options.severity ?? "warn",
-      confidence: options.confidence,
-      fixable: "suggestion",
-      docsUrl: options.docsUrl,
-      examples: options.examples,
-      sourceKinds: ["app", "layer"],
-      execution: "file",
-      cost: "medium",
-      cacheScope: "none",
-      requires: { crossFile: true },
-      determinism: "env-dependent",
-    },
-    async create(ctx: RuleContext) {
-      const sfc = ctx.file.path.endsWith(".vue") ? ctx.file.sfc : undefined;
-      if (!sfc && ctx.file.scriptAst?.type !== "Program") return;
-      if (await isOgImageTemplate(ctx)) return;
-      const nuxtUi = nuxtUiColors(ctx);
-      const styles =
-        options.styleBlocks && sfc && !isUiKitFile(ctx.file.relativePath)
-          ? await styleBlockColors(sfc.descriptor)
-          : undefined;
-      if (styles?.unparsed)
-        addEvidenceGap(
-          ctx,
-          `Design-system Rules could not parse a <style> block in ${ctx.file.relativePath}, so its colors were not checked.`,
-        );
-      const styleColors = styles?.colors ?? [];
-      // Linting in create() instead of node visitors avoids a full Doctor AST walk per file.
-      const linted = (await lintShadcnRule(ctx, ruleName(options.rule))).filter(
-        (message) =>
-          options.ownsMessage?.(message.messageId ?? recordedReports.get(message)?.messageKind) ??
-          true,
-      );
-      if (!linted.length && !styleColors.length) return;
-      const run = await fileRun(ctx, options, nuxtUi, linted);
-      if (run.classEvidence === null) {
-        addEvidenceGap(
-          ctx,
-          "Doctor could not confirm the Slidev deck entrypoints from package scripts, so it did not check for unknown classes.",
-        );
-        return;
-      }
-      const read =
-        options.rule === "no-arbitrary-values"
-          ? linted.map((message) => rescaled(run, message)).filter((message) => message !== null)
-          : linted;
-      const messages = read.filter(
-        (message) => ownsFinding(run, message) && keepsFinding(run, message),
-      );
-      const darkClass =
-        styleColors.some((color) => color.darkOverride) && projectAppliesDarkClass(ctx);
-      const reportableColors = styleColors.filter(
-        (color) => !isDeclaredTint(run, color) && !(color.darkOverride && darkClass),
-      );
-      for (const color of reportableColors) reportStyleColor(run, color, reportableColors);
-      for (const message of messages) reportFinding(run, message);
-    },
-  });
+export async function runDesignSystemRule(ctx: RuleContext, options: DesignSystemRuleOptions) {
+  const sfc = ctx.file.path.endsWith(".vue") ? ctx.file.sfc : undefined;
+  if (!sfc && ctx.file.scriptAst?.type !== "Program") return;
+  if (await isOgImageTemplate(ctx)) return;
+  const nuxtUi = nuxtUiColors(ctx);
+  const styles =
+    options.styleBlocks && sfc && !isUiKitFile(ctx.file.relativePath)
+      ? await styleBlockColors(sfc.descriptor)
+      : undefined;
+  if (styles?.unparsed)
+    addEvidenceGap(
+      ctx,
+      `Design-system Rules could not parse a <style> block in ${ctx.file.relativePath}, so its colors were not checked.`,
+    );
+  const styleColors = styles?.colors ?? [];
+  // Linting in create() instead of node visitors avoids a full Doctor AST walk per file.
+  const linted = (await lintShadcnRule(ctx, ruleName(options.rule))).filter(
+    (message) =>
+      options.ownsMessage?.(message.messageId ?? recordedReports.get(message)?.messageKind) ?? true,
+  );
+  if (!linted.length && !styleColors.length) return;
+  const run = await fileRun(ctx, options, nuxtUi, linted);
+  if (run.classEvidence === null) {
+    addEvidenceGap(
+      ctx,
+      "Doctor could not confirm the Slidev deck entrypoints from package scripts, so it did not check for unknown classes.",
+    );
+    return;
+  }
+  const read =
+    options.rule === "no-arbitrary-values"
+      ? linted.map((message) => rescaled(run, message)).filter((message) => message !== null)
+      : linted;
+  const messages = read.filter(
+    (message) => ownsFinding(run, message) && keepsFinding(run, message),
+  );
+  const darkClass = styleColors.some((color) => color.darkOverride) && projectAppliesDarkClass(ctx);
+  const reportableColors = styleColors.filter(
+    (color) => !isDeclaredTint(run, color) && !(color.darkOverride && darkClass),
+  );
+  for (const color of reportableColors) reportStyleColor(run, color, reportableColors);
+  for (const message of messages) reportFinding(run, message);
 }
 
 async function fileRun(
