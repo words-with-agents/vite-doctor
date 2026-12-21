@@ -48,7 +48,7 @@ export const noUrlPathnameAsFsPath = createRule({
             why: "URL.pathname keeps percent-encoding, such as %20 for spaces, and on Windows it returns /C:/... instead of a drive path, so the resolved file or alias target does not exist.",
             fix: 'Convert the URL with fileURLToPath(new URL(..., import.meta.url)) from "node:url".',
           }),
-          { file: ctx.file.path, range: ctx.range(node) },
+          { range: ctx.range(node) },
         );
       },
     };

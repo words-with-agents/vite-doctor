@@ -40,13 +40,7 @@ export const requireStaticGlobPattern = createRule({
             why: "Vite requires literal string patterns in import.meta.glob; variables and other expressions can fail the transform or leave modules out of the generated map.",
             fix: "Pass a string literal or an array of string literals directly to import.meta.glob. For runtime selection, use a literal glob and select from the returned module map.",
           }),
-          {
-            ruleId: "vite/imports/require-static-glob-pattern",
-            severity: ctx.severity,
-            category: "imports",
-            file: ctx.file.path,
-            range: ctx.range(pattern ?? node),
-          },
+          { range: ctx.range(pattern ?? node) },
         );
       },
     };

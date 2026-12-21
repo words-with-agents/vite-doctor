@@ -102,10 +102,6 @@ export const noBarrelFiles = createRule({
             sources: range ? [`${ctx.file.path}:${range.line}:${range.column}`] : undefined,
           }),
           {
-            ruleId: "vite/imports/no-barrel-files",
-            severity: ctx.severity,
-            category: "imports",
-            file: ctx.file.path,
             range,
             evidence: [
               {

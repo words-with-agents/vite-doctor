@@ -87,9 +87,7 @@ function report(ctx: RuleContext, finding: Finding) {
       sources: finding.importers.map((item) => `${displayPath(ctx, item.file)}:${item.range.line}`),
     }),
     {
-      ruleId: RULE_ID,
       severity: ctx.severity,
-      category: "plugins",
       file: finding.file,
       range: finding.range,
       related: finding.importers.map((item) => ({

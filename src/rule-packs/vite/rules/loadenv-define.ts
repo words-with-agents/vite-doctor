@@ -96,13 +96,7 @@ function report(ctx: RuleContext, leak: Leak) {
       why: `${leak.entry} receives every variable loadEnv read with an empty prefix, or all of process.env, secrets included. Vite inlines define values into client code and, in dev, injects global define entries into the browser.`,
       fix: "Define only the public values the client needs, such as __API_URL__: JSON.stringify(env.API_URL), or load env with the default VITE_ prefix and read it through import.meta.env.",
     }),
-    {
-      ruleId: "vite/define/no-loadenv-all-in-define",
-      severity: ctx.severity,
-      category: "security",
-      file: ctx.file.path,
-      range: ctx.range(leak.node),
-    },
+    { range: ctx.range(leak.node) },
   );
 }
 
