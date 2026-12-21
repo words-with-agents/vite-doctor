@@ -1,26 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "pathe";
-import { afterEach, expect, test } from "vite-plus/test";
+import { join } from "pathe";
+import { expect, test } from "vite-plus/test";
 import { runViteDoctor, viteDoctorRulePacks } from "../../../src/doctor.ts";
 import type { DoctorRunResult } from "../../../src/core/primitives.ts";
+import { createH3Fixtures, h3Manifest } from "./fixture.ts";
 
-const roots: string[] = [];
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
-function fixture(files: Record<string, string>) {
-  const root = mkdtempSync(join(tmpdir(), "doctor-h3-only-"));
-  roots.push(root);
-  for (const [file, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, file)), { recursive: true });
-    writeFileSync(join(root, file), text);
-  }
-  return root;
-}
-
-const h3Manifest = (version: string) => JSON.stringify({ name: "h3", version });
+const { fixture } = createH3Fixtures("doctor-h3-only-");
 
 const h3Project = (files: Record<string, string>, version = "2.0.8") =>
   fixture({
