@@ -37,7 +37,9 @@ export function reportInlineSuppressions(
   session: ScanSession,
   occurrences: DiagnosticOccurrences,
 ): void {
-  const index = new InlineSuppressionIndex((file) => session.handlesByPath.get(file)?.text);
+  const index = new InlineSuppressionIndex((file) =>
+    session.handlesByPath.has(file) ? session.ruleInputs.text(file) : undefined,
+  );
   const used = new Map<InlineSuppression, Set<string>>();
   const byFile = new Map<string, Diagnostic[]>();
   for (const diagnostic of session.diagnostics) {

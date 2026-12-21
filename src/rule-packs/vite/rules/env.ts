@@ -34,6 +34,7 @@ import {
 import {
   memberName,
   parentOf,
+  propertyName,
   staticString,
   TYPE_AND_PARENS,
   type Node,
@@ -83,38 +84,37 @@ export const noClientSecretPattern = createRule({
   },
   create(ctx) {
     const exposure = envExposureEvidence(ctx.project.runtimeEvidence?.vite, ctx.project.root);
-    return {
-      MemberExpression(node) {
-        const name = importMetaEnvKey(node);
-        if (!name || !looksLikeSecretName(name)) return;
-        if (
-          exposure &&
-          !exposure.hasObjectDefine &&
-          !exposure.defineKeys.includes(name) &&
-          (exposure.responseCodeKeys.includes(name) ||
-            !exposure.prefixes.some((prefix) => name.startsWith(prefix)))
-        )
-          return;
-        if (!exposure) {
-          const contract = clientEnvContract(ctx, node);
-          if (contract && !contract.exposes(name)) return;
-        }
-        const codeList = !exposure && checkoutCodeList(ctx, name);
-        ctx.report(
-          diagnostics.VITE0009({
-            why: codeList
-              ? `import.meta.env.${name} has a secret-looking name, but every dotenv file in the app's local checkout that assigns it holds a list of numeric codes, not a secret. A mode, env directory, or process environment override that a static scan cannot see may still expose a secret under this name.`
-              : `import.meta.env.${name} has a secret-looking name. If ${name} matches envPrefix, Vite inlines its value into the client bundle.`,
-            fix: "Rename the variable so it does not match envPrefix, read it from process.env in server-only code, and call that code from the client.",
-          }),
-          {
-            severity: codeList ? "info" : ctx.severity,
-            ...(codeList && { confidence: "heuristic-low" as const }),
-            range: ctx.range(node),
-          },
-        );
-      },
-    };
+    function check(node: Node) {
+      const name = importMetaEnvKey(node);
+      if (!name || !looksLikeSecretName(name)) return;
+      if (
+        exposure &&
+        !exposure.hasObjectDefine &&
+        !exposure.defineKeys.includes(name) &&
+        (exposure.responseCodeKeys.includes(name) ||
+          !exposure.prefixes.some((prefix) => name.startsWith(prefix)))
+      )
+        return;
+      if (!exposure) {
+        const contract = fileClientEnvContract(ctx);
+        if (contract && !contract.exposes(name)) return;
+      }
+      const codeList = !exposure && checkoutCodeList(ctx, name);
+      ctx.report(
+        diagnostics.VITE0009({
+          why: codeList
+            ? `import.meta.env.${name} has a secret-looking name, but every dotenv file in the app's local checkout that assigns it holds a list of numeric codes, not a secret. A mode, env directory, or process environment override that a static scan cannot see may still expose a secret under this name.`
+            : `import.meta.env.${name} has a secret-looking name. If ${name} matches envPrefix, Vite inlines its value into the client bundle.`,
+          fix: "Rename the variable so it does not match envPrefix, read it from process.env in server-only code, and call that code from the client.",
+        }),
+        {
+          severity: codeList ? "info" : ctx.severity,
+          ...(codeList && { confidence: "heuristic-low" as const }),
+          range: ctx.range(node),
+        },
+      );
+    }
+    return { MemberExpression: check, Property: check };
   },
 });
 
@@ -297,7 +297,23 @@ const vitestEnvKeys = new Set([
   "VITEST_WORKER_ID",
 ]);
 
-function importMetaEnvKey(node: Node): string | undefined {
+function importMetaEnvKey(
+  node: Node,
+  parent: (node: Node) => Node | undefined = parentOf,
+): string | undefined {
+  if (node.type === "Property") {
+    const pattern = parent(node);
+    if (pattern?.type !== "ObjectPattern") return;
+    const owner = parent(pattern);
+    const source =
+      owner?.type === "VariableDeclarator"
+        ? owner.init
+        : owner?.type === "AssignmentExpression"
+          ? owner.right
+          : undefined;
+    if (memberPath(source) === "import.meta.env") return propertyName(node, TYPE_AND_PARENS);
+    return;
+  }
   if (node.type !== "MemberExpression" || memberPath(node.object) !== "import.meta.env") return;
   return memberName(node, TYPE_AND_PARENS);
 }
@@ -320,29 +336,28 @@ export const noUnprefixedClientEnv = createRule({
     prefilter: { names: ["env"] },
   },
   create(ctx) {
-    return {
-      MemberExpression(node) {
-        const name = importMetaEnvKey(node);
-        if (!name || builtInEnvKeys.has(name) || isAssignmentTarget(node)) return;
-        const contract = clientEnvContract(ctx, node);
-        if (!contract || contract.exposes(name)) return;
-        if (vitestEnvKeys.has(name) && owningProjectUsesVitest(ctx)) return;
-        const prefixes =
-          contract.prefixes.map((prefix) => `"${prefix}"`).join(", ") || "none configured";
-        const serverOnly = `Read ${name} in server-only code.`;
-        const publicPrefix = contract.prefixes[0];
-        ctx.report(
-          diagnostics.VITE0030({
-            why: `import.meta.env.${name} is undefined at runtime: Vite exposes only env variables whose names start with an envPrefix (${prefixes}) and keys set through define.`,
-            fix:
-              !publicPrefix || looksLikeSecretName(name)
-                ? serverOnly
-                : `If ${name} is public, rename it with the ${publicPrefix} prefix in both the .env file and the code. Otherwise, read it in server-only code.`,
-          }),
-          { range: ctx.range(node) },
-        );
-      },
-    };
+    function check(node: Node) {
+      const name = importMetaEnvKey(node);
+      if (!name || builtInEnvKeys.has(name) || isAssignmentTarget(node)) return;
+      const contract = clientEnvContract(ctx, node);
+      if (!contract || contract.exposes(name)) return;
+      if (vitestEnvKeys.has(name) && owningProjectUsesVitest(ctx)) return;
+      const prefixes =
+        contract.prefixes.map((prefix) => `"${prefix}"`).join(", ") || "none configured";
+      const serverOnly = `Read ${name} in server-only code.`;
+      const publicPrefix = contract.prefixes[0];
+      ctx.report(
+        diagnostics.VITE0030({
+          why: `import.meta.env.${name} is undefined at runtime: Vite exposes only env variables whose names start with an envPrefix (${prefixes}) and keys set through define.`,
+          fix:
+            !publicPrefix || looksLikeSecretName(name)
+              ? serverOnly
+              : `If ${name} is public, rename it with the ${publicPrefix} prefix in both the .env file and the code. Otherwise, read it in server-only code.`,
+        }),
+        { range: ctx.range(node) },
+      );
+    }
+    return { MemberExpression: check, Property: check };
   },
 });
 
@@ -391,14 +406,14 @@ const NON_CLIENT_PATH_RE =
  * the file is not client code, a framework owns env, or the config computes envPrefix or define.
  */
 function clientEnvContract(ctx: RuleContext, node: Node): ClientEnvContract | null {
+  const path = ctx.file.relativePath;
+  if (isViteConfigFile(path) || isLikelySsrFile(path) || NON_CLIENT_PATH_RE.test(path)) return null;
   const contract = fileClientEnvContract(ctx);
   if (contract && ctx.project.nuxt && nuxtServerOnlyEnvReads(ctx).has(node.start)) return null;
   return contract;
 }
 
 function fileClientEnvContract(ctx: RuleContext): ClientEnvContract | null {
-  const path = ctx.file.relativePath;
-  if (isViteConfigFile(path) || isLikelySsrFile(path) || NON_CLIENT_PATH_RE.test(path)) return null;
   if (ctx.project.framework === "nitro") return null;
   const nuxt = ctx.project.nuxt;
   if (ctx.project.framework === "nuxt" && !nuxt) return null;
@@ -494,7 +509,7 @@ function nuxtServerOnlyEnvReads(ctx: RuleContext): Set<number> {
       const parents = scriptParents(scope);
       for (const node of parents.keys()) {
         if (
-          importMetaEnvKey(node) &&
+          importMetaEnvKey(node, (child) => parents.get(child)) &&
           excludesRuntime(parents, node, scope, "client", () => false)
         ) {
           serverOnly.add(offset + node.start);

@@ -25,6 +25,29 @@ async function run(
   return result.diagnostics.map(({ code, why }) => `${code}: ${why}`).sort();
 }
 
+test("checks static env keys in destructuring without treating aliases or rest as keys", async () => {
+  const diagnostics = await run([noClientSecretPattern, noUnprefixedClientEnv], {
+    "vite.config.ts": config("{ envPrefix: 'APP_' }"),
+    "src/main.ts": `const { API_URL: endpoint, ['APP_API_SECRET']: secret, APP_URL: PRIVATE_TOKEN,
+      [dynamic]: value, MODE, ...rest } = import.meta.env`,
+  });
+  expect(diagnostics).toEqual([
+    expect.stringContaining("VITE0009: import.meta.env.APP_API_SECRET"),
+    expect.stringContaining("VITE0030: import.meta.env.API_URL"),
+  ]);
+});
+
+test("respects the configured client prefix when checking secrets in server files", async () => {
+  const diagnostics = await run([noClientSecretPattern], {
+    "vite.config.ts": config("{}"),
+    "server/auth.server.js": "console.log(import.meta.env.DB_PASSWORD)",
+    "src/main.js": "console.log(import.meta.env.VITE_API_SECRET)",
+  });
+  expect(diagnostics).toEqual([
+    expect.stringContaining("VITE0009: import.meta.env.VITE_API_SECRET"),
+  ]);
+});
+
 describe("vite/env/no-unprefixed-client-env", () => {
   test("is recommended", () => {
     expect(viteRulePack.presets?.recommended).toContain("vite/env/no-unprefixed-client-env");
