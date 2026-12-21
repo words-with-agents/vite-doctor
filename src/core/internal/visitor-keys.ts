@@ -16,7 +16,7 @@ const ignoredFallbackKeys = new Set([
 ]);
 
 export function getNodeVisitorKeys(node: object): readonly string[] {
-  const type: unknown = Reflect.get(node, "type");
+  const type = (node as { type?: unknown }).type;
   const keys = typeof type === "string" ? parserVisitorKeys[type] : undefined;
   if (keys) return keys;
   return Object.entries(node)

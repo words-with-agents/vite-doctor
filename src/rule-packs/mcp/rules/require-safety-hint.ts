@@ -1,10 +1,10 @@
-import { checkMcpToolList } from "is-mcp-ok";
 import { createAnnotationRule, toolLabel, type McpToolDefinition } from "./shared.js";
 
 const SAFETY_BRIEF = "neither readOnlyHint nor destructiveHint is true";
 
 /** The fix `is-mcp-ok` gives a served tool with the same hints, so Doctor and is-mcp-ok agree. */
-function hintFix(readOnlyHint: unknown, destructiveHint: unknown): string {
+async function hintFix(readOnlyHint: unknown, destructiveHint: unknown) {
+  const { checkMcpToolList } = await import("is-mcp-ok");
   const [found] = checkMcpToolList(
     [{ name: "tool", annotations: { readOnlyHint, destructiveHint } }],
     {
@@ -38,7 +38,7 @@ export const requireSafetyHint = createAnnotationRule({
   advice: safetyAdvice,
 });
 
-function safetyAdvice(tool: McpToolDefinition) {
+async function safetyAdvice(tool: McpToolDefinition) {
   const { annotations } = tool;
   if (annotations.state === "partial") return undefined;
   const hints =
@@ -49,7 +49,7 @@ function safetyAdvice(tool: McpToolDefinition) {
   if (hints.some((hint) => hint?.state === "unknown")) return undefined;
   return {
     why: `MCP tool ${toolLabel(tool)} sets neither \`readOnlyHint\` nor \`destructiveHint\` to true. Anthropic's Connectors Directory requires \`readOnlyHint: true\` for read-only tools or \`destructiveHint: true\` for tools that modify or delete data.`,
-    fix: hintFix(
+    fix: await hintFix(
       hints[0]?.state === "resolved" ? hints[0].value : undefined,
       hints[1]?.state === "resolved" ? hints[1].value : undefined,
     ),

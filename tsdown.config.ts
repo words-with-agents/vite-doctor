@@ -2,8 +2,9 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { posix } from "node:path";
+import { fileURLToPath } from "node:url";
 import { brotliCompressSync } from "node:zlib";
-import { minifySync } from "vite";
+import { build, minifySync } from "vite";
 import { defineConfig } from "tsdown";
 import { sha256 } from "./src/core/internal/utils.ts";
 
@@ -240,14 +241,27 @@ export function Visitor(visitor) { return new (load().Visitor)(visitor); }`;
       },
     },
     {
-      // @shadcn/lint starts its Tailwind worker and its similarity worker from files next to its
-      // entry, so they sit beside Doctor's lazy chunk that holds the bundled plugin.
-      name: "shadcn-lint-workers",
+      name: "shadcn-tailwind-worker",
       async generateBundle() {
-        for (const fileName of ["tailwind-worker.js", "similar.js"]) {
-          const url = new URL(`./${fileName}`, import.meta.resolve("@shadcn/lint"));
-          this.emitFile({ type: "asset", fileName, source: await readFile(url, "utf8") });
-        }
+        const worker = new URL("./tailwind-worker.js", import.meta.resolve("@shadcn/lint"));
+        const result = await build({
+          configFile: false,
+          publicDir: false,
+          envFile: false,
+          logLevel: "silent",
+          build: { ssr: fileURLToPath(worker), target: "node22", minify: "oxc", write: false },
+        });
+        if (
+          !("output" in result) ||
+          result.output.length !== 1 ||
+          result.output[0].type !== "chunk"
+        )
+          throw new Error("Expected one standalone Tailwind worker.");
+        this.emitFile({
+          type: "asset",
+          fileName: "tailwind-worker.js",
+          source: result.output[0].code,
+        });
       },
     },
     {

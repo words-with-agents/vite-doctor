@@ -200,3 +200,28 @@ overrides:
     expect(d.evidence?.[0]).toMatchObject({ kind: "manifest", file: d.file, range: d.range });
   }
 });
+
+test("recommended validates pnpm.overrides only in the workspace root manifest", async () => {
+  const selector = "parent@>=2>@org/cli@^1";
+  const manifest = {
+    private: true,
+    pnpm: { overrides: { "parent>@org/ok@>=1": "catalog:", [selector]: "catalog:missing" } },
+  };
+  const findings = await diagnose(manifest, {
+    "pnpm-workspace.yaml": 'packages: ["packages/*"]\ncatalog: {"@org/ok": ^1}\n',
+    "packages/app/package.json": JSON.stringify({ pnpm: { overrides: { a: "catalog:" } } }),
+  });
+  const text = JSON.stringify({ name: "example-library", ...manifest });
+  expect(findings.map((d) => [d.code, text.slice(d.range!.start, d.range!.end)])).toEqual([
+    ["PKG0019", `"${selector}":"catalog:missing"`],
+  ]);
+  const [finding] = findings;
+  expect(finding.file).toMatch(/package\.json$/);
+  expect(finding.why).toContain('"@org/cli"');
+  expect(finding.evidence?.[0]).toMatchObject({
+    kind: "manifest",
+    file: finding.file,
+    range: finding.range,
+  });
+  expect(finding.fix).toBeUndefined();
+});

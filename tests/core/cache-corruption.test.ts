@@ -30,6 +30,10 @@ test.each([
     (facts: Record<string, unknown>) => ({ ...facts, dynamicImports: [{ source: {} }] }),
   ],
   ["invalid call", (facts: Record<string, unknown>) => ({ ...facts, calls: [null] })],
+  [
+    "truncated call range",
+    (facts: Record<string, unknown>) => ({ ...facts, calls: [["fn", 0, 3]] }),
+  ],
   ["invalid macro", (facts: Record<string, unknown>) => ({ ...facts, macros: [{ name: 1 }] })],
   [
     "invalid template ref",
@@ -109,6 +113,13 @@ test.each([
     const path = join(root, ".vite-doctor/cache/store.json");
     const store = readStoreFile(path);
     const facts = Object.values(store.facts)[0]!;
+    expect(facts.calls).toContainEqual([
+      expect.any(String),
+      expect.any(Number),
+      expect.any(Number),
+      expect.any(Number),
+      expect.any(Number),
+    ]);
     facts.diagnosticsHints = ["cache-reuse-control"];
     writeStoreFile(path, store);
     const edited = join(root, "src", file === "app.ts" ? "other.ts" : "Other.vue");
@@ -121,7 +132,7 @@ test.each([
     await runDoctor(options);
 
     expect(readStoreFile(path).facts[join(root, "src", file)]).toEqual(
-      expect.objectContaining({ diagnosticsHints: ["cache-reuse-control"] }),
+      expect.objectContaining({ calls: facts.calls, diagnosticsHints: ["cache-reuse-control"] }),
     );
   } finally {
     rmSync(root, { recursive: true, force: true });

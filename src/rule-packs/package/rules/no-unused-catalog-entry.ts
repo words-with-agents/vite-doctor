@@ -1,31 +1,10 @@
+import { usedCatalogEntries } from "pnpm-catalog/analysis";
 import { createRule } from "../../../core/index.js";
-import { isRecord } from "../../../core/internal/utils.js";
-import {
-  catalogDependencies,
-  catalogEntries,
-  catalogEvidence,
-  catalogOverride,
-} from "../catalogs.js";
+import { catalogEntries, catalogEvidence, rootManifestOverrides } from "../catalogs.js";
 import { report } from "../diagnostics.js";
-import { catalogName, inRunScope, packageWorkspace } from "../manifests.js";
+import { inRunScope, packageWorkspace } from "../manifests.js";
 
 const RULE_ID = "package/no-unused-catalog-entry";
-
-function* scriptCatalogs(scripts: unknown) {
-  if (!isRecord(scripts)) return;
-  for (const script of Object.values(scripts)) {
-    if (typeof script !== "string") continue;
-    for (const command of script.split(/[;&|\n]/)) {
-      const match = /^\s*(?:pnx|pnpx|pnpm\s+dlx)\s+(?:--package[= ])?["']?([^\s"']+)/.exec(command);
-      if (!match) continue;
-      const specifier = match[1];
-      const at = specifier.indexOf("@", 1);
-      if (at < 0) continue;
-      const catalog = catalogName(specifier.slice(at + 1));
-      if (catalog) yield { catalog, name: specifier.slice(0, at) };
-    }
-  }
-}
 
 export const noUnusedCatalogEntry = createRule({
   meta: {
@@ -60,25 +39,11 @@ export const noUnusedCatalogEntry = createRule({
       onProjectStart() {
         const { pnpm, root, packages } = packageWorkspace(ctx);
         if (!pnpm || root !== ctx.project.root) return;
-        const used = new Map<string, Set<string>>();
-        function use(catalog: string, name: string) {
-          const names = used.get(catalog) ?? new Set<string>();
-          names.add(name);
-          used.set(catalog, names);
-        }
-        for (const { catalog, name } of catalogDependencies(ctx)) if (catalog) use(catalog, name);
-        for (const item of packages) {
-          if (!inRunScope(item)) continue;
-          for (const { catalog, name } of scriptCatalogs(item.manifest.scripts)) use(catalog, name);
-        }
-        const settings = packages.find((item) => item.root === ".")?.manifest.pnpm;
-        for (const overrides of [pnpm.overrides, isRecord(settings) && settings.overrides]) {
-          if (!isRecord(overrides)) continue;
-          for (const [selector, value] of Object.entries(overrides)) {
-            const reference = catalogOverride(selector, value);
-            if (reference) use(reference.catalog, reference.name);
-          }
-        }
+        const used = usedCatalogEntries(
+          packages.filter(inRunScope).map((item) => item.manifest),
+          pnpm.overrides,
+          rootManifestOverrides(packages)?.overrides,
+        );
         for (const { catalog, name, version, file, range } of catalogEntries(ctx)) {
           if (used.get(catalog)?.has(name)) continue;
           const why = `No workspace package references "${name}" (${version}) from catalog "${catalog}".`;

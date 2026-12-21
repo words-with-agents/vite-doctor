@@ -1,5 +1,6 @@
 import { matchesGlob } from "node:path";
 import { dirname, relative, resolve } from "pathe";
+import { catalogName, catalogSpecifier, readCatalogs, type Catalogs } from "pnpm-catalog/analysis";
 import { valid } from "semver";
 import { parse, parseDocument } from "yaml";
 import type { Program } from "oxc-parser";
@@ -38,7 +39,7 @@ export interface PackageWorkspace {
     overrides?: unknown;
   };
   /** pnpm catalogs by name; the default catalog is `default`. */
-  catalogs: Map<string, Record<string, string>>;
+  catalogs: Catalogs;
 }
 
 /** The workspace manifests and pnpm catalogs the package rules read, once per Doctor Run. */
@@ -93,36 +94,6 @@ export function packageWorkspace(ctx: RuleContext): PackageWorkspace {
   return workspace;
 }
 
-function readCatalogs(value: unknown): Map<string, Record<string, string>> {
-  const catalogs = new Map<string, Record<string, string>>();
-  if (!isRecord(value)) return catalogs;
-  const add = (name: string, entries: unknown) => {
-    if (!isRecord(entries)) return;
-    const strings = Object.entries(entries).filter(
-      (entry): entry is [string, string] => typeof entry[1] === "string",
-    );
-    catalogs.set(name, { ...catalogs.get(name), ...Object.fromEntries(strings) });
-  };
-  const catalog = value.catalog;
-  add("default", isRecord(catalog) && isRecord(catalog.entries) ? catalog.entries : catalog);
-  if (isRecord(value.catalogs))
-    for (const [name, entries] of Object.entries(value.catalogs)) add(name, entries);
-  return catalogs;
-}
-
-export function catalogName(specifier: string) {
-  return specifier.startsWith("catalog:")
-    ? specifier.slice("catalog:".length) || "default"
-    : undefined;
-}
-
-export function catalogSpecifier(workspace: PackageWorkspace, catalog: string, name: string) {
-  const entries = workspace.catalogs.get(catalog);
-  if (!entries || !Object.hasOwn(entries, name)) return;
-  const entry = entries[name];
-  return entry.startsWith("catalog:") ? undefined : entry;
-}
-
 export interface ResolvedSpecifier {
   /** The semver range or version consumers see once the package is published. */
   range: string;
@@ -143,7 +114,7 @@ export function publishedRange(
 ): ResolvedSpecifier | undefined {
   const catalog = catalogName(specifier);
   if (catalog) {
-    const entry = catalogSpecifier(workspace, catalog, name);
+    const entry = catalogSpecifier(workspace.catalogs, catalog, name);
     if (entry === undefined) return undefined;
     const resolved = publishedRange(workspace, name, entry);
     return (

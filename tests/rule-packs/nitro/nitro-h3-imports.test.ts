@@ -409,6 +409,23 @@ export function ensure(value: unknown) { if (!value) throw createError({ status:
     expect(result.diagnostics[0]!.why).toContain("NUXT_B9003");
   });
 
+  test("resolves a Nitro peer in nested default catalog entries", async () => {
+    const result = await runRuleFixture({
+      rule: preferNitroH3Import,
+      framework: "nitro",
+      dependencies: { nitro: "3.0.261103-rc" },
+      files: workspace(
+        { "packages/blob": { ...blob, peerDependencies: { nitro: "catalog:" } } },
+        {
+          "pnpm-workspace.yaml": 'packages: ["packages/*"]\ncatalog: {entries: {nitro: ^3.0.0}}\n',
+          ...installedNitro("packages/blob"),
+          "packages/blob/src/ensure.ts": 'import { createError } from "h3"',
+        },
+      ),
+    });
+    expect(result.diagnostics.map(({ code }) => code)).toEqual(["NITRO0027"]);
+  });
+
   test("reports server runtime that a Nuxt 5 module package registers into Nitro", async () => {
     const result = await runRuleFixture({
       rule: preferNitroH3Import,

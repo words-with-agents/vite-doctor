@@ -1,7 +1,6 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join, normalize, resolve } from "pathe";
 import { minVersion, validRange } from "semver";
-import { parse } from "yaml";
 import type { RuleContext } from "../../../core/index.js";
 import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
 import {
@@ -13,6 +12,7 @@ import {
   scopeDialect,
   type ScriptScope,
 } from "../../../core/internal/script-scope.js";
+import { resolveCatalog } from "../../../core/internal/pnpm-catalogs.js";
 import { parseScript, parseScriptResult } from "../../../core/internal/script.js";
 import { owningWorkspacePackage } from "../../../core/internal/workspace-packages.js";
 import { isRecord } from "../../../core/internal/utils.js";
@@ -416,31 +416,6 @@ export function sourceFile(ctx: RuleContext, path: string): string | undefined {
 // compares the raw prefix, so `dir` must already be normalized.
 function isInside(dir: string, file: string) {
   return file.startsWith(`${dir}/`);
-}
-
-function resolveCatalog(ctx: RuleContext, name: string, declaration: string) {
-  if (!declaration.startsWith("catalog:")) return declaration;
-  const workspace = ctx.cache.get<unknown>("nitro:pnpm-workspace") ?? readWorkspace(ctx);
-  const catalogName = declaration.slice("catalog:".length) || "default";
-  const catalogs = isRecord(workspace) && isRecord(workspace.catalogs) ? workspace.catalogs : {};
-  const catalog =
-    catalogName === "default" && isRecord(workspace) && isRecord(workspace.catalog)
-      ? workspace.catalog
-      : catalogs[catalogName];
-  const value = isRecord(catalog) ? catalog[name] : undefined;
-  return typeof value === "string" ? value : undefined;
-}
-
-function readWorkspace(ctx: RuleContext): unknown {
-  const text = ctx.fs.readText(join(ctx.project.root, "pnpm-workspace.yaml"));
-  let value: unknown = null;
-  try {
-    value = text === undefined ? null : parse(text);
-  } catch {
-    value = null;
-  }
-  ctx.cache.set("nitro:pnpm-workspace", value);
-  return value;
 }
 
 export interface NitroH3Exports {
