@@ -109,6 +109,19 @@ async function usageOf(
 
 const target = "export function fn(a?: string) { return a }\nexport function other() {}\n";
 
+test("revisiting an evicted importer preserves its calls and usage", async () => {
+  const files: Record<string, string> = {};
+  const queries: [string, string][] = [];
+  for (let i = 0; i < 70; i++) {
+    files[`lib${i}.ts`] = target;
+    files[`app${i}.ts`] = `import { fn } from './lib${i}'; fn('ok')`;
+    queries.push([`lib${i}.ts`, "fn"]);
+  }
+  const results = await usageOf(files, [...queries, ["lib0.ts", "fn"]]);
+  expect(results[0].calls).toEqual(["app0.ts:1"]);
+  expect(results.at(-1)).toEqual(results[0]);
+});
+
 test.each([
   { main: "./dist/index.js", files: ["dist"] },
   { exports: [{ require: "./compat.cjs" }, "./dist/lib.js"] },

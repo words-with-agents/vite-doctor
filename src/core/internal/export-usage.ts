@@ -105,6 +105,7 @@ export function exportUsageInventory(
 }
 
 interface ParsedImporter {
+  text: string;
   scope: ScriptScope;
   jsxNames: Set<string>;
 }
@@ -170,6 +171,14 @@ function visitTestImports(
       }
     }
   });
+}
+
+// Both scopes and resolved call sites keep entire importer ASTs alive.
+function remember<T>(cache: Map<string, T>, key: string, value: T): T {
+  cache.delete(key);
+  cache.set(key, value);
+  if (cache.size > 64) cache.delete(cache.keys().next().value!);
+  return value;
 }
 
 function createIndex(session: ScanSession, graph: ImportGraph): InternalExportUsageIndex {
@@ -238,7 +247,7 @@ function createIndex(session: ScanSession, graph: ImportGraph): InternalExportUs
     if (!external(file, specifier)) markUnresolved();
   };
   for (const file of new Set([...graph.files, ...testFiles])) {
-    const text = session.handlesByPath.get(file)?.text ?? fs.readText(file);
+    const text = session.ruleInputs.text(file);
     if (text && REGISTERS_IMPORTS.test(text)) registerPaths(registered, file, text);
     if (testFiles.has(file)) {
       if (text === undefined) markUnseenImporter();
@@ -296,20 +305,22 @@ function createIndex(session: ScanSession, graph: ImportGraph): InternalExportUs
 
   const parse = (file: string): ParsedImporter | undefined => {
     const known = parsed.get(file);
-    if (known !== undefined) return known ?? undefined;
-    const text = SCRIPT_FILE.test(file) ? session.handlesByPath.get(file)?.text : undefined;
+    if (known !== undefined) return remember(parsed, file, known) ?? undefined;
+    const text =
+      SCRIPT_FILE.test(file) && session.handlesByPath.has(file)
+        ? session.ruleInputs.text(file)
+        : undefined;
     const scope = text === undefined ? null : analyzeScript(text, scopeDialect(file));
     let result: ParsedImporter | null = null;
-    if (scope) {
+    if (scope && text !== undefined) {
       const jsxNames = new Set<string>();
       walk(scope.ast, (node, parent) => {
         if (parent) setParent(node, parent);
         if (node.type === "JSXIdentifier") jsxNames.add(node.name);
       });
-      result = { scope, jsxNames };
+      result = { text, scope, jsxNames };
     }
-    parsed.set(file, result);
-    return result ?? undefined;
+    return remember(parsed, file, result) ?? undefined;
   };
 
   const reasonsOfFile = (file: string): readonly ExportUsageOpenReason[] => {
@@ -442,9 +453,7 @@ function createIndex(session: ScanSession, graph: ImportGraph): InternalExportUs
   return {
     of(file, name) {
       const key = slotKey({ file, name });
-      let usage = usages.get(key);
-      if (!usage) usages.set(key, (usage = collectUsage({ file, name })));
-      return usage;
+      return remember(usages, key, usages.get(key) ?? collectUsage({ file, name }));
     },
   };
 
@@ -511,7 +520,7 @@ function createIndex(session: ScanSession, graph: ImportGraph): InternalExportUs
           open.add("unseen-importer");
           continue;
         }
-        const text = session.handlesByPath.get(importer)!.text; // `parse` read this file's handle
+        const { text } = file;
         const found = scanImporter(
           importer,
           file,
