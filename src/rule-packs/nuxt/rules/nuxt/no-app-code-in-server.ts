@@ -55,10 +55,6 @@ export const noAppCodeInServer = createRule({
           fix: "Keep code that needs the Vue app in app/ and call it from there. Move the code the server needs into shared/utils/, which Nuxt auto-imports in the app and the server.",
         }),
         {
-          ruleId: VALUE_RULE_ID,
-          severity: "error",
-          category: "architecture",
-          file: ctx.file.path,
           range: ctx.range(found.node),
         },
       );
@@ -87,10 +83,6 @@ export const noAppTypesInServer = createRule({
           fix: "Move the shared types to shared/types/, which Nuxt auto-imports in the app and the server, and import them from there in app code too.",
         }),
         {
-          ruleId: TYPE_RULE_ID,
-          severity: "info",
-          category: "architecture",
-          file: ctx.file.path,
           range: ctx.range(found.node),
         },
       );

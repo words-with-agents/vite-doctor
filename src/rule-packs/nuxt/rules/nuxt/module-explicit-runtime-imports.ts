@@ -48,10 +48,6 @@ export const moduleExplicitRuntimeImports = createRule({
               fix: `Import the runtime helpers explicitly: ${importStatement}.`,
             }),
             {
-              ruleId: RULE_ID,
-              severity: ctx.severity,
-              category: "modules",
-              file: ctx.file.path,
               range: ctx.range(call.callee),
               fix: edit ? { kind: "safe", edits: [edit] } : null,
             },

@@ -72,10 +72,6 @@ export const returnNavigateToInMiddleware = createRule({
               : "Return the navigateTo() result from the route middleware.",
           }),
           {
-            ruleId: "nuxt/routing/return-navigateto-in-middleware",
-            severity: "error",
-            category: "routing",
-            file: ctx.file.path,
             range: ctx.range(node),
             fix:
               statement?.type === "ExpressionStatement" && inHandler

@@ -107,10 +107,6 @@ export const noPrivateRuntimeConfigInClient = createRule({
               fix: `Move ${key} under runtimeConfig.public if it is safe to expose, or read it in a server route and fetch the result. Wrap reads that only run during SSR in if (import.meta.server).`,
             }),
             {
-              ruleId: RULE_ID,
-              severity: ctx.severity,
-              category: "runtime-config",
-              file: ctx.file.path,
               range: ctx.helpers.rangeFromOffsets(
                 ctx.file.path,
                 ctx.file.text,

@@ -25,10 +25,6 @@ export const preferNuxtPageOverRouterView = createRule({
               fix: "Replace <RouterView> with <NuxtPage>.",
             }),
             {
-              ruleId: "nuxt/routing/prefer-nuxtpage-over-routerview",
-              severity: "error",
-              category: "routing",
-              file: ctx.file.path,
               range: ctx.range(node),
               fix: simpleTagRenameFix(ctx.file.text, node, "NuxtPage"),
             },

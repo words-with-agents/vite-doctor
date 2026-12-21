@@ -48,12 +48,6 @@ export const noAutoImportCollision = createRule({
                 why: `Auto-import '${name}' is provided by multiple sources: ${unique.join(", ")}.`,
                 fix: "Alias module or app auto-imports to unique names.",
               }),
-              {
-                ruleId: "nuxt/imports/no-auto-import-collision",
-                severity: "warn",
-                category: "imports",
-                file: ctx.file.path,
-              },
             );
           }
         }

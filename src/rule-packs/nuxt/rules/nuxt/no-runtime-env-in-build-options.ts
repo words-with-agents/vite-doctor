@@ -88,10 +88,6 @@ export const noRuntimeEnvInBuildOptions = createRule({
               fix: `Read runtimeConfig.${overridden.key} with useRuntimeConfig() where the value is used, or pass ${overridden.name} to the build when ${path} must be fixed at build time.`,
             }),
             {
-              ruleId: RULE_ID,
-              severity: ctx.severity,
-              category: "runtime-config",
-              file: ctx.file.path,
               range: ctx.range(value),
             },
           );
