@@ -204,7 +204,11 @@ type Report = (tool: McpToolDefinition, finding: McpFinding) => void;
 export function createMcpWorkspaceRule(options: {
   meta: McpRuleDescription &
     Pick<RuleMeta, "severity" | "docsUrl" | "confidence" | "fixable" | "consumesEvidence">;
-  check: (tools: readonly McpToolDefinition[], report: Report, ctx: RuleContext) => void;
+  check: (
+    tools: readonly McpToolDefinition[],
+    report: Report,
+    ctx: RuleContext,
+  ) => void | Promise<void>;
 }): DoctorRule {
   const {
     severity,
@@ -248,18 +252,18 @@ export function createMcpWorkspaceRule(options: {
       };
       return {
         async onWorkspaceEnd() {
-          options.check(await collectMcpTools(ctx), report, ctx);
+          await options.check(await collectMcpTools(ctx), report, ctx);
         },
       };
     },
   });
 }
 
+type AnnotationAdvice = { why: string; fix: string; brief: string } | false | undefined;
+
 export function createAnnotationRule(options: {
   meta: McpRuleDescription;
-  advice: (
-    tool: McpToolDefinition,
-  ) => { why: string; fix: string; brief: string } | false | undefined;
+  advice: (tool: McpToolDefinition) => AnnotationAdvice | Promise<AnnotationAdvice>;
 }): DoctorRule {
   const { meta, advice } = options;
   return createMcpWorkspaceRule({
@@ -269,9 +273,9 @@ export function createAnnotationRule(options: {
       docsUrl:
         "https://claude.com/docs/connectors/building/review-criteria#provide-tool-annotations",
     },
-    check(tools, report, ctx) {
+    async check(tools, report, ctx) {
       for (const tool of tools) {
-        const found = advice(tool);
+        const found = await advice(tool);
         if (!found) continue;
         report(tool, {
           why: found.why,
