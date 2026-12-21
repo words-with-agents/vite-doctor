@@ -1,4 +1,3 @@
-import { nameProblems } from "is-mcp-ok";
 import {
   createMcpWorkspaceRule,
   definedToolFingerprint,
@@ -30,11 +29,12 @@ export const validName = createMcpWorkspaceRule({
     fixable: false,
     docsUrl: "https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-names",
   },
-  check(tools, report, ctx) {
+  async check(tools, report, ctx) {
+    const { nameProblems } = await import("is-mcp-ok");
     for (const tool of tools) {
       const name = tool.name;
       if (!name) continue;
-      const advice = nameAdvice(tool);
+      const advice = nameAdvice(tool, nameProblems(name.value));
       if (!advice) continue;
       report(tool, {
         why: advice.why,
@@ -60,10 +60,9 @@ export const validName = createMcpWorkspaceRule({
   },
 });
 
-function nameAdvice(tool: McpToolDefinition) {
+function nameAdvice(tool: McpToolDefinition, problems: readonly string[]) {
   const name = tool.name;
   if (!name) return undefined;
-  const problems = nameProblems(name.value);
   if (!problems.length) return false;
   const problem = problems.join(" and ");
   const origin = name.source === "file" ? " It comes from the file name." : "";
