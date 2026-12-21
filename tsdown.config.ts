@@ -1,9 +1,17 @@
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { minifySync } from "vite";
 import { defineConfig } from "tsdown";
+import { sha256 } from "./src/core/internal/utils.ts";
+
+const compiler = readFileSync(new URL(import.meta.resolve("typescript")), "utf8");
 
 export default defineConfig({
   clean: true,
+  define: {
+    __DOCTOR_TYPESCRIPT_SHA256__: JSON.stringify(sha256(compiler)),
+    __DOCTOR_TYPESCRIPT_SIZE__: String(Buffer.byteLength(compiler)),
+  },
   dts: true,
   entry: [
     "src/rule-packs/package/index.ts",
@@ -38,7 +46,6 @@ export default defineConfig({
     "src/rule-packs/mcp/index.ts",
     "src/rule-packs/vitest/index.ts",
     "src/vendor/compiler-sfc.mjs",
-    "src/vendor/typescript.mjs",
   ],
   exports: {
     exclude: [
@@ -48,7 +55,6 @@ export default defineConfig({
       "file-rules-worker",
       "doctor-process",
       "vendor/compiler-sfc",
-      "vendor/typescript",
     ],
     bin: {
       "nuxt-doctor": "src/nuxt-cli.ts",
@@ -123,19 +129,6 @@ export function Visitor(visitor) { return new (load().Visitor)(visitor); }`;
             type: "asset",
             fileName: `vendor/oxc/${file}`,
             source: file.endsWith(".js") ? minifySync(file, source).code : source,
-          });
-        }
-      },
-    },
-    {
-      name: "typescript-notices",
-      async generateBundle() {
-        for (const name of ["LICENSE.txt", "ThirdPartyNoticeText.txt"]) {
-          const url = new URL(name, import.meta.resolve("typescript/package.json"));
-          this.emitFile({
-            type: "asset",
-            fileName: `vendor/typescript-${name}`,
-            source: await readFile(url),
           });
         }
       },

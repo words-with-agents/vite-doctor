@@ -23,11 +23,11 @@ function project(files: Record<string, string>, { installTypeScript = true } = {
   return root;
 }
 
-function run(root: string, framework: "vite" | "vue", rule: DoctorRule) {
+function run(root: string, framework: "vite" | "vue", rule: DoctorRule, cache = false) {
   return runDoctor({
     root,
     framework,
-    cache: false,
+    cache,
     runtimeTarget: framework === "vue" ? { vue: "3.5.0" } : undefined,
     config:
       framework === "vue"
@@ -99,6 +99,16 @@ describe("project TypeScript", () => {
     expect(without.project.evidenceGaps).toEqual([
       expect.objectContaining({ source: "vite-doctor/typescript", files: ["src/main.ts"] }),
     ]);
+  });
+
+  test("cached env checks follow compiler availability", async () => {
+    const root = project(ENV_FILES);
+    const check = () => run(root, "vite", noUntypedEnv, true);
+    expect((await check()).diagnostics.map(({ code }) => code)).toEqual(["VITE0011"]);
+    writeFileSync(join(root, "node_modules/typescript/package.json"), "{}");
+    expect((await check()).diagnostics).toEqual([]);
+    installProjectTypeScript(root);
+    expect((await check()).diagnostics.map(({ code }) => code)).toEqual(["VITE0011"]);
   });
 
   test("a workspace package uses the typescript hoisted to its workspace root", async () => {

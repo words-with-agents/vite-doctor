@@ -635,7 +635,7 @@ function externalImportLookup(root: string, fs: RuleFileSystem, project: Project
       aliases = null;
     else {
       for (const path of fs.glob("{tsconfig,jsconfig}*.json", { cwd: directory })) {
-        const ts = loadProjectTypeScript(directory);
+        const ts = loadProjectTypeScript(directory, fs);
         if (!ts) {
           recordMissingTypeScript(project, relative(root, path));
           aliases = null;

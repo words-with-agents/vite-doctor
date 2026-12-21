@@ -16,7 +16,7 @@ function compileBindings(descriptor: SFCDescriptor, file: string, fs: RuleFileSy
   const { invalidateTypeCache } = loadVueCompilerSfc();
   const typeFiles = new Set([file]);
   try {
-    const compiled = compileProjectScript(dirname(file), descriptor, {
+    const compiled = compileProjectScript(fs, dirname(file), descriptor, {
       id: file,
       isProd: true,
       fs: {

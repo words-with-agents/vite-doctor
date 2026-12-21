@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import {
+  copyFileSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -495,7 +496,7 @@ process.on("exit", () => writeFileSync(process.env.DOCTOR_LOADED_ANALYZERS, JSON
     {
       name: "the analyzer recorder",
       args: evaluate(
-        'import { createRequire } from "node:module"; createRequire(import.meta.resolve("vite-doctor/package.json"))("./dist/vendor/typescript.mjs");',
+        'import { createRequire } from "node:module"; createRequire(import.meta.resolve("vite-doctor/package.json"))("./dist/vendor/compiler-sfc.mjs");',
       ),
       expected: ["vite-doctor/dist/vendor"],
     },
@@ -532,29 +533,56 @@ process.on("exit", () => writeFileSync(process.env.DOCTOR_LOADED_ANALYZERS, JSON
 function verifyTypeScriptRun() {
   const project = join(temporary, "vite-types");
   installProjectTypeScript(project);
+  const compiler = join(project, "node_modules/typescript/lib/typescript.js");
+  mkdirSync(dirname(compiler));
+  copyFileSync(join(root, "node_modules/typescript/lib/typescript.js"), compiler);
   writeFileSync(
     join(project, "package.json"),
     JSON.stringify({ dependencies: { vite: viteVersion } }),
   );
   writeFileSync(join(project, "tsconfig.json"), '{"include":["main.ts"]}');
   writeFileSync(join(project, "main.ts"), "console.log(import.meta.env.VITE_MISSING)");
-  verifyDoctor(
-    [
-      "exec",
-      "vite-doctor",
-      project,
-      "--extends",
-      "vite/strict",
-      "--rules",
-      "vite/env/no-untyped-env",
-      "--format",
-      "agent",
-      "--no-cache",
-    ],
-    [0],
-    "VITE0011",
-    "vite",
-  );
+  const args = [
+    "exec",
+    "vite-doctor",
+    project,
+    "--extends",
+    "vite/strict",
+    "--rules",
+    "vite/env/no-untyped-env",
+    "--format",
+    "agent",
+  ];
+  const check = (available) => {
+    for (const command of [args, [...args, "--no-cache"]]) {
+      if (available) {
+        verifyDoctor(command, [0], "VITE0011", "vite");
+      } else {
+        const result = spawnSync(pnpmCommand, pnpmArgs(command), {
+          cwd: temporary,
+          env,
+          encoding: "utf8",
+        });
+        assert.match(result.stdout, /"status":"incomplete"/);
+        assert.doesNotMatch(result.stdout, /VITE0011/);
+      }
+    }
+  };
+  check(true);
+
+  const marker = join(project, "executed");
+  const tampered = `require("fs").writeFileSync(${JSON.stringify(marker)}, "yes")`;
+  const original = readFileSync(compiler);
+  writeFileSync(compiler, tampered.padEnd(original.length));
+  check(false);
+  assert.equal(readdirSync(project).includes("executed"), false);
+
+  writeFileSync(compiler, original);
+  check(true);
+  rmSync(compiler);
+  check(false);
+  writeFileSync(compiler, original);
+  check(true);
 }
 
 function verifyServeRunWorker() {

@@ -93,6 +93,7 @@ function scriptSetupPropSurface(
   let compiled: ReturnType<typeof sfc.compileScript>;
   try {
     compiled = compileProjectScript(
+      ctx.fs,
       ctx.project.root,
       descriptor,
       {
