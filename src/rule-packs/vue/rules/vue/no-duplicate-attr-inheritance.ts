@@ -19,6 +19,7 @@ import {
   templateExpressionReferences,
   TemplateNodeType,
   transitionDefaultChild,
+  walkTemplate,
 } from "../../../../core/rule-authoring.js";
 import { diagnostics } from "../../diagnostics.js";
 import { findProperty, setupMacros, vueObjects } from "./component-objects.js";
@@ -26,8 +27,6 @@ import { createRule, FORWARDING_ROOT_TAGS, fallthroughRoots, isEmitListener } fr
 import { indexedScript } from "./vue-api.js";
 
 const RULE_ID = "vue/attrs/no-duplicate-attr-inheritance";
-
-const graphs = new WeakMap<object, ComponentUsageGraph>();
 
 interface SlotContent {
   name: string;
@@ -46,13 +45,12 @@ function rootAtOffset(offset: number, ctx: RuleContext) {
 // merges fallthrough attrs into a root that binds `$attrs` without doubling handlers: only inner
 // elements are defects. A component root passes the attrs on, and a renderless one drops them, so
 // a component root counts only when Doctor reads it down to an element.
-function duplicatesAttrs(offset: number, ctx: RuleContext) {
+async function duplicatesAttrs(offset: number, ctx: RuleContext) {
   const root = rootAtOffset(offset, ctx);
   if (!root) return false;
   if (bindsOnForwardedChild(root.element, offset, ctx.file.facts?.component?.emits)) return false;
   if (root.confidence === "proven") return true;
-  const graph = graphs.get(ctx.file);
-  if (!graph) return false;
+  const graph = await ctx.inventory.componentUsage();
   const file = ctx.file.path;
   const target = usageTarget(graph, file, root.element.loc.start.offset);
   const slot = slotAtOffset(root.element, offset);
@@ -262,42 +260,39 @@ export const noDuplicateAttrInheritance = createRule({
     requires: { template: true, vue: true, crossFile: true },
   },
   async create(ctx) {
-    const roots = fallthroughRoots(ctx.file.templateAst?.children ?? []);
-    if (roots.some(({ confidence }) => confidence !== "proven"))
-      graphs.set(ctx.file, await ctx.inventory.componentUsage());
+    const template = ctx.file.templateAst;
+    if (!template) return;
     const parents = new WeakMap<TemplateElementNode, TemplateParentNode>();
-    let inherits: boolean | undefined;
-    return {
-      template: {
-        element(node, parent) {
-          parents.set(node, parent);
-          for (const prop of node.props) {
-            if (
-              prop.type !== TemplateNodeType.DIRECTIVE ||
-              prop.name !== "bind" ||
-              prop.arg ||
-              !prop.exp
-            )
-              continue;
-            const expression = ctx.helpers.parseTemplateExpression(prop.exp);
-            const attrs =
-              expression &&
-              templateExpressionReferences(expression).find(({ id }) => id.name === "$attrs")?.id;
-            if (!attrs || shadowsAttrs(node, parents) || !duplicatesAttrs(attrs.start, ctx))
-              continue;
-            inherits ??= inheritsAttrs(ctx);
-            if (!inherits) return;
-            ctx.report(
-              diagnostics.VUE0030({
-                why: 'With `inheritAttrs` left on, Vue applies fallthrough attrs to the component root as well as to the inner element that binds `v-bind="$attrs"`. Classes and ids land on two elements, and bubbling listeners such as `@click` run twice: once on the inner element and again on the root.',
-                fix: 'Add `defineOptions({ inheritAttrs: false })` (or `inheritAttrs: false` in the component options) so attrs reach only the element that binds `v-bind="$attrs"`.',
-              }),
-              { range: ctx.range(attrs), fix: null },
-            );
-          }
-        },
-      },
-    };
+    const bindings: NodeOf<"Identifier">[] = [];
+    walkTemplate(template, (node, parent) => {
+      if (node.type !== TemplateNodeType.ELEMENT || !parent) return;
+      parents.set(node, parent);
+      for (const prop of node.props) {
+        if (
+          prop.type !== TemplateNodeType.DIRECTIVE ||
+          prop.name !== "bind" ||
+          prop.arg ||
+          !prop.exp
+        )
+          continue;
+        const expression = ctx.helpers.parseTemplateExpression(prop.exp);
+        const attrs =
+          expression &&
+          templateExpressionReferences(expression).find(({ id }) => id.name === "$attrs")?.id;
+        if (attrs && !shadowsAttrs(node, parents)) bindings.push(attrs);
+      }
+    });
+    if (!bindings.length || !inheritsAttrs(ctx)) return;
+    for (const attrs of bindings) {
+      if (!(await duplicatesAttrs(attrs.start, ctx))) continue;
+      ctx.report(
+        diagnostics.VUE0030({
+          why: 'With `inheritAttrs` left on, Vue applies fallthrough attrs to the component root as well as to the inner element that binds `v-bind="$attrs"`. Classes and ids land on two elements, and bubbling listeners such as `@click` run twice: once on the inner element and again on the root.',
+          fix: 'Add `defineOptions({ inheritAttrs: false })` (or `inheritAttrs: false` in the component options) so attrs reach only the element that binds `v-bind="$attrs"`.',
+        }),
+        { range: ctx.range(attrs), fix: null },
+      );
+    }
   },
 });
 

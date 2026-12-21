@@ -30,6 +30,29 @@ async function codes(rule: DoctorRule, source: string) {
   return result.diagnostics.map((diagnostic) => diagnostic.code);
 }
 
+test("a component root without an attrs binding needs no component graph", async () => {
+  const rule: DoctorRule = {
+    ...noDuplicateAttrInheritance,
+    create(ctx) {
+      return noDuplicateAttrInheritance.create({
+        ...ctx,
+        inventory: {
+          ...ctx.inventory,
+          componentUsage() {
+            throw new Error("Unexpected component graph read");
+          },
+        },
+      });
+    },
+  };
+  const result = await runRuleFixture({
+    rule,
+    framework: "vue",
+    files: { "app.vue": '<template><Panel><input v-bind="field" /></Panel></template>' },
+  });
+  expect(result.diagnostics).toEqual([]);
+});
+
 test("the bridged defect rules are in the recommended preset", () => {
   const recommended = vueRulePack.presets?.recommended ?? [];
   for (const rule of [
