@@ -149,10 +149,9 @@ function planFixes(items: Diagnostic[], sourceLength: number) {
     }
     if (valid && plan.size) plans.push([...plan.values()].sort(bySourceOrder));
   }
-  plans.sort((a, b) => bySourceOrder(a[0], b[0]));
-  const edits: FixEdit[] = [];
+  const accepted = new Set<FixEdit[]>();
   let active: FixEdit[] = [];
-  for (const plan of plans) {
+  for (const plan of plans.toSorted((a, b) => bySourceOrder(a[0], b[0]))) {
     // Earlier plans can extend into this one, but edits ending before it can never conflict again.
     active = active.filter((edit) => edit.range.end > plan[0].range.start);
     const fresh = plan.filter((edit) => !taken.has(editKey(edit)));
@@ -162,13 +161,19 @@ function planFixes(items: Diagnostic[], sourceLength: number) {
         active.some((other) => overlaps(edit, other)),
     );
     if (conflict) continue;
+    accepted.add(plan);
     for (const edit of fresh) {
       taken.add(editKey(edit));
       active.push(edit);
-      edits.push(edit);
     }
   }
-  return { edits, skipped: unique.size - taken.size + malformed };
+  // Same-offset insertions follow diagnostic order, independent of conflict priority.
+  const edits = new Map<string, FixEdit>();
+  for (const plan of plans) {
+    if (!accepted.has(plan)) continue;
+    for (const edit of plan) edits.set(editKey(edit), edit);
+  }
+  return { edits: [...edits.values()], skipped: unique.size - edits.size + malformed };
 }
 
 function editKey(edit: FixEdit): string {
