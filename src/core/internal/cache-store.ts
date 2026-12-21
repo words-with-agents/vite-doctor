@@ -64,7 +64,17 @@ export interface CacheRunStats {
   graphReused: boolean;
 }
 
-type StoredFacts = Omit<FileFacts, "fileId">;
+// Calls dominate the facts section. Store each range without repeating its field names.
+type StoredCall = [string] | [string, number, number, number, number];
+type StoredFacts = Omit<FileFacts, "fileId" | "calls"> & { calls: StoredCall[] };
+
+function isStoredCall(value: unknown): value is StoredCall {
+  return (
+    Array.isArray(value) &&
+    typeof value[0] === "string" &&
+    (value.length === 1 || (value.length === 5 && value.slice(1).every(Number.isSafeInteger)))
+  );
+}
 
 interface PersistOptions {
   files: number;
@@ -74,7 +84,7 @@ interface PersistOptions {
 export interface CachedFile {
   shape: number;
   gaps: EvidenceGap[];
-  facts(): StoredFacts | undefined;
+  facts(): Omit<FileFacts, "fileId"> | undefined;
 }
 
 export interface CacheStatus {
@@ -260,8 +270,18 @@ export class DoctorCache implements SourceInventoryMemo {
       facts: () => {
         const facts = ownValue(this.loadedFactsSection(), path);
         if (facts?.fileHash !== hash) return undefined;
+        if (!Array.isArray(facts.calls)) return undefined;
+        const calls: FileFacts["calls"] = [];
+        for (const call of facts.calls) {
+          if (!isStoredCall(call)) return undefined;
+          if (call.length === 1) calls.push({ name: call[0] });
+          else {
+            const [name, start, end, line, column] = call;
+            calls.push({ name, range: { start, end, line, column } });
+          }
+        }
         this.facts[path] = facts;
-        return facts;
+        return { ...facts, calls };
       },
     };
   }
@@ -277,7 +297,13 @@ export class DoctorCache implements SourceInventoryMemo {
     this.stats.filesParsed++;
     if (!this.enabled) return;
     this.files[path] = { hash, entry, shape, ...(gaps.length ? { gaps: [...gaps] } : {}) };
-    const { fileId: _fileId, ...stored } = facts;
+    const { fileId: _fileId, calls, ...rest } = facts;
+    const stored: StoredFacts = {
+      ...rest,
+      calls: calls.map(({ name, range }) =>
+        range ? [name, range.start, range.end, range.line, range.column] : [name],
+      ),
+    };
     // A retained store outlives the run, and File Facts can hold slices of source text or parser
     // buffers, so it keeps the stored form instead.
     this.facts[path] = residentStores
