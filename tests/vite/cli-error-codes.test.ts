@@ -1,7 +1,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "pathe";
-import { consola } from "consola";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { main } from "../../src/cli.ts";
 
@@ -120,7 +119,7 @@ for (const format of ["json", "agent", "sarif"]) {
 }
 
 test("human invocation errors retain their Diagnostic Code", async () => {
-  const error = vi.spyOn(consola, "error").mockImplementation(() => {});
+  const error = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
   const code = await main([
     fixture(),
     "--framework",

@@ -647,12 +647,7 @@ function verifyExports() {
     readFileSync(join(temporary, "node_modules/vite-doctor/package.json"), "utf8"),
   );
   // Every other dependency is bundled into dist, so a new entry here needs a reason.
-  assert.deepEqual(Object.keys(manifest.dependencies).sort(), [
-    "confbox",
-    "jiti",
-    "oxc-parser",
-    "typescript",
-  ]);
+  assert.deepEqual(Object.keys(manifest.dependencies).sort(), ["oxc-parser", "typescript"]);
   const subpaths = Object.keys(manifest.exports).filter((subpath) => subpath !== "./package.json");
   const specifiers = subpaths.map((subpath) =>
     subpath === "." ? manifest.name : `${manifest.name}/${subpath.slice(2)}`,

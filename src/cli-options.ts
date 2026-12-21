@@ -1,5 +1,4 @@
 import { statSync } from "node:fs";
-import { consola } from "consola";
 import type { DoctorReportFormat, DoctorRunOptions } from "./core/index.js";
 import { DOCTOR_ANALYSES, isDoctorAnalysis, parseAnalysesFlag } from "./core/internal/analyses.js";
 import { selectDoctorPresentation } from "./core/internal/agent-runtime.js";
@@ -144,7 +143,7 @@ export function writeCliError(
     );
     return;
   }
-  consola.error(failure.code ? `[${failure.code}] ${message}` : message);
+  process.stderr.write(`${failure.code ? `[${failure.code}] ${message}` : message}\n`);
 }
 
 export function isDirectory(path: string): boolean {

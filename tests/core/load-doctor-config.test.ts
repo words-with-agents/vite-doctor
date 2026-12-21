@@ -28,6 +28,11 @@ test.each([
   ["doctor.config.mjs", 'export default { extends: ["test/strict"] };'],
   ["doctor.config.cjs", 'module.exports = { extends: ["test/strict"] };'],
   ["doctor.config.mts", 'export default { extends: ["test/strict"] };'],
+  ["doctor.config.cts", 'module.exports = { extends: ["test/strict"] };'],
+  [
+    "doctor.config.ts",
+    'export default (): { extends: string[] } => ({ extends: ["test/strict"] });',
+  ],
   [".config/doctor.config.mjs", 'export default { extends: ["test/strict"] };'],
 ])("discovers %s by default", async (file, source) => {
   const root = fixture({ [file]: source });
@@ -47,10 +52,11 @@ test.each([
   }
 });
 
-test("plain Node CLI transforms TypeScript enums in explicit configs", () => {
+test("plain Node CLI strips TypeScript types in explicit configs", () => {
   const cwd = fixture({
     "package.json": '{"type":"module"}',
-    "doctor.config.ts": 'enum Mode { Auto = "auto" }; export default { extends: Mode.Auto }',
+    "doctor.config.ts":
+      'const extend: string = "auto"; export default { extends: extend as "auto" }',
   });
   const cli = fileURLToPath(new URL("../../dist/cli.mjs", import.meta.url));
   const output = execFileSync(
@@ -112,6 +118,28 @@ test("reloads a config file changed between calls", async () => {
   expect((await loadDoctorConfig({ cwd: root })).extends).toEqual([]);
   writeFileSync(join(root, "doctor.config.mjs"), 'export default { extends: "auto" };');
   expect((await loadDoctorConfig({ cwd: root })).extends).toBe("auto");
+});
+
+test.each(["cts", "ts"])("plain Node reloads CommonJS .%s configs", (ext) => {
+  const file = `doctor.config.${ext}`;
+  const cwd = fixture({
+    "package.json": '{"type":"commonjs"}',
+    [file]: "module.exports = { extends: [] };",
+  });
+  const loader = new URL("../../dist/config.mjs", import.meta.url);
+  const script = `
+    import { writeFileSync } from "node:fs";
+    import { loadDoctorConfig } from "${loader.href}";
+    const load = async () => (await loadDoctorConfig({ cwd: process.cwd() })).extends;
+    const before = await load();
+    writeFileSync("${file}", 'module.exports = { extends: "auto" };');
+    console.log(JSON.stringify([before, await load()]));
+  `;
+  const output = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
+    cwd,
+    encoding: "utf8",
+  });
+  expect(JSON.parse(output)).toEqual([[], "auto"]);
 });
 
 test("calls a config function", async () => {
