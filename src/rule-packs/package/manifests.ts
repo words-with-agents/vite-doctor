@@ -103,7 +103,8 @@ function readCatalogs(value: unknown): Map<string, Record<string, string>> {
     );
     catalogs.set(name, { ...catalogs.get(name), ...Object.fromEntries(strings) });
   };
-  add("default", value.catalog);
+  const catalog = value.catalog;
+  add("default", isRecord(catalog) && isRecord(catalog.entries) ? catalog.entries : catalog);
   if (isRecord(value.catalogs))
     for (const [name, entries] of Object.entries(value.catalogs)) add(name, entries);
   return catalogs;

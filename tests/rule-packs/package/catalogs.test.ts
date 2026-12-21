@@ -137,3 +137,20 @@ catalogs:
     expect(remaining.every((d) => !d.fix)).toBe(true);
   });
 });
+
+test("nested default catalogs check only packages under entries", async () => {
+  const yaml = "catalog: {entries: {vue: ^3, stale: ^1}, unused: prune}\n";
+  const manifest = { private: true, dependencies: { vue: "catalog:" } };
+  const files = { "pnpm-workspace.yaml": yaml };
+  expect(await diagnose(manifest, files)).toEqual([]);
+  const findings = await diagnose(manifest, files, { extends: ["package/strict"] });
+  expect(findings.map((d) => [d.code, yaml.slice(d.range!.start, d.range!.end)])).toEqual([
+    ["PKG0020", "stale: ^1"],
+  ]);
+});
+
+test("flat catalogs allow packages named entries and unused", async () => {
+  const manifest = { private: true, dependencies: { entries: "catalog:", unused: "catalog:" } };
+  const files = { "pnpm-workspace.yaml": "catalog: {entries: ^1, unused: ^2}\n" };
+  expect(await diagnose(manifest, files, { extends: ["package/strict"] })).toEqual([]);
+});

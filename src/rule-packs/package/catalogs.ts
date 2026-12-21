@@ -33,10 +33,12 @@ export function* catalogEntries(ctx: RuleContext) {
   const { root, pnpm, catalogs } = packageWorkspace(ctx);
   if (!pnpm || root !== ctx.project.root) return;
   const { file, text, document } = pnpm;
+  const nested = document.getIn(["catalog", "entries"], true);
+  const defaultEntries = isMap(nested) ? nested : document.get("catalog", true);
   for (const catalog of catalogs.keys()) {
     const entries =
       catalog === "default" && document.has("catalog")
-        ? document.get("catalog", true)
+        ? defaultEntries
         : document.getIn(["catalogs", catalog], true);
     if (!isMap(entries)) continue;
     for (const { key, value } of entries.items) {
