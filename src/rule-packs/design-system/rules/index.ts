@@ -1,6 +1,6 @@
 import { limitPerView } from "./limit-per-view.js";
 import { preferProjectComponent } from "./prefer-project-component.js";
-import { createDesignSystemRule } from "./shared.js";
+import { createDesignSystemRule } from "./rule.js";
 import { unreadableContract } from "./unreadable-contract.js";
 
 export { limitPerView, preferProjectComponent, unreadableContract };
