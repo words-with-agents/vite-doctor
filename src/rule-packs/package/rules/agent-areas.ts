@@ -120,9 +120,7 @@ export const agentAreas = createRule({
               sources: [file],
             }),
             {
-              ruleId: RULE_ID,
               severity: ctx.severity,
-              category: "configuration",
               file,
               range,
               confidence: "manifest-backed",

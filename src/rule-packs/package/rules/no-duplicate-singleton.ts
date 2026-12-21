@@ -156,9 +156,7 @@ export const noDuplicateSingleton = createRule({
                 sources: [`${manifestFile}:${range.line}:${range.column}`],
               }),
               {
-                ruleId: RULE_ID,
                 severity: ctx.severity,
-                category: "dependencies",
                 file: manifestFile,
                 range,
                 confidence: "manifest-backed",

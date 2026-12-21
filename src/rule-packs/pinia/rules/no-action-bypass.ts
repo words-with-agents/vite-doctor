@@ -33,7 +33,6 @@ import {
 
 type CollectionAt = (path: PropertyPath) => "array" | "map" | "set" | undefined;
 
-const RULE_ID = "pinia/state/no-action-bypass";
 const MAX_LISTED_WRITES = 3;
 
 interface StoreState {
@@ -53,7 +52,7 @@ interface AnalyzedStore {
 
 export const noActionBypass = createRule({
   meta: {
-    id: RULE_ID,
+    id: "pinia/state/no-action-bypass",
     title: "Write store state through the action that already writes it",
     description:
       "Report Pinia state that the store's own action writes, yet two or more other files write directly. One file writing directly is not reported.",
@@ -340,9 +339,7 @@ function report(
       fix: `Replace each direct write with a call to ${actionList}, or add an action to store "${id}" for a change it does not cover yet (such as a reset) and call that. ${keep}; do not copy it into components.`,
     }),
     {
-      ruleId: RULE_ID,
       severity: ctx.severity,
-      category: "state",
       file,
       range,
       confidence: matched.length ? "heuristic-medium" : "heuristic-high",

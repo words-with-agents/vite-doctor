@@ -9,11 +9,9 @@ import {
   packageWorkspace,
 } from "../manifests.js";
 
-const RULE_ID = "package/no-shadowed-doctor-script";
-
 export const noShadowedDoctorScript = createRule({
   meta: {
-    id: RULE_ID,
+    id: "package/no-shadowed-doctor-script",
     title: "Name the Doctor script so pnpm and npm do not shadow it",
     description:
       'Find a package.json script named "doctor" in a project that uses pnpm or npm, whose built-in `doctor` command runs instead of the script when it is called without `run`.',
@@ -71,9 +69,7 @@ export const noShadowedDoctorScript = createRule({
               sources: [`${item.file}:${range.line}:${range.column}`],
             }),
             {
-              ruleId: RULE_ID,
               severity: ctx.severity,
-              category: "configuration",
               file: item.file,
               range,
               confidence: unknownPnpmVersion ? "heuristic-medium" : "manifest-backed",

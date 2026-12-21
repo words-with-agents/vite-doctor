@@ -9,11 +9,9 @@ import {
   singletonMatcher,
 } from "../manifests.js";
 
-const RULE_ID = "package/no-pinned-singleton";
-
 export const noPinnedSingleton = createRule({
   meta: {
-    id: RULE_ID,
+    id: "package/no-pinned-singleton",
     title: "Declare singleton packages by range",
     description:
       "Find published workspace packages that declare an exact version of a package the app must load once, such as vue, nuxt, nitro, h3, vite, react or drizzle-orm, in peerDependencies, dependencies or optionalDependencies. catalog: and workspace: specifiers are resolved to the range pnpm publishes. Add packages with the singletons option.",
@@ -89,9 +87,7 @@ export const noPinnedSingleton = createRule({
                   sources: [`${item.file}:${range.line}:${range.column}`],
                 }),
                 {
-                  ruleId: RULE_ID,
                   severity: ctx.severity,
-                  category: "dependencies",
                   file: item.file,
                   range,
                   confidence: "manifest-backed",

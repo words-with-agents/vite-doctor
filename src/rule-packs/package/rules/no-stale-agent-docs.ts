@@ -4,11 +4,9 @@ import { agentDocs, docReferences, missingPaths, repositoryScripts } from "../ag
 import { diagnostics } from "../diagnostics.js";
 import { packageWorkspace } from "../manifests.js";
 
-const RULE_ID = "package/no-stale-agent-docs";
-
 export const noStaleAgentDocs = createRule({
   meta: {
-    id: RULE_ID,
+    id: "package/no-stale-agent-docs",
     title: "Keep agent docs pointing at files and scripts that exist",
     description:
       "Find backticked or linked paths and `pnpm run` or `npm run` scripts in AGENTS.md and CLAUDE.md that no longer exist in the repository.",
@@ -76,9 +74,7 @@ export const noStaleAgentDocs = createRule({
                 sources: [`${doc.file}:${range.line}:${range.column}`],
               }),
               {
-                ruleId: RULE_ID,
                 severity: ctx.severity,
-                category: "configuration",
                 file: doc.file,
                 range,
                 confidence: "heuristic-high",

@@ -383,9 +383,7 @@ function report(
       fix: `Destructure ${keys.join(", ")} from storeToRefs(store) (imported from pinia) and read them with .value in script${actions.length ? `; keep destructuring the actions ${actions.join(", ")} from the store` : ""}. Or read store.${keys[0]} where the value is used.`,
     }),
     {
-      ruleId: RULE_ID,
       severity: ctx.severity,
-      category: "state",
       file: call.file,
       range,
       confidence: call.byName ? "heuristic-medium" : "heuristic-high",
