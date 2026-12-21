@@ -56,6 +56,7 @@ import { projectRootPaths } from "./root-paths.js";
 import {
   collectRuleReplacements,
   loadInactiveRuleIds,
+  resolveBuiltinExtensions,
   resolvedConfig,
   resolveRuleConfigs,
   resolveRuleOverrides,
@@ -159,7 +160,14 @@ export interface ResolvedRuleOverride {
 }
 
 export async function createScanSession(
-  input: DoctorRunOptions & { [loadInactiveRuleIds]?: () => Promise<ReadonlySet<string>> },
+  input: DoctorRunOptions & {
+    [loadInactiveRuleIds]?: () => Promise<ReadonlySet<string>>;
+    [resolveBuiltinExtensions]?: (
+      project: ProjectInfo,
+      config: DoctorConfig,
+      options: DoctorRunOptions,
+    ) => Promise<DoctorExtension[]>;
+  },
 ): Promise<ScanSession> {
   // Nuxt manifests, Vite module ids and the shell's working directory all name real paths.
   const { root, resolvePath } = projectRootPaths(
@@ -195,8 +203,15 @@ export async function createScanSession(
   sessionBase.config = config;
   if (config.guards) project.guards = config.guards;
   const fromConfig = config.extensions === options.config?.extensions;
+  const builtinExtensions = options[resolveBuiltinExtensions]
+    ? await options[resolveBuiltinExtensions](project, config, options)
+    : [];
   const registry = await collectRulePacks(
-    [...(fromConfig ? [] : (config.extensions ?? [])), ...(options.extensions ?? [])],
+    [
+      ...(fromConfig ? [] : (config.extensions ?? [])),
+      ...builtinExtensions,
+      ...(options.extensions ?? []),
+    ],
     fromConfig ? config.extensions : undefined,
   );
   // A source's evidence is stored under its name, next to what contributors return. Only a source

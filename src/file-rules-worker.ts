@@ -4,7 +4,7 @@ import {
   type FileRuleWorkerMessage,
   type FileRuleWorkerPlan,
 } from "./core/internal/file-rule-shards.js";
-import { viteDoctorExtensions } from "./doctor.js";
+import { resolveRunBuiltinExtensions } from "./doctor.js";
 
 if (!parentPort) throw new Error("file-rules-worker runs only as a worker thread.");
 const port = parentPort;
@@ -15,7 +15,12 @@ const send = (message: FileRuleWorkerMessage) => port.postMessage(message);
 try {
   await runFileRuleShard(
     plan,
-    await viteDoctorExtensions({ root: plan.root, framework: plan.framework }),
+    await resolveRunBuiltinExtensions(plan.project, plan.config, {
+      root: plan.root,
+      framework: plan.framework,
+      extends: plan.extends,
+      rules: plan.rules,
+    }),
     send,
   );
 } catch (error) {

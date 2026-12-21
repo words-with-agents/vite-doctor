@@ -2,7 +2,13 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
 import { afterEach, expect, test } from "vite-plus/test";
-import { cleanViteDoctorCache, runViteDoctor, viteDoctorExtensions } from "../../src/doctor.ts";
+import { detectProject } from "../../src/core/index.ts";
+import {
+  cleanViteDoctorCache,
+  resolveRunBuiltinExtensions,
+  runViteDoctor,
+  viteDoctorExtensions,
+} from "../../src/doctor.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -104,4 +110,47 @@ test("cache cleaning uses the automatically selected optional Nuxt framework", a
   await cleanViteDoctorCache(root);
   expect(existsSync(join(root, ".nuxt/doctor/cache"))).toBe(false);
   expect(existsSync(join(root, ".vite-doctor/cache"))).toBe(true);
+});
+
+test("doctor runs load only activated or explicitly referenced optional Rule Packs", async () => {
+  const root = fixture(
+    { dependencies: { vite: "^8.0.0" } },
+    { "main.js": "export const x = 1;\n" },
+  );
+  const project = await detectProject(root, "auto");
+  const names = (extensions: Awaited<ReturnType<typeof resolveRunBuiltinExtensions>>) =>
+    extensions.map((extension) => extension.name);
+
+  expect(names(await resolveRunBuiltinExtensions(project, {}, { root }))).toEqual([
+    "vite-doctor/builtin-vite",
+  ]);
+  expect(
+    names(
+      await resolveRunBuiltinExtensions(
+        project,
+        {},
+        { root, extends: ["auto", "package/recommended"] },
+      ),
+    ),
+  ).toEqual(["vite-doctor/builtin-package", "vite-doctor/builtin-vite"]);
+  expect(
+    names(
+      await resolveRunBuiltinExtensions(
+        project,
+        {
+          rules: { "pinia/no-store-destructure": "warn", "package/no-phantom-dependencies": "off" },
+        },
+        { root },
+      ),
+    ),
+  ).toEqual(["vite-doctor/builtin-vite", "vite-doctor/builtin-pinia"]);
+  expect(names(await resolveRunBuiltinExtensions(project, {}, { root, rules: "h3/*" }))).toEqual([
+    "vite-doctor/builtin-vite",
+    "vite-doctor/builtin-h3",
+  ]);
+  expect(
+    names(
+      await resolveRunBuiltinExtensions(project, {}, { root, extends: ["missing/recommended"] }),
+    ),
+  ).toContain("vite-doctor/builtin-package");
 });

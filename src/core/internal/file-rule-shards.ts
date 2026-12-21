@@ -62,6 +62,7 @@ export interface FileRuleWorkerPlan {
   project: ProjectInfo;
   config: DoctorConfig;
   extends: DoctorRunOptions["extends"];
+  rules?: DoctorRunOptions["rules"];
   contextKey: string;
   /** Keys of the Rules the main thread offers to the workers. */
   ruleKeys: string[];
@@ -130,6 +131,7 @@ export function startFileRuleWorkers(session: ScanSession): FileRuleWorkers | un
     project: session.project,
     config,
     extends: session.options.extends,
+    rules: session.options.rules,
     contextKey: session.contextKey,
     ruleKeys: keys,
     ruleConfigs: session.ruleConfigs,

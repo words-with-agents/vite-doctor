@@ -30,6 +30,7 @@ const workspaceRuleIds: ReadonlySet<string> = new Set(
 );
 
 export const loadInactiveRuleIds = Symbol("loadInactiveRuleIds");
+export const resolveBuiltinExtensions = Symbol("resolveBuiltinExtensions");
 
 export function ruleSelectors(rules: DoctorRunOptions["rules"]): string[] {
   return (

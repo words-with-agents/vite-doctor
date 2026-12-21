@@ -149,16 +149,7 @@ export interface McpIndentedJson {
   helper?: { file: string; displayPath: string; range: SourceRange };
 }
 
-export const MCP_PACKAGES = [
-  "h3-mcp",
-  "okmcp",
-  "nitro-mcp-toolkit",
-  "@nuxtjs/mcp-toolkit",
-  "@vite-hub/mcp",
-  "vite-hub",
-  "@modelcontextprotocol/sdk",
-  "@modelcontextprotocol/server",
-];
+export { MCP_PACKAGES } from "../packages.js";
 
 export function toolLabel(tool: McpToolDefinition): string {
   return tool.name ? `"${tool.name.value}"` : `in ${tool.displayPath}`;
