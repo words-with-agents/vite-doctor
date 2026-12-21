@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import tsManifest from "typescript/package.json" with { type: "json" };
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -305,6 +306,16 @@ function installTypeScript(root: string): void {
   const directory = join(root, "node_modules", "typescript");
   mkdirSync(directory, { recursive: true });
   writeFileSync(join(directory, "package.json"), JSON.stringify(tsManifest));
+  if (import.meta.url.endsWith(".ts")) return;
+  const lookup = createRequire(join(process.cwd(), "package.json"));
+  let file: string;
+  try {
+    file = lookup.resolve("typescript/lib/typescript.js");
+  } catch {
+    return;
+  }
+  mkdirSync(join(directory, "lib"));
+  copyFileSync(file, join(directory, "lib/typescript.js"));
 }
 
 /** Returns the paths it created, outermost first, so a run can remove exactly its own files. */

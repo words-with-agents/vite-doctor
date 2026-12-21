@@ -1,3 +1,4 @@
+import tsManifest from "typescript/package.json" with { type: "json" };
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, relative, resolve } from "pathe";
@@ -7,12 +8,12 @@ import { loadTypeScript, loadVueCompilerSfc } from "./lazy-parsers.js";
 const TYPESCRIPT_GAP_SOURCE = "vite-doctor/typescript";
 
 // A static scan can read the project's version, but only Doctor's matching compiler is trusted.
-export function loadProjectTypeScript(root: string): ReturnType<typeof loadTypeScript> | undefined {
+export function loadProjectTypeScript(root: string): ReturnType<typeof loadTypeScript> {
   try {
     const lookup = createRequire(join(resolve(root), "package.json"));
     const manifest = lookup.resolve("typescript/package.json");
     const { name, version } = JSON.parse(readFileSync(manifest, "utf8"));
-    if (name === "typescript" && version === loadTypeScript().version) return loadTypeScript();
+    if (name === "typescript" && version === tsManifest.version) return loadTypeScript(manifest);
   } catch {
     // Missing or unreadable metadata leaves type evidence incomplete.
   }
