@@ -12,7 +12,6 @@ import {
 import { sha256 } from "../../../core/internal/utils.js";
 import type { NodeOf } from "../../../core/ast.js";
 import { mcpDiagnosticRegistry } from "../diagnostics.js";
-import { readMcpTools } from "./inventory/read.js";
 
 export function definedToolFingerprint(
   ctx: RuleContext,
@@ -296,7 +295,7 @@ const inventories = new WeakMap<object, Promise<McpToolDefinition[]>>();
 function collectMcpTools(ctx: RuleContext): Promise<McpToolDefinition[]> {
   let inventory = inventories.get(ctx.project);
   if (!inventory) {
-    inventory = readMcpTools(ctx);
+    inventory = import("./inventory/read.js").then(({ readMcpTools }) => readMcpTools(ctx));
     inventories.set(ctx.project, inventory);
   }
   return inventory;
