@@ -13,6 +13,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { brotliDecompressSync } from "node:zlib";
 
 import { installProjectTypeScript } from "./project-typescript.ts";
 
@@ -466,11 +467,13 @@ function verifyLightweightEntries() {
   const analyzers = ["typescript", "vite-doctor/dist/vendor"];
   // The bundled @shadcn/lint chunk has a hashed name, so find it by the worker it starts.
   const dist = join(temporary, "node_modules/vite-doctor/dist");
-  const shadcnChunks = readdirSync(dist).filter(
-    (file) =>
-      file.endsWith(".mjs") &&
-      readFileSync(join(dist, file), "utf8").includes("tailwind-worker.js"),
-  );
+  const shadcnChunks = readdirSync(dist)
+    .filter(
+      (file) =>
+        file.endsWith(".mjs.br") &&
+        brotliDecompressSync(readFileSync(join(dist, file))).includes("tailwind-worker.js"),
+    )
+    .map((file) => file.slice(0, -3));
   assert.equal(shadcnChunks.length, 1, "@shadcn/lint should be bundled into one lazy chunk");
   const hooks = join(temporary, "record-analyzers.mjs");
   writeFileSync(

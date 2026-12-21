@@ -1,10 +1,22 @@
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { posix } from "node:path";
+import { brotliCompressSync } from "node:zlib";
 import { minifySync } from "vite";
 import { defineConfig } from "tsdown";
 import { sha256 } from "./src/core/internal/utils.ts";
 
 const compiler = readFileSync(new URL(import.meta.resolve("typescript")), "utf8");
+
+function compressModule(fileName: string, code: string, names: string[]) {
+  const loader = posix.relative(posix.dirname(fileName), "load-compressed.mjs");
+  const bindings = names.map((name, i) => `${name}:e${i}`).join(",");
+  const exports = names.map((name, i) => `e${i} as ${name}`).join(",");
+  return {
+    asset: { type: "asset" as const, fileName: fileName + ".br", source: brotliCompressSync(code) },
+    facade: `import{load}from"./${loader}";const{${bindings}}=load(import.meta.url);export{${exports}};`,
+  };
+}
 
 export default defineConfig({
   clean: true,
@@ -78,6 +90,29 @@ export default defineConfig({
     onlyImport: ["nuxt", "vite"],
   },
   plugins: [
+    {
+      name: "compress-modules",
+      generateBundle(_, bundle) {
+        this.emitFile({
+          type: "asset",
+          fileName: "load-compressed.mjs",
+          source: readFileSync("src/load-compressed.mjs"),
+        });
+        for (const chunk of Object.values(bundle)) {
+          // Keep executable entries and small modules on Node's normal loading path.
+          if (
+            chunk.type !== "chunk" ||
+            !chunk.fileName.endsWith(".mjs") ||
+            !chunk.exports.length ||
+            chunk.code.length < 8000
+          )
+            continue;
+          const { asset, facade } = compressModule(chunk.fileName, chunk.code, chunk.exports);
+          this.emitFile(asset);
+          chunk.code = facade;
+        }
+      },
+    },
     {
       // Oxc loads its visitor and raw transfer decoders relative to the parser at runtime.
       // Keep that layout, leaving out the browser, workerd and experimental lazy AST builds.
