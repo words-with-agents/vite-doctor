@@ -1,10 +1,31 @@
 import { createRule } from "../../../core/index.js";
 import { isRecord } from "../../../core/internal/utils.js";
-import { catalogDependencies, catalogEntries, catalogEvidence } from "../catalogs.js";
+import {
+  catalogDependencies,
+  catalogEntries,
+  catalogEvidence,
+  catalogOverride,
+} from "../catalogs.js";
 import { report } from "../diagnostics.js";
-import { catalogName, packageWorkspace } from "../manifests.js";
+import { catalogName, inRunScope, packageWorkspace } from "../manifests.js";
 
 const RULE_ID = "package/no-unused-catalog-entry";
+
+function* scriptCatalogs(scripts: unknown) {
+  if (!isRecord(scripts)) return;
+  for (const script of Object.values(scripts)) {
+    if (typeof script !== "string") continue;
+    for (const command of script.split(/[;&|\n]/)) {
+      const match = /^\s*(?:pnx|pnpx|pnpm\s+dlx)\s+(?:--package[= ])?["']?([^\s"']+)/.exec(command);
+      if (!match) continue;
+      const specifier = match[1];
+      const at = specifier.indexOf("@", 1);
+      if (at < 0) continue;
+      const catalog = catalogName(specifier.slice(at + 1));
+      if (catalog) yield { catalog, name: specifier.slice(0, at) };
+    }
+  }
+}
 
 export const noUnusedCatalogEntry = createRule({
   meta: {
@@ -46,17 +67,16 @@ export const noUnusedCatalogEntry = createRule({
           used.set(catalog, names);
         }
         for (const { catalog, name } of catalogDependencies(ctx)) if (catalog) use(catalog, name);
+        for (const item of packages) {
+          if (!inRunScope(item)) continue;
+          for (const { catalog, name } of scriptCatalogs(item.manifest.scripts)) use(catalog, name);
+        }
         const settings = packages.find((item) => item.root === ".")?.manifest.pnpm;
         for (const overrides of [pnpm.overrides, isRecord(settings) && settings.overrides]) {
           if (!isRecord(overrides)) continue;
           for (const [selector, value] of Object.entries(overrides)) {
-            if (typeof value !== "string") continue;
-            const catalog = catalogName(value);
-            if (!catalog) continue;
-            // A selector may include a parent and a version range, e.g. parent>@org/d@>=2.
-            const dependency = selector.split(/(?<!@)>(?=[@a-zA-Z_])/).at(-1)!;
-            const at = dependency.indexOf("@", 1);
-            use(catalog, at < 0 ? dependency : dependency.slice(0, at));
+            const reference = catalogOverride(selector, value);
+            if (reference) use(reference.catalog, reference.name);
           }
         }
         for (const { catalog, name, version, file, range } of catalogEntries(ctx)) {

@@ -20,6 +20,16 @@ export function* catalogDependencies(ctx: RuleContext) {
   }
 }
 
+export function catalogOverride(selector: string, specifier: unknown) {
+  if (typeof specifier !== "string") return;
+  const catalog = catalogName(specifier);
+  if (!catalog) return;
+  // A selector may include a parent and a version range, e.g. parent>@org/d@>=2.
+  const dependency = selector.split(/(?<!@)>(?=[@a-zA-Z_])/).at(-1)!;
+  const at = dependency.indexOf("@", 1);
+  return { catalog, name: at < 0 ? dependency : dependency.slice(0, at), specifier };
+}
+
 export function catalogEvidence(file: string, range: SourceRange, summary: string) {
   return {
     file,

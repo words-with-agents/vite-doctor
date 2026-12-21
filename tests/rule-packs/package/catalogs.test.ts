@@ -77,7 +77,7 @@ test("member runs resolve parent catalogs without reporting siblings or workspac
     {},
     {
       "pnpm-workspace.yaml":
-        'packages: ["packages/*"]\ncatalogs: {default: {a: ^1, b: ^2}, ui: {b: ^2}}',
+        'packages: ["packages/*"]\ncatalogs: {default: {a: ^1, b: ^2}, ui: {b: ^2}}\noverrides: {x: "catalog:missing"}',
       "packages/app/package.json": JSON.stringify({
         dependencies: { a: "catalog:", missing: "catalog:ui" },
       }),
@@ -153,4 +153,50 @@ test("flat catalogs allow packages named entries and unused", async () => {
   const manifest = { private: true, dependencies: { entries: "catalog:", unused: "catalog:" } };
   const files = { "pnpm-workspace.yaml": "catalog: {entries: ^1, unused: ^2}\n" };
   expect(await diagnose(manifest, files, { extends: ["package/strict"] })).toEqual([]);
+});
+
+test("strict counts catalog packages run by pnx in workspace scripts", async () => {
+  const yaml = `packages: ["packages/*"]
+catalog: {shx: ^0.4.0, stale: ^1}
+catalogs:
+  tools: {"@org/cli": ^2, shx: ^1}
+`;
+  const findings = await diagnose(
+    {
+      private: true,
+      scripts: { clean: "pnx shx@catalog: rm -rf dist", info: "echo pnx stale@catalog:" },
+    },
+    {
+      "pnpm-workspace.yaml": yaml,
+      "packages/app/package.json": JSON.stringify({
+        scripts: { build: 'pnpm build:app && pnpm dlx "@org/cli@catalog:tools" build' },
+      }),
+    },
+    { extends: ["package/strict"] },
+  );
+  expect(findings.map((d) => [d.code, yaml.slice(d.range!.start, d.range!.end)])).toEqual([
+    ["PKG0020", "stale: ^1"],
+    ["PKG0020", "shx: ^1"],
+  ]);
+});
+
+test("recommended locates broken catalog references in workspace overrides", async () => {
+  const yaml = `catalog: {a: ^1}
+catalogs: {tools: {"@org/cli": ^2}}
+overrides:
+  a: "catalog:"
+  "parent>@org/cli@>=2": catalog:tools
+  b: catalog:missing
+  "parent>@org/other@^2": "catalog:tools"
+  c: ^1
+`;
+  const findings = await diagnose({ private: true }, { "pnpm-workspace.yaml": yaml });
+  expect(findings.map((d) => [d.code, yaml.slice(d.range!.start, d.range!.end)])).toEqual([
+    ["PKG0019", "b: catalog:missing"],
+    ["PKG0019", '"parent>@org/other@^2": "catalog:tools"'],
+  ]);
+  for (const d of findings) {
+    expect(d.file).toMatch(/pnpm-workspace\.yaml$/);
+    expect(d.evidence?.[0]).toMatchObject({ kind: "manifest", file: d.file, range: d.range });
+  }
 });
