@@ -3,9 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "pathe";
 import { expect, test } from "vite-plus/test";
-import { createRule, type DoctorRule, type ImportGraph } from "../../src/core/index.ts";
+import { createRule } from "../../src/core/index.ts";
 import { runViteDoctor } from "../../src/doctor.ts";
 import { runRuleFixture } from "../../src/testkit.ts";
+import { captureImportGraph } from "./fixture-graph.ts";
 
 const cycleRule = "workspace/dead-code/circular-dependency";
 
@@ -124,34 +125,6 @@ test("the fingerprint follows the cycle members, not import order", async () => 
   expect(reordered!.related![0]!.line).toBe(3);
   expect(reordered!.fingerprint).toBe(first!.fingerprint);
 });
-
-function captureImportGraph(): { rule: DoctorRule; graph: () => ImportGraph } {
-  let captured: ImportGraph | undefined;
-  const rule = createRule({
-    meta: {
-      id: "test/import-graph",
-      title: "Capture the import graph",
-      category: "architecture",
-      severity: "info",
-      execution: "workspace",
-      cacheScope: "none",
-    },
-    create(ctx) {
-      return {
-        async onWorkspaceEnd() {
-          captured = await ctx.inventory.importGraph();
-        },
-      };
-    },
-  });
-  return {
-    rule,
-    graph: () => {
-      if (!captured) throw new Error("The capture Rule did not run.");
-      return captured;
-    },
-  };
-}
 
 test("Rules read files, edges, importers, and cycles from ctx.inventory.importGraph()", async () => {
   const { rule, graph } = captureImportGraph();

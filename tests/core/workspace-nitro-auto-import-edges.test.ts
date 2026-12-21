@@ -5,12 +5,13 @@ import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { dirname, join, relative } from "pathe";
 import { expect, test, vi } from "vite-plus/test";
-import { createRule, type ImportGraph, type RuntimeTarget } from "../../src/core/index.ts";
+import type { RuntimeTarget } from "../../src/core/index.ts";
 import { runViteDoctor } from "../../src/doctor.ts";
 import { captureNitroAutoImportScan } from "../../src/core/internal/nitro-auto-import-scan.ts";
 import { createUnimport } from "unimport";
 import nuxtDoctorModule from "../../src/rule-packs/nuxt/module.ts";
 import { fixtureExtension } from "./fixture-extension.ts";
+import { captureImportGraph } from "./fixture-graph.ts";
 
 const cycleRule = "workspace/dead-code/circular-dependency";
 
@@ -85,24 +86,7 @@ function writeFixture(root: string, files: Record<string, string>) {
 }
 
 async function analyze(root: string, hostExtensions = false, runtimeTarget?: RuntimeTarget) {
-  let graph: ImportGraph | undefined;
-  const capture = createRule({
-    meta: {
-      id: "test/import-graph",
-      title: "Capture the import graph",
-      category: "architecture",
-      severity: "info",
-      execution: "workspace",
-      cacheScope: "none",
-    },
-    create(ctx) {
-      return {
-        async onWorkspaceEnd() {
-          graph = await ctx.inventory.importGraph();
-        },
-      };
-    },
-  });
+  const capture = captureImportGraph();
   const result = await runViteDoctor({
     root,
     framework: "nuxt",
@@ -111,9 +95,9 @@ async function analyze(root: string, hostExtensions = false, runtimeTarget?: Run
     cache: false,
     hostExtensions,
     runtimeTarget,
-    extensions: [fixtureExtension("capture", capture)],
+    extensions: [fixtureExtension("capture", capture.rule)],
   });
-  if (!graph) throw new Error("The capture Rule did not run.");
+  const graph = capture.graph();
   const rel = (file?: string) => file && relative(root, file);
   return {
     cycles: result.diagnostics
