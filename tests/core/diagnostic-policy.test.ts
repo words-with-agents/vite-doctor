@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { afterEach, expect, test } from "vite-plus/test";
+import type { Diagnostic } from "../../src/core/primitives.ts";
 import { applyDiagnosticPolicy } from "../../src/core/internal/diagnostic-policy.ts";
 import { normalizeDiagnosticFromRuleCode } from "../../src/core/internal/diagnostics.ts";
 
@@ -37,6 +38,10 @@ function finding(file: string, line?: number) {
   });
 }
 
+function applyPolicy(root: string, ...diagnostics: Diagnostic[]) {
+  return applyDiagnosticPolicy({ root, config: {}, options: {}, diagnostics });
+}
+
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -51,12 +56,7 @@ test.each([1, 2, 4])("next-line suppression does not hide a diagnostic on line %
     ].join("\n"),
   );
   const diagnostic = finding(file, line);
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [diagnostic],
-  });
+  const result = applyPolicy(root, diagnostic);
   expect(result.diagnostics).toEqual([diagnostic]);
   expect(result.suppressedDiagnostics).toEqual([]);
 });
@@ -67,12 +67,7 @@ test.each(["\n", "\r\n"])("next-line suppression applies to its target line with
       newline,
     ),
   );
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [finding(file, 2)],
-  });
+  const result = applyPolicy(root, finding(file, 2));
   expect(result.diagnostics).toEqual([]);
   expect(result.suppressedDiagnostics).toMatchObject([
     { suppressionReason: "intentional fixture" },
@@ -87,12 +82,7 @@ test("an unrelated directive does not mask the next-line suppression for this ru
       "const ignored = 2;",
     ].join("\n"),
   );
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [finding(file, 3)],
-  });
+  const result = applyPolicy(root, finding(file, 3));
   expect(result.diagnostics).toEqual([]);
   expect(result.suppressedDiagnostics).toMatchObject([
     { suppressionReason: "intentional fixture" },
@@ -104,24 +94,14 @@ test("next-line suppression does not hide a diagnostic without a source range", 
     "// doctor-disable-next-line * -- intentional fixture\nconst ignored = 2;",
   );
   const diagnostic = finding(file);
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [diagnostic],
-  });
+  const result = applyPolicy(root, diagnostic);
   expect(result.diagnostics).toEqual([diagnostic]);
 });
 
 test("diagnostics for missing source files remain reportable", () => {
   const { root, file } = fixture();
   const diagnostic = finding(file);
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [diagnostic],
-  });
+  const result = applyPolicy(root, diagnostic);
   expect(result.diagnostics).toEqual([diagnostic]);
 });
 
@@ -141,12 +121,7 @@ test("plain inline suppressions still apply to nearby diagnostics", () => {
   const { root, file } = fixture(
     "const ignored = 2; // doctor-disable test/example -- intentional fixture",
   );
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [finding(file, 1)],
-  });
+  const result = applyPolicy(root, finding(file, 1));
   expect(result.diagnostics).toEqual([]);
   expect(result.suppressedDiagnostics).toMatchObject([
     { suppressionReason: "intentional fixture" },
@@ -157,12 +132,7 @@ test("line comment suppressions may omit whitespace after the delimiter", () => 
   const { root, file } = fixture(
     "const ignored = 2; //doctor-disable test/example -- intentional fixture",
   );
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [finding(file, 1)],
-  });
+  const result = applyPolicy(root, finding(file, 1));
   expect(result.diagnostics).toEqual([]);
   expect(result.suppressedDiagnostics).toMatchObject([
     { suppressionReason: "intentional fixture" },
@@ -174,12 +144,7 @@ test("suppression text inside string literals does not hide diagnostics", () => 
     'const text = "doctor-disable test/example -- this is data";\nconst value = 1;',
   );
   const diagnostic = finding(file, 1);
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [diagnostic],
-  });
+  const result = applyPolicy(root, diagnostic);
   expect(result.diagnostics).toEqual([diagnostic]);
   expect(result.suppressedDiagnostics).toEqual([]);
 });
@@ -190,26 +155,16 @@ test.each([
 ])("suppression text inside multiline literals does not hide diagnostics", (text) => {
   const { root, file } = fixture(text);
   const diagnostic = finding(file, 1);
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [diagnostic],
-  });
+  const result = applyPolicy(root, diagnostic);
   expect(result.diagnostics).toEqual([diagnostic]);
   expect(result.suppressedDiagnostics).toEqual([]);
 });
 
 test("multiline block comments map directives to their source line", () => {
-  const block = fixture(
+  const { root, file } = fixture(
     "/*\n * doctor-disable test/example -- block reason\n */\nconst value = 1;",
   );
-  const result = applyDiagnosticPolicy({
-    root: block.root,
-    config: {},
-    options: {},
-    diagnostics: [finding(block.file, 4)],
-  });
+  const result = applyPolicy(root, finding(file, 4));
   expect(result.diagnostics).toEqual([]);
   expect(result.suppressedDiagnostics).toMatchObject([{ suppressionReason: "block reason" }]);
 });
@@ -218,12 +173,7 @@ test("one-line block comment suppressions exclude the closing delimiter", () => 
   const { root, file } = fixture(
     "const value = 1; /* doctor-disable test/example -- block reason */",
   );
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [finding(file, 1)],
-  });
+  const result = applyPolicy(root, finding(file, 1));
   expect(result.diagnostics).toEqual([]);
   expect(result.suppressedDiagnostics).toMatchObject([{ suppressionReason: "block reason" }]);
 });
@@ -241,12 +191,7 @@ test("HTML comments in Vue SFCs support suppressions", () => {
     ].join("\n"),
     "app.vue",
   );
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [finding(file, 3)],
-  });
+  const result = applyPolicy(root, finding(file, 3));
   expect(result.diagnostics).toEqual([]);
   expect(result.suppressedDiagnostics).toMatchObject([{ suppressionReason: "html reason" }]);
 });
@@ -267,12 +212,7 @@ test.each(["tsx", "jsx", "TSX", "JSX"])(
       ].join("\n"),
       "app.vue",
     );
-    const result = applyDiagnosticPolicy({
-      root,
-      config: {},
-      options: {},
-      diagnostics: [finding(file, 3), finding(file, 6)],
-    });
+    const result = applyPolicy(root, finding(file, 3), finding(file, 6));
     expect(result.diagnostics).toEqual([]);
     expect(result.suppressedDiagnostics).toMatchObject([
       { suppressionReason: "template reason" },
@@ -292,12 +232,7 @@ test("commented script tags do not change Vue script language", () => {
     ].join("\n"),
     "app.vue",
   );
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [finding(file, 4)],
-  });
+  const result = applyPolicy(root, finding(file, 4));
   expect(result.diagnostics).toEqual([]);
   expect(result.suppressedDiagnostics).toMatchObject([{ suppressionReason: "type assertion" }]);
 });
@@ -313,12 +248,7 @@ test("multiline Vue HTML next-line suppressions target the following source line
     ].join("\n"),
     "app.vue",
   );
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [finding(file, 4)],
-  });
+  const result = applyPolicy(root, finding(file, 4));
   expect(result.diagnostics).toEqual([]);
   expect(result.suppressedDiagnostics).toMatchObject([{ suppressionReason: "html next line" }]);
 });
@@ -334,12 +264,7 @@ test("comment-like HTML text in a Vue script string does not suppress diagnostic
     "app.vue",
   );
   const diagnostic = finding(file, 3);
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [diagnostic],
-  });
+  const result = applyPolicy(root, diagnostic);
   expect(result.diagnostics).toEqual([diagnostic]);
   expect(result.suppressedDiagnostics).toEqual([]);
 });
@@ -357,12 +282,7 @@ test("suppression text in a Vue template literal does not suppress diagnostics",
     "app.vue",
   );
   const diagnostic = finding(file, 5);
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [diagnostic],
-  });
+  const result = applyPolicy(root, diagnostic);
   expect(result.diagnostics).toEqual([diagnostic]);
   expect(result.suppressedDiagnostics).toEqual([]);
 });
@@ -377,24 +297,14 @@ test("Vue script next-line suppression applies to the following source line", ()
     ].join("\n"),
     "app.vue",
   );
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [finding(file, 3)],
-  });
+  const result = applyPolicy(root, finding(file, 3));
   expect(result.diagnostics).toEqual([]);
   expect(result.suppressedDiagnostics).toMatchObject([{ suppressionReason: "next line" }]);
 });
 
 test("a suppression without a reason suppresses nothing", () => {
   const { root, file } = fixture("// doctor-disable-next-line test/example\nconst ignored = 2;");
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [finding(file, 2)],
-  });
+  const result = applyPolicy(root, finding(file, 2));
   expect(result.suppressedDiagnostics).toEqual([]);
   expect(result.diagnostics).toHaveLength(1);
 });
@@ -426,12 +336,7 @@ test.each([
     ].join("\n"),
   );
   const target = between.length + 2;
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [finding(file, target), finding(file, target + 1)],
-  });
+  const result = applyPolicy(root, finding(file, target), finding(file, target + 1));
   expect(result.diagnostics).toMatchObject([{ range: { line: target + 1 } }]);
   expect(result.suppressedDiagnostics).toMatchObject([
     { range: { line: target }, suppressionReason: "intentional fixture" },
@@ -447,12 +352,7 @@ test("next-line suppression does not hide a diagnostic on a skipped comment line
     ].join("\n"),
   );
   const diagnostic = finding(file, 2);
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [diagnostic],
-  });
+  const result = applyPolicy(root, diagnostic);
   expect(result.diagnostics).toEqual([diagnostic]);
 });
 
@@ -467,12 +367,7 @@ test("next-line suppression skips Vue template comments before its target line",
     ].join("\n"),
     "app.vue",
   );
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [finding(file, 4)],
-  });
+  const result = applyPolicy(root, finding(file, 4));
   expect(result.diagnostics).toEqual([]);
   expect(result.suppressedDiagnostics).toMatchObject([{ suppressionReason: "html next line" }]);
 });
@@ -491,12 +386,7 @@ test("next-line suppression skips stacked JSX comments before its target line", 
     ].join("\n"),
     "view.tsx",
   );
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [finding(file, 5), finding(file, 6)],
-  });
+  const result = applyPolicy(root, finding(file, 5), finding(file, 6));
   expect(result.diagnostics).toMatchObject([{ range: { line: 6 } }]);
   expect(result.suppressedDiagnostics).toMatchObject([
     { range: { line: 5 }, suppressionReason: "jsx next line" },
@@ -512,12 +402,7 @@ test("next-line suppression targets a line that holds only an empty object", () 
       ")",
     ].join("\n"),
   );
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [finding(file, 3)],
-  });
+  const result = applyPolicy(root, finding(file, 3));
   expect(result.diagnostics).toEqual([]);
 });
 
@@ -529,12 +414,7 @@ test("next-line suppression treats a block comment inside an ordinary block as c
       "const after = 3;",
     ].join("\n"),
   );
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [finding(file, 2), finding(file, 3)],
-  });
+  const result = applyPolicy(root, finding(file, 2), finding(file, 3));
   expect(result.diagnostics).toMatchObject([{ range: { line: 3 } }]);
 });
 
@@ -552,12 +432,7 @@ test("next-line suppression skips a JSX comment container that spans lines", () 
     ].join("\n"),
     "view.tsx",
   );
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [finding(file, 6)],
-  });
+  const result = applyPolicy(root, finding(file, 6));
   expect(result.diagnostics).toEqual([]);
 });
 
@@ -576,12 +451,7 @@ test("next-line suppression skips JSX comments in a Vue TSX script", () => {
     ].join("\n"),
     "app.vue",
   );
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [finding(file, 6)],
-  });
+  const result = applyPolicy(root, finding(file, 6));
   expect(result.diagnostics).toEqual([]);
 });
 
@@ -603,11 +473,6 @@ test("next-line suppression skips JSX comments in a Vue TSX script beside script
     ].join("\n"),
     "app.vue",
   );
-  const result = applyDiagnosticPolicy({
-    root,
-    config: {},
-    options: {},
-    diagnostics: [finding(file, 9)],
-  });
+  const result = applyPolicy(root, finding(file, 9));
   expect(result.diagnostics).toEqual([]);
 });
