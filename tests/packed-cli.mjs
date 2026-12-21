@@ -503,19 +503,39 @@ import { writeFileSync } from "node:fs";
 const analyzers = ${JSON.stringify(analyzers)};
 const shadcnChunks = ${JSON.stringify(shadcnChunks)};
 const loaded = new Set();
+const chunks = new Set();
 registerHooks({
   resolve(specifier, context, next) {
     const result = next(specifier, context);
+    if (result.url.endsWith(".mjs.br")) chunks.add(result.url);
     for (const name of analyzers) if (result.url.includes(\`/node_modules/\${name}/\`)) loaded.add(name);
     for (const chunk of shadcnChunks) if (result.url.endsWith(\`/node_modules/vite-doctor/dist/\${chunk}\`)) loaded.add("@shadcn/lint");
     return result;
   },
 });
-process.on("exit", () => writeFileSync(process.env.DOCTOR_LOADED_ANALYZERS, JSON.stringify([...loaded])));
+process.on("exit", () => writeFileSync(process.env.DOCTOR_LOADED_ANALYZERS, JSON.stringify({ loaded: [...loaded], chunks: [...chunks] })));
 `,
   );
   const evaluate = (source) => ["--input-type=module", "-e", source];
+  const project = join(temporary, "minimal-vite");
+  mkdirSync(project);
+  writeFileSync(
+    join(project, "package.json"),
+    JSON.stringify({ dependencies: { vite: viteVersion } }),
+  );
+  writeFileSync(join(project, "main.js"), "export const message = 'hello'");
   const probes = [
+    {
+      name: "minimal Vite scan",
+      args: [join(dist, "bin.mjs"), project, "--no-cache", "--format", "json"],
+      expected: ["vite-doctor/dist/vendor"],
+      budget: 2_050_000,
+    },
+    ...["-h", "--help"].map((flag) => ({
+      name: `vite-doctor ${flag}`,
+      args: [join(dist, "bin.mjs"), flag],
+      budget: 0,
+    })),
     {
       name: "the analyzer recorder",
       args: evaluate(
@@ -527,7 +547,8 @@ process.on("exit", () => writeFileSync(process.env.DOCTOR_LOADED_ANALYZERS, JSON
     { name: "vite-doctor", args: evaluate('await import("vite-doctor");') },
     ...["bin.mjs", "cli.mjs"].map((file) => ({
       name: `node dist/${file} --version`,
-      args: [join(temporary, "node_modules/vite-doctor/dist", file), "--version"],
+      args: [join(dist, file), "--version"],
+      budget: 0,
     })),
     ...["--version", "-v", "--help", "--invalid"].map((flag) => ({
       name: `nuxt-doctor ${flag}`,
@@ -535,7 +556,7 @@ process.on("exit", () => writeFileSync(process.env.DOCTOR_LOADED_ANALYZERS, JSON
       status: flag === "--invalid" ? 2 : 0,
     })),
   ];
-  for (const { name, args, expected = [], status = 0 } of probes) {
+  for (const { name, args, expected = [], status = 0, budget } of probes) {
     const record = join(temporary, "loaded-analyzers.json");
     const result = spawnSync(process.execPath, ["--import", pathToFileURL(hooks).href, ...args], {
       cwd: temporary,
@@ -545,11 +566,14 @@ process.on("exit", () => writeFileSync(process.env.DOCTOR_LOADED_ANALYZERS, JSON
     });
     if (result.error) throw result.error;
     assert.equal(result.status, status, `${name}: ${result.stdout}\n${result.stderr}`);
-    assert.deepEqual(
-      JSON.parse(readFileSync(record, "utf8")),
-      expected,
-      `${name} loaded unexpected analyzers before a Doctor Run.`,
-    );
+    const { loaded, chunks } = JSON.parse(readFileSync(record, "utf8"));
+    assert.deepEqual(loaded, expected, `${name} loaded unexpected analyzers.`);
+    if (budget !== undefined) {
+      if (budget > 0) assert.ok(chunks.length, `${name} recorded no compressed modules`);
+      let bytes = 0;
+      for (const url of chunks) bytes += brotliDecompressSync(readFileSync(new URL(url))).length;
+      assert.ok(bytes <= budget, `${name} decompressed ${bytes} bytes of JS, budget ${budget}`);
+    }
   }
 }
 
