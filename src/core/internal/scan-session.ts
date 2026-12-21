@@ -129,7 +129,7 @@ export interface ScanSession {
   ruleOverrides: ResolvedRuleOverride[];
   /** Rules that run only on the files an override turns them on for. */
   overrideOnlyRules: ReadonlySet<string>;
-  /** Matching overrides per root-relative path, so each file resolves its overrides once. */
+  fileOwners: Map<string, string>;
   overrideMatches: Map<string, ResolvedRuleOverride[]>;
   timings: Record<string, number>;
   phases: Record<string, number>;
@@ -308,6 +308,7 @@ export async function createScanSession(
     ruleConfigs,
     ruleOverrides,
     overrideOnlyRules: selection.overrideOnly,
+    fileOwners: new Map(),
     overrideMatches: new Map(),
     phases,
     ruleTimings: new Map(),
@@ -596,25 +597,26 @@ function configuredFileRule(
 
 export function ruleInScope(session: ScanSession, ruleId: string, file: string): boolean {
   const scope = session.ruleScopes.get(ruleId);
-  return (
-    !scope ||
-    scope.has(
-      owningWorkspacePackage(
-        projectWorkspacePackages(session.project),
-        relative(session.root, resolve(session.root, file)),
-      ),
-    )
-  );
+  if (!scope) return true;
+  let owner = session.fileOwners.get(file);
+  if (owner === undefined) {
+    owner = owningWorkspacePackage(
+      projectWorkspacePackages(session.project),
+      relative(session.root, resolve(session.root, file)),
+    );
+    session.fileOwners.set(file, owner);
+  }
+  return scope.has(owner);
 }
 
 function matchingOverrides(session: ScanSession, file: string): ResolvedRuleOverride[] {
-  const path = relative(session.root, resolve(session.root, file));
-  let matched = session.overrideMatches.get(path);
+  let matched = session.overrideMatches.get(file);
   if (!matched) {
+    const path = relative(session.root, resolve(session.root, file));
     matched = session.ruleOverrides.filter((override) =>
       override.files.some((pattern) => matchesGlob(path, pattern)),
     );
-    session.overrideMatches.set(path, matched);
+    session.overrideMatches.set(file, matched);
   }
   return matched;
 }
