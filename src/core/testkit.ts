@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, rmSync, copyFileSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import tsManifest from "typescript/package.json" with { type: "json" };
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, normalize } from "pathe";
@@ -302,10 +302,9 @@ async function createFixtureRoot(
 }
 
 function installTypeScript(root: string): void {
-  const manifest = createRequire(import.meta.url).resolve("typescript/package.json");
   const directory = join(root, "node_modules", "typescript");
   mkdirSync(directory, { recursive: true });
-  copyFileSync(manifest, join(directory, "package.json"));
+  writeFileSync(join(directory, "package.json"), JSON.stringify(tsManifest));
 }
 
 /** Returns the paths it created, outermost first, so a run can remove exactly its own files. */
