@@ -60,13 +60,15 @@ export function scopeNode(node: { type: string } | null | undefined): Node | und
 }
 
 export function setParent(node: object, parent: object) {
-  if (Reflect.get(node, PARENT) === parent) return;
+  if ((node as Linked)[PARENT] === parent) return;
   try {
     Object.defineProperty(node, PARENT, { value: parent, configurable: true, enumerable: false });
   } catch {
     // Some parser nodes may be frozen by future parser versions.
   }
 }
+
+const walkChildrenScratch: Node[] = [];
 
 /**
  * Visits `root` and every node below it in source order. Returning `false` skips the children of
@@ -76,24 +78,43 @@ export function walk(
   root: Node,
   visit: (node: Node, parent: Node | undefined) => boolean | void,
 ): void {
-  const stack: [Node, Node | undefined][] = [[root, undefined]];
-  for (let entry = stack.pop(); entry; entry = stack.pop()) {
-    const [node, parent] = entry;
+  const nodes: Node[] = [root];
+  const parents: (Node | undefined)[] = [undefined];
+  while (nodes.length > 0) {
+    const node = nodes.pop()!;
+    const parent = parents.pop();
     if (visit(node, parent) === false) continue;
-    const children = childrenOf(node);
-    for (let index = children.length - 1; index >= 0; index--) stack.push([children[index], node]);
+    const keys = getNodeVisitorKeys(node);
+    const record = node as unknown as Record<string, unknown>;
+    let prevStart = -1;
+    let sorted = true;
+    for (let i = 0; i < keys.length; i++) {
+      const value = record[keys[i]];
+      if (Array.isArray(value)) {
+        for (let j = 0; j < value.length; j++) {
+          const child: unknown = value[j];
+          if (isNode(child)) {
+            if (child.start < prevStart) sorted = false;
+            prevStart = child.start;
+            walkChildrenScratch.push(child);
+          }
+        }
+      } else if (isNode(value)) {
+        if (value.start < prevStart) sorted = false;
+        prevStart = value.start;
+        walkChildrenScratch.push(value);
+      }
+    }
+    const count = walkChildrenScratch.length;
+    if (count > 0) {
+      if (!sorted) walkChildrenScratch.sort((left, right) => left.start - right.start);
+      for (let i = count - 1; i >= 0; i--) {
+        nodes.push(walkChildrenScratch[i]);
+        parents.push(node);
+      }
+      walkChildrenScratch.length = 0;
+    }
   }
-}
-
-function childrenOf(node: Node): Node[] {
-  const children: Node[] = [];
-  for (const key of getNodeVisitorKeys(node)) {
-    const value: unknown = Reflect.get(node, key);
-    if (Array.isArray(value)) {
-      for (const child of value) if (isNode(child)) children.push(child);
-    } else if (isNode(value)) children.push(value);
-  }
-  return children.sort((left, right) => left.start - right.start);
 }
 
 type Wrapper = NodeOf<

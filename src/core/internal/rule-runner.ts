@@ -110,11 +110,15 @@ function collectScriptNodes(
 ) {
   if (parent) setParent(node, parent);
   const index = nodes.push(node) - 1;
-  for (const key of getNodeVisitorKeys(node)) {
-    const value: unknown = Reflect.get(node, key);
+  const record = node as unknown as Record<string, unknown>;
+  const keys = getNodeVisitorKeys(node);
+  for (let i = 0; i < keys.length; i++) {
+    const value = record[keys[i]];
     if (Array.isArray(value)) {
-      for (const child of value)
+      for (let j = 0; j < value.length; j++) {
+        const child: unknown = value[j];
         if (isNode(child)) collectScriptNodes(child, node, nodes, subtreeEnds);
+      }
     } else if (isNode(value)) {
       collectScriptNodes(value, node, nodes, subtreeEnds);
     }
