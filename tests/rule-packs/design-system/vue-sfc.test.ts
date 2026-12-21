@@ -13,16 +13,13 @@ import {
 } from "../../../src/rule-packs/design-system/index.ts";
 import { createProjectFixture, runProjectFixture } from "../../../src/core/testkit.ts";
 import { sites } from "./sites.ts";
+import { runTailwindFixture, tailwind, theme } from "./tailwind-fixture.ts";
 import type { Diagnostic } from "../../../src/core/index.ts";
 import type { NuxtDoctorManifest } from "../../../src/core/primitives.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-const tailwind = { tailwindcss: "^4.0.0" };
-const theme =
-  '@import "tailwindcss";\n@theme { --color-primary: #3b82f6; --color-muted: #f4f4f5; }\n';
 
 /** Each Diagnostic as [code, line, column, source text its range covers], in source order. */
 function located(diagnostics: Diagnostic[], files: Record<string, string>) {
@@ -67,12 +64,7 @@ const card = [
 
 test("reports template classes and styles of a Vue SFC at their template positions", async () => {
   const files = { "src/styles.css": theme, "src/Card.vue": card };
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: designSystemRules,
-    files,
-  });
+  const result = await runTailwindFixture(designSystemRules, files);
   const classes = '"bg-[#21201c] p-[13px]"';
   expect(located(sites(result.diagnostics), files)).toEqual([
     ["DS0003", ...at(card, classes), classes],
@@ -94,12 +86,7 @@ test("reports a class that :class resolves from <script setup> where the script 
     "",
   ].join("\n");
   const files = { "src/styles.css": theme, "src/Tone.vue": source };
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: designSystemRules,
-    files,
-  });
+  const result = await runTailwindFixture(designSystemRules, files);
   expect(located(sites(result.diagnostics), files)).toEqual([
     ["DS0003", ...at(source, '"bg-[#00ff00]"'), '"bg-[#00ff00]"'],
   ]);
@@ -108,12 +95,7 @@ test("reports a class that :class resolves from <script setup> where the script 
 test("reports a template-only Vue SFC", async () => {
   const source = '<template>\n  <div class="text-red-500 p-[13px]" />\n</template>\n';
   const files = { "src/styles.css": theme, "src/Badge.vue": source };
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: designSystemRules,
-    files,
-  });
+  const result = await runTailwindFixture(designSystemRules, files);
   const classes = '"text-red-500 p-[13px]"';
   expect(located(sites(result.diagnostics), files)).toEqual([
     ["DS0003", ...at(source, classes), classes],
@@ -156,12 +138,7 @@ test("Nuxt UI semantic color classes produce no Diagnostics in a Nuxt UI project
 
 test("the same classes are undeclared tokens in a project without Nuxt UI", async () => {
   const files = { "src/assets/main.css": nuxtUiCss, "src/components/Panel.vue": nuxtUiClasses };
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noRawColors, noFixedColors],
-    files,
-  });
+  const result = await runTailwindFixture([noRawColors, noFixedColors], files);
   expect(sites(result.diagnostics).length).toBeGreaterThan(0);
   expect(new Set(sites(result.diagnostics).map((d) => d.code))).toEqual(new Set(["DS0002"]));
 });
@@ -274,12 +251,7 @@ const styled = [
 
 test("reports color literals in <style> blocks under DS0012 at their SFC positions", async () => {
   const files = { "src/Styled.vue": styled };
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noRawColors, noFixedColors],
-    files,
-  });
+  const result = await runTailwindFixture([noRawColors, noFixedColors], files);
   expect(located(sites(result.diagnostics), files)).toEqual([
     ["DS0012", ...at(styled, "#21201c"), "#21201c"],
     ["DS0012", ...at(styled, "rgb(0 0 0 / 50%)"), "rgb(0 0 0 / 50%)"],
@@ -348,12 +320,7 @@ const themed = [
 
 test("skips <style> colors that define a color scheme or theme variant", async () => {
   const files = { "src/Themed.vue": themed };
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noRawColors, noFixedColors],
-    files,
-  });
+  const result = await runTailwindFixture([noRawColors, noFixedColors], files);
   const reported = [...themed.matchAll(/#0b102[0-9a-f]/g)].map(([text]) => text);
   expect(located(sites(result.diagnostics), files)).toEqual(
     [...reported, "#111111", "#222222", "#ffffff"].map((text) => [
@@ -378,12 +345,7 @@ test("uses the theme condition that survives Vue's scoped global selector rewrit
     "</style>",
   ].join("\n");
   const files = { "src/Card.vue": source };
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noRawColors, noFixedColors],
-    files,
-  });
+  const result = await runTailwindFixture([noRawColors, noFixedColors], files);
   expect(located(sites(result.diagnostics), files)).toEqual(
     ["#123456", "#234567", "#567890", "#678901"].map((text) => [
       "DS0012",
@@ -407,12 +369,7 @@ test.each(["module", 'module="theme"'])(
       "</style>",
     ].join("\n");
     const files = { "src/Card.vue": source };
-    const result = await runProjectFixture({
-      framework: "vue",
-      dependencies: tailwind,
-      rules: [noRawColors, noFixedColors],
-      files,
-    });
+    const result = await runTailwindFixture([noRawColors, noFixedColors], files);
     expect(located(sites(result.diagnostics), files)).toEqual(
       ["#234567", "#456789", "#567890"].map((text) => ["DS0012", ...at(source, text), text]),
     );
@@ -446,12 +403,7 @@ test("does not inherit a CSS Module theme from an enclosing selector alone", asy
     "</style>",
   ].join("\n");
   const files = { "src/Card.vue": source };
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noRawColors, noFixedColors],
-    files,
-  });
+  const result = await runTailwindFixture([noRawColors, noFixedColors], files);
   expect(located(sites(result.diagnostics), files)).toEqual(
     ["#123456", "#234567", "#345678", "#623456"].map((text) => [
       "DS0012",
@@ -476,11 +428,8 @@ test("does not name a Nuxt UI color variable of another color in a <style> fix",
 
 test("skips <style> blocks of the design system's own components", async () => {
   const source = "<template><button /></template>\n<style>\nbutton { color: #21201c; }\n</style>\n";
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noRawColors, noFixedColors],
-    files: { "src/components/ui/button/Button.vue": source },
+  const result = await runTailwindFixture([noRawColors, noFixedColors], {
+    "src/components/ui/button/Button.vue": source,
   });
   expect(result.diagnostics).toEqual([]);
 });
@@ -496,12 +445,7 @@ test("skips colors inside an SVG mask, which set luminance rather than paint", a
     "",
   ].join("\n");
   const files = { "src/styles.css": theme, "src/Hero.vue": source };
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noRawColors, noFixedColors],
-    files,
-  });
+  const result = await runTailwindFixture([noRawColors, noFixedColors], files);
   expect(located(sites(result.diagnostics), files).map(([code, line]) => [code, line])).toEqual([
     ["DS0012", 4],
   ]);
@@ -518,12 +462,7 @@ test("accepts arbitrary grid track lists and transition properties, which have n
     "",
   ].join("\n");
   const files = { "src/styles.css": theme, "src/Layout.vue": source };
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noArbitraryValues],
-    files,
-  });
+  const result = await runTailwindFixture([noArbitraryValues], files);
   expect(
     sites(result.diagnostics)
       .map((d) => [d.code, d.why.split(" ")[0]])
@@ -550,11 +489,9 @@ test("treats a reordered transition list as custom, since durations pair with it
     "</style>",
     "",
   ].join("\n");
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noArbitraryValues],
-    files: { "src/styles.css": theme, "src/Link.vue": source },
+  const result = await runTailwindFixture([noArbitraryValues], {
+    "src/styles.css": theme,
+    "src/Link.vue": source,
   });
   expect(sites(result.diagnostics).map((d) => [d.code, d.why.split(" ")[0]])).toEqual([
     ["DS0003", `"transition-[${colors}]"`],
@@ -594,12 +531,7 @@ test("skips gradient stops that only an SVG mask references", async () => {
     "",
   ].join("\n");
   const files = { "src/styles.css": theme, "src/Motion.vue": source };
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noRawColors, noFixedColors],
-    files,
-  });
+  const result = await runTailwindFixture([noRawColors, noFixedColors], files);
   expect(located(sites(result.diagnostics), files).map(([code, line]) => [code, line])).toEqual([
     ["DS0012", 5],
   ]);
@@ -618,11 +550,9 @@ test.each([
     <linearGradient id="fade"><stop stop-color="#123456" /></linearGradient>
     <mask>${mask}</mask>
   </defs>${paint}</svg></template>`;
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noRawColors, noFixedColors],
-    files: { "src/styles.css": theme, "src/Motion.vue": source },
+  const result = await runTailwindFixture([noRawColors, noFixedColors], {
+    "src/styles.css": theme,
+    "src/Motion.vue": source,
   });
   expect(sites(result.diagnostics).map((d) => d.code)).toEqual(["DS0012"]);
 });
@@ -631,12 +561,7 @@ test("accepts arbitrary content values, which Tailwind has no scale for", async 
   const source =
     "<template>\n  <span class=\"after:content-['']\" />\n  <span class=\"before:content-['a:b'] p-[13px]\" />\n</template>\n";
   const files = { "src/styles.css": theme, "src/Pseudo.vue": source };
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: designSystemRules,
-    files,
-  });
+  const result = await runTailwindFixture(designSystemRules, files);
   expect(sites(result.diagnostics).map((d) => [d.code, d.why.split(" ")[0]])).toEqual([
     ["DS0003", '"p-[13px]"'],
   ]);
@@ -850,12 +775,7 @@ test.each(["tsx", "jsx"])(
   async (lang) => {
     const source = `<script setup lang="${lang}">\nconst render = () => <div />;\n</script>\n<template>\n  <div class="text-red-500" />\n</template>\n`;
     const files = { "src/styles.css": theme, "src/Render.vue": source };
-    const result = await runProjectFixture({
-      framework: "vue",
-      dependencies: tailwind,
-      rules: [noRawColors, noFixedColors],
-      files,
-    });
+    const result = await runTailwindFixture([noRawColors, noFixedColors], files);
     expect(located(sites(result.diagnostics), files)).toEqual([
       ["DS0012", ...at(source, '"text-red-500"'), '"text-red-500"'],
     ]);
@@ -873,14 +793,9 @@ test("reports an evidence gap when ESLint cannot parse an SFC that Doctor parsed
     column: 1,
   };
   vi.spyOn(ShadcnLinter.prototype, "verify").mockReturnValue([fatal] as LintMessage[]);
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noRawColors, noFixedColors],
-    files: {
-      "src/styles.css": theme,
-      "src/Parsed.vue": '<template>\n  <div class="text-red-500" />\n</template>\n',
-    },
+  const result = await runTailwindFixture([noRawColors, noFixedColors], {
+    "src/styles.css": theme,
+    "src/Parsed.vue": '<template>\n  <div class="text-red-500" />\n</template>\n',
   });
   expect(result.project.evidenceGaps).toEqual([
     expect.objectContaining({ source: "vite-doctor/design-system", files: ["src/Parsed.vue"] }),
@@ -890,11 +805,9 @@ test("reports an evidence gap when ESLint cannot parse an SFC that Doctor parsed
 test("adds no second evidence gap for an SFC script Doctor could not parse either", async () => {
   const source =
     '<script setup lang="ts">\nconst = ;\n</script>\n<template>\n  <div class="text-red-500" />\n</template>\n';
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noRawColors, noFixedColors],
-    files: { "src/styles.css": theme, "src/Broken.vue": source },
+  const result = await runTailwindFixture([noRawColors, noFixedColors], {
+    "src/styles.css": theme,
+    "src/Broken.vue": source,
   });
   expect(result.project.evidenceGaps?.map((gap) => gap.source)).toEqual(["script-parser"]);
 });
@@ -905,11 +818,9 @@ test("an edit for a Vue template class applies and compiles, including in a BOM-
     "<template>\n  <div :class=\"'bg-blue-500'\" />\n</template>\n",
     '﻿<template>\n  <div class="bg-blue-500" />\n</template>\n',
   ]) {
-    const result = await runProjectFixture({
-      framework: "vue",
-      dependencies: tailwind,
-      rules: [noRawColors, noFixedColors],
-      files: { "src/styles.css": theme, "src/Box.vue": source },
+    const result = await runTailwindFixture([noRawColors, noFixedColors], {
+      "src/styles.css": theme,
+      "src/Box.vue": source,
     });
     const fixed = applied(source, sites(result.diagnostics)[0]);
     expect(fixed).toBe(source.replace("bg-blue-500", "bg-primary"));
@@ -927,11 +838,9 @@ test("an edit for a Vue template class applies and compiles, including in a BOM-
 test("offers no edit when the template attribute encodes characters the edit would decode", async () => {
   const source =
     "<template>\n  <div :class=\"'bg-blue-500 before:content-[&quot;hi&quot;]'\" />\n</template>\n";
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noRawColors, noFixedColors],
-    files: { "src/styles.css": theme, "src/Quote.vue": source },
+  const result = await runTailwindFixture([noRawColors, noFixedColors], {
+    "src/styles.css": theme,
+    "src/Quote.vue": source,
   });
   expect(sites(result.diagnostics).map((d) => [d.code, d.fix ?? null])).toEqual([["DS0012", null]]);
   expect(sites(result.diagnostics)[0]?.suggestion).toContain("bg-primary");
@@ -1041,12 +950,7 @@ test("reports colors after a self-closing or commented-out SVG mask", async () =
     "",
   ].join("\n");
   const files = { "src/styles.css": theme, "src/Masked.vue": source };
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noRawColors, noFixedColors],
-    files,
-  });
+  const result = await runTailwindFixture([noRawColors, noFixedColors], files);
   expect(located(sites(result.diagnostics), files).map(([code, line]) => [code, line])).toEqual([
     ["DS0012", 4],
     ["DS0012", 6],
@@ -1055,11 +959,9 @@ test("reports colors after a self-closing or commented-out SVG mask", async () =
 
 test("reports an OgImage directory without Nuxt OG Image", async () => {
   const source = '<template>\n  <div class="bg-[#00dc82]" />\n</template>\n';
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: designSystemRules,
-    files: { "src/styles.css": theme, "src/components/OgImage/Preview.vue": source },
+  const result = await runTailwindFixture(designSystemRules, {
+    "src/styles.css": theme,
+    "src/components/OgImage/Preview.vue": source,
   });
   expect(sites(result.diagnostics).map((d) => d.code)).toEqual(["DS0003"]);
 });
@@ -1098,12 +1000,7 @@ const scanned = [
 
 test("reads relative colors, color-mix, comments, and preprocessor interpolation in <style>", async () => {
   const files = { "src/Scanned.vue": scanned };
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noRawColors, noFixedColors],
-    files,
-  });
+  const result = await runTailwindFixture([noRawColors, noFixedColors], files);
   expect(located(sites(result.diagnostics), files)).toEqual([
     ["DS0012", ...at(scanned, "rgb(/**"), "rgb(/** ) */255 0 0)"],
     ["DS0012", ...at(scanned, "rgb(255"), "rgb(255 0 0 /* currentColor */)"],
@@ -1126,11 +1023,9 @@ test("does not count an arbitrary value whose only content is a theme variable",
     "</template>",
     "",
   ].join("\n");
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noArbitraryValues],
-    files: { "src/styles.css": theme, "src/Stats.vue": source },
+  const result = await runTailwindFixture([noArbitraryValues], {
+    "src/styles.css": theme,
+    "src/Stats.vue": source,
   });
   expect(
     sites(result.diagnostics).map((d) => [d.code, d.range!.line, d.why.split(" ")[0]]),
@@ -1142,23 +1037,18 @@ test("does not count an arbitrary value whose only content is a theme variable",
 });
 
 test("DS0004 uses neutral wording when a declaration cannot be identified", async () => {
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noInlineStyles],
-    files: {
-      "src/styles.css": theme,
-      "src/Story.vue": [
-        '<script setup>const themeStyle = "color: var(--color-muted)"</script>',
-        "<template>",
-        '  <b style="color: var(--color-muted); color: #ff0000" />',
-        '  <b :style="themeStyle" />',
-        '  <b style="--label: &quot;;color: var(--color-muted);&quot;; color: #ff0000" />',
-        "  <b :style=\"{ color: 'var(${activeCssVar})' }\" />",
-        "  <b :style=\"{ color: 'color: var(--color-muted)' }\" />",
-        "</template>",
-      ].join("\n"),
-    },
+  const result = await runTailwindFixture([noInlineStyles], {
+    "src/styles.css": theme,
+    "src/Story.vue": [
+      '<script setup>const themeStyle = "color: var(--color-muted)"</script>',
+      "<template>",
+      '  <b style="color: var(--color-muted); color: #ff0000" />',
+      '  <b :style="themeStyle" />',
+      '  <b style="--label: &quot;;color: var(--color-muted);&quot;; color: #ff0000" />',
+      "  <b :style=\"{ color: 'var(${activeCssVar})' }\" />",
+      "  <b :style=\"{ color: 'color: var(--color-muted)' }\" />",
+      "</template>",
+    ].join("\n"),
   });
   expect(sites(result.diagnostics).map((diagnostic) => diagnostic.range!.line)).toEqual([
     3, 5, 6, 7,
@@ -1191,11 +1081,9 @@ test("DS0004 skips theme-variable and runtime inline styles and keeps constant o
     "</template>",
     "",
   ].join("\n");
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noInlineStyles],
-    files: { "src/styles.css": theme, "src/Story.vue": source },
+  const result = await runTailwindFixture([noInlineStyles], {
+    "src/styles.css": theme,
+    "src/Story.vue": source,
   });
   expect(
     sites(result.diagnostics).map((d) => [d.range!.line, d.why.split(" ").slice(0, 4).join(" ")]),
@@ -1222,11 +1110,9 @@ test("DS0004 skips static keys that sit beside a runtime key and keeps all-stati
     "</template>",
     "",
   ].join("\n");
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noInlineStyles],
-    files: { "src/styles.css": theme, "src/Story.vue": source },
+  const result = await runTailwindFixture([noInlineStyles], {
+    "src/styles.css": theme,
+    "src/Story.vue": source,
   });
   expect(sites(result.diagnostics).map((d) => d.range!.line)).toEqual([8, 8, 9, 9, 10]);
 });
@@ -1249,29 +1135,22 @@ test("DS0004 classifies effective entries of spread style objects", async () => 
     "  <b :style=\"{ ...props, height: '100%' }\" />",
     "</template>",
   ].join("\n");
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noInlineStyles],
-    files: { "src/styles.css": theme, "src/Story.vue": source },
+  const result = await runTailwindFixture([noInlineStyles], {
+    "src/styles.css": theme,
+    "src/Story.vue": source,
   });
   expect(sites(result.diagnostics).map((d) => d.range!.line)).toEqual([3, 7, 7, 11, 11, 12]);
 });
 
 test("DS0004 ignores CSS comments when looking for runtime declarations", async () => {
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noInlineStyles],
-    files: {
-      "src/styles.css": theme,
-      "src/Story.vue": [
-        "<template>",
-        '  <b :style="`height: 100%; /* ${id} */`" />',
-        "  <b :style=\"`height: 100%; content: '/* ${id} */'`\" />",
-        "</template>",
-      ].join("\n"),
-    },
+  const result = await runTailwindFixture([noInlineStyles], {
+    "src/styles.css": theme,
+    "src/Story.vue": [
+      "<template>",
+      '  <b :style="`height: 100%; /* ${id} */`" />',
+      "  <b :style=\"`height: 100%; content: '/* ${id} */'`\" />",
+      "</template>",
+    ].join("\n"),
   });
   expect(sites(result.diagnostics).map((d) => d.range!.line)).toEqual([2]);
 });
@@ -1289,11 +1168,9 @@ test("DS0004 skips arithmetic over a theme variable or the element's own box", a
     "</template>",
     "",
   ].join("\n");
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noInlineStyles],
-    files: { "src/styles.css": theme, "src/Story.vue": source },
+  const result = await runTailwindFixture([noInlineStyles], {
+    "src/styles.css": theme,
+    "src/Story.vue": source,
   });
   expect(
     sites(result.diagnostics).map((d) => [d.range!.line, d.why.split(" ").slice(0, 4).join(" ")]),
@@ -1318,11 +1195,9 @@ test("DS0004 skips inline styles on svg elements and keeps them on the HTML arou
     "</template>",
     "",
   ].join("\n");
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noInlineStyles],
-    files: { "src/styles.css": theme, "src/Logo.vue": source },
+  const result = await runTailwindFixture([noInlineStyles], {
+    "src/styles.css": theme,
+    "src/Logo.vue": source,
   });
   expect(
     sites(result.diagnostics).map((d) => [d.range!.line, d.why.split(" ").slice(0, 4).join(" ")]),
@@ -1334,38 +1209,33 @@ test("DS0004 skips inline styles on svg elements and keeps them on the HTML arou
 });
 
 test("DS0004 keeps inline values backed by constants", async () => {
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noInlineStyles],
-    files: {
-      "src/styles.css": theme,
-      "src/Box.vue": [
-        "<script setup lang='ts'>",
-        "const props = defineProps<{ color: string }>()",
-        "const fixedColor = '#f00' as const",
-        "const alias = fixedColor",
-        "const fixedCss = 'color: #f00'",
-        "const runtimeColor = props.color",
-        "const palette = { red: '#f00', css: 'color: #f00', live: props.color, themed: 'var(--color-primary)' } as const",
-        "const mutable = { red: '#f00' }",
-        "mutable.red = props.color",
-        "</script>",
-        "<template>",
-        '<b :style="{ color: alias }" />',
-        '<b :style="fixedCss" />',
-        "<b :style=\"{ color: `#${'f00'}` }\" />",
-        '<b :style="{ color: runtimeColor }" />',
-        '<b v-for="alias in [runtimeColor]" :style="{ color: alias }" />',
-        '<b :style="{ color: palette.red }" />',
-        '<b :style="palette.css" />',
-        "<b :style=\"{ color: `#${palette['red']}` }\" />",
-        '<b :style="{ color: palette.live }" />',
-        '<b :style="{ color: palette.themed }" />',
-        '<b :style="{ color: mutable.red }" />',
-        "</template>",
-      ].join("\n"),
-    },
+  const result = await runTailwindFixture([noInlineStyles], {
+    "src/styles.css": theme,
+    "src/Box.vue": [
+      "<script setup lang='ts'>",
+      "const props = defineProps<{ color: string }>()",
+      "const fixedColor = '#f00' as const",
+      "const alias = fixedColor",
+      "const fixedCss = 'color: #f00'",
+      "const runtimeColor = props.color",
+      "const palette = { red: '#f00', css: 'color: #f00', live: props.color, themed: 'var(--color-primary)' } as const",
+      "const mutable = { red: '#f00' }",
+      "mutable.red = props.color",
+      "</script>",
+      "<template>",
+      '<b :style="{ color: alias }" />',
+      '<b :style="fixedCss" />',
+      "<b :style=\"{ color: `#${'f00'}` }\" />",
+      '<b :style="{ color: runtimeColor }" />',
+      '<b v-for="alias in [runtimeColor]" :style="{ color: alias }" />',
+      '<b :style="{ color: palette.red }" />',
+      '<b :style="palette.css" />',
+      "<b :style=\"{ color: `#${palette['red']}` }\" />",
+      '<b :style="{ color: palette.live }" />',
+      '<b :style="{ color: palette.themed }" />',
+      '<b :style="{ color: mutable.red }" />',
+      "</template>",
+    ].join("\n"),
   });
   expect(sites(result.diagnostics).map(({ range }) => range?.line)).toEqual([
     12, 13, 14, 17, 18, 19,
@@ -1373,37 +1243,32 @@ test("DS0004 keeps inline values backed by constants", async () => {
 });
 
 test("DS0004 skips object members that Vue templates can change", async () => {
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noInlineStyles],
-    files: {
-      "src/styles.css": theme,
-      "src/Box.vue": [
-        "<script setup>",
-        "import { ref } from 'vue'",
-        "const props = defineProps(['color'])",
-        "const visible = ref(false)",
-        "const palette = { red: '#f00' }",
-        "const escaped = { red: '#f00' }",
-        "const nested = { colors: { red: '#f00' } }",
-        "const model = { red: '#f00' }",
-        "const fixed = { red: '#f00' }",
-        "</script>",
-        "<template>",
-        '<button @click="palette.red = props.color; visible = true" />',
-        '<b v-if="visible" :style="{ color: palette.red }" />',
-        '<Other :palette="escaped" />',
-        '<b :style="{ color: escaped.red }" />',
-        '<Other :palette="nested.colors" />',
-        '<b :style="{ color: nested.colors.red }" />',
-        '<input v-model="model.red" />',
-        '<b :style="{ color: model.red }" />',
-        '<b v-for="fixed in [escaped]" @click="fixed.red = props.color" />',
-        '<b :style="{ color: fixed.red }">{{ fixed.red }}</b>',
-        "</template>",
-      ].join("\n"),
-    },
+  const result = await runTailwindFixture([noInlineStyles], {
+    "src/styles.css": theme,
+    "src/Box.vue": [
+      "<script setup>",
+      "import { ref } from 'vue'",
+      "const props = defineProps(['color'])",
+      "const visible = ref(false)",
+      "const palette = { red: '#f00' }",
+      "const escaped = { red: '#f00' }",
+      "const nested = { colors: { red: '#f00' } }",
+      "const model = { red: '#f00' }",
+      "const fixed = { red: '#f00' }",
+      "</script>",
+      "<template>",
+      '<button @click="palette.red = props.color; visible = true" />',
+      '<b v-if="visible" :style="{ color: palette.red }" />',
+      '<Other :palette="escaped" />',
+      '<b :style="{ color: escaped.red }" />',
+      '<Other :palette="nested.colors" />',
+      '<b :style="{ color: nested.colors.red }" />',
+      '<input v-model="model.red" />',
+      '<b :style="{ color: model.red }" />',
+      '<b v-for="fixed in [escaped]" @click="fixed.red = props.color" />',
+      '<b :style="{ color: fixed.red }">{{ fixed.red }}</b>',
+      "</template>",
+    ].join("\n"),
   });
   expect(sites(result.diagnostics).map(({ range }) => range?.line)).toEqual([21]);
 });
@@ -1413,24 +1278,19 @@ test.each([
   ['<button @click="palette.blue = props.color" />', [7]],
   ['<button @click="palette[props.variant] = props.color" />', []],
 ])("DS0004 checks which style member can change (%s)", async (use, lines) => {
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noInlineStyles],
-    files: {
-      "src/styles.css": theme,
-      "src/Box.vue": [
-        "<script setup>",
-        "const props = defineProps(['variant', 'color'])",
-        "const palette = { red: '#f00', blue: '#00f' }",
-        "</script>",
-        "<template>",
-        use,
-        '<b :style="{ color: palette.red }" />',
-        '<b :style="{ color: palette.blue }" />',
-        "</template>",
-      ].join("\n"),
-    },
+  const result = await runTailwindFixture([noInlineStyles], {
+    "src/styles.css": theme,
+    "src/Box.vue": [
+      "<script setup>",
+      "const props = defineProps(['variant', 'color'])",
+      "const palette = { red: '#f00', blue: '#00f' }",
+      "</script>",
+      "<template>",
+      use,
+      '<b :style="{ color: palette.red }" />',
+      '<b :style="{ color: palette.blue }" />',
+      "</template>",
+    ].join("\n"),
   });
   expect(sites(result.diagnostics).map(({ range }) => range?.line)).toEqual(lines);
 });
@@ -1639,11 +1499,9 @@ test("DS0004 skips custom properties set to a transparent color and keeps painte
     "</template>",
     "",
   ].join("\n");
-  const result = await runProjectFixture({
-    framework: "vue",
-    dependencies: tailwind,
-    rules: [noInlineStyles],
-    files: { "src/styles.css": theme, "src/Story.vue": source },
+  const result = await runTailwindFixture([noInlineStyles], {
+    "src/styles.css": theme,
+    "src/Story.vue": source,
   });
   expect(
     sites(result.diagnostics).map((d) => [d.range!.line, d.why.split(" ").slice(0, 3).join(" ")]),
