@@ -47,13 +47,7 @@ export const requireWorkerUrlPattern = createRule({
             why: "Vite bundles a worker only when its URL is new URL('<literal>', import.meta.url). This URL is resolved by the browser at runtime and the worker file is not bundled.",
             fix: "Construct workers with new Worker(new URL('./worker.ts', import.meta.url)).",
           }),
-          {
-            ruleId: "vite/worker/require-worker-url-pattern",
-            severity: ctx.severity,
-            category: "workers",
-            file: ctx.file.path,
-            range: ctx.range(node),
-          },
+          { range: ctx.range(node) },
         );
       },
     };
@@ -94,13 +88,7 @@ export const noDynamicWorkerUrl = createRule({
             why: "Vite only bundles a worker when new URL() inside new Worker() has a literal path. This path is computed, so the worker file is not emitted in the build.",
             fix: "Write one new Worker(new URL('./file.ts', import.meta.url)) per worker file and select between them at runtime, or import the worker with the ?worker suffix.",
           }),
-          {
-            ruleId: "vite/worker/no-dynamic-worker-url",
-            severity: ctx.severity,
-            category: "workers",
-            file: ctx.file.path,
-            range: ctx.range(first),
-          },
+          { range: ctx.range(first) },
         );
       },
     };
@@ -133,13 +121,7 @@ export const noNodeApiInWorker = createRule({
             why: `Browser worker "${ctx.file.relativePath}" imports Node module "${source}". Vite replaces Node built-ins with an empty module in browser code, so the import fails when it is used.`,
             fix: "Move Node work to server code or replace it with browser-compatible APIs.",
           }),
-          {
-            ruleId: "vite/worker/no-node-api-in-worker",
-            severity: ctx.severity,
-            category: "workers",
-            file: ctx.file.path,
-            range: ctx.range(node),
-          },
+          { range: ctx.range(node) },
         );
       },
       Identifier(node) {
@@ -153,13 +135,7 @@ export const noNodeApiInWorker = createRule({
             why: `Browser worker "${ctx.file.relativePath}" reads process, which does not exist in a Web Worker.`,
             fix: "Read build-time values from import.meta.env, and move anything else that needs process to server code.",
           }),
-          {
-            ruleId: "vite/worker/no-node-api-in-worker",
-            severity: ctx.severity,
-            category: "workers",
-            file: ctx.file.path,
-            range: ctx.range(node),
-          },
+          { range: ctx.range(node) },
         );
       },
     };

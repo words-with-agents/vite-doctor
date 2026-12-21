@@ -72,7 +72,7 @@ function reportSetHeaderCalls(ctx: RuleContext, loop: Node, body: Node | null, k
         why: "Iterating Fetch Headers yields each Set-Cookie value as its own entry, and Node's setHeader replaces the previous value, so only the last cookie reaches the client.",
         fix: 'Copy Set-Cookie with res.setHeader("set-cookie", response.headers.getSetCookie()) or appendHeader, and skip "set-cookie" in this loop.',
       }),
-      { file: ctx.file.path, range: ctx.range(call) },
+      { range: ctx.range(call) },
     );
   }
 }

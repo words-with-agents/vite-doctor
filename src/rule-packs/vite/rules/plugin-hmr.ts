@@ -46,13 +46,7 @@ export const requirePluginName = createRule({
             why: "This Vite plugin object has no name, so Vite's errors, warnings, and debug output cannot identify it.",
             fix: "Add a name property, such as name: 'vite-plugin-<what-it-does>'.",
           }),
-          {
-            ruleId: "vite/plugin/require-name",
-            severity: ctx.severity,
-            category: "plugins",
-            file: ctx.file.path,
-            range: ctx.range(node),
-          },
+          { range: ctx.range(node) },
         );
       },
     };
@@ -90,13 +84,7 @@ export const preferTransformFilter = createRule({
             why: "This transform hook takes no id parameter and has no filter, so Vite runs it on every module.",
             fix: "Add filter: { id: ... } to the hook, or take id as the second parameter and return early for files the plugin does not transform.",
           }),
-          {
-            ruleId: "vite/plugin/prefer-transform-filter",
-            severity: ctx.severity,
-            category: "plugins",
-            file: ctx.file.path,
-            range: ctx.range(node),
-          },
+          { range: ctx.range(node) },
         );
       },
     };
@@ -136,13 +124,7 @@ export const requireDisposeForSideEffects = createRule({
               : "This module accepts its own HMR updates and its source contains a timer, listener, socket, or subscription call, but it has no import.meta.hot.dispose() handler. Doctor matched the call by name and did not check that it runs at module scope.",
             fix: "Clean up listeners, timers, and sockets in import.meta.hot.dispose().",
           }),
-          {
-            ruleId: "vite/hmr/require-dispose-for-side-effects",
-            severity: ctx.severity,
-            category: "hmr",
-            file: ctx.file.path,
-            range: ctx.range(node),
-          },
+          { range: ctx.range(node) },
         );
       },
     };

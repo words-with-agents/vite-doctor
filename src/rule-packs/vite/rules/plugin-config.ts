@@ -87,7 +87,7 @@ function report(ctx: RuleContext, hook: string, echo: Echo) {
       why: `Vite merges the ${hook} hook result into the current config and concatenates arrays, so returning the incoming ${echo.path} entries adds each of them a second time.`,
       fix: `Return only the entries this plugin adds to ${echo.path}, or mutate the incoming config in place and return nothing for that field.`,
     }),
-    { file: ctx.file.path, range: ctx.range(echo.node) },
+    { range: ctx.range(echo.node) },
   );
 }
 

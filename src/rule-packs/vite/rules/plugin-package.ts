@@ -123,9 +123,7 @@ export const pluginPackageNamingConventions = createRule({
               sources: [`${manifestPath}:${range.line}:${range.column}`],
             }),
             {
-              ruleId: RULE_ID,
               severity: ctx.severity,
-              category: "plugins",
               file: manifestPath,
               range,
               confidence: "manifest-backed",

@@ -36,13 +36,7 @@ export const noDisabledFsStrict = createRule({
               why: "server.fs.strict is false, so the Vite dev server serves any file its user can read through /@fs/ URLs, to every client that can reach the server.",
               fix: "Remove strict: false and list the extra directories in server.fs.allow.",
             }),
-            {
-              ruleId: "vite/server/no-disabled-fs-strict",
-              severity: ctx.severity,
-              category: "security",
-              file: ctx.file.path,
-              range: fact.strict.range,
-            },
+            { range: fact.strict.range },
           );
         }
       },
@@ -74,13 +68,7 @@ export const noBroadFsAllow = createRule({
                 why: `server.fs.allow entry "${entry.value}" lets the Vite dev server serve every file under it, which reaches outside this project.`,
                 fix: "List the specific directories instead, plus searchForWorkspaceRoot(process.cwd()).",
               }),
-              {
-                ruleId: "vite/server/no-broad-fs-allow",
-                severity: ctx.severity,
-                category: "security",
-                file: ctx.file.path,
-                range: entry.range,
-              },
+              { range: entry.range },
             );
           }
         }

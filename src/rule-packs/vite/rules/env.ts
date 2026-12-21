@@ -64,13 +64,7 @@ export const noUntypedEnv = createRule({
             why: `import.meta.env.${name} is used but not declared on ImportMetaEnv.`,
             fix: `Add ${name} to the global ImportMetaEnv interface in a .d.ts file included in this file's TypeScript project.`,
           }),
-          {
-            ruleId: "vite/env/no-untyped-env",
-            severity: ctx.severity,
-            category: "types",
-            file: ctx.file.path,
-            range: ctx.range(node),
-          },
+          { range: ctx.range(node) },
         );
       },
     };
@@ -114,11 +108,8 @@ export const noClientSecretPattern = createRule({
             fix: "Rename the variable so it does not match envPrefix, read it from process.env in server-only code, and call that code from the client.",
           }),
           {
-            ruleId: "vite/env/no-client-secret-pattern",
             severity: codeList ? "info" : ctx.severity,
             ...(codeList && { confidence: "heuristic-low" as const }),
-            category: "security",
-            file: ctx.file.path,
             range: ctx.range(node),
           },
         );
@@ -213,13 +204,7 @@ export const preferDirectImportMetaEnvAccess = createRule({
             why: "Destructuring import.meta.env makes Vite inline the whole env object here instead of replacing each key with its value.",
             fix: "Read Vite env values directly as import.meta.env.VITE_NAME.",
           }),
-          {
-            ruleId: "vite/env/prefer-direct-import-meta-env-access",
-            severity: ctx.severity,
-            category: "configuration",
-            file: ctx.file.path,
-            range: ctx.range(node),
-          },
+          { range: ctx.range(node) },
         );
       },
     };
@@ -251,9 +236,7 @@ export const noEmptyEnvPrefix = createRule({
                 fix: 'Remove "" from envPrefix and keep the default VITE_ prefix or a narrow public prefix.',
               }),
               {
-                ruleId: "vite/env/no-empty-env-prefix",
                 severity: ctx.severity,
-                category: "configuration",
                 file: config.file,
                 range: prefix.range,
               },
@@ -291,9 +274,7 @@ export const noBroadEnvPrefix = createRule({
                 fix: "Use a prefix that marks the value as public, such as VITE_ or APP_PUBLIC_, and rename the variables the client reads.",
               }),
               {
-                ruleId: "vite/env/no-broad-env-prefix",
                 severity: ctx.severity,
-                category: "security",
                 file: config.file,
                 range: prefix.range,
               },
@@ -358,13 +339,7 @@ export const noUnprefixedClientEnv = createRule({
                 ? serverOnly
                 : `If ${name} is public, rename it with the ${publicPrefix} prefix in both the .env file and the code. Otherwise, read it in server-only code.`,
           }),
-          {
-            ruleId: "vite/env/no-unprefixed-client-env",
-            severity: ctx.severity,
-            category: "configuration",
-            file: ctx.file.path,
-            range: ctx.range(node),
-          },
+          { range: ctx.range(node) },
         );
       },
     };

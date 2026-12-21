@@ -32,13 +32,7 @@ export const noPublicSrcImport = createRule({
             why: `"${source}" is inside the public directory. Vite already copies public files to the output root as-is instead of bundling them from JavaScript imports.`,
             fix: "Reference it by URL from the site root, or move the file into src/ if it should be bundled. JSON, ?raw, and ?inline imports are allowed.",
           }),
-          {
-            ruleId: "vite/assets/no-public-src-import",
-            severity: ctx.severity,
-            category: "assets",
-            file: ctx.file.path,
-            range: ctx.range(node),
-          },
+          { range: ctx.range(node) },
         );
       },
     };
@@ -61,13 +55,7 @@ export const noSrcAbsolutePublicUrl = createRule({
           why: `Source asset "${value}" is referenced by a URL attribute Vue does not transform by default.`,
           fix: "Import the source asset and bind its generated URL, or move it to public and reference it from /.",
         }),
-        {
-          ruleId: "vite/assets/no-src-absolute-public-url",
-          severity: ctx.severity,
-          category: "assets",
-          file: ctx.file.path,
-          range: ctx.range(node),
-        },
+        { range: ctx.range(node) },
       );
     return {
       template: {
@@ -151,13 +139,7 @@ export const noDynamicNewUrl = createRule({
             why: "Vite only emits assets for new URL() when the first argument is a string literal or a template that starts with a relative path. This path is neither, so the build does not copy the file and the URL can 404 in production.",
             fix: "Use a static path, a relative template such as ./images/${name}.png, or import.meta.glob for dynamic asset sets.",
           }),
-          {
-            ruleId: "vite/assets/no-dynamic-new-url",
-            severity: ctx.severity,
-            category: "assets",
-            file: ctx.file.path,
-            range: ctx.range(node),
-          },
+          { range: ctx.range(node) },
         );
       },
     };
