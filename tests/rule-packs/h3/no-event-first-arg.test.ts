@@ -1,46 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "pathe";
-import { afterEach, expect, test } from "vite-plus/test";
+import { expect, test } from "vite-plus/test";
 import { runViteDoctor } from "../../../src/doctor.ts";
 import type { DoctorRunResult } from "../../../src/core/primitives.ts";
+import { createH3Fixtures } from "./fixture.ts";
 
-const roots: string[] = [];
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
-function fixture(files: Record<string, string>) {
-  const root = mkdtempSync(join(tmpdir(), "doctor-h3-event-first-"));
-  roots.push(root);
-  for (const [file, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, file)), { recursive: true });
-    writeFileSync(join(root, file), text);
-  }
-  return root;
-}
-
-const h3Project = (server: string, version = "2.0.8") =>
-  fixture({
-    "package.json": JSON.stringify({ type: "module", dependencies: { h3: version } }),
-    "node_modules/h3/package.json": JSON.stringify({ name: "h3", version }),
-    "src/server.ts": server,
-  });
-
-const nitroProject = (handler: string) =>
-  fixture({
-    "package.json": JSON.stringify({ dependencies: { nitro: "3.0.0-beta.4" } }),
-    "node_modules/nitro/package.json": JSON.stringify({
-      name: "nitro",
-      version: "3.0.0-beta.4",
-      dependencies: { h3: "2.0.8" },
-    }),
-    "node_modules/nitro/node_modules/h3/package.json": JSON.stringify({
-      name: "h3",
-      version: "2.0.8",
-    }),
-    "server/routes/go.ts": handler,
-  });
+const { h3Server, nitroProject } = createH3Fixtures("doctor-h3-event-first-");
 
 const hits = (result: DoctorRunResult) =>
   result.diagnostics
@@ -49,7 +12,7 @@ const hits = (result: DoctorRunResult) =>
 
 test("reports v2 response helpers called with the handler's event first", async () => {
   const root =
-    h3Project(`import { H3, defineHandler, html, iterable, noContent, redirect, sendWebResponse } from "h3"
+    h3Server(`import { H3, defineHandler, html, iterable, noContent, redirect, sendWebResponse } from "h3"
 export const app = new H3()
   .get("/a", (event) => redirect(event, "/login", 301))
   .get("/b", (req) => noContent(req))
@@ -73,14 +36,16 @@ export const later = defineHandler((event) => {
 });
 
 test("reports auto-imported helpers in a Nitro route", async () => {
-  const root = nitroProject(`export default defineEventHandler((event) => redirect(event, "/next"))
-`);
+  const root = nitroProject("2.0.8", {
+    "server/routes/go.ts": `export default defineEventHandler((event) => redirect(event, "/next"))
+`,
+  });
   const result = await runViteDoctor({ root, cache: false });
   expect(hits(result).map((item) => item.line)).toEqual([1]);
 });
 
 test("stays silent for v2 usage, local helpers, non-event arguments, h3 1.x, and non-handlers", async () => {
-  const v2 = h3Project(`import { H3, redirect, noContent, redirectBack, html } from "h3"
+  const v2 = h3Server(`import { H3, redirect, noContent, redirectBack, html } from "h3"
 const event = "/elsewhere"
 function guard(event) {
   return redirect(event)
@@ -92,11 +57,11 @@ export const app = new H3()
   .get("/d", (event) => html\`<p>\${event.path}</p>\`)
   .get("/e", () => redirect(event))
 `);
-  const local = h3Project(`import { H3 } from "h3"
+  const local = h3Server(`import { H3 } from "h3"
 const redirect = (event, to) => Response.redirect(new URL(to, event.url))
 export const app = new H3().get("/a", (event) => redirect(event, "/login"))
 `);
-  const v1 = h3Project(
+  const v1 = h3Server(
     `import { createApp, defineEventHandler, sendWebResponse } from "h3"
 export const app = createApp().use(
   defineEventHandler((event) => sendWebResponse(event, new Response("ok"))),

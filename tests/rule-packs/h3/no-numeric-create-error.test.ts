@@ -1,33 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "pathe";
-import { afterEach, expect, test } from "vite-plus/test";
+import { expect, test } from "vite-plus/test";
 import { runViteDoctor } from "../../../src/doctor.ts";
+import { createH3Fixtures } from "./fixture.ts";
 
-const roots: string[] = [];
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
-function fixture(files: Record<string, string>) {
-  const root = mkdtempSync(join(tmpdir(), "doctor-h3-numeric-error-"));
-  roots.push(root);
-  for (const [file, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, file)), { recursive: true });
-    writeFileSync(join(root, file), text);
-  }
-  return root;
-}
-
-const h3Project = (files: Record<string, string>, version = "2.0.8") =>
-  fixture({
-    "package.json": JSON.stringify({
-      type: "module",
-      dependencies: { h3: version.startsWith("1.") ? "^1.15.0" : "^2.0.8" },
-    }),
-    "node_modules/h3/package.json": JSON.stringify({ name: "h3", version }),
-    ...files,
-  });
+const { h3Project, nitroProject } = createH3Fixtures("doctor-h3-numeric-error-");
 
 async function hits(root: string) {
   const result = await runViteDoctor({ root, cache: false });
@@ -69,17 +44,7 @@ export const app = createApp().use(eventHandler(() => { throw createError(403) }
 });
 
 test("a Nitro server file with an auto-imported createError is reported", async () => {
-  const root = fixture({
-    "package.json": JSON.stringify({ dependencies: { nitro: "3.0.0-beta.4" } }),
-    "node_modules/nitro/package.json": JSON.stringify({
-      name: "nitro",
-      version: "3.0.0-beta.4",
-      dependencies: { h3: "2.0.0-rc.26" },
-    }),
-    "node_modules/nitro/node_modules/h3/package.json": JSON.stringify({
-      name: "h3",
-      version: "2.0.0-rc.26",
-    }),
+  const root = nitroProject("2.0.0-rc.26", {
     "server/api/item.ts": `export default defineHandler(() => { throw createError(404) })\n`,
   });
 
