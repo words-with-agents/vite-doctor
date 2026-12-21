@@ -300,6 +300,29 @@ function verifyNpmBins(archive, findingArgs) {
   const { version } = JSON.parse(
     readFileSync(join(consumer, "node_modules/vite-doctor/package.json"), "utf8"),
   );
+  execFileSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+    import assert from "node:assert/strict";
+    import { parseSync, rawTransferSupported, Visitor } from "./node_modules/vite-doctor/dist/vendor/oxc/src-js/index.js";
+    for (const astType of ["js", "ts"]) {
+      for (const range of [true, false]) {
+        const { program } = parseSync("entry." + astType, "const x = 1", {
+          astType, range, experimentalRawTransfer: rawTransferSupported(),
+        });
+        assert.equal(!!program.range, range);
+        const names = [];
+        new Visitor({ Identifier(node) { names.push(node.name); } }).visit(program);
+        assert.deepEqual(names, ["x"]);
+      }
+    }
+  `,
+    ],
+    { cwd: consumer, env, stdio: "inherit" },
+  );
   writeFileSync(join(consumer, "vite.mts"), 'import "vite-doctor/rule-packs/vite";\n');
   writeFileSync(
     join(consumer, "tsconfig.json"),
@@ -674,7 +697,11 @@ function verifyExports() {
     readFileSync(join(temporary, "node_modules/vite-doctor/package.json"), "utf8"),
   );
   // Every other dependency is bundled into dist, so a new entry here needs a reason.
-  assert.deepEqual(Object.keys(manifest.dependencies).sort(), ["oxc-parser"]);
+  assert.deepEqual(manifest.dependencies ?? {}, {});
+  const parser = JSON.parse(
+    readFileSync(new URL(import.meta.resolve("oxc-parser/package.json")), "utf8"),
+  );
+  assert.deepEqual(manifest.optionalDependencies, parser.optionalDependencies);
   const subpaths = Object.keys(manifest.exports).filter((subpath) => subpath !== "./package.json");
   const specifiers = subpaths.map((subpath) =>
     subpath === "." ? manifest.name : `${manifest.name}/${subpath.slice(2)}`,

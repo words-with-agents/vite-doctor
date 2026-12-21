@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { minifySync } from "vite";
 import { defineConfig } from "tsdown";
 
 export default defineConfig({
@@ -68,9 +69,64 @@ export default defineConfig({
     onlyBundle: false,
     // Both are internal. Their declarations pull in TypeScript and PostCSS through side-effect imports.
     dts: { neverBundle: ["@typescript-eslint/scope-manager", /^@vue\//] },
-    onlyImport: ["nuxt", "oxc-parser", "vite"],
+    onlyImport: ["nuxt", "vite"],
   },
   plugins: [
+    {
+      // Oxc loads its visitor and raw transfer decoders relative to the parser at runtime.
+      // Keep that layout, leaving out the browser, workerd and experimental lazy AST builds.
+      name: "oxc-node-parser",
+      transform: {
+        filter: {
+          id: [
+            /[\\/]oxc-parser[\\/]src-js[\\/]index\.js$/,
+            /[\\/]@shadcn[\\/]lint[\\/]dist[\\/]index\.js$/,
+          ],
+        },
+        handler(code, id) {
+          if (id.includes("@shadcn")) {
+            return code.replace('require("oxc-parser")', 'require("./vendor/oxc/src-js/index.js")');
+          }
+          return `import { createRequire } from "node:module";
+export { default as visitorKeys } from "./generated/visit/keys.js";
+const require = createRequire(import.meta.url);
+let parser;
+const load = () => parser ??= require("./vendor/oxc/src-js/index.js");
+export const parseSync = (...args) => load().parseSync(...args);
+export const rawTransferSupported = () => load().rawTransferSupported();
+export function Visitor(visitor) { return new (load().Visitor)(visitor); }`;
+        },
+      },
+      async generateBundle() {
+        const url = new URL(import.meta.resolve("oxc-parser/package.json"));
+        const { name, version, files } = JSON.parse(await readFile(url, "utf8"));
+        this.emitFile({
+          type: "asset",
+          fileName: "vendor/oxc/package.json",
+          source: JSON.stringify({
+            name,
+            version,
+            type: "module",
+            exports: { "./package.json": "./package.json" },
+          }),
+        });
+        for (const file of ["LICENSE", ...files]) {
+          if (
+            file !== "LICENSE" &&
+            (!file.startsWith("src-js/") || (!file.endsWith(".js") && !file.endsWith(".cjs")))
+          )
+            continue;
+          if (/generated\/lazy\/|raw-transfer\/(lazy|node-array|visitor)|\/wasm\.js/.test(file))
+            continue;
+          const source = await readFile(new URL(file, url), "utf8");
+          this.emitFile({
+            type: "asset",
+            fileName: `vendor/oxc/${file}`,
+            source: file.endsWith(".js") ? minifySync(file, source).code : source,
+          });
+        }
+      },
+    },
     {
       name: "typescript-notices",
       async generateBundle() {
