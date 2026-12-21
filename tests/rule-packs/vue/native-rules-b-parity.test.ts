@@ -4,7 +4,7 @@ import {
   noComputedSideEffects,
   noRefAsOperand,
 } from "../../../src/rule-packs/vue/rules/vue/index.ts";
-import { createEslintVueRule } from "../../../src/rule-packs/vue/rules/vue/shared.ts";
+import { createEslintVueRule } from "./eslint-reference.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
 
 // The reference: the eslint-plugin-vue rules the native ports replaced, run through the bridge.

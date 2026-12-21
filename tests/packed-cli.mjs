@@ -438,25 +438,30 @@ function verifyViteConfigTypes(archive) {
 function verifyLightweightEntries() {
   const analyzers = [
     "typescript",
-    "eslint",
-    "eslint-plugin-vue",
-    "vue-eslint-parser",
-    "@typescript-eslint/parser",
-    "@shadcn/lint",
     // The bundled compiler-sfc chunk, which only a Doctor Run that parses a Vue file loads.
     "vite-doctor/dist/vendor",
   ];
+  // The bundled @shadcn/lint chunk has a hashed name, so find it by the worker it starts.
+  const dist = join(temporary, "node_modules/vite-doctor/dist");
+  const shadcnChunks = readdirSync(dist).filter(
+    (file) =>
+      file.endsWith(".mjs") &&
+      readFileSync(join(dist, file), "utf8").includes("tailwind-worker.js"),
+  );
+  assert.equal(shadcnChunks.length, 1, "@shadcn/lint should be bundled into one lazy chunk");
   const hooks = join(temporary, "record-analyzers.mjs");
   writeFileSync(
     hooks,
     `import { registerHooks } from "node:module";
 import { writeFileSync } from "node:fs";
 const analyzers = ${JSON.stringify(analyzers)};
+const shadcnChunks = ${JSON.stringify(shadcnChunks)};
 const loaded = new Set();
 registerHooks({
   resolve(specifier, context, next) {
     const result = next(specifier, context);
     for (const name of analyzers) if (result.url.includes(\`/node_modules/\${name}/\`)) loaded.add(name);
+    for (const chunk of shadcnChunks) if (result.url.endsWith(\`/node_modules/vite-doctor/dist/\${chunk}\`)) loaded.add("@shadcn/lint");
     return result;
   },
 });
@@ -532,7 +537,7 @@ if (isMainThread) {
   registerHooks({
     resolve(specifier, context, next) {
       const result = next(specifier, context);
-      for (const name of ["typescript", "oxc-parser", "eslint-plugin-vue", "vue-eslint-parser"])
+      for (const name of ["typescript", "oxc-parser"])
         if (result.url.includes(\`/node_modules/\${name}/\`)) loaded.add(name);
       return result;
     },
@@ -643,15 +648,10 @@ function verifyExports() {
   );
   // Every other dependency is bundled into dist, so a new entry here needs a reason.
   assert.deepEqual(Object.keys(manifest.dependencies).sort(), [
-    "@shadcn/lint",
-    "@typescript-eslint/parser",
     "confbox",
-    "eslint",
-    "eslint-plugin-vue",
     "jiti",
     "oxc-parser",
     "typescript",
-    "vue-eslint-parser",
   ]);
   const subpaths = Object.keys(manifest.exports).filter((subpath) => subpath !== "./package.json");
   const specifiers = subpaths.map((subpath) =>

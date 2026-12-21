@@ -2,7 +2,7 @@ import { describe, expect, test } from "vite-plus/test";
 import type { DoctorRule } from "../../../src/core/index.ts";
 import { noMutatingProps, noUnusedProps } from "../../../src/rule-packs/vue/rules/vue/index.ts";
 import { withCompleteReferences } from "../../../src/rule-packs/vue/rules/vue/no-unused-props.ts";
-import { createEslintVueRule } from "../../../src/rule-packs/vue/rules/vue/shared.ts";
+import { createEslintVueRule } from "./eslint-reference.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
 
 // The reference: the eslint-plugin-vue rules the native ports replaced, run through the bridge.

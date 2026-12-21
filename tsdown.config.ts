@@ -65,19 +65,7 @@ export default defineConfig({
     alwaysBundle: [/^confbox\//],
     // Declarations bundle no compiler-sfc types: its own types need postcss, which tsdown cannot bundle.
     dts: { neverBundle: [/^@vue\//] },
-    onlyImport: [
-      "@shadcn/lint",
-      "@typescript-eslint/parser",
-      "confbox",
-      "eslint",
-      "eslint-plugin-vue",
-      "jiti",
-      "nuxt",
-      "oxc-parser",
-      "typescript",
-      "vite",
-      "vue-eslint-parser",
-    ],
+    onlyImport: ["confbox", "jiti", "nuxt", "oxc-parser", "typescript", "vite"],
   },
   plugins: [
     // Doctor never runs code that needs these parts of its bundled dependencies, so each one is
@@ -129,6 +117,17 @@ export default defineConfig({
             code.slice(end + endMarker.length)
           );
         },
+      },
+    },
+    {
+      // @shadcn/lint starts its Tailwind worker and its similarity worker from files next to its
+      // entry, so they sit beside Doctor's lazy chunk that holds the bundled plugin.
+      name: "shadcn-lint-workers",
+      async generateBundle() {
+        for (const fileName of ["tailwind-worker.js", "similar.js"]) {
+          const url = new URL(`./${fileName}`, import.meta.resolve("@shadcn/lint"));
+          this.emitFile({ type: "asset", fileName, source: await readFile(url, "utf8") });
+        }
       },
     },
     {
