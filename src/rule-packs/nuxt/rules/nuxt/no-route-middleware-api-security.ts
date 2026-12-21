@@ -122,9 +122,6 @@ export const noRouteMiddlewareApiSecurity = createRule({
               fix: 'Await a server guard with the event at the top of the handler, or protect it with server middleware. If the handler already calls an app guard Doctor cannot follow, declare it in Doctor config: guards: [{ routes: "/api/admin/**", guard: "requireAdmin" }]. If the route is public on purpose, start a comment line in the handler file with nuxt-doctor: public-route -- <reason>.',
             }),
             {
-              ruleId: "nuxt/middleware/no-route-middleware-api-security",
-              severity: "warn",
-              category: "middleware",
               file,
               range: ctx.helpers.rangeFromOffsets(file, text, 0, Math.max(1, text.length)),
               related: [{ file, message: "No visible server auth guard" }],

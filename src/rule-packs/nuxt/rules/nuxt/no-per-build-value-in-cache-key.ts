@@ -104,10 +104,6 @@ export const noPerBuildValueInCacheKey = createRule({
               fix: fixFor(path),
             }),
             {
-              ruleId: RULE_ID,
-              severity: ctx.severity,
-              category: "performance",
-              file: ctx.file.path,
               range: ctx.range(value),
               confidence: "proven",
               evidence: [

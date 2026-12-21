@@ -157,10 +157,6 @@ export const noRequestStateInCachedPage = createRule({
             ].filter((doubt): doubt is string => !!doubt);
             const confidence: Confidence = doubts.length ? "heuristic-medium" : "manifest-backed";
             ctx.report(diagnostics.NUXT0106({ why: why(read, kind, route), fix: fix(read) }), {
-              ruleId: RULE_ID,
-              severity: ctx.severity,
-              category: "ssr",
-              file: ctx.file.path,
               range: ctx.range(read.node),
               confidence,
               evidence: [

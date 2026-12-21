@@ -39,10 +39,6 @@ export const noLegacyProcessClientServer = createRule({
             fix: `Use ${replacement}.`,
           }),
           {
-            ruleId: "nuxt/context/no-legacy-process-client-server",
-            severity: "warn",
-            category: "context",
-            file: ctx.file.path,
             range: ctx.range(node),
             fix: {
               kind: "safe",

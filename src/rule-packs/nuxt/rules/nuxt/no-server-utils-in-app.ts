@@ -64,10 +64,6 @@ export const noServerUtilsInApp = createRule({
           fix: "Move code needed by both sides to shared/utils/, which Nuxt auto-imports in the app and the server. Call server-only logic through an API route with $fetch() or useFetch().",
         }),
         {
-          ruleId: VALUE_RULE_ID,
-          severity: "error",
-          category: "architecture",
-          file: ctx.file.path,
           range: ctx.range(found.node),
         },
       );
@@ -98,10 +94,6 @@ export const noServerTypesInApp = createRule({
           fix: "Move the shared types to shared/types/, which Nuxt auto-imports in the app and the server, and import them from there in server code too.",
         }),
         {
-          ruleId: TYPE_RULE_ID,
-          severity: "info",
-          category: "architecture",
-          file: ctx.file.path,
           range: ctx.range(found.node),
         },
       );

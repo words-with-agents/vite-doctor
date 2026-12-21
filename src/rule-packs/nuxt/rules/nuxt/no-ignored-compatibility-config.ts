@@ -37,10 +37,6 @@ export const noIgnoredCompatibilityConfig = createRule({
             fix: `Remove ${path} and adopt the compatibility 5 behavior.`,
           }),
           {
-            ruleId: "nuxt/config/no-ignored-compatibility-config",
-            severity: "warn",
-            category: "migration",
-            file: ctx.file.path,
             range: ctx.range(node),
           },
         );

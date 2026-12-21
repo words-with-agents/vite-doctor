@@ -78,10 +78,6 @@ export const noGlobalMiddlewareRedirectLoop = createRule({
             fix: `Return early when the navigation already goes to the target${example}, or guard the redirect with a condition that reads \`to\`, such as \`to.meta.auth\`.`,
           }),
           {
-            ruleId: RULE_ID,
-            severity: ctx.severity,
-            category: "routing",
-            file: ctx.file.path,
             range: ctx.range(redirect.call),
             confidence: "manifest-backed",
             evidence: [

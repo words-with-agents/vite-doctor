@@ -85,10 +85,6 @@ export const noUpwardLayerImport = createRule({
           fix: "Move what the base layer needs into the base layer and let the app import it from there, or take it as a prop, a config option or a component slot the app fills. Rely on Nuxt layer overrides (same path, higher priority) when the app should replace a file.",
         }),
         {
-          ruleId: RULE_ID,
-          severity: ctx.severity,
-          category: "architecture",
-          file: ctx.file.path,
           range: ctx.range(source),
           confidence: fromManifest ? "proven" : "heuristic-high",
         },

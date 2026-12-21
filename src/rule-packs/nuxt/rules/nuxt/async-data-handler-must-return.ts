@@ -98,10 +98,6 @@ export const asyncDataHandlerMustReturn = createRule({
               fix: "Return the data the page uses. If the handler only runs side effects, return null, or move the side effects out of the handler.",
             }),
             {
-              ruleId: RULE_ID,
-              severity: ctx.severity,
-              category: "fetching",
-              file: ctx.file.path,
               range: ctx.helpers.rangeFromOffsets(
                 ctx.file.path,
                 ctx.file.text,
