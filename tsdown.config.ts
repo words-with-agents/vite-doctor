@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { brotliCompressSync } from "node:zlib";
 import { build, minifySync } from "vite";
 import { defineConfig } from "tsdown";
+import { parseSync } from "oxc-parser";
 import { sha256 } from "./src/core/internal/utils.ts";
 
 const compiler = readFileSync(new URL(import.meta.resolve("typescript")), "utf8");
@@ -177,11 +178,19 @@ export function Visitor(visitor) { return new (load().Visitor)(visitor); }`;
           const fileName = `vendor/oxc/${file}`;
           let source = await readFile(new URL(file, url), "utf8");
           if (file.endsWith(".js")) source = minifySync(file, source).code;
-          if (file.startsWith("src-js/generated/deserialize/")) {
-            const { asset, facade } = compressModule(fileName, source, [
-              "deserialize",
-              "resetBuffer",
-            ]);
+          if (
+            file.startsWith("src-js/generated/deserialize/") ||
+            file === "src-js/generated/visit/walk.js" ||
+            file === "src-js/bindings.js"
+          ) {
+            const { module } = parseSync(file, source);
+            const names = module.staticExports.flatMap(({ entries }) =>
+              entries.map(({ exportName }) => {
+                if (!exportName.name) throw new Error(`Expected named exports in ${file}`);
+                return exportName.name;
+              }),
+            );
+            const { asset, facade } = compressModule(fileName, source, names);
             this.emitFile(asset);
             source = facade;
           }
