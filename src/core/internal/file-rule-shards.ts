@@ -289,6 +289,7 @@ export async function runFileRuleShard(
     ruleConfigs: plan.ruleConfigs,
     ruleOverrides: plan.ruleOverrides,
     overrideOnlyRules: plan.overrideOnlyRules,
+    fileOwners: new Map(),
     overrideMatches: new Map(),
     timings: {},
     phases: {},
