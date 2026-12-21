@@ -43,7 +43,11 @@ import {
   preferValidatedQuery,
   preferValidatedRouterParams,
 } from "../../../src/rule-packs/h3/index.ts";
-import { runProjectFixture, runRuleFixture } from "../../../src/core/testkit.ts";
+import {
+  runProjectFixture,
+  runNuxtManifestRuleFixture,
+  runRuleFixture,
+} from "../../../src/core/testkit.ts";
 import { createTextReport } from "../../../src/core/index.ts";
 import {
   h3RulePack,
@@ -247,10 +251,9 @@ const cases = [
 
 for (const item of cases) {
   test(item.id, async () => {
-    const result = await runRuleFixture({
-      rule: item.rule,
-      framework: "nuxt",
-      files: { "wrangler.toml": "name = 'x'", [item.file]: item.source },
+    const result = await runNuxtManifestRuleFixture(item.rule, {
+      "wrangler.toml": "name = 'x'",
+      [item.file]: item.source,
     });
 
     expect(result.diagnostics[0]?.ruleId).toBe(item.id);
@@ -260,16 +263,12 @@ for (const item of cases) {
 test.each(asyncDataCases)(
   "$id reports literal and escaped async-data calls",
   async ({ rule, id, source }) => {
-    const result = await runRuleFixture({
-      rule,
-      framework: "nuxt",
-      files: {
-        "app/pages/literal.vue": source,
-        "app/pages/escaped.vue": source.replace(
-          /\buse(Fetch|LazyFetch|AsyncData|LazyAsyncData)\b/g,
-          String.raw`\u0075se$1`,
-        ),
-      },
+    const result = await runNuxtManifestRuleFixture(rule, {
+      "app/pages/literal.vue": source,
+      "app/pages/escaped.vue": source.replace(
+        /\buse(Fetch|LazyFetch|AsyncData|LazyAsyncData)\b/g,
+        String.raw`\u0075se$1`,
+      ),
     });
 
     expect(result.diagnostics.map((item) => [item.ruleId, item.file.split("/").at(-1)])).toEqual([
@@ -280,48 +279,32 @@ test.each(asyncDataCases)(
 );
 
 test("nitro/server/no-browser-api reports browser globals used in object shorthand", async () => {
-  const result = await runRuleFixture({
-    rule: noBrowserApiInServer,
-    framework: "nuxt",
-    files: {
-      "server/api/user.ts": "export default defineEventHandler(() => ({ window }))",
-    },
+  const result = await runNuxtManifestRuleFixture(noBrowserApiInServer, {
+    "server/api/user.ts": "export default defineEventHandler(() => ({ window }))",
   });
 
   expect(result.diagnostics.map((item) => item.ruleId)).toEqual(["nitro/server/no-browser-api"]);
 });
 
 test("nitro/server/no-browser-api reports browser globals used in explicit property values", async () => {
-  const result = await runRuleFixture({
-    rule: noBrowserApiInServer,
-    framework: "nuxt",
-    files: {
-      "server/api/user.ts": "export default defineEventHandler(() => ({ value: window }))",
-    },
+  const result = await runNuxtManifestRuleFixture(noBrowserApiInServer, {
+    "server/api/user.ts": "export default defineEventHandler(() => ({ value: window }))",
   });
 
   expect(result.diagnostics.map((item) => item.ruleId)).toEqual(["nitro/server/no-browser-api"]);
 });
 
 test("nitro/server/no-browser-api ignores browser-global names bound by destructuring", async () => {
-  const result = await runRuleFixture({
-    rule: noBrowserApiInServer,
-    framework: "nuxt",
-    files: {
-      "server/api/user.ts": "export default defineEventHandler(({ location }) => location)",
-    },
+  const result = await runNuxtManifestRuleFixture(noBrowserApiInServer, {
+    "server/api/user.ts": "export default defineEventHandler(({ location }) => location)",
   });
 
   expect(result.diagnostics).toEqual([]);
 });
 
 test("nuxt/hydration/no-browser-global-in-universal-code reports browser globals used in object shorthand", async () => {
-  const result = await runRuleFixture({
-    rule: noBrowserGlobalInUniversalCode,
-    framework: "nuxt",
-    files: {
-      "app/pages/index.vue": '<script setup lang="ts">const state = { window }</script>',
-    },
+  const result = await runNuxtManifestRuleFixture(noBrowserGlobalInUniversalCode, {
+    "app/pages/index.vue": '<script setup lang="ts">const state = { window }</script>',
   });
 
   expect(result.diagnostics.map((item) => item.ruleId)).toEqual([
@@ -330,12 +313,8 @@ test("nuxt/hydration/no-browser-global-in-universal-code reports browser globals
 });
 
 test("nuxt/hydration/no-browser-global-in-universal-code reports browser globals used in explicit property values", async () => {
-  const result = await runRuleFixture({
-    rule: noBrowserGlobalInUniversalCode,
-    framework: "nuxt",
-    files: {
-      "app/pages/index.vue": '<script setup lang="ts">const state = { value: window }</script>',
-    },
+  const result = await runNuxtManifestRuleFixture(noBrowserGlobalInUniversalCode, {
+    "app/pages/index.vue": '<script setup lang="ts">const state = { value: window }</script>',
   });
 
   expect(result.diagnostics.map((item) => item.ruleId)).toEqual([
@@ -344,13 +323,9 @@ test("nuxt/hydration/no-browser-global-in-universal-code reports browser globals
 });
 
 test("nuxt/hydration/no-browser-global-in-universal-code ignores browser-global names bound by destructuring", async () => {
-  const result = await runRuleFixture({
-    rule: noBrowserGlobalInUniversalCode,
-    framework: "nuxt",
-    files: {
-      "app/pages/index.vue":
-        '<script setup lang="ts">const { location } = useRoute(); console.log(location)</script>',
-    },
+  const result = await runNuxtManifestRuleFixture(noBrowserGlobalInUniversalCode, {
+    "app/pages/index.vue":
+      '<script setup lang="ts">const { location } = useRoute(); console.log(location)</script>',
   });
 
   expect(result.diagnostics).toEqual([]);
@@ -359,12 +334,9 @@ test("nuxt/hydration/no-browser-global-in-universal-code ignores browser-global 
 test("srcdev/nuxt-components CarouselFlip.stories.ts:724 runs setup in Storybook", async () => {
   const story = "app/components/carousel-flip/stories/CarouselFlip.stories.ts";
   const page = "app/pages/index.vue";
-  const result = await runRuleFixture({
-    rule: noBrowserGlobalInUniversalCode,
-    framework: "nuxt",
-    files: {
-      ".storybook/main.ts": 'export default { stories: ["../**/*.mdx", "../**/*.stories.ts"] }',
-      [story]: `export const AnimationShowcase = () => ({
+  const result = await runNuxtManifestRuleFixture(noBrowserGlobalInUniversalCode, {
+    ".storybook/main.ts": 'export default { stories: ["../**/*.mdx", "../**/*.stories.ts"] }',
+    [story]: `export const AnimationShowcase = () => ({
         setup() {
           const animationStyleId = "gradient-animation-styles";
           if (!document.getElementById(animationStyleId)) {
@@ -373,8 +345,7 @@ test("srcdev/nuxt-components CarouselFlip.stories.ts:724 runs setup in Storybook
           }
         },
       });`,
-      [page]: '<script setup lang="ts">const style = document.createElement("style")</script>',
-    },
+    [page]: '<script setup lang="ts">const style = document.createElement("style")</script>',
   });
 
   expect(result.diagnostics.map((item) => item.file.split("/").at(-1))).toEqual(["index.vue"]);
@@ -383,13 +354,9 @@ test("srcdev/nuxt-components CarouselFlip.stories.ts:724 runs setup in Storybook
 test.each(["mjs", "cjs"])(
   "browser globals in a .stories.%s Nuxt plugin are reported",
   async (extension) => {
-    const result = await runRuleFixture({
-      rule: noBrowserGlobalInUniversalCode,
-      framework: "nuxt",
-      files: {
-        [`app/plugins/counter.stories.${extension}`]:
-          "export default defineNuxtPlugin(() => { console.log(document.title) })",
-      },
+    const result = await runNuxtManifestRuleFixture(noBrowserGlobalInUniversalCode, {
+      [`app/plugins/counter.stories.${extension}`]:
+        "export default defineNuxtPlugin(() => { console.log(document.title) })",
     });
     expect(result.diagnostics).toHaveLength(1);
   },
@@ -397,18 +364,14 @@ test.each(["mjs", "cjs"])(
 
 test("browser globals in a registered .stories.ts Nuxt plugin are reported", async () => {
   const plugin = "app/plugins/counter.stories.ts";
-  const result = await runRuleFixture({
-    rule: noBrowserGlobalInUniversalCode,
-    framework: "nuxt",
-    files: {
-      ".nuxt/doctor.manifest.json": JSON.stringify({
-        nuxtVersion: "4.7.0",
-        pluginFiles: [plugin],
-      }),
-      [plugin]: "export default defineNuxtPlugin(() => { console.log(document.title) })",
-      "app/plugins/unregistered.stories.ts":
-        "export default defineNuxtPlugin(() => { console.log(document.title) })",
-    },
+  const result = await runNuxtManifestRuleFixture(noBrowserGlobalInUniversalCode, {
+    ".nuxt/doctor.manifest.json": JSON.stringify({
+      nuxtVersion: "4.7.0",
+      pluginFiles: [plugin],
+    }),
+    [plugin]: "export default defineNuxtPlugin(() => { console.log(document.title) })",
+    "app/plugins/unregistered.stories.ts":
+      "export default defineNuxtPlugin(() => { console.log(document.title) })",
   });
   expect(result.diagnostics.map((item) => item.file.split("/").at(-1))).toEqual([
     "counter.stories.ts",
@@ -437,43 +400,32 @@ test("nuxt/context/no-legacy-process-client-server activates for compatibility 5
 });
 
 test("unsafe useHead script ignores style innerHTML", async () => {
-  const result = await runRuleFixture({
-    rule: noUnsafeUseHeadScript,
-    framework: "nuxt",
-    files: {
-      "app/pages/index.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(noUnsafeUseHeadScript, {
+    "app/pages/index.vue": `<script setup lang="ts">
 useHead({
   style: [{ innerHTML: ':root { color-scheme: dark; }' }],
 })
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toEqual([]);
 });
 
 test("unsafe useHead script ignores JSON-LD data scripts", async () => {
-  const result = await runRuleFixture({
-    rule: noUnsafeUseHeadScript,
-    framework: "nuxt",
-    files: {
-      "app/pages/index.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(noUnsafeUseHeadScript, {
+    "app/pages/index.vue": `<script setup lang="ts">
 useHead({
   script: [{ type: 'application/ld+json', innerHTML: JSON.stringify(schema) }],
 })
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toEqual([]);
 });
 
 test("unsafe useHead script ignores mapped JSON-LD data scripts", async () => {
-  const result = await runRuleFixture({
-    rule: noUnsafeUseHeadScript,
-    framework: "nuxt",
-    files: {
-      "app/pages/index.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(noUnsafeUseHeadScript, {
+    "app/pages/index.vue": `<script setup lang="ts">
 useHead({
   script: schemas.map((schema) => ({
     type: 'application/ld+json',
@@ -481,7 +433,6 @@ useHead({
   })),
 })
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toEqual([]);
@@ -597,15 +548,11 @@ test("true attribute shorthand reports only native boolean attributes", async ()
 });
 
 test("async data mutation rule resolves lowercase and enum-like methods", async () => {
-  const result = await runRuleFixture({
-    rule: asyncDataNoMutationMethods,
-    framework: "nuxt",
-    files: {
-      "app/pages/settings.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(asyncDataNoMutationMethods, {
+    "app/pages/settings.vue": `<script setup lang="ts">
 useFetch('/api/a', { method: 'patch' })
 useLazyFetch('/api/b', { method: HttpMethod.DELETE })
 </script>`,
-    },
   });
 
   expect(result.diagnostics.map((item) => item.severity)).toEqual(["error", "error"]);
@@ -620,15 +567,11 @@ test.each([
   [`import type { UseFetchOptions } from "@vueuse/core";`, 1],
 ])("NUXT0018 reports a DELETE useFetch after %s: %i", async (imports, count) => {
   const call = imports.includes("const request") ? "request" : "useFetch";
-  const result = await runRuleFixture({
-    rule: asyncDataNoMutationMethods,
-    framework: "nuxt",
-    files: {
-      "app/pages/settings.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(asyncDataNoMutationMethods, {
+    "app/pages/settings.vue": `<script setup lang="ts">
 ${imports}
 ${call}('/api/a', { method: 'DELETE' })
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(count);
@@ -637,11 +580,8 @@ ${call}('/api/a', { method: 'DELETE' })
 const NUXT_DATA_REEXPORT = "export { useFetch, useAsyncData } from '#imports'";
 
 test("NUXT0018 keeps module and setup bindings separate in a Vue SFC", async () => {
-  const result = await runRuleFixture({
-    rule: asyncDataNoMutationMethods,
-    framework: "nuxt",
-    files: {
-      "app/pages/settings.vue": `<script lang="ts">
+  const result = await runNuxtManifestRuleFixture(asyncDataNoMutationMethods, {
+    "app/pages/settings.vue": `<script lang="ts">
 import { useFetch } from '@vueuse/core'
 export function packageRequest() { return useFetch('/api/package', { method: 'DELETE' }) }
 </script>
@@ -650,7 +590,6 @@ import { useLazyFetch } from '#imports'
 const useFetch = useLazyFetch
 useFetch('/api/nuxt', { method: 'DELETE' })
 </script>`,
-    },
   });
 
   expect(result.diagnostics.map(({ code, range }) => [code, range?.line])).toEqual([
@@ -659,11 +598,8 @@ useFetch('/api/nuxt', { method: 'DELETE' })
 });
 
 test("NUXT0018 distinguishes a package import from a shadowing Nuxt alias", async () => {
-  const result = await runRuleFixture({
-    rule: asyncDataNoMutationMethods,
-    framework: "nuxt",
-    files: {
-      "app/composables/fetch.ts": `
+  const result = await runNuxtManifestRuleFixture(asyncDataNoMutationMethods, {
+    "app/composables/fetch.ts": `
 import { useFetch } from '@vueuse/core'
 import { useLazyFetch } from '#imports'
 
@@ -677,7 +613,6 @@ export function useAccount() {
   request('/api/account', { method: 'DELETE' })
 }
 `,
-    },
   });
 
   expect(result.diagnostics.map(({ code }) => code)).toEqual(["NUXT0018", "NUXT0018"]);
@@ -690,16 +625,12 @@ test.each([
 ])(
   "NUXT0018 reports a DELETE useFetch imported from a local re-export of Nuxt's through %s",
   async (_, source) => {
-    const result = await runRuleFixture({
-      rule: asyncDataNoMutationMethods,
-      framework: "nuxt",
-      files: {
-        "app/utils/nuxt-data.ts": NUXT_DATA_REEXPORT,
-        "app/pages/local-fetch.vue": `<script setup>
+    const result = await runNuxtManifestRuleFixture(asyncDataNoMutationMethods, {
+      "app/utils/nuxt-data.ts": NUXT_DATA_REEXPORT,
+      "app/pages/local-fetch.vue": `<script setup>
 import { useFetch } from '${source}'
 useFetch('/api/account', { method: 'DELETE' })
 </script>`,
-      },
     });
 
     expect(result.diagnostics.map((item) => item.code)).toEqual(["NUXT0018"]);
@@ -707,16 +638,12 @@ useFetch('/api/account', { method: 'DELETE' })
 );
 
 test("NUXT0017 reports a DELETE request in useAsyncData imported from a local re-export of Nuxt's", async () => {
-  const result = await runRuleFixture({
-    rule: asyncDataHandlerPure,
-    framework: "nuxt",
-    files: {
-      "app/utils/nuxt-data.ts": NUXT_DATA_REEXPORT,
-      "app/pages/local-async-data.vue": `<script setup>
+  const result = await runNuxtManifestRuleFixture(asyncDataHandlerPure, {
+    "app/utils/nuxt-data.ts": NUXT_DATA_REEXPORT,
+    "app/pages/local-async-data.vue": `<script setup>
 import { useAsyncData } from '../utils/nuxt-data'
 useAsyncData('account', () => $fetch('/api/account', { method: 'DELETE' }))
 </script>`,
-    },
   });
 
   expect(result.diagnostics.map((item) => item.code)).toEqual(["NUXT0017"]);
@@ -742,11 +669,8 @@ useAsyncData('account', () => $fetch('/api/account', { method: 'DELETE' }))
 );
 
 test("POST async data reports write-like paths but ignores read-like POST queries", async () => {
-  const result = await runRuleFixture({
-    rule: postFetchRequiresReadonlyMarker,
-    framework: "nuxt",
-    files: {
-      "app/pages/search.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(postFetchRequiresReadonlyMarker, {
+    "app/pages/search.vue": `<script setup lang="ts">
 useFetch('/api/rules/query', {
   method: 'POST',
   body,
@@ -758,7 +682,6 @@ useFetch('/api/search', {
 })
 useFetch('/api/settings', { method: 'POST', body })
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(1);
@@ -766,17 +689,13 @@ useFetch('/api/settings', { method: 'POST', body })
 });
 
 test("POST async data ignores query-like paths unless they contain write-like segments", async () => {
-  const result = await runRuleFixture({
-    rule: postFetchRequiresReadonlyMarker,
-    framework: "nuxt",
-    files: {
-      "app/pages/search.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(postFetchRequiresReadonlyMarker, {
+    "app/pages/search.vue": `<script setup lang="ts">
 useFetch('/api/rules/query', { method: 'POST', body })
 useFetch('/api/search/delete', { method: 'POST', body })
 useFetch('/api/rules/query/update', { method: 'POST', body })
 useFetch('/api/jobs/trigger', { method: 'POST', body })
 </script>`,
-    },
   });
 
   expect(result.diagnostics.map((item) => item.severity)).toEqual(["error", "error", "error"]);
@@ -840,46 +759,34 @@ useFetch(\`/api/jobs/\${launchId}/trigger\`, { method: 'POST', body })
 });
 
 test("manual action useFetch warns for manual refresh and errors for mutating methods", async () => {
-  const result = await runRuleFixture({
-    rule: noManualActionUseFetch,
-    framework: "nuxt",
-    files: {
-      "app/pages/settings.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(noManualActionUseFetch, {
+    "app/pages/settings.vue": `<script setup lang="ts">
 const { refresh } = useAsyncData('settings', () => $fetch('/api/settings'), { immediate: false })
 const { execute } = useLazyFetch('/api/settings', { method: 'DELETE', immediate: false })
 </script>`,
-    },
   });
 
   expect(result.diagnostics.map((item) => item.severity)).toEqual(["warn", "error"]);
 });
 
 test("manual action useFetch keeps unproven POST immediate:false as warning", async () => {
-  const result = await runRuleFixture({
-    rule: noManualActionUseFetch,
-    framework: "nuxt",
-    files: {
-      "app/pages/search.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(noManualActionUseFetch, {
+    "app/pages/search.vue": `<script setup lang="ts">
 const { execute } = useLazyFetch('/api/orders', { method: 'POST', immediate: false })
 const { execute: search } = useLazyFetch('/api/search', { method: 'POST', immediate: false })
 </script>`,
-    },
   });
 
   expect(result.diagnostics.map((item) => item.severity)).toEqual(["warn"]);
 });
 
 test("preview mode rule accepts explicit callbacks", async () => {
-  const result = await runRuleFixture({
-    rule: previewModeGlobalRefresh,
-    framework: "nuxt",
-    files: {
-      "app/plugins/preview.ts": `usePreviewMode({
+  const result = await runNuxtManifestRuleFixture(previewModeGlobalRefresh, {
+    "app/plugins/preview.ts": `usePreviewMode({
   shouldEnable: () => import.meta.dev,
   onEnable: () => {},
   onDisable: () => {},
 })`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
@@ -910,112 +817,84 @@ test("preview mode rule can require review even with explicit callbacks", async 
 });
 
 test("global refresh rule accepts keyed refreshes and explicit global intent", async () => {
-  const result = await runRuleFixture({
-    rule: noGlobalRefreshWithoutJustification,
-    framework: "nuxt",
-    files: {
-      "app/pages/settings.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(noGlobalRefreshWithoutJustification, {
+    "app/pages/settings.vue": `<script setup lang="ts">
 refreshNuxtData('settings')
 refreshNuxtData(['a', 'b'])
 // nuxt-doctor: global-refresh-intentional preview mode refreshes all read data
 refreshNuxtData()
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("global refresh intent marker only suppresses the adjacent call", async () => {
-  const result = await runRuleFixture({
-    rule: noGlobalRefreshWithoutJustification,
-    framework: "nuxt",
-    files: {
-      "app/pages/settings.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(noGlobalRefreshWithoutJustification, {
+    "app/pages/settings.vue": `<script setup lang="ts">
 // nuxt-doctor: global-refresh-intentional preview mode refreshes all read data
 refreshNuxtData()
 refreshNuxtData()
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(1);
 });
 
 test("global refresh rule accepts nearby natural-language justification", async () => {
-  const result = await runRuleFixture({
-    rule: noGlobalRefreshWithoutJustification,
-    framework: "nuxt",
-    files: {
-      "app/plugins/fix.client.ts": `export default defineNuxtPlugin((nuxtApp) => {
+  const result = await runNuxtManifestRuleFixture(noGlobalRefreshWithoutJustification, {
+    "app/plugins/fix.client.ts": `export default defineNuxtPlugin((nuxtApp) => {
   // When an empty payload skips refetching during hydration, refresh all async data
   // so package analysis and README data are loaded after suspense resolves.
   nuxtApp.hooks.hookOnce('app:suspense:resolve', () => {
     refreshNuxtData()
   })
 })`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("refreshable async data key rule accepts explicit keys", async () => {
-  const result = await runRuleFixture({
-    rule: asyncDataExplicitKeyForRefreshable,
-    framework: "nuxt",
-    files: {
-      "app/pages/settings.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(asyncDataExplicitKeyForRefreshable, {
+    "app/pages/settings.vue": `<script setup lang="ts">
 const { refresh: refreshA } = useAsyncData('settings', () => $fetch('/api/settings'))
 const { refresh: refreshB } = useFetch('/api/settings', { key: 'settings' })
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("refreshable async data key rule reports only the unkeyed call a keyed refresh names", async () => {
-  const result = await runRuleFixture({
-    rule: asyncDataExplicitKeyForRefreshable,
-    framework: "nuxt",
-    files: {
-      "app/pages/settings.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(asyncDataExplicitKeyForRefreshable, {
+    "app/pages/settings.vue": `<script setup lang="ts">
 refreshNuxtData('/api/settings')
 useFetch('/api/passive')
 const { refresh } = useFetch('/api/settings')
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(1);
 });
 
 test("refreshable async data key rule ignores a keyed refresh that names no call's URL", async () => {
-  const result = await runRuleFixture({
-    rule: asyncDataExplicitKeyForRefreshable,
-    framework: "nuxt",
-    files: {
-      "app/pages/settings.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(asyncDataExplicitKeyForRefreshable, {
+    "app/pages/settings.vue": `<script setup lang="ts">
 useFetch('/api/settings')
 refreshNuxtData('settings')
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("refreshable async data key rule reads escaped async data calls", async () => {
-  const result = await runRuleFixture({
-    rule: asyncDataExplicitKeyForRefreshable,
-    framework: "nuxt",
-    files: {
-      "app/pages/escaped.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(asyncDataExplicitKeyForRefreshable, {
+    "app/pages/escaped.vue": `<script setup lang="ts">
 const { data } = \\u0075seFetch('/api/settings')
 refreshNuxtData('/api/settings')
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(1);
@@ -1024,54 +903,42 @@ refreshNuxtData('/api/settings')
 test.each(["\n", "\r", "\r\n", "\u2028", "\u2029", ""])(
   "refreshable async data key rule reports nothing when a producer is aliased or called through a member (%j)",
   async (continuation) => {
-    const result = await runRuleFixture({
-      rule: asyncDataExplicitKeyForRefreshable,
-      framework: "nuxt",
-      files: {
-        "app/pages/settings.vue": `<script setup lang="ts">
+    const result = await runNuxtManifestRuleFixture(asyncDataExplicitKeyForRefreshable, {
+      "app/pages/settings.vue": `<script setup lang="ts">
 const { data } = useFetch('/api/settings')
 refreshNuxtData('/api/settings')
 </script>`,
-        "app/pages/direct.vue": `<script setup lang="ts">
+      "app/pages/direct.vue": `<script setup lang="ts">
 getApi()["useA\\${continuation}syncData"]('/api/settings', () => $fetch('/remote'))
 </script>`,
-      },
     });
     expect(result.diagnostics).toHaveLength(0);
   },
 );
 
 test("refreshable async data key rule reports nothing when a producer is assigned to another name", async () => {
-  const result = await runRuleFixture({
-    rule: asyncDataExplicitKeyForRefreshable,
-    framework: "nuxt",
-    files: {
-      "app/pages/settings.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(asyncDataExplicitKeyForRefreshable, {
+    "app/pages/settings.vue": `<script setup lang="ts">
 const { data } = useFetch('/api/settings')
 refreshNuxtData('/api/settings')
 </script>`,
-      "app/pages/aliased.vue": `<script setup lang="ts">
+    "app/pages/aliased.vue": `<script setup lang="ts">
 const load = useAsyncData
 load('/api/settings', () => $fetch('/remote'))
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("async data handler purity reports replayable side effects conservatively", async () => {
-  const result = await runRuleFixture({
-    rule: asyncDataHandlerPure,
-    framework: "nuxt",
-    files: {
-      "app/pages/settings.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(asyncDataHandlerPure, {
+    "app/pages/settings.vue": `<script setup lang="ts">
 useAsyncData('settings', async () => {
   analytics.track('loaded')
   return $fetch('/api/settings')
 })
 </script>`,
-    },
   });
 
   expect(result.diagnostics[0]?.severity).toBe("warn");
@@ -1114,16 +981,12 @@ useAsyncData('delete', () => $fetch('/api/settings', {
     [16, "warn"],
   ]);
 
-  const deleteResult = await runRuleFixture({
-    rule: asyncDataHandlerPure,
-    framework: "nuxt",
-    files: {
-      "app/pages/settings.vue": `<script setup lang="ts">
+  const deleteResult = await runNuxtManifestRuleFixture(asyncDataHandlerPure, {
+    "app/pages/settings.vue": `<script setup lang="ts">
 useAsyncData('delete', () => $fetch('/api/settings', {
   method: 'DELETE',
 }))
 </script>`,
-    },
   });
   expect(deleteResult.diagnostics.map((item) => item.severity)).toEqual(["error"]);
 });
@@ -1154,11 +1017,8 @@ useAsyncData('write', () => $fetch(\`/api/jobs/\${launchId}/trigger\`, {
 });
 
 test("async data handler purity reports write-like POST paths inside query-like endpoints", async () => {
-  const result = await runRuleFixture({
-    rule: asyncDataHandlerPure,
-    framework: "nuxt",
-    files: {
-      "app/pages/search.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(asyncDataHandlerPure, {
+    "app/pages/search.vue": `<script setup lang="ts">
 useAsyncData('query', () => $fetch('/api/rules/query', {
   method: 'POST',
 }))
@@ -1166,18 +1026,14 @@ useAsyncData('write', () => $fetch('/api/search/delete', {
   method: 'POST',
 }))
 </script>`,
-    },
   });
 
   expect(result.diagnostics.map((item) => item.severity)).toEqual(["error"]);
 });
 
 test("async data handler purity narrows store assignment evidence to local Pinia stores", async () => {
-  const result = await runRuleFixture({
-    rule: asyncDataHandlerPure,
-    framework: "nuxt",
-    files: {
-      "app/pages/settings.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(asyncDataHandlerPure, {
+    "app/pages/settings.vue": `<script setup lang="ts">
 const generic = { seen: false }
 const userStore = useUserStore()
 useAsyncData('generic', () => {
@@ -1189,7 +1045,6 @@ useAsyncData('store', () => {
   return $fetch('/api/store')
 })
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(1);
@@ -1197,11 +1052,8 @@ useAsyncData('store', () => {
 });
 
 test("async data handler purity ignores nested callbacks unless synchronously invoked", async () => {
-  const result = await runRuleFixture({
-    rule: asyncDataHandlerPure,
-    framework: "nuxt",
-    files: {
-      "app/pages/settings.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(asyncDataHandlerPure, {
+    "app/pages/settings.vue": `<script setup lang="ts">
 useAsyncData('ignored', () => {
   onMounted(() => toast.add({ title: 'Mounted' }))
   return $fetch('/api/ignored')
@@ -1212,7 +1064,6 @@ useAsyncData('invoked', () => {
   return $fetch('/api/invoked')
 })
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(1);
@@ -1241,15 +1092,11 @@ useAsyncData('metrics', () => {
 });
 
 test("useFetch callback side effects warn for reads and error for writes", async () => {
-  const result = await runRuleFixture({
-    rule: noMutationToastInUseFetchCallback,
-    framework: "nuxt",
-    files: {
-      "app/pages/settings.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(noMutationToastInUseFetchCallback, {
+    "app/pages/settings.vue": `<script setup lang="ts">
 useFetch('/api/settings', { onResponse() { toast.add({ title: 'Loaded' }) } })
 useFetch('/api/settings', { method: 'PUT', onResponse() { toast.add({ title: 'Saved' }) } })
 </script>`,
-    },
   });
 
   expect(result.diagnostics.map((item) => item.severity)).toEqual(["warn", "error"]);
@@ -1286,13 +1133,9 @@ test("app directory placement ignores shadcn component registry roots", async ()
 });
 
 test("prefer NuxtLink reports relative internal anchors", async () => {
-  const result = await runRuleFixture({
-    rule: preferNuxtLink,
-    framework: "nuxt",
-    files: {
-      "app/pages/settings.vue": `<template><a href="./settings">Settings</a></template>`,
-      "app/pages/profile.vue": `<template><a href="../profile">Profile</a></template>`,
-    },
+  const result = await runNuxtManifestRuleFixture(preferNuxtLink, {
+    "app/pages/settings.vue": `<template><a href="./settings">Settings</a></template>`,
+    "app/pages/profile.vue": `<template><a href="../profile">Profile</a></template>`,
   });
 
   expect(result.diagnostics.map((item) => item.ruleId)).toEqual([
@@ -1302,11 +1145,8 @@ test("prefer NuxtLink reports relative internal anchors", async () => {
 });
 
 test("prefer NuxtLink ignores non-app-navigation anchors", async () => {
-  const result = await runRuleFixture({
-    rule: preferNuxtLink,
-    framework: "nuxt",
-    files: {
-      "app/pages/index.vue": `<template>
+  const result = await runNuxtManifestRuleFixture(preferNuxtLink, {
+    "app/pages/index.vue": `<template>
   <a href="https://example.com">External</a>
   <a href="//example.com">Protocol relative</a>
   <a href="mailto:hello@example.com">Email</a>
@@ -1320,20 +1160,15 @@ test("prefer NuxtLink ignores non-app-navigation anchors", async () => {
   <a href="/about" target="_blank">New tab</a>
   <NuxtLink to="/about">About</NuxtLink>
 </template>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("prefer NuxtLink reports static internal anchors without a resolved route", async () => {
-  const result = await runRuleFixture({
-    rule: preferNuxtLink,
-    framework: "nuxt",
-    files: {
-      "app/pages/index.vue": `<template><a class="nav" href="/about">About</a></template>`,
-      "app/pages/about.vue": `<template><main>About</main></template>`,
-    },
+  const result = await runNuxtManifestRuleFixture(preferNuxtLink, {
+    "app/pages/index.vue": `<template><a class="nav" href="/about">About</a></template>`,
+    "app/pages/about.vue": `<template><main>About</main></template>`,
   });
 
   expect(result.diagnostics.map(({ code, fix }) => [code, fix])).toEqual([["NUXT0050", null]]);
@@ -1367,35 +1202,23 @@ test("Nitro and H3 packs are exported and consumed by Nuxt rule packs", () => {
 });
 
 test("Nitro request rules prefer validated H3 utilities", async () => {
-  const body = await runRuleFixture({
-    rule: preferValidatedBody,
-    framework: "nuxt",
-    files: {
-      "server/api/user.post.ts": `export default defineEventHandler(async (event) => {
+  const body = await runNuxtManifestRuleFixture(preferValidatedBody, {
+    "server/api/user.post.ts": `export default defineEventHandler(async (event) => {
   const body = await readBody(event)
   return userBodySchema.parse(body)
 })`,
-    },
   });
-  const query = await runRuleFixture({
-    rule: preferValidatedQuery,
-    framework: "nuxt",
-    files: {
-      "server/api/search.get.ts": `export default defineEventHandler((event) => {
+  const query = await runNuxtManifestRuleFixture(preferValidatedQuery, {
+    "server/api/search.get.ts": `export default defineEventHandler((event) => {
   const query = getQuery(event)
   return searchSchema.safeParse(query)
 })`,
-    },
   });
-  const params = await runRuleFixture({
-    rule: preferValidatedRouterParams,
-    framework: "nuxt",
-    files: {
-      "server/api/users/[id].get.ts": `export default defineEventHandler((event) => {
+  const params = await runNuxtManifestRuleFixture(preferValidatedRouterParams, {
+    "server/api/users/[id].get.ts": `export default defineEventHandler((event) => {
   const params = getRouterParams(event)
   return validateParams(params)
 })`,
-    },
   });
 
   expect(body.diagnostics[0]?.ruleId).toBe("h3/request/prefer-validated-body");
@@ -1404,35 +1227,23 @@ test("Nitro request rules prefer validated H3 utilities", async () => {
 });
 
 test("Nitro validation rules ignore validated utilities and unrelated validation", async () => {
-  const alreadyValidated = await runRuleFixture({
-    rule: preferValidatedBody,
-    framework: "nuxt",
-    files: {
-      "server/api/user.post.ts": `export default defineEventHandler((event) => {
+  const alreadyValidated = await runNuxtManifestRuleFixture(preferValidatedBody, {
+    "server/api/user.post.ts": `export default defineEventHandler((event) => {
   return readValidatedBody(event, userBodySchema.parse)
 })`,
-    },
   });
-  const rawOnly = await runRuleFixture({
-    rule: preferValidatedQuery,
-    framework: "nuxt",
-    files: {
-      "server/api/search.get.ts": `export default defineEventHandler((event) => {
+  const rawOnly = await runNuxtManifestRuleFixture(preferValidatedQuery, {
+    "server/api/search.get.ts": `export default defineEventHandler((event) => {
   const query = getQuery(event)
   return query.q
 })`,
-    },
   });
-  const unrelated = await runRuleFixture({
-    rule: preferValidatedRouterParams,
-    framework: "nuxt",
-    files: {
-      "server/api/users/[id].get.ts": `export default defineEventHandler(async (event) => {
+  const unrelated = await runNuxtManifestRuleFixture(preferValidatedRouterParams, {
+    "server/api/users/[id].get.ts": `export default defineEventHandler(async (event) => {
   const params = getRouterParams(event)
   const body = await readBody(event)
   return paramsSchema.parse(body)
 })`,
-    },
   });
 
   expect(alreadyValidated.diagnostics).toHaveLength(0);
@@ -1441,18 +1252,14 @@ test("Nitro validation rules ignore validated utilities and unrelated validation
 });
 
 test("Nitro request rules prefer route method suffixes for file-routed method gates", async () => {
-  const result = await runRuleFixture({
-    rule: preferRouteMethodSuffix,
-    framework: "nuxt",
-    files: {
-      "server/routes/tasks/[...asset].ts": `export default defineEventHandler((event) => {
+  const result = await runNuxtManifestRuleFixture(preferRouteMethodSuffix, {
+    "server/routes/tasks/[...asset].ts": `export default defineEventHandler((event) => {
   const request = event.req
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return Response.json({ error: 'Method not allowed.' }, { status: 405 })
   }
   return {}
 })`,
-    },
   });
 
   expect(result.diagnostics[0]?.ruleId).toBe("nitro/request/prefer-route-method-suffix");
@@ -1461,30 +1268,22 @@ test("Nitro request rules prefer route method suffixes for file-routed method ga
 });
 
 test("Nitro route method suffix rule reports redundant guards in suffixed route files", async () => {
-  const result = await runRuleFixture({
-    rule: preferRouteMethodSuffix,
-    framework: "nuxt",
-    files: {
-      "server/api/user.post.ts": `export default defineEventHandler((event) => {
+  const result = await runNuxtManifestRuleFixture(preferRouteMethodSuffix, {
+    "server/api/user.post.ts": `export default defineEventHandler((event) => {
   if (event.req.method !== 'POST') throw createError({ statusCode: 405 })
   return {}
 })`,
-    },
   });
 
   expect(result.diagnostics[0]?.suggestion).toContain(".post.ts already constrains this route");
 });
 
 test("Nitro route method suffix rule does not treat mismatched suffixed route guards as redundant", async () => {
-  const result = await runRuleFixture({
-    rule: preferRouteMethodSuffix,
-    framework: "nuxt",
-    files: {
-      "server/api/user.get.ts": `export default defineEventHandler((event) => {
+  const result = await runNuxtManifestRuleFixture(preferRouteMethodSuffix, {
+    "server/api/user.get.ts": `export default defineEventHandler((event) => {
   if (event.req.method !== 'POST') throw createError({ statusCode: 405 })
   return {}
 })`,
-    },
   });
 
   expect(result.diagnostics[0]?.suggestion).toContain("server/api/user.post.ts");
@@ -1492,15 +1291,11 @@ test("Nitro route method suffix rule does not treat mismatched suffixed route gu
 });
 
 test("Nitro route method suffix rule does not suggest moving whole handlers for positive dispatch", async () => {
-  const result = await runRuleFixture({
-    rule: preferRouteMethodSuffix,
-    framework: "nuxt",
-    files: {
-      "server/api/users.ts": `export default defineEventHandler((event) => {
+  const result = await runNuxtManifestRuleFixture(preferRouteMethodSuffix, {
+    "server/api/users.ts": `export default defineEventHandler((event) => {
   if (event.req.method === 'POST') return createUser(event)
   return listUsers(event)
 })`,
-    },
   });
 
   expect(result.diagnostics[0]?.suggestion).toContain("POST-specific branch");
@@ -1508,14 +1303,10 @@ test("Nitro route method suffix rule does not suggest moving whole handlers for 
 });
 
 test("Nitro route method suffix rule reports non-if method gates in file-routed handlers", async () => {
-  const result = await runRuleFixture({
-    rule: preferRouteMethodSuffix,
-    framework: "nuxt",
-    files: {
-      "server/api/user.ts": `export default defineEventHandler((event) => {
+  const result = await runNuxtManifestRuleFixture(preferRouteMethodSuffix, {
+    "server/api/user.ts": `export default defineEventHandler((event) => {
   return event.req.method !== 'POST' ? Response.json({}, { status: 405 }) : updateUser(event)
 })`,
-    },
   });
 
   expect(result.diagnostics[0]?.ruleId).toBe("nitro/request/prefer-route-method-suffix");
@@ -1530,14 +1321,10 @@ test.each([
 ])(
   "Nitro route method suffix rule preserves returned conditionals through TypeScript wrappers: %s",
   async (statement) => {
-    const result = await runRuleFixture({
-      rule: preferRouteMethodSuffix,
-      framework: "nuxt",
-      files: {
-        "server/api/user.ts": `export default defineEventHandler((event) => {
+    const result = await runNuxtManifestRuleFixture(preferRouteMethodSuffix, {
+      "server/api/user.ts": `export default defineEventHandler((event) => {
   ${statement}
 })`,
-      },
     });
 
     expect(result.diagnostics[0]?.ruleId).toBe("nitro/request/prefer-route-method-suffix");
@@ -1545,18 +1332,14 @@ test.each([
 );
 
 test("Nitro route method suffix rule reports every method in chained returned conditionals", async () => {
-  const result = await runRuleFixture({
-    rule: preferRouteMethodSuffix,
-    framework: "nuxt",
-    files: {
-      "server/api/user.ts": `export default defineEventHandler((event) => {
+  const result = await runNuxtManifestRuleFixture(preferRouteMethodSuffix, {
+    "server/api/user.ts": `export default defineEventHandler((event) => {
   return event.req.method === 'POST'
     ? createUser(event)
     : event.req.method === 'GET'
       ? listUsers(event)
       : reject()
 })`,
-    },
   });
 
   expect(result.diagnostics.map((diagnostic) => diagnostic.message)).toEqual([
@@ -1566,15 +1349,11 @@ test("Nitro route method suffix rule reports every method in chained returned co
 });
 
 test("Nitro route method suffix rule reports conditionals assigned to the returned response", async () => {
-  const result = await runRuleFixture({
-    rule: preferRouteMethodSuffix,
-    framework: "nuxt",
-    files: {
-      "server/api/user.ts": `export default defineEventHandler((event) => {
+  const result = await runNuxtManifestRuleFixture(preferRouteMethodSuffix, {
+    "server/api/user.ts": `export default defineEventHandler((event) => {
   const response = event.req.method === 'POST' ? createUser(event) : reject()
   return response
 })`,
-    },
   });
 
   expect(result.diagnostics[0]?.ruleId).toBe("nitro/request/prefer-route-method-suffix");
@@ -1624,14 +1403,10 @@ test.each([
 ])(
   "Nitro route method suffix rule reports conditionals that select the response via %s",
   async (_, body) => {
-    const result = await runRuleFixture({
-      rule: preferRouteMethodSuffix,
-      framework: "nuxt",
-      files: {
-        "server/api/user.ts": `export default defineEventHandler(async (event) => {
+    const result = await runNuxtManifestRuleFixture(preferRouteMethodSuffix, {
+      "server/api/user.ts": `export default defineEventHandler(async (event) => {
   ${body}
 })`,
-      },
     });
 
     expect(result.diagnostics.map((diagnostic) => diagnostic.ruleId)).toEqual([
@@ -1676,14 +1451,10 @@ test.each([
 ])(
   "Nitro route method suffix rule ignores conditionals whose binding is not the returned value: %s",
   async (_, body) => {
-    const result = await runRuleFixture({
-      rule: preferRouteMethodSuffix,
-      framework: "nuxt",
-      files: {
-        "server/api/user.ts": `export default defineEventHandler(async (event) => {
+    const result = await runNuxtManifestRuleFixture(preferRouteMethodSuffix, {
+      "server/api/user.ts": `export default defineEventHandler(async (event) => {
   ${body}
 })`,
-      },
     });
 
     expect(result.diagnostics).toHaveLength(0);
@@ -1691,11 +1462,8 @@ test.each([
 );
 
 test("Nitro route method suffix rule reports guards whose branch ends in a nested if/else that exits", async () => {
-  const result = await runRuleFixture({
-    rule: preferRouteMethodSuffix,
-    framework: "nuxt",
-    files: {
-      "server/api/user.ts": `export default defineEventHandler((event) => {
+  const result = await runNuxtManifestRuleFixture(preferRouteMethodSuffix, {
+    "server/api/user.ts": `export default defineEventHandler((event) => {
   if (event.req.method !== 'POST') {
     if (shouldReject(event)) {
       throw createError({ statusCode: 405 })
@@ -1708,7 +1476,6 @@ test("Nitro route method suffix rule reports guards whose branch ends in a neste
   }
   return updateUser(event)
 })`,
-    },
   });
 
   expect(result.diagnostics.map((diagnostic) => diagnostic.message)).toEqual([
@@ -1717,11 +1484,8 @@ test("Nitro route method suffix rule reports guards whose branch ends in a neste
 });
 
 test("Nitro route method suffix rule reports guards ending in a terminating try", async () => {
-  const result = await runRuleFixture({
-    rule: preferRouteMethodSuffix,
-    framework: "nuxt",
-    files: {
-      "server/api/user.ts": `export default defineEventHandler((event) => {
+  const result = await runNuxtManifestRuleFixture(preferRouteMethodSuffix, {
+    "server/api/user.ts": `export default defineEventHandler((event) => {
   if (event.req.method !== 'POST') {
     try {
       return reject(event)
@@ -1731,18 +1495,14 @@ test("Nitro route method suffix rule reports guards ending in a terminating try"
   }
   return updateUser(event)
 })`,
-    },
   });
 
   expect(result.diagnostics[0]?.ruleId).toBe("nitro/request/prefer-route-method-suffix");
 });
 
 test("Nitro route method suffix rule ignores method checks that do not end the request", async () => {
-  const result = await runRuleFixture({
-    rule: preferRouteMethodSuffix,
-    framework: "nuxt",
-    files: {
-      "server/routes/_proxy/[...path].ts": `export default defineEventHandler(async (event) => {
+  const result = await runNuxtManifestRuleFixture(preferRouteMethodSuffix, {
+    "server/routes/_proxy/[...path].ts": `export default defineEventHandler(async (event) => {
   const rawBody = event.method !== 'GET' && event.method !== 'HEAD'
     ? await readRawBody(event, false)
     : undefined
@@ -1752,18 +1512,14 @@ test("Nitro route method suffix rule ignores method checks that do not end the r
   }
   return proxyRequest(event, upstream, { body: rawBody, mode })
 })`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("Nitro route method suffix rule reports method gates that end the request in the else branch", async () => {
-  const result = await runRuleFixture({
-    rule: preferRouteMethodSuffix,
-    framework: "nuxt",
-    files: {
-      "server/api/user.ts": `export default defineEventHandler((event) => {
+  const result = await runNuxtManifestRuleFixture(preferRouteMethodSuffix, {
+    "server/api/user.ts": `export default defineEventHandler((event) => {
   if (event.req.method === 'POST') {
     audit(event)
   } else {
@@ -1771,18 +1527,14 @@ test("Nitro route method suffix rule reports method gates that end the request i
   }
   return updateUser(event)
 })`,
-    },
   });
 
   expect(result.diagnostics[0]?.ruleId).toBe("nitro/request/prefer-route-method-suffix");
 });
 
 test("Nitro route method suffix rule ignores request aliases from unrelated nested scopes", async () => {
-  const result = await runRuleFixture({
-    rule: preferRouteMethodSuffix,
-    framework: "nuxt",
-    files: {
-      "server/api/user.ts": `export default defineEventHandler((event) => {
+  const result = await runNuxtManifestRuleFixture(preferRouteMethodSuffix, {
+    "server/api/user.ts": `export default defineEventHandler((event) => {
   function readNestedRequest() {
     const request = event.req
     return request.method
@@ -1791,62 +1543,45 @@ test("Nitro route method suffix rule ignores request aliases from unrelated nest
   if (request.method !== 'POST') return readNestedRequest()
   return {}
 })`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("Nitro request rules prefer assertMethod for non-file-routed single-method checks", async () => {
-  const result = await runRuleFixture({
-    rule: preferAssertMethod,
-    framework: "nuxt",
-    files: {
-      "server/middleware/api-auth.ts": `export default defineEventHandler((event) => {
+  const result = await runNuxtManifestRuleFixture(preferAssertMethod, {
+    "server/middleware/api-auth.ts": `export default defineEventHandler((event) => {
   if (getMethod(event) !== 'POST') throw createError({ statusCode: 405 })
   return {}
 })`,
-    },
   });
 
   expect(result.diagnostics[0]?.ruleId).toBe("h3/request/prefer-assert-method");
 });
 
 test("Nitro assertMethod rule ignores file-routed method gates", async () => {
-  const result = await runRuleFixture({
-    rule: preferAssertMethod,
-    framework: "nuxt",
-    files: {
-      "server/api/user.ts": `export default defineEventHandler((event) => {
+  const result = await runNuxtManifestRuleFixture(preferAssertMethod, {
+    "server/api/user.ts": `export default defineEventHandler((event) => {
   if (getMethod(event) !== 'POST') throw createError({ statusCode: 405 })
   return {}
 })`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("Nitro request IP rule reports only request-sensitive raw header reads", async () => {
-  const sensitive = await runRuleFixture({
-    rule: preferGetRequestIp,
-    framework: "nuxt",
-    files: {
-      "server/api/rate-limit.ts": `export default defineEventHandler((event) => {
+  const sensitive = await runNuxtManifestRuleFixture(preferGetRequestIp, {
+    "server/api/rate-limit.ts": `export default defineEventHandler((event) => {
   const ip = getHeader(event, 'x-forwarded-for')
   return rateLimit(ip)
 })`,
-    },
   });
-  const passive = await runRuleFixture({
-    rule: preferGetRequestIp,
-    framework: "nuxt",
-    files: {
-      "server/api/debug.ts": `export default defineEventHandler((event) => {
+  const passive = await runNuxtManifestRuleFixture(preferGetRequestIp, {
+    "server/api/debug.ts": `export default defineEventHandler((event) => {
   const forwarded = getHeader(event, 'x-forwarded-for')
   return { forwarded }
 })`,
-    },
   });
 
   expect(sensitive.diagnostics[0]?.ruleId).toBe("h3/request/prefer-get-request-ip");
@@ -1854,11 +1589,8 @@ test("Nitro request IP rule reports only request-sensitive raw header reads", as
 });
 
 test("non-SEO head metadata is ignored by SEO composable preference", async () => {
-  const result = await runRuleFixture({
-    rule: preferSeoComposables,
-    framework: "nuxt",
-    files: {
-      "app/app.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(preferSeoComposables, {
+    "app/app.vue": `<script setup lang="ts">
 useHead({
   meta: [
     { charset: 'utf-8' },
@@ -1870,151 +1602,115 @@ useHead({
 })
 useSeoMeta({ title: 'Home', description: 'Dashboard' })
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("static head attributes are ignored by useHeadSafe preference", async () => {
-  const result = await runRuleFixture({
-    rule: preferUseHeadSafeForUntrustedValues,
-    framework: "nuxt",
-    files: {
-      "app/error.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(preferUseHeadSafeForUntrustedValues, {
+    "app/error.vue": `<script setup lang="ts">
 useHead({ htmlAttrs: { lang: 'en' } })
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("top-level script setup composables after awaited data are compiler-preserved", async () => {
-  const result = await runRuleFixture({
-    rule: noComposableAfterAwait,
-    framework: "nuxt",
-    files: {
-      "app/pages/index.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(noComposableAfterAwait, {
+    "app/pages/index.vue": `<script setup lang="ts">
 const { data } = await useAsyncData('home', () => $fetch('/api/public'))
 useSeoMeta({ title: data.value?.title })
 useHead({ meta: [{ name: 'description', content: 'Home' }] })
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("composables after await in custom async functions still report", async () => {
-  const result = await runRuleFixture({
-    rule: noComposableAfterAwait,
-    framework: "nuxt",
-    files: {
-      "app/composables/useThing.ts": `export async function useThing() {
+  const result = await runNuxtManifestRuleFixture(noComposableAfterAwait, {
+    "app/composables/useThing.ts": `export async function useThing() {
   await load()
   return useRuntimeConfig()
 }`,
-    },
   });
 
   expect(result.diagnostics[0]?.ruleId).toBe("nuxt/context/no-composable-after-await");
 });
 
 test("composable aliases after await still report", async () => {
-  const result = await runRuleFixture({
-    rule: noComposableAfterAwait,
-    framework: "nuxt",
-    files: {
-      "app/composables/useThing.ts": `export async function useThing() {
+  const result = await runNuxtManifestRuleFixture(noComposableAfterAwait, {
+    "app/composables/useThing.ts": `export async function useThing() {
   const loadFetch = useFetch
   await load()
   return loadFetch('/api/thing')
 }`,
-    },
   });
 
   expect(result.diagnostics[0]?.ruleId).toBe("nuxt/context/no-composable-after-await");
 });
 
 test("nested async helpers do not count as prior awaits", async () => {
-  const result = await runRuleFixture({
-    rule: noComposableAfterAwait,
-    framework: "nuxt",
-    files: {
-      "app/composables/useThing.ts": `export function useThing() {
+  const result = await runNuxtManifestRuleFixture(noComposableAfterAwait, {
+    "app/composables/useThing.ts": `export function useThing() {
   async function loadLater() {
     await load()
   }
   const data = useAsyncData('thing', () => $fetch('/api/thing'))
   return { data, loadLater }
 }`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("route middleware may return navigateTo after awaited session loading", async () => {
-  const result = await runRuleFixture({
-    rule: noComposableAfterAwait,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(async () => {
+  const result = await runNuxtManifestRuleFixture(noComposableAfterAwait, {
+    "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(async () => {
   const { loggedIn, fetchSession } = useUserSession()
   if (!loggedIn.value) {
     await fetchSession()
     return navigateTo('/')
   }
 })`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("navigateTo after await in client-callable handlers is ignored", async () => {
-  const result = await runRuleFixture({
-    rule: noComposableAfterAwait,
-    framework: "nuxt",
-    files: {
-      "app/components/SearchBox.vue": `<template><button @click="submit">Search</button></template>
+  const result = await runNuxtManifestRuleFixture(noComposableAfterAwait, {
+    "app/components/SearchBox.vue": `<template><button @click="submit">Search</button></template>
 <script setup lang="ts">
 async function submit() {
   await saveSearch()
   navigateTo('/search')
 }
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("navigateTo after await in object onClick handlers is ignored", async () => {
-  const result = await runRuleFixture({
-    rule: noComposableAfterAwait,
-    framework: "nuxt",
-    files: {
-      "app/components/Menu.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(noComposableAfterAwait, {
+    "app/components/Menu.vue": `<script setup lang="ts">
 async function logout() {
   await clear()
   navigateTo('/login')
 }
 const items = [{ label: 'Logout', onClick: logout }]
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("navigateTo after await in component prop handlers is ignored", async () => {
-  const result = await runRuleFixture({
-    rule: noComposableAfterAwait,
-    framework: "nuxt",
-    files: {
-      "app/components/EditForm.vue": `<template>
+  const result = await runNuxtManifestRuleFixture(noComposableAfterAwait, {
+    "app/components/EditForm.vue": `<template>
 <ActionForm :action="save" :on-delete="remove" />
 </template>
 <script setup lang="ts">
@@ -2027,35 +1723,32 @@ async function remove() {
   navigateTo('/items')
 }
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("time utilities that do not reach SSR output are ignored", async () => {
-  const result = await runRuleFixture({
-    rule: noTimeDependentRenderWithoutNuxtTimeOrClientOnly,
-    framework: "nuxt",
-    files: {
+  const result = await runNuxtManifestRuleFixture(
+    noTimeDependentRenderWithoutNuxtTimeOrClientOnly,
+    {
       "app/components/Chart.vue": `<template><ChartCanvas :points="points" /></template>
 <script setup lang="ts">
 const points = computed(() => [{ x: Date.UTC(2024, 1, 1), y: new Date(build.time).getTime() }])
 </script>`,
     },
-  });
+  );
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("direct SSR time output still reports", async () => {
-  const result = await runRuleFixture({
-    rule: noTimeDependentRenderWithoutNuxtTimeOrClientOnly,
-    framework: "nuxt",
-    files: {
+  const result = await runNuxtManifestRuleFixture(
+    noTimeDependentRenderWithoutNuxtTimeOrClientOnly,
+    {
       "app/pages/index.vue": `<template>{{ now }}</template><script setup lang="ts">const now = Date.now()</script>`,
     },
-  });
+  );
 
   expect(result.diagnostics[0]?.ruleId).toBe(
     "nuxt/hydration/no-time-dependent-render-without-nuxttime-or-clientonly",
@@ -2070,10 +1763,9 @@ test("direct SSR time output still reports", async () => {
 });
 
 test("useState initializer time values are serialized before hydration", async () => {
-  const result = await runRuleFixture({
-    rule: noTimeDependentRenderWithoutNuxtTimeOrClientOnly,
-    framework: "nuxt",
-    files: {
+  const result = await runNuxtManifestRuleFixture(
+    noTimeDependentRenderWithoutNuxtTimeOrClientOnly,
+    {
       "app/composables/useDateRange.ts": `export function useDateRange() {
   return useState('date-range', () => {
     const end = new Date()
@@ -2081,98 +1773,75 @@ test("useState initializer time values are serialized before hydration", async (
   })
 }`,
     },
-  });
+  );
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("browser globals after server return guard are ignored", async () => {
-  const result = await runRuleFixture({
-    rule: noBrowserGlobalInUniversalCode,
-    framework: "nuxt",
-    files: {
-      "app/composables/useToc.ts": `export function useToc() {
+  const result = await runNuxtManifestRuleFixture(noBrowserGlobalInUniversalCode, {
+    "app/composables/useToc.ts": `export function useToc() {
   if (import.meta.server) return
   return document.querySelectorAll('h2')
 }`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("browser globals after typeof undefined return guard are ignored", async () => {
-  const result = await runRuleFixture({
-    rule: noBrowserGlobalInUniversalCode,
-    framework: "nuxt",
-    files: {
-      "app/composables/useHost.ts": `export function useHost() {
+  const result = await runNuxtManifestRuleFixture(noBrowserGlobalInUniversalCode, {
+    "app/composables/useHost.ts": `export function useHost() {
   if (typeof window === 'undefined') return ''
   return window.location.hostname
 }`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("browser globals in typeof undefined short-circuit guards are ignored", async () => {
-  const result = await runRuleFixture({
-    rule: noBrowserGlobalInUniversalCode,
-    framework: "nuxt",
-    files: {
-      "app/components/Canvas.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(noBrowserGlobalInUniversalCode, {
+    "app/components/Canvas.vue": `<script setup lang="ts">
 const circlePath = computed(() => {
   if (typeof window === 'undefined' || !window.Path2D)
     return null
   return new Path2D()
 })
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("VueUse wrappers may receive browser global targets", async () => {
-  const result = await runRuleFixture({
-    rule: noBrowserGlobalInUniversalCode,
-    framework: "nuxt",
-    files: {
-      "app/components/Panel.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(noBrowserGlobalInUniversalCode, {
+    "app/components/Panel.vue": `<script setup lang="ts">
 useEventListener(window, 'resize', () => {})
 useIntersectionObserver(document.body, () => {})
 const locked = useScrollLock(document)
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("browser globals in template-bound command functions are client-callable", async () => {
-  const result = await runRuleFixture({
-    rule: noBrowserGlobalInUniversalCode,
-    framework: "nuxt",
-    files: {
-      "app/components/DownloadButton.vue": `<template><button @click="download">Download</button></template>
+  const result = await runNuxtManifestRuleFixture(noBrowserGlobalInUniversalCode, {
+    "app/components/DownloadButton.vue": `<template><button @click="download">Download</button></template>
 <script setup lang="ts">
 function download() {
   document.createElement('a').click()
 }
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("client-callable function chains suppress browser globals", async () => {
-  const result = await runRuleFixture({
-    rule: noBrowserGlobalInUniversalCode,
-    framework: "nuxt",
-    files: {
-      "app/composables/useKeyboardList.ts": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(noBrowserGlobalInUniversalCode, {
+    "app/composables/useKeyboardList.ts": `<script setup lang="ts">
 function isSearchFocused() {
   return document.activeElement?.tagName === 'INPUT'
 }
@@ -2185,18 +1854,14 @@ function onKeydown(event: KeyboardEvent) {
 }
 useEventListener('keydown', onKeydown)
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("functions called from client lifecycle callbacks suppress browser globals", async () => {
-  const result = await runRuleFixture({
-    rule: noBrowserGlobalInUniversalCode,
-    framework: "nuxt",
-    files: {
-      "app/components/AnimatedPanel.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(noBrowserGlobalInUniversalCode, {
+    "app/components/AnimatedPanel.vue": `<script setup lang="ts">
 function startTimeout() {
   window.setTimeout(() => {}, 100)
 }
@@ -2211,38 +1876,29 @@ onMounted(() => {
 
 onBeforeUnmount(cleanup)
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("returned command functions suppress browser globals", async () => {
-  const result = await runRuleFixture({
-    rule: noBrowserGlobalInUniversalCode,
-    framework: "nuxt",
-    files: {
-      "app/composables/useDownload.ts": `export function useDownload() {
+  const result = await runNuxtManifestRuleFixture(noBrowserGlobalInUniversalCode, {
+    "app/composables/useDownload.ts": `export function useDownload() {
   function download() {
     const a = document.createElement('a')
     a.click()
   }
   return { download }
 }`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("unknown browser globals downgrade to warnings without build evidence", async () => {
-  const result = await runRuleFixture({
-    rule: noBrowserGlobalInUniversalCode,
-    framework: "nuxt",
-    files: {
-      "app/utils/browser.ts": `export function getWidth() { return window.innerWidth }`,
-      "app/pages/index.vue": `<script setup lang="ts">const width = getWidth()</script>`,
-    },
+  const result = await runNuxtManifestRuleFixture(noBrowserGlobalInUniversalCode, {
+    "app/utils/browser.ts": `export function getWidth() { return window.innerWidth }`,
+    "app/pages/index.vue": `<script setup lang="ts">const width = getWidth()</script>`,
   });
 
   expect(result.diagnostics).toHaveLength(1);
@@ -2250,62 +1906,42 @@ test("unknown browser globals downgrade to warnings without build evidence", asy
 });
 
 test("server browser API rule ignores browser-global property names", async () => {
-  const result = await runRuleFixture({
-    rule: noBrowserApiInServer,
-    framework: "nuxt",
-    files: {
-      "server/api/team.ts": `export default defineEventHandler(() => ({
+  const result = await runNuxtManifestRuleFixture(noBrowserApiInServer, {
+    "server/api/team.ts": `export default defineEventHandler(() => ({
   location: member.location,
   navigator: profile.navigator
 }))`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("deterministic async data keys are accepted", async () => {
-  const result = await runRuleFixture({
-    rule: requireStableAsyncDataKey,
-    framework: "nuxt",
-    files: {
-      "app/pages/pkg.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(requireStableAsyncDataKey, {
+    "app/pages/pkg.vue": `<script setup lang="ts">
 const route = useRoute()
 await useAsyncData(kebabCase(route.path), () => $fetch('/api/pkg'))
 await useAsyncData(\`pkg:\${route.params.name}\`, () => $fetch('/api/pkg'))
 </script>`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("obviously unstable async data keys still report", async () => {
-  const result = await runRuleFixture({
-    rule: requireStableAsyncDataKey,
-    framework: "nuxt",
-    files: {
-      "app/pages/pkg.vue": `<script setup lang="ts">await useAsyncData(Date.now(), () => $fetch('/api/pkg'))</script>`,
-    },
+  const result = await runNuxtManifestRuleFixture(requireStableAsyncDataKey, {
+    "app/pages/pkg.vue": `<script setup lang="ts">await useAsyncData(Date.now(), () => $fetch('/api/pkg'))</script>`,
   });
 
   expect(result.diagnostics[0]?.ruleId).toBe("nuxt/fetch/require-stable-asyncdata-key");
 });
 
 test("page-local missing async data key is suppressed while reusable composable still reports", async () => {
-  const page = await runRuleFixture({
-    rule: requireStableAsyncDataKey,
-    framework: "nuxt",
-    files: {
-      "app/pages/package.vue": `<script setup lang="ts">await useAsyncData(() => $fetch('/api/package'))</script>`,
-    },
+  const page = await runNuxtManifestRuleFixture(requireStableAsyncDataKey, {
+    "app/pages/package.vue": `<script setup lang="ts">await useAsyncData(() => $fetch('/api/package'))</script>`,
   });
-  const composable = await runRuleFixture({
-    rule: requireStableAsyncDataKey,
-    framework: "nuxt",
-    files: {
-      "app/composables/usePackage.ts": `export function usePackage() { return useAsyncData(() => $fetch('/api/package')) }`,
-    },
+  const composable = await runNuxtManifestRuleFixture(requireStableAsyncDataKey, {
+    "app/composables/usePackage.ts": `export function usePackage() { return useAsyncData(() => $fetch('/api/package')) }`,
   });
 
   expect(page.diagnostics).toHaveLength(0);
@@ -2313,11 +1949,8 @@ test("page-local missing async data key is suppressed while reusable composable 
 });
 
 test("async data handler purity warns, not errors, on a POST with no write evidence (Mokkapps/nuxt-email-renderer client/app/components/EmailTemplateViewer.vue:21)", async () => {
-  const result = await runRuleFixture({
-    rule: asyncDataHandlerPure,
-    framework: "nuxt",
-    files: {
-      "app/components/EmailTemplateViewer.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(asyncDataHandlerPure, {
+    "app/components/EmailTemplateViewer.vue": `<script setup lang="ts">
 const props = defineProps<{ template: { filename: string } | null }>()
 const url = useRequestURL()
 const { data } = useAsyncData(async () => {
@@ -2329,7 +1962,6 @@ const { data } = useAsyncData(async () => {
 }, { watch: [() => props.template] })
 useAsyncData('save', () => $fetch('/api/drafts/save', { method: 'POST', body: data.value }))
 </script>`,
-    },
   });
 
   expect(
@@ -2344,11 +1976,8 @@ useAsyncData('save', () => $fetch('/api/drafts/save', { method: 'POST', body: da
 });
 
 test("async data handler purity prefers the first non-exempt write over warnings", async () => {
-  const result = await runRuleFixture({
-    rule: asyncDataHandlerPure,
-    framework: "nuxt",
-    files: {
-      "app/composables/useDraft.ts": `useAsyncData('draft', async () => {
+  const result = await runNuxtManifestRuleFixture(asyncDataHandlerPure, {
+    "app/composables/useDraft.ts": `useAsyncData('draft', async () => {
   await $fetch('/api/render', { method: 'POST' })
   await $fetch('/api/drafts/save', { method: 'POST' })
   return $fetch('/api/drafts', { method: 'DELETE' })
@@ -2358,7 +1987,6 @@ useAsyncData('marked', async () => {
   await $fetch('/api/render', { method: 'POST' })
   return $fetch('/api/drafts', { method: 'DELETE' })
 })`,
-    },
   });
 
   expect(result.diagnostics.map(({ range, severity }) => [range?.line, severity])).toEqual([
@@ -2394,13 +2022,9 @@ test.each([
   ["'https://example.com/api/drafts/save?template=preview'", "error"],
   ["`/api/drafts/save?template=${query}`", "error"],
 ])("async data handler purity uses pathname evidence from %s", async (endpoint, severity) => {
-  const result = await runRuleFixture({
-    rule: asyncDataHandlerPure,
-    framework: "nuxt",
-    files: {
-      "app/composables/useDraft.ts": `const endpoints = { update: '/api/render' }
+  const result = await runNuxtManifestRuleFixture(asyncDataHandlerPure, {
+    "app/composables/useDraft.ts": `const endpoints = { update: '/api/render' }
 useAsyncData('draft', () => $fetch(${endpoint}, { method: 'POST' }))`,
-    },
   });
 
   expect(result.diagnostics.map((item) => [item.severity, item.confidence])).toEqual([
@@ -2409,12 +2033,8 @@ useAsyncData('draft', () => $fetch(${endpoint}, { method: 'POST' }))`,
 });
 
 test("async data handler purity recognizes a write path after a zero-argument encoder", async () => {
-  const result = await runRuleFixture({
-    rule: asyncDataHandlerPure,
-    framework: "nuxt",
-    files: {
-      "app/composables/useDraft.js": `useAsyncData('draft', () => $fetch(\`/api/drafts/\${encodeURIComponent()}/save\`, { method: 'POST' }))`,
-    },
+  const result = await runNuxtManifestRuleFixture(asyncDataHandlerPure, {
+    "app/composables/useDraft.js": `useAsyncData('draft', () => $fetch(\`/api/drafts/\${encodeURIComponent()}/save\`, { method: 'POST' }))`,
   });
 
   expect(result.diagnostics.map(({ severity, confidence }) => [severity, confidence])).toEqual([
@@ -2423,18 +2043,14 @@ test("async data handler purity recognizes a write path after a zero-argument en
 });
 
 test("async data handler purity does not treat a shadowed encoder as pathname evidence", async () => {
-  const result = await runRuleFixture({
-    rule: asyncDataHandlerPure,
-    framework: "nuxt",
-    files: {
-      "app/components/Drafts.vue": `<script setup lang="ts">
+  const result = await runNuxtManifestRuleFixture(asyncDataHandlerPure, {
+    "app/components/Drafts.vue": `<script setup lang="ts">
 const id = '42'
 function load(encodeURIComponent: (value: string) => string) {
   return useAsyncData('maybe-read', () => $fetch(\`/api/drafts/\${encodeURIComponent(id)}/save\`, { method: 'POST' }))
 }
 useAsyncData('write', () => $fetch(\`/api/drafts/\${encodeURIComponent(id)}/save\`, { method: 'POST' }))
 </script>`,
-    },
   });
 
   expect(result.diagnostics.map(({ range, severity }) => [range?.line, severity])).toEqual([
@@ -2444,13 +2060,9 @@ useAsyncData('write', () => $fetch(\`/api/drafts/\${encodeURIComponent(id)}/save
 });
 
 test("async data handler purity suggests a working handler-wide readonly marker", async () => {
-  const result = await runRuleFixture({
-    rule: asyncDataHandlerPure,
-    framework: "nuxt",
-    files: {
-      "app/composables/usePreview.ts": `useAsyncData('preview', () => $fetch('/api/render', { method: 'POST' }))
+  const result = await runNuxtManifestRuleFixture(asyncDataHandlerPure, {
+    "app/composables/usePreview.ts": `useAsyncData('preview', () => $fetch('/api/render', { method: 'POST' }))
 useAsyncData('marked', /* nuxt-doctor: async-data-readonly */ () => $fetch('/api/render', { method: 'POST' }))`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(1);

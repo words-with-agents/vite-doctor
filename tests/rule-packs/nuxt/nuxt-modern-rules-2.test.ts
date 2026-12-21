@@ -20,7 +20,7 @@ import {
   noNonSerializableUseState,
   noExplicitAutoImport,
 } from "../../../src/rule-packs/nuxt/rules/nuxt.ts";
-import { runRuleFixture } from "../../../src/core/testkit.ts";
+import { runNuxtManifestRuleFixture } from "../../../src/core/testkit.ts";
 import nuxtDoctorModule, { writeManifest } from "../../../src/rule-packs/nuxt/module.ts";
 import { createTextReport } from "../../../src/core/index.ts";
 import { nuxtDoctorExtensions } from "../../../src/rule-packs/nuxt/rules/index.ts";
@@ -34,19 +34,11 @@ import {
 import { withFixture, writeFileManifest } from "./nuxt-modern-rules-fixture.ts";
 
 test("client-only useState non-serializable values are ignored while SSR state reports", async () => {
-  const client = await runRuleFixture({
-    rule: noNonSerializableUseState,
-    framework: "nuxt",
-    files: {
-      "app/plugins/visited.client.ts": `export default defineNuxtPlugin(() => useState('visited', () => new WebSocket('wss://example.com')))`,
-    },
+  const client = await runNuxtManifestRuleFixture(noNonSerializableUseState, {
+    "app/plugins/visited.client.ts": `export default defineNuxtPlugin(() => useState('visited', () => new WebSocket('wss://example.com')))`,
   });
-  const universal = await runRuleFixture({
-    rule: noNonSerializableUseState,
-    framework: "nuxt",
-    files: {
-      "app/composables/useVisited.ts": `export function useVisited() { return useState('visited', () => new WebSocket('wss://example.com')) }`,
-    },
+  const universal = await runNuxtManifestRuleFixture(noNonSerializableUseState, {
+    "app/composables/useVisited.ts": `export function useVisited() { return useState('visited', () => new WebSocket('wss://example.com')) }`,
   });
 
   expect(client.diagnostics).toHaveLength(0);
@@ -54,11 +46,8 @@ test("client-only useState non-serializable values are ignored while SSR state r
 });
 
 test("useState allows factory-local Date values converted to strings", async () => {
-  const result = await runRuleFixture({
-    rule: noNonSerializableUseState,
-    framework: "nuxt",
-    files: {
-      "app/composables/useDateRange.ts": `export function useDateRange() {
+  const result = await runNuxtManifestRuleFixture(noNonSerializableUseState, {
+    "app/composables/useDateRange.ts": `export function useDateRange() {
   return useState('date-range', () => {
     const end = new Date()
     return {
@@ -67,21 +56,16 @@ test("useState allows factory-local Date values converted to strings", async () 
     }
   })
 }`,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("useState still reports returned live sockets", async () => {
-  const result = await runRuleFixture({
-    rule: noNonSerializableUseState,
-    framework: "nuxt",
-    files: {
-      "app/composables/useSocketState.ts": `export function useSocketState() {
+  const result = await runNuxtManifestRuleFixture(noNonSerializableUseState, {
+    "app/composables/useSocketState.ts": `export function useSocketState() {
   return useState('socket-state', () => ({ socket: new WebSocket('wss://example.com') }))
 }`,
-    },
   });
 
   expect(result.diagnostics[0]?.ruleId).toBe("nuxt/state/no-nonserializable-usestate");
@@ -153,11 +137,7 @@ onMounted(() => {
 </script>`,
   };
 
-  const result = await runRuleFixture({
-    rule: noBrowserGlobalInUniversalCode,
-    framework: "nuxt",
-    files,
-  });
+  const result = await runNuxtManifestRuleFixture(noBrowserGlobalInUniversalCode, files);
 
   expect(result.diagnostics).toHaveLength(0);
 });
@@ -176,50 +156,30 @@ onPrehydrate(() => {
 </script>`,
   };
 
-  const sideEffects = await runRuleFixture({
-    rule: noBrowserSideEffectsInSetup,
-    framework: "nuxt",
-    files,
-  });
-  const storage = await runRuleFixture({
-    rule: preferUseCookieForInitialClientState,
-    framework: "nuxt",
-    files,
-  });
+  const sideEffects = await runNuxtManifestRuleFixture(noBrowserSideEffectsInSetup, files);
+  const storage = await runNuxtManifestRuleFixture(preferUseCookieForInitialClientState, files);
 
   expect(sideEffects.diagnostics).toHaveLength(0);
   expect(storage.diagnostics).toHaveLength(0);
 });
 
 test("top-level browser globals report while unrendered time setup values are ignored", async () => {
-  const browser = await runRuleFixture({
-    rule: noBrowserGlobalInUniversalCode,
-    framework: "nuxt",
-    files: {
-      "app/pages/index.vue": `<script setup lang="ts">
+  const browser = await runNuxtManifestRuleFixture(noBrowserGlobalInUniversalCode, {
+    "app/pages/index.vue": `<script setup lang="ts">
 const width = window.innerWidth
 const title = document.title
 const theme = localStorage.getItem('theme')
 </script>`,
-    },
   });
-  const storage = await runRuleFixture({
-    rule: preferUseCookieForInitialClientState,
-    framework: "nuxt",
-    files: {
-      "app/pages/index.vue": `<script setup lang="ts">const theme = localStorage.getItem('theme')</script>`,
-    },
+  const storage = await runNuxtManifestRuleFixture(preferUseCookieForInitialClientState, {
+    "app/pages/index.vue": `<script setup lang="ts">const theme = localStorage.getItem('theme')</script>`,
   });
-  const time = await runRuleFixture({
-    rule: noTimeDependentRenderWithoutNuxtTimeOrClientOnly,
-    framework: "nuxt",
-    files: {
-      "app/pages/index.vue": `<script setup lang="ts">
+  const time = await runNuxtManifestRuleFixture(noTimeDependentRenderWithoutNuxtTimeOrClientOnly, {
+    "app/pages/index.vue": `<script setup lang="ts">
 const now = Date.now()
 const id = Math.random()
 const date = new Date()
 </script>`,
-    },
   });
 
   expect(browser.diagnostics.map((item) => item.ruleId)).toContain(
@@ -230,12 +190,9 @@ const date = new Date()
 });
 
 test("type-only, server, and client callback contexts do not create hydration noise", async () => {
-  const browser = await runRuleFixture({
-    rule: noBrowserGlobalInUniversalCode,
-    framework: "nuxt",
-    files: {
-      "app/types/index.d.ts": `export interface User { location: string }`,
-      "app/pages/customers.vue": `<script setup lang="ts">
+  const browser = await runNuxtManifestRuleFixture(noBrowserGlobalInUniversalCode, {
+    "app/types/index.d.ts": `export interface User { location: string }`,
+    "app/pages/customers.vue": `<script setup lang="ts">
 const items = [{
   label: 'Copy',
   onSelect() {
@@ -247,10 +204,10 @@ const columns = [{
   cell: ({ row }) => row.original.location
 }]
 </script>`,
-      "shared/utils/tools/weather.ts": `const weatherTool = {
+    "shared/utils/tools/weather.ts": `const weatherTool = {
   execute: async ({ location }: { location: string }) => ({ location })
 }`,
-      "app/components/Observed.vue": `<script setup lang="ts">
+    "app/components/Observed.vue": `<script setup lang="ts">
 const target = useTemplateRef('target')
 useIntersectionObserver(target, () => {
   const observer = new IntersectionObserver(() => {})
@@ -265,14 +222,14 @@ onMounted(() => {
   resize()
 })
 </script>`,
-      "app/composables/useFilters.ts": `<script setup lang="ts">
+    "app/composables/useFilters.ts": `<script setup lang="ts">
 const rows = [{ location: { key: 'us' } }]
 const locations = computed(() => rows
   .map(row => row.location)
   .filter((location): location is { key: string } => location !== null)
   .map((location) => location.key))
 </script>`,
-      "app/components/ThemePicker.vue": `<script setup lang="ts">
+    "app/components/ThemePicker.vue": `<script setup lang="ts">
 const theme = computed({
   get() {
     return 'dark'
@@ -282,7 +239,7 @@ const theme = computed({
   }
 })
 </script>`,
-      "app/pages/article.vue": `<script setup lang="ts">
+    "app/pages/article.vue": `<script setup lang="ts">
 defineShortcuts({
   meta_k: {
     handler: () => {
@@ -291,7 +248,7 @@ defineShortcuts({
   }
 })
 </script>`,
-      "app/utils/browser.ts": `export function isBrowser() {
+    "app/utils/browser.ts": `export function isBrowser() {
   return typeof window !== 'undefined' && typeof document !== 'undefined'
 }
 
@@ -300,15 +257,10 @@ export function sendWhenHidden() {
     navigator.sendBeacon('/log', 'ok')
   }
 }`,
-    },
   });
-  const time = await runRuleFixture({
-    rule: noTimeDependentRenderWithoutNuxtTimeOrClientOnly,
-    framework: "nuxt",
-    files: {
-      "server/api/mails.ts": `export default defineEventHandler(() => ({ id: Date.now() }))`,
-      "app/pages/index.vue": `<script setup lang="ts">const now = Date.now()</script>`,
-    },
+  const time = await runNuxtManifestRuleFixture(noTimeDependentRenderWithoutNuxtTimeOrClientOnly, {
+    "server/api/mails.ts": `export default defineEventHandler(() => ({ id: Date.now() }))`,
+    "app/pages/index.vue": `<script setup lang="ts">const now = Date.now()</script>`,
   });
 
   expect(browser.diagnostics).toHaveLength(0);
@@ -372,11 +324,8 @@ test.each([
 ] as const)(
   "writable computed setter SSR reachability: %s",
   async (_label, setup, runsOnServer, template?: string) => {
-    const result = await runRuleFixture({
-      rule: noBrowserGlobalInUniversalCode,
-      framework: "nuxt",
-      files: {
-        "app/components/ThemePicker.vue": `<script setup lang="ts">
+    const result = await runNuxtManifestRuleFixture(noBrowserGlobalInUniversalCode, {
+      "app/components/ThemePicker.vue": `<script setup lang="ts">
 import { computed, onMounted, onServerPrefetch } from 'vue'
 const theme = computed({
   get: () => 'dark',
@@ -385,53 +334,36 @@ const theme = computed({
 ${setup}
 </script>
 ${template ?? ""}`,
-      },
     });
     expect(result.diagnostics).toHaveLength(runsOnServer ? 1 : 0);
   },
 );
 
 test("Nuxt runtime rules skip content, config, generated, client-only, and external package noise", async () => {
-  const markdownMiddleware = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "content/blog/release.md":
-        "```ts [middleware/auth.ts]\nexport default defineNuxtRouteMiddleware(() => navigateTo('/login'))\n```",
-      "server/api/private.get.ts": `export default defineEventHandler(() => ({ ok: true }))`,
-    },
+  const markdownMiddleware = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "content/blog/release.md":
+      "```ts [middleware/auth.ts]\nexport default defineNuxtRouteMiddleware(() => navigateTo('/login'))\n```",
+    "server/api/private.get.ts": `export default defineEventHandler(() => ({ ok: true }))`,
   });
-  const env = await runRuleFixture({
-    rule: noPlainEnvInAppCode,
-    framework: "nuxt",
-    files: {
-      "content.config.ts": `export default { source: process.env.CONTENT_SOURCE }`,
-      "config/env.ts": `export const isPr = Boolean(process.env.PULL_REQUEST)`,
-      "cli/src/cli.ts": `if (process.env.DEBUG) process.exit(0)`,
-      "app/pages/index.vue": `<script setup lang="ts">const key = process.env.API_KEY</script>`,
-    },
+  const env = await runNuxtManifestRuleFixture(noPlainEnvInAppCode, {
+    "content.config.ts": `export default { source: process.env.CONTENT_SOURCE }`,
+    "config/env.ts": `export const isPr = Boolean(process.env.PULL_REQUEST)`,
+    "cli/src/cli.ts": `if (process.env.DEBUG) process.exit(0)`,
+    "app/pages/index.vue": `<script setup lang="ts">const key = process.env.API_KEY</script>`,
   });
-  const generatedShared = await runRuleFixture({
-    rule: noNestedSharedAutoimportAssumption,
-    framework: "nuxt",
-    files: {
-      "shared/types/lexicons/app/bsky/actor.ts": `// @generated\nexport interface Actor { did: string }`,
-      "shared/utils/nested/math.ts": `export const one = 1`,
-      "app/composables/useActor.ts": `export function useActor(actor: Actor) { return actor.did || one }`,
-    },
+  const generatedShared = await runNuxtManifestRuleFixture(noNestedSharedAutoimportAssumption, {
+    "shared/types/lexicons/app/bsky/actor.ts": `// @generated\nexport interface Actor { did: string }`,
+    "shared/utils/nested/math.ts": `export const one = 1`,
+    "app/composables/useActor.ts": `export function useActor(actor: Actor) { return actor.did || one }`,
   });
-  const clientAwait = await runRuleFixture({
-    rule: noComposableAfterAwait,
-    framework: "nuxt",
-    files: {
-      "app/components/CommandPalette.client.vue": `<script setup lang="ts">
+  const clientAwait = await runNuxtManifestRuleFixture(noComposableAfterAwait, {
+    "app/components/CommandPalette.client.vue": `<script setup lang="ts">
 async function handleSelect(to: string) {
   await close()
   await navigateTo(to)
 }
 </script>`,
-      "app/pages/index.vue": `<script setup lang="ts">await foo(); useRuntimeConfig()</script>`,
-    },
+    "app/pages/index.vue": `<script setup lang="ts">await foo(); useRuntimeConfig()</script>`,
   });
 
   expect(markdownMiddleware.diagnostics).toHaveLength(0);
@@ -443,59 +375,39 @@ async function handleSelect(to: string) {
 });
 
 test("VueUse preference rules suggest composables for raw browser APIs", async () => {
-  const timers = await runRuleFixture({
-    rule: preferUseTimers,
-    framework: "nuxt",
-    files: {
-      "app/components/Panel.vue": `<script setup lang="ts">
+  const timers = await runNuxtManifestRuleFixture(preferUseTimers, {
+    "app/components/Panel.vue": `<script setup lang="ts">
 setTimeout(() => {}, 100)
 window.setInterval(() => {}, 1000)
 requestAnimationFrame(() => {})
 </script>`,
-    },
   });
-  const observers = await runRuleFixture({
-    rule: preferUseObservers,
-    framework: "nuxt",
-    files: {
-      "app/components/Panel.vue": `<script setup lang="ts">
+  const observers = await runNuxtManifestRuleFixture(preferUseObservers, {
+    "app/components/Panel.vue": `<script setup lang="ts">
 new IntersectionObserver(() => {})
 new ResizeObserver(() => {})
 new MutationObserver(() => {})
 </script>`,
-    },
   });
-  const events = await runRuleFixture({
-    rule: preferUseEventListener,
-    framework: "nuxt",
-    files: {
-      "app/components/Panel.vue": `<script setup lang="ts">
+  const events = await runNuxtManifestRuleFixture(preferUseEventListener, {
+    "app/components/Panel.vue": `<script setup lang="ts">
 window.addEventListener('resize', () => {})
 document.addEventListener('click', () => {})
 addEventListener('online', () => {})
 </script>`,
-    },
   });
-  const storage = await runRuleFixture({
-    rule: preferUseStorage,
-    framework: "nuxt",
-    files: {
-      "app/components/Panel.vue": `<script setup lang="ts">
+  const storage = await runNuxtManifestRuleFixture(preferUseStorage, {
+    "app/components/Panel.vue": `<script setup lang="ts">
 localStorage.getItem('theme')
 sessionStorage.setItem('tab', 'one')
 </script>`,
-    },
   });
-  const scroll = await runRuleFixture({
-    rule: preferUseScrollAndElement,
-    framework: "nuxt",
-    files: {
-      "app/components/Panel.vue": `<script setup lang="ts">
+  const scroll = await runNuxtManifestRuleFixture(preferUseScrollAndElement, {
+    "app/components/Panel.vue": `<script setup lang="ts">
 const y = window.scrollY
 window.scrollTo(0, 100)
 target.value?.getBoundingClientRect()
 </script>`,
-    },
   });
 
   expect(timers.diagnostics.map((item) => item.suggestion)).toEqual([
@@ -520,24 +432,20 @@ target.value?.getBoundingClientRect()
 });
 
 test("nested plugin rule ignores non-callable and type-only defaults", async () => {
-  const result = await runRuleFixture({
-    rule: noSubdirPluginAutoRegistrationAssumption,
-    framework: "nuxt",
-    files: {
-      "app/plugins/nested/files.ts": `export default ['logo.svg'] as const`,
-      "app/plugins/nested/alias.ts": `const files = ['logo.svg']; const assets = files; export { assets as default }`,
-      "app/plugins/nested/identifier.ts": `export const files = ['logo.svg']; export default files`,
-      "app/plugins/nested/interface.ts": `export default interface Options {}`,
-      "app/plugins/nested/type-declaration.ts": `type Options = {}; export type { Options as default }`,
-      "app/plugins/nested/type-specifier.ts": `export { type Options as default } from './interface'`,
-      "app/plugins/nested/type-local.ts": `interface Options {}; export { Options as default }`,
-      "app/plugins/nested/type-import.ts": `import type Options from './interface'; export default Options`,
-      "app/plugins/nested/plugin.ts": `export default function plugin() {}`,
-      "app/plugins/nested/plugin-alias.ts": `const plugin = () => {}; export { plugin as default }`,
-      "app/plugins/nested/plugin-object.ts": `export default defineNuxtPlugin({ setup() {} })`,
-      "app/plugins/nested/plugin-mutable.ts": `let plugin; plugin = () => {}; export { plugin as default }`,
-      "app/plugins/nested/plugin-reexport.ts": `export { plugin as default } from './implementation'`,
-    },
+  const result = await runNuxtManifestRuleFixture(noSubdirPluginAutoRegistrationAssumption, {
+    "app/plugins/nested/files.ts": `export default ['logo.svg'] as const`,
+    "app/plugins/nested/alias.ts": `const files = ['logo.svg']; const assets = files; export { assets as default }`,
+    "app/plugins/nested/identifier.ts": `export const files = ['logo.svg']; export default files`,
+    "app/plugins/nested/interface.ts": `export default interface Options {}`,
+    "app/plugins/nested/type-declaration.ts": `type Options = {}; export type { Options as default }`,
+    "app/plugins/nested/type-specifier.ts": `export { type Options as default } from './interface'`,
+    "app/plugins/nested/type-local.ts": `interface Options {}; export { Options as default }`,
+    "app/plugins/nested/type-import.ts": `import type Options from './interface'; export default Options`,
+    "app/plugins/nested/plugin.ts": `export default function plugin() {}`,
+    "app/plugins/nested/plugin-alias.ts": `const plugin = () => {}; export { plugin as default }`,
+    "app/plugins/nested/plugin-object.ts": `export default defineNuxtPlugin({ setup() {} })`,
+    "app/plugins/nested/plugin-mutable.ts": `let plugin; plugin = () => {}; export { plugin as default }`,
+    "app/plugins/nested/plugin-reexport.ts": `export { plugin as default } from './implementation'`,
   });
 
   expect(result.diagnostics.map((item) => item.file?.replace(/^.*app\//, "app/")).sort()).toEqual([
@@ -550,52 +458,36 @@ test("nested plugin rule ignores non-callable and type-only defaults", async () 
 });
 
 test("VueUse preference rules skip existing composables and non-runtime files", async () => {
-  const timers = await runRuleFixture({
-    rule: preferUseTimers,
-    framework: "nuxt",
-    files: {
-      "app/components/Panel.vue": `<script setup lang="ts">
+  const timers = await runNuxtManifestRuleFixture(preferUseTimers, {
+    "app/components/Panel.vue": `<script setup lang="ts">
 useTimeoutFn(() => {
   setTimeout(() => {}, 100)
 }, 100)
 </script>`,
-      "server/api/timer.ts": `export default defineEventHandler(() => setTimeout(() => {}, 100))`,
-      "shared/types/generated.ts": `// @generated\nsetInterval(() => {}, 100)`,
-    },
+    "server/api/timer.ts": `export default defineEventHandler(() => setTimeout(() => {}, 100))`,
+    "shared/types/generated.ts": `// @generated\nsetInterval(() => {}, 100)`,
   });
-  const observers = await runRuleFixture({
-    rule: preferUseObservers,
-    framework: "nuxt",
-    files: {
-      "app/components/Panel.vue": `<script setup lang="ts">
+  const observers = await runNuxtManifestRuleFixture(preferUseObservers, {
+    "app/components/Panel.vue": `<script setup lang="ts">
 useIntersectionObserver(target, () => {
   new IntersectionObserver(() => {})
 })
 </script>`,
-      "app/generated/observer.ts": `new ResizeObserver(() => {})`,
-    },
+    "app/generated/observer.ts": `new ResizeObserver(() => {})`,
   });
-  const events = await runRuleFixture({
-    rule: preferUseEventListener,
-    framework: "nuxt",
-    files: {
-      "app/components/Panel.vue": `<script setup lang="ts">
+  const events = await runNuxtManifestRuleFixture(preferUseEventListener, {
+    "app/components/Panel.vue": `<script setup lang="ts">
 useEventListener(window, 'resize', () => {
   window.addEventListener('scroll', () => {})
 })
 </script>`,
-      "docs/app/pages/index.vue": `<script setup lang="ts">window.addEventListener('resize', () => {})</script>`,
-    },
+    "docs/app/pages/index.vue": `<script setup lang="ts">window.addEventListener('resize', () => {})</script>`,
   });
-  const storage = await runRuleFixture({
-    rule: preferUseStorage,
-    framework: "nuxt",
-    files: {
-      "app/components/Panel.vue": `<script setup lang="ts">
+  const storage = await runNuxtManifestRuleFixture(preferUseStorage, {
+    "app/components/Panel.vue": `<script setup lang="ts">
 const hasStorage = typeof localStorage !== 'undefined'
 useStorage('theme', localStorage.getItem('theme'))
 </script>`,
-    },
   });
 
   expect(timers.diagnostics).toHaveLength(0);
@@ -605,11 +497,8 @@ useStorage('theme', localStorage.getItem('theme'))
 });
 
 test("VueUse timer preference ignores non-timer prototype methods", async () => {
-  const result = await runRuleFixture({
-    rule: preferUseTimers,
-    framework: "nuxt",
-    files: {
-      "app/utils/colors.ts": `export function toHex(value: number) {
+  const result = await runNuxtManifestRuleFixture(preferUseTimers, {
+    "app/utils/colors.ts": `export function toHex(value: number) {
   return value.toString(16)
 }
 
@@ -617,53 +506,40 @@ export function serialize(value: unknown) {
   return Object.prototype.toString.call(value)
 }
 `,
-    },
   });
 
   expect(result.diagnostics).toHaveLength(0);
 });
 
 test("route middleware security rule reports only auth-like middleware without server guards", async () => {
-  const redirects = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/docs-version.global.ts": `export default defineNuxtRouteMiddleware((to) => {
+  const redirects = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/docs-version.global.ts": `export default defineNuxtRouteMiddleware((to) => {
   if (!to.path.startsWith('/docs/')) return
   return navigateTo('/docs/4.x')
 })`,
-      "app/middleware/guest.ts": `export default defineNuxtRouteMiddleware(() => {
+    "app/middleware/guest.ts": `export default defineNuxtRouteMiddleware(() => {
   const { loggedIn } = useUserSession()
   if (loggedIn.value) return navigateTo('/admin')
 })`,
-      "server/api/feedback.get.ts": `export default defineEventHandler(() => [])`,
-    },
+    "server/api/feedback.get.ts": `export default defineEventHandler(() => [])`,
   });
-  const guarded = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => {
+  const guarded = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => {
   const { loggedIn } = useUserSession()
   if (!loggedIn.value) return navigateTo('/admin/login')
 })`,
-      "server/api/admin.get.ts": `export default defineEventHandler(async (event) => {
+    "server/api/admin.get.ts": `export default defineEventHandler(async (event) => {
   const { user } = await requireUserSession(event)
   if (!user?.login || !(await isAuthorizedAdmin(user.login))) throw createError({ statusCode: 403 })
   return {}
 })`,
-    },
   });
-  const unguarded = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => {
+  const unguarded = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => {
   const { loggedIn } = useUserSession()
   if (!loggedIn.value) return navigateTo('/admin/login')
 })`,
-      "server/api/admin.get.ts": `export default defineEventHandler(() => ({}))`,
-    },
+    "server/api/admin.get.ts": `export default defineEventHandler(() => ({}))`,
   });
 
   expect(redirects.diagnostics).toHaveLength(0);
@@ -673,15 +549,11 @@ test("route middleware security rule reports only auth-like middleware without s
 });
 
 test("a guard in one API handler does not hide an unguarded sensitive handler", async () => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
-      "server/api/admin.get.ts": `export default defineEventHandler((event) => requireUserSession(event))`,
-      "server/api/account.get.ts": `export default defineEventHandler(() => ({ private: true }))`,
-      "server/api/feedback.get.ts": `export default defineEventHandler(() => [])`,
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
+    "server/api/admin.get.ts": `export default defineEventHandler((event) => requireUserSession(event))`,
+    "server/api/account.get.ts": `export default defineEventHandler(() => ({ private: true }))`,
+    "server/api/feedback.get.ts": `export default defineEventHandler(() => [])`,
   });
 
   const diagnostic = result.diagnostics.find(
@@ -694,15 +566,11 @@ test("a guard in one API handler does not hide an unguarded sensitive handler", 
 });
 
 test("NUXT0037 recognizes a guard inside a cached event handler", async () => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts":
-        "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
-      "server/api/account.get.ts":
-        "export default cachedEventHandler(async event => { await requireUserSession(event); return { private: true } })",
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts":
+      "export default defineNuxtRouteMiddleware(() => navigateTo('/login'))",
+    "server/api/account.get.ts":
+      "export default cachedEventHandler(async event => { await requireUserSession(event); return { private: true } })",
   });
   expect(result.diagnostics.filter((item) => item.code === "NUXT0037")).toHaveLength(0);
 });
@@ -724,28 +592,24 @@ test.each([
   "auth/token.post.ts",
   "auth/password/reset.post.ts",
 ])("public authentication endpoint %s does not require a server guard", async (endpoint) => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
-      "server/api/admin.get.ts": `export default defineEventHandler((event) => requireAuth(event))`,
-      [`server/api/${endpoint}`]: `export default defineEventHandler(() => ({}))`,
-      "server/handlers/entry.ts": `export default defineEventHandler(() => ({}))`,
-      ".nuxt/doctor.manifest.json": JSON.stringify({
-        generatedAt: new Date().toISOString(),
-        nuxtVersion: "4",
-        vueVersion: "3.5",
-        appDir: "app",
-        serverHandlers: [
-          {
-            file: "server/handlers/entry.ts",
-            route: `/api/${endpoint.replace(/\.(get|post)?\.?ts$/, "").replace(/\/index$/, "")}`,
-            method: endpoint.includes(".get.") ? "get" : "post",
-          },
-        ],
-      }),
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
+    "server/api/admin.get.ts": `export default defineEventHandler((event) => requireAuth(event))`,
+    [`server/api/${endpoint}`]: `export default defineEventHandler(() => ({}))`,
+    "server/handlers/entry.ts": `export default defineEventHandler(() => ({}))`,
+    ".nuxt/doctor.manifest.json": JSON.stringify({
+      generatedAt: new Date().toISOString(),
+      nuxtVersion: "4",
+      vueVersion: "3.5",
+      appDir: "app",
+      serverHandlers: [
+        {
+          file: "server/handlers/entry.ts",
+          route: `/api/${endpoint.replace(/\.(get|post)?\.?ts$/, "").replace(/\/index$/, "")}`,
+          method: endpoint.includes(".get.") ? "get" : "post",
+        },
+      ],
+    }),
   });
   expect(result.diagnostics).toHaveLength(0);
 });
@@ -766,27 +630,23 @@ test.each([
   "profiles.get.ts",
   "sessions.get.ts",
 ])("unguarded protected authentication endpoint %s is reported", async (endpoint) => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
-      [`server/api/${endpoint}`]: `export default defineEventHandler(() => ({}))`,
-      "server/handlers/entry.ts": `export default defineEventHandler(() => ({}))`,
-      ".nuxt/doctor.manifest.json": JSON.stringify({
-        generatedAt: new Date().toISOString(),
-        nuxtVersion: "4",
-        vueVersion: "3.5",
-        appDir: "app",
-        serverHandlers: [
-          {
-            file: "server/handlers/entry.ts",
-            route: `/api/${endpoint.replace(/\.(?:get|post|delete)?\.?ts$/, "")}`,
-            method: endpoint.match(/\.(get|post|delete)\.ts$/)?.[1],
-          },
-        ],
-      }),
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
+    [`server/api/${endpoint}`]: `export default defineEventHandler(() => ({}))`,
+    "server/handlers/entry.ts": `export default defineEventHandler(() => ({}))`,
+    ".nuxt/doctor.manifest.json": JSON.stringify({
+      generatedAt: new Date().toISOString(),
+      nuxtVersion: "4",
+      vueVersion: "3.5",
+      appDir: "app",
+      serverHandlers: [
+        {
+          file: "server/handlers/entry.ts",
+          route: `/api/${endpoint.replace(/\.(?:get|post|delete)?\.?ts$/, "")}`,
+          method: endpoint.match(/\.(get|post|delete)\.ts$/)?.[1],
+        },
+      ],
+    }),
   });
   expect(result.diagnostics.map((item) => item.file)).toEqual(
     expect.arrayContaining([
@@ -797,16 +657,12 @@ test.each([
 });
 
 test("path-scoped server middleware does not hide unrelated sensitive handlers", async () => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
-      "server/middleware/auth.ts": `export default defineEventHandler((event) => {
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
+    "server/middleware/auth.ts": `export default defineEventHandler((event) => {
         if (event.path.startsWith('/api/admin')) return requireAuth(event)
       })`,
-      "server/api/account.get.ts": `export default defineEventHandler(() => ({}))`,
-    },
+    "server/api/account.get.ts": `export default defineEventHandler(() => ({}))`,
   });
   expect(result.diagnostics).toHaveLength(1);
   expect(result.diagnostics[0]?.related?.map((item) => item.file)).toEqual([
@@ -852,14 +708,10 @@ test.each([
   ["(event) => isAuthorizedAdmin(event)", 1],
   ["(event) => requireAuth(otherEvent)", 1],
 ])("server middleware guard coverage for %s", async (handler, count) => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
-      "server/middleware/auth.ts": `export default defineEventHandler(${handler})`,
-      "server/api/account.get.ts": `export default defineEventHandler(() => ({}))`,
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
+    "server/middleware/auth.ts": `export default defineEventHandler(${handler})`,
+    "server/api/account.get.ts": `export default defineEventHandler(() => ({}))`,
   });
   expect(result.diagnostics).toHaveLength(count);
 });
@@ -872,25 +724,21 @@ test.each([
 ])(
   "registered handler coverage for %s at %s",
   async (file, route, conventional, guarded, count) => {
-    const result = await runRuleFixture({
-      rule: noRouteMiddlewareApiSecurity,
-      framework: "nuxt",
-      files: {
-        "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
-        [file]: guarded
-          ? `export default defineEventHandler((event) => requireAuth(event))`
-          : `export default defineEventHandler(() => ({}))`,
-        ...(conventional
-          ? { "server/api/health.ts": `export default defineEventHandler(() => ({}))` }
-          : {}),
-        ".nuxt/doctor.manifest.json": JSON.stringify({
-          generatedAt: new Date().toISOString(),
-          nuxtVersion: "4",
-          vueVersion: "3.5",
-          appDir: "app",
-          serverHandlers: [{ file, route }],
-        }),
-      },
+    const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+      "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
+      [file]: guarded
+        ? `export default defineEventHandler((event) => requireAuth(event))`
+        : `export default defineEventHandler(() => ({}))`,
+      ...(conventional
+        ? { "server/api/health.ts": `export default defineEventHandler(() => ({}))` }
+        : {}),
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: new Date().toISOString(),
+        nuxtVersion: "4",
+        vueVersion: "3.5",
+        appDir: "app",
+        serverHandlers: [{ file, route }],
+      }),
     });
     expect(result.diagnostics).toHaveLength(count);
     if (count)
@@ -901,23 +749,19 @@ test.each([
 );
 
 test("missing registered handlers do not produce security diagnostics", async () => {
-  const result = await runRuleFixture({
-    rule: noRouteMiddlewareApiSecurity,
-    framework: "nuxt",
-    files: {
-      "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
-      "server/handlers/current.ts": `export default defineEventHandler(() => ({}))`,
-      ".nuxt/doctor.manifest.json": JSON.stringify({
-        generatedAt: new Date().toISOString(),
-        nuxtVersion: "4",
-        vueVersion: "3.5",
-        appDir: "app",
-        serverHandlers: [
-          { file: "server/handlers/account.ts", route: "/api/account" },
-          { file: "server/handlers/current.ts", route: "/api/profile" },
-        ],
-      }),
-    },
+  const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+    "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
+    "server/handlers/current.ts": `export default defineEventHandler(() => ({}))`,
+    ".nuxt/doctor.manifest.json": JSON.stringify({
+      generatedAt: new Date().toISOString(),
+      nuxtVersion: "4",
+      vueVersion: "3.5",
+      appDir: "app",
+      serverHandlers: [
+        { file: "server/handlers/account.ts", route: "/api/account" },
+        { file: "server/handlers/current.ts", route: "/api/profile" },
+      ],
+    }),
   });
   expect(result.diagnostics).toHaveLength(1);
   expect(result.diagnostics[0]?.related?.map((item) => item.file)).toEqual([
@@ -940,24 +784,20 @@ test.each([
 ])(
   "manifest-only middleware does not prove guard coverage for %s at %s with method %s",
   async (handler, route, method, count) => {
-    const result = await runRuleFixture({
-      rule: noRouteMiddlewareApiSecurity,
-      framework: "nuxt",
-      files: {
-        "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
-        "server/handlers/auth.ts": `export default defineEventHandler(${handler})`,
-        "server/handlers/data.ts": `export default defineEventHandler(() => ({}))`,
-        ".nuxt/doctor.manifest.json": JSON.stringify({
-          generatedAt: "2999-01-01T00:00:00.000Z",
-          nuxtVersion: "4",
-          vueVersion: "3.5",
-          appDir: "app",
-          serverHandlers: [
-            { file: "server/handlers/auth.ts", middleware: true, route, method },
-            { file: "server/handlers/data.ts", route: "/api/account", method: "POST" },
-          ],
-        }),
-      },
+    const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+      "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
+      "server/handlers/auth.ts": `export default defineEventHandler(${handler})`,
+      "server/handlers/data.ts": `export default defineEventHandler(() => ({}))`,
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt: "2999-01-01T00:00:00.000Z",
+        nuxtVersion: "4",
+        vueVersion: "3.5",
+        appDir: "app",
+        serverHandlers: [
+          { file: "server/handlers/auth.ts", middleware: true, route, method },
+          { file: "server/handlers/data.ts", route: "/api/account", method: "POST" },
+        ],
+      }),
     });
     expect(result.diagnostics).toHaveLength(count);
     if (count)
@@ -978,24 +818,20 @@ test.each([
   "registered middleware currency %s and file method %s",
   async (generatedAt, method, count, middlewareMethod) => {
     const file = `server/api/account${method ? `.${method}` : ""}.ts`;
-    const result = await runRuleFixture({
-      rule: noRouteMiddlewareApiSecurity,
-      framework: "nuxt",
-      files: {
-        "nuxt.config.ts": `export default defineNuxtConfig({})`,
-        "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
-        "server/handlers/auth.ts": `export default defineEventHandler(async (event) => { await requireAuth(event) })`,
-        [file]: `export default defineEventHandler(() => ({}))`,
-        ".nuxt/doctor.manifest.json": JSON.stringify({
-          generatedAt,
-          nuxtVersion: "4",
-          vueVersion: "3.5",
-          appDir: "app",
-          serverHandlers: [
-            { file: "server/handlers/auth.ts", middleware: true, method: middlewareMethod },
-          ],
-        }),
-      },
+    const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+      "nuxt.config.ts": `export default defineNuxtConfig({})`,
+      "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
+      "server/handlers/auth.ts": `export default defineEventHandler(async (event) => { await requireAuth(event) })`,
+      [file]: `export default defineEventHandler(() => ({}))`,
+      ".nuxt/doctor.manifest.json": JSON.stringify({
+        generatedAt,
+        nuxtVersion: "4",
+        vueVersion: "3.5",
+        appDir: "app",
+        serverHandlers: [
+          { file: "server/handlers/auth.ts", middleware: true, method: middlewareMethod },
+        ],
+      }),
     });
     expect(result.diagnostics).toHaveLength(count);
   },
@@ -1036,14 +872,10 @@ test("route middleware security ignores sensitive ancestor directory names", asy
 test.each(["mts", "cts", "cjs"])(
   "route middleware security includes %s handlers",
   async (extension) => {
-    const result = await runRuleFixture({
-      rule: noRouteMiddlewareApiSecurity,
-      framework: "nuxt",
-      files: {
-        "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
-        "server/api/feedback.get.ts": `export default defineEventHandler(() => [])`,
-        [`server/api/account.get.${extension}`]: `export default defineEventHandler(() => ({}))`,
-      },
+    const result = await runNuxtManifestRuleFixture(noRouteMiddlewareApiSecurity, {
+      "app/middleware/auth.ts": `export default defineNuxtRouteMiddleware(() => navigateTo('/login'))`,
+      "server/api/feedback.get.ts": `export default defineEventHandler(() => [])`,
+      [`server/api/account.get.${extension}`]: `export default defineEventHandler(() => ({}))`,
     });
     expect(result.diagnostics).toHaveLength(1);
     expect(result.diagnostics[0]?.related?.map((item) => item.file)).toEqual([
@@ -1908,21 +1740,17 @@ useRoute();
 });
 
 test("nested plugin rule skips helper modules with only named exports (Nagell/portfolio-nuxt app/plugins/constants/links.ts:1)", async () => {
-  const result = await runRuleFixture({
-    rule: noSubdirPluginAutoRegistrationAssumption,
-    framework: "nuxt",
-    files: {
-      "app/plugins/constants.ts": `import * as links from './constants/links'
+  const result = await runNuxtManifestRuleFixture(noSubdirPluginAutoRegistrationAssumption, {
+    "app/plugins/constants.ts": `import * as links from './constants/links'
 export default defineNuxtPlugin(() => {
   return { provide: { const: { links } } }
 })`,
-      "app/plugins/constants/links.ts": `export const LINKEDIN = import.meta.env.VITE_LINK_LINKEDIN as string
+    "app/plugins/constants/links.ts": `export const LINKEDIN = import.meta.env.VITE_LINK_LINKEDIN as string
 export const GITHUB = import.meta.env.VITE_LINK_GITHUB as string`,
-      "app/plugins/constants/assets.ts": `export const ASSETS_BUCKET = 'assets'
+    "app/plugins/constants/assets.ts": `export const ASSETS_BUCKET = 'assets'
 export const MAX_FILE_SIZE = 1024 * 1024 * 5`,
-      "app/plugins/nested/analytics.ts": `export default defineNuxtPlugin(() => {})`,
-      "app/plugins/nested/reexport.ts": `export { default } from './impl'`,
-    },
+    "app/plugins/nested/analytics.ts": `export default defineNuxtPlugin(() => {})`,
+    "app/plugins/nested/reexport.ts": `export { default } from './impl'`,
   });
 
   expect(result.diagnostics.map((item) => item.file?.replace(/^.*app\//, "app/")).sort()).toEqual([
