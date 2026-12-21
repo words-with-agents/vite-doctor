@@ -106,7 +106,8 @@ export function exportUsageInventory(
 
 interface ParsedImporter {
   text: string;
-  scope: ScriptScope;
+  ast: ScriptScope["ast"];
+  references: Map<string, (Identifier | "write")[]>;
   jsxNames: Set<string>;
 }
 
@@ -173,12 +174,31 @@ function visitTestImports(
   });
 }
 
-// Both scopes and resolved call sites keep entire importer ASTs alive.
-function remember<T>(cache: Map<string, T>, key: string, value: T): T {
-  cache.delete(key);
-  cache.set(key, value);
-  if (cache.size > 64) cache.delete(cache.keys().next().value!);
-  return value;
+// Keep the imported bindings, without retaining the scope manager for every file.
+function importReferences(scope: ScriptScope) {
+  const references = new Map<string, (Identifier | "write")[]>();
+  const moduleScope = scope.scopeManager.globalScope?.childScopes.find(
+    (scope) => scope.type === "module",
+  );
+  for (const statement of scope.ast.body) {
+    if (statement.type !== "ImportDeclaration") continue;
+    for (const { local } of statement.specifiers) {
+      const variable = moduleScope?.set.get(local.name);
+      if (!variable) continue;
+      const uses: (Identifier | "write")[] = [];
+      for (const reference of variable.references) {
+        if (!reference.isValueReference) continue;
+        if (reference.isWrite()) {
+          uses.push("write");
+          break;
+        }
+        const identifier = scopeNode(reference.identifier);
+        if (identifier.type === "Identifier") uses.push(identifier);
+      }
+      references.set(local.name, uses);
+    }
+  }
+  return references;
 }
 
 function createIndex(session: ScanSession, graph: ImportGraph): InternalExportUsageIndex {
@@ -305,7 +325,7 @@ function createIndex(session: ScanSession, graph: ImportGraph): InternalExportUs
 
   const parse = (file: string): ParsedImporter | undefined => {
     const known = parsed.get(file);
-    if (known !== undefined) return remember(parsed, file, known) ?? undefined;
+    if (known !== undefined) return known ?? undefined;
     const text =
       SCRIPT_FILE.test(file) && session.handlesByPath.has(file)
         ? session.ruleInputs.text(file)
@@ -318,9 +338,10 @@ function createIndex(session: ScanSession, graph: ImportGraph): InternalExportUs
         if (parent) setParent(node, parent);
         if (node.type === "JSXIdentifier") jsxNames.add(node.name);
       });
-      result = { text, scope, jsxNames };
+      result = { text, ast: scope.ast, references: importReferences(scope), jsxNames };
     }
-    return remember(parsed, file, result) ?? undefined;
+    parsed.set(file, result);
+    return result ?? undefined;
   };
 
   const reasonsOfFile = (file: string): readonly ExportUsageOpenReason[] => {
@@ -402,7 +423,7 @@ function createIndex(session: ScanSession, graph: ImportGraph): InternalExportUs
       const target = targetOf(source);
       return target ? JSON.stringify([target]) : false;
     };
-    const statements = script.scope.ast.body;
+    const statements = script.ast.body;
     for (const statement of statements)
       if (
         statement.type === "ExportAllDeclaration" &&
@@ -453,7 +474,9 @@ function createIndex(session: ScanSession, graph: ImportGraph): InternalExportUs
   return {
     of(file, name) {
       const key = slotKey({ file, name });
-      return remember(usages, key, usages.get(key) ?? collectUsage({ file, name }));
+      let usage = usages.get(key);
+      if (!usage) usages.set(key, (usage = collectUsage({ file, name })));
+      return usage;
     },
   };
 
@@ -801,12 +824,9 @@ function scanImporter(
   resolveStar: () => ResolvedBinding,
   rangeOf: (node: Node) => ExportImporter["range"],
 ): ImporterScan {
-  const { ast } = file.scope;
+  const { ast } = file;
   const open: ExportUsageOpenReason[] = [];
   const scan: ImporterScan = { open, kind: "import" };
-  const moduleScope = file.scope.scopeManager.globalScope?.childScopes.find(
-    (scope) => scope.type === "module",
-  );
   const record = (call: Call) => {
     if (call.arguments.some((argument) => argument.type === "SpreadElement"))
       open.push("spread-call");
@@ -842,13 +862,11 @@ function scanImporter(
   };
   const bind = (local: Identifier, member?: string) => {
     if (file.jsxNames.has(local.name)) return open.push("used-as-value");
-    const variable = moduleScope?.set.get(local.name);
-    if (!variable) return open.push("unseen-importer");
-    for (const reference of variable.references) {
-      if (!reference.isValueReference) continue;
-      if (reference.isWrite()) return open.push("used-as-value");
-      const identifier = scopeNode(reference.identifier);
-      if (identifier.type === "Identifier") useOf(identifier, member);
+    const references = file.references.get(local.name);
+    if (!references) return open.push("unseen-importer");
+    for (const reference of references) {
+      if (reference === "write") return open.push("used-as-value");
+      useOf(reference, member);
     }
   };
   for (const statement of ast.body) {
