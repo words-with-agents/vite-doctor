@@ -110,11 +110,12 @@ function scopeForProgram(ast: Program, sourceType: "module" | "script"): ScriptS
       return visitorKeys;
     },
     get references() {
-      return (references ??= new Map(
-        this.scopeManager.scopes.flatMap((scope) =>
-          scope.references.map((reference) => [reference.identifier, reference] as const),
-        ),
-      ));
+      if (!references) {
+        references = new Map();
+        for (const scope of this.scopeManager.scopes)
+          for (const reference of scope.references) references.set(reference.identifier, reference);
+      }
+      return references;
     },
   };
 }
