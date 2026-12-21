@@ -233,9 +233,6 @@ importers:
       oxc-parser:
         specifier: catalog:analysis
         version: 0.162.0
-      typescript:
-        specifier: catalog:analysis
-        version: 6.0.3
       vite:
         specifier: npm:@voidzero-dev/vite-plus-core@latest
         version: '@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.1.2)(@volar/typescript@2.4.30(typescript@6.0.3))(@vue/language-core@3.3.14)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(typescript@6.0.3)(yaml@2.9.1)'
@@ -357,6 +354,9 @@ importers:
       tsdown:
         specifier: catalog:build
         version: 0.23.10(@volar/typescript@2.4.30(typescript@6.0.3))(@vue/language-core@3.3.14)(typescript@6.0.3)
+      typescript:
+        specifier: catalog:analysis
+        version: 6.0.3
       unimport:
         specifier: catalog:prod
         version: 7.0.3(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.1.2)(@volar/typescript@2.4.30(typescript@6.0.3))(@vue/language-core@3.3.14)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(typescript@6.0.3)(yaml@2.9.1))(acorn@8.19.0)(esbuild@0.28.2)(oxc-parser@0.162.0)(rolldown@1.5.0)(rollup@4.70.0)

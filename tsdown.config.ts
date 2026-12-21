@@ -37,6 +37,7 @@ export default defineConfig({
     "src/rule-packs/mcp/index.ts",
     "src/rule-packs/vitest/index.ts",
     "src/vendor/compiler-sfc.mjs",
+    "src/vendor/typescript.mjs",
   ],
   exports: {
     exclude: [
@@ -46,6 +47,7 @@ export default defineConfig({
       "file-rules-worker",
       "doctor-process",
       "vendor/compiler-sfc",
+      "vendor/typescript",
     ],
     bin: {
       "nuxt-doctor": "src/nuxt-cli.ts",
@@ -54,18 +56,34 @@ export default defineConfig({
   },
   minify: true,
   treeshake: {
-    moduleSideEffects: [{ test: /^@vue\/compiler-sfc$/, external: true, sideEffects: false }],
+    moduleSideEffects: [
+      { test: /^@typescript-eslint\/scope-manager$/, external: true, sideEffects: false },
+      { test: /^@vue\/compiler-sfc$/, external: true, sideEffects: false },
+    ],
   },
   // Only the dependencies that ship with a native binary, a runtime peer or a lazy install stay
   // external. The rest sit in devDependencies and are bundled. Design-system Rules compare classes
   // against Tailwind's default palette, so tailwindcss is bundled as well.
   deps: {
     onlyBundle: false,
-    // Declarations bundle no compiler-sfc types: its own types need postcss, which tsdown cannot bundle.
-    dts: { neverBundle: [/^@vue\//] },
-    onlyImport: ["nuxt", "oxc-parser", "typescript", "vite"],
+    // Both are internal. Their declarations pull in TypeScript and PostCSS through side-effect imports.
+    dts: { neverBundle: ["@typescript-eslint/scope-manager", /^@vue\//] },
+    onlyImport: ["nuxt", "oxc-parser", "vite"],
   },
   plugins: [
+    {
+      name: "typescript-notices",
+      async generateBundle() {
+        for (const name of ["LICENSE.txt", "ThirdPartyNoticeText.txt"]) {
+          const url = new URL(name, import.meta.resolve("typescript/package.json"));
+          this.emitFile({
+            type: "asset",
+            fileName: `vendor/typescript-${name}`,
+            source: await readFile(url),
+          });
+        }
+      },
+    },
     // Doctor never runs code that needs these parts of its bundled dependencies, so each one is
     // replaced by a stub that throws if a later change starts to use it.
     {

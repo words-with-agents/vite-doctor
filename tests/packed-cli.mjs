@@ -13,6 +13,8 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { installProjectTypeScript } from "./project-typescript.ts";
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const cacheDirectory = join(homedir(), ".cache");
 mkdirSync(cacheDirectory, { recursive: true });
@@ -51,6 +53,7 @@ try {
   verifyCliImport();
   verifyExports();
   verifyLightweightEntries();
+  verifyTypeScriptRun();
   verifyServeRunWorker();
   verifyDoctorProcess();
   verifyStdoutOwnership();
@@ -436,11 +439,7 @@ function verifyViteConfigTypes(archive) {
 }
 
 function verifyLightweightEntries() {
-  const analyzers = [
-    "typescript",
-    // The bundled compiler-sfc chunk, which only a Doctor Run that parses a Vue file loads.
-    "vite-doctor/dist/vendor",
-  ];
+  const analyzers = ["typescript", "vite-doctor/dist/vendor"];
   // The bundled @shadcn/lint chunk has a hashed name, so find it by the worker it starts.
   const dist = join(temporary, "node_modules/vite-doctor/dist");
   const shadcnChunks = readdirSync(dist).filter(
@@ -473,9 +472,9 @@ process.on("exit", () => writeFileSync(process.env.DOCTOR_LOADED_ANALYZERS, JSON
     {
       name: "the analyzer recorder",
       args: evaluate(
-        'import { createRequire } from "node:module"; createRequire(import.meta.resolve("vite-doctor/package.json"))("typescript");',
+        'import { createRequire } from "node:module"; createRequire(import.meta.resolve("vite-doctor/package.json"))("./dist/vendor/typescript.mjs");',
       ),
-      expected: ["typescript"],
+      expected: ["vite-doctor/dist/vendor"],
     },
     { name: "vite-doctor/plugin", args: evaluate('await import("vite-doctor/plugin");') },
     { name: "vite-doctor", args: evaluate('await import("vite-doctor");') },
@@ -505,6 +504,34 @@ process.on("exit", () => writeFileSync(process.env.DOCTOR_LOADED_ANALYZERS, JSON
       `${name} loaded unexpected analyzers before a Doctor Run.`,
     );
   }
+}
+
+function verifyTypeScriptRun() {
+  const project = join(temporary, "vite-types");
+  installProjectTypeScript(project);
+  writeFileSync(
+    join(project, "package.json"),
+    JSON.stringify({ dependencies: { vite: viteVersion } }),
+  );
+  writeFileSync(join(project, "tsconfig.json"), '{"include":["main.ts"]}');
+  writeFileSync(join(project, "main.ts"), "console.log(import.meta.env.VITE_MISSING)");
+  verifyDoctor(
+    [
+      "exec",
+      "vite-doctor",
+      project,
+      "--extends",
+      "vite/strict",
+      "--rules",
+      "vite/env/no-untyped-env",
+      "--format",
+      "agent",
+      "--no-cache",
+    ],
+    [0],
+    "VITE0011",
+    "vite",
+  );
 }
 
 function verifyServeRunWorker() {
@@ -537,7 +564,7 @@ if (isMainThread) {
   registerHooks({
     resolve(specifier, context, next) {
       const result = next(specifier, context);
-      for (const name of ["typescript", "oxc-parser"])
+      for (const name of ["typescript", "oxc-parser", "vite-doctor/dist/vendor"])
         if (result.url.includes(\`/node_modules/\${name}/\`)) loaded.add(name);
       return result;
     },
@@ -647,7 +674,7 @@ function verifyExports() {
     readFileSync(join(temporary, "node_modules/vite-doctor/package.json"), "utf8"),
   );
   // Every other dependency is bundled into dist, so a new entry here needs a reason.
-  assert.deepEqual(Object.keys(manifest.dependencies).sort(), ["oxc-parser", "typescript"]);
+  assert.deepEqual(Object.keys(manifest.dependencies).sort(), ["oxc-parser"]);
   const subpaths = Object.keys(manifest.exports).filter((subpath) => subpath !== "./package.json");
   const specifiers = subpaths.map((subpath) =>
     subpath === "." ? manifest.name : `${manifest.name}/${subpath.slice(2)}`,
