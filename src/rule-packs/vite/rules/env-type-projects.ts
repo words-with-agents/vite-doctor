@@ -27,7 +27,7 @@ export function envTypeProjects(ctx: RuleContext): TypeProject[] {
   const root = resolve(ctx.project.root);
   const file = resolve(root, ctx.file.path);
   let directory = dirname(file);
-  const ts = loadProjectTypeScript(root);
+  const ts = loadProjectTypeScript(root, ctx.fs);
   const visited = new Set<string>();
   const containingProjects = (config: string): TypeProject[] => {
     if (visited.has(config)) return [];

@@ -1,6 +1,7 @@
 import { globSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, resolve } from "pathe";
 import type { RuleCache, RuleDirEntry, RuleFileStat, RuleFileSystem } from "../primitives.js";
+import { ProjectCompilers, bindProjectCompilers } from "./project-typescript.js";
 import { textDigest } from "./cache-store-format.js";
 
 type EntryKind = "file" | "directory" | "symlink" | "other";
@@ -19,6 +20,7 @@ interface Entry {
 const TEXT_CACHE_CHAR_BUDGET = 8_000_000;
 
 export class RuleInputs {
+  readonly compilers = new ProjectCompilers();
   readonly root: string;
   private readonly texts = new Map<string, string | undefined>();
   private readonly evictedTextHashes = new Map<string, string>();
@@ -204,6 +206,7 @@ export class RuleInputFrame {
     scope?: string,
   ) {
     this.fs = createRuleFileSystem(inputs, this.log);
+    bindProjectCompilers(this.fs, inputs.compilers, this.log);
     const scoped = (key: string) => (scope === undefined ? key : `${scope}\0${key}`);
     this.cache = {
       get: <T>(rawKey: string): T | undefined => {

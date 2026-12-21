@@ -552,16 +552,37 @@ function verifyTypeScriptRun() {
     "vite/env/no-untyped-env",
     "--format",
     "agent",
-    "--no-cache",
   ];
-  verifyDoctor(args, [0], "VITE0011", "vite");
+  const check = (available) => {
+    for (const command of [args, [...args, "--no-cache"]]) {
+      if (available) {
+        verifyDoctor(command, [0], "VITE0011", "vite");
+      } else {
+        const result = spawnSync(pnpmCommand, pnpmArgs(command), {
+          cwd: temporary,
+          env,
+          encoding: "utf8",
+        });
+        assert.match(result.stdout, /"status":"incomplete"/);
+        assert.doesNotMatch(result.stdout, /VITE0011/);
+      }
+    }
+  };
+  check(true);
 
   const marker = join(project, "executed");
   const tampered = `require("fs").writeFileSync(${JSON.stringify(marker)}, "yes")`;
-  writeFileSync(compiler, tampered.padEnd(readFileSync(compiler).length));
-  const result = spawnSync(pnpmCommand, pnpmArgs(args), { cwd: temporary, env, encoding: "utf8" });
-  assert.match(result.stdout, /"status":"incomplete"/);
+  const original = readFileSync(compiler);
+  writeFileSync(compiler, tampered.padEnd(original.length));
+  check(false);
   assert.equal(readdirSync(project).includes("executed"), false);
+
+  writeFileSync(compiler, original);
+  check(true);
+  rmSync(compiler);
+  check(false);
+  writeFileSync(compiler, original);
+  check(true);
 }
 
 function verifyServeRunWorker() {

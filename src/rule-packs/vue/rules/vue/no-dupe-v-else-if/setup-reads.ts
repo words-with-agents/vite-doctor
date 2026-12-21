@@ -214,7 +214,7 @@ function compileSetup(
     },
   };
   try {
-    const compiled = compileProjectScript(ctx.project.root, descriptor, options, () =>
+    const compiled = compileProjectScript(ctx.fs, ctx.project.root, descriptor, options, () =>
       recordMissingTypeScript(ctx.project, ctx.file.path),
     );
     for (const dep of compiled.deps ?? []) inputs.add(dep);

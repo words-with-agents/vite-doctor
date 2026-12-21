@@ -27,7 +27,7 @@ export function readTsconfigPaths(
   const reads = typeFiles(fs);
   if (!reads.fileExists(config) && !(includeStandaloneApp && reads.fileExists(app)))
     return () => undefined;
-  const typescript = loadProjectTypeScript(root);
+  const typescript = loadProjectTypeScript(root, fs);
   // Without the project's TypeScript no config can be read, and any of them may name the import.
   if (!typescript) {
     onMissingTypeScript?.();

@@ -354,6 +354,8 @@ export function ruleInputValue(
 ): string {
   const target = id.slice(2);
   switch (id[0]) {
+    case "c":
+      return inputs.compilers.resolve(target) ? "verified" : "-";
     case "t":
       return textHash(target);
     case "e":

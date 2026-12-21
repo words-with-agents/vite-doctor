@@ -14,28 +14,24 @@ let typescript: typeof TypeScript | undefined;
 type VueCompilerSfc = typeof import("@vue/compiler-sfc");
 let vueCompilerSfc: VueCompilerSfc | undefined;
 
-let verified: { file: string; ctimeMs: number } | undefined;
-
-export function loadTypeScript(manifest: string): typeof TypeScript | undefined {
-  if (import.meta.url.endsWith(".ts")) return require("typescript");
+export function verifyTypeScript(manifest: string): (() => typeof TypeScript) | undefined {
+  if (import.meta.url.endsWith(".ts")) return () => require("typescript");
   const file = join(dirname(manifest), "lib/typescript.js");
   const stats = statSync(file);
   if (!stats.isFile() || stats.size !== __DOCTOR_TYPESCRIPT_SIZE__) return undefined;
-  const { ctimeMs } = stats;
-  if (verified?.file === file && verified.ctimeMs === ctimeMs) return typescript;
 
   // Compile the exact string we checked. Reopening the path with require would let a project
   // swap the file after verification or resolve its own dependencies.
   const source = readFileSync(file, "utf8");
   if (sha256(source) !== __DOCTOR_TYPESCRIPT_SHA256__) return undefined;
-  if (!typescript) {
+  return () => {
+    if (typescript) return typescript;
     const compiler = { exports: {} };
     const initialize = compileFunction(source, ["module", "require", "__filename"]);
     initialize(compiler, (name: string) => process.getBuiltinModule(name), import.meta.filename);
     typescript = compiler.exports as typeof TypeScript;
-  }
-  verified = { file, ctimeMs };
-  return typescript;
+    return typescript;
+  };
 }
 
 // The build bundles compiler-sfc into its own chunk, which exports it as `default`. A run from
