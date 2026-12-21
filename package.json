@@ -164,7 +164,7 @@
     "@oxc-parser/binding-win32-x64-msvc": "0.162.0"
   },
   "engines": {
-    "node": ">=22.20.0"
+    "node": "^22.20.0 || >=23.5.0"
   },
   "packageManager": "pnpm@11.20.0",
   "inlinedDependencies": {
