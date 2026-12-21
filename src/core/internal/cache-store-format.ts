@@ -18,16 +18,7 @@ export const CACHE_STORE_VERSION = 12;
 const COARSE_RACY_SIGNATURE_MS = 2000;
 const RACY_SIGNATURE_MS = 100;
 // Doctor bundles its other parsers, so its own version keys them.
-const ANALYSIS_PACKAGES = [
-  "vite-doctor",
-  "oxc-parser",
-  "vue-eslint-parser",
-  "@typescript-eslint/parser",
-  "eslint",
-  "eslint-plugin-vue",
-  "typescript",
-  "@shadcn/lint",
-];
+const ANALYSIS_PACKAGES = ["vite-doctor", "oxc-parser", "typescript"];
 
 /** size, mtimeMs, ctimeMs, ino, recordedAt, content hash ("" when only the header was read) */
 export type Signature = [number, number, number, number, number, string];

@@ -59,6 +59,18 @@ async function run(files: Record<string, string>) {
 const page = (script: string, template = "<div />") =>
   `<script setup lang="ts">\n${script}\n</script>\n<template>${template}</template>\n`;
 
+function runAccountPage(source: string, routeRules: object = { "/account": { swr: 60 } }) {
+  const file = "app/pages/account.vue";
+  return run({
+    [file]: source,
+    ".nuxt/doctor.manifest.json": manifest([{ path: "/account", file }], routeRules),
+  });
+}
+
+function runRenderedAccountPage(script: string) {
+  return runAccountPage(page(script, "<div>{{ rendered }}</div>"));
+}
+
 const uncertainCookiePage = page(
   `const preferences = { theme: useCookie('theme').value }
 function resetTheme() { preferences.theme = 'light' }
@@ -109,13 +121,7 @@ test.each([false, true])(
 );
 
 test("unproven ISR coverage accounts for uncertain cookie flow", async () => {
-  const file = "app/pages/account.vue";
-  const result = await run({
-    [file]: uncertainCookiePage,
-    ".nuxt/doctor.manifest.json": manifest([{ path: "/account", file }], {
-      "/account": { isr: 60 },
-    }),
-  });
+  const result = await runAccountPage(uncertainCookiePage, { "/account": { isr: 60 } });
   expect(result.diagnostics).toEqual([]);
   expect(result.gaps[0]?.message).toContain("ISR coverage");
 });
@@ -129,20 +135,11 @@ test.each([
   ["if (cookie.value === 'dark') label.unused = 'Dark'", 0],
   ["if (cookie.value === 'dark') setDark(); label.title = 'Final'", 0],
 ])("tracks cookie-dependent write selection: %s", async (writes, gaps) => {
-  const file = "app/pages/account.vue";
-  const result = await run({
-    [file]: page(
-      `const cookie = useCookie('theme')
+  const result = await runRenderedAccountPage(`const cookie = useCookie('theme')
 const label = { title: 'Hello' }
 function setDark() { label.title = 'Dark' }
 ${writes}
-const rendered = label.title`,
-      "<div>{{ rendered }}</div>",
-    ),
-    ".nuxt/doctor.manifest.json": manifest([{ path: "/account", file }], {
-      "/account": { swr: 60 },
-    }),
-  });
+const rendered = label.title`);
   expect(result.diagnostics).toEqual([]);
   expect(result.cookieFlowGaps).toHaveLength(gaps);
 });
@@ -154,25 +151,16 @@ test.each([
 ])(
   "bounds %i overlapping writes when rendering %s",
   async (length, rendered, diagnostics, gaps) => {
-    const file = "app/pages/account.vue";
     const updates = Array.from(
       { length },
       (_, index) =>
         `if (enabled.has(${index})) label.title = label.title.replaceAll(String(${index}), '')`,
     ).join("\n");
-    const result = await run({
-      [file]: page(
-        `const cookie = useCookie('theme')
+    const result = await runRenderedAccountPage(`const cookie = useCookie('theme')
 const label = { title: 'Hello' }
 const enabled = new Set(useRuntimeConfig().public.enabledTransforms)
 ${updates}
-const rendered = ${rendered}`,
-        "<div>{{ rendered }}</div>",
-      ),
-      ".nuxt/doctor.manifest.json": manifest([{ path: "/account", file }], {
-        "/account": { swr: 60 },
-      }),
-    });
+const rendered = ${rendered}`);
     expect(result.diagnostics).toHaveLength(diagnostics);
     expect(result.cookieFlowGaps).toHaveLength(gaps);
   },
@@ -188,21 +176,12 @@ test.each([
 ])(
   "ties uncertainty in %s (%s overwritten by %s; final write: %s) to its cookie source",
   async (selected, initial, written, finalWrite, gaps) => {
-    const file = "app/pages/account.vue";
-    const result = await run({
-      [file]: page(
-        `const cookie = useCookie('theme')
+    const result = await runRenderedAccountPage(`const cookie = useCookie('theme')
 const label = { title: ${initial}, unused: cookie.value }
 function updateLabel() { label.title = ${written} }
 if (shouldUpdate()) updateLabel()
 ${finalWrite}
-const rendered = label.${selected}`,
-        "<div>{{ rendered }}</div>",
-      ),
-      ".nuxt/doctor.manifest.json": manifest([{ path: "/account", file }], {
-        "/account": { swr: 60 },
-      }),
-    });
+const rendered = label.${selected}`);
     expect(result.diagnostics).toEqual([]);
     expect(result.cookieFlowGaps).toHaveLength(gaps);
   },
@@ -267,13 +246,9 @@ test.each([
 // Nitro's cached handler keeps `event.context` (nitropack/dist/runtime/internal/cache.mjs:255), but
 // adapters and Nitro also store per-deployment values there, such as `context.cloudflare.env`.
 test("reports an event.context read at heuristic confidence", async () => {
-  const file = "app/pages/account.vue";
-  const result = await run({
-    [file]: page("const apiUrl = useRequestEvent()?.context.cloudflare.env.API_URL"),
-    ".nuxt/doctor.manifest.json": manifest([{ path: "/account", file }], {
-      "/account": { swr: 60 },
-    }),
-  });
+  const result = await runAccountPage(
+    page("const apiUrl = useRequestEvent()?.context.cloudflare.env.API_URL"),
+  );
 
   expect(result.diagnostics).toHaveLength(1);
   expect(result.diagnostics[0]).toMatchObject({ confidence: "heuristic-medium" });
@@ -282,15 +257,9 @@ test("reports an event.context read at heuristic confidence", async () => {
 });
 
 test("reports a rendered context value separately from a stripped header", async () => {
-  const file = "app/pages/account.vue";
   const script =
     "const user = useRequestEvent()?.context.user\nconsole.debug(useRequestHeader('x-request-id'))";
-  const result = await run({
-    [file]: page(script, "<div>{{ user }}</div>"),
-    ".nuxt/doctor.manifest.json": manifest([{ path: "/account", file }], {
-      "/account": { swr: 60 },
-    }),
-  });
+  const result = await runAccountPage(page(script, "<div>{{ user }}</div>"));
 
   expect(result.diagnostics).toMatchObject([
     { line: 2, confidence: "heuristic-medium" },
@@ -308,21 +277,13 @@ describe.each(["alias.theme = 'light'", "Object.assign(alias, { theme: 'light' }
       ["never called", "", "", 1],
       ["called only on the client", "if (import.meta.client) resetTheme()", "", 1],
     ])("traces a rendered cookie when the helper is %s", async (_, before, after, count) => {
-      const file = "app/pages/account.vue";
-      const result = await run({
-        [file]: page(
-          `const preferences = { theme: useCookie('theme').value }
+      const result =
+        await runRenderedAccountPage(`const preferences = { theme: useCookie('theme').value }
 function resetTheme() { ${write} }
 const alias = preferences
 ${before}
 const rendered = preferences.theme
-${after}`,
-          "<div>{{ rendered }}</div>",
-        ),
-        ".nuxt/doctor.manifest.json": manifest([{ path: "/account", file }], {
-          "/account": { swr: 60 },
-        }),
-      });
+${after}`);
       expect(result.diagnostics).toHaveLength(count);
     });
   },
@@ -336,20 +297,12 @@ test.each([
     "",
   ],
 ])("accounts for a pre-read helper write through a %s", async (_, before, after) => {
-  const file = "app/pages/account.vue";
-  const result = await run({
-    [file]: page(
-      `const preferences = { theme: useCookie('theme').value }
+  const result =
+    await runRenderedAccountPage(`const preferences = { theme: useCookie('theme').value }
 ${before}
 resetTheme()
 const rendered = preferences.theme
-${after}`,
-      "<div>{{ rendered }}</div>",
-    ),
-    ".nuxt/doctor.manifest.json": manifest([{ path: "/account", file }], {
-      "/account": { swr: 60 },
-    }),
-  });
+${after}`);
   expect(result.diagnostics).toHaveLength(0);
 });
 
@@ -489,19 +442,11 @@ test.each([
   ],
   ["an unconsumed generator", "resetTheme()", "function*", "preferences.theme = 'light'", 1],
 ])("orders a helper write for %s", async (_, invocation, declaration, body, count) => {
-  const file = "app/pages/account.vue";
-  const result = await run({
-    [file]: page(
-      `const preferences = { theme: useCookie('theme').value }
+  const result =
+    await runRenderedAccountPage(`const preferences = { theme: useCookie('theme').value }
 ${invocation}
 const rendered = preferences.theme
-${declaration} resetTheme() { ${body} }`,
-      "<div>{{ rendered }}</div>",
-    ),
-    ".nuxt/doctor.manifest.json": manifest([{ path: "/account", file }], {
-      "/account": { swr: 60 },
-    }),
-  });
+${declaration} resetTheme() { ${body} }`);
   expect(result.diagnostics).toHaveLength(count);
   expect(result.cookieFlowGaps).toHaveLength(count === 0 ? 1 : 0);
 });
@@ -509,18 +454,10 @@ ${declaration} resetTheme() { ${body} }`,
 test.each(["const alias = alias", "const alias = other; const other = alias"])(
   "traces rendered cookies past an uncalled helper with a cyclic alias: %s",
   async (declaration) => {
-    const file = "app/pages/account.vue";
-    const result = await run({
-      [file]: page(
-        `const preferences = { theme: useCookie('theme').value }
+    const result =
+      await runRenderedAccountPage(`const preferences = { theme: useCookie('theme').value }
 function unused() { ${declaration}; Object.assign(alias, {}) }
-const rendered = preferences.theme`,
-        "<div>{{ rendered }}</div>",
-      ),
-      ".nuxt/doctor.manifest.json": manifest([{ path: "/account", file }], {
-        "/account": { swr: 60 },
-      }),
-    });
+const rendered = preferences.theme`);
     expect(result.diagnostics).toMatchObject([{ line: 2 }]);
   },
 );
@@ -531,16 +468,9 @@ test.each([
 ])(
   "traces a rendered local to the selected cookie-bearing property: %s",
   async (property, count) => {
-    const file = "app/pages/account.vue";
-    const result = await run({
-      [file]: page(
-        `const preferences = { theme: useCookie('theme'), layout: 'grid' }; const rendered = preferences.${property}`,
-        "<div>{{ rendered }}</div>",
-      ),
-      ".nuxt/doctor.manifest.json": manifest([{ path: "/account", file }], {
-        "/account": { swr: 60 },
-      }),
-    });
+    const result = await runRenderedAccountPage(
+      `const preferences = { theme: useCookie('theme'), layout: 'grid' }; const rendered = preferences.${property}`,
+    );
     expect(result.diagnostics).toHaveLength(count);
   },
 );
@@ -657,16 +587,9 @@ test.each([
     1,
   ],
 ])("traces a rendered object property through setup writes: %s", async (_, setup, count) => {
-  const file = "app/pages/account.vue";
-  const result = await run({
-    [file]: page(
-      `const preferences = { theme: 'light', cookie: useCookie<string>('theme') }; ${setup}`,
-      "<div>{{ rendered }}</div>",
-    ),
-    ".nuxt/doctor.manifest.json": manifest([{ path: "/account", file }], {
-      "/account": { swr: 60 },
-    }),
-  });
+  const result = await runRenderedAccountPage(
+    `const preferences = { theme: 'light', cookie: useCookie<string>('theme') }; ${setup}`,
+  );
   expect(result.diagnostics).toHaveLength(count);
 });
 
@@ -738,13 +661,7 @@ test.each([
   ],
   ["a redirect rule only", { "/account": { redirect: "/login" } }, "useRequestHeaders(['cookie'])"],
 ])("stays quiet when %s", async (_name, routeRules, script) => {
-  const result = await run({
-    "app/pages/account.vue": page(script),
-    ".nuxt/doctor.manifest.json": manifest(
-      [{ path: "/account", file: "app/pages/account.vue" }],
-      routeRules,
-    ),
-  });
+  const result = await runAccountPage(page(script), routeRules);
 
   expect(result.diagnostics).toEqual([]);
 });
@@ -803,12 +720,8 @@ test.each([
 });
 
 test("an unknown production preset leaves ISR coverage unresolved", async () => {
-  const file = "app/pages/account.vue";
-  const result = await run({
-    [file]: page("useRequestHeaders(['cookie'])"),
-    ".nuxt/doctor.manifest.json": manifest([{ path: "/account", file }], {
-      "/account": { isr: 60 },
-    }),
+  const result = await runAccountPage(page("useRequestHeaders(['cookie'])"), {
+    "/account": { isr: 60 },
   });
   expect(result.diagnostics).toEqual([]);
   expect(result.gaps[0]?.message).toContain("ISR coverage");
@@ -856,12 +769,8 @@ test.each([
   ["import * as h3 from 'h3'; h3.getCookie(useRequestEvent(), 'theme')", ""],
   ["useRequestEvent().context.tenant", ""],
 ])("reports an uncovered request dependency: %s", async (script, template) => {
-  const file = "app/pages/account.vue";
-  const result = await run({
-    [file]: page(script, template),
-    ".nuxt/doctor.manifest.json": manifest([{ path: "/account", file }], {
-      "/account": { cache: { varies: ["accept-language"] } },
-    }),
+  const result = await runAccountPage(page(script, template), {
+    "/account": { cache: { varies: ["accept-language"] } },
   });
   expect(result.diagnostics).toHaveLength(1);
 });
@@ -870,13 +779,9 @@ test.each([
   ["nuxt.useRequestHeader('cookie')", 1],
   ["const nuxt = { useRequestHeader: (name: string) => name }; nuxt.useRequestHeader('cookie')", 0],
 ])("resolves namespace reads in the correct SFC scope: %s", async (script, count) => {
-  const file = "app/pages/account.vue";
-  const result = await run({
-    [file]: `<script lang="ts">import * as nuxt from '#app'</script>\n${page(script)}`,
-    ".nuxt/doctor.manifest.json": manifest([{ path: "/account", file }], {
-      "/account": { swr: 60 },
-    }),
-  });
+  const result = await runAccountPage(
+    `<script lang="ts">import * as nuxt from '#app'</script>\n${page(script)}`,
+  );
   expect(result.diagnostics).toHaveLength(count);
 });
 

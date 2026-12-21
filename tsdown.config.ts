@@ -63,19 +63,71 @@ export default defineConfig({
     onlyBundle: false,
     // Declarations bundle no compiler-sfc types: its own types need postcss, which tsdown cannot bundle.
     dts: { neverBundle: [/^@vue\//] },
-    onlyImport: [
-      "@shadcn/lint",
-      "@typescript-eslint/parser",
-      "eslint",
-      "eslint-plugin-vue",
-      "nuxt",
-      "oxc-parser",
-      "typescript",
-      "vite",
-      "vue-eslint-parser",
-    ],
+    onlyImport: ["nuxt", "oxc-parser", "typescript", "vite"],
   },
   plugins: [
+    // Doctor never runs code that needs these parts of its bundled dependencies, so each one is
+    // replaced by a stub that throws if a later change starts to use it.
+    {
+      name: "strip-unused-dependency-code",
+      transform: {
+        filter: {
+          id: [
+            /[\\/]@typescript-eslint[\\/]scope-manager[\\/]dist[\\/]lib[\\/]index\.js$/,
+            /[\\/]unimport[\\/]dist[\\/]chunks[\\/]detect-acorn\.mjs$/,
+            /[\\/]@vue[\\/]compiler-sfc[\\/]dist[\\/]compiler-sfc\.cjs\.js$/,
+          ],
+        },
+        handler(code, id) {
+          if (id.includes("scope-manager")) {
+            // Doctor analyzes with `lib: []` or scope-manager's default `esnext` lib, never DOM or
+            // the other lib files. An unknown lib name throws when scope-manager looks it up.
+            return [
+              '"use strict";',
+              'Object.defineProperty(exports, "__esModule", { value: true });',
+              'exports.lib = new Map([["esnext", require("./esnext").esnext]]);',
+            ].join("\n");
+          }
+          if (id.includes("unimport")) {
+            // Doctor calls createUnimport, scanDirExports and scanExports, never detectImports.
+            return `export async function detectImportsAcorn() {
+  throw new Error("[vite-doctor] unimport's acorn detector is not bundled.");
+}`;
+          }
+          // Doctor calls parse, compileScript and compileTemplate without a template preprocessor,
+          // never compileStyle, so the bundled template engines (Pug, EJS, Haml, React...) go.
+          const start = code.indexOf("var consolidate$2 = {exports: {}};");
+          const endMarker =
+            "var consolidate = /*@__PURE__*/getDefaultExportFromCjs(consolidateExports);";
+          const end = code.indexOf(endMarker);
+          if (start < 0 || end < start) {
+            throw new Error(
+              "compiler-sfc changed: update the consolidate strip in tsdown.config.ts",
+            );
+          }
+          return (
+            code.slice(0, start) +
+            `var consolidate = new Proxy({}, {
+  get(_, lang) {
+    throw new Error("[vite-doctor] the " + String(lang) + " template preprocessor is not bundled.");
+  },
+});` +
+            code.slice(end + endMarker.length)
+          );
+        },
+      },
+    },
+    {
+      // @shadcn/lint starts its Tailwind worker and its similarity worker from files next to its
+      // entry, so they sit beside Doctor's lazy chunk that holds the bundled plugin.
+      name: "shadcn-lint-workers",
+      async generateBundle() {
+        for (const fileName of ["tailwind-worker.js", "similar.js"]) {
+          const url = new URL(`./${fileName}`, import.meta.resolve("@shadcn/lint"));
+          this.emitFile({ type: "asset", fileName, source: await readFile(url, "utf8") });
+        }
+      },
+    },
     {
       name: "tailwind-stock-css",
       resolveId(source) {

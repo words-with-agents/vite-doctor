@@ -5,17 +5,46 @@ import { noHttpErrorMasking } from "../../../src/rule-packs/h3/rules/no-http-err
 const nitroProject = createProjectFixture({ framework: "nitro" });
 afterAll(() => nitroProject.dispose());
 
+async function diagnoseRoute(
+  source: string,
+  { file = "server/api/account.ts", project = nitroProject } = {},
+) {
+  const { diagnostics } = await project.run({
+    rule: noHttpErrorMasking,
+    files: { [file]: source },
+  });
+  return diagnostics;
+}
+
+async function maskingDiagnostics(source: string, project = nitroProject) {
+  const diagnostics = await diagnoseRoute(source, { project });
+  return diagnostics.filter((item) => item.code === "H30004");
+}
+
+async function reportsMasking(source: string, file?: string) {
+  const diagnostics = await diagnoseRoute(source, { file });
+  return diagnostics.some((item) => item.code === "H30004");
+}
+
+function syncHandler(body: string) {
+  return `export default defineEventHandler(() => { ${body} })`;
+}
+
+function asyncHandler(body: string) {
+  return `export default defineEventHandler(async () => { ${body} })`;
+}
+
+async function checkSyncHandler(_name: string, body: string, count: number) {
+  expect(await maskingDiagnostics(syncHandler(body))).toHaveLength(count);
+}
+
 test.each([
   ["options.statusCode = 500", 0],
   ["options.statusCode = 404", 1],
 ])("replays module-level status writes: %s", async (mutation, count) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `const options = { statusCode: 404 }; ${mutation}; export default defineEventHandler(() => { try { throw createError(options) } catch { throw new Error() } })`,
-    },
-  });
-  expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(count);
+  const route = syncHandler("try { throw createError(options) } catch { throw new Error() }");
+  const source = `const options = { statusCode: 404 }; ${mutation}; ${route}`;
+  expect(await maskingDiagnostics(source)).toHaveLength(count);
 });
 
 for (const [name, body, expected] of [
@@ -121,30 +150,20 @@ for (const [name, body, expected] of [
   ]),
 ] as [string, string, number][]) {
   test(name, async () => {
-    const result = await nitroProject.run({
-      rule: noHttpErrorMasking,
-      files: {
-        "server/api/account.ts": `export default defineEventHandler(async () => { ${body} })`,
-      },
-    });
-    expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(expected);
+    expect(await maskingDiagnostics(asyncHandler(body))).toHaveLength(expected);
   });
 }
 
 test("reports when a Nitro catch masks an intentional HTTP error", async () => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `export default defineEventHandler(async () => {
+  const source = `export default defineEventHandler(async () => {
         try {
           throw createError({ statusCode: 401, statusMessage: 'Unauthorized' })
         } catch (error) {
           throw createError({ statusCode: 500, statusMessage: 'Internal error' })
         }
-      })`,
-    },
-  });
-  expect(result.diagnostics.map((item) => item.code)).toContain("H30004");
+      })`;
+  const diagnostics = await diagnoseRoute(source);
+  expect(diagnostics.map((item) => item.code)).toContain("H30004");
 });
 
 test("keeps binding stability per scope across many try statements in one file", async () => {
@@ -167,76 +186,58 @@ test("keeps binding stability per scope across many try statements in one file",
   export function literal() {
     try { throw createError({ statusCode: 403 }) } catch /* literal */ { throw new Error() }
   }`;
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: { "server/api/account.ts": source },
-  });
-  const reported = result.diagnostics
-    .filter((item) => item.code === "H30004")
-    .map((item) => /\/\* (\w+) \*\//.exec(source.slice(item.range!.start))?.[1]);
+  const diagnostics = await maskingDiagnostics(source);
+  const reported = diagnostics.map(
+    (item) => /\/\* (\w+) \*\//.exec(source.slice(item.range!.start))?.[1],
+  );
   expect(reported).toEqual(["stable", "inner", "literal"]);
 });
 
-test("resolves a module-scoped status constant in a handler", async () => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts":
-        "const NOT_FOUND = 404; export default defineEventHandler(() => { try { throw createError({ statusCode: NOT_FOUND }) } catch { throw new Error() } })",
-    },
-  });
-  expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(1);
-});
-
-test("resolves an exported module-scoped status constant", async () => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts":
-        "export const NOT_FOUND = 404; export default defineEventHandler(() => { try { throw createError({ statusCode: NOT_FOUND }) } catch { throw new Error() } })",
-    },
-  });
-  expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(1);
+test.each([
+  ["a module-scoped status constant in a handler", "const NOT_FOUND = 404;"],
+  ["an exported module-scoped status constant", "export const NOT_FOUND = 404;"],
+])("resolves %s", async (_name, declaration) => {
+  const route = syncHandler(
+    "try { throw createError({ statusCode: NOT_FOUND }) } catch { throw new Error() }",
+  );
+  expect(await maskingDiagnostics(`${declaration} ${route}`)).toHaveLength(1);
 });
 
 test("follows a stored promise rejection into a later catch", async () => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts":
-        "export default defineEventHandler(async () => { async function missing() { throw createError({ statusCode: 404 }) }; const pending = missing(); try { await pending } catch { throw new Error() } })",
-    },
-  });
-  expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(1);
+  const source = asyncHandler(
+    "async function missing() { throw createError({ statusCode: 404 }) }; const pending = missing(); try { await pending } catch { throw new Error() }",
+  );
+  expect(await maskingDiagnostics(source)).toHaveLength(1);
 });
 
 test("follows a stored promise through a local helper parameter", async () => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts":
-        "export default defineEventHandler(async () => { async function missing() { throw createError({ statusCode: 404 }) }; async function forward(value) { await value }; const pending = missing(); try { await forward(pending) } catch { throw new Error() } })",
-    },
-  });
-  expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(1);
+  const source = asyncHandler(
+    "async function missing() { throw createError({ statusCode: 404 }) }; async function forward(value) { await value }; const pending = missing(); try { await forward(pending) } catch { throw new Error() }",
+  );
+  expect(await maskingDiagnostics(source)).toHaveLength(1);
 });
 
 test("keeps a catch that preserves intentional HTTP errors", async () => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `export default defineEventHandler(async () => {
+  const source = `export default defineEventHandler(async () => {
         try {
           throw createError({ statusCode: 401 })
         } catch (error) {
           if (isError(error)) throw error
           throw createError({ statusCode: 500 })
         }
-      })`,
-    },
-  });
-  expect(result.diagnostics.some((item) => item.ruleId === noHttpErrorMasking.meta.id)).toBe(false);
+      })`;
+  const diagnostics = await diagnoseRoute(source);
+  expect(diagnostics.some((item) => item.ruleId === noHttpErrorMasking.meta.id)).toBe(false);
 });
+
+const throw401 = "throw createError({ statusCode: 401 })";
+const throw404 = "throw createError({ statusCode: 404 })";
+const throw500 = "throw createError({ statusCode: 500 })";
+const throwGenericError = "throw new Error()";
+
+function withMissing(body: string) {
+  return `function missing() { ${throw404} }; ${body}`;
+}
 
 test.each([
   [
@@ -257,227 +258,112 @@ test.each([
     "throw createError({ statusCode: 500 as const })",
     true,
   ],
-  [
-    "[missing()]",
-    "function missing() { throw createError({ statusCode: 404 }) }; const value = [missing()]",
-    "throw new Error()",
-    true,
-  ],
-  [
-    "[...missing()]",
-    "function missing() { throw createError({ statusCode: 404 }) }; const value = [...missing()]",
-    "throw new Error()",
-    true,
-  ],
+  ["[missing()]", withMissing("const value = [missing()]"), throwGenericError, true],
+  ["[...missing()]", withMissing("const value = [...missing()]"), throwGenericError, true],
   [
     "({ value: missing() })",
-    "function missing() { throw createError({ statusCode: 404 }) }; const value = ({ value: missing() })",
-    "throw new Error()",
+    withMissing("const value = ({ value: missing() })"),
+    throwGenericError,
     true,
   ],
   [
     "({ [missing()]: 1 })",
-    "function missing() { throw createError({ statusCode: 404 }) }; const value = ({ [missing()]: 1 })",
-    "throw new Error()",
+    withMissing("const value = ({ [missing()]: 1 })"),
+    throwGenericError,
     true,
   ],
-  [
-    "({ ...missing() })",
-    "function missing() { throw createError({ statusCode: 404 }) }; const value = ({ ...missing() })",
-    "throw new Error()",
-    true,
-  ],
-  [
-    "1 + missing()",
-    "function missing() { throw createError({ statusCode: 404 }) }; const value = 1 + missing()",
-    "throw new Error()",
-    true,
-  ],
-  [
-    "!missing()",
-    "function missing() { throw createError({ statusCode: 404 }) }; const value = !missing()",
-    "throw new Error()",
-    true,
-  ],
+  ["({ ...missing() })", withMissing("const value = ({ ...missing() })"), throwGenericError, true],
+  ["1 + missing()", withMissing("const value = 1 + missing()"), throwGenericError, true],
+  ["!missing()", withMissing("const value = !missing()"), throwGenericError, true],
   [
     "`value: ${missing()}`",
-    "function missing() { throw createError({ statusCode: 404 }) }; const value = `value: ${missing()}`",
-    "throw new Error()",
+    withMissing("const value = `value: ${missing()}`"),
+    throwGenericError,
     true,
   ],
-  [
-    "switch (missing()) {}",
-    "function missing() { throw createError({ statusCode: 404 }) }; switch (missing()) {}",
-    "throw new Error()",
-    true,
-  ],
+  ["switch (missing()) {}", withMissing("switch (missing()) {}"), throwGenericError, true],
   [
     "for (const item of missing()) {}",
-    "function missing() { throw createError({ statusCode: 404 }) }; for (const item of missing()) {}",
-    "throw new Error()",
+    withMissing("for (const item of missing()) {}"),
+    throwGenericError,
     true,
   ],
   [
     "for (const item in missing()) {}",
-    "function missing() { throw createError({ statusCode: 404 }) }; for (const item in missing()) {}",
-    "throw new Error()",
+    withMissing("for (const item in missing()) {}"),
+    throwGenericError,
     true,
   ],
   [
     "[fail(), missing()]",
     "function fail() { throw new Error() }; function missing() { throw createError({ statusCode: 404 }) }; const value = [fail(), missing()]",
-    "throw new Error()",
+    throwGenericError,
     false,
   ],
   [
     "({ first: fail(), second: missing() })",
     "function fail() { throw new Error() }; function missing() { throw createError({ statusCode: 404 }) }; const value = ({ first: fail(), second: missing() })",
-    "throw new Error()",
+    throwGenericError,
     false,
   ],
   [
     "({ [fail()]: missing() })",
     "function fail() { throw new Error() }; function missing() { throw createError({ statusCode: 404 }) }; const value = ({ [fail()]: missing() })",
-    "throw new Error()",
+    throwGenericError,
     false,
   ],
-  [
-    "flag || !flag",
-    "throw createError({ statusCode: 404 })",
-    "if (flag || !flag) throw error; throw new Error()",
-    false,
-  ],
-  [
-    "!flag || flag",
-    "throw createError({ statusCode: 404 })",
-    "if (!flag || flag) throw error; throw new Error()",
-    false,
-  ],
-  [
-    "contradiction",
-    "throw createError({ statusCode: 404 })",
-    "if (flag && !flag) throw new Error(); throw error",
-    false,
-  ],
+  ["flag || !flag", throw404, "if (flag || !flag) throw error; throw new Error()", false],
+  ["!flag || flag", throw404, "if (!flag || flag) throw error; throw new Error()", false],
+  ["contradiction", throw404, "if (flag && !flag) throw new Error(); throw error", false],
 
   [
     "compound preservation",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "if (error && isError(error)) throw error; throw new Error()",
     false,
   ],
   [
     "compound alternative",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "if (!error || !isError(error)) throw new Error(); throw error",
     false,
   ],
-  [
-    "throwing condition",
-    "function missing() { throw createError({ statusCode: 404 }) }; if (missing()) {}",
-    "throw new Error()",
-    true,
-  ],
-  [
-    "short circuit condition",
-    "function missing() { throw createError({ statusCode: 404 }) }; if (false && missing()) {}",
-    "throw new Error()",
-    false,
-  ],
+  ["throwing condition", withMissing("if (missing()) {}"), throwGenericError, true],
+  ["short circuit condition", withMissing("if (false && missing()) {}"), throwGenericError, false],
   [
     "callee throws first",
     "function fail() { throw new Error() }; function missing() { throw createError({ statusCode: 404 }) }; fail()(missing())",
-    "throw new Error()",
+    throwGenericError,
     false,
   ],
   [
     "member callee throws first",
     "function fail() { throw new Error() }; function missing() { throw createError({ statusCode: 404 }) }; fail().consume(missing())",
-    "throw new Error()",
+    throwGenericError,
     false,
   ],
-  [
-    "TypeError replacement",
-    "throw createError({ statusCode: 404 })",
-    "throw new TypeError()",
-    true,
-  ],
-  [
-    "RangeError replacement",
-    "throw createError({ statusCode: 404 })",
-    "throw new RangeError()",
-    true,
-  ],
-  [
-    "ReferenceError replacement",
-    "throw createError({ statusCode: 404 })",
-    "throw new ReferenceError()",
-    true,
-  ],
-  [
-    "SyntaxError replacement",
-    "throw createError({ statusCode: 404 })",
-    "throw new SyntaxError()",
-    true,
-  ],
-  ["URIError replacement", "throw createError({ statusCode: 404 })", "throw new URIError()", true],
-  [
-    "EvalError replacement",
-    "throw createError({ statusCode: 404 })",
-    "throw new EvalError()",
-    true,
-  ],
-  [
-    "AggregateError replacement",
-    "throw createError({ statusCode: 404 })",
-    "throw new AggregateError()",
-    true,
-  ],
-  [
-    "shadowed subclass",
-    "throw createError({ statusCode: 404 })",
-    "class TypeError {}; throw new TypeError()",
-    false,
-  ],
-  [
-    "throw argument",
-    "function missing() { throw createError({ statusCode: 404 }) }; throw missing()",
-    "throw new Error()",
-    true,
-  ],
-  [
-    "nested argument",
-    "function missing() { throw createError({ statusCode: 404 }) }; consume(missing())",
-    "throw new Error()",
-    true,
-  ],
-  [
-    "deep argument",
-    "function missing() { throw createError({ statusCode: 404 }) }; consume(wrap(missing()))",
-    "throw new Error()",
-    true,
-  ],
-  [
-    "constructor argument",
-    "function missing() { throw createError({ statusCode: 404 }) }; new Response(missing())",
-    "throw new Error()",
-    true,
-  ],
-  [
-    "awaited throw argument",
-    "function missing() { throw createError({ statusCode: 404 }) }; throw await missing()",
-    "throw new Error()",
-    true,
-  ],
+  ["TypeError replacement", throw404, "throw new TypeError()", true],
+  ["RangeError replacement", throw404, "throw new RangeError()", true],
+  ["ReferenceError replacement", throw404, "throw new ReferenceError()", true],
+  ["SyntaxError replacement", throw404, "throw new SyntaxError()", true],
+  ["URIError replacement", throw404, "throw new URIError()", true],
+  ["EvalError replacement", throw404, "throw new EvalError()", true],
+  ["AggregateError replacement", throw404, "throw new AggregateError()", true],
+  ["shadowed subclass", throw404, "class TypeError {}; throw new TypeError()", false],
+  ["throw argument", withMissing("throw missing()"), throwGenericError, true],
+  ["nested argument", withMissing("consume(missing())"), throwGenericError, true],
+  ["deep argument", withMissing("consume(wrap(missing()))"), throwGenericError, true],
+  ["constructor argument", withMissing("new Response(missing())"), throwGenericError, true],
+  ["awaited throw argument", withMissing("throw await missing()"), throwGenericError, true],
   [
     "first argument throws before later masking helper",
-    "function missing() { throw createError({ statusCode: 404 }) }; function fail() { throw new Error() }; consume(missing(), fail())",
-    "throw new Error()",
+    withMissing("function fail() { throw new Error() }; consume(missing(), fail())"),
+    throwGenericError,
     true,
   ],
   [
     "finite recursive masking",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "function replace(again) { if (again) return replace(false); throw new Error() }; replace(true)",
     true,
   ],
@@ -489,22 +375,17 @@ test.each([
   ],
   [
     "earlier parameter default",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "function preserve(first, value = first) { if (isError(value)) throw value }; preserve(error); throw new Error()",
     false,
   ],
   [
     "returned awaited local throw",
     "async function missing() { throw createError({ statusCode: 404 }) }; return await missing()",
-    "throw new Error()",
+    throwGenericError,
     true,
   ],
-  [
-    "returned synchronous local throw",
-    "function missing() { throw createError({ statusCode: 404 }) }; return missing()",
-    "throw new Error()",
-    true,
-  ],
+  ["returned synchronous local throw", withMissing("return missing()"), throwGenericError, true],
   [
     "local boolean argument",
     "if (missing) throw createError({ statusCode: 404 })",
@@ -513,193 +394,168 @@ test.each([
   ],
   [
     "default caught argument",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "function preserve(value = error) { if (isError(value)) throw value }; preserve(); throw new Error()",
     false,
   ],
   [
     "explicit undefined default",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "function preserve(value = error) { if (isError(value)) throw value }; preserve(undefined); throw new Error()",
     false,
   ],
   [
     "void literal default",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "function preserve(value = error) { if (isError(value)) throw value }; preserve(void 0); throw new Error()",
     false,
   ],
   [
     "shadowed undefined argument",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "const undefined = unknown; function preserve(value = error) { if (isError(value)) throw value }; preserve(undefined); throw new Error()",
     true,
   ],
   [
     "parameter shadowed undefined argument",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "function outer(undefined) { function preserve(value = error) { if (isError(value)) throw value }; preserve(undefined); throw new Error() }; outer(unknown)",
     true,
   ],
   [
     "undefined boolean default",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "function preserve(flag = true) { if (flag) throw error }; preserve(undefined); throw new Error()",
     false,
   ],
   [
     "undefined earlier parameter default",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "function preserve(first, value = first) { if (isError(value)) throw value }; preserve(error, undefined); throw new Error()",
     false,
   ],
   [
     "awaited initializer throw",
     "async function missing() { throw createError({ statusCode: 404 }) }; const account = await missing()",
-    "throw new Error()",
+    throwGenericError,
     true,
   ],
   [
     "synchronous initializer throw",
-    "function missing() { throw createError({ statusCode: 404 }) }; const account = missing()",
-    "throw new Error()",
+    withMissing("const account = missing()"),
+    throwGenericError,
     true,
   ],
   [
     "destructured initializer throw",
-    "function missing() { throw createError({ statusCode: 404 }) }; const { account } = missing()",
-    "throw new Error()",
+    withMissing("const { account } = missing()"),
+    throwGenericError,
     true,
   ],
   [
     "initializer rethrow",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "function preserve() { throw error }; const account = preserve(); throw new Error()",
     false,
   ],
-  [
-    "statusCode replacement",
-    "throw createError({ statusCode: 404 })",
-    "error.statusCode = 500; throw error",
-    true,
-  ],
-  [
-    "status replacement",
-    "throw createError({ statusCode: 404 })",
-    "error.status = 500; throw error",
-    true,
-  ],
-  [
-    "computed status replacement",
-    "throw createError({ statusCode: 404 })",
-    'error["statusCode"] = 500; throw error',
-    true,
-  ],
-  [
-    "unrelated property write",
-    "throw createError({ statusCode: 404 })",
-    'error.message = "missing"; throw error',
-    false,
-  ],
-  [
-    "client status replacement",
-    "throw createError({ statusCode: 404 })",
-    "error.statusCode = 403; throw error",
-    false,
-  ],
+  ["statusCode replacement", throw404, "error.statusCode = 500; throw error", true],
+  ["status replacement", throw404, "error.status = 500; throw error", true],
+  ["computed status replacement", throw404, 'error["statusCode"] = 500; throw error', true],
+  ["unrelated property write", throw404, 'error.message = "missing"; throw error', false],
+  ["client status replacement", throw404, "error.statusCode = 403; throw error", false],
   [
     "explicit argument overrides default",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "function preserve(value = error) { if (isError(value)) throw value }; preserve(unknown); throw new Error()",
     true,
   ],
   [
     "finite preserving recursion",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "function preserve(value, again) { if (again) return preserve(value, false); if (isError(value)) throw value }; preserve(error, true); throw new Error()",
     false,
   ],
   [
     "recursive bound does not return",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "function recur() { recur() }; recur(); throw new Error()",
     false,
   ],
   [
     "awaited local throw",
     "async function missing() { throw createError({ statusCode: 404 }) }; await missing()",
-    "throw new Error()",
+    throwGenericError,
     true,
   ],
   [
     "awaited stored rejection",
     "async function missing() { throw createError({ statusCode: 404 }) }; const pending = missing(); await pending",
-    "throw new Error()",
+    throwGenericError,
     true,
   ],
   [
     "stored rejection not awaited",
     "async function missing() { throw createError({ statusCode: 404 }) }; const pending = missing()",
-    "throw new Error()",
+    throwGenericError,
     false,
   ],
   [
     "callback passed to local helper",
-    "function missing() { throw createError({ statusCode: 404 }) }; function invoke(callback) { callback() }; invoke(missing)",
-    "throw new Error()",
+    withMissing("function invoke(callback) { callback() }; invoke(missing)"),
+    throwGenericError,
     true,
   ],
   [
     "awaited Promise.all adopts local rejection",
     "async function missing() { throw createError({ statusCode: 404 }) }; await Promise.all([missing()])",
-    "throw new Error()",
+    throwGenericError,
     true,
   ],
   [
     "Promise.all does not adopt a non-iterable rejected promise",
     "async function missing() { throw createError({ statusCode: 404 }) }; await Promise.all(missing())",
-    "throw new Error()",
+    throwGenericError,
     false,
   ],
   [
     "Promise.race does not prove which settled input wins",
     "await Promise.race([Promise.resolve(1), Promise.reject(createError({ statusCode: 404 }))])",
-    "throw new Error()",
+    throwGenericError,
     false,
   ],
   [
     "undefined binding uses default parameter",
     "let code; function missing(value = 404) { throw createError({ statusCode: value }) }; missing(code)",
-    "throw new Error()",
+    throwGenericError,
     true,
   ],
   [
     "unawaited Promise.all does not throw synchronously",
     "async function missing() { throw createError({ statusCode: 404 }) }; Promise.all([missing()])",
-    "throw new Error()",
+    throwGenericError,
     false,
   ],
   [
     "shadowed Promise.all does not adopt local rejection",
     "const Promise = { all(value) { return value } }; async function missing() { throw createError({ statusCode: 404 }) }; await Promise.all([missing()])",
-    "throw new Error()",
+    throwGenericError,
     false,
   ],
   [
     "unawaited local rejection",
     "async function missing() { throw createError({ statusCode: 404 }) }; missing()",
-    "throw new Error()",
+    throwGenericError,
     false,
   ],
   [
     "local caught argument",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "function preserve(value) { if (isError(value)) throw value }; preserve(error); throw new Error()",
     false,
   ],
   [
     "IIFE argument shadows outer error",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "((error) => { if (isError(error)) throw error })(unknown); throw new Error()",
     true,
   ],
@@ -710,23 +566,18 @@ test.each([
     false,
   ],
 
-  ["callable Error", "throw createError({ statusCode: 404 })", "throw Error('failed')", true],
-  [
-    "invoked local throw",
-    "function missing() { throw createError({ statusCode: 404 }) }; missing()",
-    "throw new Error()",
-    true,
-  ],
+  ["callable Error", throw404, "throw Error('failed')", true],
+  ["invoked local throw", withMissing("missing()"), throwGenericError, true],
   [
     "uncalled local throw",
     "function missing() { throw createError({ statusCode: 404 }) }",
-    "throw new Error()",
+    throwGenericError,
     false,
   ],
-  ["recursive local call", "function recur() { recur() }; recur()", "throw new Error()", false],
+  ["recursive local call", "function recur() { recur() }; recur()", throwGenericError, false],
   [
     "IIFE caught argument",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "((value) => { if (isError(value)) throw value })(error); throw new Error()",
     false,
   ],
@@ -751,60 +602,60 @@ test.each([
   [
     "conditional function replacement",
     "let local = createError({ statusCode: 404 }); let mutate = () => {}; if (change) mutate = () => { local = new Error() }; else mutate = () => {}; mutate(); throw local",
-    "throw new Error()",
+    throwGenericError,
     true,
   ],
   [
     "awaited async IIFE throw",
     "await (async () => { throw createError({ statusCode: 404 }) })()",
-    "throw new Error()",
+    throwGenericError,
     true,
   ],
   [
     "awaited synchronous IIFE throw",
     "await (() => { throw createError({ statusCode: 404 }) })()",
-    "throw new Error()",
+    throwGenericError,
     true,
   ],
   [
     "unawaited async IIFE rejection",
     "(async () => { throw createError({ statusCode: 404 }) })()",
-    "throw new Error()",
+    throwGenericError,
     false,
   ],
   [
     "for-of catch target",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "for (error of [new Error()]) {}; if (isError(error)) throw error; throw new Error()",
     true,
   ],
   [
     "for-in catch target",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "for (error in object) {}; if (isError(error)) throw error; throw new Error()",
     true,
   ],
   [
     "for-of destructured catch target",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "for ({ value: error } of items) {}; if (isError(error)) throw error; throw new Error()",
     true,
   ],
   [
     "for-of shadowed catch target",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "for (const error of items) {}; if (isError(error)) throw error; throw new Error()",
     false,
   ],
   [
     "inspected callback binding",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "const mutate = () => { error = new Error() }; void mutate; if (isError(error)) throw error; throw new Error()",
     false,
   ],
   [
     "callback passed to a function",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "const mutate = () => { error = new Error() }; invoke(mutate); if (isError(error)) throw error; throw new Error()",
     true,
   ],
@@ -816,128 +667,113 @@ test.each([
   ],
   [
     "function reference before initialization",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "mutate(); const mutate = () => { error = new Error() }; if (isError(error)) throw error; throw new Error()",
     false,
   ],
   [
     "function replaced with no-op",
     "let local = createError({ statusCode: 404 }); let mutate = () => { local = new Error() }; mutate = () => {}; mutate(); throw local",
-    "throw new Error()",
+    throwGenericError,
     true,
   ],
   [
     "no-op replaced with mutation",
     "let local = createError({ statusCode: 404 }); let mutate = () => {}; mutate = () => { local = new Error() }; mutate(); throw local",
-    "throw new Error()",
+    throwGenericError,
     false,
   ],
   [
     "function replaced inside block",
     "let local = createError({ statusCode: 404 }); let mutate = () => { local = new Error() }; { mutate = () => {} }; mutate(); throw local",
-    "throw new Error()",
+    throwGenericError,
     true,
   ],
   [
     "hoisted function declaration",
     "let local = createError({ statusCode: 404 }); mutate(); throw local; function mutate() { local = new Error() }",
-    "throw new Error()",
+    throwGenericError,
     false,
   ],
   [
     "IIFE parameter shadow",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "((error) => { error = new Error() })(other); if (isError(error)) throw error; throw new Error()",
     false,
   ],
   [
     "IIFE var shadow",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "(() => { var error = new Error() })(); if (isError(error)) throw error; throw new Error()",
     false,
   ],
-  [
-    "generic Error replacement",
-    "throw createError({ statusCode: 404 })",
-    'throw new Error("failed")',
-    true,
-  ],
-  [
-    "default H3 replacement",
-    "throw createError({ statusCode: 404 })",
-    'throw createError({ message: "failed" })',
-    true,
-  ],
-  [
-    "string H3 replacement",
-    "throw createError({ statusCode: 404 })",
-    'throw createError("failed")',
-    true,
-  ],
-  ["empty H3 replacement", "throw createError({ statusCode: 404 })", "throw createError()", true],
+  ["generic Error replacement", throw404, 'throw new Error("failed")', true],
+  ["default H3 replacement", throw404, 'throw createError({ message: "failed" })', true],
+  ["string H3 replacement", throw404, 'throw createError("failed")', true],
+  ["empty H3 replacement", throw404, "throw createError()", true],
   [
     "guard before catch mutation",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "if (isError(error)) throw error; error = normalize(error); throw createError({ statusCode: 500 })",
     false,
   ],
   [
     "IIFE protected throw",
     "(() => { throw createError({ statusCode: 404 }) })()",
-    "throw new Error()",
+    throwGenericError,
     true,
   ],
   [
     "IIFE function throw",
     "(function () { throw createError({ statusCode: 404 }) })()",
-    "throw new Error()",
+    throwGenericError,
     true,
   ],
   [
     "IIFE local return",
     "(() => { return; throw createError({ statusCode: 404 }) })()",
-    "throw new Error()",
+    throwGenericError,
     false,
   ],
   [
     "nested block var",
     "{ var local = createError({ statusCode: 404 }) }; throw local",
-    "throw new Error()",
+    throwGenericError,
     true,
   ],
   [
     "unreachable local write",
     "let local = createError({ statusCode: 404 }); throw local; local = new Error()",
-    "throw new Error()",
+    throwGenericError,
     true,
   ],
   [
     "false branch local write",
     "let local = createError({ statusCode: 404 }); if (false) local = new Error(); throw local",
-    "throw new Error()",
+    throwGenericError,
     true,
   ],
   [
     "conditional local mutation",
     "let local = createError({ statusCode: 404 }); if (change) local = new Error(); throw local",
-    "throw new Error()",
+    throwGenericError,
     true,
   ],
   [
     "named closure local mutation",
     "let local = createError({ statusCode: 404 }); const mutate = () => { local = new Error() }; mutate(); throw local",
-    "throw new Error()",
+    throwGenericError,
     false,
   ],
   [
     "named closure catch mutation",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "const mutate = () => { error = new Error() }; mutate(); if (isError(error)) throw error; throw createError({ statusCode: 500 })",
     true,
   ],
   [
     "IIFE unknown catch mutation",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "(() => { error = normalize(error) })(); if (isError(error)) throw error; throw createError({ statusCode: 500 })",
     true,
   ],
@@ -950,31 +786,31 @@ test.each([
   ],
   [
     "invoked catch closure",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "(() => { error = new Error() })(); if (isError(error)) throw error; throw createError({ statusCode: 500 })",
     true,
   ],
   [
     "uninvoked catch closure",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "const mutate = () => { error = new Error() }; if (isError(error)) throw error; throw createError({ statusCode: 500 })",
     false,
   ],
   [
     "local error variable",
     "const error = createError({ statusCode: 404 }); throw error",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     true,
   ],
   [
     "mutated local error variable",
     "let error = createError({ statusCode: 404 }); error = new Error(); throw error",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     false,
   ],
   [
     "local replacement variable",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "const replacement = createError({ statusCode: 500 }); throw replacement",
     true,
   ],
@@ -992,231 +828,221 @@ test.each([
   ],
   [
     "loop-local true shadow",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "const preserve = true; for (let preserve = false; false;) {}; if (preserve) throw error; throw createError({ statusCode: 500 })",
     false,
   ],
   [
     "loop-local false shadow",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "const preserve = false; for (let preserve = true; false;) {}; if (preserve) throw error; throw createError({ statusCode: 500 })",
     true,
   ],
   [
     "array catch assignment",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "[error] = [null]; if (isError(error)) throw error; throw createError({ statusCode: 500 })",
     true,
   ],
   [
     "nested object catch assignment",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "({ value: [error = null] } = other); if (isError(error)) throw error; throw createError({ statusCode: 500 })",
     true,
   ],
   [
     "catch member assignment",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "error.detail = null; if (isError(error)) throw error; throw createError({ statusCode: 500 })",
     false,
   ],
   [
     "trailing protected status spread",
     "throw createError({ statusCode: 404, ...options })",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     false,
   ],
   [
     "trailing catch status spread",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "throw createError({ statusCode: 500, ...options })",
     false,
   ],
-  [
-    "leading status spread",
-    "throw createError({ ...options, statusCode: 404 })",
-    "throw createError({ statusCode: 500 })",
-    true,
-  ],
+  ["leading status spread", "throw createError({ ...options, statusCode: 404 })", throw500, true],
   [
     "duplicate status override",
     "throw createError({ statusCode: 404, statusCode: 500 })",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     false,
   ],
   [
     "unknown status override",
     "throw createError({ statusCode: 404, statusCode: status })",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     false,
   ],
   [
     "computed status override",
     "throw createError({ statusCode: 404, [key]: 500 })",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     false,
   ],
-  [
-    "statusCode precedence",
-    "throw createError({ status: 404, statusCode: 500 })",
-    "throw createError({ statusCode: 500 })",
-    false,
-  ],
+  ["statusCode precedence", "throw createError({ status: 404, statusCode: 500 })", throw500, false],
   [
     "shadow before outer guard",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "{ const error = other }; if (isError(error)) throw error; throw createError({ statusCode: 500 })",
     false,
   ],
   [
     "shadow assignment before outer guard",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "{ let error = other; error = changed }; if (isError(error)) throw error; throw createError({ statusCode: 500 })",
     false,
   ],
   [
     "outer catch assignment",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "{ error = other }; if (isError(error)) throw error; throw createError({ statusCode: 500 })",
     true,
   ],
   [
     "shadow guard does not preserve",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "{ const error = other; if (isError(error)) throw error }; throw createError({ statusCode: 500 })",
     true,
   ],
   [
     "boolean true initializer",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "const preserve = true; if (preserve) throw error; throw createError({ statusCode: 500 })",
     false,
   ],
   [
     "boolean false initializer",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "let preserve = false; if (!preserve) throw error; throw createError({ statusCode: 500 })",
     false,
   ],
   [
     "boolean initializer reassigned",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "let preserve = true; preserve = false; if (preserve) throw error; throw createError({ statusCode: 500 })",
     true,
   ],
   [
     "boolean initializer block lifetime",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "{ const preserve = true; if (!preserve) throw error }; if (preserve) throw error; throw createError({ statusCode: 500 })",
     true,
   ],
   [
     "duplicate switch case",
     'switch (kind) { case "missing": break; case "missing": throw createError({ statusCode: 404 }) }',
-    "throw createError({ statusCode: 500 })",
+    throw500,
     false,
   ],
   [
     "duplicate catch switch case",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     'switch (kind) { case "missing": break; case "missing": throw createError({ statusCode: 500 }) }',
     false,
   ],
   [
     "duplicate switch fallthrough",
     'switch (kind) { case "missing": log(); case "missing": throw createError({ statusCode: 404 }) }',
-    "throw createError({ statusCode: 500 })",
+    throw500,
     true,
   ],
 
   [
     "switch client error",
     'switch (kind) { case "missing": throw createError({ statusCode: 404 }) }',
-    "throw createError({ statusCode: 500 })",
+    throw500,
     true,
   ],
   [
     "switch catch masking",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     'switch (kind) { case "missing": throw createError({ statusCode: 500 }) }',
     true,
   ],
   [
     "switch fallthrough",
     'switch ("missing") { case "missing": log(); default: throw createError({ statusCode: 404 }) }',
-    "throw createError({ statusCode: 500 })",
+    throw500,
     true,
   ],
   [
     "switch break",
     'switch ("ok") { case "ok": break; default: throw createError({ statusCode: 404 }) }',
-    "throw createError({ statusCode: 500 })",
+    throw500,
     false,
   ],
   [
     "switch default before matching case",
     'switch ("ok") { default: throw createError({ statusCode: 404 }); case "ok": break }',
-    "throw createError({ statusCode: 500 })",
+    throw500,
     false,
   ],
   [
     "switch no matching case",
     'switch ("ok") { case "missing": throw createError({ statusCode: 404 }) }',
-    "throw createError({ statusCode: 500 })",
+    throw500,
     false,
   ],
   [
     "switch break followed by error",
     'switch (kind) { case "ok": break } throw createError({ statusCode: 404 })',
-    "throw createError({ statusCode: 500 })",
+    throw500,
     true,
   ],
   [
     "labeled loop throw",
     "outer: for (;;) { throw createError({ statusCode: 400 }) }",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     true,
   ],
   [
     "nested labeled break",
     "outer: for (;;) { for (;;) { break outer } throw createError({ statusCode: 400 }) }",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     false,
   ],
   [
     "labeled break reaches following throw",
     "outer: for (;;) { for (;;) { break outer } } throw createError({ statusCode: 400 })",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     true,
   ],
   [
     "nested labeled continue",
     "outer: for (;;) { for (;;) { continue outer } throw createError({ statusCode: 400 }) }",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     false,
   ],
   [
     "labeled continue reaches later iteration",
     "outer: while (active) { if (missing) throw createError({ statusCode: 400 }); for (;;) { missing = true; continue outer } }",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     true,
   ],
   [
     "multiple loop labels",
     "outer: inner: for (;;) { for (;;) { break outer } } throw createError({ statusCode: 400 })",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     true,
   ],
   [
     "labeled block break",
     "outer: { break outer; throw createError({ statusCode: 400 }) }",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     false,
   ],
   [
     "finalizer preserves labeled break",
     "outer: for (;;) { for (;;) { try { break outer } finally { log() } } throw createError({ statusCode: 400 }) }",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     false,
   ],
   [
@@ -1233,13 +1059,13 @@ test.each([
   ],
   [
     "negated H3 guard",
-    "throw createError({ statusCode: 401 })",
+    throw401,
     "if (!isError(error)) throw createError({ statusCode: 500 }); throw error",
     false,
   ],
   [
     "negated H3 guard alternate",
-    "throw createError({ statusCode: 401 })",
+    throw401,
     "if (!isError(error)) throw error; else throw createError({ statusCode: 500 })",
     true,
   ],
@@ -1251,62 +1077,47 @@ test.each([
   ],
   [
     "literal false assignment preserves",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "missing = false; if (!missing) throw error; throw createError({ statusCode: 500 })",
     false,
   ],
-  [
-    "do while throw",
-    "do { throw createError({ statusCode: 400 }) } while (false)",
-    "throw createError({ statusCode: 500 })",
-    true,
-  ],
-  [
-    "while throw",
-    "while (ready) { throw createError({ statusCode: 400 }) }",
-    "throw createError({ statusCode: 500 })",
-    true,
-  ],
+  ["do while throw", "do { throw createError({ statusCode: 400 }) } while (false)", throw500, true],
+  ["while throw", "while (ready) { throw createError({ statusCode: 400 }) }", throw500, true],
   [
     "unreachable while",
     "while (false) { throw createError({ statusCode: 400 }) }",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     false,
   ],
-  [
-    "for throw",
-    "for (;;) { throw createError({ statusCode: 400 }) }",
-    "throw createError({ statusCode: 500 })",
-    true,
-  ],
+  ["for throw", "for (;;) { throw createError({ statusCode: 400 }) }", throw500, true],
   [
     "for of throw",
     "for (const item of items) { throw createError({ statusCode: 400 }) }",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     true,
   ],
   [
     "for in throw",
     "for (const key in items) { throw createError({ statusCode: 400 }) }",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     true,
   ],
   [
     "loop break",
     "do { break; throw createError({ statusCode: 400 }) } while (false)",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     false,
   ],
   [
     "loop continue",
     "do { continue; throw createError({ statusCode: 400 }) } while (false)",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     false,
   ],
   [
     "later loop iteration",
     "ready = false; for (;;) { if (ready) throw createError({ statusCode: 400 }); ready = true }",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     true,
   ],
   [
@@ -1315,91 +1126,67 @@ test.each([
     "do { throw createError({ statusCode: 500 }) } while (false)",
     true,
   ],
-  [
-    "optional catch binding",
-    "throw createError({ statusCode: 401 })",
-    "throw createError({ statusCode: 500 })",
-    true,
-  ],
+  ["optional catch binding", throw401, throw500, true],
   [
     "conditional rethrow",
-    "throw createError({ statusCode: 401 })",
+    throw401,
     "if (debug) throw error; throw createError({ statusCode: 500 })",
     true,
   ],
   [
     "nested callback rethrow",
-    "throw createError({ statusCode: 401 })",
+    throw401,
     "const callback = () => { throw error }; throw createError({ statusCode: 500 })",
     true,
   ],
   [
     "shadowed binding",
-    "throw createError({ statusCode: 401 })",
+    throw401,
     "{ const error = other; if (isError(error)) throw error }; throw createError({ statusCode: 500 })",
     true,
   ],
   [
     "uncalled helper",
     "const helper = () => { throw createError({ statusCode: 401 }) }; work()",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     false,
   ],
   [
     "internally handled error",
     "try { throw createError({ statusCode: 401 }) } catch {} work()",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     false,
   ],
-  [
-    "unconditional rethrow",
-    "throw createError({ statusCode: 401 })",
-    "throw error; throw createError({ statusCode: 500 })",
-    false,
-  ],
-  [
-    "unreachable rethrow",
-    "throw createError({ statusCode: 401 })",
-    "throw createError({ statusCode: 500 }); throw error",
-    true,
-  ],
+  ["unconditional rethrow", throw401, "throw error; throw createError({ statusCode: 500 })", false],
+  ["unreachable rethrow", throw401, "throw createError({ statusCode: 500 }); throw error", true],
   [
     "nested callback conversion",
-    "throw createError({ statusCode: 401 })",
+    throw401,
     "const callback = () => { throw createError({ statusCode: 500 }) }; throw error",
     false,
   ],
   [
     "finally consumes error",
     "try { throw createError({ statusCode: 401 }) } finally { return }",
-    "throw createError({ statusCode: 500 })",
+    throw500,
     false,
   ],
 ])("handles %s", async (name, body, handler, expected) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `export default defineEventHandler(async () => {
+  const source = `export default defineEventHandler(async () => {
         try { ${body} } catch ${name === "optional catch binding" ? "" : "(error)"} { ${handler} }
-      })`,
-    },
-  });
-  expect(result.diagnostics.some((item) => item.code === "H30004")).toBe(expected);
+      })`;
+  expect(await reportsMasking(source)).toBe(expected);
 });
 
 test.each(["api/account.ts", "routes/account.ts", "server/api/account.ts", "middleware/auth.ts"])(
   "analyzes Nitro handler %s",
   async (file) => {
-    const result = await nitroProject.run({
-      rule: noHttpErrorMasking,
-      files: {
-        [file]: `export default defineEventHandler(() => {
+    const source = `export default defineEventHandler(() => {
       try { throw createError({ statusCode: 401 }) }
       catch { throw createError({ statusCode: 500 }) }
-    })`,
-      },
-    });
-    expect(result.diagnostics.map((item) => item.code)).toContain("H30004");
+    })`;
+    const diagnostics = await diagnoseRoute(source, { file });
+    expect(diagnostics.map((item) => item.code)).toContain("H30004");
   },
 );
 
@@ -1421,32 +1208,38 @@ test.each([
   ],
   [
     "uncalled enclosing mutation",
-    "function missing() { throw createError({ statusCode: 404 }) }; function unused() { missing = () => {} }; try { missing() } catch { throw new Error() }",
+    withMissing(
+      "function unused() { missing = () => {} }; try { missing() } catch { throw new Error() }",
+    ),
     true,
   ],
   [
     "correlated enclosing replacement",
-    "function missing() { throw createError({ statusCode: 404 }) }; if (change) missing = () => {}; try { if (change) missing() } catch { throw new Error() }",
+    withMissing(
+      "if (change) missing = () => {}; try { if (change) missing() } catch { throw new Error() }",
+    ),
     false,
   ],
   [
     "conditional enclosing replacement",
-    "function missing() { throw createError({ statusCode: 404 }) }; if (change) missing = () => {}; try { missing() } catch { throw new Error() }",
+    withMissing("if (change) missing = () => {}; try { missing() } catch { throw new Error() }"),
     true,
   ],
   [
     "unreachable enclosing replacement",
-    "function missing() { throw createError({ statusCode: 404 }) }; if (false) missing = () => {}; try { missing() } catch { throw new Error() }",
+    withMissing("if (false) missing = () => {}; try { missing() } catch { throw new Error() }"),
     true,
   ],
   [
     "definite enclosing replacement",
-    "function missing() { throw createError({ statusCode: 404 }) }; if (true) missing = () => {}; try { missing() } catch { throw new Error() }",
+    withMissing("if (true) missing = () => {}; try { missing() } catch { throw new Error() }"),
     false,
   ],
   [
     "called enclosing mutation",
-    "function missing() { throw createError({ statusCode: 404 }) }; function replace() { missing = () => {} }; replace(); try { missing() } catch { throw new Error() }",
+    withMissing(
+      "function replace() { missing = () => {} }; replace(); try { missing() } catch { throw new Error() }",
+    ),
     false,
   ],
   [
@@ -1479,14 +1272,10 @@ test.each([
     "let value; try { async function missing() { throw createError({ statusCode: 404 }) }; ({ result: value } = await missing()) } catch { throw new Error() }",
     true,
   ],
-  [
-    "enclosing helper",
-    "function missing() { throw createError({ statusCode: 404 }) }; try { missing() } catch { throw new Error() }",
-    true,
-  ],
+  ["enclosing helper", withMissing("try { missing() } catch { throw new Error() }"), true],
   [
     "replaced enclosing helper",
-    "function missing() { throw createError({ statusCode: 404 }) }; missing = () => {}; try { missing() } catch { throw new Error() }",
+    withMissing("missing = () => {}; try { missing() } catch { throw new Error() }"),
     false,
   ],
   [
@@ -1496,7 +1285,7 @@ test.each([
   ],
   [
     "shadowed enclosing helper",
-    "function missing() { throw createError({ statusCode: 404 }) }; { const missing = () => {}; try { missing() } catch { throw new Error() } }",
+    withMissing("{ const missing = () => {}; try { missing() } catch { throw new Error() } }"),
     false,
   ],
   [
@@ -1601,21 +1390,12 @@ test.each([
     true,
   ],
 ])("handles %s", async (_name, body, expected) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `export default defineEventHandler(async () => { ${body} })`,
-    },
-  });
-  expect(result.diagnostics.some((item) => item.code === "H30004")).toBe(expected);
+  expect(await reportsMasking(asyncHandler(body))).toBe(expected);
 });
 
 test("bounds correlated path exploration without affecting the next try", async () => {
   const branches = Array.from({ length: 20 }, (_, index) => `if (flag${index}) {}`).join("\n");
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `export default defineEventHandler(() => {
+  const source = `export default defineEventHandler(() => {
         try {
           ${branches}
           ${branches}
@@ -1625,101 +1405,85 @@ test("bounds correlated path exploration without affecting the next try", async 
       export function anotherHandler() {
         try { throw createError({ statusCode: 401 }) }
         catch { throw new Error() }
-      }`,
-    },
-  });
-  expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(1);
-  expect(result.diagnostics.find((item) => item.code === "H30004")?.message).toContain("401");
+      }`;
+  const diagnostics = await maskingDiagnostics(source);
+  expect(diagnostics).toHaveLength(1);
+  expect(diagnostics[0]?.message).toContain("401");
 }, 5000);
 
 test.each([false, true])("respects enclosing for initializer %s", async (enter) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `export default defineEventHandler(() => {
+  const source = `export default defineEventHandler(() => {
       const enter = ${!enter};
       for (let enter = ${enter}; enter;) {
         try { throw createError({ statusCode: 404 }) }
         catch { throw new Error() }
       }
-    })`,
-    },
-  });
-  expect(result.diagnostics.some((item) => item.code === "H30004")).toBe(enter);
+    })`;
+  expect(await reportsMasking(source)).toBe(enter);
 });
 
 test.each([
-  ["throwing case test", "switch (value) { case missing(): break }", "throw new Error()", true],
+  ["throwing case test", "switch (value) { case missing(): break }", throwGenericError, true],
   [
     "matched case skips later tests",
     'switch ("ok") { case "ok": break; case missing(): break }',
-    "throw new Error()",
+    throwGenericError,
     false,
   ],
   [
     "default waits for case tests",
     "switch (value) { default: break; case missing(): break }",
-    "throw new Error()",
+    throwGenericError,
     true,
   ],
-  [
-    "conditional replacement",
-    "throw createError({ statusCode: 404 })",
-    "throw isError(error) ? new Error() : error",
-    true,
-  ],
-  [
-    "conditional preservation",
-    "throw createError({ statusCode: 404 })",
-    "throw isError(error) ? error : new Error()",
-    false,
-  ],
+  ["conditional replacement", throw404, "throw isError(error) ? new Error() : error", true],
+  ["conditional preservation", throw404, "throw isError(error) ? error : new Error()", false],
   [
     "assignment preservation",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "let preserve; if (preserve = true) throw error; throw new Error()",
     false,
   ],
   [
     "assignment replacement",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "let preserve; if (preserve = false) throw error; throw new Error()",
     true,
   ],
-  ["asserted local callee", "(missing as () => void)()", "throw new Error()", true],
+  ["asserted local callee", "(missing as () => void)()", throwGenericError, true],
   [
     "asserted preservation guard",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "if (isError(error) as boolean) throw error; throw new Error()",
     false,
   ],
   [
     "asserted switch literal",
     'switch ("ok" as string) { case "bad": throw createError({ statusCode: 404 }); case "ok": break }',
-    "throw new Error()",
+    throwGenericError,
     false,
   ],
   [
     "asserted switch case",
     'switch ("ok") { case "bad" as string: throw createError({ statusCode: 404 }); case "ok": break }',
-    "throw new Error()",
+    throwGenericError,
     false,
   ],
   [
     "satisfies guard",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "if (isError(error) satisfies boolean) throw error; throw new Error()",
     false,
   ],
   [
     "asserted guard callee",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "if ((isError as Function)(error)) throw error; throw new Error()",
     false,
   ],
   [
     "asserted guard argument",
-    "throw createError({ statusCode: 404 })",
+    throw404,
     "if (isError(error as Error)) throw error; throw new Error()",
     false,
   ],
@@ -1729,18 +1493,13 @@ test.each([
     "throw new (Error as ErrorConstructor)()",
     true,
   ],
-  ["asserted rethrow", "throw createError({ statusCode: 404 })", "throw error as Error", false],
+  ["asserted rethrow", throw404, "throw error as Error", false],
 ])("handles %s", async (_name, body, handler, expected) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `export default defineEventHandler(() => {
+  const source = `export default defineEventHandler(() => {
         function missing() { throw createError({ statusCode: 404 }) }
         try { ${body} } catch (error) { ${handler} }
-      })`,
-    },
-  });
-  expect(result.diagnostics.some((item) => item.code === "H30004")).toBe(expected);
+      })`;
+  expect(await reportsMasking(source)).toBe(expected);
 });
 
 test.each([
@@ -1749,17 +1508,19 @@ test.each([
   ["let original; original = error", "original"],
   ["const first = error; const original = first", "original"],
 ])("preserves caught error aliases through %s", async (declaration, alias) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `export default defineEventHandler(() => {
+  const source = `export default defineEventHandler(() => {
         try { throw createError({ statusCode: 404 }) }
         catch (error) { ${declaration}; if (isError(${alias})) throw ${alias}; throw new Error() }
-      })`,
-    },
-  });
-  expect(result.diagnostics.some((item) => item.code === "H30004")).toBe(false);
+      })`;
+  expect(await reportsMasking(source)).toBe(false);
 });
+
+function switchHandler(source: string) {
+  const mask = "try { throw createError({ statusCode: 404 }) } catch { throw new Error() }";
+  return `export default defineEventHandler(() => {
+        ${source.replace("MASK", mask)}
+      })`;
+}
 
 test.each([
   ["unmatched case", 'switch ("a") { case "b": MASK }', false],
@@ -1781,30 +1542,17 @@ test.each([
     false,
   ],
 ])("respects enclosing switch %s", async (_name, source, expected) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `export default defineEventHandler(() => {
-        ${source.replace("MASK", "try { throw createError({ statusCode: 404 }) } catch { throw new Error() }")}
-      })`,
-    },
-  });
-  expect(result.diagnostics.some((item) => item.code === "H30004")).toBe(expected);
+  expect(await reportsMasking(switchHandler(source))).toBe(expected);
 });
 
 test("keeps the unmatched path for a possibly NaN switch identifier", async () => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `export default defineEventHandler(() => {
+  const source = `export default defineEventHandler(() => {
         const value = NaN;
         try {
           switch (value) { case value: break; default: throw createError({ statusCode: 404 }) }
         } catch { throw new Error() }
-      })`,
-    },
-  });
-  expect(result.diagnostics.some((item) => item.code === "H30004")).toBe(true);
+      })`;
+  expect(await reportsMasking(source)).toBe(true);
 });
 
 test.each([
@@ -1838,16 +1586,11 @@ test.each([
   ["nullish right", "const value = null ?? notFound()", true],
   ["skipped nullish right", "const value = false ?? notFound()", false],
 ] as const)("models expression execution: %s", async (_name, source, expected) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `export default defineEventHandler(() => {
+  const route = `export default defineEventHandler(() => {
         function notFound() { throw createError({ statusCode: 404 }) }
         try { ${source} } catch { throw new Error() }
-      })`,
-    },
-  });
-  expect(result.diagnostics.some((item) => item.code === "H30004")).toBe(expected);
+      })`;
+  expect(await reportsMasking(route)).toBe(expected);
 });
 
 test.each([
@@ -1860,15 +1603,10 @@ test.each([
   ],
   ["const alias = error; if (flag) { alias.statusCode = 500; return }; throw error", false],
 ] as const)("preserves error identity: %s", async (source, expected) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `export default defineEventHandler(() => {
+  const route = `export default defineEventHandler(() => {
         try { throw createError({ statusCode: 404 }) } catch (error) { ${source} }
-      })`,
-    },
-  });
-  expect(result.diagnostics.some((item) => item.code === "H30004")).toBe(expected);
+      })`;
+  expect(await reportsMasking(route)).toBe(expected);
 });
 
 test.each([
@@ -1883,28 +1621,15 @@ test.each([
   ["switch (2) { case 1: const enabled = false; break; case 2: typeof enabled; MASK }", false],
   ["switch (1) { case 1: const enabled = true; case 2: if (enabled) { MASK } }", true],
 ] as const)("models enclosing switch values and scope: %s", async (source, expected) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `export default defineEventHandler(() => {
-        ${source.replace("MASK", "try { throw createError({ statusCode: 404 }) } catch { throw new Error() }")}
-      })`,
-    },
-  });
-  expect(result.diagnostics.some((item) => item.code === "H30004")).toBe(expected);
+  expect(await reportsMasking(switchHandler(source))).toBe(expected);
 });
 
 test("preserves a returned HTTP error through a normal finalizer", async () => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `export default defineEventHandler(() => {
+  const source = `export default defineEventHandler(() => {
         function make() { try { return createError({ statusCode: 404 }) } finally { cleanup() } }
         try { throw make() } catch { throw new Error() }
-      })`,
-    },
-  });
-  expect(result.diagnostics.some((item) => item.code === "H30004")).toBe(true);
+      })`;
+  expect(await reportsMasking(source)).toBe(true);
 });
 
 test.each([
@@ -1942,17 +1667,12 @@ test.each([
     "isError",
   ],
 ])("handles %s bindings", async (_name, imports, factory, guard, reports, parameter = "") => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "api/account.ts": `${imports}
+  const source = `${imports}
         export default defineEventHandler((${parameter}) => {
           try { throw ${factory}({ statusCode: 404 }) }
           catch (error) { ${guard} throw new Error() }
-        })`,
-    },
-  });
-  expect(result.diagnostics.some((item) => item.code === "H30004")).toBe(reports);
+        })`;
+  expect(await reportsMasking(source, "api/account.ts")).toBe(reports);
 });
 
 test.each([
@@ -1981,17 +1701,12 @@ test.each([
     true,
   ],
 ])("propagates supplied values through %s", async (_name, helpers, handler, reports) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "api/account.ts": `export default defineEventHandler(() => {
+  const source = `export default defineEventHandler(() => {
         ${helpers}
         try { throw createError({ statusCode: 404 }) }
         catch (error) { ${handler}; throw new Error() }
-      })`,
-    },
-  });
-  expect(result.diagnostics.some((item) => item.code === "H30004")).toBe(reports);
+      })`;
+  expect(await reportsMasking(source, "api/account.ts")).toBe(reports);
 });
 
 test.each([
@@ -2020,37 +1735,28 @@ test.each([
     true,
   ],
 ])("resolves closed-over helpers by lexical binding: %s", async (_, outer, inner, reports) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `export default defineEventHandler(() => {
+  const source = `export default defineEventHandler(() => {
         ${outer}
         function invoke() { missing() }
         {
           ${inner}
           try { invoke() } catch { throw new Error() }
         }
-      })`,
-    },
-  });
-  expect(result.diagnostics.some((item) => item.code === "H30004")).toBe(reports);
+      })`;
+  expect(await reportsMasking(source)).toBe(reports);
 });
 
 test.each(["in", "of"])(
   "evaluates enclosing for-%s sources before entering the body",
   async (operator) => {
-    const result = await nitroProject.run({
-      rule: noHttpErrorMasking,
-      files: {
-        "server/api/account.ts": `export default defineEventHandler(() => {
+    const source = `export default defineEventHandler(() => {
         function fail() { throw new Error() }
         for (const item ${operator} fail()) {
           try { throw createError({ statusCode: 404 }) } catch { throw new Error() }
         }
-      })`,
-      },
-    });
-    expect(result.diagnostics).toEqual([]);
+      })`;
+    const diagnostics = await diagnoseRoute(source);
+    expect(diagnostics).toEqual([]);
   },
 );
 
@@ -2140,13 +1846,7 @@ test.each([
     "let missing = function self(stop) { missing = () => {}; if (stop) throw createError({ statusCode: 404 }); return self(true) }; try { missing(false) } catch { throw new Error() }",
     1,
   ],
-])("tracks review regression: %s", async (_name, body, count) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: { "server/api/account.ts": `export default defineEventHandler(() => { ${body} })` },
-  });
-  expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(count);
-});
+])("tracks review regression: %s", checkSyncHandler);
 
 test.each([
   [
@@ -2205,11 +1905,7 @@ test.each([
     true,
   ],
 ])("respects %s", async (_name, source, reports) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: { "server/api/account.ts": `export default defineEventHandler(() => { ${source} })` },
-  });
-  expect(result.diagnostics.some((item) => item.code === "H30004")).toBe(reports);
+  expect(await reportsMasking(syncHandler(source))).toBe(reports);
 });
 
 test.each([
@@ -2222,22 +1918,15 @@ test.each([
     `const fail = function self() { self = () => { throw createError({ statusCode: 404 }) }; self() }; try { fail() } catch { throw new Error() }`,
   ],
 ])("does not report unreachable masking after %s", async (_name, source) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: { "server/api/account.ts": `export default defineEventHandler(() => { ${source} })` },
-  });
-  expect(result.diagnostics).toHaveLength(0);
+  const diagnostics = await diagnoseRoute(syncHandler(source));
+  expect(diagnostics).toHaveLength(0);
 });
 
 test("evaluates computed destructuring keys", async () => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `function missing() { throw createError({ statusCode: 404 }) }
-        try { const { [missing()]: value } = {} } catch { throw new Error() }`,
-    },
-  });
-  expect(result.diagnostics.map((item) => item.code)).toContain("H30004");
+  const source = `function missing() { throw createError({ statusCode: 404 }) }
+        try { const { [missing()]: value } = {} } catch { throw new Error() }`;
+  const diagnostics = await diagnoseRoute(source);
+  expect(diagnostics.map((item) => item.code)).toContain("H30004");
 });
 
 test.each([
@@ -2301,17 +1990,12 @@ test.each([
     false,
   ],
 ])("models %s in HTTP error paths", async (_name, protectedBody, catchBody, reports) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `import * as h3 from 'h3';
+  const source = `import * as h3 from 'h3';
       export default defineEventHandler(() => {
         function missing() { throw createError({ statusCode: 404 }) }
         try { ${protectedBody} } catch (error) { ${catchBody} }
-      })`,
-    },
-  });
-  expect(result.diagnostics.some((item) => item.code === "H30004")).toBe(reports);
+      })`;
+  expect(await reportsMasking(source)).toBe(reports);
 });
 
 test.each([
@@ -2415,13 +2099,7 @@ test.each([
     "try { for (const item in { key: 1 }) throw createError({ statusCode: 404 }) } catch { throw new Error() }",
     1,
   ],
-])("respects reviewed execution path: %s", async (_name, body, count) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: { "server/api/account.ts": `export default defineEventHandler(() => { ${body} })` },
-  });
-  expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(count);
-});
+])("respects reviewed execution path: %s", checkSyncHandler);
 
 test.each([
   [
@@ -2446,27 +2124,23 @@ test.each([
   ],
   [
     "helper declaration alias",
-    "function missing() { throw createError({ statusCode: 404 }) }; const fail = missing; try { fail() } catch { throw new Error() }",
+    withMissing("const fail = missing; try { fail() } catch { throw new Error() }"),
     1,
   ],
   [
     "helper assignment alias",
-    "function missing() { throw createError({ statusCode: 404 }) }; let fail; fail = missing; try { fail() } catch { throw new Error() }",
+    withMissing("let fail; fail = missing; try { fail() } catch { throw new Error() }"),
     1,
   ],
   [
     "replaced helper alias",
-    "function missing() { throw createError({ statusCode: 404 }) }; let fail = missing; fail = () => {}; try { fail() } catch { throw new Error() }",
+    withMissing("let fail = missing; fail = () => {}; try { fail() } catch { throw new Error() }"),
     0,
   ],
-  [
-    "await array operand",
-    "function missing() { throw createError({ statusCode: 404 }) }; try { await [missing()] } catch { throw new Error() }",
-    1,
-  ],
+  ["await array operand", withMissing("try { await [missing()] } catch { throw new Error() }"), 1],
   [
     "await object operand",
-    "function missing() { throw createError({ statusCode: 404 }) }; try { await ({ value: missing() }) } catch { throw new Error() }",
+    withMissing("try { await ({ value: missing() }) } catch { throw new Error() }"),
     1,
   ],
   [
@@ -2485,13 +2159,7 @@ test.each([
     1,
   ],
 ])("preserves reviewed helper and iteration behavior: %s", async (_name, body, count) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `export default defineEventHandler(async () => { ${body} })`,
-    },
-  });
-  expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(count);
+  expect(await maskingDiagnostics(asyncHandler(body))).toHaveLength(count);
 });
 
 test.each([
@@ -2515,13 +2183,10 @@ test.each([
   ["computed increment", "const key = 'statusCode'; error[key]++; throw error", 1],
   ["decrement preserves", "error.statusCode--; throw error", 0],
 ])("tracks reviewed catch mutations: %s", async (_name, body, count) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `export default defineEventHandler(() => { try { throw createError({ statusCode: 499 }) } catch (error) { ${body} } })`,
-    },
-  });
-  expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(count);
+  const source = syncHandler(
+    `try { throw createError({ statusCode: 499 }) } catch (error) { ${body} }`,
+  );
+  expect(await maskingDiagnostics(source)).toHaveLength(count);
 });
 
 test.each([
@@ -2565,13 +2230,7 @@ test.each([
     "Array.prototype[Symbol.iterator] = function* () { yield 500 }; function fail(code) { throw createError({ statusCode: code }) }; try { fail(...[404]) } catch { throw new Error() }",
     0,
   ],
-])("tracks reviewed spread arguments: %s", async (_name, body, count) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: { "server/api/account.ts": `export default defineEventHandler(() => { ${body} })` },
-  });
-  expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(count);
-});
+])("tracks reviewed spread arguments: %s", checkSyncHandler);
 
 test.each([
   [
@@ -2634,13 +2293,7 @@ test.each([
     "let ready = false; while (true) { if (ready) { try { throw createError({ statusCode: 404 }) } catch { throw new Error() } } else return; ready = true }",
     0,
   ],
-])("tracks reviewed closure, assignment, and iteration paths: %s", async (_name, body, count) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: { "server/api/account.ts": `export default defineEventHandler(() => { ${body} })` },
-  });
-  expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(count);
-});
+])("tracks reviewed closure, assignment, and iteration paths: %s", checkSyncHandler);
 
 test.each([
   [
@@ -2680,7 +2333,7 @@ test.each([
   ],
   [
     "tagged template substitution throws client error",
-    "function missing() { throw createError({ statusCode: 404 }) }; try { tag`${missing()}` } catch { throw new Error() }",
+    withMissing("try { tag`${missing()}` } catch { throw new Error() }"),
     1,
   ],
   [
@@ -2700,28 +2353,28 @@ test.each([
   ],
   [
     "optional call of known function",
-    "function missing() { throw createError({ statusCode: 404 }) }; try { missing?.() } catch { throw new Error() }",
+    withMissing("try { missing?.() } catch { throw new Error() }"),
     1,
   ],
   ["optional call on nullish object", "try { null?.missing() } catch { throw new Error() }", 0],
   [
     "optional chain skips argument evaluation",
-    "function missing() { throw createError({ statusCode: 404 }) }; try { null?.call(missing()) } catch { throw new Error() }",
+    withMissing("try { null?.call(missing()) } catch { throw new Error() }"),
     0,
   ],
   [
     "optional chain skips computed key evaluation",
-    "function missing() { throw createError({ statusCode: 404 }) }; try { null?.[missing()] } catch { throw new Error() }",
+    withMissing("try { null?.[missing()] } catch { throw new Error() }"),
     0,
   ],
   [
     "long optional chain skips argument evaluation",
-    "function missing() { throw createError({ statusCode: 404 }) }; try { null?.target.call(missing()) } catch { throw new Error() }",
+    withMissing("try { null?.target.call(missing()) } catch { throw new Error() }"),
     0,
   ],
   [
     "long optional chain skips computed key evaluation",
-    "function missing() { throw createError({ statusCode: 404 }) }; try { null?.target[missing()] } catch { throw new Error() }",
+    withMissing("try { null?.target[missing()] } catch { throw new Error() }"),
     0,
   ],
   [
@@ -2766,7 +2419,9 @@ test.each([
   ],
   [
     "object shorthand method",
-    "function missing() { throw createError({ statusCode: 404 }) }; const helpers = { missing }; try { helpers.missing() } catch { throw new Error() }",
+    withMissing(
+      "const helpers = { missing }; try { helpers.missing() } catch { throw new Error() }",
+    ),
     1,
   ],
   [
@@ -2819,41 +2474,20 @@ test.each([
     "function change() { Array.prototype[Symbol.iterator] = function* () { yield 500 }; return 0 }; function fail(_, code) { throw createError({ statusCode: code }) }; try { fail(change(), ...[404]) } catch { throw new Error() }",
     0,
   ],
-])("tracks reviewed call ordering and nullish paths: %s", async (_name, body, count) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: { "server/api/account.ts": `export default defineEventHandler(() => { ${body} })` },
-  });
-  expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(count);
-});
+])("tracks reviewed call ordering and nullish paths: %s", checkSyncHandler);
 
-test("enclosing async handler adopts rejected return", async () => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts":
-        "export default defineEventHandler(async () => { try { throw createError({ statusCode: 404 }) } catch { return Promise.reject(new Error()) } })",
-    },
-  });
-  expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(1);
-});
-
-test("enclosing synchronous handler adopts rejected return", async () => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts":
-        "export default defineEventHandler(() => { try { throw createError({ statusCode: 404 }) } catch { return Promise.reject(new Error()) } })",
-    },
-  });
-  expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(1);
+test.each([
+  ["async", asyncHandler],
+  ["synchronous", syncHandler],
+] as const)("enclosing %s handler adopts rejected return", async (_name, wrap) => {
+  const source = wrap(
+    "try { throw createError({ statusCode: 404 }) } catch { return Promise.reject(new Error()) }",
+  );
+  expect(await maskingDiagnostics(source)).toHaveLength(1);
 });
 
 test.each([
-  [
-    "function missing() { throw createError({ statusCode: 404 }) }; try { missing!() } catch { throw new Error() }",
-    1,
-  ],
+  [withMissing("try { missing!() } catch { throw new Error() }"), 1],
   [
     "try { throw createError({ statusCode: 404 }) } catch (error) { const preserve = () => {}; if (preserve) throw error; throw new Error() }",
     0,
@@ -2871,11 +2505,7 @@ test.each([
     0,
   ],
 ])("respects known functions and TypeScript wrappers: %s", async (body, count) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: { "server/api/account.ts": `export default defineEventHandler(() => { ${body} })` },
-  });
-  expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(count);
+  expect(await maskingDiagnostics(syncHandler(body))).toHaveLength(count);
 });
 
 test.each([
@@ -2892,11 +2522,7 @@ test.each([
     0,
   ],
 ])("adopts only H3 handler returns: %s", async (source, count) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: { "server/api/account.ts": source },
-  });
-  expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(count);
+  expect(await maskingDiagnostics(source)).toHaveLength(count);
 });
 
 test.each([
@@ -2907,13 +2533,8 @@ test.each([
   "await (null ?? Promise.reject(createError({ statusCode: 404 })))",
   "await (unknownValue ?? Promise.reject(createError({ statusCode: 404 })))",
 ])("adopts the result of a composite await: %s", async (expression) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `export default defineEventHandler(async () => { try { ${expression} } catch { throw new Error() } })`,
-    },
-  });
-  expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(1);
+  const source = asyncHandler(`try { ${expression} } catch { throw new Error() }`);
+  expect(await maskingDiagnostics(source)).toHaveLength(1);
 });
 
 test.each([
@@ -2933,13 +2554,9 @@ test.each([
     0,
   ],
 ])("binds literal values inside protected for-of loops: %s", async (statement, count) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `export default defineEventHandler(() => { try { ${statement} } catch { throw new Error() } })`,
-    },
-  });
-  expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(count);
+  expect(
+    await maskingDiagnostics(syncHandler(`try { ${statement} } catch { throw new Error() }`)),
+  ).toHaveLength(count);
 });
 
 test.each([
@@ -3001,13 +2618,7 @@ test.each([
     0,
   ],
 ])("preserves known HTTP errors through local options and guards: %s", async (statement, count) => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `export default defineEventHandler(() => { ${statement} })`,
-    },
-  });
-  expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(count);
+  expect(await maskingDiagnostics(syncHandler(statement))).toHaveLength(count);
 });
 
 test.each(["nitro", "nuxt"] as const)("scopes Nuxt route layout to %s", async (framework) => {
@@ -3152,36 +2763,24 @@ test.each([
     0,
   ],
 ])("recognises h3 v2 HTTPError: %s", async (_name, imports, body, count) => {
-  const result = await h3V2Project.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts": `${imports} export default defineEventHandler(() => { ${body} })`,
-    },
-  });
-  expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(count);
+  const source = `${imports} ${syncHandler(body)}`;
+  expect(await maskingDiagnostics(source, h3V2Project)).toHaveLength(count);
 });
 
 test("does not treat HTTPError as an h3 error on h3 v1", async () => {
-  const result = await nitroProject.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts":
-        "export default defineEventHandler(() => { try { throw new HTTPError({ status: 404 }) } catch { throw new Error() } })",
-    },
-  });
-  expect(result.diagnostics.filter((item) => item.code === "H30004")).toHaveLength(0);
+  const source = syncHandler(
+    "try { throw new HTTPError({ status: 404 }) } catch { throw new Error() }",
+  );
+  expect(await maskingDiagnostics(source)).toHaveLength(0);
 });
 
 test.each([
   ["h3 v2", h3V2Project, "Rethrow errors that pass HTTPError.isError(error)"],
   ["h3 v1", nitroProject, "Rethrow errors that pass isError(error)"],
 ] as const)("suggests the installed guard on %s", async (_name, project, guard) => {
-  const result = await project.run({
-    rule: noHttpErrorMasking,
-    files: {
-      "server/api/account.ts":
-        "export default defineEventHandler(() => { try { throw createError({ statusCode: 401 }) } catch { throw new Error() } })",
-    },
-  });
-  expect(result.diagnostics.find((item) => item.code === "H30004")?.suggestion).toContain(guard);
+  const source = syncHandler(
+    "try { throw createError({ statusCode: 401 }) } catch { throw new Error() }",
+  );
+  const diagnostics = await maskingDiagnostics(source, project);
+  expect(diagnostics[0]?.suggestion).toContain(guard);
 });

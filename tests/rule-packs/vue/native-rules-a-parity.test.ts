@@ -7,7 +7,7 @@ import {
   noRequiredPropWithDefault,
   noVIfWithVFor,
 } from "../../../src/rule-packs/vue/rules/vue/index.ts";
-import { rangeFromLintMessage } from "../../../src/rule-packs/vue/rules/vue/shared.ts";
+import { rangeFromLintMessage } from "./eslint-reference.ts";
 
 /**
  * The three rules used to run eslint-plugin-vue. Each fixture runs both the native rule and the
