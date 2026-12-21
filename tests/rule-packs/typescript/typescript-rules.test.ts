@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
 import { describe, expect, test } from "vite-plus/test";
 import { runViteDoctor } from "../../../src/doctor.ts";
-import type { DoctorRunOptions } from "../../../src/core/index.ts";
+import type { DoctorRule, DoctorRunOptions } from "../../../src/core/index.ts";
 import { explainRule } from "../../../src/core/reports.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
 import { getDiagnosticDocuments } from "../../../docs/rules/source.ts";
@@ -19,15 +19,24 @@ import {
   typescriptRulePack,
 } from "../../../src/rule-packs/typescript/index.ts";
 
-const warningRules = [noChainedTypeAssertions, noUnvalidatedDeserialization];
+function viteFixture(...rules: DoctorRule[]) {
+  return (files: Record<string, string>) => runProjectFixture({ framework: "vite", rules, files });
+}
 
-const evidenceRules = [
+const runWarnings = viteFixture(noChainedTypeAssertions, noUnvalidatedDeserialization);
+const runEvidence = viteFixture(
   noCallerChosenResultType,
   noChainedTypeAssertions,
   noObjectParameters,
   noUnknownTypeAliases,
   noUnvalidatedDeserialization,
-];
+);
+const runCallerChosenResultType = viteFixture(noCallerChosenResultType);
+const runDeserialization = viteFixture(noUnvalidatedDeserialization);
+const runFileDeserialization = viteFixture(
+  noUnvalidatedDeserialization,
+  noUnvalidatedFileDeserialization,
+);
 
 describe("TypeScript rule pack", () => {
   test("exports conservative recommended and opt-in strict presets", () => {
@@ -59,14 +68,10 @@ describe("TypeScript rule pack", () => {
   );
 
   test("reports syntax-only assertion and parse evidence as warnings", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: warningRules,
-      files: {
-        "src/index.ts": `const driver = (await import("driver")) as unknown as Driver
+    const result = await runWarnings({
+      "src/index.ts": `const driver = (await import("driver")) as unknown as Driver
 const user = JSON.parse(text) as User
 console.log(driver, user)`,
-      },
     });
 
     expect(result.diagnostics.map((item) => [item.ruleId, item.severity])).toEqual([
@@ -77,18 +82,14 @@ console.log(driver, user)`,
   });
 
   test("reports missing type evidence and unvalidated boundaries", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: evidenceRules,
-      files: {
-        "src/index.ts": `function save(value: BroadObject) {}
+    const result = await runEvidence({
+      "src/index.ts": `function save(value: BroadObject) {}
 function parse<T>(text: string): T { return JSON.parse(text) }
 const claimed = input as object as User
 const user = JSON.parse(text) as User
 type ExternalUser = unknown
 type BroadObject = object
 console.log(save, parse, claimed, user)`,
-      },
     });
 
     expect(result.diagnostics.map((item) => item.ruleId).sort()).toEqual([
@@ -103,11 +104,8 @@ console.log(save, parse, claimed, user)`,
   });
 
   test("accepts concrete contracts and parsed runtime values", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: evidenceRules,
-      files: {
-        "src/index.ts": `interface SavedRecord { id: string }
+    const result = await runEvidence({
+      "src/index.ts": `interface SavedRecord { id: string }
 function save(value: SavedRecord) {}
 function parse<T>(text: string, schema: { parse(value: unknown): T }): T {
   return schema.parse(JSON.parse(text))
@@ -123,18 +121,14 @@ function parseLocal(JSON: { parse(text: string): User }, text: string): User {
 const localStorage = { getItem(): User { return user } }
 const cached: User = localStorage.getItem()
 console.log(save, parse, user, typed, parseUnknown, parseUnknownAsync, parseLocal, cached)`,
-      },
     });
 
     expect(result.diagnostics).toHaveLength(0);
   });
 
   test("recognizes indirect generic input evidence without flagging type comparisons", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noCallerChosenResultType],
-      files: {
-        "src/index.ts": `type IfEquals<X, Y, A = true, B = false> =
+    const result = await runCallerChosenResultType({
+      "src/index.ts": `type IfEquals<X, Y, A = true, B = false> =
   (<T>() => T extends X ? 1 : 2) extends <T>() => T extends Y ? 1 : 2 ? A : B
 declare function map<Keys extends string, KeyArr extends Keys[]>(
   keys: KeyArr
@@ -146,7 +140,6 @@ function read<E extends "utf8" | false = "utf8">(
 }
 type UnsafeParser = <T>(text: string) => T
 console.log(map, read)`,
-      },
     });
 
     expect(result.diagnostics.map((item) => item.ruleId)).toEqual([
@@ -155,17 +148,13 @@ console.log(map, read)`,
   });
 
   test("uses returned callable parameters as evidence without trusting their return values", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noCallerChosenResultType],
-      files: {
-        "src/index.ts": `type Constructor<T> = new (...args: never[]) => T
+    const result = await runCallerChosenResultType({
+      "src/index.ts": `type Constructor<T> = new (...args: never[]) => T
 declare function singleton<T>(): (target: Constructor<T>) => void
 declare function factory<T>(): () => T
 declare function callbackFactory<T>(): { run(fn: () => Promise<T>): Promise<T> }
 declare function objectFactory<T>(): { consume(value: T): void; value: T }
 console.log(singleton, factory, callbackFactory, objectFactory)`,
-      },
     });
 
     expect(result.diagnostics.map((item) => [item.ruleId, item.range?.line])).toEqual([
@@ -175,11 +164,8 @@ console.log(singleton, factory, callbackFactory, objectFactory)`,
   });
 
   test("accepts a route map that a returned local client type takes as input (Norbiros/nuxt-open-fetch src/runtime/fetch.ts:154, src/runtime/useFetch.ts:148)", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noCallerChosenResultType],
-      files: {
-        "src/runtime/fetch.ts": `type OpenFetchRequestOptions<Paths, Path extends keyof Paths> = { path?: Paths[Path] }
+    const result = await runCallerChosenResultType({
+      "src/runtime/fetch.ts": `type OpenFetchRequestOptions<Paths, Path extends keyof Paths> = { path?: Paths[Path] }
 type OpenFetchData<Paths, Path extends keyof Paths> = Paths[Path]
 export interface OpenFetchClient<Paths> {
   <Path extends Extract<keyof Paths, string>>(
@@ -191,7 +177,7 @@ export interface OpenFetchClient<Paths> {
 export function createOpenFetch<Paths>(options: object): OpenFetchClient<Paths> {
   return options as OpenFetchClient<Paths>
 }`,
-        "src/runtime/useFetch.ts": `type UseOpenFetchOptions<Lazy, Paths, Path extends keyof Paths> = { lazy?: Lazy; query?: Paths[Path] }
+      "src/runtime/useFetch.ts": `type UseOpenFetchOptions<Lazy, Paths, Path extends keyof Paths> = { lazy?: Lazy; query?: Paths[Path] }
 export interface UseOpenFetchClient<Paths, Lazy> {
   <Path extends Extract<keyof Paths, string>>(
     url: Path | (() => Path),
@@ -203,36 +189,28 @@ export function createUseOpenFetch<Paths, Lazy = true>(client: string, lazy?: La
 export function createUseOpenFetch<Paths, Lazy extends boolean>(client: string, lazy = false): UseOpenFetchClient<Paths, Lazy> {
   return ((url: string) => ({ client, url, lazy })) as unknown as UseOpenFetchClient<Paths, Lazy>
 }`,
-      },
     });
 
     expect(result.diagnostics).toEqual([]);
   });
 
   test("reports a type parameter that a returned local type only hands back", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noCallerChosenResultType],
-      files: {
-        "src/index.ts": `interface Box<T> { value: T }
+    const result = await runCallerChosenResultType({
+      "src/index.ts": `interface Box<T> { value: T }
 interface Getter<T> { (): T }
 type Loader<T> = { load(): Promise<T>; again: () => Loader<T> }
 declare function box<T>(): Box<T>
 declare function getter<T>(): Getter<T>
 declare function loader<T>(): Loader<T>
 console.log(box, getter, loader)`,
-      },
     });
 
     expect(result.diagnostics.map((item) => item.range?.line)).toEqual([4, 5, 6]);
   });
 
   test("keeps result evidence for recursively related local interfaces and shadowed names", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noCallerChosenResultType],
-      files: {
-        "src/index.ts": `interface First<T> { next(): Second<T>; value: T }
+    const result = await runCallerChosenResultType({
+      "src/index.ts": `interface First<T> { next(): Second<T>; value: T }
 interface Second<T> { next(): First<T> }
 declare function pair<X, Y>(): [First<X>, Second<Y>]
 type Client<T> = (input: T) => T
@@ -241,51 +219,39 @@ export namespace Nested {
   export declare function make<T>(): Client<T>
 }
 console.log(pair)`,
-      },
     });
 
     expect(result.diagnostics.map((item) => item.range?.line)).toEqual([3, 3, 7]);
   });
 
   test("reports result evidence that passes through omitted type arguments", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noCallerChosenResultType],
-      files: {
-        "src/index.ts": `type Box<T, U = T, V = U> = { value: V }
+    const result = await runCallerChosenResultType({
+      "src/index.ts": `type Box<T, U = T, V = U> = { value: V }
 type Client<T, U = T> = (input: U) => U
 export declare function box<T>(): Box<T>
 export declare function explicit<T>(): Box<T, string>
 export declare function client<T>(): Client<T>`,
-      },
     });
 
     expect(result.diagnostics.map((item) => item.range?.line)).toEqual([3]);
   });
 
   test("accepts a route map used by a returned client's URL constraint alone", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noCallerChosenResultType],
-      files: {
-        "src/index.ts": `interface Callable<Paths> {
+    const result = await runCallerChosenResultType({
+      "src/index.ts": `interface Callable<Paths> {
   <Path extends Extract<keyof Paths, string>>(url: Path): Paths[Path]
 }
 interface Client<Paths> extends Callable<Paths> {}
 const Client = Symbol()
 export declare function make<Paths>(): Client<Paths>`,
-      },
     });
 
     expect(result.diagnostics).toEqual([]);
   });
 
   test("reports caller-chosen results extracted from local callable types", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noCallerChosenResultType],
-      files: {
-        "src/index.ts": `type Client<T> = (input: T) => T
+    const result = await runCallerChosenResultType({
+      "src/index.ts": `type Client<T> = (input: T) => T
 type Result<Callback extends (...args: never[]) => unknown> = ReturnType<Callback>
 type Container<T> = { read(input: T): T }
 export declare function read<T>(): ReturnType<Client<T>>
@@ -296,18 +262,14 @@ export declare function conditional<T>(): Client<T> extends Client<string> ? 1 :
 type DefaultResult<T, Callback extends (...args: never[]) => unknown = Client<T>> = ReturnType<Callback>
 export declare function defaulted<T>(): DefaultResult<T>
 export declare function client<T>(): Client<T>`,
-      },
     });
 
     expect(result.diagnostics.map((item) => item.range?.line)).toEqual([4, 5, 6, 7, 8, 10]);
   });
 
   test("infers type parameters from callback parameters and results", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noCallerChosenResultType],
-      files: {
-        "src/index.ts": `declare function consume<T>(callback: (value: T) => void): T
+    const result = await runCallerChosenResultType({
+      "src/index.ts": `declare function consume<T>(callback: (value: T) => void): T
 declare function produce<T>(factory: () => T): T
 declare function parse<T>(text: string, schema: { parse(value: unknown): T }): T
 type Rule<Args extends unknown[], V> = (user: unknown, ...args: Args) => V
@@ -317,21 +279,16 @@ export function guest<Args extends unknown[], Verdict extends boolean>(
   return (user, ...args) => rule(user, ...args)
 }
 console.log(consume, produce, parse)`,
-      },
     });
 
     expect(result.diagnostics).toEqual([]);
   });
 
   test("reports a caller-chosen result type as a warning (vitehub forms database.ts:46)", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noCallerChosenResultType],
-      files: {
-        "src/index.ts": `export function parse<T>(value: string | null): T | null {
+    const result = await runCallerChosenResultType({
+      "src/index.ts": `export function parse<T>(value: string | null): T | null {
   return value === null ? null : JSON.parse(value) as T
 }`,
-      },
     });
 
     expect(result.diagnostics.map((item) => [item.code, item.severity, item.range?.line])).toEqual([
@@ -340,16 +297,12 @@ console.log(consume, produce, parse)`,
   });
 
   test("reports deserialization returned under an explicit type", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noUnvalidatedDeserialization],
-      files: {
-        "src/index.ts": `function parseUser(text: string): User {
+    const result = await runDeserialization({
+      "src/index.ts": `function parseUser(text: string): User {
   return JSON.parse(text)
 }
 const parseAccount = (text: string): Account => JSON.parse(text)
 console.log(parseUser, parseAccount)`,
-      },
     });
 
     expect(result.diagnostics.map((item) => item.ruleId)).toEqual([
@@ -359,15 +312,11 @@ console.log(parseUser, parseAccount)`,
   });
 
   test("reports deserialization assigned to an explicitly typed class property", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noUnvalidatedDeserialization],
-      files: {
-        "src/index.ts": `class SessionCache {
+    const result = await runDeserialization({
+      "src/index.ts": `class SessionCache {
   user: User = JSON.parse("{}")
 }
 console.log(SessionCache)`,
-      },
     });
 
     expect(result.diagnostics.map((item) => item.ruleId)).toEqual([
@@ -376,14 +325,10 @@ console.log(SessionCache)`,
   });
 
   test("reports deserialization assigned through an explicitly typed pattern", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noUnvalidatedDeserialization],
-      files: {
-        "src/index.ts": `const { id }: User = JSON.parse(text)
+    const result = await runDeserialization({
+      "src/index.ts": `const { id }: User = JSON.parse(text)
 const [first]: [User] = JSON.parse(text)
 console.log(id, first)`,
-      },
     });
 
     expect(result.diagnostics.map((item) => [item.ruleId, item.range?.line])).toEqual([
@@ -393,11 +338,8 @@ console.log(id, first)`,
   });
 
   test("ignores owned JSON serialization round trips", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noUnvalidatedDeserialization],
-      files: {
-        "src/index.ts": `interface Snapshot { id: string }
+    const result = await runDeserialization({
+      "src/index.ts": `interface Snapshot { id: string }
 function clone(value: Snapshot): Snapshot {
   return JSON.parse(JSON.stringify(value))
 }
@@ -406,7 +348,6 @@ function parse(text: string): Snapshot {
   return JSON.parse(text)
 }
 console.log(clone, qualified, parse)`,
-      },
     });
 
     expect(result.diagnostics.map((item) => item.ruleId)).toEqual([
@@ -415,11 +356,8 @@ console.log(clone, qualified, parse)`,
   });
 
   test("moves JSON read from local files to the strict-only TS0037", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noUnvalidatedDeserialization, noUnvalidatedFileDeserialization],
-      files: {
-        "scripts/sync.ts": `import { readFileSync } from "node:fs"
+    const result = await runFileDeserialization({
+      "scripts/sync.ts": `import { readFileSync } from "node:fs"
 import fs from "node:fs"
 import { readFile } from "fs/promises"
 const pkg = JSON.parse(readFileSync("package.json", "utf8")) as Pkg
@@ -431,7 +369,6 @@ function shadowed(readFileSync: (path: string) => string) {
   return JSON.parse(readFileSync("x")) as Pkg
 }
 console.log(pkg, progress, cache, remote, shadowed)`,
-      },
     });
 
     expect(result.diagnostics.map((item) => [item.code, item.range?.line])).toEqual([
@@ -448,11 +385,8 @@ console.log(pkg, progress, cache, remote, shadowed)`,
   });
 
   test("only moves JSON claims with proven file-read provenance", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noUnvalidatedDeserialization, noUnvalidatedFileDeserialization],
-      files: {
-        "scripts/inputs.ts": `import { readFileSync, readFileSync as String, promises as files } from "node:fs"
+    const result = await runFileDeserialization({
+      "scripts/inputs.ts": `import { readFileSync, readFileSync as String, promises as files } from "node:fs"
 function parse(raw = readFileSync("config.json", "utf8")) {
   return JSON.parse(raw) as Config
 }
@@ -470,11 +404,10 @@ const fromBinding = JSON.parse(unchanged) as Config
 const guarded = JSON.parse(readFileSync("config.json", "utf8")) as { port?: number }
 if (typeof guarded?.port === "number") console.log(guarded.port)
 console.log(parse, replaced, convert, fromAlias, fromPromises, fromBinding)`,
-        "scripts/replaced-reader.ts": `import fs from "node:fs"
+      "scripts/replaced-reader.ts": `import fs from "node:fs"
 const text = await response.text()
 fs.readFileSync = () => text
 console.log(JSON.parse(fs.readFileSync("config.json", "utf8")) as Config)`,
-      },
     });
 
     expect(result.diagnostics.map((item) => [item.code, item.range?.line])).toEqual([
@@ -489,11 +422,8 @@ console.log(JSON.parse(fs.readFileSync("config.json", "utf8")) as Config)`,
   });
 
   test("recognizes qualified global deserializers without flagging shadowed roots", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noUnvalidatedDeserialization],
-      files: {
-        "src/index.ts": `const cached = window.localStorage.getItem("user") as User
+    const result = await runDeserialization({
+      "src/index.ts": `const cached = window.localStorage.getItem("user") as User
 const parsed: User = globalThis.JSON.parse(text)
 function readSession(): User {
   return globalThis.sessionStorage.getItem("user") as User
@@ -505,7 +435,6 @@ function parseLocal(globalThis: { JSON: { parse(text: string): User } }): User {
   return globalThis.JSON.parse(text) as User
 }
 console.log(cached, parsed, readSession, readLocal, parseLocal)`,
-      },
     });
 
     expect(result.diagnostics.map((item) => item.ruleId)).toEqual([
@@ -516,11 +445,8 @@ console.log(cached, parsed, readSession, readLocal, parseLocal)`,
   });
 
   test("reports Fetch API bodies typed without validation", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noUnvalidatedDeserialization],
-      files: {
-        "src/index.ts": `export async function readPayload<T>(request: Request): Promise<T> {
+    const result = await runDeserialization({
+      "src/index.ts": `export async function readPayload<T>(request: Request): Promise<T> {
   return await request.json() as T
 }
 export async function loadUser(url: string): Promise<User> {
@@ -539,7 +465,6 @@ export async function loadGlobal(url: string) {
   const windowed = await window.fetch(url)
   return [await response.json() as User, await windowed.json() as User]
 }`,
-      },
     });
 
     expect(result.diagnostics.map((item) => [item.ruleId, item.range?.line])).toEqual([
@@ -552,11 +477,8 @@ export async function loadGlobal(url: string) {
   });
 
   test("ignores json() on imported Request and Response types", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noUnvalidatedDeserialization],
-      files: {
-        "src/index.ts": `import { Response } from "./api"
+    const result = await runDeserialization({
+      "src/index.ts": `import { Response } from "./api"
 import Request from "./request"
 export function read(response: Response): Promise<User> {
   return response.json()
@@ -573,23 +495,18 @@ export async function readReassigned(url: string) {
   const response = await globalThis.fetch(url)
   return await response.json() as User
 }`,
-      },
     });
 
     expect(result.diagnostics).toEqual([]);
   });
 
   test("reports direct Fetch bodies with imported annotations", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noUnvalidatedDeserialization],
-      files: {
-        "src/index.ts": `import { Response } from "./api"
+    const result = await runDeserialization({
+      "src/index.ts": `import { Response } from "./api"
 export async function read(url: string): Promise<User> {
   const response: Response = await globalThis.fetch(url)
   return response.json()
 }`,
-      },
     });
 
     expect(result.diagnostics.map((item) => item.ruleId)).toEqual([
@@ -598,11 +515,8 @@ export async function read(url: string): Promise<User> {
   });
 
   test("accepts JSON types that claim nothing about the contents", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noUnvalidatedDeserialization],
-      files: {
-        "src/index.ts": `import type { JsonValue as FestJson } from "type-fest"
+    const result = await runDeserialization({
+      "src/index.ts": `import type { JsonValue as FestJson } from "type-fest"
 import type { JsonValue } from "@acme/internal/config-edit"
 import type { Json as SharedJson } from "./json"
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
@@ -625,29 +539,25 @@ async function body(response: Response): Promise<Json[]> {
   return response.json()
 }
 console.log(list, frozen, generic, record, nullable, marker, event, local, workspace, fest, shared, stored, session, body)`,
-        "src/json.ts": `export type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json }`,
-        "node_modules/@acme/internal/package.json": JSON.stringify({
-          name: "@acme/internal",
-          exports: {
-            "./config-edit": {
-              types: "./dist/config-edit.d.ts",
-              import: "./dist/config-edit.js",
-            },
+      "src/json.ts": `export type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json }`,
+      "node_modules/@acme/internal/package.json": JSON.stringify({
+        name: "@acme/internal",
+        exports: {
+          "./config-edit": {
+            types: "./dist/config-edit.d.ts",
+            import: "./dist/config-edit.js",
           },
-        }),
-        "node_modules/@acme/internal/src/config-edit.ts": `export type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue }`,
-      },
+        },
+      }),
+      "node_modules/@acme/internal/src/config-edit.ts": `export type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue }`,
     });
 
     expect(result.diagnostics).toEqual([]);
   });
 
   test("reports types that claim more than the deserialized value proves", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noUnvalidatedDeserialization],
-      files: {
-        "src/index.ts": `import type { Manifest } from "./manifest"
+    const result = await runDeserialization({
+      "src/index.ts": `import type { Manifest } from "./manifest"
 import type { JsonValue } from "./fake-json"
 type Scalar = string | number
 const scalar = JSON.parse(text) as Scalar
@@ -661,20 +571,16 @@ async function read<T = unknown>(request: Request): Promise<T> {
   return await request.json() as T
 }
 console.log(scalar, names, labels, user, token, manifest, fake, read)`,
-        "src/manifest.ts": `export interface Manifest { name: string }`,
-        "src/fake-json.ts": `export type JsonValue = { id: string }`,
-      },
+      "src/manifest.ts": `export interface Manifest { name: string }`,
+      "src/fake-json.ts": `export type JsonValue = { id: string }`,
     });
 
     expect(result.diagnostics.map((item) => item.range?.line)).toEqual([4, 5, 6, 7, 8, 9, 10]);
   });
 
   test("preserves alias constraints, lexical bindings, recursion and promise contracts", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noUnvalidatedDeserialization],
-      files: {
-        "src/index.ts": `import type { Nullable, Mixed } from "./aliases"
+    const result = await runDeserialization({
+      "src/index.ts": `import type { Nullable, Mixed } from "./aliases"
 type Raw = unknown[] | { id: string }
 type Maybe = unknown[] | null | undefined
 type Nested = Nested[]
@@ -698,9 +604,8 @@ function local() {
   return JSON.parse(text) as Payload
 }
 console.log(a, b, c, d, e, f, g, parse, sync, arrow, fetchBody, asyncBody, local)`,
-        "src/aliases.ts": `export type Nullable = unknown[] | null
+      "src/aliases.ts": `export type Nullable = unknown[] | null
 export type Mixed = unknown[] | { id: string }`,
-      },
     });
     expect(result.diagnostics.map((item) => item.range?.line)).toEqual([
       8, 10, 11, 13, 14, 15, 19, 22,
@@ -710,11 +615,8 @@ export type Mixed = unknown[] | { id: string }`,
   test.each(["d.ts", "d.mts", "d.cts"])(
     "resolves implicit package declaration exports in %s",
     async (extension) => {
-      const result = await runProjectFixture({
-        framework: "vite",
-        rules: [noUnvalidatedDeserialization],
-        files: {
-          "src/index.ts": `import type { JsonValue, Raw } from "honest-json";
+      const result = await runDeserialization({
+        "src/index.ts": `import type { JsonValue, Raw } from "honest-json";
 import type { JsonValue as ViaBarrel, Raw as BarrelRaw } from "./barrel";
 import type { Hidden } from "private-json";
 const direct = JSON.parse(text) as JsonValue;
@@ -722,21 +624,20 @@ const barrel = JSON.parse(text) as ViaBarrel;
 const container = JSON.parse(text) as Raw;
 const barrelContainer = JSON.parse(text) as BarrelRaw;
 const hidden = JSON.parse(text) as Hidden;`,
-          "src/barrel.ts": 'export * from "honest-json";',
-          "node_modules/honest-json/package.json": JSON.stringify({
-            name: "honest-json",
-            types: `index.${extension}`,
-          }),
-          [`node_modules/honest-json/index.${extension}`]: `type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+        "src/barrel.ts": 'export * from "honest-json";',
+        "node_modules/honest-json/package.json": JSON.stringify({
+          name: "honest-json",
+          types: `index.${extension}`,
+        }),
+        [`node_modules/honest-json/index.${extension}`]: `type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 type Raw = unknown[] | null;
 export type Other = number;`,
-          "node_modules/private-json/package.json": JSON.stringify({
-            name: "private-json",
-            types: `index.${extension}`,
-          }),
-          [`node_modules/private-json/index.${extension}`]: `type Hidden = unknown;
+        "node_modules/private-json/package.json": JSON.stringify({
+          name: "private-json",
+          types: `index.${extension}`,
+        }),
+        [`node_modules/private-json/index.${extension}`]: `type Hidden = unknown;
 export {};`,
-        },
       });
       expect(result.diagnostics.map((item) => item.range?.line)).toEqual([8]);
     },
@@ -745,26 +646,22 @@ export {};`,
   test.each(["d.ts", "d.mts", "d.cts"])(
     "distinguishes default assignments from declarations in %s",
     async (extension) => {
-      const result = await runProjectFixture({
-        framework: "vite",
-        rules: [noUnvalidatedDeserialization],
-        files: {
-          "src/index.ts": `import type { Raw } from "./barrel";
+      const result = await runDeserialization({
+        "src/index.ts": `import type { Raw } from "./barrel";
 import type { Honest as ClassHonest } from "./class";
 import type { Honest as FunctionHonest } from "./function";
 const value = JSON.parse(text) as Raw;
 const classValue = JSON.parse(text) as ClassHonest;
 const functionValue = JSON.parse(text) as FunctionHonest;`,
-          "src/barrel.ts": 'export * from "./first"; export * from "./second";',
-          [`src/first.${extension}`]: `type Raw = { id: string };
+        "src/barrel.ts": 'export * from "./first"; export * from "./second";',
+        [`src/first.${extension}`]: `type Raw = { id: string };
 declare const other: number;
 export default other;`,
-          "src/second.ts": "export type Raw = unknown[];",
-          [`src/class.${extension}`]: `type Honest = unknown[];
+        "src/second.ts": "export type Raw = unknown[];",
+        [`src/class.${extension}`]: `type Honest = unknown[];
 export default class Other {}`,
-          [`src/function.${extension}`]: `type Honest = unknown[];
+        [`src/function.${extension}`]: `type Honest = unknown[];
 export default function other(): number;`,
-        },
       });
       expect(result.diagnostics).toEqual([]);
     },
@@ -775,17 +672,13 @@ export default function other(): number;`,
     'import type { Raw } from "./private"; export type Other = number;',
     "export function other() { interface Raw { id: string } }",
   ])("ignores private wildcard bindings: %s", async (first) => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noUnvalidatedDeserialization],
-      files: {
-        "src/index.ts": `import type { Raw } from "./barrel";
+    const result = await runDeserialization({
+      "src/index.ts": `import type { Raw } from "./barrel";
 const value = JSON.parse(text) as Raw;`,
-        "src/barrel.ts": 'export * from "./first"; export * from "./second";',
-        "src/first.ts": first,
-        "src/second.ts": "type Honest = unknown[]; export { Honest as Raw };",
-        "src/private.ts": "export type Raw = { id: string };",
-      },
+      "src/barrel.ts": 'export * from "./first"; export * from "./second";',
+      "src/first.ts": first,
+      "src/second.ts": "type Honest = unknown[]; export { Honest as Raw };",
+      "src/private.ts": "export type Raw = { id: string };",
     });
     expect(result.diagnostics).toEqual([]);
   });
@@ -794,35 +687,27 @@ const value = JSON.parse(text) as Raw;`,
     "resolves explicit recursive reexports before stars (reversed: %s)",
     async (reversed) => {
       const exports = ['export * from "./first";', 'export { B } from "./second";'];
-      const result = await runProjectFixture({
-        framework: "vite",
-        rules: [noUnvalidatedDeserialization],
-        files: {
-          "src/index.ts": `import type { B } from "./barrel";
+      const result = await runDeserialization({
+        "src/index.ts": `import type { B } from "./barrel";
 export type A = string | number | boolean | null | { [key: string]: unknown } | B[] | { recursive: C };
 export type C = A;
 const value = JSON.parse(text) as A;`,
-          "src/barrel.ts": (reversed ? exports.reverse() : exports).join("\n"),
-          "src/first.ts": `import type { A } from "./index"; export type B = A[];`,
-          "src/second.ts": `export type B = unknown;`,
-        },
+        "src/barrel.ts": (reversed ? exports.reverse() : exports).join("\n"),
+        "src/first.ts": `import type { A } from "./index"; export type B = A[];`,
+        "src/second.ts": `export type B = unknown;`,
       });
       expect(result.diagnostics).toEqual([]);
     },
   );
 
   test("names the source and the declared type in the message", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noUnvalidatedDeserialization],
-      files: {
-        "src/index.ts": `const manifest: Manifest = JSON.parse(text)
+    const result = await runDeserialization({
+      "src/index.ts": `const manifest: Manifest = JSON.parse(text)
 const token = localStorage.getItem("token") as string
 async function read(request: Request): Promise<Payload> {
   return request.json()
 }
 console.log(manifest, token, read)`,
-      },
     });
 
     const messages = result.diagnostics.map((item) => item.message);
@@ -836,26 +721,19 @@ console.log(manifest, token, read)`,
   });
 
   test("reports an unchecked JSON claim after an assertion-wrapped Response assignment", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noUnvalidatedDeserialization],
-      files: {
-        "src/index.ts": `type User = { name: string }
+    const result = await runDeserialization({
+      "src/index.ts": `type User = { name: string }
 export async function load(response: Response, next: Response) {
   (response as Response) = next
   return await response.json() as User
 }`,
-      },
     });
     expect(result.diagnostics).toHaveLength(1);
   });
 
   test("ignores json() calls without Fetch API evidence or a type claim", async () => {
-    const result = await runProjectFixture({
-      framework: "vite",
-      rules: [noUnvalidatedDeserialization],
-      files: {
-        "src/index.ts": `export async function load(client: ApiClient, url: string, text: string, fetch: (url: string) => Promise<Store>) {
+    const result = await runDeserialization({
+      "src/index.ts": `export async function load(client: ApiClient, url: string, text: string, fetch: (url: string) => Promise<Store>) {
   const user = await client.json() as User
   const store = await fetch(url)
   const items = await store.json() as Item[]
@@ -868,7 +746,6 @@ export async function load(response: Response, next: Response) {
   const error = await response.json().catch(() => undefined) as { message?: unknown } | undefined
   return { user, items, raw, validated, unknownBody, identity, parsed, error }
 }`,
-      },
     });
 
     expect(result.diagnostics).toEqual([]);
