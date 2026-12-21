@@ -36,10 +36,7 @@ export const definePropsWatchGetter = createRule({
               fix: `Use watch(() => ${id.name}, ...).`,
             }),
             {
-              ruleId: "vue/reactivity/defineprops-watch-getter",
               severity: "error",
-              category: "reactivity",
-              file: ctx.file.path,
               range: ctx.range(id),
               fix: {
                 kind: "safe",

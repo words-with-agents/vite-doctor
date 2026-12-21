@@ -93,10 +93,6 @@ export const cachedDataRespectsRefresh = createRule({
           fix: "Return cached data only for the first load or hydration, and undefined otherwise: getCachedData(key, nuxtApp, ctx) { if (ctx.cause !== 'initial' && !nuxtApp.isHydrating) return undefined; return nuxtApp.payload.data[key] ?? nuxtApp.static.data[key] }. Or remove getCachedData to use Nuxt's default, which already skips the cache on refresh.",
         }),
         {
-          ruleId: RULE_ID,
-          severity: ctx.severity,
-          category: "fetching",
-          file: ctx.file.path,
           range: ctx.range(option.value),
           confidence: gate.source === "manifest" ? "manifest-backed" : "heuristic-high",
           evidence: [

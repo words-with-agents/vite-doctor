@@ -90,13 +90,7 @@ export function inlineSvg(): Plugin {
                 why: `This ${hook} hook catches a failure of ${names.join(", ")} and returns \`${result}\`. Vite receives this value as the hook result rather than the error, and nothing reports the failure.`,
                 fix: "Call this.error(error) in the catch so the build fails with the module id, or this.warn(error) when continuing is acceptable.",
               }),
-              {
-                ruleId: RULE_ID,
-                severity: ctx.severity,
-                category: "plugins",
-                file: ctx.file.path,
-                range: ctx.range(handler),
-              },
+              { range: ctx.range(handler) },
             );
           }
         }

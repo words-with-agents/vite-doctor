@@ -61,10 +61,6 @@ export const noExplicitAutoImport = createRule({
             fix: "Remove the explicit import when all specifiers are auto-imported.",
           }),
           {
-            ruleId: "nuxt/imports/no-explicit-auto-import",
-            severity: ctx.severity,
-            category: "imports",
-            file: ctx.file.path,
             range: ctx.range(node),
             fix: all
               ? {

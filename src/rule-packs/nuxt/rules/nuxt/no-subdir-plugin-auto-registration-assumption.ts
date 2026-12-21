@@ -37,10 +37,6 @@ export const noSubdirPluginAutoRegistrationAssumption = createRule({
           fix: "Move this plugin to app/plugins/, rename it to an index file, or register it explicitly.",
         }),
         {
-          ruleId: "nuxt/plugins/no-subdir-auto-registration-assumption",
-          severity: "warn",
-          category: "plugins",
-          file: ctx.file.path,
           ...(ctx.project.nuxt?.manifest?.isCurrent && { confidence: "manifest-backed" }),
         },
       );

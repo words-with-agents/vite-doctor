@@ -50,10 +50,6 @@ export const noComposableInUtils = createRule({
               fix,
             }),
             {
-              ruleId: COMPOSABLE_IN_UTILS,
-              severity: ctx.severity,
-              category: "architecture",
-              file: ctx.file.path,
               range: ctx.range(exported.nameNode),
             },
           );
@@ -89,10 +85,6 @@ export const noStatelessComposable = createRule({
               fix: `Move ${exported.name} to utils/ and rename it to ${helperName} so the use prefix keeps meaning "call from setup".`,
             }),
             {
-              ruleId: STATELESS_COMPOSABLE,
-              severity: ctx.severity,
-              category: "architecture",
-              file: ctx.file.path,
               range: ctx.range(exported.nameNode),
             },
           );

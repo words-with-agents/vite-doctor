@@ -8,7 +8,9 @@ type VueCompilerSfc = typeof import("@vue/compiler-sfc");
 let vueCompilerSfc: VueCompilerSfc | undefined;
 
 export function loadTypeScript(): typeof TypeScript {
-  return (typescript ??= require("typescript"));
+  return (typescript ??= import.meta.url.endsWith(".ts")
+    ? require("typescript")
+    : require("./vendor/typescript.mjs").default);
 }
 
 // The build bundles compiler-sfc into its own chunk, which exports it as `default`. A run from

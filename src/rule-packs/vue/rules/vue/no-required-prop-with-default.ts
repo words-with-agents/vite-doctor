@@ -88,7 +88,7 @@ function report(ctx: RuleContext, node: Node) {
       why: 'A prop that is required and also has a default contradicts itself. Parents that omit it get a type error with type-based props and Vue\'s "Missing required prop" warning in development, yet the default still fills the value at runtime, so the declared contract and the actual behavior disagree.',
       fix: "Make the prop optional (`title?: string`, or `required: false`) when the default is the intended fallback, or remove the default when every parent must pass the prop.",
     }),
-    { ruleId: RULE_ID, file: ctx.file.path, range: ctx.range(node), fix: null },
+    { range: ctx.range(node), fix: null },
   );
 }
 

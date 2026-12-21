@@ -90,10 +90,6 @@ export const keepaliveRequiresMax = createRule({
             fix: "Bound the cache with keepalive: { max: N } so Vue evicts the least recently used instance, or set a definePageMeta key that does not read the route params, such as a static string, so one instance is reused across param values.",
           }),
           {
-            ruleId: RULE_ID,
-            severity: ctx.severity,
-            category: "performance",
-            file: ctx.file.path,
             range: ctx.range(keepalive),
             confidence: "heuristic-high",
             evidence: [

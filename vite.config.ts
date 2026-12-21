@@ -13,7 +13,7 @@ const untrackedReadHelpers = {
 
 export default defineConfig({
   pack: {
-    deps: { neverBundle: ["eslint-plugin-vue", "oxc-parser", "typescript"] },
+    deps: { neverBundle: ["oxc-parser", "typescript"] },
   },
   staged: {
     "*": "vp check --fix",

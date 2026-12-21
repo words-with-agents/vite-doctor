@@ -65,13 +65,7 @@ export const maxProps = createRule({
         why: `This component declares ${surface.count} props, above the review threshold of ${limit}. A prop surface this large is a review signal, not a defect: it often means the component relays most props to one child, or owns more than one responsibility.`,
         fix: "Check whether most props are forwarded to a single child; if so, let parents use that child directly, or pass it through a slot. Otherwise split the component by responsibility, or move content-shaped props such as labels, icons and render variants into slots. Do not just group unrelated props into one object prop; that hides the same contract. Raise maxProps for this rule if the surface is intentional, such as a design-system primitive.",
       }),
-      {
-        ruleId: RULE_ID,
-        severity: ctx.severity,
-        category: "component",
-        file: ctx.file.path,
-        range: ctx.range(surface.start, surface.end),
-      },
+      { range: ctx.range(surface.start, surface.end) },
     );
   },
 });

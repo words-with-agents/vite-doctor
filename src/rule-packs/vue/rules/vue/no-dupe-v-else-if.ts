@@ -191,10 +191,7 @@ function report(
       fix: `Change v-else-if="${source}" to the condition this <${element.tag}> was meant to test, or remove the branch if it is no longer needed.`,
     }),
     {
-      ruleId: RULE_ID,
       severity: "warn",
-      category: "template",
-      file: ctx.file.path,
       range: ctx.range(expression.loc.start.offset, expression.loc.end.offset),
       ...(heuristicReads ? { confidence: "heuristic-high" as const } : {}),
     },

@@ -50,10 +50,7 @@ export const preferSameNamePropShorthand = createRule({
               fix: `Use ${ctx.file.text.slice(start, keyEnd)}.`,
             }),
             {
-              ruleId: RULE_ID,
               severity: "info",
-              category: "template",
-              file: ctx.file.path,
               range: ctx.range(node),
               fix: {
                 kind: "suggestion",

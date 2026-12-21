@@ -83,9 +83,7 @@ function reportGuards(ctx: RuleContext, file: string, text: string, found: reado
         fix: `Read config.${name} directly and remove the fallback.`,
       }),
       {
-        ruleId: RULE_ID,
         severity: ctx.severity,
-        category: "plugins",
         file,
         range: ctx.helpers.rangeFromOffsets(file, text, start, end),
       },

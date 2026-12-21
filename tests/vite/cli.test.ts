@@ -16,13 +16,9 @@ import { viteDoctorExtensions, viteDoctorRulePacks } from "../../src/doctor.ts";
 import { formatMigrationReport } from "../../src/migration.ts";
 import { doctor } from "../../src/plugin.ts";
 
-const publicPackageJson = JSON.parse(
+const { version: publicPackageVersion } = JSON.parse(
   readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
-) as {
-  version: string;
-  dependencies?: Record<string, string>;
-};
-const publicPackageVersion = publicPackageJson.version;
+) as { version: string };
 
 test.each(["vite", "vue", "nitro", "nuxt"] as const)(
   "builtin catalog matches ordered runtime Rule Packs for %s",
@@ -134,11 +130,6 @@ test.each([false, true])("CLI leaves plugin-managed env unknown with strict=%s",
       );
     },
   );
-});
-
-test("package installs the TypeScript runtime required by its parsers", () => {
-  expect(publicPackageJson.dependencies?.["@typescript-eslint/parser"]).toBeTruthy();
-  expect(publicPackageJson.dependencies?.typescript).toBeTruthy();
 });
 
 test("CLI rejects removed run command", async () => {

@@ -45,13 +45,7 @@ export const noBrowserGlobalInSsrEntry = createRule({
             why: `Vite SSR entry "${ctx.file.relativePath}" reads "${name}". ${runtimeEffect}${navigatorNote} Doctor only recognizes import.meta.env.SSR guards.`,
             fix: "Pass the value in from the request, move the code to the client entry, or wrap it in if (!import.meta.env.SSR).",
           }),
-          {
-            ruleId: "vite/ssr/no-browser-global-in-ssr-entry",
-            severity: ctx.severity,
-            category: "ssr",
-            file: ctx.file.path,
-            range: ctx.range(node),
-          },
+          { range: ctx.range(node) },
         );
       },
     };

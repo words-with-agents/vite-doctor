@@ -31,10 +31,6 @@ export const preferNuxtUseRoute = createRule({
                 fix: "Use Nuxt's auto-imported useRoute().",
               }),
               {
-                ruleId: "nuxt/routing/prefer-nuxt-useroute",
-                severity: "error",
-                category: "routing",
-                file: ctx.file.path,
                 range: ctx.range(specifier),
               },
             );

@@ -13,6 +13,8 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { installProjectTypeScript } from "./project-typescript.ts";
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const cacheDirectory = join(homedir(), ".cache");
 mkdirSync(cacheDirectory, { recursive: true });
@@ -51,6 +53,7 @@ try {
   verifyCliImport();
   verifyExports();
   verifyLightweightEntries();
+  verifyTypeScriptRun();
   verifyServeRunWorker();
   verifyDoctorProcess();
   verifyStdoutOwnership();
@@ -297,6 +300,29 @@ function verifyNpmBins(archive, findingArgs) {
   const { version } = JSON.parse(
     readFileSync(join(consumer, "node_modules/vite-doctor/package.json"), "utf8"),
   );
+  execFileSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+    import assert from "node:assert/strict";
+    import { parseSync, rawTransferSupported, Visitor } from "./node_modules/vite-doctor/dist/vendor/oxc/src-js/index.js";
+    for (const astType of ["js", "ts"]) {
+      for (const range of [true, false]) {
+        const { program } = parseSync("entry." + astType, "const x = 1", {
+          astType, range, experimentalRawTransfer: rawTransferSupported(),
+        });
+        assert.equal(!!program.range, range);
+        const names = [];
+        new Visitor({ Identifier(node) { names.push(node.name); } }).visit(program);
+        assert.deepEqual(names, ["x"]);
+      }
+    }
+  `,
+    ],
+    { cwd: consumer, env, stdio: "inherit" },
+  );
   writeFileSync(join(consumer, "vite.mts"), 'import "vite-doctor/rule-packs/vite";\n');
   writeFileSync(
     join(consumer, "tsconfig.json"),
@@ -436,27 +462,28 @@ function verifyViteConfigTypes(archive) {
 }
 
 function verifyLightweightEntries() {
-  const analyzers = [
-    "typescript",
-    "eslint",
-    "eslint-plugin-vue",
-    "vue-eslint-parser",
-    "@typescript-eslint/parser",
-    "@shadcn/lint",
-    // The bundled compiler-sfc chunk, which only a Doctor Run that parses a Vue file loads.
-    "vite-doctor/dist/vendor",
-  ];
+  const analyzers = ["typescript", "vite-doctor/dist/vendor"];
+  // The bundled @shadcn/lint chunk has a hashed name, so find it by the worker it starts.
+  const dist = join(temporary, "node_modules/vite-doctor/dist");
+  const shadcnChunks = readdirSync(dist).filter(
+    (file) =>
+      file.endsWith(".mjs") &&
+      readFileSync(join(dist, file), "utf8").includes("tailwind-worker.js"),
+  );
+  assert.equal(shadcnChunks.length, 1, "@shadcn/lint should be bundled into one lazy chunk");
   const hooks = join(temporary, "record-analyzers.mjs");
   writeFileSync(
     hooks,
     `import { registerHooks } from "node:module";
 import { writeFileSync } from "node:fs";
 const analyzers = ${JSON.stringify(analyzers)};
+const shadcnChunks = ${JSON.stringify(shadcnChunks)};
 const loaded = new Set();
 registerHooks({
   resolve(specifier, context, next) {
     const result = next(specifier, context);
     for (const name of analyzers) if (result.url.includes(\`/node_modules/\${name}/\`)) loaded.add(name);
+    for (const chunk of shadcnChunks) if (result.url.endsWith(\`/node_modules/vite-doctor/dist/\${chunk}\`)) loaded.add("@shadcn/lint");
     return result;
   },
 });
@@ -468,9 +495,9 @@ process.on("exit", () => writeFileSync(process.env.DOCTOR_LOADED_ANALYZERS, JSON
     {
       name: "the analyzer recorder",
       args: evaluate(
-        'import { createRequire } from "node:module"; createRequire(import.meta.resolve("vite-doctor/package.json"))("typescript");',
+        'import { createRequire } from "node:module"; createRequire(import.meta.resolve("vite-doctor/package.json"))("./dist/vendor/typescript.mjs");',
       ),
-      expected: ["typescript"],
+      expected: ["vite-doctor/dist/vendor"],
     },
     { name: "vite-doctor/plugin", args: evaluate('await import("vite-doctor/plugin");') },
     { name: "vite-doctor", args: evaluate('await import("vite-doctor");') },
@@ -500,6 +527,34 @@ process.on("exit", () => writeFileSync(process.env.DOCTOR_LOADED_ANALYZERS, JSON
       `${name} loaded unexpected analyzers before a Doctor Run.`,
     );
   }
+}
+
+function verifyTypeScriptRun() {
+  const project = join(temporary, "vite-types");
+  installProjectTypeScript(project);
+  writeFileSync(
+    join(project, "package.json"),
+    JSON.stringify({ dependencies: { vite: viteVersion } }),
+  );
+  writeFileSync(join(project, "tsconfig.json"), '{"include":["main.ts"]}');
+  writeFileSync(join(project, "main.ts"), "console.log(import.meta.env.VITE_MISSING)");
+  verifyDoctor(
+    [
+      "exec",
+      "vite-doctor",
+      project,
+      "--extends",
+      "vite/strict",
+      "--rules",
+      "vite/env/no-untyped-env",
+      "--format",
+      "agent",
+      "--no-cache",
+    ],
+    [0],
+    "VITE0011",
+    "vite",
+  );
 }
 
 function verifyServeRunWorker() {
@@ -532,7 +587,7 @@ if (isMainThread) {
   registerHooks({
     resolve(specifier, context, next) {
       const result = next(specifier, context);
-      for (const name of ["typescript", "oxc-parser", "eslint-plugin-vue", "vue-eslint-parser"])
+      for (const name of ["typescript", "oxc-parser", "vite-doctor/dist/vendor"])
         if (result.url.includes(\`/node_modules/\${name}/\`)) loaded.add(name);
       return result;
     },
@@ -642,17 +697,11 @@ function verifyExports() {
     readFileSync(join(temporary, "node_modules/vite-doctor/package.json"), "utf8"),
   );
   // Every other dependency is bundled into dist, so a new entry here needs a reason.
-  assert.deepEqual(Object.keys(manifest.dependencies).sort(), [
-    "@shadcn/lint",
-    "@typescript-eslint/parser",
-    "confbox",
-    "eslint",
-    "eslint-plugin-vue",
-    "jiti",
-    "oxc-parser",
-    "typescript",
-    "vue-eslint-parser",
-  ]);
+  assert.deepEqual(manifest.dependencies ?? {}, {});
+  const parser = JSON.parse(
+    readFileSync(new URL(import.meta.resolve("oxc-parser/package.json")), "utf8"),
+  );
+  assert.deepEqual(manifest.optionalDependencies, parser.optionalDependencies);
   const subpaths = Object.keys(manifest.exports).filter((subpath) => subpath !== "./package.json");
   const specifiers = subpaths.map((subpath) =>
     subpath === "." ? manifest.name : `${manifest.name}/${subpath.slice(2)}`,

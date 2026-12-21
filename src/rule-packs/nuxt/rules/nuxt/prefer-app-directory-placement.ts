@@ -51,12 +51,6 @@ export const preferAppDirectoryPlacement = createRule({
           why: `Nuxt uses app/ as its source directory. Root ${first}/ is outside the conventional app tree.`,
           fix: `Move ${ctx.file.relativePath} to app/${ctx.file.relativePath} if Nuxt should discover it there.`,
         }),
-        {
-          ruleId: "nuxt/project/prefer-app-directory-placement",
-          severity: "info",
-          category: "architecture",
-          file: ctx.file.path,
-        },
       );
     };
     return {

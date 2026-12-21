@@ -93,13 +93,7 @@ function reportHooks(ctx: RuleContext, node: Node) {
         why: `Vite never calls ${hook} on this plugin: apply: "build" drops it whenever Vite resolves config for vite dev, vite preview, or createServer, which all use the serve command, and only ${serveOnlyHooks[hook]} calls ${hook}.`,
         fix: `Remove apply: "build" or change it to apply: "serve" if ${hook} should run, or delete ${hook}.`,
       }),
-      {
-        ruleId: "vite/plugin/no-unreachable-hook",
-        severity: ctx.severity,
-        category: "plugins",
-        file: ctx.file.path,
-        range: ctx.range(property.key),
-      },
+      { range: ctx.range(property.key) },
     );
   }
 }

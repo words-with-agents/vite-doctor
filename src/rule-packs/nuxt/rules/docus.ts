@@ -57,9 +57,6 @@ export const noBrokenInternalToLink = createRule({
                   : "Update the link target or add the missing content page.",
               }),
               {
-                ruleId: "nuxt-content/links/no-broken-internal-to-link",
-                severity: "warn",
-                category: "content",
                 file,
                 range: ctx.helpers.rangeFromOffsets(file, text, link.start, link.end),
               },
@@ -91,13 +88,7 @@ const noEmptyAppVueShadow = createRule({
             why: "This app/app.vue shadows Docus' app shell but does not preserve its layout, header, footer, navigation, or search wiring.",
             fix: "Remove app/app.vue or port the Docus app shell behavior into the override.",
           }),
-          {
-            ruleId: "docus/layers/no-empty-app-vue-shadow",
-            severity: "error",
-            category: "layers",
-            file: ctx.file.path,
-            range: ctx.range(0, Math.max(1, ctx.file.text.length)),
-          },
+          { range: ctx.range(0, Math.max(1, ctx.file.text.length)) },
         );
       },
     };
@@ -123,18 +114,12 @@ const noUnknownAppConfigKey = createRule({
         if (!isTopLevelDefineAppConfigProperty(node)) return;
         const key = propertyName(node);
         if (!key || ALLOWED_DOCUS_APP_CONFIG_KEYS.has(key)) return;
-        ctx.helpers.report(
-          ctx,
-          node,
+        ctx.report(
           diagnostics.NUXT0001({
             why: `Docus does not read app.config.${key}.`,
             fix: "Rename it to the Docus key you meant. Keep it only if your own components read it with useAppConfig().",
           }),
-          {
-            ruleId: "docus/appconfig/no-unknown-key",
-            severity: "warn",
-            category: "app-config",
-          },
+          { range: ctx.range(node) },
         );
       },
     };

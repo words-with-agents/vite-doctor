@@ -1,9 +1,17 @@
-import { createRule, defineRulePack, type DoctorRule } from "../../../core/index.js";
+import {
+  createRule,
+  defineRulePack,
+  diagnosticForRule,
+  type DoctorDiagnosticParams,
+  type DoctorRule,
+  type RuleContext,
+  type RuleMeta,
+} from "../../../core/index.js";
 import { subset, validRange } from "semver";
 import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
 import { fileScriptScope, type ScopeReference } from "../../../core/internal/script-scope.js";
 import { owningWorkspacePackage } from "../../../core/internal/workspace-packages.js";
-import { diagnostics } from "../diagnostics.js";
+import { nuxtDiagnosticRegistry } from "../diagnostics.js";
 import { requireInitOnMountedStorage } from "./vueuse-storage.js";
 import { vueuseRecommendedRuleIds } from "./vueuse-presets.js";
 import { isNonReference } from "./nuxt/nuxt-config-ast.js";
@@ -45,6 +53,19 @@ const VUEUSE_OBSERVER_REPLACEMENTS: Record<string, string> = {
   MutationObserver: "useMutationObserver",
 };
 
+const VUEUSE_EXAMPLE_DEPENDENCIES = { "@vueuse/core": "^14.0.0" };
+const VUEUSE_REQUIREMENTS = { script: true, nuxt: true };
+
+function report(
+  ctx: RuleContext,
+  node: Node,
+  { id, severity, category }: RuleMeta,
+  params: DoctorDiagnosticParams,
+) {
+  const diagnostic = diagnosticForRule(nuxtDiagnosticRegistry, id);
+  ctx.helpers.report(ctx, node, diagnostic(params), { ruleId: id, severity, category });
+}
+
 export const preferUseWindowSize = createRule({
   meta: {
     id: "vueuse/prefer-usewindow-size",
@@ -54,9 +75,7 @@ export const preferUseWindowSize = createRule({
         title: "Track the window size reactively",
         language: "vue",
         filename: "app/components/Layout.vue",
-        dependencies: {
-          "@vueuse/core": "^14.0.0",
-        },
+        dependencies: { ...VUEUSE_EXAMPLE_DEPENDENCIES },
         invalid:
           '<script setup lang="ts">\nconst width = window.innerWidth\nconst wide = width > 1024\n</script>',
         valid:
@@ -68,7 +87,7 @@ export const preferUseWindowSize = createRule({
     confidence: "heuristic-high",
     fixable: "suggestion",
     docsUrl: "https://vueuse.org/core/useWindowSize/#usage",
-    requires: { script: true, nuxt: true },
+    requires: { ...VUEUSE_REQUIREMENTS },
   },
   create(ctx) {
     if (!isVueUseRuntimeFile(ctx)) return {};
@@ -77,19 +96,10 @@ export const preferUseWindowSize = createRule({
       if (name !== "window.innerWidth" && name !== "window.innerHeight") return;
       if (ctx.helpers.isTypeOnlyContext(node)) return;
       if (ctx.helpers.isClientOnlyExecutionContext(node, ctx.file.text, ctx.project.nuxt)) return;
-      ctx.helpers.report(
-        ctx,
-        node,
-        diagnostics.NUXT0072({
-          why: "window does not exist during server rendering, so the read throws there, and the value does not update when the window is resized.",
-          fix: "Use const { width, height } = useWindowSize(). On the server the refs hold initialWidth and initialHeight (Infinity by default); pass those options when the first render depends on the size.",
-        }),
-        {
-          ruleId: "vueuse/prefer-usewindow-size",
-          severity: "info",
-          category: "hydration",
-        },
-      );
+      report(ctx, node, preferUseWindowSize.meta, {
+        why: "window does not exist during server rendering, so the read throws there, and the value does not update when the window is resized.",
+        fix: "Use const { width, height } = useWindowSize(). On the server the refs hold initialWidth and initialHeight (Infinity by default); pass those options when the first render depends on the size.",
+      });
     };
     return { MemberExpression: visit, Literal: onComputedMemberKey(visit) };
   },
@@ -104,9 +114,7 @@ export const preferUseBreakpoints = createRule({
         title: "Read the viewport width through useBreakpoints",
         language: "vue",
         filename: "app/components/Nav.vue",
-        dependencies: {
-          "@vueuse/core": "^14.0.0",
-        },
+        dependencies: { ...VUEUSE_EXAMPLE_DEPENDENCIES },
         invalid:
           "<script setup lang=\"ts\">\nconst isMobile = window.matchMedia('(max-width: 768px)').matches\n</script>",
         valid:
@@ -118,7 +126,7 @@ export const preferUseBreakpoints = createRule({
     confidence: "heuristic-medium",
     fixable: "suggestion",
     docsUrl: "https://vueuse.org/core/useBreakpoints/#usage",
-    requires: { script: true, nuxt: true },
+    requires: { ...VUEUSE_REQUIREMENTS },
   },
   create(ctx) {
     if (!isVueUseRuntimeFile(ctx)) return {};
@@ -137,21 +145,12 @@ export const preferUseBreakpoints = createRule({
         query?.type === "Literal" &&
         typeof query.value === "string" &&
         /^\(\s*(?:min|max)-width\s*:\s*\d+(?:\.\d+)?(?:px|em|rem)\s*\)$/i.test(query.value.trim());
-      ctx.helpers.report(
-        ctx,
-        node,
-        diagnostics.NUXT0069({
-          why: "VueUse composables expose reactive media query state and manage change listeners for you.",
-          fix: width
-            ? "Use VueUse useBreakpoints() for reactive viewport width."
-            : "Pass the same media query to VueUse useMediaQuery() for a reactive match.",
-        }),
-        {
-          ruleId: "vueuse/prefer-usebreakpoints",
-          severity: "info",
-          category: "hydration",
-        },
-      );
+      report(ctx, node, preferUseBreakpoints.meta, {
+        why: "VueUse composables expose reactive media query state and manage change listeners for you.",
+        fix: width
+          ? "Use VueUse useBreakpoints() for reactive viewport width."
+          : "Pass the same media query to VueUse useMediaQuery() for a reactive match.",
+      });
     };
     return { CallExpression: visit };
   },
@@ -177,9 +176,7 @@ export const preferUseClipboard = createRule({
         title: "Copy through useClipboard",
         language: "vue",
         filename: "app/components/CopyLink.vue",
-        dependencies: {
-          "@vueuse/core": "^14.0.0",
-        },
+        dependencies: { ...VUEUSE_EXAMPLE_DEPENDENCIES },
         invalid:
           '<script setup lang="ts">\nasync function copy(url: string) {\n  await navigator.clipboard.writeText(url)\n}\n</script>',
         valid:
@@ -191,7 +188,7 @@ export const preferUseClipboard = createRule({
     confidence: "heuristic-high",
     fixable: "suggestion",
     docsUrl: "https://vueuse.org/core/useClipboard/#usage",
-    requires: { script: true, nuxt: true },
+    requires: { ...VUEUSE_REQUIREMENTS },
   },
   create(ctx) {
     if (isSkippedNuxtVueUsePath(ctx, ctx.file.relativePath.replace(".client.", "."))) return {};
@@ -211,19 +208,10 @@ export const preferUseClipboard = createRule({
         const write = method ? CLIPBOARD_WRITES[method] : undefined;
         if (!write || (method === "write" && !hasItems) || ctx.helpers.isTypeOnlyContext(node))
           return;
-        ctx.helpers.report(
-          ctx,
-          node,
-          diagnostics.NUXT0070({
-            why: `VueUse ${write.composable}() exposes isSupported and a copied ref that resets after copiedDuring.`,
-            fix: write.fix,
-          }),
-          {
-            ruleId: "vueuse/prefer-useclipboard",
-            severity: "info",
-            category: "browser-api",
-          },
-        );
+        report(ctx, node, preferUseClipboard.meta, {
+          why: `VueUse ${write.composable}() exposes isSupported and a copied ref that resets after copiedDuring.`,
+          fix: write.fix,
+        });
       },
     };
   },
@@ -238,9 +226,7 @@ export const preferUseEventListener = createRule({
         title: "Bind DOM events through useEventListener",
         language: "vue",
         filename: "app/components/Shortcuts.vue",
-        dependencies: {
-          "@vueuse/core": "^14.0.0",
-        },
+        dependencies: { ...VUEUSE_EXAMPLE_DEPENDENCIES },
         invalid:
           "<script setup lang=\"ts\">\nconst emit = defineEmits<{ close: [] }>()\n\nfunction onKey(event: KeyboardEvent) {\n  if (event.key === 'Escape') emit('close')\n}\n\nwindow.addEventListener('keydown', onKey)\n</script>",
         valid:
@@ -252,7 +238,7 @@ export const preferUseEventListener = createRule({
     confidence: "heuristic-high",
     fixable: "suggestion",
     docsUrl: "https://vueuse.org/core/useEventListener/#usage",
-    requires: { script: true, nuxt: true },
+    requires: { ...VUEUSE_REQUIREMENTS },
   },
   create(ctx) {
     if (!isVueUseRuntimeFile(ctx)) return {};
@@ -268,19 +254,10 @@ export const preferUseEventListener = createRule({
       )
         return;
       if (isWithinVueUseComposable(ctx, node)) return;
-      ctx.helpers.report(
-        ctx,
-        node,
-        diagnostics.NUXT0071({
-          why: `${callee || name} requires manual lifecycle cleanup.`,
-          fix: "Use VueUse useEventListener() to bind and clean up DOM events.",
-        }),
-        {
-          ruleId: "vueuse/prefer-useevent-listener",
-          severity: "info",
-          category: "browser-api",
-        },
-      );
+      report(ctx, node, preferUseEventListener.meta, {
+        why: `${callee || name} requires manual lifecycle cleanup.`,
+        fix: "Use VueUse useEventListener() to bind and clean up DOM events.",
+      });
     };
     return {
       Identifier: visit,
@@ -301,9 +278,7 @@ export const preferUseObservers = createRule({
         title: "Observe visibility through useIntersectionObserver",
         language: "vue",
         filename: "app/components/LazySection.vue",
-        dependencies: {
-          "@vueuse/core": "^14.0.0",
-        },
+        dependencies: { ...VUEUSE_EXAMPLE_DEPENDENCIES },
         invalid:
           '<script setup lang="ts">\nconst el = ref<HTMLElement>()\nconst visible = ref(false)\n\nconst observer = new IntersectionObserver(([entry]) => {\n  visible.value = entry.isIntersecting\n})\n</script>',
         valid:
@@ -315,7 +290,7 @@ export const preferUseObservers = createRule({
     confidence: "heuristic-high",
     fixable: "suggestion",
     docsUrl: "https://vueuse.org/core/useIntersectionObserver/#usage",
-    requires: { script: true, nuxt: true },
+    requires: { ...VUEUSE_REQUIREMENTS },
   },
   create(ctx) {
     if (!isVueUseRuntimeFile(ctx)) return {};
@@ -325,19 +300,10 @@ export const preferUseObservers = createRule({
         const observer = ctx.helpers.getNodeName(node.callee);
         const replacement = observer ? VUEUSE_OBSERVER_REPLACEMENTS[observer] : null;
         if (!replacement || isWithinVueUseComposable(ctx, node)) return;
-        ctx.helpers.report(
-          ctx,
-          node,
-          diagnostics.NUXT0065({
-            why: `${observer} requires manual lifecycle cleanup.`,
-            fix: `Use VueUse ${replacement}() for reactive observer cleanup.`,
-          }),
-          {
-            ruleId: "vueuse/prefer-use-observers",
-            severity: "info",
-            category: "browser-api",
-          },
-        );
+        report(ctx, node, preferUseObservers.meta, {
+          why: `${observer} requires manual lifecycle cleanup.`,
+          fix: `Use VueUse ${replacement}() for reactive observer cleanup.`,
+        });
       },
     };
   },
@@ -352,9 +318,7 @@ export const preferUseTimers = createRule({
         title: "Poll through useIntervalFn",
         language: "vue",
         filename: "app/components/Status.vue",
-        dependencies: {
-          "@vueuse/core": "^14.0.0",
-        },
+        dependencies: { ...VUEUSE_EXAMPLE_DEPENDENCIES },
         invalid:
           "<script setup lang=\"ts\">\nconst status = ref('unknown')\n\nsetInterval(async () => {\n  status.value = await $fetch('/api/status')\n}, 5000)\n</script>",
         valid:
@@ -366,7 +330,7 @@ export const preferUseTimers = createRule({
     confidence: "heuristic-high",
     fixable: "suggestion",
     docsUrl: "https://vueuse.org/shared/usetimeoutfn/#usage",
-    requires: { script: true, nuxt: true },
+    requires: { ...VUEUSE_REQUIREMENTS },
   },
   create(ctx) {
     if (!isVueUseRuntimeFile(ctx)) return {};
@@ -400,19 +364,10 @@ export const preferUseTimers = createRule({
         isPromiseWait(node, ctx.helpers, referencesToParameter, replacement === "useRafFn")
       )
         return;
-      ctx.helpers.report(
-        ctx,
-        node,
-        diagnostics.NUXT0068({
-          why: `${callee} is easier to clean up through a composable.`,
-          fix: `Use VueUse ${replacement}() for lifecycle-aware timing.`,
-        }),
-        {
-          ruleId: "vueuse/prefer-use-timers",
-          severity: "info",
-          category: "lifecycle",
-        },
-      );
+      report(ctx, node, preferUseTimers.meta, {
+        why: `${callee} is easier to clean up through a composable.`,
+        fix: `Use VueUse ${replacement}() for lifecycle-aware timing.`,
+      });
     };
     return { CallExpression: visit, NewExpression: visit };
   },
@@ -427,9 +382,7 @@ export const preferUseStorage = createRule({
         title: "Keep the preference in useLocalStorage",
         language: "vue",
         filename: "app/components/ThemeToggle.vue",
-        dependencies: {
-          "@vueuse/core": "^14.0.0",
-        },
+        dependencies: { ...VUEUSE_EXAMPLE_DEPENDENCIES },
         invalid:
           "<script setup lang=\"ts\">\nconst theme = ref(localStorage.getItem('theme') ?? 'light')\n\nwatch(theme, (value) => localStorage.setItem('theme', value))\n</script>",
         valid:
@@ -441,7 +394,7 @@ export const preferUseStorage = createRule({
     confidence: "heuristic-medium",
     fixable: "suggestion",
     docsUrl: "https://vueuse.org/core/useStorage/#usage",
-    requires: { script: true, nuxt: true },
+    requires: { ...VUEUSE_REQUIREMENTS },
   },
   create(ctx) {
     if (!isVueUseRuntimeFile(ctx)) return {};
@@ -480,19 +433,10 @@ export const preferUseStorage = createRule({
       const ssr = ctx.project.ssr
         ? ` In SSR apps, pass { initOnMounted: true } so the first client render matches the server, or use useCookie() for state the server must render.`
         : "";
-      ctx.helpers.report(
-        ctx,
-        node,
-        diagnostics.NUXT0067({
-          why: `${name} is browser-only and imperative.`,
-          fix: `Use VueUse ${replacement}() for reactive client storage state.${ssr}`,
-        }),
-        {
-          ruleId: "vueuse/prefer-use-storage",
-          severity: "info",
-          category: "browser-api",
-        },
-      );
+      report(ctx, node, preferUseStorage.meta, {
+        why: `${name} is browser-only and imperative.`,
+        fix: `Use VueUse ${replacement}() for reactive client storage state.${ssr}`,
+      });
     };
     return { Identifier: visit, Literal: onComputedMemberKey(visit), MemberExpression: visit };
   },
@@ -507,9 +451,7 @@ export const preferUseScrollAndElement = createRule({
         title: "Track scroll position through useWindowScroll",
         language: "vue",
         filename: "app/components/BackToTop.vue",
-        dependencies: {
-          "@vueuse/core": "^14.0.0",
-        },
+        dependencies: { ...VUEUSE_EXAMPLE_DEPENDENCIES },
         invalid:
           '<script setup lang="ts">\nconst scrolled = computed(() => window.scrollY > 400)\n</script>',
         valid:
@@ -521,7 +463,7 @@ export const preferUseScrollAndElement = createRule({
     confidence: "heuristic-high",
     fixable: "suggestion",
     docsUrl: "https://vueuse.org/core/useScroll/#usage",
-    requires: { script: true, nuxt: true },
+    requires: { ...VUEUSE_REQUIREMENTS },
   },
   create(ctx) {
     if (!isVueUseRuntimeFile(ctx)) return {};
@@ -543,19 +485,10 @@ export const preferUseScrollAndElement = createRule({
       if (!replacement) return;
       if (isLayoutSnapshot(ctx, node)) return;
 
-      ctx.helpers.report(
-        ctx,
-        node,
-        diagnostics.NUXT0066({
-          why: `${callee || name} is browser-only and imperative.`,
-          fix: `Use VueUse ${replacement}() if the value needs to stay reactive. Keep native reads for one-time measurements.`,
-        }),
-        {
-          ruleId: "vueuse/prefer-use-scroll-and-element",
-          severity: "info",
-          category: "browser-api",
-        },
-      );
+      report(ctx, node, preferUseScrollAndElement.meta, {
+        why: `${callee || name} is browser-only and imperative.`,
+        fix: `Use VueUse ${replacement}() if the value needs to stay reactive. Keep native reads for one-time measurements.`,
+      });
     };
     return {
       MemberExpression: visit,

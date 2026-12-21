@@ -68,9 +68,7 @@ export const noUnusedDefine = createRule({
                 fix: "Remove the define entry, or keep it and suppress this Diagnostic if a dependency reads it.",
               }),
               {
-                ruleId: "vite/define/no-unused-define",
                 severity: ctx.severity,
-                category: "configuration",
                 file: config.file,
                 range: entry.range,
               },
@@ -186,9 +184,7 @@ export const noUntypedDefine = createRule({
                 fix: `Add declare const ${entry.key}: <type> to vite-env.d.ts or env.d.ts.`,
               }),
               {
-                ruleId: "vite/define/no-untyped-define",
                 severity: ctx.severity,
-                category: "types",
                 file: config.file,
                 range: entry.range,
               },
@@ -270,13 +266,7 @@ export const noRuntimeObjectDefine = createRule({
               why: `Vite define "${entry.key}" is neither a literal nor a JSON.stringify(...) call. If it evaluates to a string, Vite inserts that string into the code as an expression.`,
               fix: "Check the intended replacement. Use JSON.stringify(...) for literal data, but leave strings that intentionally name a replacement identifier unquoted in the generated code.",
             }),
-            {
-              ruleId: "vite/define/no-runtime-object-define",
-              severity: ctx.severity,
-              category: "configuration",
-              file: ctx.file.path,
-              range: entry.range,
-            },
+            { range: entry.range },
           );
         }
       },
@@ -330,13 +320,7 @@ export const noSecretDefine = createRule({
               why: `Vite define "${entry.key}" has a secret-looking name or value. Vite inlines define values into every module that references the key, so the value ships to the browser if client code uses it. Doctor did not check which modules reference it.`,
               fix: `Remove the define entry, read the secret from process.env in server-only code, and have the client call that server endpoint. If "${entry.key}" is not a secret, rename it.`,
             }),
-            {
-              ruleId: "vite/define/no-secret-define",
-              severity: ctx.severity,
-              category: "security",
-              file: ctx.file.path,
-              range: entry.range,
-            },
+            { range: entry.range },
           );
         }
       },

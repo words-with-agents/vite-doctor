@@ -21,7 +21,6 @@ import { exportedConfigObject, objectExpression, topLevelBindings } from "./nuxt
 import { isScannedNuxtFile } from "./page-structure.js";
 import { diagnostics } from "../../diagnostics.js";
 
-const RULE_ID = "nuxt/routing/prefer-nuxtlink";
 const LINK_ORIGIN = "https://doctor.invalid";
 const ROUTE_FILE = /\.[cm]?[jt]sx?$/;
 const ENV_SUFFIX = /\.(?:dev|prod|prerender)$/;
@@ -96,10 +95,6 @@ export const preferNuxtLink = createRule({
               fix: "Use <NuxtLink> with a to prop for internal app links.",
             }),
             {
-              ruleId: RULE_ID,
-              severity: "warn",
-              category: "routing",
-              file: ctx.file.path,
               range: ctx.range(node),
               fix: safe ? staticNuxtLinkFix(ctx.file.text, node, href) : null,
             },

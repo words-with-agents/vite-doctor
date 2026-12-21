@@ -36,10 +36,6 @@ export const noConflictingUseFetchImport = createRule({
                 fix: "Delete the import if you want Nuxt's useFetch(), or alias it under another name (for example useFetch as useVueUseFetch).",
               }),
               {
-                ruleId: "nuxt/imports/no-conflicting-usefetch-import",
-                severity: "error",
-                category: "imports",
-                file: ctx.file.path,
                 range: ctx.range(specifier),
               },
             );

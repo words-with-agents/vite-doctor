@@ -36,13 +36,7 @@ export const preferPropsDestructureDefaults = createRule({
             why: "Vue 3.5 supports reactive props destructure with native default values.",
             fix: "Use const { prop = defaultValue } = defineProps<Props>().",
           }),
-          {
-            ruleId: "vue/style/prefer-props-destructure-defaults",
-            severity: ctx.severity,
-            category: "style",
-            file: ctx.file.path,
-            range: ctx.range(node),
-          },
+          { range: ctx.range(node) },
         );
       },
     };

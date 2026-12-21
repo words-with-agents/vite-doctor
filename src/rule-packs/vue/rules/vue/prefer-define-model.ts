@@ -90,13 +90,7 @@ export const preferDefineModel = createRule({
               why: `${prop.name} and update:${prop.name} can be declared with defineModel().`,
               fix: `Use ${defineModelCall(prop)}.`,
             }),
-            {
-              ruleId: "vue/style/prefer-define-model",
-              severity: ctx.severity,
-              category: "style",
-              file: ctx.file.path,
-              range: ctx.range(prop.node),
-            },
+            { range: ctx.range(prop.node) },
           );
         }
       },

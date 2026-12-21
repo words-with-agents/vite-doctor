@@ -43,10 +43,6 @@ export const exportNameMatchesFile = createRule({
               fix: `Rename the file to ${target}${extension(ctx.file.path)} so the default export is auto-imported as ${target}, or replace it with a named export called ${target}.`,
             }),
             {
-              ruleId: RULE_ID,
-              severity: ctx.severity,
-              category: "composables",
-              file: ctx.file.path,
               range: ctx.range(defaultExport),
             },
           );
@@ -78,10 +74,6 @@ export const exportNameMatchesFile = createRule({
             fix,
           }),
           {
-            ruleId: RULE_ID,
-            severity: ctx.severity,
-            category: "composables",
-            file: ctx.file.path,
             range: ctx.range(subject.node),
           },
         );

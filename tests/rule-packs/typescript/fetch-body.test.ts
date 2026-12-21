@@ -5,11 +5,13 @@ import {
   typescriptRulePack,
 } from "../../../src/rule-packs/typescript/index.js";
 
+function runDeserialization(files: Record<string, string>) {
+  return runProjectFixture({ rules: [noUnvalidatedDeserialization], files });
+}
+
 test("reports a typed fetch body after catch (ventic/ventic app/utils/subtitles.ts:531, linkcraftstudio/feedlog app/composables/useWidgetEmbed.ts:94)", async () => {
-  const result = await runProjectFixture({
-    rules: [noUnvalidatedDeserialization],
-    files: {
-      "app/utils/subtitles.ts": `async function subdlPage(params: URLSearchParams, episode: number) {
+  const result = await runDeserialization({
+    "app/utils/subtitles.ts": `async function subdlPage(params: URLSearchParams, episode: number) {
   const res = await fetch(\`\${SUBDL}/subtitles?\${params}\`, { signal: AbortSignal.timeout(20000) })
   const data = await res.json().catch(() => ({})) as { error?: string, totalPages?: number, subtitles?: Record<string, unknown>[] }
   return { subtitles: (data.subtitles ?? []).flatMap(s => fromSubdl(s, episode) ?? []), pages: data.totalPages ?? 1 }
@@ -18,7 +20,7 @@ async function validated(url: string) {
   const res = await fetch(url)
   return SubtitleResponse.parse(await res.json().catch(() => ({})))
 }`,
-      "app/composables/useWidgetEmbed.ts": `async function widgetRequest(path: string, init: RequestInit = {}): Promise<Response> {
+    "app/composables/useWidgetEmbed.ts": `async function widgetRequest(path: string, init: RequestInit = {}): Promise<Response> {
   const res = await fetch(path, { ...init, credentials: 'omit' })
   if (!res.ok) {
     const body = await res.json().catch(() => null) as { message?: string; data?: { code?: string } } | null
@@ -26,7 +28,6 @@ async function validated(url: string) {
   }
   return res
 }`,
-    },
   });
   expect(result.diagnostics.map(({ code, file, range }) => [code, file, range?.line])).toEqual([
     ["TS0005", expect.stringContaining("useWidgetEmbed.ts"), 4],
@@ -35,10 +36,8 @@ async function validated(url: string) {
 });
 
 test("recognizes the return type of a local helper (linkcraftstudio/feedlog app/composables/useWidgetEmbed.ts:105)", async () => {
-  const result = await runProjectFixture({
-    rules: [noUnvalidatedDeserialization],
-    files: {
-      "app/composables/useWidgetEmbed.ts": `async function widgetRequest(path: string, init: RequestInit = {}): Promise<Response> {
+  const result = await runDeserialization({
+    "app/composables/useWidgetEmbed.ts": `async function widgetRequest(path: string, init: RequestInit = {}): Promise<Response> {
   const res = await fetch(path, { ...init, credentials: 'omit' })
   if (!res.ok) throw new Error('Request failed')
   return res
@@ -54,16 +53,13 @@ async function localReader(path: string) {
 async function honestlyTyped(path: string) {
   return (await widgetRequest(path)).json() as Promise<unknown>
 }`,
-    },
   });
   expect(result.diagnostics.map(({ code, range }) => [code, range?.line])).toEqual([["TS0005", 7]]);
 });
 
 test("traces a fetch fulfillment parameter (coollabsio/coolify-docs src/components/data/sponsors-list.tsx:90)", async () => {
-  const result = await runProjectFixture({
-    rules: [noUnvalidatedDeserialization],
-    files: {
-      "src/components/data/sponsors-list.tsx": `export function SponsorsList() {
+  const result = await runDeserialization({
+    "src/components/data/sponsors-list.tsx": `export function SponsorsList() {
   const [data, setData] = useState<SponsorsResponse | null>(null)
   useEffect(() => {
     const controller = new AbortController()
@@ -86,16 +82,13 @@ fetch(SPONSORS_URL).then(
 )
 fetch(SPONSORS_URL).then(response => SponsorsSchema.parse(response.json()))
 fetch(SPONSORS_URL).then(response => response.json()).then(data => data.json() as SponsorsResponse)`,
-    },
   });
   expect(result.diagnostics.map(({ code, range }) => [code, range?.line])).toEqual([["TS0005", 8]]);
 });
 
 test("skips local optional claims after receiver and primitive type checks", async () => {
-  const result = await runProjectFixture({
-    rules: [noUnvalidatedDeserialization],
-    files: {
-      "server/pagination.ts": `function decodeCursor(cursor: string) {
+  const result = await runDeserialization({
+    "server/pagination.ts": `function decodeCursor(cursor: string) {
   const decoded = JSON.parse(atob(cursor)) as Partial<{ sort: string, slug: string, createdAt: number }>
   if (decoded?.sort !== 'asc' || typeof decoded.slug !== 'string')
     throw new Error('Cursor does not match filters')
@@ -103,7 +96,7 @@ test("skips local optional claims after receiver and primitive type checks", asy
     throw new TypeError('Cursor is missing creation time')
   return { slug: decoded.slug, createdAt: decoded.createdAt }
 }`,
-      "workers/teardown.ts": `function parsePending(raw: string) {
+    "workers/teardown.ts": `function parsePending(raw: string) {
   const parsed = JSON.parse(raw) as { reason?: string, attempts?: number, next?: number }
   if (typeof parsed?.reason === 'string') {
     const attempts = typeof parsed.attempts === 'number' && parsed.attempts > 0 ? parsed.attempts : 1
@@ -112,7 +105,7 @@ test("skips local optional claims after receiver and primitive type checks", asy
   if (typeof parsed?.next === 'number') return parsed.next
   return null
 }`,
-      "src/fetch.ts": `async function fetchPage(url: string) {
+    "src/fetch.ts": `async function fetchPage(url: string) {
   const data = await (await fetch(url)).json() as { next?: string; done?: boolean }
   if (data == null) return null
   if ('string' !== typeof data.next) return null
@@ -127,16 +120,13 @@ function fromShortCircuit(raw: string) {
   const data = JSON.parse(raw) as { name?: string }
   return typeof data?.name !== 'string' || data.name.toUpperCase()
 }`,
-    },
   });
   expect(result.diagnostics).toEqual([]);
 });
 
 test("allows a receiver short circuit when its falsy value is not consumed", async () => {
-  const result = await runProjectFixture({
-    rules: [noUnvalidatedDeserialization],
-    files: {
-      "src/read.ts": `function readData(raw: string, enabled: boolean): boolean {
+  const result = await runDeserialization({
+    "src/read.ts": `function readData(raw: string, enabled: boolean): boolean {
   const data = JSON.parse(raw) as { name?: string }
   if (enabled && (data && typeof data.name === 'string')) return true
   data && typeof data.name === 'string';
@@ -146,7 +136,6 @@ function withFallback(raw: string): boolean {
   const data = JSON.parse(raw) as { name?: string }
   return (data && typeof data.name === 'string') || false
 }`,
-    },
   });
   expect(result.diagnostics).toEqual([]);
 });
@@ -161,15 +150,12 @@ test.each([
   "const result = data && typeof data.name === 'string'; return result",
   "return consume(data && typeof data.name === 'string')",
 ])("reports an optional claim when a short circuit can forward it: %s", async (use) => {
-  const result = await runProjectFixture({
-    rules: [noUnvalidatedDeserialization],
-    files: {
-      "src/read.ts": `declare function consume(value: boolean): boolean
+  const result = await runDeserialization({
+    "src/read.ts": `declare function consume(value: boolean): boolean
 function readData(raw: string, enabled: boolean): boolean {
   const data = JSON.parse(raw) as { name?: string }
   ${use}
 }`,
-    },
   });
   expect(result.diagnostics.map(({ code, range }) => [code, range?.line])).toEqual([["TS0005", 3]]);
 });
@@ -204,27 +190,21 @@ test.each([
     "if (typeof data?.name === 'string') { data.name = fallback as never; return data.name.toUpperCase() }",
   ],
 ])("reports an optional claim with %s", async (_label, use) => {
-  const result = await runProjectFixture({
-    rules: [noUnvalidatedDeserialization],
-    files: {
-      "src/read.ts": `function readData(raw: string, fallback: boolean, someTypedValue: string) {
+  const result = await runDeserialization({
+    "src/read.ts": `function readData(raw: string, fallback: boolean, someTypedValue: string) {
   const data = JSON.parse(raw) as { name?: string; names?: string[] }
   ${use}
 }`,
-    },
   });
   expect(result.diagnostics.map(({ code, range }) => [code, range?.line])).toEqual([["TS0005", 2]]);
 });
 
 test("reports an exported optional claim despite the local probe", async () => {
-  const result = await runProjectFixture({
-    rules: [noUnvalidatedDeserialization],
-    files: {
-      "src/data.ts": `export const data = JSON.parse(raw) as { name?: string }
+  const result = await runDeserialization({
+    "src/data.ts": `export const data = JSON.parse(raw) as { name?: string }
 console.log(typeof data?.name)`,
-      "src/consumer.ts": `import { data } from './data'
+    "src/consumer.ts": `import { data } from './data'
 data.name?.toUpperCase()`,
-    },
   });
   expect(result.diagnostics.map(({ code, file, range }) => [code, file, range?.line])).toEqual([
     ["TS0005", expect.stringContaining("data.ts"), 1],
@@ -232,22 +212,17 @@ data.name?.toUpperCase()`,
 });
 
 test("reports a claim using a shadowed Partial", async () => {
-  const result = await runProjectFixture({
-    rules: [noUnvalidatedDeserialization],
-    files: {
-      "src/shadowed.ts": `type Partial<T> = T
+  const result = await runDeserialization({
+    "src/shadowed.ts": `type Partial<T> = T
 const data = JSON.parse(raw) as Partial<{ name: string }>
 console.log(typeof data?.name)`,
-    },
   });
   expect(result.diagnostics.map(({ code, range }) => [code, range?.line])).toEqual([["TS0005", 2]]);
 });
 
 test("keeps an all-optional claim whose fields are read without a guard", async () => {
-  const result = await runProjectFixture({
-    rules: [noUnvalidatedDeserialization],
-    files: {
-      "src/unguarded.ts": `function unguarded(raw: string) {
+  const result = await runDeserialization({
+    "src/unguarded.ts": `function unguarded(raw: string) {
   const data = JSON.parse(raw) as { error?: string, total?: number }
   return data.total ?? 1
 }
@@ -263,7 +238,6 @@ function passedOn(raw: string) {
 function returned(raw: string): { a?: string } {
   return JSON.parse(raw) as { a?: string }
 }`,
-    },
   });
   expect(result.diagnostics.map(({ range }) => range?.line)).toEqual([2, 6, 11, 15]);
 });

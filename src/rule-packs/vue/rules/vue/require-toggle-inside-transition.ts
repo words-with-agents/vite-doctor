@@ -105,10 +105,7 @@ export const requireToggleInsideTransition = createRule({
                 : `Add v-if or v-show to <${child.tag}> so it enters and leaves, bind a :key that changes when the content should animate, add appear to <${name}> if the goal is an enter animation on mount, or remove the <${name}>.`,
             }),
             {
-              ruleId: RULE_ID,
               severity: "warn",
-              category: "template",
-              file: ctx.file.path,
               range: ctx.range(child.loc.start.offset, startTagEnd(child, ctx.file.text)),
             },
           );

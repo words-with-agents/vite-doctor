@@ -9,10 +9,6 @@ import type { ScriptProgram } from "../syntax-types.js";
 import { SFC_TEMPLATE_PARSE_OPTIONS, templateAstFromDescriptor } from "./template.js";
 import { isRecord, sha256 } from "./utils.js";
 
-// Boundary: a dynamic `import()` of a computed specifier is typed `any`; callers name the module type.
-export const optionalImport = <T>(specifier: string) =>
-  import(/* @vite-ignore */ specifier) as Promise<T>;
-
 export const NUXT_CLIENT_ONLY_TAG = /^(?:Lazy|lazy-)?(?:ClientOnly|client-only)$/;
 const NUXT_CLIENT_ONLY_SSR_NAME = /^_component_(?:Lazy|lazy_)?(?:ClientOnly|client_only)$/;
 

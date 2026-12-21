@@ -17,18 +17,12 @@ const noQueryContentLegacyApi = createRule({
     return {
       CallExpression(node) {
         if (!ctx.helpers.isCall(node, "queryContent")) return;
-        ctx.helpers.report(
-          ctx,
-          node,
+        ctx.report(
           diagnostics.NUXT0005({
             why: "queryContent() is the legacy Nuxt Content API.",
             fix: "Use queryCollection() with a declared collection.",
           }),
-          {
-            ruleId: "nuxt-content/no-querycontent-legacy-api",
-            severity: "warn",
-            category: "content",
-          },
+          { range: ctx.range(node) },
         );
       },
     };

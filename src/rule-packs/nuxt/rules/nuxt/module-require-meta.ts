@@ -42,10 +42,6 @@ export const moduleRequireMeta = createRule({
         const packageName = ctx.project.packageName;
         const report = (why: string, fix: string) =>
           ctx.report(diagnostics.NUXT0081({ why, fix }), {
-            ruleId: RULE_ID,
-            severity: ctx.severity,
-            category: "modules",
-            file: ctx.file.path,
             range: ctx.range(anchor),
           });
 
