@@ -1,7 +1,10 @@
 import { coerce, lt } from "semver";
-import { createRule } from "../../../core/index.js";
-import { diagnostics } from "../diagnostics.js";
-import { collectMcpTools, toolLabel, type McpSchema, type McpToolDefinition } from "./shared.js";
+import {
+  createMcpWorkspaceRule,
+  toolLabel,
+  type McpSchema,
+  type McpToolDefinition,
+} from "./shared.js";
 
 type LibrarySchema = McpSchema & { library: NonNullable<McpSchema["library"]> };
 
@@ -49,7 +52,7 @@ function fix(tool: McpToolDefinition, schema: LibrarySchema): string {
   }
 }
 
-export const noRawStandardSchema = createRule({
+export const noRawStandardSchema = createMcpWorkspaceRule({
   meta: {
     id: "mcp/tools/no-raw-standard-schema",
     title: "Give h3-mcp tools a schema it can turn into JSON Schema",
@@ -70,66 +73,45 @@ export const noRawStandardSchema = createRule({
           "import { defineTool } from 'h3-mcp'\nimport { toJsonSchema } from '@valibot/to-json-schema'\nimport * as v from 'valibot'\n\ndefineTool({\n  name: 'get_order',\n  inputSchema: toJsonSchema(v.object({ id: v.string() })),\n  handler: ({ id }) => getOrder(id),\n})",
       },
     ],
-    category: "tools",
     severity: "error",
     confidence: "manifest-backed",
-    fixable: "suggestion",
-    diagnosticCodes: ["MCP0013"],
     docsUrl: "https://standardschema.dev/json-schema",
-    execution: "workspace",
-    cacheScope: "none",
-    requires: { crossFile: true },
-    requiresContext: ["cross-file"],
     consumesEvidence: ["ast", "manifest"],
-    cost: "medium",
   },
-  create(ctx) {
-    return {
-      async onWorkspaceEnd() {
-        for (const tool of await collectMcpTools(ctx)) {
-          if (tool.library !== "h3-mcp" && tool.library !== "nitro-mcp-toolkit") continue;
-          for (const [option, schema] of [
-            ["inputSchema", tool.inputSchema],
-            ["outputSchema", tool.outputSchema],
-          ] as const) {
-            if (!isLibrarySchema(schema)) continue;
-            const reason = rawReason(tool, schema);
-            if (!reason) continue;
-            const { vendor, factory, installedVersion, valibotObject } = schema.library;
-            const consequence = valibotObject
-              ? 'It has `type: "object"` but keeps its fields in `entries` instead of `properties`, so clients see none of them'
-              : 'It has no `type: "object"`, so MCP SDK clients reject the whole list';
-            ctx.report(
-              diagnostics.MCP0013({
-                why: `MCP tool ${toolLabel(tool)} passes a ${vendor === "zod" ? "Zod" : vendor === "arktype" ? "ArkType" : "Valibot"} schema as \`${option}\`. ${reason}, so h3-mcp sends the schema object itself in \`tools/list\`. ${consequence}.`,
-                fix: fix(tool, schema),
-              }),
-              {
-                ruleId: "mcp/tools/no-raw-standard-schema",
-                severity: ctx.severity,
-                category: "tools",
-                file: tool.file,
-                range: schema.range,
-                confidence: "manifest-backed",
-                data: { option, vendor, ...(installedVersion ? { installedVersion } : {}) },
-                brief: `${option} is a raw ${vendor} schema`,
-                evidence: [
-                  {
-                    kind: "ast",
-                    file: schema.definition?.file ?? tool.file,
-                    range: schema.definition?.range ?? schema.range,
-                    summary: `The schema is built with \`${factory}()\` from \`${schema.library.source}\`.`,
-                  },
-                  {
-                    kind: "manifest",
-                    summary: `The installed ${vendor} is ${installedVersion}.`,
-                  },
-                ],
-              },
-            );
-          }
-        }
-      },
-    };
+  check(tools, report) {
+    for (const tool of tools) {
+      if (tool.library !== "h3-mcp" && tool.library !== "nitro-mcp-toolkit") continue;
+      for (const [option, schema] of [
+        ["inputSchema", tool.inputSchema],
+        ["outputSchema", tool.outputSchema],
+      ] as const) {
+        if (!isLibrarySchema(schema)) continue;
+        const reason = rawReason(tool, schema);
+        if (!reason) continue;
+        const { vendor, factory, installedVersion, valibotObject } = schema.library;
+        const consequence = valibotObject
+          ? 'It has `type: "object"` but keeps its fields in `entries` instead of `properties`, so clients see none of them'
+          : 'It has no `type: "object"`, so MCP SDK clients reject the whole list';
+        report(tool, {
+          why: `MCP tool ${toolLabel(tool)} passes a ${vendor === "zod" ? "Zod" : vendor === "arktype" ? "ArkType" : "Valibot"} schema as \`${option}\`. ${reason}, so h3-mcp sends the schema object itself in \`tools/list\`. ${consequence}.`,
+          fix: fix(tool, schema),
+          range: schema.range,
+          data: { option, vendor, ...(installedVersion ? { installedVersion } : {}) },
+          brief: `${option} is a raw ${vendor} schema`,
+          evidence: [
+            {
+              kind: "ast",
+              file: schema.definition?.file ?? tool.file,
+              range: schema.definition?.range ?? schema.range,
+              summary: `The schema is built with \`${factory}()\` from \`${schema.library.source}\`.`,
+            },
+            {
+              kind: "manifest",
+              summary: `The installed ${vendor} is ${installedVersion}.`,
+            },
+          ],
+        });
+      }
+    }
   },
 });

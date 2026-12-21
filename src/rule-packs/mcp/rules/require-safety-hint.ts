@@ -15,7 +15,6 @@ function hintFix(readOnlyHint: unknown, destructiveHint: unknown): string {
 }
 
 export const requireSafetyHint = createAnnotationRule({
-  code: "MCP0002",
   meta: {
     id: "mcp/tools/require-safety-hint",
     title: "Declare whether an MCP tool reads or changes data",

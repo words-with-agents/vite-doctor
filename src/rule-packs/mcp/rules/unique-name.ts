@@ -1,8 +1,6 @@
 import { relative } from "pathe";
-import { createRule } from "../../../core/index.js";
-import { diagnostics } from "../diagnostics.js";
 import {
-  collectMcpTools,
+  createMcpWorkspaceRule,
   definedToolFingerprint,
   type McpStaticValue,
   type McpToolDefinition,
@@ -38,7 +36,7 @@ function serverLabel(tool: McpToolDefinition): string {
   }
 }
 
-export const uniqueName = createRule({
+export const uniqueName = createMcpWorkspaceRule({
   meta: {
     id: "mcp/tools/unique-name",
     title: "Give every MCP tool on a server its own name",
@@ -62,80 +60,53 @@ export const uniqueName = createRule({
           "import { defineMcpTool } from 'nitro-mcp-toolkit'\n\nexport default defineMcpTool({ name: 'list_orders', handler: listOrders })",
       },
     ],
-    category: "tools",
     severity: "error",
-    confidence: "heuristic-high",
     fixable: false,
-    diagnosticCodes: ["MCP0011"],
     docsUrl: "https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-names",
-    execution: "workspace",
-    cacheScope: "none",
-    requires: { crossFile: true },
-    requiresContext: ["cross-file"],
-    consumesEvidence: ["ast"],
-    cost: "medium",
   },
-  create(ctx) {
-    return {
-      async onWorkspaceEnd() {
-        const servers = new Map<string, NamedTool[]>();
-        for (const tool of await collectMcpTools(ctx)) {
-          if (!hasName(tool)) continue;
-          for (const server of tool.servers) {
-            const key = `${server}\0${tool.name.value}`;
-            const registrations = servers.get(key);
-            if (registrations) registrations.push(tool);
-            else servers.set(key, [tool]);
-          }
-        }
-        for (const tools of servers.values()) {
-          if (tools.length < 2) continue;
-          const definitions = new Set(tools);
-          for (const tool of definitions) {
-            const name = tool.name;
-            const others = [...definitions]
-              .filter((other) => other !== tool)
-              .map((other) => `${other.displayPath}:${other.name.range.line}`);
-            const repeated = tools.indexOf(tool) !== tools.lastIndexOf(tool);
-            const collision = repeated
-              ? `is listed more than once${others.length ? ` and is also used by ${others.join(", ")}` : ""}`
-              : `is also used by ${others.join(", ")}`;
-            const origin = name.source === "file" ? " Its name comes from the file name." : "";
-            ctx.report(
-              diagnostics.MCP0011({
-                why: `MCP tool name ${JSON.stringify(name.value)} ${collision} on ${serverLabel(tool)}.${origin} ${consequence(tool)}`,
-                fix: repeated
-                  ? `Remove the repeated entry from the handler's \`tools\` array.${others.length ? " Give the remaining tools distinct names." : ""}`
-                  : name.source === "file"
-                    ? "Set a distinct `name` on this definition, or rename the file."
-                    : "Rename this tool or the other one so each name on the server is unique.",
-              }),
-              {
-                ruleId: "mcp/tools/unique-name",
-                severity: ctx.severity,
-                category: "tools",
-                file: tool.file,
-                range: name.range,
-                confidence: "heuristic-high",
-                fingerprint: definedToolFingerprint(
-                  ctx,
-                  "mcp/tools/unique-name",
-                  tool.file,
-                  name.value,
-                ),
-                brief: `name ${JSON.stringify(name.value)} is used ${tools.length} times`,
-                data: { tool: name.value },
-                evidence: [...definitions].map((other) => ({
-                  kind: "ast" as const,
-                  file: other.file,
-                  range: other.name.range,
-                  summary: `${relative(ctx.project.root, other.file)} registers ${JSON.stringify(name.value)}.`,
-                })),
-              },
-            );
-          }
-        }
-      },
-    };
+  check(allTools, report, ctx) {
+    const servers = new Map<string, NamedTool[]>();
+    for (const tool of allTools) {
+      if (!hasName(tool)) continue;
+      for (const server of tool.servers) {
+        const key = `${server}\0${tool.name.value}`;
+        const registrations = servers.get(key);
+        if (registrations) registrations.push(tool);
+        else servers.set(key, [tool]);
+      }
+    }
+    for (const tools of servers.values()) {
+      if (tools.length < 2) continue;
+      const definitions = new Set(tools);
+      for (const tool of definitions) {
+        const name = tool.name;
+        const others = [...definitions]
+          .filter((other) => other !== tool)
+          .map((other) => `${other.displayPath}:${other.name.range.line}`);
+        const repeated = tools.indexOf(tool) !== tools.lastIndexOf(tool);
+        const collision = repeated
+          ? `is listed more than once${others.length ? ` and is also used by ${others.join(", ")}` : ""}`
+          : `is also used by ${others.join(", ")}`;
+        const origin = name.source === "file" ? " Its name comes from the file name." : "";
+        report(tool, {
+          why: `MCP tool name ${JSON.stringify(name.value)} ${collision} on ${serverLabel(tool)}.${origin} ${consequence(tool)}`,
+          fix: repeated
+            ? `Remove the repeated entry from the handler's \`tools\` array.${others.length ? " Give the remaining tools distinct names." : ""}`
+            : name.source === "file"
+              ? "Set a distinct `name` on this definition, or rename the file."
+              : "Rename this tool or the other one so each name on the server is unique.",
+          range: name.range,
+          fingerprint: definedToolFingerprint(ctx, "mcp/tools/unique-name", tool.file, name.value),
+          brief: `name ${JSON.stringify(name.value)} is used ${tools.length} times`,
+          data: { tool: name.value },
+          evidence: [...definitions].map((other) => ({
+            kind: "ast" as const,
+            file: other.file,
+            range: other.name.range,
+            summary: `${relative(ctx.project.root, other.file)} registers ${JSON.stringify(name.value)}.`,
+          })),
+        });
+      }
+    }
   },
 });

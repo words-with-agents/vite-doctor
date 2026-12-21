@@ -1,9 +1,11 @@
 import { nameProblems } from "is-mcp-ok";
-import { createRule } from "../../../core/index.js";
-import { diagnostics } from "../diagnostics.js";
-import { collectMcpTools, definedToolFingerprint, type McpToolDefinition } from "./shared.js";
+import {
+  createMcpWorkspaceRule,
+  definedToolFingerprint,
+  type McpToolDefinition,
+} from "./shared.js";
 
-export const validName = createRule({
+export const validName = createMcpWorkspaceRule({
   meta: {
     id: "mcp/tools/valid-name",
     title: "Keep MCP tool names short and plain",
@@ -23,52 +25,38 @@ export const validName = createRule({
           "import { defineTool } from 'h3-mcp'\n\ndefineTool({ name: 'list_order_suggestions', handler })",
       },
     ],
-    category: "tools",
     severity: "warn",
     confidence: "heuristic-medium",
     fixable: false,
-    diagnosticCodes: ["MCP0003"],
     docsUrl: "https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-names",
-    execution: "workspace",
-    cacheScope: "none",
-    requires: { crossFile: true },
-    requiresContext: ["cross-file"],
-    consumesEvidence: ["ast"],
-    cost: "medium",
   },
-  create(ctx) {
-    return {
-      async onWorkspaceEnd() {
-        for (const tool of await collectMcpTools(ctx)) {
-          const name = tool.name;
-          if (!name) continue;
-          const advice = nameAdvice(tool);
-          if (!advice) continue;
-          ctx.report(diagnostics.MCP0003({ why: advice.why, fix: advice.fix }), {
-            ruleId: "mcp/tools/valid-name",
-            severity: ctx.severity,
-            category: "tools",
+  check(tools, report, ctx) {
+    for (const tool of tools) {
+      const name = tool.name;
+      if (!name) continue;
+      const advice = nameAdvice(tool);
+      if (!advice) continue;
+      report(tool, {
+        why: advice.why,
+        fix: advice.fix,
+        range: name.range,
+        confidence: name.source === "file" ? "heuristic-medium" : "heuristic-high",
+        fingerprint: definedToolFingerprint(ctx, "mcp/tools/valid-name", tool.file, name.value),
+        brief: advice.brief,
+        data: { tool: name.value },
+        evidence: [
+          {
+            kind: "ast",
             file: tool.file,
             range: name.range,
-            confidence: name.source === "file" ? "heuristic-medium" : "heuristic-high",
-            fingerprint: definedToolFingerprint(ctx, "mcp/tools/valid-name", tool.file, name.value),
-            brief: advice.brief,
-            data: { tool: name.value },
-            evidence: [
-              {
-                kind: "ast",
-                file: tool.file,
-                range: name.range,
-                summary:
-                  name.source === "file"
-                    ? `The ${tool.library} toolkit names this tool after its file.`
-                    : `The tool is registered as ${JSON.stringify(name.value)}.`,
-              },
-            ],
-          });
-        }
-      },
-    };
+            summary:
+              name.source === "file"
+                ? `The ${tool.library} toolkit names this tool after its file.`
+                : `The tool is registered as ${JSON.stringify(name.value)}.`,
+          },
+        ],
+      });
+    }
   },
 });
 

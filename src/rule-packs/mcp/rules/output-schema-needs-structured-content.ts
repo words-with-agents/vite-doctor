@@ -1,7 +1,5 @@
-import { createRule } from "../../../core/index.js";
-import { diagnostics } from "../diagnostics.js";
 import {
-  collectMcpTools,
+  createMcpWorkspaceRule,
   toolLabel,
   type McpToolDefinition,
   type McpToolReturn,
@@ -68,7 +66,7 @@ function advice(tool: McpToolDefinition, output: McpToolReturn) {
   }
 }
 
-export const outputSchemaNeedsStructuredContent = createRule({
+export const outputSchemaNeedsStructuredContent = createMcpWorkspaceRule({
   meta: {
     id: "mcp/tools/output-schema-needs-structured-content",
     title: "Return structuredContent from MCP tools with an outputSchema",
@@ -88,55 +86,38 @@ export const outputSchemaNeedsStructuredContent = createRule({
           "import { defineTool } from 'h3-mcp'\n\ndefineTool({\n  name: 'get_order',\n  outputSchema: { type: 'object', properties: { id: { type: 'string' } } },\n  handler: async () => ({\n    content: [{ type: 'text', text: 'ord_1' }],\n    structuredContent: { id: 'ord_1' },\n  }),\n})",
       },
     ],
-    category: "tools",
     severity: "error",
-    confidence: "heuristic-high",
-    fixable: "suggestion",
-    diagnosticCodes: ["MCP0012"],
     docsUrl: "https://modelcontextprotocol.io/specification/2025-11-25/server/tools#output-schema",
-    execution: "workspace",
-    cacheScope: "none",
-    requires: { crossFile: true },
-    requiresContext: ["cross-file"],
-    consumesEvidence: ["ast"],
-    cost: "medium",
   },
-  create(ctx) {
-    return {
-      async onWorkspaceEnd() {
-        for (const tool of await collectMcpTools(ctx)) {
-          const schema = tool.outputSchema;
-          if (!schema || tool.optionsSpread) continue;
-          for (const output of tool.returns) {
-            if (!missesStructuredContent(tool, output)) continue;
-            const { why, fix } = advice(tool, output);
-            ctx.report(diagnostics.MCP0012({ why, fix }), {
-              ruleId: "mcp/tools/output-schema-needs-structured-content",
-              severity: ctx.severity,
-              category: "tools",
+  check(tools, report) {
+    for (const tool of tools) {
+      const schema = tool.outputSchema;
+      if (!schema || tool.optionsSpread) continue;
+      for (const output of tool.returns) {
+        if (!missesStructuredContent(tool, output)) continue;
+        const { why, fix } = advice(tool, output);
+        report(tool, {
+          why,
+          fix,
+          range: output.range,
+          data: tool.name ? { tool: tool.name.value } : undefined,
+          brief: "returns no structuredContent",
+          evidence: [
+            {
+              kind: "ast",
               file: tool.file,
-              range: output.range,
-              confidence: "heuristic-high",
-              data: tool.name ? { tool: tool.name.value } : undefined,
-              brief: "returns no structuredContent",
-              evidence: [
-                {
-                  kind: "ast",
-                  file: tool.file,
-                  range: schema.range,
-                  summary: "The tool declares an `outputSchema`.",
-                },
-                {
-                  kind: "ast",
-                  file: output.helper?.file ?? tool.file,
-                  range: output.helper?.range ?? output.range,
-                  summary: `The returned object sets ${output.keys.length ? output.keys.map((key) => `\`${key}\``).join(", ") : "no keys"}.`,
-                },
-              ],
-            });
-          }
-        }
-      },
-    };
+              range: schema.range,
+              summary: "The tool declares an `outputSchema`.",
+            },
+            {
+              kind: "ast",
+              file: output.helper?.file ?? tool.file,
+              range: output.helper?.range ?? output.range,
+              summary: `The returned object sets ${output.keys.length ? output.keys.map((key) => `\`${key}\``).join(", ") : "no keys"}.`,
+            },
+          ],
+        });
+      }
+    }
   },
 });
