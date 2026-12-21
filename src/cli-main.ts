@@ -85,6 +85,7 @@ async function runCommand(
       throw unknownOption(unknown);
     }
     validateSingleValueOptions(cli);
+    restoreRawStringOptions(cli, builtin);
     const result = await cli.runMatchedCommand();
     if (typeof result === "number") exitCode = result;
     return exitCode;
@@ -113,5 +114,38 @@ function validateSingleValueOptions(cli: ReturnType<typeof cac>): void {
     if (option.isBoolean || option.config.type) continue;
     if (!option.names.some((name) => Array.isArray(cli.options[name]))) continue;
     throw new Error(`Option --${kebabCase(option.name)} may only be provided once.`);
+  }
+}
+
+/**
+ * cac (mri) coerces numeric-looking and empty string values ("", "   ", "123") to numbers and
+ * `--flag=` to `true`. Restore the raw argv strings for single-value string options so validation
+ * sees the actual input (and all-digit refs like `--since 1234567` stay strings).
+ */
+function restoreRawStringOptions(cli: ReturnType<typeof cac>, builtin: string[]): void {
+  const valueOptions = new Map<string, string>();
+  for (const option of [...cli.globalCommand.options, ...(cli.matchedCommand?.options ?? [])]) {
+    if (option.isBoolean || option.config.type) continue;
+    for (const flag of option.rawName.split(/[,\s]+/)) {
+      if (flag.startsWith("-")) valueOptions.set(flag, option.name);
+    }
+  }
+  for (let index = 0; index < builtin.length; index++) {
+    const arg = builtin[index];
+    if (arg === "--") break;
+    if (!arg.startsWith("-") || arg === "-") continue;
+    const equals = arg.indexOf("=");
+    const flag = equals === -1 ? arg : arg.slice(0, equals);
+    const name = valueOptions.get(flag);
+    if (!name || Array.isArray(cli.options[name])) continue;
+    if (equals !== -1) {
+      cli.options[name] = arg.slice(equals + 1);
+      continue;
+    }
+    if (cli.options[name] === true) continue;
+    const next = builtin.at(index + 1);
+    if (next === undefined) continue;
+    cli.options[name] = next;
+    index++;
   }
 }

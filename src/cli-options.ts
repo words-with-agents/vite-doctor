@@ -40,13 +40,13 @@ export function applyHostExtensions(
   if (surface.hostExtensions || flags.hostExtensions) options.hostExtensions = true;
 }
 
-/** The `--format` value as a report format, or undefined when the flag is unset or empty. */
+/** The `--format` value as a report format, or undefined when the flag is unset. */
 export function formatFlag(
   value: unknown,
   supported: ReadonlySet<DoctorReportFormat>,
 ): DoctorReportFormat | undefined {
   const explicit = stringOrUndefined(value);
-  if (!explicit) return undefined;
+  if (explicit === undefined) return undefined;
   const format = reportFormats.find((candidate) => candidate === explicit);
   if (!format) {
     throw new Error(
@@ -179,12 +179,12 @@ export function validateCliRunOptions(options: DoctorRunOptions): void {
         `--allow-raise takes Diagnostic Codes such as H30006, not ${JSON.stringify(invalid ?? "")}.`,
       );
   }
-  if (options.framework && !frameworks.has(options.framework)) {
+  if (options.framework !== undefined && !frameworks.has(options.framework)) {
     throw new Error(
       `Unknown framework ${JSON.stringify(options.framework)}. Expected ${[...frameworks].join(", ")}.`,
     );
   }
-  if (options.severity && !severities.has(options.severity)) {
+  if (options.severity !== undefined && !severities.has(options.severity)) {
     throw new Error(
       `Unknown severity ${JSON.stringify(options.severity)}. Expected ${[...severities].join(", ")}.`,
     );
