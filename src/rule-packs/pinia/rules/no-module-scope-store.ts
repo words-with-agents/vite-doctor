@@ -19,11 +19,9 @@ import {
   scopeProgram,
 } from "../../../core/ast.js";
 
-const RULE_ID = "pinia/stores/no-module-scope-store";
-
 export const noModuleScopeStore = createRule({
   meta: {
-    id: RULE_ID,
+    id: "pinia/stores/no-module-scope-store",
     title: "Call stores inside setup or functions, not at module scope",
     description:
       "Report useXStore() calls that run when a module is first imported instead of inside setup, a composable, an action, or a callback.",
@@ -96,9 +94,7 @@ export const noModuleScopeStore = createRule({
               fix: `Move ${name}() into the function that uses the store, such as <script setup>, a composable, an action, a router guard, or a plugin or middleware callback.`,
             }),
             {
-              ruleId: RULE_ID,
               severity: ctx.severity,
-              category: "stores",
               file: call.file,
               range,
               confidence: call.byName ? "heuristic-medium" : "heuristic-high",

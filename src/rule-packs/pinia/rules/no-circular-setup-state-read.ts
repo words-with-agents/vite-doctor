@@ -190,9 +190,7 @@ function reportCycle(ctx: RuleContext, cycle: StoreEdge[], runtime: number, seen
       sources: sites.map((site) => site.location),
     }),
     {
-      ruleId: "pinia/stores/no-circular-setup-state-read",
       severity: ctx.severity,
-      category: "stores",
       file: primary.file,
       range: primary.range,
       confidence: byName.length ? "heuristic-medium" : "heuristic-high",

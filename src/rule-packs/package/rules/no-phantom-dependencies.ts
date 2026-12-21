@@ -77,9 +77,7 @@ export const noPhantomDependencies = createRule({
                 sources: [`${reference.file}:${reference.range.line}:${reference.range.column}`],
               }),
               {
-                ruleId: "package/no-phantom-dependencies",
                 severity: ctx.severity,
-                category: "dependencies",
                 file: reference.file,
                 range: reference.range,
                 confidence: "manifest-backed",

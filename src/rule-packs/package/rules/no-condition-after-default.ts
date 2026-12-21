@@ -6,8 +6,6 @@ import { validExportTarget } from "../package-artifacts/manifest.js";
 import { diagnostics } from "../diagnostics.js";
 import { inRunScope, manifestPropertyRange, packageWorkspace } from "../manifests.js";
 
-const RULE_ID = "package/no-condition-after-default";
-
 interface ShadowedConditions {
   /** Property path from the manifest root to the conditions object. */
   path: (string | number)[];
@@ -23,7 +21,7 @@ interface TargetResolution {
 
 export const noConditionAfterDefault = createRule({
   meta: {
-    id: RULE_ID,
+    id: "package/no-condition-after-default",
     title: "Put the default export condition last",
     description:
       'Find conditions objects in package.json "exports" where a "default" that always resolves comes before other conditions, so Node, Vite and other resolvers never reach them.',
@@ -92,9 +90,7 @@ export const noConditionAfterDefault = createRule({
                 sources: [`${item.file}:${range.line}:${range.column}`],
               }),
               {
-                ruleId: RULE_ID,
                 severity: ctx.severity,
-                category: "imports",
                 file: item.file,
                 range,
                 confidence: "manifest-backed",

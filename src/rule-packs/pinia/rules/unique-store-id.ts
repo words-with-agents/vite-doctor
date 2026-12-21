@@ -87,9 +87,7 @@ export const uniqueStoreId = createRule({
                 ],
               }),
               {
-                ruleId: "pinia/stores/unique-store-id",
                 severity: ctx.severity,
-                category: "stores",
                 file: definition.file,
                 range: definition.range,
                 confidence: "heuristic-medium",

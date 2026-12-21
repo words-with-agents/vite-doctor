@@ -42,9 +42,6 @@ export const storeNameMatchesId = createRule({
               fix: `Rename "${binding.name}" to "${expected}" and update its call sites, or change the store id to match the composable.`,
             }),
             {
-              ruleId: "pinia/stores/store-name-matches-id",
-              severity: ctx.severity,
-              category: "stores",
               range: ctx.range(binding.start, binding.end),
               confidence: "proven",
             },

@@ -4,7 +4,6 @@ import { createRule, type RuleContext } from "../../../core/index.js";
 import { isRecord } from "../../../core/internal/utils.js";
 import { diagnostics } from "../diagnostics.js";
 
-const RULE_ID = "package/no-migrated-import";
 const DEPENDENCY_FIELDS = [
   "dependencies",
   "devDependencies",
@@ -57,7 +56,7 @@ function mayReexport(ctx: RuleContext, file: string, to: string, from: string): 
 
 export const noMigratedImport = createRule({
   meta: {
-    id: RULE_ID,
+    id: "package/no-migrated-import",
     title: "Do not add imports of a module the project is migrating off",
     category: "architecture",
     severity: "info",
@@ -106,9 +105,7 @@ export const noMigratedImport = createRule({
               sources: [`${edge.from}:${edge.range.line}:${edge.range.column}`],
             }),
             {
-              ruleId: RULE_ID,
               severity: ctx.severity,
-              category: "architecture",
               file: edge.from,
               range: edge.range,
               confidence: "heuristic-medium",

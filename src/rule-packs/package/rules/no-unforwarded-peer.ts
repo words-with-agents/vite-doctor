@@ -8,11 +8,9 @@ import {
   packageWorkspace,
 } from "../manifests.js";
 
-const RULE_ID = "package/no-unforwarded-peer";
-
 export const noUnforwardedPeer = createRule({
   meta: {
-    id: RULE_ID,
+    id: "package/no-unforwarded-peer",
     title: "Forward the peers of workspace dependencies",
     description:
       "Find published workspace packages that depend on another workspace package without declaring that package's required peers in peerDependencies, dependencies or optionalDependencies.",
@@ -107,9 +105,7 @@ export const noUnforwardedPeer = createRule({
                     sources: [`${item.file}:${range.line}:${range.column}`],
                   }),
                   {
-                    ruleId: RULE_ID,
                     severity: ctx.severity,
-                    category: "dependencies",
                     file: item.file,
                     range,
                     confidence: "manifest-backed",

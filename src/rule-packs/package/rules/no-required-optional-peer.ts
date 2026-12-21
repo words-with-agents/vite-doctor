@@ -81,9 +81,7 @@ export const noRequiredOptionalPeer = createRule({
                 sources: [`${reference.file}:${reference.range.line}:${reference.range.column}`],
               }),
               {
-                ruleId: "package/no-required-optional-peer",
                 severity: ctx.severity,
-                category: "dependencies",
                 file: reference.file,
                 range: reference.range,
                 confidence: "manifest-backed",

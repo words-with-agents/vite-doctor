@@ -287,9 +287,7 @@ function report(ctx: RuleContext, store: CollectedStore, candidate: Candidate) {
       fix: `Add ${candidate.name} to the object the setup function of store "${id}" returns so Pinia can manage it.`,
     }),
     {
-      ruleId: RULE_ID,
       severity: ctx.severity,
-      category: "stores",
       file,
       range,
       confidence: "heuristic-high",
