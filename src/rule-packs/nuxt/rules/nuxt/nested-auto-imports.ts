@@ -1,5 +1,12 @@
 import { basename, dirname, join, relative, resolve } from "pathe";
-import type { AutoImportEntry, RuleContext, SourceRange } from "../../../../core/index.js";
+import {
+  createRule,
+  diagnosticForRule,
+  type AutoImportEntry,
+  type RuleContext,
+  type RuleMeta,
+  type SourceRange,
+} from "../../../../core/index.js";
 import {
   isTransformedAppScript,
   isTransformedNitroFile,
@@ -12,6 +19,7 @@ import {
 } from "../../../../core/internal/script-scope.js";
 import { createVueScriptForParsing, parseSfcFile } from "../../../../core/internal/sfc.js";
 import { workspaceNuxtRoots } from "../../../../core/internal/workspace-nuxt.js";
+import { nuxtDiagnosticRegistry } from "../../diagnostics.js";
 import {
   isExplicitlyScannedByNuxt,
   isGeneratedSource,
@@ -34,19 +42,41 @@ interface Assumption {
   related: Array<{ file: string; range: SourceRange; message: string }>;
 }
 
-export async function nestedAutoImportAssumptions(
-  ctx: RuleContext,
-  kind: "imports" | "shared",
-): Promise<Assumption[]> {
-  const nuxt = ctx.project.nuxt;
-  if (!nuxt) return [];
-  const exports = await candidateExports(ctx, nuxt, kind);
-  if (!exports) return [];
-  const registry = autoImportRegistry(ctx, nuxt, kind, exports);
-  const findings = new Map<string, Assumption>();
-  for (const consumer of exports.files)
-    await addConsumerFindings(ctx, kind, exports, registry, consumer, findings);
-  return [...findings.values()];
+type AutoImportKind = "imports" | "shared";
+
+export function createNestedAutoImportRule(options: {
+  kind: AutoImportKind;
+  meta: RuleMeta;
+  why: string;
+  fix: string;
+}) {
+  const { kind, meta, why, fix } = options;
+  const diagnostic = diagnosticForRule(nuxtDiagnosticRegistry, meta.id);
+  return createRule({
+    meta: {
+      ...meta,
+      execution: "workspace",
+      requires: { nuxt: true, crossFile: true },
+      requiresContext: ["cross-file"],
+    },
+    create(ctx) {
+      return {
+        async onWorkspaceEnd() {
+          const nuxt = ctx.project.nuxt;
+          if (!nuxt) return;
+          const exports = await candidateExports(ctx, nuxt, kind);
+          if (!exports) return;
+          const registry = autoImportRegistry(ctx, nuxt, kind, exports);
+          const findings = new Map<string, Assumption>();
+          for (const consumer of exports.files)
+            await addConsumerFindings(ctx, kind, exports, registry, consumer, findings);
+          for (const finding of findings.values()) {
+            ctx.report(diagnostic({ why, fix }), finding);
+          }
+        },
+      };
+    },
+  });
 }
 
 type NuxtInfo = NonNullable<RuleContext["project"]["nuxt"]>;
@@ -66,7 +96,7 @@ interface CandidateExports {
 async function candidateExports(
   ctx: RuleContext,
   nuxt: NuxtInfo,
-  kind: "imports" | "shared",
+  kind: AutoImportKind,
 ): Promise<CandidateExports | undefined> {
   const root = nuxtInventoryRoot(ctx);
   const ownRoots = new Set([
@@ -111,7 +141,7 @@ async function candidateExports(
 function autoImportRegistry(
   ctx: RuleContext,
   nuxt: NuxtInfo,
-  kind: "imports" | "shared",
+  kind: AutoImportKind,
   { root, sources, scripts }: CandidateExports,
 ) {
   const nitro = nuxt.nitroAutoImports;
@@ -194,7 +224,7 @@ function autoImportRegistry(
 /** Adds the unbound references in `consumer` to candidate names Nuxt does not auto-import. */
 async function addConsumerFindings(
   ctx: RuleContext,
-  kind: "imports" | "shared",
+  kind: AutoImportKind,
   { sources, scripts, candidates, names }: CandidateExports,
   registry: Registry,
   consumer: string,
