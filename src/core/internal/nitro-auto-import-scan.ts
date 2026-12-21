@@ -31,7 +31,9 @@ export async function loadNitroScanner(entry: string): Promise<Scanner | undefin
   }
 }
 
-async function loadBundledScanner(version: string): Promise<Scanner | undefined> {
+async function loadBundledScanner(
+  version: string,
+): Promise<Pick<Scanner, "scanDirExports" | "version"> | undefined> {
   if (version === "6.4.0") return import("unimport-nitro-v6");
   if (version === "6.5.0") return import("unimport-nitro-v65");
   const scanner = await import("unimport");
