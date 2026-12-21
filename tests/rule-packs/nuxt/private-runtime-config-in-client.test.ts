@@ -15,6 +15,7 @@ const manifest = JSON.stringify({
   appDir: "app",
   autoImportEnabled: true,
   autoImports: [
+    { name: "useRuntimeConfig", as: "useConfig", from: "#app", kind: "nuxt" },
     { name: "useRuntimeConfig", from: "#app/nuxt", kind: "nuxt" },
     { name: "useRequestEvent", from: "#app/composables/ssr", kind: "nuxt" },
     { name: "onServerPrefetch", from: "vue", kind: "vue" },
@@ -41,6 +42,13 @@ const page = (script: string) =>
   `<script setup lang="ts">\n${script}\n</script>\n<template><div /></template>`;
 
 describe("nuxt/runtime/no-private-runtime-config-in-client", () => {
+  test("reports a private key read through a Nuxt auto-import alias", async () => {
+    const { diagnostics } = await run({
+      "app/pages/index.vue": page("const secret = useConfig().apiSecret"),
+    });
+    expect(diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["NUXT0102"]);
+  });
+
   test("reports a private key read through a config variable in component setup", async () => {
     const { diagnostics } = await run({
       "app/pages/index.vue": page(

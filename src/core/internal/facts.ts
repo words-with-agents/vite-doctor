@@ -356,7 +356,7 @@ function createSourceHandle(
   const absolute = file.path;
   const parsed = () => {
     if (!state.parsed) {
-      if (!handle.isVueSfc && state.shape !== undefined) {
+      if (state.pins > 0 && !handle.isVueSfc && state.shape !== undefined) {
         state.parsed = parseScriptSourceSync(state.entry, handle.text);
         state.cachedGaps ??= state.parsed.gaps;
       } else {
