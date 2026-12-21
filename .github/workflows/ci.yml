@@ -46,6 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
           ref: ${{ inputs.ref || github.sha }}
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -57,6 +58,14 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - name: Check changed library code with Vite Doctor Strict
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if ! git diff --quiet "$BASE" HEAD -- src; then
+            node dist/cli.mjs src --strict --no-cache --max-warnings 0 --since "$BASE" --format text
+          fi
       - run: pnpm --dir docs check
       # Vite Doctor fails on any error or warning in the repository, docs app included, with the VueUse
       # rules on. Exceptions are documented in doctor.config.json or at the affected lines.

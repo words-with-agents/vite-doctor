@@ -274,6 +274,16 @@ export function shouldCheckVueUsePreference(ctx: RuleContext, node: Node) {
   return true;
 }
 
+const generatedFileCache = new WeakMap<object, boolean>();
+
+function isGeneratedFile(file: RuleContext["file"]): boolean {
+  const cached = generatedFileCache.get(file);
+  if (cached !== undefined) return cached;
+  const generated = file.text.includes("@generated") && /^\s*\/\/\s*@generated/m.test(file.text);
+  generatedFileCache.set(file, generated);
+  return generated;
+}
+
 export function isSkippedNuxtVueUsePath(ctx: RuleContext, path: string) {
   // The folder skips below describe a Nuxt app's own layout, so match them against the path inside
   // the workspace package that owns the file: a monorepo's docs/ or packages/ app is still checked.
@@ -287,7 +297,7 @@ export function isSkippedNuxtVueUsePath(ctx: RuleContext, path: string) {
     )
   )
     return true;
-  if (/^\s*\/\/\s*@generated/m.test(ctx.file.text)) return true;
+  if (isGeneratedFile(ctx.file)) return true;
   return false;
 }
 
