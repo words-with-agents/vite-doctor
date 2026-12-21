@@ -3,9 +3,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { posix } from "node:path";
 import { brotliCompressSync } from "node:zlib";
-import { parseSync } from "oxc-parser";
 import { minifySync } from "vite";
 import { defineConfig } from "tsdown";
+import { parseSync } from "oxc-parser";
 import { sha256 } from "./src/core/internal/utils.ts";
 
 const compiler = readFileSync(new URL(import.meta.resolve("typescript")), "utf8");
