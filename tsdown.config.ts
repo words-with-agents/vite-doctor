@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { posix } from "node:path";
 import { brotliCompressSync } from "node:zlib";
@@ -90,6 +91,19 @@ export default defineConfig({
     onlyImport: ["nuxt", "vite"],
   },
   plugins: [
+    {
+      name: "cli-help",
+      writeBundle({ dir }, bundle) {
+        if (!dir || !bundle["bin.mjs"]) return;
+        for (const format of ["text", "agent"]) {
+          const help = execFileSync(process.execPath, ["cli.mjs", "--help", "--format", format], {
+            cwd: dir,
+            env: { ...process.env, VITE_DOCTOR_SERVER: "", NODE_DISABLE_COMPILE_CACHE: "1" },
+          });
+          writeFileSync(posix.join(dir, `help-${format}.txt`), help);
+        }
+      },
+    },
     {
       name: "compress-modules",
       generateBundle(_, bundle) {

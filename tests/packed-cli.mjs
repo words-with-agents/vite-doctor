@@ -467,6 +467,13 @@ function verifyLightweightEntries() {
   const analyzers = ["typescript", "vite-doctor/dist/vendor"];
   // The bundled @shadcn/lint chunk has a hashed name, so find it by the worker it starts.
   const dist = join(temporary, "node_modules/vite-doctor/dist");
+  for (const flag of ["-h", "--help"]) {
+    const expected = execFileSync(process.execPath, [join(dist, "cli.mjs"), flag], { env });
+    assert.deepEqual(
+      execFileSync(process.execPath, [join(dist, "bin.mjs"), flag], { env }),
+      expected,
+    );
+  }
   const shadcnChunks = readdirSync(dist)
     .filter(
       (file) =>
