@@ -1,34 +1,6 @@
 import { expect, test } from "vite-plus/test";
-import { createRule, type ComponentUsageGraph } from "../../src/core/index.ts";
 import { runProjectFixture } from "../../src/core/testkit.ts";
-
-function captureGraph() {
-  let captured: ComponentUsageGraph | undefined;
-  const rule = createRule({
-    meta: {
-      id: "test/component-lookups",
-      title: "Capture component usage",
-      category: "architecture",
-      severity: "info",
-      execution: "workspace",
-      cacheScope: "none",
-    },
-    create(ctx) {
-      return {
-        async onWorkspaceEnd() {
-          captured = await ctx.inventory.componentUsage();
-        },
-      };
-    },
-  });
-  return {
-    rule,
-    graph: () => {
-      if (!captured) throw new Error("The capture Rule did not run.");
-      return captured;
-    },
-  };
-}
+import { captureComponentUsage } from "./fixture-graph.ts";
 
 const manifest = JSON.stringify({
   generatedAt: new Date(Date.now() + 10_000).toISOString(),
@@ -43,7 +15,7 @@ const manifest = JSON.stringify({
 });
 
 async function untrackedBy(lookup: string) {
-  const { rule, graph } = captureGraph();
+  const { rule, graph } = captureComponentUsage("test/component-lookups");
   const result = await runProjectFixture({
     framework: "nuxt",
     rules: [rule],

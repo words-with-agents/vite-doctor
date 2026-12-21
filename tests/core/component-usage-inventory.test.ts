@@ -8,38 +8,10 @@ import {
   createRule,
   runDoctor,
   type ComponentUsageGraph,
-  type DoctorRule,
 } from "../../src/core/index.ts";
 import { runProjectFixture, runRuleFixture } from "../../src/core/testkit.ts";
 import { fixtureExtension } from "./fixture-extension.ts";
-
-function captureGraph(): { rule: DoctorRule; graph: () => ComponentUsageGraph } {
-  let captured: ComponentUsageGraph | undefined;
-  const rule = createRule({
-    meta: {
-      id: "test/component-usage",
-      title: "Capture component usage",
-      category: "architecture",
-      severity: "info",
-      execution: "workspace",
-      cacheScope: "none",
-    },
-    create(ctx) {
-      return {
-        async onWorkspaceEnd() {
-          captured = await ctx.inventory.componentUsage();
-        },
-      };
-    },
-  });
-  return {
-    rule,
-    graph: () => {
-      if (!captured) throw new Error("The capture Rule did not run.");
-      return captured;
-    },
-  };
-}
+import { captureComponentUsage } from "./fixture-graph.ts";
 
 function relative(graph: ComponentUsageGraph, root: string) {
   return Object.fromEntries(
@@ -94,7 +66,7 @@ createApp(App).mount('#app')`,
 };
 
 test("component usage graph resolves script setup imports and records what each usage passes", async () => {
-  const { rule, graph } = captureGraph();
+  const { rule, graph } = captureComponentUsage();
   const result = await runProjectFixture({ files: inventoryFiles, rules: [rule] });
   const root = result.root;
   const nodes = relative(graph(), root);
@@ -258,7 +230,7 @@ defineProps<{ title: string }>()
 });
 
 test("withDefaults looks up the raw declaration key through spreads", async () => {
-  const { rule, graph } = captureGraph();
+  const { rule, graph } = captureComponentUsage();
   await runProjectFixture({
     rules: [rule],
     files: {
@@ -276,7 +248,7 @@ withDefaults(defineProps<{ buttonTone?: string; label?: string }>(), { label: 'S
 });
 
 test("component facts record where each usage and slot outlet renders", async () => {
-  const { rule, graph } = captureGraph();
+  const { rule, graph } = captureComponentUsage();
   const result = await runProjectFixture({
     rules: [rule],
     files: {
