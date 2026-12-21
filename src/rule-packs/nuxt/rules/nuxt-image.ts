@@ -159,18 +159,12 @@ export const preferNuxtImg = createRule({
           const src = ctx.helpers.getStaticVueAttributeValue(node, "src");
           if (src && isBundledImageSource(ctx, src)) return;
           if (isUnoptimizedRemoteImage(ctx, node)) return;
-          ctx.helpers.report(
-            ctx,
-            node,
+          ctx.report(
             diagnostics.NUXT0006({
               why: "Raw <img> misses Nuxt Image optimization and responsive providers.",
               fix: "Use <NuxtImg> for application images.",
             }),
-            {
-              ruleId: "nuxt-image/prefer-nuxtimg",
-              severity: "info",
-              category: "images",
-            },
+            { range: ctx.range(node) },
           );
         },
       },
@@ -231,20 +225,14 @@ export const requireImageAlt = createRule({
             (nativeImage || standardNuxtImg) &&
             (role === "presentation" || role === "none") &&
             !maySetAttribute(node, (key) => key === "tabindex" || key.startsWith("aria-"));
-          ctx.helpers.report(
-            ctx,
-            node,
+          ctx.report(
             diagnostics.NUXT0009({
               why: "Images need alt text or an explicit empty alt for decorative images.",
               fix: decorative
                 ? 'Add alt="" to mark the image as decorative.'
                 : 'Describe meaningful images in alt. Add alt="" when the image is decorative or repeats a visible label.',
             }),
-            {
-              ruleId: "nuxt-image/require-alt",
-              severity: decorative ? "warn" : "error",
-              category: "images",
-            },
+            { range: ctx.range(node), severity: decorative ? "warn" : "error" },
           );
         },
       },
@@ -357,18 +345,12 @@ export const preferResponsiveDimensions = createRule({
               ctx.helpers.hasVueDirective(node, "bind", name),
           );
           if (hasSizing) return;
-          ctx.helpers.report(
-            ctx,
-            node,
+          ctx.report(
             diagnostics.NUXT0008({
               why: "Nuxt images should declare dimensions or responsive sizes.",
               fix: "Add width/height for fixed images or sizes for responsive images.",
             }),
-            {
-              ruleId: "nuxt-image/prefer-responsive-dimensions",
-              severity: "warn",
-              category: "images",
-            },
+            { range: ctx.range(node) },
           );
         },
       },
@@ -406,18 +388,12 @@ export const preferNuxtPictureForFormats = createRule({
           const format = ctx.helpers.getStaticVueAttributeValue(node, "format");
           if (!format || !/(webp|avif)/i.test(format) || isUnoptimizedRemoteImage(ctx, node))
             return;
-          ctx.helpers.report(
-            ctx,
-            node,
+          ctx.report(
             diagnostics.NUXT0007({
               why: `This <NuxtImg> serves only ${format}, with no fallback for browsers that cannot decode it.`,
               fix: 'Use <NuxtPicture format="avif,webp">, which adds a fallback <img>.',
             }),
-            {
-              ruleId: "nuxt-image/prefer-nuxtpicture-for-formats",
-              severity: "info",
-              category: "images",
-            },
+            { range: ctx.range(node) },
           );
         },
       },

@@ -253,18 +253,12 @@ export const noPersonalizedCachedHandler = createRule({
             (read) => !hasMeaningfulCacheControl(node, read),
           );
           if (!read) continue;
-          ctx.helpers.report(
-            ctx,
-            node,
+          ctx.report(
             diagnostics.NUXT0062({
               why: `This cached handler reads ${read.label} from the request. Nitro keeps only the headers listed in varies while retaining the original event.context, so the cached response can omit request data or reuse one visitor's data for another.`,
               fix: "Avoid caching personalized responses. For responses that depend only on known request headers, list each of those headers in varies.",
             }),
-            {
-              ruleId: "nuxthub/no-personalized-cached-handler",
-              severity: "error",
-              category: "cache",
-            },
+            { range: ctx.range(node) },
           );
         }
         if (!cachedCalls.length) reportRouteRuleCache(ctx, program);
@@ -298,17 +292,13 @@ function reportRouteRuleCache(ctx: RuleContext, program: Program) {
     .at(0);
   if (!uncovered) return;
   const { route: cached, read, swr } = uncovered;
-  ctx.helpers.report(
-    ctx,
-    call,
+  ctx.report(
     diagnostics.NUXT0062({
       why: `This handler reads ${read.label} from the request, and the route rules for ${cached.route} (${cached.patterns.join(", ")}) set \`${swr ? "swr" : "cache"}\`, so Nitro wraps it in cachedEventHandler. Nitro keeps only the headers listed in cache.varies while retaining the original event.context, so the cached response can omit request data or reuse one visitor's data for another.`,
       fix: "Exclude the route from the cache with `cache: false`, or list the headers the response depends on in the rule's `cache.varies`.",
     }),
     {
-      ruleId: "nuxthub/no-personalized-cached-handler",
-      severity: "error",
-      category: "cache",
+      range: ctx.range(call),
       confidence: "manifest-backed",
       evidence: [
         {
@@ -454,18 +444,12 @@ export const preferCachedEventHandler = createRule({
           })
         )
           return;
-        ctx.helpers.report(
-          ctx,
-          call,
+        ctx.report(
           diagnostics.NUXT0063({
             why: "This handler queries content, a database, KV, or an upstream API on every request and reads nothing from the request, so its response may be the same for every visitor.",
             fix: "If the response is shared across visitors, wrap it in cachedEventHandler(handler, { maxAge }) or add a cache route rule.",
           }),
-          {
-            ruleId: "nuxthub/prefer-cached-event-handler",
-            severity: "info",
-            category: "cache",
-          },
+          { range: ctx.range(call) },
         );
       },
     };

@@ -29,18 +29,12 @@ const noRawThirdPartyScriptTag = createRule({
           if (node.tag !== "script") return;
           const src = ctx.helpers.getStaticVueAttributeValue(node, "src");
           if (!src || src.startsWith("/") || src.startsWith("./")) return;
-          ctx.helpers.report(
-            ctx,
-            node,
+          ctx.report(
             diagnostics.NUXT0010({
               why: "Raw third-party script tags bypass Nuxt Scripts loading, consent, and trigger controls.",
               fix: "Load third-party scripts through Nuxt Scripts with an explicit trigger and consent policy.",
             }),
-            {
-              ruleId: "nuxt-scripts/no-raw-third-party-script-tag",
-              severity: "warn",
-              category: "scripts",
-            },
+            { range: ctx.range(node) },
           );
         },
       },
@@ -76,18 +70,12 @@ export const noThirdPartyUseHeadScript = createRule({
       CallExpression(node) {
         if (!ctx.helpers.isCall(node, "useHead")) return;
         if (!hasThirdPartyScriptEntry(node.arguments.at(0), ctx.file.text)) return;
-        ctx.helpers.report(
-          ctx,
-          node,
+        ctx.report(
           diagnostics.NUXT0012({
             why: "Third-party scripts loaded through useHead bypass Nuxt Scripts controls.",
             fix: "Use Nuxt Scripts with an explicit trigger and consent policy.",
           }),
-          {
-            ruleId: "nuxt-scripts/no-third-party-usehead-script",
-            severity: "warn",
-            category: "scripts",
-          },
+          { range: ctx.range(node) },
         );
       },
     };
@@ -267,18 +255,12 @@ const noThirdPartyConfigScript = createRule({
         if (name !== "script") return;
         const snippet = ctx.file.text.slice(node.start, node.end);
         if (!/https?:\/\//.test(snippet)) return;
-        ctx.helpers.report(
-          ctx,
-          node,
+        ctx.report(
           diagnostics.NUXT0011({
             why: "Third-party scripts configured in app.head bypass Nuxt Scripts loading controls.",
             fix: "Move this script to Nuxt Scripts configuration or a registry script.",
           }),
-          {
-            ruleId: "nuxt-scripts/no-third-party-config-script",
-            severity: "warn",
-            category: "scripts",
-          },
+          { range: ctx.range(node) },
         );
       },
     };
