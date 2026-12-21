@@ -156,12 +156,6 @@ async function readConfigFile(file: string): Promise<DoctorConfig | undefined> {
     const parse = (await import("confbox"))[parser];
     return parse<DoctorConfig>(await readFile(file, "utf8"));
   }
-  if (ext === ".ts" || ext === ".mts" || ext === ".cts") {
-    const { createJiti } = await import("jiti");
-    const jiti = createJiti(import.meta.url, { moduleCache: false });
-    const config = await jiti.import<DoctorConfig | (() => DoctorConfig)>(file, { default: true });
-    return typeof config === "function" ? config() : config;
-  }
   const url = pathToFileURL(file);
   url.search = `_${++importCounter}`;
   const mod = await import(url.href);

@@ -136,18 +136,12 @@ catalogs:
     confbox:
       specifier: ^0.2.4
       version: 0.2.4
-    consola:
-      specifier: ^3.4.2
-      version: 3.4.2
     defu:
       specifier: ^6.1.7
       version: 6.1.7
     ignore:
       specifier: ^7.0.14
       version: 7.0.17
-    jiti:
-      specifier: ^2.7.0
-      version: 2.7.0
     mdast-util-from-markdown:
       specifier: ^2.1.0
       version: 2.1.0
@@ -242,18 +236,12 @@ importers:
       '@typescript-eslint/parser':
         specifier: catalog:analysis
         version: 8.75.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3)
-      confbox:
-        specifier: catalog:prod
-        version: 0.2.4
       eslint:
         specifier: catalog:analysis
         version: 10.17.0(jiti@2.7.0)(supports-color@10.2.2)
       eslint-plugin-vue:
         specifier: catalog:analysis
         version: 10.13.0(@typescript-eslint/parser@8.75.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3))(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(vue-eslint-parser@10.5.1(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2))
-      jiti:
-        specifier: catalog:prod
-        version: 2.7.0
       oxc-parser:
         specifier: catalog:analysis
         version: 0.162.0
@@ -294,9 +282,9 @@ importers:
       cac:
         specifier: ^7.0.0
         version: 7.1.1
-      consola:
+      confbox:
         specifier: catalog:prod
-        version: 3.4.2
+        version: 0.2.4
       defu:
         specifier: catalog:prod
         version: 6.1.7

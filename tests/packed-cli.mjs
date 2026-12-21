@@ -645,10 +645,8 @@ function verifyExports() {
   assert.deepEqual(Object.keys(manifest.dependencies).sort(), [
     "@shadcn/lint",
     "@typescript-eslint/parser",
-    "confbox",
     "eslint",
     "eslint-plugin-vue",
-    "jiti",
     "oxc-parser",
     "typescript",
     "vue-eslint-parser",

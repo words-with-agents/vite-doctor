@@ -28,6 +28,11 @@ test.each([
   ["doctor.config.mjs", 'export default { extends: ["test/strict"] };'],
   ["doctor.config.cjs", 'module.exports = { extends: ["test/strict"] };'],
   ["doctor.config.mts", 'export default { extends: ["test/strict"] };'],
+  ["doctor.config.cts", 'module.exports = { extends: ["test/strict"] };'],
+  [
+    "doctor.config.ts",
+    'export default (): { extends: string[] } => ({ extends: ["test/strict"] });',
+  ],
   [".config/doctor.config.mjs", 'export default { extends: ["test/strict"] };'],
 ])("discovers %s by default", async (file, source) => {
   const root = fixture({ [file]: source });
@@ -47,10 +52,11 @@ test.each([
   }
 });
 
-test("plain Node CLI transforms TypeScript enums in explicit configs", () => {
+test("plain Node CLI strips TypeScript types in explicit configs", () => {
   const cwd = fixture({
     "package.json": '{"type":"module"}',
-    "doctor.config.ts": 'enum Mode { Auto = "auto" }; export default { extends: Mode.Auto }',
+    "doctor.config.ts":
+      'const extend: string = "auto"; export default { extends: extend as "auto" }',
   });
   const cli = fileURLToPath(new URL("../../dist/cli.mjs", import.meta.url));
   const output = execFileSync(
