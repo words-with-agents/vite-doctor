@@ -61,10 +61,7 @@ export const noUselessTemplateAttributes = createRule({
                 fix: slotKey ? `Remove \`${name}\` from the slot template.` : fixFor(prop, name),
               }),
               {
-                ruleId: RULE_ID,
                 severity: "warn",
-                category: "template",
-                file: ctx.file.path,
                 range: ctx.range(prop.loc.start.offset, prop.loc.end.offset),
               },
             );

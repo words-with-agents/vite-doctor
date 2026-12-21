@@ -72,10 +72,7 @@ export const preferTrueAttributeShorthand = createRule({
               fix: `Use ${argumentName}.`,
             }),
             {
-              ruleId: RULE_ID,
               severity: "info",
-              category: "template",
-              file: ctx.file.path,
               range: ctx.range(attribute),
               fix: {
                 kind: "suggestion",

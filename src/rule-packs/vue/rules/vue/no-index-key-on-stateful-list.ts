@@ -103,10 +103,7 @@ export const noIndexKeyOnStatefulList = createRule({
                 : `Bind :key to a stable, unique field of the item instead of the index "${indexAlias}". Doctor found no id field on the item to name here.`,
             }),
             {
-              ruleId: RULE_ID,
               severity: "warn",
-              category: "template",
-              file: ctx.file.path,
               range: ctx.range(key),
               ...statefulReportOptions(stateful),
             },

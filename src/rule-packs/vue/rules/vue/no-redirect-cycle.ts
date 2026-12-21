@@ -108,13 +108,7 @@ function report(
       why: `These route records redirect in a cycle: ${chain}. vue-router follows a record redirect by resolving its target and following that record's redirect in turn, with no limit, so navigating to any of these paths recurses until the call stack overflows.`,
       fix: "Point one redirect at a record that renders a component, or remove the redirect that closes the cycle.",
     }),
-    {
-      ruleId: RULE_ID,
-      severity: ctx.severity,
-      category: "routing",
-      file: ctx.file.path,
-      ...location,
-    },
+    location,
   );
 }
 

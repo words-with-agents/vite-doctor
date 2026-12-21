@@ -78,13 +78,7 @@ export const requireUsePrefix = createRule({
               why: `${exported.name}() calls ${signal.name}(), which only works during component setup or inside another composable, but its name does not start with "use".`,
               fix: `Rename ${exported.name} to a use-prefixed name such as ${suggestion} and update its callers so it is only called from setup or another composable.`,
             }),
-            {
-              ruleId: RULE_ID,
-              severity: ctx.severity,
-              category: "composables",
-              file: ctx.file.path,
-              range: ctx.range(exported.nameNode),
-            },
+            { range: ctx.range(exported.nameNode) },
           );
         }
       },

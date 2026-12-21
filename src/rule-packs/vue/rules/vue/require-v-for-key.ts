@@ -85,10 +85,7 @@ export const requireVForKey = createRule({
               fix: `Bind :key on <${node.tag} v-for> to a stable, unique field of the item, such as ${keyExpression ? `:key="${keyExpression}"` : "its id"}. Do not key it by the v-for index, which keeps the same problem.`,
             }),
             {
-              ruleId: RULE_ID,
               severity: "warn",
-              category: "template",
-              file: ctx.file.path,
               range: ctx.range(vFor),
               ...statefulReportOptions(stateful),
               ...(stateful.reason === "transition" ? { confidence: "proven" as const } : {}),

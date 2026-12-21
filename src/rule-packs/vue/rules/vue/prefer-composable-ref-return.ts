@@ -38,13 +38,7 @@ export const preferComposableRefReturn = createRule({
             why: "A reactive object property read in a composable's return statement is read once when the composable returns. If it holds a primitive, the caller gets a copy that never updates.",
             fix: "Return individual ref/computed values or toRefs(state) so callers can destructure safely.",
           }),
-          {
-            ruleId: "vue/reactivity/prefer-composable-ref-return",
-            severity: ctx.severity,
-            category: "reactivity",
-            file: ctx.file.path,
-            range: ctx.range(argument),
-          },
+          { range: ctx.range(argument) },
         );
       },
     };

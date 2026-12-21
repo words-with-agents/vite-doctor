@@ -70,7 +70,7 @@ export const noVIfWithVFor = createRule({
                 why: 'In Vue 3, `v-if` has higher precedence than `v-for` on the same element, so the condition runs before the loop and cannot see the loop variable. A condition such as `v-if="item.active"` reads an undefined `item` and throws during render or hides the whole list instead of filtering it.',
                 fix: 'Loop over a filtered computed (`const activeItems = computed(() => items.value.filter((item) => item.active))`), or move `v-for` to a wrapping `<template v-for="item in items">` and keep `v-if` on the inner element.',
               }),
-              { ruleId: RULE_ID, file: ctx.file.path, range: ctx.range(prop), fix: null },
+              { range: ctx.range(prop), fix: null },
             );
           }
         },
