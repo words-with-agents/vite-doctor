@@ -363,3 +363,64 @@ test("a rule reading a released source after an edit cannot cache the edited res
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("uncached non-Vue rules parse lazily on warm cache only when AST is read", async () => {
+  const root = mkdtempSync(join(tmpdir(), "doctor-lazy-warm-ast-"));
+  const { hasLoadedSourceAst, hasParsedScript, parseSourceFiles } =
+    await import("../../src/core/internal/facts.ts");
+  const { runFileRules } = await import("../../src/core/internal/rule-execution.ts");
+  let sawLoadedAstOnEarlyExit: boolean | undefined;
+  let sawProgramType: string | undefined;
+  const earlyExitRule = createRule({
+    meta: {
+      id: "fixture/uncached-early-exit",
+      title: "Uncached early exit",
+      category: "fixture",
+      severity: "warn",
+      cacheScope: "none",
+    },
+    create(ctx) {
+      if (ctx.file.relativePath !== "src/a.ts") return;
+      if (!hasParsedScript(ctx.file)) return;
+      sawLoadedAstOnEarlyExit = hasLoadedSourceAst(ctx.file);
+    },
+  });
+  const readsAstRule = createRule({
+    meta: {
+      id: "fixture/uncached-reads-ast",
+      title: "Uncached reads AST",
+      category: "fixture",
+      severity: "warn",
+      cacheScope: "none",
+    },
+    create(ctx) {
+      if (ctx.file.relativePath !== "src/b.ts") return;
+      sawProgramType = ctx.file.scriptAst?.type;
+      ctx.report(allDiagnostics.DOC9999({ why: "Read script AST.", fix: "Keep it." }), {
+        range: ctx.range(0, 1),
+      });
+    },
+  });
+  const pack = fixtureExtension("fixture/lazy-warm", earlyExitRule, readsAstRule);
+  try {
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "package.json"), JSON.stringify({ type: "module" }));
+    writeFileSync(join(root, "src/a.ts"), "export const a = 1;\n");
+    writeFileSync(join(root, "src/b.ts"), "export const b = 2;\n");
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const options = { root, cache: true, extensions: [pack], rules: "fixture/" };
+    const cold = await runViteDoctor(options);
+    expect(cold.diagnostics.map((d) => d.ruleId)).toEqual(["fixture/uncached-reads-ast"]);
+
+    sawLoadedAstOnEarlyExit = undefined;
+    sawProgramType = undefined;
+    const warm = await createScanSession(options);
+    await parseSourceFiles(warm);
+    await runFileRules(warm);
+    expect(sawLoadedAstOnEarlyExit).toBe(false);
+    expect(sawProgramType).toBe("Program");
+    expect(warm.diagnostics.map((d) => d.ruleId)).toEqual(["fixture/uncached-reads-ast"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

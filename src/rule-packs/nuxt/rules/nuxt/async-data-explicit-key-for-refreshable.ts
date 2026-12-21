@@ -82,6 +82,7 @@ export const asyncDataExplicitKeyForRefreshable = createRule({
     docsUrl: "https://nuxt.com/docs/4.x/api/utils/refresh-nuxt-data",
     cacheScope: "none",
     requires: { script: true, nuxt: true, crossFile: true },
+    prefilter: { names: ["refreshNuxtData"] },
   },
   async create(ctx) {
     const nuxt = ctx.project.nuxt;

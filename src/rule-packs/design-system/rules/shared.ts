@@ -9,6 +9,7 @@ import type { LintMessage } from "./shadcn-runner.js";
 import { basename, relative } from "pathe";
 import { hasOgImageTemplateRegistration } from "../../nuxt/rules/nuxt/og-image-template.js";
 import type { DoctorDiagnosticHandle } from "../../../core/diagnostics.js";
+import { hasParsedScript } from "../../../core/internal/facts.js";
 import { designSystemDiagnosticRegistry } from "../diagnostics.js";
 import {
   designSystemCopy,
@@ -134,7 +135,7 @@ interface FileRun {
 
 export async function runDesignSystemRule(ctx: RuleContext, options: DesignSystemRuleOptions) {
   const sfc = ctx.file.path.endsWith(".vue") ? ctx.file.sfc : undefined;
-  if (!sfc && ctx.file.scriptAst?.type !== "Program") return;
+  if (!sfc && !hasParsedScript(ctx.file)) return;
   if (await isOgImageTemplate(ctx)) return;
   const nuxtUi = nuxtUiColors(ctx);
   const styles =

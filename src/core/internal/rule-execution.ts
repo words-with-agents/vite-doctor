@@ -267,7 +267,7 @@ async function runFileRulePass(
         pending.push({ index, config });
       }
       if (!pending.length) continue;
-      await loadSourceFile(file);
+      if (file.isVueSfc || sourceShape(file) === undefined) await loadSourceFile(file);
       const before = projectSnapshot(session.project);
       const visitors: RuleVisitor[] = [];
       const runs: Array<{ index: number; run: RuleRun; reportedBefore: number }> = [];
@@ -294,7 +294,10 @@ async function runFileRulePass(
         assertKnownRuleHooks(rule, visitor);
         visitors.push(timing ? timeVisitor(visitor, timing) : visitor);
       }
-      if (visitors.length > 0) await runVisitors(visitors, file);
+      if (visitors.length > 0) {
+        await loadSourceFile(file);
+        await runVisitors(visitors, file);
+      }
       const mutated = projectChanged(session.project, before);
       for (const { index, run, reportedBefore } of runs) {
         const key = keys[index];

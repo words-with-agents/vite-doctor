@@ -46,6 +46,7 @@ export const noPrivateRuntimeConfigInClient = createRule({
     docsUrl: "https://nuxt.com/docs/4.x/guide/going-further/runtime-config#reading",
     cacheScope: "none",
     requires: { script: true, nuxt: true, crossFile: true },
+    prefilter: { names: ["useRuntimeConfig"] },
   },
   async create(ctx) {
     const nuxt = ctx.project.nuxt;

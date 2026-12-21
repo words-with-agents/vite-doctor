@@ -192,6 +192,11 @@ export function loadedSourceText(handle: SourceFileHandle | undefined): string |
   return handle ? sourceStates.get(handle)?.text : undefined;
 }
 
+/** Whether a file's ASTs are currently parsed and held in memory. */
+export function hasLoadedSourceAst(handle: SourceFileHandle | undefined): boolean {
+  return Boolean(handle && sourceStates.get(handle)?.parsed);
+}
+
 /** Keeps a file's loaded ASTs and text alive until the returned releaser runs. */
 export function pinSourceFile(handle: SourceFileHandle): () => void {
   const state = sourceStates.get(handle);
@@ -281,6 +286,13 @@ export function sourceShape(handle: SourceFileHandle): number | undefined {
   return state ? state.shape : 0;
 }
 
+/** Whether the file has a parsed script AST, answered from its cached shape without re-parsing. */
+export function hasParsedScript(handle: SourceFileHandle): boolean {
+  const state = sourceStates.get(handle);
+  if (state?.shape !== undefined) return (state.shape & sourceShapeFlags.script) !== 0;
+  return handle.scriptAst?.type === "Program";
+}
+
 export function sourceHasParserGap(handle: SourceFileHandle): boolean {
   const state = sourceStates.get(handle);
   const gaps = state?.parsed?.gaps ?? state?.cachedGaps;
@@ -343,7 +355,14 @@ function createSourceHandle(
 ): SourceFileHandle {
   const absolute = file.path;
   const parsed = () => {
-    if (!state.parsed) throw new Error(`Doctor read ${file.displayPath} before parsing it.`);
+    if (!state.parsed) {
+      if (!handle.isVueSfc && state.shape !== undefined) {
+        state.parsed = parseScriptSourceSync(state.entry, handle.text);
+        state.cachedGaps ??= state.parsed.gaps;
+      } else {
+        throw new Error(`Doctor read ${file.displayPath} before parsing it.`);
+      }
+    }
     return state.parsed;
   };
   const project =
@@ -398,29 +417,16 @@ function createSourceHandle(
   return handle;
 }
 
-async function parseSource(file: ScanFileEntry, text: string, hash: string): Promise<ParsedSource> {
+function parseScriptSourceSync(file: ScanFileEntry, text: string): ParsedSource {
   const absolute = file.path;
   const gaps: EvidenceGap[] = [];
-  const isVueSfc = absolute.endsWith(".vue");
-  if (isVueSfc && !text.trim())
-    return { sfc: undefined, scriptAst: null, templateAst: null, shape: 0, gaps };
-  const sfc = isVueSfc ? await parseOptionalSfc(absolute, text, hash) : undefined;
-  if (sfc?.errors.length) {
-    gaps.push({
-      source: "vue-sfc-parser",
-      message: `Cannot fully parse ${file.displayPath}: ${sfc.errors.join("; ")}. Check the component syntax and parser support, then rerun Doctor.`,
-      files: [absolute],
-    });
-  }
-  const parsedScript = isVueSfc
-    ? parseVueScriptsResult(absolute, sfc?.descriptor, text)
-    : text.trim()
-      ? parseScriptResult(absolute, text, langFromFile(absolute), { astType: "ts" })
-      : undefined;
+  const parsedScript = text.trim()
+    ? parseScriptResult(absolute, text, langFromFile(absolute), { astType: "ts" })
+    : undefined;
   if (
     parsedScript?.errors.length &&
     parsedScript.incomplete &&
-    (isVueSfc || ["js", "jsx", "ts", "tsx"].includes(detectLang(absolute)))
+    ["js", "jsx", "ts", "tsx"].includes(detectLang(absolute))
   ) {
     gaps.push({
       source: "script-parser",
@@ -429,11 +435,37 @@ async function parseSource(file: ScanFileEntry, text: string, hash: string): Pro
     });
   }
   const scriptAst = parsedScript?.ast ?? null;
+  const shape =
+    (scriptAst ? sourceShapeFlags.script : 0) | (!parsedScript ? sourceShapeFlags.noScript : 0);
+  return { sfc: undefined, scriptAst, templateAst: null, shape, gaps };
+}
+
+async function parseSource(file: ScanFileEntry, text: string, hash: string): Promise<ParsedSource> {
+  const absolute = file.path;
+  const isVueSfc = absolute.endsWith(".vue");
+  if (!isVueSfc) return parseScriptSourceSync(file, text);
+  const gaps: EvidenceGap[] = [];
+  if (!text.trim()) return { sfc: undefined, scriptAst: null, templateAst: null, shape: 0, gaps };
+  const sfc = await parseOptionalSfc(absolute, text, hash);
+  if (sfc?.errors.length) {
+    gaps.push({
+      source: "vue-sfc-parser",
+      message: `Cannot fully parse ${file.displayPath}: ${sfc.errors.join("; ")}. Check the component syntax and parser support, then rerun Doctor.`,
+      files: [absolute],
+    });
+  }
+  const parsedScript = parseVueScriptsResult(absolute, sfc?.descriptor, text);
+  if (parsedScript.errors.length && parsedScript.incomplete) {
+    gaps.push({
+      source: "script-parser",
+      message: `Cannot parse ${file.displayPath}: ${parsedScript.errors.join("; ")}. Check the source syntax and parser support, then rerun Doctor.`,
+      files: [absolute],
+    });
+  }
+  const scriptAst = parsedScript.ast ?? null;
   const templateAst = sfc?.getTemplateAst() ?? null;
   const descriptor = sfc?.errors.length === 0 ? sfc.descriptor : undefined;
-  const scriptAbsent = isVueSfc
-    ? descriptor && !descriptor.script && !descriptor.scriptSetup
-    : !parsedScript;
+  const scriptAbsent = descriptor && !descriptor.script && !descriptor.scriptSetup;
   const shape =
     (sfc ? sourceShapeFlags.sfc : 0) |
     (scriptAst ? sourceShapeFlags.script : 0) |
