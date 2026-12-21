@@ -129,8 +129,16 @@ test("generates rule and diagnostic pages for every package diagnostic code", as
     const document = getRuleDocuments().find((entry) => entry.id === rule.meta.id)!;
     expect(document.framework).toBe("package");
     const source = await rulesCollectionSource.getItem(document.key);
-    if (rule.meta.id === "package/no-stale-agent-docs")
-      expect(source).toContain("--extends auto,package/strict --rules package/no-stale-agent-docs");
+    if (
+      [
+        "package/no-stale-agent-docs",
+        "package/no-unused-catalog-entry",
+        "package/no-duplicate-catalog-entry",
+      ].includes(rule.meta.id)
+    )
+      expect(source).toContain(`--extends auto,package/strict --rules ${rule.meta.id}`);
+    else if (rule.meta.id === "package/prefer-named-catalogs")
+      expect(source).toContain('"package/prefer-named-catalogs": "warn"');
     else if (rule.meta.id === "package/agent-areas")
       expect(source).toContain('"package/agent-areas": ["warn", { "areas"');
     else if (rule.meta.id === "package/chokepoints")

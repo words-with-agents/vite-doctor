@@ -22,6 +22,8 @@ const optInSetup: Record<string, string> = {
     'This opt-in rule is in no preset, `strict` included. Turn it on with `"rules": { "typescript/strict/no-divergent-guards": "warn" }` in `doctor.config.json`. See the [TypeScript guide](/typescript#same-name-guards-that-accept-different-inputs) for which guards Doctor reads and how it picks the one to match.',
   "typescript/strict/no-repeated-safety-reason":
     'This opt-in rule is in no preset, `strict` included. Turn it on with `"rules": { "typescript/strict/no-repeated-safety-reason": "warn" }` in `doctor.config.json`, or pass `["warn", { "max": 3 }]` to allow a reason up to three times per file. See the [TypeScript guide](/typescript#write-a-safety-reason-for-each-assertion).',
+  "package/prefer-named-catalogs":
+    'Enable this opt-in rule with `"rules": { "package/prefer-named-catalogs": "warn" }` in `doctor.config.json`. See the [Package guide](/package#pnpm-catalogs).',
   "package/agent-areas":
     'This opt-in rule is in no preset, `strict` included, and does nothing until you configure the area map. Turn it on with `"rules": { "package/agent-areas": ["warn", { "areas": [{ "name": "core", "paths": ["src/core/**"], "doc": "docs/core.md", "check": "test:core" }] }] }` in `doctor.config.json`. See the [Package guide](/package#agent-docs) for the fields.',
   "package/chokepoints":
@@ -213,6 +215,8 @@ function renderUsefulLink(link: RuleUsefulLink) {
 export const strictOnlyRulePresets: ReadonlyMap<string, string> = new Map([
   ["vite/imports/no-barrel-files", "vite/strict"],
   ["package/no-stale-agent-docs", "package/strict"],
+  ["package/no-unused-catalog-entry", "package/strict"],
+  ["package/no-duplicate-catalog-entry", "package/strict"],
   ["nuxt-image/prefer-nuxtimg", "nuxt-image/strict"],
   ["nuxt-image/prefer-nuxtpicture-for-formats", "nuxt-image/strict"],
 ]);

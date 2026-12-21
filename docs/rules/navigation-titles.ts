@@ -161,6 +161,7 @@ export const ruleNavigationTitles: Record<string, string> = {
   "package/no-required-optional-peer": "Optional peers",
   "package/optional-peer-import-in-try": "Optional import()",
   "package/no-pinned-singleton": "Pinned singletons",
+  "package/no-invalid-catalog": "Broken catalog refs",
   "package/no-unforwarded-peer": "Forwarded peers",
   "package/no-duplicate-singleton": "Duplicate singletons",
   "package/no-condition-after-default": "Default condition",
@@ -169,6 +170,9 @@ export const ruleNavigationTitles: Record<string, string> = {
   "package/agent-areas": "Agent areas",
   "package/chokepoints": "Chokepoints",
   "package/boundaries": "Boundaries",
+  "package/no-unused-catalog-entry": "Unused entries",
+  "package/no-duplicate-catalog-entry": "Duplicate entries",
+  "package/prefer-named-catalogs": "Named catalogs",
   "package/no-migrated-import": "Migrated imports",
 
   "mcp/tools/require-annotation-title": "Annotation titles",

@@ -21,6 +21,7 @@ export interface PackageManifest {
   peerDependenciesMeta?: Record<string, { optional?: boolean }>;
   devDependencies?: Record<string, string>;
   packageManager?: unknown;
+  pnpm?: unknown;
   scripts?: unknown;
 }
 

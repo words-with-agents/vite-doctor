@@ -1,4 +1,4 @@
-import { defineDoctorDiagnostics } from "../../core/diagnostics.js";
+import { defineDoctorDiagnostics, ruleReporter } from "../../core/diagnostics.js";
 
 export const packageDiagnosticEntries = [
   { code: "PKG0001", ruleId: "package/no-phantom-dependencies" },
@@ -18,8 +18,13 @@ export const packageDiagnosticEntries = [
   { code: "PKG0016", ruleId: "package/boundaries" },
   { code: "PKG0017", ruleId: "package/boundaries" },
   { code: "PKG0018", ruleId: "package/no-migrated-import" },
+  { code: "PKG0019", ruleId: "package/no-invalid-catalog" },
+  { code: "PKG0020", ruleId: "package/no-unused-catalog-entry" },
+  { code: "PKG0021", ruleId: "package/no-duplicate-catalog-entry" },
+  { code: "PKG0022", ruleId: "package/prefer-named-catalogs" },
 ] as const;
 
 const packageDiagnosticRegistry = defineDoctorDiagnostics(packageDiagnosticEntries);
 
 export const diagnostics = packageDiagnosticRegistry.diagnostics;
+export const report = ruleReporter(packageDiagnosticRegistry);

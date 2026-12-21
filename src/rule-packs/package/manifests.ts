@@ -1,7 +1,7 @@
 import { matchesGlob } from "node:path";
 import { dirname, relative, resolve } from "pathe";
 import { valid } from "semver";
-import { parse } from "yaml";
+import { parse, parseDocument } from "yaml";
 import type { Program } from "oxc-parser";
 import { unwrapExpression, TYPE_AND_PARENS, type Node, type NodeOf } from "../../core/ast.js";
 import { parseScriptSync } from "../../core/internal/script.js";
@@ -31,6 +31,12 @@ export interface PackageWorkspace {
   root: string;
   /** Every workspace package, private ones included. */
   packages: WorkspaceManifest[];
+  pnpm?: {
+    file: string;
+    text: string;
+    document: ReturnType<typeof parseDocument>;
+    overrides?: unknown;
+  };
   /** pnpm catalogs by name; the default catalog is `default`. */
   catalogs: Map<string, Record<string, string>>;
 }
@@ -50,8 +56,11 @@ export function packageWorkspace(ctx: RuleContext): PackageWorkspace {
     if (dirname(directory) === directory) break;
   }
   const roots = new Set((project.workspacePackages ?? [{ root: "." }]).map((item) => item.root));
-  const workspaceText = ctx.fs.readText(resolve(root, "pnpm-workspace.yaml"));
-  const config: unknown = workspaceText === undefined ? undefined : parse(workspaceText);
+  const file = resolve(root, "pnpm-workspace.yaml");
+  const text = ctx.fs.readText(file);
+  const pnpm = text === undefined ? undefined : { file, text, document: parseDocument(text) };
+  if (pnpm?.document.errors.length) throw pnpm.document.errors[0];
+  const config: unknown = pnpm?.document.toJS();
   if (isRecord(config) && Array.isArray(config.packages)) {
     const patterns = config.packages.filter(
       (pattern): pattern is string => typeof pattern === "string",
@@ -74,16 +83,18 @@ export function packageWorkspace(ctx: RuleContext): PackageWorkspace {
     if (text === undefined) return [];
     return [{ root: packageRoot, file, text, manifest: parsePackageManifest(JSON.parse(text)) }];
   });
-  const workspace = { root, packages, catalogs: readCatalogs(ctx, root) };
+  const workspace = {
+    root,
+    packages,
+    pnpm: pnpm && { ...pnpm, overrides: isRecord(config) ? config.overrides : undefined },
+    catalogs: readCatalogs(config),
+  };
   ctx.cache.set(key, workspace);
   return workspace;
 }
 
-function readCatalogs(ctx: RuleContext, root: string): Map<string, Record<string, string>> {
+function readCatalogs(value: unknown): Map<string, Record<string, string>> {
   const catalogs = new Map<string, Record<string, string>>();
-  const text = ctx.fs.readText(resolve(root, "pnpm-workspace.yaml"));
-  if (text === undefined) return catalogs;
-  const value: unknown = parse(text);
   if (!isRecord(value)) return catalogs;
   const add = (name: string, entries: unknown) => {
     if (!isRecord(entries)) return;
@@ -96,6 +107,19 @@ function readCatalogs(ctx: RuleContext, root: string): Map<string, Record<string
   if (isRecord(value.catalogs))
     for (const [name, entries] of Object.entries(value.catalogs)) add(name, entries);
   return catalogs;
+}
+
+export function catalogName(specifier: string) {
+  return specifier.startsWith("catalog:")
+    ? specifier.slice("catalog:".length) || "default"
+    : undefined;
+}
+
+export function catalogSpecifier(workspace: PackageWorkspace, catalog: string, name: string) {
+  const entries = workspace.catalogs.get(catalog);
+  if (!entries || !Object.hasOwn(entries, name)) return;
+  const entry = entries[name];
+  return entry.startsWith("catalog:") ? undefined : entry;
 }
 
 export interface ResolvedSpecifier {
@@ -116,10 +140,10 @@ export function publishedRange(
   name: string,
   specifier: string,
 ): ResolvedSpecifier | undefined {
-  if (specifier.startsWith("catalog:")) {
-    const catalog = specifier.slice("catalog:".length) || "default";
-    const entry = workspace.catalogs.get(catalog)?.[name];
-    if (entry === undefined || entry.startsWith("catalog:")) return undefined;
+  const catalog = catalogName(specifier);
+  if (catalog) {
+    const entry = catalogSpecifier(workspace, catalog, name);
+    if (entry === undefined) return undefined;
     const resolved = publishedRange(workspace, name, entry);
     return (
       resolved && {
@@ -169,6 +193,7 @@ export function manifestPropertyRange(
   file: string,
   text: string,
   path: readonly (string | number)[],
+  target: "property" | "value" = "property",
 ): SourceRange | undefined {
   const key = `package:manifest-source:${file}`;
   let program = ctx.cache.get<Program>(key);
@@ -198,7 +223,7 @@ export function manifestPropertyRange(
         member.type === "Property" && member.key.type === "Literal" && member.key.value === name,
     );
     if (property?.type !== "Property") return;
-    if (last) return range(property);
+    if (last) return range(target === "value" ? property.value : property);
     value = property.value;
   }
 }
