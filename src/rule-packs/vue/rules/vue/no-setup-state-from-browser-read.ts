@@ -32,6 +32,7 @@ export const noSetupStateFromBrowserRead = createRule({
     fixable: "suggestion",
     docsUrl: "https://vuejs.org/guide/scaling-up/ssr.html#hydration-mismatch",
     requires: { script: true, vue: true },
+    prefilter: { names: ["ref", "shallowRef", "reactive", "shallowReactive", "computed"] },
   },
   create(ctx) {
     if (ctx.helpers.isNuxtServerFile(ctx.file.relativePath)) return;

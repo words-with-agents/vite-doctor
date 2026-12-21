@@ -20,6 +20,7 @@ export const noPlainEnvInAppCode = createRule({
     docsUrl: "https://nuxt.com/docs/4.x/guide/going-further/runtime-config#environment-variables",
     cacheScope: "none",
     requires: { script: true, nuxt: true, crossFile: true },
+    prefilter: { names: ["process"] },
   },
   create(ctx) {
     const evidence = createNuxtRuntimeEvidence(ctx);

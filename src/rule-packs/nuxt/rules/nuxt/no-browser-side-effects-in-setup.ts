@@ -21,6 +21,7 @@ export const noBrowserSideEffectsInSetup = createRule({
       "https://nuxt.com/docs/4.x/guide/best-practices/hydration#third-party-libraries-with-side-effects",
     cacheScope: "none",
     requires: { script: true, nuxt: true, crossFile: true },
+    prefilter: { names: ["localStorage", "sessionStorage", "document"] },
   },
   async create(ctx) {
     if (

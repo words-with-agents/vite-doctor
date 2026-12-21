@@ -17,6 +17,7 @@ import {
   isNuxtRuntimeFile,
   report,
   rendersOnServer,
+  walkScriptLocal,
 } from "./shared.js";
 import {
   coercedPropertyKey,
@@ -49,7 +50,8 @@ export const noTimeDependentRenderWithoutNuxtTimeOrClientOnly = createRule({
       !isNuxtRuntimeFile(ctx) ||
       isClientOnlyPath(ctx.file.relativePath) ||
       ctx.helpers.isNuxtServerFile(ctx.file.relativePath) ||
-      !rendersOnServer(ctx)
+      !rendersOnServer(ctx) ||
+      !hasCandidateTimeCall(ctx)
     )
       return;
     const mounts = ctx.file.relativePath.endsWith(".vue")
@@ -76,6 +78,17 @@ export const noTimeDependentRenderWithoutNuxtTimeOrClientOnly = createRule({
     return { CallExpression: visit, NewExpression: visit };
   },
 });
+
+function hasCandidateTimeCall(ctx: RuleContext): boolean {
+  let found = false;
+  walkScriptLocal(ctx.file.scriptAst, (node) => {
+    if (found) return;
+    if (node.type !== "CallExpression" && node.type !== "NewExpression") return;
+    const name = ctx.helpers.getCalleeName(node);
+    if (name === "Date.now" || name === "Math.random" || isNewDate(node)) found = true;
+  });
+  return found;
+}
 
 function isInsideUseStateInitializer(ctx: RuleContext, node: Node): boolean {
   let parent = parentOf(node);

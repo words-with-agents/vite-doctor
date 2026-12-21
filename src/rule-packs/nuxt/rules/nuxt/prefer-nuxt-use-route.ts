@@ -12,6 +12,7 @@ export const preferNuxtUseRoute = createRule({
     fixable: "suggestion",
     docsUrl: "https://nuxt.com/docs/4.x/api/composables/use-route#route-synchronization-issues",
     requires: { script: true, nuxt: true },
+    prefilter: { imports: ["vue-router"] },
   },
   async create(ctx) {
     const routed = await isNuxtRoutedAppFile(ctx);

@@ -37,6 +37,7 @@ export const noComposableAfterAwait = createRule({
       "https://nuxt.com/docs/4.x/api/composables/use-nuxt-app#a-deeper-explanation-of-context",
     cacheScope: "none",
     requires: { script: true, nuxt: true, crossFile: true },
+    prefilter: { names: ["await"] },
   },
   async create(ctx) {
     if (!isNuxtRuntimeFile(ctx) || !ctx.file.text.includes("await")) return;

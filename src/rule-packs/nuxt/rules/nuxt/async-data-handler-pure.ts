@@ -23,6 +23,7 @@ export const asyncDataHandlerPure = createRule({
     requires: { script: true, nuxt: true },
     // A POST's severity depends on the server handler it reaches, which lives in another file.
     cacheScope: "none",
+    prefilter: { names: ["useFetch", "useLazyFetch", "useAsyncData", "useLazyAsyncData"] },
   },
   create(ctx) {
     if (!fileMayCallAsyncData(ctx)) return;

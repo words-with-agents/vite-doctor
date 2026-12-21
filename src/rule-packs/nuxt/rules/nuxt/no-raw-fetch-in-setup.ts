@@ -26,7 +26,8 @@ export const noRawFetchInSetup = createRule({
     docsUrl:
       "https://nuxt.com/docs/4.x/getting-started/data-fetching#the-need-for-usefetch-and-useasyncdata",
     cacheScope: "none",
-    requires: { script: true, nuxt: true, crossFile: true },
+    requires: { sfc: true, script: true, nuxt: true, crossFile: true },
+    prefilter: { names: ["$fetch", "fetch", "axios"] },
   },
   async create(ctx) {
     const appSurface =
