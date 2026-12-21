@@ -120,11 +120,20 @@ test("keeps file offsets through HTML entities in expressions", async () => {
 });
 
 test("walks expressions with their scopes and modes", async () => {
-  const { root } = await parse(
-    `<ul><li v-for="(item, index) in rows" :key="item.id" @click="pick(item); done = true" @input="onInput($event)" v-model="draft"><Comp v-slot="{ cell }">{{ cell + item.n }}</Comp></li></ul>`,
+  const { root, source } = await parse(
+    `<ul><li v-for="(item, index) in rows" :key="item.id" @click="ready &amp;&amp; pick(item); done = true" @input="onInput($event)" v-model="draft"><Comp v-slot="{ cell }">{{ cell + item.n }}</Comp></li></ul>`,
   );
   const seen: string[] = [];
   walkTemplateExpressions(root, (ast, locals, mode, event, statementBody) => {
+    if (statementBody) {
+      const refs = templateExpressionReferences(ast);
+      expect(refs.map(({ id }) => source.slice(id.start, id.end))).toEqual([
+        "ready",
+        "pick",
+        "item",
+        "done",
+      ]);
+    }
     const label = ast.type === "Identifier" ? ast.name : ast.type;
     seen.push(
       `${mode}:${event ?? "-"}:${label}:${statementBody ? "body" : "-"}:${[...locals].join(",")}`,

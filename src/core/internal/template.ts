@@ -233,11 +233,11 @@ export function parseTemplateParameter(expression: TemplateExpressionNode): Node
   return params?.length === 1 ? (params.at(0) ?? null) : null;
 }
 
-type ParameterArrow = NodeOf<"ArrowFunctionExpression">;
+type TemplateArrow = NodeOf<"ArrowFunctionExpression">;
 
-const parameterArrows = new WeakMap<TemplateExpressionNode, ParameterArrow | null>();
+const parameterArrows = new WeakMap<TemplateExpressionNode, TemplateArrow | null>();
 
-function templateParameterArrow(expression: TemplateExpressionNode): ParameterArrow | null {
+function templateParameterArrow(expression: TemplateExpressionNode): TemplateArrow | null {
   const cached = parameterArrows.get(expression);
   if (cached !== undefined) return cached;
   const arrow = parseParameterArrow(expression);
@@ -245,17 +245,19 @@ function templateParameterArrow(expression: TemplateExpressionNode): ParameterAr
   return arrow;
 }
 
-function parseParameterArrow(expression: TemplateExpressionNode): ParameterArrow | null {
+function parseTemplateArrow(filename: string, source: string): TemplateArrow | null {
+  const result = parseScriptSync(filename, source, { lang: "ts", sourceType: "module" });
+  if (result.errors.some((error) => error.severity === "Error")) return null;
+  const statement = result.program.body.at(0);
+  const arrow = statement?.type === "ExpressionStatement" ? statement.expression : null;
+  return arrow?.type === "ArrowFunctionExpression" ? arrow : null;
+}
+
+function parseParameterArrow(expression: TemplateExpressionNode): TemplateArrow | null {
   if (expression.isStatic || !expression.content.trim()) return null;
   try {
-    const result = parseScriptSync("template-parameter.ts", `(${expression.content}) => 0`, {
-      lang: "ts",
-      sourceType: "module",
-    });
-    if (result.errors.some((error) => error.severity === "Error")) return null;
-    const statement = result.program.body.at(0);
-    const fn = statement?.type === "ExpressionStatement" ? statement.expression : null;
-    if (fn?.type !== "ArrowFunctionExpression") return null;
+    const fn = parseTemplateArrow("template-parameter.ts", `(${expression.content}) => 0`);
+    if (!fn) return null;
     const fileOffset = contentFileOffsets(expression);
     shiftAndLink(fn, undefined, (offset) => fileOffset(offset - 1));
     return fn;
@@ -278,15 +280,8 @@ function parseTemplateHandler(
   const { content } = expression;
   const fileOffset = contentFileOffsets(expression);
   try {
-    const result = parseScriptSync("template-handler.ts", `${prefix}${content}\n}`, {
-      lang: "ts",
-      sourceType: "module",
-    });
-    if (result.errors.some((error) => error.severity === "Error")) return null;
-    const statement = result.program.body.at(0);
-    const root = statement?.type === "ExpressionStatement" ? statement.expression : undefined;
-    if (root?.type !== "ArrowFunctionExpression" || root.body.type !== "BlockStatement")
-      return null;
+    const root = parseTemplateArrow("template-handler.ts", `${prefix}${content}\n}`);
+    if (root?.body.type !== "BlockStatement") return null;
     shiftAndLink(root, undefined, (offset) => fileOffset(offset - prefix.length));
     return { ast: root, statementBody: root.body };
   } catch {
