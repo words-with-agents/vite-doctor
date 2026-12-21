@@ -154,3 +154,9 @@ test("doctor runs load only activated or explicitly referenced optional Rule Pac
     ),
   ).toContain("vite-doctor/builtin-package");
 });
+
+test("substring selectors recognize rules from inactive optional packs", async () => {
+  const root = fixture({ dependencies: { vite: "^8.0.0" } });
+  const result = await runViteDoctor({ root, cache: false, rules: "no-phantom-dependencies" });
+  expect(result.framework).toBe("vite");
+});

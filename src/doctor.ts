@@ -376,9 +376,10 @@ export async function viteDoctorRunOptions(options: DoctorRunOptions) {
 }
 
 async function allFrameworkRuleIds(): Promise<ReadonlySet<string>> {
-  const { nuxtDoctorExtensions } = await import("./rule-packs/nuxt/rules/index.js");
+  // Substring selectors can match inactive rules without naming their pack.
+  const extensions = await viteDoctorExtensions({ framework: "nuxt" });
   return new Set(
-    nuxtDoctorExtensions().flatMap(
+    extensions.flatMap(
       ({ rulePacks }) => rulePacks?.flatMap(({ rules }) => rules.map(({ meta }) => meta.id)) ?? [],
     ),
   );
