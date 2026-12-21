@@ -169,7 +169,7 @@ function shortestLoop(
   return best ?? [];
 }
 
-function shortestLoopThrough(
+export function shortestLoopThrough(
   start: string,
   inGroup: ReadonlySet<string>,
   successors: ReadonlyMap<string, ResolvedImportGraphEdge[]>,

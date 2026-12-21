@@ -10,7 +10,11 @@ import {
 import { isTransformedAppFile } from "../../../core/internal/auto-import-edges.js";
 import { tagCandidates } from "../../../core/internal/component-facts.js";
 import { walkAstFacts } from "../../../core/internal/facts.js";
-import { computeSccs, isResolvedEdge } from "../../../core/internal/import-graph.js";
+import {
+  computeSccs,
+  isResolvedEdge,
+  shortestLoopThrough,
+} from "../../../core/internal/import-graph.js";
 import { parseScriptResult } from "../../../core/internal/script.js";
 import { analyzeScript } from "../../../core/internal/script-scope.js";
 import { createVueScriptForParsing, parseSfcFile } from "../../../core/internal/sfc.js";
@@ -360,36 +364,4 @@ function loopThroughBoundary(
   const fromLowerLayer = loop.findIndex((edge) => intoBoundary(edge) && !boundaries.has(edge.from));
   const start = fromLowerLayer >= 0 ? fromLowerLayer : loop.findIndex(intoBoundary);
   return [...loop.slice(start), ...loop.slice(0, start)];
-}
-
-function shortestLoopThrough(
-  start: string,
-  group: ReadonlySet<string>,
-  successors: ReadonlyMap<string, HmrImportEdge[]>,
-): HmrImportEdge[] | undefined {
-  const via = new Map<string, HmrImportEdge>();
-  let frontier = [start];
-  while (frontier.length) {
-    const next: string[] = [];
-    for (const file of frontier) {
-      for (const edge of successors.get(file) ?? []) {
-        const target = edge.to;
-        if (!group.has(target)) continue;
-        if (target === start) {
-          const loop = [edge];
-          for (let at = file; at !== start;) {
-            const previous = via.get(at)!; // each file reached after `start` has its edge in `via`
-            loop.unshift(previous);
-            at = previous.from;
-          }
-          return loop;
-        }
-        if (via.has(target)) continue;
-        via.set(target, edge);
-        next.push(target);
-      }
-    }
-    frontier = next;
-  }
-  return undefined;
 }
