@@ -732,15 +732,83 @@ function externalImportLookup(root: string, fs: RuleFileSystem, project: Project
     if (!runtimeKnown(file, specifier)) return false;
     if (specifier.startsWith("node:") && isBuiltin(specifier)) return true;
     if (!/^(?:@[\w.-]+\/)?[\w][\w.-]*(?:\/[\w.-]+)*$/.test(specifier)) return false;
+    const req = createRequire(file);
     try {
-      const target = createRequire(file).resolve(specifier);
+      const target = req.resolve(specifier);
       const real = isAbsolute(target) ? fs.realpath(target) : undefined;
       return real !== undefined && real.split("/").includes("node_modules");
     } catch {
-      return false;
+      // ESM-only packages whose `exports` omit `require`/`default` fail CJS `require.resolve`.
     }
+    const pkgName = packageNameFromSpecifier(specifier);
+    const subpath = specifier === pkgName ? "." : `./${specifier.slice(pkgName.length + 1)}`;
+    for (const base of req.resolve.paths(pkgName) ?? []) {
+      const pkgDir = resolve(base, pkgName);
+      if (!fs.stat(pkgDir)?.isDirectory()) continue;
+      const manifest = fs.readJson(resolve(pkgDir, "package.json"));
+      if (!isRecord(manifest)) return false;
+      const target = resolveEsmExportTarget(manifest.exports, subpath);
+      if (!target?.startsWith("./") || target.split("/").includes("..")) return false;
+      const resolved = resolve(pkgDir, target);
+      if (!fs.stat(resolved)?.isFile()) return false;
+      const real = fs.realpath(resolved);
+      return real !== undefined && real.split("/").includes("node_modules");
+    }
+    return false;
   };
   return { external, runtimeKnown };
+}
+
+const ESM_CONDITIONS = new Set(["import", "node", "default", "module", "browser"]);
+
+function resolveConditionTarget(value: unknown): string | null | undefined {
+  if (value === null || typeof value === "string") return value;
+  if (Array.isArray(value)) {
+    let fallback: null | undefined = value.length === 0 ? null : undefined;
+    for (const item of value) {
+      const resolved = resolveConditionTarget(item);
+      if (typeof resolved === "string") return resolved;
+      if (resolved === null) fallback = null;
+    }
+    return fallback;
+  }
+  if (!isRecord(value)) return undefined;
+  for (const [key, entry] of Object.entries(value)) {
+    if (!ESM_CONDITIONS.has(key)) continue;
+    const resolved = resolveConditionTarget(entry);
+    if (resolved !== undefined) return resolved;
+  }
+  return undefined;
+}
+
+function resolveEsmExportTarget(exports: unknown, subpath: string): string | null | undefined {
+  if (exports == null) return undefined;
+  if (typeof exports === "string" || Array.isArray(exports))
+    return subpath === "." ? resolveConditionTarget(exports) : undefined;
+  if (!isRecord(exports)) return undefined;
+  const keys = Object.keys(exports);
+  if (!keys.some((key) => key.startsWith(".")))
+    return subpath === "." ? resolveConditionTarget(exports) : undefined;
+  if (Object.hasOwn(exports, subpath)) return resolveConditionTarget(exports[subpath]);
+  const patterns = keys
+    .filter((key) => key.startsWith(".") && key.includes("*"))
+    .map((key) => {
+      const star = key.indexOf("*");
+      return { key, prefix: key.slice(0, star), suffix: key.slice(star + 1) };
+    })
+    .sort((a, b) => b.prefix.length - a.prefix.length || b.key.length - a.key.length);
+  for (const { key, prefix, suffix } of patterns) {
+    if (
+      subpath.length >= prefix.length + suffix.length &&
+      subpath.startsWith(prefix) &&
+      subpath.endsWith(suffix)
+    ) {
+      const match = subpath.slice(prefix.length, subpath.length - suffix.length);
+      const target = resolveConditionTarget(exports[key]);
+      return target?.replaceAll("*", match);
+    }
+  }
+  return undefined;
 }
 
 function lastSegment(specifier: string): string {
