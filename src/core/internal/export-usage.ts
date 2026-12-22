@@ -736,7 +736,7 @@ function externalImportLookup(root: string, fs: RuleFileSystem, project: Project
     try {
       const target = req.resolve(specifier);
       const real = isAbsolute(target) ? fs.realpath(target) : undefined;
-      if (real !== undefined && real.split("/").includes("node_modules")) return true;
+      return real !== undefined && real.split("/").includes("node_modules");
     } catch {
       // ESM-only packages whose `exports` omit `require`/`default` fail CJS `require.resolve`.
     }
@@ -744,22 +744,15 @@ function externalImportLookup(root: string, fs: RuleFileSystem, project: Project
     const subpath = specifier === pkgName ? "." : `./${specifier.slice(pkgName.length + 1)}`;
     for (const base of req.resolve.paths(pkgName) ?? []) {
       const pkgDir = resolve(base, pkgName);
-      const manifestText = fs.readText(resolve(pkgDir, "package.json"));
-      if (manifestText === undefined) continue;
-      let manifest: unknown;
-      try {
-        manifest = JSON.parse(manifestText);
-      } catch {
-        continue;
-      }
-      if (!isRecord(manifest)) continue;
+      if (!fs.stat(pkgDir)?.isDirectory()) continue;
+      const manifest = fs.readJson(resolve(pkgDir, "package.json"));
+      if (!isRecord(manifest)) return false;
       const target = resolveEsmExportTarget(manifest.exports, subpath);
-      if (target === undefined || !target.startsWith("./") || target.split("/").includes(".."))
-        continue;
+      if (!target?.startsWith("./") || target.split("/").includes("..")) return false;
       const resolved = resolve(pkgDir, target);
-      if (!fs.stat(resolved)?.isFile()) continue;
+      if (!fs.stat(resolved)?.isFile()) return false;
       const real = fs.realpath(resolved);
-      if (real !== undefined && real.split("/").includes("node_modules")) return true;
+      return real !== undefined && real.split("/").includes("node_modules");
     }
     return false;
   };
@@ -768,14 +761,16 @@ function externalImportLookup(root: string, fs: RuleFileSystem, project: Project
 
 const ESM_CONDITIONS = new Set(["import", "node", "default", "module", "browser"]);
 
-function resolveConditionTarget(value: unknown): string | undefined {
-  if (typeof value === "string") return value;
+function resolveConditionTarget(value: unknown): string | null | undefined {
+  if (value === null || typeof value === "string") return value;
   if (Array.isArray(value)) {
+    let fallback: null | undefined = value.length === 0 ? null : undefined;
     for (const item of value) {
       const resolved = resolveConditionTarget(item);
-      if (resolved !== undefined) return resolved;
+      if (typeof resolved === "string") return resolved;
+      if (resolved === null) fallback = null;
     }
-    return undefined;
+    return fallback;
   }
   if (!isRecord(value)) return undefined;
   for (const [key, entry] of Object.entries(value)) {
@@ -786,7 +781,7 @@ function resolveConditionTarget(value: unknown): string | undefined {
   return undefined;
 }
 
-function resolveEsmExportTarget(exports: unknown, subpath: string): string | undefined {
+function resolveEsmExportTarget(exports: unknown, subpath: string): string | null | undefined {
   if (exports == null) return undefined;
   if (typeof exports === "string" || Array.isArray(exports))
     return subpath === "." ? resolveConditionTarget(exports) : undefined;
@@ -810,7 +805,7 @@ function resolveEsmExportTarget(exports: unknown, subpath: string): string | und
     ) {
       const match = subpath.slice(prefix.length, subpath.length - suffix.length);
       const target = resolveConditionTarget(exports[key]);
-      return target === undefined ? undefined : target.replaceAll("*", match);
+      return target?.replaceAll("*", match);
     }
   }
   return undefined;

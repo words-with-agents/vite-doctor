@@ -617,3 +617,38 @@ test("treats ESM-only node_modules packages and subpaths as external without mar
   );
   expect(restricted.open).toEqual(["unseen-importer"]);
 });
+
+test.each([
+  { import: null, node: null, default: "./index.mjs" },
+  { node: { import: null, require: null }, default: "./index.mjs" },
+])("keeps matched export denials open for %j", async (conditions) => {
+  const [usage] = await usageOf(
+    {
+      "node_modules/blocked/package.json": JSON.stringify({ exports: { ".": conditions } }),
+      "node_modules/blocked/index.mjs": "export const ok = 1;",
+      "src/lib.ts": target,
+      "src/a.ts": "import 'blocked'",
+    },
+    [["src/lib.ts", "fn"]],
+  );
+  expect(usage.open).toContain("unseen-importer");
+});
+
+test.each([null, { import: "./missing.mjs" }])(
+  "keeps a shadowed subpath open when the nearest package exports %j",
+  async (entry) => {
+    const [usage] = await usageOf(
+      {
+        "node_modules/pkg/package.json": JSON.stringify({
+          exports: { "./private": { import: "./index.mjs" } },
+        }),
+        "node_modules/pkg/index.mjs": "export const ok = 1;",
+        "src/node_modules/pkg/package.json": JSON.stringify({ exports: { "./private": entry } }),
+        "src/lib.ts": target,
+        "src/a.ts": "import 'pkg/private'",
+      },
+      [["src/lib.ts", "fn"]],
+    );
+    expect(usage.open).toContain("unseen-importer");
+  },
+);
