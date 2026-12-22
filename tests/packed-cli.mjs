@@ -326,7 +326,7 @@ function verifyNpmBins(archive, findingArgs) {
     for (const astType of ["js", "ts"]) {
       for (const range of [true, false]) {
         const { program } = parseSync("entry." + astType, "const x = 1", {
-          astType, range, experimentalRawTransfer: rawTransferSupported(),
+          astType, range, rawTransfer: rawTransferSupported(),
         });
         assert.equal(!!program.range, range);
         const names = [];

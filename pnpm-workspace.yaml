@@ -5,8 +5,8 @@ catalogMode: prefer
 
 catalogs:
   analysis:
-    "@oxc-parser/binding-wasm32-wasi": ^0.162.0
-    "@oxc-project/types": ^0.162.0
+    "@oxc-parser/binding-wasm32-wasi": ^0.163.0
+    "@oxc-project/types": ^0.163.0
     "@typescript-eslint/parser": ^8.75.0
     "@typescript-eslint/scope-manager": ^8.75.0
     "@typescript-eslint/visitor-keys": ^8.75.0
@@ -17,7 +17,7 @@ catalogs:
     eslint-plugin-vue: ^10.10.0
     magic-string: ^1.1.0
     nostics: 1.4.0
-    oxc-parser: ^0.162.0
+    oxc-parser: ^0.163.0
     pnpm-catalog: 0.0.6
     postcss: ^8.5.35
     postcss-selector-parser: ^7.2.1
@@ -31,9 +31,9 @@ catalogs:
     vite: npm:@voidzero-dev/vite-plus-core@latest
     vite-plus: ^1.10.0
   deploy:
-    "@modelcontextprotocol/server": 2.5.0
+    "@modelcontextprotocol/server": 2.6.0
     "@cloudflare/workers-types": ^5.20261209.1
-    agents: ^0.36.0
+    agents: ^0.37.1
     wrangler: ^4.173.1
   frontend:
     "@iconify-json/logos": ^1.2.13
@@ -54,14 +54,14 @@ catalogs:
     "@vueuse/core": ^15.0.0
     docus: 5.15.1
     nuxt: ^4.5.2
-    satori: ^0.64.3
+    satori: ^0.67.1
     tailwindcss: ^4.3.3
     vue: ^3.5.40
   prod:
     "@jridgewell/trace-mapping": ^0.3.31
     yaml: ^2.9.0
     cac: ^7.0.0
-    confbox: ^0.2.4
+    confbox: ^0.3.2
     defu: ^6.1.7
     ignore: ^7.0.14
     mime: ^4.1.0
@@ -74,14 +74,14 @@ catalogs:
     semver: ^7.8.5
     std-env: ^4.2.0
     tinyglobby: ^0.2.17
-    unimport: 7.0.3
+    unimport: 7.2.1
     unimport-nitro-v6: npm:unimport@6.4.0
     unimport-nitro-v65: npm:unimport@6.5.0
-    vue-router: 5.7.1
+    vue-router: 5.7.6
     zod: ^4.4.3
     zod-to-json-schema: ^3.25.2
   release:
-    pkg-pr-new: ^0.0.95
+    pkg-pr-new: ^0.0.96
   test:
     "@nuxt/test-utils": ^4.5.0
     "@testing-library/vue": ^8.1.0
