@@ -548,3 +548,72 @@ test("keeps an export open when the Nuxt registry exposes it under another name"
   );
   expect(usage.open).toContain("auto-import-path");
 });
+
+test("treats ESM-only node_modules packages and subpaths as external without marking exports open", async () => {
+  // Control: package with default export condition resolves via createRequire.
+  const [control] = await usageOf(
+    {
+      "node_modules/cjs-or-default/package.json": JSON.stringify({
+        name: "cjs-or-default",
+        type: "module",
+        exports: { ".": { default: "./index.mjs" } },
+      }),
+      "node_modules/cjs-or-default/index.mjs": "export const ok = 1;\n",
+      "src/lib.ts": target,
+      "src/a.ts":
+        "import { ok } from 'cjs-or-default'\nimport { fn } from './lib'\nfn(String(ok))\n",
+    },
+    [["src/lib.ts", "fn"]],
+  );
+  expect(control.open).toEqual([]);
+
+  // ESM-only root export, subpath export, and wildcard subpath export.
+  const [esm] = await usageOf(
+    {
+      "node_modules/esm-only/package.json": JSON.stringify({
+        name: "esm-only",
+        type: "module",
+        exports: {
+          ".": { import: "./index.mjs" },
+          "./sub": { node: { import: "./sub.mjs" } },
+          "./utils/*": { import: "./dist/*.mjs" },
+          "./private/*": null,
+        },
+      }),
+      "node_modules/esm-only/index.mjs": "export const a = 1;\n",
+      "node_modules/esm-only/sub.mjs": "export const b = 2;\n",
+      "node_modules/esm-only/dist/fmt.mjs": "export const c = 3;\n",
+      "src/lib.ts": target,
+      "src/a.ts":
+        "import { a } from 'esm-only'\n" +
+        "import { b } from 'esm-only/sub'\n" +
+        "import { c } from 'esm-only/utils/fmt'\n" +
+        "import { fn } from './lib'\n" +
+        "fn(String(a + b + c))\n",
+    },
+    [["src/lib.ts", "fn"]],
+  );
+  expect(esm.open).toEqual([]);
+  expect(esm.calls).toEqual(["src/a.ts:1"]);
+
+  // Restricted (null) subpath in exports must not be treated as external.
+  const [restricted] = await usageOf(
+    {
+      "node_modules/esm-only/package.json": JSON.stringify({
+        name: "esm-only",
+        type: "module",
+        exports: {
+          ".": { import: "./index.mjs" },
+          "./private/*": null,
+        },
+      }),
+      "node_modules/esm-only/index.mjs": "export const a = 1;\n",
+      "node_modules/esm-only/private/secret.mjs": "export const s = 1;\n",
+      "src/lib.ts": target,
+      "src/a.ts":
+        "import { s } from 'esm-only/private/secret'\nimport { fn } from './lib'\nfn(String(s))\n",
+    },
+    [["src/lib.ts", "fn"]],
+  );
+  expect(restricted.open).toEqual(["unseen-importer"]);
+});
