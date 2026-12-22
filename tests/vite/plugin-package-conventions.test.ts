@@ -277,6 +277,7 @@ module.exports = () => ({ name: 'config', options: {} });`,
   });
 
   test.each([
+    'import type * as Vite from "vite"; export function icons<Vite>(): Vite.Plugin { return { name: "icons" } }',
     'import type * as Vite from "vite"; export function icons(): Vite.Plugin { return { name: "icons" } }',
     'import * as V from "vite"; export const icons = (): V.PluginOption[] => []',
     'import type * as Vite from "vite"; export function icons() { const p: Vite.Plugin = { name: "icons" }; return p }',
@@ -291,7 +292,6 @@ module.exports = () => ({ name: 'config', options: {} });`,
 
   test.each([
     'import type * as Vite from "other"; export function config(): Vite.Plugin { return {} }',
-    'import type * as Vite from "vite"; export function config<Vite>(): Vite.Plugin { return {} }',
     'import type * as Vite from "vite"; export function config() { namespace Vite { export type Plugin = {} }; const p: Vite.Plugin = {}; return p }',
     'import type * as Vite from "vite"; export function config(): Vite.UserConfig { return {} }',
     'import type * as Vite from "vite"; export function config(): Vite { return {} }',
