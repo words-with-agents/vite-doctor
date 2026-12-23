@@ -15,13 +15,14 @@ import { doctorProcessEntry } from "./cli-commands.js";
 import { captureStdout, writeStdout } from "./cli-stdout.js";
 import {
   printHookConfig,
+  readHookEvent,
   renderHookReply,
   type HookEvent,
   type HookHost,
   type HookReply,
   type HookReplyOptions,
 } from "hookreply";
-import { hookHosts, parseHookEvent } from "./hook/host.js";
+import { hookHosts, requireSupportedHost } from "./hook/host.js";
 
 const DEFAULT_TIMEOUT_SECONDS = 30;
 /** Diagnostics an edit hook may interrupt the agent with: the ones Doctor proved. */
@@ -85,7 +86,7 @@ export function addHookCommand(
         throw new Error("vite-doctor hook reads a hook event from stdin. Run it from a hook.");
       }
       const reply = await answerWithin(timeout, async () => {
-        const event = parseHookEvent(await readStdin());
+        const event = requireSupportedHost(await readHookEvent(process.stdin));
         const answer = await answerHookEvent(event, cwd, {
           baseline: typeof options.baseline === "string" ? options.baseline : undefined,
           server: options.server ?? doctorProcessRequested([]),
@@ -369,10 +370,4 @@ function readState(file: string): SessionState {
 function writeState(file: string, state: SessionState): void {
   mkdirSync(dirname(file), { recursive: true });
   writeFileAtomic(file, JSON.stringify(state));
-}
-
-async function readStdin(): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
-  return Buffer.concat(chunks).toString("utf8");
 }
