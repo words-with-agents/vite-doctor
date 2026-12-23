@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
-import type { HookEvent } from "hookreply";
-import { parseHookEvent } from "../../src/hook/host.ts";
+import { parseHookEvent, type HookEvent } from "hookreply";
+import { requireSupportedHost } from "../../src/hook/host.ts";
 
 const claude = {
   session_id: "abc123",
@@ -18,7 +18,8 @@ const codex = {
   model: "gpt-5-codex",
   permission_mode: "bypassPermissions",
 };
-const event = (payload: Record<string, unknown>) => parseHookEvent(JSON.stringify(payload));
+const event = (payload: Record<string, unknown>) =>
+  requireSupportedHost(parseHookEvent(JSON.stringify(payload)));
 
 describe("Claude Code events", () => {
   test.each(["Write", "Edit", "MultiEdit"])("PostToolUse after %s names the file", (tool) => {

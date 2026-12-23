@@ -98,6 +98,18 @@ test(
 );
 
 test(
+  "reads a hook event prefixed with a UTF-8 byte order mark",
+  () => {
+    const root = project();
+    const event = { cwd: root, ...claudeEdit("bom", join(root, "src/edit.ts")) };
+    const run = hook(root, `\uFEFF${JSON.stringify(event)}`);
+    expect(run.stderr).toBe("");
+    expect(context(run.stdout)).toContain("VITE0022");
+  },
+  timeout,
+);
+
+test(
   "PostToolUse reports proven findings in the edited file once per session",
   () => {
     const root = project();
