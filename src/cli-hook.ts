@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import type { cac } from "cac";
 import { dirname, relative, resolve } from "pathe";
 import type { Confidence, DoctorSeverity } from "./core/index.js";
@@ -7,7 +7,7 @@ import { assertCacheDirectory, assertCachePath } from "./core/internal/cache-dir
 import { isPathInside } from "./core/internal/fix-application.js";
 import { findNuxtConfig } from "./core/internal/nuxt-config.js";
 import { SEVERITIES } from "./core/internal/report-order.js";
-import { isRecord, sha256 } from "./core/internal/utils.js";
+import { isRecord, readJson, sha256 } from "./core/internal/utils.js";
 import { doctorProcessRequested, requestThroughDoctorProcess } from "./doctor-process/client.js";
 import { DOCTOR_PROCESS_ENV } from "./doctor-process/protocol.js";
 import { declarativeConfig } from "./cli-config.js";
@@ -348,8 +348,7 @@ function sessionFile(root: string, sessionId: string): string {
 }
 
 function readState(file: string): SessionState {
-  if (!existsSync(file)) return { seen: {} };
-  const parsed = parseJson(readFileSync(file, "utf8"));
+  const parsed = readJson<unknown>(file);
   if (!isRecord(parsed)) return { seen: {} };
   const start =
     isRecord(parsed.start) &&
@@ -360,9 +359,8 @@ function readState(file: string): SessionState {
   const seen: Partial<Record<string, DoctorSeverity>> = {};
   if (isRecord(parsed.seen)) {
     for (const [key, value] of Object.entries(parsed.seen)) {
-      if (typeof value === "string" && SEVERITIES.includes(value as DoctorSeverity)) {
-        seen[key] = value as DoctorSeverity;
-      }
+      const severity = SEVERITIES.find((candidate) => candidate === value);
+      if (severity) seen[key] = severity;
     }
   }
   return start ? { start, seen } : { seen };
