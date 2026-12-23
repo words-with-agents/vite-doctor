@@ -1,6 +1,9 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
-import { lstatSync, rmSync } from "node:fs";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { lstatSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
+import { basename, dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { processIsAlive } from "../core/internal/cache-directory.js";
 import { errorCode, isRecord, isStringRecord, isStringArray } from "../core/internal/utils.js";
 import { viteDoctorVersion } from "../version.js";
 import { captureRun, DoctorEngine } from "./engine.js";
@@ -194,20 +197,49 @@ async function listen(server: Server, path: string): Promise<boolean> {
   } catch (error) {
     if (errorCode(error) !== "EADDRINUSE") throw error;
   }
+  // Two starting processes that both find the file stale would each remove it, and the second
+  // would unlink the socket the first just bound. Only the claim holder checks and replaces it.
+  const claim = process.platform === "win32" ? undefined : await claimSocket(path);
   try {
-    (await connectSocket(path)).destroy();
-    return false;
-  } catch {
-    // Nothing answers on the socket, so it is a stale file left by a process that exited.
+    try {
+      (await connectSocket(path)).destroy();
+      return false;
+    } catch {
+      // Nothing answers on the socket, so it is a stale file left by a process that exited.
+    }
+    if (claim) rmSync(path, { force: true });
+    try {
+      await listenOnce(server, path);
+      return true;
+    } catch (error) {
+      if (errorCode(error) === "EADDRINUSE") return false;
+      throw error;
+    }
+  } finally {
+    if (claim) rmSync(claim, { force: true });
   }
-  if (process.platform !== "win32") rmSync(path, { force: true });
-  try {
-    await listenOnce(server, path);
-    return true;
-  } catch (error) {
-    if (errorCode(error) === "EADDRINUSE") return false;
-    throw error;
+}
+
+/** Waits until this process holds the only live claim on replacing the socket file at `path`. */
+async function claimSocket(path: string): Promise<string> {
+  const directory = dirname(path);
+  const prefix = `${basename(path)}.claim-`;
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const name = `${prefix}${process.pid}-${randomUUID()}`;
+    const claim = join(directory, name);
+    // Publish the claim before looking for others, so two processes cannot both see none.
+    writeFileSync(claim, "", { flag: "wx", mode: 0o600 });
+    let contended = false;
+    for (const entry of readdirSync(directory)) {
+      if (entry === name || !entry.startsWith(prefix)) continue;
+      if (processIsAlive(Number.parseInt(entry.slice(prefix.length), 10))) contended = true;
+      else rmSync(join(directory, entry), { force: true });
+    }
+    if (!contended) return claim;
+    rmSync(claim, { force: true });
+    await sleep(5 + Math.random() * 20);
   }
+  throw new Error("Timed out waiting for another Doctor process to finish starting.");
 }
 
 function socketFileIdentity(path: string): string | undefined {
