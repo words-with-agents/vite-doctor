@@ -222,6 +222,42 @@ test.skipIf(process.platform === "win32")(
 );
 
 test(
+  "SessionStart, PostToolUse, and Stop recover from a corrupt session state file",
+  () => {
+    const root = project();
+    const session = "corrupt-state";
+    const startRun = hook(root, { session_id: session, hook_event_name: "SessionStart" });
+    expect(startRun.status).toBe(0);
+    const sessionsDir = join(root, ".vite-doctor/cache/hook-sessions");
+    const stateFiles = readdirSync(sessionsDir);
+    expect(stateFiles).toHaveLength(1);
+    const stateFile = join(sessionsDir, stateFiles[0]!);
+
+    // Truncated JSON breaks every hook event if readState returns undefined.
+    writeFileSync(stateFile, "{truncated");
+    const editAfterTruncated = hook(root, claudeEdit(session, join(root, "src/edit.ts")));
+    expect(editAfterTruncated.status).toBe(0);
+    expect(editAfterTruncated.stderr).toBe("");
+    expect(context(editAfterTruncated.stdout)).toContain("VITE0022");
+
+    // Non-object or missing `seen` JSON also recovers instead of throwing TypeError.
+    writeFileSync(stateFile, "{}");
+    const startAfterEmpty = hook(root, { session_id: session, hook_event_name: "SessionStart" });
+    expect(startAfterEmpty.status).toBe(0);
+    expect(startAfterEmpty.stderr).toBe("");
+    expect(context(startAfterEmpty.stdout)).toContain("Rule Packs:");
+
+    writeFileSync(stateFile, "null");
+    writeFileSync(join(root, "src/widgets.ts"), newError);
+    const stopAfterNull = hook(root, stop(session));
+    expect(stopAfterNull.status).toBe(0);
+    expect(stopAfterNull.stderr).toBe("");
+    expect(JSON.parse(stopAfterNull.stdout).systemMessage).toContain("VITE0022");
+  },
+  timeout,
+);
+
+test(
   "PostToolUse after a Codex apply_patch reports the patched file",
   () => {
     const root = project();
