@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -129,6 +130,33 @@ test("a Doctor process that died is replaced", async () => {
   expect(result.code).toBe(1);
   expect(launcher.launches).toHaveLength(1);
   expect(readDoctorProcessState(paths)?.token).not.toBe("stale");
+});
+
+test("two Doctor processes starting on a stale socket leave one that answers", async () => {
+  const root = await fixture(viteErrorFixture());
+  const paths = doctorProcessPaths(root);
+  mkdirSync(paths.directory, { recursive: true, mode: 0o700 });
+  // A process that exits without closing its server leaves the socket file behind.
+  execFileSync(process.execPath, [
+    "-e",
+    "require('node:net').createServer().listen(process.argv[1], () => process.exit())",
+    paths.socket,
+  ]);
+  expect(existsSync(paths.socket)).toBe(true);
+  const options = { root, key: "test", paths, idleTimeoutMs: 60_000 };
+
+  const started = await Promise.all([serveDoctorProcess(options), serveDoctorProcess(options)]);
+  const servers = started.filter((server) => server !== undefined);
+  try {
+    expect(servers).toHaveLength(1);
+    const response = await requestDoctorProcess(servers[0]!.state, {
+      kind: "status",
+      token: servers[0]!.state.token,
+    });
+    expect(response.kind).toBe("status");
+  } finally {
+    await Promise.all(servers.map((server) => server.stop()));
+  }
 });
 
 test("an idle Doctor process exits and removes its socket and state", async () => {
