@@ -66,17 +66,17 @@ interface TrackedChange {
   previousPath?: string;
 }
 
-const QUOTE_ESCAPES: Record<string, string> = {
-  "\x07": "\\a",
-  "\b": "\\b",
-  "\t": "\\t",
-  "\n": "\\n",
-  "\v": "\\v",
-  "\f": "\\f",
-  "\r": "\\r",
-  '"': '\\"',
-  "\\": "\\\\",
-};
+const QUOTE_ESCAPES = new Map([
+  ["\x07", "\\a"],
+  ["\b", "\\b"],
+  ["\t", "\\t"],
+  ["\n", "\\n"],
+  ["\v", "\\v"],
+  ["\f", "\\f"],
+  ["\r", "\\r"],
+  ['"', '\\"'],
+  ["\\", "\\\\"],
+]);
 const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
 export async function collectGitChangeInventory(
@@ -414,8 +414,9 @@ function diffHeader(change: TrackedChange): string {
 // Git quotes a path in a patch header when it holds a control character, a quote or a backslash.
 function quotePath(path: string): string {
   const escaped = Array.from(path, (char) => {
+    const escape = QUOTE_ESCAPES.get(char);
+    if (escape) return escape;
     const code = char.charCodeAt(0);
-    if (QUOTE_ESCAPES[char]) return QUOTE_ESCAPES[char];
     return code < 0x20 || code === 0x7f ? `\\${code.toString(8).padStart(3, "0")}` : char;
   }).join("");
   return escaped === path ? path : `"${escaped}"`;
