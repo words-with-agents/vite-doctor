@@ -22,7 +22,6 @@ import {
 } from "./diagnostic-policy.js";
 import { hasRuleSourceCoverage, isTestFileHandle } from "./facts.js";
 import { collectExternalGitChanges } from "./git-change-ranges.js";
-import { isPathInside } from "./fix-application.js";
 import { reportUnusedConfigSuppressions, reportInlineSuppressions } from "./unused-suppressions.js";
 import {
   analyzesTestFiles,
@@ -32,7 +31,7 @@ import {
 } from "./scan-session.js";
 import { GitChangeUnavailableError, type ScanFileEntry } from "./source-inventory.js";
 import { scoreDiagnostics } from "./scoring.js";
-import { VERSION, isRecord, sha256, readFileSyncIfExists } from "./utils.js";
+import { VERSION, isPathInside, isRecord, sha256, readFileSyncIfExists } from "./utils.js";
 import type { DoctorDiagnosticHandle } from "../diagnostics.js";
 import { allDiagnosticCodesByRuleId, allDiagnostics } from "../diagnostic-code-map.js";
 import { doctorInternalDiagnostics } from "../internal-diagnostic-handles.js";

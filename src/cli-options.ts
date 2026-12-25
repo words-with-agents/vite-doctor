@@ -1,13 +1,10 @@
 import { statSync } from "node:fs";
 import type { DoctorReportFormat, DoctorRunOptions } from "./core/index.js";
-import { DOCTOR_ANALYSES, isDoctorAnalysis, parseAnalysesFlag } from "./core/internal/analyses.js";
 import { selectDoctorPresentation } from "./core/internal/agent-runtime.js";
-import { assertBaselineOptions } from "./core/internal/baseline.js";
 import { CliConfigError } from "./cli-config.js";
 import { errorCode, stringOrUndefined } from "./core/internal/utils.js";
 import { writeStdout } from "./cli-stdout.js";
 import { viteDoctorVersion } from "./version.js";
-import { diagnosticCodePrefix } from "./core/diagnostic-constants.js";
 
 export type MetadataReportFormat = Exclude<DoctorReportFormat, "sarif">;
 
@@ -167,7 +164,16 @@ export function validateReportBudget(
   }
 }
 
-export function validateCliRunOptions(options: DoctorRunOptions): void {
+export async function validateCliRunOptions(options: DoctorRunOptions): Promise<void> {
+  const [
+    { DOCTOR_ANALYSES, isDoctorAnalysis, parseAnalysesFlag },
+    { assertBaselineOptions },
+    { diagnosticCodePrefix },
+  ] = await Promise.all([
+    import("./core/internal/analyses.js"),
+    import("./core/internal/baseline.js"),
+    import("./core/diagnostic-constants.js"),
+  ]);
   assertBaselineOptions(options);
   if (options.updateBaseline && !options.baseline)
     throw new Error("--update-baseline requires --baseline <file>.");

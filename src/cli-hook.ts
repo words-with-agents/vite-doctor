@@ -4,10 +4,9 @@ import { dirname, relative, resolve } from "pathe";
 import type { Confidence, DoctorSeverity } from "./core/index.js";
 import { writeFileAtomic } from "./core/internal/atomic-write.js";
 import { assertCacheDirectory, assertCachePath } from "./core/internal/cache-directory.js";
-import { isPathInside } from "./core/internal/fix-application.js";
-import { findNuxtConfig } from "./core/internal/nuxt-config.js";
+import { findNuxtConfig } from "./core/internal/nuxt-config-file.js";
 import { SEVERITIES } from "./core/internal/report-order.js";
-import { isRecord, readJson, sha256 } from "./core/internal/utils.js";
+import { isPathInside, isRecord, readJson, sha256 } from "./core/internal/utils.js";
 import { doctorProcessRequested, requestThroughDoctorProcess } from "./doctor-process/client.js";
 import { DOCTOR_PROCESS_ENV } from "./doctor-process/protocol.js";
 import { declarativeConfig } from "./cli-config.js";
@@ -178,7 +177,7 @@ async function answerHookEvent(
  * already there. Resumed and compacted sessions keep their first record.
  */
 async function recordSessionStart(event: HookEvent, root: string, options: HookOptions) {
-  const file = sessionFile(root, event.sessionId);
+  const file = await sessionFile(root, event.sessionId);
   const state = readState(file);
   if (state.start) return;
   const report = await doctorReport([".", "--severity", "error"], root, options.server);
@@ -190,7 +189,7 @@ async function recordSessionStart(event: HookEvent, root: string, options: HookO
  * file the agent restored to HEAD has no changed lines but can bring an error back.
  */
 async function answerStop(event: HookEvent, root: string, options: HookOptions) {
-  const { start } = readState(sessionFile(root, event.sessionId));
+  const { start } = readState(await sessionFile(root, event.sessionId));
   const baseline = options.baseline ? ["--baseline", options.baseline, "--new-only"] : [];
   const scope = start ? [] : ["--changed"];
   const report = await doctorReport(
@@ -232,7 +231,7 @@ async function answerEdit(event: HookEvent, root: string, options: HookOptions) 
     .map((file) => relative(root, file));
   if (!files.length) return undefined;
   const report = await doctorReport([".", "--severity", "warn"], root, options.server, files);
-  const stateFile = sessionFile(root, event.sessionId);
+  const stateFile = await sessionFile(root, event.sessionId);
   const state = readState(stateFile);
   const fresh = report.filter((diagnostic) => {
     const previous = state.seen[diagnostic.fingerprint];
@@ -335,10 +334,10 @@ async function doctor(args: string[], root: string, server: boolean, affectedFil
  * directory depends on the framework, and detecting it would cost the hook a project scan, so a
  * Nuxt config is enough to pick Nuxt's.
  */
-function sessionFile(root: string, sessionId: string): string {
+async function sessionFile(root: string, sessionId: string): Promise<string> {
   const dir = resolve(
     root,
-    declarativeConfig(root)?.config.cache?.dir ??
+    (await declarativeConfig(root))?.config.cache?.dir ??
       (findNuxtConfig(root) ? ".nuxt/doctor/cache" : ".vite-doctor/cache"),
   );
   assertCacheDirectory(root, dir);
