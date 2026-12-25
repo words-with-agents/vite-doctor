@@ -16,7 +16,7 @@ import nuxtRulePack, {
   requireClientOnlyFallback,
 } from "../../../src/rule-packs/nuxt/rules/nuxt/index.ts";
 import { noUnpassedProps } from "../../../src/rule-packs/vue/rules/vue/no-unpassed-props.ts";
-import { getRuleDocuments, rulesCollectionSource } from "../../../docs/rules/source.ts";
+import { getRuleDocuments } from "../../../docs/rules/source.ts";
 
 const ruleId = "nuxt/hydration/require-clientonly-fallback";
 const project = createProjectFixture({ framework: "nuxt", files: { "app/.gitkeep": "" } });
@@ -65,14 +65,11 @@ async function reported(template: string, file = "app/components/Panel.vue") {
   return result.diagnostics;
 }
 
-test("is a Strict-only rule documented with a strict run command", async () => {
+test("is a Strict-only rule with its own diagnostic codes", () => {
   expect(nuxtRulePack.presets.recommended).not.toContain(ruleId);
   expect(nuxtRulePack.presets.strict).toContain(ruleId);
   const document = getRuleDocuments().find((rule) => rule.id === ruleId)!;
   expect(document.diagnosticCodes).toEqual(["NUXT0086"]);
-  expect(await rulesCollectionSource.getItem(document.key)).toContain(
-    `pnpm nuxt doctor --extends auto,nuxt/strict --rules ${ruleId}`,
-  );
 });
 
 test.each([

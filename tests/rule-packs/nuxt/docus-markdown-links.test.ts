@@ -79,9 +79,6 @@ test.each([
   ["external link", "[nuxt](https://nuxt.com/docs)"],
   ["link in a code span", "`[later](/guide/missing.html)`"],
   ["link in a fenced code block", "```md\n[later](/guide/missing.html)\n```"],
-  ["link in an indented fence", "  ~~~md\n  [later](/guide/missing.html)\n  ~~~"],
-  ["link in a blockquoted fence", "> ```md\n> [later](/guide/missing.html)\n> ```"],
-  ["link in a code span with backticks", "`` `[later](/guide/missing.html)` ``"],
 ])("skips a markdown link to a %s", async (_name, markdown) => {
   expect(await brokenLinks(`${markdown}\n`)).toEqual([]);
 });

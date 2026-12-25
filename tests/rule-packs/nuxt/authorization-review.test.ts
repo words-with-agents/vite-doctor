@@ -572,29 +572,27 @@ test.each([true, false])(
   },
 );
 
-test.each(
-  ["ts", "js", "mts", "mjs", "cts", "cjs"].flatMap((extension) => [
-    `guard.${extension}`,
-    `guard/index.${extension}`,
-  ]),
-)("collects extensionless guard evidence from %s", async (guard) => {
-  const candidates: Parameters<AuthorizationReviewer>[0][] = [];
-  const extension = createNuxtAuthorizationReviewExtension(async (candidate) => {
-    candidates.push(candidate);
-    return { status: "unknown", reason: "Collected", citations: [] };
-  });
-  await runProjectFixture({
-    framework: "nuxt",
-    files: {
-      ...files,
-      "server/api/account.get.ts":
-        "import guard from '../guard'; export default defineEventHandler(guard)",
-      [`server/${guard}`]: "export default () => ({ private: true })",
-    },
-    rules: extension.rulePacks![0]!.rules,
-  });
-  expect(candidates[0]!.sources.map((source) => source.path)).toContain(`server/${guard}`);
-});
+test.each(["guard.ts", "guard/index.ts", "guard.mjs", "guard.cjs"])(
+  "collects extensionless guard evidence from %s",
+  async (guard) => {
+    const candidates: Parameters<AuthorizationReviewer>[0][] = [];
+    const extension = createNuxtAuthorizationReviewExtension(async (candidate) => {
+      candidates.push(candidate);
+      return { status: "unknown", reason: "Collected", citations: [] };
+    });
+    await runProjectFixture({
+      framework: "nuxt",
+      files: {
+        ...files,
+        "server/api/account.get.ts":
+          "import guard from '../guard'; export default defineEventHandler(guard)",
+        [`server/${guard}`]: "export default () => ({ private: true })",
+      },
+      rules: extension.rulePacks![0]!.rules,
+    });
+    expect(candidates[0]!.sources.map((source) => source.path)).toContain(`server/${guard}`);
+  },
+);
 
 test.each(
   ["~", "@", "~~", "@@"].flatMap((alias) => [

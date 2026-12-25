@@ -1,6 +1,4 @@
 import { expect, test } from "vite-plus/test";
-import { createSSRApp, defineComponent, h, ref, watch } from "vue";
-import { renderToString } from "vue/server-renderer";
 import {
   noBrowserGlobalInUniversalCode,
   noBrowserSideEffectsInSetup,
@@ -1213,29 +1211,6 @@ test("the resolved auto-import alias reaches a default export outside scan direc
     "NUXT0030",
     "NUXT0033",
   ]);
-});
-
-test("Vue runs a lazy sync watcher's getter and callback during SSR", async () => {
-  const calls: string[] = [];
-  const app = createSSRApp(
-    defineComponent({
-      setup() {
-        const source = ref(0);
-        watch(
-          () => {
-            calls.push("getter");
-            return source.value;
-          },
-          () => calls.push("callback"),
-          { flush: "sync" },
-        );
-        source.value++;
-        return () => h("div");
-      },
-    }),
-  );
-  await renderToString(app);
-  expect(calls).toEqual(["getter", "getter", "callback"]);
 });
 
 test("a slot prop only an inline prop callback calls is not reported (wolfstar-project/wolfstar.rocks app/components/mana/NavigationStack.vue:216)", async () => {

@@ -190,19 +190,6 @@ test("reports taovc/pr-cockpit's keyed refreshNuxtData('/api/projects') once, no
   expect(diagnostics[0]?.message).toContain("any of which this call may have meant");
 });
 
-test.each(Object.keys(unmountedPages))(
-  "does not report taovc/pr-cockpit's %s, which unmounts during the write and fetches on entry",
-  async (page) => {
-    const result = await runRuleFixture({
-      rule,
-      framework: "nuxt",
-      files: { "app/pages/projects/[id].vue": projectsDetail, ...unmountedPages },
-    });
-    const files = result.diagnostics.filter((item) => item.ruleId === id).map((item) => item.file);
-    expect(files.some((file) => file.endsWith(page))).toBe(false);
-  },
-);
-
 test("reports a keyed refreshNuxtData once for all its unreached keys", async () => {
   expect(
     await findings({

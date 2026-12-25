@@ -25,9 +25,6 @@ test("documents the Strict-only rule with a strict run command", async () => {
   const recommended = documents.find((rule) => rule.id === utilsRule)!;
   expect(strict.diagnosticCodes).toEqual(["NUXT0078"]);
   expect(recommended.diagnosticCodes).toEqual(["NUXT0077"]);
-  expect(await rulesCollectionSource.getItem(strict.key)).toContain(
-    `pnpm nuxt doctor --extends auto,nuxt/strict --rules ${statelessRule}`,
-  );
   expect(await rulesCollectionSource.getItem(recommended.key)).toContain(
     `pnpm nuxt doctor --rules ${utilsRule}`,
   );

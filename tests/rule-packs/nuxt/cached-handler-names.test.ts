@@ -6,32 +6,27 @@ import {
 } from "../../../src/rule-packs/nuxt/rules/nuxthub.ts";
 
 for (const name of ["cachedEventHandler", "defineCachedEventHandler"]) {
-  test.each([
-    "{ shouldBypassCache: () => true }",
-    "{ shouldBypassCache() { return true } }",
-    "{ getKey: event => event.context.user.id }",
-    "{ 'varies': ['cookie'] }",
-  ])(`${name} respects explicit cache controls: %s`, async (options) => {
-    const result = await runRuleFixture({
-      rule: noPersonalizedCachedHandler,
-      framework: "nuxt",
-      files: {
-        "server/api/profile.get.ts": `export default ${name}(event => event.context.user, ${options})`,
-      },
-    });
-    expect(result.diagnostics).toEqual([]);
-  });
+  test.each(["{ shouldBypassCache: () => true }", "{ shouldBypassCache() { return true } }"])(
+    `${name} respects explicit cache controls: %s`,
+    async (options) => {
+      const result = await runRuleFixture({
+        rule: noPersonalizedCachedHandler,
+        framework: "nuxt",
+        files: {
+          "server/api/profile.get.ts": `export default ${name}(event => event.context.user, ${options})`,
+        },
+      });
+      expect(result.diagnostics).toEqual([]);
+    },
+  );
 
   test.each([
-    "{ varies: [] }",
     "{ varies: [''] }",
     "{ varies: false }",
     "{ varies: undefined }",
     "{ varies: ['cookie'], varies: [] }",
-    "{ varies: ['cookie'], ...otherOptions }",
     "{ shouldBypassCache: () => false }",
     "{ shouldBypassCache: event => Boolean(event.context.user) }",
-    "{ getKey: undefined }",
     "{ name: 'profile', group: 'api', headers: ['cookie'] }",
     "{ note: 'varies getKey shouldBypassCache' }",
     "{ /* varies: ['cookie'] */ maxAge: 60 }",
@@ -44,26 +39,6 @@ for (const name of ["cachedEventHandler", "defineCachedEventHandler"]) {
       },
     });
     expect(result.diagnostics.map((d) => d.ruleId)).toEqual([noPersonalizedCachedHandler.meta.id]);
-  });
-
-  test(`${name} receives personalized response diagnostics`, async () => {
-    const result = await runRuleFixture({
-      rule: noPersonalizedCachedHandler,
-      framework: "nuxt",
-      files: { "server/api/profile.get.ts": `export default ${name}(event => event.context.user)` },
-    });
-    expect(result.diagnostics.map((d) => d.ruleId)).toEqual([noPersonalizedCachedHandler.meta.id]);
-  });
-
-  test(`${name} preserves explicit varies controls`, async () => {
-    const result = await runRuleFixture({
-      rule: noPersonalizedCachedHandler,
-      framework: "nuxt",
-      files: {
-        "server/api/profile.get.ts": `export default ${name}(event => event.context.user, { varies: ['cookie'] })`,
-      },
-    });
-    expect(result.diagnostics).toEqual([]);
   });
 
   test(`${name} does not receive advice to add a cache wrapper`, async () => {

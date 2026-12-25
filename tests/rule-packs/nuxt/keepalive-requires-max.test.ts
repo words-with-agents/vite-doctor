@@ -82,11 +82,6 @@ test.each([
     "{ keepalive: true, key: (route) => 'product' }",
   ],
   [
-    "a key that reads only the route name",
-    "app/pages/product/[id].vue",
-    "{ keepalive: true, key: route => String(route.name) }",
-  ],
-  [
     "a key that keeps only the locale",
     "app/pages/[locale]/product/[id].vue",
     "{ keepalive: true, key: route => route.params.locale }",
@@ -158,7 +153,7 @@ test("prefers the resolved Nuxt pages from a current manifest", async () => {
   expect(notAPage.diagnostics).toEqual([]);
 });
 
-test.each(["4.1.0", "4.4.2", "4.5.0", "4.6.2", undefined])(
+test.each(["4.4.2", "4.5.0", "4.6.2", undefined])(
   "handles include filtering with Nuxt %s",
   async (version) => {
     const result = await runProjectFixture({

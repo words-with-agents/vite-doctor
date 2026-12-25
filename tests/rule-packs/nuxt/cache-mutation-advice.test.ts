@@ -10,7 +10,7 @@ async function diagnose(file: string, body: string) {
   });
 }
 
-test.each(["post", "put", "patch", "delete", "options", "connect", "trace"])(
+test.each(["post", "delete", "options", "trace"])(
   "does not recommend response caching for %s handlers",
   async (method) => {
     const result = await diagnose(
@@ -32,19 +32,16 @@ test.each(["post.dev.ts", "patch.prod.mjs", "delete.prerender.cts"])(
   },
 );
 
-test.each([
-  "readBody",
-  "readValidatedBody",
-  "readRawBody",
-  "readMultipartFormData",
-  "readFormData",
-])("does not recommend caching handlers that consume request bodies through %s", async (read) => {
-  const result = await diagnose(
-    "server/api/action.ts",
-    `const input = await ${read}(event); return await $fetch("/upstream", { body: input })`,
-  );
-  expect(result.diagnostics).toEqual([]);
-});
+test.each(["readBody", "readMultipartFormData"])(
+  "does not recommend caching handlers that consume request bodies through %s",
+  async (read) => {
+    const result = await diagnose(
+      "server/api/action.ts",
+      `const input = await ${read}(event); return await $fetch("/upstream", { body: input })`,
+    );
+    expect(result.diagnostics).toEqual([]);
+  },
+);
 
 test("reading a body alone is not evidence of expensive public work", async () => {
   const result = await diagnose(

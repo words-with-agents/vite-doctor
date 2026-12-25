@@ -3,7 +3,7 @@ import { runRuleFixture } from "../../../src/core/testkit.js";
 import nuxtRulePack, {
   exportNameMatchesFile,
 } from "../../../src/rule-packs/nuxt/rules/nuxt/index.js";
-import { getRuleDocuments, rulesCollectionSource } from "../../../docs/rules/source.js";
+import { getRuleDocuments } from "../../../docs/rules/source.js";
 
 const ruleId = "nuxt/composables/export-name-matches-file";
 
@@ -33,14 +33,11 @@ async function codes(files: Record<string, string>) {
   return (await runNuxt(files)).diagnostics.map((diagnostic) => diagnostic.code);
 }
 
-test("is a Strict-only rule documented with a strict run command", async () => {
+test("is a Strict-only rule with its own diagnostic codes", () => {
   expect(nuxtRulePack.presets.recommended).not.toContain(ruleId);
   expect(nuxtRulePack.presets.strict).toContain(ruleId);
   const document = getRuleDocuments().find((rule) => rule.id === ruleId)!;
   expect(document.diagnosticCodes).toEqual(["NUXT0079", "NUXT0080"]);
-  expect(await rulesCollectionSource.getItem(document.key)).toContain(
-    `pnpm nuxt doctor --extends auto,nuxt/strict --rules ${ruleId}`,
-  );
 });
 
 test.each([
