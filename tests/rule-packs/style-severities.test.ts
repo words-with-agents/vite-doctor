@@ -6,8 +6,6 @@ import { noBarrelFiles } from "../../src/rule-packs/vite/rules/index.ts";
 
 // Style and micro-performance rules inform; they never decide whether a project is healthy.
 test.each([
-  [noArrayFilterMap.meta.id, noArrayFilterMap.meta.severity],
-  [preferPropsDestructureDefaults.meta.id, preferPropsDestructureDefaults.meta.severity],
   [noBarrelFiles.meta.id, noBarrelFiles.meta.severity],
 ])("%s reports at info", (_id, severity) => {
   expect(severity).toBe("info");

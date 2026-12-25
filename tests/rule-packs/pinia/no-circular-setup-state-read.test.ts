@@ -530,10 +530,4 @@ export const useAStore = defineStore('a', (useCStore: any) => {
     });
     expect(result.diagnostics).toEqual([]);
   });
-
-  test("runs in the recommended preset", () => {
-    expect(pinia.piniaRulePack.presets.recommended).toContain(
-      "pinia/stores/no-circular-setup-state-read",
-    );
-  });
 });

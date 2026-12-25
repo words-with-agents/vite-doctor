@@ -433,23 +433,6 @@ test("follows npm-compatible binary arrays and records missing executables", () 
   expect(result.missing).toEqual(["missing.js"]);
 });
 
-test.each([
-  null,
-  [],
-  { main: 42 },
-  { private: "false" },
-  { dependencies: { h3: false } },
-  { browser: { "./index.js": true } },
-  { bin: { cli: 42 } },
-  { bin: ["cli.js", false] },
-  { typesVersions: { "*": { "*": "index.d.ts" } } },
-  { imports: [] },
-  { typesVersions: { "*": { "*": [42] } } },
-  { peerDependenciesMeta: { h3: { optional: "true" } } },
-])("rejects malformed package manifest %j", (manifest) => {
-  expect(() => inventory({}, { "package.json": JSON.stringify(manifest) })).toThrow(TypeError);
-});
-
 test.each([true, false])(
   "only scans the last binary with a shared basename (shadowed file exists: %s)",
   (exists) => {

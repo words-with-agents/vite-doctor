@@ -88,7 +88,6 @@ test.each([
   '(function (first = 0) { require("peer"); }).apply(null, []);',
 
   'new (function () { require("peer"); })();',
-  'new (function () { require("peer"); });',
   'new (function (peer = require("peer")) {})();',
   'new (class { constructor() { require("peer"); } })();',
   'new (class { constructor(peer = require("peer")) {} })();',

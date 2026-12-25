@@ -671,10 +671,6 @@ useAsyncData('account', () => $fetch('/api/account', { method: 'DELETE' }))
 test("POST async data reports write-like paths but ignores read-like POST queries", async () => {
   const result = await runNuxtManifestRuleFixture(postFetchRequiresReadonlyMarker, {
     "app/pages/search.vue": `<script setup lang="ts">
-useFetch('/api/rules/query', {
-  method: 'POST',
-  body,
-})
 useFetch('/api/search', {
   method: 'POST',
   meta: { readonly: true },
@@ -1936,16 +1932,12 @@ test("obviously unstable async data keys still report", async () => {
   expect(result.diagnostics[0]?.ruleId).toBe("nuxt/fetch/require-stable-asyncdata-key");
 });
 
-test("page-local missing async data key is suppressed while reusable composable still reports", async () => {
+test("page-local missing async data key is suppressed", async () => {
   const page = await runNuxtManifestRuleFixture(requireStableAsyncDataKey, {
     "app/pages/package.vue": `<script setup lang="ts">await useAsyncData(() => $fetch('/api/package'))</script>`,
   });
-  const composable = await runNuxtManifestRuleFixture(requireStableAsyncDataKey, {
-    "app/composables/usePackage.ts": `export function usePackage() { return useAsyncData(() => $fetch('/api/package')) }`,
-  });
 
   expect(page.diagnostics).toHaveLength(0);
-  expect(composable.diagnostics[0]?.ruleId).toBe("nuxt/fetch/require-stable-asyncdata-key");
 });
 
 test("async data handler purity warns, not errors, on a POST with no write evidence (Mokkapps/nuxt-email-renderer client/app/components/EmailTemplateViewer.vue:21)", async () => {

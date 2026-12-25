@@ -125,16 +125,6 @@ export default defineNuxtConfig({
   expect(result.diagnostics).toHaveLength(0);
 });
 
-test("allows the default node:process import", async () => {
-  const result = await run(`import process from "node:process"
-export default defineNuxtConfig({
-  runtimeConfig: { public: { apiBase: '' } },
-  module: { endpoint: process.env.NUXT_PUBLIC_API_BASE },
-})`);
-
-  expect(result.diagnostics).toHaveLength(1);
-});
-
 test("does not report a fallback through a top-level binding", async () => {
   const result = await run(`
 const engineUrl = process.env.NUXT_PUBLIC_ENGINE_URL

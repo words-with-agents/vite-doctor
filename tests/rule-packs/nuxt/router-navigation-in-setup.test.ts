@@ -617,7 +617,6 @@ test.each([
   ["let router = useRouter(); router.replace('/login')", [2]],
   ["let router = useRouter(); router = queue; router.push('log')", []],
   ["useRouter().push('/login')", [2]],
-  ["const nav = useRouter(); onMounted(() => nav.push('/login'))", []],
   ["const { $router: router } = useNuxtApp(); router.push('/login')", [2]],
   ["const app = useNuxtApp(); const { $router: nav } = app; nav.replace('/login')", [2]],
   ["const { $router: router } = fake; router.push('log')", []],

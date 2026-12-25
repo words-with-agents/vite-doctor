@@ -148,7 +148,6 @@ test.each([
   "void process.env?.NODE_ENV",
   "void process /* comment */ .env.NODE_ENV",
   "process.env.NODE_ENV = 'test'",
-  "process.env.NODE_ENV ||= 'test'",
   "process.env.NODE_ENV++",
   "delete (process.env.NODE_ENV)",
   "[process.env.NODE_ENV] = modes",

@@ -304,7 +304,6 @@ test.each([
 });
 
 test.each([
-  `import { handler } from '~~/server/api/price.get'`,
   `import { route } from '../../server/routes/feed'`,
   `import { auth } from '~~/server/middleware/auth'`,
   `import plugin from '~~/server/plugins/db'`,

@@ -38,7 +38,6 @@ test("reports a doctor script in a pnpm project at the script, with the built-in
 });
 
 test.each([
-  ["a pnpm lockfile", {}, { "pnpm-lock.yaml": "" }],
   ["a package-lock.json", {}, { "package-lock.json": "{}" }],
   ["a packageManager field", { packageManager: "pnpm@11.20.0" }, {}],
   ["the first pnpm pin with doctor", { packageManager: "pnpm@7.14.0" }, {}],

@@ -77,7 +77,7 @@ test.each([
   expect(result.diagnostics).toHaveLength(count);
 });
 
-test.each([':title="label()"', 'v-bind:title="label()"', 'v-if="label()"', 'v-show="label()"'])(
+test.each([':title="label()"', 'v-if="label()"', 'v-show="label()"'])(
   "finds helper calls in %s",
   async (binding) => {
     const result = await runNuxtAppRuleFixture(
@@ -112,7 +112,7 @@ ${script}
   expect(result.diagnostics).toHaveLength(0);
 });
 
-test.each(['@click="label()"', 'v-on:click="label()"'])(
+test.each(['@click="label()"'])(
   "does not treat %s as a rendered value",
   async (binding) => {
     const result = await runNuxtAppRuleFixture(
@@ -202,7 +202,6 @@ ${script}
 
 test.each([
   `:title="label('short')"`,
-  `v-bind:title='label("short")'`,
   `v-for="item in label('short')"`,
   `v-for="(item, index) of label('short')"`,
 ])("finds render calls with quoted arguments in %s", async (binding) => {

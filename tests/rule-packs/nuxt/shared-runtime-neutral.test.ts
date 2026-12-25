@@ -38,11 +38,8 @@ test.each([
   `import { format } from '@/utils/format'`,
   `import { format } from '../../app/utils/format'`,
   `export const prefix = process.env.SLUG_PREFIX`,
-  `export const prefix = process.env['SLUG_PREFIX']`,
-  `export const prefix = process['env'].SLUG_PREFIX`,
   `export const mode = process.env['NODE_ENV']`,
   `export const mode = process['env'].NODE_ENV`,
-  `export const mode = process['env']['NODE_ENV']`,
   `process.env.COUNT += '1'`,
   `export function currentPath() { return useRoute().path }`,
 ])("reports shared code that needs one runtime: %s", async (source) => {

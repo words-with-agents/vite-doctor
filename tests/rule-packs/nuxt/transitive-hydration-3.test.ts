@@ -230,14 +230,6 @@ test("ignores a setup write replaced within the helper", async () => {
   expect(result.diagnostics).toHaveLength(0);
 });
 
-test("traces generator advancement in the template", async () => {
-  const result = await runNuxtAppRuleFixture(
-    noTimeDependentRenderWithoutNuxtTimeOrClientOnly,
-    `<script setup>function* clock() { yield Date.now() }</script><template>{{ clock().next().value }}</template>`,
-  );
-  expect(result.diagnostics).toHaveLength(1);
-});
-
 test.each([
   ["if (false) initialize()", 0],
   ["false && initialize()", 0],

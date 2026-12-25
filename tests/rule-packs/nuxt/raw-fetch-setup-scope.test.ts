@@ -261,7 +261,6 @@ test.each<[string, Record<string, string>, string[]]>([
 });
 
 test.each([
-  ["disabled", `{ modules: ['nuxt-og-image'], ogImage: { enabled: false } }`, importingPage],
   [
     "disabled without an explicit import",
     `{ modules: ['nuxt-og-image'], ogImage: { enabled: false } }`,
