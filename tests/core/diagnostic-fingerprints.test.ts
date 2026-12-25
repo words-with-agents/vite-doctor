@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { afterEach, expect, test } from "vite-plus/test";
 import { allDiagnostics, runDoctor, type DoctorRule } from "../../src/core/index.ts";
-import { createDiagnosticFingerprint } from "../../src/core/internal/diagnostics.ts";
+import {
+  createDiagnosticFingerprint,
+  normalizeDiagnosticFromRuleCode,
+} from "../../src/core/internal/diagnostics.ts";
+import { sha256 } from "../../src/core/internal/utils.ts";
 import type { Diagnostic } from "../../src/core/primitives.ts";
 import { createRule } from "../../src/extension.ts";
 import { fixtureExtension } from "./fixture-extension.ts";
@@ -256,4 +260,60 @@ test("--new-only reports only the unbaselined finding among colliding fingerprin
       suppressionReason: "baseline",
     },
   ]);
+});
+
+test("a fingerprint anchor is the last declaration or component tag in the text before the offset", () => {
+  const source = [
+    "export async function load(event) {",
+    "  const { data, error } = await fetchAll();",
+    "  const [first, second] = data;",
+    "  let plain = 1;",
+    "  var  spaced = 2;",
+    '  return h(<Card.Header-x title="a" />, <section />);',
+    "}",
+    "function  after_gap (a) {}",
+    '<UserCard-v2 :id="id" />',
+    "const {  a, b }  = obj;",
+  ].join("\n");
+  const prefixAnchor = (offset: number) => {
+    const pattern =
+      /\b(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)|\b(?:const|let|var)\s+(?:([A-Za-z_$][\w$]*)|(\{[^}\n]*\}|\[[^\]\n]*\]))|<([A-Z][\w.-]*)\b/g;
+    const last = [...source.slice(0, offset).matchAll(pattern)].at(-1);
+    return last ? (last[1] ?? last[2] ?? last[3] ?? last[4] ?? "file") : "file";
+  };
+  const diagnostic = (start: number) =>
+    normalizeDiagnosticFromRuleCode({
+      code: "DOC9999",
+      ruleId: "test/example",
+      severity: "warn",
+      category: "correctness",
+      why: "Fixture diagnostic.",
+      suggestion: "Fix the fixture.",
+      file: "/project/index.ts",
+      range: { start, end: start + 1, line: 1, column: 1 },
+    });
+  const anchors = new Set<string>();
+  for (let offset = 0; offset <= source.length + 1; offset++) {
+    const anchor = prefixAnchor(offset);
+    anchors.add(anchor);
+    expect(
+      createDiagnosticFingerprint("/project", diagnostic(offset), source),
+      `offset ${offset}`,
+    ).toBe(sha256(`test/example:index.ts:${anchor}:Fixture diagnostic.`));
+  }
+  expect([...anchors]).toEqual(
+    expect.arrayContaining([
+      "file",
+      "load",
+      "{ data, error }",
+      "[first, second]",
+      "plain",
+      "spaced",
+      "Card.Hea",
+      "Card.Header-x",
+      "after_gap",
+      "UserCard-v2",
+      "{  a, b }",
+    ]),
+  );
 });
