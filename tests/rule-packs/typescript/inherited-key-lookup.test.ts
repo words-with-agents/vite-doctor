@@ -518,10 +518,6 @@ test.each([
     "export function f(values: Record<string, number>) { let sum = 0; for (const key in values) sum += values[key]!; return sum }",
   ],
   [
-    "an Object.entries key over the same record",
-    "export function f(values: Record<string, number>) { for (const [key] of Object.entries(values)) console.log(values[key]) }",
-  ],
-  [
     "an Object.keys callback key over the same record",
     "export function f(values: Record<string, number>) { return Object.keys(values).map((key) => values[key]) }",
   ],

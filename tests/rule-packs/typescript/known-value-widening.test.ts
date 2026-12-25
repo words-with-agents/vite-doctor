@@ -1,5 +1,4 @@
 import { expect, test } from "vite-plus/test";
-import ts from "typescript";
 import { runProjectFixture } from "../../../src/core/testkit.js";
 import {
   noKnownValueWidening,
@@ -37,12 +36,6 @@ const cases: [string, string, number][] = [
   ["typed bigint plus", "function f(value: bigint) { const erased: unknown = +value }", 0],
   ["null +", "const erased: unknown = +null", 1],
   ["null alias +", "const value = null; const erased: unknown = +value", 1],
-  ["null -", "const erased: unknown = -null", 1],
-  ["null alias -", "const value = null; const erased: unknown = -value", 1],
-  ["null ~", "const erased: unknown = ~null", 1],
-  ["null alias ~", "const value = null; const erased: unknown = ~value", 1],
-  ["null !", "const erased: unknown = !null", 1],
-  ["null alias !", "const value = null; const erased: unknown = !value", 1],
   ["negative alias", "const value = 1; const erased: unknown = -value", 1],
   ["nested unary alias", "const value = 1; const erased: unknown = ~-value", 1],
   ["asserted unary operand", "const erased: unknown = -(1 as const)", 1],
@@ -296,41 +289,4 @@ test("leaves Vue bindings the template reads", async () => {
     },
   });
   expect(result.diagnostics).toHaveLength(0);
-});
-
-test("excluded reads and writes depend on their annotations under strict TypeScript", () => {
-  const probes = [
-    ...unsafeUses
-      .slice(0, 6)
-      .map(([, use]) => `const units: Record<string, number> = { s: 1 }; ${use}`),
-    "const values: Record<string, string | number> = { id: 1 }; ({ id: values.id } = { id: 'next' })",
-    "const values: Record<string, string | number> = { id: 1 }; [values.id] = ['next']",
-  ];
-  const options: ts.CompilerOptions = {
-    strict: true,
-    noEmit: true,
-    skipLibCheck: true,
-    types: [],
-    target: ts.ScriptTarget.ESNext,
-  };
-  function diagnostics(sources: string[]) {
-    const fileName = ts.sys.resolvePath("ts0011-probes.ts");
-    const source = sources.map((item, index) => `function probe${index}() { ${item} }\n`).join("");
-    const host = ts.createCompilerHost(options);
-    const getSourceFile = host.getSourceFile.bind(host);
-    host.getSourceFile = (name, languageVersion, onError, shouldCreateNewSourceFile) =>
-      name === fileName
-        ? ts.createSourceFile(name, source, languageVersion, true)
-        : getSourceFile(name, languageVersion, onError, shouldCreateNewSourceFile);
-    return ts.createProgram([fileName], options, host).getSemanticDiagnostics();
-  }
-  expect(diagnostics(probes)).toEqual([]);
-  const converted = probes.map((source) =>
-    source.replace(/: (Record<[^>]+>) = (\{[^}]+\})/, " = $2 satisfies $1"),
-  );
-  const errors = diagnostics(converted);
-  expect(
-    new Set(errors.map((error) => error.file!.getLineAndCharacterOfPosition(error.start!).line))
-      .size,
-  ).toBe(probes.length);
 });

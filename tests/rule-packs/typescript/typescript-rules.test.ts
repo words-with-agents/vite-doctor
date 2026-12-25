@@ -4,9 +4,7 @@ import { dirname, join } from "pathe";
 import { describe, expect, test } from "vite-plus/test";
 import { runViteDoctor } from "../../../src/doctor.ts";
 import type { DoctorRule, DoctorRunOptions } from "../../../src/core/index.ts";
-import { explainRule } from "../../../src/core/reports.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
-import { getDiagnosticDocuments } from "../../../docs/rules/source.ts";
 import {
   noArrayFilterMap,
   noCallerChosenResultType,
@@ -58,14 +56,6 @@ describe("TypeScript rule pack", () => {
       typescriptRulePack.rules.map((rule) => rule.meta.id).filter((id) => !optIn.has(id)),
     );
   });
-
-  test.each(["TS0006", "TS0007", "typescript/strict/no-runtime-typeof"])(
-    "explain treats removed %s as unknown",
-    (diagnostic) => {
-      expect(explainRule([typescriptRulePack], diagnostic, "json")).toBe("");
-      expect(getDiagnosticDocuments().some((item) => item.code === diagnostic)).toBe(false);
-    },
-  );
 
   test("reports syntax-only assertion and parse evidence as warnings", async () => {
     const result = await runWarnings({

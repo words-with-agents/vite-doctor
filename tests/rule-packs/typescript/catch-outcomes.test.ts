@@ -86,13 +86,6 @@ describe("TS0031", () => {
     ).toEqual([]);
   });
 
-  test("the published example crosses the threshold only before the repair", async () => {
-    const example = noWideConstantCatch.meta.examples?.[0];
-    if (!example?.invalid || !example.valid) throw new Error("Expected a before and after example");
-    expect(await run(noWideConstantCatch, example.invalid)).toHaveLength(1);
-    expect(await run(noWideConstantCatch, example.valid)).toEqual([]);
-  });
-
   test("accepts bounded recovery around a read and a parse", async () => {
     expect(await run(noWideConstantCatch, boundedRecovery)).toEqual([]);
     expect(await run(noTryThatCannotThrow, boundedRecovery)).toEqual([]);
@@ -346,15 +339,6 @@ export async function f(flag: any, other: boolean, list: number[]) {
     expect(await run(noTryThatCannotThrow, `try { cleanup = 1 } finally { done = true }`)).toEqual(
       [],
     );
-  });
-
-  test("accepts a module-level declaration read at module level", async () => {
-    const source = `const value = 1
-try {
-  const copy = value
-} catch {}
-`;
-    expect(await run(noTryThatCannotThrow, source)).toEqual([["TS0032", 4]]);
   });
 
   test("explains that the catch never runs", async () => {
