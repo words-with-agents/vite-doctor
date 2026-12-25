@@ -128,6 +128,31 @@ test("the default Report Budget keeps text and agent reports under 8,000 charact
   expect(JSON.parse(agent).budget).toMatchObject({ maxChars: 8000 });
 });
 
+test("an over-budget agent report counts a large workspace's packages to keep room for findings", () => {
+  const roots = Array.from({ length: 72 }, (_, index) => `packages/package-${index}`);
+  const workspace: DoctorRunResult = {
+    ...result,
+    workspacePackages: roots.map((packageRoot) => ({
+      ...result.workspacePackages![0]!,
+      root: packageRoot,
+      name: packageRoot,
+    })),
+    rulePacks: result.rulePacks!.map((pack) => ({ ...pack, activatedBy: roots })),
+  };
+  const output = report("agent", undefined, workspace);
+  const agent = JSON.parse(output);
+  expect(output.length).toBeLessThanOrEqual(8000);
+  expect(agent.groups[0].diagnostics).not.toEqual([]);
+  expect(agent.project).toMatchObject({ workspacePackages: [], workspacePackagesHidden: 72 });
+  for (const pack of agent.rulePacks)
+    expect(pack).toMatchObject({ activatedBy: [], activatedByHidden: 72 });
+
+  const full = JSON.parse(report("agent", Infinity, workspace));
+  expect(full.project.workspacePackages).toHaveLength(72);
+  expect(full.project.workspacePackagesHidden).toBeUndefined();
+  expect(full.rulePacks[0].activatedBy).toEqual(roots);
+});
+
 test("each group's more flags show strictly more of that group", async () => {
   for (const format of ["text", "agent"] as const) {
     const output = createReport(result, format, { runOptions: options });

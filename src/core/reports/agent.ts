@@ -43,7 +43,11 @@ export function agentLayout(
     : comparison;
   const comparisonCost =
     JSON.stringify(comparison ?? null).length - JSON.stringify(summary ?? null).length;
-  const compact = comparisonCost > 0 ? summary : comparison;
+  const complete: AgentFrame = { comparison, workspace: fullWorkspace(result) };
+  const compact: AgentFrame = {
+    comparison: comparisonCost > 0 ? summary : comparison,
+    workspace: compactWorkspace(result) ?? complete.workspace,
+  };
   const total = result.diagnostics.length;
   const budgetField = (hidden: BudgetHidden) => ({ maxChars, hidden });
   const parts = groups.map((group) => agentGroupPart(result, group, plugin, maxChars));
@@ -101,10 +105,48 @@ export function agentLayout(
         budget = nextBudget;
         report = next;
       }
-      return compact !== comparison && report.length + comparisonCost <= maxChars
-        ? serialize(budget, items, comparison)
-        : report;
+      let frame = compact;
+      for (const key of ["comparison", "workspace"] as const) {
+        if (frame[key] === complete[key]) continue;
+        const restored = { ...frame, [key]: complete[key] };
+        const next = serialize(budget, items, restored);
+        if (next.length > maxChars) continue;
+        frame = restored;
+        report = next;
+      }
+      return report;
     },
+  };
+}
+
+/** The parts of the head an over-budget agent report shortens to leave room for findings. */
+interface AgentFrame {
+  comparison: DoctorRunResult["comparison"];
+  workspace: ReturnType<typeof fullWorkspace>;
+}
+
+function fullWorkspace(result: DoctorRunResult): {
+  packages: object[] | undefined;
+  packagesHidden?: number;
+  more?: string;
+  rulePacks: object[] | undefined;
+} {
+  return { packages: result.workspacePackages, rulePacks: result.rulePacks };
+}
+
+/** A workspace's package list and each Rule Pack's activating roots as counts. */
+function compactWorkspace(result: DoctorRunResult): AgentFrame["workspace"] | undefined {
+  const packages = result.workspacePackages ?? [];
+  if (packages.length <= 1) return undefined;
+  return {
+    packages: [],
+    packagesHidden: packages.length,
+    more: "Repeat the run with --full or --format json.",
+    rulePacks: result.rulePacks?.map((pack) => ({
+      ...pack,
+      activatedBy: [],
+      activatedByHidden: pack.activatedBy.length,
+    })),
   };
 }
 
@@ -147,11 +189,7 @@ function agentSerializer(
   result: DoctorRunResult,
   context: DoctorReportContext,
   codes: Record<string, number>,
-): (
-  budget: object | undefined,
-  items: object[],
-  comparison: DoctorRunResult["comparison"],
-) => string {
+): (budget: object | undefined, items: object[], frame: AgentFrame) => string {
   const status = reportStatus(result);
   const plugin = context.surface === "plugin";
   const { commandArgs, commands, placeholders } = agentCommands(result, context);
@@ -164,16 +202,18 @@ function agentSerializer(
     ? ' When origin.code is "passes", check the deployed version and runtime configuration before editing source or redeploying.'
     : "";
   const liveGuidance = verifyLive + deployment;
-  return (budget, items, comparison) =>
+  return (budget, items, { comparison, workspace }) =>
     `${JSON.stringify({
       schema: "vite-doctor.agent/v3",
       status,
       project: {
         cwd: result.root,
         framework: result.framework,
-        workspacePackages: result.workspacePackages,
+        workspacePackages: workspace.packages,
+        workspacePackagesHidden: workspace.packagesHidden,
+        more: workspace.more,
       },
-      rulePacks: result.rulePacks,
+      rulePacks: workspace.rulePacks,
       scope: result.scope,
       summary: result.summary,
       codes,

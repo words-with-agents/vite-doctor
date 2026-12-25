@@ -147,7 +147,7 @@ The character limit of a text or agent report.
 _Avoid_: truncation, pagination, verbosity
 
 **Progressive Report**:
-A report that prints its head whole, then groups, rows, and detail until the Report Budget, and names the command that shows more.
+A report that prints its head, then groups, rows, and detail until the Report Budget, and names the command that shows more. An over-budget agent report counts a workspace's packages in the head instead of listing them.
 _Avoid_: compact mode, summary mode
 
 **Report Reader**:
