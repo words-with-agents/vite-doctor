@@ -103,13 +103,33 @@ describe.skipIf(!existsSync(cli))("PKG0018", { timeout: 60_000 }, () => {
   test("counts non-source commits toward the 300-commit history window", () => {
     const root = project();
     const readme = join(root, "README.md");
-    writeFileSync(readme, "Revision 1\n");
-    git(root, "add", "README.md");
     const updateReadme = (revision: number) => {
       writeFileSync(readme, `Revision ${revision}\n`);
       git(root, "commit", "-am", `docs: revision ${revision}`);
     };
-    for (let revision = 1; revision <= 298; revision++) updateReadme(revision);
+    const head = git(root, "rev-parse", "HEAD");
+    const start = Number(git(root, "log", "-1", "--format=%ct"));
+    const stream: string[] = [];
+    for (let revision = 1; revision <= 298; revision++) {
+      const message = `docs: revision ${revision}`;
+      const content = `Revision ${revision}\n`;
+      stream.push(
+        "commit refs/heads/main",
+        `committer t <t@example.com> ${start + revision} +0000`,
+        `data ${message.length}\n${message}`,
+        ...(revision === 1 ? [`from ${head}`] : []),
+        "M 100644 inline README.md",
+        `data ${content.length}\n${content}`,
+        "",
+      );
+    }
+    const imported = spawnSync("git", ["fast-import", "--quiet"], {
+      cwd: root,
+      input: `${stream.join("\n")}\n`,
+      encoding: "utf8",
+    });
+    if (imported.status !== 0) throw new Error(`git fast-import: ${imported.stderr}`);
+    git(root, "reset", "--hard", "-q", "HEAD");
     writeFileSync(join(root, "src/e.ts"), lodash("e"));
     expect(run(root, "--changed")).toHaveLength(1);
     updateReadme(299);

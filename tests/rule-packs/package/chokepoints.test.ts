@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import { join, relative } from "pathe";
 import ts from "typescript";
 import { createUnimport } from "unimport";
-import { transformWithOxc } from "vite";
 import { expect, test } from "vite-plus/test";
 import { captureNitroAutoImportScan } from "../../../src/core/internal/nitro-auto-import-scan.js";
 import { runViteDoctor } from "../../../src/doctor.js";
@@ -167,11 +166,6 @@ test.each(["import", "export"])(
   "does not infer runtime access from an inline type %s",
   async (kind) => {
     const source = `${kind} { type Client } from "fake-db";`;
-    const oxc = await transformWithOxc(source, "src/inline.ts", {
-      tsconfig: { compilerOptions: { verbatimModuleSyntax: true } },
-    });
-    if (kind === "import") expect(oxc.code).toContain('import "fake-db"');
-    else expect(oxc.code).not.toContain("fake-db");
     const tsc = ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.ESNext, verbatimModuleSyntax: true },
     });

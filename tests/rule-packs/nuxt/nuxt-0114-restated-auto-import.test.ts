@@ -54,7 +54,7 @@ async function prepare() {
   }
 }
 
-async function run() {
+async function runCli() {
   const output = mkdtempSync(join(tmpdir(), "vite-doctor-restated-output-"));
   const stdout = join(output, "stdout");
   const out = openSync(stdout, "w");
@@ -97,6 +97,9 @@ async function run() {
     rmSync(output, { recursive: true, force: true });
   }
 }
+
+let cliResult: ReturnType<typeof runCli> | undefined;
+const run = () => (cliResult ??= runCli());
 
 test(
   "matches auto-imports in the copy's runtime and gives deletion advice only outside Vue templates",
