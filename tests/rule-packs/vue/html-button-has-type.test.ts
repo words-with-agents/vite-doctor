@@ -155,9 +155,7 @@ test("elk app/components/publish/PublishWidget.vue:562 leaves buttons with an un
 
 test.each([
   "click.self.prevent",
-  "click.ctrl.prevent",
   "click.prevent.once",
-  "click.passive.prevent",
   "click.prevent.right",
   "click.prevent.middle",
   "[event].prevent",

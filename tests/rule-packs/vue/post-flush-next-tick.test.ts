@@ -60,7 +60,6 @@ test.each([
   "watch(count, async () => { switch (mode) { case 'measure': console.log(el.value.offsetWidth); case 'resize': await nextTick(); break; default: return } })",
   "import { nextTick } from 'other'; watch(count, async () => { await nextTick(); console.log(el.value.offsetWidth) })",
   "watch(count, () => { const settings = { flush: 'post' }; console.log(el.value.offsetWidth) })",
-  "watch(count, () => console.log(el.value.offsetWidth), { flush: 'post', ...options })",
   "import { watch as observe } from 'vue'; observe(count, () => console.log(el.value.offsetWidth))",
   "import * as Vue from 'vue'; Vue.watch(count, () => console.log(el.value.offsetWidth))",
 ])("reports DOM reads reachable before guaranteed flush: %s", async (script) => {

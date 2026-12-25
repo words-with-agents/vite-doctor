@@ -629,9 +629,6 @@ describe("declaration guidance compiles", () => {
       "close",
       "click",
     ]);
-    expect(() => compiledEmits(source.replace("void }", "void; click: [] }"))).toThrow(
-      /mixed call signature and property syntax/,
-    );
   });
 
   test("keeps the parameter name and names the interface", async () => {

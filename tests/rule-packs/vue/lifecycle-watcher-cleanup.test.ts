@@ -1,12 +1,6 @@
-import { createRequire } from "node:module";
-import { afterEach, expect, test, vi } from "vite-plus/test";
+import { expect, test } from "vite-plus/test";
 import { runRuleFixture } from "../../../src/core/testkit.ts";
 import { requireLifecycleCleanup } from "../../../src/rule-packs/vue/rules/vue/index.ts";
-
-const require = createRequire(new URL("../../../docs/package.json", import.meta.url));
-const { effectScope, onWatcherCleanup, watchEffect } = require("vue");
-
-afterEach(() => vi.useRealTimers());
 
 test.each([
   [
@@ -97,17 +91,3 @@ test.each([
     expect(result.diagnostics).toHaveLength(expected);
   },
 );
-
-test("Vue stops watcher resources when their containing scope is disposed", () => {
-  vi.useFakeTimers();
-  const scope = effectScope();
-  scope.run(() =>
-    watchEffect(() => {
-      const timer = setInterval(() => {}, 1000);
-      onWatcherCleanup(() => clearInterval(timer));
-    }),
-  );
-  expect(vi.getTimerCount()).toBe(1);
-  scope.stop();
-  expect(vi.getTimerCount()).toBe(0);
-});

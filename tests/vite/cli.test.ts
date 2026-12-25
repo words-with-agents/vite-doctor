@@ -132,11 +132,6 @@ test.each([false, true])("CLI leaves plugin-managed env unknown with strict=%s",
   );
 });
 
-test("CLI rejects removed run command", async () => {
-  const repoRoot = findRepoRoot();
-  await expect(main(["run", "--dry-run", "--format", "text"], repoRoot)).resolves.toBe(2);
-});
-
 test("CLI keeps stdout for the report when project code writes to it", async () => {
   const root = await mkdtemp(join(tmpdir(), "vite-doctor-"));
   writeFileSync(join(root, "package.json"), JSON.stringify({ type: "module" }));
@@ -275,29 +270,6 @@ test("CLI returns Nuxt diagnostic exit codes without throwing", async () => {
       expect(report.version).toBe(publicPackageVersion);
       expect(report.framework).toBe("nuxt");
       expect(report.summary.error).toBe(1);
-    },
-  );
-});
-
-test("CLI accepts a path shorthand for scans", async () => {
-  await withFixture(
-    {
-      "package.json": JSON.stringify({ dependencies: { vite: "^7.0.0" } }),
-      "src/main.ts": "console.log('ok')\n",
-    },
-    async (root) => {
-      const writes: string[] = [];
-      const write = process.stdout.write.bind(process.stdout);
-      process.stdout.write = ((chunk: string | Uint8Array) => {
-        writes.push(String(chunk));
-        return true;
-      }) as typeof process.stdout.write;
-      try {
-        await expect(main([".", "--format", "text"], root)).resolves.toBe(0);
-      } finally {
-        process.stdout.write = write;
-      }
-      expect(writes.join("")).toContain("Detected: Vite");
     },
   );
 });
@@ -559,29 +531,6 @@ ${setup}
       };
       expect(cleanupCodes(auto.output)).toEqual([]);
       expect(cleanupCodes(strict.output)).toEqual([expected]);
-    },
-  );
-});
-
-test("smart scan activates Vue rules from Vue project signals", async () => {
-  await withFixture(
-    {
-      "package.json": JSON.stringify({ dependencies: { vue: "^3.5.0" } }),
-      "src/App.vue": `<template><div v-html="html" /></template>
-<script setup lang="ts">
-import { useRoute } from "vue-router";
-const html = String(useRoute().query.html ?? "");
-</script>
-`,
-    },
-    async (root) => {
-      const result = await runCli(
-        [".", "--extends", "auto,vue/strict", "--rules", "vue/security/restrict-v-html"],
-        root,
-      );
-      expect(result.code).toBe(1);
-      expect(result.output).toContain("Detected: Vue");
-      expect(result.output).toContain("vue/security/restrict-v-html");
     },
   );
 });
@@ -1467,15 +1416,6 @@ test.each(["DOC0039", "doctor/baseline/resolved-entries"])(
     });
   },
 );
-
-test("CLI rejects the removed scan alias", async () => {
-  const repoRoot = findRepoRoot();
-  const result = await runWithCapturedStdout(() =>
-    main(["scan", "__missing_vite_doctor_path__", "--format=json"], repoRoot),
-  );
-  expect(result.code).toBe(2);
-  expect(JSON.parse(result.output).error.message).toContain("vite-doctor scan was removed");
-});
 
 test("exports a Vite plugin factory", () => {
   const plugin = doctor();

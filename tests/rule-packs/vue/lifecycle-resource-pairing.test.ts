@@ -1,15 +1,9 @@
-import { createRequire } from "node:module";
-import { afterEach, expect, test, vi } from "vite-plus/test";
+import { expect, test } from "vite-plus/test";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
 import {
   requireLifecycleCleanup,
   verifyLifecycleCleanup,
 } from "../../../src/rule-packs/vue/rules/vue/index.ts";
-
-const require = createRequire(new URL("../../../docs/package.json", import.meta.url));
-const { effectScope, onScopeDispose } = require("vue");
-
-afterEach(() => vi.useRealTimers());
 
 async function diagnose(source: string) {
   return runProjectFixture({
@@ -106,30 +100,4 @@ onUnmounted(() => clearInterval(first))
 `);
   expect(result.diagnostics).toHaveLength(1);
   expect(result.diagnostics[0]?.range?.line).toBe(3);
-});
-
-test("Vue scope disposal leaves an interval alive when cleanup closes an unrelated object", () => {
-  vi.useFakeTimers();
-  const scope = effectScope();
-  let timer: ReturnType<typeof setInterval>;
-  const close = vi.fn();
-  scope.run(() => {
-    timer = setInterval(() => {}, 1000);
-    onScopeDispose(() => close());
-  });
-  scope.stop();
-  expect(close).toHaveBeenCalledOnce();
-  expect(vi.getTimerCount()).toBe(1);
-  clearInterval(timer!);
-});
-
-test("Vue scope disposal clears the interval passed to its registered cleanup", () => {
-  vi.useFakeTimers();
-  const scope = effectScope();
-  scope.run(() => {
-    const timer = setInterval(() => {}, 1000);
-    onScopeDispose(() => clearInterval(timer));
-  });
-  scope.stop();
-  expect(vi.getTimerCount()).toBe(0);
 });

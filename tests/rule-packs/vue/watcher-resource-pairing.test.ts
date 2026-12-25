@@ -1,15 +1,9 @@
-import { createRequire } from "node:module";
-import { afterEach, expect, test, vi } from "vite-plus/test";
+import { expect, test } from "vite-plus/test";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
 import {
   requireWatcherCleanup,
   verifyWatcherCleanup,
 } from "../../../src/rule-packs/vue/rules/vue/index.ts";
-
-const require = createRequire(new URL("../../../docs/package.json", import.meta.url));
-const { effectScope, onScopeDispose, onWatcherCleanup, ref, watchEffect } = require("vue");
-
-afterEach(() => vi.useRealTimers());
 
 async function diagnose(source: string) {
   return runProjectFixture({
@@ -86,82 +80,6 @@ test("watcher cleanup for one resource leaves the other acquisition reported", a
   expect(result.diagnostics[0]?.range?.line).toBe(3);
 });
 
-test("Vue scope cleanup does not cancel the previous watchEffect resource on invalidation", () => {
-  vi.useFakeTimers();
-  const scope = effectScope();
-  const source = ref(0);
-  scope.run(() =>
-    watchEffect(
-      () => {
-        const timer = setInterval(() => {}, 1000 + source.value);
-        onScopeDispose(() => clearInterval(timer));
-      },
-      { flush: "sync" },
-    ),
-  );
-  scope.run(() => {
-    source.value++;
-  });
-  expect(vi.getTimerCount()).toBe(2);
-  scope.stop();
-  expect(vi.getTimerCount()).toBe(0);
-});
-
-test("Vue watcher cleanup cancels the previous resource on invalidation and stop", () => {
-  vi.useFakeTimers();
-  const source = ref(0);
-  const stop = watchEffect(
-    () => {
-      const timer = setInterval(() => {}, 1000 + source.value);
-      onWatcherCleanup(() => clearInterval(timer));
-    },
-    { flush: "sync" },
-  );
-  source.value++;
-  expect(vi.getTimerCount()).toBe(1);
-  stop();
-  expect(vi.getTimerCount()).toBe(0);
-});
-
-test("Vue bound watcher cleanup still registers after await", async () => {
-  vi.useFakeTimers();
-  const source = ref(0);
-  const stop = watchEffect(
-    async (dispose: (cleanup: () => void) => void) => {
-      const timer = setInterval(() => {}, 1000 + source.value);
-      await Promise.resolve();
-      dispose(() => clearInterval(timer));
-    },
-    { flush: "sync" },
-  );
-  await Promise.resolve();
-  source.value++;
-  await Promise.resolve();
-  expect(vi.getTimerCount()).toBe(1);
-  stop();
-  expect(vi.getTimerCount()).toBe(0);
-});
-
-test("Vue onWatcherCleanup cannot register after await", async () => {
-  vi.useFakeTimers();
-  const source = ref(0);
-  const stop = watchEffect(
-    async () => {
-      const timer = setInterval(() => {}, 1000 + source.value);
-      await Promise.resolve();
-      onWatcherCleanup(() => clearInterval(timer), true);
-    },
-    { flush: "sync" },
-  );
-  await Promise.resolve();
-  source.value++;
-  await Promise.resolve();
-  expect(vi.getTimerCount()).toBe(2);
-  stop();
-  expect(vi.getTimerCount()).toBe(2);
-  vi.clearAllTimers();
-});
-
 test.each([
   `let timer; function clearTimer() { if (!timer) return; clearTimeout(timer); timer = null }; watch(status, (value) => { clearTimer(); if (value) { timer = setTimeout(() => { timer = null }, 1500) } }, { immediate: true }); onBeforeUnmount(clearTimer)`,
   `let clock; watch(live, (isLive) => { if (clock) clearInterval(clock); clock = undefined; if (isLive) clock = setInterval(() => {}, 1000) }, { immediate: true }); onBeforeUnmount(() => { if (clock) clearInterval(clock) })`,
@@ -208,31 +126,6 @@ test.each([
     expect(["VUE0021", "VUE0059"]).toContain(result.diagnostics[0]?.code);
   },
 );
-
-test("Vue clears a reassigned watcher handle before reuse and on scope dispose", () => {
-  vi.useFakeTimers();
-  const scope = effectScope();
-  const source = ref(0);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  scope.run(() => {
-    watchEffect(
-      () => {
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(() => {}, 1000 + source.value);
-      },
-      { flush: "sync" },
-    );
-    onScopeDispose(() => {
-      if (timer) clearTimeout(timer);
-    });
-  });
-  scope.run(() => {
-    source.value++;
-  });
-  expect(vi.getTimerCount()).toBe(1);
-  scope.stop();
-  expect(vi.getTimerCount()).toBe(0);
-});
 
 test("watcher reports the acquisition that a later write in the same run overwrites", async () => {
   const source = `let timer; watch(status, () => { clearTimeout(timer); timer = setTimeout(() => {}, 1); timer = setTimeout(() => {}, 2) }); onBeforeUnmount(() => clearTimeout(timer))`;

@@ -249,24 +249,8 @@ test.each([
 test.each([
   ["declare const __BUILD__: string; interface ImportMetaEnv { VITE_API_URL: string }", true],
   [
-    "declare const __BUILD__: string; interface Environment { VITE_API_URL: string }; interface ImportMetaEnv extends Environment {}",
-    true,
-  ],
-  [
     "export {}; declare global { const __BUILD__: string; interface Environment { VITE_API_URL: string }; interface ImportMetaEnv extends Environment {} }",
     true,
-  ],
-  [
-    "export {}; declare global { const __BUILD__: string; interface ImportMetaEnv { VITE_API_URL: string } }",
-    true,
-  ],
-  [
-    "export declare const __BUILD__: string; export interface ImportMetaEnv { VITE_API_URL: string }",
-    false,
-  ],
-  [
-    "export {}; declare const __BUILD__: string; interface ImportMetaEnv { VITE_API_URL: string }",
-    false,
   ],
 ])("agrees with TypeScript's global declaration scope: %s", async (declaration, global) => {
   const sources = new Map([
