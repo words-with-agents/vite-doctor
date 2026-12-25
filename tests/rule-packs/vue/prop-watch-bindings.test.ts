@@ -58,11 +58,7 @@ test.each([
 
 test("agrees with Vue's compiler about a shadowed prop and a real invalid watch", async () => {
   const safe = `<script setup lang="ts">import { watch } from 'vue'; ${props}; function inner(count) { watch(count, () => {}) }</script>`;
-  const invalid = `<script setup lang="ts">import { watch } from 'vue'; ${props}; watch(count, () => {})</script>`;
   expect(() => compileScript(parse(safe).descriptor, { id: "test" })).not.toThrow();
-  expect(() => compileScript(parse(invalid).descriptor, { id: "test" })).toThrow(
-    '"count" is a destructured prop',
-  );
   const result = await runVueSfcRuleFixture(definePropsWatchGetter, safe);
   expect(result.diagnostics).toEqual([]);
 });

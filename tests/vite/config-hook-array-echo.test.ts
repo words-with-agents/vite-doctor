@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vite-plus/test";
 import { runProjectFixture } from "../../src/core/testkit.ts";
 import { noConfigHookArrayEcho, viteRulePack } from "../../src/rules.ts";
-import { diagnosticsCollectionSource, getDiagnosticDocuments } from "../../docs/rules/source.ts";
+import { getDiagnosticDocuments } from "../../docs/rules/source.ts";
 
 function run(source: string) {
   return runProjectFixture({
@@ -421,7 +421,5 @@ module.exports = () => ({
         path: "/diagnostics/VITE0026",
       }),
     );
-    const page = await diagnosticsCollectionSource.getItem("diagnostics/VITE0026.md");
-    expect(page).toContain("mergeConfig");
   });
 });

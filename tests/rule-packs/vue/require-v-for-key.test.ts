@@ -184,7 +184,7 @@ test.each([
   const result = await diagnose(template);
   expect(result.diagnostics).toHaveLength(1);
   expect(result.diagnostics[0]!.confidence).toBe("proven");
-  expect(result.diagnostics[0]!.why).toContain("children must be keyed");
+  expect(result.diagnostics[0]!.why).toContain("<TransitionGroup> children must be keyed.");
 });
 
 test("keeps state-reuse advice when a conditional supplies a transition key", async () => {
@@ -211,14 +211,6 @@ test("names the stateful descendant of an unkeyed element", async () => {
   expect(result.diagnostics[0]!.why).toContain(
     '<li v-for="item in items"> has no key and renders <Row>',
   );
-});
-
-test("marks unkeyed TransitionGroup children as proven", async () => {
-  const result = await diagnose(
-    '<TransitionGroup tag="ul"><li v-for="item in items">{{ item.text }}</li></TransitionGroup>',
-  );
-  expect(result.diagnostics[0]!.confidence).toBe("proven");
-  expect(result.diagnostics[0]!.why).toContain("<TransitionGroup> children must be keyed.");
 });
 
 test("reports a component Doctor cannot read whose name says it holds input, with low confidence", async () => {
