@@ -648,7 +648,7 @@ test("Nuxt framework scans store cache inside Nuxt build directory", async () =>
         root,
       );
 
-      expect(existsSync(join(root, ".nuxt/doctor/cache"))).toBe(true);
+      expect(existsSync(join(root, ".nuxt/cache/doctor"))).toBe(true);
       expect(existsSync(join(root, ".vite-doctor"))).toBe(false);
     },
   );

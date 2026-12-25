@@ -1733,7 +1733,7 @@ useRoute();
       expect(result.diagnostics.map((item) => item.ruleId)).not.toContain(
         "nuxt/routing/prefer-nuxt-useroute",
       );
-      expect(existsSync(join(root, ".nuxt/doctor/cache"))).toBe(true);
+      expect(existsSync(join(root, ".nuxt/cache/doctor"))).toBe(true);
       expect(existsSync(join(root, ".vite-doctor"))).toBe(false);
     },
   );

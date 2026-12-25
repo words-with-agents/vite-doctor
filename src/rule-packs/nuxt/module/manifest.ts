@@ -273,8 +273,13 @@ function layerSection({ nuxt, rootDir, srcDir }: ManifestContext) {
       : nuxt.options.experimental?.buildCache === true,
     granularCachedData: nuxt.options.experimental?.granularCachedData === true,
     asyncContext: nuxt.options.experimental?.asyncContext === true,
+    // Nuxt names `#app-manifest` after a new buildId on every prepare, and aliases are part of
+    // every Rule's cache key.
     aliases: Object.fromEntries(
-      Object.entries(nuxt.options.alias ?? {}).map(([key, value]) => [key, String(value)]),
+      Object.entries(nuxt.options.alias ?? {}).map(([key, value]) => [
+        key,
+        String(value).replace(`/${nuxt.options.buildId}.json`, "/<buildId>.json"),
+      ]),
     ),
   };
 }

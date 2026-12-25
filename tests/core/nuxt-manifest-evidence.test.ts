@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
 import { afterEach, expect, test } from "vite-plus/test";
 import { detectProject } from "../../src/core/index.ts";
+import { writeManifest } from "../../src/rule-packs/nuxt/module.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -136,4 +137,18 @@ test.each([
   expect((await detectProject(root, "auto", { nuxt: "4.1.0" })).evidenceGaps).toEqual([
     expect.objectContaining({ source: "vite-doctor/nuxt" }),
   ]);
+});
+
+test("the manifest does not change with the buildId of each prepare", async () => {
+  const root = nuxtApp({});
+  const write = (buildId: string) =>
+    writeManifest({
+      options: {
+        rootDir: root,
+        buildId,
+        alias: { "#app-manifest": join(root, `.nuxt/manifest/meta/${buildId}.json`) },
+      },
+    });
+
+  expect((await write("first")).aliases).toEqual((await write("second")).aliases);
 });

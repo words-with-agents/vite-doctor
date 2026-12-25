@@ -440,7 +440,7 @@ export function resolveProjectDoctorConfig(
 ): DoctorConfig {
   const defaults =
     project.framework === "nuxt"
-      ? mergeDoctorConfig(DEFAULT_CONFIG, { cache: { dir: ".nuxt/doctor/cache" } })
+      ? mergeDoctorConfig(DEFAULT_CONFIG, { cache: { dir: ".nuxt/cache/doctor" } })
       : DEFAULT_CONFIG;
   return mergeDoctorConfig(mergeDoctorConfig(defaults, project.nuxt?.doctorConfig), config);
 }

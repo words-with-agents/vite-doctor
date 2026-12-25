@@ -339,7 +339,7 @@ function sessionFile(root: string, sessionId: string): string {
   const dir = resolve(
     root,
     declarativeConfig(root)?.config.cache?.dir ??
-      (findNuxtConfig(root) ? ".nuxt/doctor/cache" : ".vite-doctor/cache"),
+      (findNuxtConfig(root) ? ".nuxt/cache/doctor" : ".vite-doctor/cache"),
   );
   assertCacheDirectory(root, dir);
   const file = resolve(dir, "hook-sessions", `${sha256(sessionId).slice(0, 16)}.json`);
