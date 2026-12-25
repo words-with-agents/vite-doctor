@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { glob } from "node:fs/promises";
 import { matchesGlob, resolve as resolveNative } from "node:path";
 import { resolve } from "pathe";
@@ -147,7 +147,7 @@ export async function selectProjectFiles(
     }
   }
   for (const pattern of include) {
-    if (walked.includes(pattern)) continue;
+    if (walked.includes(pattern) || !literalDirectoryExists(walk.root, pattern)) continue;
     for await (const entry of glob(pattern, { cwd: walk.root, exclude })) {
       if (typeof entry !== "string") continue;
       const absolute = resolve(walk.root, entry);
@@ -155,6 +155,14 @@ export async function selectProjectFiles(
     }
   }
   return [...files];
+}
+
+// A pattern below a directory that does not exist matches nothing, so it needs no `fs.glob`.
+function literalDirectoryExists(root: string, pattern: string): boolean {
+  const segments = pattern.split("/").slice(0, -1);
+  const literal = segments.findIndex((segment) => /[*?[\\{(!+@]/.test(segment));
+  const directory = (literal === -1 ? segments : segments.slice(0, literal)).join("/");
+  return !directory || existsSync(resolveNative(root, directory));
 }
 
 /** Glob matching is a pure function of the walk listing, so a run with the same listing reuses it. */

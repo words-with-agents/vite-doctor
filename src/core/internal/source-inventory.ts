@@ -3,7 +3,7 @@ import { isAbsolute as isNativeAbsolute, relative as nativeRelative, sep } from 
 import { join, relative, resolve } from "pathe";
 import type { DoctorConfig } from "../config.js";
 import type { DoctorRunOptions } from "../config.js";
-import type { ProjectInfo, SourceFileHandle } from "../primitives.js";
+import type { NuxtProjectInfo, ProjectInfo, RuleContext, SourceFileHandle } from "../primitives.js";
 import {
   collectGitChangeInventory,
   listGitIgnoredPaths,
@@ -186,6 +186,46 @@ export async function selectScanFiles(
     throw new GitChangeUnavailableError(selection.git);
   }
   return selection.files;
+}
+
+/**
+ * The files every Rule that reads the project's default selection shares in one Doctor Run: the
+ * selection ignores the run's config, so it only depends on the project's packages and Nuxt
+ * inventories, which a package view shares with the run's project.
+ */
+export class DefaultScanFiles {
+  readonly #selections: Array<{
+    packages: ProjectInfo["workspacePackages"];
+    nuxt: ReadonlySet<NuxtProjectInfo>;
+    files: Promise<ScanFileEntry[]>;
+  }> = [];
+
+  select(project: ProjectInfo): Promise<ScanFileEntry[]> {
+    const nuxt = new Set(projectNuxtInventories(project));
+    const existing = this.#selections.find(
+      (selection) =>
+        selection.packages === project.workspacePackages &&
+        selection.nuxt.size === nuxt.size &&
+        [...nuxt].every((inventory) => selection.nuxt.has(inventory)),
+    );
+    if (existing) return existing.files;
+    const files = selectScanFiles(project.root, {}, {}, project);
+    this.#selections.push({ packages: project.workspacePackages, nuxt, files });
+    return files;
+  }
+}
+
+const contextDefaultFiles = new WeakMap<RuleContext, DefaultScanFiles>();
+
+export function shareDefaultScanFiles(context: RuleContext, files: DefaultScanFiles): void {
+  contextDefaultFiles.set(context, files);
+}
+
+/** The project's files under the default include and exclude, selected once per Doctor Run. */
+export function defaultScanFiles(context: RuleContext): Promise<readonly ScanFileEntry[]> {
+  const files = contextDefaultFiles.get(context);
+  if (!files) throw new Error("Rule context is not part of a Doctor Run.");
+  return files.select(context.project);
 }
 
 async function selectAllFiles(

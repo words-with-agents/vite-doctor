@@ -7,7 +7,13 @@ import type { ProjectInfo } from "../../src/core/primitives.ts";
 import { detectProject } from "../../src/core/internal/project.ts";
 import { ProjectFileWalk, selectProjectFiles } from "../../src/core/internal/project-files.ts";
 import { createScanSession } from "../../src/core/internal/scan-session.ts";
-import { selectScanFiles } from "../../src/core/internal/source-inventory.ts";
+import {
+  defaultScanFiles,
+  selectScanFiles,
+  type ScanFileEntry,
+} from "../../src/core/internal/source-inventory.ts";
+import { createRule } from "../../src/core/primitives.ts";
+import { createProjectFixture, runProjectFixture } from "../../src/core/testkit.ts";
 
 const sourceTree = {
   "package.json": JSON.stringify({ dependencies: { vue: "3.5.0" } }),
@@ -144,6 +150,35 @@ test.skipIf(process.platform === "win32")(
   },
 );
 
+test.skipIf(process.platform === "win32")(
+  "dot patterns select what fs.glob selects, including below symlinks and missing directories",
+  async () => {
+    await withFixture(
+      {
+        ".storybook/main.ts": "",
+        "packages/ui/.storybook/main.ts": "",
+        "real/.storybook/main.js": "",
+        "real/.storybook/other.js": "",
+      },
+      async (root) => {
+        symlinkSync(join(root, "real"), join(root, "packages/linked"));
+        const include = [
+          ".storybook/main.*",
+          "packages/ui/.storybook/main.*",
+          "packages/linked/.storybook/main.*",
+          "packages/absent/.storybook/main.*",
+          "packages/*/.storybook/main.*",
+          "{packages,real}/.storybook/main.*",
+        ];
+        const walked = await selectProjectFiles(new ProjectFileWalk(root), include, []);
+        const expected = await globFiles(root, include, []);
+        expect(expected.length).toBeGreaterThan(3);
+        expect(walked.sort()).toEqual(expected);
+      },
+    );
+  },
+);
+
 test.each<{ files: Record<string, string>; languages: string[] }>([
   { files: { "src/app.vue": '<script setup lang="ts"></script>' }, languages: ["typescript"] },
   { files: { "src/app.vue": "<script setup></script>" }, languages: ["javascript"] },
@@ -237,6 +272,105 @@ test.each(["cjs", "cts"])("detects docus from nuxt.config.%s", async (extension)
       expect(files.map((file) => file.displayPath)).toContain("content/index.md");
     },
   );
+});
+
+test("Storybook configs of workspace packages are selected, and only theirs", async () => {
+  await withFixture(
+    {
+      ".storybook/main.js": "export default {}\n",
+      "packages/ui/.storybook/main.ts": "export default {}\n",
+      "packages/ui/.storybook/preview.ts": "export default {}\n",
+      "packages/other/.storybook/main.ts": "export default {}\n",
+    },
+    async (root) => {
+      const files = await selectScanFiles(
+        root,
+        {},
+        {},
+        {
+          ...project(root),
+          workspacePackages: [{ root: "packages/ui", framework: "vue", packages: {} }],
+        },
+      );
+      expect(files.map((file) => file.displayPath)).toEqual([
+        ".storybook/main.js",
+        "packages/ui/.storybook/main.ts",
+      ]);
+    },
+  );
+});
+
+function defaultFilesProbe(seen: Array<readonly ScanFileEntry[]>) {
+  return createRule({
+    meta: {
+      id: "test/default-files",
+      title: "Default files",
+      category: "performance",
+      severity: "info",
+      execution: "workspace",
+      cacheScope: "none",
+      requires: { nuxt: true },
+    },
+    create(ctx) {
+      return {
+        async onWorkspaceEnd() {
+          seen.push(await defaultScanFiles(ctx));
+        },
+      };
+    },
+  });
+}
+
+const nuxtApp = (name: string) => ({
+  [`apps/${name}/package.json`]: JSON.stringify({ name, dependencies: { nuxt: "^4.0.0" } }),
+  [`apps/${name}/nuxt.config.ts`]: "export default defineNuxtConfig({})\n",
+  [`apps/${name}/app/pages/index.vue`]: "<template><div /></template>\n",
+});
+
+test.each([2, 5])(
+  "Rules in %i Nuxt apps share the default selection of a Doctor Run",
+  async (apps) => {
+    const names = Array.from({ length: apps }, (_, index) => `app${index}`);
+    const seen: Array<readonly ScanFileEntry[]> = [];
+    await runProjectFixture({
+      framework: "nuxt",
+      rules: [defaultFilesProbe(seen)],
+      files: {
+        "pnpm-workspace.yaml": "packages:\n  - apps/*\n",
+        ...Object.assign({}, ...names.map(nuxtApp)),
+      },
+    });
+    expect(seen.length).toBeGreaterThanOrEqual(apps);
+    // One selection for the run's own project and one for every app view, however many apps.
+    expect(new Set(seen).size).toBeLessThanOrEqual(2);
+    expect(seen[0]?.map((file) => file.displayPath)).toContain("apps/app0/app/pages/index.vue");
+  },
+);
+
+test("the default selection of a Doctor Run sees files added since the previous run", async () => {
+  const fixture = createProjectFixture({
+    framework: "nuxt",
+    files: {
+      "nuxt.config.ts": "export default defineNuxtConfig({})\n",
+      "app/pages/index.vue": "<template><div /></template>\n",
+    },
+  });
+  try {
+    const selections: string[][] = [];
+    const runs: Array<Record<string, string>> = [
+      {},
+      { "app/composables/added.ts": "export const added = 1\n" },
+    ];
+    for (const files of runs) {
+      const seen: Array<readonly ScanFileEntry[]> = [];
+      await fixture.run({ rule: defaultFilesProbe(seen), files });
+      selections.push([...new Set(seen)].flatMap((entries) => entries.map((e) => e.displayPath)));
+    }
+    expect(selections[0]).not.toContain("app/composables/added.ts");
+    expect(selections[1]).toContain("app/composables/added.ts");
+  } finally {
+    await fixture.dispose();
+  }
 });
 
 function project(root: string, modules: string[] = []): ProjectInfo {

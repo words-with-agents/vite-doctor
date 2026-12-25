@@ -8,7 +8,7 @@ import {
   unwrapExpression,
 } from "../../../../../core/ast.js";
 // oxlint-disable-next-line no-restricted-imports -- walks the project tree, so the Rule declares cacheScope "none".
-import { selectScanFiles } from "../../../../../core/internal/source-inventory.js";
+import { defaultScanFiles } from "../../../../../core/internal/source-inventory.js";
 import { exportedFunctions } from "../composable-analysis.js";
 import {
   ALL,
@@ -84,7 +84,7 @@ export class SharedKeyAnalysis {
   }
 
   async run() {
-    const entries = await selectScanFiles(this.ctx.project.root, {}, {}, this.ctx.project);
+    const entries = await defaultScanFiles(this.ctx);
     const appFiles: Array<{ path: string; text: string }> = [];
     for (const entry of entries) {
       if (entry.sourceKind === "module") continue;

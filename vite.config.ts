@@ -7,7 +7,7 @@ const ruleFileImports = ["node:fs", "fs", "node:fs/promises", "fs/promises"].map
 }));
 const untrackedReadHelpers = {
   group: ["**/core/internal/runtime-graph.js", "**/core/internal/source-inventory.js"],
-  importNames: ["isNuxtManifestConfigurationCurrent", "selectScanFiles"],
+  importNames: ["isNuxtManifestConfigurationCurrent", "selectScanFiles", "defaultScanFiles"],
   message: "This helper reads files Doctor cannot track as Rule inputs.",
 };
 
