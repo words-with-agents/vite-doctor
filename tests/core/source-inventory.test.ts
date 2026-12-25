@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
@@ -11,7 +19,12 @@ import {
   selectSourceInventory,
   type ScanFileEntry,
 } from "../../src/core/internal/source-inventory.ts";
-import { parseGitChangeHunks } from "../../src/core/internal/git-change-ranges.ts";
+import {
+  collectExternalGitChanges,
+  collectGitChangeInventory,
+  parseGitChangeHunks,
+  type GitChangeInventory,
+} from "../../src/core/internal/git-change-ranges.ts";
 
 const vueProject: ProjectInfo = {
   root: "",
@@ -373,6 +386,219 @@ test("outside Git, source inventory skips Playwright output by default", async (
   );
 });
 
+test.skipIf(process.platform === "win32")(
+  "changed files read their hunks from one Git diff, whatever the number of files",
+  async () => {
+    const files = Object.fromEntries(
+      Array.from({ length: 12 }, (_, index) => [`src/file-${index}.ts`, lines("old", 4)]),
+    );
+    await withGitFixture(files, async (root) => {
+      for (const file of Object.keys(files)) write(root, file, lines("new", 4));
+      const base = gitText(root, "rev-parse", "HEAD");
+      const selected = [join(root, "src/file-3.ts"), join(root, "src/file-4.ts")];
+
+      const everyFile = await recordGitSpawns(() => collectGitChangeInventory(root));
+      const twoFiles = await recordGitSpawns(() => collectExternalGitChanges(root, base, selected));
+      write(root, "src/file-12.ts", lines("added", 2));
+      git(root, "add", "src/file-12.ts");
+      const moreFiles = await recordGitSpawns(() => collectGitChangeInventory(root));
+
+      expect(patchReads(everyFile.spawns)).toHaveLength(1);
+      expect(patchReads(twoFiles.spawns)).toHaveLength(1);
+      expect(patchReads(moreFiles.spawns)).toHaveLength(1);
+      expect(patchReads(twoFiles.spawns)[0]).toContain("-- src/file-3.ts src/file-4.ts");
+      expect(moreFiles.spawns).toHaveLength(everyFile.spawns.length);
+      expect(availableFiles(everyFile.result).every((file) => file.hunks.length === 1)).toBe(true);
+      expect(availableFiles(everyFile.result)).toHaveLength(12);
+      expect(availableFiles(twoFiles.result).map((file) => file.path)).toEqual([
+        "src/file-3.ts",
+        "src/file-4.ts",
+      ]);
+    });
+  },
+);
+
+test.skipIf(process.platform === "win32")(
+  "changed hunks keep each file's own lines for unusual names, kinds and content",
+  async () => {
+    const unusual = [
+      "with space.ts",
+      'quote".ts',
+      "tab\there.ts",
+      "new\nline.ts",
+      "control\u0001.ts",
+      "ünï-文字.ts",
+      "-dash.ts",
+    ];
+    await withGitFixture(
+      {
+        ...Object.fromEntries(unusual.map((name) => [name, lines("old", 5)])),
+        "gone.ts": lines("gone", 4),
+        "old-name.ts": lines("renamed", 8),
+        "crlf.ts": lines("crlf", 4, "\r\n"),
+        "no-newline.ts": "first\nlast",
+        "binary.bin": "\0one",
+        "script.sh": "echo\n",
+        "target.ts": "export {}\n",
+        "becomes-link.ts": "one\ntwo\n",
+        "becomes-file.ts": "unused\n",
+      },
+      async (root) => {
+        symlinkSync("target.ts", join(root, "link.ts"));
+        writeFileSync(`${root}/back\\slash.ts`, lines("old", 5));
+        git(root, "add", "link.ts", "back\\slash.ts");
+        commit(root, "link and backslash");
+        for (const name of unusual) write(root, name, lines("old", 5).replace("old 3", "new 3"));
+        writeFileSync(`${root}/back\\slash.ts`, lines("old", 5).replace("old 3", "new 3"));
+        rmSync(join(root, "gone.ts"));
+        renameSync(join(root, "old-name.ts"), join(root, "new-name.ts"));
+        write(root, "new-name.ts", lines("renamed", 8).replace("renamed 2", "edited"));
+        write(root, "crlf.ts", lines("crlf", 4, "\r\n").replace("crlf 2", "edited"));
+        write(root, "no-newline.ts", "first\nlast\nmore");
+        write(root, "binary.bin", "\0two");
+        chmodSync(join(root, "script.sh"), 0o755);
+        rmSync(join(root, "becomes-link.ts"));
+        symlinkSync("target.ts", join(root, "becomes-link.ts"));
+        rmSync(join(root, "link.ts"));
+        write(root, "link.ts", "now a file\n");
+        git(root, "add", "new-name.ts");
+
+        expect(await changedHunks(root)).toEqual({
+          ...Object.fromEntries(unusual.map((name) => [name, [hunk([3, 1], [3, 1])]])),
+          "back\\slash.ts": [hunk([3, 1], [3, 1])],
+          "becomes-link.ts": [hunk([1, 2], [0, 0]), hunk([0, 0], [1, 1])],
+          "binary.bin": [],
+          "crlf.ts": [hunk([2, 1], [2, 1])],
+          "gone.ts": [hunk([1, 4], [0, 0])],
+          "link.ts": [hunk([1, 1], [0, 0]), hunk([0, 0], [1, 1])],
+          "new-name.ts": [hunk([2, 1], [2, 1])],
+          "no-newline.ts": [hunk([2, 1], [2, 2])],
+          "script.sh": [],
+        });
+      },
+    );
+  },
+);
+
+test.skipIf(process.platform === "win32")(
+  "changed hunks do not depend on the user's Git diff configuration",
+  async () => {
+    await withGitFixture(
+      { "a.ts": lines("a", 4), "b.ts": lines("b", 4), "ünï.ts": lines("u", 4) },
+      async (root) => {
+        for (const [key, value] of [
+          ["diff.noprefix", "true"],
+          ["diff.mnemonicPrefix", "true"],
+          ["diff.srcPrefix", "left/"],
+          ["diff.dstPrefix", "right/"],
+          ["diff.external", "false"],
+          ["diff.relative", "true"],
+          ["diff.renames", "false"],
+          ["color.ui", "always"],
+          ["core.quotePath", "true"],
+          ["diff.orderFile", join(root, ".git/order.txt")],
+        ]) {
+          git(root, "config", key, value);
+        }
+        write(root, ".git/order.txt", "b.ts\na.ts\n");
+        for (const name of ["a.ts", "b.ts", "ünï.ts"]) {
+          write(root, name, lines("x", 4).replace("x 2", "edited"));
+        }
+        expect(await changedHunks(root)).toEqual({
+          "a.ts": [hunk([1, 4], [1, 4])],
+          "b.ts": [hunk([1, 4], [1, 4])],
+          "ünï.ts": [hunk([1, 4], [1, 4])],
+        });
+      },
+    );
+  },
+);
+
+test("changed hunks of a nested root only cover files inside it", async () => {
+  await withGitFixture(
+    {
+      "outside.ts": lines("outside", 3),
+      "pkg/src/inside.ts": lines("inside", 3),
+      "pkg/src/moved.ts": lines("moved", 6),
+      "other.ts": lines("other", 3),
+    },
+    async (root) => {
+      write(root, "other.ts", lines("changed", 3));
+      write(root, "pkg/src/inside.ts", lines("inside", 3).replace("inside 2", "edited"));
+      renameSync(join(root, "outside.ts"), join(root, "pkg/from-outside.ts"));
+      renameSync(join(root, "pkg/src/moved.ts"), join(root, "moved-out.ts"));
+      git(root, "add", "-A");
+
+      expect(await changedHunks(join(root, "pkg"))).toEqual({
+        "from-outside.ts": [hunk([0, 0], [1, 3])],
+        "src/inside.ts": [hunk([2, 1], [2, 1])],
+        "src/moved.ts": [hunk([1, 6], [0, 0])],
+      });
+    },
+  );
+});
+
+test("changed hunks of a selection stay per file when Git pairs the selected paths differently", async () => {
+  const content = (index: number, edit?: string) =>
+    lines(`file ${index}`, 40).replace(`file ${index} 7`, edit ?? `file ${index} 7`);
+  await withGitFixture(
+    Object.fromEntries([1, 2, 3].map((index) => [`old-${index}.ts`, content(index)])),
+    async (root) => {
+      git(root, "config", "diff.renameLimit", "1");
+      for (const index of [1, 2, 3]) {
+        rmSync(join(root, `old-${index}.ts`));
+        write(root, `new-${index}.ts`, content(index, "edited"));
+      }
+      git(root, "add", "-A");
+      const base = gitText(root, "rev-parse", "HEAD");
+
+      const everything = availableFiles(await collectGitChangeInventory(root));
+      const selection = availableFiles(
+        await collectExternalGitChanges(root, base, [
+          join(root, "old-1.ts"),
+          join(root, "new-1.ts"),
+        ]),
+      );
+
+      expect(everything.map((file) => file.kind)).toEqual([
+        "added",
+        "added",
+        "added",
+        "deleted",
+        "deleted",
+        "deleted",
+      ]);
+      expect(selection.map((file) => [file.kind, file.path ?? file.previousPath])).toEqual([
+        ["added", "new-1.ts"],
+        ["deleted", "old-1.ts"],
+      ]);
+      expect(selection.map((file) => file.hunks)).toEqual([
+        [hunk([0, 0], [1, 40])],
+        [hunk([1, 40], [0, 0])],
+      ]);
+    },
+  );
+});
+
+test.skipIf(process.platform === "win32")(
+  "a Git diff that fails reports the changes as unavailable",
+  async () => {
+    await withGitFixture(
+      { "src/a.ts": lines("old", 3), "src/b.ts": lines("old", 3) },
+      async (root) => {
+        write(root, "src/a.ts", lines("new", 3));
+        write(root, "src/b.ts", lines("new", 3));
+        const { result } = await recordGitSpawns(
+          () => collectGitChangeInventory(root),
+          "--unified=0",
+        );
+        expect(result.status).toBe("unavailable");
+        expect(result).toMatchObject({ reason: "git-command-failed" });
+      },
+    );
+  },
+);
+
 test("Git hunk parsing preserves deletion-only changes", () => {
   expect(parseGitChangeHunks("@@ -4,2 +3,0 @@ const before = true\n-old\n-lines\n")).toEqual([
     {
@@ -437,4 +663,51 @@ function git(root: string, ...args: string[]) {
 
 function gitText(root: string, ...args: string[]) {
   return execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+}
+
+function lines(label: string, count: number, eol = "\n"): string {
+  return Array.from({ length: count }, (_, index) => `${label} ${index + 1}${eol}`).join("");
+}
+
+function hunk(previous: [number, number], current: [number, number]) {
+  return {
+    previous: { startLine: previous[0], lineCount: previous[1] },
+    current: { startLine: current[0], lineCount: current[1] },
+  };
+}
+
+function availableFiles(inventory: GitChangeInventory) {
+  if (inventory.status !== "available") throw new Error(inventory.message);
+  return inventory.files;
+}
+
+async function changedHunks(root: string) {
+  const files = availableFiles(await collectGitChangeInventory(root));
+  return Object.fromEntries(files.map((file) => [file.path ?? file.previousPath, file.hunks]));
+}
+
+function patchReads(spawns: string[]): string[] {
+  return spawns.filter((spawn) => spawn.includes("--unified=0"));
+}
+
+/** Runs `run` with a `git` ahead on PATH that logs each spawn and fails any call containing `failOn`. */
+async function recordGitSpawns<T>(run: () => Promise<T>, failOn?: string) {
+  const bin = await mkdtemp(join(tmpdir(), "vite-doctor-git-spawns-"));
+  const log = join(bin, "spawns.log");
+  const realPath = process.env.PATH;
+  const failure = failOn ? `case "$*" in *${failOn}*) echo boom >&2; exit 1;; esac\n` : "";
+  write(
+    bin,
+    "git",
+    `#!/bin/sh\necho "$*" >> "${log}"\n${failure}PATH="${realPath}" exec git "$@"\n`,
+  );
+  chmodSync(join(bin, "git"), 0o755);
+  process.env.PATH = `${bin}:${realPath}`;
+  try {
+    const result = await run();
+    return { result, spawns: readFileSync(log, "utf8").split("\n").filter(Boolean) };
+  } finally {
+    process.env.PATH = realPath;
+    await rm(bin, { recursive: true, force: true });
+  }
 }
