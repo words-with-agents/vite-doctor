@@ -4,7 +4,10 @@ import { isFunctionNode } from "./async-data.js";
 import { createNuxtRuntimeEvidence } from "./evidence.js";
 import { routingCalleeName, routingReferences } from "./routing-bindings.js";
 import { storeListener } from "./routing-store-listeners.js";
+import { isRenderedTemplateName } from "./execution-evidence.js";
 import type { RuleContext } from "../../../../core/index.js";
+import { scriptNodesOfType } from "../../../../core/internal/script-index.js";
+import { namedValueImport } from "../../../../core/internal/script-scope.js";
 import {
   parentOf,
   unwrapExpression,
@@ -205,6 +208,7 @@ function laterCallback(
             evidence: "that the store defers the callback",
           };
       }
+      if (args[0] === child && isDeferredDebounce(ctx, parent, callee)) return "registered";
       if (args[0] === child || args[1] === child) {
         const name = routingCalleeName(ctx, parent.callee, VUEUSE_IMPORT_SOURCES);
         const named = name ?? (callee.type === "Identifier" ? callee.name : undefined);
@@ -227,6 +231,43 @@ function laterCallback(
     parent = parentOf(parent);
   }
   return unresolved;
+}
+
+function isDeferredDebounce(ctx: RuleContext, call: NodeOf<"CallExpression">, callee: Node) {
+  if (callee.type !== "Identifier") return false;
+  const references = routingReferences(ctx);
+  const definition = references.get(callee.start)?.resolved?.defs[0];
+  const imported = definition && namedValueImport(definition);
+  if (imported?.source !== "perfect-debounce" || imported.imported !== "debounce") return false;
+  if (
+    call.arguments.slice(0, 3).some((arg) => arg.type === "SpreadElement") ||
+    !optionIsDisabled(call.arguments.at(2), "leading")
+  )
+    return false;
+
+  const declarator = parentOf(call);
+  if (
+    declarator?.type !== "VariableDeclarator" ||
+    declarator.id.type !== "Identifier" ||
+    parentOf(parentOf(declarator))?.type === "ExportNamedDeclaration" ||
+    isRenderedTemplateName(ctx, declarator.id.name)
+  )
+    return false;
+  const variable = references.get(declarator.id.start)?.resolved;
+  if (variable?.defs.length !== 1) return false;
+
+  // Access to the returned function can expose flush(), which can run the callback immediately.
+  const callSites = new Set<number>();
+  for (const site of scriptNodesOfType(ctx.file.scriptAst, "CallExpression")) {
+    const target = unwrapExpression(site.callee, TYPE_AND_PARENS);
+    if (target.type === "Identifier") callSites.add(target.start);
+  }
+  return variable.references.every(
+    (ref) =>
+      ref.init ||
+      !ref.isValueReference ||
+      (!ref.isWrite() && callSites.has(ref.identifier.range[0])),
+  );
 }
 
 function optionIsDisabled(argument: Node | undefined, option: string): boolean {
