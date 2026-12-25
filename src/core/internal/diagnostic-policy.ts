@@ -176,8 +176,9 @@ export function applyDiagnosticPolicy(
       if (known.has(fingerprintAt(diagnostic, projectRoot) ?? "")) return true;
     return false;
   };
+  const configured = new ConfigSuppressions(root, input.config.suppressions);
   const eligible = input.diagnostics.filter((diagnostic) => {
-    const suppression = findSuppression(input.root, input.config, diagnostic, inline);
+    const suppression = findSuppression(configured, diagnostic, inline);
     if (!suppression) return true;
     suppressed.push({ ...diagnostic, suppressed: true, suppressionReason: suppression });
     return false;
@@ -290,46 +291,70 @@ export function unusedConfigSuppressionEntries(
   config: DoctorConfig,
   diagnostics: Diagnostic[],
 ): Array<{ suppression: ConfigSuppression; index: number }> {
+  const suppressions = new ConfigSuppressions(root, config.suppressions);
   return (config.suppressions ?? [])
     .map((suppression, index) => ({ suppression, index }))
     .filter(
       ({ suppression }) =>
-        !diagnostics.some((diagnostic) => matchesConfigSuppression(root, suppression, diagnostic)),
+        !diagnostics.some((diagnostic) => suppressions.matches(suppression, diagnostic)),
     );
 }
 
 export function matchesSuppressionFile(relativePath: string, pattern: string): boolean {
-  return nativeMatch(relativePath, pattern);
+  return globMatcher(pattern)(relativePath);
 }
 
 export function canMatchBroadConfigSuppression(ruleId: string): boolean {
   return ruleId !== "doctor/config/unused-suppression" && !ruleId.startsWith("doctor/inline/");
 }
 
-function matchesConfigSuppression(
-  root: string,
-  suppression: ConfigSuppression,
-  diagnostic: Diagnostic,
-): boolean {
-  if (suppression.ruleId && suppression.ruleId !== diagnostic.ruleId) return false;
-  // Broad entries must not hide the warning that reports them as unused.
-  if (!suppression.ruleId && !canMatchBroadConfigSuppression(diagnostic.ruleId)) return false;
-  if (suppression.fingerprint && suppression.fingerprint !== diagnostic.fingerprint) return false;
-  if (suppression.file && !nativeMatch(relative(root, diagnostic.file), suppression.file))
-    return false;
-  return true;
+class ConfigSuppressions {
+  private readonly fileMatchers = new Map<string, (path: string) => boolean>();
+  private readonly relativePaths = new Map<string, string>();
+
+  constructor(
+    private readonly root: string,
+    private readonly entries: readonly ConfigSuppression[] = [],
+  ) {}
+
+  first(diagnostic: Diagnostic): ConfigSuppression | undefined {
+    return this.entries.find((suppression) => this.matches(suppression, diagnostic));
+  }
+
+  matches(suppression: ConfigSuppression, diagnostic: Diagnostic): boolean {
+    if (suppression.ruleId && suppression.ruleId !== diagnostic.ruleId) return false;
+    // Broad entries must not hide the warning that reports them as unused.
+    if (!suppression.ruleId && !canMatchBroadConfigSuppression(diagnostic.ruleId)) return false;
+    if (suppression.fingerprint && suppression.fingerprint !== diagnostic.fingerprint) return false;
+    return !suppression.file || this.matchesFile(suppression.file, diagnostic);
+  }
+
+  private matchesFile(pattern: string, diagnostic: Diagnostic): boolean {
+    let matcher = this.fileMatchers.get(pattern);
+    if (!matcher) {
+      matcher = globMatcher(pattern);
+      this.fileMatchers.set(pattern, matcher);
+    }
+    return matcher(this.relativePath(diagnostic));
+  }
+
+  private relativePath({ file }: Diagnostic): string {
+    let path = this.relativePaths.get(file);
+    if (path === undefined) {
+      path = relative(this.root, file);
+      this.relativePaths.set(file, path);
+    }
+    return path;
+  }
 }
 
 function findSuppression(
-  root: string,
-  config: DoctorConfig,
+  configured: ConfigSuppressions,
   diagnostic: Diagnostic,
   inline: InlineSuppressionIndex,
 ): string | null {
-  const configured = config.suppressions?.find((suppression) =>
-    matchesConfigSuppression(root, suppression, diagnostic),
-  );
-  if (configured) return configured.reason;
+  const entry = configured.first(diagnostic);
+  if (entry) return entry.reason;
   // A `doctor-disable *` must not hide the report that its own directive is stale.
   if (diagnostic.ruleId.startsWith("doctor/inline/")) return null;
   return inline.matching(diagnostic)[0]?.reason ?? null;
@@ -553,9 +578,9 @@ function lineEnd(source: string, offset: number): number {
   return end < 0 ? source.length : end;
 }
 
-function nativeMatch(value: string, pattern: string): boolean {
-  if (pattern === value) return true;
-  if (!pattern.includes("*")) return false;
+function globMatcher(pattern: string): (value: string) => boolean {
+  if (!pattern.includes("*")) return (value) => value === pattern;
   const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*");
-  return new RegExp(`^${escaped}$`).test(value);
+  const glob = new RegExp(`^${escaped}$`);
+  return (value) => glob.test(value);
 }
