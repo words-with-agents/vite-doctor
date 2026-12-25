@@ -168,6 +168,32 @@ test("nuxt-devtools playgrounds/tab-timeline keeps a createUseFetch export quiet
   ).toEqual([]);
 });
 
+test("recognizes scanned factory exports in a workspace app using a Nuxt nightly catalog", async () => {
+  const app = "playgrounds/tab-timeline";
+  const { diagnostics } = await runProjectFixture({
+    framework: "nuxt",
+    run: { runtimeTarget: {} },
+    rules: allFactoryRules,
+    files: {
+      "package.json": JSON.stringify({
+        private: true,
+        devDependencies: { nuxt: "catalog:buildtools" },
+      }),
+      "pnpm-workspace.yaml": `packages: ['playgrounds/**']
+catalogs:
+  buildtools:
+    nuxt: npm:nuxt-nightly@5.0.0-2611010234-c709ec8`,
+      [`${app}/package.json`]: JSON.stringify({ devDependencies: { nuxt: "catalog:buildtools" } }),
+      [`${app}/nuxt.config.ts`]: "export default defineNuxtConfig({ ssr: true })",
+      [`${app}/composables/useApiData.ts`]: "export const useApiData = createUseFetch({})",
+      [`${app}/utils/useUnscanned.ts`]: "export const useUnscanned = createUseFetch({})",
+    },
+  });
+  expect(
+    diagnostics.filter(({ code }) => code === "NUXT0024").map(({ file }) => basename(file)),
+  ).toEqual(["useUnscanned.ts"]);
+});
+
 test("an unregistered createUseFetch call outside an export still reports on Nuxt 5 prereleases", async () => {
   expect(
     await diagnose(
