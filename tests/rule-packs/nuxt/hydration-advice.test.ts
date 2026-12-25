@@ -57,6 +57,38 @@ save()
   ).toMatchObject([{ at: "app/utils/save.ts:1", severity: "error" }]);
 });
 
+test.each([
+  ["a ready callback and a submit handler", "", '<form @submit.prevent="submit" />', false, false],
+  ["a call in setup", "submit()", "<div />", true, false],
+  ["an unknown consumer", "useUnknownConsumer(connect)", "<div />", true, false],
+  ["a Nuxt module auto-import", "", '<form @submit.prevent="submit" />', false, true],
+])(
+  "traces shared composable methods used by %s",
+  async (_label, setup, template, warns, autoImport) => {
+    const findings = await reported(noBrowserSideEffectsInSetup, {
+      ...(autoImport
+        ? { "nuxt.config.ts": "export default defineNuxtConfig({ modules: ['@vueuse/nuxt'] })" }
+        : {}),
+      "app/composables/useConnector.ts": `${autoImport ? "" : "import { createSharedComposable } from '@vueuse/core'"}
+export const useConnector = createSharedComposable(function useConnector() {
+  function connect() { localStorage.setItem('connector', 'connected') }
+  function reconnect() { connect() }
+  onNuxtReady(() => reconnect())
+  return { connect }
+})`,
+      "app/pages/index.vue": `<script setup lang="ts">
+const { connect } = useConnector()
+function submit() { connect() }
+${setup}
+</script>
+<template>${template}</template>`,
+    });
+    expect(findings.map(({ at }) => at)).toEqual(
+      warns ? ["app/composables/useConnector.ts:3"] : [],
+    );
+  },
+);
+
 test("a client build does not prove that an unclassified side effect runs during SSR", async () => {
   const files = {
     ".nuxt/doctor.manifest.json": JSON.stringify({

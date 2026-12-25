@@ -426,7 +426,7 @@ function storedBinding(
     return "unknown";
   seen.add(id);
   try {
-    const refs = evidence.references(id);
+    const refs = evidence.references(id).filter(isReference);
     const scriptPath = path && computed ? ["value", ...path] : path;
     const getter = scriptPath?.indexOf(GETTER_READ) ?? -1;
     const accessPath = getter < 0 ? scriptPath : scriptPath?.slice(0, getter);
@@ -635,12 +635,12 @@ export function objectHolding<T extends Node>(fn: T): T | NodeOf<"ObjectExpressi
   }
 }
 
-export function functionOwner(fn: Node): Owner | null {
+export function functionOwner(fn: Node, initializer = fn): Owner | null {
   let declaration: Node | undefined = fn;
   let target: NodeOf<"Identifier"> | null | undefined;
   if (fn.type === "FunctionDeclaration") target = fn.id;
   else if (fn.type === "ArrowFunctionExpression" || fn.type === "FunctionExpression") {
-    const declarator = parentOf(fn);
+    const declarator = parentOf(initializer);
     if (declarator?.type !== "VariableDeclarator" || declarator.id.type !== "Identifier")
       return null;
     declaration = parentOf(declarator);
