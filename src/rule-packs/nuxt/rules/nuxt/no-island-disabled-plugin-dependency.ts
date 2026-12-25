@@ -285,11 +285,14 @@ function recordRegistrationGap(ctx: RuleContext, root: string, kind: "island" | 
   const manifestPath = ctx.project.nuxt?.manifestPath ?? join(root, ".nuxt/doctor.manifest.json");
   const file = relative(ctx.project.root, manifestPath);
   const source = `${RULE_ID}/${kind}-registration`;
-  const gaps = (ctx.project.evidenceGaps ??= []);
+  const gaps = ctx.project.evidenceGaps ?? [];
   if (gaps.some((gap) => gap.source === source && gap.files.includes(file))) return;
-  gaps.push({
-    source,
-    message: `Doctor could not verify current Nuxt ${kind} registrations. Run nuxt prepare with vite-doctor/nuxt to write the Doctor manifest.`,
-    files: [file],
-  });
+  ctx.project.evidenceGaps = [
+    ...gaps,
+    {
+      source,
+      message: `Doctor could not verify current Nuxt ${kind} registrations. Run nuxt prepare with vite-doctor/nuxt to write the Doctor manifest.`,
+      files: [file],
+    },
+  ];
 }

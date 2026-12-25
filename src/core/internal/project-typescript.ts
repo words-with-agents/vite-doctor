@@ -57,17 +57,15 @@ export function recordMissingTypeScript(project: ProjectInfo, path: string): voi
   const file = relative(project.root, resolve(project.root, path));
   const gaps = project.evidenceGaps ?? [];
   const known = gaps.find((gap) => gap.source === TYPESCRIPT_GAP_SOURCE);
-  if (known) {
-    if (!known.files.includes(file)) known.files.push(file);
-    return;
-  }
+  if (known?.files.includes(file)) return;
+  // A new array, never a push: the cache replays a Rule result only when its run left the project as it was.
   project.evidenceGaps = [
-    ...gaps,
+    ...gaps.filter((gap) => gap !== known),
     {
       source: TYPESCRIPT_GAP_SOURCE,
       message:
         "Doctor could not verify a project TypeScript installation matching Doctor’s compiler, so it could not read tsconfig or resolve imported types.",
-      files: [file],
+      files: [...(known?.files ?? []), file],
     },
   ];
 }
