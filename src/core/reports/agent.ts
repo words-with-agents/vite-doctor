@@ -189,7 +189,11 @@ function agentSerializer(
   result: DoctorRunResult,
   context: DoctorReportContext,
   codes: Record<string, number>,
-): (budget: object | undefined, items: object[], frame: AgentFrame) => string {
+): (
+  budget: { maxChars: number; hidden: BudgetHidden } | undefined,
+  items: object[],
+  frame: AgentFrame,
+) => string {
   const status = reportStatus(result);
   const plugin = context.surface === "plugin";
   const { commandArgs, commands, placeholders } = agentCommands(result, context);
