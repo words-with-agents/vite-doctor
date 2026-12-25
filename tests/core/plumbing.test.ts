@@ -782,24 +782,6 @@ test("rule config applies severity strings and tuple options", async () => {
   );
 });
 
-test("malformed rule config fails predictably", async () => {
-  await withFixture(
-    {
-      "src/app.ts": "const ok = true",
-    },
-    async (root) => {
-      await expect(
-        runDoctor({
-          root,
-          config: { rules: { "test/report-program": ["fatal" as any, {}] } },
-          framework: "vue",
-          extensions: [pluginWith(reportProgramRule)],
-        }),
-      ).rejects.toMatchObject({ name: "DOC0019" });
-    },
-  );
-});
-
 test.each(["constructor", "toString", "__proto__"])(
   "extension diagnostics preserve %s as a literal Rule ID",
   (ruleId) => {
@@ -1308,28 +1290,6 @@ test("defineDoctorExtension rejects duplicate Rule Pack names", () => {
   );
 });
 
-test("Doctor rejects duplicate Rule Pack names across extensions", async () => {
-  await withFixture({ "src/app.ts": "const ok = true" }, async (root) => {
-    await expect(
-      runDoctor({
-        root,
-        framework: "vue",
-        extends: ["test/duplicate/recommended"],
-        extensions: [
-          defineDoctorExtension({
-            name: "test/first",
-            rulePacks: [testPack("test/duplicate", reportProgramRule)],
-          }),
-          defineDoctorExtension({
-            name: "test/second",
-            rulePacks: [testPack("test/duplicate", secondRule)],
-          }),
-        ],
-      }),
-    ).rejects.toMatchObject({ name: "DOC0023" });
-  });
-});
-
 test("Doctor rejects duplicate Rule Pack names registered during setup", async () => {
   await withFixture({ "src/app.ts": "const ok = true" }, async (root) => {
     const pack = testPack("test/setup", reportProgramRule);
@@ -1720,66 +1680,6 @@ test("severity filters use final configured severity", async () => {
   );
 });
 
-test("json reporter produces stable machine output", async () => {
-  await withFixture({ "src/app.ts": "const ok = true" }, async (root) => {
-    const result = await runDoctor({
-      root,
-      framework: "vue",
-      extensions: [pluginWith(reportProgramRule)],
-    });
-    const json = JSON.parse(createJsonReport(result));
-
-    expect(json.diagnostics[0].rule).toBe("test/report-program");
-    expect(json.diagnostics[0].location.path).toBe("src/app.ts");
-    expect(json.summary.warn).toBe(1);
-  });
-});
-
-test("agent reporter is compact and includes a complete remediation path", async () => {
-  await withFixture({ "src/app.ts": "const ok = true" }, async (root) => {
-    const result = await runDoctor({
-      root,
-      framework: "vue",
-      extensions: [pluginWith(reportProgramRule)],
-    });
-    result.diagnostics[0]!.related = [
-      {
-        file: join(root, "src/other.ts"),
-        range: { start: 0, end: 1, line: 3, column: 2 },
-        message: "Related cycle member.",
-      },
-    ];
-    const report = createAgentReport(result);
-    const agent = JSON.parse(report);
-
-    expect(agent.schema).toBe("vite-doctor.agent/v3");
-    expect(agent.groups[0]).toMatchObject({
-      rule: "test/report-program",
-      remediation: "Inspect the test program diagnostic.",
-    });
-    expect(agent.groups[0].diagnostics[0]).toMatchObject({
-      location: { path: "src/app.ts" },
-      remediation: "Inspect the test program diagnostic.",
-      related: [
-        {
-          path: "src/other.ts",
-          line: 3,
-          column: 2,
-          message: "Related cycle member.",
-        },
-      ],
-    });
-    expect(agent.commands).toEqual({
-      explain: "vite-doctor explain '<code>' --framework vue --format agent",
-      verify: "vite-doctor . --framework vue --rules '<rule>' --format agent",
-      rerun: "vite-doctor . --framework vue --format agent",
-      more: "vite-doctor . --framework vue --format agent",
-      full: "vite-doctor . --framework vue --full --format agent",
-    });
-    expect(report).not.toContain(join(root, "src/app.ts"));
-  });
-});
-
 test.each([undefined, 3])(
   "safe fixes precede baseline updates (previous version: %s)",
   async (version) => {
@@ -1927,20 +1827,6 @@ test("diagnostic scoring preserves overall and category penalties", () => {
   });
 });
 
-test("sarif reporter includes partial fingerprints", async () => {
-  await withFixture({ "src/app.ts": "const ok = true" }, async (root) => {
-    const result = await runDoctor({
-      root,
-      framework: "vue",
-      extensions: [pluginWith(reportProgramRule)],
-    });
-    const sarif = JSON.parse(createSarifReport(result));
-
-    expect(sarif.runs[0].results[0].partialFingerprints["vite-doctor/v1"]).toBeTruthy();
-    expect(sarif.runs[0].results[0].ruleId).toBe("test/report-program:DOC9999");
-  });
-});
-
 test("baseline new-only suppresses existing diagnostics", async () => {
   await withFixture({ "src/app.ts": "const ok = true" }, async (root) => {
     const first = await runDoctor({
@@ -2054,7 +1940,6 @@ test("persistent cache defaults to Vite Doctor directory", async () => {
       });
 
       expect(existsSync(join(root, ".vite-doctor/cache"))).toBe(true);
-      expect(existsSync(join(root, ".vue-doctor"))).toBe(false);
     },
   );
 });

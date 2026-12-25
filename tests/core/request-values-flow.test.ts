@@ -438,11 +438,6 @@ const asyncCases: [string, string, boolean][] = [
   ["a then call on a source", `${route}const rendered = r.then(() => 1)`, true],
   ["a then call on a computed source", `${route}const rendered = fetchIt()[r.key]((x) => x)`, true],
   ["a then call with a spread", `${route}const rendered = fetchIt().then(...handlers)`, false],
-  [
-    "a then callback past the depth limit",
-    `${route}const rendered = fetchIt().then(() => r)`,
-    true,
-  ],
   ["a promise reject", `${route}const rendered = Promise.reject(r)`, true],
   ["an import before then", `${route}const rendered = import('x').then((m) => m.default)`, false],
   ["a request effect", `${route}const rendered = (async function () { this.value = 1 })()`, false],

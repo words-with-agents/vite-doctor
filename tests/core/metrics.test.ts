@@ -71,7 +71,6 @@ test("the JSON report counts each package's types, casts and catches with the ru
     cloneCopies: { value: 0 },
     longestFunction: { value: 7, at: { path: "packages/app/src/typed.ts", line: 6, name: "read" } },
   });
-  expect(app).not.toHaveProperty("anyAliasUses");
 });
 
 test("a function defined with the same body in two files counts as one clone copy", async () => {

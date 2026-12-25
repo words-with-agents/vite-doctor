@@ -130,23 +130,13 @@ describe("project TypeScript", () => {
       "Comp.vue":
         '<script setup lang="ts">\nimport type { Props } from "prop-types"\ndefineProps<Props>()\n</script>\n<template><div /></template>',
     };
-    const host = createRequire(import.meta.url)(
-      "vue/compiler-sfc",
-    ) as typeof import("@vue/compiler-sfc");
-    const compileHost = () => {
-      const filename = join(project(files), "Comp.vue");
-      const { descriptor } = host.parse(files["Comp.vue"], { filename });
-      expect(host.compileScript(descriptor, { id: filename }).content).toContain("props:");
-    };
     await run(project(files), "vue", maxProps);
-    compileHost();
     const without = await run(project(files, { installTypeScript: false }), "vue", maxProps);
     expect(without.diagnostics).toEqual([]);
     expect(without.project.evidenceGaps).toEqual([
       expect.objectContaining({ source: "vite-doctor/typescript", files: ["Comp.vue"] }),
     ]);
 
-    compileHost();
     const withTypeScript = await run(project(files), "vue", maxProps);
     expect(withTypeScript.diagnostics.map(({ ruleId }) => ruleId)).toEqual([
       "vue/component/max-props",

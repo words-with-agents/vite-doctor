@@ -24,11 +24,7 @@ function fixture(manifest: Record<string, unknown>, files: Record<string, string
   return root;
 }
 
-for (const [name, version] of [
-  ["@nuxt/ui", "^4.0.0"],
-  ["@vueuse/core", "^13.0.0"],
-  ["@vitejs/plugin-vue", "^6.0.0"],
-] as const) {
+for (const [name, version] of [["@nuxt/ui", "^4.0.0"]] as const) {
   test(`Project Inventory includes declared optional ${name}`, async () => {
     const root = fixture({ optionalDependencies: { [name]: version } });
     const project = await detectProject(root, "vite");

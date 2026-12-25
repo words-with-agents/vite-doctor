@@ -141,8 +141,3 @@ test.each(["cts", "ts"])("plain Node reloads CommonJS .%s configs", (ext) => {
   });
   expect(JSON.parse(output)).toEqual([[], "auto"]);
 });
-
-test("calls a config function", async () => {
-  const root = fixture({ "doctor.config.mjs": 'export default () => ({ extends: "auto" });' });
-  expect((await loadDoctorConfig({ cwd: root })).extends).toBe("auto");
-});

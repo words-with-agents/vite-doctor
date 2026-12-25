@@ -129,6 +129,7 @@ test("the default Report Budget keeps text and agent reports under 8,000 charact
 });
 
 test("each group's more flags show strictly more of that group", async () => {
+  const reruns = new Map<string, Promise<DoctorRunResult>>();
   for (const format of ["text", "agent"] as const) {
     const output = createReport(result, format, { runOptions: options });
     const groups = format === "text" ? textGroups(output) : agentGroups(output);
@@ -141,7 +142,9 @@ test("each group's more flags show strictly more of that group", async () => {
         rules,
         maxChars: group.more!.includes("--full") ? Infinity : undefined,
       };
-      const rerun = await runViteDoctor(rerunOptions);
+      const key = `${rules}\0${rerunOptions.maxChars}`;
+      if (!reruns.has(key)) reruns.set(key, runViteDoctor(rerunOptions));
+      const rerun = await reruns.get(key)!;
       const next = createReport(rerun, format, { runOptions: rerunOptions });
       const again = (format === "text" ? textGroups(next) : agentGroups(next)).find(
         (item) => item.code === group.code,
