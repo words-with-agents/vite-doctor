@@ -462,6 +462,35 @@ test.each([
   });
 });
 
+test("a store write removes the temporary files of killed writers", async () => {
+  await withProject(async (root) => {
+    await runDoctor(options(root));
+    const abandoned = `${storePath(root)}.vite-doctor-999999999-killed.tmp`;
+    writeFileSync(abandoned, "half a store");
+    writeFileSync(join(root, "src/b.ts"), "export const b = 2;\n");
+
+    await runDoctor(options(root));
+
+    expect(readdirSync(join(root, ".vite-doctor/cache"))).toEqual(["store.json"]);
+  });
+});
+
+test("a store write blocked by a live writer keeps that writer's temporary file", async () => {
+  await withProject(async (root) => {
+    await runDoctor(options(root));
+    const namespace = statSync("/proc/self/ns/pid", { throwIfNoEntry: false })?.ino ?? "unknown";
+    const lock = join(root, `.vite-doctor/cache/.store-lock-${process.pid}-${namespace}-held`);
+    const temporary = `${storePath(root)}.vite-doctor-${process.pid}-writing.tmp`;
+    writeFileSync(lock, "held");
+    writeFileSync(temporary, "half a store");
+    writeFileSync(join(root, "src/b.ts"), "export const b = 2;\n");
+
+    await runDoctor(options(root));
+
+    expect(readFileSync(temporary, "utf8")).toBe("half a store");
+  });
+});
+
 test("an unrecognized store lock is never reclaimed", async () => {
   await withProject(async (root) => {
     await runDoctor(options(root));

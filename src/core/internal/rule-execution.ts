@@ -60,7 +60,7 @@ import {
 } from "./scan-session.js";
 import { selectedAnalyses } from "./analyses.js";
 import { nativeMatch, nodeOffsets, sha256 } from "./utils.js";
-import { selectHtmlPaths } from "./source-inventory.js";
+import { selectHtmlPaths, shareDefaultScanFiles } from "./source-inventory.js";
 
 const objectConstructorSource = Function.prototype.toString.call(Object);
 
@@ -733,6 +733,7 @@ function createRuleRun(
         : undefined;
     },
   };
+  shareDefaultScanFiles(context, session.defaultFiles);
   if (phase === "workspace") {
     workspaceReportingContexts.set(context, (file, ruleId = rule.meta.id) => {
       if (!session.enabledRules.some((enabled) => enabled.meta.id === ruleId)) return false;

@@ -60,9 +60,9 @@ jobs:
       - run: pnpm build
       - name: Check changed library code with Vite Doctor Strict
         if: github.event_name == 'pull_request' && github.event.action != 'closed'
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
+          # Compare against the base actually used for the checked-out PR merge.
+          BASE=$(git rev-parse HEAD^1)
           if ! git diff --quiet "$BASE" HEAD -- src; then
             node dist/cli.mjs src --strict --no-cache --max-warnings 0 --since "$BASE" --format text
           fi

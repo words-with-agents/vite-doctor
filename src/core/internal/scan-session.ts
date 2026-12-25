@@ -30,6 +30,7 @@ import {
   validateEvidenceSources,
 } from "./evidence-sources.js";
 import {
+  DefaultScanFiles,
   GitChangeUnavailableError,
   type ScanFileEntry,
   selectSourceInventory,
@@ -88,6 +89,8 @@ export interface ScanSession {
   registry: RuleRegistry;
   project: ProjectInfo;
   files: ScanFileEntry[];
+  /** The default selection Rules read through `defaultScanFiles`, shared for the whole run. */
+  defaultFiles: DefaultScanFiles;
   hasGitIgnoredSources?: boolean;
   /**
    * Authored test code, selected only when an enabled file Rule declares `meta.includeTestFiles`.
@@ -294,6 +297,7 @@ export async function createScanSession(
     project,
     evidenceSources,
     files,
+    defaultFiles: new DefaultScanFiles(),
     testFiles: sourceInventory.testFiles,
     unselectedTestFiles: [],
     hasGitIgnoredSources: sourceInventory.hasGitIgnoredSources,

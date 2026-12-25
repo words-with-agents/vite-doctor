@@ -198,7 +198,9 @@ test("a save that fixes a computed Nuxt layout restores DS0008 evidence", async 
 test.each([true, false])(
   "the built serve worker uses the host stdout TTY state (%s)",
   async (tty) => {
-    const { doctor: builtDoctor } = await import("vite-doctor/plugin");
+    // Typed from source: `pnpm ready` builds without declarations.
+    const built = "vite-doctor/plugin";
+    const { doctor: builtDoctor }: typeof import("../../src/plugin.ts") = await import(built);
     await withProject(async (root) => {
       const { logger, doctorLogs } = captureLogger();
       const previousTty = process.stdout.isTTY;

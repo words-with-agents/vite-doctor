@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "pathe";
 import { expect, test } from "vite-plus/test";
 import { allDiagnostics, createRule, type DoctorRunResult } from "../../src/core/index.ts";
+import { recordMissingTypeScript } from "../../src/core/internal/project-typescript.ts";
 import { createScanSession } from "../../src/core/internal/scan-session.ts";
 import { runViteDoctor } from "../../src/doctor.ts";
 import { fixtureExtension } from "./fixture-extension.ts";
@@ -420,6 +421,43 @@ test("uncached non-Vue rules parse lazily on warm cache only when AST is read", 
     expect(sawLoadedAstOnEarlyExit).toBe(false);
     expect(sawProgramType).toBe("Program");
     expect(warm.diagnostics.map((d) => d.ruleId)).toEqual(["fixture/uncached-reads-ast"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a warm run lists the same evidence gap files as a cold run", async () => {
+  const needsTypeScript = createRule({
+    meta: {
+      id: "fixture/needs-typescript",
+      title: "Needs TypeScript",
+      category: "fixture",
+      severity: "warn",
+    },
+    create(ctx) {
+      recordMissingTypeScript(ctx.project, ctx.file.path);
+    },
+  });
+  const root = mkdtempSync(join(tmpdir(), "doctor-cache-gaps-"));
+  try {
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ type: "module", devDependencies: { vite: "^7.0.0" } }),
+    );
+    mkdirSync(join(root, "src"));
+    for (const name of ["alpha", "beta", "gamma"])
+      writeFileSync(join(root, `src/${name}.ts`), `export const ${name} = 1;\n`);
+    const options = {
+      root,
+      cache: true,
+      extensions: [fixtureExtension("fixture/cache-gaps", needsTypeScript)],
+    };
+    const cold = await runViteDoctor(options);
+    const warm = await runViteDoctor(options);
+    expect(cold.project.evidenceGaps).toMatchObject([
+      { files: ["src/alpha.ts", "src/beta.ts", "src/gamma.ts"] },
+    ]);
+    expect(normalize(warm)).toEqual(normalize(cold));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

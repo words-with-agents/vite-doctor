@@ -26,7 +26,7 @@ import {
   type RuleTiming,
   type ScanSession,
 } from "./scan-session.js";
-import type { ScanFileEntry } from "./source-inventory.js";
+import { DefaultScanFiles, type ScanFileEntry } from "./source-inventory.js";
 
 /**
  * A cold Doctor Run spends most of its time in file Rules, one file after another. File Rules
@@ -261,6 +261,7 @@ export async function runFileRuleShard(
     registry,
     project: plan.project,
     files: plan.files,
+    defaultFiles: new DefaultScanFiles(),
     testFiles: plan.testFiles,
     unselectedTestFiles: [],
     scopedReport: false,

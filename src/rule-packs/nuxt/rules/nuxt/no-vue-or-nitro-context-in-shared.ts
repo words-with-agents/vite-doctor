@@ -36,6 +36,8 @@ import {
   type ImportNode,
 } from "./import-boundaries.js";
 import {
+  importedName,
+  moduleExportName,
   parentOf,
   type Node,
   type NodeOf,
@@ -117,6 +119,7 @@ export const noVueOrNitroContextInShared = createRule({
       const specifier = staticString(source);
       if (!specifier || isTypeOnly(node)) return;
       if (isRuntimePackage(specifier)) {
+        if (specifier === "h3" && importsOnlyH3CreateError(node)) return;
         emit({
           source,
           message: `shared/ code imports ${specifier}, which needs the Vue app or the Nitro runtime. shared/ code should be usable by both without that context.`,
@@ -507,6 +510,27 @@ function appAutoImportsDisabled(
 
 function isRuntimePackage(specifier: string) {
   return RUNTIME_PACKAGES.has(specifier) || RUNTIME_ALIASES.test(specifier);
+}
+
+function importsOnlyH3CreateError(node: ImportNode) {
+  if (node.type === "ImportDeclaration") {
+    return (
+      node.specifiers.length > 0 &&
+      node.specifiers.every(
+        (specifier) =>
+          specifier.type === "ImportSpecifier" &&
+          (specifier.importKind === "type" || importedName(specifier) === "createError"),
+      )
+    );
+  }
+  return (
+    node.type === "ExportNamedDeclaration" &&
+    node.specifiers.length > 0 &&
+    node.specifiers.every(
+      (specifier) =>
+        specifier.exportKind === "type" || moduleExportName(specifier.local) === "createError",
+    )
+  );
 }
 
 function isNodeImport(specifier: string) {

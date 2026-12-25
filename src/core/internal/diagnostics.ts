@@ -22,7 +22,6 @@ import {
 } from "./diagnostic-policy.js";
 import { hasRuleSourceCoverage, isTestFileHandle } from "./facts.js";
 import { collectExternalGitChanges } from "./git-change-ranges.js";
-import { isPathInside } from "./fix-application.js";
 import { reportUnusedConfigSuppressions, reportInlineSuppressions } from "./unused-suppressions.js";
 import {
   analyzesTestFiles,
@@ -32,7 +31,7 @@ import {
 } from "./scan-session.js";
 import { GitChangeUnavailableError, type ScanFileEntry } from "./source-inventory.js";
 import { scoreDiagnostics } from "./scoring.js";
-import { VERSION, isRecord, sha256, readFileSyncIfExists } from "./utils.js";
+import { VERSION, isPathInside, isRecord, sha256, readFileSyncIfExists } from "./utils.js";
 import type { DoctorDiagnosticHandle } from "../diagnostics.js";
 import { allDiagnosticCodesByRuleId, allDiagnostics } from "../diagnostic-code-map.js";
 import { doctorInternalDiagnostics } from "../internal-diagnostic-handles.js";
@@ -821,15 +820,49 @@ export function normalizeDiagnosticFromRuleCode(
   };
 }
 
+const ANCHOR_PATTERN =
+  /\b(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)|\b(?:const|let|var)\s+(?:([A-Za-z_$][\w$]*)|(\{[^}\n]*\}|\[[^\]\n]*\]))|<([A-Z][\w.-]*)\b/g;
+
+type AnchorIndex = { starts: number[]; ends: number[]; names: string[] };
+
+// Findings arrive mostly file by file, so a few recent sources are enough.
+const anchorIndexes = new Map<string, AnchorIndex>();
+const ANCHOR_INDEX_LIMIT = 4;
+
+function anchorName(match: RegExpMatchArray): string {
+  return match.at(1) ?? match.at(2) ?? match.at(3) ?? match.at(4) ?? "file";
+}
+
+function anchorIndex(source: string): AnchorIndex {
+  const known = anchorIndexes.get(source);
+  if (known) return known;
+  const index: AnchorIndex = { starts: [], ends: [], names: [] };
+  for (const match of source.matchAll(ANCHOR_PATTERN)) {
+    index.starts.push(match.index);
+    index.ends.push(match.index + match[0].length);
+    index.names.push(anchorName(match));
+  }
+  if (anchorIndexes.size >= ANCHOR_INDEX_LIMIT)
+    anchorIndexes.delete(anchorIndexes.keys().next().value!);
+  anchorIndexes.set(source, index);
+  return index;
+}
+
 function nearestAnchor(source: string, offset: number): string {
-  const before = source.slice(0, offset);
-  const matches = [
-    ...before.matchAll(
-      /\b(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)|\b(?:const|let|var)\s+(?:([A-Za-z_$][\w$]*)|(\{[^}\n]*\}|\[[^\]\n]*\]))|<([A-Z][\w.-]*)\b/g,
-    ),
-  ];
-  const last = matches.at(-1);
-  return last ? (last.at(1) ?? last.at(2) ?? last.at(3) ?? last.at(4) ?? "file") : "file";
+  const { starts, ends, names } = anchorIndex(source);
+  let low = 0;
+  let high = ends.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (ends[middle] <= offset) low = middle + 1;
+    else high = middle;
+  }
+  let anchor = names[low - 1] ?? "file";
+  // A match the offset cuts in two reads differently on the text before the offset.
+  if (starts[low] < offset)
+    for (const match of source.slice(starts[low], offset).matchAll(ANCHOR_PATTERN))
+      anchor = anchorName(match);
+  return anchor;
 }
 
 export function configuredDiagnosticSeverity(

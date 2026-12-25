@@ -2,13 +2,17 @@ import { expect, test } from "vite-plus/test";
 import { runRuleFixture } from "../../../src/core/testkit.ts";
 import { noRouterNavigationInSetup } from "../../../src/rule-packs/nuxt/rules/nuxt/no-router-navigation-in-setup.ts";
 
-async function reportedLines(script: string, extraFiles: Record<string, string> = {}) {
+async function reportedLines(
+  script: string,
+  extraFiles: Record<string, string> = {},
+  template = "",
+) {
   const result = await runRuleFixture({
     framework: "nuxt",
     rule: noRouterNavigationInSetup,
     files: {
       ...extraFiles,
-      "app/components/Search.vue": `<script setup lang="ts">\n${script}\n</script>`,
+      "app/components/Search.vue": `<script setup lang="ts">\n${script}\n</script>${template}`,
     },
   });
   return result.diagnostics.map((item) => item.range?.line);
@@ -78,6 +82,54 @@ test("recognizes the original VueUse export behind a generated alias", async () 
       },
     ),
   ).toEqual([]);
+});
+
+test.each(["", ", { leading: false }"])(
+  "does not report trailing-only perfect-debounce navigation (%s)",
+  async (options) => {
+    expect(
+      await reportedLines(`import { debounce as delay } from 'perfect-debounce'
+const router = useRouter()
+const updateUrl = delay(() => router.replace('/search'), 200${options})
+updateUrl()`),
+    ).toEqual([]);
+  },
+);
+
+test.each([
+  ["{ leading: true }", "updateUrl()"],
+  ["{ ...options }", "updateUrl()"],
+  ["{}", "updateUrl(); updateUrl.flush()"],
+  ["{}", "run(updateUrl)"],
+])("reports perfect-debounce navigation with %s and %s", async (options, use) => {
+  expect(
+    await reportedLines(`import { debounce } from 'perfect-debounce'
+const router = useRouter()
+const updateUrl = debounce(() => router.replace('/search'), 200, ${options})
+${use}`),
+  ).toEqual([4]);
+});
+
+test("reports navigation when the template can flush the debounced function", async () => {
+  expect(
+    await reportedLines(
+      `import { debounce } from 'perfect-debounce'
+const router = useRouter()
+const updateUrl = debounce(() => router.replace('/search'), 200)
+updateUrl()`,
+      {},
+      "<template><p>{{ updateUrl.flush() }}</p></template>",
+    ),
+  ).toEqual([4]);
+});
+
+test("reports navigation passed to a local debounce", async () => {
+  expect(
+    await reportedLines(`function debounce(callback: () => void) { return callback }
+const router = useRouter()
+const updateUrl = debounce(() => router.replace('/search'))
+updateUrl()`),
+  ).toEqual([4]);
 });
 
 test.each([

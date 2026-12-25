@@ -12,7 +12,7 @@ import { resolve } from "pathe";
 import type { Diagnostic, FileFacts, ProjectInfo } from "../primitives.js";
 import type { RuleInputs } from "./rule-inputs.js";
 import type { SourceInventoryMemo } from "./source-inventory.js";
-import { writeFileAtomic } from "./atomic-write.js";
+import { removeAbandonedTemporaries, writeFileAtomic } from "./atomic-write.js";
 import {
   acquireStoreLock,
   assertCacheDirectory,
@@ -450,6 +450,8 @@ export class DoctorCache implements SourceInventoryMemo {
       const facts = this.factsSection();
       mkdirSync(this.dir, { recursive: true });
       lock = acquireStoreLock(this.root, this.dir);
+      // Only the lock holder writes the store, so any temporary file here belongs to a dead run.
+      removeAbandonedTemporaries(path);
       // A retained run may report before this deferred write executes. Another Doctor process
       // can write a newer store in that gap; never replace it with this run's older snapshot.
       if (fileSignature(path) !== this.loadedStoreSignature) return;

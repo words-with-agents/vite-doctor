@@ -1,17 +1,10 @@
 import { readFileSync } from "node:fs";
 import type { cac } from "cac";
 import { dirname, relative, resolve } from "pathe";
-import {
-  createReport,
-  reportStatus,
-  type DoctorReportContext,
-  type DoctorReportFormat,
-  type DoctorRunOptions,
-} from "./core/index.js";
+import type { DoctorReportContext, DoctorReportFormat, DoctorRunOptions } from "./core/index.js";
 import { selectDoctorPresentation } from "./core/internal/agent-runtime.js";
 import { applyDoctorOptions } from "./core/internal/cli.js";
 import { evidenceSourceFlags, evidenceSourceInputs } from "./core/internal/evidence-sources.js";
-import { githubAnnotations } from "./core/internal/github-annotations.js";
 import type { prepareViteDoctorEvidenceSources } from "./doctor.js";
 import { DOCTOR_PROCESS_ENV } from "./doctor-process/protocol.js";
 import { attributeCliConfigError, declarativeConfig, loadCliConfig } from "./cli-config.js";
@@ -29,7 +22,6 @@ import {
 } from "./cli-options.js";
 import { writeStdout } from "./cli-stdout.js";
 import { stringOrUndefined } from "./core/internal/utils.js";
-import { compareWithSavedReport } from "./core/reports/compare.js";
 
 const sourceArgumentBoundary = "--doctorSourceArgument=1";
 
@@ -187,7 +179,7 @@ export function addDoctorRunCommand(
       applyDoctorOptions(runOptions, options);
       if (surface.affectedFiles) runOptions.affectedFiles = surface.affectedFiles;
       applyHostExtensions(runOptions, surface, options);
-      validateCliRunOptions(runOptions);
+      await validateCliRunOptions(runOptions);
       validateReportBudget(options, format);
       const compareFile = stringOrUndefined(options.compare);
       if (compareFile && format === "sarif")
@@ -212,7 +204,7 @@ export function addDoctorRunCommand(
         reader,
       };
       const explicitConfig = stringOrUndefined(options.config);
-      const declarative = explicitConfig ? undefined : declarativeConfig(root);
+      const declarative = explicitConfig ? undefined : await declarativeConfig(root);
       const configFile = explicitConfig ? resolve(root, explicitConfig) : declarative?.file;
       runOptions.config = explicitConfig
         ? await loadCliConfig(root, explicitConfig)
@@ -337,8 +329,10 @@ async function runDoctorCommand(
   compare?: SavedReport,
 ): Promise<number> {
   const { runPreparedViteDoctor, runViteDoctor, shouldFailDoctorRun } = await import("./doctor.js");
+  const { createReport, reportStatus } = await import("./core/index.js");
   const result = prepared ? await runPreparedViteDoctor(prepared) : await runViteDoctor(options);
   if (compare) {
+    const { compareWithSavedReport } = await import("./core/reports/compare.js");
     result.comparison = compareWithSavedReport(
       result,
       compare.report,
@@ -347,6 +341,7 @@ async function runDoctorCommand(
     );
   }
   writeStdout(createReport(result, format, { ...report, runOptions: options, configFile }));
+  const { githubAnnotations } = await import("./core/internal/github-annotations.js");
   const annotations = githubAnnotations(result, format, report.reader, report.cwd);
   if (annotations) process.stderr.write(annotations);
   if (reportStatus(result) === "incomplete") return 3;

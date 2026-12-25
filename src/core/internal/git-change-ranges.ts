@@ -66,6 +66,17 @@ interface TrackedChange {
   previousPath?: string;
 }
 
+const QUOTE_ESCAPES = new Map([
+  ["\x07", "\\a"],
+  ["\b", "\\b"],
+  ["\t", "\\t"],
+  ["\n", "\\n"],
+  ["\v", "\\v"],
+  ["\f", "\\f"],
+  ["\r", "\\r"],
+  ['"', '\\"'],
+  ["\\", "\\\\"],
+]);
 const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
 export async function collectGitChangeInventory(
@@ -171,27 +182,18 @@ async function collectChanges(
   const trackedChanges = parseNameStatus(tracked.stdout).filter(
     (change) => !selected.size || selected.has(change.path ?? change.previousPath ?? ""),
   );
-  const fileHunks = await mapConcurrently(trackedChanges, (change) => {
-    const diffPath = change.path ?? change.previousPath;
-    return diffPath
-      ? collectFileHunks(
-          root,
-          base,
-          diffPath,
-          change.path && change.previousPath ? change.previousPath : undefined,
-          since,
-        )
-      : Promise.resolve({ status: "available" as const, hunks: [] });
-  });
+  const hunksByHeader = await collectHunksByHeader(root, base, trackedChanges, selected, since);
+  if (!(hunksByHeader instanceof Map)) return hunksByHeader;
   const changes: GitChangedFile[] = [];
-  for (const [index, change] of trackedChanges.entries()) {
-    const hunks = fileHunks[index];
-    if (hunks.status === "unavailable") return hunks;
-    changes.push({
-      ...change,
-      hunks: hunks.hunks,
-      reportRanges: rangesFromHunks(hunks.hunks),
-    });
+  for (const change of trackedChanges) {
+    let hunks = hunksByHeader.get(diffHeader(change));
+    if (!hunks) {
+      // Reading a selection can pair paths differently than the whole diff, past diff.renameLimit.
+      const single = await collectFileHunks(root, base, change, since);
+      if (single.status === "unavailable") return single;
+      hunks = single.hunks;
+    }
+    changes.push({ ...change, hunks, reportRanges: rangesFromHunks(hunks) });
   }
 
   for (const path of untracked.paths) {
@@ -317,8 +319,7 @@ async function listUntrackedFiles(
 async function collectFileHunks(
   root: string,
   base: string,
-  path: string,
-  previousPath?: string,
+  change: TrackedChange,
   ref?: string,
 ): Promise<{ status: "available"; hunks: GitChangeHunk[] } | UnavailableGitChangeInventory> {
   const result = await runGit(root, [
@@ -332,17 +333,93 @@ async function collectFileHunks(
     "--find-renames",
     base,
     "--",
-    ...(previousPath ? [previousPath] : []),
-    path,
+    ...changePaths(change),
   ]);
   if (!result.ok) {
     return unavailableInventory(
       "git-command-failed",
-      commandFailureMessage(`Git could not read changes for ${JSON.stringify(path)}`, result),
+      commandFailureMessage(
+        `Git could not read changes for ${JSON.stringify(change.path ?? change.previousPath)}`,
+        result,
+      ),
       ref,
     );
   }
   return { status: "available", hunks: parseHunks(result.stdout) };
+}
+
+// One `git diff` reads every changed file's hunks. Its sections are matched to the changes by header
+// rather than by position, because a type change prints two sections and an unusual entry could
+// print none. `core.quotePath=false` and fixed prefixes keep the header independent of user config.
+async function collectHunksByHeader(
+  root: string,
+  base: string,
+  changes: TrackedChange[],
+  selected: Set<string>,
+  since?: string,
+): Promise<Map<string, GitChangeHunk[]> | UnavailableGitChangeInventory> {
+  if (!changes.length) return new Map();
+  const result = await runGit(root, [
+    "-c",
+    "core.quotePath=false",
+    "--literal-pathspecs",
+    "diff",
+    "--unified=0",
+    "--inter-hunk-context=0",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--find-renames",
+    "--relative",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    base,
+    "--",
+    ...(selected.size ? changes.flatMap(changePaths) : []),
+  ]);
+  if (!result.ok) {
+    return unavailableInventory(
+      "git-command-failed",
+      commandFailureMessage("Git could not read changed lines", result),
+      since,
+    );
+  }
+  const hunksByHeader = new Map<string, GitChangeHunk[]>();
+  let hunks: GitChangeHunk[] | undefined;
+  for (let start = 0; start < result.stdout.length;) {
+    const newline = result.stdout.indexOf("\n", start);
+    const end = newline === -1 ? result.stdout.length : newline;
+    if (result.stdout.startsWith("diff --git ", start)) {
+      const header = result.stdout.slice(start, end);
+      hunks = hunksByHeader.get(header) ?? [];
+      hunksByHeader.set(header, hunks);
+    } else if (hunks && result.stdout.startsWith("@@ ", start)) {
+      hunks.push(...parseHunks(result.stdout.slice(start, end)));
+    }
+    start = end + 1;
+  }
+  return hunksByHeader;
+}
+
+function changePaths(change: TrackedChange): string[] {
+  return [change.previousPath, change.path].filter((path) => path !== undefined);
+}
+
+function diffHeader(change: TrackedChange): string {
+  const previousPath = change.previousPath ?? change.path;
+  const path = change.path ?? change.previousPath;
+  return `diff --git ${quotePath(`a/${previousPath}`)} ${quotePath(`b/${path}`)}`;
+}
+
+// Git quotes a path in a patch header when it holds a control character, a quote or a backslash.
+function quotePath(path: string): string {
+  const escaped = Array.from(path, (char) => {
+    const escape = QUOTE_ESCAPES.get(char);
+    if (escape) return escape;
+    const code = char.charCodeAt(0);
+    return code < 0x20 || code === 0x7f ? `\\${code.toString(8).padStart(3, "0")}` : char;
+  }).join("");
+  return escaped === path ? path : `"${escaped}"`;
 }
 
 export function parseGitChangeHunks(patch: string): GitChangeHunk[] {
@@ -387,23 +464,6 @@ function rangesFromHunks(hunks: GitChangeHunk[]): ChangedLineRange[] {
     }
   }
   return merged;
-}
-
-// Every changed file gets its own `git diff`, and a wide diff has hundreds; a few at a time keeps
-// that from dominating a --since run without flooding the machine with processes.
-const GIT_DIFF_CONCURRENCY = 8;
-
-async function mapConcurrently<T, R>(items: T[], map: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = Array.from({ length: items.length });
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const index = next++;
-      results[index] = await map(items[index]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(GIT_DIFF_CONCURRENCY, items.length) }, worker));
-  return results;
 }
 
 function parseNameStatus(output: string): TrackedChange[] {

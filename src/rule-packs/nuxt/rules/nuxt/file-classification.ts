@@ -2,7 +2,7 @@ import { parseScript } from "../../../../core/internal/script.js";
 import { isClientPluginRegistration } from "./client-only-files.js";
 import { parseSfcFile } from "../../../../core/internal/sfc.js";
 // oxlint-disable-next-line no-restricted-imports -- uses the authored source boundary; routing Rules disable caching.
-import { selectScanFiles } from "../../../../core/internal/source-inventory.js";
+import { defaultScanFiles } from "../../../../core/internal/source-inventory.js";
 import { walkScriptLocal } from "../../../../core/rule-authoring.js";
 import type { Program } from "oxc-parser";
 import { isNodeOf } from "../../../../core/ast.js";
@@ -254,7 +254,7 @@ async function createsVueRouter(ctx: RuleContext): Promise<boolean> {
   const key = `nuxt:creates-vue-router:${owner}`;
   const cached = ctx.cache.get<boolean>(key);
   if (cached !== undefined) return cached;
-  const entries = await selectScanFiles(ctx.project.root, {}, {}, ctx.project);
+  const entries = await defaultScanFiles(ctx);
   for (const entry of entries) {
     if (
       entry.sourceKind === "module" ||

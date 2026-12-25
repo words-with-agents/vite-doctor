@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { afterEach, expect, test } from "vite-plus/test";
 import type { Diagnostic } from "../../src/core/primitives.ts";
-import { applyDiagnosticPolicy } from "../../src/core/internal/diagnostic-policy.ts";
+import {
+  applyDiagnosticPolicy,
+  unusedConfigSuppressionEntries,
+} from "../../src/core/internal/diagnostic-policy.ts";
 import { normalizeDiagnosticFromRuleCode } from "../../src/core/internal/diagnostics.ts";
 
 const roots: string[] = [];
@@ -115,6 +118,101 @@ test("configured suppressions still apply to missing source files", () => {
   });
   expect(result.diagnostics).toEqual([]);
   expect(result.suppressedDiagnostics).toMatchObject([{ suppressionReason: "generated source" }]);
+});
+
+function findingIn(root: string, ruleId: string, path: string, fingerprint?: string) {
+  return { ...finding(join(root, path)), ruleId, fingerprint };
+}
+
+test("the first matching config suppression gives the reason", () => {
+  const { root } = fixture();
+  const diagnostic = findingIn(root, "test/example", "src/app.ts");
+  const result = applyDiagnosticPolicy({
+    root,
+    config: {
+      suppressions: [
+        { ruleId: "test/other", reason: "wrong rule" },
+        { ruleId: "test/example", file: "src/*", reason: "glob first" },
+        { ruleId: "test/example", file: "src/app.ts", reason: "exact second" },
+        { reason: "broad third" },
+      ],
+    },
+    options: {},
+    diagnostics: [diagnostic],
+  });
+  expect(result.diagnostics).toEqual([]);
+  expect(result.suppressedDiagnostics).toMatchObject([{ suppressionReason: "glob first" }]);
+});
+
+test("config suppression files match exactly or by glob against the root-relative path", () => {
+  const { root } = fixture();
+  const diagnostics = ["src/app.ts", "src/nested/app.ts", "lib/app.ts", "src/app.tsx"].map((path) =>
+    findingIn(root, "test/example", path),
+  );
+  const reasons = (file: string) =>
+    applyDiagnosticPolicy({
+      root,
+      config: { suppressions: [{ file, reason: file }] },
+      options: {},
+      diagnostics,
+    }).suppressedDiagnostics.map(({ file: path }) => path.slice(root.length + 1));
+  expect(reasons("src/app.ts")).toEqual(["src/app.ts"]);
+  expect(reasons("src/*.ts")).toEqual(["src/app.ts", "src/nested/app.ts"]);
+  expect(reasons("src/a.p.ts")).toEqual([]);
+  expect(reasons("*app.ts")).toEqual(["src/app.ts", "src/nested/app.ts", "lib/app.ts"]);
+});
+
+test("a broad config suppression leaves doctor/config and doctor/inline diagnostics alone", () => {
+  const { root } = fixture();
+  const diagnostics = [
+    findingIn(root, "test/example", "app.ts"),
+    findingIn(root, "doctor/config/unused-suppression", "app.ts"),
+    findingIn(root, "doctor/inline/stale", "app.ts"),
+  ];
+  const result = applyDiagnosticPolicy({
+    root,
+    config: { suppressions: [{ reason: "everything" }] },
+    options: {},
+    diagnostics,
+  });
+  expect(result.suppressedDiagnostics.map(({ ruleId }) => ruleId)).toEqual(["test/example"]);
+});
+
+test("config suppressions match a fingerprint together with the other fields", () => {
+  const { root } = fixture();
+  const diagnostics = [
+    findingIn(root, "test/example", "a.ts", "one"),
+    findingIn(root, "test/example", "b.ts", "one"),
+    findingIn(root, "test/example", "a.ts", "two"),
+  ];
+  const result = applyDiagnosticPolicy({
+    root,
+    config: {
+      suppressions: [{ ruleId: "test/example", file: "a.ts", fingerprint: "one", reason: "r" }],
+    },
+    options: {},
+    diagnostics,
+  });
+  expect(result.diagnostics).toEqual([diagnostics[1], diagnostics[2]]);
+});
+
+test("unused config suppressions are the entries no diagnostic matches", () => {
+  const { root } = fixture();
+  const diagnostics = [
+    findingIn(root, "test/example", "src/app.ts"),
+    findingIn(root, "test/other", "lib/app.ts"),
+  ];
+  const suppressions = [
+    { ruleId: "test/example", file: "src/*", reason: "used glob" },
+    { ruleId: "test/example", file: "src/app.ts", reason: "also matches, still used" },
+    { ruleId: "test/example", file: "lib/*", reason: "wrong file" },
+    { ruleId: "test/missing", reason: "no such rule" },
+    { file: "lib/app.ts", reason: "used broad" },
+    { file: "docs/*", reason: "unused broad" },
+  ];
+  expect(
+    unusedConfigSuppressionEntries(root, { suppressions }, diagnostics).map(({ index }) => index),
+  ).toEqual([2, 3, 5]);
 });
 
 test("plain inline suppressions still apply to nearby diagnostics", () => {

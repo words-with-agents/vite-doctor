@@ -5,16 +5,18 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { join } from "pathe";
+import { basename, join } from "pathe";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 
-const cli = fileURLToPath(new URL("../../dist/cli.mjs", import.meta.url));
+const dist = fileURLToPath(new URL("../../dist/", import.meta.url));
+const cli = join(dist, "cli.mjs");
 const fixture = fileURLToPath(new URL("../fixtures/apps/hook", import.meta.url));
 const projects: string[] = [];
 const timeout = 60_000;
@@ -470,6 +472,51 @@ test(
     expect(JSON.parse(status.stdout)).toMatchObject({ running: true, activity: { runs: 1 } });
     const again = hook(root, claudeEdit("server", join(root, "src/edit.ts")), "--server");
     expect([again.status, again.stdout]).toEqual([0, ""]);
+  },
+  timeout,
+);
+
+test(
+  "the hook client does not load the Doctor engine",
+  () => {
+    const root = project();
+    const scratch = mkdtempSync(join(tmpdir(), "vite-doctor-hook-modules-"));
+    projects.push(scratch);
+    const loaded = join(scratch, "loaded.json");
+    const record = join(scratch, "record.mjs");
+    writeFileSync(
+      record,
+      `import { registerHooks } from "node:module";
+import { writeFileSync } from "node:fs";
+const urls = [];
+registerHooks({ load(url, context, next) { urls.push(url); return next(url, context); } });
+process.on("exit", () => writeFileSync(${JSON.stringify(loaded)}, JSON.stringify(urls)));
+`,
+    );
+    const event = JSON.stringify({
+      cwd: root,
+      ...claudeEdit("modules", join(root, "src/edit.ts")),
+    });
+    const run = spawnSync(process.execPath, ["--import", record, join(dist, "bin.mjs"), "hook"], {
+      cwd: root,
+      input: event,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        VITE_DOCTOR_SERVER: "1",
+        NODE_DISABLE_COMPILE_CACHE: "1",
+        NO_COLOR: "1",
+      },
+    });
+    expect(context(run.stdout)).toContain("VITE0022");
+
+    const urls: string[] = JSON.parse(readFileSync(loaded, "utf8"));
+    const names = urls.filter((url) => url.startsWith("file:")).map((url) => fileURLToPath(url));
+    // The engine sits in the large shared chunks. The fixture has a vite config, so the parser is expected.
+    const engine = readdirSync(dist).filter((file) => /^(facts|core)-.*\.mjs$/.test(file));
+    expect(engine).not.toHaveLength(0);
+    expect(names.filter((file) => engine.includes(basename(file)))).toEqual([]);
+    expect(names.filter((file) => /[\\/]picomatch[\\/]/.test(file))).toEqual([]);
   },
   timeout,
 );

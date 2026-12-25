@@ -5,11 +5,15 @@ import {
   fstatSync,
   fsyncSync,
   openSync,
+  readdirSync,
   renameSync,
   rmSync,
   writeFileSync,
   type Stats,
 } from "node:fs";
+import { basename, dirname, join } from "node:path";
+
+const TEMPORARY_INFIX = ".vite-doctor-";
 
 export interface AtomicWriteOptions {
   /** Permission bits of the new file, set with fchmod so the umask cannot narrow them. */
@@ -31,7 +35,7 @@ export function writeFileAtomic(
   data: string,
   options: AtomicWriteOptions = {},
 ): Stats | undefined {
-  const temporary = `${path}.vite-doctor-${process.pid}-${randomUUID()}.tmp`;
+  const temporary = `${path}${TEMPORARY_INFIX}${process.pid}-${randomUUID()}.tmp`;
   const { mode, shouldReplace } = options;
   const fd = openSync(temporary, "wx", mode);
   let renamed = false;
@@ -50,4 +54,16 @@ export function writeFileAtomic(
       if (!renamed) rmSync(temporary, { force: true });
     }
   }
+}
+
+/**
+ * Removes the sibling files that writers of `path` left when they were killed between write and
+ * rename. Only call it while no other process can be writing `path`, such as under its lock.
+ */
+export function removeAbandonedTemporaries(path: string): void {
+  const dir = dirname(path);
+  const prefix = `${basename(path)}${TEMPORARY_INFIX}`;
+  for (const entry of readdirSync(dir))
+    if (entry.startsWith(prefix) && entry.endsWith(".tmp"))
+      rmSync(join(dir, entry), { force: true });
 }
