@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { matchesGlob } from "node:path";
+import { isAbsolute, relative } from "pathe";
 
 export const VERSION = "0.0.0";
 export const DEFAULT_WEIGHTS = { blocker: 15, error: 8, warn: 3, info: 1 };
@@ -70,6 +71,11 @@ export function isOneOf(value: unknown, options: readonly string[]): boolean {
 
 export function stringOrUndefined(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
+}
+
+export function isPathInside(root: string, path: string): boolean {
+  const relativePath = relative(root, path);
+  return relativePath !== ".." && !relativePath.startsWith("../") && !isAbsolute(relativePath);
 }
 
 /** `camelCase` as `kebab-case`, the spelling of a CLI flag. */

@@ -1,8 +1,8 @@
 import { readFileSync, realpathSync, statSync, type Stats } from "node:fs";
 import MagicString from "magic-string";
-import { isAbsolute, relative } from "pathe";
 import type { Diagnostic, FixEdit } from "../primitives.js";
 import { writeFileAtomic } from "./atomic-write.js";
+import { isPathInside } from "./utils.js";
 import { markSession, type ScanSession } from "./scan-session.js";
 
 // Applies the safe, unsafe, or structural-review fixes a Doctor Run was asked for.
@@ -117,11 +117,6 @@ function isUnchanged(file: string, original: Stats, text: string): boolean {
     // Deleted or unreadable since Doctor read it: the fix no longer applies to what is there.
     return false;
   }
-}
-
-export function isPathInside(root: string, path: string): boolean {
-  const relativePath = relative(root, path);
-  return relativePath !== ".." && !relativePath.startsWith("../") && !isAbsolute(relativePath);
 }
 
 // Applying only part of a fix can rename a declaration without renaming its uses.

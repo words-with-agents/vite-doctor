@@ -27,12 +27,12 @@ import {
   autoRegisteredNuxtLayers,
   configModifiedTime,
   configOption,
-  findNuxtConfig,
   type NuxtConfigCache,
   readExportedCompatibilityVersion,
   readExportedNuxtOption,
   readNuxtConfig,
 } from "./nuxt-config.js";
+import { findNuxtConfig } from "./nuxt-config-file.js";
 
 const packageCandidates = runtimePackageNames;
 

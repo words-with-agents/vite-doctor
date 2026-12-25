@@ -1,9 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "pathe";
-import { loadDoctorConfig, type DoctorConfig, type DoctorRunOptions } from "./core/index.js";
-import { readViteConfigDoctor } from "./core/internal/vite-config-doctor.js";
+import type { DoctorConfig, DoctorRunOptions } from "./core/index.js";
 import { findViteConfigFile } from "./core/internal/vite-config-file.js";
-import { findNuxtConfig } from "./core/internal/nuxt-config.js";
+import { findNuxtConfig } from "./core/internal/nuxt-config-file.js";
 import { errorCode } from "./core/internal/utils.js";
 
 export class CliConfigError extends Error {
@@ -22,13 +21,14 @@ export async function loadCliConfig(
 ): Promise<DoctorConfig | undefined> {
   if (explicitConfig) {
     const configFile = resolve(root, explicitConfig);
+    const { loadDoctorConfig } = await import("./core/index.js");
     try {
       return await loadDoctorConfig({ cwd: root, configFile });
     } catch (error) {
       throw createCliConfigError(configFile, error);
     }
   }
-  return declarativeConfig(root)?.config;
+  return (await declarativeConfig(root))?.config;
 }
 
 export async function loadCliRulePacks(
@@ -45,14 +45,15 @@ export async function loadCliRulePacks(
  * Config the CLI reads without running project code: `doctor.config.json`, or the literal `doctor`
  * key of `vite.config.*`. Defining both is ambiguous, so the CLI refuses to pick one.
  */
-export function declarativeConfig(
+export async function declarativeConfig(
   root: string,
-): { file: string; config: DoctorConfig } | undefined {
+): Promise<{ file: string; config: DoctorConfig } | undefined> {
   const jsonFile = resolve(root, "doctor.config.json");
   const viteFile = findViteConfigFile(root);
   let fromVite: { file: string; config: DoctorConfig } | undefined;
   if (viteFile) {
     try {
+      const { readViteConfigDoctor } = await import("./core/internal/vite-config-doctor.js");
       const read = readViteConfigDoctor(viteFile);
       if (read) fromVite = { file: viteFile, config: read.config };
     } catch (error) {

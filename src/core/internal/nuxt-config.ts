@@ -1,5 +1,5 @@
 // Static reads of a Nuxt app's exported nuxt.config: options Doctor can prove without running Nuxt.
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { join, resolve } from "pathe";
 import type { Expression, ObjectExpression } from "oxc-parser";
 import {
@@ -15,14 +15,10 @@ import { parseScriptResult } from "./script.js";
 import { analyzeScript, scopeDialect } from "./script-scope.js";
 import { RuleInputs } from "./rule-inputs.js";
 import type { RuleFileSystem } from "../primitives.js";
+import { findNuxtConfig, type NuxtConfigSource } from "./nuxt-config-file.js";
 
 /** nuxt.config sources keyed by layer root, scoped to one Doctor Run. */
 export type NuxtConfigCache = Map<string, NuxtConfigSource | null>;
-
-interface NuxtConfigSource {
-  file: string;
-  text: string;
-}
 
 export function autoRegisteredNuxtLayers(
   root: string,
@@ -47,19 +43,6 @@ export function readNuxtConfig(root: string, configs: NuxtConfigCache): NuxtConf
     configs.set(key, config);
   }
   return config;
-}
-
-export function findNuxtConfig(root: string): NuxtConfigSource | null {
-  for (const extension of ["ts", "mts", "js", "mjs", "cjs", "cts"]) {
-    const file = join(root, `nuxt.config.${extension}`);
-    if (!existsSync(file)) continue;
-    try {
-      return { file, text: readFileSync(file, "utf8") };
-    } catch {
-      return null;
-    }
-  }
-  return null;
 }
 
 export function configModifiedTime(file: string): number | undefined {

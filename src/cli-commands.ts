@@ -3,12 +3,7 @@ import { resolve as resolveNativePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { cac } from "cac";
 import { isAbsolute, relative, resolve } from "pathe";
-import {
-  createRulesReport,
-  explainRule,
-  type CacheStatus,
-  type DoctorRunOptions,
-} from "./core/index.js";
+import type { CacheStatus, DoctorRunOptions } from "./core/index.js";
 import { applyDoctorOptions } from "./core/internal/cli.js";
 import type { DoctorProcessStatus } from "./doctor-process/client.js";
 import { DOCTOR_PROCESS_ENV } from "./doctor-process/protocol.js";
@@ -74,18 +69,18 @@ export function addMetadataCommands(
       const runOptions: DoctorRunOptions = { root, format };
       applyDoctorOptions(runOptions, options);
       applyHostExtensions(runOptions, surface, options);
-      validateCliRunOptions(runOptions);
+      await validateCliRunOptions(runOptions);
       const explicitConfig = stringOrUndefined(options.config);
       runOptions.config = await loadCliConfig(root, explicitConfig);
       const { createInventoryReport, formatInventoryReport } = await import("./inventory.js");
       const report = await createInventoryReport(
         runOptions,
         stats.isFile() ? target : undefined,
-      ).catch((error: unknown) => {
+      ).catch(async (error: unknown) => {
         throw attributeCliConfigError(
           error,
           runOptions,
-          explicitConfig ? resolve(root, explicitConfig) : declarativeConfig(root)?.file,
+          explicitConfig ? resolve(root, explicitConfig) : (await declarativeConfig(root))?.file,
         );
       });
       writeStdout(formatInventoryReport(report, format));
@@ -119,8 +114,9 @@ export function addMetadataCommands(
       const runOptions: DoctorRunOptions = { root: cwd, format };
       applyDoctorOptions(runOptions, options);
       applyHostExtensions(runOptions, surface, options);
-      validateCliRunOptions(runOptions);
+      await validateCliRunOptions(runOptions);
       const packs = await loadCliRulePacks(cwd, stringOrUndefined(options.config), runOptions);
+      const { createRulesReport } = await import("./core/index.js");
       writeStdout(createRulesReport(packs, format));
     });
   cli
@@ -134,8 +130,9 @@ export function addMetadataCommands(
       const runOptions: DoctorRunOptions = { root: cwd, format };
       applyDoctorOptions(runOptions, options);
       applyHostExtensions(runOptions, surface, options);
-      validateCliRunOptions(runOptions);
+      await validateCliRunOptions(runOptions);
       const packs = await loadCliRulePacks(cwd, stringOrUndefined(options.config), runOptions);
+      const { explainRule } = await import("./core/index.js");
       const report = explainRule(packs, diagnostic, format);
       if (!report) {
         writeCliError(`Unknown Diagnostic Code or Rule: ${diagnostic}`, format);
@@ -154,7 +151,7 @@ export function addMetadataCommands(
         const format = metadataFormat(options.format);
         const runOptions: DoctorRunOptions = { root: cwd };
         applyDoctorOptions(runOptions, options);
-        validateCliRunOptions(runOptions);
+        await validateCliRunOptions(runOptions);
         const { viteDoctorCacheStatus } = await import("./doctor.js");
         const status = await viteDoctorCacheStatus(
           cwd,
@@ -167,7 +164,7 @@ export function addMetadataCommands(
       if (action === "clean") {
         const runOptions: DoctorRunOptions = { root: cwd };
         applyDoctorOptions(runOptions, options);
-        validateCliRunOptions(runOptions);
+        await validateCliRunOptions(runOptions);
         const { cleanViteDoctorCache } = await import("./doctor.js");
         await cleanViteDoctorCache(
           cwd,
