@@ -581,28 +581,6 @@ test("matches compound ranges and prereleases deliberately", async () => {
   );
 });
 
-test("standalone Nitro resolves its owned H3 instead of a root duplicate", async () => {
-  await withRuntimeGraph(
-    {
-      "package.json": JSON.stringify({ dependencies: { nitro: "3.0.260610-beta", h3: "1.15.11" } }),
-      "node_modules/nitro/package.json": packageManifest("nitro", "3.0.260610-beta", {
-        h3: "2.0.1-rc.26",
-      }),
-      "node_modules/nitro/node_modules/h3/package.json": packageManifest("h3", "2.0.1-rc.26"),
-      "node_modules/h3/package.json": packageManifest("h3", "1.15.11"),
-    },
-    async (root) => {
-      const project = await detectProject(root);
-
-      expect(project.framework).toBe("nitro");
-      expect(project.runtimeGraph?.packages.h3?.version).toBe("2.0.1-rc.26");
-      expect(project.runtimeGraph?.packages.h3?.packageJsonPath).toContain(
-        "node_modules/nitro/node_modules/h3/package.json",
-      );
-    },
-  );
-});
-
 test("unknown package identity suppresses version rules and emits one inventory diagnostic", async () => {
   await withRuntimeGraph(
     {
@@ -719,10 +697,14 @@ test("a Nitro package keeps resolving h3 through Nitro when it also declares h3"
     async (root) => {
       const project = await detectProject(root);
 
+      expect(project.framework).toBe("nitro");
       expect(project.runtimeGraph?.packages.h3).toMatchObject({
         version: "2.0.1-rc.26",
         owner: "nitro",
       });
+      expect(project.runtimeGraph?.packages.h3?.packageJsonPath).toContain(
+        "node_modules/nitro/node_modules/h3/package.json",
+      );
       expect(project.workspaceRuntimeGraphs).toBeUndefined();
     },
   );

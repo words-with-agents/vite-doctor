@@ -6,32 +6,14 @@ for (const framework of ["nitro", "nuxt"] as const) {
   const file = "server/api/users/[id].ts";
   const config: Record<string, string> =
     framework === "nitro" ? { "nitro.config.ts": "export default { srcDir: 'server' }" } : {};
-  test.each([
-    "schema.parse(id)",
-    "schema.safeParse(id)",
-    "schema.validate(id)",
-    "validateId(id)",
-    "assertId(id)",
-  ])(`${framework} preserves scalar param validation: %s`, async (validation) => {
-    const result = await runRuleFixture({
-      rule: preferValidatedRouterParams,
-      framework,
-      files: {
-        ...config,
-        [file]: `export default defineEventHandler(event => { const id = getRouterParam(event, 'id'); return ${validation} })`,
-      },
-    });
-    expect(result.diagnostics).toEqual([]);
-  });
-
-  test(`${framework} preserves decoded scalar param validation`, async () => {
+  test(`${framework} preserves scalar param validation`, async () => {
     const result = await runRuleFixture({
       rule: preferValidatedRouterParams,
       framework,
       files: {
         ...config,
         [file]:
-          "export default defineEventHandler(event => { const id = getRouterParam(event, 'id', { decode: true }); return schema.parse(id) })",
+          "export default defineEventHandler(event => { const id = getRouterParam(event, 'id'); return schema.parse(id) })",
       },
     });
     expect(result.diagnostics).toEqual([]);

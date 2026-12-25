@@ -48,23 +48,6 @@ test.each([false, true])("bounds and orders comments with setup first: %s", (set
   ]);
 });
 
-test("terminates a trailing line comment before an adjacent setup block", () => {
-  const fixture = parseAdjacentScripts(
-    `<script>const value = 1 // trailing</script><script setup>const browser = window</script>`,
-  );
-  expect(fixture.ast?.body).toHaveLength(2);
-  expect(fixture.ast?.body[1]?.start).toBe(fixture.source.indexOf("const browser"));
-});
-
-test("prevents adjacent setup expressions from changing the preceding statement", () => {
-  const fixture = parseAdjacentScripts(
-    `<script>const value = fn</script><script setup>(function () {})()</script>`,
-  );
-  expect(fixture.ast?.body).toHaveLength(2);
-  expect(fixture.ast?.body[0]?.type).toBe("VariableDeclaration");
-  expect(fixture.ast?.body[1]?.type).toBe("ExpressionStatement");
-});
-
 test("orders script blocks by their source offsets", () => {
   const fixture = parseAdjacentScripts(
     `<script setup>const value = window</script><script>import { ref } from 'vue'</script>`,

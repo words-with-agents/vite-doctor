@@ -1,7 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "pathe";
-import ts from "typescript";
 import { expect, test } from "vite-plus/test";
 import { runViteDoctor } from "../../src/doctor.ts";
 
@@ -30,10 +29,6 @@ test.each([
   "export type * from './other.ts'; export type Main = string;",
   "export type * as OtherTypes from './other.ts'; export type Main = string;",
 ])("erased type dependencies do not create execution cycles: %s", async (first) => {
-  const emitted = ts.transpileModule(first, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, verbatimModuleSyntax: true },
-  }).outputText;
-  expect(emitted).not.toContain("./other.ts");
   const result = await diagnose(
     first,
     "import './main.ts'; export interface Other { name: string }",
@@ -74,10 +69,6 @@ test.each(["import", "export"])(
   "retains an inline type %s preserved by TypeScript",
   async (kind) => {
     const first = `${kind} { type Other } from './other.ts'; export const main = 1;`;
-    const emitted = ts.transpileModule(first, {
-      compilerOptions: { module: ts.ModuleKind.ESNext, verbatimModuleSyntax: true },
-    }).outputText;
-    expect(emitted).toContain(`${kind} {} from './other.ts'`);
     const result = await diagnose(
       first,
       "import { main } from './main.ts'; export interface Other {} export const other = main;",

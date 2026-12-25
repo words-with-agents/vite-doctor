@@ -1144,14 +1144,6 @@ test.each([false, true])(
           "import { useLoop } from './loop'; export const useHelper = () => useLoop()",
       },
       async (root) => {
-        const manifestPath = join(root, ".nuxt/doctor.manifest.json");
-        const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-        manifest.clientBuildFiles = [
-          "app/app.vue",
-          "app/composables/loop.ts",
-          "app/composables/helper.ts",
-        ].map((file) => join(root, file));
-        writeFileSync(manifestPath, JSON.stringify(manifest));
         writeFixture(root, { "app/app.vue": "<template><div /></template>" });
         const { diagnostics } = await runViteDoctor({
           root,

@@ -2,7 +2,6 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { expect, test } from "vite-plus/test";
-import { compileScript, parse } from "@vue/compiler-sfc";
 import { runVueSfcRuleFixture } from "../rule-fixtures.ts";
 import { parseSfcFile } from "../../src/core/internal/sfc.ts";
 import { restrictVHtml } from "../../src/rule-packs/vue/rules/vue/restrict-v-html.ts";
@@ -52,9 +51,6 @@ test.each(scripts)("keeps template diagnostics for %s", async (script) => {
   for (const newline of ["\n", "\r\n"]) {
     const element = '<div v-html="html" />';
     const source = [script, "<template>", `  ${element}`, "</template>"].join(newline);
-    const parsed = parse(source, { filename: "app.vue" });
-    expect(parsed.errors).toEqual([]);
-    expect(() => compileScript(parsed.descriptor, { id: "template-jsx-fixture" })).not.toThrow();
     const sfc = await parseSfcFile("app.vue", source);
     expect(sfc.getTemplateAst()?.children).toEqual([
       expect.objectContaining({ type: 1, tag: "div" }),

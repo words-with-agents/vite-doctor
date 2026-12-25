@@ -27,19 +27,21 @@ async function unlistedImports(specifiers: string[]) {
   }
 }
 
-test.each([
-  "http",
-  "https",
-  "assert/strict",
-  "timers/promises",
-  "child_process",
-  "worker_threads",
-  "perf_hooks",
-  "zlib",
-  "fs/promises",
-  "node:test/reporters",
-])("Node builtin %s does not need a package dependency", async (specifier) => {
-  expect(await unlistedImports([specifier])).toEqual([]);
+test("Node builtins do not need a package dependency", async () => {
+  expect(
+    await unlistedImports([
+      "http",
+      "https",
+      "assert/strict",
+      "timers/promises",
+      "child_process",
+      "worker_threads",
+      "perf_hooks",
+      "zlib",
+      "fs/promises",
+      "node:test/reporters",
+    ]),
+  ).toEqual([]);
 });
 
 test("similarly named packages still require dependency declarations", async () => {

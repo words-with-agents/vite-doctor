@@ -29,15 +29,21 @@ async function run(files: Record<string, string>, dependencies: Record<string, s
   return result.diagnostics.filter((diagnostic) => diagnostic.code.startsWith("MCP"));
 }
 
+type Diagnostics = Awaited<ReturnType<typeof run>>;
+
+function named(diagnostics: Diagnostics, code: string) {
+  return diagnostics
+    .filter((diagnostic) => diagnostic.code === code)
+    .map((diagnostic) => `${diagnostic.code} ${relativePath(diagnostic.file)}`)
+    .sort();
+}
+
 async function found(
   code: string,
   files: Record<string, string>,
   dependencies: Record<string, string>,
 ) {
-  return (await run(files, dependencies))
-    .filter((diagnostic) => diagnostic.code === code)
-    .map((diagnostic) => `${diagnostic.code} ${relativePath(diagnostic.file)}`)
-    .sort();
+  return named(await run(files, dependencies), code);
 }
 
 const nitroTool = (options: string) =>
@@ -53,7 +59,7 @@ describe("MCP0011 unique tool names", () => {
       "server/mcp/tools/users/get.ts": nitroTool("{ name: 'list', handler: () => 'user' }"),
     };
     const diagnostics = await run(files, nitroToolkit);
-    expect(await found("MCP0011", files, nitroToolkit)).toEqual([
+    expect(named(diagnostics, "MCP0011")).toEqual([
       "MCP0011 server/mcp/tools/orders/list.ts",
       "MCP0011 server/mcp/tools/users/get.ts",
       "MCP0011 server/mcp/tools/users/list.ts",
@@ -209,12 +215,13 @@ export const tool = defineTool({ name: 'echo', outputSchema: ${outputSchema}, ha
       ).replace("import { defineMcpTool }", "import { defineMcpTool, toolResult }"),
     };
     const dependencies = { ...okmcp, ...nitroToolkit };
-    expect(await found("MCP0012", files, dependencies)).toEqual([
+    const diagnostics = await run(files, dependencies);
+    expect(named(diagnostics, "MCP0012")).toEqual([
       "MCP0012 server/mcp/tools/order.ts",
       "MCP0012 server/routes/tools.ts",
       "MCP0012 server/routes/tools.ts",
     ]);
-    const message = (await run(files, dependencies)).find(
+    const message = diagnostics.find(
       (diagnostic) => diagnostic.code === "MCP0012" && diagnostic.message.includes("results.ts"),
     )?.message;
     expect(message).toContain("-32602");

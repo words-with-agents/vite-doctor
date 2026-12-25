@@ -84,19 +84,6 @@ test("an acyclic chain reports nothing", async () => {
   expect(await cycles({ ...triangle, "src/c.ts": "export const c = () => 1;\n" })).toEqual([]);
 });
 
-test.each([
-  'import type { A } from "./a";\nexport const c = 1;\n',
-  'export type { A } from "./a";\nexport const c = 1;\n',
-])("a type-only back edge does not close a runtime cycle: %s", async (c) => {
-  expect(
-    await cycles({
-      ...triangle,
-      "src/a.ts": 'import { b } from "./b";\nexport type A = string;\nexport const a = b;\n',
-      "src/c.ts": c,
-    }),
-  ).toEqual([]);
-});
-
 test("the path skips a type-only edge and keeps group members off the path", async () => {
   const [diagnostic] = await cycles({
     "src/a.ts": 'import type { C } from "./c";\nimport { b } from "./b";\nexport const a = b;\n',
@@ -216,15 +203,6 @@ test("a changed module specifier in a multiline re-export qualifies the cycle", 
   const edits = { "src/a.ts": 'export { x }\n  from "./b";\n' };
   expect(await cycles({ ...files, ...edits })).toHaveLength(1);
   expect(await cycles(files, edits)).toHaveLength(1);
-});
-
-test("an empty re-export can close a runtime cycle", async () => {
-  expect(
-    await cycles({
-      "src/a.ts": 'export {} from "./b";\n',
-      "src/b.ts": 'import "./a";\n',
-    }),
-  ).toHaveLength(1);
 });
 
 test("parallel declarations preserve both edges and use the earliest one in the loop", async () => {

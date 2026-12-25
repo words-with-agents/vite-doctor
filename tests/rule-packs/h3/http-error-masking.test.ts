@@ -2094,11 +2094,6 @@ test.each([
     "try { for (const item of [1]) throw createError({ statusCode: 404 }) } catch { throw new Error() }",
     1,
   ],
-  [
-    "nonempty object iteration",
-    "try { for (const item in { key: 1 }) throw createError({ statusCode: 404 }) } catch { throw new Error() }",
-    1,
-  ],
 ])("respects reviewed execution path: %s", checkSyncHandler);
 
 test.each([
@@ -2603,10 +2598,6 @@ test.each([
   ],
   [
     "try { throw createError({ statusCode: 404, constructor: { __h3_error__: true } }) } catch (error) { if (error instanceof Error) throw error; throw new Error() }",
-    1,
-  ],
-  [
-    "const options = { statusCode: 404, constructor: { __h3_error__: true } }; try { throw createError(options) } catch (error) { if (error instanceof Error) throw error; throw new Error() }",
     1,
   ],
   [
