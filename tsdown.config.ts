@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { posix } from "node:path";
 import { fileURLToPath } from "node:url";
-import { brotliCompressSync } from "node:zlib";
+import { brotliCompressSync, constants } from "node:zlib";
 import { build, minifySync } from "vite";
 import { defineConfig } from "tsdown";
 import { parseSync } from "oxc-parser";
@@ -11,12 +11,23 @@ import { sha256 } from "./src/core/internal/utils.ts";
 
 const compiler = readFileSync(new URL(import.meta.resolve("typescript")), "utf8");
 
+// `pnpm ready` builds with --no-dts to run the built CLI: trade size for speed, and leave
+// package.json to the release build, which is the only one that knows the published types.
+const dev = process.argv.includes("--no-dts");
+const brotliQuality = dev ? 1 : constants.BROTLI_MAX_QUALITY;
+
 function compressModule(fileName: string, code: string, names: string[]) {
   const loader = posix.relative(posix.dirname(fileName), "load-compressed.mjs");
   const bindings = names.map((name, i) => `${name}:e${i}`).join(",");
   const exports = names.map((name, i) => `e${i} as ${name}`).join(",");
   return {
-    asset: { type: "asset" as const, fileName: fileName + ".br", source: brotliCompressSync(code) },
+    asset: {
+      type: "asset" as const,
+      fileName: fileName + ".br",
+      source: brotliCompressSync(code, {
+        params: { [constants.BROTLI_PARAM_QUALITY]: brotliQuality },
+      }),
+    },
     facade: `import{load}from"./${loader}";const{${bindings}}=load(import.meta.url);export{${exports}};`,
   };
 }
@@ -62,7 +73,7 @@ export default defineConfig({
     "src/rule-packs/vitest/index.ts",
     "src/vendor/compiler-sfc.mjs",
   ],
-  exports: {
+  exports: !dev && {
     exclude: [
       "bin",
       "nuxt-cli",
