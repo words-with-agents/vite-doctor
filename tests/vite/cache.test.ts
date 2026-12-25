@@ -21,7 +21,7 @@ test("CLI cache clean removes the active Nuxt cache directory", async () => {
       "package.json": JSON.stringify({ dependencies: { nuxt: "^4.0.0" } }),
     },
     async (root) => {
-      const nuxtCache = join(root, ".nuxt/doctor/cache");
+      const nuxtCache = join(root, ".nuxt/cache/doctor");
       const viteCache = join(root, ".vite-doctor/cache");
       mkdirSync(nuxtCache, { recursive: true });
       mkdirSync(viteCache, { recursive: true });
@@ -181,7 +181,7 @@ test("CLI cache clean rejects an invalid framework without deleting caches", asy
   await withFixture(
     { "package.json": JSON.stringify({ dependencies: { nuxt: "^4.0.0" } }) },
     async (root) => {
-      const caches = [join(root, ".nuxt/doctor/cache"), join(root, ".vite-doctor/cache")];
+      const caches = [join(root, ".nuxt/cache/doctor"), join(root, ".vite-doctor/cache")];
       for (const cache of caches) mkdirSync(cache, { recursive: true });
 
       const result = await main(["cache", "clean", "--framework", "banana"], root);

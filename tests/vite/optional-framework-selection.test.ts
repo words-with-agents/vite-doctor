@@ -103,12 +103,12 @@ test("cache cleaning uses the automatically selected optional Nuxt framework", a
   const root = fixture(
     { optionalDependencies: { nuxt: "^4.0.0" } },
     {
-      ".nuxt/doctor/cache/entry.json": "{}",
+      ".nuxt/cache/doctor/entry.json": "{}",
       ".vite-doctor/cache/entry.json": "{}",
     },
   );
   await cleanViteDoctorCache(root);
-  expect(existsSync(join(root, ".nuxt/doctor/cache"))).toBe(false);
+  expect(existsSync(join(root, ".nuxt/cache/doctor"))).toBe(false);
   expect(existsSync(join(root, ".vite-doctor/cache"))).toBe(true);
 });
 
