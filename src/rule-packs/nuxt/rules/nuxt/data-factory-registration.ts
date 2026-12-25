@@ -4,6 +4,7 @@ import type { RuleContext } from "../../../../core/index.js";
 import { nuxtRegistrationFilter } from "../../../../core/internal/nuxt-inventory.js";
 import { preservesNuxtRoutes } from "../../../../core/internal/nuxt-route-evidence.js";
 import { readExportedNuxtOption } from "../../../../core/internal/nuxt-config.js";
+import { resolveCatalog } from "../../../../core/internal/pnpm-catalogs.js";
 import { scopeDialect, scriptScope } from "../../../../core/internal/script-scope.js";
 import { sha256 } from "../../../../core/internal/utils.js";
 import { isAnalyzableScript } from "./composable-analysis.js";
@@ -17,7 +18,9 @@ export function supportsNuxtDataFactories(ctx: RuleContext): boolean {
   if (runtime?.state === "resolved" && runtime.version)
     return satisfies(runtime.version, ">=4.4.0", { includePrerelease: true });
   const preparedVersion = nuxt?.manifest?.isCurrent && valid(nuxt.version);
-  const declaredRange = runtime?.declaration && validRange(runtime.declaration);
+  const declaration = runtime?.declaration && resolveCatalog(ctx, "nuxt", runtime.declaration);
+  const declaredRange =
+    declaration && validRange(declaration.replace(/^npm:nuxt(?:-nightly)?@/, ""));
   const version = preparedVersion || (declaredRange && minVersion(declaredRange));
   return !!version && satisfies(version, ">=4.4.0", { includePrerelease: true });
 }
@@ -95,9 +98,9 @@ export function nuxtDataFactoryScan(ctx: RuleContext): boolean | "ignored" | und
   if (!nuxt) return false;
   const root = ctx.project.root;
   const prepared = nuxt.manifest?.isCurrent === true;
-  const layers: typeof nuxt.layers = prepared ? nuxt.layers : [{ root, priority: 0 }];
-  const main = layers.find((layer) => layer.priority === 0);
+  const main = nuxt.layers.find((layer) => layer.priority === 0);
   const mainRoot = resolve(root, main?.root ?? root);
+  const layers: typeof nuxt.layers = prepared ? nuxt.layers : [{ root: mainRoot, priority: 0 }];
   const knownRoot = prepared || hasStaticRootConfig(ctx, mainRoot);
   const includes = knownRoot
     ? scanFilter(
