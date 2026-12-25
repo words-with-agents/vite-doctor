@@ -60,7 +60,7 @@
     "access": "public"
   },
   "scripts": {
-    "ready": "vp fmt && pnpm build && vp lint && pnpm knip && pnpm test",
+    "ready": "vp fmt && pnpm build --no-dts && vp lint && pnpm knip && pnpm test",
     "dev": "vp run docs#dev",
     "docs:dev": "vp run docs#dev",
     "build": "tsdown",
