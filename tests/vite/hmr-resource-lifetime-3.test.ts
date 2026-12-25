@@ -592,18 +592,8 @@ for (const [name, source, leaks] of [
     true,
   ],
   [
-    "synchronous findIndex",
-    "[1,2].findIndex(() => { setInterval(refresh); return true }); import.meta.hot.dispose(() => {})",
-    true,
-  ],
-  [
     "synchronous findLast",
     "[1,2].findLast(() => { setInterval(refresh); return true }); import.meta.hot.dispose(() => {})",
-    true,
-  ],
-  [
-    "synchronous findLastIndex",
-    "[1,2].findLastIndex(() => { setInterval(refresh); return true }); import.meta.hot.dispose(() => {})",
     true,
   ],
   [

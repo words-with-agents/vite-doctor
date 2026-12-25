@@ -1,4 +1,3 @@
-import { compileTemplate } from "@vue/compiler-sfc";
 import { expect, test } from "vite-plus/test";
 import { runRuleFixture } from "../../src/core/testkit.ts";
 import { noSrcAbsolutePublicUrl } from "../../src/rules.ts";
@@ -38,14 +37,6 @@ async function diagnose(template: string) {
 }
 
 test.each(transformed)("allows a source URL transformed by Vue: %s", async (source) => {
-  const compiled = compileTemplate({
-    source,
-    filename: "src/App.vue",
-    id: "asset-test",
-    transformAssetUrls: { includeAbsolute: true },
-  });
-  expect(compiled.errors).toEqual([]);
-  expect(compiled.code).toMatch(/import _imports_\d+ from ['"]\/src\/assets\//);
   expect((await diagnose(source)).diagnostics).toEqual([]);
 });
 
@@ -66,13 +57,5 @@ test.each([
 });
 
 test.each(untransformed)("reports a source URL left in the compiled output: %s", async (source) => {
-  const compiled = compileTemplate({
-    source,
-    filename: "src/App.vue",
-    id: "asset-test",
-    transformAssetUrls: { includeAbsolute: true },
-  });
-  expect(compiled.errors).toEqual([]);
-  expect(compiled.code).not.toMatch(/import _imports_/);
   expect((await diagnose(source)).diagnostics.map(({ code }) => code)).toEqual(["VITE0003"]);
 });

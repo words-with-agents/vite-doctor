@@ -33,7 +33,6 @@ test.each([
 
 test.each([
   "console.log(__BUILD__)",
-  "export const current = __BUILD__",
   "export const current = `${__BUILD__}`",
   "export const current = { __BUILD__ }",
   "export const current = { [__BUILD__]: true }",

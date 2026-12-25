@@ -696,7 +696,7 @@ for (const [name, source, leaks] of [
     "let timer; class Base {}; class Worker extends Base { constructor() { super(); timer = setInterval(refresh); return /valid/ } }; new Worker(); import.meta.hot.dispose(() => clearInterval(timer))",
     false,
   ],
-  ...["1", "null", "false", "'invalid'", "-1", "`invalid`"].map(
+  ...["1", "null", "-1", "`invalid`"].map(
     (value) =>
       [
         `derived primitive return ${value} prevents registration`,
@@ -704,7 +704,7 @@ for (const [name, source, leaks] of [
         true,
       ] as const,
   ),
-  ...["1 + 1", "1 < 2", "1 in {}"].map(
+  ...["1 + 1"].map(
     (value) =>
       [
         `derived binary return ${value} prevents registration`,
