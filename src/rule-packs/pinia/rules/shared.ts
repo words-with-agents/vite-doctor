@@ -5,7 +5,7 @@ import { parseScriptResult } from "../../../core/internal/script.js";
 import { parseScriptScope, type ScopeReference } from "../../../core/internal/script-scope.js";
 import { parseSfcFile, parseVueScriptsResult } from "../../../core/internal/sfc.js";
 // oxlint-disable-next-line no-restricted-imports -- walks the project tree, so the Rules that call it declare cacheScope "none".
-import { selectScanFiles } from "../../../core/internal/source-inventory.js";
+import { defaultScanFiles } from "../../../core/internal/source-inventory.js";
 import { matchesPattern } from "../../../core/internal/auto-import-edges.js";
 import { getNodeVisitorKeys } from "../../../core/internal/visitor-keys.js";
 import {
@@ -128,7 +128,7 @@ export async function collectStoreModules(
 ): Promise<StoreModule[]> {
   const files =
     sourcePaths ??
-    (await selectScanFiles(ctx.project.root, {}, {}, ctx.project))
+    (await defaultScanFiles(ctx))
       .filter((entry) => entry.sourceKind !== "module")
       .map((entry) => entry.path);
   const modules: StoreModule[] = [];

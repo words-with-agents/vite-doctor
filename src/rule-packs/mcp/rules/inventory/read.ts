@@ -4,7 +4,7 @@ import { minVersion, valid } from "semver";
 import type { RuleContext, SourceRange } from "../../../../core/index.js";
 import { projectWorkspacePackages } from "../../../../core/internal/applicability.js";
 // oxlint-disable-next-line no-restricted-imports -- walks the project tree, so MCP Rules declare cacheScope "none".
-import { selectScanFiles } from "../../../../core/internal/source-inventory.js";
+import { defaultScanFiles } from "../../../../core/internal/source-inventory.js";
 import type { CallExpression } from "oxc-parser";
 import {
   type Node,
@@ -72,7 +72,7 @@ const MAX_SPREAD_DEPTH = 4;
 
 export async function readMcpTools(ctx: RuleContext): Promise<McpToolDefinition[]> {
   const root = ctx.project.root;
-  const files = await selectScanFiles(root, {}, {}, ctx.project);
+  const files = await defaultScanFiles(ctx);
   const modules: ProjectModules = {
     root,
     byPath: new Map(),
