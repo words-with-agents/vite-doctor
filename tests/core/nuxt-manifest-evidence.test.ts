@@ -146,9 +146,14 @@ test("the manifest does not change with the buildId of each prepare", async () =
       options: {
         rootDir: root,
         buildId,
-        alias: { "#app-manifest": join(root, `.nuxt/manifest/meta/${buildId}.json`) },
+        alias: {
+          "#app-manifest": join(root, `.nuxt/manifest/meta/${buildId}.json`),
+          "#settings": join(root, "config/production.json"),
+        },
       },
     });
 
-  expect((await write("first")).aliases).toEqual((await write("second")).aliases);
+  const { aliases } = await write("production");
+  expect(aliases).toMatchObject({ "#settings": join(root, "config/production.json") });
+  expect(aliases).toEqual((await write("second")).aliases);
 });

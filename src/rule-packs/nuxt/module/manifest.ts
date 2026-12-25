@@ -241,6 +241,7 @@ function componentSection({
 }
 
 function layerSection({ nuxt, rootDir, srcDir }: ManifestContext) {
+  const manifestSuffix = `/${nuxt.options.buildId}.json`;
   const layerDirectories = nuxt.options._layers ? getLayerDirectories(asNuxt(nuxt)) : [];
   return {
     layers: (nuxt.options._layers ?? [{ cwd: rootDir }]).map((layer, index) => {
@@ -276,10 +277,12 @@ function layerSection({ nuxt, rootDir, srcDir }: ManifestContext) {
     // Nuxt names `#app-manifest` after a new buildId on every prepare, and aliases are part of
     // every Rule's cache key.
     aliases: Object.fromEntries(
-      Object.entries(nuxt.options.alias ?? {}).map(([key, value]) => [
-        key,
-        String(value).replace(`/${nuxt.options.buildId}.json`, "/<buildId>.json"),
-      ]),
+      Object.entries(nuxt.options.alias ?? {}).map(([key, value]) => {
+        const path = String(value);
+        if (key === "#app-manifest" && nuxt.options.buildId && path.endsWith(manifestSuffix))
+          return [key, `${path.slice(0, -manifestSuffix.length)}/<buildId>.json`];
+        return [key, path];
+      }),
     ),
   };
 }
