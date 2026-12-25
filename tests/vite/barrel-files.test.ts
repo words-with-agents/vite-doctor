@@ -2,7 +2,6 @@ import { describe, expect, test } from "vite-plus/test";
 import { runProjectFixture } from "../../src/core/testkit.ts";
 import { noBarrelFiles, viteRulePack } from "../../src/rules.ts";
 import {
-  diagnosticsCollectionSource,
   getDiagnosticDocuments,
   getRuleDocuments,
   rulesCollectionSource,
@@ -447,9 +446,6 @@ export * from './charts'`,
         path: "/diagnostics/VITE0023",
       }),
     );
-    const page = await diagnosticsCollectionSource.getItem("diagnostics/VITE0023.md");
-    expect(page).toContain("import { formatDate } from '@/utils/date'");
-    expect(page).toContain("fetches and transforms every module");
   });
 });
 

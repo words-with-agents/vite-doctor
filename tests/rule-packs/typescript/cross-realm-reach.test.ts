@@ -1,4 +1,3 @@
-import { runInNewContext } from "node:vm";
 import { afterAll, expect, test } from "vite-plus/test";
 import { createProjectFixture } from "../../../src/core/testkit.js";
 import {
@@ -252,20 +251,6 @@ test("the RegExp fix excludes the prototype without rejecting foreign instances"
   expect(diagnostic?.fix).toContain(
     "typeof Object.getOwnPropertyDescriptor(RegExp.prototype, 'global')!.get!.call(value) === 'boolean'",
   );
-  const isRegExp = (value: unknown) => {
-    try {
-      return (
-        typeof Object.getOwnPropertyDescriptor(RegExp.prototype, "global")!.get!.call(value) ===
-        "boolean"
-      );
-    } catch {
-      return false;
-    }
-  };
-  expect(isRegExp(RegExp.prototype)).toBe(false);
-  expect(isRegExp({ [Symbol.toStringTag]: "RegExp" })).toBe(false);
-  expect(isRegExp(/local/)).toBe(true);
-  expect(isRegExp(runInNewContext("/foreign/g"))).toBe(true);
 });
 
 test.each([

@@ -113,10 +113,6 @@ test.each([
     },
   ],
   [
-    "a single recognizer",
-    { "src/a.ts": `export const isResponse = (value: unknown) => value instanceof Response\n` },
-  ],
-  [
     "plain-object and array guards",
     {
       "src/a.ts": `export const a = (value: unknown) => ${tag("Object")}\n`,

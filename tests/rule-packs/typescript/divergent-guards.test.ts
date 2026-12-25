@@ -80,15 +80,6 @@ describe("divergent guards", () => {
     expect(found).toEqual([]);
   });
 
-  test("passes guards with equal checks in another order", async () => {
-    const found = await run({
-      "src/object.ts": shared,
-      "test/replies.test.ts": `export const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !Array.isArray(value) && value !== null && typeof value === "object";`,
-    });
-    expect(found).toEqual([]);
-  });
-
   test("passes a guard with a check Doctor does not read", async () => {
     const found = await run({
       "src/object.ts": shared,

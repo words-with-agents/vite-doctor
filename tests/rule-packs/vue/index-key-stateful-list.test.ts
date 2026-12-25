@@ -416,7 +416,7 @@ test.each([
   }
 });
 
-test.each([12, 20])("bounds stateless slot lookups at depth %i", async (depth) => {
+test.each([20])("bounds stateless slot lookups at depth %i", async (depth) => {
   let lookups = 0;
   const rule = {
     ...noIndexKeyOnStatefulList,

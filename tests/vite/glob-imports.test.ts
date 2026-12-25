@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vite-plus/test";
 import { runProjectFixture } from "../../src/core/testkit.ts";
 import { requireStaticGlobPattern, viteRulePack } from "../../src/rules.ts";
-import { diagnosticsCollectionSource, getDiagnosticDocuments } from "../../docs/rules/source.ts";
+import { getDiagnosticDocuments } from "../../docs/rules/source.ts";
 
 describe("Vite glob imports", () => {
   test.each([
@@ -115,8 +115,5 @@ const pages = import.meta.glob(pattern)
         path: "/diagnostics/VITE0022",
       }),
     );
-    const page = await diagnosticsCollectionSource.getItem("diagnostics/VITE0022.md");
-    expect(page).toContain("import.meta.glob");
-    expect(page).toContain("module map");
   });
 });

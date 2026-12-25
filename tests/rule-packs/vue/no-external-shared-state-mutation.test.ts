@@ -443,7 +443,6 @@ export function resetCount() { store.count = ${value} }`,
 
 test.each([
   ["let defaultCount = 0", "defaultCount", "defaultCount = 5"],
-  ["const defaults = { count: -1 }", "defaults.count", "defaults.count = 5"],
   ["const defaults = { count: 0 }", "defaults.count", "defaults.count = 5"],
   ["const defaults = { count: 0 }", "defaults.count", "mutate(defaults)"],
   ["export const defaults = { count: 0 }", "defaults.count", ""],

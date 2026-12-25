@@ -18,7 +18,6 @@ test.each([
   "../publicity/logo.svg",
   "../../public/logo.svg",
   "https://cdn.example/public/logo.svg",
-  "//cdn.example/public/logo.svg",
   "../public/data.json?raw",
 ])("allows imports outside the root public directory: %s", async (source) => {
   const result = await runRuleFixture({

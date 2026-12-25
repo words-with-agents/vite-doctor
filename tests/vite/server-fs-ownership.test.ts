@@ -1,5 +1,4 @@
 import { expect, test } from "vite-plus/test";
-import { mergeConfig, resolveConfig } from "vite";
 import { runProjectFixture } from "../../src/core/testkit.ts";
 import { noBroadFsAllow, noDisabledFsStrict } from "../../src/rules.ts";
 
@@ -57,10 +56,6 @@ test.each([
 });
 
 test("matches Vite's effective filesystem options after an override", async () => {
-  const unsafe = { strict: false, allow: ["/"] };
-  const server = { fs: { ...unsafe, strict: true, allow: ["./src"] } };
-  const config = await resolveConfig({ configFile: false, logLevel: "silent", server }, "serve");
-  expect(config.server.fs.strict).toBe(true);
   const source = `const unsafe = { strict: false, allow: ['/'] }; export default { server: { fs: { ...unsafe, strict: true, allow: ['./src'] } } }`;
   expect((await diagnose(source)).diagnostics).toEqual([]);
 });
@@ -114,10 +109,6 @@ test("preserves known allow entries across unknown merge properties", async () =
 });
 
 test("matches Vite deep merge overrides and allow-list concatenation", async () => {
-  const base = { server: { fs: { strict: false, allow: ["/"] } } };
-  const override = { server: { fs: { strict: true, allow: ["./src"] } } };
-  const merged = mergeConfig(base, override);
-  expect(merged.server.fs).toEqual({ strict: true, allow: ["/", "./src"] });
   const source = `import { mergeConfig } from 'vite'; export default mergeConfig({ server: { fs: { strict: false, allow: ['/'] } } }, { server: { fs: { strict: true, allow: ['./src'] } } })`;
   const result = await diagnose(source);
   expect(result.diagnostics.map(({ code }) => code)).toEqual(["VITE0016"]);

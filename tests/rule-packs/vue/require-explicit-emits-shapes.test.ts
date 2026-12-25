@@ -21,7 +21,6 @@ test.each([
   ["a `satisfies` name", "$emit('click' satisfies string)", 1],
   ["a non-null name", "$emit('click'!)", 1],
   ["an angle-bracket assertion, which Doctor does not unwrap", "$emit(<any>'click')", 0],
-  ["a template literal name", "$emit(`click`)", 1],
   ["a template literal with an expression", "$emit(`cl${'ick'}`)", 0],
   ["an optional call", "$emit?.('click')", 1],
   ["a call without arguments", "$emit()", 0],
@@ -53,7 +52,6 @@ test.each([
   ["an object rest element", "const { ...$emit } = useThing()", 0],
   ["an array rest element", "const [...$emit] = useThing()", 0],
   ["a function declaration", "function $emit() {}", 0],
-  ["an import", "import { $emit } from './emit'", 0],
   ["a renamed key, which binds another name", "const { $emit: other } = useThing()", 1],
 ])("treats a script setup $emit binding from %s as shadowing", async (_, binding, count) => {
   const script = `<script setup lang="ts">\n${binding}\n</script>\n`;

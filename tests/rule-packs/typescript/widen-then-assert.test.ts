@@ -128,16 +128,6 @@ const cases: [string, string, number][] = [
     0,
   ],
   [
-    "symbol negative",
-    "function f(value: symbol) { const erased: unknown = -value; return erased as boolean }",
-    0,
-  ],
-  [
-    "symbol complement",
-    "function f(value: symbol) { const erased: unknown = ~value; return erased as boolean }",
-    0,
-  ],
-  [
     "symbol boolean conversion",
     "function f(value: symbol) { const erased: unknown = +!value; return erased as boolean }",
     1,

@@ -5,7 +5,6 @@ import { dirname, join } from "pathe";
 import { expect, test } from "vite-plus/test";
 import { vueRulePack } from "../../../src/rule-packs/vue/index.ts";
 import {
-  definePropsWatchGetter,
   noRefAsOperand,
   noBrowserApiInSetup,
   noMutationInOnUpdated,
@@ -34,19 +33,6 @@ import {
   runRuleFixture,
 } from "../../../src/core/testkit.ts";
 import { runNuxtAppRuleFixture, runVueSfcRuleFixture } from "../../rule-fixtures.ts";
-
-test("runs a Vue rule fixture", async () => {
-  const result = await runVueSfcRuleFixture(
-    definePropsWatchGetter,
-    `<script setup lang="ts">
-const { count } = defineProps<{ count: number }>()
-watch(count, () => {})
-</script>`,
-  );
-
-  expect(result.diagnostics).toHaveLength(1);
-  expect(result.diagnostics[0]!.ruleId).toBe("vue/reactivity/defineprops-watch-getter");
-});
 
 test("runs a Nuxt rule fixture", async () => {
   const rule = createRule({

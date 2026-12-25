@@ -83,12 +83,6 @@ test.each(regressions)("leaves fallbacks alone with %s", async (_name, source) =
   expect(result.diagnostics).toEqual([]);
 });
 
-test("the lazy parser can omit the specifiers array", () => {
-  const options = { lang: "js" as const, experimentalLazy: true };
-  const [node] = parseSync("a.js", 'import "pkg";', options).program.body;
-  expect(node).toMatchObject({ type: "ImportDeclaration", specifiers: null });
-});
-
 const cases: [string, string, number][] = [
   [
     "early return on a parent of unknown provenance, reduced from cross-realm.ts at 801d66ab",

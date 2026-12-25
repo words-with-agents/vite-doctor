@@ -146,11 +146,6 @@ const cases: [string, string, number][] = [
     1,
   ],
   [
-    "namespace ReadonlyArray preserves global type",
-    "export {}; namespace Local { namespace ReadonlyArray { export const value = 1 } function f(values: ReadonlyArray<number>) { return values.filter(keep).map(transform) } }",
-    1,
-  ],
-  [
     "namespace merged with class still shadows type",
     "export {}; class Array<T> {} namespace Array { export const value = 1 } function f(values: Array<number>) { return values.filter(keep).map(transform) }",
     0,

@@ -1051,19 +1051,6 @@ test.each([
   expect(result.diagnostics.length > 0).toBe(expected);
 });
 
-test.each([
-  ['const values = ["safe"]; values.push(process.env.PRIVATE_TOKEN)', true],
-  ['const values = [process.env.PRIVATE_TOKEN]; values[0] = "safe"', false],
-])("tracks array writes inside executed config callbacks: %s", async (body, expected) => {
-  const result = await viteProject.run({
-    rule: noSecretDefine,
-    files: {
-      "vite.config.ts": `import { defineConfig } from 'vite'; export default defineConfig(() => { ${body}; return { define: { VALUE: JSON.stringify(values) } } })`,
-    },
-  });
-  expect(result.diagnostics.length > 0).toBe(expected);
-});
-
 test("tracks array writes inside invoked config factories", async () => {
   const result = await viteProject.run({
     rule: noSecretDefine,

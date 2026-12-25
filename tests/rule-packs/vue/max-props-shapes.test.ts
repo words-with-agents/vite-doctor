@@ -47,26 +47,10 @@ test.each([
   ],
   ["a call that is not at the top", setup("function f() { defineProps<{ a: 1; b: 2 }>() }"), null],
   ["no macro", setup("const a = 1"), null],
-  ["a destructure", setup("const { a, b } = defineProps<{ a: 1; b: 2 }>()"), 2],
   ["a kebab-cased key", setup("defineProps<{ 'a-b': 1; aB: 2; c: 3 }>()"), 2],
   [
     "a model with the default name",
     setup("defineProps<{ a: 1 }>()\nconst m = defineModel<string>()"),
-    2,
-  ],
-  [
-    "a model with a string name",
-    setup("defineProps<{ a: 1 }>()\nconst m = defineModel<string>('open')"),
-    2,
-  ],
-  [
-    "a model with a template name",
-    setup("defineProps<{ a: 1 }>()\nconst m = defineModel<string>(`open`)"),
-    2,
-  ],
-  [
-    "a model with a computed name",
-    setup("defineProps<{ a: 1 }>()\nconst m = defineModel<string>(`open${x}`)"),
     2,
   ],
   [

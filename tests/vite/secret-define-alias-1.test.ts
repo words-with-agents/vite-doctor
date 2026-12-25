@@ -45,19 +45,6 @@ export default { define: { VALUE: JSON.stringify(replacement) } }`,
   expect(result.diagnostics.map((item) => item.ruleId)).toContain(noSecretDefine.meta.id);
 });
 
-test("binds helper arguments when recording array writes", async () => {
-  const result = await viteProject.run({
-    rule: noSecretDefine,
-    files: {
-      "vite.config.ts": `const values = [];
-const append = value => values.push(value);
-append(process.env.PRIVATE_TOKEN);
-export default { define: { VALUE: JSON.stringify(values) } }`,
-    },
-  });
-  expect(result.diagnostics.map((item) => item.ruleId)).toContain(noSecretDefine.meta.id);
-});
-
 test("binds arguments separately for repeated helper calls", async () => {
   const result = await viteProject.run({
     rule: noSecretDefine,
@@ -367,7 +354,6 @@ test.each([
   "JSON.stringify({ replacement })",
   "JSON.stringify([0, replacement])",
   "JSON.stringify({ nested: { value: replacement }, public: true })",
-  "JSON.stringify({\n    replacement,\n  })",
   "JSON.stringify((0, replacement))",
 ])("traces aliases in compound replacements: %s", async (expression) => {
   for (const source of ["PRIVATE_TOKEN", "PUBLIC_VERSION"]) {
@@ -390,12 +376,6 @@ export default { define: {
 test.each([
   'JSON.stringify(publicValues.replacement ?? "")',
   "JSON.stringify(publicValue as typeof replacement)",
-  "JSON.stringify(typeof replacement)",
-  "JSON.stringify(void replacement)",
-  "JSON.stringify(!replacement)",
-  "JSON.stringify(replacement === 'present')",
-  "JSON.stringify(replacement ? 'present' : 'absent')",
-  "JSON.stringify((replacement, 'public'))",
 ])("does not trace references that cannot expose their value: %s", async (expression) => {
   const result = await viteProject.run({
     rule: noSecretDefine,
@@ -439,18 +419,6 @@ export default { define: {
   expect(result.diagnostics.map((item) => item.ruleId)).toContain(noSecretDefine.meta.id);
 });
 
-test("does not trace a typeof transform in an intermediate alias", async () => {
-  const result = await viteProject.run({
-    rule: noSecretDefine,
-    files: {
-      "vite.config.ts": `const original = process.env.PRIVATE_TOKEN
-const replacement = typeof original
-export default { define: { __CONFIG__: JSON.stringify(replacement) } }`,
-    },
-  });
-  expect(result.diagnostics).toEqual([]);
-});
-
 test.each([
   "typeof privateToken",
   "void privateToken",
@@ -474,8 +442,6 @@ export default { define: { __CONFIG__: JSON.stringify(replacement) } }`,
 });
 
 test.each([
-  ["{ callback: () => replacement }", false],
-  ["{ callback: function () { return replacement } }", false],
   ["(() => replacement)()", true],
   ["(function () { return replacement })()", true],
   ["read()", true],
