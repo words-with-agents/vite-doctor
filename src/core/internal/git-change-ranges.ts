@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "pathe";
 
@@ -351,6 +351,7 @@ async function collectFileHunks(
 // One `git diff` reads every changed file's hunks. Its sections are matched to the changes by header
 // rather than by position, because a type change prints two sections and an unusual entry could
 // print none. `core.quotePath=false` and fixed prefixes keep the header independent of user config.
+// Only the header and hunk lines are read: a patch can be larger than a string can be.
 async function collectHunksByHeader(
   root: string,
   base: string,
@@ -359,7 +360,7 @@ async function collectHunksByHeader(
   since?: string,
 ): Promise<Map<string, GitChangeHunk[]> | UnavailableGitChangeInventory> {
   if (!changes.length) return new Map();
-  const result = await runGit(root, [
+  const result = await runGitPatchHeaders(root, [
     "-c",
     "core.quotePath=false",
     "--literal-pathspecs",
@@ -574,6 +575,47 @@ export function runGit(root: string, args: string[]): Promise<CommandResult> {
         errorCode:
           error && "code" in error && typeof error.code === "string" ? error.code : undefined,
       });
+    });
+  });
+}
+
+const PATCH_LINE_STARTS = ["diff --git ", "@@ "];
+
+// Runs `git diff` and returns only its header and hunk lines, dropping the rest as it streams in. With
+// `--unified=0` every content line starts with "+", "-" or a backslash, so none can pass for one.
+function runGitPatchHeaders(root: string, args: string[]): Promise<CommandResult> {
+  return new Promise((resolvePromise) => {
+    const child = spawn("git", args, { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+    const kept: string[] = [];
+    let line = "";
+    let skipping = false;
+    let stderr = "";
+    let errorCode: string | undefined;
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+      for (let start = 0; start < chunk.length;) {
+        const newline = chunk.indexOf("\n", start);
+        const end = newline === -1 ? chunk.length : newline;
+        if (skipping) {
+          skipping = newline === -1;
+        } else {
+          line += chunk.slice(start, end);
+          if (newline !== -1) {
+            if (PATCH_LINE_STARTS.some((prefix) => line.startsWith(prefix))) kept.push(line);
+            line = "";
+          } else if (!PATCH_LINE_STARTS.some((p) => line.startsWith(p) || p.startsWith(line))) {
+            line = "";
+            skipping = true;
+          }
+        }
+        start = end + 1;
+      }
+    });
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+    child.on("error", (error) => {
+      errorCode = "code" in error && typeof error.code === "string" ? error.code : undefined;
+    });
+    child.on("close", (code) => {
+      resolvePromise({ ok: code === 0, stdout: kept.join("\n"), stderr, errorCode });
     });
   });
 }

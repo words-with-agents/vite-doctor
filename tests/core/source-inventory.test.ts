@@ -580,6 +580,27 @@ test("changed hunks of a selection stay per file when Git pairs the selected pat
   );
 });
 
+test("changed hunks survive a patch far larger than one read from Git", async () => {
+  const names = Array.from({ length: 300 }, (_, index) => `src/${"n".repeat(100)}${index}.ts`);
+  await withGitFixture(
+    {
+      ...Object.fromEntries(names.map((name) => [name, lines("old", 3)])),
+      "src/big.ts": `keep\n${"x".repeat(300_000)}\nkeep\n`,
+      "src/tricky.ts": "keep\ndiff --git a/x b/x\n@@ -1 +1 @@\nkeep\n",
+    },
+    async (root) => {
+      for (const name of names) write(root, name, lines("old", 3).replace("old 2", "new 2"));
+      write(root, "src/big.ts", `keep\n${"y".repeat(300_000)}\nkeep\n`);
+      write(root, "src/tricky.ts", "keep\ndiff --git a/y b/y\n@@ -9 +9 @@\nkeep\n");
+      const hunks = await changedHunks(root);
+      expect(Object.keys(hunks)).toHaveLength(302);
+      for (const name of names) expect(hunks[name]).toEqual([hunk([2, 1], [2, 1])]);
+      expect(hunks["src/big.ts"]).toEqual([hunk([2, 1], [2, 1])]);
+      expect(hunks["src/tricky.ts"]).toEqual([hunk([2, 2], [2, 2])]);
+    },
+  );
+});
+
 test.skipIf(process.platform === "win32")(
   "a Git diff that fails reports the changes as unavailable",
   async () => {
