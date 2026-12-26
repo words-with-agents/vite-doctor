@@ -549,6 +549,17 @@ export function canReportFromWorkspace(
   return workspaceReportingContexts.get(context)?.(file, ruleId) ?? false;
 }
 
+const reportedFiles = new WeakMap<RuleContext, ReadonlySet<string>>();
+
+/**
+ * Whether the run keeps a workspace Rule's finding that is located only in `file`. A run limited to
+ * changed files drops the others, so a Rule can skip the work behind them. A finding with a related
+ * location in a changed file is kept, so a Rule that adds related locations cannot use this.
+ */
+export function keepsFindingsIn(context: RuleContext, file: string): boolean {
+  return reportedFiles.get(context)?.has(file) ?? true;
+}
+
 function projectDiagnosticConfig(session: ScanSession, ruleId: string): ResolvedRuleConfig {
   if (
     session.overrideOnlyRules.has(ruleId) ||
@@ -742,6 +753,11 @@ function createRuleRun(
         : projectDiagnosticConfig(session, ruleId);
       return config.enabled !== false;
     });
+    if (session.scopedReport)
+      reportedFiles.set(
+        context,
+        new Set(session.files.filter((entry) => entry.reportEligibility).map(({ path }) => path)),
+      );
   }
   return {
     context,
