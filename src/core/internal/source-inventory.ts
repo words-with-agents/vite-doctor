@@ -215,16 +215,19 @@ export class DefaultScanFiles {
   }
 }
 
-const contextDefaultFiles = new WeakMap<RuleContext, DefaultScanFiles>();
+// A copy of a Rule context (`{ ...ctx }`, `Object.create(ctx)`) keeps an enumerable property.
+const defaultFilesKey = Symbol("defaultScanFiles");
 
 export function shareDefaultScanFiles(context: RuleContext, files: DefaultScanFiles): void {
-  contextDefaultFiles.set(context, files);
+  Object.defineProperty(context, defaultFilesKey, { value: files, enumerable: true });
 }
 
 /** The project's files under the default include and exclude, selected once per Doctor Run. */
 export function defaultScanFiles(context: RuleContext): Promise<readonly ScanFileEntry[]> {
-  const files = contextDefaultFiles.get(context);
-  if (!files) throw new Error("Rule context is not part of a Doctor Run.");
+  const files = defaultFilesKey in context ? context[defaultFilesKey] : undefined;
+  if (!(files instanceof DefaultScanFiles)) {
+    throw new Error("Rule context is not part of a Doctor Run.");
+  }
   return files.select(context.project);
 }
 
