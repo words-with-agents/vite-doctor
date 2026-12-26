@@ -233,8 +233,8 @@ test.skipIf(process.platform === "win32")(
       const names = ["main.*", "*.ts", "x.ts", "*", "main.{js,ts}", "nope.ts"];
       let state = 7;
       const next = (limit: number) => {
-        state = (state * 1103515245 + 12345) % 2147483648;
-        return state % limit;
+        state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+        return (state >>> 8) % limit;
       };
       const include = new Set<string>();
       for (let index = 0; index < 4000; index++) {
@@ -257,7 +257,7 @@ test.skipIf(process.platform === "win32")(
         if (JSON.stringify(selected) !== JSON.stringify(expected)) mismatches.push(pattern);
       }
       expect(mismatches).toEqual([]);
-      expect(selecting).toBeGreaterThan(50);
+      expect(selecting).toBeGreaterThan(200);
     } finally {
       rmSync(parent, { recursive: true, force: true });
     }
