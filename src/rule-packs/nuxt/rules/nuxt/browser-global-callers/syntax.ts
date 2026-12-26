@@ -733,6 +733,11 @@ export function isReference(node: Node): boolean {
     case "ContinueStatement":
       return false;
     default:
+      if (
+        parent &&
+        (VALUE_WRAPPERS.has(parent.type) || parent.type === "TSInstantiationExpression")
+      )
+        return "expression" in parent && parent.expression === node;
       return !parent?.type.startsWith("TS");
   }
 }

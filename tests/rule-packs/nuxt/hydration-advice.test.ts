@@ -60,6 +60,7 @@ save()
 test.each([
   ["a ready callback and a submit handler", "", '<form @submit.prevent="submit" />', false, false],
   ["a call in setup", "submit()", "<div />", true, false],
+  ["a non-null assertion in setup", "connect!()", "<div />", true, false],
   ["an unknown consumer", "useUnknownConsumer(connect)", "<div />", true, false],
   ["a Nuxt module auto-import", "", '<form @submit.prevent="submit" />', false, true],
 ])(
@@ -95,7 +96,7 @@ test("a shared composable that calls its own method while it is created still re
 export const useConnector = createSharedComposable(() => {
   function connect() { localStorage.setItem('connector', 'connected') }
   function reconnect() { connect() }
-  reconnect()
+  reconnect!()
   return { connect }
 })`,
     "app/pages/index.vue": `<script setup lang="ts">
