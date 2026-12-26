@@ -268,12 +268,15 @@ function isExplicitWorkerEntry(path: string): boolean {
   return /\.worker\.[cm]?[jt]sx?$/.test(path) || /(?:^|\/)workers?\/.+\.[cm]?[jt]sx?$/.test(path);
 }
 
+// Helpers are fresh for each run and shared by its package views. Worker discovery
+// reads the same sources and Vite resolver in every view, even when Nuxt inventories differ.
+const workerEntriesByRun = new WeakMap<RuleContext["helpers"], Promise<Set<string>>>();
+
 function browserWorkerEntries(ctx: RuleContext) {
-  const cacheKey = "vite:browser-worker-entries";
-  const cached = ctx.cache.get<Promise<Set<string>>>(cacheKey);
+  const cached = workerEntriesByRun.get(ctx.helpers);
   if (cached) return cached;
   const entries = collectBrowserWorkerEntries(ctx);
-  ctx.cache.set(cacheKey, entries);
+  workerEntriesByRun.set(ctx.helpers, entries);
   return entries;
 }
 
