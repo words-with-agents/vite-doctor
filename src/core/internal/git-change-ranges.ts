@@ -600,7 +600,10 @@ function runGitPatchHeaders(root: string, args: string[]): Promise<CommandResult
         } else {
           line += chunk.slice(start, end);
           if (newline !== -1) {
-            if (PATCH_LINE_STARTS.some((prefix) => line.startsWith(prefix))) kept.push(line);
+            if (PATCH_LINE_STARTS.some((prefix) => line.startsWith(prefix))) {
+              // Copy the header so a string slice cannot retain the entire patch chunk.
+              kept.push(Buffer.from(line).toString());
+            }
             line = "";
           } else if (!PATCH_LINE_STARTS.some((p) => line.startsWith(p) || p.startsWith(line))) {
             line = "";
