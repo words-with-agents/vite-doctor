@@ -1,3 +1,4 @@
+import type { DoctorRule } from "../../src/core/primitives.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -26,7 +27,7 @@ import {
   requirePluginName,
   requireWorkerUrlPattern,
 } from "../../src/rules.ts";
-import { runProjectFixture } from "../../src/core/testkit.ts";
+import { createProjectFixture, runProjectFixture } from "../../src/core/testkit.ts";
 
 describe("vite rule pack", () => {
   test("exports recommended Vite rules", () => {
@@ -394,6 +395,52 @@ console.log(path.sep)`,
       "vite/assets/no-dynamic-new-url",
       "vite/worker/no-node-api-in-worker",
     ]);
+  });
+
+  test("searches all packages for workers once and refreshes entries on the next run", async () => {
+    const fixture = createProjectFixture({
+      framework: "vite",
+      files: {
+        "package.json": JSON.stringify({ private: true, workspaces: ["packages/*"] }),
+        ...Object.fromEntries(
+          ["a", "b"].flatMap((name) => [
+            [
+              `packages/${name}/package.json`,
+              JSON.stringify({ name, dependencies: { nuxt: "4.0.0" } }),
+            ],
+            [`packages/${name}/nuxt.config.ts`, "export default defineNuxtConfig({})"],
+            [`packages/${name}/job.ts`, "console.log(process.pid)"],
+          ]),
+        ),
+      },
+    });
+    let searches = 0;
+    const rule: DoctorRule = {
+      ...noNodeApiInWorker,
+      create(ctx) {
+        const glob = ctx.fs.glob.bind(ctx.fs);
+        ctx.fs.glob = (...args) => {
+          searches++;
+          return glob(...args);
+        };
+        return noNodeApiInWorker.create(ctx);
+      },
+    };
+    try {
+      for (const name of ["a", "b"]) {
+        searches = 0;
+        const result = await fixture.run({
+          rule,
+          files: { "main.ts": `new Worker(new URL('./packages/${name}/job.ts', import.meta.url))` },
+        });
+        expect(result.diagnostics.map(({ file }) => file)).toEqual([
+          expect.stringContaining(`packages/${name}/job.ts`),
+        ]);
+        expect(searches).toBe(1);
+      }
+    } finally {
+      await fixture.dispose();
+    }
   });
 
   test("allows public JSON imports used as static SSR data", async () => {
