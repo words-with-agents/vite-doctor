@@ -179,6 +179,92 @@ test.skipIf(process.platform === "win32")(
   },
 );
 
+test.skipIf(process.platform === "win32")(
+  "generated patterns select what fs.glob selects, whatever their directories",
+  async () => {
+    const parent = await mkdtemp(join(tmpdir(), "vite-doctor-pattern-fuzz-"));
+    try {
+      const root = join(parent, "proj");
+      for (const file of [
+        ".storybook/main.ts",
+        "a/.storybook/main.ts",
+        "a/.storybook/main.js",
+        "a/x.ts",
+        "a/b/x.ts",
+        ".dot/x.ts",
+        "b{c}/x.ts",
+        "d[e]/x.ts",
+        "Cap/x.ts",
+        "a*/x.ts",
+        "x.ts",
+      ])
+        write(root, file, "");
+      write(parent, "sibling/.storybook/main.ts", "");
+      symlinkSync(join(root, "a"), join(root, "linked"));
+      symlinkSync(join(root, "missing"), join(root, "dangling"));
+      const directories = [
+        "a",
+        "b",
+        ".dot",
+        "linked",
+        "dangling",
+        "nope",
+        "cap",
+        "Cap",
+        "b{c}",
+        "d[e]",
+        "a*",
+        "*",
+        "**",
+        "{a,nope}",
+        "{nope,other}",
+        "[a]",
+        "@(a|nope)",
+        "!(nope)",
+        "\\.dot",
+        "b\\{c\\}",
+        "a\\*",
+        ".",
+        "..",
+        "../sibling",
+        "?",
+        "",
+      ];
+      const names = ["main.*", "*.ts", "x.ts", "*", "main.{js,ts}", "nope.ts"];
+      let state = 7;
+      const next = (limit: number) => {
+        state = (state * 1103515245 + 12345) % 2147483648;
+        return state % limit;
+      };
+      const include = new Set<string>();
+      for (let index = 0; index < 4000; index++) {
+        const segments = Array.from(
+          { length: 1 + next(3) },
+          () => directories[next(3) === 0 ? next(directories.length) : next(14)]!,
+        );
+        const prefix = next(8) === 0 ? "./" : "";
+        include.add(`${prefix}${[...segments, ".storybook", names[next(names.length)]].join("/")}`);
+        include.add(`${prefix}${[...segments, names[next(names.length)]].join("/")}`);
+      }
+      const patterns = [...include];
+      const walk = new ProjectFileWalk(root);
+      const mismatches: string[] = [];
+      let selecting = 0;
+      for (const pattern of patterns) {
+        const selected = (await selectProjectFiles(walk, [pattern], [])).sort();
+        const expected = await globFiles(root, [pattern], []);
+        if (expected.length) selecting++;
+        if (JSON.stringify(selected) !== JSON.stringify(expected)) mismatches.push(pattern);
+      }
+      expect(mismatches).toEqual([]);
+      expect(selecting).toBeGreaterThan(50);
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
+  },
+  120_000,
+);
+
 test.each<{ files: Record<string, string>; languages: string[] }>([
   { files: { "src/app.vue": '<script setup lang="ts"></script>' }, languages: ["typescript"] },
   { files: { "src/app.vue": "<script setup></script>" }, languages: ["javascript"] },
@@ -371,6 +457,43 @@ test("the default selection of a Doctor Run sees files added since the previous 
   } finally {
     await fixture.dispose();
   }
+});
+
+test("a copy of a Rule context reads the same default selection", async () => {
+  const seen: Array<readonly ScanFileEntry[]> = [];
+  const probe = createRule({
+    meta: {
+      id: "test/default-files-copy",
+      title: "Default files of a copied context",
+      category: "performance",
+      severity: "info",
+      execution: "workspace",
+      cacheScope: "none",
+      requires: { nuxt: true },
+    },
+    create(ctx) {
+      return {
+        async onWorkspaceEnd() {
+          seen.push(
+            await defaultScanFiles(ctx),
+            await defaultScanFiles({ ...ctx, file: { ...ctx.file } }),
+            await defaultScanFiles(Object.create(ctx)),
+          );
+        },
+      };
+    },
+  });
+  await runProjectFixture({
+    framework: "nuxt",
+    rules: [probe],
+    files: {
+      "nuxt.config.ts": "export default defineNuxtConfig({})\n",
+      "app/pages/index.vue": "<template><div /></template>\n",
+    },
+  });
+  expect(seen).toHaveLength(3);
+  expect(seen[1]).toBe(seen[0]);
+  expect(seen[2]).toBe(seen[0]);
 });
 
 function project(root: string, modules: string[] = []): ProjectInfo {
