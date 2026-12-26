@@ -8,7 +8,9 @@ import {
   isFrameworkApiReference,
   isVueCompositionCall,
 } from "../../../../../core/internal/doctor-helpers/framework-calls.js";
+import { readExportedNuxtOption } from "../../../../../core/internal/nuxt-config.js";
 import { expression } from "../../../../typescript/rules/local-evidence.js";
+import { readNuxtConfigFile } from "../app-source-directory.js";
 import { isClientOnlyPath, isClientPluginRegistration } from "../client-only-files.js";
 import { isExplicitPlugin, isNuxtSsrEntryPath, isNuxtStoryPath } from "../file-classification.js";
 import { escapeRegExp } from "../../../../../core/internal/utils.js";
@@ -46,6 +48,7 @@ import {
 import {
   declares,
   GETTER_READ,
+  declaredAtTopLevel,
   functionOwner,
   isComposableName,
   isReference,
@@ -90,6 +93,11 @@ export function browserGlobalSsrCaller(
   if (!source) return undefined;
   const fn = outermostFunction(node);
   if (!fn) return undefined;
+  const inner = nearestFunctionOrProgram(node);
+  if (inner?.type === "FunctionDeclaration" && inner !== fn) {
+    const owner = sharedComposableOwner(ctx, source, fn);
+    if (owner && isStoredFunction(ctx, source, inner, initialRender, { fn, owner })) return null;
+  }
   for (
     let inner = nearestFunctionOrProgram(node);
     inner && inner.type !== "Program";
@@ -108,14 +116,60 @@ export function browserGlobalSsrCaller(
   return entry ? (caller ?? null) : caller;
 }
 
+function sharedComposableOwner(ctx: RuleContext, source: Source, fn: FunctionNode): Owner | null {
+  const call = parentOf(fn);
+  if (call?.type !== "CallExpression" || call.arguments[0] !== fn) return null;
+  const nuxt = callerNuxt(ctx, source.file);
+  const name = "createSharedComposable";
+  if (
+    isFrameworkApiReference(
+      call.callee,
+      name,
+      /^(?:.*\/node_modules\/)?@vueuse\/(?:core|shared)(?:\/dist\/index\.[cm]?[jt]s)?$/,
+      nuxt,
+    )
+  )
+    return functionOwner(fn, call);
+  if (
+    !nuxt?.autoImportEnabled ||
+    nuxt.manifestPath ||
+    nuxt.autoImportsAuthoritative ||
+    nuxt.autoImports.has(name) ||
+    nuxt.autoImportHasConfiguredResolver ||
+    call.callee.type !== "Identifier" ||
+    call.callee.name !== name ||
+    localEvidence(source.program).binding(call.callee)
+  )
+    return null;
+  const config = readNuxtConfigFile(ctx, sourceRoot(ctx, source.file));
+  if (!config) return null;
+  const modules = readExportedNuxtOption(config.file, config.text, "modules", undefined, true);
+  const imports = readExportedNuxtOption(config.file, config.text, "imports");
+  if (imports !== undefined && imports?.type !== "ObjectExpression") return null;
+  for (const key of ["autoImport", "imports", "presets"]) {
+    const option = readExportedNuxtOption(config.file, config.text, "imports", key);
+    if (
+      option !== undefined &&
+      !(key === "autoImport" && option?.type === "Literal" && option.value === true)
+    )
+      return null;
+  }
+  return modules?.type === "ArrayExpression" &&
+    modules.elements.some((entry) => entry?.type === "Literal" && entry.value === "@vueuse/nuxt")
+    ? functionOwner(fn, call)
+    : null;
+}
+
 export function isStoredFunction(
   ctx: RuleContext,
   source: Source,
   fn: FunctionNode,
   initialRender: boolean,
+  shared?: { fn: FunctionNode; owner: Owner },
 ): boolean {
-  if (!isHeldFunction(source, fn)) return false;
+  if (!shared && !isHeldFunction(source, fn)) return false;
   let depth = 0;
+  const activeDeclarations = new Set<Node>();
   const consumers: StorageConsumers = {
     returned(source, factory, path) {
       if (depth >= MAX_DEPTH) return "unknown";
@@ -123,7 +177,7 @@ export function isStoredFunction(
       try {
         const computed = computedFor(source, factory);
         if (computed) return reach(source, computed, consumers, path, true);
-        const owner = functionOwner(factory);
+        const owner = shared?.fn === factory ? shared.owner : functionOwner(factory);
         if (!owner) return "unknown";
         const trace: Trace = { ctx, seen: new Set(), hops: 0, storage: "factory" };
         // A use is a call of the factory, so its result holds the function at `path`.
@@ -190,10 +244,40 @@ export function isStoredFunction(
       });
     },
     clientOnly(source, node) {
-      return isClientOnlyCallSite(ctx, source, node, initialRender);
+      if (isClientOnlyCallSite(ctx, source, node, initialRender)) return true;
+      const owner = shared && nearestFunctionOrProgram(node);
+      return owner?.type === "FunctionDeclaration" && declarationReach(source, owner) === "stored";
     },
   };
-  return reach(source, fn, consumers) !== "called";
+  return shared
+    ? fn.type === "FunctionDeclaration" && declarationReach(source, fn) === "stored"
+    : reach(source, fn, consumers) !== "called";
+
+  function declarationReach(source: Source, declaration: FunctionNode): Reach {
+    const { id } = declaration;
+    if (!id || activeDeclarations.has(declaration) || activeDeclarations.size >= MAX_DEPTH)
+      return "unknown";
+    const evidence = localEvidence(source.program);
+    const binding = evidence.binding(id);
+    if (
+      binding?.node !== id ||
+      binding.written ||
+      evidence.bindingWrites(binding).length ||
+      functionOwner(declaration)?.exports.length
+    )
+      return "unknown";
+    activeDeclarations.add(declaration);
+    try {
+      const references = joinReach(evidence.references(id).filter(isReference), (ref) =>
+        reach(source, ref, consumers),
+      );
+      return !source.isModule && declaredAtTopLevel(id)
+        ? joinReach([references, consumers.template(source, id.name, [])], (item) => item)
+        : references;
+    } finally {
+      activeDeclarations.delete(declaration);
+    }
+  }
 
   function computedFor(source: Source, getter: Node) {
     let value = getter;
