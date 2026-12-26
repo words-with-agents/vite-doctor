@@ -1,12 +1,13 @@
-import { setParent, walk, type Node } from "../../../core/ast.js";
-import { diagnosticForRule, createRule } from "../../../core/index.js";
-import { canReportFromWorkspace } from "../../../core/internal/rule-execution.js";
+import { isFunctionNode, setParent, walk, type Node } from "../../../core/ast.js";
+import { diagnosticForRule, createRule, type ExportUsageIndex } from "../../../core/index.js";
+import { canReportFromWorkspace, keepsFindingsIn } from "../../../core/internal/rule-execution.js";
 import { analyzeScript, scopeDialect } from "../../../core/internal/script-scope.js";
 import { closedFunctions, type CallerSetCheck } from "./caller-sets.js";
 import { callerProvenGuardCheck } from "./no-caller-proven-guard.js";
 import { probeOnOwnedValueCheck } from "./no-probe-on-owned-value.js";
 import { realmProbeOnJsonCheck } from "./no-realm-probe-on-json.js";
 import { deadParameterDefaultCheck, unpassedParameterCheck } from "./no-dead-parameter-default.js";
+import type { FunctionNode } from "./shared.js";
 import { typescriptDiagnosticRegistry } from "../diagnostics.js";
 
 const TYPESCRIPT_FILE = /\.(?:[cm]?ts|tsx)$/;
@@ -64,8 +65,8 @@ export const traceExportedCallers = createRule({
   create(ctx) {
     return {
       async onWorkspaceEnd() {
-        const paths = (await ctx.inventory.sourcePaths()).filter((path) =>
-          TYPESCRIPT_FILE.test(path),
+        const paths = (await ctx.inventory.sourcePaths()).filter(
+          (path) => TYPESCRIPT_FILE.test(path) && keepsFindingsIn(ctx, path),
         );
         const active = new Map(
           paths.map((path) => [
@@ -76,7 +77,7 @@ export const traceExportedCallers = createRule({
           ]),
         );
         if (![...active.values()].some((list) => list.length > 0)) return;
-        const usage = await ctx.inventory.exportUsage();
+        let usage: ExportUsageIndex | undefined;
         const reportFor = (
           ruleId: string,
           path: string,
@@ -100,12 +101,17 @@ export const traceExportedCallers = createRule({
           if (here.length === 0) continue;
           const program = analyzeScript(text, scopeDialect(path))?.ast;
           if (!program) continue;
+          const wantedHere = (fn: FunctionNode) => here.some((check) => check.wanted(fn));
+          const functions: FunctionNode[] = [];
           walk(program, (node, parent) => {
             if (parent) setParent(node, parent);
+            if (isFunctionNode(node) && node.body) functions.push(node);
           });
+          if (!functions.some(wantedHere)) continue;
+          const index = (usage ??= await ctx.inventory.exportUsage());
           closedFunctions(
             program,
-            (fn) => here.some((check) => check.wanted(fn)),
+            wantedHere,
             (fn, set, sets, evidence) => {
               if (!set.exported) return;
               for (const check of here) {
@@ -115,7 +121,7 @@ export const traceExportedCallers = createRule({
                 );
               }
             },
-            (name) => usage.of(path, name),
+            (name) => index.of(path, name),
           );
         }
       },
