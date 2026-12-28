@@ -15,7 +15,9 @@ const port = parentPort;
 const pending = new Map<number, ReturnType<typeof Promise.withResolvers<string | undefined>>>();
 let nextRequest = 0;
 const send = (message: SurfaceWorkerMessage) => port.postMessage(message);
-port.on("message", (reply: SurfaceWorkerResolution) => {
+const detached = Promise.withResolvers<void>();
+port.on("message", (reply: SurfaceWorkerResolution | "flush") => {
+  if (reply === "flush") return detached.resolve();
   const waiting = pending.get(reply.request);
   pending.delete(reply.request);
   if ("error" in reply) waiting?.reject(new Error(reply.error));
@@ -39,8 +41,8 @@ try {
     },
   );
   send({ outcome });
-  // Writing the store waits for the disk. The dev server has its report by now, so a later save
-  // cannot terminate this worker halfway through the write and leave the store lock behind.
+  // A queued save can still cancel us until the host detaches this worker.
+  await detached.promise;
   flushStoreWrites();
 } catch (error) {
   send({ error: error instanceof Error ? error.message : String(error) });

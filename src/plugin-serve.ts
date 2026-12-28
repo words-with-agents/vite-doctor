@@ -269,7 +269,11 @@ export class ServeDoctorRun {
               (error: unknown) => reply({ request, error: String(error) }),
             );
         } else if ("error" in message) reject(new Error(message.error));
-        else resolvePromise(message.outcome);
+        else if (!run.stale) {
+          run.worker = undefined;
+          worker.postMessage("flush");
+          resolvePromise(message.outcome);
+        }
       });
       worker.once("error", reject);
       worker.once("exit", () => resolvePromise(undefined));

@@ -259,6 +259,9 @@ test("the built serve worker enables the compile cache and reports before it wri
       import fs from "node:fs";
       import module, { syncBuiltinESMExports } from "node:module";
       import { parentPort } from "node:worker_threads";
+      parentPort.on("message", (reply) => {
+        if (reply === "flush") parentPort.postMessage({ acknowledged: true });
+      });
       for (const [owner, name] of [[module, "enableCompileCache"], [fs, "fsyncSync"]]) {
         const original = owner[name];
         owner[name] = (...args) => {
@@ -277,10 +280,13 @@ test("the built serve worker enables the compile cache and reports before it wri
       execArgv: ["--import", `data:text/javascript,${encodeURIComponent(announceCalls)}`],
     });
     const messages: string[] = [];
-    worker.on("message", (message: object) => messages.push(...Object.keys(message)));
+    worker.on("message", (message: object) => {
+      messages.push(...Object.keys(message));
+      if ("outcome" in message) worker.postMessage("flush");
+    });
     await once(worker, "exit");
 
-    expect(messages).toEqual(["enableCompileCache", "outcome", "fsyncSync"]);
+    expect(messages).toEqual(["enableCompileCache", "outcome", "acknowledged", "fsyncSync"]);
   });
 });
 
