@@ -41,19 +41,32 @@ export function loadVueCompilerSfc(): VueCompilerSfc {
     return (vueCompilerSfc ??= withoutTypeMemo(require("./vendor/compiler-sfc.mjs").default));
   }
   if (!vueCompilerSfc) {
-    // registerTS and the resolved compiler live in module scope. Keep both out of the host cache.
+    // registerTS and the resolved compiler live in module scope, and `withoutTypeMemo` changes the
+    // parser's nodes. Keep them all out of the host cache, as the bundled chunk does.
     const filename = require.resolve("@vue/compiler-sfc");
-    const instance = new Module(filename) as Module & { load(path: string): void };
-    instance.load(filename);
-    // SAFETY: Module.load populated exports from the resolved @vue/compiler-sfc entry point.
-    vueCompilerSfc = withoutTypeMemo(instance.exports as VueCompilerSfc);
+    const parser = loadPrivately(createRequire(filename).resolve("@babel/parser"));
+    vueCompilerSfc = withoutTypeMemo(loadPrivately(filename, new Map([["@babel/parser", parser]])));
   }
   return vueCompilerSfc;
+}
+
+/** Loads a CommonJS file outside the module cache, so nothing else in the process shares it. */
+function loadPrivately(filename: string, dependencies = new Map<string, unknown>()) {
+  // SAFETY: `load` is public on every Module at runtime; only Node's types leave it out.
+  const instance = new Module(filename) as Module & { load(path: string): void };
+  const requireShared = createRequire(filename);
+  instance.require = Object.assign(
+    (id: string) => dependencies.get(id) ?? requireShared(id),
+    requireShared,
+  );
+  instance.load(filename);
+  return instance.exports;
 }
 
 /**
  * Vue stores each resolved type on its syntax node. When it ignores an `extends` it cannot resolve,
  * the stored type lacks those members, and every other component that shares the file would read it.
+ * Only Doctor's private parser makes these nodes.
  */
 function withoutTypeMemo(compiler: VueCompilerSfc): VueCompilerSfc {
   const nodePrototype: object = Object.getPrototypeOf(compiler.babelParse("").program);
