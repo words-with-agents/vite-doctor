@@ -52,7 +52,7 @@ const FILES = {
   "types/shared.ts":
     'import type { Base } from "./base"\nexport interface Shared extends Base { a: 1; b: 1 }',
   "types/base.d.ts": "export interface Base { c: 1 }",
-  "types/barrel.ts": 'export * from "./nested"\nexport interface Own { a: 1; b: 1 }',
+  "types/barrel.ts": 'export /* shared */ * from "./nested"\nexport interface Own { a: 1; b: 1 }',
   "types/nested.ts": 'export * from "./star"',
   "types/star.ts": "export interface Star { a: 1; b: 1 }",
   "one/alias.ts": "export interface Alias { a: 1; b: 1 }",

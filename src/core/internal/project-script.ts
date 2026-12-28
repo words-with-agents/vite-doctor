@@ -26,8 +26,8 @@ const TYPE_TEXT_CHAR_BUDGET = 6_000_000;
  * The type files Vue's compiler keeps parsed between the components of one Doctor Run. Only the
  * component that loads a file reads it, so later ones replay its Rule inputs into their own log.
  */
+let owner: ProjectCompilers | undefined;
 const shared = {
-  compilers: undefined as ProjectCompilers | undefined,
   root: "",
   files: new Map<string, TypeFile>(),
   configs: new Map<string, string[]>(),
@@ -44,18 +44,18 @@ export function releaseProjectTypes(): void {
   shared.files.clear();
   shared.configs.clear();
   shared.chars = 0;
-  shared.compilers = undefined;
+  owner = undefined;
 }
 
 function ownTypes(compilers: ProjectCompilers | undefined, root: string): void {
   const sameTypes =
     compilers !== undefined &&
-    shared.compilers === compilers &&
+    owner === compilers &&
     shared.chars <= TYPE_TEXT_CHAR_BUDGET &&
     (shared.root === root ||
       (shared.files.size > 0 && compilers.resolve(shared.root) === compilers.resolve(root)));
   if (!sameTypes) releaseProjectTypes();
-  shared.compilers = compilers;
+  owner = compilers;
   shared.root = root;
 }
 
@@ -97,7 +97,8 @@ class ScriptCompile {
       } else {
         const file = this.attribute(path);
         this.loading = path;
-        if (text && /\bexport\s+(?:type\s+)?\*/.test(text)) this.barrels.push(file);
+        // A comment can hide the star after either keyword, so replay those imports too.
+        if (text && /\bexport\s*(?:type\s*)?(?:\*|\/[*/])/.test(text)) this.barrels.push(file);
       }
       return text;
     },
@@ -187,6 +188,7 @@ function declarationOf(path: string): string | undefined {
 // Vue caches the first module returned by registerTS. Forward its reads to the
 // current synchronous compilation, including when that project lacks TypeScript.
 let active: ScriptCompile | undefined;
+// SAFETY: Vue only reads module members, and the proxy forwards each read to the active compiler.
 const facade = new Proxy({} as NonNullable<ProjectTS>, {
   get(_, key) {
     if (!active) throw new Error("Project TypeScript is unavailable");

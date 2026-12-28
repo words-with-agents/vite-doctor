@@ -45,6 +45,7 @@ export function loadVueCompilerSfc(): VueCompilerSfc {
     const filename = require.resolve("@vue/compiler-sfc");
     const instance = new Module(filename) as Module & { load(path: string): void };
     instance.load(filename);
+    // SAFETY: Module.load populated exports from the resolved @vue/compiler-sfc entry point.
     vueCompilerSfc = withoutTypeMemo(instance.exports as VueCompilerSfc);
   }
   return vueCompilerSfc;
