@@ -167,7 +167,7 @@ async function locate(
   const notMapped = `The dev server's source map for ${source} does not map back to ${file}.`;
   if (!map?.mappings) return partial(notMapped);
   try {
-    // Vite's transform map is a Rollup source map, which TraceMap reads; only its types differ.
+    // SAFETY: Vite emits version 3 source maps with VLQ-encoded mappings, as TraceMap expects.
     const original = originalPositionFor(traceMap(map as EncodedSourceMap, file), {
       line: generatedLine,
       column: generatedColumn - 1,
