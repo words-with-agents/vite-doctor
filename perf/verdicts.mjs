@@ -62,7 +62,7 @@ export function parseVerdict(entry, where) {
     if (typeof entry?.[key] !== "string" || !entry[key].trim()) fail(`${key} must be ${what}`);
   };
   text("corpus", "the corpus name");
-  if (typeof entry.code !== "string" || !/^[A-Z]+\d{4}$/.test(entry.code))
+  if (typeof entry.code !== "string" || !/^[A-Z][A-Z0-9]*\d{4}$/.test(entry.code))
     fail("code must be a Diagnostic Code");
   if (typeof entry.file !== "string") fail("file must be the finding's path");
   for (const key of ["line", "column"])
