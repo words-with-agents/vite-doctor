@@ -1,5 +1,6 @@
 import { isFunctionNode, setParent, walk, type Node } from "../../../core/ast.js";
 import { diagnosticForRule, createRule, type ExportUsageIndex } from "../../../core/index.js";
+import { everyExportIsOpen } from "../../../core/internal/export-usage.js";
 import { canReportFromWorkspace, keepsFindingsIn } from "../../../core/internal/rule-execution.js";
 import { analyzeScript, scopeDialect } from "../../../core/internal/script-scope.js";
 import { closedFunctions, type CallerSetCheck } from "./caller-sets.js";
@@ -98,7 +99,7 @@ export const traceExportedCallers = createRule({
           const text = wanted.length > 0 ? ctx.fs.readText(path) : undefined;
           if (!text?.includes("export")) continue;
           const here = wanted.filter((check) => !check.prefilter || text.includes(check.prefilter));
-          if (here.length === 0) continue;
+          if (here.length === 0 || (usage && everyExportIsOpen(usage, path))) continue;
           const program = analyzeScript(text, scopeDialect(path))?.ast;
           if (!program) continue;
           const wantedHere = (fn: FunctionNode) => here.some((check) => check.wanted(fn));
@@ -109,6 +110,7 @@ export const traceExportedCallers = createRule({
           });
           if (!functions.some(wantedHere)) continue;
           const index = (usage ??= await ctx.inventory.exportUsage());
+          if (everyExportIsOpen(index, path)) continue;
           closedFunctions(
             program,
             wantedHere,

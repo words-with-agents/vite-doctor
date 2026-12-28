@@ -94,6 +94,16 @@ interface InternalExportUsageIndex extends ExportUsageIndex {
 
 const indexes = new WeakMap<ScanSession, InternalExportUsageIndex>();
 
+const openFileChecks = new WeakMap<ExportUsageIndex, (file: string) => boolean>();
+
+/**
+ * Whether something about `file` itself, such as an importer Doctor cannot see, leaves each of its
+ * exports open. `of` lists the importers before it can say so; this does not read them.
+ */
+export function everyExportIsOpen(index: ExportUsageIndex, file: string): boolean {
+  return openFileChecks.get(index)?.(file) ?? false;
+}
+
 /** How the run's exports are used, built once from the import graph and the importers' source. */
 export function exportUsageInventory(
   session: ScanSession,
@@ -471,7 +481,7 @@ function createIndex(session: ScanSession, graph: ImportGraph): InternalExportUs
     return found;
   }
 
-  return {
+  const index: InternalExportUsageIndex = {
     of(file, name) {
       const key = slotKey({ file, name });
       let usage = usages.get(key);
@@ -479,6 +489,8 @@ function createIndex(session: ScanSession, graph: ImportGraph): InternalExportUs
       return usage;
     },
   };
+  openFileChecks.set(index, (file) => reasonsOfFile(file).length > 0);
+  return index;
 
   function collectUsage(start: Slot): IndexedExportUsage {
     const importers: ExportImporter[] = [];

@@ -19,12 +19,12 @@ vi.mock("../../../src/core/internal/export-usage.js", async (importOriginal) => 
     exportUsageInventory(...input: Parameters<typeof original.exportUsageInventory>) {
       const index = original.exportUsageInventory(...input);
       indexes++;
-      return {
-        of(file: string, name: string) {
-          looked.push(basename(file));
-          return index.of(file, name);
-        },
+      const of = index.of.bind(index);
+      index.of = (file, name) => {
+        looked.push(basename(file));
+        return of(file, name);
       };
+      return index;
     },
   };
 });
@@ -108,5 +108,17 @@ test("a changed file without a function to check does not index the project's ex
       }),
     ).toEqual([]);
     expect(indexes).toBe(0);
+  });
+});
+
+test("a project with an import Doctor cannot follow looks up no callers", async () => {
+  await withProject(async (root) => {
+    writeFileSync(
+      join(root, "src/load.ts"),
+      "export const load = (name: string) => import(name)\n",
+    );
+    expect(await findings(root, { rules: noDeadParameterDefault.meta.id })).toEqual([]);
+    expect(indexes).toBe(1);
+    expect(looked).toEqual([]);
   });
 });
