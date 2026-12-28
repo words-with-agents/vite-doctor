@@ -64,6 +64,10 @@ describe("verdict lines", () => {
     ).toEqual(verdict);
   });
 
+  it("accepts a code whose pack prefix has a digit", () => {
+    expect(parseVerdict({ ...verdict, code: "H30007" }, "stdin:1").code).toBe("H30007");
+  });
+
   it.each([
     ["an unknown verdict", { verdict: "wrong" }, "verdict must be correct, debatable, false"],
     ["no reason", { reason: " " }, "reason must be"],
