@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { harnesses } from "readerly";
+import { hosts } from "readerly";
 import { vi } from "vite-plus/test";
 
 export const agentMarkers = new Set<string>([
@@ -10,8 +10,8 @@ export const agentMarkers = new Set<string>([
   "CODEX_SANDBOX_NETWORK_DISABLED",
   "OPENCODE_CLIENT",
 ]);
-for (const harness of harnesses) {
-  for (const marker of [...(harness.strong ?? []), ...(harness.weak ?? [])]) {
+for (const { detect } of hosts) {
+  for (const marker of [...detect.strong, ...detect.weak]) {
     agentMarkers.add(typeof marker === "string" ? marker : marker[0]);
   }
 }

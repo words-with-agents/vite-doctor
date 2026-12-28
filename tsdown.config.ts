@@ -126,12 +126,13 @@ export default defineConfig({
           source: readFileSync("src/load-compressed.mjs"),
         });
         for (const chunk of Object.values(bundle)) {
-          // Keep executable entries and small modules on Node's normal loading path.
+          // Keep executable entries, help format detection and small modules on Node's normal loading path.
           if (
             chunk.type !== "chunk" ||
             !chunk.fileName.endsWith(".mjs") ||
             !chunk.exports.length ||
-            chunk.code.length < 8000
+            chunk.code.length < 8000 ||
+            chunk.moduleIds.some((id) => id.endsWith("/core/internal/agent-runtime.ts"))
           )
             continue;
           const { asset, facade } = compressModule(chunk.fileName, chunk.code, chunk.exports);
