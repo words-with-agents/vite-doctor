@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build, createBuilder, type InlineConfig, type Logger } from "vite";
@@ -249,6 +249,28 @@ test("names and locates only the live builtin sharing the production stub", asyn
     vi.unstubAllEnvs();
   }
 });
+
+test.each([{ rules: rule }, { rules: undefined }])(
+  "leaves the cache alone when an unchanged build reports again: $rules",
+  async ({ rules }) => {
+    await withProject({ "src/main.ts": liveFs }, async (root) => {
+      const run = async () => {
+        const { logger, warnings } = capture();
+        await build(config(root, logger, { plugins: [doctor({ rules, mode: "warn" })] }));
+        const store = await stat(join(root, ".vite-doctor/cache/store.json"));
+        return { warnings, inode: store.ino, written: store.mtimeMs };
+      };
+      const first = await run();
+      expect(first.warnings.join("\n")).toContain("src/main.ts imports 'node:fs'");
+      expect(await run()).toEqual(first);
+      await writeFile(join(root, "src/main.ts"), `${liveFs}\nimport "./next";`);
+      await writeFile(join(root, "src/next.ts"), "export {};");
+      const changed = await run();
+      expect(changed.warnings.join("\n")).toContain("2 files, 3 imports");
+      expect(changed.written).toBeGreaterThan(first.written);
+    });
+  },
+);
 
 test("reports a surviving dynamic import without publishing internal source maps", async () => {
   await withProject({ "src/main.ts": 'console.log(import("node:fs"));' }, async (root) => {
