@@ -38,14 +38,26 @@ export function verifyTypeScript(manifest: string): (() => typeof TypeScript) | 
 // source, such as a test, loads the installed package.
 export function loadVueCompilerSfc(): VueCompilerSfc {
   if (!import.meta.url.endsWith(".ts")) {
-    return (vueCompilerSfc ??= require("./vendor/compiler-sfc.mjs").default);
+    return (vueCompilerSfc ??= withoutTypeMemo(require("./vendor/compiler-sfc.mjs").default));
   }
   if (!vueCompilerSfc) {
     // registerTS and the resolved compiler live in module scope. Keep both out of the host cache.
     const filename = require.resolve("@vue/compiler-sfc");
     const instance = new Module(filename) as Module & { load(path: string): void };
     instance.load(filename);
-    vueCompilerSfc = instance.exports as VueCompilerSfc;
+    vueCompilerSfc = withoutTypeMemo(instance.exports as VueCompilerSfc);
   }
   return vueCompilerSfc;
+}
+
+/**
+ * Vue stores each resolved type on its syntax node. When it ignores an `extends` it cannot resolve,
+ * the stored type lacks those members, and every other component that shares the file would read it.
+ */
+function withoutTypeMemo(compiler: VueCompilerSfc): VueCompilerSfc {
+  const nodePrototype: object = Object.getPrototypeOf(compiler.babelParse("").program);
+  for (const memo of ["_resolvedElements", "_resolvedReference"]) {
+    Object.defineProperty(nodePrototype, memo, { get() {}, set() {}, configurable: true });
+  }
+  return compiler;
 }
