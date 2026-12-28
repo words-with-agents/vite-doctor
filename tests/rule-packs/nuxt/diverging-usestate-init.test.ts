@@ -215,6 +215,21 @@ import { useState } from './local-state'
     expect(diagnostics).toHaveLength(1);
   });
 
+  test.each(["𐐀state", String.raw`\u{10400}state`])(
+    "reports an auto-import alias outside the Basic Multilingual Plane spelled %s",
+    async (alias) => {
+      const diagnostics = await run({
+        ".nuxt/doctor.manifest.json": JSON.stringify({
+          autoImportEnabled: true,
+          autoImports: [{ name: "useState", as: "𐐀state", from: "#app/composables/state" }],
+        }),
+        "app/pages/a.vue": page("import { useState } from '#app'; useState('count', () => 0)"),
+        "app/pages/b.vue": page(`${alias}('count', () => 1)`),
+      });
+      expect(diagnostics).toHaveLength(1);
+    },
+  );
+
   test("keeps explicit #imports but ignores implicit calls when auto-import is disabled", async () => {
     const diagnostics = await run({
       ".nuxt/doctor.manifest.json": JSON.stringify({
