@@ -4,6 +4,7 @@ import { join } from "pathe";
 import { expect, test } from "vite-plus/test";
 import {
   loadedSourceText,
+  hasLoadedSourceAst,
   loadSourceFile,
   parseSourceFiles,
   pinSourceFile,
@@ -17,7 +18,14 @@ import { runFileRules } from "../../src/core/internal/rule-execution.ts";
 import { parseScriptResult } from "../../src/core/internal/script.ts";
 import { createLocalEvidence } from "../../src/rule-packs/typescript/rules/local-evidence.ts";
 import { normalizeDiagnostic } from "../../src/core/internal/diagnostics.ts";
-import { allDiagnostics, runDoctor } from "../../src/core/index.ts";
+import {
+  allDiagnostics,
+  createRule,
+  runDoctor,
+  type RuleContext,
+  type SourceFileHandle,
+} from "../../src/core/index.ts";
+import { fixtureExtension } from "./fixture-extension.ts";
 
 test("parseSourceFiles and runFileRules release ASTs and source text after each file", async () => {
   const root = mkdtempSync(join(tmpdir(), "doctor-memory-release-"));
@@ -189,6 +197,138 @@ test("RuleInputs reports stale rereads when an evicted file changes on disk", ()
     writeFileSync(paths[0], "y".repeat(100));
     expect(inputs.text(paths[0])).toBe("y".repeat(100));
     expect(staleReads).toBe(1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+const largeBody = Array.from({ length: 2_000 }, (_, index) => `const v${index} = ${index};`);
+
+test.each([
+  ["tiny Vue", "a.vue", "<script setup>const a = 1</script><template><p>{{ a }}</p></template>\n"],
+  [
+    "large Vue",
+    "a.vue",
+    `<script setup>\n${largeBody.join("\n")}\n</script>\n<template><p>{{ v1 }}</p></template>\n`,
+  ],
+  ["partly parsed Vue", "a.vue", "<script setup>const a = 1</script><template><p></template>\n"],
+  ["tiny TypeScript", "a.ts", "export const a = 1;\n"],
+  ["large TypeScript", "a.ts", `${largeBody.join("\n")}\nexport {};\n`],
+])(
+  "run-level Rules parse a %s file only on access, each with its own AST",
+  async (_, name, text) => {
+    const root = mkdtempSync(join(tmpdir(), "doctor-manifest-parse-"));
+    try {
+      writeFileSync(join(root, "package.json"), JSON.stringify({ type: "module" }));
+      mkdirSync(join(root, "src"));
+      writeFileSync(join(root, "src", name), text);
+      writeFileSync(join(root, "src/z.ts"), "export const z = 1;\n");
+      const loaded: boolean[] = [];
+      const handles = new Set<SourceFileHandle>();
+      const runLevelRule = (id: string, onWorkspaceEnd: (ctx: RuleContext) => void) =>
+        createRule({
+          meta: {
+            id: `fixture/${id}`,
+            title: id,
+            category: "fixture",
+            severity: "warn",
+            execution: "workspace",
+            cacheScope: "none",
+          },
+          create: (ctx) => ({
+            onWorkspaceEnd() {
+              handles.add(ctx.file);
+              onWorkspaceEnd(ctx);
+            },
+          }),
+        });
+      const reader = (id: string) =>
+        runLevelRule(id, (ctx) => {
+          const { scriptAst, sfc, templateAst } = ctx.file;
+          expect(Boolean(sfc)).toBe(ctx.file.isVueSfc);
+          expect(Boolean(templateAst)).toBe(ctx.file.isVueSfc);
+          expect(ctx.file.scriptAst).toBe(scriptAst);
+          ctx.report(
+            allDiagnostics.DOC9999({
+              why: `Has ${scriptAst?.body.length} statements.`,
+              fix: "Fix it.",
+            }),
+            { range: ctx.range(0, 1) },
+          );
+          scriptAst?.body.splice(0);
+        });
+      const extension = fixtureExtension(
+        "fixture/manifest-parse",
+        runLevelRule("unread", ({ file }) => loaded.push(hasLoadedSourceAst(file))),
+        reader("first-reader"),
+        reader("second-reader"),
+        runLevelRule("text", ({ file }) => {
+          expect(file.text).toBe(text);
+          loaded.push(hasLoadedSourceAst(file));
+        }),
+      );
+      const run = async (cache: boolean, affectedFiles?: string[]) => {
+        loaded.length = 0;
+        const result = await runDoctor({
+          root,
+          framework: "vite",
+          cache,
+          affectedFiles,
+          extensions: [extension],
+        });
+        for (const handle of handles) {
+          expect(loadedSourceText(handle)).toBeUndefined();
+          expect(() => handle.scriptAst).toThrow("before parsing it");
+        }
+        return {
+          findings: result.diagnostics
+            .filter(({ ruleId }) => ruleId.startsWith("fixture/"))
+            .map(({ diagnostic, range }) => [diagnostic.why, range?.line]),
+          gaps: result.project.evidenceGaps,
+        };
+      };
+      const uncached = await run(false);
+      expect(loaded).toEqual([false, false]);
+      expect(uncached.findings).toHaveLength(2);
+      expect(uncached.findings[0]).toEqual(uncached.findings[1]);
+      expect(uncached.findings[0][0]).not.toBe("Has 0 statements.");
+      expect(await run(true)).toEqual(uncached);
+      expect(await run(true)).toEqual(uncached);
+      expect(loaded).toEqual([false, false]);
+      const scoped = await run(false, [join(root, "src/z.ts")]);
+      expect(scoped.findings).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test("a run-level Rule that throws after reading the AST releases the file", async () => {
+  const root = mkdtempSync(join(tmpdir(), "doctor-manifest-throw-"));
+  try {
+    writeFileSync(join(root, "package.json"), JSON.stringify({ type: "module" }));
+    writeFileSync(join(root, "a.vue"), "<template><p /></template>\n");
+    let handle: SourceFileHandle | undefined;
+    const rule = createRule({
+      meta: {
+        id: "fixture/throws",
+        title: "Throws",
+        category: "fixture",
+        severity: "warn",
+        execution: "manifest",
+      },
+      create(ctx) {
+        handle = ctx.file;
+        expect(ctx.sfc).toBeDefined();
+        throw new Error("rule failed");
+      },
+    });
+    const extensions = [fixtureExtension("fixture/throws", rule)];
+    await expect(runDoctor({ root, framework: "vite", cache: false, extensions })).rejects.toThrow(
+      "rule failed",
+    );
+    expect(hasLoadedSourceAst(handle)).toBe(false);
+    expect(loadedSourceText(handle)).toBeUndefined();
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -14,7 +14,7 @@ import type {
   TemplateFact,
   TemplateRootNode,
 } from "../primitives.js";
-import { parseSfcFile, parseVueScriptsResult } from "./sfc.js";
+import { parseSfcFileSync, parseVueScriptsResult } from "./sfc.js";
 import { langFromFile, parseScriptResult } from "./script.js";
 import type { ScriptProgram } from "../syntax-types.js";
 import type { ScanFileEntry } from "./source-inventory.js";
@@ -151,7 +151,7 @@ async function prepareSourceFile(
       pins: 0,
       fileId,
     });
-  const parsed = await parseSource(file, text, content.hash);
+  const parsed = parseSource(file, text, content.hash);
   addEvidenceGaps(session, parsed.gaps);
   const state: SourceState = {
     session,
@@ -226,7 +226,7 @@ export function releaseSourceFile(handle: SourceFileHandle): void {
 export async function loadSourceFile(handle: SourceFileHandle): Promise<void> {
   const state = sourceStates.get(handle);
   if (!state || state.parsed) return;
-  state.parsed = await parseSource(state.entry, handle.text, handle.hash);
+  state.parsed = parseSource(state.entry, handle.text, handle.hash);
   state.cachedGaps ??= state.parsed.gaps;
   if (state.reportGaps) {
     state.reportGaps = false;
@@ -356,8 +356,8 @@ function createSourceHandle(
   const absolute = file.path;
   const parsed = () => {
     if (!state.parsed) {
-      if (state.pins > 0 && !handle.isVueSfc && state.shape !== undefined) {
-        state.parsed = parseScriptSourceSync(state.entry, handle.text);
+      if (state.pins > 0 && state.shape !== undefined) {
+        state.parsed = parseSource(state.entry, handle.text, hash);
         state.cachedGaps ??= state.parsed.gaps;
       } else {
         throw new Error(`Doctor read ${file.displayPath} before parsing it.`);
@@ -417,7 +417,7 @@ function createSourceHandle(
   return handle;
 }
 
-function parseScriptSourceSync(file: ScanFileEntry, text: string): ParsedSource {
+function parseScriptSource(file: ScanFileEntry, text: string): ParsedSource {
   const absolute = file.path;
   const gaps: EvidenceGap[] = [];
   const parsedScript = text.trim()
@@ -440,13 +440,13 @@ function parseScriptSourceSync(file: ScanFileEntry, text: string): ParsedSource 
   return { sfc: undefined, scriptAst, templateAst: null, shape, gaps };
 }
 
-async function parseSource(file: ScanFileEntry, text: string, hash: string): Promise<ParsedSource> {
+function parseSource(file: ScanFileEntry, text: string, hash: string): ParsedSource {
   const absolute = file.path;
   const isVueSfc = absolute.endsWith(".vue");
-  if (!isVueSfc) return parseScriptSourceSync(file, text);
+  if (!isVueSfc) return parseScriptSource(file, text);
   const gaps: EvidenceGap[] = [];
   if (!text.trim()) return { sfc: undefined, scriptAst: null, templateAst: null, shape: 0, gaps };
-  const sfc = await parseOptionalSfc(absolute, text, hash);
+  const sfc = parseOptionalSfc(absolute, text, hash);
   if (sfc?.errors.length) {
     gaps.push({
       source: "vue-sfc-parser",
@@ -480,13 +480,13 @@ function addEvidenceGaps(session: ScanSession, gaps: readonly EvidenceGap[]): vo
     session.project.evidenceGaps = [...(session.project.evidenceGaps ?? []), ...gaps];
 }
 
-async function parseOptionalSfc(
+function parseOptionalSfc(
   absolute: string,
   text: string,
   hash: string,
-): Promise<Awaited<ReturnType<typeof parseSfcFile>> | undefined> {
+): ReturnType<typeof parseSfcFileSync> | undefined {
   try {
-    return await parseSfcFile(absolute, text, hash);
+    return parseSfcFileSync(absolute, text, hash);
   } catch (error) {
     if (isModuleNotFound(error)) return undefined;
     throw error;
@@ -517,7 +517,7 @@ function createFileFacts(
     session.helpers.rangeFromOffsets(file.path, text, start, end);
   const component =
     sfc && (scriptAst || templateAst)
-      ? // Boundary: `SourceFileHandle["sfc"].descriptor` is `unknown`; `parseSfcFile` builds it with compiler-sfc.
+      ? // Boundary: `SourceFileHandle["sfc"].descriptor` is `unknown`; `parseSfcFileSync` builds it with compiler-sfc.
         createComponentFactsCollector(sfc.descriptor as SFCDescriptor, scriptAst, rangeOf)
       : undefined;
 

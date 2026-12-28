@@ -234,11 +234,17 @@ function isLocatedVNode(value: object): value is { loc: { start: { offset: numbe
   return node.type === 13 && !!node.loc?.source && typeof node.loc.start?.offset === "number";
 }
 
+type ParsedSfc = SfcHandle & { descriptor: SFCDescriptor; errors: string[] };
+
 export async function parseSfcFile(
   file: string,
   source: string,
-  hash = sha256(source),
-): Promise<SfcHandle & { descriptor: SFCDescriptor; errors: string[] }> {
+  hash?: string,
+): Promise<ParsedSfc> {
+  return parseSfcFileSync(file, source, hash);
+}
+
+export function parseSfcFileSync(file: string, source: string, hash = sha256(source)): ParsedSfc {
   const { descriptor, errors } = loadVueCompilerSfc().parse(source, {
     filename: file,
     sourceMap: false,
