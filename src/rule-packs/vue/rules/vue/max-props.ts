@@ -1,10 +1,8 @@
 import type { SFCDescriptor, SFCScriptBlock } from "@vue/compiler-sfc";
 import type { RuleContext } from "../../../../core/index.js";
 import { loadVueCompilerSfc } from "../../../../core/internal/lazy-parsers.js";
-import {
-  recordMissingTypeScript,
-  compileProjectScript,
-} from "../../../../core/internal/project-typescript.js";
+import { compileProjectScript } from "../../../../core/internal/project-script.js";
+import { recordMissingTypeScript } from "../../../../core/internal/project-typescript.js";
 import { createRule } from "./shared.js";
 import { diagnostics } from "../../diagnostics.js";
 import { camelize } from "../../../../core/internal/component-facts.js";
@@ -89,32 +87,20 @@ function scriptSetupPropSurface(
   descriptor: SFCDescriptor,
   setup: SFCScriptBlock,
 ): PropSurface | null {
-  const sfc = loadVueCompilerSfc();
-  let compiled: ReturnType<typeof sfc.compileScript>;
+  let compiled: SFCScriptBlock;
   try {
     compiled = compileProjectScript(
       ctx.fs,
       ctx.project.root,
       descriptor,
-      {
-        id: ctx.file.hash,
-        isProd: false,
-        fs: {
-          fileExists: (file) => ctx.fs.stat(file)?.isFile() ?? false,
-          readFile: (file) => ctx.fs.readText(file),
-          realpath: (file) => ctx.fs.realpath(file) ?? file,
-        },
-      },
+      { id: ctx.file.hash, isProd: false },
+      (script) => script,
       () => recordMissingTypeScript(ctx.project, ctx.file.path),
     );
   } catch {
     // A type compileScript cannot resolve makes the prop count unknown, so the rule stays silent.
     return null;
-  } finally {
-    // compileScript caches type scopes by file name across runs; drop them so edits are seen.
-    sfc.invalidateTypeCache(descriptor.filename);
   }
-  for (const dep of compiled.deps ?? []) sfc.invalidateTypeCache(dep);
 
   const models = topLevelMacroCalls(compiled.scriptSetupAst, "defineModel");
   const macro = topLevelMacroCalls(compiled.scriptSetupAst, "defineProps").at(0) ?? models.at(0);

@@ -2,7 +2,7 @@ import { dirname } from "pathe";
 import type { SFCDescriptor, SFCScriptBlock } from "@vue/compiler-sfc";
 import type { RuleFileSystem, SfcBlockHashes, SfcHandle, SourceRange } from "../primitives.js";
 import { loadVueCompilerSfc } from "./lazy-parsers.js";
-import { compileProjectScript } from "./project-typescript.js";
+import { compileProjectScript } from "./project-script.js";
 import { lineColumnAt } from "./line-index.js";
 import { parseScriptResult, type ScriptParseLang } from "./script.js";
 import type { ScriptProgram } from "../syntax-types.js";
@@ -13,26 +13,13 @@ export const NUXT_CLIENT_ONLY_TAG = /^(?:Lazy|lazy-)?(?:ClientOnly|client-only)$
 const NUXT_CLIENT_ONLY_SSR_NAME = /^_component_(?:Lazy|lazy_)?(?:ClientOnly|client_only)$/;
 
 function compileBindings(descriptor: SFCDescriptor, file: string, fs: RuleFileSystem) {
-  const { invalidateTypeCache } = loadVueCompilerSfc();
-  const typeFiles = new Set([file]);
-  try {
-    const compiled = compileProjectScript(fs, dirname(file), descriptor, {
-      id: file,
-      isProd: true,
-      fs: {
-        fileExists: (path) => fs.stat(path)?.isFile() ?? false,
-        readFile: (path) => {
-          typeFiles.add(path);
-          return fs.readText(path);
-        },
-        realpath: (path) => fs.realpath(path) ?? path,
-      },
-    });
-    for (const path of compiled.deps ?? []) typeFiles.add(path);
-    return compiled.bindings;
-  } finally {
-    for (const path of typeFiles) invalidateTypeCache(path);
-  }
+  return compileProjectScript(
+    fs,
+    dirname(file),
+    descriptor,
+    { id: file, isProd: true },
+    ({ bindings }) => bindings,
+  );
 }
 
 export function sfcSetupBindings(file: string, source: string, fs: RuleFileSystem) {

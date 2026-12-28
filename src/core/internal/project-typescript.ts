@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { join, relative, resolve } from "pathe";
 import type { ProjectInfo } from "../project-info.js";
 import type { RuleFileSystem } from "../primitives.js";
-import { verifyTypeScript, loadVueCompilerSfc } from "./lazy-parsers.js";
+import { verifyTypeScript } from "./lazy-parsers.js";
 
 const TYPESCRIPT_GAP_SOURCE = "vite-doctor/typescript";
 
@@ -46,6 +46,11 @@ export function bindProjectCompilers(
   frames.set(fs, { compilers, log });
 }
 
+/** The compilers and Rule input log behind a Rule's `ctx.fs`. */
+export function projectFrame(fs: RuleFileSystem) {
+  return frames.get(fs);
+}
+
 export function loadProjectTypeScript(root: string, fs?: RuleFileSystem) {
   const frame = fs && frames.get(fs);
   frame?.log.push(`c:${root}`);
@@ -70,37 +75,4 @@ export function recordMissingTypeScript(project: ProjectInfo, path: string): voi
   ];
 }
 
-type Compiler = ReturnType<typeof loadVueCompilerSfc>;
-type ProjectTS = ReturnType<typeof loadProjectTypeScript>;
-
-// Vue caches the first module returned by registerTS. Forward its reads to the
-// current synchronous compilation, including when that project lacks TypeScript.
-let active: { root: string; fs: RuleFileSystem; ts?: ProjectTS; missing?: () => void } | undefined;
-const facade = new Proxy({} as NonNullable<ProjectTS>, {
-  get(_, key) {
-    if (active) active.ts ??= loadProjectTypeScript(active.root, active.fs);
-    if (!active?.ts) {
-      active?.missing?.();
-      throw new Error("Project TypeScript is unavailable");
-    }
-    return Reflect.get(active.ts, key);
-  },
-});
-
-export function compileProjectScript(
-  fs: RuleFileSystem,
-  root: string,
-  descriptor: Parameters<Compiler["compileScript"]>[0],
-  options: Parameters<Compiler["compileScript"]>[1],
-  missing?: () => void,
-) {
-  const compiler = loadVueCompilerSfc();
-  compiler.registerTS(() => facade);
-  const previous = active;
-  active = { root, fs, missing };
-  try {
-    return compiler.compileScript(descriptor, options);
-  } finally {
-    active = previous;
-  }
-}
+export type ProjectTS = ReturnType<typeof loadProjectTypeScript>;

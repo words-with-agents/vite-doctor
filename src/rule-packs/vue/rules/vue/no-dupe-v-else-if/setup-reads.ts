@@ -1,10 +1,8 @@
 import type { SFCDescriptor, SFCScriptBlock } from "@vue/compiler-sfc";
 import type { RuleContext } from "../../../../../core/index.js";
 import { loadVueCompilerSfc } from "../../../../../core/internal/lazy-parsers.js";
-import {
-  recordMissingTypeScript,
-  compileProjectScript,
-} from "../../../../../core/internal/project-typescript.js";
+import { compileProjectScript } from "../../../../../core/internal/project-script.js";
+import { recordMissingTypeScript } from "../../../../../core/internal/project-typescript.js";
 import { scriptScope } from "../../../../../core/internal/script-scope.js";
 import {
   isNodeOf,
@@ -192,78 +190,61 @@ function compileSetup(
   propKeys: Set<string>;
 } | null {
   const sfc = loadVueCompilerSfc();
-  const inputs = new Set([descriptor.filename]);
-  const options = {
-    id: ctx.file.hash,
-    isProd: false,
-    fs: {
-      fileExists(file: string) {
-        const exists = ctx.fs.stat(file)?.isFile() ?? false;
-        if (exists) inputs.add(file);
-        return exists;
-      },
-      readFile(file: string) {
-        inputs.add(file);
-        return ctx.fs.readText(file);
-      },
-      realpath(file: string) {
-        const path = ctx.fs.realpath(file) ?? file;
-        inputs.add(path);
-        return path;
-      },
-    },
-  };
   try {
-    const compiled = compileProjectScript(ctx.fs, ctx.project.root, descriptor, options, () =>
-      recordMissingTypeScript(ctx.project, ctx.file.path),
-    );
-    for (const dep of compiled.deps ?? []) inputs.add(dep);
-    if (!compiled.bindings) return null;
-    let propKeys = runtimePropKeys(unwrapExpression(propsCall?.arguments.at(0), TYPE_PARENS_CHAIN));
-    if (propsCall?.typeArguments) {
-      const statements = compiled.scriptSetupAst ?? [];
-      for (const statement of statements) {
-        const expressions =
-          statement.type === "VariableDeclaration"
-            ? statement.declarations.map((declaration) => declaration.init)
-            : statement.type === "ExpressionStatement"
-              ? [statement.expression]
-              : [];
-        for (const expression of expressions) {
-          const call = babelDefinePropsCall(expression);
-          if (call?.start !== propsCall.start - setup.loc.start.offset) continue;
-          const type = call.typeParameters?.params.at(0);
-          if (!type) continue;
-          const resolved = sfc.resolveTypeElements(
-            {
-              filename: descriptor.filename,
-              source: setup.content,
-              ast: [...(compiled.scriptAst ?? []), ...statements],
-              options,
-              error(message) {
-                throw new Error(message);
-              },
-              warn() {},
-              helper: (key) => `_${key}`,
-              getString: (node) => setup.content.slice(node.start ?? 0, node.end ?? 0),
-              propsTypeDecl: type,
-              propsRuntimeDefaults: undefined,
-              propsDestructuredBindings: {},
-              emitsTypeDecl: undefined,
-              isCE: false,
-            },
-            type,
-          );
-          propKeys = new Set(Object.keys(resolved.props));
+    return compileProjectScript(
+      ctx.fs,
+      ctx.project.root,
+      descriptor,
+      { id: ctx.file.hash, isProd: false },
+      (compiled, options) => {
+        if (!compiled.bindings) return null;
+        let propKeys = runtimePropKeys(
+          unwrapExpression(propsCall?.arguments.at(0), TYPE_PARENS_CHAIN),
+        );
+        if (propsCall?.typeArguments) {
+          const statements = compiled.scriptSetupAst ?? [];
+          for (const statement of statements) {
+            const expressions =
+              statement.type === "VariableDeclaration"
+                ? statement.declarations.map((declaration) => declaration.init)
+                : statement.type === "ExpressionStatement"
+                  ? [statement.expression]
+                  : [];
+            for (const expression of expressions) {
+              const call = babelDefinePropsCall(expression);
+              if (call?.start !== propsCall.start - setup.loc.start.offset) continue;
+              const type = call.typeParameters?.params.at(0);
+              if (!type) continue;
+              const resolved = sfc.resolveTypeElements(
+                {
+                  filename: descriptor.filename,
+                  source: setup.content,
+                  ast: [...(compiled.scriptAst ?? []), ...statements],
+                  options,
+                  error(message) {
+                    throw new Error(message);
+                  },
+                  warn() {},
+                  helper: (key) => `_${key}`,
+                  getString: (node) => setup.content.slice(node.start ?? 0, node.end ?? 0),
+                  propsTypeDecl: type,
+                  propsRuntimeDefaults: undefined,
+                  propsDestructuredBindings: {},
+                  emitsTypeDecl: undefined,
+                  isCE: false,
+                },
+                type,
+              );
+              propKeys = new Set(Object.keys(resolved.props));
+            }
+          }
         }
-      }
-    }
-    return { bindings: compiled.bindings, propKeys };
+        return { bindings: compiled.bindings, propKeys };
+      },
+      () => recordMissingTypeScript(ctx.project, ctx.file.path),
+    );
   } catch {
     return null;
-  } finally {
-    // Type scopes and resolution configs are cached even when compilation throws.
-    for (const file of inputs) sfc.invalidateTypeCache(file);
   }
 }
 

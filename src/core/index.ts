@@ -2,6 +2,7 @@ import type { DoctorRunOptions } from "./config.js";
 import type { DoctorRunResult } from "./primitives.js";
 import { parseSourceFiles } from "./internal/facts.js";
 import { startFileRuleWorkers } from "./internal/file-rule-shards.js";
+import { releaseProjectTypes } from "./internal/project-script.js";
 import {
   buildGraphPhase,
   runDuplicationPhase,
@@ -76,6 +77,7 @@ async function executeDoctorRun(
     await runPhase(session, "fileRules", () => runFileRules(session));
   } finally {
     session.fileRuleWorkers?.terminate();
+    releaseProjectTypes();
   }
   await runPhase(session, "manifestRules", () => runManifestRules(session));
   await runPhase(session, "workspaceGraph", () => buildGraphPhase(session));
