@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
+import type { DoctorRule } from "../../src/core/primitives.ts";
 import { runProjectFixture } from "../../src/core/testkit.ts";
 import { noBarrelFiles, viteRulePack } from "../../src/rules.ts";
 import {
@@ -521,4 +522,75 @@ import { Calendar } from './components/ui/calendar'
   expect(result.diagnostics).toMatchObject([
     { code: "VITE0023", file: expect.stringMatching(/app\/app\.vue$/) },
   ]);
+});
+
+test("shares the build-only walk between package views and keeps the root app's view apart", async () => {
+  const barrel = (directory: string) =>
+    Object.fromEntries(
+      Object.entries(utils).map(([file, text]) => [file.replace("src", directory), text]),
+    );
+  const source = "import { toCurrency } from './utils'\nexport const price = toCurrency(1)\n";
+  const app = (name: string) => ({
+    ...barrel(`packages/${name}`),
+    [`packages/${name}/package.json`]: JSON.stringify({ name, dependencies: { nuxt: "4.0.0" } }),
+    [`packages/${name}/nuxt.config.ts`]: "export default defineNuxtConfig({})",
+    [`packages/${name}/server/api/price.ts`]: "import '../../build'\n",
+    [`packages/${name}/build.ts`]: source,
+    [`packages/${name}/page.ts`]: source,
+  });
+  let walks = 0;
+  const rule: DoctorRule = {
+    ...noBarrelFiles,
+    create(ctx) {
+      const { inventory } = ctx;
+      return noBarrelFiles.create({
+        ...ctx,
+        project: ctx.project,
+        file: ctx.file,
+        inventory: {
+          ...inventory,
+          sourcePaths(kind) {
+            walks++;
+            return inventory.sourcePaths(kind);
+          },
+        },
+      });
+    },
+  };
+  const result = await runProjectFixture({
+    framework: "nuxt",
+    rules: [rule],
+    files: {
+      ...barrel("lib"),
+      ...app("a"),
+      ...app("b"),
+      "package.json": JSON.stringify({
+        private: true,
+        workspaces: ["packages/*"],
+        dependencies: { nuxt: "4.0.0" },
+      }),
+      "nuxt.config.ts": "export default defineNuxtConfig({})",
+      "server/api/price.ts": "import '../../lib/render'\nimport '../../packages/a/shown'\n",
+      "lib/render.ts": source,
+      "packages/a/shown.ts": source,
+      // An unusable TypeScript makes the page's alias an evidence gap in every view.
+      "node_modules/typescript/package.json": JSON.stringify({
+        name: "typescript",
+        version: "0.0.0",
+      }),
+      "tsconfig.json": tsconfig,
+      "index.html": '<script type="module">import "@/client"</script>',
+    },
+  });
+
+  expect(
+    result.diagnostics.map(({ file }) => file.replace(/^.*?(?=packages\/|lib\/)/, "")).sort(),
+  ).toEqual(["packages/a/page.ts", "packages/a/shown.ts", "packages/b/page.ts"]);
+  const gap = result.project.evidenceGaps?.find((item) => item.source === "vite-doctor/typescript");
+  expect(gap?.files.map((file) => /^packages\/\w/.exec(file)?.[0] ?? ".").sort()).toEqual([
+    ".",
+    "packages/a",
+    "packages/b",
+  ]);
+  expect(walks).toBe(2);
 });
