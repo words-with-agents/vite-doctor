@@ -140,14 +140,18 @@ function traceReads(
   const generated = analyzeScript(chunk.code, "jsx");
   if (!generated) return [];
   const lines = lineStarts(chunk.code);
-  const offsets = [...new Set(matches.map(({ line, column }) => lines[line] + column))];
+  // A bad map can name a line the chunk lacks, or a column past the end of its line.
+  const offsets = matches
+    .map(({ line, column }) => lines[line] + column)
+    .filter((offset) => !Number.isNaN(offset))
+    .sort((a, b) => a - b);
   // An identifier is a read because of its own statement, so scope analysis can skip the others.
   // Oxc starts `@decorator export class` after the decorator, so a statement owns the gap before it.
-  let from = 0;
+  let next = 0;
   generated.ast.body = generated.ast.body.filter(({ end }) => {
-    const start = from;
-    from = end;
-    return offsets.some((offset) => offset >= start && offset < end);
+    const first = next;
+    while (offsets[next] < end) next++;
+    return next > first;
   });
   const reads = new Set(
     [...generated.references.values()]

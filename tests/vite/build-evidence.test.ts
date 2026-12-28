@@ -343,6 +343,16 @@ test.each([
     found: ["node:fs"],
   },
   {
+    name: "a map column past the end of its line",
+    main: [
+      'import fs from "node:fs";',
+      `console.log("${"x".repeat(200)}", fs.readFileSync("x"));`,
+      'console.log(import("node:crypto"));',
+    ].join("\n"),
+    edit: (code: string) => code.replace(/console\.log\("x+", .*/, "0;"),
+    found: ["node:crypto"],
+  },
+  {
     name: "a read in a decorator before export",
     edit: (code: string) =>
       code.replace(
@@ -351,8 +361,9 @@ test.each([
       ),
     found: ["node:fs", "node:crypto"],
   },
-])("keeps the exact reads for $name", async ({ edit, found }) => {
-  await withProject({ ...mixedFiles, "src/lazy.ts": "console.log(1);" }, async (root) => {
+])("keeps the exact reads for $name", async ({ main = mixedFiles["src/main.ts"], edit, found }) => {
+  const files = { ...mixedFiles, "src/main.ts": main, "src/lazy.ts": "console.log(1);" };
+  await withProject(files, async (root) => {
     const { logger, warnings } = capture();
     const options = config(root, logger, { build: { minify: false } });
     await build({
