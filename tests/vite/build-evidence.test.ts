@@ -207,6 +207,28 @@ test("does not mistake a surviving browser:false stub for a dead builtin import"
   }
 });
 
+test("locates a live builtin in one chunk when another chunk drops its own", async () => {
+  vi.stubEnv("NODE_ENV", "production");
+  try {
+    await withProject(
+      {
+        "src/main.ts": `${deadFs}\nvoid import("./lazy");`,
+        "src/lazy.ts": 'import crypto from "node:crypto";\nconsole.log(crypto.randomUUID());',
+      },
+      async (root) => {
+        const { logger, warnings } = capture();
+        await build(config(root, logger));
+        const [report] = warnings.filter((warning) => warning.includes("VITE0033"));
+        expect(report).toContain("src/lazy.ts:1:");
+        expect(report).toContain("src/main.ts → src/lazy.ts");
+        expect(report).not.toContain("'node:fs'");
+      },
+    );
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 test("names and locates only the live builtin sharing the production stub", async () => {
   vi.stubEnv("NODE_ENV", "production");
   try {
@@ -238,6 +260,25 @@ test("reports a surviving dynamic import without publishing internal source maps
       expect(result.output.some((item) => item.fileName.endsWith(".map"))).toBe(false);
       expect(result.output.every((item) => item.type !== "chunk" || item.map === null)).toBe(true);
     }
+  });
+});
+
+test.each([
+  { name: "no built-in", main: 'console.log("client");', read: false },
+  { name: "a live built-in", main: liveFs, read: true },
+])("reads a chunk's source map only when needed: $name", async ({ main, read }) => {
+  await withProject({ "src/main.ts": main }, async (root) => {
+    const { logger, warnings } = capture();
+    const parse = vi.spyOn(JSON, "parse");
+    try {
+      const result = await build(config(root, logger));
+      const mapReads = parse.mock.calls.filter(([text]) => text.includes('"mappings"'));
+      expect(mapReads.length > 0).toBe(read);
+      expect("output" in result && result.output[0]).toHaveProperty("map", null);
+    } finally {
+      parse.mockRestore();
+    }
+    expect(warnings.join("\n").includes("VITE0033")).toBe(read);
   });
 });
 

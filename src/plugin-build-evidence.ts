@@ -44,6 +44,9 @@ export function collectBuildEnvironment(
     browserStubReads: [],
   };
   const chunks = Object.values(bundle).filter((item) => item.type === "chunk");
+  const stubImporters = new Set<string>();
+  for (const [key, resolvedId] of resolutions ?? [])
+    if (isBrowserStub(resolvedId)) stubImporters.add(key.slice(0, key.indexOf("\0")));
   const stubChunks = new Map(
     chunks.flatMap((chunk) => {
       const stubs = chunk.moduleIds.filter(isBrowserStub);
@@ -53,38 +56,25 @@ export function collectBuildEnvironment(
   const outputDir = output.dir ?? dirname(output.file ?? resolve(root, "dist/index.js"));
   const missingMapIds = new Set<string>();
   for (const chunk of chunks) {
-    const map = chunk.map;
+    const candidates = new Map<string, readonly string[]>();
+    for (const moduleId of stubChunks.size ? chunk.moduleIds : []) {
+      if (!stubImporters.has(moduleId)) continue;
+      if (!isAbsolute(moduleId) || !/\.[cm]?[jt]sx?$/.test(moduleId)) continue;
+      const info = graph.getModuleInfo(moduleId);
+      const imports = info ? [...info.importedIds, ...info.dynamicallyImportedIds] : [];
+      if (imports.some(isBrowserStub)) candidates.set(moduleId, imports);
+    }
+    // Rolldown serializes and parses the whole map on the first read, so read it only for a candidate.
+    const map = candidates.size ? chunk.map : undefined;
     const mapFile = chunk.sourcemapFileName ?? `${chunk.fileName}.map`;
     if (privateMaps) {
       if (chunk.sourcemapFileName) delete bundle[chunk.sourcemapFileName];
       chunk.sourcemapFileName = null;
       chunk.map = null;
     }
-    environment.chunks.push({
-      fileName: chunk.fileName,
-      isEntry: chunk.isEntry,
-      modules: chunk.moduleIds.map(id),
-    });
-    if (chunk.isEntry && chunk.facadeModuleId) environment.entries.push(id(chunk.facadeModuleId));
-    const candidates = new Map<string, readonly string[]>();
-    for (const moduleId of chunk.moduleIds) {
-      const info = graph.getModuleInfo(moduleId);
-      if (!info) continue;
-      environment.importers[id(moduleId)] = [...info.importers, ...info.dynamicImporters].map(id);
-      if (
-        isAbsolute(moduleId) &&
-        /\.[cm]?[jt]sx?$/.test(moduleId) &&
-        [...info.importedIds, ...info.dynamicallyImportedIds].some(isBrowserStub)
-      ) {
-        candidates.set(moduleId, [...info.importedIds, ...info.dynamicallyImportedIds]);
-      }
-    }
-    if (!candidates.size || !stubChunks.size || !resolutions?.size) continue;
+    if (!candidates.size || !resolutions) continue;
     if (!map) {
-      for (const [key, resolvedId] of resolutions) {
-        const importer = key.slice(0, key.indexOf("\0"));
-        if (isBrowserStub(resolvedId) && candidates.has(importer)) missingMapIds.add(id(importer));
-      }
+      for (const moduleId of candidates.keys()) missingMapIds.add(id(moduleId));
       continue;
     }
     environment.browserStubReads.push(
@@ -98,6 +88,21 @@ export function collectBuildEnvironment(
         resolutions,
       ),
     );
+  }
+  if (!environment.browserStubReads.length && !missingMapIds.size)
+    return { environment, missingMapIds };
+  for (const chunk of chunks) {
+    environment.chunks.push({
+      fileName: chunk.fileName,
+      isEntry: chunk.isEntry,
+      modules: chunk.moduleIds.map(id),
+    });
+    if (chunk.isEntry && chunk.facadeModuleId) environment.entries.push(id(chunk.facadeModuleId));
+    for (const moduleId of chunk.moduleIds) {
+      const info = graph.getModuleInfo(moduleId);
+      if (info)
+        environment.importers[id(moduleId)] = [...info.importers, ...info.dynamicImporters].map(id);
+    }
   }
   return { environment, missingMapIds };
 }
@@ -120,6 +125,18 @@ function traceReads(
     return { file, lines: lineStarts(text), uses: importUses(text, file) };
   });
   if (!sources.some((source) => source?.uses.size)) return [];
+  const matches: Array<{ line: number; column: number; file: string; use: ImportUse }> = [];
+  for (const [line, segments] of decodedMappings(trace).entries()) {
+    for (const segment of segments) {
+      if (segment.length === 1) continue;
+      const [column, index, sourceLine, sourceColumn] = segment;
+      const source = sources[index];
+      const use = source?.uses.get(source.lines[sourceLine] + sourceColumn);
+      if (source && use) matches.push({ line, column, file: source.file, use });
+    }
+  }
+  // A builtin import the bundler dropped has no mapping left, so the chunk needs no parse.
+  if (!matches.length) return [];
   const generated = analyzeScript(chunk.code, "jsx");
   if (!generated) return [];
   const reads = new Set(
@@ -138,20 +155,10 @@ function traceReads(
   });
   const lines = lineStarts(chunk.code);
   const traced = new Map<string, { file: string; use: ImportUse; stubs?: string[] }>();
-  for (const [line, segments] of decodedMappings(trace).entries()) {
-    for (const segment of segments) {
-      if (segment.length === 1) continue;
-      const [column, index, sourceLine, sourceColumn] = segment;
-      const source = sources[index];
-      if (!source) continue;
-      const use = source.uses.get(source.lines[sourceLine] + sourceColumn);
-      if (!use || !(use.dynamic ? dynamic : reads).has(lines[line] + column)) continue;
-      traced.set(`${source.file}\0${use.start}`, {
-        file: source.file,
-        use,
-        stubs: dynamic.get(lines[line] + column),
-      });
-    }
+  for (const { line, column, file, use } of matches) {
+    const start = lines[line] + column;
+    if (!(use.dynamic ? dynamic : reads).has(start)) continue;
+    traced.set(`${file}\0${use.start}`, { file, use, stubs: dynamic.get(start) });
   }
   return [...traced.values()].flatMap(({ file, use, stubs }) => {
     const resolvedId = resolutions.get(`${file}\0${use.specifier}`);
