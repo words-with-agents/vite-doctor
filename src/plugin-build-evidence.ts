@@ -139,6 +139,20 @@ function traceReads(
   if (!matches.length) return [];
   const generated = analyzeScript(chunk.code, "jsx");
   if (!generated) return [];
+  const lines = lineStarts(chunk.code);
+  // A bad map can name a line the chunk lacks, or a column past the end of its line.
+  const offsets = matches
+    .map(({ line, column }) => lines[line] + column)
+    .filter((offset) => !Number.isNaN(offset))
+    .sort((a, b) => a - b);
+  // An identifier is a read because of its own statement, so scope analysis can skip the others.
+  // Oxc starts `@decorator export class` after the decorator, so a statement owns the gap before it.
+  let next = 0;
+  generated.ast.body = generated.ast.body.filter(({ end }) => {
+    const first = next;
+    while (offsets[next] < end) next++;
+    return next > first;
+  });
   const reads = new Set(
     [...generated.references.values()]
       .filter((ref) => ref.isRead())
@@ -153,7 +167,6 @@ function traceReads(
     const stubs = stubChunks.get(target);
     if (stubs && chunk.dynamicImports.includes(target)) dynamic.set(expression.start, stubs);
   });
-  const lines = lineStarts(chunk.code);
   const traced = new Map<string, { file: string; use: ImportUse; stubs?: string[] }>();
   for (const { line, column, file, use } of matches) {
     const start = lines[line] + column;

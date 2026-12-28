@@ -2,10 +2,13 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { analyze } from "@typescript-eslint/scope-manager";
 import { build, createBuilder, type InlineConfig, type Logger } from "vite";
 import { expect, test, vi } from "vite-plus/test";
 import { runViteDoctor } from "../../src/doctor.ts";
 import { doctor, type ViteDoctorSurfaceOptions } from "../../src/plugin.ts";
+
+vi.mock("@typescript-eslint/scope-manager", { spy: true });
 
 const rule = "vite/build/no-node-builtin-in-client-chunk";
 const liveFs = 'import fs from "node:fs";\nconsole.log(fs.readFileSync("x"));';
@@ -301,6 +304,84 @@ test.each([
       parse.mockRestore();
     }
     expect(warnings.join("\n").includes("VITE0033")).toBe(read);
+  });
+});
+
+const mixedFiles = {
+  "src/main.ts": [
+    'import fs from "node:fs";',
+    'import * as other from "./other";',
+    "console.log(other);",
+    'console.log(fs.readFileSync("x"));',
+    'console.log(import("node:crypto"));',
+    'void import("./lazy");',
+  ].join("\n"),
+  "src/other.ts": Array.from(
+    { length: 50 },
+    (_, index) => `export const other${index} = () => document.title + ${index};`,
+  ).join("\n"),
+  "src/lazy.ts": 'import os from "node:os";\nexport const cpus = () => os.cpus();\ncpus();',
+};
+
+test("analyzes only the chunk statements that built-in imports map to", async () => {
+  await withProject(mixedFiles, async (root) => {
+    const { logger, warnings } = capture();
+    vi.mocked(analyze).mockClear();
+    await build(config(root, logger, { build: { minify: false } }));
+    const report = warnings.filter((warning) => warning.includes("VITE0033")).join("\n");
+    for (const name of ["node:fs", "node:crypto", "node:os"]) expect(report).toContain(`'${name}'`);
+    const statements = vi.mocked(analyze).mock.calls.map(([program]) => program.body.length);
+    expect(statements.length).toBeGreaterThan(0);
+    expect(Math.max(...statements)).toBeLessThan(10);
+  });
+});
+
+test.each([
+  {
+    name: "a map that points past the end of the chunk",
+    edit: (code: string) => code.slice(0, code.indexOf("\n", code.indexOf("readFileSync")) + 1),
+    found: ["node:fs"],
+  },
+  {
+    name: "a map column past the end of its line",
+    main: [
+      'import fs from "node:fs";',
+      `console.log("${"x".repeat(200)}", fs.readFileSync("x"));`,
+      'console.log(import("node:crypto"));',
+    ].join("\n"),
+    edit: (code: string) => code.replace(/console\.log\("x+", .*/, "0;"),
+    found: ["node:crypto"],
+  },
+  {
+    name: "a read in a decorator before export",
+    edit: (code: string) =>
+      code.replace(
+        /console\.log\((\S+)\.readFileSync\("x"\)\);/,
+        (_, name) => `@d(${" ".repeat(9)}${name}) export class A {}`,
+      ),
+    found: ["node:fs", "node:crypto"],
+  },
+])("keeps the exact reads for $name", async ({ main = mixedFiles["src/main.ts"], edit, found }) => {
+  const files = { ...mixedFiles, "src/main.ts": main, "src/lazy.ts": "console.log(1);" };
+  await withProject(files, async (root) => {
+    const { logger, warnings } = capture();
+    const options = config(root, logger, { build: { minify: false } });
+    await build({
+      ...options,
+      plugins: [
+        {
+          name: "edit-chunk",
+          generateBundle(_, bundle) {
+            for (const chunk of Object.values(bundle))
+              if (chunk.type === "chunk" && chunk.isEntry) chunk.code = edit(chunk.code);
+          },
+        },
+        options.plugins,
+      ],
+    });
+    const report = warnings.filter((warning) => warning.includes("VITE0033")).join("\n");
+    for (const name of ["node:fs", "node:crypto"])
+      expect(report.includes(`'${name}'`)).toBe(found.includes(name));
   });
 });
 
