@@ -30,7 +30,6 @@ test.each([
   "does not trust prepared routes after adding %s",
   async (addedFile, addedSource, customAppDir, replacedRouterOptions) => {
     const root = mkdtempSync(join(tmpdir(), "doctor-factory-routes-"));
-    const cwd = process.cwd();
     const write = (file: string, text: string) => {
       mkdirSync(dirname(join(root, file)), { recursive: true });
       writeFileSync(join(root, file), text);
@@ -58,7 +57,6 @@ await useOrders(async () => [])
       if (addedFile.endsWith(".vue")) write("app/router.options.ts", "export default {}");
       if (replacedRouterOptions) write(replacedRouterOptions, "export default {}");
 
-      process.chdir(root);
       const prepare = async () => {
         const nuxt = await loadNuxt({
           cwd: root,
@@ -101,7 +99,6 @@ await useOrders(async () => [])
       await prepare();
       expect(await codes()).toEqual([]);
     } finally {
-      process.chdir(cwd);
       rmSync(root, { recursive: true, force: true });
     }
   },
