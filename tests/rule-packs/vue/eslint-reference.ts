@@ -243,7 +243,7 @@ function eslintVueRuntime(templateReferences = false) {
     const tsParserRuntime = defaultExport(tsParser);
     return {
       linter: new Linter({ configType: "flat" }),
-      plugin: defaultExport(vuePlugin),
+      plugin: vuePlugin.default,
       templateKeys: vueParser.AST.KEYS,
       languageOptions: {
         parser: defaultExport(vueParser),

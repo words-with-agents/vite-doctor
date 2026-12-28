@@ -5,8 +5,8 @@ catalogMode: prefer
 
 catalogs:
   analysis:
-    "@oxc-parser/binding-wasm32-wasi": ^0.163.0
-    "@oxc-project/types": ^0.163.0
+    "@oxc-parser/binding-wasm32-wasi": ^0.164.0
+    "@oxc-project/types": ^0.164.0
     "@typescript-eslint/parser": ^8.75.0
     "@typescript-eslint/scope-manager": ^8.75.0
     "@typescript-eslint/visitor-keys": ^8.75.0
@@ -17,8 +17,8 @@ catalogs:
     eslint-plugin-vue: ^10.10.0
     magic-string: ^1.1.0
     nostics: 1.4.0
-    oxc-parser: ^0.163.0
-    pnpm-catalog: 0.0.6
+    oxc-parser: ^0.164.0
+    pnpm-catalog: 0.0.7
     postcss: ^8.5.35
     postcss-selector-parser: ^7.2.1
     typescript: ^6.0.3
@@ -33,7 +33,7 @@ catalogs:
   deploy:
     "@modelcontextprotocol/server": 2.6.0
     "@cloudflare/workers-types": ^5.20261209.1
-    agents: ^0.37.1
+    agents: ^0.38.1
     wrangler: ^4.173.1
   frontend:
     "@iconify-json/logos": ^1.2.13
@@ -70,14 +70,14 @@ catalogs:
     path-to-regexp: ^9.0.1
     picomatch: ^4.0.7
     radix3: ^1.1.2
-    readerly: ^0.2.0
+    readerly: ^0.3.0
     semver: ^7.8.5
     std-env: ^4.2.0
     tinyglobby: ^0.2.17
-    unimport: 7.2.1
+    unimport: 7.2.2
     unimport-nitro-v6: npm:unimport@6.4.0
     unimport-nitro-v65: npm:unimport@6.5.0
-    vue-router: 5.7.6
+    vue-router: 5.7.7
     zod: ^4.4.3
     zod-to-json-schema: ^3.25.2
   release:

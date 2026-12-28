@@ -73,8 +73,9 @@ export function addHookCommand(
     .option("--no-server", "Run in this process even when the Doctor process is enabled.")
     .action(async (options) => {
       if (options.printConfig !== undefined) {
-        const host = String(options.printConfig);
-        if (!isHookHost(host)) throw new Error(`Unknown hook host: ${host}. Use claude or codex.`);
+        const name = String(options.printConfig);
+        const host = hookHosts.get(name);
+        if (!host) throw new Error(`Unknown hook host: ${name}. Use claude or codex.`);
         const { command, commandWindows } = hookCommands(host, cwd);
         writeStdout(printHookConfig(host, command, { timeout: 60, commandWindows }));
         return;
@@ -99,12 +100,8 @@ export function addHookCommand(
   for (const option of command.options) if (option.negated) option.config.default = undefined;
 }
 
-function isHookHost(host: string): host is HookHost {
-  return (hookHosts as readonly string[]).includes(host);
-}
-
 function hookCommands(host: HookHost, root: string): { command: string; commandWindows?: string } {
-  if (host === "claude")
+  if (host === "claude-code")
     return { command: `"$CLAUDE_PROJECT_DIR"/node_modules/.bin/vite-doctor hook` };
   const powerShellRoot = `'${root.replaceAll("'", "''")}'`;
   return {

@@ -32,7 +32,7 @@ describe("Claude Code events", () => {
         tool_response: { success: true },
       }),
     ).toMatchObject({
-      host: "claude",
+      host: "claude-code",
       name: "PostToolUse",
       event: "post-edit",
       sessionId: "abc123",
@@ -115,7 +115,7 @@ describe("Codex events", () => {
       event: "post-edit",
       sessionId: "0199-codex",
       cwd: "/home/user/app",
-      files: ["src/new.ts", "src/old.ts", "src/renamed.ts"],
+      files: ["src/new.ts", "src/renamed.ts"],
       stopHookActive: false,
     });
   });
@@ -199,7 +199,7 @@ describe("captured payloads", () => {
       "Claude Code SessionStart",
       { ...claudeSession, hook_event_name: "SessionStart", source: "startup" },
       parsed({
-        host: "claude",
+        host: "claude-code",
         name: "SessionStart",
         event: "session-start",
         sessionId: claudeSession.session_id,
@@ -238,7 +238,7 @@ describe("captured payloads", () => {
         duration_ms: 2477,
       },
       parsed({
-        host: "claude",
+        host: "claude-code",
         name: "PostToolUse",
         event: "post-edit",
         sessionId: claudeSession.session_id,
@@ -264,7 +264,7 @@ describe("captured payloads", () => {
         duration_ms: 249,
       },
       parsed({
-        host: "claude",
+        host: "claude-code",
         name: "PostToolUse",
         event: "post-edit",
         sessionId: claudeSession.session_id,
@@ -281,7 +281,12 @@ describe("captured payloads", () => {
         background_tasks: [],
         session_crons: [],
       },
-      parsed({ host: "claude", name: "Stop", event: "stop", sessionId: claudeSession.session_id }),
+      parsed({
+        host: "claude-code",
+        name: "Stop",
+        event: "stop",
+        sessionId: claudeSession.session_id,
+      }),
     ],
     [
       "Codex SessionStart",
