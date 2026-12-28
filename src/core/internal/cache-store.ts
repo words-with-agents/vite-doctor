@@ -708,6 +708,11 @@ let pendingWrites: Array<() => void> | undefined;
  */
 export function retainCacheStores(): void {
   residentStores ??= new Map();
+  deferStoreWrites();
+}
+
+/** Holds each store write until `flushStoreWrites`, so a run can report before it waits for disk. */
+export function deferStoreWrites(): void {
   pendingWrites ??= [];
 }
 
