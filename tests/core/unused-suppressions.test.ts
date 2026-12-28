@@ -229,3 +229,70 @@ test("identical stale suppressions get distinct identities", async () => {
   ]);
   expect(result.diagnostics[0]!.fingerprint).not.toBe(result.diagnostics[1]!.fingerprint);
 });
+
+test.each([
+  {
+    name: "braces, brackets and escaped quotes inside strings",
+    files: {
+      "doctor.config.json": String.raw`{ "suppressions": [
+  { "note": "\"}] {", "reason": "First entry." },
+  { "reason": "Second entry." }
+] }`,
+    },
+    lines: [2, 3],
+  },
+  {
+    name: "an unclosed last entry",
+    files: {
+      "doctor.config.json": `{ "suppressions": [
+  { "reason": "First entry." },
+  { "reason": "Second entry."`,
+    },
+    lines: [2, undefined],
+  },
+  {
+    name: "an entry whose text does not hold the reason",
+    files: {
+      "doctor.config.ts": `export default { suppressions: [
+  { reason: sharedReason },
+  { reason: "Second entry." },
+] };`,
+    },
+    lines: [undefined, 3],
+  },
+  {
+    name: "two config files with suppressions",
+    files: {
+      "doctor.config.json": `{ "suppressions": [{ "reason": "Second entry." }] }`,
+      "vite.config.ts": `export default { doctor: { suppressions: [] } };`,
+    },
+    lines: [undefined, undefined],
+  },
+])("unused config suppressions are located with $name", async ({ files, lines }) => {
+  const root = mkdtempSync(join(tmpdir(), "doctor-unused-suppression-"));
+  try {
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ type: "module", dependencies: { vite: "^7.0.0" } }),
+    );
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src/main.ts"), "console.log(1)\n");
+    for (const [file, source] of Object.entries(files)) writeFileSync(join(root, file), source);
+    const result = await runDoctor({
+      root,
+      framework: "vite",
+      cache: false,
+      config: {
+        suppressions: [
+          { ...stale, reason: "First entry." },
+          { ...stale, reason: "Second entry." },
+        ],
+      },
+      extensions: [fixtureExtension("fixture", noClientSecretPattern)],
+    });
+    const unused = result.diagnostics.filter((diagnostic) => diagnostic.code === "DOC0031");
+    expect(unused.map((diagnostic) => diagnostic.range?.line)).toEqual(lines);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
