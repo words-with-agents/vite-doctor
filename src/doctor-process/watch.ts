@@ -107,6 +107,8 @@ function watchTree(
     for (const entry of entries) if (entry.isDirectory()) add(join(directory, entry.name));
   };
   const remove = (directory: string) => {
+    // A folder is watched only while its parent is, so an unwatched one has no watched descendants.
+    if (!watchers.has(directory)) return;
     for (const [path, watcher] of watchers) {
       if (path !== directory && !path.startsWith(directory + sep)) continue;
       watcher.close();
