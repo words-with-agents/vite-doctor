@@ -139,6 +139,16 @@ function traceReads(
   if (!matches.length) return [];
   const generated = analyzeScript(chunk.code, "jsx");
   if (!generated) return [];
+  const lines = lineStarts(chunk.code);
+  const offsets = [...new Set(matches.map(({ line, column }) => lines[line] + column))];
+  // An identifier is a read because of its own statement, so scope analysis can skip the others.
+  // Oxc starts `@decorator export class` after the decorator, so a statement owns the gap before it.
+  let from = 0;
+  generated.ast.body = generated.ast.body.filter(({ end }) => {
+    const start = from;
+    from = end;
+    return offsets.some((offset) => offset >= start && offset < end);
+  });
   const reads = new Set(
     [...generated.references.values()]
       .filter((ref) => ref.isRead())
@@ -153,7 +163,6 @@ function traceReads(
     const stubs = stubChunks.get(target);
     if (stubs && chunk.dynamicImports.includes(target)) dynamic.set(expression.start, stubs);
   });
-  const lines = lineStarts(chunk.code);
   const traced = new Map<string, { file: string; use: ImportUse; stubs?: string[] }>();
   for (const { line, column, file, use } of matches) {
     const start = lines[line] + column;
