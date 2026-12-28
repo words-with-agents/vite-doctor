@@ -131,7 +131,7 @@ export default defineConfig({
             chunk.type !== "chunk" ||
             !chunk.fileName.endsWith(".mjs") ||
             !chunk.exports.length ||
-            chunk.code.length < 8000 ||
+            chunk.code.length < 4000 ||
             chunk.moduleIds.some((id) => id.endsWith("/core/internal/agent-runtime.ts"))
           )
             continue;
