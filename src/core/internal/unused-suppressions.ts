@@ -353,14 +353,14 @@ export function reportUnusedConfigSuppressions(session: ScanSession): void {
     },
   );
   if (!unused.length) return;
-  const configFiles = doctorConfigFiles(session.root);
+  const locateSuppression = suppressionLocator(doctorConfigFiles(session.root));
   const reported = session.diagnostics.length;
   for (const { suppression, index } of unused) {
     const entry = Object.entries(suppression)
       .filter(([key, value]) => key !== "reason" && typeof value === "string")
       .map(([key, value]) => `${key}: ${JSON.stringify(value)}`)
       .join(", ");
-    const location = locateSuppression(configFiles, suppression, index);
+    const location = locateSuppression(suppression, index);
     pushDiagnostic(session, {
       ruleId: "doctor/config/unused-suppression",
       severity: "info",
@@ -406,45 +406,46 @@ function doctorConfigFiles(root: string): string[] {
     .map((entry) => resolve(root, entry.name));
 }
 
-function locateSuppression(
+function suppressionLocator(
   files: string[],
+): (
   suppression: NonNullable<DoctorConfig["suppressions"]>[number],
   index: number,
-): { file: string; range?: Diagnostic["range"] } | undefined {
-  const candidates: Array<{ file: string; source: string; opening: number; end: number }> = [];
-  let suppressionSources = 0;
-  for (const file of files) {
+) => { file: string; range: Diagnostic["range"] } | undefined {
+  const sources = files.flatMap((file) => {
     const source = readFileSyncIfExists(file);
     const section = source?.indexOf("suppressions") ?? -1;
-    if (!source || section < 0) continue;
-    suppressionSources++;
-    const bounds = suppressionEntryBounds(source, section, index);
-    const marker = suppression.reason || suppression.fingerprint || suppression.file;
-    if (bounds && (!marker || source.slice(bounds.opening, bounds.end).includes(marker)))
-      candidates.push({ file, source, ...bounds });
-  }
+    return source && section >= 0 ? [{ file, source, section }] : [];
+  });
   // Config merging does not retain source provenance. A precise range is safe only when
   // exactly one supported config supplies suppressions; otherwise avoid guessing.
-  if (suppressionSources !== 1 || candidates.length !== 1) return undefined;
-  const { file, source, opening } = candidates[0];
-  return {
-    file,
-    range: { start: opening, end: opening + 1, ...lineColumnAt(source, opening) },
+  if (sources.length !== 1) return () => undefined;
+  const { file, source, section } = sources[0];
+  const entries = suppressionEntryBounds(source, section);
+  return (suppression, index) => {
+    const bounds = entries.at(index);
+    const marker = suppression.reason || suppression.fingerprint || suppression.file;
+    if (!bounds || (marker && !source.slice(bounds.opening, bounds.end).includes(marker)))
+      return undefined;
+    const { opening } = bounds;
+    return {
+      file,
+      range: { start: opening, end: opening + 1, ...lineColumnAt(source, opening) },
+    };
   };
 }
 
 function suppressionEntryBounds(
   source: string,
   section: number,
-  index: number,
-): { opening: number; end: number } | undefined {
+): Array<{ opening: number; end: number }> {
+  const entries: Array<{ opening: number; end: number }> = [];
   const array = source.indexOf("[", section);
-  if (array < 0) return undefined;
+  if (array < 0) return entries;
   let depth = 0;
   let quote = "";
   let escaped = false;
-  let found = 0;
-  let opening: number | undefined;
+  let opening = 0;
   for (let position = array + 1; position < source.length; position++) {
     const char = source[position];
     if (quote) {
@@ -458,14 +459,12 @@ function suppressionEntryBounds(
       continue;
     }
     if (char === "{") {
-      if (depth === 0) {
-        if (found++ === index) opening = position;
-      }
+      if (depth === 0) opening = position;
       depth++;
     } else if (char === "}" && depth > 0) {
       depth--;
-      if (depth === 0 && opening !== undefined) return { opening, end: position + 1 };
+      if (depth === 0) entries.push({ opening, end: position + 1 });
     } else if (char === "]" && depth === 0) break;
   }
-  return undefined;
+  return entries;
 }
