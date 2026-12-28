@@ -513,7 +513,7 @@ function projectChanged(project: ProjectInfo, before: unknown[]): boolean {
 function graphKey(session: ScanSession, autoImports: boolean): string {
   return sha256(
     JSON.stringify([
-      session.contextKey,
+      session.graphContextKey,
       autoImports,
       session.handles.map((file) => [
         file.path,

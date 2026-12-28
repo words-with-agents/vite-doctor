@@ -274,6 +274,7 @@ export async function runFileRuleShard(
     suppressedDiagnostics: [],
     cache,
     contextKey: plan.contextKey,
+    graphContextKey: plan.contextKey,
     ruleKeys: keys,
     ruleInputs: new RuleInputs(
       plan.root,

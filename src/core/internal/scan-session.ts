@@ -118,6 +118,8 @@ export interface ScanSession {
   cache: DoctorCache;
   /** Digest of the Project Inventory and Rule config every cached result depends on. */
   contextKey: string;
+  /** The same digest without Runtime Evidence, which the project graph never reads. */
+  graphContextKey: string;
   /** Identifies a Rule implementation and the context it ran in. */
   ruleKeys: Map<DoctorRule, string>;
   ruleInputs: RuleInputs;
@@ -312,6 +314,9 @@ export async function createScanSession(
     suppressedDiagnostics: [],
     cache,
     contextKey: context,
+    graphContextKey: project.runtimeEvidence
+      ? contextKey({ ...project, runtimeEvidence: undefined }, config, options)
+      : context,
     ruleKeys: ruleKeys(registry, selection.rules, context, ruleReplacements),
     ruleInputs,
     helpers,
