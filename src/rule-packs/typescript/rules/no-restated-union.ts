@@ -71,7 +71,7 @@ export const noRestatedUnion = createRule({
   create(ctx) {
     return {
       async onWorkspaceEnd() {
-        const sources: ListSource[] = [];
+        const sources = new Map<string, ListSource[]>();
         const lists: RestatedList[] = [];
         const imports = new Map<string, Map<string, Set<string>>>();
         const graph = await ctx.inventory.importGraph();
@@ -83,8 +83,10 @@ export const noRestatedUnion = createRule({
           const program = parseScript(file, text);
           if (!program) continue;
           const merged = namespaceNames(program.body);
-          for (const statement of program.body)
-            sources.push(...exportedSources(file, statement, merged));
+          sources.set(
+            file,
+            program.body.flatMap((statement) => exportedSources(file, statement, merged)),
+          );
           collectLists(file, program, lists);
           const targets = new Map(
             graph
@@ -110,13 +112,25 @@ export const noRestatedUnion = createRule({
             }
           }
         }
+        const order = new Map([...sources.keys()].map((file, index) => [file, index]));
+        const related = new Map<string, ListSource[]>();
+        for (const file of new Set(lists.map((list) => list.file))) {
+          const byTarget = imports.get(file);
+          related.set(
+            file,
+            [...new Set([file, ...(byTarget?.keys() ?? [])])]
+              .filter((target) => order.has(target))
+              .sort((a, b) => order.get(a)! - order.get(b)!)
+              .flatMap((target) =>
+                sources
+                  .get(target)!
+                  .filter((source) => target === file || byTarget?.get(target)?.has(source.name)),
+              ),
+          );
+        }
         for (const list of lists) {
-          const found = sources.flatMap((source) =>
-            (
-              list.file === source.file
-                ? sameFileLink(list, source)
-                : imports.get(list.file)?.get(source.file)?.has(source.name)
-            )
+          const found = related.get(list.file)!.flatMap((source) =>
+            list.file !== source.file || sameFileLink(list, source)
               ? matchSource(source, list).filter(
                   // An import only shows the file knows the union; a drift claim also needs the list's name to tie to it.
                   ({ missing }) => missing === undefined || nameLink(list, source),

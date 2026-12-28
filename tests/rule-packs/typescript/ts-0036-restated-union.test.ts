@@ -26,6 +26,22 @@ describe("TS0036", () => {
     expect(report.related?.[0].file.endsWith("/src/roles.ts")).toBe(true);
   });
 
+  test("names matching declarations in file order, not import order", async () => {
+    const [report, ...rest] = await reports({
+      "src/a.ts": `export type Alpha = "admin" | "editor" | "viewer"`,
+      "src/menu.ts": `import type { Zeta } from "./z"\nimport type { Alpha } from "./a"\nexport type Role = "admin" | "editor" | "viewer"\nexport const roles = ["admin", "editor", "viewer"]`,
+      "src/z.ts": `export type Zeta = "admin" | "editor" | "viewer"`,
+    });
+    expect(rest).toEqual([]);
+    const names = ["Alpha", "Role", "Zeta"];
+    expect([...report.message.matchAll(/union type `(\w+)`/g)].map((match) => match[1])).toEqual(
+      names,
+    );
+    expect(report.related?.map((item) => item.message)).toEqual(
+      names.map((name) => `Declares ${name}`),
+    );
+  });
+
   test("does not report unrelated filters that happen to match a union", async () => {
     expect(
       await reports({
