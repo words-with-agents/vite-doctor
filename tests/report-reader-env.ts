@@ -38,6 +38,12 @@ export function writeMcpToolProject(root: string, tools = 30): void {
       dependencies: { "nitro-mcp-toolkit": "^0.4.0", h3: "^2.0.0" },
     }),
   );
+  // Without an installed h3 the run is incomplete, unless NODE_PATH lends the repository's own copy.
+  mkdirSync(join(root, "node_modules/h3"), { recursive: true });
+  writeFileSync(
+    join(root, "node_modules/h3/package.json"),
+    JSON.stringify({ name: "h3", version: "2.0.0" }),
+  );
   const dir = join(root, "server/mcp/tools");
   mkdirSync(dir, { recursive: true });
   for (let index = 0; index < tools; index++) {
