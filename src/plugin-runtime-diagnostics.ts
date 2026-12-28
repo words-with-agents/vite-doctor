@@ -1,4 +1,4 @@
-import { originalPositionFor, TraceMap, type SourceMapInput } from "@jridgewell/trace-mapping";
+import { originalPositionFor, TraceMap, type EncodedSourceMap } from "@jridgewell/trace-mapping";
 import type { ViteDevServer } from "vite";
 import type { RuntimeFrameworkDiagnostic } from "./core/index.js";
 import {
@@ -20,6 +20,7 @@ const CODE = /^[A-Za-z][\w-]{0,63}$/;
 export class RuntimeDiagnosticReports {
   private readonly reports = new Map<string, RuntimeFrameworkDiagnostic>();
   private readonly invalidatedTransforms = new WeakSet<object>();
+  private lastTrace: { key: string; mappings: string; trace: TraceMap } | undefined;
   private closed = false;
   private readonly onReport = (payload: unknown) => void this.receive(payload);
 
@@ -60,12 +61,25 @@ export class RuntimeDiagnosticReports {
     return forgot;
   }
 
+  /**
+   * Decodes `map` once for a run of reports from the same file. One map is kept, so a page that
+   * reports from many files does not hold every decoded map in memory.
+   */
+  private readonly traceMap = (map: EncodedSourceMap, file: string): TraceMap => {
+    const key = JSON.stringify([file, map.sourceRoot, map.sources]);
+    const last = this.lastTrace;
+    if (last?.key === key && last.mappings === map.mappings) return last.trace;
+    const trace = new TraceMap(map, file);
+    this.lastTrace = { key, mappings: map.mappings, trace };
+    return trace;
+  };
+
   private async receive(payload: unknown) {
     const parsed = parseReport(payload);
     if (!parsed) return;
     const report = {
       ...parsed,
-      ...(await locate(this.server, parsed.sources, this.invalidatedTransforms)),
+      ...(await locate(this.server, parsed.sources, this.invalidatedTransforms, this.traceMap)),
     };
     if (this.closed) return;
     if (report.location) report.location.file = this.resolveFile(report.location.file);
@@ -112,6 +126,7 @@ async function locate(
   server: ViteDevServer,
   sources: string[],
   invalidatedTransforms: WeakSet<object>,
+  traceMap: (map: EncodedSourceMap, file: string) => TraceMap,
 ): Promise<Pick<RuntimeFrameworkDiagnostic, "location" | "locationGap">> {
   const [source] = sources;
   if (!source) return { locationGap: "The runtime reported no call site." };
@@ -153,7 +168,7 @@ async function locate(
   if (!map?.mappings) return partial(notMapped);
   try {
     // Vite's transform map is a Rollup source map, which TraceMap reads; only its types differ.
-    const original = originalPositionFor(new TraceMap(map as SourceMapInput, file), {
+    const original = originalPositionFor(traceMap(map as EncodedSourceMap, file), {
       line: generatedLine,
       column: generatedColumn - 1,
     });
