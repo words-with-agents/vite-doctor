@@ -18,7 +18,7 @@ import { workspaceViewRoot } from "../../../../core/internal/workspace-nuxt.js";
 import { diagnostics } from "../../diagnostics.js";
 import { scriptNodesOfType } from "../../../../core/internal/script-index.js";
 import { namedImportSource } from "../../../../core/internal/doctor-helpers/framework-calls.js";
-import { nearestFunctionOrProgram } from "../../../../core/rule-authoring.js";
+import { namePattern, nearestFunctionOrProgram } from "../../../../core/rule-authoring.js";
 import { isFunctionNode, parentOf, staticString, type Node } from "../../../../core/ast.js";
 import { isInsideOrSame } from "../../../../core/project-paths.js";
 
@@ -123,6 +123,11 @@ async function collectStateInits(ctx: RuleContext): Promise<StateInit[]> {
   const otherRoots = (project.workspaceNuxt ?? [])
     .map(({ root }) => resolve(project.root, root))
     .filter((root) => root !== appRoot && !layerRoots.includes(root));
+  // An auto-import can give Nuxt's useState another name, so a call can spell either one.
+  const stateNames = namePattern([
+    "useState",
+    ...[...nuxt.autoImports].flatMap(([name, entry]) => (entry.name === "useState" ? name : [])),
+  ]);
   const inits: StateInit[] = [];
   for (const file of await ctx.inventory.sourcePaths()) {
     if (!SCRIPT_RE.test(file) || /\.d\.[cm]?ts$/.test(file)) continue;
@@ -135,7 +140,7 @@ async function collectStateInits(ctx: RuleContext): Promise<StateInit[]> {
     if ([...layerRoots, appRoot].some((root) => ctx.helpers.isNuxtServerFile(relative(root, file))))
       continue;
     const text = ctx.fs.readText(file);
-    if (!text) continue;
+    if (!text || !stateNames.test(text)) continue;
     for (const { scope, offset, outerBindings } of await stateScripts(file, text)) {
       if (!scope) continue;
       for (const call of scriptNodesOfType(scope.ast, "CallExpression")) {
