@@ -58,7 +58,7 @@ jobs:
           jq -e '.choices[0].message.content | contains("PROXY_OK")' <<< "$response" > /dev/null
       - name: Run agent
         if: ${{ !inputs.verify_only }}
-        uses: pullfrog/pullfrog@2f86ccc4bc9f22dbb0403dd2e372e918d867e6bd # v0.1.191
+        uses: pullfrog/pullfrog@688120843bcb22ed96d190c407c781ca03b6a729 # v0.1.204
         with:
           prompt: ${{ inputs.prompt }}
           model: openai-compatible/byok
