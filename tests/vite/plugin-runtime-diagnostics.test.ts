@@ -5,6 +5,7 @@ import { createServer, type Logger, type ViteDevServer } from "vite";
 import { expect, test, vi } from "vite-plus/test";
 import type { Diagnostic, DoctorRunResult } from "../../src/core/index.ts";
 import { doctor } from "../../src/plugin.ts";
+import { RuntimeDiagnosticReports } from "../../src/plugin-runtime-diagnostics.ts";
 
 const doctorRuns = vi.hoisted(() => [] as Array<Promise<DoctorRunResult | undefined>>);
 const warn = vi.fn<Logger["warn"]>();
@@ -353,4 +354,71 @@ test("distinct generated sites in an unmapped module survive successive serve de
     await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(2));
     expect(warn).toHaveBeenLastCalledWith(expect.stringContaining("1 new Diagnostic"));
   });
+});
+
+test("a burst of reports decodes an unchanged source map once and follows every map change", async () => {
+  const mapped = (file: string, line: number) => ({
+    version: 3,
+    names: [],
+    sources: [file],
+    // Generated lines 1 and 2 map to source lines `line` and `line + 1`.
+    mappings: `${line === 1 ? "AAAA" : "AACA"};AACA`,
+  });
+  const first = mapped("/app/a.vue", 1);
+  let decodes = 0;
+  // `TraceMap` reads the version once, when it is constructed.
+  Object.defineProperty(first, "version", { get: () => (decodes++, 3) });
+  const modules = new Map(
+    [first, mapped("/app/b.vue", 1), { ...mapped("/app/broken.vue", 1), sources: null }].map(
+      (map, index) => {
+        const file = ["/app/a.vue", "/app/b.vue", "/app/broken.vue"][index]!;
+        return [
+          file.replace("/app", ""),
+          { file, lastHMRTimestamp: 0, lastInvalidationTimestamp: 0, transformResult: { map } },
+        ] as const;
+      },
+    ),
+  );
+  let send: ((payload: unknown) => void) | undefined;
+  const server = {
+    config: { base: "/" },
+    ws: { on: (_event: string, callback: typeof send) => (send = callback) },
+    environments: {
+      client: { moduleGraph: { getModuleByUrl: async (url: string) => modules.get(url) } },
+    },
+    // Only the parts of the dev server that a report reads.
+  } as unknown as ViteDevServer;
+  const reports = new RuntimeDiagnosticReports(
+    server,
+    (file) => file,
+    () => {},
+  );
+  reports.listen();
+  const locations = async (...sources: string[]) => {
+    const known = reports.list().length;
+    for (const source of sources) send!(asyncDataReport(source));
+    await new Promise((resolve) => setImmediate(resolve));
+    return reports
+      .list()
+      .slice(known)
+      .map(({ location }) => location);
+  };
+
+  expect(await locations("/a.vue:2:1", "/a.vue:1:1", "/a.vue:2:1")).toEqual([
+    { file: "/app/a.vue", line: 2, column: 1 },
+    { file: "/app/a.vue", line: 1, column: 1 },
+  ]);
+  expect(decodes).toBe(1);
+
+  expect(await locations("/b.vue:2:1", "/broken.vue:2:1", "/broken.vue:1:1")).toEqual([
+    { file: "/app/b.vue", line: 2, column: 1 },
+    { file: "/app/broken.vue" },
+    { file: "/app/broken.vue" },
+  ]);
+
+  await locations("/a.vue:1:1");
+  first.mappings = mapped("/app/a.vue", 2).mappings;
+  expect(await locations("/a.vue:2:1")).toEqual([{ file: "/app/a.vue", line: 3, column: 1 }]);
+  first.sources[0] = "/app/other.vue";
+  expect(await locations("/a.vue:2:1")).toEqual([{ file: "/app/a.vue" }]);
 });
