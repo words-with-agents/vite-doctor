@@ -59,13 +59,10 @@ export const noBarrelFiles = createRule({
   },
   async create(ctx) {
     if (isGenerated(ctx.file.relativePath, ctx.file.text)) return;
-    const key = "vite:barrel-build-only-files";
-    let buildOnly = ctx.cache.get<Promise<Set<string>>>(key);
-    if (!buildOnly) {
-      buildOnly = buildOnlyFiles(ctx);
-      ctx.cache.set(key, buildOnly);
-    }
-    if ((await buildOnly).has(ctx.file.path)) return;
+    const buildOnly = await buildOnlyFiles(ctx);
+    // Each package view records its own evidence gap when the tsconfig is unreadable.
+    if (buildOnly.readsTsconfig) tsconfigPaths(ctx);
+    if (buildOnly.files.has(ctx.file.path)) return;
     return {
       ImportDeclaration(node) {
         if (node.importKind === "type") return;
@@ -117,7 +114,31 @@ export const noBarrelFiles = createRule({
   },
 });
 
-async function buildOnlyFiles(ctx: RuleContext): Promise<Set<string>> {
+interface BuildOnly {
+  files: ReadonlySet<string>;
+  readsTsconfig: boolean;
+}
+
+// Helpers are fresh for each run and shared by its package views. A view with its own Nuxt
+// inventory only repeats one that `workspaceNuxt` lists, so all of those views get the same files.
+// The run's own project can add an app that they do not see.
+const buildOnlyByRun = new WeakMap<
+  RuleContext["helpers"],
+  { workspace?: Promise<BuildOnly>; project?: Promise<BuildOnly> }
+>();
+
+function buildOnlyFiles(ctx: RuleContext): Promise<BuildOnly> {
+  let run = buildOnlyByRun.get(ctx.helpers);
+  if (!run) buildOnlyByRun.set(ctx.helpers, (run = {}));
+  const { nuxt, workspaceNuxt } = ctx.project;
+  const view = workspaceNuxt?.some((owner) => owner.nuxt === nuxt) ? "workspace" : "project";
+  return (run[view] ??= collectBuildOnlyFiles(ctx).then((files) => ({
+    files,
+    readsTsconfig: ctx.cache.get(tsconfigPathsKey(ctx)) !== undefined,
+  })));
+}
+
+async function collectBuildOnlyFiles(ctx: RuleContext): Promise<Set<string>> {
   const { root, nuxt, nuxtModuleDefinitions, workspaceNuxt } = ctx.project;
   const modules = [
     ...(nuxtModuleDefinitions ?? []),
@@ -441,8 +462,12 @@ function resolveFile(ctx: RuleContext, base: string): string | null {
   return null;
 }
 
-function aliasBases(ctx: RuleContext, from: string, specifier: string): string[] {
-  const key = `vite:barrel-tsconfig-paths:${ctx.project.root}`;
+function tsconfigPathsKey(ctx: RuleContext): string {
+  return `vite:barrel-tsconfig-paths:${ctx.project.root}`;
+}
+
+function tsconfigPaths(ctx: RuleContext): ReturnType<typeof readTsconfigPaths> {
+  const key = tsconfigPathsKey(ctx);
   let paths = ctx.cache.get<ReturnType<typeof readTsconfigPaths>>(key);
   if (!paths) {
     paths = readTsconfigPaths(ctx.fs, ctx.project.root, true, () =>
@@ -450,7 +475,11 @@ function aliasBases(ctx: RuleContext, from: string, specifier: string): string[]
     );
     ctx.cache.set(key, paths);
   }
-  const targets = paths(from, specifier);
+  return paths;
+}
+
+function aliasBases(ctx: RuleContext, from: string, specifier: string): string[] {
+  const targets = tsconfigPaths(ctx)(from, specifier);
   if (targets !== undefined) return targets ?? [];
   const alias = /^[@~]\/(.*)$/.exec(specifier);
   if (!alias) return [];
