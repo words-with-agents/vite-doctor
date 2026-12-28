@@ -1,9 +1,12 @@
+import { once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Worker } from "node:worker_threads";
 import { build, createServer, type InlineConfig, type Logger, type ViteDevServer } from "vite";
 import { expect, test, vi } from "vite-plus/test";
 import type { DoctorExtension } from "../../src/extension.ts";
+import type { SurfaceReportInput } from "../../src/plugin-run.ts";
 import { doctor, type ViteDoctorSurfaceOptions } from "../../src/plugin.ts";
 import { stubReaderEnv } from "../report-reader-env.ts";
 import { withFixture } from "../rule-packs/nuxt/nuxt-modern-rules-fixture.ts";
@@ -248,6 +251,38 @@ test.each([true, false])(
     });
   },
 );
+
+test("the built serve worker enables the compile cache and reports before it writes the store", async () => {
+  await withProject(async (root) => {
+    // Runs before the worker and announces its calls. Only the store write flushes a file to disk.
+    const announceCalls = `
+      import fs from "node:fs";
+      import module, { syncBuiltinESMExports } from "node:module";
+      import { parentPort } from "node:worker_threads";
+      for (const [owner, name] of [[module, "enableCompileCache"], [fs, "fsyncSync"]]) {
+        const original = owner[name];
+        owner[name] = (...args) => {
+          parentPort.postMessage({ [name]: true });
+          return original(...args);
+        };
+      }
+      syncBuiltinESMExports();`;
+    const input: SurfaceReportInput = {
+      options: { root, framework: "auto", extends: ["auto", "vite/strict"], rules: secretRule },
+      vite: { inventory: { root }, evidence: {} },
+      presentation: { format: "json", reader: "agent" },
+    };
+    const worker = new Worker(new URL("../../dist/plugin-worker.mjs", import.meta.url), {
+      workerData: input,
+      execArgv: ["--import", `data:text/javascript,${encodeURIComponent(announceCalls)}`],
+    });
+    const messages: string[] = [];
+    worker.on("message", (message: object) => messages.push(...Object.keys(message)));
+    await once(worker, "exit");
+
+    expect(messages).toEqual(["enableCompileCache", "outcome", "fsyncSync"]);
+  });
+});
 
 test("warn mode logs serve-mode Diagnostics as warnings", async () => {
   await withProject(async (root) => {
