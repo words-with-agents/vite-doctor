@@ -207,6 +207,14 @@ import { useState } from './local-state'
     ]);
   });
 
+  test("reports calls that spell useState with an escape", async () => {
+    const diagnostics = await run({
+      "app/pages/a.vue": page("useState('count', () => 0)"),
+      "app/pages/b.vue": page(String.raw`use\u0053tate('count', () => 1)`),
+    });
+    expect(diagnostics).toHaveLength(1);
+  });
+
   test("keeps explicit #imports but ignores implicit calls when auto-import is disabled", async () => {
     const diagnostics = await run({
       ".nuxt/doctor.manifest.json": JSON.stringify({
