@@ -382,7 +382,8 @@ export async function runManifestRules(session: ScanSession): Promise<void> {
       }
       const release = pinSourceFile(file);
       try {
-        await loadSourceFile(file);
+        // Most of these Rules never read the file, so a pinned file parses on first access.
+        if (sourceShape(file) === undefined) await loadSourceFile(file);
         const before = projectSnapshot(session.project);
         const reportedBefore = session.diagnostics.length;
         const run = createRuleRun(session, file, rule, rule.meta.execution, undefined, project);
