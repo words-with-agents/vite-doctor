@@ -234,9 +234,11 @@ export class ShadcnLinter {
       ...applyInlineConfig(code, config.plugin, rules),
     ];
     const visitors: Visitor[] = [];
-    code.templateListeners = [];
+    const templateListeners: Visitor[] = [];
+    code.templateListeners = templateListeners;
     try {
       for (const [id, { rule, options, severity }] of rules) {
+        const earlier = templateListeners.length;
         const visitor = rule.create({
           id,
           options,
@@ -250,13 +252,15 @@ export class ShadcnLinter {
           getCwd: () => input.cwd,
           report: (descriptor) => messages.push(toMessage(code, id, rule, severity, descriptor)),
         });
-        const unsupported = Object.keys(visitor).find((selector) => !/^[A-Za-z]+$/.test(selector));
+        const unsupported = [visitor, ...templateListeners.slice(earlier)]
+          .flatMap((listeners) => Object.keys(listeners))
+          .find((selector) => !/^[A-Za-z]+$/.test(selector));
         if (unsupported)
           throw new Error(`Selector ${unsupported} of ${id} is not supported by the Doctor runner`);
         visitors.push(visitor);
       }
       visit(code.nodes, visitors);
-      visit(code.templateNodes, code.templateListeners);
+      visit(code.templateNodes, templateListeners);
     } finally {
       code.templateListeners = undefined;
     }
