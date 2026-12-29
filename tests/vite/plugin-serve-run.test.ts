@@ -3,7 +3,14 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
-import { build, createServer, type InlineConfig, type Logger, type ViteDevServer } from "vite";
+import {
+  build,
+  createServer,
+  type InlineConfig,
+  type Logger,
+  type Plugin,
+  type ViteDevServer,
+} from "vite";
 import { expect, test, vi } from "vite-plus/test";
 import type { DoctorExtension } from "../../src/extension.ts";
 import type { SurfaceReportInput } from "../../src/plugin-run.ts";
@@ -307,28 +314,37 @@ test("a serve-mode Doctor Run resolves imports without adding packages to the de
       [
         'import { parse } from "tool-only";',
         'import { boundary } from "@/boundary";',
+        'import { hidden } from "#app/hidden";',
         "interface Config { port: number }",
         "export const read = (text: string) => parse(text) as Config;",
         "export const cast = (input: unknown) => boundary(input) as Config;",
+        "export const castHidden = (input: unknown) => hidden(input) as Config;",
         "",
       ].join("\n"),
     );
+    await writeFile(join(root, "hidden.ts"), "export const hidden = (v: unknown) => v;\n");
+    const scanSkippingAlias: Plugin = {
+      name: "fixture-scan-skipping-alias",
+      resolveId(source, _importer, options) {
+        if ("scan" in options && options.scan) return;
+        if (source === "#app/hidden") return join(root, "hidden.ts");
+      },
+    };
     const rule = "typescript/evidence/no-identity-helper-assertion";
     const { logger, logs } = captureLogger();
-    const server = await createServer(
-      serveConfig(
-        root,
-        logger,
-        { rules: rule, config: { rules: { [rule]: "error" } }, format: "text" },
-        { optimizeDeps: {}, resolve: { alias: { "@": root } } },
-      ),
+    const config = serveConfig(
+      root,
+      logger,
+      { rules: rule, config: { rules: { [rule]: "error" } }, format: "text" },
+      { optimizeDeps: {}, resolve: { alias: { "@": root } } },
     );
+    config.plugins!.unshift(scanSkippingAlias);
+    const server = await createServer(config);
     try {
       await server.listen();
-      await vi.waitFor(
-        () => expect([...logs.warn, ...logs.error].join("\n")).toContain("`boundary`"),
-        { timeout: 15_000 },
-      );
+      const report = () => [...logs.warn, ...logs.error].join("\n");
+      await vi.waitFor(() => expect(report()).toContain("`boundary`"), { timeout: 15_000 });
+      expect(report()).toContain("`hidden`");
       const { metadata } = server.environments.client.depsOptimizer!;
       expect(Object.keys({ ...metadata.optimized, ...metadata.discovered })).toEqual([]);
     } finally {

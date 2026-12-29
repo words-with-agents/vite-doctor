@@ -176,7 +176,13 @@ export class ServeDoctorRun {
     const resolveImport: HostImportResolver = async (source, importer) => {
       const ids = await Promise.all(
         Object.values(this.server.environments).map(async (environment) => {
-          const result = await environment.pluginContainer.resolveId(source, importer, LOOKUP_ONLY);
+          const { depsOptimizer, pluginContainer } = environment;
+          // Some plugins skip their aliases in a scan, so it only rules out packages, which no Rule reads.
+          if (depsOptimizer) {
+            const scanned = await pluginContainer.resolveId(source, importer, SCAN);
+            if (scanned?.id.includes("/node_modules/")) return undefined;
+          }
+          const result = await pluginContainer.resolveId(source, importer);
           return result && !result.external ? result.id : undefined;
         }),
       );
@@ -323,7 +329,7 @@ const HOT_UPDATE_DEBOUNCE_MS = 100;
  * A plain resolve adds each package it finds to Vite's dependency optimizer, which can reload the
  * page for a package the app never loads. Vite's own scanner passes `scan`, missing from its types.
  */
-const LOOKUP_ONLY = { isEntry: false, scan: true };
+const SCAN = { isEntry: false, scan: true };
 const SOURCE_FILE = /\.(?:vue|[cm]?[jt]sx?|mdc?)$/;
 const IGNORED_DIRECTORIES = new Set(["node_modules", ".git"]);
 
