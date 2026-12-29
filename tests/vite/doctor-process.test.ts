@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
@@ -155,14 +156,15 @@ test.for<[string, (socket: Socket) => void]>([
   ],
 ])("Doctor runs directly when its process %s", async ([, drop]) => {
   const root = await fixture(viteErrorFixture());
-  const socket = join(root, "drop.sock");
+  const { directory, socket } = doctorProcessPaths(root);
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
   let connections = 0;
   const server = createServer((peer) => {
     connections++;
     peer.on("error", () => {});
     drop(peer);
   });
-  await new Promise<void>((resolve) => server.listen(socket, resolve));
+  await once(server.listen(socket), "listening");
   try {
     const code = await runThroughDoctorProcess(["."], root, {
       // More than a socket buffers, so the request is still being sent when the peer leaves.
