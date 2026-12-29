@@ -1,7 +1,7 @@
 import { basename, dirname, extname, join, relative, resolve } from "pathe";
 import type { Declaration } from "oxc-parser";
 import { createRule, type ImportGraph, type RuleContext } from "../../../core/index.js";
-import { readTsconfigPaths } from "../../../core/internal/project-aliases.js";
+import { readTsconfigPaths, type PathLookup } from "../../../core/internal/project-aliases.js";
 import { recordMissingTypeScript } from "../../../core/internal/project-typescript.js";
 import { parseScript } from "../../../core/internal/script.js";
 import { owningWorkspacePackage } from "../../../core/internal/workspace-packages.js";
@@ -466,13 +466,15 @@ function tsconfigPathsKey(ctx: RuleContext): string {
   return `vite:barrel-tsconfig-paths:${ctx.project.root}`;
 }
 
-function tsconfigPaths(ctx: RuleContext): ReturnType<typeof readTsconfigPaths> {
+function tsconfigPaths(ctx: RuleContext): PathLookup {
   const key = tsconfigPathsKey(ctx);
-  let paths = ctx.cache.get<ReturnType<typeof readTsconfigPaths>>(key);
+  let paths = ctx.cache.get<PathLookup>(key);
   if (!paths) {
-    paths = readTsconfigPaths(ctx.fs, ctx.project.root, true, () =>
-      recordMissingTypeScript(ctx.project, ctx.file.path),
-    );
+    paths = readTsconfigPaths(ctx.fs, ctx.project.root, true);
+    if (!paths) {
+      recordMissingTypeScript(ctx.project, ctx.file.path);
+      paths = () => null;
+    }
     ctx.cache.set(key, paths);
   }
   return paths;

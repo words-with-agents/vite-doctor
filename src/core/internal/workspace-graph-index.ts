@@ -2,7 +2,7 @@
 import { isAbsolute } from "node:path";
 import { dirname, relative, resolve } from "pathe";
 import type { FileFacts, RuleFileSystem, VirtualRootNode } from "../primitives.js";
-import { projectAliases } from "./project-aliases.js";
+import { projectAliases, type PathLookup } from "./project-aliases.js";
 import { recordMissingTypeScript } from "./project-typescript.js";
 import { sourcePath } from "./nuxt-import-paths.js";
 import type { ScanSession } from "./scan-session.js";
@@ -31,7 +31,8 @@ export function createGraphIndex(session: ScanSession, fs: RuleFileSystem): Grap
   const resolved = new Map<string, number | undefined>();
   const directories = new Map<string, string>();
   const aliasKeys = new WeakMap<Record<string, string>, string[]>();
-  const aliasesByRoot = new Map<string, ReturnType<typeof projectAliases>>();
+  const aliasesByRoot = new Map<string, PathLookup>();
+  const tsconfigPathsByRoot = new Map<string, PathLookup>();
   const manifestAliases = new WeakMap<Record<string, string>, Array<[string, string]>>();
   let packageDeps: PackageDependencyFacts | undefined;
 
@@ -93,6 +94,7 @@ export function createGraphIndex(session: ScanSession, fs: RuleFileSystem): Grap
         fs,
         hasViteConfig ? owner : project.root,
         hasTsconfig ? owner : project.root,
+        tsconfigPathsByRoot,
         () => recordMissingTypeScript(session.project, relative(session.root, from.path)),
       );
       aliasesByRoot.set(owner, aliases);
