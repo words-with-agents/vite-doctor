@@ -200,6 +200,32 @@ const date = useLocalDate(Date.now(), { year: 'numeric' })
   ).toEqual(["Direct.server.vue", "Header.vue"]);
 });
 
+test("each server component is judged by its own mounts when many share a page", async () => {
+  const names = ["Island", "Dynamic", "Aliased", "Imported", "Unmounted", "Ambiguous"];
+  const components = names.map((name) => ({
+    name,
+    file: `app/components/${name}.server.vue`,
+    mode: "server" as const,
+  }));
+  const files = Object.fromEntries(components.map(({ file }) => [file, clock]));
+  expect(
+    await findings({
+      ...files,
+      ".nuxt/doctor.manifest.json": registrations([
+        ...components,
+        { name: "OtherName", file: "app/components/Aliased.server.vue", mode: "server" },
+        { name: "Ambiguous", file: "app/components/Plain.vue", mode: "all" },
+      ]),
+      "app/components/Plain.vue": "<template><p>Hello</p></template>",
+      "app/pages/index.vue": `<script setup>
+import { Dynamic } from "#components"
+import Direct from "../components/Imported.server.vue"
+</script>
+<template><Island /><component :is="Dynamic" /><Aliased /><OtherName /><Imported /><Direct /><Ambiguous /></template>`,
+    }),
+  ).toEqual(["Ambiguous.server.vue", "Imported.server.vue", "Unmounted.server.vue"]);
+});
+
 test("a source-only server suffix does not prove island registration", async () => {
   expect(
     await findings({

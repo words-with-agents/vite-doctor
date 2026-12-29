@@ -212,27 +212,55 @@ function rendersOnlyAsIsland(ctx: RuleContext, mounts: ReturnType<typeof compone
   if (!target || target.hasUntrackedImporter || mounts.hasUnknownMount(file)) return false;
   const manifest = ctx.project.nuxt?.manifest;
   if (!manifest?.componentIslands || !manifest.resolvedComponents) return false;
-  const names = new Set(
-    manifest.resolvedComponents
-      .filter((entry) => resolve(ctx.project.root, entry.file) === file)
-      .map((entry) => pascalCase(entry.name)),
-  );
-  if (!names.size) return false;
-  let registered = false;
-  for (const component of mounts.graph.components.values()) {
-    for (const edge of component.dynamicRenders ?? []) {
-      if (edge.target !== file) continue;
-      if (edge.nuxtMode !== "server") return false;
-      registered = true;
-    }
+  return islandOnlyFiles(ctx, mounts.graph, manifest.resolvedComponents).has(file);
+}
+
+const islandsByGraph = new WeakMap<
+  ComponentUsageGraph,
+  WeakMap<Registrations, ReadonlySet<string>>
+>();
+
+function islandOnlyFiles(
+  ctx: RuleContext,
+  graph: ComponentUsageGraph,
+  registrations: Registrations,
+) {
+  let byRegistrations = islandsByGraph.get(graph);
+  if (!byRegistrations) islandsByGraph.set(graph, (byRegistrations = new WeakMap()));
+  let files = byRegistrations.get(registrations);
+  if (!files) {
+    files = collectIslandOnlyFiles(ctx.project.root, graph, registrations);
+    byRegistrations.set(registrations, files);
+  }
+  return files;
+}
+
+function collectIslandOnlyFiles(
+  root: string,
+  graph: ComponentUsageGraph,
+  registrations: Registrations,
+): ReadonlySet<string> {
+  const mounted = new Set<string>();
+  const mountedElsewhere = new Set<string>();
+  const unresolvedNames = new Set<string>();
+  for (const component of graph.components.values()) {
+    for (const edge of component.dynamicRenders ?? [])
+      (edge.nuxtMode === "server" ? mounted : mountedElsewhere).add(edge.target);
     for (const edge of component.renders) {
-      if (edge.unresolvedNuxtName && names.has(edge.unresolvedNuxtName)) return false;
-      if (edge.target !== file) continue;
-      if (edge.resolvedBy !== "nuxt-components" || edge.nuxtMode !== "server") return false;
-      registered = true;
+      if (edge.unresolvedNuxtName) unresolvedNames.add(edge.unresolvedNuxtName);
+      if (!edge.target) continue;
+      const island = edge.resolvedBy === "nuxt-components" && edge.nuxtMode === "server";
+      (island ? mounted : mountedElsewhere).add(edge.target);
     }
   }
-  return registered;
+  const files = new Set<string>();
+  for (const { name, file } of registrations) {
+    const path = resolve(root, file);
+    if (unresolvedNames.has(pascalCase(name))) mountedElsewhere.add(path);
+    if (mounted.has(path)) files.add(path);
+  }
+  for (const file of mountedElsewhere) files.delete(file);
+  return files;
 }
 
 function mayOverridePortal(usage: ComponentUsageFact) {
