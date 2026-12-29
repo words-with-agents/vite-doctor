@@ -1,8 +1,9 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { basename, dirname, relative, resolve } from "pathe";
-import type { ViteDevServer } from "vite";
+import type { Plugin, ViteDevServer } from "vite";
 import type { DoctorExtensionInput } from "./core/index.js";
 import type { HostImportResolver } from "./core/internal/host-imports.js";
 import { isNestedProjectMarker } from "./core/internal/nested-projects.js";
@@ -177,12 +178,10 @@ export class ServeDoctorRun {
       const ids = await Promise.all(
         Object.values(this.server.environments).map(async (environment) => {
           const { depsOptimizer, pluginContainer } = environment;
-          // Some plugins skip their aliases in a scan, so it only rules out packages, which no Rule reads.
-          if (depsOptimizer) {
-            const scanned = await pluginContainer.resolveId(source, importer, SCAN);
-            if (scanned?.id.includes("/node_modules/")) return undefined;
-          }
-          const result = await pluginContainer.resolveId(source, importer);
+          const lookup = () => pluginContainer.resolveId(source, importer);
+          const result = await (depsOptimizer
+            ? withoutDiscovery(environment.plugins, lookup)
+            : lookup());
           return result && !result.external ? result.id : undefined;
         }),
       );
@@ -325,11 +324,41 @@ function emptyChanges() {
 
 const WATCHED_EVENTS = ["add", "change", "unlink"] as const;
 const HOT_UPDATE_DEBOUNCE_MS = 100;
-/**
- * A plain resolve adds each package it finds to Vite's dependency optimizer, which can reload the
- * page for a package the app never loads. Vite's own scanner passes `scan`, missing from its types.
- */
-const SCAN = { isEntry: false, scan: true };
+
+const doctorLookup = new AsyncLocalStorage<{ active: boolean }>();
+const guarded = new WeakSet<Plugin>();
+const resolvers = new Set([
+  "vite:pre-alias",
+  "vite:resolve",
+  "vite:resolve-dev",
+  "builtin:vite-resolve",
+]);
+
+// Only Vite's own resolvers should see scan mode. User plugins need normal alias
+// resolution, including nested this.resolve calls, while app requests run concurrently.
+async function withoutDiscovery<T>(
+  plugins: readonly Plugin[],
+  lookup: () => Promise<T>,
+): Promise<T> {
+  for (const plugin of plugins) {
+    const hook = plugin.resolveId;
+    if (!hook || !resolvers.has(plugin.name) || guarded.has(plugin)) continue;
+    const handler = typeof hook === "function" ? hook : hook.handler;
+    const resolveId: typeof handler = function (source, importer, options) {
+      const lookupOptions = doctorLookup.getStore()?.active ? { ...options, scan: true } : options;
+      return handler.call(this, source, importer, lookupOptions);
+    };
+    plugin.resolveId = typeof hook === "function" ? resolveId : { ...hook, handler: resolveId };
+    guarded.add(plugin);
+  }
+  const scope = { active: true };
+  try {
+    return await doctorLookup.run(scope, lookup);
+  } finally {
+    scope.active = false;
+  }
+}
+
 const SOURCE_FILE = /\.(?:vue|[cm]?[jt]sx?|mdc?)$/;
 const IGNORED_DIRECTORIES = new Set(["node_modules", ".git"]);
 

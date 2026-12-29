@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
@@ -308,25 +308,36 @@ test("a serve-mode Doctor Run resolves imports without adding packages to the de
       join(root, "node_modules/tool-only/index.js"),
       "export const parse = (text) => JSON.parse(text);\n",
     );
+    await cp(join(root, "node_modules/tool-only"), join(root, "node_modules/shadowed"), {
+      recursive: true,
+    });
     await writeFile(join(root, "boundary.ts"), "export const boundary = (v: unknown) => v;\n");
     await writeFile(
       join(root, "tool.ts"),
       [
         'import { parse } from "tool-only";',
         'import { boundary } from "@/boundary";',
+        'import { parse as delegated } from "#tool";',
+        'import { shadowed } from "shadowed";',
         'import { hidden } from "#app/hidden";',
         "interface Config { port: number }",
         "export const read = (text: string) => parse(text) as Config;",
         "export const cast = (input: unknown) => boundary(input) as Config;",
+        "export const readMore = (text: string) => delegated(text) as Config;",
+        "export const castShadow = (input: unknown) => shadowed(input) as Config;",
         "export const castHidden = (input: unknown) => hidden(input) as Config;",
         "",
       ].join("\n"),
     );
     await writeFile(join(root, "hidden.ts"), "export const hidden = (v: unknown) => v;\n");
+    await writeFile(join(root, "shadow.ts"), "export const shadowed = (v: unknown) => v;\n");
     const scanSkippingAlias: Plugin = {
       name: "fixture-scan-skipping-alias",
+      enforce: "pre",
       resolveId(source, _importer, options) {
         if ("scan" in options && options.scan) return;
+        if (source === "#tool") return this.resolve("tool-only", _importer);
+        if (source === "shadowed") return join(root, "shadow.ts");
         if (source === "#app/hidden") return join(root, "hidden.ts");
       },
     };
@@ -345,8 +356,11 @@ test("a serve-mode Doctor Run resolves imports without adding packages to the de
       const report = () => [...logs.warn, ...logs.error].join("\n");
       await vi.waitFor(() => expect(report()).toContain("`boundary`"), { timeout: 15_000 });
       expect(report()).toContain("`hidden`");
+      expect.soft(report()).toContain("`shadowed`");
       const { metadata } = server.environments.client.depsOptimizer!;
       expect(Object.keys({ ...metadata.optimized, ...metadata.discovered })).toEqual([]);
+      await server.environments.client.pluginContainer.resolveId("#tool", join(root, "tool.ts"));
+      expect({ ...metadata.optimized, ...metadata.discovered }).toHaveProperty("tool-only");
     } finally {
       await server.close();
     }
