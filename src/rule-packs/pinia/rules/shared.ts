@@ -7,7 +7,7 @@ import { parseSfcFile, parseVueScriptsResult } from "../../../core/internal/sfc.
 // oxlint-disable-next-line no-restricted-imports -- walks the project tree, so the Rules that call it declare cacheScope "none".
 import { defaultScanFiles } from "../../../core/internal/source-inventory.js";
 import { matchesPattern } from "../../../core/internal/auto-import-edges.js";
-import { owningWorkspacePackage } from "../../../core/internal/workspace-packages.js";
+import { workspacePackageOfFile } from "../../../core/internal/workspace-packages.js";
 import { getNodeVisitorKeys } from "../../../core/internal/visitor-keys.js";
 import {
   isNode,
@@ -632,6 +632,5 @@ export function nuxtForPackage(ctx: RuleContext, ownPackage: string) {
 }
 
 export function packageRoot(ctx: RuleContext, file: string): string {
-  const { root, workspacePackages = [] } = ctx.project;
-  return resolve(root, owningWorkspacePackage(workspacePackages, relative(root, file)));
+  return resolve(ctx.project.root, workspacePackageOfFile(ctx.project, file));
 }

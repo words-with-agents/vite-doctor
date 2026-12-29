@@ -39,6 +39,8 @@ export function storeResolver<S extends StoreDefinition>(
     resolutions: host ? [host] : importResolutionEvidence(vite),
     resolveImport: vite && typeof vite === "object" ? hostImportResolvers.get(vite) : undefined,
     resolvedImports: new Map(),
+    moduleFiles: new Map(),
+    exports: new Map(),
     frameworks: new Map(
       ctx.project.workspacePackages?.map((item) => [
         resolve(ctx.project.root, item.root),
@@ -61,6 +63,8 @@ export function storeResolver<S extends StoreDefinition>(
     resolveUse: (file: string, target: SetupStoreUseTarget) => resolveUse(state, file, target),
     registeredNames: (file: string, store: LocatedStore<S>) => registeredNames(state, file, store),
     prepareUse: (from: string, target: SetupStoreUseTarget) => prepareUse(state, from, target),
+    /** Preparing a use records host resolutions that later uses read, so none can be skipped. */
+    preparesUses: state.resolveImport !== undefined,
   };
 }
 
@@ -107,8 +111,6 @@ function resolveUse<S extends StoreDefinition>(
   file: string,
   target: SetupStoreUseTarget,
 ): { store: LocatedStore<S>; byName: boolean } | undefined {
-  const ownPackage = packageRoot(state.ctx, file);
-  const nuxt = nuxtForPackage(state.ctx, ownPackage);
   if (target.kind === "local") {
     const store = state.byFile
       .get(file)
@@ -120,6 +122,8 @@ function resolveUse<S extends StoreDefinition>(
     const store = imported && exported(state, imported, target.name);
     return store ? { store, byName: false } : undefined;
   }
+  const ownPackage = packageRoot(state.ctx, file);
+  const nuxt = nuxtForPackage(state.ctx, ownPackage);
   if (target.kind === "auto-import" && nuxt?.autoImportEnabled === false) return undefined;
   if (nuxt?.autoImportsAuthoritative) {
     const registration = nuxtValueImport(nuxt, target.name);
