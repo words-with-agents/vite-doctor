@@ -62,7 +62,7 @@ function move(step: number) {
 function choose() {
   const item = results.value[active.value];
   if (!item) return;
-  leaveSearch();
+  leaveSearch(item.path);
   return navigateTo(item.path);
 }
 
@@ -70,8 +70,11 @@ watch(query, () => {
   active.value = 0;
   dialog.value?.querySelector("#results")?.scrollTo(0, 0);
 });
-function leaveSearch() {
-  list.value = { filter: "" };
+function leaveSearch(path: string) {
+  if (path === location.pathname) {
+    history.replaceState({ ...history.state, diagnosticFilter: "" }, "");
+    list.value = { pack: list.value.pack, filter: "" };
+  } else list.value = { filter: "" };
   emit("close");
 }
 
@@ -96,22 +99,23 @@ onBeforeUnmount(() => dialog.value?.close());
         ref="input"
         v-model="query"
         type="search"
-        placeholder="Search guides and diagnostics..."
-        aria-label="Search guides and diagnostics"
+        placeholder="Docs, codes or report links"
+        aria-label="Search docs, codes or report links"
         role="combobox"
         aria-controls="results"
-        aria-expanded="true"
+        :aria-expanded="results.length > 0"
         :aria-activedescendant="results.length ? 'match-' + active : undefined"
         autocomplete="off"
         @keydown.down.prevent="move(1)"
         @keydown.up.prevent="move(-1)"
         @keydown.enter.prevent="choose"
+        @keydown.esc.prevent="dialog?.close()"
       />
-      <button aria-label="Close search" @click="emit('close')">
+      <button type="button" aria-label="Close search" @click="emit('close')">
         <UIcon mode="svg" name="i-lucide-x" />
       </button>
     </div>
-    <div id="results" role="listbox" aria-label="Results">
+    <div v-show="results.length" id="results" role="listbox" aria-label="Results">
       <NuxtLink
         v-for="(item, index) in results"
         :id="'match-' + index"
@@ -122,18 +126,24 @@ onBeforeUnmount(() => dialog.value?.close());
         tabindex="-1"
         no-prefetch
         @pointermove="active = index"
-        @click="leaveSearch"
+        @click="leaveSearch(item.path)"
       >
         <code v-if="item.code" class="finder-code">{{ item.code }}</code>
         <UIcon v-else mode="svg" :name="item.icon" />
         <span class="finder-title">{{ item.label }}</span>
         <UIcon v-if="index === active" mode="svg" name="i-lucide-corner-down-left" />
       </NuxtLink>
-      <p v-if="!results.length" role="status">No results found.</p>
     </div>
+    <p role="status">
+      <template v-if="!results.length"
+        >No matches. Try a code like NUXT0026 or fewer words.</template
+      >
+    </p>
     <footer>
-      <span><kbd>↑</kbd> <kbd>↓</kbd> Navigate</span><span><kbd>↵</kbd> Open</span
-      ><span><kbd>Esc</kbd> Close</span>
+      <template v-if="results.length">
+        <span><kbd>↑</kbd> <kbd>↓</kbd> Navigate</span><span><kbd>↵</kbd> Open</span>
+      </template>
+      <span><kbd>Esc</kbd> Close</span>
     </footer>
   </dialog>
 </template>

@@ -50,8 +50,8 @@ const { data: downloads } = useFetch("/api/downloads", { server: false });
             <div class="copy">
               <h1>Stop telling your agent which API <em>your stack</em> uses.</h1>
               <p class="sub">
-                Paste one prompt into Claude Code, Cursor or Codex. Your agent checks your Vite, Vue
-                or Nuxt repo, fixes what it finds, and reruns.
+                Paste the prompt into Claude Code, Cursor or Codex. Your agent runs Vite Doctor to
+                find and fix issues like duplicate requests in Nuxt.
               </p>
               <HomeQuickStart />
             </div>

@@ -3,14 +3,11 @@
     <div class="frame">
       <div class="final-cta-inner">
         <div class="section-head final-cta-head">
-          <h2>Leave the agent working. <em>Merge what it ships.</em></h2>
-          <p>
-            Paste one prompt into Claude Code, Cursor or Codex. Your agent runs Vite Doctor, fixes
-            what applies, and reruns.
-          </p>
+          <h2>Check <em>your project</em>.</h2>
+          <p>Paste the prompt into your coding agent, or run the command from your project root.</p>
         </div>
         <HomeQuickStart />
-        <p class="next">Free, MIT, no install.</p>
+        <p class="next">Free and open source under the MIT license.</p>
       </div>
       <figure class="term final-cta-term">
         <pre class="final-cta-out"><span class="cmd">$ npx vite-doctor . --since main</span>
@@ -35,8 +32,9 @@ Summary
     <div class="frame">
       <AppHeaderLogo class="logo" />
       <nav aria-label="Footer">
-        <NuxtLink to="/cli">Get started</NuxtLink><NuxtLink to="/vite">Rule Packs</NuxtLink
-        ><NuxtLink to="/diagnostics">Diagnostics</NuxtLink><NuxtLink to="/cli">CLI</NuxtLink
+        <NuxtLink to="/cli">CLI guide</NuxtLink><NuxtLink to="/vite">Vite guide</NuxtLink
+        ><NuxtLink to="/diagnostics">Diagnostics</NuxtLink
+        ><NuxtLink to="/cli/commands">Commands</NuxtLink
         ><a href="https://github.com/words-with-agents/vite-doctor" target="_blank" rel="noopener"
           >GitHub</a
         ><a href="https://www.npmjs.com/package/vite-doctor" target="_blank" rel="noopener">npm</a>

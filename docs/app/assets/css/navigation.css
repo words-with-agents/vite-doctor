@@ -505,6 +505,18 @@
   margin-top: 20px;
   color: var(--muted);
 }
+#directory .found button {
+  display: block;
+  min-height: 44px;
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#directory .found button:focus-visible,
+.finder-top button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
 .ref-meta {
   display: flex;
   gap: 12px;
@@ -613,6 +625,7 @@
   min-height: 44px;
 }
 #directory .code-list a {
+  overflow-wrap: anywhere;
   grid-template-columns: 96px 1fr 85px 18px;
   gap: 14px;
   padding: 15px 10px;
@@ -685,6 +698,7 @@ body:has(#finder[open], #docs-drawer[open]) {
   color: var(--muted);
 }
 .finder-top {
+  padding: 6px 6px 6px 16px;
   border-bottom: var(--border);
 }
 #finder .finder-top input {
@@ -692,8 +706,14 @@ body:has(#finder[open], #docs-drawer[open]) {
   color: var(--ink);
   outline: none;
 }
+.finder-top:focus-within {
+  border-color: var(--blue);
+}
 .finder-top button {
-  padding: 6px;
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 6px;
 }
 #finder input::-webkit-search-cancel-button {
@@ -706,6 +726,7 @@ body:has(#finder[open], #docs-drawer[open]) {
   scrollbar-width: thin;
 }
 #results a {
+  min-height: 44px;
   display: grid;
   grid-template-columns: auto 1fr 18px;
   gap: 12px;
@@ -716,10 +737,10 @@ body:has(#finder[open], #docs-drawer[open]) {
 #results a svg {
   color: var(--muted);
 }
-#results :is(p, h3) {
+#finder > p:not(:empty) {
   font-size: 13px;
   font-weight: 400;
-  padding: 9px 12px;
+  padding: 12px 16px;
   color: var(--muted);
 }
 #results a[aria-selected="true"] {

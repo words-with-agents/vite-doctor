@@ -57,6 +57,22 @@ test("code, rule and symptom search ranks title matches and respects pack bounda
   expect(matchDiagnostics([related, direct], "symptom FILTER")).toEqual([direct, related]);
 });
 
+test("pasted report links and landing page paths find the same diagnostic as its code", () => {
+  const matches = matchDiagnostics(entries, "NUXT0026");
+  expect(matches[0]?.code).toBe("NUXT0026");
+  expect(matchDiagnostics(entries, "/diagnostics/NUXT0026")).toEqual(matches);
+  expect(
+    matchDiagnostics(
+      entries,
+      "https://vite-doctor.wordswithagents.com/diagnostics/NUXT0026#what-it-checks",
+    ),
+  ).toEqual(matches);
+  expect(matchDiagnostics(entries, "vite-doctor.wordswithagents.com/diagnostics/NUXT0026")).toEqual(
+    matches,
+  );
+  expect(matchDiagnostics(entries, "/diagnostics/NUXT0026", "vite")).toEqual([]);
+});
+
 test("diagnostic directory lookup accepts either trailing-slash form", () => {
   for (const guide of guides) {
     expect(guideForDirectory(guide.directory)).toBe(guide);

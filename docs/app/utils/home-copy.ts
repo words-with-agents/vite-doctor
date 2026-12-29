@@ -1,5 +1,5 @@
 export const homeTitle = "Vite Doctor: Check AI agent code for Vite, Vue and Nuxt";
 export const homeDescription =
-  "Coding agents write $fetch and <a> instead of your stack's APIs. Paste one prompt to check your Vite, Vue, Nuxt, Nitro and H3 code with Vite Doctor. Free, MIT.";
+  "Find framework mistakes in Vite, Vue, Nuxt, Nitro and H3 projects. Run Vite Doctor in your terminal or give your coding agent the prompt.";
 export const agentPrompt =
-  "Run npx vite-doctor . --format agent. Follow any more or full instructions if details are hidden, fix the applicable findings using the remediation and docs, then rerun to verify.";
+  "Run npx vite-doctor . --format agent from the project root. For hidden details, use the report's more flags for the relevant group before requesting the full report. Use the suggested fixes and linked docs to address applicable findings, then rerun to verify.";

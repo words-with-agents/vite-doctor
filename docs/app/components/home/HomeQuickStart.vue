@@ -18,7 +18,7 @@ const manager = ref<keyof typeof commands>("npm");
     <div class="start-actions">
       <HomeCopyCommand />
       <NuxtLink v-if="!expanded" to="/cli"
-        >Get started <UIcon mode="svg" name="i-lucide-arrow-right"
+        >CLI guide <UIcon mode="svg" name="i-lucide-arrow-right"
       /></NuxtLink>
     </div>
     <div class="terminal-command">
