@@ -4,6 +4,7 @@ import type { DoctorConfig } from "../config.js";
 import type {
   Diagnostic,
   FixEdit,
+  DoctorRule,
   DoctorRunResult,
   DoctorSeverity,
   DoctorFramework,
@@ -98,16 +99,16 @@ export async function applyPolicyFilters(
   );
   session.diagnostics = groupSites(result.diagnostics);
   session.suppressedDiagnostics = result.suppressedDiagnostics;
-  if (session.options.baseline)
-    settleBaselineTotals(session, result, beforeOverlapSelection, fingerprintAt);
-  for (const baseline of result.currentBaselines)
-    reportResolvedBaselineEntries(
+  if (session.options.baseline) {
+    const resolvedEntries = resolvedBaselineEntries(
       session,
-      baseline,
       beforeOverlapSelection,
       fingerprintAt,
       result.matchedBudgets,
     );
+    settleBaselineTotals(session, result, resolvedEntries);
+    reportResolvedBaselineEntries(session, result.currentBaselines, resolvedEntries);
+  }
   for (const diagnostic of [...session.diagnostics, ...session.suppressedDiagnostics])
     delete (diagnostic as AnchoredDiagnostic).fingerprintAnchor;
   return { affectedFileCount, baselineSelection: result.baselineSelection };
@@ -288,81 +289,86 @@ function isCompleteRun(session: ScanSession): boolean {
 }
 
 type ResolvedBaselineEntry = BaselineEntry & { ruleId: string; file: string };
+type ResolvedBaselineEntries = (
+  baseline: Baseline,
+  projectScoped: boolean,
+) => ResolvedBaselineEntry[];
 
 // A missing fingerprint only proves resolution when a full run covered the recorded file,
 // or proved that the file or required syntax is gone. For Rules that execute or report across
 // files, the baseline location alone does not identify the inputs needed to reproduce the finding,
 // so only count their entries when the run has no known gaps in project coverage.
+// A run can have one baseline per workspace package, so they share the project-wide lookups.
 function resolvedBaselineEntries(
   session: ScanSession,
-  baseline: Baseline,
   emittedDiagnostics: Diagnostic[],
-  projectScoped: boolean,
   fingerprintAt: BaselineFingerprint,
   matchedBudgets: ReadonlySet<string>,
-): ResolvedBaselineEntry[] {
-  const { root } = session;
-  const { projectRoot } = baseline;
-  const reported = new Set(
-    emittedDiagnostics.map((diagnostic) => fingerprintAt(diagnostic, projectRoot)),
-  );
-  const coverage = ruleCoverage(session);
-  const coversProjectInputs =
-    projectScoped &&
-    root === projectRoot &&
-    session.config.include === undefined &&
-    !session.config.exclude?.length &&
-    !session.hasGitIgnoredSources &&
-    !session.project.evidenceGaps?.length;
-  const rules = new Map(session.enabledRules.map((rule) => [rule.meta.id, rule] as const));
-  return baseline.entries.filter((entry): entry is ResolvedBaselineEntry => {
-    const { fingerprint, ruleId, file } = entry;
-    if (
-      (entry.budget?.group === undefined && reported.has(fingerprint)) ||
-      matchedBudgets.has(fingerprint) ||
-      !ruleId ||
-      !file
-    )
-      return false;
-    const rule = rules.get(ruleId);
-    if (!rule || coverage.partial.has(ruleId) || !topLevelRuleConfig(session, ruleId).enabled)
-      return false;
-    const crossFile =
-      (rule.meta.execution ?? "file") !== "file" || rule.meta.reportScope === "project";
-    const path = resolve(projectRoot, file);
-    if (
-      (projectRoot !== root && !isPathInside(root, path)) ||
-      coverage.unproven.has(relative(root, path)) ||
-      !fileRuleConfig(session, ruleId, path).enabled
-    )
-      return false;
-    if (crossFile) return coversProjectInputs;
-    const handle = session.handlesByPath.get(path);
-    if (handle && isTestFileHandle(handle) && !analyzesTestFiles(rule)) return false;
-    return handle ? hasRuleSourceCoverage(rule, handle) : !existsSync(path);
-  });
+): ResolvedBaselineEntries {
+  let reported: { projectRoot: string; fingerprints: Set<string | undefined> } | undefined;
+  let lookups:
+    | { coverage: ReturnType<typeof ruleCoverage>; rules: Map<string, DoctorRule> }
+    | undefined;
+  return (baseline, projectScoped) => {
+    const { root } = session;
+    const { projectRoot } = baseline;
+    if (reported?.projectRoot !== projectRoot)
+      reported = {
+        projectRoot,
+        fingerprints: new Set(
+          emittedDiagnostics.map((diagnostic) => fingerprintAt(diagnostic, projectRoot)),
+        ),
+      };
+    const { fingerprints } = reported;
+    lookups ??= {
+      coverage: ruleCoverage(session),
+      rules: new Map(session.enabledRules.map((rule) => [rule.meta.id, rule])),
+    };
+    const { coverage, rules } = lookups;
+    const coversProjectInputs =
+      projectScoped &&
+      root === projectRoot &&
+      session.config.include === undefined &&
+      !session.config.exclude?.length &&
+      !session.hasGitIgnoredSources &&
+      !session.project.evidenceGaps?.length;
+    return baseline.entries.filter((entry): entry is ResolvedBaselineEntry => {
+      const { fingerprint, ruleId, file } = entry;
+      if (
+        (entry.budget?.group === undefined && fingerprints.has(fingerprint)) ||
+        matchedBudgets.has(fingerprint) ||
+        !ruleId ||
+        !file
+      )
+        return false;
+      const rule = rules.get(ruleId);
+      if (!rule || coverage.partial.has(ruleId) || !topLevelRuleConfig(session, ruleId).enabled)
+        return false;
+      const crossFile =
+        (rule.meta.execution ?? "file") !== "file" || rule.meta.reportScope === "project";
+      const path = resolve(projectRoot, file);
+      if (
+        (projectRoot !== root && !isPathInside(root, path)) ||
+        coverage.unproven.has(relative(root, path)) ||
+        !fileRuleConfig(session, ruleId, path).enabled
+      )
+        return false;
+      if (crossFile) return coversProjectInputs;
+      const handle = session.handlesByPath.get(path);
+      if (handle && isTestFileHandle(handle) && !analyzesTestFiles(rule)) return false;
+      return handle ? hasRuleSourceCoverage(rule, handle) : !existsSync(path);
+    });
+  };
 }
 
 function settleBaselineTotals(
   session: ScanSession,
   result: DiagnosticPolicyResult,
-  emittedDiagnostics: Diagnostic[],
-  fingerprintAt: BaselineFingerprint,
+  resolvedEntries: ResolvedBaselineEntries,
 ): void {
   const { recorded } = result;
   const provable = isCompleteRun(session) && recorded.every((baseline) => baseline.current);
-  const resolved = recorded.map((baseline) =>
-    provable
-      ? resolvedBaselineEntries(
-          session,
-          baseline,
-          emittedDiagnostics,
-          true,
-          fingerprintAt,
-          result.matchedBudgets,
-        )
-      : [],
-  );
+  const resolved = recorded.map((baseline) => (provable ? resolvedEntries(baseline, true) : []));
   session.baselineSummary = {
     recorded: recorded.reduce((sum, baseline) => sum + baseline.entries.length, 0),
     ...(provable ? { resolved: resolved.reduce((sum, entries) => sum + entries.length, 0) } : {}),
@@ -377,62 +383,59 @@ function settleBaselineTotals(
 
 function reportResolvedBaselineEntries(
   session: ScanSession,
-  baseline: Baseline,
-  emittedDiagnostics: Diagnostic[],
-  fingerprintAt: BaselineFingerprint,
-  moved: ReadonlySet<string>,
+  baselines: readonly Baseline[],
+  resolvedEntries: ResolvedBaselineEntries,
 ): void {
   const { root } = session;
   if (!isCompleteRun(session)) return;
   const ruleId = "doctor/baseline/resolved-entries";
-  const severity = configuredDiagnosticSeverity(session, ruleId, baseline.file, "info");
-  if (!severity) return;
-  const resolved = resolvedBaselineEntries(
-    session,
-    baseline,
-    emittedDiagnostics,
-    false,
-    fingerprintAt,
-    moved,
-  );
-  if (!resolved.length) return;
-  const path = relative(root, baseline.file) || baseline.file;
-  const findings = resolved.length === 1 ? "1 finding" : `${resolved.length} findings`;
-  const diagnostic = normalizeDiagnosticFromRuleCode({
-    ruleId,
-    severity,
-    category: "baseline",
-    file: baseline.file,
-    why: `Baseline "${path}" records ${findings} that this full Doctor Run no longer reports. While the entries stay, --new-only hides the same findings if they come back.`,
-    suggestion: `Delete only the fingerprints listed in this Diagnostic's evidence from "${path}". Leave the other entries in place and commit the updated baseline.`,
-    confidence: "proven",
-    analysisPhase: "manifest",
-    evidence: resolved.map((entry) => ({
-      kind: "manifest" as const,
-      summary: `${entry.ruleId} no longer reports fingerprint ${entry.fingerprint} in ${entry.file}.`,
-      file: resolve(baseline.projectRoot, entry.file),
-    })),
-  });
-  pushBaselineDiagnostic(session, diagnostic);
+  const diagnostics: Diagnostic[] = [];
+  for (const baseline of baselines) {
+    const severity = configuredDiagnosticSeverity(session, ruleId, baseline.file, "info");
+    if (!severity) continue;
+    const resolved = resolvedEntries(baseline, false);
+    if (!resolved.length) continue;
+    const path = relative(root, baseline.file) || baseline.file;
+    const findings = resolved.length === 1 ? "1 finding" : `${resolved.length} findings`;
+    const diagnostic = normalizeDiagnosticFromRuleCode({
+      ruleId,
+      severity,
+      category: "baseline",
+      file: baseline.file,
+      why: `Baseline "${path}" records ${findings} that this full Doctor Run no longer reports. While the entries stay, --new-only hides the same findings if they come back.`,
+      suggestion: `Delete only the fingerprints listed in this Diagnostic's evidence from "${path}". Leave the other entries in place and commit the updated baseline.`,
+      confidence: "proven",
+      analysisPhase: "manifest",
+      evidence: resolved.map((entry) => ({
+        kind: "manifest" as const,
+        summary: `${entry.ruleId} no longer reports fingerprint ${entry.fingerprint} in ${entry.file}.`,
+        file: resolve(baseline.projectRoot, entry.file),
+      })),
+    });
+    diagnostic.fingerprint ??= createDiagnosticFingerprint(
+      root,
+      diagnostic,
+      sourceTextFor(session, diagnostic.file),
+    );
+    diagnostics.push(diagnostic);
+  }
+  if (diagnostics.length) pushBaselineDiagnostics(session, diagnostics);
 }
 
 // The baseline is not a source file, so its Diagnostics skip scope filtering but follow the
-// same suppression policy as every other Diagnostic.
-function pushBaselineDiagnostic(session: ScanSession, diagnostic: Diagnostic): void {
-  diagnostic.fingerprint ??= createDiagnosticFingerprint(
-    session.root,
-    diagnostic,
-    sourceTextFor(session, diagnostic.file),
-  );
+// same suppression policy as every other Diagnostic. The policy reads every baseline file, so
+// it takes them all at once.
+function pushBaselineDiagnostics(session: ScanSession, diagnostics: Diagnostic[]): void {
   const result = applyDiagnosticPolicy({
     root: session.root,
     config: session.config,
     options: { ...session.options, updateBaseline: false },
-    diagnostics: [diagnostic],
+    diagnostics,
     packageRoots: baselinePackageRoots(session),
   });
-  session.diagnostics.push(...result.diagnostics);
-  session.suppressedDiagnostics.push(...result.suppressedDiagnostics);
+  for (const diagnostic of result.diagnostics) session.diagnostics.push(diagnostic);
+  for (const diagnostic of result.suppressedDiagnostics)
+    session.suppressedDiagnostics.push(diagnostic);
 }
 
 export function ruleCoverage(session: ScanSession) {
