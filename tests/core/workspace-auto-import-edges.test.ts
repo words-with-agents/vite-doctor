@@ -508,7 +508,9 @@ test("finds registered names however the source spells them", async () => {
       "app/utils/escaped.ts": "export const run = () => \\u0075seB()\n",
       "app/utils/spaced.ts": "export const run = () => [\u00a0useÜber\u00a0,...$useB]\n",
       "app/utils/quoted.ts":
-        'import { "\\x75seB" as b, "use-b" as c } from "#imports"\nexport const run = () => b(c)\n',
+        'import { "\\x75seB" as b } from "#imports"\nexport const run = () => b()\n',
+      "app/utils/literal.ts":
+        'import { "use-b" as c } from "#imports"\nexport const run = () => c\n',
       "app/utils/longer.ts": "export const run = (useBar) => [useBar, my$useB, useÜbers]\n",
     },
     {
@@ -518,8 +520,8 @@ test("finds registered names however the source spells them", async () => {
   );
   expect(autoImportEdges).toEqual([
     "app/utils/escaped.ts -useB-> app/composables/useB.ts",
+    "app/utils/literal.ts -use-b-> app/features/names.ts",
     "app/utils/quoted.ts -useB-> app/composables/useB.ts",
-    "app/utils/quoted.ts -use-b-> app/features/names.ts",
     "app/utils/spaced.ts -useÜber-> app/features/names.ts",
     "app/utils/spaced.ts -$useB-> app/features/names.ts",
   ]);
