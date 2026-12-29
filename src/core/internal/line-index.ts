@@ -22,7 +22,11 @@ export function lineColumnAt(source: string, offset: number): { line: number; co
 }
 
 function getLineStarts(source: string): number[] {
-  if (source === lastSource) return lastLineStarts;
+  if (source === lastSource) {
+    // A re-read file is equal text in another string; the next lookup should compare references.
+    lastSource = source;
+    return lastLineStarts;
+  }
   let lineStarts = lineStartsBySource.get(source);
   if (lineStarts) {
     // Re-reading a file gives an equal string that is not this key, and every lookup would compare

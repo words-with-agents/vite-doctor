@@ -65,6 +65,15 @@ describe("lineColumnAt", () => {
       }
     }
   });
+
+  it("follows a file that is read again unchanged, then changed", () => {
+    const read = (text: string) => Buffer.from(text).toString();
+    const text = "first\nsecond\n";
+    for (const source of [read(text), read(text), read(`added\n${text}`), read(text)]) {
+      const offset = source.indexOf("second");
+      expect(lineColumnAt(source, offset)).toEqual(sliceSplitReference(source, offset));
+    }
+  });
 });
 
 describe("rangeFromOffsets", () => {
