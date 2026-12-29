@@ -10,8 +10,12 @@ async function findings(files: Record<string, string>) {
     .sort((a, b) => a.localeCompare(b));
 }
 
-function registrations(resolvedComponents: NuxtDoctorManifest["resolvedComponents"]) {
+function registrations(
+  resolvedComponents: NuxtDoctorManifest["resolvedComponents"],
+  modules?: NuxtDoctorManifest["modules"],
+) {
   return JSON.stringify({
+    modules,
     generatedAt: new Date(Date.now() + 10_000).toISOString(),
     appDir: "app",
     componentIslands: "auto",
@@ -283,13 +287,14 @@ function rel(iso) {
     <template #content>{{ rel(pr.createdAt) }}</template>
   </USlideover>
 </template>`;
-  const resolved = registrations([
+  const uiSlideover: NuxtDoctorManifest["resolvedComponents"] = [
     {
       name: "USlideover",
       file: "node_modules/@nuxt/ui/dist/runtime/components/Slideover.vue",
       mode: "all",
     },
-  ]);
+  ];
+  const resolved = registrations(uiSlideover);
   const files = {
     "package.json": JSON.stringify({ dependencies: { nuxt: "^4.6.4", "@nuxt/ui": "^4.13.1" } }),
     "nuxt.config.ts": "export default defineNuxtConfig({ modules: ['@nuxt/ui'] })",
@@ -309,12 +314,36 @@ function rel(iso) {
     "DrawerTrigger.vue",
     "InlineDrawer.vue",
   ]);
+  expect(
+    await findings({
+      ...files,
+      ".nuxt/doctor.manifest.json": registrations(uiSlideover, [
+        { name: "@nuxt/ui" },
+        { name: "constructor" },
+      ]),
+    }),
+  ).toEqual(["DrawerTrigger.vue", "InlineDrawer.vue"]);
   const custom = {
     ...files,
     "nuxt.config.ts": `export default defineNuxtConfig({ modules: ['@nuxt/ui'], components: [{ path: '~/overlays', prefix: 'U' }] })`,
     "app/overlays/Slideover.vue": "<template><slot name='content' /></template>",
   };
   const inlineFindings = ["DrawerTrigger.vue", "InlineDrawer.vue", "PrDetailDrawer.vue"];
+  expect(
+    await findings({
+      ...files,
+      "package.json": JSON.stringify({ dependencies: { nuxt: "^4.6.4", "@nuxt/ui": "<4.0.0" } }),
+      ".nuxt/doctor.manifest.json": registrations(uiSlideover, [{ name: "@nuxt/ui" }]),
+    }),
+  ).toEqual(inlineFindings);
+  expect(
+    await findings({
+      ...files,
+      ".nuxt/doctor.manifest.json": registrations(uiSlideover, [
+        { name: "@nuxt/ui", version: "3.0.0" },
+      ]),
+    }),
+  ).toEqual(inlineFindings);
   expect(await findings(custom)).toEqual(inlineFindings);
   expect(
     await findings({

@@ -16,7 +16,7 @@ import { workspaceProjectView } from "../../../core/internal/workspace-nuxt.js";
 import { isInsideOrSame } from "../../../core/project-paths.js";
 import { readNuxtConfigFile } from "../../nuxt/rules/nuxt/app-source-directory.js";
 import { ownerRoot, ownerUses } from "./inventory.js";
-import { rangeInMajor } from "./scale.js";
+import { rangeInMajor } from "../../../core/internal/version.js";
 import { unwrapExpression, TYPE_WRAPPERS, staticString } from "../../../core/ast.js";
 
 const nuxtUiPackages = ["@nuxt/ui", "@nuxt/ui-pro"];
