@@ -422,3 +422,108 @@ test("a burst of reports decodes an unchanged source map once and follows every 
   first.sources[0] = "/app/other.vue";
   expect(await locations("/a.vue:2:1")).toEqual([{ file: "/app/a.vue" }]);
 });
+
+/** Reports held at 200, from modules whose source map counts how often it is decoded. */
+function reportsAtCapacity() {
+  let decodes = 0;
+  let lookup = Promise.resolve();
+  const mapped = (file: string) => {
+    const map = { names: [], sources: [file], mappings: "AAAA;AACA" };
+    // `TraceMap` reads the version once, when it is constructed.
+    Object.defineProperty(map, "version", { get: () => (decodes++, 3) });
+    return { file, lastHMRTimestamp: 0, lastInvalidationTimestamp: 0, transformResult: { map } };
+  };
+  const modules = new Map(["a", "b"].map((name) => [`/${name}.vue`, mapped(`/app/${name}.vue`)]));
+  let send: ((payload: unknown) => void) | undefined;
+  const server = {
+    config: { base: "/" },
+    ws: { on: (_event: string, callback: typeof send) => (send = callback), off() {} },
+    environments: {
+      client: {
+        moduleGraph: {
+          getModuleByUrl: (url: string) => lookup.then(() => modules.get(url)),
+          getModulesByFile: () => [],
+        },
+      },
+    },
+    // Only the parts of the dev server that a report reads.
+  } as unknown as ViteDevServer;
+  const reported = vi.fn();
+  const reports = new RuntimeDiagnosticReports(server, (file) => file, reported);
+  reports.listen();
+  const warning = (file: string, why: string) =>
+    send!({ name: "NUXT_E3004", why, sources: [`/${file}.vue:2:1`] });
+  // `a` holds one report and `b` the other 199.
+  warning("a", "a");
+  for (let index = 0; index < 199; index++) warning("b", `b ${index}`);
+  return {
+    reports,
+    reported,
+    warning,
+    decodes: () => decodes,
+    /** Holds every module lookup until the returned function is called. */
+    delayLookups: () => {
+      const delay = Promise.withResolvers<void>();
+      lookup = delay.promise;
+      return delay.resolve;
+    },
+  };
+}
+
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+test("reports past the limit decode no source map, and a save makes room again", async () => {
+  const { reports, reported, warning, decodes } = reportsAtCapacity();
+  // The burst is over the limit before the first lookup resolves.
+  for (let index = 0; index < 50; index++) warning(index % 2 ? "a" : "b", `extra ${index}`);
+  await settled();
+  const kept = reports.list();
+  expect(kept).toHaveLength(200);
+  expect(decodes()).toBe(2);
+
+  for (let index = 0; index < 50; index++) warning(index % 2 ? "a" : "b", `later ${index}`);
+  await settled();
+  expect(reports.list()).toEqual(kept);
+  expect(decodes()).toBe(2);
+  expect(reported).toHaveBeenCalledTimes(200);
+
+  expect(reports.forget("/app/a.vue")).toBe(true);
+  warning("a", "after the save");
+  warning("b", "over the limit again");
+  await settled();
+  expect(reports.list().at(-1)).toMatchObject({
+    why: "after the save",
+    location: { file: "/app/a.vue", line: 2, column: 1 },
+  });
+  expect(reports.list()).toHaveLength(200);
+});
+
+test("a report whose lookup is pending at the limit takes the room a save makes", async () => {
+  const { reports, warning, delayLookups } = reportsAtCapacity();
+  await settled();
+  const resume = delayLookups();
+  warning("b", "pending 1");
+  warning("b", "pending 2");
+  reports.forget("/app/a.vue");
+  expect(reports.list()).toHaveLength(199);
+  resume();
+  await settled();
+  expect(reports.list()).toHaveLength(200);
+  expect(reports.list().at(-1)).toMatchObject({
+    why: "pending 1",
+    location: { file: "/app/b.vue", line: 2, column: 1 },
+  });
+});
+
+test("a report whose lookup is pending when the dev server closes is dropped", async () => {
+  const { reports, reported, warning, delayLookups } = reportsAtCapacity();
+  await settled();
+  reports.forget("/app/a.vue");
+  const resume = delayLookups();
+  warning("a", "pending");
+  reports.close();
+  resume();
+  await settled();
+  expect(reports.list()).toHaveLength(199);
+  expect(reported).toHaveBeenCalledTimes(200);
+});

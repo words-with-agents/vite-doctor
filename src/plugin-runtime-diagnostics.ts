@@ -77,17 +77,19 @@ export class RuntimeDiagnosticReports {
   private async receive(payload: unknown) {
     const parsed = parseReport(payload);
     if (!parsed) return;
+    const site = await servedCallSite(this.server, parsed.sources[0]);
+    // Checked after the lookup, because a save during it can make room for this report.
+    if (this.closed || this.reports.size >= MAX_REPORTS) return;
     const report = {
       ...parsed,
-      ...(await locate(this.server, parsed.sources, this.invalidatedTransforms, this.traceMap)),
+      ...locate(parsed.sources, site, this.invalidatedTransforms, this.traceMap),
     };
-    if (this.closed) return;
     if (report.location) report.location.file = this.resolveFile(report.location.file);
     const where = report.location?.line
       ? [report.location.file, report.location.line, report.location.column]
       : [report.location?.file, runtimeCallSiteKey(report.sources[0])];
     const key = JSON.stringify([report.code, report.why, where]);
-    if (this.reports.has(key) || this.reports.size >= MAX_REPORTS) return;
+    if (this.reports.has(key)) return;
     this.reports.set(key, report);
     this.reported(report);
   }
@@ -118,30 +120,31 @@ function parseReport(payload: unknown): RuntimeFrameworkDiagnostic | undefined {
   };
 }
 
-/**
- * Maps the first reported call site, a position in the code the dev server served, back to its
- * source file through the client module graph and the module's source map.
- */
-async function locate(
-  server: ViteDevServer,
-  sources: string[],
-  invalidatedTransforms: WeakSet<object>,
-  traceMap: (map: EncodedSourceMap, file: string) => TraceMap,
-): Promise<Pick<RuntimeFrameworkDiagnostic, "location" | "locationGap">> {
-  const [source] = sources;
-  if (!source) return { locationGap: "The runtime reported no call site." };
-  const unmapped = `Doctor did not map the call site ${source} to a source file in the dev server's module graph.`;
+/** Finds the client module of a reported call site, a position in the code the dev server served. */
+async function servedCallSite(server: ViteDevServer, source = "") {
   const [, at, line, column] = RUNTIME_CALL_SITE.exec(source) ?? [];
   const url = at && servedUrl(at, server.config.base);
-  if (!url) return { locationGap: unmapped };
+  if (!url) return undefined;
   const module = await server.environments.client.moduleGraph
     .getModuleByUrl(url)
     .catch(() => undefined);
-  const file = module?.file;
+  return module && { module, url, line: Number(line), column: Number(column) };
+}
+
+/** Maps the first reported call site back to its source file through the module's source map. */
+function locate(
+  sources: string[],
+  site: Awaited<ReturnType<typeof servedCallSite>>,
+  invalidatedTransforms: WeakSet<object>,
+  traceMap: (map: EncodedSourceMap, file: string) => TraceMap,
+): Pick<RuntimeFrameworkDiagnostic, "location" | "locationGap"> {
+  const [source] = sources;
+  if (!source) return { locationGap: "The runtime reported no call site." };
+  const unmapped = `Doctor did not map the call site ${source} to a source file in the dev server's module graph.`;
+  const file = site?.module.file;
   if (!file) return { locationGap: unmapped };
+  const { module, url, line: generatedLine, column: generatedColumn } = site;
   const partial = (locationGap: string) => ({ location: { file }, locationGap });
-  const generatedLine = Number(line);
-  const generatedColumn = Number(column);
   if (
     !Number.isSafeInteger(generatedLine) ||
     generatedLine < 1 ||
