@@ -345,20 +345,20 @@ function parseSource(text: string, input: LintInput): SourceCode | { fatal: Lint
 
 /** Calls each visitor's listener for the type of each node, node by node. */
 function visit(nodes: readonly Located[], visitors: readonly Visitor[]) {
-  const listeners = new Map<string, Array<(node: never) => void>>();
+  type Listener = (node: Located) => void;
+  const listeners = new Map<string, Listener[]>();
   for (const visitor of visitors) {
     for (const [type, listener] of Object.entries(visitor)) {
       if (!listener) continue;
+      // SAFETY: Dispatch below only passes nodes whose type matches this visitor key.
+      const callback = listener as Listener;
       const existing = listeners.get(type);
-      if (existing) existing.push(listener);
-      else listeners.set(type, [listener]);
+      if (existing) existing.push(callback);
+      else listeners.set(type, [callback]);
     }
   }
   for (const node of nodes) {
-    for (const listener of listeners.get(node.type) ?? []) {
-      // SAFETY: Each listener accepts the node type used as its lookup key.
-      listener(node as never);
-    }
+    for (const listener of listeners.get(node.type) ?? []) listener(node);
   }
 }
 
