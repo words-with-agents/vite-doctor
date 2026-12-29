@@ -98,17 +98,25 @@ export const chokepoints = createRule({
       async onWorkspaceEnd() {
         if (declared.length === 0) return;
         const graph = await ctx.inventory.importGraph();
-        for (const point of declared) await checkChokepoint(ctx, graph, point);
+        const filePaths = graph.files.map((file) => relative(ctx.project.root, file));
+        for (const point of declared) await checkChokepoint(ctx, graph, filePaths, point);
       },
     };
   },
 });
 
-async function checkChokepoint(ctx: RuleContext, graph: ImportGraph, point: Chokepoint) {
+async function checkChokepoint(
+  ctx: RuleContext,
+  graph: ImportGraph,
+  filePaths: string[],
+  point: Chokepoint,
+) {
   const root = ctx.project.root;
   const path = (file: string) => relative(root, file);
   const isProtectedPath = picomatch(point.protects, { dot: true });
-  const protectedFiles = new Set(graph.files.filter((file) => isProtectedPath(path(file))));
+  const protectedFiles = new Set(
+    graph.files.filter((_, index) => isProtectedPath(filePaths[index])),
+  );
   // A declaration that matches a project file protects that file; otherwise it names a package.
   const reaches = (edge: ImportGraphEdge) =>
     protectedFiles.size > 0
