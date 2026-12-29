@@ -11,6 +11,7 @@ import { nuxtServerInventory } from "../../../core/internal/runtime-graph.js";
 import { sha256 } from "../../../core/internal/utils.js";
 import type { NuxtAppInventoryInputs } from "../../../core/primitives.js";
 import { appRegistration } from "./app-registration.js";
+import { normalizeAutoImports } from "./auto-imports.js";
 import type {
   NitroHandler,
   NitroInstanceView,
@@ -72,8 +73,6 @@ export async function setupNuxtDoctor(
 
   host.hook?.("imports:extend", (imports) => {
     evidence.autoImportEntries = Array.isArray(imports) ? imports : [];
-    // Nuxt calls this hook right after it rescans its import directories, so rescan with it.
-    evidence.composableScan = undefined;
   });
 
   host.hook?.("pages:resolved", (pages) => capturePagesResolved(state, pages));
@@ -340,6 +339,9 @@ function installCallHookWrapper(state: SetupState) {
       if (getCallSites(2, { sourceMap: false }).at(1)?.scriptName !== nuxtRuntimeUrl)
         return delegate;
       return async function (this: unknown, name: string, ...args: unknown[]) {
+        // Nuxt passes only what it scanned; modules add their own imports to the same list.
+        if (name === "imports:extend")
+          evidence.scannedImports = normalizeAutoImports(Array.isArray(args[0]) ? args[0] : []);
         const result: unknown = await Reflect.apply(delegate, this, [name, ...args]);
         if (name === "imports:dirs")
           evidence.importDirs = Array.isArray(args[0]) ? [...args[0]] : [];

@@ -1,20 +1,8 @@
-import { createIsIgnored, importModule, resolvePath } from "nuxt/kit";
+import { resolvePath } from "nuxt/kit";
 import { isAbsolute, relative } from "pathe";
 import type { Import } from "unimport";
 import type { DeepPartial, NuxtManifestHost } from "./evidence.js";
-import { asNuxt, readKey, readText, toArray } from "./shared.js";
-
-// Use Nuxt's scanner without the public dynamic-import list, which modules can mutate.
-export async function scanImportDirs(nuxt: NuxtManifestHost, dirs: string[]): Promise<Import[]> {
-  const { scanDirExports } = await importModule<{
-    scanDirExports: (
-      dirs: string[],
-      options: { fileFilter: (file: string) => boolean },
-    ) => Promise<Import[]>;
-  }>("unimport", { url: new URL(import.meta.resolve("nuxt")) });
-  const isIgnored = createIsIgnored(asNuxt(nuxt));
-  return scanDirExports(dirs, { fileFilter: (file) => !isIgnored(file) });
-}
+import { readKey, readText, toArray } from "./shared.js";
 
 // Nuxt injects keys per name and source, so keep the source a registration resolves to.
 export async function serializeKeyedComposables(nuxt: NuxtManifestHost, rootDir: string) {
