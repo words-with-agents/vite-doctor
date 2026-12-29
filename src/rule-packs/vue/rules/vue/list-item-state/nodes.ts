@@ -6,7 +6,7 @@ import {
   type Node,
   type WrapperSet,
 } from "../../../../../core/ast.js";
-import type { SfcHandle } from "../../../../../core/index.js";
+import type { RuleContext } from "../../../../../core/index.js";
 
 // Narrower than vue-api's `unwrapTs` and core's TYPE_WRAPPERS: this one crosses neither
 // `<T>x` (TSTypeAssertion) nor `x<T>` (TSInstantiationExpression).
@@ -25,9 +25,12 @@ export function declarationOf(statement: Node): Node | null {
   return statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
 }
 
-/** The program of the SFC's `<script>` and `<script setup>` blocks together. */
-export function mergedProgram(sfc: SfcHandle | undefined): Program | undefined {
-  const ast = sfc?.getScriptAst("merged");
+/**
+ * The program of the SFC's `<script>` and `<script setup>` blocks together. This is the file's
+ * shared AST: `sfc.getScriptAst()` parses the whole script again on every call.
+ */
+export function mergedProgram(ctx: RuleContext): Program | undefined {
+  const ast = ctx.file.scriptAst;
   return isNodeOf(ast, "Program") ? ast : undefined;
 }
 

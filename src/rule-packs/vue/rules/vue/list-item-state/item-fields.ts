@@ -77,12 +77,31 @@ export function declaredItemFields(program: Program | undefined, source: string)
     types: typeDeclarations(program.body, false),
     verify: false,
   };
-  walkNodes(program, (node) => {
-    if (node.type === "VariableDeclarator" && !match.viaProps)
-      inspectDeclarator(collector, node, match.name);
+  for (const node of fieldSources(program)) {
     if (node.type === "CallExpression") inspectDefineProps(collector, node, match.name);
-  });
+    else if (!match.viaProps) inspectDeclarator(collector, node, match.name);
+  }
   return fields;
+}
+
+type FieldSource = NodeOf<"VariableDeclarator" | "CallExpression">;
+
+const programFieldSources = new WeakMap<Program, FieldSource[]>();
+
+/** The declarators and `defineProps()` calls of `program`, in source order. */
+function fieldSources(program: Program): FieldSource[] {
+  const cached = programFieldSources.get(program);
+  if (cached) return cached;
+  const sources: FieldSource[] = [];
+  walkNodes(program, (node) => {
+    if (
+      node.type === "VariableDeclarator" ||
+      (node.type === "CallExpression" && calleeIdentifier(node) === "defineProps")
+    )
+      sources.push(node);
+  });
+  programFieldSources.set(program, sources);
+  return sources;
 }
 
 /**
@@ -254,7 +273,6 @@ function inspectDeclarator(
 
 /** `defineProps<{ items: Item[] }>()` declares the type of the `items` prop. */
 function inspectDefineProps(collector: Collector, node: Call, name: string): void {
-  if (calleeIdentifier(node) !== "defineProps") return;
   for (const member of membersOf(collector.types, node.typeArguments?.params.at(0))) {
     if (member.type === "TSPropertySignature" && propertyName(member) === name)
       addMembers(collector, elementType(member.typeAnnotation?.typeAnnotation));
