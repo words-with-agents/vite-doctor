@@ -12,7 +12,7 @@ import {
   sourceFacts,
   sourceHasParserGap,
 } from "../../src/core/internal/facts.ts";
-import { RuleInputs } from "../../src/core/internal/rule-inputs.ts";
+import { RuleInputs, textCacheBudget } from "../../src/core/internal/rule-inputs.ts";
 import { createScanSession, persistScanCache } from "../../src/core/internal/scan-session.ts";
 import { runFileRules } from "../../src/core/internal/rule-execution.ts";
 import { parseScriptResult } from "../../src/core/internal/script.ts";
@@ -90,7 +90,7 @@ test("pinSourceFile keeps a loaded handle alive across nested release calls", as
   }
 });
 
-test("RuleInputs bounds cached file texts by character budget while remaining readable", () => {
+test("RuleInputs bounds cached file texts by memory budget while remaining readable", () => {
   const root = mkdtempSync(join(tmpdir(), "doctor-rule-inputs-lru-"));
   try {
     const inputs = new RuleInputs(root, undefined, undefined, undefined, 8_000_000);
@@ -259,6 +259,31 @@ test("RuleInputs reports stale rereads when an evicted file changes on disk", ()
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("RuleInputs counts text outside Latin-1 at the two bytes per character it takes in memory", () => {
+  const root = mkdtempSync(join(tmpdir(), "doctor-rule-inputs-bytes-"));
+  try {
+    const cachedAfterReading = (character: string) => {
+      const inputs = new RuleInputs(root, undefined, undefined, undefined, 3_000);
+      const files = ["a.txt", "b.txt"].map((name) => join(root, name));
+      for (const path of files) {
+        writeFileSync(path, character.repeat(1_000));
+        inputs.text(path);
+      }
+      return files.map((path) => inputs.hasText(path));
+    };
+    expect(cachedAfterReading("x")).toEqual([true, true]);
+    expect(cachedAfterReading("ж")).toEqual([false, true]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the text budget shrinks with the heap and stops growing on large heaps", () => {
+  const megabyte = 1024 * 1024;
+  expect(textCacheBudget(448 * megabyte)).toBe(28 * megabyte);
+  expect(textCacheBudget(4288 * megabyte)).toBe(128_000_000);
 });
 
 test("RuleInputs reads each file of a large project once however many Rules walk it", () => {
