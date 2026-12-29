@@ -533,6 +533,25 @@ function nuxtComponentNames(ctx: RuleContext, file: string): Set<string> {
   return names;
 }
 
+const unknownRendersByGraph = new WeakMap<ComponentUsageGraph, ReadonlySet<string>>();
+
+/** Files that may render any component: by a dynamic `is` or a dotted tag Doctor cannot link. */
+function filesWithUnknownRenders(graph: ComponentUsageGraph): ReadonlySet<string> {
+  let files = unknownRendersByGraph.get(graph);
+  if (!files) {
+    files = new Set([
+      ...[...graph.components.values()]
+        .filter((component) => component.hasUnresolvedDynamicRender)
+        .map(({ file }) => file),
+      ...graph.unresolved
+        .filter(({ usage, clientOnlySlot }) => !clientOnlySlot && usage.tag.includes("."))
+        .map(({ from }) => from),
+    ]);
+    unknownRendersByGraph.set(graph, files);
+  }
+  return files;
+}
+
 /**
  * A component that only `ssr: false` pages render, directly or through other components, never
  * runs during SSR. Any other consumer, such as a layout, `app.vue` or an SSR page, keeps it
@@ -545,21 +564,8 @@ export async function rendersOnlyInClientOnlyPages(ctx: RuleContext): Promise<bo
   )
     return false;
   const graph = await ctx.inventory.componentUsage();
-  if (
-    [...graph.components.values()].some(
-      (component) =>
-        component.hasUnresolvedDynamicRender &&
-        !pageNeverRendersOnServer(ctx.project, component.file),
-    )
-  )
-    return false;
-  if (
-    graph.unresolved.some(
-      ({ from, usage, clientOnlySlot }) =>
-        !clientOnlySlot && usage.tag.includes(".") && !pageNeverRendersOnServer(ctx.project, from),
-    )
-  )
-    return false;
+  for (const file of filesWithUnknownRenders(graph))
+    if (!pageNeverRendersOnServer(ctx.project, file)) return false;
   return rendersOnlyInClientOnlyPagesFrom(ctx, graph, ctx.file.path, new Set());
 }
 
