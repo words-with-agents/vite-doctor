@@ -1,11 +1,15 @@
-import { mkdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { globSync, mkdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { glob, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "pathe";
 import { expect, test } from "vite-plus/test";
 import type { ProjectInfo } from "../../src/core/primitives.ts";
 import { detectProject } from "../../src/core/internal/project.ts";
-import { ProjectFileWalk, selectProjectFiles } from "../../src/core/internal/project-files.ts";
+import {
+  globProjectTree,
+  ProjectFileWalk,
+  selectProjectFiles,
+} from "../../src/core/internal/project-files.ts";
 import { createScanSession } from "../../src/core/internal/scan-session.ts";
 import {
   defaultScanFiles,
@@ -495,6 +499,48 @@ test("a copy of a Rule context reads the same default selection", async () => {
   expect(seen[1]).toBe(seen[0]);
   expect(seen[2]).toBe(seen[0]);
 });
+
+test.skipIf(process.platform === "win32")(
+  "the tree glob returns what fs.glob returns, in the same order",
+  async () => {
+    await withFixture(sourceTree, async (root) => {
+      write(root, "src/folder.ts/inner.ts", "");
+      write(root, "scripts/build.ts", "");
+      write(root, "linked/target.ts", "");
+      symlinkSync(join(root, "linked"), join(root, "src/linked"));
+      symlinkSync(join(root, "linked/target.ts"), join(root, "src/target-link.ts"));
+      symlinkSync(join(root, "missing.ts"), join(root, "src/dangling.ts"));
+      const skipped = ["node_modules", "dist", "coverage", "generated"].map(
+        (name) => `**/${name}/**`,
+      );
+      const native = (cwd: string, pattern: string, exclude: string[]) =>
+        globSync(pattern, { cwd, exclude }).map((match) => resolve(cwd, match));
+
+      for (const pattern of ["**/*.{vue,ts,tsx,js,mjs}", "**/*.ts", "**/{use,app}*.{ts,vue}"]) {
+        for (const extra of [
+          [],
+          ["**/{scripts,build}/**", "**/*.config.*"],
+          ["src/legacy", "src/feature/", "**/*.{test,spec}.{ts,js}"],
+          ["src/folder.ts"],
+          ["**"],
+        ]) {
+          const exclude = [...skipped, ...extra];
+          expect(globProjectTree(root, pattern, exclude), `${pattern} ${extra.join(" ")}`).toEqual(
+            native(root, pattern, exclude),
+          );
+        }
+      }
+
+      // These need `fs.glob`: unpruned directories, other pattern shapes, and symlinked folders.
+      expect(globProjectTree(root, "**/*.ts", [])).toBeUndefined();
+      expect(globProjectTree(root, "src/**/*.ts", skipped)).toBeUndefined();
+      expect(globProjectTree(root, "**/.*.ts", skipped)).toBeUndefined();
+      expect(globProjectTree(join(root, "src/linked"), "**/*.ts", skipped)).toBeUndefined();
+      symlinkSync(join(root, "linked"), join(root, "src/linked.ts"));
+      expect(globProjectTree(root, "**/*.ts", skipped)).toBeUndefined();
+    });
+  },
+);
 
 function project(root: string, modules: string[] = []): ProjectInfo {
   return {

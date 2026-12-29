@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, statSync } from "node:fs";
 import { glob } from "node:fs/promises";
 import { matchesGlob, resolve as resolveNative } from "node:path";
 import { resolve } from "pathe";
@@ -155,6 +155,45 @@ export async function selectProjectFiles(
     }
   }
   return [...files];
+}
+
+/**
+ * What `globSync(pattern, { cwd, exclude })` returns, as absolute paths in the same order, without
+ * running every exclusion on every entry. `undefined` when the walk cannot answer exactly.
+ */
+export function globProjectTree(
+  cwd: string,
+  pattern: string,
+  exclude: string[],
+): string[] | undefined {
+  if (!/^\*\*\/[^/*]*\*[^/*]+$/.test(pattern)) return undefined;
+  if (!SKIPPED_DIRECTORY_EXCLUDES.every((skipped) => exclude.includes(skipped))) return undefined;
+  const alternatives = expandBraces(pattern);
+  // `fs.glob` finds nothing below a `cwd` that is itself a symlink, and the walk would.
+  if (!alternatives || !lstatSync(cwd, { throwIfNoEntry: false })?.isDirectory()) return undefined;
+  const walk = new ProjectFileWalk(cwd);
+  const entries = walk.complete();
+  const symlinkedDirectories = entries.filter((entry) => entry.kind === "symlinked-directory");
+  if (!isWalkPattern(pattern, symlinkedDirectories)) return undefined;
+  const matchers = alternatives.map((alternative) => createGlobMatcher(alternative));
+  const isExcluded = createExclusion(walk.root, exclude);
+  const files: string[] = [];
+  let directory: string | undefined;
+  let found: string[][] = [];
+  // Within one directory, `fs.glob` lists every match of the first alternative before the next.
+  const flush = () => {
+    for (const path of found.flat()) files.push(resolve(walk.root, path));
+    found = alternatives.map(() => []);
+  };
+  for (const { path, name } of entries) {
+    const parent = path.slice(0, -name.length);
+    if (parent !== directory) flush();
+    directory = parent;
+    const alternative = matchers.findIndex((matches) => matches(path));
+    if (alternative !== -1 && !isExcluded(path)) found[alternative].push(path);
+  }
+  flush();
+  return files;
 }
 
 // A pattern below a directory that does not exist matches nothing, so it needs no `fs.glob`.
