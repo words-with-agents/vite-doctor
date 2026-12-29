@@ -14,10 +14,11 @@ import {
   isEqual,
   isLogical,
   listNames,
-  moreStable,
+  parsedTest,
   readNames,
   split,
-  stableTest,
+  stabilityOfAll,
+  UNKNOWN,
 } from "./no-dupe-v-else-if/conditions.js";
 import { setupReads, type Reads } from "./no-dupe-v-else-if/setup-reads.js";
 
@@ -88,11 +89,9 @@ export const noDupeVElseIf = createRule({
           }
           const elseIf = findTemplateDirective(node, "else-if");
           if (!elseIf) return;
-          reads ??= setupReads(ctx);
-          const tested = stableTest(ctx, elseIf, reads);
+          const tested = parsedTest(ctx, elseIf);
           if (!tested) return;
           const test = tested.node;
-          let stability = tested.stability;
           const walked = [test];
 
           const conditions: Condition[] = (
@@ -115,10 +114,9 @@ export const noDupeVElseIf = createRule({
             const directive = vIf ?? findTemplateDirective(sibling, "else-if");
             if (!directive) return;
 
-            const earlierTest = stableTest(ctx, directive, reads);
+            const earlierTest = parsedTest(ctx, directive);
             if (!earlierTest) return;
             const earlier = earlierTest.node;
-            stability = moreStable(stability, earlierTest.stability);
             walked.push(earlier);
             const branch: Branch = {
               directive,
@@ -137,6 +135,11 @@ export const noDupeVElseIf = createRule({
                 return !covered;
               });
               if (condition.remaining.length === 0) {
+                // Resolving what setup declares can compile the script and its imported types, so
+                // it waits until a branch is covered.
+                reads ??= setupReads(ctx);
+                const stability = stabilityOfAll(walked, reads);
+                if (stability === UNKNOWN) return;
                 report(
                   ctx,
                   node,
