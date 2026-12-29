@@ -22,6 +22,7 @@ import { captureClientOnlyRouteInputs } from "../../../core/internal/nuxt-route-
 import { nuxtServerInventory } from "../../../core/internal/runtime-graph.js";
 import { parseScriptResult } from "../../../core/internal/script.js";
 import { parseSfcFile, parseVueScriptsResult } from "../../../core/internal/sfc.js";
+import { sha256 } from "../../../core/internal/utils.js";
 import type { NuxtDoctorEvidence, NuxtManifestHost, ResolvedPageSource } from "./evidence.js";
 import { asNuxt, toArray } from "./shared.js";
 
@@ -132,34 +133,61 @@ function isDefinePageMetaCall(node: Node | null | undefined): node is NodeOf<"Ca
   );
 }
 
+// `path` is `null` when it cannot be read statically, and `undefined` when the page sets none.
+type PageMeta = { dynamic: string[]; path: string | null | undefined };
+
+// Nuxt resolves every page again after each page save, and a restart keeps this process.
+const pageMetaCache = new Map<string, { hash: string; meta: Promise<PageMeta> }>();
+
+export function readPageMeta(file: string, source: string): Promise<PageMeta> {
+  const hash = sha256(source);
+  const cached = pageMetaCache.get(file);
+  if (cached?.hash === hash) return cached.meta;
+  const meta = parsePageMeta(file, source);
+  pageMetaCache.set(file, { hash, meta });
+  return meta;
+}
+
+async function parsePageMeta(file: string, source: string): Promise<PageMeta> {
+  try {
+    const program = await parsePageMetaScript(file, source);
+    if (program === undefined) return { dynamic: [], path: undefined };
+    if (program) return { dynamic: dynamicRouteFields(program), path: staticPagePath(program) };
+  } catch {
+    // An unreadable page leaves every field unknown, like one with syntax errors.
+  }
+  return { dynamic: [...routeFields], path: null };
+}
+
 async function runtimePathOverride(file: string, nuxt: Nuxt): Promise<string | null | undefined> {
   try {
-    const source = nuxt.vfs[file] ?? readFileSync(file, "utf8");
-    const program = await parsePageMetaScript(file, source);
-    if (!program) return program;
-    const calls = program.body
-      .filter((statement) => statement.type === "ExpressionStatement")
-      .map((statement) => unwrapExpression(statement.expression, TYPE_AND_PARENS))
-      .filter(isDefinePageMetaCall);
-    if (calls.length !== 1) return null;
-    const meta = unwrapExpression(calls.at(0)?.arguments.at(0), TYPE_AND_PARENS);
-    if (meta?.type !== "ObjectExpression") return null;
-    let override: string | null | undefined;
-    for (const property of meta.properties) {
-      if (property.type !== "Property" || property.computed) {
-        override = null;
-      } else if (propertyKey(property.key, false) === "path") {
-        const value = unwrapExpression(property.value, TYPE_AND_PARENS);
-        if (value.type !== "Literal") override = null;
-        else if (value.value === null) override = undefined;
-        else if (typeof value.value !== "string") override = null;
-        else override = nuxt.options.experimental.scanPageMeta ? undefined : value.value;
-      }
-    }
-    return override;
+    const { path } = await readPageMeta(file, nuxt.vfs[file] ?? readFileSync(file, "utf8"));
+    return path !== null && nuxt.options.experimental.scanPageMeta ? undefined : path;
   } catch {
     return null;
   }
+}
+
+function staticPagePath(program: NodeOf<"Program">): PageMeta["path"] {
+  const calls = program.body
+    .filter((statement) => statement.type === "ExpressionStatement")
+    .map((statement) => unwrapExpression(statement.expression, TYPE_AND_PARENS))
+    .filter(isDefinePageMetaCall);
+  if (calls.length !== 1) return null;
+  const meta = unwrapExpression(calls.at(0)?.arguments.at(0), TYPE_AND_PARENS);
+  if (meta?.type !== "ObjectExpression") return null;
+  let path: PageMeta["path"];
+  for (const property of meta.properties) {
+    if (property.type !== "Property" || property.computed) {
+      path = null;
+    } else if (propertyKey(property.key, false) === "path") {
+      const value = unwrapExpression(property.value, TYPE_AND_PARENS);
+      if (value.type !== "Literal") path = null;
+      else if (value.value === null) path = undefined;
+      else path = typeof value.value === "string" ? value.value : null;
+    }
+  }
+  return path;
 }
 
 async function parsePageMetaScript(file: string, source: string) {
@@ -179,42 +207,35 @@ async function parsePageMetaScript(file: string, source: string) {
 
 const routeFields = new Set(["path", "name", "alias", "redirect"]);
 
-export async function dynamicRouteFields(file: string, source: string): Promise<string[]> {
-  try {
-    const program = await parsePageMetaScript(file, source);
-    if (program === undefined) return [];
-    if (!program) return [...routeFields];
-    const dynamic = new Set<string>();
-    walkAstFacts(program, (node) => {
-      if (!isDefinePageMetaCall(node)) return;
-      const meta = unwrapExpression(node.arguments.at(0), TYPE_AND_PARENS);
-      if (meta?.type !== "ObjectExpression") {
+function dynamicRouteFields(program: NodeOf<"Program">): string[] {
+  const dynamic = new Set<string>();
+  walkAstFacts(program, (node) => {
+    if (!isDefinePageMetaCall(node)) return;
+    const meta = unwrapExpression(node.arguments.at(0), TYPE_AND_PARENS);
+    if (meta?.type !== "ObjectExpression") {
+      for (const key of routeFields) dynamic.add(key);
+      return;
+    }
+    for (const property of meta.properties) {
+      if (property.type !== "Property") {
         for (const key of routeFields) dynamic.add(key);
-        return;
+        continue;
       }
-      for (const property of meta.properties) {
-        if (property.type !== "Property") {
-          for (const key of routeFields) dynamic.add(key);
-          continue;
-        }
-        const key = unwrapExpression(property.key, TYPE_AND_PARENS);
-        if (property.computed && key.type !== "Literal") {
-          for (const field of routeFields) dynamic.add(field);
-          continue;
-        }
-        const name = propertyKey(key, property.computed);
-        if (
-          name !== undefined &&
-          routeFields.has(name) &&
-          (property.computed || !isSerializablePageMeta(property.value))
-        )
-          dynamic.add(name);
+      const key = unwrapExpression(property.key, TYPE_AND_PARENS);
+      if (property.computed && key.type !== "Literal") {
+        for (const field of routeFields) dynamic.add(field);
+        continue;
       }
-    });
-    return [...dynamic];
-  } catch {
-    return [...routeFields];
-  }
+      const name = propertyKey(key, property.computed);
+      if (
+        name !== undefined &&
+        routeFields.has(name) &&
+        (property.computed || !isSerializablePageMeta(property.value))
+      )
+        dynamic.add(name);
+    }
+  });
+  return [...dynamic];
 }
 
 function isSerializablePageMeta(expression: Node | null | undefined): boolean {
