@@ -95,6 +95,70 @@ test("findings in two packages change two files, one beside each package", async
   expect(existsSync(join(root, "baseline.json"))).toBe(false);
 });
 
+const singleCharacterFiles = ["a/src/bad1.ts", "a/n/src/bad2.ts", "ab/src/bad3.ts", "src/bad4.ts"];
+
+function singleCharacterWorkspace() {
+  const project = workspace(singleCharacterFiles);
+  project.put("package.json", JSON.stringify({ type: "module", workspaces: ["a", "a/n", "ab"] }));
+  for (const name of ["a", "a/n", "ab"])
+    project.put(`${name}/package.json`, JSON.stringify({ name: name.replace("/", "-") }));
+  return project;
+}
+
+test("a package with a one-character path keeps its own baseline file", async () => {
+  const { run, entries } = singleCharacterWorkspace();
+
+  await run({ updateBaseline: true });
+
+  expect(entries("a/baseline.json")).toEqual(["a/src/bad1.ts"]);
+  expect(entries("a/n/baseline.json")).toEqual(["a/n/src/bad2.ts"]);
+  expect(entries("ab/baseline.json")).toEqual(["ab/src/bad3.ts"]);
+  expect(entries("baseline.json")).toEqual(["src/bad4.ts"]);
+});
+
+test("entries recorded in the root file still match and move to their package on update", async () => {
+  const { run, entries } = singleCharacterWorkspace();
+  await run({ updateBaseline: true, baselinePerPackage: false });
+
+  const filtered = await run({ newOnly: true });
+  expect(filtered.diagnostics).toEqual([]);
+  expect(filtered.summary.baseline).toEqual({ recorded: 4, resolved: 0, added: 0 });
+
+  await run({ updateBaseline: true });
+  expect(entries("a/baseline.json")).toEqual(["a/src/bad1.ts"]);
+  expect(entries("baseline.json")).toEqual(["src/bad4.ts"]);
+});
+
+test("a scoped update of a one-character package leaves the other baseline files alone", async () => {
+  const { put, run, read, entries } = singleCharacterWorkspace();
+  await run({ updateBaseline: true });
+  const others = ["baseline.json", "a/n/baseline.json", "ab/baseline.json"];
+  const before = others.map(read);
+  put("a/src/bad5.ts");
+
+  await run({
+    updateBaseline: true,
+    allowRaise: ["DOC9999"],
+    affectedFiles: ["a/src/bad1.ts", "a/src/bad5.ts"],
+  });
+
+  expect(entries("a/baseline.json")).toEqual(["a/src/bad1.ts", "a/src/bad5.ts"]);
+  expect(others.map(read)).toEqual(before);
+});
+
+test("a scoped update keeps the root file that still holds a one-character package's entries", async () => {
+  const { put, run, read, entries } = singleCharacterWorkspace();
+  put("a/src/bad5.ts");
+  await run({ updateBaseline: true, baselinePerPackage: false });
+  const before = read("baseline.json");
+
+  await run({ updateBaseline: true, affectedFiles: ["a/src/bad1.ts"] });
+
+  expect(entries("a/baseline.json")).toEqual(["a/src/bad1.ts"]);
+  expect(read("baseline.json")).toBe(before);
+  expect((await run({ newOnly: true })).diagnostics).toEqual([]);
+});
+
 test("--new-only reads every package's file", async () => {
   const { run } = workspace(["packages/a/src/bad1.ts", "packages/b/src/bad2.ts"]);
   await run({ updateBaseline: true });
