@@ -28,18 +28,14 @@ try {
   const { deferStoreWrites, flushStoreWrites } = await import("./core/internal/cache-store.js");
   const { runSurfaceDoctor } = await import("./plugin-run.js");
   deferStoreWrites();
-  const outcome = await runSurfaceDoctor(
-    // The plugin starts this worker with the Doctor Run input; Node types workerData as any.
-    workerData as SurfaceRunInput,
-    [],
-    (source, importer) => {
-      const request = nextRequest++;
-      const waiting = Promise.withResolvers<string | undefined>();
-      pending.set(request, waiting);
-      send({ request, source, importer });
-      return waiting.promise;
-    },
-  );
+  // SAFETY: ServeDoctorRun.runInWorker passes its SurfaceRunInput directly as workerData.
+  const outcome = await runSurfaceDoctor(workerData as SurfaceRunInput, [], (source, importer) => {
+    const request = nextRequest++;
+    const waiting = Promise.withResolvers<string | undefined>();
+    pending.set(request, waiting);
+    send({ request, source, importer });
+    return waiting.promise;
+  });
   send({ outcome });
   // A queued save can still cancel us until the host detaches this worker.
   await detached.promise;
