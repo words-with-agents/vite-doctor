@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { relative } from "pathe";
 import { expect, test } from "vite-plus/test";
+import { RuleInputs } from "../../src/core/internal/rule-inputs.ts";
+import { readUnusedDevDependencies } from "../../src/core/internal/workspace-dependencies.ts";
 import { runViteDoctor } from "../../src/doctor.ts";
 
 const EXPORT_RULE = "workspace/dead-code/unused-export-binding";
@@ -306,6 +308,47 @@ test("reports an installed devDependency that no file of the project uses", asyn
       DEV_RULE,
     ),
   ).toEqual(['package.json: devDependency "left-pad" is not used by any file of the project.']);
+});
+
+test("stops reading project files once every devDependency has a consumer", async () => {
+  const root = await mkdtemp(join(tmpdir(), "doctor-unused-bindings-reads-"));
+  try {
+    const files = {
+      "package.json": pkg({ scripts: { lint: "oxlint ." }, devDependencies: { oxlint: "1.0.0" } }),
+      "packages/app/package.json": pkg({ devDependencies: { "date-fns": "4.0.0" } }),
+      ...installed("oxlint", "date-fns"),
+      "docs/data.json": "{}",
+      "packages/app/src/a.ts": "export const a = 1\n",
+      "packages/app/src/z.ts": "import { format } from 'date-fns'\nconsole.log(format)\n",
+    };
+    for (const [file, text] of Object.entries(files)) {
+      await mkdir(dirname(join(root, file)), { recursive: true });
+      await writeFile(join(root, file), text);
+    }
+    const importer = {
+      path: join(root, "packages/app/src/z.ts"),
+      imports: [{ source: "date-fns", specifiers: ["format"], kind: "value" as const }],
+      reExports: [],
+      dynamicImports: [],
+    };
+    const read: string[] = [];
+    const { fs } = new RuleInputs(root).frame();
+    const tracked = {
+      ...fs,
+      readText(path: string) {
+        read.push(relative(root, path));
+        return fs.readText(path);
+      },
+    };
+    expect(readUnusedDevDependencies(root, tracked, [importer])).toEqual([]);
+    expect(read).toEqual(["packages/app/src/z.ts"]);
+
+    read.length = 0;
+    expect(readUnusedDevDependencies(root, tracked, [])).toEqual([]);
+    expect(read).toContain("packages/app/src/z.ts");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("counts scripts, config, tests, binaries and peer dependencies as consumers", async () => {
