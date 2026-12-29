@@ -28,10 +28,10 @@ import {
   capturePageInputs,
   captureRouteDiscoveryInputs,
   clientOnlyRouteInputs,
-  dynamicRouteFields,
   flattenPages,
   flattenResolvedPages,
   pageDiscoveryPatterns,
+  readPageMeta,
   serializeRoutes,
 } from "./pages.js";
 import { toArray } from "./shared.js";
@@ -281,8 +281,8 @@ async function capturePagesResolved(state: SetupState, pages: NuxtPage[]) {
       const entry: ResolvedPageSource = { hash: sha256(source), dynamic: [] };
       sources.set(file, entry);
       scans.push(
-        dynamicRouteFields(file, nuxt.vfs[file] ?? source).then((fields) => {
-          entry.dynamic = fields;
+        readPageMeta(file, nuxt.vfs[file] ?? source).then(({ dynamic }) => {
+          entry.dynamic = dynamic;
         }),
       );
     } catch {
