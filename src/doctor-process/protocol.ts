@@ -286,10 +286,10 @@ export async function requestDoctorProcess(
 ): Promise<DoctorProcessResponse> {
   const socket = await connectSocket(state.socket);
   try {
-    const response = receiveMessage(socket);
-    await sendMessage(socket, request);
-    // The peer is this user's own Doctor process, found through its private state file.
-    return (await response) as DoctorProcessResponse;
+    // Awaited together: a peer that leaves early fails both, and either alone would go unhandled.
+    const [response] = await Promise.all([receiveMessage(socket), sendMessage(socket, request)]);
+    // SAFETY: The user's private Doctor process sends only DoctorProcessResponse values via deliver().
+    return response as DoctorProcessResponse;
   } finally {
     socket.destroy();
   }
