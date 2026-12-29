@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import type { cac } from "cac";
-import { dirname, relative, resolve } from "pathe";
+import { dirname, join, relative, resolve } from "pathe";
 import type { DoctorReportContext, DoctorReportFormat, DoctorRunOptions } from "./core/index.js";
 import { selectDoctorPresentation } from "./core/internal/agent-runtime.js";
 import { applyDoctorOptions } from "./core/internal/cli.js";
@@ -163,7 +163,8 @@ export function addDoctorRunCommand(
     .action(async (path = ".", options) => {
       const explicitFormat = formatFlag(options.format, runReportFormats);
       const { format, reader, detectedAgent, automatic } = selectDoctorPresentation(explicitFormat);
-      const root = resolve(cwd, path);
+      const firstRun = args.length === 0;
+      const root = firstRun ? await firstRunRoot(cwd) : resolve(cwd, path);
       const readable = isDirectory(root);
       if ((!options.watch || !readable) && automatic && process.stderr.isTTY) {
         process.stderr.write(
@@ -174,6 +175,21 @@ export function addDoctorRunCommand(
         writeCliError(`No readable directory found at ${root}`, format);
         setExitCode(2);
         return;
+      }
+      if (firstRun) {
+        const manifest = join(root, "package.json");
+        if (existsSync(manifest)) {
+          const { readManifest } = await import("./core/internal/workspace-packages.js");
+          if (!readManifest(manifest)) {
+            writeCliError(
+              `Cannot read ${manifest} as a package manifest. Fix it, then run npx vite-doctor . from the project directory.`,
+              format,
+              { kind: "config", file: manifest },
+            );
+            setExitCode(2);
+            return;
+          }
+        }
       }
       const runOptions: DoctorRunOptions = { root, format };
       applyDoctorOptions(runOptions, options);
@@ -242,6 +258,7 @@ export function addDoctorRunCommand(
           report,
           prepared,
           compare,
+          firstRun,
         ).catch((error: unknown) => {
           throw attributeConfigError(error);
         });
@@ -256,6 +273,18 @@ export function addDoctorRunCommand(
   // cac defaults negated flags to true, which renders as `(default: true)` on `--no-cache`
   // and makes every run look like an explicit `--cache` in rerun commands.
   for (const option of command.options) if (option.negated) option.config.default = undefined;
+}
+
+async function firstRunRoot(cwd: string): Promise<string> {
+  const { hasConfig } = await import("./core/internal/workspace-packages.js");
+  for (let folder = cwd; ; folder = dirname(folder)) {
+    if (
+      ["package.json", "pnpm-workspace.yaml"].some((file) => existsSync(join(folder, file))) ||
+      ["vite", "nuxt", "nitro"].some((name) => hasConfig(folder, `${name}.config`))
+    )
+      return folder;
+    if (folder === dirname(folder) || existsSync(join(folder, ".git"))) return cwd;
+  }
 }
 
 async function watchDoctorCommand(
@@ -325,12 +354,25 @@ async function runDoctorCommand(
   format: DoctorReportFormat,
   configFile: string | undefined,
   report: Pick<DoctorReportContext, "formatFlag" | "reader"> & { cwd: string },
-  prepared?: DoctorRunOptions,
-  compare?: SavedReport,
+  prepared: DoctorRunOptions | undefined,
+  compare: SavedReport | undefined,
+  firstRun: boolean,
 ): Promise<number> {
   const { runPreparedViteDoctor, runViteDoctor, shouldFailDoctorRun } = await import("./doctor.js");
   const { createReport, reportStatus } = await import("./core/index.js");
   const result = prepared ? await runPreparedViteDoctor(prepared) : await runViteDoctor(options);
+  if (
+    firstRun &&
+    result.scope.files === 0 &&
+    !result.diagnostics.length &&
+    reportStatus(result) !== "incomplete"
+  ) {
+    writeCliError(
+      "No supported source files found. Run npx vite-doctor . from the project directory.",
+      format,
+    );
+    return 2;
+  }
   if (compare) {
     const { compareWithSavedReport } = await import("./core/reports/compare.js");
     result.comparison = compareWithSavedReport(

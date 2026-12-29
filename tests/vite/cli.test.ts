@@ -82,6 +82,36 @@ test.each(["auto", "explicit"])(
   },
 );
 
+test("bare invocation checks the enclosing Vite project and reuses its cache", async () => {
+  await withFixture(
+    {
+      "package.json": JSON.stringify({ devDependencies: { vite: "^7.0.0" } }),
+      "vite.config.ts": "export default {}",
+      "docs/notes.md": "# Notes",
+      "src/main.js": "console.log(import.meta.env.API_URL)",
+    },
+    async (root) => {
+      const bare = () => runWithCapturedStdout(() => main([], join(root, "docs")));
+      const lastCacheWrite = () => {
+        const store = readFileSync(join(root, ".vite-doctor/cache/store.json"), "utf8");
+        return JSON.parse(store.split("\n", 1)[0]!).lastWrite;
+      };
+      const cold = await bare();
+      expect(cold.code).toBe(0);
+      expect(cold.output).toContain("import.meta.env.API_URL");
+      const coldWrite = lastCacheWrite();
+
+      writeFileSync(join(root, "src/added.ts"), "export const added = true;");
+      const warm = await bare();
+      expect(warm.code).toBe(0);
+      expect(warm.output).toContain("import.meta.env.API_URL");
+      const warmWrite = lastCacheWrite();
+      expect(warmWrite).toMatchObject({ files: coldWrite.files + 1, filesParsed: 1 });
+      expect(warmWrite.ruleResultsReused).toBeGreaterThan(0);
+    },
+  );
+});
+
 test.each([false, true])("CLI reports unexposed env keys with strict=%s", async (strict) => {
   await withFixture(
     {
