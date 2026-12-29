@@ -72,6 +72,8 @@ export class SharedKeyAnalysis {
   private calls: FetchCall[] = [];
   private sites: CallSite[] = [];
   private pageMeta = new Map<string, PageMeta>();
+  /** The pages of each compared site that only pages render, set once their metadata is read. */
+  private pagesOf = new Map<CallSite, Set<string>>();
   private roots: string[];
   private layoutsStatic = true;
   private layoutsRender = true;
@@ -139,7 +141,7 @@ export class SharedKeyAnalysis {
     await reportSharedKeys(
       this.ctx,
       { composables: this.composables, calls: this.calls, sites: this.sites },
-      (a, b) => this.coRendered(a, b),
+      { apart: (a, b) => this.apart(a, b), shared: (a, b) => this.coRendered(a, b) },
     );
   }
 
@@ -547,6 +549,13 @@ export class SharedKeyAnalysis {
     return null;
   }
 
+  private apart(a: CallSite, b: CallSite) {
+    if (a.file.path === b.file.path) return false;
+    const left = this.pagesOf.get(a);
+    const right = this.pagesOf.get(b);
+    return Boolean(left && right && left.isDisjointFrom(right));
+  }
+
   /** Why two call sites can run during the same server render, or null when Doctor cannot tell. */
   private async coRendered(a: CallSite, b: CallSite): Promise<string | null> {
     if (
@@ -592,6 +601,10 @@ export class SharedKeyAnalysis {
         }
       }
     }
+    // Skipping earlier than this would change the order pages are read in, which picks the page
+    // a layout and a middleware are reported with.
+    for (const [site, roots] of sides)
+      if ([...roots].every((root) => root.startsWith("page:"))) this.pagesOf.set(site, roots);
     for (const [one, other] of ordered) {
       for (const layout of [...one].filter((root) => root.startsWith("layout:"))) {
         await this.loadAllPageMeta();

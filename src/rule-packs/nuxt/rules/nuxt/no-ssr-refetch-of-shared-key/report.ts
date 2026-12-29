@@ -26,13 +26,14 @@ export interface ReportState {
   sites: CallSite[];
 }
 
-export type CoRendered = (a: CallSite, b: CallSite) => Promise<string | null>;
+export interface Renders {
+  /** Whether an earlier comparison already showed that no server render runs both. */
+  apart(a: CallSite, b: CallSite): boolean;
+  /** Why both can run during the same server render, or null when Doctor cannot tell. */
+  shared(a: CallSite, b: CallSite): Promise<string | null>;
+}
 
-export async function reportSharedKeys(
-  ctx: RuleContext,
-  state: ReportState,
-  coRendered: CoRendered,
-) {
+export async function reportSharedKeys(ctx: RuleContext, state: ReportState, renders: Renders) {
   const calls = [
     ...[...state.composables.values()].flatMap(({ calls }) => [...calls.values()]),
     ...state.calls,
@@ -58,12 +59,13 @@ export async function reportSharedKeys(
       const leftOptions = left.call.verdict;
       for (let next = index + 1; next < sites.length; next++) {
         const right = sites[next];
+        if (renders.apart(left, right)) continue;
         if (siteLocation(left) === siteLocation(right)) continue;
         const rightOptions = right.call.verdict;
         if (leftOptions.cached && rightOptions.cached) continue;
-        const reason = await coRendered(left, right);
+        const reason = await renders.shared(left, right);
         if (!reason) continue;
-        const enabled = await sharedEnabled(left, right, gated, coRendered);
+        const enabled = await sharedEnabled(left, right, gated, renders);
         if (enabled === false) continue;
         const conditions = [
           ...new Set([
@@ -113,7 +115,7 @@ async function sharedEnabled(
   left: KnownSite,
   right: KnownSite,
   gated: KnownSite[],
-  coRendered: CoRendered,
+  renders: Renders,
 ) {
   const enabled = left.call.verdict.enabled;
   if (enabled === false || right.call.verdict.enabled === false) return false;
@@ -123,7 +125,10 @@ async function sharedEnabled(
     if (
       candidate === left ||
       candidate === right ||
-      ((await coRendered(left, candidate)) && (await coRendered(right, candidate)))
+      (!renders.apart(left, candidate) &&
+        (await renders.shared(left, candidate)) &&
+        !renders.apart(right, candidate) &&
+        (await renders.shared(right, candidate)))
     )
       return false;
   }

@@ -102,6 +102,31 @@ await useFetch('/api/me', { key: 'me' })
     );
   });
 
+  test("finds the page that shares a render among pages that never do", async () => {
+    const page = component;
+    const files = {
+      "app/composables/useMe.ts": useMe,
+      "app/pages/a.vue": page,
+      "app/pages/b.vue": page.replace(
+        "useMe()",
+        "useFetch('/api/me', { key: 'me', immediate: false })",
+      ),
+      "app/pages/c.vue": page.replace("<span>{{ me }}</span>", "<UserMenu />"),
+      "app/pages/d.vue": page,
+    };
+    expect(await run(files)).toEqual([]);
+
+    const diagnostics = await run({ ...files, "app/components/UserMenu.vue": component });
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]?.related?.map((item) => item.file.replace(/^.*\/app\//, ""))).toEqual([
+      "pages/c.vue",
+      "components/UserMenu.vue",
+    ]);
+    expect(diagnostics[0]?.evidence?.map((item) => item.summary)).toContain(
+      "Same server render: both render under app/pages/c.vue.",
+    );
+  });
+
   test("reports the drop factory composable from a page's inline middleware and setup", async () => {
     const diagnostics = await run({
       "app/composables/useApi.ts": dropApi,
