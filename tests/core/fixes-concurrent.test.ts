@@ -15,6 +15,7 @@ import { createRule } from "../../src/extension.ts";
 import { fixtureExtension } from "./fixture-extension.ts";
 
 const hooks = vi.hoisted(() => ({
+  afterAnalysis: undefined as ((file: string) => void) | undefined,
   beforeReplace: undefined as ((file: string) => void) | undefined,
 }));
 
@@ -46,6 +47,7 @@ const badRule = createRule({
       Program(node) {
         const start = ctx.file.text.indexOf("bad");
         if (start < 0) return;
+        hooks.afterAnalysis?.(ctx.file.path);
         ctx.report(
           allDiagnostics.DOC9999({ why: "The fixture contains bad.", fix: "Write good." }),
           {
@@ -66,6 +68,7 @@ const names = Array.from({ length: 10 }, (_, index) => `file${index}.ts`);
 const roots: string[] = [];
 
 afterEach(() => {
+  hooks.afterAnalysis = undefined;
   hooks.beforeReplace = undefined;
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -141,4 +144,14 @@ test("an edit to a file waiting for a later batch survives", async () => {
 
   expect(readFileSync(target, "utf8")).toBe("export const value = edited;\n");
   expect(result.fixes).toEqual({ files: 9, edits: 9, skipped: 1 });
+});
+
+test("an edit after analysis survives fix planning", async () => {
+  const { root, src } = createProject(["file0.ts"]);
+  hooks.afterAnalysis = (file) => writeFileSync(file, "export const value = edited;\n");
+
+  const result = await runFix(root);
+
+  expect(readFileSync(join(src, "file0.ts"), "utf8")).toBe("export const value = edited;\n");
+  expect(result.fixes).toEqual({ files: 0, edits: 0, skipped: 1 });
 });

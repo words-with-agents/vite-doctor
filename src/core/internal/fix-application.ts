@@ -22,6 +22,7 @@ export async function applyRequestedFixes(session: ScanSession): Promise<Applied
   const started = performance.now();
   const applied = await applyFixes(session.diagnostics, {
     root: session.root,
+    handlesByPath: session.handlesByPath,
     includeUnsafe: session.options.unsafeFix,
     includeStructuralReview: session.options.structuralReview,
   });
@@ -33,6 +34,7 @@ async function applyFixes(
   diagnostics: Diagnostic[],
   options: {
     root: string;
+    handlesByPath: ScanSession["handlesByPath"];
     includeUnsafe?: boolean;
     includeStructuralReview?: boolean;
   },
@@ -69,7 +71,10 @@ async function applyFixes(
         file,
         items,
         inode: `${dev}:${ino}`,
-        digest: sha256(readFileSync(file, "utf8")),
+        digest:
+          options.handlesByPath.get(items[0].file)?.hash ??
+          options.handlesByPath.get(file)?.hash ??
+          sha256(readFileSync(file, "utf8")),
       });
     } catch {
       applied.skipped += planFixes(items, -1).skipped;
