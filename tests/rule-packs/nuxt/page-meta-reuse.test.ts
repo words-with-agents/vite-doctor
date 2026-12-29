@@ -11,7 +11,7 @@ import nuxtDoctorModule from "../../../src/rule-packs/nuxt/module.ts";
 const page = (meta: string) =>
   `<script setup lang="ts">\ndefinePageMeta(${meta});\n</script>\n<template><main /></template>\n`;
 
-test("parses the page metadata of a saved page only, and once per save", async () => {
+test("parses page metadata once per save and forgets pages that leave the app", async () => {
   const root = mkdtempSync(join(tmpdir(), "doctor-page-meta-reuse-"));
   const cwd = process.cwd();
   const parse = vi.spyOn(sfc, "parseSfcFile");
@@ -19,20 +19,6 @@ test("parses the page metadata of a saved page only, and once per save", async (
   const home = join(root, "app/pages/index.vue");
   const parses = (file: string) => parse.mock.calls.filter(([path]) => path === file).length;
   let nuxt: Awaited<ReturnType<typeof loadNuxt>> | undefined;
-  const start = async () => {
-    nuxt = await loadNuxt({
-      cwd: root,
-      dev: true,
-      overrides: {
-        _prepare: true,
-        modules: [nuxtDoctorModule],
-        experimental: { scanPageMeta: true },
-        telemetry: false,
-      },
-    });
-    await buildNuxt(nuxt);
-    return nuxt;
-  };
   const route = (file: string) => {
     const manifest = JSON.parse(
       readFileSync(join(root, ".nuxt/doctor.manifest.json"), "utf8"),
@@ -57,7 +43,18 @@ test("parses the page metadata of a saved page only, and once per save", async (
     }
     process.chdir(root);
 
-    const running = await start();
+    const running = await loadNuxt({
+      cwd: root,
+      dev: true,
+      overrides: {
+        _prepare: true,
+        modules: [nuxtDoctorModule],
+        experimental: { scanPageMeta: true },
+        telemetry: false,
+      },
+    });
+    nuxt = running;
+    await buildNuxt(running);
     expect([parses(home), parses(about)]).toEqual([1, 1]);
     expect(route(about)).toMatchObject({ name: "about-us" });
     expect(route(about)?.dynamic).toBeUndefined();
@@ -67,10 +64,26 @@ test("parses the page metadata of a saved page only, and once per save", async (
     expect([parses(home), parses(about)]).toEqual([1, 2]);
     expect(route(about)?.dynamic).toEqual(["name"]);
 
-    await running.close();
-    await start();
-    expect([parses(home), parses(about)]).toEqual([1, 2]);
+    const source = readFileSync(about, "utf8");
+    let current = about;
+    const rename = async (name: string) => {
+      const next = join(root, `app/pages/${name}.vue`);
+      rmSync(current);
+      writeFileSync(next, source);
+      await running.callHook("builder:watch", "unlink", current);
+      await running.callHook("builder:watch", "add", next);
+      current = next;
+    };
+    for (const name of ["first", "second", "third"]) {
+      await rename(name);
+      expect(parses(current)).toBe(1);
+      expect(route(current)?.dynamic).toEqual(["name"]);
+    }
+    // A page that left the app is forgotten, so it is parsed again when it returns.
+    await rename("about");
+    expect([parses(home), parses(about)]).toEqual([1, 3]);
     expect(route(about)?.dynamic).toEqual(["name"]);
+    expect(route(join(root, "app/pages/third.vue"))).toBeUndefined();
   } finally {
     parse.mockRestore();
     await nuxt?.close();

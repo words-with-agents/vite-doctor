@@ -9,6 +9,11 @@ import type {
 
 export type ResolvedPageSource = { hash: string; dynamic: string[] };
 
+// `path` is `null` when it cannot be read statically, and `undefined` when the page sets none.
+export type PageMeta = { dynamic: string[]; path: string | null | undefined };
+
+export type PageMetaCache = Map<string, { hash: string; meta: Promise<PageMeta> }>;
+
 type EvidenceBuildManifest = {
   hasBuildManifest: boolean;
   chunks: Array<{ file?: string; src?: string; isEntry?: boolean; isDynamicEntry?: boolean }>;
@@ -194,6 +199,8 @@ export type SetupState = {
   evidence: SetupEvidence;
   // The page resolution each `pages:resolved` produced, keyed by the page list Nuxt keeps.
   resolvedPageSources: WeakMap<NuxtPage[], PageResolution>;
+  // What each page declares. Nuxt resolves every page again after each page save.
+  pageMeta: PageMetaCache;
   // The page resolution the manifest was last written with.
   publishedPageResolution: PageResolution | undefined;
   nuxtRuntimeUrl: string;
