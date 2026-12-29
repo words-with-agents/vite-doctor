@@ -1,5 +1,12 @@
 import { isBuiltin } from "node:module";
-import { isFunctionNode, isNode, isNodeOf, type Node, type NodeOf } from "../../../core/ast.js";
+import {
+  acquireScope,
+  isFunctionNode,
+  isNode,
+  isNodeOf,
+  type Node,
+  type NodeOf,
+} from "../../../core/ast.js";
 import type { ImportGraphEdge } from "../../../core/file-facts.js";
 import {
   analyzeScript,
@@ -176,15 +183,23 @@ function digestFunction(
 ): string {
   const locals = new Map<unknown, string>();
   let count = 0;
-  for (const inner of scope.scopeManager.scopes) {
-    const block = inner.block as { range: [number, number] };
-    if (block.range[0] < fn.start || block.range[1] > fn.end) continue;
+  const nameLocals = (inner: ScriptScope["scopeManager"]["scopes"][number]): void => {
     for (const variable of inner.variables) {
       const name = `l${count++}`;
       for (const identifier of variable.identifiers) locals.set(identifier, name);
       for (const reference of variable.references) locals.set(reference.identifier, name);
     }
+    inner.childScopes.forEach(nameLocals);
+  };
+  // For a named function expression this is the scope of its name, which holds the body's scope.
+  let outermost = acquireScope(scope, fn);
+  // Baselines hold these numbers, so a function that fills its file also counts the file's scopes.
+  while (outermost?.upper) {
+    const [start, end] = outermost.upper.block.range;
+    if (start < fn.start || end > fn.end) break;
+    outermost = outermost.upper;
   }
+  if (outermost) nameLocals(outermost);
   const parts: string[] = [];
   const write = (value: unknown): void => {
     if (Array.isArray(value)) {

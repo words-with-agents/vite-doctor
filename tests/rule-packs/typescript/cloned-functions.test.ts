@@ -102,6 +102,46 @@ describe("cloned functions", () => {
     expect(found).toHaveLength(1);
   });
 
+  test("matches named function expressions that rename themselves and nested locals", async () => {
+    const found = await run({
+      "src/first.ts": `export const depth = function walk(items: unknown[]): number {
+  return Math.max(0, ...items.map((item) => { const size = Array.isArray(item) ? walk(item) : 0; return size + 1; }));
+};`,
+      "src/second.ts": `export const levels = function visit(nodes: unknown[]): number {
+  return Math.max(0, ...nodes.map((node) => { const count = Array.isArray(node) ? visit(node) : 0; return count + 1; }));
+};`,
+    });
+    expect(found.map((item) => item.data?.name)).toEqual(["levels"]);
+  });
+
+  describe("a function that fills its file", () => {
+    const plain = "function api(v: string){ const name=v.trim(); return name.toLowerCase() + v }";
+    const recursive =
+      "function walk(items: unknown[]): number { return items.map((item) => Array.isArray(item) ? walk(item) : 1).length }";
+
+    const fingerprints = async (source: string) =>
+      (await run({ "src/a.ts": source, "src/b.ts": source })).map((item) => item.fingerprint);
+
+    test("keeps the fingerprints a baseline may hold", async () => {
+      expect(await fingerprints(plain)).toEqual([
+        "8a04ada9f19bd85afc24157406d33d10fd99ffc93f79a1946e31362452fc4ae8",
+      ]);
+      expect(await fingerprints(`${plain}\n`)).toEqual([
+        "48ae58f4d33f6dbb9964e49f1a3bc210bf014b516322c7529c1e34df914c4fe1",
+      ]);
+      expect(await fingerprints(recursive)).toEqual([
+        "af011b721f47c49f78144f8fe3e794117d8d4e6263ed4cc9644eae5ff55e3737",
+      ]);
+      expect(await fingerprints(`${recursive}\n`)).toEqual([
+        "c60bd8e6491c35a447724e8674d8408f8a39569cbdd8800c82112304bb849cda",
+      ]);
+    });
+
+    test("does not match a copy in a file with other text", async () => {
+      expect(await run({ "src/a.ts": plain, "src/b.ts": `${plain}\n` })).toEqual([]);
+    });
+  });
+
   test("passes helpers that close over different registries", async () => {
     const helper = `export function report(ctx: unknown, node: unknown, why: string): void {
   const diagnostic = diagnostics.fromRule(why);
