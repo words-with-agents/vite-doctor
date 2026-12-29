@@ -338,8 +338,7 @@ async function collectFile(
       consumers.add(fact.fileId);
       state.consumers.set(key, consumers);
     }
-    // A Unicode escape can spell a registered name without its literal text.
-    if (!text.includes("\\u") && ![...owned.keys()].some((name) => text.includes(name))) return;
+    if (!mayNameOwned(text, owned, written)) return;
     if (!script) return;
     if (eligible === false && !written) return;
     const scope = analyzeScript(script.text, script.dialect);
@@ -373,6 +372,29 @@ async function collectFile(
   } finally {
     release();
   }
+}
+
+// Whitespace and ASCII punctuation, which delimit every identifier in valid code.
+const WORDS = /[^\s!-#%-/:-@[-^`{-~]+/g;
+
+/**
+ * Whether `text` can name an owned binding, so its scopes are worth analyzing. Looks each word up
+ * once, since searching the text for every name grows with files times registered names.
+ */
+function mayNameOwned(
+  text: string,
+  owned: ReadonlyMap<string, OwnedAutoImport>,
+  written: boolean,
+): boolean {
+  // An escape can spell a name without its literal text: any escape in a quoted import name, and
+  // only a Unicode one in an identifier.
+  if (text.includes(written ? "\\" : "\\u")) return true;
+  for (const [word] of text.matchAll(WORDS)) if (owned.has(word)) return true;
+  // Only an import can quote a name that is not one word, such as `import { "a-b" as c }`.
+  return (
+    written &&
+    [...owned.keys()].some((name) => name.replace(WORDS, "") !== "" && text.includes(name))
+  );
 }
 
 /**
