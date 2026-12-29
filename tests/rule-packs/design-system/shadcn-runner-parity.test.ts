@@ -390,3 +390,55 @@ describe("runner honors template comment directives", () => {
     ).toEqual([5]);
   });
 });
+
+describe("listeners the runner does not call", () => {
+  type Create = ShadcnPlugin["rules"][string]["create"];
+
+  async function lint(rules: Record<string, Create>) {
+    const text = "<script setup>\nconst a = 1\n</script>\n<template>\n  <p />\n</template>\n";
+    const { descriptor } = await parseSfcFile(join(cwd, "App.vue"), text);
+    return new ShadcnLinter().verify(
+      text,
+      {
+        plugin: {
+          rules: Object.fromEntries(
+            Object.entries(rules).map(([name, create]) => [
+              name,
+              { meta: { messages: {} }, create },
+            ]),
+          ),
+        },
+        settings: undefined,
+        rules: Object.fromEntries(Object.keys(rules).map((name) => [`shadcn/${name}`, "error"])),
+      },
+      { filename: "App.vue", physicalFilename: join(cwd, "App.vue"), cwd, descriptor },
+    );
+  }
+
+  const script =
+    (selector: string): Create =>
+    (context) => ({ [selector]: (node: never) => context.report({ node, message: selector }) });
+  const template =
+    (selector: string): Create =>
+    (context) =>
+      context.sourceCode.parserServices.defineTemplateBodyVisitor!(script(selector)(context));
+
+  test("reports from script and template listeners by node type", async () => {
+    const messages = await lint({ a: script("VariableDeclaration"), b: template("VElement") });
+    expect(messages.map(({ ruleId, line }) => [ruleId, line])).toEqual([
+      ["shadcn/a", 2],
+      ["shadcn/b", 4],
+      ["shadcn/b", 5],
+    ]);
+  });
+
+  test.each([
+    ["script", "Program:exit", script],
+    ["template", "VElement:exit", template],
+    ["template", "VElement[name='p']", template],
+  ])("rejects the %s selector %s and names its Rule", async (_, selector, listener) => {
+    await expect(lint({ good: template("VElement"), bad: listener(selector) })).rejects.toThrow(
+      `Selector ${selector} of shadcn/bad is not supported by the Doctor runner`,
+    );
+  });
+});

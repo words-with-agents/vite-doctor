@@ -577,7 +577,7 @@ function slotScope(ctx: Context, code: string, offsets: (offset: number) => numb
   const first = fn?.type === "FunctionExpression" ? fn.params.at(0) : undefined;
   if (!fragment || !program || fn?.type !== "FunctionExpression" || !first) return NO_EXPRESSION;
   shiftOffsets(fn, fragment.move);
-  const scope = analyzeScriptProgram(program, "module", true).globalScope;
+  const scope = analyzeScriptProgram(program, "module").globalScope;
   const params = make<VSlotScopeExpression>(
     "VSlotScopeExpression",
     [first.start, fn.params.at(-1)?.end ?? first.end],
@@ -629,7 +629,7 @@ function vFor(ctx: Context, code: string, offsets: (offset: number) => number): 
     [Math.min(first.start, last.start), right.end],
     { left: elements, right: right },
   );
-  const scope = analyzeScriptProgram(program, "module", true).globalScope;
+  const scope = analyzeScriptProgram(program, "module").globalScope;
   const module = scope?.childScopes[0];
   const forScope = module?.block === scope?.block ? module?.childScopes[0] : module;
   return {

@@ -8,7 +8,6 @@ import {
   type ScopeManager,
 } from "../../../core/internal/script-scope.js";
 import {
-  childrenOf,
   decorate,
   LineTable,
   lintVisitorKeys,
@@ -141,6 +140,9 @@ export class SourceCode {
     readonly fragment: VDocumentFragment | null,
     /** The length of a byte order mark kept in `text`, which ESLint's offsets do not count. */
     readonly bom: number,
+    /** The nodes of `ast` and of its template, in the order ESLint visits them. */
+    readonly nodes: readonly Located[],
+    readonly templateNodes: readonly Located[],
   ) {
     this.directives = directiveActions([...comments, ...templateComments]);
     const inline = comments.map(inlineComment);
@@ -175,19 +177,8 @@ export class SourceCode {
   }
 
   private defineTemplateBodyVisitor(template: Visitor, script: Visitor = {}): Visitor {
-    const listeners = this.templateListeners;
-    const body = this.ast.templateBody;
-    if (!listeners || !body) return script;
-    listeners.push(template);
-    if (listeners.length > 1) return script;
-    const exit = script["Program:exit"];
-    return {
-      ...script,
-      "Program:exit"(node: never) {
-        exit?.(node);
-        traverse(body, listeners);
-      },
-    };
+    this.templateListeners?.push(template);
+    return script;
   }
 }
 
@@ -243,9 +234,11 @@ export class ShadcnLinter {
       ...applyInlineConfig(code, config.plugin, rules),
     ];
     const visitors: Visitor[] = [];
-    code.templateListeners = [];
+    const templateListeners: Visitor[] = [];
+    code.templateListeners = templateListeners;
     try {
       for (const [id, { rule, options, severity }] of rules) {
+        const earlier = templateListeners.length;
         const visitor = rule.create({
           id,
           options,
@@ -259,14 +252,15 @@ export class ShadcnLinter {
           getCwd: () => input.cwd,
           report: (descriptor) => messages.push(toMessage(code, id, rule, severity, descriptor)),
         });
-        const unsupported = Object.keys(visitor).find(
-          (selector) => !/^[A-Za-z]+(?::exit)?$/.test(selector),
-        );
+        const unsupported = [visitor, ...templateListeners.slice(earlier)]
+          .flatMap((listeners) => Object.keys(listeners))
+          .find((selector) => !/^[A-Za-z]+$/.test(selector));
         if (unsupported)
           throw new Error(`Selector ${unsupported} of ${id} is not supported by the Doctor runner`);
         visitors.push(visitor);
       }
-      traverse(code.ast, visitors);
+      visit(code.nodes, visitors);
+      visit(code.templateNodes, templateListeners);
     } finally {
       code.templateListeners = undefined;
     }
@@ -325,8 +319,9 @@ function parseSource(text: string, input: LintInput): SourceCode | { fatal: Lint
     ({ program, comments } = result);
   }
   program.sourceType = "module";
-  decorate(program, null, lines);
-  if (fragment) decorate(fragment, null, lines);
+  const nodes = decorate(program, null, lines);
+  // ESLint walks the root `<template>`, not the fragment that holds it.
+  const templateNodes = fragment ? decorate(fragment, null, lines).slice(1) : [];
   const ast = Object.assign(program, { templateBody });
   return new SourceCode(
     source,
@@ -343,21 +338,27 @@ function parseSource(text: string, input: LintInput): SourceCode | { fatal: Lint
     templateComments,
     fragment,
     bom && isVue ? 1 : 0,
+    nodes,
+    templateNodes,
   );
 }
 
-/** Walks `root` in ESLint's order, calling the `type` and `type:exit` listeners of each visitor. */
-function traverse(root: object, visitors: Visitor[]) {
-  const stack: Array<{ node: Located; exit: boolean }> = [{ node: root as Located, exit: false }];
-  for (let entry = stack.pop(); entry; entry = stack.pop()) {
-    const { node, exit } = entry;
-    const selector = exit ? `${node.type}:exit` : node.type;
-    for (const visitor of visitors) visitor[selector]?.(node as never);
-    if (exit) continue;
-    stack.push({ node, exit: true });
-    const children = childrenOf(node);
-    for (let index = children.length - 1; index >= 0; index--)
-      stack.push({ node: children[index], exit: false });
+/** Calls each visitor's listener for the type of each node, node by node. */
+function visit(nodes: readonly Located[], visitors: readonly Visitor[]) {
+  type Listener = (node: Located) => void;
+  const listeners = new Map<string, Listener[]>();
+  for (const visitor of visitors) {
+    for (const [type, listener] of Object.entries(visitor)) {
+      if (!listener) continue;
+      // SAFETY: Dispatch below only passes nodes whose type matches this visitor key.
+      const callback = listener as Listener;
+      const existing = listeners.get(type);
+      if (existing) existing.push(callback);
+      else listeners.set(type, [callback]);
+    }
+  }
+  for (const node of nodes) {
+    for (const listener of listeners.get(node.type) ?? []) listener(node);
   }
 }
 
