@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "pathe";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import { createUnimport, type Import } from "unimport";
 import { createRule, type ImportGraph } from "../../src/core/index.ts";
 import { runViteDoctor } from "../../src/doctor.ts";
@@ -495,5 +495,54 @@ test("the default run's graph summary does not depend on an earlier cached graph
     expect(afterGraph.graph).toEqual(cold.graph);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("finds registered names however the source spells them", async () => {
+  const names = ["use-b", "$useB", "useÜber"];
+  const { autoImportEdges } = await run(
+    {
+      "app/composables/useB.ts": useB,
+      "app/features/names.ts":
+        "const value = 1\nexport { value as 'use-b', value as $useB, value as useÜber }\n",
+      "app/utils/escaped.ts": "export const run = () => \\u0075seB()\n",
+      "app/utils/spaced.ts": "export const run = () => [\u00a0useÜber\u00a0,...$useB]\n",
+      "app/utils/quoted.ts":
+        'import { "\\x75seB" as b, "use-b" as c } from "#imports"\nexport const run = () => b(c)\n',
+      "app/utils/longer.ts": "export const run = (useBar) => [useBar, my$useB, useÜbers]\n",
+    },
+    {
+      autoImports: (root) =>
+        names.map((name) => ({ name, from: join(root, "app/features/names.ts") })),
+    },
+  );
+  expect(autoImportEdges).toEqual([
+    "app/utils/escaped.ts -useB-> app/composables/useB.ts",
+    "app/utils/quoted.ts -useB-> app/composables/useB.ts",
+    "app/utils/quoted.ts -use-b-> app/features/names.ts",
+    "app/utils/spaced.ts -useÜber-> app/features/names.ts",
+    "app/utils/spaced.ts -$useB-> app/features/names.ts",
+  ]);
+});
+
+test("does not search each file for every registered name", async () => {
+  const names = Array.from({ length: 50 }, (_, index) => `useMany${index}`);
+  const includes = vi.spyOn(String.prototype, "includes");
+  try {
+    const { autoImportEdges } = await run(
+      {
+        "app/composables/many.ts": names.map((name) => `export const ${name} = 1\n`).join(""),
+        "app/utils/last.ts": "export const run = () => useMany49\n",
+        "app/utils/none.ts": "export const run = () => 1\n",
+      },
+      {
+        autoImports: (root) =>
+          names.map((name) => ({ name, from: join(root, "app/composables/many.ts") })),
+      },
+    );
+    expect(autoImportEdges).toEqual(["app/utils/last.ts -useMany49-> app/composables/many.ts"]);
+    expect(includes.mock.calls.filter(([text]) => names.includes(text))).toEqual([]);
+  } finally {
+    includes.mockRestore();
   }
 });
