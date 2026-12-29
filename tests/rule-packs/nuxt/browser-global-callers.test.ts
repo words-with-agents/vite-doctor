@@ -1,12 +1,15 @@
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
+import { nuxtAppInputSignature } from "../../../src/core/internal/nuxt-app-inputs.ts";
+import { captureClientOnlyRouteInputs } from "../../../src/core/internal/nuxt-route-inputs.ts";
 import { runViteDoctor } from "../../../src/doctor.js";
 import { mergeAffectedRun, stateFromRun } from "../../../src/plugin-delta.js";
 import { runSurfaceDoctor } from "../../../src/plugin-run.js";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import { noBrowserGlobalInUniversalCode } from "../../../src/rule-packs/nuxt/rules/nuxt.ts";
 import { runRuleFixture } from "../../../src/core/testkit.ts";
+import { withFixture, writeFileManifest } from "./nuxt-modern-rules-fixture.ts";
 
 async function reported(files: Record<string, string>) {
   const result = await runRuleFixture({
@@ -435,3 +438,88 @@ test.each([true, false])(
     }
   },
 );
+
+test("a component that only an ssr: false page renders is reported while another file may render it", async () => {
+  // A user-level .nuxtrc makes Doctor distrust the route-rule evidence, so hide the real one.
+  const home = mkdtempSync(join(tmpdir(), "doctor-home-"));
+  vi.stubEnv("HOME", home);
+  vi.stubEnv("XDG_CONFIG_HOME", join(home, ".config"));
+  const admin = "app/pages/admin.vue";
+  const index = "app/pages/index.vue";
+  const component = "app/components/ReportPanel.vue";
+  const panel = "<ReportPanel />";
+  const routeRules = { "/admin": { ssr: false } };
+  try {
+    await withFixture(
+      {
+        "nuxt.config.ts": `export default defineNuxtConfig({ routeRules: ${JSON.stringify(routeRules)} })`,
+        "app/app.vue": "<template><NuxtPage /></template>",
+        [component]: `<script setup lang="ts">
+const width = window.innerWidth
+</script>
+<template><p>{{ width }}</p></template>`,
+        [admin]: `<template>${panel}</template>`,
+        [index]: "<template><p>Home</p></template>",
+      },
+      {},
+      async (root) => {
+        const pages = {
+          directories: [{ directory: "app/pages", patterns: ["**/*.vue"] }],
+          files: [],
+          ignore: { patterns: [], roots: ["."] },
+        };
+        const setup = "<script setup>const ui = {}</script>";
+        const dynamic = '<component :is="pick()" />';
+        for (const [file, text, count] of [
+          [index, "<template><p>Home</p></template>", 0],
+          [index, "<template><UButton /></template>", 0],
+          [index, `${setup}<template><ui.Button /></template>`, 1],
+          [index, `${setup}<template><ClientOnly><ui.Button /></ClientOnly></template>`, 0],
+          [index, `<template>${dynamic}</template>`, 1],
+          [index, `<template><ClientOnly>${dynamic}</ClientOnly></template>`, 0],
+          [
+            index,
+            "<script setup>const load = () => import('../components/ReportPanel.vue')</script><template><p /></template>",
+            1,
+          ],
+          [index, `<template>${panel}</template>`, 1],
+          [index, "<template><p>Home</p></template>", 0],
+          [admin, `${setup}<template><div>${panel}<ui.Button />${dynamic}</div></template>`, 0],
+        ] as const) {
+          writeFileSync(join(root, file), text);
+          await writeFileManifest(root, [], {
+            generatedAt: "2100-01-01T00:00:00.000Z",
+            appDir: "app",
+            appRegistrationIgnore: { patterns: [], layerRoots: ["."], fileHash: null },
+            appRegistration: { components: { directories: [], files: [component] } },
+            resolvedComponents: [{ name: "ReportPanel", file: component, mode: "all" }],
+            pages: [
+              { path: "/admin", fullPath: "/admin", file: admin, parentFile: null },
+              { path: "/", fullPath: "/", file: index, parentFile: null },
+            ],
+            routeRules,
+            resolvedRouteRules: routeRules,
+            routeRulePageMtimes: {},
+            resolvedApp: {
+              pagesResolved: true,
+              inputs: { pages: { ...pages, signature: nuxtAppInputSignature(root, pages) } },
+            },
+            clientOnlyRoutePages: [admin],
+            clientOnlyRouteInputs: captureClientOnlyRouteInputs(root, "modules", [".ts"]),
+          });
+          const result = await runViteDoctor({
+            root,
+            framework: "nuxt",
+            cache: false,
+            extends: ["auto", "nuxt/strict"],
+            rules: noBrowserGlobalInUniversalCode.meta.id,
+          });
+          expect(result.diagnostics, text).toHaveLength(count);
+        }
+      },
+    );
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
