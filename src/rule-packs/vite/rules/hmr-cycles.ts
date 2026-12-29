@@ -10,11 +10,7 @@ import {
 import { isTransformedAppFile } from "../../../core/internal/auto-import-edges.js";
 import { tagCandidates } from "../../../core/internal/component-facts.js";
 import { walkAstFacts } from "../../../core/internal/facts.js";
-import {
-  computeSccs,
-  isResolvedEdge,
-  shortestLoopThrough,
-} from "../../../core/internal/import-graph.js";
+import { computeSccs, isResolvedEdge, shortestLoop } from "../../../core/internal/import-graph.js";
 import { parseScriptResult } from "../../../core/internal/script.js";
 import { analyzeScript } from "../../../core/internal/script-scope.js";
 import { createVueScriptForParsing, parseSfcFile } from "../../../core/internal/sfc.js";
@@ -353,13 +349,8 @@ function loopThroughBoundary(
   boundaries: ReadonlySet<string>,
   successors: ReadonlyMap<string, HmrImportEdge[]>,
 ): HmrImportEdge[] | undefined {
-  const group = new Set(files);
-  let loop: HmrImportEdge[] | undefined;
-  for (const boundary of [...boundaries].sort()) {
-    const found = shortestLoopThrough(boundary, group, successors);
-    if (found && (!loop || found.length < loop.length)) loop = found;
-  }
-  if (!loop?.length) return undefined;
+  const loop = shortestLoop(files, successors, boundaries);
+  if (!loop.length) return undefined;
   const intoBoundary = (edge: HmrImportEdge) => boundaries.has(edge.to);
   const fromLowerLayer = loop.findIndex((edge) => intoBoundary(edge) && !boundaries.has(edge.from));
   const start = fromLowerLayer >= 0 ? fromLowerLayer : loop.findIndex(intoBoundary);
