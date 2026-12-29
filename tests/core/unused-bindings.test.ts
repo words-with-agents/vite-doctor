@@ -351,6 +351,32 @@ test("stops reading project files once every devDependency has a consumer", asyn
   }
 });
 
+test("judges many devDependencies shared by several manifests", async () => {
+  const tools = Array.from({ length: 12 }, (_, index) => `tool-kit-${index}`);
+  const names = [...tools, "@scope/tool", "left-pad"];
+  const devDependencies = Object.fromEntries(names.map((name) => [name, "1.0.0"]));
+  expect(
+    await findings(
+      {
+        "package.json": pkg({ scripts: { lint: "run-tool-0" }, devDependencies }),
+        "packages/app/package.json": pkg({ devDependencies }),
+        "packages/app/src/index.ts": [...tools.slice(1), "@scope/tool/register"]
+          .map((name) => `import "${name}"\n`)
+          .join(""),
+        ...installed(...names),
+        "node_modules/tool-kit-0/package.json": pkg({
+          name: "tool-kit-0",
+          bin: { "run-tool-0": "bin.js" },
+        }),
+      },
+      DEV_RULE,
+    ),
+  ).toEqual([
+    'package.json: devDependency "left-pad" is not used by any file of the project.',
+    'packages/app/package.json: devDependency "left-pad" is not used by any file of the project.',
+  ]);
+});
+
 test("counts scripts, config, tests, binaries and peer dependencies as consumers", async () => {
   expect(
     await findings(

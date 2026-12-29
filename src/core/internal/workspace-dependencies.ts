@@ -375,8 +375,10 @@ const LOCKFILE = /(?:^|\/)(?:pnpm-lock\.yaml|package-lock\.json|yarn\.lock|bun\.
 const NAME_TOKEN = /@?[\w~][\w.~-]*(?:\/[\w.~-]+)*/g;
 const LOADED_BY_NAME =
   /(?:^|\/)(?:eslint-(?:plugin|config)|prettier-plugin|babel-(?:plugin|preset)|stylelint-)|^@types\//;
-const NITRO_TOOLS = new Set(["wrangler", "miniflare", "@cloudflare/workers-types"]);
-const NUXTHUB_TOOLS = new Set(["drizzle-kit", "chokidar"]);
+const NITRO_TOOLS = ["wrangler", "miniflare", "@cloudflare/workers-types"];
+const NUXTHUB_TOOLS = ["drizzle-kit", "chokidar"];
+/** With more open names than this, tokenizing a text costs less than searching it for each name. */
+const MAX_NAME_SEARCHES = 8;
 
 /**
  * devDependencies that no file of the project mentions: not as a specifier, in a script, a
@@ -465,27 +467,42 @@ function dropConsumedCandidates(
   open: Set<DevDependencyCandidate>,
 ): void {
   if (!open.size) return;
-  const consume = (names: ReadonlySet<string>) => {
-    for (const candidate of open)
-      if (candidate.names.some((name) => names.has(name))) open.delete(candidate);
+  const openByName = new Map<string, Set<DevDependencyCandidate>>();
+  for (const candidate of open)
+    for (const name of candidate.names) {
+      const candidates = openByName.get(name);
+      if (candidates) candidates.add(candidate);
+      else openByName.set(name, new Set([candidate]));
+    }
+  const consume = (consumed: string) => {
+    for (const candidate of openByName.get(consumed) ?? []) {
+      open.delete(candidate);
+      for (const name of candidate.names) {
+        const candidates = openByName.get(name);
+        candidates?.delete(candidate);
+        if (!candidates?.size) openByName.delete(name);
+      }
+    }
   };
   const files = findConsumerFiles(root, fs);
   if (
     ["nuxt", "nitro", "nitropack"].some((name) => declared.has(name)) ||
     files.some((file) => /\/(?:nuxt|nitro)\.config\.[cm]?[jt]s$/.test(file))
   )
-    consume(NITRO_TOOLS);
-  if (declared.has("@nuxthub/core")) consume(NUXTHUB_TOOLS);
+    NITRO_TOOLS.forEach(consume);
+  if (declared.has("@nuxthub/core")) NUXTHUB_TOOLS.forEach(consume);
 
   for (const file of new Set([...firstImporters(facts, open, new Set(files)), ...files])) {
     if (!open.size) return;
     const text =
       basename(file) === "package.json" ? manifestConsumerText(fs, file) : fs.readText(file);
-    if (!text || ![...open].some(({ names }) => names.some((name) => text.includes(name))))
+    if (!text) continue;
+    if (
+      openByName.size <= MAX_NAME_SEARCHES &&
+      ![...openByName.keys()].some((name) => text.includes(name))
+    )
       continue;
-    const tokens = new Set<string>();
-    for (const [token] of text.matchAll(NAME_TOKEN)) addNameTokens(tokens, token);
-    consume(tokens);
+    for (const [token] of text.matchAll(NAME_TOKEN)) consumeToken(token, consume);
   }
 }
 
@@ -535,12 +552,13 @@ function manifestConsumerText(fs: RuleFileSystem, file: string): string | undefi
   return JSON.stringify(rest);
 }
 
-function addNameTokens(names: Set<string>, token: string): void {
-  names.add(token);
+function consumeToken(token: string, consume: (name: string) => void): void {
+  consume(token);
+  if (!token.includes("/")) return;
   const parts = token.split("/");
   for (const [index, part] of parts.entries()) {
-    names.add(part);
-    if (part.startsWith("@") && parts[index + 1]) names.add(`${part}/${parts[index + 1]}`);
+    consume(part);
+    if (part.startsWith("@") && parts[index + 1]) consume(`${part}/${parts[index + 1]}`);
   }
 }
 
