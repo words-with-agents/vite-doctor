@@ -32,6 +32,7 @@ const runs = vi.hoisted(() => ({
   max: 0,
   held: undefined as Promise<void> | undefined,
   finishing: undefined as (() => void) | undefined,
+  reported: undefined as (() => void) | undefined,
 }));
 
 vi.mock("../../src/cli-main.ts", async (importOriginal) => {
@@ -42,6 +43,7 @@ vi.mock("../../src/cli-main.ts", async (importOriginal) => {
       runs.max = Math.max(runs.max, ++runs.active);
       try {
         const code = await original.main(...args);
+        runs.reported?.();
         await runs.held;
         return code;
       } finally {
@@ -61,6 +63,7 @@ afterEach(async () => {
   delete process.env.VITE_DOCTOR_SERVER_IDLE_MS;
   runs.held = undefined;
   runs.finishing = undefined;
+  runs.reported = undefined;
 });
 
 test("a Doctor Run starts the Doctor process once and reuses it", async () => {
@@ -267,7 +270,7 @@ test("concurrent clients share one Doctor process and its runs never overlap", a
   // Clients in one process would share process.stdout, so these talk to the socket directly.
   runs.max = 0;
   const responses = await Promise.all(
-    [0, 1, 2].map(() =>
+    [0, 1, 2].map((client) =>
       requestDoctorProcess(state, {
         kind: "run",
         token: state.token,
@@ -275,7 +278,7 @@ test("concurrent clients share one Doctor process and its runs never overlap", a
         root,
         cwd: root,
         args,
-        env,
+        env: { ...env, CLIENT: String(client) },
       }),
     ),
   );
@@ -315,7 +318,8 @@ test("a queued run is skipped once its client has left", async () => {
   const first = requestDoctorProcess(state, request);
   await queued(1);
   const leaving = await Promise.all([0, 1, 2].map(() => connectSocket(state.socket)));
-  for (const socket of leaving) await sendMessage(socket, request);
+  for (const [client, socket] of leaving.entries())
+    await sendMessage(socket, { ...request, env: { ...request.env, CLIENT: String(client) } });
   await queued(4);
   const last = requestDoctorProcess(state, request);
   await queued(5);
@@ -328,6 +332,56 @@ test("a queued run is skipped once its client has left", async () => {
   expect(decode(await first)).toEqual(direct);
   expect(decode(await last)).toEqual(direct);
   expect(await doctorProcessStatus(root)).toMatchObject({ activity: { runs: 3, queued: 0 } });
+});
+
+test("clients that ask for the same report share a run until it starts", async () => {
+  const root = await fixture(viteErrorFixture());
+  const launcher = inProcessLauncher();
+  const args = [".", "--format", "json"];
+  const before = await viaProcess(launcher, args, root);
+  const state = readDoctorProcessState(doctorProcessPaths(root))!;
+  const request = {
+    kind: "run",
+    token: state.token,
+    key: state.key,
+    root,
+    cwd: root,
+    args,
+    env: stringEnvironment(),
+  } as const;
+  const send = (args: string[], affectedFiles?: string[]) =>
+    requestDoctorProcess(state, { ...request, args, affectedFiles });
+  const activity = async () => (await doctorProcessStatus(root)).activity;
+
+  const release = Promise.withResolvers<void>();
+  runs.held = release.promise;
+  const started = Promise.withResolvers<void>();
+  runs.reported = started.resolve;
+  const running = send(args);
+  await started.promise;
+
+  // The first run has read the project, so later clients must see this edit.
+  writeFileSync(join(root, "vite.config.ts"), "export default {}\n");
+  const reversed = Object.fromEntries(Object.entries(request.env).reverse());
+  const sharing = [
+    send(args),
+    requestDoctorProcess(state, { ...request, env: reversed }),
+    send(args),
+  ];
+  const others = [send([".", "--format", "agent"]), send(args, ["package.json"])];
+  const writing = [send([...args, "--fix"]), send([...args, "--fix"])];
+  await vi.waitFor(async () => expect(await activity()).toMatchObject({ runs: 1, queued: 6 }));
+  const afterWrites = send(args);
+  await vi.waitFor(async () => expect(await activity()).toMatchObject({ runs: 1, queued: 7 }));
+  release.resolve();
+
+  expect(decode(await running)).toEqual(before);
+  const shared = (await Promise.all(sharing)).map(decode);
+  await Promise.all([...others, ...writing, afterWrites]);
+  const after = await captured(() => main(args, root));
+  expect(after).not.toEqual(before);
+  expect(shared).toEqual([after, after, after]);
+  await vi.waitFor(async () => expect(await activity()).toMatchObject({ runs: 8, queued: 0 }));
 });
 
 test("the Doctor process never loads executable config, even after a trusted run", async () => {

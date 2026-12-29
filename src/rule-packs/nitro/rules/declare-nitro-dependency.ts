@@ -1,9 +1,8 @@
 import type { ExportSpecifier, ImportDeclarationSpecifier } from "oxc-parser";
-import { relative, resolve } from "pathe";
+import { resolve } from "pathe";
 import type { RuleContext } from "../../../core/index.js";
-import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
 import { parseScriptResult } from "../../../core/internal/script.js";
-import { owningWorkspacePackage } from "../../../core/internal/workspace-packages.js";
+import { workspacePackageOfFile } from "../../../core/internal/workspace-packages.js";
 import { diagnostics } from "../diagnostics.js";
 import {
   declaredIn,
@@ -141,7 +140,6 @@ function ownsNitro(ctx: RuleContext, owner: OwningPackage): boolean {
   const key = `nitro:owns-nitro:${owner.dir}`;
   const cached = ctx.cache.get<boolean>(key);
   if (cached !== undefined) return cached;
-  const packages = projectWorkspacePackages(ctx.project);
   const owns =
     ctx.fs.glob("nitro.config.{ts,mts,cts,js,mjs,cjs}", { cwd: owner.dir }).length > 0 ||
     ctx.fs.glob("vite.config.{ts,mts,cts,js,mjs,cjs}", { cwd: owner.dir }).some((file) => {
@@ -155,7 +153,7 @@ function ownsNitro(ctx: RuleContext, owner: OwningPackage): boolean {
         exclude: SOURCE_EXCLUDE,
       })
       .some((file) => {
-        const root = owningWorkspacePackage(packages, relative(ctx.project.root, file));
+        const root = workspacePackageOfFile(ctx.project, file);
         if (resolve(ctx.project.root, root) !== owner.dir) return false;
         const inner = file.slice(owner.dir.length + 1);
         if (!isPackageRuntimeSource({ ...owner, path: inner })) return false;

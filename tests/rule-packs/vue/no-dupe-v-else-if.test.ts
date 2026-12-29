@@ -1,4 +1,5 @@
-import { afterAll, expect, test } from "vite-plus/test";
+import { afterAll, expect, test, vi } from "vite-plus/test";
+import { loadVueCompilerSfc } from "../../../src/core/internal/lazy-parsers.ts";
 import { createProjectFixture } from "../../../src/core/testkit.ts";
 import { noDupeVElseIf } from "../../../src/rule-packs/vue/rules/vue/no-dupe-v-else-if.ts";
 
@@ -514,6 +515,38 @@ test("observes changed prop types after a failed compile", async () => {
     ),
   ).toEqual(["heuristic-high"]);
   expect((await run("export interface Props { other: boolean }")).diagnostics).toEqual([]);
+});
+
+test("compiles the setup script only for a chain with a covered branch", async () => {
+  const compile = vi.spyOn(loadVueCompilerSfc(), "compileScript");
+  try {
+    expect(
+      await reportedBranches(
+        '<p v-if="a" /><p v-else-if="b" /><p v-else-if="a && c" /><p v-else-if="d" />',
+        refBindings,
+      ),
+    ).toEqual([2]);
+    expect(compile).toHaveBeenCalledOnce();
+    compile.mockClear();
+    expect(
+      await reportedBranches(
+        '<p v-if="a" /><p v-else-if="b" /><p v-else-if="c || d" />',
+        refBindings,
+      ),
+    ).toEqual([]);
+    expect(compile).not.toHaveBeenCalled();
+  } finally {
+    compile.mockRestore();
+  }
+});
+
+test("does not report a covered branch behind a condition that may change between reads", async () => {
+  expect(
+    await reportedBranches(
+      '<p v-if="a" /><p v-else-if="next()" /><p v-else-if="a" />',
+      `${refBindings} function next() { return a.value++; }`,
+    ),
+  ).toEqual([]);
 });
 
 test("does not compare a ref shadowed by a v-for alias", async () => {

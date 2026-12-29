@@ -29,7 +29,7 @@ import { assertKnownRuleHooks } from "./rule-hooks.js";
 import { isScriptVisitorKey, runVisitors } from "./rule-runner.js";
 import { canMatchPrefilter } from "./rule-prefilter.js";
 import { workspaceNuxtRoots, workspaceProjectView, workspaceViewRoot } from "./workspace-nuxt.js";
-import { nuxtInventoryOwner, owningWorkspacePackage } from "./workspace-packages.js";
+import { nuxtInventoryOwner, workspacePackageOfFile } from "./workspace-packages.js";
 import { collectAutoImportEdges, sessionAutoImportBundles } from "./auto-import-edges.js";
 import { exportUsageInventory } from "./export-usage.js";
 import {
@@ -416,15 +416,13 @@ export async function runManifestRules(session: ScanSession): Promise<void> {
 
 function nuxtManifestAnchor(session: ScanSession, project: ProjectInfo): SourceFileHandle {
   const packages = projectWorkspacePackages(project);
-  const packageFor = (path: string) =>
-    owningWorkspacePackage(packages, relative(session.root, path));
   const manifest = project.nuxt?.manifestPath;
   const owner =
     workspaceViewRoot(project) ??
-    (manifest ? packageFor(manifest) : nuxtInventoryOwner(packages)?.root) ??
+    (manifest ? workspacePackageOfFile(project, manifest) : nuxtInventoryOwner(packages)?.root) ??
     ".";
   return (
-    session.handles.find((handle) => packageFor(handle.path) === owner) ??
+    session.handles.find((handle) => workspacePackageOfFile(project, handle.path) === owner) ??
     createEmptySourceFileHandle(
       session,
       manifest ?? resolve(session.root, owner, "package.json"),

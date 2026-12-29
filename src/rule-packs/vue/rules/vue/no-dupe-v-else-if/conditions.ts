@@ -41,31 +41,34 @@ const PRIMITIVE_BINARY = new Set([
  * it only reads primitive constants, `HEURISTIC` when it also reads refs, computed values, models
  * or props, which return the same value twice unless something writes to them in between.
  */
-const UNKNOWN = 0;
+export const UNKNOWN = 0;
 const PROVEN = 1;
 export const HEURISTIC = 2;
-export type Stability = typeof UNKNOWN | typeof PROVEN | typeof HEURISTIC;
+type Stability = typeof UNKNOWN | typeof PROVEN | typeof HEURISTIC;
 
-export interface Test {
+interface Test {
   node: Node;
   expression: TemplateExpressionNode;
-  stability: Stability;
 }
 
-export function stableTest(
-  ctx: RuleContext,
-  directive: TemplateDirectiveNode,
-  reads: Reads,
-): Test | null {
+export function parsedTest(ctx: RuleContext, directive: TemplateDirectiveNode): Test | null {
   const { exp: expression } = directive;
-  if (!expression) return null;
-  const node = ctx.helpers.parseTemplateExpression(expression);
-  if (!node) return null;
-  const stability = stabilityOf(node, reads);
-  return stability === UNKNOWN ? null : { node, expression, stability };
+  const node = expression && ctx.helpers.parseTemplateExpression(expression);
+  return node ? { node, expression } : null;
 }
 
-export function moreStable(left: Stability, right: Stability): Stability {
+/** The least certain stability of the tests, `UNKNOWN` as soon as one of them is. */
+export function stabilityOfAll(tests: Node[], reads: Reads): Stability {
+  let stability: Stability = PROVEN;
+  for (const test of tests) {
+    const next = stabilityOf(test, reads);
+    if (next === UNKNOWN) return UNKNOWN;
+    stability = moreStable(stability, next);
+  }
+  return stability;
+}
+
+function moreStable(left: Stability, right: Stability): Stability {
   return left > right ? left : right;
 }
 

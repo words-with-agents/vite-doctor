@@ -10,7 +10,10 @@ import { isInside, toPosixPath } from "../../../../core/project-paths.js";
 import { dirname, join, relative, resolve } from "pathe";
 import type { RuleContext } from "../../../../core/index.js";
 import { projectWorkspacePackages } from "../../../../core/internal/applicability.js";
-import { owningWorkspacePackage } from "../../../../core/internal/workspace-packages.js";
+import {
+  owningWorkspacePackage,
+  workspacePackageOfFile,
+} from "../../../../core/internal/workspace-packages.js";
 import { pageNeverRendersOnServer } from "../../../../core/internal/route-rules.js";
 import { readNuxtAppSourceDirectory } from "./app-source-directory.js";
 
@@ -256,11 +259,7 @@ async function createsVueRouter(ctx: RuleContext): Promise<boolean> {
   if (cached !== undefined) return cached;
   const entries = await defaultScanFiles(ctx);
   for (const entry of entries) {
-    if (
-      entry.sourceKind === "module" ||
-      owningWorkspacePackage(packages, toPosixPath(relative(ctx.project.root, entry.path))) !==
-        owner
-    )
+    if (entry.sourceKind === "module" || workspacePackageOfFile(ctx.project, entry.path) !== owner)
       continue;
     const text = ctx.fs.readText(entry.path);
     if (!text || !text.includes("vue-router")) continue;

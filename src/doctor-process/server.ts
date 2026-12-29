@@ -10,12 +10,14 @@ import { captureRun, DoctorEngine } from "./engine.js";
 import {
   connectSocket,
   doctorProcessRoot,
+  encodeMessage,
   ensurePrivateDirectory,
   protocolVersion,
   receiveMessage,
   removeDoctorProcessState,
-  sendMessage,
+  sendEncoded,
   writeDoctorProcessState,
+  writesProjectFiles,
   type DoctorProcessPaths,
   type DoctorProcessRequest,
   type DoctorProcessResponse,
@@ -75,6 +77,9 @@ export async function serveDoctorProcess(
   const engine = new DoctorEngine();
   const token = randomBytes(24).toString("hex");
   const sockets = new Set<Socket>();
+  /** The clients of each run that has not started, by what decides its report. */
+  const waiting = new Map<string, Socket[]>();
+  let unreadBytes = 0;
   let stopping: Promise<void> | undefined;
   let idleTimer: NodeJS.Timeout | undefined;
   let resolveClosed!: () => void;
@@ -117,7 +122,7 @@ export async function serveDoctorProcess(
       socket.destroy();
       return;
     }
-    const reply = (response: DoctorProcessResponse) => deliver(socket, response);
+    const reply = (response: DoctorProcessResponse) => deliver([socket], response);
     if (message.kind === "status") {
       const memory = process.memoryUsage();
       await reply({
@@ -130,11 +135,11 @@ export async function serveDoctorProcess(
           rssBytes: memory.rss,
           heapUsedBytes: memory.heapUsed,
         },
-      }).catch(() => {});
+      });
       return;
     }
     if (message.kind === "stop") {
-      await reply({ kind: "stopping" }).catch(() => {});
+      await reply({ kind: "stopping" });
       void stop();
       return;
     }
@@ -145,14 +150,26 @@ export async function serveDoctorProcess(
       await reply({
         kind: "error",
         message: "The Doctor process does not serve this request.",
-      }).catch(() => {});
+      });
       return;
     }
     if (stopping || request.key !== options.key || request.root !== options.root) {
-      await reply({ kind: "mismatch" }).catch(() => {});
+      await reply({ kind: "mismatch" });
       if (request.key !== options.key) void stop();
       return;
     }
+    // A run reads the project once it starts, so its report is current for every client that asked
+    // before then. A client that asks later gets another run, since files may have changed.
+    const shared = writesProjectFiles(request.args) ? undefined : sharedRunKey(request);
+    // A client that asks after a queued write must read what it wrote, not join a run ahead of it.
+    if (shared === undefined) waiting.clear();
+    const joined = shared === undefined ? undefined : waiting.get(shared);
+    if (joined) {
+      joined.push(socket);
+      return;
+    }
+    const clients = [socket];
+    if (shared !== undefined) waiting.set(shared, clients);
     clearTimeout(idleTimer);
     await engine
       .enqueue(
@@ -161,37 +178,45 @@ export async function serveDoctorProcess(
           const result = await captureRun(request.env, () =>
             main(request.args, request.cwd, { affectedFiles: request.affectedFiles }),
           );
-          await reply({ kind: "output", ...result }).catch(() => {});
+          await deliver(clients, { kind: "output", ...result });
         },
-        () => socket.writable,
+        () => {
+          // After a write, the key may belong to a later run that clients can still join.
+          if (shared !== undefined && waiting.get(shared) === clients) waiting.delete(shared);
+          return clients.some((client) => client.writable);
+        },
       )
       .catch(async (error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
-        await reply({ kind: "error", message }).catch(() => {});
+        await deliver(clients, { kind: "error", message });
       });
     armIdleTimer();
   }
 
   /**
-   * Resolves once the client has read `response`, or after a grace period, so a client that stopped
-   * reading does not hold up the runs queued behind its own. The rest still goes out as it reads.
+   * Resolves once the clients have read `response` or left, or after a grace period, so a client that
+   * stopped reading does not hold up the runs queued behind its own. The rest still goes out as it
+   * reads. The clients share one encoded copy, whatever its size.
    */
-  async function deliver(socket: Socket, response: DoctorProcessResponse): Promise<void> {
-    const delivered = sendMessage(socket, response).finally(() => socket.end());
-    if (unreadBytes() > MAX_UNREAD_BYTES) return delivered;
+  async function deliver(clients: Socket[], response: DoctorProcessResponse): Promise<void> {
+    const message = encodeMessage(response);
+    unreadBytes += message.length;
+    const delivered = Promise.allSettled(
+      clients.map((client) => sendEncoded(client, message).finally(() => client.end())),
+    ).finally(() => {
+      unreadBytes -= message.length;
+    });
+    if (unreadBytes > MAX_UNREAD_BYTES) {
+      await delivered;
+      return;
+    }
     await Promise.race([delivered, sleep(DELIVERY_GRACE_MS, undefined, { ref: false })]);
-  }
-
-  function unreadBytes(): number {
-    let bytes = 0;
-    for (const socket of sockets) bytes += socket.writableLength;
-    return bytes;
   }
 
   function armIdleTimer(): void {
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
-      if (engine.queued === 0 && unreadBytes() === 0) void stop();
+      if (engine.queued === 0 && unreadBytes === 0) void stop();
       else armIdleTimer();
     }, options.idleTimeoutMs);
     idleTimer.unref();
@@ -305,6 +330,14 @@ function runRequest(
   )
     return undefined;
   return { kind, token, key, root, cwd, args, affectedFiles, env };
+}
+
+/** Two requests with the same key get the same report from one run. */
+function sharedRunKey(request: Extract<DoctorProcessRequest, { kind: "run" }>): string {
+  const env = Object.keys(request.env)
+    .sort()
+    .map((key) => [key, request.env[key]]);
+  return JSON.stringify([request.cwd, request.args, request.affectedFiles, env]);
 }
 
 function isDoctorProcessPaths(value: unknown): value is DoctorProcessPaths {

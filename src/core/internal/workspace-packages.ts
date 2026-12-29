@@ -5,7 +5,7 @@ import { Visitor } from "oxc-parser";
 import { basename, dirname, join, relative, resolve } from "pathe";
 import { escapePath, globSync as globFiles } from "tinyglobby";
 import { memberName } from "../ast.js";
-import type { DoctorFramework, WorkspacePackage } from "../primitives.js";
+import type { DoctorFramework, ProjectInfo, WorkspacePackage } from "../primitives.js";
 import { isInsideOrSame } from "../project-paths.js";
 import { detectPackageModule } from "./nuxt-module-inventory.js";
 import { declaredRuntimes } from "./runtime-packages.js";
@@ -147,6 +147,25 @@ export function owningWorkspacePackage(
     if (relativePath === root || relativePath.startsWith(`${root}/`)) owner = root;
   }
   return owner || ".";
+}
+
+const fileOwners = new WeakMap<readonly WorkspacePackage[], Map<string, string>>();
+
+/**
+ * The root of the workspace package that owns `file`, an absolute path. Rules that run once per
+ * package ask for the same files every time, so each file is looked up once per Doctor Run.
+ */
+export function workspacePackageOfFile(project: ProjectInfo, file: string): string {
+  const packages = project.workspacePackages;
+  if (!packages) return ".";
+  let owners = fileOwners.get(packages);
+  if (!owners) fileOwners.set(packages, (owners = new Map()));
+  let owner = owners.get(file);
+  if (owner === undefined) {
+    owner = owningWorkspacePackage(packages, relative(project.root, file));
+    owners.set(file, owner);
+  }
+  return owner;
 }
 
 function describePackage(
