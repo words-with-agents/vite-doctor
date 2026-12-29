@@ -60,7 +60,7 @@ export function cliHint(hint: Exclude<GroupHint, "full">) {
 export interface ProgressiveLayout {
   /** Head, tail and the longest footer, which a plan can never cut. */
   fixed: number;
-  /** Exact complete rendering size, or Infinity once it cannot fit. */
+  /** Exact complete rendering size, or some size over the Report Budget once it cannot fit. */
   completeSize: number;
   groups: BudgetGroup[];
   render(shown: GroupShown[], hints: Array<GroupHint | undefined>): string;
