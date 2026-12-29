@@ -1,4 +1,5 @@
 // Lookup tables over a WorkspaceGraph: virtual roots, alias bases and import candidates.
+import type ts from "typescript";
 import { isAbsolute } from "node:path";
 import { dirname, relative, resolve } from "pathe";
 import type { FileFacts, RuleFileSystem, VirtualRootNode } from "../primitives.js";
@@ -32,7 +33,10 @@ export function createGraphIndex(session: ScanSession, fs: RuleFileSystem): Grap
   const directories = new Map<string, string>();
   const aliasKeys = new WeakMap<Record<string, string>, string[]>();
   const aliasesByRoot = new Map<string, PathLookup>();
-  const tsconfigPathsByRoot = new Map<string, PathLookup>();
+  const tsconfigs = {
+    paths: new Map<string, PathLookup>(),
+    extended: new Map<string, ts.ExtendedConfigCacheEntry>(),
+  };
   const manifestAliases = new WeakMap<Record<string, string>, Array<[string, string]>>();
   let packageDeps: PackageDependencyFacts | undefined;
 
@@ -94,7 +98,7 @@ export function createGraphIndex(session: ScanSession, fs: RuleFileSystem): Grap
         fs,
         hasViteConfig ? owner : project.root,
         hasTsconfig ? owner : project.root,
-        tsconfigPathsByRoot,
+        tsconfigs,
         () => recordMissingTypeScript(session.project, relative(session.root, from.path)),
       );
       aliasesByRoot.set(owner, aliases);

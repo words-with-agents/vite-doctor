@@ -20,6 +20,7 @@ export function readTsconfigPaths(
   fs: RuleFileSystem,
   root: string,
   includeStandaloneApp = false,
+  extended = new Map<string, ts.ExtendedConfigCacheEntry>(),
 ): PathLookup | undefined {
   const config = resolve(root, "tsconfig.json");
   const app = resolve(root, "tsconfig.app.json");
@@ -34,7 +35,7 @@ export function readTsconfigPaths(
   const visit = (file: string) => {
     if (seen.has(file)) return;
     seen.add(file);
-    const parsed = parseTypeConfig(typescript, file, reads);
+    const parsed = parseTypeConfig(typescript, file, reads, extended);
     if (!parsed) {
       incomplete = true;
       return;
@@ -103,13 +104,13 @@ function matchTsconfigPaths(paths: TsconfigPaths, specifier: string): string[] |
 /**
  * Where the project's Vite `resolve.alias` or tsconfig `paths` send a non-relative specifier: the
  * paths to try in order, `undefined` when neither names it, and `null` when a config Doctor can't
- * read statically may name it. `sharedPaths` holds the `paths` already read, by tsconfig root.
+ * read statically may name it.
  */
 export function projectAliases(
   fs: RuleFileSystem,
   viteRoot: string,
   tsconfigRoot: string,
-  sharedPaths: Map<string, PathLookup>,
+  shared: { paths: Map<string, PathLookup>; extended: Map<string, ts.ExtendedConfigCacheEntry> },
   onMissingTypeScript: () => void,
 ): PathLookup {
   const vite = readStaticViteResolution(fs, viteRoot);
@@ -119,8 +120,10 @@ export function projectAliases(
     // Vite resolves an alias before any tsconfig plugin, and an unreadable entry may be the match.
     if (alias) return alias.path === undefined ? null : [alias.path];
     if (!tsconfig) {
-      tsconfig = sharedPaths.get(tsconfigRoot) ?? readTsconfigPaths(fs, tsconfigRoot);
-      if (tsconfig) sharedPaths.set(tsconfigRoot, tsconfig);
+      tsconfig =
+        shared.paths.get(tsconfigRoot) ??
+        readTsconfigPaths(fs, tsconfigRoot, false, shared.extended);
+      if (tsconfig) shared.paths.set(tsconfigRoot, tsconfig);
       else {
         // Not shared: each package reports its own evidence gap, and any config may name the import.
         onMissingTypeScript();
