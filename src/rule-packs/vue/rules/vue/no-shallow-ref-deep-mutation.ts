@@ -33,6 +33,7 @@ import {
 
 const RULE_ID = "vue/reactivity/no-shallow-ref-deep-mutation";
 const SHALLOW_REF = new Set(["shallowRef"]);
+const SHALLOW_REF_NAMES = namePattern([...SHALLOW_REF]);
 const TRIGGER_REF = new Set(["triggerRef"]);
 const REACTIVE_READERS = new Set([
   "computed",
@@ -108,7 +109,7 @@ export const noShallowRefDeepMutation = createRule({
     requires: { script: true, vue: true },
   },
   create(ctx) {
-    if (!scriptMayName(ctx, namePattern([...SHALLOW_REF]))) return;
+    if (!scriptMayName(ctx, SHALLOW_REF_NAMES)) return;
     return {
       Program() {
         for (const mutation of deepMutations(ctx)) {

@@ -6,6 +6,7 @@ import { propertyName, type Node, type NodeOf } from "../../../../core/ast.js";
 
 const RULE_ID = "vue/reactivity/no-reactive-destructure";
 const REACTIVE = new Set(["reactive", "shallowReactive"]);
+const REACTIVE_NAMES = namePattern([...REACTIVE]);
 
 interface Snapshot {
   /** The reactive binding destructured, or none when the reactive() call itself is. */
@@ -26,7 +27,7 @@ export const noReactiveDestructure = createRule({
     requires: { script: true, vue: true },
   },
   create(ctx) {
-    if (!scriptMayName(ctx, namePattern([...REACTIVE]))) return;
+    if (!scriptMayName(ctx, REACTIVE_NAMES)) return;
     let snapshots: Map<number, Snapshot> | undefined;
     return {
       VariableDeclarator(node) {

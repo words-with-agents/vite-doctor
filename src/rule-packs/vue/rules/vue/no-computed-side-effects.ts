@@ -20,6 +20,7 @@ import { createRule, namePattern, report } from "./shared.js";
 import { findVariable, indexedScript, staticName, type IndexedScript } from "./vue-api.js";
 
 const RULE_ID = "vue/reactivity/no-computed-side-effects";
+const COMPUTED_NAMES = namePattern(["computed"]);
 const WHY =
   "Computed getters are lazy and cached: Vue reruns them only when a dependency changed and the value is read, so writes, timers, or `.sort()`/`.reverse()` on a reactive array inside one run at unpredictable times, and `.sort()`/`.reverse()` reorder the source array in place. An `async` getter, or one that builds a Promise, makes the computed value a Promise instead of the data.";
 const FIX =
@@ -60,7 +61,7 @@ export const noComputedSideEffects = createRule({
     requires: { script: true, vue: true },
   },
   create(ctx) {
-    if (!ctx.file.isVueSfc || !scriptMayName(ctx, namePattern(["computed"]))) return;
+    if (!ctx.file.isVueSfc || !scriptMayName(ctx, COMPUTED_NAMES)) return;
     return {
       SFC() {
         const script = indexedScript(ctx);

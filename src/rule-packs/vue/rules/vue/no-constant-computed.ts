@@ -13,6 +13,7 @@ import {
 
 const RULE_ID = "vue/reactivity/no-constant-computed";
 const COMPUTED = new Set(["computed"]);
+const COMPUTED_NAMES = namePattern([...COMPUTED]);
 const INJECT = new Set(["inject"]);
 
 type Getter = NodeOf<"ArrowFunctionExpression" | "FunctionExpression">;
@@ -30,7 +31,7 @@ export const noConstantComputed = createRule({
     requires: { script: true, vue: true },
   },
   create(ctx) {
-    if (!scriptMayName(ctx, namePattern([...COMPUTED]))) return;
+    if (!scriptMayName(ctx, COMPUTED_NAMES)) return;
     let constants: Map<number, string> | undefined;
     return {
       CallExpression(node) {
