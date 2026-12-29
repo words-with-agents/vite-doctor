@@ -319,6 +319,10 @@ export function missingPaths(
   return references.filter((reference) => {
     if (reference.kind !== "path") return false;
     const anchors = reference.link ? documentDirectory : wideAnchors;
+    // Most slash-separated words name no directory, so this skips the lookup in every package.
+    const first = reference.target.split("/")[0];
+    if (first === ".." || !anchors.some((base) => ctx.fs.stat(resolve(base, first))?.isDirectory()))
+      return false;
     const bases = reference.link ? documentDirectory : wideBases;
     for (const base of bases) {
       const absolute = resolve(base, reference.target);
@@ -327,9 +331,6 @@ export function missingPaths(
       if (ctx.fs.exists(absolute)) return false;
       if (ignored.ignores(inRepository) || ignored.ignores(`${inRepository}/`)) return false;
     }
-    const first = reference.target.split("/")[0];
-    return (
-      first !== ".." && anchors.some((base) => ctx.fs.stat(resolve(base, first))?.isDirectory())
-    );
+    return true;
   });
 }

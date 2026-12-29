@@ -2,6 +2,8 @@ import { join } from "pathe";
 import { expect, test } from "vite-plus/test";
 import { diagnose, withPackage } from "./fixture.js";
 import { runViteDoctor } from "../../../src/doctor.js";
+import type { RuleContext } from "../../../src/core/primitives.js";
+import { docReferences, missingPaths } from "../../../src/rule-packs/package/agent-docs.js";
 
 const RULE = "package/no-stale-agent-docs";
 const scripts = { build: "tsdown", "test:core": "vitest run tests/core" };
@@ -177,6 +179,33 @@ test("resolves a path against the doc's directory, the repository root, and ever
       expect(found.every((d) => d.message.includes("src/gone.ts"))).toBe(true);
     },
   );
+});
+
+test("looks in every package only for a path whose first directory exists", () => {
+  const looked: string[] = [];
+  const packages = ["a", "b", "c"].map((name) => ({ file: `/repo/packages/${name}/package.json` }));
+  const ctx = {
+    cache: { get: () => ({ root: "/repo", packages }) },
+    fs: {
+      readText: () => undefined,
+      exists: (path: string) => {
+        looked.push(path);
+        return false;
+      },
+      stat: (path: string) => (path === "/repo/src" ? { isDirectory: () => true } : undefined),
+    },
+  } as unknown as RuleContext;
+  const doc = { file: "/repo/AGENTS.md", text: "Rebase `origin/main`, then read `src/gone.ts`.\n" };
+
+  const missing = missingPaths(ctx, doc, docReferences(doc.text));
+
+  expect(missing.map((reference) => reference.target)).toEqual(["src/gone.ts"]);
+  expect(looked).toEqual([
+    "/repo/src/gone.ts",
+    "/repo/packages/a/src/gone.ts",
+    "/repo/packages/b/src/gone.ts",
+    "/repo/packages/c/src/gone.ts",
+  ]);
 });
 
 test("resolves a link against the doc's directory, not the workspace", async () => {
