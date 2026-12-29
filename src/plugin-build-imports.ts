@@ -92,9 +92,10 @@ export function buildImportResolver(
           sources.add(statement.source.value);
       }
     }
-    const resolutions = dynamic ? info.dynamicallyImportedIds : info.importedIds;
+    const resolutions = new Set(dynamic ? info.dynamicallyImportedIds : info.importedIds);
     const resolutionKey = dynamic ? "dynamicallyImportedIdResolutions" : "importedIdResolutions";
-    const cachedResolutions: unknown = Reflect.get(info, resolutionKey);
+    const cached: unknown = Reflect.get(info, resolutionKey);
+    const cachedResolutions = new Set<unknown>(Array.isArray(cached) ? cached : undefined);
     const recorded = (dynamic ? observed.dynamic : observed.static).get(id);
     for (const source of sources) {
       const observation = recorded?.has(source)
@@ -103,15 +104,12 @@ export function buildImportResolver(
       const resolved =
         typeof observation === "string"
           ? observation
-          : observation &&
-              !observation.external &&
-              Array.isArray(cachedResolutions) &&
-              cachedResolutions.includes(observation)
+          : observation && !observation.external && cachedResolutions.has(observation)
             ? observation.id
             : undefined;
       imports.set(
         source,
-        resolved && resolutions.includes(resolved) && context.getModuleInfo(resolved)?.code != null
+        resolved && resolutions.has(resolved) && context.getModuleInfo(resolved)?.code != null
           ? resolved
           : undefined,
       );
