@@ -145,6 +145,38 @@ test("middleware whose path check excludes the route does not cover it", async (
   ).toEqual(["NITRO0038"]);
 });
 
+test("one middleware can answer differently for each route and guard", async () => {
+  const handler = "export default defineEventHandler(() => 1);";
+  const { diagnostics } = await runProjectFixture({
+    framework: "nitro",
+    dependencies: { nitropack: "2.12.0" },
+    files: {
+      "nitro.config.ts": "export default defineNitroConfig({ srcDir: 'server' })",
+      "server/utils/user.ts": "export async function requireUser(event) { return event; }",
+      "server/middleware/auth.ts": `import { requireUser } from "../utils/user";
+export default defineEventHandler(async (event) => {
+  await requireUser(event);
+  if (event.path.startsWith("/api/admin")) await requireAdmin(event);
+});`,
+      "server/api/admin/a.get.ts": handler,
+      "server/api/billing/b.get.ts": handler,
+      "server/api/admin/c.get.ts": handler,
+    },
+    rules: [requireDeclaredGuard],
+    config: {
+      guards: [
+        { routes: "/api/**", guard: "requireUser" },
+        { routes: "/api/**", guard: "requireAdmin" },
+      ],
+    },
+  });
+  expect(diagnostics.map(({ code, file }) => [file.split("/").at(-1), code]).sort()).toEqual([
+    ["a.get.ts", "NITRO0039"],
+    ["b.get.ts", "NITRO0038"],
+    ["c.get.ts", "NITRO0039"],
+  ]);
+});
+
 test("rejects a guard declaration without a route glob", async () => {
   await expect(
     runProjectFixture({
