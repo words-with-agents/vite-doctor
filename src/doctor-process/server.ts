@@ -332,7 +332,10 @@ function runRequest(
 
 /** Two requests with the same key get the same report from one run. */
 function sharedRunKey(request: Extract<DoctorProcessRequest, { kind: "run" }>): string {
-  return JSON.stringify([request.cwd, request.args, request.affectedFiles, request.env]);
+  const env = Object.keys(request.env)
+    .sort()
+    .map((key) => [key, request.env[key]]);
+  return JSON.stringify([request.cwd, request.args, request.affectedFiles, env]);
 }
 
 function isDoctorProcessPaths(value: unknown): value is DoctorProcessPaths {

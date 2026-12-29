@@ -313,7 +313,12 @@ test("clients that ask for the same report share a run until it starts", async (
 
   // The first run has read the project, so later clients must see this edit.
   writeFileSync(join(root, "vite.config.ts"), "export default {}\n");
-  const sharing = [send(args), send(args), send(args)];
+  const reversed = Object.fromEntries(Object.entries(request.env).reverse());
+  const sharing = [
+    send(args),
+    requestDoctorProcess(state, { ...request, env: reversed }),
+    send(args),
+  ];
   const others = [send([".", "--format", "agent"]), send(args, ["package.json"])];
   const writing = [send([...args, "--fix"]), send([...args, "--fix"])];
   await vi.waitFor(async () => expect(await activity()).toMatchObject({ runs: 1, queued: 6 }));
