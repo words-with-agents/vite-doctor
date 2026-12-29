@@ -22,6 +22,14 @@ import {
   type DoctorProcessState,
 } from "./protocol.js";
 
+/**
+ * A Doctor Run blocks the event loop, so a client gets this long to read its report before the next
+ * run starts. Clients read into memory, which takes milliseconds unless they are suspended.
+ */
+const DELIVERY_GRACE_MS = 1000;
+/** Past this much unread output, the next run waits for the client instead of buffering more. */
+const MAX_UNREAD_BYTES = 16 * 1024 * 1024;
+
 export interface DoctorProcessServerOptions {
   root: string;
   key: string;
@@ -109,8 +117,7 @@ export async function serveDoctorProcess(
       socket.destroy();
       return;
     }
-    const reply = (response: DoctorProcessResponse) =>
-      sendMessage(socket, response).finally(() => socket.end());
+    const reply = (response: DoctorProcessResponse) => deliver(socket, response);
     if (message.kind === "status") {
       const memory = process.memoryUsage();
       await reply({
@@ -165,10 +172,26 @@ export async function serveDoctorProcess(
     armIdleTimer();
   }
 
+  /**
+   * Resolves once the client has read `response`, or after a grace period, so a client that stopped
+   * reading does not hold up the runs queued behind its own. The rest still goes out as it reads.
+   */
+  async function deliver(socket: Socket, response: DoctorProcessResponse): Promise<void> {
+    const delivered = sendMessage(socket, response).finally(() => socket.end());
+    if (unreadBytes() > MAX_UNREAD_BYTES) return delivered;
+    await Promise.race([delivered, sleep(DELIVERY_GRACE_MS, undefined, { ref: false })]);
+  }
+
+  function unreadBytes(): number {
+    let bytes = 0;
+    for (const socket of sockets) bytes += socket.writableLength;
+    return bytes;
+  }
+
   function armIdleTimer(): void {
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
-      if (engine.queued === 0) void stop();
+      if (engine.queued === 0 && unreadBytes() === 0) void stop();
       else armIdleTimer();
     }, options.idleTimeoutMs);
     idleTimer.unref();
