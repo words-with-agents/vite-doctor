@@ -317,15 +317,17 @@ test("clients that ask for the same report share a run until it starts", async (
   const others = [send([".", "--format", "agent"]), send(args, ["package.json"])];
   const writing = [send([...args, "--fix"]), send([...args, "--fix"])];
   await vi.waitFor(async () => expect(await activity()).toMatchObject({ runs: 1, queued: 6 }));
+  const afterWrites = send(args);
+  await vi.waitFor(async () => expect(await activity()).toMatchObject({ runs: 1, queued: 7 }));
   release.resolve();
 
   expect(decode(await running)).toEqual(before);
   const shared = (await Promise.all(sharing)).map(decode);
-  await Promise.all([...others, ...writing]);
+  await Promise.all([...others, ...writing, afterWrites]);
   const after = await captured(() => main(args, root));
   expect(after).not.toEqual(before);
   expect(shared).toEqual([after, after, after]);
-  await vi.waitFor(async () => expect(await activity()).toMatchObject({ runs: 7, queued: 0 }));
+  await vi.waitFor(async () => expect(await activity()).toMatchObject({ runs: 8, queued: 0 }));
 });
 
 test("the Doctor process never loads executable config, even after a trusted run", async () => {

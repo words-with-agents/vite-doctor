@@ -97,7 +97,7 @@ test("runs wait for the client once too much output is unread", async () => {
 });
 
 test("a client that stops reading does not hold up the others that share its run", async () => {
-  report.text = "x".repeat(2 * 1024 * 1024);
+  report.text = "x".repeat(7 * 1024 * 1024);
   const release = Promise.withResolvers<void>();
   report.held = release.promise;
   const first = requestDoctorProcess(server.state, runRequest({ CLIENT: "first" }));
@@ -113,8 +113,11 @@ test("a client that stops reading does not hold up the others that share its run
 
   expect(await first).toEqual(expectedResponse());
   expect(await sharing).toEqual(expectedResponse());
+  const next = requestDoctorProcess(server.state, runRequest({ CLIENT: "next" }));
+  await vi.waitFor(() => expect(report.runs).toBe(3), { timeout: 5000 });
+  expect(await next).toEqual(expectedResponse());
   expect(await receiveMessage(stalled)).toEqual(expectedResponse());
-  expect(report.runs).toBe(2);
+  expect(report.runs).toBe(3);
 });
 
 /** Requests with another `env` never share a run. */

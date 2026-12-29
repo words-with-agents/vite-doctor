@@ -79,6 +79,7 @@ export async function serveDoctorProcess(
   const sockets = new Set<Socket>();
   /** The clients of each run that has not started, by what decides its report. */
   const waiting = new Map<string, Socket[]>();
+  let unreadBytes = 0;
   let stopping: Promise<void> | undefined;
   let idleTimer: NodeJS.Timeout | undefined;
   let resolveClosed!: () => void;
@@ -160,6 +161,7 @@ export async function serveDoctorProcess(
     // A run reads the project once it starts, so its report is current for every client that asked
     // before then. A client that asks later gets another run, since files may have changed.
     const shared = writesProjectFiles(request.args) ? undefined : sharedRunKey(request);
+    if (shared === undefined) waiting.clear();
     const joined = shared === undefined ? undefined : waiting.get(shared);
     if (joined) {
       joined.push(socket);
@@ -178,7 +180,7 @@ export async function serveDoctorProcess(
           await deliver(clients, { kind: "output", ...result });
         },
         () => {
-          if (shared !== undefined) waiting.delete(shared);
+          if (shared !== undefined && waiting.get(shared) === clients) waiting.delete(shared);
           return clients.some((client) => client.writable);
         },
       )
@@ -196,26 +198,23 @@ export async function serveDoctorProcess(
    */
   async function deliver(clients: Socket[], response: DoctorProcessResponse): Promise<void> {
     const message = encodeMessage(response);
+    unreadBytes += message.length;
     const delivered = Promise.allSettled(
       clients.map((client) => sendEncoded(client, message).finally(() => client.end())),
-    );
-    if (unreadBytes() > MAX_UNREAD_BYTES) {
+    ).finally(() => {
+      unreadBytes -= message.length;
+    });
+    if (unreadBytes > MAX_UNREAD_BYTES) {
       await delivered;
       return;
     }
     await Promise.race([delivered, sleep(DELIVERY_GRACE_MS, undefined, { ref: false })]);
   }
 
-  function unreadBytes(): number {
-    let bytes = 0;
-    for (const socket of sockets) bytes += socket.writableLength;
-    return bytes;
-  }
-
   function armIdleTimer(): void {
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
-      if (engine.queued === 0 && unreadBytes() === 0) void stop();
+      if (engine.queued === 0 && unreadBytes === 0) void stop();
       else armIdleTimer();
     }, options.idleTimeoutMs);
     idleTimer.unref();
