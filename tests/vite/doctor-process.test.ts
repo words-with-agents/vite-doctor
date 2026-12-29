@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
+import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, test, vi } from "vite-plus/test";
@@ -19,6 +20,7 @@ import {
   readDoctorProcessState,
   requestDoctorProcess,
   sendMessage,
+  writeDoctorProcessState,
   type DoctorProcessResponse,
 } from "../../src/doctor-process/protocol.ts";
 import { serveDoctorProcess, type DoctorProcessServer } from "../../src/doctor-process/server.ts";
@@ -142,6 +144,51 @@ test("a Doctor process that died is replaced", async () => {
   expect(result.code).toBe(1);
   expect(launcher.launches).toHaveLength(1);
   expect(readDoctorProcessState(paths)?.token).not.toBe("stale");
+});
+
+test.for<[string, (socket: Socket) => void]>([
+  ["closes at once", (socket) => socket.destroy()],
+  ["ends without reading the request", (socket) => socket.end()],
+  [
+    "closes halfway through the request",
+    (socket) => void socket.once("data", () => socket.destroy()),
+  ],
+])("Doctor runs directly when its process %s", async ([, drop]) => {
+  const root = await fixture(viteErrorFixture());
+  const socket = join(root, "drop.sock");
+  let connections = 0;
+  const server = createServer((peer) => {
+    connections++;
+    peer.on("error", () => {});
+    drop(peer);
+  });
+  await new Promise<void>((resolve) => server.listen(socket, resolve));
+  try {
+    const code = await runThroughDoctorProcess(["."], root, {
+      // More than a socket buffers, so the request is still being sent when the peer leaves.
+      affectedFiles: ["x".repeat(4 * 1024 * 1024)],
+      identity: "test",
+      interactive: false,
+      start: ({ key, paths, idleTimeoutMs }) =>
+        writeDoctorProcessState(paths, {
+          protocol: protocolVersion(),
+          pid: process.pid,
+          root,
+          key,
+          version: "0.0.0",
+          node: process.version,
+          socket,
+          log: paths.log,
+          token: "dropped",
+          startedAt: new Date().toISOString(),
+          idleTimeoutMs,
+        }),
+    });
+    expect(code).toBeUndefined();
+    expect(connections).toBe(2);
+  } finally {
+    server.close();
+  }
 });
 
 test("two Doctor processes starting on a stale socket leave one that answers", async () => {
