@@ -36,6 +36,7 @@ export const noOwnModuleMock = createRule({
     includeTestFiles: true,
     requires: { script: true },
     docsUrl: "https://vitest.dev/api/vi.html#vi-mock",
+    prefilter: { names: ["mock", "doMock", "mockNuxtImport"] },
   },
   create(ctx) {
     return {

@@ -37,6 +37,7 @@ export const maxModuleMocks = createRule({
     includeTestFiles: true,
     requires: { script: true },
     docsUrl: "https://vitest.dev/api/vi.html#vi-mock",
+    prefilter: { names: ["mock"] },
   },
   validateOptions: readMax,
   create(ctx) {

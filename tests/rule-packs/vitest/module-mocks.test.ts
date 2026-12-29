@@ -212,6 +212,31 @@ vi.mock('./mixed')`),
     expect(result.map(({ code, range }) => [code, range?.line])).toEqual([["VITEST0001", 8]]);
   });
 
+  test("reports calls whose names are spelled with escapes", async () => {
+    const result = await run(
+      {
+        "auth.ts": "export const login = () => 1",
+        ".nuxt/doctor.manifest.json": manifest({
+          autoImports: [{ name: "login", from: "~~/auth" }],
+          aliases: { "~~": "." },
+        }),
+        "mock.test.ts": test1(String.raw`vi["m\x6fck"]("./auth")`),
+        "do-mock.test.ts": test1(String.raw`vi.do\u004dock("./auth")`),
+        "nuxt.test.ts": String.raw`import { m\u006fckNuxtImport as replace } from "@nuxt/test-utils/runtime"
+replace("login", () => () => 1)
+`,
+      },
+      0,
+      "nuxt",
+    );
+    expect(result.map(({ code, file }) => `${code}:${file.split("/").pop()}`).sort()).toEqual([
+      "VITEST0001:do-mock.test.ts",
+      "VITEST0001:mock.test.ts",
+      "VITEST0001:nuxt.test.ts",
+      "VITEST0002:mock.test.ts",
+    ]);
+  });
+
   test("stays silent when vi is not Vitest's", async () => {
     expect(
       await codes({
@@ -298,5 +323,6 @@ describe("VITEST0002 mock ceiling", () => {
 
   test("rejects an invalid max", async () => {
     await expect(run({ "a.test.ts": mocks(1) }, -1)).rejects.toThrow(/max/);
+    await expect(run({ "a.test.ts": "export {}" }, -1)).rejects.toThrow(/max/);
   });
 });
