@@ -20,8 +20,6 @@ const commentOwners = new Set([
   "VariableDeclaration",
 ]);
 
-const typeResolvers = new WeakMap<object, ReturnType<typeof createTypeAliasResolver>>();
-
 const vueModules = new Set(["vue", "@vue/runtime-core"]);
 
 // A comment above a line that continues a ternary, a logical chain, or an `else`, or
@@ -271,11 +269,7 @@ export function isVuePropTypeAssertion(
   const name = annotation.typeName;
   const program = ctx.file.scriptAst;
   if (!isNodeOf(program, "Program")) return false;
-  let resolver = typeResolvers.get(program);
-  if (!resolver) {
-    resolver = createTypeAliasResolver(program);
-    typeResolvers.set(program, resolver);
-  }
+  const resolver = createTypeAliasResolver(program);
   const namespace = name.type === "TSQualifiedName";
   const referenced = namespace ? name.left : name;
   if (referenced.type !== "Identifier") return false;
