@@ -7,8 +7,11 @@ const SCRIPT_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs",
 /** Whether a package manifest publishes a source file, does not, or none could be read. */
 export type PackageEntryStatus = "entry" | "internal" | "unknown";
 
+/** Source candidates by package directory and target. Paths only, so an edited file cannot stale it. */
+export type EntrySourceCandidates = Map<string, readonly string[]>;
+
 export function isPackageEntry(fs: RuleFileSystem, projectRoot: string, file: string): boolean {
-  return packageEntryCoverage(fs, projectRoot, file).entry === "entry";
+  return packageEntryCoverage(fs, projectRoot, file, new Map()).entry === "entry";
 }
 
 /**
@@ -19,6 +22,7 @@ export function packageEntryCoverage(
   fs: RuleFileSystem,
   projectRoot: string,
   file: string,
+  candidates: EntrySourceCandidates,
 ): { entry: PackageEntryStatus; deepImportsPossible: boolean } {
   let dir = dirname(file);
   const root = resolve(projectRoot);
@@ -28,7 +32,7 @@ export function packageEntryCoverage(
       const manifest = fs.readJson(manifestPath);
       if (!isRecord(manifest)) break;
       return {
-        entry: publishes(dir, manifest, file) ? "entry" : "internal",
+        entry: publishes(dir, manifest, file, candidates) ? "entry" : "internal",
         deepImportsPossible:
           typeof manifest.name === "string" &&
           manifest.private !== true &&
@@ -49,6 +53,7 @@ export function packageEntryStatus(
   fs: RuleFileSystem,
   projectRoot: string,
   file: string,
+  candidates: EntrySourceCandidates,
 ): PackageEntryStatus {
   const root = resolve(projectRoot);
   let internal = false;
@@ -67,14 +72,14 @@ export function packageEntryStatus(
         for (const { target, pattern } of targets) {
           if (target === null) continue;
           const decoded = decodeEntryTarget(target);
-          if (
-            decoded &&
-            entrySourceCandidates(dir, decoded).some(
-              (candidate) => matchesEntry(candidate, file, pattern).matched,
-            )
-          )
-            return "entry";
-          if (!decoded || !isDirectSourceTarget(fs, dir, decoded, pattern)) unknown = true;
+          if (!decoded) {
+            unknown = true;
+            continue;
+          }
+          const sources = entrySourceCandidates(dir, decoded, candidates);
+          if (sources.some((source) => matchesEntry(source, file, pattern).matched)) return "entry";
+          // The first candidate is the target itself.
+          if (!isDirectSourceTarget(fs, dir, sources[0], pattern)) unknown = true;
         }
         internal = true;
       }
@@ -92,23 +97,27 @@ function decodeEntryTarget(target: string): string | undefined {
   }
 }
 
-function isDirectSourceTarget(fs: RuleFileSystem, dir: string, target: string, pattern: boolean) {
-  const path = resolve(dir, target);
+function isDirectSourceTarget(fs: RuleFileSystem, dir: string, path: string, pattern: boolean) {
+  if (pattern || !path.startsWith(`${dir}/`)) return false;
+  const inPackage = path.slice(dir.length + 1);
   return (
-    !pattern &&
-    path.startsWith(`${dir}/`) &&
-    !/^(?:dist|lib|build|out|esm|cjs|es)\//.test(relative(dir, path)) &&
-    (/\.(?:[cm]?ts|tsx)$/.test(path) || /^src\/.*\.[cm]?jsx?$/.test(relative(dir, path))) &&
+    !/^(?:dist|lib|build|out|esm|cjs|es)\//.test(inPackage) &&
+    (/\.(?:[cm]?ts|tsx)$/.test(path) || /^src\/.*\.[cm]?jsx?$/.test(inPackage)) &&
     !/\.d\.[cm]?ts$/.test(path) &&
     fs.stat(path)?.isFile() === true
   );
 }
 
-function publishes(dir: string, manifest: Record<string, unknown>, file: string): boolean {
+function publishes(
+  dir: string,
+  manifest: Record<string, unknown>,
+  file: string,
+  candidates: EntrySourceCandidates,
+): boolean {
   const entries = packageEntryTargets(manifest, false);
   return entries.some((entry) => {
     if (!entry.target) return false;
-    for (const candidate of entrySourceCandidates(dir, entry.target)) {
+    for (const candidate of entrySourceCandidates(dir, entry.target, candidates)) {
       const match = matchesEntry(candidate, file, entry.pattern);
       if (!match.matched) continue;
       if (entry.key) {
@@ -198,7 +207,18 @@ function matchesSubpath(pattern: string, subpath: string): boolean {
   return new RegExp(`^${expression}$`).test(subpath);
 }
 
-function entrySourceCandidates(dir: string, target: string): string[] {
+function entrySourceCandidates(
+  dir: string,
+  target: string,
+  known: EntrySourceCandidates,
+): readonly string[] {
+  const key = `${dir}\0${target}`;
+  let candidates = known.get(key);
+  if (!candidates) known.set(key, (candidates = expandEntryTarget(dir, target)));
+  return candidates;
+}
+
+function expandEntryTarget(dir: string, target: string): string[] {
   const path = resolve(dir, target);
   const stem = path.replace(/\.(?:d\.)?[cm]?[jt]sx?$/, "");
   const sourceStem = resolve(

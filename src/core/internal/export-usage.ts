@@ -28,7 +28,11 @@ import { appAliases } from "./nuxt-import-paths.js";
 import { loadProjectTypeScript, recordMissingTypeScript } from "./project-typescript.js";
 import { VITE_CONFIG_FILES } from "./vite-config-file.js";
 import { isRecord } from "./utils.js";
-import { packageEntryCoverage, packageEntryStatus } from "./package-entries.js";
+import {
+  packageEntryCoverage,
+  packageEntryStatus,
+  type EntrySourceCandidates,
+} from "./package-entries.js";
 import type { ScanSession } from "./scan-session.js";
 import { analyzeScript, scopeDialect, type ScriptScope } from "./script-scope.js";
 import { createGraphIndex } from "./workspace-graph-index.js";
@@ -220,6 +224,7 @@ function createIndex(session: ScanSession, graph: ImportGraph): InternalExportUs
   let hasUnseenTestTypeReference = false;
   const fileReasons = new Map<string, ExportUsageOpenReason[]>();
   const entries = new Map<string, ExportUsage["entry"]>();
+  const entryCandidates: EntrySourceCandidates = new Map();
   const usages = new Map<string, IndexedExportUsage>();
   const facts = new Map(session.facts.map((fact) => [fact.path, fact]));
   const { registryByProject, registeredSlots } = autoImportBindings(session);
@@ -358,8 +363,8 @@ function createIndex(session: ScanSession, graph: ImportGraph): InternalExportUs
     let reasons = fileReasons.get(file);
     if (reasons) return reasons;
     reasons = [];
-    const coverage = packageEntryCoverage(fs, session.root, file);
-    const status = packageEntryStatus(fs, session.root, file);
+    const coverage = packageEntryCoverage(fs, session.root, file, entryCandidates);
+    const status = packageEntryStatus(fs, session.root, file, entryCandidates);
     entries.set(file, status === "entry" ? status : coverage.entry);
     if (coverage.entry === "entry" || status === "entry") reasons.push("public-entry");
     else {
