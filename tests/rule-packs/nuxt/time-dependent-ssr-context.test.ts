@@ -349,3 +349,38 @@ test.each([
     }),
   ).toEqual(["index.vue"]);
 });
+
+const uiFile = (name: string) => `node_modules/@nuxt/ui/dist/runtime/components/${name}.vue`;
+
+test.each([
+  ["one registration", [], "<UApp><NuxtPage /></UApp>", []],
+  [
+    "an ambiguous registration",
+    [{ name: "u-slideover", file: "app/overlays/Slideover.vue", mode: "all" as const }],
+    "<UApp><NuxtPage /></UApp>",
+    ["First.vue", "Second.vue"],
+  ],
+  [
+    "a registered provider without a portal",
+    [],
+    '<LazyUApp :portal="false"><NuxtPage /></LazyUApp>',
+    ["First.vue", "Second.vue"],
+  ],
+])("every drawer of an app follows %s", async (_, extra, app, expected) => {
+  const drawer = `<script setup>function stamp() { return Math.random() }</script>
+<template><USlideover><template #content>{{ stamp() }}</template></USlideover></template>`;
+  expect(
+    await findings({
+      "package.json": JSON.stringify({ dependencies: { nuxt: "^4.6.4", "@nuxt/ui": "^4.13.1" } }),
+      ".nuxt/doctor.manifest.json": registrations([
+        { name: "USlideover", file: uiFile("Slideover"), mode: "all" },
+        { name: "UApp", file: uiFile("App"), mode: "all" },
+        ...extra,
+      ]),
+      "app/app.vue": `<template>${app}</template>`,
+      "app/components/First.vue": drawer,
+      "app/components/Second.vue": drawer,
+      "app/pages/index.vue": "<template><First /><Second /></template>",
+    }),
+  ).toEqual(expected);
+});

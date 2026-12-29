@@ -1,6 +1,7 @@
 import { resolve } from "pathe";
 import type {
   ComponentUsageFact,
+  ComponentUsageGraph,
   RuleContext,
   TemplateElementNode,
 } from "../../../../core/index.js";
@@ -246,6 +247,57 @@ const UI_COMPONENT =
   /(?:^|\/)@nuxt\/ui\/(?:dist\/|src\/)?runtime\/components\/(App|Theme|Slideover)\.vue$/;
 const UI_PROVIDER_EXPORT = /^@nuxt\/ui\/components\/(App|Theme)\.vue$/;
 
+type Registrations = readonly { name: string; file: string }[];
+type UiPortals = { kinds: ReadonlyMap<string, string | undefined>; mayBeOverridden: boolean };
+
+const uiPortalsByGraph = new WeakMap<ComponentUsageGraph, WeakMap<Registrations, UiPortals>>();
+
+function uiPortals(graph: ComponentUsageGraph, registrations: Registrations): UiPortals {
+  let byRegistrations = uiPortalsByGraph.get(graph);
+  if (!byRegistrations) uiPortalsByGraph.set(graph, (byRegistrations = new WeakMap()));
+  let portals = byRegistrations.get(registrations);
+  if (!portals) {
+    const kinds = uiComponentKinds(registrations);
+    portals = { kinds, mayBeOverridden: portalMayBeOverridden(graph, kinds) };
+    byRegistrations.set(registrations, portals);
+  }
+  return portals;
+}
+
+function uiComponentKinds(registrations: Registrations) {
+  const kinds = new Map<string, string | undefined>();
+  for (const { name, file } of registrations) {
+    const key = pascalCase(name);
+    // A name registered twice is ambiguous.
+    kinds.set(key, kinds.has(key) ? undefined : file.match(UI_COMPONENT)?.[1]);
+  }
+  return kinds;
+}
+
+function portalMayBeOverridden(graph: ComponentUsageGraph, kinds: UiPortals["kinds"]) {
+  for (const component of graph.components.values()) {
+    if (
+      component.renders.some(({ unresolvedNuxtName, usage }) => {
+        const tags = tagCandidates(usage.tag);
+        const binding = component.facts.imports.find(({ local }) => tags.includes(local));
+        const name = binding?.source === "#components" ? binding.imported : pascalCase(usage.tag);
+        const kind =
+          binding && binding.source !== "#components"
+            ? (binding.source.match(UI_PROVIDER_EXPORT)?.[1] ??
+              binding.source.match(UI_COMPONENT)?.[1])
+            : kinds.get(name.replace(/^Lazy(?=[A-Z])/, ""));
+        return (
+          kind === "Theme" ||
+          unresolvedNuxtName === "UTheme" ||
+          ((kind === "App" || unresolvedNuxtName === "UApp") && mayOverridePortal(usage))
+        );
+      })
+    )
+      return true;
+  }
+  return false;
+}
+
 function portaledSlots(ctx: RuleContext, mounts: ReturnType<typeof componentMounts> | undefined) {
   const slots = new Set<TemplateElementNode>();
   const root = ctx.file.templateAst;
@@ -253,11 +305,6 @@ function portaledSlots(ctx: RuleContext, mounts: ReturnType<typeof componentMoun
   const registrations = nuxt?.manifest?.resolvedComponents;
   const ui = nuxt?.modules?.find(({ name }) => name === "@nuxt/ui");
   if (!root || !mounts || !registrations || !ui?.version?.startsWith("4.")) return slots;
-  const registeredKind = (name: string) => {
-    const matches = registrations.filter((entry) => pascalCase(entry.name) === name);
-    if (matches.length !== 1) return;
-    return matches[0].file.match(UI_COMPONENT)?.[1];
-  };
   for (const { root, srcDir } of nuxtAppSources(ctx)) {
     for (const directory of new Set([root, srcDir])) {
       if (
@@ -272,26 +319,8 @@ function portaledSlots(ctx: RuleContext, mounts: ReturnType<typeof componentMoun
         return slots;
     }
   }
-  for (const component of mounts.graph.components.values()) {
-    if (
-      component.renders.some(({ unresolvedNuxtName, usage }) => {
-        const tags = tagCandidates(usage.tag);
-        const binding = component.facts.imports.find(({ local }) => tags.includes(local));
-        const name = binding?.source === "#components" ? binding.imported : pascalCase(usage.tag);
-        const kind =
-          binding && binding.source !== "#components"
-            ? (binding.source.match(UI_PROVIDER_EXPORT)?.[1] ??
-              binding.source.match(UI_COMPONENT)?.[1])
-            : registeredKind(name.replace(/^Lazy(?=[A-Z])/, ""));
-        return (
-          kind === "Theme" ||
-          unresolvedNuxtName === "UTheme" ||
-          ((kind === "App" || unresolvedNuxtName === "UApp") && mayOverridePortal(usage))
-        );
-      })
-    )
-      return slots;
-  }
+  const { kinds, mayBeOverridden } = uiPortals(mounts.graph, registrations);
+  if (mayBeOverridden) return slots;
   const component = mounts.graph.components.get(ctx.file.path);
   if (!component) return slots;
   walkTemplate(root, (node) => {
@@ -309,7 +338,7 @@ function portaledSlots(ctx: RuleContext, mounts: ReturnType<typeof componentMoun
           pattern.lastIndex = 0;
           return pattern.test(ctx.file.path);
         })) ||
-      registeredKind((binding?.imported ?? pascalCase(node.tag)).replace(/^Lazy(?=[A-Z])/, "")) !==
+      kinds.get((binding?.imported ?? pascalCase(node.tag)).replace(/^Lazy(?=[A-Z])/, "")) !==
         "Slideover"
     )
       return;
