@@ -176,15 +176,17 @@ function digestFunction(
 ): string {
   const locals = new Map<unknown, string>();
   let count = 0;
-  for (const inner of scope.scopeManager.scopes) {
-    const block = inner.block as { range: [number, number] };
-    if (block.range[0] < fn.start || block.range[1] > fn.end) continue;
+  const nameLocals = (inner: ScriptScope["scopeManager"]["scopes"][number]): void => {
     for (const variable of inner.variables) {
       const name = `l${count++}`;
       for (const identifier of variable.identifiers) locals.set(identifier, name);
       for (const reference of variable.references) locals.set(reference.identifier, name);
     }
-  }
+    inner.childScopes.forEach(nameLocals);
+  };
+  // For a named function expression this is the scope of its name, which holds the body's scope.
+  const outermost = scope.scopeManager.acquire(fn as never);
+  if (outermost) nameLocals(outermost);
   const parts: string[] = [];
   const write = (value: unknown): void => {
     if (Array.isArray(value)) {

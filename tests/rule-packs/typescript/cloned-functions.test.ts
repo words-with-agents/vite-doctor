@@ -102,6 +102,18 @@ describe("cloned functions", () => {
     expect(found).toHaveLength(1);
   });
 
+  test("matches named function expressions that rename themselves and nested locals", async () => {
+    const found = await run({
+      "src/first.ts": `export const depth = function walk(items: unknown[]): number {
+  return Math.max(0, ...items.map((item) => { const size = Array.isArray(item) ? walk(item) : 0; return size + 1; }));
+};`,
+      "src/second.ts": `export const levels = function visit(nodes: unknown[]): number {
+  return Math.max(0, ...nodes.map((node) => { const count = Array.isArray(node) ? visit(node) : 0; return count + 1; }));
+};`,
+    });
+    expect(found.map((item) => item.data?.name)).toEqual(["levels"]);
+  });
+
   test("passes helpers that close over different registries", async () => {
     const helper = `export function report(ctx: unknown, node: unknown, why: string): void {
   const diagnostic = diagnostics.fromRule(why);
