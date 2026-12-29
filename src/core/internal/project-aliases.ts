@@ -6,33 +6,28 @@ import { parseTypeConfig, typeFiles } from "./typescript-config.js";
 import { matchViteAlias, readStaticViteResolution } from "./vite-aliases.js";
 
 type TsconfigPaths = ReadonlyMap<string, string[]>;
-type PathLookup = (importer: string, specifier: string) => string[] | null | undefined;
+export type PathLookup = (importer: string, specifier: string) => string[] | null | undefined;
 
 // The file an `extends` or reference names could not be read.
 const UNREADABLE = new Set([5024, 5083, 6053]);
 
 /**
  * Match `paths` against the config that includes the importer, not the whole solution.
- * `null` means a config that could apply is unreadable, as when the project has no `typescript`
- * to read it with; `onMissingTypeScript` then runs once.
+ * The lookup answers `null` when a config that could apply is unreadable. There is no lookup when
+ * the project has no `typescript` to read a config with.
  */
 export function readTsconfigPaths(
   fs: RuleFileSystem,
   root: string,
   includeStandaloneApp = false,
-  onMissingTypeScript?: () => void,
-): PathLookup {
+): PathLookup | undefined {
   const config = resolve(root, "tsconfig.json");
   const app = resolve(root, "tsconfig.app.json");
   const reads = typeFiles(fs);
   if (!reads.fileExists(config) && !(includeStandaloneApp && reads.fileExists(app)))
     return () => undefined;
   const typescript = loadProjectTypeScript(root, fs);
-  // Without the project's TypeScript no config can be read, and any of them may name the import.
-  if (!typescript) {
-    onMissingTypeScript?.();
-    return () => null;
-  }
+  if (!typescript) return undefined;
   const byImporter = new Map<string, TsconfigPaths | null>();
   const seen = new Set<string>();
   let incomplete = false;
@@ -108,13 +103,14 @@ function matchTsconfigPaths(paths: TsconfigPaths, specifier: string): string[] |
 /**
  * Where the project's Vite `resolve.alias` or tsconfig `paths` send a non-relative specifier: the
  * paths to try in order, `undefined` when neither names it, and `null` when a config Doctor can't
- * read statically may name it.
+ * read statically may name it. `sharedPaths` holds the `paths` already read, by tsconfig root.
  */
 export function projectAliases(
   fs: RuleFileSystem,
   viteRoot: string,
   tsconfigRoot: string,
-  onMissingTypeScript?: () => void,
+  sharedPaths: Map<string, PathLookup>,
+  onMissingTypeScript: () => void,
 ): PathLookup {
   const vite = readStaticViteResolution(fs, viteRoot);
   let tsconfig: PathLookup | undefined;
@@ -122,7 +118,15 @@ export function projectAliases(
     const alias = matchViteAlias(vite.aliases, specifier);
     // Vite resolves an alias before any tsconfig plugin, and an unreadable entry may be the match.
     if (alias) return alias.path === undefined ? null : [alias.path];
-    tsconfig ??= readTsconfigPaths(fs, tsconfigRoot, false, onMissingTypeScript);
+    if (!tsconfig) {
+      tsconfig = sharedPaths.get(tsconfigRoot) ?? readTsconfigPaths(fs, tsconfigRoot);
+      if (tsconfig) sharedPaths.set(tsconfigRoot, tsconfig);
+      else {
+        // Not shared: each package reports its own evidence gap, and any config may name the import.
+        onMissingTypeScript();
+        tsconfig = () => null;
+      }
+    }
     const targets = tsconfig(importer, specifier);
     return targets && !vite.tsconfigPaths ? null : targets;
   };
