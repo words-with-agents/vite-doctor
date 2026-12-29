@@ -18,7 +18,6 @@ import {
   type DiagnosticState,
 } from "./plugin-delta.js";
 import type {
-  SurfaceReportInput,
   SurfaceRunInput,
   SurfaceRunOutcome,
   SurfaceWorkerMessage,
@@ -205,8 +204,9 @@ export class ServeDoctorRun {
     let outcome: SurfaceRunOutcome | undefined;
     let resultBatch = batch;
     try {
-      const reportInput = await withHostPresentation(input);
-      const runDoctor = async (input: SurfaceReportInput) => {
+      // Once a run has succeeded, later runs log only what changed and never read the report.
+      const reportInput = this.state ? input : await withHostPresentation(input);
+      const runDoctor = async (input: SurfaceRunInput) => {
         if (stale()) return;
         if (canRunInWorker(input, extensions)) return this.runInWorker(input, run, resolveImport);
         const { runSurfaceDoctor } = await import("./plugin-run.js");
@@ -253,11 +253,7 @@ export class ServeDoctorRun {
     if (log) this.server.config.logger[log.level](log.message);
   }
 
-  private runInWorker(
-    input: SurfaceReportInput,
-    run: ActiveRun,
-    resolveImport: HostImportResolver,
-  ) {
+  private runInWorker(input: SurfaceRunInput, run: ActiveRun, resolveImport: HostImportResolver) {
     return new Promise<SurfaceRunOutcome | undefined>((resolvePromise, reject) => {
       const worker = new Worker(workerUrl, { workerData: input });
       run.worker = worker;
@@ -410,7 +406,7 @@ function packageInputs(root: string): string[] {
 
 const workerUrl = new URL("./plugin-worker.mjs", import.meta.url);
 
-function canRunInWorker(input: SurfaceReportInput, extensions: DoctorExtensionInput[]) {
+function canRunInWorker(input: SurfaceRunInput, extensions: DoctorExtensionInput[]) {
   if (extensions.length > 0 || !existsSync(fileURLToPath(workerUrl))) return false;
   try {
     structuredClone(input);

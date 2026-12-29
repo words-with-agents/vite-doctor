@@ -33,14 +33,12 @@ export interface SurfaceRunInput {
   vite: { inventory: Record<string, unknown>; evidence: Record<string, unknown> };
   /** Framework diagnostics the dev server's browser clients reported, contributed as Runtime Evidence. */
   frameworkDiagnostics?: RuntimeFrameworkDiagnostic[];
-}
-
-export interface SurfaceReportInput extends SurfaceRunInput {
-  presentation: Pick<DoctorPresentation, "format" | "reader">;
+  /** How to render the report. A run without it returns no report, for a caller that logs only what changed. */
+  presentation?: Pick<DoctorPresentation, "format" | "reader">;
 }
 
 export interface SurfaceRunOutcome {
-  report: string;
+  report?: string;
   shouldFail: boolean;
   hasFindings: boolean;
   warningKeys: string[];
@@ -63,7 +61,7 @@ export type SurfaceWorkerResolution = { request: number } & (
 );
 
 export async function runSurfaceDoctor(
-  input: SurfaceReportInput,
+  input: SurfaceRunInput,
   extensions: DoctorExtensionInput[],
   resolveImport?: HostImportResolver,
 ): Promise<SurfaceRunOutcome> {
@@ -80,12 +78,14 @@ export async function runSurfaceDoctor(
   const result = await runViteDoctor(
     surfaceDoctorOptions({ ...input, vite: { ...input.vite, evidence } }, extensions),
   );
-  const { format, reader } = input.presentation;
-  const report = createReport(result, format, {
-    surface: "plugin",
-    runOptions: input.options,
-    reader,
-  }).trimEnd();
+  const { presentation } = input;
+  const report =
+    presentation &&
+    createReport(result, presentation.format, {
+      surface: "plugin",
+      runOptions: input.options,
+      reader: presentation.reader,
+    }).trimEnd();
   const shouldFail =
     reportStatus(result) === "incomplete" || shouldFailDoctorRun(result, input.options.maxWarnings);
   const hasFindings =
@@ -160,7 +160,7 @@ export async function hasEnabledBuildEvidenceCandidate(
  * reported everything else. Config and presets still decide whether the Rule is on.
  */
 export async function runBuildEvidenceDoctor(
-  input: SurfaceReportInput,
+  input: SurfaceRunInput,
   extensions: DoctorExtensionInput[],
 ): Promise<SurfaceRunOutcome> {
   return runSurfaceDoctor(
