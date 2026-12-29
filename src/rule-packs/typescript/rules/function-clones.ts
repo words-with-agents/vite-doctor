@@ -1,5 +1,12 @@
 import { isBuiltin } from "node:module";
-import { isFunctionNode, isNode, isNodeOf, type Node, type NodeOf } from "../../../core/ast.js";
+import {
+  acquireScope,
+  isFunctionNode,
+  isNode,
+  isNodeOf,
+  type Node,
+  type NodeOf,
+} from "../../../core/ast.js";
 import type { ImportGraphEdge } from "../../../core/file-facts.js";
 import {
   analyzeScript,
@@ -185,7 +192,7 @@ function digestFunction(
     inner.childScopes.forEach(nameLocals);
   };
   // For a named function expression this is the scope of its name, which holds the body's scope.
-  let outermost = scope.scopeManager.acquire(fn as never);
+  let outermost = acquireScope(scope, fn);
   // Baselines hold these numbers, so a function that fills its file also counts the file's scopes.
   while (outermost?.upper) {
     const [start, end] = outermost.upper.block.range;
