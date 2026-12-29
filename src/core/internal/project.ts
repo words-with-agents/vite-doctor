@@ -755,7 +755,13 @@ function mergeDetectedModules(
   deps: Record<string, string | undefined>,
   config: string | null,
 ) {
-  const detected = new Map(modules.map((module) => [module.name, module]));
+  // A module listed by name in nuxt.config reaches the manifest without its version.
+  const detected = new Map(
+    modules.map((module) => {
+      const range = module.version ? undefined : deps[module.name];
+      return [module.name, range ? { ...module, version: cleanVersion(range) } : module];
+    }),
+  );
   for (const [name, version] of Object.entries(deps)) {
     if (!version) continue;
     if (
