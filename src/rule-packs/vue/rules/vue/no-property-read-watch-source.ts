@@ -24,6 +24,7 @@ import {
 
 const RULE_ID = "vue/watch/no-property-read-source";
 const WATCH = new Set(["watch"]);
+const WATCH_NAMES = namePattern([...WATCH]);
 const REACTIVE = new Set(["reactive"]);
 
 interface PropertySource {
@@ -47,7 +48,7 @@ export const noPropertyReadWatchSource = createRule({
     requires: { script: true, vue: true },
   },
   create(ctx) {
-    if (!scriptMayName(ctx, namePattern([...WATCH]))) return;
+    if (!scriptMayName(ctx, WATCH_NAMES)) return;
     return {
       Program() {
         for (const source of propertySources(ctx)) {

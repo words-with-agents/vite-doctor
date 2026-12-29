@@ -19,6 +19,7 @@ import {
 
 const RULE_ID = "vue/attrs/no-watch-use-attrs";
 const USE_ATTRS = new Set(["useAttrs"]);
+const USE_ATTRS_NAMES = namePattern([...USE_ATTRS]);
 const WATCH = new Set(["watch"]);
 
 type DeadSource = "object" | "array" | "getter";
@@ -36,7 +37,7 @@ export const noWatchUseAttrs = createRule({
     requires: { script: true, vue: true },
   },
   create(ctx) {
-    if (!scriptMayName(ctx, namePattern(["useAttrs"]))) return;
+    if (!scriptMayName(ctx, USE_ATTRS_NAMES)) return;
     let sources: Map<number, DeadSource> | undefined;
     return {
       CallExpression(node) {

@@ -13,6 +13,16 @@ import { createRule, namePattern, report } from "./shared.js";
 import { findVariable, indexedScript, staticName, type IndexedScript } from "./vue-api.js";
 
 const RULE_ID = "vue/reactivity/no-ref-as-operand";
+const REF_NAMES = namePattern([
+  "ref",
+  "computed",
+  "toRef",
+  "customRef",
+  "shallowRef",
+  "useTemplateRef",
+  "toRefs",
+  "defineModel",
+]);
 const WHY = "Refs used as script operands must be unwrapped with .value.";
 const FIX = "Use .value in script expressions.";
 
@@ -35,23 +45,7 @@ export const noRefAsOperand = createRule({
     requires: { script: true, vue: true },
   },
   create(ctx) {
-    if (
-      !ctx.file.isVueSfc ||
-      !scriptMayName(
-        ctx,
-        namePattern([
-          "ref",
-          "computed",
-          "toRef",
-          "customRef",
-          "shallowRef",
-          "useTemplateRef",
-          "toRefs",
-          "defineModel",
-        ]),
-      )
-    )
-      return;
+    if (!ctx.file.isVueSfc || !scriptMayName(ctx, REF_NAMES)) return;
     return {
       SFC() {
         const script = indexedScript(ctx);

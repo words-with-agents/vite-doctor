@@ -25,6 +25,7 @@ type Callback = NodeOf<"ArrowFunctionExpression" | "FunctionExpression">;
 
 const RULE_ID = "vue/reactivity/prefer-computed-over-watch-assign";
 const WATCHERS = new Set(["watch", "watchEffect"]);
+const WATCHER_NAMES = namePattern([...WATCHERS]);
 const REFS = new Set(["ref", "shallowRef"]);
 const REF_SOURCES = new Set([...REFS, "computed", "customRef", "toRef"]);
 const SIDE_EFFECT_TYPES = new Set([
@@ -57,7 +58,7 @@ export const preferComputedOverWatchAssign = createRule({
     requires: { script: true, vue: true },
   },
   create(ctx) {
-    if (!scriptMayName(ctx, namePattern([...WATCHERS]))) return;
+    if (!scriptMayName(ctx, WATCHER_NAMES)) return;
     let watches: Map<number, DerivedWatch> | undefined;
     return {
       CallExpression(node) {
