@@ -53,9 +53,12 @@ type EvidenceState = {
   memberWrites: Set<Binding>;
   unwrapWriteAssertions: boolean;
   includeFunctionSignatures: boolean;
+  /** Whether the program has a write that `unwrapWriteAssertions` reads differently. */
+  hasAssertedWrite: boolean;
+  hasFunctionSignature: boolean;
 };
 
-const evidenceStates = new WeakMap<Node, Map<string, EvidenceState>>();
+const evidenceStates = new WeakMap<Node, EvidenceState[]>();
 
 // Parentheses, optional chains, `satisfies` and `!`, but not `as`: a cast can claim any type.
 const VALUE_WRAPPERS: WrapperSet = new Set([
@@ -86,10 +89,14 @@ export function createLocalEvidence(
     includeFunctionSignatures = false,
   } = {},
 ) {
-  const key = `${unwrapWriteAssertions ? 1 : 0}:${includeFunctionSignatures ? 1 : 0}`;
-  let byOptions = evidenceStates.get(program);
-  if (!byOptions) evidenceStates.set(program, (byOptions = new Map()));
-  let state = byOptions.get(key);
+  let states = evidenceStates.get(program);
+  if (!states) evidenceStates.set(program, (states = []));
+  // An option only separates programs that contain the syntax it reads.
+  let state = states.find(
+    (item) =>
+      (item.unwrapWriteAssertions === unwrapWriteAssertions || !item.hasAssertedWrite) &&
+      (item.includeFunctionSignatures === includeFunctionSignatures || !item.hasFunctionSignature),
+  );
   if (!state) {
     state = {
       scopes: new WeakMap(),
@@ -103,10 +110,12 @@ export function createLocalEvidence(
       memberWrites: new Set(),
       unwrapWriteAssertions,
       includeFunctionSignatures,
+      hasAssertedWrite: false,
+      hasFunctionSignature: false,
     };
     collect(state, program, state.root);
     for (const write of state.writes) markWrite(state, write);
-    byOptions.set(key, state);
+    states.push(state);
   }
   const shared = state;
   return {
@@ -248,6 +257,7 @@ function collect(
     outer.types.set(node.local.name, "declaration");
     return;
   }
+  if (node.type === "TSDeclareFunction") state.hasFunctionSignature = true;
   if (
     node.type === "FunctionDeclaration" ||
     (state.includeFunctionSignatures && node.type === "TSDeclareFunction") ||
@@ -375,6 +385,7 @@ function memberRootBinding(state: EvidenceState, input: MaybeNode): Binding | nu
 function markWrite(state: EvidenceState, input: MaybeNode) {
   const node = expression(input, state.unwrapWriteAssertions);
   if (!node) return;
+  if (expression(input, !state.unwrapWriteAssertions) !== node) state.hasAssertedWrite = true;
   state.writtenTargets.add(node);
   if (node.type === "Identifier") {
     const target = binding(state, node);

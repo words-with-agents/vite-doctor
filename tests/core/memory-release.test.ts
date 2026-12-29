@@ -17,6 +17,7 @@ import { createScanSession, persistScanCache } from "../../src/core/internal/sca
 import { runFileRules } from "../../src/core/internal/rule-execution.ts";
 import { parseScriptResult } from "../../src/core/internal/script.ts";
 import { createLocalEvidence } from "../../src/rule-packs/typescript/rules/local-evidence.ts";
+import { createTypeAliasResolver } from "../../src/rule-packs/typescript/rules/type-aliases.ts";
 import { normalizeDiagnostic } from "../../src/core/internal/diagnostics.ts";
 import {
   allDiagnostics,
@@ -132,6 +133,62 @@ test("createLocalEvidence shares program analysis across rules and option varian
   expect(unwrapFalse.parent(decl)).toBe(program);
   expect(unwrapTrue.isArray(target)).toBe(true);
   expect(unwrapFalse.isArray(target)).toBe(false);
+});
+
+test("createLocalEvidence keeps the option variants apart when the program tells them apart", () => {
+  const parse = (text: string) =>
+    parseScriptResult("sample.ts", text, "ts", { astType: "ts" }).ast!;
+  const options = [{}, { unwrapWriteAssertions: true }, { includeFunctionSignatures: true }];
+
+  for (const order of [options, options.toReversed()]) {
+    const program = parse("let a = 1;\n(a as number) = 2;\ndeclare function sign(): void;\n");
+    const [declaration] = program.body;
+    if (declaration.type !== "VariableDeclaration") throw new Error("Expected a declaration");
+    const name = declaration.declarations[0].id;
+    const read = new Map(
+      order.map((option) => {
+        const evidence = createLocalEvidence(program, option);
+        return [
+          option,
+          [evidence.binding(name)?.written, evidence.bindingAt("sign", program) !== null],
+        ];
+      }),
+    );
+    expect(options.map((option) => read.get(option))).toEqual([
+      [false, false],
+      [true, false],
+      [false, true],
+    ]);
+  }
+
+  const plain = parse("let a = 1;\na = 2;\n");
+  const [declaration] = plain.body;
+  if (declaration.type !== "VariableDeclaration") throw new Error("Expected a declaration");
+  const [first, ...rest] = options.map((option) =>
+    createLocalEvidence(plain, option).binding(declaration.declarations[0].id),
+  );
+  expect(first?.written).toBe(true);
+  for (const binding of rest) expect(binding).toBe(first);
+});
+
+test("createTypeAliasResolver shares one resolver per program and setup boundary", () => {
+  const parse = () =>
+    parseScriptResult("sample.ts", "type Payload = any;\n", "ts", { astType: "ts" }).ast!;
+  const program = parse();
+  const file = (relativePath: string, setup?: object) =>
+    ({ file: { relativePath, sfc: setup && { descriptor: { scriptSetup: setup } } } }) as Pick<
+      RuleContext,
+      "file" | "sfc"
+    >;
+  const setup = { attrs: {}, loc: { start: { offset: 0 }, end: { offset: 19 } } };
+
+  const plain = createTypeAliasResolver(program);
+  expect(createTypeAliasResolver(program, file("src/a.ts"))).toBe(plain);
+  expect(createTypeAliasResolver(program, file("src/a.d.ts"))).not.toBe(plain);
+  const scoped = createTypeAliasResolver(program, file("src/A.vue", setup));
+  expect(scoped).not.toBe(plain);
+  expect(createTypeAliasResolver(program, file("src/A.vue", setup))).toBe(scoped);
+  expect(createTypeAliasResolver(parse())).not.toBe(plain);
 });
 
 test("normalizeDiagnostic clears Error.stack so lazy V8 frames do not retain rule closures", () => {

@@ -17,7 +17,34 @@ type ResolverState = {
   namespaces: WeakMap<Scope, Map<string, Scope>>;
 };
 
-export function createTypeAliasResolver(program: Node, ctx?: Pick<RuleContext, "file" | "sfc">) {
+type TypeAliasResolver = ReturnType<typeof buildTypeAliasResolver>;
+
+/** Resolvers of one program, by its setup block, or by whether it is a declaration file. */
+const resolvers = new WeakMap<Node, Map<SFCScriptBlock | boolean, TypeAliasResolver>>();
+
+/** Rules share the resolver of a program, so neither it nor the AST may be mutated. */
+export function createTypeAliasResolver(
+  program: Node,
+  ctx?: Pick<RuleContext, "file" | "sfc">,
+): TypeAliasResolver {
+  const ambient = /\.d\.[cm]?ts$/i.test(ctx?.file.relativePath ?? "");
+  const descriptor = (ctx?.sfc ?? ctx?.file.sfc)?.descriptor as
+    | { scriptSetup?: SFCScriptBlock }
+    | undefined;
+  const setup = descriptor?.scriptSetup;
+  let byScope = resolvers.get(program);
+  if (!byScope) resolvers.set(program, (byScope = new Map()));
+  const key = setup ?? ambient;
+  let resolver = byScope.get(key);
+  if (!resolver) byScope.set(key, (resolver = buildTypeAliasResolver(program, setup, ambient)));
+  return resolver;
+}
+
+function buildTypeAliasResolver(
+  program: Node,
+  setup: SFCScriptBlock | undefined,
+  ambient: boolean,
+) {
   const state: ResolverState = {
     scopes: new WeakMap(),
     aliases: [],
@@ -25,11 +52,6 @@ export function createTypeAliasResolver(program: Node, ctx?: Pick<RuleContext, "
     namespaces: new WeakMap(),
   };
   const root: Scope = { bindings: new Map() };
-  const ambient = /\.d\.[cm]?ts$/i.test(ctx?.file.relativePath ?? "");
-  const descriptor = (ctx?.sfc ?? ctx?.file.sfc)?.descriptor as
-    | { scriptSetup?: SFCScriptBlock }
-    | undefined;
-  const setup = descriptor?.scriptSetup;
   if (setup && program.type === "Program") {
     const setupScope = createSetupScope(root, setup);
     state.scopes.set(program, root);
@@ -44,7 +66,7 @@ export function createTypeAliasResolver(program: Node, ctx?: Pick<RuleContext, "
     collect(state, program, root, undefined, ambient);
   }
   return {
-    aliases: state.aliases,
+    aliases: state.aliases as readonly NodeOf<"TSTypeAliasDeclaration">[],
     resolvesToKeyword: (node: TSType | null | undefined, keyword: string) =>
       resolvesToKeyword(state, node, keyword),
     rootBinding: (node: Node, name: string, namespace: boolean) =>
