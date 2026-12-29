@@ -191,7 +191,9 @@ export function applyDiagnosticPolicy(
     const byOwner = new Map<string, Diagnostic[]>();
     for (const diagnostic of [...(selection?.baselineDiagnostics ?? eligible), ...suppressed]) {
       const owner = baselineOwner(root, [...files.keys()], diagnostic.file);
-      byOwner.set(owner, [...(byOwner.get(owner) ?? []), diagnostic]);
+      const owned = byOwner.get(owner);
+      if (owned) owned.push(diagnostic);
+      else byOwner.set(owner, [diagnostic]);
     }
     const writes = options.baselinePerPackage
       ? [...files].filter(
