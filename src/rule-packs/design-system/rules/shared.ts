@@ -803,6 +803,17 @@ async function isOgImageTemplate(ctx: RuleContext): Promise<boolean> {
   );
 }
 
+const unresolvedByGraph = new WeakMap<ComponentUsageGraph, ReadonlySet<string>>();
+
+function unresolvedNames(graph: ComponentUsageGraph): ReadonlySet<string> {
+  let names = unresolvedByGraph.get(graph);
+  if (!names) {
+    names = new Set(graph.unresolved.map(({ usage }) => pascalCase(usage.tag)));
+    unresolvedByGraph.set(graph, names);
+  }
+  return names;
+}
+
 function renderedOnlyByOgImages(
   ctx: RuleContext,
   graph: ComponentUsageGraph,
@@ -814,7 +825,8 @@ function renderedOnlyByOgImages(
     return false;
   const tags = new Set(node.callers.map(({ usage }) => pascalCase(usage.tag)));
   tags.add(pascalCase(basename(file).replace(/(?:\.(?:satori|browser|takumi|server))?\.vue$/, "")));
-  if (graph.unresolved.some(({ usage }) => tags.has(pascalCase(usage.tag)))) return false;
+  const unresolved = unresolvedNames(graph);
+  if ([...tags].some((tag) => unresolved.has(tag))) return false;
   if (!node.callers.length) return hasOgImageTemplateRegistration(ctx, file);
   visiting.add(file);
   const only = node.callers.every(({ from }) => renderedOnlyByOgImages(ctx, graph, from, visiting));

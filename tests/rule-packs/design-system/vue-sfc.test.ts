@@ -641,6 +641,26 @@ test("skips components that only OG image templates render, and reports them onc
   ]);
 });
 
+test("reports an OG image helper once a tag Doctor cannot link may render it", async () => {
+  const files = {
+    "nuxt.config.ts": ogConfig,
+    "app/styles.css": theme,
+    "app/components/OgImage/Docs.takumi.vue": componentTemplate("OgCard", "../og/Card.vue"),
+    "app/components/og/Card.vue": '<template><div class="w-[1200px]" /></template>\n',
+  };
+  const check = async (page: string) => {
+    const result = await runProjectFixture({
+      framework: "nuxt",
+      dependencies: ogDependencies,
+      rules: [noArbitraryValues],
+      files: { ...files, "app/pages/index.vue": `<template>${page}</template>\n` },
+    });
+    return result.diagnostics.map((d) => [d.code, d.file.split("/").pop()]);
+  };
+  expect(await check("<u-button />")).toEqual([]);
+  expect(await check("<u-button /><og-card />")).toEqual([["DS0003", "Card.vue"]]);
+});
+
 test.each([
   { registered: true, page: false },
   { registered: true, page: true },
