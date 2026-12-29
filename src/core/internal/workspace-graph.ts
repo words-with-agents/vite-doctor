@@ -335,7 +335,7 @@ function reportUnusedBindings(
   );
   const fs = session.ruleInputs.frame().fs;
   const locations = new Map<string, ReturnType<typeof devDependencyLocations>>();
-  for (const dependency of readUnusedDevDependencies(session.root, fs)) {
+  for (const dependency of readUnusedDevDependencies(session.root, fs, session.facts)) {
     let location = locations.get(dependency.manifest);
     if (!location) {
       location = devDependencyLocations(

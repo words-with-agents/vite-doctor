@@ -2,7 +2,7 @@
 import { isAbsolute } from "node:path";
 import { isBuiltin } from "node:module";
 import { basename, dirname, relative, resolve } from "pathe";
-import type { RuleFileSystem } from "../primitives.js";
+import type { FileFacts, RuleFileSystem } from "../primitives.js";
 import type { ScanSession } from "./scan-session.js";
 import { isRecord } from "./utils.js";
 
@@ -345,6 +345,8 @@ export interface UnusedDevDependency {
   name: string;
 }
 
+type ImportingFile = Pick<FileFacts, "path" | "imports" | "reExports" | "dynamicImports">;
+
 const DEPENDENCY_FIELDS = [
   "dependencies",
   "devDependencies",
@@ -373,13 +375,19 @@ const LOCKFILE = /(?:^|\/)(?:pnpm-lock\.yaml|package-lock\.json|yarn\.lock|bun\.
 const NAME_TOKEN = /@?[\w~][\w.~-]*(?:\/[\w.~-]+)*/g;
 const LOADED_BY_NAME =
   /(?:^|\/)(?:eslint-(?:plugin|config)|prettier-plugin|babel-(?:plugin|preset)|stylelint-)|^@types\//;
+const NITRO_TOOLS = new Set(["wrangler", "miniflare", "@cloudflare/workers-types"]);
+const NUXTHUB_TOOLS = new Set(["drizzle-kit", "chokidar"]);
 
 /**
  * devDependencies that no file of the project mentions: not as a specifier, in a script, a
  * workflow, or a config file. Only judge manifests with all required dependencies installed: their
  * binaries and peers count as consumers, alongside installed optional peers and known toolchains.
  */
-export function readUnusedDevDependencies(root: string, fs: RuleFileSystem): UnusedDevDependency[] {
+export function readUnusedDevDependencies(
+  root: string,
+  fs: RuleFileSystem,
+  facts: readonly ImportingFile[],
+): UnusedDevDependency[] {
   const manifests = new Map<string, Record<string, unknown>>();
   const declared = new Set<string>();
   for (const file of findPackageJsonFiles(root, fs)) {
@@ -390,59 +398,132 @@ export function readUnusedDevDependencies(root: string, fs: RuleFileSystem): Unu
       for (const name of objectKeys(json[key])) declared.add(name);
     }
   }
-  let usesNitro = ["nuxt", "nitro", "nitropack"].some((name) => declared.has(name));
-  const consumed = new Set<string>();
-  const visit = (dir: string) => {
+
+  const open = new Set<DevDependencyCandidate>();
+  for (const [dir, json] of manifests)
+    for (const candidate of devDependencyCandidates(root, fs, dir, json)) open.add(candidate);
+  dropConsumedCandidates(root, fs, facts, declared, open);
+
+  const peersByManifest = new Map<string, Set<string>>();
+  const unused: UnusedDevDependency[] = [];
+  for (const { dir, name, installed } of open) {
+    let peers = peersByManifest.get(dir);
+    if (!peers) {
+      peers = installedPeerNames(fs, installed);
+      peersByManifest.set(dir, peers);
+    }
+    if (!peers.has(name)) unused.push({ manifest: resolve(dir, "package.json"), name });
+  }
+  return unused;
+}
+
+interface DevDependencyCandidate {
+  dir: string;
+  name: string;
+  /** The package name and its binaries: a file that names one of them consumes the package. */
+  names: string[];
+  installed: InstalledPackage[];
+}
+
+function devDependencyCandidates(
+  root: string,
+  fs: RuleFileSystem,
+  dir: string,
+  json: Record<string, unknown>,
+): DevDependencyCandidate[] {
+  const installed = new Map<string, InstalledPackage>();
+  const optional = new Set(objectKeys(json.optionalDependencies));
+  const required = new Set([
+    ...objectKeys(json.dependencies).filter((name) => !optional.has(name)),
+    ...objectKeys(json.devDependencies),
+  ]);
+  for (const name of new Set([...required, ...optional])) {
+    const dependency = readInstalledPackage(fs, dir, root, name);
+    if (dependency) installed.set(name, dependency);
+  }
+  if (![...required].every((name) => installed.has(name))) return [];
+  const packages = [...installed.values()];
+  return objectKeys(json.devDependencies)
+    .filter((name) => !LOADED_BY_NAME.test(name) && !isIgnoredDependencyForUnusedReport(name))
+    .map((name) => ({
+      dir,
+      name,
+      names: [name, ...binNames(installed.get(name)!.manifest, name)],
+      installed: packages,
+    }));
+}
+
+/**
+ * Deletes every candidate that a project file names. Files that import a candidate are read first
+ * and reading stops with the last open candidate, so the order never changes which ones are left.
+ */
+function dropConsumedCandidates(
+  root: string,
+  fs: RuleFileSystem,
+  facts: readonly ImportingFile[],
+  declared: ReadonlySet<string>,
+  open: Set<DevDependencyCandidate>,
+): void {
+  if (!open.size) return;
+  const consume = (names: ReadonlySet<string>) => {
+    for (const candidate of open)
+      if (candidate.names.some((name) => names.has(name))) open.delete(candidate);
+  };
+  const files = findConsumerFiles(root, fs);
+  if (
+    ["nuxt", "nitro", "nitropack"].some((name) => declared.has(name)) ||
+    files.some((file) => /\/(?:nuxt|nitro)\.config\.[cm]?[jt]s$/.test(file))
+  )
+    consume(NITRO_TOOLS);
+  if (declared.has("@nuxthub/core")) consume(NUXTHUB_TOOLS);
+
+  for (const file of new Set([...firstImporters(facts, open, new Set(files)), ...files])) {
+    if (!open.size) return;
+    const text =
+      basename(file) === "package.json" ? manifestConsumerText(fs, file) : fs.readText(file);
+    if (!text || ![...open].some(({ names }) => names.some((name) => text.includes(name))))
+      continue;
+    const tokens = new Set<string>();
+    for (const [token] of text.matchAll(NAME_TOKEN)) addNameTokens(tokens, token);
+    consume(tokens);
+  }
+}
+
+/** Breadth first, so root scripts and config files come before the sources. */
+function findConsumerFiles(root: string, fs: RuleFileSystem): string[] {
+  const files: string[] = [];
+  const directories = fs.stat(root)?.isDirectory() ? [resolve(root)] : [];
+  for (const dir of directories) {
     for (const entry of fs.readDir(dir) ?? []) {
-      const file = resolve(dir, entry.name);
+      const file = `${dir === "/" ? "" : dir}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (!SKIPPED_DIRECTORIES.has(entry.name)) visit(file);
+        if (!SKIPPED_DIRECTORIES.has(entry.name)) directories.push(file);
         continue;
       }
       const dotfile = entry.name.startsWith(".") && !entry.name.includes(".", 1);
-      if (!entry.isFile() || (!CONSUMER_FILE.test(entry.name) && !dotfile) || LOCKFILE.test(file))
-        continue;
-      if (/^(?:nuxt|nitro)\.config\.[cm]?[jt]s$/.test(entry.name)) usesNitro = true;
-      const text =
-        entry.name === "package.json" ? manifestConsumerText(fs, file) : fs.readText(file);
-      if (!text) continue;
-      for (const [token] of text.matchAll(NAME_TOKEN)) addNameTokens(consumed, token);
-    }
-  };
-  if (fs.stat(root)?.isDirectory()) visit(resolve(root));
-  if (usesNitro)
-    for (const name of ["wrangler", "miniflare", "@cloudflare/workers-types"]) consumed.add(name);
-  if (declared.has("@nuxthub/core"))
-    for (const name of ["drizzle-kit", "chokidar"]) consumed.add(name);
-
-  const unused: UnusedDevDependency[] = [];
-  for (const [dir, json] of manifests) {
-    const installed = new Map<string, InstalledPackage>();
-    const optional = new Set(objectKeys(json.optionalDependencies));
-    const required = new Set([
-      ...objectKeys(json.dependencies).filter((name) => !optional.has(name)),
-      ...objectKeys(json.devDependencies),
-    ]);
-    for (const name of new Set([...required, ...optional])) {
-      const dependency = readInstalledPackage(fs, dir, root, name);
-      if (dependency) installed.set(name, dependency);
-    }
-    if (![...required].every((name) => installed.has(name))) continue;
-    let peers: Set<string> | undefined;
-    for (const name of objectKeys(json.devDependencies)) {
-      if (
-        LOADED_BY_NAME.test(name) ||
-        isIgnoredDependencyForUnusedReport(name) ||
-        consumed.has(name) ||
-        binNames(installed.get(name)!.manifest, name).some((bin) => consumed.has(bin))
-      )
-        continue;
-      peers ??= installedPeerNames(fs, installed.values());
-      if (peers.has(name)) continue;
-      unused.push({ manifest: resolve(dir, "package.json"), name });
+      if (entry.isFile() && (CONSUMER_FILE.test(entry.name) || dotfile) && !LOCKFILE.test(file))
+        files.push(file);
     }
   }
-  return unused;
+  return files;
+}
+
+/** One importing file for each candidate that has one. */
+function firstImporters(
+  facts: readonly ImportingFile[],
+  open: ReadonlySet<DevDependencyCandidate>,
+  files: ReadonlySet<string>,
+): Iterable<string> {
+  const names = new Set([...open].map(({ name }) => name));
+  const importers = new Map<string, string>();
+  for (const { path, imports, reExports, dynamicImports } of facts) {
+    if (!files.has(path)) continue;
+    for (const { source } of [...imports, ...reExports, ...dynamicImports]) {
+      const name = source && packageNameFromSpecifier(source);
+      if (name && names.has(name) && !importers.has(name)) importers.set(name, path);
+    }
+  }
+  return importers.values();
 }
 
 /** A manifest names consumers outside its dependency fields, such as scripts and tool config. */
