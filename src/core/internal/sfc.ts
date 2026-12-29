@@ -288,22 +288,23 @@ function scriptBlocksOf(declared: ScriptBlocks): SFCScriptBlock[] {
     .sort((left, right) => left.loc.start.offset - right.loc.start.offset);
 }
 
+/** `text` with every UTF-16 unit but line breaks replaced by a space, so offsets still match. */
+function blankOutsideScript(text: string) {
+  return text.replace(/[^\r\n]+/g, (run) => " ".repeat(run.length));
+}
+
 export function createVueScriptForParsing(
   descriptor: unknown,
   source: string,
 ): { text: string; lang: ScriptParseLang } {
   const blocks = scriptBlocksOf(declaredScriptBlocks(descriptor));
-  const text: string[] = source
-    .split("")
-    .map((char) => (char === "\n" || char === "\r" ? char : " "));
+  let text = "";
   for (const block of blocks) {
     if (!block.content) continue;
-    const start = block.loc.start.offset;
-    for (let index = 0; index < block.content.length; index++) {
-      text[start + index] = block.content.charAt(index);
-    }
+    text += blankOutsideScript(source.slice(text.length, block.loc.start.offset)) + block.content;
   }
-  return { text: text.join(""), lang: vueScriptLang(blocks) };
+  text += blankOutsideScript(source.slice(text.length));
+  return { text, lang: vueScriptLang(blocks) };
 }
 
 export function parseVueScripts(

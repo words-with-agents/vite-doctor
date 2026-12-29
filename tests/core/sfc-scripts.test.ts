@@ -46,6 +46,23 @@ test("keeps line breaks and blanks everything outside script blocks", () => {
   expect(text).toBe(blank(source.slice(0, start)) + "let a" + blank(source.slice(start + 5)));
 });
 
+test.each([
+  ["plain first", ["<script>\r\nlet a = '😀'\r</script>", "<script setup>\nlet b\u2028</script>"]],
+  ["setup first", ["<script setup>let b</script>", "<script>let a</script>"]],
+  ["external module script", [`<script src="./a.js"></script>`, "<script>let a</script>"]],
+  ["unclosed script", ["<script>let a</script>", "<script setup>let b"]],
+])("keeps UTF-16 offsets around both blocks: %s", (_, [first, second]) => {
+  const source = `<p>😀\ud83d\u2028</p>\r\n${first}\r<i>é</i>\n${second}\r\n<!-- 😀 -->`;
+  const { descriptor } = parse(source, { filename: "app.vue" });
+  const expected = blank(source).split("");
+  for (const block of [descriptor.script, descriptor.scriptSetup]) {
+    if (!block) continue;
+    const { start, end } = block.loc;
+    expected.splice(start.offset, end.offset - start.offset, ...block.content.split(""));
+  }
+  expect(createVueScriptForParsing(descriptor, source).text).toBe(expected.join(""));
+});
+
 test("reports parse errors and incomplete scripts", () => {
   const source = `<script setup lang="ts">const = </script>`;
   const { descriptor } = parse(source, { filename: "app.vue" });
