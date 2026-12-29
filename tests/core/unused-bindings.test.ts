@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { relative } from "pathe";
+import { relative, resolve } from "pathe";
 import { expect, test } from "vite-plus/test";
 import { RuleInputs } from "../../src/core/internal/rule-inputs.ts";
 import { readUnusedDevDependencies } from "../../src/core/internal/workspace-dependencies.ts";
@@ -326,7 +326,7 @@ test("stops reading project files once every devDependency has a consumer", asyn
       await writeFile(join(root, file), text);
     }
     const importer = {
-      path: join(root, "packages/app/src/z.ts"),
+      path: resolve(root, "packages/app/src/z.ts"),
       imports: [{ source: "date-fns", specifiers: ["format"], kind: "value" as const }],
       reExports: [],
       dynamicImports: [],
