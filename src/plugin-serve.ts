@@ -176,7 +176,7 @@ export class ServeDoctorRun {
     const resolveImport: HostImportResolver = async (source, importer) => {
       const ids = await Promise.all(
         Object.values(this.server.environments).map(async (environment) => {
-          const result = await environment.pluginContainer.resolveId(source, importer);
+          const result = await environment.pluginContainer.resolveId(source, importer, LOOKUP_ONLY);
           return result && !result.external ? result.id : undefined;
         }),
       );
@@ -319,6 +319,11 @@ function emptyChanges() {
 
 const WATCHED_EVENTS = ["add", "change", "unlink"] as const;
 const HOT_UPDATE_DEBOUNCE_MS = 100;
+/**
+ * A plain resolve adds each package it finds to Vite's dependency optimizer, which can reload the
+ * page for a package the app never loads. Vite's own scanner passes `scan`, missing from its types.
+ */
+const LOOKUP_ONLY = { isEntry: false, scan: true };
 const SOURCE_FILE = /\.(?:vue|[cm]?[jt]sx?|mdc?)$/;
 const IGNORED_DIRECTORIES = new Set(["node_modules", ".git"]);
 

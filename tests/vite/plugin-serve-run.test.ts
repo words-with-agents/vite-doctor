@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
@@ -287,6 +287,53 @@ test("the built serve worker enables the compile cache and reports before it wri
     await once(worker, "exit");
 
     expect(messages).toEqual(["enableCompileCache", "outcome", "acknowledged", "fsyncSync"]);
+  });
+});
+
+test("a serve-mode Doctor Run resolves imports without adding packages to the dependency optimizer", async () => {
+  await withProject(async (root) => {
+    await mkdir(join(root, "node_modules/tool-only"), { recursive: true });
+    await writeFile(
+      join(root, "node_modules/tool-only/package.json"),
+      JSON.stringify({ name: "tool-only", version: "1.0.0", type: "module", main: "index.js" }),
+    );
+    await writeFile(
+      join(root, "node_modules/tool-only/index.js"),
+      "export const parse = (text) => JSON.parse(text);\n",
+    );
+    await writeFile(join(root, "boundary.ts"), "export const boundary = (v: unknown) => v;\n");
+    await writeFile(
+      join(root, "tool.ts"),
+      [
+        'import { parse } from "tool-only";',
+        'import { boundary } from "@/boundary";',
+        "interface Config { port: number }",
+        "export const read = (text: string) => parse(text) as Config;",
+        "export const cast = (input: unknown) => boundary(input) as Config;",
+        "",
+      ].join("\n"),
+    );
+    const rule = "typescript/evidence/no-identity-helper-assertion";
+    const { logger, logs } = captureLogger();
+    const server = await createServer(
+      serveConfig(
+        root,
+        logger,
+        { rules: rule, config: { rules: { [rule]: "error" } }, format: "text" },
+        { optimizeDeps: {}, resolve: { alias: { "@": root } } },
+      ),
+    );
+    try {
+      await server.listen();
+      await vi.waitFor(
+        () => expect([...logs.warn, ...logs.error].join("\n")).toContain("`boundary`"),
+        { timeout: 15_000 },
+      );
+      const { metadata } = server.environments.client.depsOptimizer!;
+      expect(Object.keys({ ...metadata.optimized, ...metadata.discovered })).toEqual([]);
+    } finally {
+      await server.close();
+    }
   });
 });
 
