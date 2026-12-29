@@ -144,62 +144,117 @@ function findImportCycles(files: readonly string[], edges: readonly ImportGraphE
   return cycles;
 }
 
-/** The shortest loop in a strongly connected group, starting at the earliest file that lies on one. */
-function shortestLoop(
+/**
+ * The shortest loop in a strongly connected group through any of `starts`, beginning at the earliest
+ * such file in `members` order. `members` is the whole group.
+ *
+ * Searching from every file is quadratic in groups joined by a barrel. Instead this measures every
+ * loop through the busiest file at once, removes that file and whatever no longer lies on a loop,
+ * and repeats: without the barrel, usually nothing is left.
+ */
+export function shortestLoop(
   members: readonly string[],
   successors: ReadonlyMap<string, ResolvedImportGraphEdge[]>,
+  starts: ReadonlySet<string> = new Set(members),
 ): ResolvedImportGraphEdge[] {
-  const inGroup = new Set(members);
-  let best: ResolvedImportGraphEdge[] | undefined;
-  const isRing = members.every((file) => {
-    let next: string | undefined;
+  const ids = new Map(members.map((file, id) => [file, id]));
+  const imports = members.map((file) => {
+    const targets = new Set<number>();
+    for (const { to } of successors.get(file) ?? []) {
+      const target = ids.get(to);
+      if (target !== undefined) targets.add(target);
+    }
+    return targets;
+  });
+  const importers = members.map(() => new Set<number>());
+  for (const [id, targets] of imports.entries())
+    for (const target of targets) importers[target].add(id);
+
+  const isStart = members.map((file) => starts.has(file));
+  let first = isStart.findIndex(
+    (start, id) => start && [...imports[id]].some((target) => imports[target].has(id)),
+  );
+  if (first < 0) {
+    let shortest = Infinity;
+    const weight = members.map((_, id) => imports[id].size * importers[id].size);
+    const byWeight = members.map((_, id) => id).sort((a, b) => weight[b] - weight[a]);
+    for (const hub of byWeight) {
+      if (!imports[hub].size) continue;
+      const ahead = distances(hub, imports, shortest);
+      const behind = distances(hub, importers, shortest);
+      let throughHub = Infinity;
+      const consider = (id: number, length: number) => {
+        if (!isStart[id] || length > shortest || (length === shortest && id >= first)) return;
+        shortest = length;
+        first = id;
+      };
+      for (const [id, distance] of ahead) {
+        const back = behind.get(id);
+        if (id === hub || back === undefined) continue;
+        throughHub = Math.min(throughHub, distance + back);
+        consider(id, distance + back);
+      }
+      consider(hub, throughHub);
+      detach(hub, imports, importers);
+    }
+  }
+  return first < 0 ? [] : shortestLoopThrough(members[first], ids, successors);
+}
+
+/** Steps from `start` to each file fewer than `limit` steps away. */
+function distances(start: number, next: readonly ReadonlySet<number>[], limit: number) {
+  const found = new Map([[start, 0]]);
+  for (const [id, distance] of found) {
+    if (distance + 1 >= limit) break;
+    for (const target of next[id]) if (!found.has(target)) found.set(target, distance + 1);
+  }
+  return found;
+}
+
+/** Removes a file, then every file left without an import or an importer, as no loop holds it. */
+function detach(file: number, imports: Set<number>[], importers: Set<number>[]): void {
+  const pending = [file];
+  for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
+    for (const target of imports[id]) {
+      importers[target].delete(id);
+      if (!importers[target].size) pending.push(target);
+    }
+    for (const source of importers[id]) {
+      imports[source].delete(id);
+      if (!imports[source].size) pending.push(source);
+    }
+    imports[id].clear();
+    importers[id].clear();
+  }
+}
+
+/** A shortest loop through `start`. The group is strongly connected, so there always is one. */
+function shortestLoopThrough(
+  start: string,
+  inGroup: ReadonlyMap<string, number>,
+  successors: ReadonlyMap<string, ResolvedImportGraphEdge[]>,
+): ResolvedImportGraphEdge[] {
+  const via = new Map<string, ResolvedImportGraphEdge>();
+  const queue = [start];
+  for (const file of queue) {
     for (const edge of successors.get(file) ?? []) {
       const target = edge.to;
       if (!inGroup.has(target)) continue;
-      if (next !== undefined && next !== target) return false;
-      next = target;
-    }
-    return next !== undefined;
-  });
-  for (const start of members) {
-    const loop = shortestLoopThrough(start, inGroup, successors, best?.length);
-    if (loop && (!best || loop.length < best.length)) best = loop;
-    if (isRing || best?.length === 2) break;
-  }
-  return best ?? [];
-}
-
-export function shortestLoopThrough(
-  start: string,
-  inGroup: ReadonlySet<string>,
-  successors: ReadonlyMap<string, ResolvedImportGraphEdge[]>,
-  shorterThan = Infinity,
-): ResolvedImportGraphEdge[] | undefined {
-  const via = new Map<string, ResolvedImportGraphEdge>();
-  let frontier = [start];
-  for (let depth = 1; frontier.length && depth < shorterThan; depth++) {
-    const next: string[] = [];
-    for (const file of frontier) {
-      for (const edge of successors.get(file) ?? []) {
-        const target = edge.to;
-        if (!inGroup.has(target)) continue;
-        if (target === start) {
-          const loop = [edge];
-          for (let at = file; at !== start;) {
-            const previous = via.get(at)!; // each file reached after `start` has its edge in `via`
-            loop.push(previous);
-            at = previous.from;
-          }
-          return loop.reverse();
+      if (target === start) {
+        const loop = [edge];
+        for (let at = file; at !== start;) {
+          const previous = via.get(at)!; // each file reached after `start` has its edge in `via`
+          loop.push(previous);
+          at = previous.from;
         }
-        if (via.has(target)) continue;
-        via.set(target, edge);
-        next.push(target);
+        return loop.reverse();
       }
+      if (via.has(target)) continue;
+      via.set(target, edge);
+      queue.push(target);
     }
-    frontier = next;
   }
-  return undefined;
+  return [];
 }
 
 /** Whether the edge's specifier resolved to a file in the Doctor Run. */
