@@ -152,6 +152,7 @@ export type Node = LinkedScriptNode | VNode;
 /** Line and column of an offset, counting the line breaks ESLint does. */
 export class LineTable {
   private readonly starts = [0];
+  private last = 0;
 
   /** `base` is the length of a byte order mark that ESLint's text leaves out of line 1. */
   constructor(
@@ -163,12 +164,17 @@ export class LineTable {
   }
 
   positionAt(offset: number): Position {
-    let low = 0;
-    let high = this.starts.length - 1;
-    while (low < high) {
-      const middle = (low + high + 1) >> 1;
-      if (this.starts[middle] <= offset) low = middle;
-      else high = middle - 1;
+    // Nodes come in source order, so most positions share the line of the one before.
+    let low = this.last;
+    if (offset < this.starts[low] || offset >= (this.starts[low + 1] ?? Infinity)) {
+      low = 0;
+      let high = this.starts.length - 1;
+      while (low < high) {
+        const middle = (low + high + 1) >> 1;
+        if (this.starts[middle] <= offset) low = middle;
+        else high = middle - 1;
+      }
+      this.last = low;
     }
     const column = offset - this.starts[low];
     return { line: low + 1, column: low === 0 ? Math.max(column - this.base, 0) : column };
@@ -223,13 +229,16 @@ function isLocated(value: unknown): value is Located {
 
 /**
  * Gives `root` and everything below it what ESLint's parsers give their nodes: `parent`, and `loc`
- * from the `range` or `start` and `end` the node already has.
+ * from the `range` or `start` and `end` the node already has. Returns the nodes in the order ESLint
+ * visits them.
  */
-export function decorate(root: object, parent: Node | null, lines: LineTable): void {
+export function decorate(root: object, parent: Node | null, lines: LineTable): Located[] {
+  const nodes: Located[] = [];
   const stack: Array<[object, Node | null]> = [[root, parent]];
   for (let entry = stack.pop(); entry; entry = stack.pop()) {
     const [object, owner] = entry;
     const node = object as Located;
+    nodes.push(node);
     const range = (node["range"] as Range | undefined) ?? [
       node["start"] as number,
       node["end"] as number,
@@ -241,6 +250,7 @@ export function decorate(root: object, parent: Node | null, lines: LineTable): v
     for (let index = children.length - 1; index >= 0; index--)
       stack.push([children[index], node as unknown as Node]);
   }
+  return nodes;
 }
 
 /** Moves `root` and everything below it to other offsets, as ESLint's Vue parser does for the code it extracts. */
