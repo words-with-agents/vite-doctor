@@ -141,12 +141,12 @@ export function owningWorkspacePackage(
   packages: readonly Pick<WorkspacePackage, "root">[],
   relativePath: string,
 ): string {
-  let owner = ".";
-  for (const item of packages) {
-    if (item.root === "." || item.root.length <= owner.length) continue;
-    if (relativePath === item.root || relativePath.startsWith(`${item.root}/`)) owner = item.root;
+  let owner = "";
+  for (const { root } of packages) {
+    if (root === "." || root.length <= owner.length) continue;
+    if (relativePath === root || relativePath.startsWith(`${root}/`)) owner = root;
   }
-  return owner;
+  return owner || ".";
 }
 
 function describePackage(

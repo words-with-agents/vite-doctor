@@ -256,6 +256,27 @@ export const useSummaryStore = defineStore('summary', () => {
     expect(result.diagnostics).toEqual([]);
   });
 
+  test("resolves a store by name inside the nested package that owns the file", async () => {
+    const manifest = JSON.stringify({ dependencies: { pinia: "^3.0.0", vue: "^3.5.0" } });
+    const component = "<script setup>\nconst { count } = useCounterStore()\n</script>";
+    const action = "defineStore('counter', { actions: { count() {} } })";
+    const result = await run(pinia.noStoreDestructure, {
+      "pnpm-workspace.yaml": "packages:\n  - a\n  - a/nested\n  - ab\n",
+      "a/package.json": manifest,
+      "a/store.ts": counterSetup,
+      "a/App.vue": component,
+      "a/nested/package.json": manifest,
+      "a/nested/store.ts": `import { defineStore } from 'pinia'\nexport const useCounterStore = ${action}`,
+      "a/nested/App.vue": component,
+      "ab/package.json": manifest,
+      "ab/App.vue": component,
+      "App.vue": component,
+    });
+    expect(result.diagnostics.map((item) => item.file.replace(/^.*?\/(?=a\/|ab\/)/, ""))).toEqual([
+      "a/App.vue",
+    ]);
+  });
+
   test("records an evidence gap when the store's keys cannot be read", async () => {
     const result = await run(rule, {
       "stores/counter.ts": `import { defineStore } from 'pinia'
