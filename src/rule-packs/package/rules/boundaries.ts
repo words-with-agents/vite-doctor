@@ -164,8 +164,10 @@ async function checkBoundaries(ctx: RuleContext, { areas, allow }: Boundaries) {
   const areaCache = new Map<string, string | undefined>();
   // A file in more than one area belongs to the first one declared.
   const areaOf = (file: string) => {
-    if (!areaCache.has(file))
-      areaCache.set(file, matchers.find(({ matches }) => matches(path(file)))?.name);
+    if (!areaCache.has(file)) {
+      const filePath = path(file);
+      areaCache.set(file, matchers.find(({ matches }) => matches(filePath))?.name);
+    }
     return areaCache.get(file);
   };
 
