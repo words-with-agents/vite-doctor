@@ -318,21 +318,63 @@ function collectLexicalBindings(root: Node): LexicalBindings {
   };
 }
 
-const declaredFunctionsCache = new WeakMap<LexicalBindings, ReadonlyMap<Binding, FunctionNode>>();
+const identifierNamesCache = new WeakMap<Node, ReadonlySet<string>>();
 
-export function declaredFunctions(lexical: LexicalBindings): ReadonlyMap<Binding, FunctionNode> {
+function identifierNames(node: Node): ReadonlySet<string> {
+  let names = identifierNamesCache.get(node);
+  if (names) return names;
+  const found = new Set<string>();
+  walkScriptLocal(node, (child: Node) => {
+    if (child.type === "Identifier") found.add(child.name);
+  });
+  identifierNamesCache.set(node, (names = found));
+  return names;
+}
+
+type FunctionEntry = readonly [Binding, FunctionNode];
+
+const declaredFunctionsCache = new WeakMap<
+  LexicalBindings,
+  ReadonlyMap<string | undefined, readonly FunctionEntry[]>
+>();
+
+/** The function declarations of a file by name, each with the binding it sets. */
+function declaredFunctions(lexical: LexicalBindings) {
   let functions = declaredFunctionsCache.get(lexical);
-  if (!functions)
-    declaredFunctionsCache.set(lexical, (functions = collectDeclaredFunctions(lexical)));
+  if (!functions) {
+    const entries = [...lexical.names]
+      .filter(([fn]) => fn.type === "FunctionDeclaration")
+      .map(([fn, binding]): FunctionEntry => [binding, fn]);
+    functions = Map.groupBy(entries, ([, fn]) => fn.id?.name);
+    declaredFunctionsCache.set(lexical, functions);
+  }
   return functions;
 }
 
-function collectDeclaredFunctions(lexical: LexicalBindings) {
-  return new Map(
-    [...lexical.names]
-      .filter(([fn]) => fn.type === "FunctionDeclaration")
-      .map(([fn, binding]) => [binding, fn]),
-  );
+/**
+ * The declared functions that evaluating `sources` can reach. Every statement copies and compares
+ * the functions of its path, so a path must not carry all the functions of a large file.
+ */
+export function reachableFunctions(
+  lexical: LexicalBindings,
+  sources: readonly Node[],
+): ReadonlyMap<Binding, FunctionNode> {
+  const reachable = new Map<Binding, FunctionNode>();
+  const declared = declaredFunctions(lexical);
+  if (declared.size === 0) return reachable;
+  const seen = new Set<string>();
+  const pending = [...sources];
+  for (const source of pending) {
+    for (const name of identifierNames(source)) {
+      if (seen.has(name)) continue;
+      seen.add(name);
+      for (const [binding, fn] of declared.get(name) ?? []) {
+        reachable.set(binding, fn);
+        pending.push(fn);
+      }
+    }
+  }
+  return reachable;
 }
 
 export function isUndefinedArgument(node: Subject, resolve: ResolveBinding): boolean {

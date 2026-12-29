@@ -1,5 +1,10 @@
+import { parseSync } from "oxc-parser";
 import { afterAll, expect, test } from "vite-plus/test";
 import { createProjectFixture, runRuleFixture } from "../../../src/core/testkit.ts";
+import {
+  lexicalBindings,
+  reachableFunctions,
+} from "../../../src/rule-packs/h3/rules/no-http-error-masking/scope.ts";
 import { noHttpErrorMasking } from "../../../src/rule-packs/h3/rules/no-http-error-masking.ts";
 
 const nitroProject = createProjectFixture({ framework: "nitro" });
@@ -2783,4 +2788,40 @@ test.each([
   );
   const diagnostics = await maskingDiagnostics(source, project);
   expect(diagnostics[0]?.suggestion).toContain(guard);
+});
+
+test.each([
+  ["through another helper", "", "load()", 1],
+  [
+    "through a module object method",
+    "const users = { find() { return load() } };",
+    "users.find()",
+    1,
+  ],
+  ["through a module object property", "const users = { find: load };", "users.find()", 1],
+  ["through a callback argument", "function run(callback) { callback() }", "run(load)", 1],
+  ["past a local function with the same name", "", "function load() {}; load()", 0],
+])("follows a declared helper %s", async (_name, declarations, call, count) => {
+  const source = `${declarations}
+    function load() { missing() }
+    function missing() { throw createError({ statusCode: 404 }) }
+    ${syncHandler(`try { ${call} } catch { throw new Error() }`)}`;
+  expect(await maskingDiagnostics(source)).toHaveLength(count);
+});
+
+test("carries only the functions a handler can reach", () => {
+  const { program } = parseSync(
+    "server.ts",
+    `function first() { second() }
+     function second() { first() }
+     function other() {}
+     const handlers = { third };
+     function third() {}
+     first()`,
+  );
+  const lexical = lexicalBindings(program);
+  const reached = (index: number) =>
+    [...reachableFunctions(lexical, [program.body[index]]).values()].map((fn) => fn.id?.name);
+  expect(reached(5)).toEqual(["first", "second"]);
+  expect(reached(3)).toEqual(["third"]);
 });
