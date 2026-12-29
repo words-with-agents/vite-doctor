@@ -108,7 +108,7 @@ function resolveUse<S extends StoreDefinition>(
   target: SetupStoreUseTarget,
 ): { store: LocatedStore<S>; byName: boolean } | undefined {
   const ownPackage = packageRoot(state.ctx, file);
-  const nuxt = nuxtForFile(state.ctx, file);
+  const nuxt = nuxtForPackage(state.ctx, ownPackage);
   if (target.kind === "local") {
     const store = state.byFile
       .get(file)
