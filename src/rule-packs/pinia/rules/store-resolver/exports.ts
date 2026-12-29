@@ -82,6 +82,20 @@ export function exported<S extends StoreDefinition>(
   return state.exports.get(key);
 }
 
+/** Keep matches per name without caching a miss for every other store file. */
+export function storesNamed<S extends StoreDefinition>(state: ResolverState<S>, name: string) {
+  const cached = state.namedStores.get(name);
+  if (cached) return cached;
+  const matches = new Set<LocatedStore<S>>();
+  for (const file of state.byFile.keys()) {
+    const store = findExport(state, file, name, new Set());
+    if (store) matches.add(store);
+  }
+  const stores = [...matches];
+  if (!state.resolveImport) state.namedStores.set(name, stores);
+  return stores;
+}
+
 function findExport<S extends StoreDefinition>(
   state: ResolverState<S>,
   file: string,

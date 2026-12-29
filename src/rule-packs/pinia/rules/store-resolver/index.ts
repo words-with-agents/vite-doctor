@@ -11,7 +11,7 @@ import {
   type StoreDefinition,
 } from "../shared.js";
 import { importResolutionEvidence, type EnvironmentResolution } from "./environment.js";
-import { exported, program } from "./exports.js";
+import { exported, program, storesNamed } from "./exports.js";
 import { isRelativeImport, moduleFile, ordersFor } from "./files.js";
 import type { NamesByStore, Registrations, ResolverState } from "./state.js";
 
@@ -41,6 +41,7 @@ export function storeResolver<S extends StoreDefinition>(
     resolvedImports: new Map(),
     moduleFiles: new Map(),
     exports: new Map(),
+    namedStores: new Map(),
     frameworks: new Map(
       ctx.project.workspacePackages?.map((item) => [
         resolve(ctx.project.root, item.root),
@@ -131,13 +132,7 @@ function resolveUse<S extends StoreDefinition>(
     return store ? { store, byName: false } : undefined;
   }
   if (target.kind === "import" || nuxt?.autoImports.has(target.name)) return undefined;
-  const named = [
-    ...new Set(
-      [...state.byFile.keys()].flatMap(
-        (candidate) => exported(state, candidate, target.name) ?? [],
-      ),
-    ),
-  ];
+  const named = storesNamed(state, target.name);
   const samePackage = named.filter(
     (store) => packageRoot(state.ctx, store.module.file) === ownPackage,
   );

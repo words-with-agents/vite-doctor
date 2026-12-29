@@ -29,6 +29,7 @@ export interface ResolverState<S extends StoreDefinition> {
    */
   moduleFiles: Map<string, string | undefined>;
   exports: Map<string, LocatedStore<S> | null | undefined>;
+  namedStores: Map<string, LocatedStore<S>[]>;
   frameworks: Map<string, DoctorFramework>;
   inventories: Map<NuxtProjectInfo, { shared: Registrations; relative: Registrations }>;
   packageIndexes: Map<string, NamesByStore<S>>;
