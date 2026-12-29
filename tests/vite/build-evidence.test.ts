@@ -289,6 +289,24 @@ test("reports a surviving dynamic import without publishing internal source maps
 });
 
 test.each([
+  { name: "void", lazy: 'void import("node:zlib");' },
+  { name: "a then chain", lazy: 'import("node:zlib").then(console.log);' },
+])("reports a dynamic import that starts its statement: $name", async ({ lazy }) => {
+  for (const minify of [false, true]) {
+    await withProject(
+      { "src/main.ts": `${liveFs}\nimport "./lazy";`, "src/lazy.ts": lazy },
+      async (root) => {
+        const { logger, warnings } = capture();
+        await build(config(root, logger, { build: { minify } }));
+        const report = warnings.filter((warning) => warning.includes("VITE0033")).join("\n");
+        expect(report).toContain("src/main.ts imports 'node:fs'");
+        expect(report).toContain("src/lazy.ts imports 'node:zlib'");
+      },
+    );
+  }
+});
+
+test.each([
   { name: "no built-in", main: 'console.log("client");', read: false },
   { name: "a live built-in", main: liveFs, read: true },
 ])("reads a chunk's source map only when needed: $name", async ({ main, read }) => {

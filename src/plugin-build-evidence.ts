@@ -15,6 +15,7 @@ type Bundle = Parameters<GenerateHook>[1];
 type Chunk = Extract<Bundle[string], { type: "chunk" }>;
 
 const BROWSER_STUB = "__vite-browser-external";
+const PRELOAD_CALLBACK = /^\(?\(\)\s*=>\s*/;
 type ImportUse = { specifier: string; start: number; dynamic: boolean };
 
 function isBrowserStub(id: string) {
@@ -169,7 +170,10 @@ function traceReads(
   });
   const traced = new Map<string, { file: string; use: ImportUse; stubs?: string[] }>();
   for (const { line, column, file, use } of matches) {
-    const start = lines[line] + column;
+    let start = lines[line] + column;
+    // Vite wraps a dynamic import in a preload callback, and the map can point at the callback.
+    if (use.dynamic)
+      start += PRELOAD_CALLBACK.exec(chunk.code.slice(start, start + 16))?.[0].length ?? 0;
     if (!(use.dynamic ? dynamic : reads).has(start)) continue;
     traced.set(`${file}\0${use.start}`, { file, use, stubs: dynamic.get(start) });
   }
