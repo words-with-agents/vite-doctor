@@ -1,11 +1,14 @@
 import { readFileSync, realpathSync, statSync, type Stats } from "node:fs";
 import MagicString from "magic-string";
 import type { Diagnostic, FixEdit } from "../primitives.js";
-import { writeFileAtomic } from "./atomic-write.js";
+import { writeFileAtomicAsync } from "./atomic-write.js";
 import { isPathInside } from "./utils.js";
 import { markSession, type ScanSession } from "./scan-session.js";
 
 // Applies the safe, unsafe, or structural-review fixes a Doctor Run was asked for.
+
+/** Node flushes files on four threads by default. More at once only leaves more temporary files behind a killed run. */
+const CONCURRENT_WRITES = 4;
 
 export interface AppliedFixes {
   files: number;
@@ -13,11 +16,11 @@ export interface AppliedFixes {
   skipped: number;
 }
 
-export function applyRequestedFixes(session: ScanSession): AppliedFixes | undefined {
+export async function applyRequestedFixes(session: ScanSession): Promise<AppliedFixes | undefined> {
   if (!session.options.fix && !session.options.unsafeFix && !session.options.structuralReview)
     return undefined;
   const started = performance.now();
-  const applied = applyFixes(session.diagnostics, {
+  const applied = await applyFixes(session.diagnostics, {
     root: session.root,
     includeUnsafe: session.options.unsafeFix,
     includeStructuralReview: session.options.structuralReview,
@@ -26,14 +29,14 @@ export function applyRequestedFixes(session: ScanSession): AppliedFixes | undefi
   return applied;
 }
 
-function applyFixes(
+async function applyFixes(
   diagnostics: Diagnostic[],
   options: {
     root: string;
     includeUnsafe?: boolean;
     includeStructuralReview?: boolean;
   },
-): AppliedFixes {
+): Promise<AppliedFixes> {
   const applied: AppliedFixes = { files: 0, edits: 0, skipped: 0 };
   const canonicalRoot = realpathSync(options.root);
   const byFile = new Map<string, Diagnostic[]>();
@@ -57,47 +60,78 @@ function applyFixes(
     list.push(diagnostic);
     byFile.set(target, list);
   }
+  let writes: Promise<void>[] = [];
+  const inodes = new Set<string>();
+  const settleWrites = async () => {
+    const results = await Promise.allSettled(writes);
+    writes = [];
+    inodes.clear();
+    for (const result of results) if (result.status === "rejected") throw result.reason;
+  };
   for (const [file, items] of byFile) {
-    let text: string;
-    let original: Stats;
-    try {
-      original = statSync(file);
-      text = readFileSync(file, "utf8");
-    } catch {
-      // A rule can report a generated or deleted source location. Keep the
-      // finding reportable and account for unappliable edits instead of
-      // aborting the run while trying to apply a fix.
-      applied.skipped += planFixes(items, -1).skipped;
-      continue;
-    }
-    const ms = new MagicString(text);
-    const planned = planFixes(items, text.length);
-    const edits = [
-      ...planned.edits
-        .filter((edit) => edit.range.start !== edit.range.end)
-        .sort((a, b) => b.range.start - a.range.start),
-      ...planned.edits
-        .filter((edit) => edit.range.start === edit.range.end)
-        .sort((a, b) => b.range.start - a.range.start),
-    ];
-    applied.skipped += planned.skipped;
-    if (!edits.length) continue;
-    for (const edit of edits) {
-      if (edit.range.start === edit.range.end) ms.appendLeft(edit.range.start, edit.text);
-      else ms.overwrite(edit.range.start, edit.range.end, edit.text);
-    }
-    const written = writeFileAtomic(file, ms.toString(), {
-      mode: original.mode & 0o7777,
-      shouldReplace: () => isUnchanged(file, original, text),
-    });
-    if (!written) {
-      applied.skipped += edits.length;
-      continue;
-    }
-    applied.files++;
-    applied.edits += edits.length;
+    const inode = inodeKey(file);
+    // Replacing one hard link changes the others' ctime, which their race check would reject.
+    if (writes.length === CONCURRENT_WRITES || (inode && inodes.has(inode))) await settleWrites();
+    if (inode) inodes.add(inode);
+    writes.push(applyFileFixes(file, items, applied));
   }
+  await settleWrites();
   return applied;
+}
+
+function inodeKey(file: string): string | undefined {
+  try {
+    const { dev, ino } = statSync(file);
+    return `${dev}:${ino}`;
+  } catch {
+    // applyFileFixes counts the fixes of a file it cannot read.
+    return undefined;
+  }
+}
+
+async function applyFileFixes(
+  file: string,
+  items: Diagnostic[],
+  applied: AppliedFixes,
+): Promise<void> {
+  let text: string;
+  let original: Stats;
+  try {
+    original = statSync(file);
+    text = readFileSync(file, "utf8");
+  } catch {
+    // A rule can report a generated or deleted source location. Keep the
+    // finding reportable and account for unappliable edits instead of
+    // aborting the run while trying to apply a fix.
+    applied.skipped += planFixes(items, -1).skipped;
+    return;
+  }
+  const ms = new MagicString(text);
+  const planned = planFixes(items, text.length);
+  const edits = [
+    ...planned.edits
+      .filter((edit) => edit.range.start !== edit.range.end)
+      .sort((a, b) => b.range.start - a.range.start),
+    ...planned.edits
+      .filter((edit) => edit.range.start === edit.range.end)
+      .sort((a, b) => b.range.start - a.range.start),
+  ];
+  applied.skipped += planned.skipped;
+  if (!edits.length) return;
+  for (const edit of edits) {
+    if (edit.range.start === edit.range.end) ms.appendLeft(edit.range.start, edit.text);
+    else ms.overwrite(edit.range.start, edit.range.end, edit.text);
+  }
+  const written = await writeFileAtomicAsync(file, ms.toString(), {
+    mode: original.mode & 0o7777,
+    shouldReplace: () => isUnchanged(file, original, text),
+  });
+  if (!written) {
+    applied.skipped += edits.length;
+    return;
+  }
+  applied.files++;
+  applied.edits += edits.length;
 }
 
 /** Whether `file` is still the file Doctor read as `original` with contents `text`. */

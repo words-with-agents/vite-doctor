@@ -89,9 +89,9 @@ async function executeDoctorRun(
     session,
     session.gitChanges ? "changed" : options.affectedFiles ? "affected" : "all",
   );
-  let fixes: ReturnType<typeof applyRequestedFixes> = undefined;
-  await runPhase(session, "fixPlanning", () => {
-    fixes = applyRequestedFixes(session);
+  let fixes: Awaited<ReturnType<typeof applyRequestedFixes>> = undefined;
+  await runPhase(session, "fixPlanning", async () => {
+    fixes = await applyRequestedFixes(session);
   });
   await runPhase(session, "cache", () => persistScanCache(session));
 

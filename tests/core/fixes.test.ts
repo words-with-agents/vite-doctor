@@ -22,10 +22,10 @@ vi.mock(import("../../src/core/internal/atomic-write.ts"), async (importOriginal
   const atomic = await importOriginal();
   return {
     ...atomic,
-    writeFileAtomic: (file, data, options) => {
+    writeFileAtomicAsync: (file, data, options) => {
       const shouldReplace = options?.shouldReplace;
-      if (!shouldReplace) return atomic.writeFileAtomic(file, data, options);
-      return atomic.writeFileAtomic(file, data, {
+      if (!shouldReplace) return atomic.writeFileAtomicAsync(file, data, options);
+      return atomic.writeFileAtomicAsync(file, data, {
         ...options,
         shouldReplace() {
           hooks.beforeReplace?.(file);
