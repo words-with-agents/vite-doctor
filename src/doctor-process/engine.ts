@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { flushStoreWrites, retainCacheStores } from "../core/internal/cache-store.js";
 import type { OutputChunk } from "./protocol.js";
 
@@ -22,18 +23,33 @@ export class DoctorEngine {
     retainCacheStores();
   }
 
-  /** Runs `task` after every earlier task, then writes the stores its Doctor Run deferred. */
-  enqueue<T>(task: () => Promise<T>): Promise<T> {
+  /**
+   * Runs `task` after every earlier task, then writes the stores its Doctor Run deferred. A task
+   * that is no longer `wanted` when its turn comes is skipped and resolves undefined.
+   */
+  enqueue<T>(task: () => Promise<T>): Promise<T>;
+  enqueue<T>(task: () => Promise<T>, wanted: () => boolean): Promise<T | undefined>;
+  enqueue<T>(task: () => Promise<T>, wanted?: () => boolean): Promise<T | undefined> {
     clearTimeout(this.gcTimer);
     this.queued++;
     const result = this.tail.then(async () => {
       try {
-        return await task();
+        if (wanted) {
+          // A Doctor Run mostly blocks the event loop, so a client that left meanwhile is not known
+          // yet. The first turn may end the poll already under way; the second follows a full one.
+          await nextTurn();
+          await nextTurn();
+          if (!wanted()) return undefined;
+        }
+        try {
+          return await task();
+        } finally {
+          this.runs++;
+          this.lastRunAt = new Date();
+          flushStoreWrites();
+        }
       } finally {
         this.queued--;
-        this.runs++;
-        this.lastRunAt = new Date();
-        flushStoreWrites();
         if (this.queued === 0) this.collectWhenIdle();
       }
     });
