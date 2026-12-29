@@ -1,7 +1,7 @@
 import { parseSync, type Expression } from "oxc-parser";
 import { dirname, join, resolve } from "pathe";
 import { list, parse as parseCss } from "postcss";
-import { minVersion, satisfies, subset, validRange } from "semver";
+import { rangeInMajor } from "../../../core/internal/version.js";
 import stockIndex from "tailwindcss/index.css?raw";
 import tailwindPlugin from "tailwindcss/plugin";
 import stockPreflight from "tailwindcss/preflight.css?raw";
@@ -77,17 +77,6 @@ export function tailwindVersion(ctx: RuleContext): TailwindVersion | undefined {
     }
   }
   return undefined;
-}
-
-export function rangeInMajor(range: string | undefined) {
-  if (!range || !validRange(range)) return undefined;
-  const minimum = minVersion(range);
-  return minimum &&
-    !minimum.prerelease.length &&
-    satisfies(minimum, range) &&
-    subset(range, `${minimum.major}.x`)
-    ? minimum
-    : undefined;
 }
 
 // Tailwind v3's default spacing keys, in px.

@@ -317,7 +317,10 @@ function rel(iso) {
   expect(
     await findings({
       ...files,
-      ".nuxt/doctor.manifest.json": registrations(uiSlideover, [{ name: "@nuxt/ui" }]),
+      ".nuxt/doctor.manifest.json": registrations(uiSlideover, [
+        { name: "@nuxt/ui" },
+        { name: "constructor" },
+      ]),
     }),
   ).toEqual(["DrawerTrigger.vue", "InlineDrawer.vue"]);
   const custom = {
@@ -326,6 +329,21 @@ function rel(iso) {
     "app/overlays/Slideover.vue": "<template><slot name='content' /></template>",
   };
   const inlineFindings = ["DrawerTrigger.vue", "InlineDrawer.vue", "PrDetailDrawer.vue"];
+  expect(
+    await findings({
+      ...files,
+      "package.json": JSON.stringify({ dependencies: { nuxt: "^4.6.4", "@nuxt/ui": "<4.0.0" } }),
+      ".nuxt/doctor.manifest.json": registrations(uiSlideover, [{ name: "@nuxt/ui" }]),
+    }),
+  ).toEqual(inlineFindings);
+  expect(
+    await findings({
+      ...files,
+      ".nuxt/doctor.manifest.json": registrations(uiSlideover, [
+        { name: "@nuxt/ui", version: "3.0.0" },
+      ]),
+    }),
+  ).toEqual(inlineFindings);
   expect(await findings(custom)).toEqual(inlineFindings);
   expect(
     await findings({

@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { glob } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "pathe";
 import { isInsideOrSame } from "../project-paths.js";
+import { rangeInMajor } from "./version.js";
 import { projectRootPaths } from "./root-paths.js";
 import type {
   AutoImportEntry,
@@ -755,16 +756,13 @@ function mergeDetectedModules(
   deps: Record<string, string | undefined>,
   config: string | null,
 ) {
-  // A module listed by name in nuxt.config reaches the manifest without its version.
-  const detected = new Map(
-    modules.map((module) => {
-      const range = module.version ? undefined : deps[module.name];
-      return [module.name, range ? { ...module, version: cleanVersion(range) } : module];
-    }),
-  );
-  for (const [name, version] of Object.entries(deps)) {
-    if (!version) continue;
+  const detected = new Map(modules.map((module) => [module.name, module]));
+  for (const [name, range] of Object.entries(deps)) {
+    if (typeof range !== "string" || !range) continue;
+    const existing = detected.get(name);
+    if (existing?.version) continue;
     if (
+      existing ||
       name === "nuxt" ||
       name === "docus" ||
       name === "shadcn-nuxt" ||
@@ -773,7 +771,8 @@ function mergeDetectedModules(
       name.startsWith("@nuxtjs/") ||
       name.startsWith("nuxt-")
     ) {
-      detected.set(name, detected.get(name) ?? { name, version: cleanVersion(version) });
+      const version = rangeInMajor(range)?.version;
+      detected.set(name, { ...existing, name, version });
     }
   }
   if (extendsDocus(config)) detected.set("docus", detected.get("docus") ?? { name: "docus" });
