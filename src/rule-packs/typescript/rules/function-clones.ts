@@ -185,7 +185,13 @@ function digestFunction(
     inner.childScopes.forEach(nameLocals);
   };
   // For a named function expression this is the scope of its name, which holds the body's scope.
-  const outermost = scope.scopeManager.acquire(fn as never);
+  let outermost = scope.scopeManager.acquire(fn as never);
+  // Baselines hold these numbers, so a function that fills its file also counts the file's scopes.
+  while (outermost?.upper) {
+    const [start, end] = outermost.upper.block.range;
+    if (start < fn.start || end > fn.end) break;
+    outermost = outermost.upper;
+  }
   if (outermost) nameLocals(outermost);
   const parts: string[] = [];
   const write = (value: unknown): void => {
