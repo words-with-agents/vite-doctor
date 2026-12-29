@@ -78,6 +78,7 @@
   align-items: center;
 }
 .lp .start-actions {
+  flex-wrap: wrap;
   gap: 24px;
 }
 .lp .start-actions a {
@@ -200,9 +201,6 @@
 .lp #nav .nav a:hover {
   color: var(--color-ink);
 }
-.lp #nav .btn {
-  min-height: 38px;
-}
 @media (max-width: 1024px) {
   .lp #nav .nav {
     gap: 16px;
@@ -213,8 +211,7 @@
   .lp #nav .nav {
     padding-block: 14px;
   }
-  .lp #nav .nav > a,
-  .lp #nav .btn {
+  .lp #nav .nav > a {
     display: none;
   }
 }
@@ -244,6 +241,7 @@
   align-items: center;
 }
 .lp .hero-stage h1 {
+  text-wrap: balance;
   font: var(--text-display);
   letter-spacing: var(--text-display-track);
 }

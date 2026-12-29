@@ -113,7 +113,15 @@ export function guideForPath(path: string) {
 }
 
 export function matchDiagnostics(entries: DiagnosticSummary[], input: string, pack?: Pack) {
-  const words = input.trim().toLowerCase().split(/\s+/);
+  const query = input.trim().toLowerCase();
+  const link = query.match(
+    /^(?:(?:https?:\/\/)?[^/\s]+)?\/diagnostics\/([a-z0-9]+)\/?(?:[?#].*)?$/,
+  );
+  if (link)
+    return entries.filter(
+      (entry) => (!pack || entry.pack === pack) && entry.code.toLowerCase() === link[1],
+    );
+  const words = query.split(/\s+/);
   const direct: DiagnosticSummary[] = [];
   const related: DiagnosticSummary[] = [];
   for (const entry of entries) {

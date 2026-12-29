@@ -77,7 +77,6 @@ onKeyStroke("Escape", () => {
       </details>
       <NuxtLink class="nav-directory" to="/diagnostics">Diagnostics</NuxtLink>
       <AppSearchButton />
-      <HomeCopyCommand />
     </nav>
   </header>
 </template>

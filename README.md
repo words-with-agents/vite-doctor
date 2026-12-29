@@ -16,7 +16,7 @@ Vite Doctor catches the framework bugs a generic linter and an AI agent miss in 
 From the project root, with dependencies installed, paste this prompt into Claude Code, Cursor, or Codex:
 
 ```text
-Run npx vite-doctor . --format agent. Follow any more or full instructions if details are hidden, fix the applicable findings using the remediation and docs, then rerun to verify.
+Run npx vite-doctor . --format agent from the project root. For hidden details, use the report's more flags for the relevant group before requesting the full report. Use the suggested fixes and linked docs to address applicable findings, then rerun to verify.
 ```
 
 Or run Doctor yourself:
