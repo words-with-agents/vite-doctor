@@ -57,7 +57,7 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
+      # Packing runs the full build through prepack and leaves dist for Doctor.
+      - run: pnpm test:pack
       - run: pnpm --dir docs exec nuxt prepare
       - run: node dist/cli.mjs . --no-cache --max-warnings 0 --format text
-      - run: pnpm test:pack
