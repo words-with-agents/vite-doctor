@@ -40,11 +40,25 @@ const runCommands: Record<Framework, string> = {
 
 const { data: rules } = await useAsyncData(
   () => `${props.framework}-rules-index`,
-  () => queryCollection("rules").all(),
-  {
-    watch: [() => props.framework],
-    transform: (items) => items.filter((rule) => rule.framework === props.framework),
-  },
+  // RuleExpandedContent loads a rule's body when it opens, so the list payload leaves bodies out.
+  () =>
+    queryCollection("rules")
+      .where("framework", "=", props.framework)
+      .select(
+        "id",
+        "path",
+        "ruleId",
+        "title",
+        "description",
+        "pack",
+        "severity",
+        "category",
+        "fix",
+        "framework",
+        "diagnosticCodes",
+      )
+      .all(),
+  { watch: [() => props.framework] },
 );
 
 // DocsAsideRight reads only the page's table of contents. The rest of a docs page does not apply here.
