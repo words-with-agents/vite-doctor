@@ -145,6 +145,16 @@ interface Read {
 
 type ReadEvidence = Read | "possible";
 
+/** Middleware coverage of every route, or per route when the guard sits behind a condition. */
+type MiddlewareGuard = Coverage | ((route: string, pathsComparable: boolean) => Coverage);
+
+/** What the routes share: each answer is worked out once and released when the Rule ends. */
+interface GuardEvidence {
+  autoImports: () => ReturnType<typeof autoImportedFunctions>;
+  synchronous: (guard: string) => SynchronousGuard;
+  middleware: (file: string, guard: string) => MiddlewareGuard;
+}
+
 export const requireDeclaredGuard = createRule({
   meta: {
     id: RULE_ID,
@@ -221,13 +231,14 @@ export const requireDeclaredGuard = createRule({
             "Doctor cannot verify which Nitro server middleware is registered under the custom scan settings.",
             [],
           );
+        const evidence = guardEvidence(ctx);
         const seen = new Set<string>();
         for (const route of routes) {
           const key = JSON.stringify([route.file, route.route, route.method]);
           if (seen.has(key)) continue;
           seen.add(key);
           for (const guard of declaredGuardsFor(ctx.project, route.route, route.method))
-            checkRoute(ctx, route, guard, middleware, { nitroMajor, unreadRegistration });
+            checkRoute(ctx, route, guard, middleware, evidence, { nitroMajor, unreadRegistration });
         }
         const unmatched = guards.filter(
           (guard) => !routes.some((route) => guardCoversRoute(guard, route.route, route.method)),
@@ -304,6 +315,7 @@ function checkRoute(
   route: ServerRoute,
   guard: DeclaredGuard,
   middleware: ServerMiddleware[],
+  evidence: GuardEvidence,
   registration: { nitroMajor?: number; unreadRegistration?: string },
 ) {
   const conditionalMiddleware: string[] = [];
@@ -317,13 +329,14 @@ function checkRoute(
       mount = "conditional";
     // h3 v1 strips a prefix mount from event.path, so path checks inside it see another path.
     const pathsComparable = !item.route || item.route === "/";
-    const coverage = middlewareCoverage(ctx, item.file, guard.guard, route.route, pathsComparable);
+    const found = evidence.middleware(item.file, guard.guard);
+    const coverage = typeof found === "string" ? found : found(route.route, pathsComparable);
     if (item.registered && mount === "covers" && coverage === "covers") return;
     if (coverage !== "none") conditionalMiddleware.push(item.file);
   }
   const text = ctx.fs.readText(route.file) ?? "";
   const scope = analyzeScript(text, scopeDialect(route.file));
-  const sync = synchronousGuard(ctx, guard.guard);
+  const sync = evidence.synchronous(guard.guard);
   const hooks = scope ? factoryHookOrder(scope, guard.guard, sync) : undefined;
   const hook = hooks?.order;
   if (hook?.kind === "first") return;
@@ -487,37 +500,58 @@ function routePrefix(route: string): string {
   return route.split(/[:*]/)[0] ?? route;
 }
 
+function guardEvidence(ctx: RuleContext): GuardEvidence {
+  let imports: ReturnType<typeof autoImportedFunctions> | undefined;
+  const synchronous = new Map<string, SynchronousGuard>();
+  const middleware = new Map<string, MiddlewareGuard>();
+  const evidence: GuardEvidence = {
+    autoImports: () => (imports ??= autoImportedFunctions(ctx)),
+    synchronous(guard) {
+      let found = synchronous.get(guard);
+      if (!found) synchronous.set(guard, (found = synchronousGuard(ctx, evidence, guard)));
+      return found;
+    },
+    middleware(file, guard) {
+      const key = JSON.stringify([file, guard]);
+      let found = middleware.get(key);
+      if (!found) middleware.set(key, (found = middlewareGuard(ctx, evidence, file, guard)));
+      return found;
+    },
+  };
+  return evidence;
+}
+
 /**
- * Whether the middleware runs the guard for `route`: on every request, only behind a condition
- * that may hold for the route, or not at all.
+ * Whether the middleware runs the guard: on every request, only behind a condition that may hold
+ * for the route, or not at all.
  */
-function middlewareCoverage(
+function middlewareGuard(
   ctx: RuleContext,
+  evidence: GuardEvidence,
   file: string,
   guard: string,
-  route: string,
-  pathsComparable: boolean,
-): Coverage {
+): MiddlewareGuard {
   const text = ctx.fs.readText(file) ?? "";
-  const names = text.includes(guard);
   const scope = analyzeScript(text, scopeDialect(file));
   const handler = scope ? nitroHandlerFunctions(scope).at(0) : undefined;
   if (!scope || !handler) return "conditional";
   const possibleHelper = () =>
-    reachesGuard(ctx, file, scope, handler, guard) ? "conditional" : "none";
-  if (!names) return possibleHelper();
-  const sync = synchronousGuard(ctx, guard);
+    reachesGuard(ctx, evidence, file, scope, handler, guard) ? "conditional" : "none";
+  if (!text.includes(guard)) return possibleHelper();
+  const sync = evidence.synchronous(guard);
   const hooks = factoryHookOrder(scope, guard, sync);
   const order =
     hooks?.order ?? guardOrder(functionEvidence(scope, handler, guard, sync), hooks?.read);
   if (order.kind === "first") return "covers";
   if (order.kind === "late") return "conditional";
   if (order.kind === "missing") return possibleHelper();
-  return order.conditions.every((tests) =>
-    tests.some((test) => pathsComparable && excludesRoute(scope, handler, test, route)),
-  )
-    ? possibleHelper()
-    : "conditional";
+  let helper: Coverage | undefined;
+  return (route, pathsComparable) =>
+    order.conditions.every((tests) =>
+      tests.some((test) => pathsComparable && excludesRoute(scope, handler, test, route)),
+    )
+      ? (helper ??= possibleHelper())
+      : "conditional";
 }
 
 const EXPORTED_NAME = /export\s+(?:async\s+)?(?:function\*?|const|let|class)\s+([A-Za-z_$][\w$]*)/g;
@@ -593,13 +627,12 @@ function localFunction(scope: ScriptScope, expression: Node | null): FunctionNod
 /** An unresolved project callee may reach the guard; only inspect functions with known bindings. */
 function reachesGuard(
   ctx: RuleContext,
+  evidence: GuardEvidence,
   start: string,
   initialScope: ScriptScope,
   handler: FunctionNode,
   guard: string,
 ): boolean {
-  let autoImports: ReturnType<typeof autoImportedFunctions> | undefined;
-  const autoImport = (name: string) => (autoImports ??= autoImportedFunctions(ctx)).get(name);
   const scopes = new Map([[start, initialScope]]);
   const queue = [{ scope: initialScope, file: start, fn: handler, root: true }];
   const seen = new Set<FunctionNode>();
@@ -614,7 +647,7 @@ function reachesGuard(
     const variable = resolvedVariable(scope, callee);
     const definition = variable?.defs.length === 1 ? variable.defs[0] : undefined;
     let target: FunctionExport | undefined;
-    if (!variable) target = autoImport(callee.name);
+    if (!variable) target = evidence.autoImports().get(callee.name);
     else if (
       definition?.type === "ImportBinding" &&
       definition.parent.type === "ImportDeclaration"
@@ -627,7 +660,7 @@ function reachesGuard(
           : binding.type === "ImportDefaultSpecifier"
             ? "default"
             : undefined;
-      if (name && source === "#imports") target = autoImport(name);
+      if (name && source === "#imports") target = evidence.autoImports().get(name);
       if (name && source.startsWith(".")) {
         const base = resolve(dirname(file), source);
         const path = SOURCE_EXTENSIONS.map((extension) => base + extension).find((path) =>
@@ -1152,14 +1185,18 @@ function factoryHookOrder(
 /**
  * Only a callee bound to the authoritative server auto-import can use its completion evidence.
  */
-function synchronousGuard(ctx: RuleContext, guard: string): SynchronousGuard {
+function synchronousGuard(
+  ctx: RuleContext,
+  evidence: GuardEvidence,
+  guard: string,
+): SynchronousGuard {
   let sync: boolean | undefined;
   return (scope, callee) => {
     if (!resolvesToImport(scope, callee, guard, SERVER_IMPORTS)) return false;
     if (sync !== undefined) return sync;
     sync = false;
     if (!ctx.project.nuxt?.nitroAutoImports?.authoritative) return false;
-    const target = autoImportedFunctions(ctx).get(guard);
+    const target = evidence.autoImports().get(guard);
     if (!target) return false;
     const text = ctx.fs.readText(target.file);
     const imported = text ? analyzeScript(text, scopeDialect(target.file)) : null;
