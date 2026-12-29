@@ -23,6 +23,13 @@ export interface ResolverState<S extends StoreDefinition> {
   resolutions: EnvironmentResolution[];
   resolveImport: HostImportResolver | undefined;
   resolvedImports: Map<string, string | undefined>;
+  /**
+   * What `moduleFile` and `exported` answered. A host resolver adds to `resolvedImports` between
+   * calls, which can change an answer, so these stay empty when there is one.
+   */
+  moduleFiles: Map<string, string | undefined>;
+  exports: Map<string, LocatedStore<S> | null | undefined>;
+  namedStores: Map<string, LocatedStore<S>[]>;
   frameworks: Map<string, DoctorFramework>;
   inventories: Map<NuxtProjectInfo, { shared: Registrations; relative: Registrations }>;
   packageIndexes: Map<string, NamesByStore<S>>;

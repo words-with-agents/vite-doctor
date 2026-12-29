@@ -65,7 +65,7 @@ function localExport<S extends StoreDefinition>(
           : undefined;
     if (!name) continue;
     const target = moduleFile(state, file, statement.source.value);
-    return (target && exported(state, target, name, seen)) || null;
+    return (target && findExport(state, target, name, seen)) || null;
   }
   return null;
 }
@@ -75,7 +75,32 @@ export function exported<S extends StoreDefinition>(
   state: ResolverState<S>,
   file: string,
   name: string,
-  seen = new Set<string>(),
+): LocatedStore<S> | null | undefined {
+  if (state.resolveImport) return findExport(state, file, name, new Set());
+  const key = `${file}\0${name}`;
+  if (!state.exports.has(key)) state.exports.set(key, findExport(state, file, name, new Set()));
+  return state.exports.get(key);
+}
+
+/** Keep matches per name without caching a miss for every other store file. */
+export function storesNamed<S extends StoreDefinition>(state: ResolverState<S>, name: string) {
+  const cached = state.namedStores.get(name);
+  if (cached) return cached;
+  const matches = new Set<LocatedStore<S>>();
+  for (const file of state.byFile.keys()) {
+    const store = findExport(state, file, name, new Set());
+    if (store) matches.add(store);
+  }
+  const stores = [...matches];
+  if (!state.resolveImport) state.namedStores.set(name, stores);
+  return stores;
+}
+
+function findExport<S extends StoreDefinition>(
+  state: ResolverState<S>,
+  file: string,
+  name: string,
+  seen: Set<string>,
 ): LocatedStore<S> | null | undefined {
   const key = `${file}\0${name}`;
   if (seen.has(key)) return undefined;
@@ -113,7 +138,7 @@ export function exported<S extends StoreDefinition>(
       if (!local) return null;
       if (statement.source) {
         const target = moduleFile(state, file, statement.source.value);
-        return (target && exported(state, target, local, path)) || null;
+        return (target && findExport(state, target, local, path)) || null;
       }
       return localExport(state, file, body, local, path);
     }
@@ -128,7 +153,7 @@ export function exported<S extends StoreDefinition>(
     }
     const target = moduleFile(state, file, statement.source.value);
     if (!target) return null;
-    const store = exported(state, target, name, path);
+    const store = findExport(state, target, name, path);
     if (store === null || (store && match && match !== store)) return null;
     match ??= store;
   }

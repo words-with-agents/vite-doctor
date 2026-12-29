@@ -106,7 +106,19 @@ export function moduleFile<S extends StoreDefinition>(
   state: ResolverState<S>,
   from: string,
   source: string,
-) {
+): string | undefined {
+  if (state.resolveImport) return findModuleFile(state, from, source);
+  // A package or environment root holds whole directories, so siblings resolve alike.
+  const key = `${dirname(from)}\0${source}`;
+  if (!state.moduleFiles.has(key)) state.moduleFiles.set(key, findModuleFile(state, from, source));
+  return state.moduleFiles.get(key);
+}
+
+function findModuleFile<S extends StoreDefinition>(
+  state: ResolverState<S>,
+  from: string,
+  source: string,
+): string | undefined {
   const orders = ordersFor(state, from);
   if (state.useHostImports && orders.length)
     return state.resolvedImports.get(JSON.stringify([from, source]));

@@ -1,6 +1,12 @@
 import type { ObjectMember } from "../../../core/ast.js";
 import type { SFCBlock } from "@vue/compiler-sfc";
-import type { CallExpression, Expression, ObjectExpression } from "oxc-parser";
+import type {
+  CallExpression,
+  Expression,
+  ImportDeclaration,
+  ObjectExpression,
+  Program,
+} from "oxc-parser";
 import { relative } from "pathe";
 import type { NuxtProjectInfo, RuleContext } from "../../../core/index.js";
 import {
@@ -106,6 +112,8 @@ export interface StoreCall {
   /** Where another node of the same file runs. */
   contextOf(node: Node): CallContext;
 }
+
+type ImportSpecifierNode = ImportDeclaration["specifiers"][number];
 
 const DEFERRED: ReadonlySet<string> = new Set([
   "ArrowFunctionExpression",
@@ -489,7 +497,7 @@ export async function findStoreCalls(
   for (const nuxt of [ctx.project.nuxt, ...(ctx.project.workspaceNuxt ?? []).map((i) => i.nuxt)])
     for (const [name, entry] of nuxt?.autoImports ?? []) if (!entry.type) names.add(name);
   const pattern = names.size ? new RegExp([...names].map(escapeRegExp).join("|")) : undefined;
-  const { resolveUse, prepareUse } = storeResolver(
+  const { resolveUse, prepareUse, preparesUses } = storeResolver(
     ctx,
     collection.stores.map(({ located }) => located),
     undefined,
@@ -518,13 +526,24 @@ export async function findStoreCalls(
       callContext(node, parents, source, setups, (fn) =>
         isComponentSetup(ctx, file, source, fn, parents),
       );
-    const uses: Array<{ node: CallExpression; target: SetupStoreUseTarget }> = [];
+    const candidates: CallExpression[] = [];
     walk(scopeProgram(scope), (node, parent) => {
       if (parent) parents.set(node, parent);
-      if (node.type !== "CallExpression") return;
+      if (node.type === "CallExpression") candidates.push(node);
+    });
+    // Scope analysis costs more than the parse, and few files call a store.
+    if (
+      !cached &&
+      !preparesUses &&
+      !namedTargets(scopeProgram(scope).body, candidates, implicit ? names : undefined).some(
+        (target) => resolveUse(file, target),
+      )
+    )
+      continue;
+    const uses = candidates.flatMap((node) => {
       const callee = unwrapExpression(node.callee, TYPE_AND_PARENS);
       const target = useTarget(scope, callee, local, implicit ? names : undefined);
-      if (target) uses.push({ node, target });
+      return target ? [{ node, target }] : [];
     });
     for (const { node, target } of uses) {
       await prepareUse(file, target);
@@ -547,14 +566,62 @@ export async function findStoreCalls(
   return calls;
 }
 
+/**
+ * Every import or auto-import `calls` can reach when names are compared without their scopes, so
+ * a shadowed name counts too. It covers each such target `useTarget` finds.
+ */
+function namedTargets(
+  body: Program["body"],
+  calls: CallExpression[],
+  implicitNames: Set<string> | undefined,
+): SetupStoreUseTarget[] {
+  const imports = new Map<string, [ImportDeclaration, ImportSpecifierNode]>();
+  for (const statement of body)
+    if (statement.type === "ImportDeclaration")
+      for (const specifier of statement.specifiers)
+        imports.set(specifier.local.name, [statement, specifier]);
+  const targets: SetupStoreUseTarget[] = [];
+  for (const call of calls) {
+    const callee = unwrapExpression(call.callee, TYPE_AND_PARENS);
+    const { identifier, member } = calledIdentifier(callee);
+    if (identifier.type !== "Identifier") continue;
+    const imported = imports.get(identifier.name);
+    const target = imported && importTarget(...imported, callee);
+    if (target) targets.push(target);
+    else if (!member && implicitNames?.has(identifier.name))
+      targets.push({ kind: "auto-import", name: identifier.name });
+  }
+  return targets;
+}
+
+function calledIdentifier(callee: Expression) {
+  const member = callee.type === "MemberExpression";
+  return { member, identifier: member ? unwrapExpression(callee.object, TYPE_AND_PARENS) : callee };
+}
+
+/** The export `callee` calls when it names the binding of `specifier`. */
+function importTarget(
+  statement: ImportDeclaration,
+  specifier: Node,
+  callee: Expression,
+): SetupStoreUseTarget | undefined {
+  if (statement.importKind === "type") return undefined;
+  const member = callee.type === "MemberExpression";
+  let name: string | undefined;
+  if (member && specifier.type === "ImportNamespaceSpecifier") name = memberName(callee);
+  else if (!member && specifier.type === "ImportDefaultSpecifier") name = "default";
+  else if (!member && specifier.type === "ImportSpecifier" && specifier.importKind !== "type")
+    name = moduleExportName(specifier.imported);
+  return name === undefined ? undefined : { kind: "import", name, source: statement.source.value };
+}
+
 function useTarget(
   scope: ScriptScope,
   callee: Expression,
   local: Map<number, CollectedStore>,
   implicitNames: Set<string> | undefined,
 ): SetupStoreUseTarget | undefined {
-  const member = callee.type === "MemberExpression";
-  const identifier = member ? unwrapExpression(callee.object, TYPE_AND_PARENS) : callee;
+  const { identifier, member } = calledIdentifier(callee);
   if (identifier.type !== "Identifier") return undefined;
   const reference = scope.references.get(identifier);
   if (!reference?.isValueReference) return undefined;
@@ -565,19 +632,10 @@ function useTarget(
   }
   if (variable.defs.length !== 1) return undefined;
   const definition = variable.defs[0];
-  if (
-    definition.type === "ImportBinding" &&
-    definition.parent.type === "ImportDeclaration" &&
-    definition.parent.importKind !== "type"
-  ) {
-    const binding = scopeNode(definition.node);
-    let name: string | undefined;
-    if (member && binding.type === "ImportNamespaceSpecifier") name = memberName(callee);
-    else if (!member && binding.type === "ImportDefaultSpecifier") name = "default";
-    else if (!member && binding.type === "ImportSpecifier" && binding.importKind !== "type")
-      name = moduleExportName(binding.imported);
-    if (name !== undefined)
-      return { kind: "import", name, source: String(definition.parent.source.value) };
+  if (definition.type === "ImportBinding") {
+    const statement = scopeNode(definition.parent);
+    if (statement.type === "ImportDeclaration")
+      return importTarget(statement, scopeNode(definition.node), callee);
   }
   if (
     !member &&
