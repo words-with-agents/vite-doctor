@@ -1,24 +1,26 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
 import { loadNuxt } from "nuxt/kit";
 import { expect, test, vi } from "vite-plus/test";
-import nuxtDoctorModule, { writeManifest } from "../../../src/rule-packs/nuxt/module.ts";
-import * as autoImports from "../../../src/rule-packs/nuxt/module/auto-imports.ts";
+import nuxtDoctorModule from "../../../src/rule-packs/nuxt/module.ts";
 
-type Fixture = {
-  root: string;
-  nuxt: Awaited<ReturnType<typeof loadNuxt>>;
-  scans: () => number;
-  failNextScan: () => void;
-};
-
-async function withNuxtFixture(run: (fixture: Fixture) => Promise<void>) {
+test("follows Nuxt's import scan through edits without reading the composables again", async () => {
   const root = mkdtempSync(join(tmpdir(), "doctor-composable-reuse-"));
-  const scan = vi.spyOn(autoImports, "scanImportDirs");
-  let nuxt: Fixture["nuxt"] | undefined;
   const cwd = process.cwd();
+  let nuxt: Awaited<ReturnType<typeof loadNuxt>> | undefined;
+  const read = vi.spyOn(fs, "readFileSync");
+  syncBuiltinESMExports();
   try {
     symlinkSync(
       fileURLToPath(new URL("../../../node_modules", import.meta.url)),
@@ -36,59 +38,41 @@ async function withNuxtFixture(run: (fixture: Fixture) => Promise<void>) {
       writeFileSync(join(root, file), source);
     }
     process.chdir(root);
-    nuxt = await loadNuxt({
+    const host = await loadNuxt({
       cwd: root,
       overrides: { modules: [nuxtDoctorModule], telemetry: false },
     });
-    await run({
-      root,
-      nuxt,
-      scans: () => scan.mock.calls.length,
-      failNextScan: () => {
-        scan.mockRejectedValueOnce(new Error("EIO: i/o error"));
-      },
+    nuxt = host;
+    const app = join(root, "app/composables/useApp.ts");
+    const added = join(root, "app/composables/useAdded.ts");
+    const layer = "layer/app/composables/useLayer.ts";
+    const regenerate = async (event: "add" | "change" | "unlink", file: string) => {
+      read.mockClear();
+      await host.callHook("builder:watch", event, file);
+      const reads = read.mock.calls.filter(([path]) => String(path).endsWith("useLayer.ts"));
+      const manifest = JSON.parse(readFileSync(join(root, ".nuxt/doctor.manifest.json"), "utf8"));
+      return { files: manifest.scannedComposableFiles, reads: reads.length };
+    };
+
+    writeFileSync(added, "export function useAdded() {}");
+    expect(await regenerate("add", added)).toEqual({
+      files: ["app/composables/useAdded.ts", "app/composables/useApp.ts", layer],
+      reads: 1,
     });
-    await nuxt.close();
-    nuxt = undefined;
+
+    writeFileSync(app, "export interface App {}");
+    expect(await regenerate("change", app)).toEqual({
+      files: ["app/composables/useAdded.ts", layer],
+      reads: 1,
+    });
+
+    unlinkSync(added);
+    expect(await regenerate("unlink", added)).toEqual({ files: [layer], reads: 1 });
   } finally {
-    scan.mockRestore();
+    read.mockRestore();
+    syncBuiltinESMExports();
     await nuxt?.close();
     process.chdir(cwd);
     rmSync(root, { recursive: true, force: true });
   }
-}
-
-test("scans composables once per Nuxt import regeneration across manifest writes", async () => {
-  await withNuxtFixture(async ({ root, nuxt, scans }) => {
-    const scansAfterLoad = scans();
-    expect(scansAfterLoad).toBeGreaterThan(0);
-    await nuxt.callHook("builder:generateApp");
-    await nuxt.callHook("builder:generateApp");
-    expect(scans()).toBe(scansAfterLoad);
-
-    writeFileSync(join(root, "app/composables/useAdded.ts"), "export function useAdded() {}");
-    await nuxt.callHook("builder:watch", "add", join(root, "app/composables/useAdded.ts"));
-    const manifest = JSON.parse(readFileSync(join(root, ".nuxt/doctor.manifest.json"), "utf8"));
-    expect(manifest.scannedComposableFiles).toEqual([
-      "app/composables/useAdded.ts",
-      "app/composables/useApp.ts",
-      "layer/app/composables/useLayer.ts",
-    ]);
-  });
-}, 30000);
-
-test("rescans composables on the next manifest write after a failed scan", async () => {
-  await withNuxtFixture(async ({ root, nuxt, failNextScan }) => {
-    const evidence = {
-      autoImportContext: { getImports: () => [] },
-      importDirs: [join(root, "app/composables"), join(root, "layer/app/composables")],
-    };
-    failNextScan();
-    await expect(writeManifest(nuxt, evidence)).rejects.toThrow("EIO");
-    const manifest = await writeManifest(nuxt, evidence);
-    expect(manifest.scannedComposableFiles).toEqual([
-      "app/composables/useApp.ts",
-      "layer/app/composables/useLayer.ts",
-    ]);
-  });
 }, 30000);

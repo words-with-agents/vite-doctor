@@ -6,6 +6,7 @@ import type {
   NuxtModuleSource,
   NuxtResolvedRoute,
 } from "../../../core/index.js";
+import type { normalizeAutoImports } from "./auto-imports.js";
 
 export type ResolvedPageSource = { hash: string; dynamic: string[] };
 
@@ -129,7 +130,8 @@ export type NuxtDoctorEvidence = {
   autoImportEntries?: Import[];
   nitroAutoImports?: NitroAutoImportEvidence;
   nitroTaskHandlers?: string[];
-  composableScan?: { dirs: string; entries: Promise<Import[]> };
+  // What Nuxt's last scan of its import directories found, without what modules add to it.
+  scannedImports?: ReturnType<typeof normalizeAutoImports>;
   moduleSources?: NuxtModuleSource[];
   cssRegistrationInputs?: NuxtDoctorManifest["cssRegistrationInputs"];
   extensions?: string[];

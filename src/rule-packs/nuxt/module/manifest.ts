@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { getLayerDirectories, resolvePath } from "nuxt/kit";
 import { dirname, isAbsolute, join, normalize, relative, resolve } from "pathe";
-import type { Import } from "unimport";
 import type { DoctorConfig, NuxtDoctorManifest, NuxtModuleSource } from "../../../core/index.js";
 import { doctorInternalDiagnostics } from "../../../core/internal-diagnostic-handles.js";
 import { autoRegisteredNuxtLayers } from "../../../core/internal/nuxt-config.js";
@@ -11,7 +10,6 @@ import { parseScriptSync } from "../../../core/internal/script.js";
 import {
   mergeAutoImportEntries,
   normalizeAutoImports,
-  scanImportDirs,
   serializeImportTransform,
   serializeKeyedComposables,
 } from "./auto-imports.js";
@@ -116,8 +114,7 @@ function environmentSection({ nuxt, rootDir, srcDir, buildDir }: ManifestContext
   };
 }
 
-async function autoImportSection(context: ManifestContext) {
-  const { nuxt, evidence, rootDir, srcDir } = context;
+async function autoImportSection({ nuxt, evidence, rootDir, srcDir }: ManifestContext) {
   const resolvedAutoImports = evidence?.autoImportContext?.getImports
     ? await evidence.autoImportContext.getImports()
     : toArray(nuxt.options.imports?.imports);
@@ -135,7 +132,6 @@ async function autoImportSection(context: ManifestContext) {
             : [],
         ),
   );
-  const scannedAutoImportEntries = await scanComposableEntries(context, composableScanRoots);
   return {
     autoImportEnabled: nuxt.options.imports?.autoImport !== false,
     autoImportCommentsDisable: nuxt.options.imports?.commentsDisable ?? [
@@ -153,11 +149,11 @@ async function autoImportSection(context: ManifestContext) {
     lazyHydration: nuxt.options.experimental?.lazyHydration,
     compilerComponentResolution: nuxt.options.experimental?.compilerComponentResolution,
     scannedComposableFiles:
-      scannedAutoImportEntries === undefined
+      evidence?.autoImportContext === undefined
         ? undefined
         : [
             ...new Set(
-              normalizeAutoImports(scannedAutoImportEntries)
+              (evidence.scannedImports ?? [])
                 .filter((entry) => !entry.type && composableScanRoots.has(dirname(entry.from)))
                 .map((entry) => relative(rootDir, entry.from)),
             ),
@@ -167,30 +163,6 @@ async function autoImportSection(context: ManifestContext) {
       ? normalizeAutoImports([...(await evidence.autoImportContext.getImportMap()).values()])
       : undefined,
   };
-}
-
-// Scans the composable directories once per set of import directories, and shares the scan with
-// the writes that follow it.
-async function scanComposableEntries(
-  { nuxt, evidence }: ManifestContext,
-  composableScanRoots: Set<string>,
-): Promise<Import[] | undefined> {
-  if (!evidence?.autoImportContext) return undefined;
-  let scannedAutoImportEntries: Import[] = [];
-  if (composableScanRoots.size && evidence.importDirs?.length) {
-    const dirs = evidence.importDirs.map(String);
-    const key = JSON.stringify(dirs);
-    if (evidence.composableScan?.dirs !== key)
-      evidence.composableScan = { dirs: key, entries: scanImportDirs(nuxt, dirs) };
-    const scan = evidence.composableScan;
-    try {
-      scannedAutoImportEntries = await scan.entries;
-    } catch (error) {
-      if (evidence.composableScan === scan) evidence.composableScan = undefined;
-      throw error;
-    }
-  }
-  return scannedAutoImportEntries;
 }
 
 function componentSection({
