@@ -10,7 +10,7 @@ export type TypeScope = {
   file: string;
   aliases: Map<string, TSType>;
   exports: Map<string, string>;
-  blocked: Array<{ name: string; start: number; end: number }>;
+  blocked: Map<string, Array<{ start: number; end: number }>>;
   imports: Map<string, { source: string; name: string }>;
   reexports: Array<{ source: string; names?: Map<string, string> }>;
 };
@@ -52,9 +52,14 @@ export function createTypeScope(file: string, program: Program): TypeScope {
     file,
     aliases: new Map(),
     exports: new Map(),
-    blocked: [],
+    blocked: new Map(),
     imports: new Map(),
     reexports: [],
+  };
+  const block = (name: string, { start, end }: Node) => {
+    const ranges = scope.blocked.get(name);
+    if (ranges) ranges.push({ start, end });
+    else scope.blocked.set(name, [{ start, end }]);
   };
   const childRegions = new Map<Node, Node>();
   walk(program, (node, parent) => {
@@ -64,11 +69,7 @@ export function createTypeScope(file: string, program: Program): TypeScope {
     const declaration: unknown = Reflect.get(node, "typeParameters");
     if (isNodeOf(declaration, "TSTypeParameterDeclaration")) {
       for (const parameter of declaration.params) {
-        scope.blocked.push({
-          name: parameter.name.name,
-          start: node.start,
-          end: node.end,
-        });
+        block(parameter.name.name, node);
       }
     }
     if (
@@ -85,7 +86,7 @@ export function createTypeScope(file: string, program: Program): TypeScope {
         name &&
         (region !== program || node.type !== "TSTypeAliasDeclaration" || node.typeParameters)
       ) {
-        scope.blocked.push({ name, start: region.start, end: region.end });
+        block(name, region);
       }
     }
   });
@@ -236,9 +237,8 @@ class TypeResolver {
   }
 
   private isBlocked(type: NodeOf<"TSTypeReference">, name: string, scope: TypeScope): boolean {
-    return scope.blocked.some(
-      (binding) => binding.name === name && type.start >= binding.start && type.end <= binding.end,
-    );
+    const ranges = scope.blocked.get(name);
+    return !!ranges?.some((range) => type.start >= range.start && type.end <= range.end);
   }
 
   constructor(private readonly ctx: RuleContext) {}
