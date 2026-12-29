@@ -1,5 +1,9 @@
 import { dirname, relative, resolve } from "pathe";
-import { type NuxtProjectInfo, type RuleContext } from "../../../../../core/index.js";
+import {
+  type ComponentUsageEdge,
+  type NuxtProjectInfo,
+  type RuleContext,
+} from "../../../../../core/index.js";
 import {
   type Node,
   calleeIdentifierName,
@@ -72,6 +76,8 @@ export class SharedKeyAnalysis {
   private layoutsStatic = true;
   private layoutsRender = true;
   private componentRoots = new Map<string, Set<string>>();
+  /** Component tags no file was linked to, by the component name they render. */
+  private unresolved: Map<string, ComponentUsageEdge[]> | undefined;
 
   constructor(
     private ctx: RuleContext,
@@ -498,10 +504,8 @@ export class SharedKeyAnalysis {
     const callers = [...(graph.components.get(component)?.callers ?? [])];
     if (canInferComponentNames(this.ctx)) {
       const name = this.componentName(component);
-      if (name)
-        callers.push(
-          ...graph.unresolved.filter((edge) => tagComponentName(edge.usage.tag) === name),
-        );
+      this.unresolved ??= Map.groupBy(graph.unresolved, ({ usage }) => tagComponentName(usage.tag));
+      if (name) callers.push(...(this.unresolved.get(name) ?? []));
     }
     for (const edge of callers) {
       const renderer = await this.load(edge.from);
