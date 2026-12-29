@@ -379,6 +379,34 @@ test.each([
   ]);
 });
 
+test("a configured name resolves to one file per workspace app unless the page binds it", async () => {
+  const result = await diagnose(
+    {
+      "pnpm-workspace.yaml": "packages:\n  - apps/*\n",
+      "apps/a/package.json": JSON.stringify({ name: "app-a", dependencies: { vue: "^3.5.0" } }),
+      "apps/b/package.json": JSON.stringify({ name: "app-b", dependencies: { vue: "^3.5.0" } }),
+      "apps/c/package.json": JSON.stringify({ name: "app-c", dependencies: { vue: "^3.5.0" } }),
+      "apps/a/BrandButton.vue": `<template><span /></template>`,
+      "apps/a/App.vue": rawButton,
+      "apps/b/x/BrandButton.vue": `<template><span /></template>`,
+      "apps/b/y/BrandButton.vue": `<template><span /></template>`,
+      "apps/b/App.vue": rawButton,
+      "apps/b/Bound.vue": `<script setup>import BrandButton from './y/BrandButton.vue'</script>${rawButton}`,
+      "apps/c/App.vue": rawButton,
+    },
+    { config: { contracts: { BrandButton: { replaces: "button" } } } },
+  );
+  const from = (file?: string) => file?.split("/apps/")[1];
+  expect(
+    result.diagnostics.map((item) => [from(item.file), from(item.evidence?.[0]?.file)]),
+  ).toEqual([
+    ["a/App.vue", "a/BrandButton.vue"],
+    ["b/App.vue", undefined],
+    ["b/Bound.vue", "b/y/BrandButton.vue"],
+    ["c/App.vue", undefined],
+  ]);
+});
+
 test("malformed contracts options fail with DOC0020", async () => {
   await expect(
     diagnose(

@@ -28,6 +28,7 @@ import {
   type ComponentContract,
   type ComponentNames,
   componentFile,
+  componentFilesByTag,
   componentNames,
   componentTag,
   isUiKitFile,
@@ -420,6 +421,7 @@ function declaredCandidates(
 interface ComponentScope {
   names: ComponentNames;
   files: ReadonlyMap<string, ComponentNode>;
+  configuredFile: (component: string) => string | undefined;
   registrations: ReadonlySet<string>;
   nuxtUi: Map<string, Candidate[]>;
   isNuxtPage: (file: string) => boolean;
@@ -452,9 +454,12 @@ function componentScopes(ctx: RuleContext, graph: ComponentUsageGraph) {
       { ...project, root: appRoot, nuxt, workspacePackages: pkg ? [pkg] : [] },
       { components: files, unresolved: [] },
     );
-    const scope = {
+    let filesByTag: ReturnType<typeof componentFilesByTag> | undefined;
+    const scope: ComponentScope = {
       names,
       files,
+      configuredFile: (component) =>
+        componentFile(component, names, (filesByTag ??= componentFilesByTag(files.values()))),
       registrations: new Set([...names.registered.values(), ...names.nuxtDefault.values()]),
       isNuxtPage: nuxtPageMatcher(ctx, appRoot, nuxt),
       nuxtUi:
@@ -491,9 +496,7 @@ function selectCandidate(
       let { file, component } = original;
       if (original.source === "config") {
         const binding = localBindingName(component, bindings);
-        file = binding
-          ? bindings.get(binding)
-          : componentFile(component, scope.names, { components: scope.files, unresolved: [] });
+        file = binding ? bindings.get(binding) : scope.configuredFile(component);
       } else if (file && original.source !== "nuxt-ui") {
         const importedName = [...bindings].find(([, value]) => value === file)?.[0];
         const available =

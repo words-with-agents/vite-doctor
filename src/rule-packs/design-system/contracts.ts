@@ -1,5 +1,6 @@
 import { basename, dirname, extname, isAbsolute, relative, resolve } from "pathe";
 import type {
+  ComponentNode,
   ComponentUsageGraph,
   DoctorComponentOption,
   ProjectInfo,
@@ -319,8 +320,10 @@ export function projectContracts(
         range: option.range,
       });
   }
-  for (const [component, contract] of Object.entries(configContracts)) {
-    const file = componentFile(component, names, graph);
+  const configured = Object.entries(configContracts);
+  const filesByTag = configured.length ? componentFilesByTag(graph.components.values()) : new Map();
+  for (const [component, contract] of configured) {
+    const file = componentFile(component, names, filesByTag);
     contracts.push({ component, ...(file && { file }), contract, declaredIn: "config" });
   }
   return { contracts, unreadable };
@@ -364,16 +367,25 @@ export function componentNames(project: ProjectInfo, graph: ComponentUsageGraph)
   return { registered, nuxtDefault };
 }
 
+/** The file behind each file-name tag, or `undefined` when several files share the tag. */
+export function componentFilesByTag(
+  nodes: Iterable<ComponentNode>,
+): Map<string, string | undefined> {
+  const files = new Map<string, string | undefined>();
+  for (const { file } of nodes) {
+    const tag = fileTag(file);
+    files.set(tag, files.has(tag) ? undefined : file);
+  }
+  return files;
+}
+
 /** The SFC a component name refers to, when Doctor can tell. */
 export function componentFile(
   name: string,
   names: ComponentNames,
-  graph: ComponentUsageGraph,
+  filesByTag: ReadonlyMap<string, string | undefined>,
 ): string | undefined {
-  const registered = names.registered.get(name) ?? names.nuxtDefault.get(name);
-  if (registered) return registered;
-  const matches = [...graph.components.values()].filter((node) => fileTag(node.file) === name);
-  return matches.length === 1 ? matches[0]?.file : undefined;
+  return names.registered.get(name) ?? names.nuxtDefault.get(name) ?? filesByTag.get(name);
 }
 
 /**
