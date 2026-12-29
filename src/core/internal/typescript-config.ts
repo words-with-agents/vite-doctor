@@ -28,6 +28,7 @@ export function parseTypeConfig(
   typescript: typeof ts,
   config: string,
   files: ReturnType<typeof typeFiles>,
+  extended?: Map<string, ts.ExtendedConfigCacheEntry>,
 ): ts.ParsedCommandLine | null {
   const directory = dirname(config);
   const { readFile } = files;
@@ -47,7 +48,7 @@ export function parseTypeConfig(
   };
   const raw = typescript.readConfigFile(config, readFile);
   if (raw.error) return null;
-  return typescript.parseJsonConfigFileContent(
+  const parsed = typescript.parseJsonConfigFileContent(
     raw.config,
     {
       readDirectory: (path, extensions, excludes, includes, depth) =>
@@ -71,5 +72,9 @@ export function parseTypeConfig(
     config,
     undefined,
     [{ extension: ".vue", isMixedContent: true, scriptKind: typescript.ScriptKind.Deferred }],
+    extended,
   );
+  // TypeScript does not replay errors from a cached base's own extends chain.
+  if (parsed.errors.length) extended?.clear();
+  return parsed;
 }

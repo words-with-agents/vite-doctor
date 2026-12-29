@@ -6,6 +6,7 @@ import { createRule, runDoctor, type ImportGraph } from "../../src/core/index.ts
 import { installProjectTypeScript } from "../project-typescript.ts";
 import { fixtureExtension } from "./fixture-extension.ts";
 
+const baseReads = vi.hoisted(() => vi.fn());
 const parsed = vi.hoisted(() => [] as string[]);
 vi.mock("../../src/core/internal/typescript-config.ts", async (importOriginal) => {
   const original =
@@ -14,6 +15,14 @@ vi.mock("../../src/core/internal/typescript-config.ts", async (importOriginal) =
     ...original,
     parseTypeConfig: (...args: Parameters<typeof original.parseTypeConfig>) => {
       parsed.push(args[1]);
+      const host = args[2];
+      args[2] = {
+        ...host,
+        readFile(file) {
+          if (file.endsWith("/base.json")) baseReads();
+          return host.readFile(file);
+        },
+      };
       return original.parseTypeConfig(...args);
     },
   };
@@ -141,4 +150,26 @@ test("without TypeScript, the first aliased file of every package is an evidence
     parsed: [],
     gaps: ["one", "own", "two"].map((name) => `packages/${name}/src/main.ts`),
   });
+});
+
+test("packages extending one base share its parse within each graph", async () => {
+  installProjectTypeScript(root);
+  const child = JSON.stringify({ extends: "../../base.json" });
+  write({
+    ...workspace,
+    "packages/one/tsconfig.json": child,
+    "packages/two/tsconfig.json": child,
+    "base.json": tsconfig("./lib/*"),
+  });
+  baseReads.mockClear();
+  expect((await run()).main).toEqual(["lib/value.ts", "lib/value.ts", "packages/own/src/value.ts"]);
+  expect(baseReads).toHaveBeenCalledTimes(2);
+  write({ "base.json": tsconfig("./next/*") });
+  expect((await run()).main).toEqual([
+    "next/value.ts",
+    "next/value.ts",
+    "packages/own/src/value.ts",
+  ]);
+  write({ "base.json": tsconfig("./lib/*", { extends: "./missing.json" }) });
+  expect((await run()).main).toEqual([undefined, undefined, "packages/own/src/value.ts"]);
 });
