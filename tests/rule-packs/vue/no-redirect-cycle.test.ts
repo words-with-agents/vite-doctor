@@ -5,6 +5,8 @@ import { buildNuxt, loadNuxt, updateTemplates } from "nuxt/kit";
 import { join } from "pathe";
 import { expect, test } from "vite-plus/test";
 import { runViteDoctor } from "../../../src/doctor.ts";
+import type { RuleContext } from "../../../src/core/index.ts";
+import { parseScriptSync } from "../../../src/core/internal/script.ts";
 import { runRuleFixture } from "../../../src/core/testkit.ts";
 import { sha256 } from "../../../src/core/internal/utils.ts";
 import nuxtDoctorModule from "../../../src/rule-packs/nuxt/module.ts";
@@ -124,6 +126,10 @@ test.each([
     "a target that two records match",
     `[{ path: '/a', redirect: '/b' }, { path: '/b', redirect: '/a' }, { path: '/B', component: Home }]`,
   ],
+  [
+    "a target that a deeper record with optional params can match",
+    `[{ path: '/a', redirect: '/b' }, { path: '/b', redirect: '/a' }, { path: '/B/c/:id?', component: Home }]`,
+  ],
   ["an alias", `[{ path: '/a', redirect: '/b' }, { path: '/b', alias: '/c', redirect: '/a' }]`],
   ["a relative redirect", `[{ path: '/a', redirect: 'b' }, { path: '/b', redirect: '/a' }]`],
   ["a dynamic path", `[{ path: base, redirect: '/b' }, { path: '/b', redirect: '/a' }]`],
@@ -212,6 +218,35 @@ test("reports Nuxt cycles with a statically known non-overriding options export"
   );
 
   expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["VUE0053"]);
+});
+
+test("reads the manifest's routes once for all the pages of a run", async () => {
+  let reads = 0;
+  const routes = Array.from({ length: 50 }, (_, i) => ({
+    file: `/app/pages/p${i}.vue`,
+    redirect: `/p${i + 1}`,
+    get path() {
+      reads++;
+      return `/p${i}`;
+    },
+  }));
+  const project = {
+    root: "/app",
+    nuxt: { manifest: { isCurrent: true, routes, routerOptionsFiles: [] } },
+  };
+  const scriptAst = parseScriptSync("page.ts", "definePageMeta({ redirect: '/' })").program;
+  const visit = ({ file: path }: { file: string }) =>
+    // only the fields the rule reads for a page outside any cycle
+    noRedirectCycle.create({
+      project,
+      file: { path, text: "", scriptAst },
+    } as unknown as RuleContext);
+
+  await visit(routes[0]!);
+  const firstPage = reads;
+  expect(firstPage).toBeGreaterThan(0);
+  for (const route of routes) await visit(route);
+  expect(reads).toBe(firstPage);
 });
 
 test.each([

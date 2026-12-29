@@ -244,9 +244,8 @@ function targetFromJson(value: unknown): Target | null {
 function redirectCycles(records: readonly RouteRecord[]): number[][] {
   const names = records.flatMap(({ name }) => (name ? [name] : []));
   if (new Set(names).size !== names.length) return [];
-  const next = records.map((record) =>
-    record.redirect ? resolveTarget(records, record.redirect) : null,
-  );
+  const resolveTarget = targetResolver(records);
+  const next = records.map((record) => (record.redirect ? resolveTarget(record.redirect) : null));
   const cycles: number[][] = [];
   const seen = new Set<number>();
   for (let start = 0; start < records.length; start++) {
@@ -269,21 +268,31 @@ function redirectCycles(records: readonly RouteRecord[]): number[][] {
 // vue-router ranks a fully static path above any path with params at the same depth, but a
 // longer path with optional params can still outrank it, and matching ignores case and a
 // trailing slash. A target resolves only when no other record could take it.
-function resolveTarget(records: readonly RouteRecord[], target: Target): number | null {
-  if ("name" in target) {
-    const index = records.findIndex((record) => record.name === target.name);
-    return target.name && index >= 0 && STATIC_PATH_RE.test(records[index].path) ? index : null;
+function targetResolver(records: readonly RouteRecord[]): (target: Target) => number | null {
+  const byName = new Map<string, number>();
+  // `null` marks a key that several records match.
+  const byKey = new Map<string, number | null>();
+  // Every leading part, up to and including a slash, of a path vue-router does not match literally.
+  const shadowed = new Set<string>();
+  for (const [index, { name, path }] of records.entries()) {
+    if (name) byName.set(name, index);
+    const key = matchKey(path);
+    byKey.set(key, byKey.has(key) ? null : index);
+    if (STATIC_PATH_RE.test(path)) continue;
+    const lower = path.toLowerCase();
+    for (let end = lower.indexOf("/"); end >= 0; end = lower.indexOf("/", end + 1))
+      shadowed.add(lower.slice(0, end + 1));
   }
-  const key = matchKey(target.path);
-  const matches = records.flatMap((record, index) =>
-    matchKey(record.path) === key ? [index] : [],
-  );
-  if (matches.length !== 1 || records[matches[0]].path !== target.path) return null;
-  const prefix = key === "/" ? "/" : `${key}/`;
-  const shadowed = records.some(
-    (record) => !STATIC_PATH_RE.test(record.path) && record.path.toLowerCase().startsWith(prefix),
-  );
-  return shadowed ? null : matches[0];
+  return (target) => {
+    if ("name" in target) {
+      const index = byName.get(target.name);
+      return index !== undefined && STATIC_PATH_RE.test(records[index].path) ? index : null;
+    }
+    const key = matchKey(target.path);
+    const index = byKey.get(key) ?? null;
+    if (index === null || records[index].path !== target.path) return null;
+    return shadowed.has(key === "/" ? "/" : `${key}/`) ? null : index;
+  };
 }
 
 function matchKey(path: string) {
@@ -294,14 +303,15 @@ function matchKey(path: string) {
 function reportNuxtRouteCycle(ctx: RuleContext, program: Program) {
   const manifest = ctx.project.nuxt?.manifest;
   if (!manifest?.isCurrent || !manifest.routes || !manifest.routerOptionsFiles) return;
-  const records = nuxtRouteRecords(manifest.routes);
-  if (!records) return;
   const current = resolve(ctx.project.root, ctx.file.path);
+  const cycles = nuxtRouteCycles(manifest.routes).filter((members) =>
+    members.some((record) => record.file === current),
+  );
+  if (!cycles.length) return;
   const meta = definePageMetaRedirect(program);
   if (!meta) return;
   let verified = false;
-  for (const cycle of redirectCycles(records)) {
-    const members = cycle.map((index) => records[index]);
+  for (const members of cycles) {
     const anchor = members.find(
       (record) => record.file && /\bdefinePageMeta\b/.test(ctx.fs.readText(record.file) ?? ""),
     );
@@ -331,6 +341,21 @@ function reportNuxtRouteCycle(ctx: RuleContext, program: Program) {
       ],
     });
   }
+}
+
+const cyclesByRoutes = new WeakMap<NuxtResolvedRoute[], RouteRecord[][]>();
+
+// Depends on the manifest alone, and every page of a run sees the same routes array.
+function nuxtRouteCycles(routes: NuxtResolvedRoute[]): RouteRecord[][] {
+  let cycles = cyclesByRoutes.get(routes);
+  if (!cycles) {
+    const records = nuxtRouteRecords(routes);
+    cycles = records
+      ? redirectCycles(records).map((cycle) => cycle.map((index) => records[index]))
+      : [];
+    cyclesByRoutes.set(routes, cycles);
+  }
+  return cycles;
 }
 
 // Nuxt hands vue-router a route's own path, name and alias unless page meta sets them at runtime.
