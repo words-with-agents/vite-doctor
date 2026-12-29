@@ -1404,6 +1404,50 @@ test("Nuxt inventories registered handlers outside server directories", async ()
   );
 });
 
+test.each([
+  ["a virtual module", "#hello-handler", undefined],
+  [
+    "a file at the project root",
+    "hook.ts",
+    ["hook.ts", "nuxt.config.ts", "package.json", "server", "server/account.ts"],
+  ],
+])("Nuxt leaves installed packages out of the inventory of %s", async (_, handler, inventory) => {
+  await withFixture(
+    {
+      "nuxt.config.ts": "export default defineNuxtConfig({})",
+      "hook.ts": "export default defineEventHandler(() => ({}))",
+      "server/account.ts": "export default defineEventHandler(() => ({}))",
+      "node_modules/installed/index.js": "",
+    },
+    {},
+    async (root) => {
+      const hooks = new Map<string, (payload?: any) => unknown>();
+      await nuxtDoctorModule({}, {
+        _version: "4.5.1",
+        options: { rootDir: root, srcDir: "app", buildDir: ".nuxt", modules: [] },
+        hook: (name: string, callback: (payload?: any) => unknown) => hooks.set(name, callback),
+        async callHook() {},
+      } as any);
+      await hooks.get("nitro:init")!({
+        options: {
+          handlers: [
+            { handler: inventory ? join(root, handler) : handler, route: "/hello" },
+            { handler: join(root, "server/account.ts"), route: "/api/account" },
+          ],
+        },
+        scannedHandlers: [],
+        hooks: { hook() {} },
+      });
+      const manifest = JSON.parse(readFileSync(join(root, ".nuxt/doctor.manifest.json"), "utf8"));
+      expect(manifest.resolvedServerHandlers).toHaveLength(2);
+      expect(manifest.serverInventory).toEqual({
+        [join(root, "server")]: ["account.ts"],
+        ...(inventory && { [root]: inventory }),
+      });
+    },
+  );
+});
+
 // `nuxt prepare` and `nuxt build` load Nuxt, which runs `nitro:init`, then clear the build
 // directory, which deletes handlers a module generated there, then build.
 test("Nuxt 5 manifest stays current after the CLI clears generated handlers", async () => {

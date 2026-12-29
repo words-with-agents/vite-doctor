@@ -184,6 +184,7 @@ async function captureNitroHandlers(state: SetupState, nitro: NitroInstanceView)
     (!nitro.options.baseURL || nitro.options.baseURL === "/") &&
     !hasConfiguredRoutes &&
     (!nitro.options.dev || !toArray(nitro.options.devHandlers).length);
+  const handlerDirectories = new Set<string>();
   evidence.resolvedServerHandlers = [...nitro.scannedHandlers, ...nitro.options.handlers]
     .filter((handler): handler is NitroHandler => {
       if (handler.handler === undefined) return false;
@@ -197,8 +198,13 @@ async function captureNitroHandlers(state: SetupState, nitro: NitroInstanceView)
       const path = resolveNitroAlias(handler.handler, nitro.options.alias ?? {});
       const file = evidence.resolveNitroRegistration?.(path);
       if (!file && isAbsolute(path)) evidence.nitroHandlerResolutionIncomplete = true;
+      const source = relative(nuxt.options.rootDir, file ?? handler.handler);
+      const sourcePath = resolve(nuxt.options.rootDir, source);
+      // A virtual module such as `#hello` has no directory: its parent would be the whole project.
+      if (file || isAbsolute(handler.handler) || existsSync(sourcePath))
+        handlerDirectories.add(resolve(sourcePath, ".."));
       return {
-        file: relative(nuxt.options.rootDir, file ?? handler.handler),
+        file: source,
         route: handler.route,
         method: handler.method,
         middleware: handler.middleware,
@@ -212,9 +218,7 @@ async function captureNitroHandlers(state: SetupState, nitro: NitroInstanceView)
     resolve(nuxt.options.rootDir, host.options.serverDir ?? "server"),
     ...(host.options._layers ? getLayerDirectories(nuxt).map((layer) => layer.server) : []),
     ...toArray(nitro.options.scanDirs).map((directory) => resolve(String(directory))),
-    ...evidence.resolvedServerHandlers.map((handler) =>
-      resolve(nuxt.options.rootDir, handler.file, ".."),
-    ),
+    ...handlerDirectories,
   ]);
   evidence.serverHandlerMtimes = Object.fromEntries(
     evidence.resolvedServerHandlers.flatMap((handler) => {
