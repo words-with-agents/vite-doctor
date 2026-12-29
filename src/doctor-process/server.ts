@@ -161,6 +161,7 @@ export async function serveDoctorProcess(
     // A run reads the project once it starts, so its report is current for every client that asked
     // before then. A client that asks later gets another run, since files may have changed.
     const shared = writesProjectFiles(request.args) ? undefined : sharedRunKey(request);
+    // A client that asks after a queued write must read what it wrote, not join a run ahead of it.
     if (shared === undefined) waiting.clear();
     const joined = shared === undefined ? undefined : waiting.get(shared);
     if (joined) {
@@ -180,6 +181,7 @@ export async function serveDoctorProcess(
           await deliver(clients, { kind: "output", ...result });
         },
         () => {
+          // After a write, the key may belong to a later run that clients can still join.
           if (shared !== undefined && waiting.get(shared) === clients) waiting.delete(shared);
           return clients.some((client) => client.writable);
         },
