@@ -549,3 +549,45 @@ test("ancestor workspace catalog changes rerun package rules and resolve manifes
     }
   });
 });
+
+test("a nearer workspace root takes over the lockfile that reruns the whole project", async () => {
+  await withProject(async (root) => {
+    const packageRoot = join(root, "packages/lib");
+    await mkdir(packageRoot, { recursive: true });
+    await writeFile(join(packageRoot, "package.json"), JSON.stringify({ name: "lib" }));
+    const outer = {
+      workspace: join(root, "pnpm-workspace.yaml"),
+      lock: join(root, "pnpm-lock.yaml"),
+    };
+    const inner = {
+      workspace: join(root, "packages/pnpm-workspace.yaml"),
+      lock: join(root, "packages/pnpm-lock.yaml"),
+    };
+    await writeFile(outer.workspace, "packages:\n  - packages/*\n");
+    const { logger } = captureLogger();
+    const server = await startServer(packageRoot, logger);
+    const rerun = async (event: "add" | "change" | "unlink", file: string) => {
+      const before = doctorRuns.length;
+      server.watcher.emit(event, file);
+      await settled();
+      return doctorRuns.length - before;
+    };
+    try {
+      await initialReport();
+      expect(await rerun("add", outer.lock)).toBe(1);
+      expect(await rerun("change", inner.lock)).toBe(0);
+
+      await writeFile(inner.workspace, "packages:\n  - lib\n");
+      expect(await rerun("add", inner.workspace)).toBe(1);
+      expect(await rerun("change", inner.lock)).toBe(1);
+      expect(await rerun("change", outer.lock)).toBe(0);
+
+      await rm(inner.workspace);
+      expect(await rerun("change", outer.lock)).toBe(1);
+      expect(await rerun("unlink", outer.lock)).toBe(1);
+      expect(doctorRuns.every((run) => run.options.affectedFiles === undefined)).toBe(true);
+    } finally {
+      await server.close();
+    }
+  });
+});
