@@ -16,8 +16,8 @@ import {
 } from "./no-http-error-masking/http-errors.js";
 import { type Path, analysisLimit, errorStatus } from "./no-http-error-masking/paths.js";
 import {
-  declaredFunctions,
   lexicalBindings,
+  reachableFunctions,
   stableConditions,
 } from "./no-http-error-masking/scope.js";
 
@@ -78,6 +78,7 @@ export const noHttpErrorMasking = createRule({
         const lexical = lexicalBindings(root);
         const h3Major = h3RuntimeMajor(ctx);
         const autoImports = autoImportsH3(ctx);
+        const values = moduleBindings(root, enclosingFunction, lexical.resolve);
         const initial: Path = {
           outcome: "normal",
           h3Major,
@@ -85,8 +86,8 @@ export const noHttpErrorMasking = createRule({
           budget: { remaining: 4096 },
           conditions: new Map(),
           resolveBinding: lexical.resolve,
-          functions: declaredFunctions(lexical),
-          ...moduleBindings(root, enclosingFunction, lexical.resolve),
+          functions: reachableFunctions(lexical, [enclosing, ...(values.objects?.values() ?? [])]),
+          ...values,
           asyncBody: Boolean(
             enclosingFunction?.async ||
             (handlerCall?.type === "CallExpression" &&
