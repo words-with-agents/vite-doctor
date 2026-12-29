@@ -521,7 +521,7 @@ function shipsNuxtModule(
   return isRecord(exports) && "./nuxt" in exports;
 }
 
-function hasConfig(directory: string, basename: string): boolean {
+export function hasConfig(directory: string, basename: string): boolean {
   return [".ts", ".mts", ".js", ".mjs", ".cjs"].some((extension) =>
     existsSync(join(directory, basename + extension)),
   );
@@ -555,7 +555,7 @@ async function readPnpmWorkspacePatterns(root: string): Promise<string[]> {
   }
 }
 
-function readManifest(file: string): PackageManifest | null {
+export function readManifest(file: string): PackageManifest | null {
   try {
     const value: unknown = JSON.parse(readFileSync(file, "utf8"));
     if (!isRecord(value)) return null;
