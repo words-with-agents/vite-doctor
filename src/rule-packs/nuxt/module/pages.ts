@@ -23,7 +23,13 @@ import { nuxtServerInventory } from "../../../core/internal/runtime-graph.js";
 import { parseScriptResult } from "../../../core/internal/script.js";
 import { parseSfcFile, parseVueScriptsResult } from "../../../core/internal/sfc.js";
 import { sha256 } from "../../../core/internal/utils.js";
-import type { NuxtDoctorEvidence, NuxtManifestHost, ResolvedPageSource } from "./evidence.js";
+import type {
+  NuxtDoctorEvidence,
+  NuxtManifestHost,
+  PageMeta,
+  PageMetaCache,
+  ResolvedPageSource,
+} from "./evidence.js";
 import { asNuxt, toArray } from "./shared.js";
 
 export function hasRootPageRouter(
@@ -103,13 +109,14 @@ export function clientOnlyRouteInputs(nuxt: NuxtManifestHost) {
 export async function flattenResolvedPages(
   pages: NuxtApp["pages"],
   nuxt: Nuxt,
+  cache: PageMetaCache,
   parentFile: string | null = null,
   parentPath: string | null = "",
 ): Promise<NonNullable<NuxtDoctorManifest["pages"]>> {
   const flattened: NonNullable<NuxtDoctorManifest["pages"]> = [];
   for (const page of toArray(pages)) {
     const { path, file, name, mode } = page;
-    const override = file ? await runtimePathOverride(file, nuxt) : undefined;
+    const override = file ? await runtimePathOverride(file, nuxt, cache) : undefined;
     const effectivePath = override === null ? null : (override ?? path);
     const fullPath =
       effectivePath === null || (!effectivePath.startsWith("/") && parentPath === null)
@@ -119,7 +126,7 @@ export async function flattenResolvedPages(
           : `${parentPath}${effectivePath && !parentPath.endsWith("/") ? "/" : ""}${effectivePath}`;
     flattened.push({ path, fullPath: fullPath ?? undefined, file, name, mode, parentFile });
     flattened.push(
-      ...(await flattenResolvedPages(page.children, nuxt, file ?? parentFile, fullPath)),
+      ...(await flattenResolvedPages(page.children, nuxt, cache, file ?? parentFile, fullPath)),
     );
   }
   return flattened;
@@ -133,19 +140,26 @@ function isDefinePageMetaCall(node: Node | null | undefined): node is NodeOf<"Ca
   );
 }
 
-// `path` is `null` when it cannot be read statically, and `undefined` when the page sets none.
-type PageMeta = { dynamic: string[]; path: string | null | undefined };
-
-// Nuxt resolves every page again after each page save, and a restart keeps this process.
-const pageMetaCache = new Map<string, { hash: string; meta: Promise<PageMeta> }>();
-
-export function readPageMeta(file: string, source: string): Promise<PageMeta> {
+export function readPageMeta(
+  cache: PageMetaCache,
+  file: string,
+  source: string,
+): Promise<PageMeta> {
   const hash = sha256(source);
-  const cached = pageMetaCache.get(file);
+  const cached = cache.get(file);
   if (cached?.hash === hash) return cached.meta;
   const meta = parsePageMeta(file, source);
-  pageMetaCache.set(file, { hash, meta });
+  cache.set(file, { hash, meta });
   return meta;
+}
+
+export function forgetRemovedPages(
+  cache: PageMetaCache,
+  rootDir: string,
+  pages: NonNullable<NuxtDoctorManifest["pages"]>,
+) {
+  const files = new Set(pages.flatMap(({ file }) => (file ? [resolve(rootDir, file)] : [])));
+  for (const file of cache.keys()) if (!files.has(file)) cache.delete(file);
 }
 
 async function parsePageMeta(file: string, source: string): Promise<PageMeta> {
@@ -159,9 +173,13 @@ async function parsePageMeta(file: string, source: string): Promise<PageMeta> {
   return { dynamic: [...routeFields], path: null };
 }
 
-async function runtimePathOverride(file: string, nuxt: Nuxt): Promise<string | null | undefined> {
+async function runtimePathOverride(
+  file: string,
+  nuxt: Nuxt,
+  cache: PageMetaCache,
+): Promise<string | null | undefined> {
   try {
-    const { path } = await readPageMeta(file, nuxt.vfs[file] ?? readFileSync(file, "utf8"));
+    const { path } = await readPageMeta(cache, file, nuxt.vfs[file] ?? readFileSync(file, "utf8"));
     return path !== null && nuxt.options.experimental.scanPageMeta ? undefined : path;
   } catch {
     return null;

@@ -30,6 +30,7 @@ import {
   clientOnlyRouteInputs,
   flattenPages,
   flattenResolvedPages,
+  forgetRemovedPages,
   pageDiscoveryPatterns,
   readPageMeta,
   serializeRoutes,
@@ -52,6 +53,7 @@ export async function setupNuxtDoctor(
       importDirs: [],
     },
     resolvedPageSources: new WeakMap(),
+    pageMeta: new Map(),
     publishedPageResolution: undefined,
     nuxtRuntimeUrl: import.meta.resolve("nuxt"),
     callHook: nuxt.callHook,
@@ -281,7 +283,7 @@ async function capturePagesResolved(state: SetupState, pages: NuxtPage[]) {
       const entry: ResolvedPageSource = { hash: sha256(source), dynamic: [] };
       sources.set(file, entry);
       scans.push(
-        readPageMeta(file, nuxt.vfs[file] ?? source).then(({ dynamic }) => {
+        readPageMeta(state.pageMeta, file, nuxt.vfs[file] ?? source).then(({ dynamic }) => {
           entry.dynamic = dynamic;
         }),
       );
@@ -337,7 +339,10 @@ async function captureGeneratedApp(state: SetupState, app: NuxtApp) {
     Array.isArray(app.pages) ||
     nuxt.options.pages === false ||
     (typeof nuxt.options.pages === "object" && nuxt.options.pages.enabled === false);
-  evidence.pages = pagesResolved ? await flattenResolvedPages(app.pages, nuxt) : undefined;
+  evidence.pages = pagesResolved
+    ? await flattenResolvedPages(app.pages, nuxt, state.pageMeta)
+    : undefined;
+  forgetRemovedPages(state.pageMeta, nuxt.options.rootDir, evidence.pages ?? []);
   evidence.resolvedApp = {
     mainComponent: app.mainComponent ?? undefined,
     layouts: Object.fromEntries(
