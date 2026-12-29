@@ -13,13 +13,15 @@ interface Entry {
   mtimeMs: number;
 }
 
+// Workspace Rules each read the whole project in the same order, so a budget smaller than the
+// project's text evicts every file before its next read. 128M characters holds large monorepos.
+const TEXT_CACHE_CHAR_BUDGET = 128_000_000;
+
 /**
  * Rule inputs are the files, directory listings, and path facts Rules read through `ctx.fs`.
  * Each input has a stable id (`<kind>:<absolute path or pattern>`), and every read is answered
  * once per Doctor Run so all Rules observe the same file system.
  */
-const TEXT_CACHE_CHAR_BUDGET = 8_000_000;
-
 export class RuleInputs {
   readonly compilers = new ProjectCompilers();
   readonly root: string;
@@ -42,6 +44,7 @@ export class RuleInputs {
     knownText: (path: string) => string | undefined = () => undefined,
     cacheDirectory?: string,
     onStaleRead?: () => void,
+    private readonly textBudget = TEXT_CACHE_CHAR_BUDGET,
   ) {
     this.root = resolve(root);
     this.knownText = knownText;
@@ -100,7 +103,7 @@ export class RuleInputs {
     if (previousHash !== undefined && textDigest(text) !== previousHash) this.onStaleRead?.();
     this.texts.set(path, text);
     if (text) this.textChars += text.length;
-    while (this.textChars > TEXT_CACHE_CHAR_BUDGET && this.texts.size > 1) {
+    while (this.textChars > this.textBudget && this.texts.size > 1) {
       const oldest = this.texts.keys().next().value;
       if (oldest === undefined) break;
       const value = this.texts.get(oldest);

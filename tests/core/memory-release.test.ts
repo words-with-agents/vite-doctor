@@ -93,7 +93,7 @@ test("pinSourceFile keeps a loaded handle alive across nested release calls", as
 test("RuleInputs bounds cached file texts by character budget while remaining readable", () => {
   const root = mkdtempSync(join(tmpdir(), "doctor-rule-inputs-lru-"));
   try {
-    const inputs = new RuleInputs(root);
+    const inputs = new RuleInputs(root, undefined, undefined, undefined, 8_000_000);
     const payload = "x".repeat(3_000_000);
     const paths = ["a.txt", "b.txt", "c.txt", "d.txt"].map((name) => {
       const path = join(root, name);
@@ -238,9 +238,7 @@ test("RuleInputs reports stale rereads when an evicted file changes on disk", ()
   const root = mkdtempSync(join(tmpdir(), "doctor-rule-inputs-stale-"));
   try {
     let staleReads = 0;
-    const inputs = new RuleInputs(root, undefined, undefined, () => {
-      staleReads += 1;
-    });
+    const inputs = new RuleInputs(root, undefined, undefined, () => (staleReads += 1), 8_000_000);
     const payload = "x".repeat(3_000_000);
     const paths = ["a.txt", "b.txt", "c.txt", "d.txt"].map((name) => {
       const path = join(root, name);
@@ -254,6 +252,97 @@ test("RuleInputs reports stale rereads when an evicted file changes on disk", ()
     writeFileSync(paths[0], "y".repeat(100));
     expect(inputs.text(paths[0])).toBe("y".repeat(100));
     expect(staleReads).toBe(1);
+
+    rmSync(paths[1]);
+    expect(inputs.text(paths[1])).toBeUndefined();
+    expect(staleReads).toBe(2);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("RuleInputs reads each file of a large project once however many Rules walk it", () => {
+  const root = mkdtempSync(join(tmpdir(), "doctor-rule-inputs-passes-"));
+  try {
+    const reads: string[] = [];
+    let staleReads = 0;
+    const inputs = new RuleInputs(
+      root,
+      (path) => {
+        reads.push(path);
+        return undefined;
+      },
+      undefined,
+      () => (staleReads += 1),
+    );
+    const payload = "x".repeat(3_000_000);
+    const files = ["a.txt", "b.txt", "c.txt", "d.txt"].map((name) => join(root, name));
+    for (const path of files) writeFileSync(path, payload);
+    const missing = join(root, "missing.txt");
+    const directory = join(root, "directory.txt");
+    mkdirSync(directory);
+    const paths = [...files, missing, directory];
+    const walk = () => paths.map((path) => inputs.frame().fs.readText(path)?.length);
+    const first = walk();
+    expect(first).toEqual([...files.map(() => payload.length), undefined, undefined]);
+
+    writeFileSync(files[0], "edited");
+    rmSync(files[1]);
+    writeFileSync(missing, "created");
+    expect(walk()).toEqual(first);
+    expect(walk()).toEqual(first);
+    expect(reads).toEqual(paths);
+    expect(staleReads).toBe(0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a file edited while Rules walk a large project is analyzed again by the next run", async () => {
+  const root = mkdtempSync(join(tmpdir(), "doctor-large-mid-run-edit-"));
+  try {
+    writeFileSync(join(root, "package.json"), JSON.stringify({ type: "module" }));
+    for (const name of ["a", "b", "c", "d"])
+      writeFileSync(join(root, `${name}.txt`), "x".repeat(3_000_000));
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src/a.ts"), "export const a = 1;\n");
+    const target = join(root, "a.txt");
+    const seen: string[] = [];
+    let edit = true;
+    const walkingRule = (id: string) =>
+      createRule({
+        meta: {
+          id: `fixture/${id}`,
+          title: id,
+          category: "fixture",
+          severity: "warn",
+          confidence: "proven",
+          fixable: false,
+          docsUrl: "https://example.com",
+          execution: "workspace",
+          requires: { crossFile: true },
+          requiresContext: ["cross-file"],
+        },
+        create: (ctx) => ({
+          onWorkspaceEnd() {
+            const texts = ["a", "b", "c", "d"].map((name) =>
+              ctx.fs.readText(join(root, `${name}.txt`)),
+            );
+            seen.push(`${id}:${texts[0]?.[0]}`);
+            if (edit) writeFileSync(target, "y".repeat(3_000_000));
+            edit = false;
+          },
+        }),
+      });
+    const extensions = [
+      fixtureExtension("fixture/walk", walkingRule("first"), walkingRule("second")),
+    ];
+    const run = () => runDoctor({ root, framework: "vite", cache: true, extensions });
+
+    await run();
+    expect(seen.splice(0)).toEqual(["first:x", "second:x"]);
+    await run();
+    expect(seen.splice(0)).toEqual(["first:y", "second:y"]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
