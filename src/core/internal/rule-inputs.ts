@@ -1,4 +1,5 @@
 import { globSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { getHeapStatistics } from "node:v8";
 import { basename, dirname, resolve } from "pathe";
 import type { RuleCache, RuleDirEntry, RuleFileStat, RuleFileSystem } from "../primitives.js";
 import { ProjectCompilers, bindProjectCompilers } from "./project-typescript.js";
@@ -14,8 +15,19 @@ interface Entry {
 }
 
 // Workspace Rules each read the whole project in the same order, so a budget smaller than the
-// project's text evicts every file before its next read. 128M characters holds large monorepos.
-const TEXT_CACHE_CHAR_BUDGET = 128_000_000;
+// project's text evicts every file before its next read. 128 MB holds large monorepos, and a small
+// heap gets a share it can spare. Each worker thread has its own heap limit and its own budget.
+const MAX_TEXT_CACHE_BYTES = 128_000_000;
+const TEXT_CACHE_HEAP_SHARE = 1 / 16;
+
+export function textCacheBudget(heapLimit = getHeapStatistics().heap_size_limit): number {
+  return Math.min(MAX_TEXT_CACHE_BYTES, heapLimit * TEXT_CACHE_HEAP_SHARE);
+}
+
+/** V8 stores a string with any character outside Latin-1 in two bytes per character. */
+function heapBytes(text: string): number {
+  return Buffer.byteLength(text) === text.length ? text.length : text.length * 2;
+}
 
 /**
  * Rule inputs are the files, directory listings, and path facts Rules read through `ctx.fs`.
@@ -28,7 +40,7 @@ export class RuleInputs {
   private readonly texts = new Map<string, string | undefined>();
   private readonly evictedTextHashes = new Map<string, string>();
   private knownHash?: (path: string) => string | undefined;
-  private textChars = 0;
+  private textBytes = 0;
   private readonly entries = new Map<string, Entry | undefined>();
   private readonly dirs = new Map<string, RuleDirEntry[] | undefined>();
   private readonly realpaths = new Map<string, string | undefined>();
@@ -44,7 +56,7 @@ export class RuleInputs {
     knownText: (path: string) => string | undefined = () => undefined,
     cacheDirectory?: string,
     onStaleRead?: () => void,
-    private readonly textBudget = TEXT_CACHE_CHAR_BUDGET,
+    private readonly textBudget = textCacheBudget(),
   ) {
     this.root = resolve(root);
     this.knownText = knownText;
@@ -102,13 +114,13 @@ export class RuleInputs {
       (loaded === undefined ? this.knownHash?.(path) : undefined);
     if (previousHash !== undefined && textDigest(text) !== previousHash) this.onStaleRead?.();
     this.texts.set(path, text);
-    if (text) this.textChars += text.length;
-    while (this.textChars > this.textBudget && this.texts.size > 1) {
+    if (text) this.textBytes += heapBytes(text);
+    while (this.textBytes > this.textBudget && this.texts.size > 1) {
       const oldest = this.texts.keys().next().value;
       if (oldest === undefined) break;
       const value = this.texts.get(oldest);
       this.texts.delete(oldest);
-      if (value) this.textChars -= value.length;
+      if (value) this.textBytes -= heapBytes(value);
       if (!this.evictedTextHashes.has(oldest)) {
         this.evictedTextHashes.set(oldest, textDigest(value));
       }
