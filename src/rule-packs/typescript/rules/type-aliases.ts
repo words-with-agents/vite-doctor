@@ -28,10 +28,9 @@ export function createTypeAliasResolver(
   ctx?: Pick<RuleContext, "file" | "sfc">,
 ): TypeAliasResolver {
   const ambient = /\.d\.[cm]?ts$/i.test(ctx?.file.relativePath ?? "");
-  const descriptor = (ctx?.sfc ?? ctx?.file.sfc)?.descriptor as
-    | { scriptSetup?: SFCScriptBlock }
-    | undefined;
-  const setup = descriptor?.scriptSetup;
+  const descriptor: { scriptSetup?: SFCScriptBlock | null } =
+    (ctx?.sfc ?? ctx?.file.sfc)?.descriptor ?? {};
+  const setup = descriptor.scriptSetup ?? undefined;
   let byScope = resolvers.get(program);
   if (!byScope) resolvers.set(program, (byScope = new Map()));
   const key = setup ?? ambient;
@@ -65,8 +64,9 @@ function buildTypeAliasResolver(
   } else {
     collect(state, program, root, undefined, ambient);
   }
+  const aliases: readonly NodeOf<"TSTypeAliasDeclaration">[] = state.aliases;
   return {
-    aliases: state.aliases as readonly NodeOf<"TSTypeAliasDeclaration">[],
+    aliases,
     resolvesToKeyword: (node: TSType | null | undefined, keyword: string) =>
       resolvesToKeyword(state, node, keyword),
     rootBinding: (node: Node, name: string, namespace: boolean) =>
