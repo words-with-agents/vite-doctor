@@ -12,7 +12,10 @@ function moved(before: readonly string[], after: readonly string[] = before) {
   const entries = before.map((text, index) => {
     const { measured, ...evidence } = measuredBudget(20, "file", text);
     return {
-      fingerprint: `old${index}`,
+      get fingerprint() {
+        reads++;
+        return `old${index}`;
+      },
       ruleId,
       file: `old/${index}.ts`,
       get budget() {

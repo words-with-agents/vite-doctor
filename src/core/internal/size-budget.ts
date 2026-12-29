@@ -133,6 +133,15 @@ export interface BudgetLedgerBaseline {
   entries: readonly BudgetLedgerEntry[];
 }
 
+function indexBaseline({ projectRoot, entries }: BudgetLedgerBaseline) {
+  const byFingerprint = new Map<string, BudgetLedgerEntry>();
+  for (const entry of entries) {
+    const { fingerprint } = entry;
+    if (!byFingerprint.has(fingerprint)) byFingerprint.set(fingerprint, entry);
+  }
+  return { projectRoot, byFingerprint };
+}
+
 /**
  * Decides whether a budget Diagnostic is within a recorded ceiling. Use the fingerprint for
  * unique subjects at the same path, and content evidence for repeated blocks or missing paths.
@@ -148,19 +157,21 @@ export class BudgetLedger {
     diagnostics: readonly Diagnostic[],
     fingerprintAt: (diagnostic: Diagnostic, projectRoot: string) => string | undefined,
   ) {
+    let indexed: ReturnType<typeof indexBaseline>[] | undefined;
     const unmatched: Diagnostic[] = [];
     for (const diagnostic of diagnostics) {
       const budget = budgetOf(diagnostic);
       if (!budget) continue;
+      indexed ??= baselines.map(indexBaseline);
       if (budget.group !== undefined) {
-        if (!this.keyBlock(baselines, diagnostic, budget, fingerprintAt))
-          unmatched.push(diagnostic);
+        if (!this.keyBlock(indexed, diagnostic, budget, fingerprintAt)) unmatched.push(diagnostic);
         continue;
       }
       let found = false;
-      for (const { projectRoot, entries } of baselines) {
+      for (const { projectRoot, byFingerprint } of indexed) {
         const fingerprint = fingerprintAt(diagnostic, projectRoot);
-        const entry = entries.find((candidate) => candidate.fingerprint === fingerprint);
+        if (fingerprint === undefined) continue;
+        const entry = byFingerprint.get(fingerprint);
         if (!entry) continue;
         found = true;
         this.ceilings.set(
@@ -200,15 +211,16 @@ export class BudgetLedger {
    * by occurrence, and a reordered or edited block does not borrow another block's ceiling.
    */
   private keyBlock(
-    baselines: readonly BudgetLedgerBaseline[],
+    baselines: readonly ReturnType<typeof indexBaseline>[],
     diagnostic: Diagnostic,
     budget: SizeBudget,
     fingerprintAt: (diagnostic: Diagnostic, projectRoot: string) => string | undefined,
   ): boolean {
     let found = false;
-    for (const { projectRoot, entries } of baselines) {
+    for (const { projectRoot, byFingerprint } of baselines) {
       const fingerprint = fingerprintAt(diagnostic, projectRoot);
-      const entry = entries.find((candidate) => candidate.fingerprint === fingerprint);
+      if (fingerprint === undefined) continue;
+      const entry = byFingerprint.get(fingerprint);
       const recorded = entry?.budget;
       if (
         !entry ||
