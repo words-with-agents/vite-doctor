@@ -602,7 +602,7 @@ function calledIdentifier(callee: Expression) {
 /** The export `callee` calls when it names the binding of `specifier`. */
 function importTarget(
   statement: ImportDeclaration,
-  specifier: ImportSpecifierNode,
+  specifier: Node,
   callee: Expression,
 ): SetupStoreUseTarget | undefined {
   if (statement.importKind === "type") return undefined;
@@ -632,13 +632,10 @@ function useTarget(
   }
   if (variable.defs.length !== 1) return undefined;
   const definition = variable.defs[0];
-  if (definition.type === "ImportBinding" && definition.parent.type === "ImportDeclaration") {
-    const target = importTarget(
-      scopeNode(definition.parent) as ImportDeclaration,
-      scopeNode(definition.node) as ImportSpecifierNode,
-      callee,
-    );
-    if (target) return target;
+  if (definition.type === "ImportBinding") {
+    const statement = scopeNode(definition.parent);
+    if (statement.type === "ImportDeclaration")
+      return importTarget(statement, scopeNode(definition.node), callee);
   }
   if (
     !member &&
