@@ -108,6 +108,7 @@ const BOOLEAN_OPTIONS = new Set([
   "no-server",
   "full",
 ]);
+const WRITE_OPTIONS = ["--fix", "--unsafe-fix", "--update-baseline", "--prune-baseline"];
 
 /**
  * The project root of a Doctor Run invocation the Doctor process may serve. Anything else runs
@@ -141,6 +142,11 @@ export function doctorProcessRoot(args: readonly string[], cwd: string): string 
   if (stats?.isDirectory()) return target;
   // `inventory <file>` reads the project in the working directory.
   return inventory && stats?.isFile() ? resolve(cwd) : undefined;
+}
+
+/** Whether a served invocation may change project files, so a second one can report differently. */
+export function writesProjectFiles(args: readonly string[]): boolean {
+  return WRITE_OPTIONS.some((option) => args.includes(option));
 }
 
 /**
@@ -212,9 +218,17 @@ export function fileIdentity(path: string): string {
   }
 }
 
+export function encodeMessage(message: unknown): Buffer {
+  return Buffer.from(`${JSON.stringify(message)}\n`);
+}
+
 export function sendMessage(socket: Socket, message: unknown): Promise<void> {
+  return sendEncoded(socket, encodeMessage(message));
+}
+
+export function sendEncoded(socket: Socket, message: Buffer): Promise<void> {
   return new Promise((resolve, reject) => {
-    socket.write(`${JSON.stringify(message)}\n`, (error) => (error ? reject(error) : resolve()));
+    socket.write(message, (error) => (error ? reject(error) : resolve()));
   });
 }
 

@@ -14,11 +14,16 @@ import {
 } from "../../src/doctor-process/protocol.ts";
 import { serveDoctorProcess, type DoctorProcessServer } from "../../src/doctor-process/server.ts";
 
-const report = vi.hoisted(() => ({ text: "", runs: 0 }));
+const report = vi.hoisted(() => ({
+  text: "",
+  runs: 0,
+  held: undefined as Promise<void> | undefined,
+}));
 
 vi.mock("../../src/cli-main.ts", () => ({
   async main() {
     report.runs++;
+    await report.held;
     process.stdout.write(report.text);
     return 0;
   },
@@ -32,6 +37,7 @@ let stalled: Socket;
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "vite-doctor-slow-reader-"));
   report.runs = 0;
+  report.held = undefined;
   const paths = doctorProcessPaths(root);
   server = (await serveDoctorProcess({ root, key: "test", paths, idleTimeoutMs: IDLE_MS }))!;
   stalled = await connectSocket(server.state.socket);
@@ -47,7 +53,9 @@ test("a client that stops reading does not hold up the next run and still gets i
   report.text = "x".repeat(2 * 1024 * 1024);
   await sendMessage(stalled, runRequest());
 
-  expect(await requestDoctorProcess(server.state, runRequest())).toEqual(expectedResponse());
+  expect(await requestDoctorProcess(server.state, runRequest({ CLIENT: "next" }))).toEqual(
+    expectedResponse(),
+  );
 
   // The process outlives its idle timeout while a report is unread.
   await sleep(IDLE_MS * 3);
@@ -62,7 +70,7 @@ test("a client that stops reading does not hold up the next run and still gets i
 test("stopping waits for a client that has not read its report", async () => {
   report.text = "x".repeat(2 * 1024 * 1024);
   await sendMessage(stalled, runRequest());
-  await requestDoctorProcess(server.state, runRequest());
+  await requestDoctorProcess(server.state, runRequest({ CLIENT: "next" }));
 
   const closed = vi.fn();
   const stopping = server.stop().then(closed);
@@ -78,7 +86,7 @@ test("runs wait for the client once too much output is unread", async () => {
   report.text = "x".repeat(16 * 1024 * 1024);
   await sendMessage(stalled, runRequest());
   await vi.waitFor(() => expect(report.runs).toBe(1));
-  const next = requestDoctorProcess(server.state, runRequest());
+  const next = requestDoctorProcess(server.state, runRequest({ CLIENT: "next" }));
 
   await sleep(1500);
   expect(report.runs).toBe(1);
@@ -88,9 +96,31 @@ test("runs wait for the client once too much output is unread", async () => {
   expect(report.runs).toBe(2);
 });
 
-function runRequest(): DoctorProcessRequest {
+test("a client that stops reading does not hold up the others that share its run", async () => {
+  report.text = "x".repeat(2 * 1024 * 1024);
+  const release = Promise.withResolvers<void>();
+  report.held = release.promise;
+  const first = requestDoctorProcess(server.state, runRequest({ CLIENT: "first" }));
+  await vi.waitFor(() => expect(report.runs).toBe(1));
+  await sendMessage(stalled, runRequest());
+  const gone = await connectSocket(server.state.socket);
+  await sendMessage(gone, runRequest());
+  const sharing = requestDoctorProcess(server.state, runRequest());
+  // Answered only after the server has read the requests above.
+  await requestDoctorProcess(server.state, statusRequest());
+  gone.destroy();
+  release.resolve();
+
+  expect(await first).toEqual(expectedResponse());
+  expect(await sharing).toEqual(expectedResponse());
+  expect(await receiveMessage(stalled)).toEqual(expectedResponse());
+  expect(report.runs).toBe(2);
+});
+
+/** Requests with another `env` never share a run. */
+function runRequest(env: Record<string, string> = {}): DoctorProcessRequest {
   const { token, key } = server.state;
-  return { kind: "run", token, key, root, cwd: root, args: ["."], env: {} };
+  return { kind: "run", token, key, root, cwd: root, args: ["."], env };
 }
 
 function statusRequest(): DoctorProcessRequest {
