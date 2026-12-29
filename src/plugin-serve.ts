@@ -331,7 +331,9 @@ function hotUpdateKind(
   cache: string,
   file: string,
 ): "source" | "inventory" | undefined {
-  if (packageInputs(root).includes(file)) return "inventory";
+  const name = basename(file);
+  // Finding the workspace root reads the disk, so only a save that could be one of its files does.
+  if (PACKAGE_INPUTS.includes(name) && packageInputs(root).includes(file)) return "inventory";
   if (!isStrictlyInside(file, root)) return undefined;
   if (
     relative(root, file)
@@ -341,20 +343,24 @@ function hotUpdateKind(
     return undefined;
   // Doctor writes its cache during a run, which must not schedule another run.
   if (isStrictlyInside(file, cache)) return undefined;
-  const name = basename(file);
   if (name === "package.json" || isNestedProjectMarker(name) || name.endsWith(".html"))
     return "inventory";
   return SOURCE_FILE.test(file) ? "source" : undefined;
 }
 
+const PACKAGE_INPUTS = ["pnpm-workspace.yaml", "pnpm-lock.yaml"];
+
 function packageInputs(root: string): string[] {
-  for (let directory = root; ; directory = dirname(directory)) {
-    if (existsSync(resolve(directory, "pnpm-workspace.yaml"))) {
-      return [resolve(directory, "pnpm-workspace.yaml"), resolve(directory, "pnpm-lock.yaml")];
+  let directory = root;
+  while (!existsSync(resolve(directory, "pnpm-workspace.yaml"))) {
+    const parent = dirname(directory);
+    if (parent === directory) {
+      directory = root;
+      break;
     }
-    if (dirname(directory) === directory)
-      return [resolve(root, "pnpm-workspace.yaml"), resolve(root, "pnpm-lock.yaml")];
+    directory = parent;
   }
+  return PACKAGE_INPUTS.map((name) => resolve(directory, name));
 }
 
 const workerUrl = new URL("./plugin-worker.mjs", import.meta.url);
