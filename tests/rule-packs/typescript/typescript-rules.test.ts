@@ -578,6 +578,28 @@ console.log(scalar, names, labels, user, token, manifest, fake, read)`,
     expect(result.diagnostics.map((item) => item.range?.line)).toEqual([4, 5, 6, 7, 8, 9, 10]);
   });
 
+  test("applies every scope that shadows a type name, and only inside that scope", async () => {
+    const result = await runDeserialization({
+      "src/index.ts": `type Payload = unknown[]
+type constructor = unknown[]
+function first() {
+  interface Payload { id: string }
+  return JSON.parse(text) as Payload
+}
+const between = JSON.parse(text) as Payload
+function second() {
+  class Payload { id = "" }
+  return () => JSON.parse(text) as Payload
+}
+class Box<Payload> { value = JSON.parse(text) as Payload[] }
+const own = JSON.parse(text) as constructor
+const after = JSON.parse(text) as Payload
+console.log(first, between, second, Box, own, after)`,
+    });
+
+    expect(result.diagnostics.map((item) => item.range?.line)).toEqual([5, 10, 12]);
+  });
+
   test("preserves alias constraints, lexical bindings, recursion and promise contracts", async () => {
     const result = await runDeserialization({
       "src/index.ts": `import type { Nullable, Mixed } from "./aliases"
