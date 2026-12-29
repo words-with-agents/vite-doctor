@@ -2,7 +2,7 @@ import { readFileSync, realpathSync, statSync, type Stats } from "node:fs";
 import MagicString from "magic-string";
 import type { Diagnostic, FixEdit } from "../primitives.js";
 import { writeFileAtomicAsync } from "./atomic-write.js";
-import { isPathInside } from "./utils.js";
+import { isPathInside, sha256 } from "./utils.js";
 import { markSession, type ScanSession } from "./scan-session.js";
 
 // Applies the safe, unsafe, or structural-review fixes a Doctor Run was asked for.
@@ -60,6 +60,21 @@ async function applyFixes(
     list.push(diagnostic);
     byFile.set(target, list);
   }
+  // Fix offsets must still refer to the same text after earlier batches yield.
+  const pending = [];
+  for (const [file, items] of byFile) {
+    try {
+      const { dev, ino } = statSync(file);
+      pending.push({
+        file,
+        items,
+        inode: `${dev}:${ino}`,
+        digest: sha256(readFileSync(file, "utf8")),
+      });
+    } catch {
+      applied.skipped += planFixes(items, -1).skipped;
+    }
+  }
   let writes: Promise<void>[] = [];
   const inodes = new Set<string>();
   const settleWrites = async () => {
@@ -68,41 +83,33 @@ async function applyFixes(
     inodes.clear();
     for (const result of results) if (result.status === "rejected") throw result.reason;
   };
-  for (const [file, items] of byFile) {
-    const inode = inodeKey(file);
+  for (const { file, items, inode, digest } of pending) {
     // Replacing one hard link changes the others' ctime, which their race check would reject.
-    if (writes.length === CONCURRENT_WRITES || (inode && inodes.has(inode))) await settleWrites();
-    if (inode) inodes.add(inode);
-    writes.push(applyFileFixes(file, items, applied));
+    if (writes.length === CONCURRENT_WRITES || inodes.has(inode)) await settleWrites();
+    inodes.add(inode);
+    writes.push(applyFileFixes(file, items, applied, inode, digest));
   }
   await settleWrites();
   return applied;
-}
-
-function inodeKey(file: string): string | undefined {
-  try {
-    const { dev, ino } = statSync(file);
-    return `${dev}:${ino}`;
-  } catch {
-    // applyFileFixes counts the fixes of a file it cannot read.
-    return undefined;
-  }
 }
 
 async function applyFileFixes(
   file: string,
   items: Diagnostic[],
   applied: AppliedFixes,
+  inode: string,
+  digest: string,
 ): Promise<void> {
-  let text: string;
   let original: Stats;
+  let text: string;
   try {
     original = statSync(file);
     text = readFileSync(file, "utf8");
   } catch {
-    // A rule can report a generated or deleted source location. Keep the
-    // finding reportable and account for unappliable edits instead of
-    // aborting the run while trying to apply a fix.
+    applied.skipped += planFixes(items, -1).skipped;
+    return;
+  }
+  if (`${original.dev}:${original.ino}` !== inode || sha256(text) !== digest) {
     applied.skipped += planFixes(items, -1).skipped;
     return;
   }

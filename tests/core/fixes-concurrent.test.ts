@@ -128,3 +128,17 @@ test("a failed write rejects the run and leaves no temporary files", async () =>
   expect(readFileSync(join(src, "file1.ts"), "utf8")).toBe("export const value = bad;\n");
   expect(readdirSync(src).sort()).toEqual(names);
 });
+
+test("an edit to a file waiting for a later batch survives", async () => {
+  const { root, src } = createProject(names);
+  const target = join(src, "file9.ts");
+  hooks.beforeReplace = () => {
+    hooks.beforeReplace = undefined;
+    writeFileSync(target, "export const value = edited;\n");
+  };
+
+  const result = await runFix(root);
+
+  expect(readFileSync(target, "utf8")).toBe("export const value = edited;\n");
+  expect(result.fixes).toEqual({ files: 9, edits: 9, skipped: 1 });
+});
