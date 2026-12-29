@@ -3,6 +3,7 @@ import { basename, dirname, resolve } from "pathe";
 import type { RuleCache, RuleDirEntry, RuleFileStat, RuleFileSystem } from "../primitives.js";
 import { ProjectCompilers, bindProjectCompilers } from "./project-typescript.js";
 import { textDigest } from "./cache-store-format.js";
+import { globProjectTree } from "./project-files.js";
 
 type EntryKind = "file" | "directory" | "symlink" | "other";
 
@@ -174,7 +175,9 @@ export class RuleInputs {
       // Boundary: glob ids are written as `cwd\0pattern\0...exclude`.
       const [cwd, pattern, ...exclude] = id.split("\0") as [string, string, ...string[]];
       try {
-        matches = globSync(pattern, { cwd, exclude }).map((match) => resolve(cwd, match));
+        matches =
+          globProjectTree(cwd, pattern, exclude) ??
+          globSync(pattern, { cwd, exclude }).map((match) => resolve(cwd, match));
       } catch {
         matches = [];
       }
