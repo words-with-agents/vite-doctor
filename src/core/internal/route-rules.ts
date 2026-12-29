@@ -2,6 +2,7 @@ import { defu } from "defu";
 import { resolve } from "pathe";
 import { createRouter, toRouteMatcher, type RouteMatcher } from "radix3";
 import type { ProjectInfo } from "../primitives.js";
+import { memoizeAnalysis } from "./script-index.js";
 
 // Route rules as Nitro applies them: the rules the Nuxt module records from Nitro's resolved
 // options, matched with Nitro's own matcher (radix3 `toRouteMatcher`) and merged with `defu`, most
@@ -44,6 +45,7 @@ interface Matcher {
 
 const ROUTE_RULES_GAP = "vite-doctor/nuxt-route-rules";
 const matchers = new WeakMap<object, Matcher>();
+const routesByFile: Parameters<typeof memoizeAnalysis>[0] = new WeakMap();
 
 export function resolvedRouteRulesForPath(
   project: RouteRulesProject,
@@ -61,15 +63,12 @@ export function pageRouteRules(project: RouteRulesProject, file: string): RouteR
   if (!manifest?.hasManifest || !manifest.isCurrent || !manifest.pages?.length)
     return { state: "unknown", reason: "no current Doctor manifest records the resolved pages" };
   if (manifest.routeRulePagesCurrent === false) return stalePageRules();
-  const target = samePath(project.root, file);
-  const routes = manifest.pages.flatMap((page) =>
-    page.file && page.path && samePath(project.root, page.file) === target ? [page.path] : [],
-  );
-  if (!routes.length) return { state: "absent" };
+  const routes = fileRoutes(project.root, file, manifest.pages, (page) => page.path);
+  if (!routes) return { state: "absent" };
   const matcher = routeRulesMatcher(project);
   if (!matcher) return unknownRules();
   const resolved: RouteRulesForRoute[] = [];
-  for (const route of new Set(routes)) {
+  for (const route of routes) {
     // Nuxt resolves nested pages relative to their parent, which the manifest does not record.
     if (!route.startsWith("/"))
       return { state: "unknown", reason: `the page route ${route} is nested under a parent page` };
@@ -96,18 +95,15 @@ export function handlerRouteRules(project: RouteRulesProject, file: string): Rou
       reason: "no current Doctor manifest records the server handlers Nitro resolved",
     };
   if (manifest.routeRulePagesCurrent === false) return stalePageRules();
-  const target = samePath(project.root, file);
-  const routes = manifest.resolvedServerHandlers.flatMap((handler) =>
-    !handler.middleware && handler.route && samePath(project.root, handler.file) === target
-      ? [handler.route]
-      : [],
+  const routes = fileRoutes(project.root, file, manifest.resolvedServerHandlers, (handler) =>
+    handler.middleware ? undefined : handler.route,
   );
-  if (!routes.length) return { state: "absent" };
+  if (!routes) return { state: "absent" };
   const matcher = routeRulesMatcher(project);
   if (!matcher) return unknownRules();
   return {
     state: "resolved",
-    routes: [...new Set(routes)].map((route) => ({
+    routes: [...routes].map((route) => ({
       route,
       ...match(matcher, nitroHandlerRulePath(route)),
     })),
@@ -281,6 +277,28 @@ function normalizeRouteRules(input: NitroRouteRules): NitroRouteRules {
   }
   if (input.cache === false || (input.swr === false && !input.cache)) rules.cache = false;
   return rules;
+}
+
+/** The routes `entries` give `file`. The entries are indexed once, not searched for every file. */
+function fileRoutes<T extends { file?: string }>(
+  root: string,
+  file: string,
+  entries: readonly T[],
+  routeOf: (entry: T) => string | undefined,
+): Set<string> | undefined {
+  const index = memoizeAnalysis(routesByFile, entries, [root], () => {
+    const byFile = new Map<string, Set<string>>();
+    for (const entry of entries) {
+      const route = routeOf(entry);
+      if (!entry.file || !route) continue;
+      const path = samePath(root, entry.file);
+      const routes = byFile.get(path);
+      if (routes) routes.add(route);
+      else byFile.set(path, new Set([route]));
+    }
+    return byFile;
+  });
+  return index.get(samePath(root, file));
 }
 
 function samePath(root: string, file: string) {
