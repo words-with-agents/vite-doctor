@@ -174,9 +174,18 @@ export function resolveNuxtCompatibility(
 
 export function nuxtServerInventory(directory: string): string[] {
   if (!existsSync(directory)) return [];
-  return readdirSync(directory, { recursive: true })
-    .map((entry) => String(entry).replaceAll("\\", "/"))
-    .sort();
+  const paths: string[] = [];
+  const list = (parent: string) => {
+    for (const entry of readdirSync(join(directory, parent), { withFileTypes: true })) {
+      // A handler at the project root would list every installed package.
+      if (entry.name === "node_modules") continue;
+      const path = parent ? `${parent}/${entry.name}` : entry.name;
+      paths.push(path);
+      if (entry.isDirectory()) list(path);
+    }
+  };
+  list("");
+  return paths.sort();
 }
 
 /** A manifest as read from disk: a hand-written one can omit `layers`. */
