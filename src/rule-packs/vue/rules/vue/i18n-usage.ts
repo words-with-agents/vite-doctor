@@ -45,8 +45,11 @@ export interface TranslationUsage {
   /** Translation calls, `<i18n-t>` keypaths, and `v-t` values, static or not. */
   references: number;
   keys: Set<string>;
-  /** Keys reachable through a static prefix, a template literal, or `tm()` of a subtree. */
-  patterns: RegExp[];
+  /**
+   * Keys reachable through a static prefix, a template literal, or `tm()` of a subtree, by the
+   * segment before a key's first dot. `undefined` holds patterns that do not fix that segment.
+   */
+  patterns: Map<string | undefined, RegExp[]>;
   /** String literals in source that may hold a key passed around before it reaches `t()`. */
   literals: Set<string>;
   firstFieldSeparators: Set<string>;
@@ -95,7 +98,7 @@ export function collectTranslationUsage(
     sourceFiles: 0,
     references: 0,
     keys: new Set(),
-    patterns: [],
+    patterns: new Map(),
     literals: new Set(),
     firstFieldSeparators: new Set(),
     dynamic: [],
@@ -129,11 +132,30 @@ export function collectTranslationUsage(
 }
 
 export function isKeyUsed(usage: TranslationUsage, key: string): boolean {
+  const segment = firstSegment(key);
   return (
     usage.keys.has(key) ||
     usage.literals.has(key) ||
-    usage.patterns.some((pattern) => pattern.test(key))
+    matchesPattern(usage, undefined, key) ||
+    (segment !== undefined && matchesPattern(usage, segment, key))
   );
+}
+
+function matchesPattern(usage: TranslationUsage, segment: string | undefined, key: string) {
+  return usage.patterns.get(segment)?.some((pattern) => pattern.test(key)) ?? false;
+}
+
+function addPattern(usage: TranslationUsage, prefix: string, source: string) {
+  const segment = firstSegment(prefix);
+  const pattern = new RegExp(source);
+  const patterns = usage.patterns.get(segment);
+  if (patterns) patterns.push(pattern);
+  else usage.patterns.set(segment, [pattern]);
+}
+
+function firstSegment(key: string): string | undefined {
+  const dot = key.indexOf(".");
+  return dot === -1 ? undefined : key.slice(0, dot);
 }
 
 function scanScriptFile(file: string, text: string, usage: TranslationUsage) {
@@ -296,12 +318,13 @@ function recordKeyArgument(
     if (parts.every((part) => typeof part === "string")) {
       const key = parts.join("");
       usage.keys.add(key);
-      if (kind === "tm") usage.patterns.push(new RegExp(`^${escapeRegExp(key)}\\.`));
+      if (kind === "tm") addPattern(usage, `${key}.`, `^${escapeRegExp(key)}\\.`);
     } else if (parts.every((part) => !part)) {
       dynamic = true;
     } else {
       const source = parts.map((part) => (part === null ? ".*" : escapeRegExp(part))).join("");
-      usage.patterns.push(new RegExp(`^${source}${kind === "tm" ? "(?:\\..*)?" : ""}$`));
+      const prefix = parts.slice(0, parts.indexOf(null)).join("");
+      addPattern(usage, prefix, `^${source}${kind === "tm" ? "(?:\\..*)?" : ""}$`);
     }
   }
   if (dynamic) usage.dynamic.push({ file, ...location });

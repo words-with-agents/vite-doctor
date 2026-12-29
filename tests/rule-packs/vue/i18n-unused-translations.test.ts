@@ -198,6 +198,53 @@ test("1d: template literal and concatenated keys with a static prefix mark the w
   expect(result.diagnostics[0]!.confidence).toBe("heuristic-high");
 });
 
+test("1d: a prefix matches its own first key segment, and one without a full segment matches any", async () => {
+  const result = await runVue({
+    "src/keys.ts": [
+      "t(`status.${id}`)",
+      "t(`a+b.${id}`)",
+      "t(`.lead.${id}`)",
+      "t(`flat${id}`)",
+      "t(`${id}.tail`)",
+      "t('split' + 'ted.' + id)",
+      "tm('menu')",
+      "tm(`tree.${id}`)",
+    ].join("\n"),
+    "locales/en.json": JSON.stringify(
+      Object.fromEntries(
+        [
+          "status.on",
+          "statuses.on",
+          "status",
+          "a+b.x",
+          "aab.x",
+          ".lead.x",
+          "lead.x",
+          "flat.x.y",
+          "flatter",
+          "any.tail",
+          "any.tails",
+          "splitted.x",
+          "split.x",
+          "menu.a.b",
+          "menus.a",
+          "tree.a.b",
+        ].map((key) => [key, "Text"]),
+      ),
+    ),
+  });
+
+  expect(reportedKeys(result)).toEqual([
+    "statuses.on",
+    "status",
+    "aab.x",
+    "lead.x",
+    "any.tails",
+    "split.x",
+    "menus.a",
+  ]);
+});
+
 test("1e: linked messages in locale values mark their target keys as used", async () => {
   const result = await runVue({
     "src/App.vue": `<template>{{ t('actions.saveAll') }} {{ t('actions.store') }} {{ t('actions.quoted') }}</template>`,
