@@ -345,7 +345,12 @@ async function withoutDiscovery<T>(
     if (!hook || !resolvers.has(plugin.name) || guarded.has(plugin)) continue;
     const handler = typeof hook === "function" ? hook : hook.handler;
     const resolveId: typeof handler = function (source, importer, options) {
-      const lookupOptions = doctorLookup.getStore()?.active ? { ...options, scan: true } : options;
+      const lookupOptions = doctorLookup.getStore()?.active
+        ? Object.create(Object.getPrototypeOf(options), {
+            ...Object.getOwnPropertyDescriptors(options),
+            scan: { value: true, enumerable: true, writable: true, configurable: true },
+          })
+        : options;
       return handler.call(this, source, importer, lookupOptions);
     };
     plugin.resolveId = typeof hook === "function" ? resolveId : { ...hook, handler: resolveId };
