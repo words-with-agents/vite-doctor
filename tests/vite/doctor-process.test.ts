@@ -13,16 +13,23 @@ import {
   type DoctorProcessLaunch,
 } from "../../src/doctor-process/client.ts";
 import {
+  connectSocket,
   doctorProcessPaths,
   protocolVersion,
   readDoctorProcessState,
   requestDoctorProcess,
+  sendMessage,
   type DoctorProcessResponse,
 } from "../../src/doctor-process/protocol.ts";
 import { serveDoctorProcess, type DoctorProcessServer } from "../../src/doctor-process/server.ts";
 import { watchDoctorRuns } from "../../src/doctor-process/watch.ts";
 
-const runs = vi.hoisted(() => ({ active: 0, max: 0 }));
+const runs = vi.hoisted(() => ({
+  active: 0,
+  max: 0,
+  held: undefined as Promise<void> | undefined,
+  finishing: undefined as (() => void) | undefined,
+}));
 
 vi.mock("../../src/cli-main.ts", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../src/cli-main.ts")>();
@@ -31,8 +38,11 @@ vi.mock("../../src/cli-main.ts", async (importOriginal) => {
     async main(...args: Parameters<typeof original.main>) {
       runs.max = Math.max(runs.max, ++runs.active);
       try {
-        return await original.main(...args);
+        const code = await original.main(...args);
+        await runs.held;
+        return code;
       } finally {
+        runs.finishing?.();
         runs.active--;
       }
     },
@@ -46,6 +56,8 @@ afterEach(async () => {
   for (const launcher of launchers.splice(0)) await launcher.stopAll();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   delete process.env.VITE_DOCTOR_SERVER_IDLE_MS;
+  runs.held = undefined;
+  runs.finishing = undefined;
 });
 
 test("a Doctor Run starts the Doctor process once and reuses it", async () => {
@@ -201,11 +213,7 @@ test("concurrent clients share one Doctor process and its runs never overlap", a
   const args = [".", "--format", "json"];
   await viaProcess(launcher, args, root);
   const state = readDoctorProcessState(doctorProcessPaths(root))!;
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined,
-    ),
-  );
+  const env = stringEnvironment();
 
   // Clients in one process would share process.stdout, so these talk to the socket directly.
   runs.max = 0;
@@ -228,6 +236,49 @@ test("concurrent clients share one Doctor process and its runs never overlap", a
   expect(runs.max).toBe(1);
   const cache = await captured(() => main(["cache", "status", "--format", "json"], root));
   expect(JSON.parse(cache.stdout)).toMatchObject({ exists: true, compatible: true });
+});
+
+test("a queued run is skipped once its client has left", async () => {
+  const root = await fixture(viteErrorFixture());
+  const launcher = inProcessLauncher();
+  const args = [".", "--format", "json"];
+  const direct = await viaProcess(launcher, args, root);
+  const state = readDoctorProcessState(doctorProcessPaths(root))!;
+  const request = {
+    kind: "run",
+    token: state.token,
+    key: state.key,
+    root,
+    cwd: root,
+    args,
+    env: stringEnvironment(),
+  } as const;
+  const queued = async (count: number) => {
+    const deadline = Date.now() + 10_000;
+    while ((await doctorProcessStatus(root)).activity?.queued !== count) {
+      if (Date.now() > deadline) throw new Error(`Never saw ${count} queued runs`);
+    }
+  };
+
+  // Holds the first run until the others wait behind it.
+  const release = Promise.withResolvers<void>();
+  runs.held = release.promise;
+  const first = requestDoctorProcess(state, request);
+  await queued(1);
+  const leaving = await Promise.all([0, 1, 2].map(() => connectSocket(state.socket)));
+  for (const socket of leaving) await sendMessage(socket, request);
+  await queued(4);
+  const last = requestDoctorProcess(state, request);
+  await queued(5);
+  // Leaves in the same turn the first run ends, before the server can hear of it.
+  runs.finishing = () => {
+    for (const socket of leaving) socket.destroy();
+  };
+  release.resolve();
+
+  expect(decode(await first)).toEqual(direct);
+  expect(decode(await last)).toEqual(direct);
+  expect(await doctorProcessStatus(root)).toMatchObject({ activity: { runs: 3, queued: 0 } });
 });
 
 test("the Doctor process never loads executable config, even after a trusted run", async () => {
@@ -403,6 +454,14 @@ async function viaProcess(
     if (code === undefined) throw new Error(`Doctor process did not serve ${args.join(" ")}`);
     return code;
   });
+}
+
+function stringEnvironment(): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(process.env).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined,
+    ),
+  );
 }
 
 function decode(response: DoctorProcessResponse) {

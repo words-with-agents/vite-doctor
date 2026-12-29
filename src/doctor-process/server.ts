@@ -148,13 +148,16 @@ export async function serveDoctorProcess(
     }
     clearTimeout(idleTimer);
     await engine
-      .enqueue(async () => {
-        const { main } = await import("../cli-main.js");
-        const result = await captureRun(request.env, () =>
-          main(request.args, request.cwd, { affectedFiles: request.affectedFiles }),
-        );
-        await reply({ kind: "output", ...result }).catch(() => {});
-      })
+      .enqueue(
+        async () => {
+          const { main } = await import("../cli-main.js");
+          const result = await captureRun(request.env, () =>
+            main(request.args, request.cwd, { affectedFiles: request.affectedFiles }),
+          );
+          await reply({ kind: "output", ...result }).catch(() => {});
+        },
+        () => socket.writable,
+      )
       .catch(async (error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
         await reply({ kind: "error", message }).catch(() => {});
