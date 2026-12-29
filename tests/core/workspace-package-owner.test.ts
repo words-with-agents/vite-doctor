@@ -2,7 +2,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "pathe";
 import { expect, test } from "vite-plus/test";
-import { owningWorkspacePackage } from "../../src/core/internal/workspace-packages.ts";
+import type { ProjectInfo } from "../../src/core/index.ts";
+import {
+  owningWorkspacePackage,
+  workspacePackageOfFile,
+} from "../../src/core/internal/workspace-packages.ts";
 import { runViteDoctor } from "../../src/doctor.ts";
 import { createMigrationReport } from "../../src/migration.ts";
 
@@ -22,6 +26,28 @@ test.each([
 ])("%s belongs to %s", (path, owner) => {
   expect(owningWorkspacePackage(packages, path)).toBe(owner);
   expect(owningWorkspacePackage(packages.toReversed(), path)).toBe(owner);
+});
+
+test("reads the workspace packages once for each file of a run", () => {
+  let reads = 0;
+  const counted = packages.map(({ root }) => ({
+    get root() {
+      reads++;
+      return root;
+    },
+  }));
+  const project = (workspacePackages: unknown) =>
+    ({ root: "/repo", workspacePackages }) as ProjectInfo;
+
+  expect(workspacePackageOfFile(project(counted), "/repo/a/n/x.ts")).toBe("a/n");
+  const first = reads;
+  // Another view of the same run shares its packages.
+  expect(workspacePackageOfFile(project(counted), "/repo/a/n/x.ts")).toBe("a/n");
+  expect(reads).toBe(first);
+
+  expect(workspacePackageOfFile(project(counted), "/repo/ab/x.ts")).toBe("ab");
+  expect(workspacePackageOfFile(project([{ root: "." }]), "/repo/a/n/x.ts")).toBe(".");
+  expect(workspacePackageOfFile(project(undefined), "/repo/a/n/x.ts")).toBe(".");
 });
 
 const vueManifest = JSON.stringify({ dependencies: { vue: "^3.5.0" } });

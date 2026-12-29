@@ -5,7 +5,7 @@ import { readExportedNuxtOption } from "../../../../core/internal/nuxt-config.js
 import { parseScript } from "../../../../core/internal/script.js";
 import {
   nuxtInventoryOwner,
-  owningWorkspacePackage,
+  workspacePackageOfFile,
 } from "../../../../core/internal/workspace-packages.js";
 import { workspaceViewRoot } from "../../../../core/internal/workspace-nuxt.js";
 import { diagnostics } from "../../diagnostics.js";
@@ -67,8 +67,7 @@ export const noIslandDisabledPluginDependency = createRule({
           const explicit = explicitPluginCandidates(ctx, root, sources);
           const candidates = [...sources].filter(
             (file) =>
-              owningWorkspacePackage(packages, relative(ctx.project.root, file)) === owner ||
-              explicit.paths.has(file),
+              workspacePackageOfFile(ctx.project, file) === owner || explicit.paths.has(file),
           );
           const plugins = readPlugins(ctx, candidates);
           if (

@@ -1,7 +1,6 @@
-import { join, relative, resolve } from "pathe";
+import { join, resolve } from "pathe";
 import type { RuleContext, ScriptAstNode } from "../../../core/index.js";
 import { hasNode, memberName, type Node } from "../../../core/ast.js";
-import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
 import { loadVueCompilerSfc } from "../../../core/internal/lazy-parsers.js";
 import { readExportedNuxtOption } from "../../../core/internal/nuxt-config.js";
 import {
@@ -17,7 +16,7 @@ import {
   resolveConst,
   staticConfig,
 } from "../../../core/internal/static-config.js";
-import { owningWorkspacePackage } from "../../../core/internal/workspace-packages.js";
+import { workspacePackageOfFile } from "../../../core/internal/workspace-packages.js";
 import { walkScriptLocal } from "../../../core/rule-authoring.js";
 import { ownerRoot } from "./inventory.js";
 
@@ -135,7 +134,6 @@ function isVueApp(scope: ScriptScope, input: Node): boolean {
 }
 
 function hasDarkClassSetter(ctx: RuleContext, cwd: string, owner: string): boolean {
-  const packages = projectWorkspacePackages(ctx.project);
   const viteUi = viteUiColorModeEnabled(ctx, cwd);
   return ctx.fs
     .glob("**/*.{vue,js,mjs,cjs,jsx,ts,mts,cts,tsx}", {
@@ -146,8 +144,7 @@ function hasDarkClassSetter(ctx: RuleContext, cwd: string, owner: string): boole
       ],
     })
     .some((file) => {
-      if (owningWorkspacePackage(packages, relative(ctx.project.root, file)) !== owner)
-        return false;
+      if (workspacePackageOfFile(ctx.project, file) !== owner) return false;
       const text = ctx.fs.readText(file);
       if (
         viteUi &&
