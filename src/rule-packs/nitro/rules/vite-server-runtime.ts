@@ -21,7 +21,6 @@ import {
   type WrapperSet,
 } from "../../../core/ast.js";
 import type { RuleContext } from "../../../core/index.js";
-import { projectWorkspacePackages } from "../../../core/internal/applicability.js";
 import {
   analyzeScript,
   scopeDialect,
@@ -29,7 +28,7 @@ import {
 } from "../../../core/internal/script-scope.js";
 import { parseScriptResult } from "../../../core/internal/script.js";
 import { isRecord } from "../../../core/internal/utils.js";
-import { owningWorkspacePackage } from "../../../core/internal/workspace-packages.js";
+import { workspacePackageOfFile } from "../../../core/internal/workspace-packages.js";
 import {
   isModuleReference,
   isPackageRuntimeSource,
@@ -52,10 +51,9 @@ export function isViteServerRuntime(ctx: RuleContext, owner: OwningPackage): boo
   const cached = ctx.cache.get<Set<string>>(key);
   if (cached) return cached.has(ctx.file.path);
 
-  const packages = projectWorkspacePackages(ctx.project);
   const isOwnedSource = (file: string) => {
     const path = relative(owner.dir, file);
-    const root = owningWorkspacePackage(packages, relative(ctx.project.root, file));
+    const root = workspacePackageOfFile(ctx.project, file);
     return (
       path !== ".." &&
       !path.startsWith("../") &&

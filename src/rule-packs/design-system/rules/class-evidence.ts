@@ -15,7 +15,7 @@ import { isRecord } from "../../../core/internal/utils.js";
 import { toPosixPath } from "../../../core/project-paths.js";
 import {
   nuxtInventoryOwner,
-  owningWorkspacePackage,
+  workspacePackageOfFile,
 } from "../../../core/internal/workspace-packages.js";
 import { walkScriptLocal } from "../../../core/rule-authoring.js";
 import { readNuxtAppSourceDirectory } from "../../nuxt/rules/nuxt/app-source-directory.js";
@@ -61,9 +61,7 @@ async function collectProjectClasses(
   const files = (pattern: string) =>
     ctx.fs
       .glob(pattern, { cwd, exclude: sourceExclude })
-      .filter(
-        (file) => owningWorkspacePackage(packages, relative(ctx.project.root, file)) === owner,
-      );
+      .filter((file) => workspacePackageOfFile(ctx.project, file) === owner);
   const isNuxt =
     packages.find(({ root }) => root === owner)?.framework === "nuxt" ||
     files("nuxt.config.{ts,mts,cts,js,mjs,cjs}").length > 0;
@@ -154,7 +152,7 @@ async function collectProjectClasses(
     if (target) visitCss(target);
   }
   for (const entry of decks) {
-    if (owningWorkspacePackage(packages, relative(ctx.project.root, entry)) !== owner) return null;
+    if (workspacePackageOfFile(ctx.project, entry) !== owner) return null;
     for (const sheet of ["style.css", "styles.css", "styles/index.css"])
       visitCss(join(dirname(entry), sheet));
   }
