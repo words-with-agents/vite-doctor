@@ -56,6 +56,7 @@ export const noSelfFulfillingExpect = createRule({
     includeTestFiles: true,
     requires: { script: true },
     docsUrl: "https://vitest.dev/api/expect.html",
+    prefilter: { names: ["expect"] },
   },
   create(ctx) {
     return {

@@ -2,11 +2,13 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vite-plus/test";
+import type { RuleContext } from "../../../src/core/index.ts";
 import { runProjectFixture } from "../../../src/core/testkit.ts";
 import {
   noAssertionlessTest,
   noSelfFulfillingExpect,
 } from "../../../src/rule-packs/vitest/index.ts";
+import { mayRegisterTests } from "../../../src/rule-packs/vitest/test-calls.ts";
 
 async function codes(source: string, extra: Record<string, string> = {}) {
   const result = await runProjectFixture({
@@ -494,6 +496,87 @@ test.runIf(false)('not run', callback)
 `),
     ).toEqual(Array(5).fill("VITEST0003"));
   });
+});
+
+describe("files that register no test", () => {
+  const global = "'empty', () => {}";
+  test.each([
+    ["global call", `it(${global})`],
+    ["global with a comment and line break", `it /* why */\n(${global})`],
+    ["global line comment", `it // why\n.only(${global})`],
+    ["split chain", `test\n  .\n  concurrent\n  .only(${global})`],
+    ["comment inside a chain", `it. /* why */ each([1])(${global})`],
+    ["computed modifier", `it["only"](${global})`],
+    ["optional call", `it?.(${global})`],
+    ["type arguments", `it<object>(${global})`],
+    ["non-null", `it!(${global})`],
+    ["parenthesized", `(it)(${global})`],
+    ["asserted", `(it as any)(${global})`],
+    ["checked with satisfies", `(it satisfies unknown)(${global})`],
+    ["angle assertion", `(<any>it)(${global})`],
+    ["tagged each", `it.each\`a\n\${1}\`(${global})`],
+    ["spread result", `run(...it(${global}))`],
+    ["escaped global", String.raw`\u0069t(${global})`],
+    ["braced escape", String.raw`i\u{0074}(${global})`],
+    ["escaped modifier", String.raw`it.\u006fnly(${global})`],
+    ["alias", `import { it as check } from 'vitest'\ncheck(${global})`],
+    ["string import name", `import { "test" as check } from 'vitest'\ncheck(${global})`],
+    ["vite-plus alias", `import { test as check } from 'vite-plus/test'\ncheck(${global})`],
+    ["escaped source", String.raw`import { it as check } from 'v\x69test'` + `\ncheck(${global})`],
+    ["namespace", `import * as v from 'vitest'\nv.test(${global})`],
+    ["computed namespace", `import * as v from 'vitest'\nv["it"].only(${global})`],
+  ])("still reports a %s in a file with an ordinary name", async (_name, source) => {
+    const result = await runProjectFixture({
+      dependencies: { vitest: "^3.0.0" },
+      rules: [noAssertionlessTest],
+      files: { "src/checks.ts": source },
+    });
+    expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["VITEST0003"]);
+  });
+
+  test("still reports a Vue file whose setup script registers a test", async () => {
+    const result = await runProjectFixture({
+      dependencies: { vitest: "^3.0.0", vue: "^3.5.0" },
+      rules: [noAssertionlessTest],
+      files: {
+        "src/Checks.vue": `<script lang="ts">\nexport const a = 1\n</script>\n<script setup lang="ts">\nit(${global})\n</script>\n`,
+      },
+    });
+    expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["VITEST0003"]);
+  });
+
+  test.each([
+    ["// Reads it. Then writes it, if it is there.\nexport const a = 1", false],
+    ["export const matches = (value: string) => /a/.test(value)", false],
+    ["export const item = await visit(latest)", false],
+    ["it('a', () => {})", true],
+  ])("analyzes %j only when it could register a test", (text, expected) => {
+    const ctx = { file: { text } } as RuleContext;
+    expect(mayRegisterTests(ctx)).toBe(expected);
+  });
+
+  test.each([
+    ["alias", "import { expect as check } from 'vitest'\ncheck(1).toBe(1)"],
+    ["namespace", "import * as v from 'vitest'\nv.expect(1).toBe(1)"],
+    [
+      "escaped name",
+      String.raw`import { e\u0078pect as check } from 'vitest'` + "\ncheck(1).toBe(1)",
+    ],
+    [
+      "test context",
+      "import { it as check } from 'vitest'\ncheck('a', (t) => t.expect(1).toBe(1))",
+    ],
+  ])(
+    "still reports a self-fulfilling %s in a file with an ordinary name",
+    async (_name, source) => {
+      const result = await runProjectFixture({
+        dependencies: { vitest: "^3.0.0" },
+        rules: [noSelfFulfillingExpect],
+        files: { "src/checks.ts": source },
+      });
+      expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["VITEST0004"]);
+    },
+  );
 });
 
 describe("VITEST0004 self-fulfilling expects", () => {

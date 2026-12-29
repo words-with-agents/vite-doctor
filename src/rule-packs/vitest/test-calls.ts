@@ -11,7 +11,13 @@ import {
   type NodeOf,
 } from "../../core/ast.js";
 import type { RuleContext } from "../../core/index.js";
-import { fileScriptScope, perFile, type ScriptScope } from "../../core/internal/script-scope.js";
+import {
+  fileScriptScope,
+  perFile,
+  scriptMayName,
+  type ScriptScope,
+} from "../../core/internal/script-scope.js";
+import { namePattern } from "../../core/rule-authoring.js";
 import { binding, resolveFunction, vitestApi } from "./bindings.js";
 
 interface TestCase {
@@ -22,6 +28,20 @@ interface TestCase {
 
 const MODIFIERS = new Set(["concurrent", "sequential", "only", "skip", "todo", "fails"]);
 const FACTORIES = new Set(["each", "for", "skipIf", "runIf"]);
+
+// A registration imports its API, or starts from a global that is called, chained or type-wrapped.
+// The lookbehinds keep `...it()` and drop `pattern.test()`. A chained name that has an escape passes.
+const TEST_REGISTRATION = new RegExp(
+  [
+    namePattern(["vitest", "vite-plus/test"]).source,
+    `(?<![\\w$]|(?<!\\.\\.)\\.)(?:${namePattern(["it", "test"]).source})\\s*(?:[(\\[<\`!?)/]|\\.\\s*(?:/|\\w*\\\\|${[...MODIFIERS, ...FACTORIES].join("|")})|(?:as|satisfies)\\b)`,
+  ].join("|"),
+);
+
+/** False only when the script text proves that `testAnalysis` finds no test. */
+export function mayRegisterTests(ctx: RuleContext): boolean {
+  return scriptMayName(ctx, TEST_REGISTRATION);
+}
 
 export function testAnalysis(ctx: RuleContext) {
   return perFile(ctx, "vitest-test-analysis", () => {

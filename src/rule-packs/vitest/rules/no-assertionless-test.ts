@@ -11,7 +11,7 @@ import {
 } from "../../../core/ast.js";
 import { escapesCatch, hasDoneCallback, isSingleAwaitedCall, mayAssert } from "../assertions.js";
 import { binding, resolveFunction, vitestApi } from "../bindings.js";
-import { testAnalysis } from "../test-calls.js";
+import { mayRegisterTests, testAnalysis } from "../test-calls.js";
 import { report } from "./shared.js";
 
 const ruleId = "vitest/tests/no-assertionless-test";
@@ -64,7 +64,7 @@ export const noAssertionlessTest = createRule({
   create(ctx) {
     return {
       Program() {
-        if (TYPE_TEST_FILE.test(ctx.file.path)) return;
+        if (TYPE_TEST_FILE.test(ctx.file.path) || !mayRegisterTests(ctx)) return;
         const analysis = testAnalysis(ctx);
         if (!analysis?.cases.length || assertsInHooks(analysis.scope.ast.body, analysis)) return;
         const covered = new Map<FunctionNode, boolean>();
