@@ -204,42 +204,10 @@ async function captureNitroHandlers(state: SetupState, nitro: NitroInstanceView)
         middleware: handler.middleware,
       };
     });
-  // Nitro expands wildcard handlers for cached route rules in its virtual handlers module.
-  const rules = Object.entries(nitro.options.routeRules ?? {});
-  const wildcard = /\/\*\*.*$/;
-  for (const [path, rule] of rules) {
-    if (
-      !rule.cache &&
-      !rules.some(
-        ([route, parent]) =>
-          parent.cache &&
-          wildcard.test(route) &&
-          path.startsWith(`${route.replace(wildcard, "")}/`),
-      )
-    )
-      continue;
-    if (
-      evidence.resolvedServerHandlers.some(
-        (handler) => !handler.middleware && handler.route === path,
-      )
-    )
-      continue;
-    const matching = evidence.resolvedServerHandlers
-      .map((handler, index) => ({ handler, index }))
-      .find(
-        ({ handler }) =>
-          !handler.middleware &&
-          handler.route &&
-          wildcard.test(handler.route) &&
-          path.startsWith(`${handler.route.replace(wildcard, "")}/`),
-      );
-    if (matching)
-      evidence.resolvedServerHandlers.splice(matching.index, 0, {
-        ...matching.handler,
-        route: path,
-        synthetic: true,
-      });
-  }
+  evidence.resolvedServerHandlers = expandCachedWildcards(
+    evidence.resolvedServerHandlers,
+    nitro.options.routeRules ?? {},
+  );
   const directories = new Set<string>([
     resolve(nuxt.options.rootDir, host.options.serverDir ?? "server"),
     ...(host.options._layers ? getLayerDirectories(nuxt).map((layer) => layer.server) : []),
@@ -258,6 +226,67 @@ async function captureNitroHandlers(state: SetupState, nitro: NitroInstanceView)
     [...directories].map((directory) => [directory, nuxtServerInventory(directory)]),
   );
   await writeManifest(nuxt, evidence);
+}
+
+type ServerHandler = NonNullable<SetupState["evidence"]["resolvedServerHandlers"]>[number];
+
+type HandlerEntry = {
+  handler: ServerHandler;
+  /** The position of the registered handler this entry sits at or in front of. */
+  position: number;
+  previous: HandlerEntry | undefined;
+};
+
+/**
+ * Nitro expands wildcard handlers for cached route rules in its virtual handlers module: each path
+ * goes right before the first wildcard that serves it, which can be one added by an earlier rule.
+ */
+function expandCachedWildcards(
+  handlers: ServerHandler[],
+  routeRules: NonNullable<NitroInstanceView["options"]["routeRules"]>,
+): ServerHandler[] {
+  const wildcard = /\/\*\*.*$/;
+  const rules = Object.entries(routeRules);
+  const cachedBases = new Set(
+    rules
+      .filter(([route, rule]) => rule.cache && wildcard.test(route))
+      .map(([route]) => route.replace(wildcard, "")),
+  );
+  const exact = new Set<string | undefined>();
+  const wildcards = new Map<string, HandlerEntry>();
+  let last: HandlerEntry | undefined;
+  for (const [position, handler] of handlers.entries()) {
+    last = { handler, position, previous: last };
+    if (handler.middleware) continue;
+    exact.add(handler.route);
+    if (!handler.route || !wildcard.test(handler.route)) continue;
+    const base = handler.route.replace(wildcard, "");
+    if (!wildcards.has(base)) wildcards.set(base, last);
+  }
+  for (const [path, rule] of rules) {
+    if (exact.has(path)) continue;
+    let cached = Boolean(rule.cache);
+    let match: HandlerEntry | undefined;
+    // An added wildcard precedes every shorter one at its position, so the longest base wins a tie.
+    for (let end = path.lastIndexOf("/"); end >= 0; end = path.lastIndexOf("/", end - 1)) {
+      const base = path.slice(0, end);
+      cached ||= cachedBases.has(base);
+      const entry = wildcards.get(base);
+      if (entry && (!match || entry.position < match.position)) match = entry;
+      if (end === 0) break;
+    }
+    if (!cached || !match) continue;
+    const added: HandlerEntry = {
+      handler: { ...match.handler, route: path, synthetic: true },
+      position: match.position,
+      previous: match.previous,
+    };
+    match.previous = added;
+    if (wildcard.test(path)) wildcards.set(path.replace(wildcard, ""), added);
+  }
+  const expanded: ServerHandler[] = [];
+  for (let entry = last; entry; entry = entry.previous) expanded.push(entry.handler);
+  return expanded.reverse();
 }
 
 async function capturePagesResolved(state: SetupState, pages: NuxtPage[]) {

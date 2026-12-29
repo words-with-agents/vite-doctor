@@ -1180,6 +1180,74 @@ test("Nuxt captures cached wildcard overlaps and nested cache exclusions", async
   });
 });
 
+test("Nuxt keeps Nitro's order for overlapping cached wildcards after the rules change", async () => {
+  await withFixture({}, {}, async (root) => {
+    const hooks = new Map<string, (payload?: any) => unknown>();
+    const nitroHooks = new Map<string, () => unknown>();
+    await nuxtDoctorModule({}, {
+      _version: "4.5.1",
+      options: { rootDir: root, srcDir: "app", buildDir: ".nuxt", modules: [] },
+      hook: (name: string, callback: (payload?: any) => unknown) => hooks.set(name, callback),
+      async callHook() {},
+    } as any);
+    const cache = { maxAge: 60 };
+    const nitro = {
+      options: {
+        preset: "node-server",
+        handlers: [
+          { handler: join(root, "log.ts"), route: "/docs/**", middleware: true },
+          { handler: join(root, "dev.ts"), route: "/docs/**", env: "dev" },
+          { handler: join(root, "exact.ts"), route: "/docs/exact" },
+          { handler: join(root, "guide.ts"), route: "/docs/guide/**" },
+          { handler: join(root, "all.ts"), route: "/**:slug" },
+          { handler: join(root, "late.ts"), route: "/docs/api/**" },
+        ],
+        routeRules: {
+          "/docs/api/v1/**": { cache },
+          "/docs/**": { cache },
+          "/docs/api/v1/users": { redirect: "/users" },
+          "/docs/guide/start": {},
+          "/docs/exact": { cache },
+          "/docs/api/**:page": { cache },
+          "/docs/api/list": { cache },
+          "/docsearch": { redirect: "/search" },
+        } as Record<string, object>,
+      },
+      scannedHandlers: [],
+      hooks: { hook: (name: string, callback: () => unknown) => nitroHooks.set(name, callback) },
+    };
+    const handlers = () =>
+      JSON.parse(
+        readFileSync(join(root, ".nuxt/doctor.manifest.json"), "utf8"),
+      ).resolvedServerHandlers.map((handler: any) => [handler.route, handler.file]);
+    await hooks.get("nitro:init")!(nitro);
+    expect(handlers()).toEqual([
+      ["/docs/**", "log.ts"],
+      ["/docs/exact", "exact.ts"],
+      ["/docs/guide/start", "guide.ts"],
+      ["/docs/guide/**", "guide.ts"],
+      ["/docs/api/v1/users", "all.ts"],
+      ["/docs/api/v1/**", "all.ts"],
+      ["/docs/api/list", "all.ts"],
+      ["/docs/api/**:page", "all.ts"],
+      ["/docs/**", "all.ts"],
+      ["/**:slug", "all.ts"],
+      ["/docs/api/**", "late.ts"],
+    ]);
+
+    nitro.options.routeRules = { "/docs/api/list": { cache }, "/docs/guide/start": {} };
+    await nitroHooks.get("compiled")!();
+    expect(handlers()).toEqual([
+      ["/docs/**", "log.ts"],
+      ["/docs/exact", "exact.ts"],
+      ["/docs/guide/**", "guide.ts"],
+      ["/docs/api/list", "all.ts"],
+      ["/**:slug", "all.ts"],
+      ["/docs/api/**", "late.ts"],
+    ]);
+  });
+});
+
 test("Nuxt expands cached routes using the first registered wildcard handler", async () => {
   await withFixture({}, {}, async (root) => {
     const hooks = new Map<string, (payload?: any) => unknown>();
