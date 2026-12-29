@@ -103,3 +103,13 @@ test("infers module syntax independently of the file extension", () => {
     parseScriptSync("/src/guard.js", "export default 1", { sourceType: "script" }).errors,
   ).not.toHaveLength(0);
 });
+
+test("parses an entry with thousands of imports", () => {
+  const entry = Array.from(
+    { length: 4000 },
+    (_, index) =>
+      `import { list${index}, Store${index} } from "./m${index}";\nconsole.log(list${index}(3), new Store${index}().add(1).total);`,
+  ).join("\n");
+
+  expect(parseScriptSync("/src/main.ts", entry, { lang: "ts" }).program.body).toHaveLength(8000);
+});

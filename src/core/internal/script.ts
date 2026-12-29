@@ -12,7 +12,7 @@ export function parseScriptSync(
 ): ParseResult {
   options = { sourceType: "unambiguous", ...options };
   rawTransfer ??= rawTransferSupported();
-  if (rawTransfer) {
+  if (rawTransfer && fitsRawTransfer(source)) {
     try {
       return parseSync(file, source, { ...options, rawTransfer: true });
     } catch {
@@ -22,6 +22,19 @@ export function parseScriptSync(
     }
   }
   return parseSync(file, source, options);
+}
+
+// Raw transfer reserves room in its 2 GiB buffer for every import declaration times every imported
+// name, and aborts the process when that runs out. An abort cannot be caught, so a source that could
+// reach it, counting a name for every two characters, takes the JSON transfer path.
+const RAW_TRANSFER_IMPORT_BUDGET = 16_000_000;
+
+function fitsRawTransfer(source: string): boolean {
+  if (source.length ** 2 <= RAW_TRANSFER_IMPORT_BUDGET) return true;
+  let imports = 0;
+  for (let at = source.indexOf("import"); at !== -1; at = source.indexOf("import", at + 6))
+    imports++;
+  return imports * source.length <= RAW_TRANSFER_IMPORT_BUDGET;
 }
 
 export function parseScript(
