@@ -84,7 +84,7 @@ export function agentLayout(
         if (!state.header) return [];
         return [
           {
-            ...part.head(hints[index], part.rows.length - state.rows),
+            ...part.head(hints[index], part.budget.rows.length - state.rows),
             diagnostics: state.detail ? part.details : part.rows.slice(0, state.rows),
           },
         ];
@@ -275,10 +275,8 @@ function agentGroupPart(
     more: hint && (plugin ? pluginHint(hint) : hint === "full" ? undefined : cliHint(hint)),
     rowsHidden: rowsHidden || undefined,
   });
-  const rows = group.diagnostics.map((diagnostic) => agentRow(result, diagnostic));
-  const details = group.diagnostics.map((diagnostic) => agentDetail(result, diagnostic));
-  const rowCosts = rows.map(jsonItemSize);
-  const detailSize = agentDetailSize(details, maxChars);
+  const rows = itemsWithin(group.diagnostics, maxChars, (item) => agentRow(result, item));
+  const details = itemsWithin(group.diagnostics, maxChars, (item) => agentDetail(result, item));
   const completeHeader = JSON.stringify({ ...head(undefined, 0), diagnostics: [] });
   const budget: BudgetGroup = {
     tier: SEVERITIES.indexOf(group.severity),
@@ -286,19 +284,38 @@ function agentGroupPart(
       ...head({ rules: group.ruleId, full: true }, count),
       diagnostics: [],
     }),
-    rows: rowCosts,
-    detail: detailSize + 1 - rowCosts.reduce((sum, row) => sum + row, 0),
+    rows: rows.costs,
+    detail: details.size - rows.size,
   };
-  return { head, rows, details, completeSize: completeHeader.length + detailSize, budget };
+  return {
+    head,
+    rows: rows.items,
+    details: details.items,
+    completeSize: completeHeader.length + details.size - 1,
+    budget,
+  };
 }
 
-function agentDetailSize(details: object[], maxChars: number): number {
+/**
+ * Serializes Diagnostics until their total size passes `maxChars`. The plan stops before it reaches
+ * a later one, so those only count, at an infinite cost.
+ */
+function itemsWithin(
+  diagnostics: Diagnostic[],
+  maxChars: number,
+  serialize: (diagnostic: Diagnostic) => object,
+) {
+  const items: object[] = [];
+  const costs = Array.from(diagnostics, () => Infinity);
   let size = 0;
-  for (const [index, detail] of details.entries()) {
-    size += JSON.stringify(detail).length + (index === 0 ? 0 : 1);
-    if (size > maxChars) return Infinity;
+  for (const [index, diagnostic] of diagnostics.entries()) {
+    const item = serialize(diagnostic);
+    items.push(item);
+    costs[index] = jsonItemSize(item);
+    size += costs[index];
+    if (size > maxChars) break;
   }
-  return size;
+  return { items, costs, size };
 }
 
 function agentLocation(result: DoctorRunResult, diagnostic: Diagnostic) {
