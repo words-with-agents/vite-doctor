@@ -1,7 +1,7 @@
 import module from "node:module";
 import { parentPort, workerData } from "node:worker_threads";
 import type {
-  SurfaceReportInput,
+  SurfaceRunInput,
   SurfaceWorkerMessage,
   SurfaceWorkerResolution,
 } from "./plugin-run.js";
@@ -29,8 +29,8 @@ try {
   const { runSurfaceDoctor } = await import("./plugin-run.js");
   deferStoreWrites();
   const outcome = await runSurfaceDoctor(
-    // The plugin starts this worker with the Surface Report input; Node types workerData as any.
-    workerData as SurfaceReportInput,
+    // The plugin starts this worker with the Doctor Run input; Node types workerData as any.
+    workerData as SurfaceRunInput,
     [],
     (source, importer) => {
       const request = nextRequest++;

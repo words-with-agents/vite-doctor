@@ -3,7 +3,7 @@ import type { BuildEnvironment, Environment, ResolvedConfig } from "vite";
 import type { DoctorConfig, DoctorExtensionInput, DoctorPluginApi } from "./core/index.js";
 import { selectDoctorPresentation } from "./core/internal/agent-runtime.js";
 import type { ViteDoctorSurfaceOptions } from "./plugin.js";
-import type { SurfaceReportInput, SurfaceRunInput } from "./plugin-run.js";
+import type { SurfaceRunInput } from "./plugin-run.js";
 import type { ViteBuildEvidence } from "./rule-packs/vite/rules/build-evidence.js";
 
 export type BuildTarget = Pick<BuildEnvironment, "name" | "config">;
@@ -35,7 +35,7 @@ function environmentOptions(config: HookConfig, name: string): HookEnvironmentOp
 
 const nuxtAppSources = new WeakMap<HookConfig, { root: string; appDir: string }>();
 
-export async function withHostPresentation(input: SurfaceRunInput): Promise<SurfaceReportInput> {
+export async function withHostPresentation(input: SurfaceRunInput): Promise<SurfaceRunInput> {
   const { format, reader } = selectDoctorPresentation(input.options.format);
   return { ...input, presentation: { format, reader } };
 }

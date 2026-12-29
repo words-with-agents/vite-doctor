@@ -13,7 +13,7 @@ import {
 } from "vite";
 import { expect, test, vi } from "vite-plus/test";
 import type { DoctorExtension } from "../../src/extension.ts";
-import type { SurfaceReportInput } from "../../src/plugin-run.ts";
+import type { SurfaceRunInput } from "../../src/plugin-run.ts";
 import { doctor, type ViteDoctorSurfaceOptions } from "../../src/plugin.ts";
 import { stubReaderEnv } from "../report-reader-env.ts";
 import { withFixture } from "../rule-packs/nuxt/nuxt-modern-rules-fixture.ts";
@@ -277,7 +277,7 @@ test("the built serve worker enables the compile cache and reports before it wri
         };
       }
       syncBuiltinESMExports();`;
-    const input: SurfaceReportInput = {
+    const input: SurfaceRunInput = {
       options: { root, framework: "auto", extends: ["auto", "vite/strict"], rules: secretRule },
       vite: { inventory: { root }, evidence: {} },
       presentation: { format: "json", reader: "agent" },

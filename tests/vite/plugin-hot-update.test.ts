@@ -10,6 +10,7 @@ import { doctor, type ViteDoctorSurfaceOptions } from "../../src/plugin.ts";
 const doctorRuns = vi.hoisted(
   () => [] as Array<{ options: DoctorRunOptions; settled: Promise<unknown> }>,
 );
+const createdReports = vi.hoisted(() => [] as string[]);
 /** Wakes `untilLength` callers when a Doctor Run starts or a run enters a gate. */
 const growth = vi.hoisted(() => new Set<() => void>());
 
@@ -26,6 +27,18 @@ vi.mock("../../src/doctor.ts", async (importOriginal) => {
   };
 });
 
+vi.mock("../../src/core/index.ts", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../src/core/index.ts")>();
+  return {
+    ...original,
+    createReport(...args: Parameters<typeof original.createReport>) {
+      const report = original.createReport(...args);
+      createdReports.push(report);
+      return report;
+    },
+  };
+});
+
 // The plugin debounces saves with setTimeout. Faking it makes the debounce window last until a
 // test fires it, however slowly the machine writes files or runs Doctor.
 beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
@@ -38,6 +51,7 @@ const secret = "export const secret = import.meta.env.VITE_API_SECRET;\n";
 async function withProject(run: (root: string) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), "doctor-plugin-hot-update-"));
   doctorRuns.length = 0;
+  createdReports.length = 0;
   try {
     await writeFile(join(root, "package.json"), JSON.stringify({ type: "module" }));
     await writeFile(join(root, "entry.ts"), clean);
@@ -186,6 +200,57 @@ test("a save logs only the Diagnostics it introduced or resolved", async () => {
       expect(doctorRuns).toHaveLength(4);
       expect(deltas()).toHaveLength(2);
       expect(reports()).toHaveLength(1);
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+test("only the first successful run creates a report, also after failed runs", async () => {
+  await withProject(async (root) => {
+    const { logger, logs, reports, deltas } = captureLogger();
+    let failing = true;
+    const flaky: DoctorExtension = {
+      name: "fixture/flaky-inventory",
+      setup(api) {
+        api.registerProjectInventoryContributor({
+          name: "fixture-flaky-inventory",
+          contribute() {
+            if (failing) throw new Error("fixture inventory exploded");
+            return {};
+          },
+        });
+      },
+    };
+    const entry = join(root, "entry.ts");
+    const server = await startServer(root, logger, { extensions: [flaky] });
+    try {
+      await initialReport();
+      await save(server, entry, secret);
+      await settled();
+      expect(logs.error).toHaveLength(2);
+      expect(createdReports).toEqual([]);
+
+      failing = false;
+      await save(server, entry);
+      await settled();
+      expect(reports()).toEqual([createdReports[0]!.trimEnd()]);
+      expect(reports()[0]).toContain(secretRule);
+      expect(deltas()).toEqual([]);
+
+      await save(server, entry, clean);
+      await settled();
+      await save(server, join(root, "package.json"), "{}");
+      await settled();
+      await save(server, entry, secret);
+      await settled();
+      expect(doctorRuns.slice(3).map((run) => run.options.affectedFiles)).toEqual([
+        [entry],
+        undefined,
+        [entry],
+      ]);
+      expect(deltas()).toHaveLength(2);
+      expect(createdReports).toHaveLength(1);
     } finally {
       await server.close();
     }
