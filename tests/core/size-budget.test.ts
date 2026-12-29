@@ -20,7 +20,14 @@ function moved(before: readonly string[], after: readonly string[] = before) {
       file: `old/${index}.ts`,
       get budget() {
         reads++;
-        return { ceiling: measured, ...evidence };
+        return {
+          ceiling: measured,
+          ...evidence,
+          get group() {
+            reads++;
+            return evidence.group;
+          },
+        };
       },
     };
   });
