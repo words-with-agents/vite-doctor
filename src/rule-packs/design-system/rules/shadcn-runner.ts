@@ -355,7 +355,10 @@ function visit(nodes: readonly Located[], visitors: readonly Visitor[]) {
     }
   }
   for (const node of nodes) {
-    for (const listener of listeners.get(node.type) ?? []) listener(node as never);
+    for (const listener of listeners.get(node.type) ?? []) {
+      // SAFETY: Each listener accepts the node type used as its lookup key.
+      listener(node as never);
+    }
   }
 }
 

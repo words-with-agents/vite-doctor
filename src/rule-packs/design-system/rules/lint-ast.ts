@@ -207,8 +207,7 @@ const notChildren = new Set(["parent", "loc", "range", "start", "end", "comments
 export type Located = { type: string; [key: string]: unknown };
 
 /** The child nodes of `node`, in the order ESLint visits them. */
-export function childrenOf(object: object): Located[] {
-  const node = object as Located;
+function childrenOf(node: Located): Located[] {
   const keys =
     lintVisitorKeys()[node.type] ?? Object.keys(node).filter((key) => !notChildren.has(key));
   const children: Located[] = [];
@@ -232,7 +231,11 @@ function isLocated(value: unknown): value is Located {
  * from the `range` or `start` and `end` the node already has. Returns the nodes in the order ESLint
  * visits them.
  */
-export function decorate(root: object, parent: Node | null, lines: LineTable): Located[] {
+export function decorate(
+  root: ScriptNode | VDocumentFragment,
+  parent: Node | null,
+  lines: LineTable,
+): Located[] {
   const nodes: Located[] = [];
   const stack: Array<[object, Node | null]> = [[root, parent]];
   for (let entry = stack.pop(); entry; entry = stack.pop()) {
@@ -266,6 +269,6 @@ export function shiftOffsets(root: object, offsetOf: (offset: number) => number)
     record["start"] = start;
     record["end"] = end;
     record["range"] = [start, end];
-    stack.push(...childrenOf(node));
+    stack.push(...childrenOf(record));
   }
 }
