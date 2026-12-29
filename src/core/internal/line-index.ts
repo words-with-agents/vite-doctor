@@ -24,14 +24,18 @@ export function lineColumnAt(source: string, offset: number): { line: number; co
 function getLineStarts(source: string): number[] {
   if (source === lastSource) return lastLineStarts;
   let lineStarts = lineStartsBySource.get(source);
-  if (!lineStarts) {
+  if (lineStarts) {
+    // Re-reading a file gives an equal string that is not this key, and every lookup would compare
+    // the whole text. Keying by the latest string makes the next lookup compare references.
+    lineStartsBySource.delete(source);
+  } else {
     lineStarts = computeLineStarts(source);
     if (lineStartsBySource.size >= MAX_CACHED_SOURCES) {
       // The map holds MAX_CACHED_SOURCES (32) or more entries here, so it has a first key.
       lineStartsBySource.delete(lineStartsBySource.keys().next().value!);
     }
-    lineStartsBySource.set(source, lineStarts);
   }
+  lineStartsBySource.set(source, lineStarts);
   lastSource = source;
   lastLineStarts = lineStarts;
   return lineStarts;

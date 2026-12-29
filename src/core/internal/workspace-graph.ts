@@ -780,6 +780,9 @@ interface CloneDeclaration {
   end: number;
   type: Node["type"];
   names: string[];
+  /** Position in walk order, which fingerprints depend on. */
+  order: number;
+  parent?: CloneDeclaration;
 }
 
 function cloneTokens(text: string): CloneToken[] {
@@ -799,21 +802,61 @@ function cloneSiteAnchor(source: CloneSource, first: WindowAt, last: WindowAt): 
   return sha256(
     JSON.stringify([
       source.tokens.slice(start, end).map((token) => token.value),
-      (source.declarations ?? [])
-        .filter((node) => node.start < last.end && first.start < node.end)
-        .map(({ type, names }) => [type, names]),
+      declarationsIn(source.declarations ?? [], first.start, last.end).map(({ type, names }) => [
+        type,
+        names,
+      ]),
     ]),
   );
 }
 
+/**
+ * The declarations that overlap a range, in walk order. Declarations nest, so the ones that
+ * start before the range and reach into it all enclose the last one that starts before it.
+ */
+function declarationsIn(
+  declarations: readonly CloneDeclaration[],
+  start: number,
+  end: number,
+): CloneDeclaration[] {
+  let low = 0;
+  let high = declarations.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (declarations[middle].start < start) low = middle + 1;
+    else high = middle;
+  }
+  const found: CloneDeclaration[] = [];
+  for (let outer = declarations.at(low - 1); low > 0 && outer; outer = outer.parent)
+    if (outer.end > start) found.push(outer);
+  for (let index = low; index < declarations.length && declarations[index].start < end; index++)
+    found.push(declarations[index]);
+  return found.sort((a, b) => a.order - b.order);
+}
+
+/** The declarations of a program by start offset, each linked to the one that encloses it. */
 function cloneDeclarations(root: Node | null | undefined): CloneDeclaration[] {
   const declarations: CloneDeclaration[] = [];
   if (root) {
     walk(root, (node) => {
       const names = cloneDeclarationNames(node);
       if (names.length)
-        declarations.push({ start: node.start, end: node.end, type: node.type, names });
+        declarations.push({
+          start: node.start,
+          end: node.end,
+          type: node.type,
+          names,
+          order: declarations.length,
+        });
     });
+  }
+  // A decorator before `export` starts earlier than the class the walk visits first.
+  declarations.sort((a, b) => a.start - b.start || b.end - a.end);
+  let enclosing: CloneDeclaration | undefined;
+  for (const declaration of declarations) {
+    while (enclosing && enclosing.end <= declaration.start) enclosing = enclosing.parent;
+    declaration.parent = enclosing;
+    enclosing = declaration;
   }
   return declarations;
 }

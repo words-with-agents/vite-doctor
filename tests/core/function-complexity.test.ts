@@ -284,6 +284,30 @@ describe("token clones", () => {
     }
   });
 
+  test("identifies a clone by the declarations around it, not by its neighbors", async () => {
+    const fingerprint = async (outer: string, neighbor: string, decorated: string) => {
+      const result = await runProjectFixture({
+        framework: "vite",
+        files: {
+          "src/one.ts": cloneFiles["src/one.ts"],
+          "src/two.ts": `@register({ ${decorated}: 1 })
+export class ${outer} {
+  ${neighbor}() { return { closed: 1 }; }
+  run(items) { let total = 0; ${block} }
+}`,
+        },
+        run: { analyses: "dupes" },
+      });
+      const clones = result.diagnostics.filter(({ code }) => code === "DOC0009");
+      expect(clones).toHaveLength(1);
+      return clones[0].fingerprint;
+    };
+    const original = await fingerprint("Outer", "before", "name");
+    expect(await fingerprint("Outer", "earlier", "name")).toBe(original);
+    expect(await fingerprint("Outer", "before", "label")).toBe(original);
+    expect(await fingerprint("Renamed", "before", "name")).not.toBe(original);
+  });
+
   test("keeps a token-only copy outside the TS0023 group", async () => {
     const reported = await runProjectFixture({
       ...typedClones,
