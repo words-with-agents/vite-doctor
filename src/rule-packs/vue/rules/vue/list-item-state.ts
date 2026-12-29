@@ -201,7 +201,7 @@ function componentStatefulReason(
   const tag = element.tag;
   if (element.tagType !== 1 || STATELESS_COMPONENTS.has(tag) || DYNAMIC_COMPONENT_TAGS.has(tag))
     return null;
-  const file = resolveComponentFile(ctx, mergedProgram(ctx.file.sfc), ctx.file.path, tag);
+  const file = resolveComponentFile(ctx, mergedProgram(ctx), ctx.file.path, tag);
   if (!file && !positionalModels) {
     if (!nameSuggestsState(tag)) return null;
     return {
@@ -272,7 +272,7 @@ export function stableKeyExpression(
   });
   const read = KEY_FIELDS.find((field) => reads.has(field));
   if (read) return `${alias}.${read}`;
-  const fields = declaredItemFields(mergedProgram(ctx.file.sfc), parsed.source.content);
+  const fields = declaredItemFields(mergedProgram(ctx), parsed.source.content);
   const field = KEY_FIELDS.find((name) => fields.has(name));
   return field ? `${alias}.${field}` : undefined;
 }
@@ -290,7 +290,7 @@ export function verifiedKeyExpression(
     source?.type === "ArrayExpression"
       ? distinctLiteralKeys(source)
       : sfc?.blockHashes.scriptSetup
-        ? verifiedItemFields(mergedProgram(sfc), parsed.source.content, sfc)
+        ? verifiedItemFields(mergedProgram(ctx), parsed.source.content, sfc)
         : undefined;
   const field = KEY_FIELDS.find((name) => fields?.has(name));
   return field ? `${alias}.${field}` : undefined;
