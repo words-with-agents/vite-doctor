@@ -15,6 +15,7 @@ import { createRule } from "../../src/extension.ts";
 import { fixtureExtension } from "./fixture-extension.ts";
 
 const hooks = vi.hoisted(() => ({
+  target: undefined as string | undefined,
   afterAnalysis: undefined as ((file: string) => void) | undefined,
   beforeReplace: undefined as ((file: string) => void) | undefined,
 }));
@@ -37,6 +38,7 @@ vi.mock(import("../../src/core/internal/atomic-write.ts"), async (importOriginal
 const badRule = createRule({
   meta: {
     id: "test/fix-bad",
+    reportScope: "project",
     title: "Fix bad",
     category: "correctness",
     severity: "error",
@@ -45,16 +47,18 @@ const badRule = createRule({
   create(ctx) {
     return {
       Program(node) {
-        const start = ctx.file.text.indexOf("bad");
+        const file = hooks.target ?? ctx.file.path;
+        const text = hooks.target ? ctx.fs.readText(file) : ctx.file.text;
+        const start = text?.indexOf("bad") ?? -1;
         if (start < 0) return;
-        hooks.afterAnalysis?.(ctx.file.path);
+        hooks.afterAnalysis?.(file);
         ctx.report(
           allDiagnostics.DOC9999({ why: "The fixture contains bad.", fix: "Write good." }),
           {
             ruleId: "test/fix-bad",
             severity: "error",
             category: "correctness",
-            file: ctx.file.path,
+            file,
             range: ctx.range(node),
             fix: { kind: "safe", edits: [{ range: { start, end: start + 3 }, text: "good" }] },
           },
@@ -69,6 +73,7 @@ const roots: string[] = [];
 
 afterEach(() => {
   hooks.afterAnalysis = undefined;
+  hooks.target = undefined;
   hooks.beforeReplace = undefined;
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -153,5 +158,18 @@ test("an edit after analysis survives fix planning", async () => {
   const result = await runFix(root);
 
   expect(readFileSync(join(src, "file0.ts"), "utf8")).toBe("export const value = edited;\n");
+  expect(result.fixes).toEqual({ files: 0, edits: 0, skipped: 1 });
+});
+
+test("an edit to a rule input outside the source inventory survives fix planning", async () => {
+  const { root } = createProject(["file0.ts"]);
+  const target = join(root, "notes.txt");
+  writeFileSync(target, "bad");
+  hooks.target = target;
+  hooks.afterAnalysis = (file) => writeFileSync(file, "edited");
+
+  const result = await runFix(root);
+
+  expect(readFileSync(target, "utf8")).toBe("edited");
   expect(result.fixes).toEqual({ files: 0, edits: 0, skipped: 1 });
 });

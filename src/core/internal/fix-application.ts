@@ -23,6 +23,7 @@ export async function applyRequestedFixes(session: ScanSession): Promise<Applied
   const applied = await applyFixes(session.diagnostics, {
     root: session.root,
     handlesByPath: session.handlesByPath,
+    ruleInputs: session.ruleInputs,
     includeUnsafe: session.options.unsafeFix,
     includeStructuralReview: session.options.structuralReview,
   });
@@ -35,6 +36,7 @@ async function applyFixes(
   options: {
     root: string;
     handlesByPath: ScanSession["handlesByPath"];
+    ruleInputs: ScanSession["ruleInputs"];
     includeUnsafe?: boolean;
     includeStructuralReview?: boolean;
   },
@@ -74,6 +76,8 @@ async function applyFixes(
         digest:
           options.handlesByPath.get(items[0].file)?.hash ??
           options.handlesByPath.get(file)?.hash ??
+          options.ruleInputs.analyzedTextHash(items[0].file) ??
+          options.ruleInputs.analyzedTextHash(file) ??
           sha256(readFileSync(file, "utf8")),
       });
     } catch {
