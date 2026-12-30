@@ -568,3 +568,28 @@ export default defineEventHandler((event) => {
     }),
   ).toEqual([]);
 });
+
+test.each([
+  ["another case of its switch", "case 0: patch.current = 'public'", false],
+  ["a nested block", "case 0: { patch.current = 'public' }", false],
+  ["a nearer binding", "case 0: { const patch = {}; patch.current = 'public' }", true],
+])("checks changes to a copied const from %s", async (_name, change, reports) => {
+  const file = "server/api/session.get.ts";
+  expect(
+    await run({
+      [file]: `const shared = {}
+export default defineEventHandler((event) => {
+  switch (event.method) {
+    ${change}
+    default:
+      const patch = { current: getCookie(event, 'session') }
+      Object.assign(shared, patch)
+  }
+})
+export function reset() {
+  const patch = { current: 'other' }
+  patch.current = 'public'
+}`,
+    }),
+  ).toEqual(reports ? [{ code: "NITRO0035", file, line: 1 }] : []);
+});
