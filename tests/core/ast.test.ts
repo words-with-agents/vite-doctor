@@ -16,6 +16,17 @@ test("walk visits template literal children in source order", () => {
   expect(parts).toEqual(["left ", "value", " right"]);
 });
 
+test("walk keeps later siblings after children it had to reorder", () => {
+  const { program } = parseSync("template.js", "call(`${first} ${second}`, third); fourth;");
+  const names: string[] = [];
+
+  walk(program, (node) => {
+    if (node.type === "Identifier") names.push(node.name);
+  });
+
+  expect(names).toEqual(["call", "first", "second", "third", "fourth"]);
+});
+
 test("finds a Nuxt module definition behind deeply nested TypeScript wrappers", () => {
   const { program, errors } = parseSync(
     "module.ts",
