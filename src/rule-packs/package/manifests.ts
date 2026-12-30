@@ -10,7 +10,10 @@ import type { RuleContext, SourceRange } from "../../core/primitives.js";
 import { isRecord } from "../../core/internal/utils.js";
 import { parsePackageManifest, type PackageManifest } from "./package-artifacts/manifest.js";
 
-type ObjectProperty = NodeOf<"ObjectExpression">["properties"][number];
+const propertiesByObject = new WeakMap<
+  NodeOf<"ObjectExpression">,
+  Map<unknown, NodeOf<"Property">>
+>();
 
 export type DependencyField =
   | "dependencies"
@@ -190,14 +193,35 @@ export function manifestPropertyRange(
       continue;
     }
     if (value.type !== "ObjectExpression") return;
-    const property: ObjectProperty | undefined = value.properties.findLast(
-      (member) =>
-        member.type === "Property" && member.key.type === "Literal" && member.key.value === name,
-    );
-    if (property?.type !== "Property") return;
+    const property = literalProperty(value, name);
+    if (!property) return;
     if (last) return range(target === "value" ? property.value : property);
     value = property.value;
   }
+}
+
+/** The property with a literal key; the last duplicate wins, as in `JSON.parse`. */
+function literalProperty(
+  object: NodeOf<"ObjectExpression">,
+  name: string,
+): NodeOf<"Property"> | undefined {
+  // Generated exports hold thousands of small objects, and a map for each costs memory.
+  if (object.properties.length <= 16) {
+    const property = object.properties.findLast(
+      (member) =>
+        member.type === "Property" && member.key.type === "Literal" && member.key.value === name,
+    );
+    return property?.type === "Property" ? property : undefined;
+  }
+  let properties = propertiesByObject.get(object);
+  if (!properties) {
+    properties = new Map();
+    for (const member of object.properties)
+      if (member.type === "Property" && member.key.type === "Literal")
+        properties.set(member.key.value, member);
+    propertiesByObject.set(object, properties);
+  }
+  return properties.get(name);
 }
 
 /**
