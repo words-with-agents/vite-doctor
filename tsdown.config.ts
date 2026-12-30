@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { posix } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,10 +19,15 @@ const brotliQuality = dev ? 1 : constants.BROTLI_MAX_QUALITY;
 const packing = process.env.npm_lifecycle_event === "prepack";
 if (packing) {
   // Preserve the exact source bytes for postpack, including checkout-specific line endings.
-  writeFileSync(
-    new URL("./node_modules/.doctor-prepack.json", import.meta.url),
-    readFileSync(new URL("./package.json", import.meta.url)),
-  );
+  const snapshot = new URL("./node_modules/.doctor-prepack.json", import.meta.url);
+  const manifest = readFileSync(new URL("./package.json", import.meta.url));
+  // An interrupted pack can leave the generated field alongside a clean snapshot.
+  if (
+    !existsSync(snapshot) ||
+    !Object.hasOwn(JSON.parse(manifest.toString()), "inlinedDependencies")
+  ) {
+    writeFileSync(snapshot, manifest);
+  }
 }
 
 function compressModule(fileName: string, code: string, names: string[]) {
