@@ -41,13 +41,16 @@ export function reportInlineSuppressions(
     session.handlesByPath.has(file) ? session.ruleInputs.text(file) : undefined,
   );
   const used = new Map<InlineSuppression, Set<string>>();
-  const byFile = new Map<string, Diagnostic[]>();
+  const uncoveredByFile = new Map<string, Diagnostic[]>();
   for (const diagnostic of session.diagnostics) {
     if (!session.fileRuleRuns.has(diagnostic.file)) continue;
-    const list = byFile.get(diagnostic.file) ?? [];
-    list.push(diagnostic);
-    byFile.set(diagnostic.file, list);
-    for (const directive of index.matching(diagnostic)) {
+    const matching = index.matching(diagnostic);
+    if (!matching.length && diagnostic.range && index.directives(diagnostic.file).length) {
+      const list = uncoveredByFile.get(diagnostic.file) ?? [];
+      list.push(diagnostic);
+      uncoveredByFile.set(diagnostic.file, list);
+    }
+    for (const directive of matching) {
       const rules = used.get(directive) ?? new Set<string>();
       rules.add(diagnostic.ruleId);
       used.set(directive, rules);
@@ -101,6 +104,7 @@ export function reportInlineSuppressions(
     }
     if (!ran || unproven.has(file)) continue;
     const directives = index.directives(file);
+    let positions: DiagnosticPositions | undefined;
     const sameLineCount = directives.filter((directive) => !directive.nextLine).length;
     for (const directive of directives) {
       if (directive.reason === undefined || directive.rules.some((rule) => rule.id === "*"))
@@ -144,19 +148,22 @@ export function reportInlineSuppressions(
         end: directive.end,
         ...lineColumnAt(handle.text, directive.start),
       };
-      if (unused.length)
+      if (unused.length) {
+        const uncovered = uncoveredByFile.get(file) ?? [];
+        positions ??= firstPositions(uncovered);
         pushDiagnostic(session, {
           ruleId: unusedRuleId,
           severity: "info",
           category: "suppression",
           file,
           range,
-          why: `The directive "${text}" suppressed no ${unused.join(", ")} Diagnostic in this Doctor Run, although ${unused.length === 1 ? "that Rule" : "those Rules"} ran on this file.${misplacedHint(byFile.get(file) ?? [], index, directive, unused)} Its reason was: ${directive.reason}`,
+          why: `The directive "${text}" suppressed no ${unused.join(", ")} Diagnostic in this Doctor Run, although ${unused.length === 1 ? "that Rule" : "those Rules"} ran on this file.${misplacedHint(uncovered, positions, directive, unused)} Its reason was: ${directive.reason}`,
           suggestion: `Remove ${unused.join(", ")} from the directive. It no longer hides anything, and leaving it in place would silently hide a future Diagnostic on this line.`,
           fix,
           confidence: "proven",
           analysisPhase: "file",
         });
+      }
       if (unknown.length)
         pushDiagnostic(session, {
           ruleId: unknownRuleId,
@@ -185,23 +192,37 @@ export function reportInlineSuppressions(
   ];
 }
 
+type DiagnosticPositions = Map<string, Map<number, number>>;
+
+/** Where each Rule's first Diagnostic on each line sits in `diagnostics`. */
+function firstPositions(diagnostics: Diagnostic[]): DiagnosticPositions {
+  const positions: DiagnosticPositions = new Map();
+  for (const [position, { ruleId, range }] of diagnostics.entries()) {
+    if (!range) continue;
+    const lines = positions.get(ruleId) ?? new Map<number, number>();
+    if (!lines.has(range.line)) lines.set(range.line, position);
+    positions.set(ruleId, lines);
+  }
+  return positions;
+}
+
 // A Diagnostic of the same Rule just below, which no directive covers, usually means the
 // directive sits on the wrong line rather than that the finding went away.
 function misplacedHint(
-  diagnostics: Diagnostic[],
-  index: InlineSuppressionIndex,
+  uncovered: Diagnostic[],
+  positions: DiagnosticPositions,
   directive: InlineSuppression,
   rules: string[],
 ): string {
   const line = directive.line + 1;
-  const nearby = diagnostics.find(
-    (diagnostic) =>
-      rules.includes(diagnostic.ruleId) &&
-      diagnostic.range &&
-      diagnostic.range.line > line &&
-      diagnostic.range.line <= line + 5 &&
-      !index.matching(diagnostic).length,
-  );
+  let first = Infinity;
+  for (const rule of rules) {
+    const lines = positions.get(rule);
+    if (!lines) continue;
+    for (let offset = 1; offset <= 5; offset++)
+      first = Math.min(first, lines.get(line + offset) ?? Infinity);
+  }
+  const nearby = uncovered.at(first);
   return nearby?.range
     ? ` Doctor still reports ${nearby.code} on line ${nearby.range.line}, which this directive does not cover, so it may be on the wrong line.`
     : "";
