@@ -254,7 +254,7 @@ function createRuleCache(inputs: RuleInputs, log: string[], scope?: string): Rul
   const misses = new Map<string, number>();
   const scoped = (key: string) => (scope === undefined ? key : `${scope}\0${key}`);
   return {
-    get: <T>(rawKey: string): T | undefined => {
+    get: <T>(rawKey: string) => {
       const key = scoped(rawKey);
       const remembered = inputs.remembered(key);
       if (!remembered) {
@@ -262,7 +262,8 @@ function createRuleCache(inputs: RuleInputs, log: string[], scope?: string): Rul
         return undefined;
       }
       for (const input of remembered.inputs) log.push(input);
-      return remembered.value as T; // the caller names the type it stored under this key
+      // SAFETY: The Rule must read each scoped key with the same type it used to store the value.
+      return remembered.value as T;
     },
     // A value is attributed the inputs read since this frame missed its key, which is where a
     // Rule computes what it is about to remember.

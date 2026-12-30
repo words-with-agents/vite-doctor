@@ -626,7 +626,7 @@ function createRuleContext(
   values: WithRunState & Omit<RuleContext, "sfc" | "fs" | "cache" | "inventory">,
 ): RuleContext {
   const context: WithRunState & Partial<RuleContext> = values;
-  // `defineProperties` adds the four omitted properties, which its type cannot express.
+  // SAFETY: lazyContextProperties supplies all four omitted RuleContext fields as own getters.
   return Object.defineProperties(context, lazyContextProperties) as RuleContext;
 }
 
