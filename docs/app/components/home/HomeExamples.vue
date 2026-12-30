@@ -40,12 +40,12 @@
           <figcaption class="solution-bar">Claude Code</figcaption>
           <div class="solution-out">
             <span class="l"
-              >&gt; Run `npx -y vite-doctor@0.3.1 . --since main --format agent` in this repo. Fix
-              each finding with its fix and docs link, then run the same command again until it
-              reports clean.</span
+              >&gt; Run `npx vite-doctor . --since main --format agent` in this repo. Fix each
+              finding with its fix and docs link, then run the same command again until it reports
+              clean.</span
             >
             <span class="l t-call"
-              ><b>● Bash</b> npx -y vite-doctor@0.3.1 . --since main --format agent</span
+              ><b>● Bash</b> npx vite-doctor . --since main --format agent</span
             >
             <span class="l" data-indent="4"> <i>⎿</i> status: findings · 2 warnings</span>
             <span class="l" data-indent="5">
@@ -74,7 +74,7 @@
             <span class="l t-del" data-indent="6"> - in featured.data"</span>
             <span class="l t-add" data-indent="6"> + in featured?.data"</span>
             <span class="l t-call"
-              ><b>● Bash</b> npx -y vite-doctor@0.3.1 . --since main --format agent</span
+              ><b>● Bash</b> npx vite-doctor . --since main --format agent</span
             >
             <span class="l" data-indent="4"> <i>⎿</i> <span class="t-ok">status: clean</span></span>
             <span class="l t-dim solution-src"
@@ -107,10 +107,7 @@
           <div class="how-it-works-text">
             <span class="how-it-works-num" aria-hidden="true">02</span>
             <h3>Let the agent fix and rerun</h3>
-            <p>
-              Median scan is 13 s across 38 Nuxt projects. Your agent reads the fixes and docs,
-              edits the code, and reruns.
-            </p>
+            <p>Your agent reads the fixes and docs, edits the code, and reruns.</p>
           </div>
           <div class="term how-it-works-shot">
             <div class="how-it-works-bar">Claude Code</div>
@@ -124,7 +121,7 @@
     <span class="t-del">- in featured.data"</span>
     <span class="t-add">+ in featured?.data"</span>
 
-<span class="t-ink">●</span> <span class="t-ink">Bash</span>  npx -y vite-doctor@0.3.1 . --since main --format agent 2&gt;&amp;1 | grep -v '^npm warn' | head -c 1500
+<span class="t-ink">●</span> <span class="t-ink">Bash</span>  npx vite-doctor . --since main --format agent 2&gt;&amp;1 | grep -v '^npm warn' | head -c 1500
 
   <span class="t-dim">⎿</span> <span class="t-ok">status: clean</span>
 
