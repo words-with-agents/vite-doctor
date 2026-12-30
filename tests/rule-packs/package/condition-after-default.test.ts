@@ -65,6 +65,17 @@ test("reports conditions sugar and nested conditions under node, once per object
   expect(sugar[0]!.message).toContain('"default" comes before "require"');
 });
 
+test("points at the last duplicate key and into array targets", async () => {
+  const text = `{ "exports": { "./old": "./old.js" }, "exports": { ".": [
+    { "default": "./a.js", "default": "./b.js", "import": "./a.mjs", "import": "./b.mjs" }
+  ] } }`;
+  const diagnostics = await shadowed({}, { "package.json": text });
+  expect(diagnostics).toHaveLength(1);
+  expect(
+    diagnostics[0]!.evidence?.map(({ range }) => text.slice(range?.start, range?.end)),
+  ).toEqual(['"default": "./b.js"', '"import": "./b.mjs"']);
+});
+
 test("stays quiet when default is last, at any depth", async () => {
   expect(
     await shadowed({
