@@ -78,13 +78,13 @@ function absolutePaths(parsed: ts.ParsedCommandLine, file: string): TsconfigPath
  * with the longest prefix.
  */
 function matchTsconfigPaths(paths: TsconfigPaths, specifier: string): string[] | undefined {
+  // A specifier with a star can equal a wildcard pattern, which has to compete on its prefix.
+  const exact = specifier.includes("*") ? undefined : paths.get(specifier);
+  if (exact) return exact;
   let best: { pattern: string; prefix: string; suffix: string } | undefined;
   for (const pattern of paths.keys()) {
     const star = pattern.indexOf("*");
-    if (star === -1) {
-      if (pattern === specifier) return paths.get(pattern);
-      continue;
-    }
+    if (star === -1) continue;
     const prefix = pattern.slice(0, star);
     const suffix = pattern.slice(star + 1);
     if (
