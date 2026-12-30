@@ -85,10 +85,12 @@ async function executeDoctorRun(
   await runPhase(session, "duplication", () => runDuplicationPhase(session));
   await runPhase(session, "health", () => runHealthPhase(session));
   const { affectedFileCount, baselineSelection } = await applyPolicyFilters(session);
-  const metrics = await collectMetrics(
-    session,
-    session.gitChanges ? "changed" : options.affectedFiles ? "affected" : "all",
-  );
+  const metrics = session.diagnosticsOnly
+    ? undefined
+    : await collectMetrics(
+        session,
+        session.gitChanges ? "changed" : options.affectedFiles ? "affected" : "all",
+      );
   let fixes: Awaited<ReturnType<typeof applyRequestedFixes>> = undefined;
   await runPhase(session, "fixPlanning", async () => {
     fixes = await applyRequestedFixes(session);

@@ -29,6 +29,7 @@ const workspaceRuleIds: ReadonlySet<string> = new Set(
   workspaceDiagnosticMetadata.map(({ ruleId }) => ruleId),
 );
 
+export const diagnosticsOnly = Symbol("diagnosticsOnly");
 export const loadInactiveRuleIds = Symbol("loadInactiveRuleIds");
 export const resolveBuiltinExtensions = Symbol("resolveBuiltinExtensions");
 

@@ -14,7 +14,7 @@ import { autoRegisteredNuxtLayers } from "./core/internal/nuxt-config.js";
 import { owningWorkspacePackage } from "./core/internal/workspace-packages.js";
 import { workspaceProjectView } from "./core/internal/workspace-nuxt.js";
 import type { DoctorRule, WorkspacePackage } from "./core/primitives.js";
-import { runViteDoctor, viteDoctorRulePacks } from "./doctor.js";
+import { collectViteDoctorDiagnostics, viteDoctorRulePacks } from "./doctor.js";
 import { viteDoctorVersion } from "./version.js";
 
 export interface MigrationReport {
@@ -126,14 +126,11 @@ export async function createMigrationReport(
     targetSpec.requested,
   );
   const findings = migrationScopes.size
-    ? (
-        await runViteDoctor({
-          root,
-          project: { ...targetProject, nitropackReplacementRoots },
-          rules: [...migrationScopes.keys()].join(","),
-          cache: false,
-        })
-      ).diagnostics
+    ? await collectViteDoctorDiagnostics({
+        root,
+        project: { ...targetProject, nitropackReplacementRoots },
+        rules: [...migrationScopes.keys()].join(","),
+      })
     : [];
   const { sourceDiagnostics, targetDiagnostics } = await stageDiagnostics(
     root,
@@ -285,9 +282,9 @@ async function stageDiagnostics(
   const diagnosticKey = (item: Diagnostic) => JSON.stringify([item.ruleId, item.file, item.range]);
   const installedDiagnostics = new Set(
     shimSensitiveRules.length
-      ? (
-          await runViteDoctor({ root, rules: shimSensitiveRules.join(","), cache: false })
-        ).diagnostics.map(diagnosticKey)
+      ? (await collectViteDoctorDiagnostics({ root, rules: shimSensitiveRules.join(",") })).map(
+          diagnosticKey,
+        )
       : [],
   );
   const sourceDiagnostics: MigrationDiagnostic[] = [];

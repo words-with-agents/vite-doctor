@@ -456,7 +456,7 @@ export async function buildGraphPhase(session: ScanSession): Promise<void> {
   const graphAnalyses = analyses.has("dead-code") || analyses.has("graph");
   // A scoped report describes the reported files, so it skips the project graph summary unless an
   // analysis needs the graph.
-  if (session.scopedReport && !graphAnalyses) return;
+  if ((session.scopedReport || session.diagnosticsOnly) && !graphAnalyses) return;
   // Graph analyses add auto-import edges, so each mode keeps its own summary.
   const key = graphKey(session, graphAnalyses);
   if (!graphAnalyses) {

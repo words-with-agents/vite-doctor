@@ -265,6 +265,7 @@ export async function runFileRuleShard(
     testFiles: plan.testFiles,
     unselectedTestFiles: [],
     scopedReport: false,
+    diagnosticsOnly: true,
     handles: [],
     testHandles: [],
     handlesByPath,

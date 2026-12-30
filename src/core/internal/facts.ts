@@ -636,7 +636,7 @@ function createFileFacts(
     macros,
     diagnosticsHints: [],
     ...(componentFacts && { component: componentFacts }),
-    ...(scriptAst && { metrics: collectFileMetrics(scriptAst, text) }),
+    ...(scriptAst && !session.diagnosticsOnly && { metrics: collectFileMetrics(scriptAst, text) }),
   };
 }
 
