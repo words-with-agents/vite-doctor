@@ -288,3 +288,28 @@ test.skipIf(!existsSync(cli))(
   },
   60_000,
 );
+
+test("the first matching alias in config order wins over a longer or exact one", async () => {
+  const result = await edges({
+    "vite.config.ts": `import { resolve } from 'node:path';
+export default { resolve: { alias: [
+  { find: '@lib/deep', replacement: resolve(__dirname, 'src/deep') },
+  { find: '@lib', replacement: resolve(__dirname, 'src/lib') },
+  { find: '@lib/late', replacement: resolve(__dirname, 'src/late') },
+  { find: '@lib', replacement: resolve(__dirname, 'src/late') },
+  { find: /^#/, replacement: resolve(__dirname, 'src/late') },
+  { find: '@after', replacement: resolve(__dirname, 'src/late') },
+] } };`,
+    "src/main.ts":
+      'import "@lib/deep/value"; import "@lib/late/value"; import "@library/value"; import "@after/value";',
+    "src/deep/value.ts": "export {};",
+    "src/lib/late/value.ts": "export {};",
+    "src/late/value.ts": "export {};",
+  });
+  expect(result.slice(0, 4)).toEqual([
+    "src/main.ts @after/value -> ?",
+    "src/main.ts @lib/deep/value -> src/deep/value.ts",
+    "src/main.ts @lib/late/value -> src/lib/late/value.ts",
+    "src/main.ts @library/value -> ?",
+  ]);
+});

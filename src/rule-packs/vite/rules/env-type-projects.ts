@@ -8,9 +8,8 @@ import {
 } from "../../../core/internal/project-typescript.js";
 import { parseTypeConfig, typeFiles } from "../../../core/internal/typescript-config.js";
 import {
-  matchViteAlias,
   readStaticViteAliases,
-  type StaticViteAlias,
+  type ViteAliasLookup,
 } from "../../../core/internal/vite-aliases.js";
 
 type TypeScriptModule = typeof ts;
@@ -102,12 +101,12 @@ function loadTypeProject(
   const resolutionCache = ts.createModuleResolutionCache(directory, (file) => file, options);
   const aliasCacheKey = `vite:env-type-project:aliases:${ctx.project.root}`;
   const resolveViteVueAlias = (specifier: string) => {
-    let aliases = ctx.cache.get<StaticViteAlias[]>(aliasCacheKey);
-    if (!aliases) {
-      aliases = readStaticViteAliases(ctx.fs, ctx.project.root);
-      ctx.cache.set(aliasCacheKey, aliases);
+    let matchAlias = ctx.cache.get<ViteAliasLookup>(aliasCacheKey);
+    if (!matchAlias) {
+      matchAlias = readStaticViteAliases(ctx.fs, ctx.project.root);
+      ctx.cache.set(aliasCacheKey, matchAlias);
     }
-    const path = matchViteAlias(aliases, specifier)?.path;
+    const path = matchAlias(specifier)?.path;
     if (path?.endsWith(".vue")) return resolve(path);
   };
   const host: ts.CompilerHost = {
